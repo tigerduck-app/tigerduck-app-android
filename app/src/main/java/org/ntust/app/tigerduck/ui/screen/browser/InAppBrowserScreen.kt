@@ -25,15 +25,11 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.imePadding
-import androidx.compose.foundation.text.KeyboardActions
-import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.ArrowForward
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.GppBad
-import androidx.compose.material.icons.filled.KeyboardArrowDown
-import androidx.compose.material.icons.filled.KeyboardArrowUp
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.Refresh
@@ -45,8 +41,6 @@ import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextField
-import androidx.compose.material3.TextFieldDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
@@ -60,8 +54,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clipToBounds
-import androidx.compose.ui.focus.FocusRequester
-import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
@@ -72,12 +64,12 @@ import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import org.ntust.app.tigerduck.R
 import org.ntust.app.tigerduck.browser.BrowserAppearance
 import org.ntust.app.tigerduck.browser.BrowserDownload
+import org.ntust.app.tigerduck.browser.FindMode
 import org.ntust.app.tigerduck.browser.UploadSource
 import org.ntust.app.tigerduck.util.replaceIosArg
 
@@ -93,6 +85,7 @@ open class BrowserActions {
     open fun stop() {}
     open fun startFind() {}
     open fun find(query: String) {}
+    open fun setFindMode(mode: FindMode) {}
     open fun findNext(forward: Boolean) {}
     open fun endFind() {}
     open fun share(url: String) {}
@@ -172,7 +165,7 @@ fun InAppBrowserScreen(
         ) {
             val find = state.find
             if (find != null) {
-                FindBar(find, actions)
+                FindBar(find, usable = state.canUsePage, actions = actions)
             } else {
                 TopBar(
                     state,
@@ -340,51 +333,6 @@ private fun rememberTouchExploration(): Boolean {
 }
 
 @Composable
-private fun FindBar(find: FindState, actions: BrowserActions) {
-    val focus = remember { FocusRequester() }
-    LaunchedEffect(Unit) { runCatching { focus.requestFocus() } }
-    Row(
-        Modifier.fillMaxWidth().height(56.dp).padding(horizontal = 4.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        IconButton(onClick = actions::endFind) {
-            Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = stringResource(R.string.browser_find_done))
-        }
-        val field = stringResource(R.string.browser_find_field)
-        TextField(
-            value = find.query,
-            onValueChange = actions::find,
-            modifier = Modifier.weight(1f).focusRequester(focus).semantics { contentDescription = field },
-            placeholder = { Text(field) },
-            singleLine = true,
-            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
-            keyboardActions = KeyboardActions(onSearch = { actions.findNext(true) }),
-            trailingIcon = {
-                if (find.query.isNotEmpty() && find.done) {
-                    Text(
-                        if (find.count == 0) stringResource(R.string.browser_find_none) else "${find.ordinal}/${find.count}",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.padding(end = 12.dp),
-                    )
-                }
-            },
-            colors = TextFieldDefaults.colors(
-                focusedIndicatorColor = MaterialTheme.colorScheme.surface,
-                unfocusedIndicatorColor = MaterialTheme.colorScheme.surface,
-            ),
-            shape = MaterialTheme.shapes.extraLarge,
-        )
-        IconButton(onClick = { actions.findNext(false) }, enabled = find.count > 0) {
-            Icon(Icons.Filled.KeyboardArrowUp, contentDescription = stringResource(R.string.browser_find_previous))
-        }
-        IconButton(onClick = { actions.findNext(true) }, enabled = find.count > 0) {
-            Icon(Icons.Filled.KeyboardArrowDown, contentDescription = stringResource(R.string.browser_find_next))
-        }
-    }
-}
-
-@Composable
 private fun BottomBar(state: BrowserPageState, actions: BrowserActions, usable: Boolean, onMenu: () -> Unit) {
     Row(
         Modifier
@@ -410,7 +358,7 @@ private fun BottomBar(state: BrowserPageState, actions: BrowserActions, usable: 
                 Icon(Icons.Filled.Refresh, contentDescription = stringResource(R.string.browser_reload))
             }
         }
-        IconButton(onClick = actions::startFind, enabled = state.error == null && state.signIn == null) {
+        IconButton(onClick = actions::startFind, enabled = state.canUsePage) {
             Icon(Icons.Filled.Search, contentDescription = stringResource(R.string.browser_find))
         }
         // Share is in its menu.

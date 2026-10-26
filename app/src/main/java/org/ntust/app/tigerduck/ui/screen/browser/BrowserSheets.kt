@@ -504,8 +504,8 @@ internal fun BrowserMenuPage(
         }
 
         Column(aside) {
-            MenuRow(Icons.Filled.Search, stringResource(R.string.browser_find), enabled = state.error == null && state.signIn == null) { act(actions::startFind) }
-            MenuRow(Icons.Filled.Print, stringResource(R.string.browser_print), enabled = url != null && state.error == null && state.signIn == null) { act(actions::print) }
+            MenuRow(Icons.Filled.Search, stringResource(R.string.browser_find), enabled = state.canUsePage) { act(actions::startFind) }
+            MenuRow(Icons.Filled.Print, stringResource(R.string.browser_print), enabled = state.canUsePage) { act(actions::print) }
             MenuRow(Icons.Filled.Download, stringResource(R.string.browser_downloads), showArrow = true, onClick = onDownloads)
             MenuRow(
                 if (state.certificateRefused || state.atRisk) Icons.Filled.GppBad else Icons.Filled.VerifiedUser,

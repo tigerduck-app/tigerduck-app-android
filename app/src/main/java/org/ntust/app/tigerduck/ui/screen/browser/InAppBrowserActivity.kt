@@ -91,6 +91,7 @@ import org.ntust.app.tigerduck.browser.BrowserSiteSignIn
 import org.ntust.app.tigerduck.browser.BrowserUpload
 import org.ntust.app.tigerduck.browser.BrowserUserAgent
 import org.ntust.app.tigerduck.util.PageZoom
+import org.ntust.app.tigerduck.browser.FindMode
 import org.ntust.app.tigerduck.browser.CertificateInfo
 import org.ntust.app.tigerduck.browser.CertificateRefusal
 import org.ntust.app.tigerduck.browser.DownloadPlan
@@ -185,6 +186,7 @@ class InAppBrowserActivity : AppCompatActivity() {
 
     private lateinit var loads: BrowserLoads
     private lateinit var signInFlow: BrowserSignInFlow
+    private val findFlow by lazy { BrowserFindFlow(state, lifecycleScope, run = { runInPage(web, it) }) }
 
     /** Whether the page's scroll has put the bars away; see [BrowserChromeCollapse]. */
     private lateinit var chrome: BrowserChromeCollapse
@@ -478,9 +480,6 @@ class InAppBrowserActivity : AppCompatActivity() {
         webViewClient = Client()
         webChromeClient = Chrome()
         setDownloadListener { url, _, contentDisposition, mimeType, _ -> onDownload(url, contentDisposition, mimeType) }
-        setFindListener { ordinal, count, done ->
-            state.find = state.find?.copy(ordinal = if (count == 0) 0 else ordinal + 1, count = count, done = done)
-        }
         setOnLongClickListener { onLongPress() }
         setOnScrollChangeListener { _, _, scrollY, _, _ ->
             chrome.scrolled(scrollY, leftBelow = scrollLeftBelow, contentWidth = contentWidth)
@@ -575,6 +574,7 @@ class InAppBrowserActivity : AppCompatActivity() {
         }
         loads.started(url)
         dialogs.pageChanged()
+        findFlow.pageStarted()
         // A new page starts at its top, with the bars shown.
         chrome.reset()
         state.barsCollapsed = false
@@ -597,6 +597,7 @@ class InAppBrowserActivity : AppCompatActivity() {
         if (opening.signsIn) siteSignIn.pageFinished(webView, url, loadedSession, lifecycleScope)
         updateHistory()
         probeTone()
+        findFlow.pageLoaded()
     }
 
     private fun updateHistory() {
@@ -794,18 +795,11 @@ class InAppBrowserActivity : AppCompatActivity() {
             web?.stopLoading()
             state.loading = false
         }
-        override fun startFind() { state.find = FindState() }
-        override fun find(query: String) {
-            state.find = (state.find ?: FindState()).copy(query = query, ordinal = 0, count = 0, done = query.isEmpty())
-            if (query.isEmpty()) web?.clearMatches() else web?.findAllAsync(query)
-        }
-        override fun findNext(forward: Boolean) {
-            if ((state.find?.count ?: 0) > 0) web?.findNext(forward)
-        }
-        override fun endFind() {
-            web?.clearMatches()
-            state.find = null
-        }
+        override fun startFind() = findFlow.start()
+        override fun find(query: String) = findFlow.type(query)
+        override fun setFindMode(mode: FindMode) = findFlow.setMode(mode)
+        override fun findNext(forward: Boolean) = findFlow.next(forward)
+        override fun endFind() = findFlow.end()
         override fun share(url: String) {
             val send = Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, url)
             state.title?.let { send.putExtra(Intent.EXTRA_SUBJECT, it) }

@@ -10,6 +10,7 @@ import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import org.ntust.app.tigerduck.util.PageZoom
 import org.ntust.app.tigerduck.browser.CertificateInfo
 import org.ntust.app.tigerduck.browser.CertificateRefusal
+import org.ntust.app.tigerduck.browser.FindMode
 import org.ntust.app.tigerduck.browser.UploadSource
 
 /** What the TigerDuck browser shows over or in place of the page. */
@@ -65,6 +66,13 @@ class BrowserPageState {
     val host: String? get() = url?.toHttpUrlOrNull()?.host
     val isHttps: Boolean get() = url?.toHttpUrlOrNull()?.isHttps == true
 
+    /**
+     * Whether find and print have a page to work on: one is on screen, and neither an error page
+     * nor the sign-in screen stands in its place. A sign-in names the page on its way before it
+     * loads, with its screen up.
+     */
+    val canUsePage: Boolean get() = url != null && error == null && signIn == null
+
     /** Whether the page's certificate was refused: then nothing calls its connection secure. */
     val certificateRefused: Boolean get() = error is BrowserError.BadCertificate
 
@@ -96,8 +104,17 @@ sealed interface BrowserError {
     ) : BrowserError
 }
 
-/** Find in page: what is looked for, which match is on screen (from 1) and how many there are. */
-data class FindState(val query: String = "", val ordinal: Int = 0, val count: Int = 0, val done: Boolean = true)
+/**
+ * Find in page: what is looked for and how ([mode]), which match is on screen (from 1) and how
+ * many there are, once the search is [done].
+ */
+data class FindState(
+    val query: String = "",
+    val ordinal: Int = 0,
+    val count: Int = 0,
+    val done: Boolean = true,
+    val mode: FindMode = FindMode.PLAIN,
+)
 
 /** A page's `alert`, `confirm` or `prompt`, answered once through [answer]. */
 data class PageDialog(
