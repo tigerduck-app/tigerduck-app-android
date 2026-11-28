@@ -172,6 +172,8 @@ class MainActivityHost : AppCompatActivity() {
     @Inject
     lateinit var heldShareLink: HeldShareLink
 
+    @Inject lateinit var webLoginRequests: org.ntust.app.tigerduck.weblogin.WebLoginRequests
+
     @Inject
     lateinit var heldSends: HeldSendStore
 
@@ -574,15 +576,14 @@ class MainActivityHost : AppCompatActivity() {
      * the camera, Google Lens, another QR app or a tapped link, or the share page's button. It
      * takes the steps a scanned code does, and replaces an import already open. Only for someone
      * signed in who has finished onboarding: before that the link is held ([HeldShareLink]), and
-     * opens then.
-     *
+     * opens then. A TigerDuck Web sign-in link opens its own page, once the app's pages are there.
      * Once per delivery, as [resolveStartRoute]: see [takeSharedClassTableCode]. The import
      * itself lives in [classTableImport], so a configuration change keeps it on screen.
      */
     private fun openSharedClassTable(intent: Intent?, restored: Boolean) {
         intent ?: return
         val hadData = intent.data != null
-        val text = takeSharedClassTableCode(intent, restored)
+        val text = takeSharedClassTableCode(intent, restored, webLoginRequests::open)
         if (hadData && intent.data == null) setIntent(intent)
         text ?: return
         val mayImport = authService.authState.value && !appState.showOnboarding

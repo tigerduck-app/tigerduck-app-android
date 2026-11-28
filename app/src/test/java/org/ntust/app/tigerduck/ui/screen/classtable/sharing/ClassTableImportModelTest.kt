@@ -23,6 +23,7 @@ import org.ntust.app.tigerduck.shared.Course
 import org.ntust.app.tigerduck.ui.screen.classtable.sharing.ClassTableImportModel.ImportJob
 import org.ntust.app.tigerduck.ui.screen.classtable.sharing.ClassTableImportModel.Prompt
 import org.ntust.app.tigerduck.ui.screen.classtable.sharing.ClassTableImportModel.ScanAnswer
+import org.ntust.app.tigerduck.weblogin.WebLoginLink
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
 import org.robolectric.annotation.Config
@@ -51,6 +52,37 @@ class ClassTableImportModelTest {
     private fun TestScope.model(
         lookup: suspend (String, List<String>) -> List<Course> = { _, _ -> listOf(calculus) },
     ) = ClassTableImportModel(store, { account.lowercase() }, { current }, lookup, this)
+
+    @Test
+    fun `a TigerDuck Web sign-in code goes to its own page, not to an invalid code prompt`() = runTest {
+        val opened = mutableListOf<WebLoginLink>()
+        val model = ClassTableImportModel(
+            store, { account.lowercase() }, { current }, { _, _ -> listOf(calculus) }, this, openWebLogin = { opened += it },
+        )
+        val signIn = "https://share.tigerduck.app/WEBLOGIN#aB3_-xYz09QwErTyUiOpAsDfGhJkLzXcVbNm1234567"
+
+        assertEquals(ScanAnswer.TAKEN, model.scan(signIn))
+        assertEquals(listOf(WebLoginLink.read(signIn)), opened)
+        assertNull(model.state.value.prompt)
+
+        // A link typed in goes the same way, and one with no code is the sign-in page's to explain.
+        model.linkOpened("https://share.tigerduck.app/weblogin")
+        assertEquals(listOf(WebLoginLink.read(signIn), WebLoginLink.Invalid), opened)
+        assertNull(model.state.value.prompt)
+    }
+
+    @Test
+    fun `a sign-in code waits while the import has something open`() = runTest {
+        val opened = mutableListOf<WebLoginLink>()
+        val model = ClassTableImportModel(
+            store, { account.lowercase() }, { current }, { _, _ -> listOf(calculus) }, this, openWebLogin = { opened += it },
+        )
+        model.scan(mingCode.dropLast(1) + "A")
+        assertEquals(Prompt.Invalid, model.state.value.prompt)
+
+        assertEquals(ScanAnswer.BUSY, model.scan("https://share.tigerduck.app/WEBLOGIN#abc"))
+        assertEquals(emptyList<WebLoginLink>(), opened)
+    }
 
     @Test
     fun `another app's QR code is passed over while scanning, and a damaged share code is refused`() = runTest {

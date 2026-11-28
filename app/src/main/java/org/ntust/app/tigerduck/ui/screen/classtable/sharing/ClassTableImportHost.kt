@@ -288,7 +288,7 @@ private fun ScannerSources(torch: ScannerTorch, enabled: Boolean, onPickPicture:
 
 /** The flashlight, a switch TalkBack reads with its label and on or off; lit while the torch is. */
 @Composable
-private fun TorchToggle(isOn: Boolean, onToggle: () -> Unit) {
+internal fun TorchToggle(isOn: Boolean, onToggle: () -> Unit) {
     val label = stringResource(R.string.class_table_import_flashlight)
     Surface(
         shape = CircleShape,

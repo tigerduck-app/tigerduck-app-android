@@ -16,6 +16,7 @@ import org.ntust.app.tigerduck.data.sharing.ClassTableShareCodeError
 import org.ntust.app.tigerduck.data.sharing.ImportedClassTableStore
 import org.ntust.app.tigerduck.shared.Course
 import org.ntust.app.tigerduck.util.logSummary
+import org.ntust.app.tigerduck.weblogin.WebLoginLink
 
 /**
  * One import of a class table from a share code: the code the camera or a picture gave, the
@@ -39,6 +40,8 @@ class ClassTableImportModel(
      * no one came to scan, and closes once the link's code is done with, saved or not.
      */
     fromLink: Boolean = false,
+    /** A TigerDuck Web sign-in link the scanner read or a link typed in, which its own page takes. */
+    private val openWebLogin: (WebLoginLink) -> Unit = {},
 ) {
     /** What a lookup imports: the code, and the nickname a new person is saved under. */
     data class ImportJob(val code: ClassTableShareCode, val nickname: String)
@@ -138,6 +141,12 @@ class ClassTableImportModel(
     /** [scanned], with what the camera needs to know of a code it was not given ([ScanAnswer]). */
     fun scan(text: String): ScanAnswer {
         val idle = _state.value.isIdle
+        // A sign-in's QR code is no class table's: it goes to its own page, not to "invalid code".
+        WebLoginLink.read(text)?.let { link ->
+            if (!idle) return ScanAnswer.BUSY
+            openWebLogin(link)
+            return ScanAnswer.TAKEN
+        }
         val reading = reading(text, log = idle)
         if (reading == Reading.NotShareCode) return ScanAnswer.NOT_SHARE_CODE
         if (!idle) {

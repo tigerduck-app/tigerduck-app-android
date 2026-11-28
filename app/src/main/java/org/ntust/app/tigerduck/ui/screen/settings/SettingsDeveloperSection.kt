@@ -21,7 +21,9 @@ import androidx.compose.ui.unit.dp
 import org.ntust.app.tigerduck.ui.component.ContentCard
 import org.ntust.app.tigerduck.ui.haptics.HapticScenario
 import org.ntust.app.tigerduck.ui.haptics.Haptics
+import org.ntust.app.tigerduck.ui.screen.weblogin.rememberWebLoginRequests
 import org.ntust.app.tigerduck.ui.theme.ContentAlpha
+import org.ntust.app.tigerduck.weblogin.WebLoginSample
 
 /** Debug builds only, and in English, as iOS's: tools for trying the app out. Search leaves it out. */
 @Composable
@@ -55,11 +57,32 @@ internal fun DeveloperSection(viewModel: SettingsViewModel, open: (SettingsLink)
                 // they can be re-fired after a single dismissal.
                 SettingsLinkRow("Triggers") { open(SettingsLink.DEBUG_TRIGGERS) }
                 HorizontalDivider()
+                WebLoginPreviewRows()
+                HorizontalDivider()
                 DeveloperSwitches(viewModel)
                 HorizontalDivider()
                 FullResetRow(viewModel)
             }
         }
+    }
+}
+
+/**
+ * The TigerDuck Web sign-in page over made-up answers, which send nothing: a real sign-in needs a
+ * TigerSync account. Each opens it as a link would, a moment's wait for each call included.
+ */
+@Composable
+private fun WebLoginPreviewRows() {
+    val requests = rememberWebLoginRequests()
+    val samples = listOf(
+        "Web sign-in: from Taiwan" to WebLoginSample.TAIWAN,
+        "Web sign-in: from abroad" to WebLoginSample.ABROAD,
+        "Web sign-in: no location" to WebLoginSample.NO_PLACE,
+        "Web sign-in: expiring in 15 s" to WebLoginSample.EXPIRING,
+    )
+    samples.forEachIndexed { index, (label, sample) ->
+        if (index > 0) HorizontalDivider()
+        SettingsLinkRow(label) { requests.preview(sample) }
     }
 }
 

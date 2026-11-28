@@ -6,6 +6,7 @@ import org.ntust.app.tigerduck.auth.session.AccountSession
 import org.ntust.app.tigerduck.auth.session.StartsAccountWork
 import org.ntust.app.tigerduck.data.sharing.ClassTableShareCode
 import org.ntust.app.tigerduck.shared.account.SignInBound
+import org.ntust.app.tigerduck.weblogin.WebLoginLink
 import javax.inject.Inject
 import javax.inject.Singleton
 
@@ -57,19 +58,39 @@ internal object ShareCodeLink {
             else -> null
         }
     }
+
+    /**
+     * The TigerDuck Web sign-in [link] is, read as [WebLoginLink.read] reads a scanned one, or null
+     * for any other link. Its code is the fragment, which [codeText] drops, so it is read here
+     * first; `tigerduck://share/WEBLOGIN#<code>` reads as the share host's.
+     */
+    fun webLogin(link: Uri?): WebLoginLink? {
+        link ?: return null
+        val text = when {
+            link.scheme == AppLink.SCHEME && link.host == HOST ->
+                WEB_ROOT + link.encodedPath.orEmpty().removePrefix("/") + link.encodedFragment?.let { "#$it" }.orEmpty()
+            link.scheme.equals(SHARE_HOST.scheme, ignoreCase = true) -> link.toString()
+            else -> return null
+        }
+        return WebLoginLink.read(text)
+    }
 }
 
 /**
- * The share code text [intent]'s link carries, for the import to read, or null. The link is taken
- * off [intent] either way, so it opens once per delivery; and none opens for an Activity rebuilt
- * from saved state ([restored]) or relaunched from Recents, which hand back the intent it was
- * first started with. A link of any other kind is left on [intent].
+ * The share code text [intent]'s link carries, for the import to read, or null. A TigerDuck Web
+ * sign-in link goes to [openWebLogin] instead, its code with it, and never to the import. The link
+ * is taken off [intent] either way, so it opens once per delivery and its code is not kept there;
+ * and none opens for an Activity rebuilt from saved state ([restored]) or relaunched from Recents,
+ * which hand back the intent it was first started with. A link of any other kind is left on [intent].
  */
-internal fun takeSharedClassTableCode(intent: Intent, restored: Boolean): String? {
-    val text = ShareCodeLink.codeText(intent.data) ?: return null
+internal fun takeSharedClassTableCode(intent: Intent, restored: Boolean, openWebLogin: (WebLoginLink) -> Unit = {}): String? {
+    val webLogin = ShareCodeLink.webLogin(intent.data)
+    val text = if (webLogin == null) ShareCodeLink.codeText(intent.data) ?: return null else null
     intent.data = null
     val fromHistory = intent.flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY != 0
-    return text.takeIf { !restored && !fromHistory }
+    if (restored || fromHistory) return null
+    webLogin?.let(openWebLogin)
+    return text
 }
 
 /**

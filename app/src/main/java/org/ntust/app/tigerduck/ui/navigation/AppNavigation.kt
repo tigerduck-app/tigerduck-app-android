@@ -254,6 +254,7 @@ fun MainNavigation(
     val classTableViewModel: ClassTableViewModel = hiltViewModel()
     val calendarViewModel: CalendarViewModel = hiltViewModel()
     val classTableImportViewModel: ClassTableImportViewModel = hiltViewModel()
+    val webLogin: org.ntust.app.tigerduck.ui.screen.weblogin.WebLoginViewModel = hiltViewModel()
     // The pages that need an account read it here, and so does the scanner's QR button.
     val signedIn by classTableViewModel.isLoggedIn.collectAsStateWithLifecycle()
     ShowOwnClassTableFromWidget(widgetStartRoute) { classTableViewModel.showTable(null) }
@@ -745,12 +746,7 @@ fun MainNavigation(
             }
             page(Screen.AccentColor.route) { AccentColorScreen(onBack = { navController.popBackStack() }) }
             page(Screen.ClassTableList.route) { ClassTableListScreen(switcherUserName, onBack = { navController.popBackStack() }) }
-            page(Screen.TabEditor.route) {
-                TabEditorScreen(
-                    appState = appState,
-                    onBack = { navController.popBackStack() }
-                )
-            }
+            page(Screen.TabEditor.route) { TabEditorScreen(appState = appState, onBack = { navController.popBackStack() }) }
             page(Screen.LiveActivitySettings.route) {
                 LiveActivitySettingsScreen(
                     onBack = { navController.popBackStack() },
@@ -777,6 +773,7 @@ fun MainNavigation(
                 CloudSyncSettingsScreen(
                     onBack = { navController.popBackStack() },
                     onNavigateToSyncContent = { navController.navigate(Screen.SyncContent.route) },
+                    onSignInToWeb = webLogin::scan,
                 )
             }
             page(Screen.SyncContent.route) {
@@ -823,6 +820,8 @@ fun MainNavigation(
         shareSource = Triple(shownCourses, semesters, coursesVersion),
     )
     val importSession by classTableImportViewModel.session.collectAsStateWithLifecycle()
+    // Over every page too: a link, the import's scanner or Settings opens it.
+    org.ntust.app.tigerduck.ui.screen.weblogin.WebLoginHost(webLogin) { navController.navigate(Screen.CloudSync.route) { launchSingleTop = true } }
     ScannerShareSheet(
         share = shareFromScanner,
         importOpen = importSession != null,
