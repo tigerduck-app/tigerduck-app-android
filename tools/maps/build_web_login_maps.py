@@ -13,8 +13,10 @@ Natural Earth is public domain (https://www.naturalearthdata.com/about/terms-of-
 Writes, under app/src/main/assets/maps/:
   world.tdmap   every country's outline, from the 1:110m countries.
   taiwan.tdmap  Taiwan's counties and cities, from the 1:10m states and
-                provinces, over its neighbors' coasts from the 1:50m
-                countries, cut to the region around Taiwan.
+                provinces; Taiwan's islands those leave out, Matsu's among
+                them, from the 1:10m minor islands by country; over its
+                neighbors' coasts from the 1:50m countries, cut to the
+                region around Taiwan.
 
 The format (read by WebLoginMapData.kt), all integers unsigned LEB128
 varints unless named otherwise:
@@ -22,7 +24,8 @@ varints unless named otherwise:
   scale                     units per degree
   ring count
   per ring:
-    kind                    1 byte: 0 land, 1 a Taiwan county or city, 2 a neighbor
+    kind                    1 byte: 0 land, 1 a Taiwan county or city, 2 a neighbor,
+                            3 an island of Taiwan's that no county ring holds
     point count             at least 3; a ring closes on its first point
     points                  zigzag varints: longitude then latitude times scale,
                             the first from 0, each after from the one before
@@ -45,12 +48,14 @@ SOURCES = {
         "3e458fc036ad0a66411f2c1e6cac49c5d7bfb81cb1123bc513b22511a2b7fdeb",
     "ne_10m_admin_1_states_provinces.geojson":
         "22d0e3ad85eb3e27f17cabf8ba2d50e554fbc27a87796ff891d958185da62fb5",
+    "ne_10m_admin_0_scale_rank_minor_islands.geojson":
+        "33894061cb11124bcb14b998a7b92b5b60cf4fbf4cdf215829880589d0984c1b",
 }
 
 REPO = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 OUT_DIR = os.path.join(REPO, "app", "src", "main", "assets", "maps")
 
-LAND, COUNTY, NEIGHBOR = 0, 1, 2
+LAND, COUNTY, NEIGHBOR, ISLAND = 0, 1, 2, 3
 
 # The world view: every country, about 5 km to a unit, which no phone-wide
 # world map can show; the 110m data has no detail finer than that anyway.
@@ -222,7 +227,7 @@ def world(countries):
     return rings
 
 
-def taiwan(countries, provinces):
+def taiwan(countries, provinces, islands):
     rings = []
     for feature in countries["features"]:
         if feature["properties"].get("ADM0_A3") == "TWN":
@@ -233,13 +238,37 @@ def taiwan(countries, provinces):
             if points:
                 rings.append((NEIGHBOR, points))
     counties = [f for f in provinces["features"] if f["properties"].get("adm0_a3") == "TWN"]
+    boxes = []
     # Sorted by name, so the file is the same from one run to the next.
     for feature in sorted(counties, key=lambda f: f["properties"].get("name_en") or ""):
         for ring in outer_rings(feature["geometry"]):
+            boxes.append(box(ring))
             points = quantized(simplify_ring(ring, COUNTY_TOLERANCE), TAIWAN_SCALE)
             if points:
                 rings.append((COUNTY, points))
+    # The counties leave out Lienchiang (Matsu) and a few islets; the minor islands name them
+    # Taiwan's. One whose box meets a county's is that county's, already drawn.
+    found = []
+    for feature in islands["features"]:
+        if feature["properties"].get("sr_adm0_a3") != "TWN":
+            continue
+        for ring in outer_rings(feature["geometry"]):
+            if not any(overlaps(box(ring), b) for b in boxes):
+                points = quantized(simplify_ring(ring, COUNTY_TOLERANCE), TAIWAN_SCALE)
+                if points:
+                    found.append(points)
+    rings.extend((ISLAND, points) for points in sorted(found))
     return rings
+
+
+def box(ring):
+    xs = [p[0] for p in ring]
+    ys = [p[1] for p in ring]
+    return min(xs), min(ys), max(xs), max(ys)
+
+
+def overlaps(a, b):
+    return not (a[2] < b[0] or a[0] > b[2] or a[3] < b[1] or a[1] > b[3])
 
 
 def main():
@@ -252,8 +281,9 @@ def main():
     countries_110m = load(args.source_dir, "ne_110m_admin_0_countries.geojson")
     countries_50m = load(args.source_dir, "ne_50m_admin_0_countries.geojson")
     provinces = load(args.source_dir, "ne_10m_admin_1_states_provinces.geojson")
+    islands = load(args.source_dir, "ne_10m_admin_0_scale_rank_minor_islands.geojson")
     write("world.tdmap", WORLD_SCALE, world(countries_110m))
-    write("taiwan.tdmap", TAIWAN_SCALE, taiwan(countries_50m, provinces))
+    write("taiwan.tdmap", TAIWAN_SCALE, taiwan(countries_50m, provinces, islands))
 
 
 if __name__ == "__main__":

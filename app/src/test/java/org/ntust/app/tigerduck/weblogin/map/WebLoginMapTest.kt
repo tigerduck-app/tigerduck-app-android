@@ -76,12 +76,27 @@ class WebLoginMapTest {
         val counties = taiwan.filter { it.kind == MapRing.Kind.COUNTY }
         assertTrue(counties.size >= 21)
         assertTrue(taiwan.any { it.kind == MapRing.Kind.NEIGHBOR })
-        // Every county lies where Taiwan's map is drawn for.
-        for (ring in counties) {
+        // Every county and island of Taiwan's lies where Taiwan's map is drawn for.
+        for (ring in taiwan.filter { it.kind != MapRing.Kind.NEIGHBOR }) {
             for (i in 0 until ring.size) {
                 val point = MapPoint(ring.points[2 * i + 1].toDouble(), ring.points[2 * i].toDouble())
                 assertEquals("$point", MapArea.TAIWAN, WebLoginMapArea.areaOf(point))
             }
+        }
+    }
+
+    @Test
+    fun `Taiwan's own land is drawn under its outlying islands, Kinmen, Matsu and Penghu`() {
+        val taiwan = WebLoginMapData.read(asset(WebLoginMapData.TAIWAN_ASSET).inputStream())
+        val own = taiwan.filter { it.kind != MapRing.Kind.NEIGHBOR }
+        // Nangan (Matsu), Kinmen, and Magong (Penghu): some of Taiwan's own outline within 0.1 degrees.
+        for (place in listOf(MapPoint(26.16, 119.95), kinmen, MapPoint(23.57, 119.58))) {
+            val near = own.any { ring ->
+                (0 until ring.size).any { i ->
+                    Math.abs(ring.points[2 * i + 1] - place.latitude) < 0.1 && Math.abs(ring.points[2 * i] - place.longitude) < 0.1
+                }
+            }
+            assertTrue("$place", near)
         }
     }
 

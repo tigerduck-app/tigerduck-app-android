@@ -14,6 +14,9 @@ class MapRing(val kind: Kind, val points: FloatArray) {
 
         /** A neighbor's coast, around Taiwan. */
         NEIGHBOR,
+
+        /** An island of Taiwan's that no county ring holds, Matsu's among them, drawn as Taiwan's land. */
+        ISLAND,
     }
 
     val size: Int get() = points.size / 2

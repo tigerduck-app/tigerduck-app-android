@@ -89,7 +89,7 @@ internal fun WebLoginMap(point: MapPoint, label: String?, description: String, m
                 onDrawBehind {
                     drawRect(colors.sea)
                     paths?.forEach { (kind, path) ->
-                        val county = kind == MapRing.Kind.COUNTY
+                        val county = kind == MapRing.Kind.COUNTY || kind == MapRing.Kind.ISLAND
                         drawPath(path, if (county) colors.taiwan else colors.land)
                         drawPath(path, if (county) colors.countyBorder else colors.border, style = Stroke(width = BORDER.toPx()))
                     }
