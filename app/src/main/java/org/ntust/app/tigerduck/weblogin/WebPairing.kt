@@ -85,6 +85,12 @@ data class WebPairing(
 class WebPairingFormatException : Exception("not a web pairing")
 
 /**
+ * The session could not be refreshed just now: offline, or in the pause after a refresh that
+ * failed. An [java.io.IOException], so the page says there is no connection and offers Try again.
+ */
+class WebPairingUnreachableException : java.io.IOException("the session could not be refreshed now")
+
+/**
  * The app's three pairing routes, A1 to A3, each under the sign-in the page was opened for. Each
  * throws as the backend clients do: `NotSignedInException` with no session of [SignIn]'s, a
  * `BackendException` for a refusal, an `IOException` for no connection.

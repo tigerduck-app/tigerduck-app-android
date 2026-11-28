@@ -1,12 +1,18 @@
 package org.ntust.app.tigerduck.weblogin
 
 import android.content.Context
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.test.runTest
+import kotlinx.coroutines.withTimeout
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
 import okhttp3.Protocol
 import okhttp3.Request
 import okhttp3.Response
+import okhttp3.ResponseBody
 import okhttp3.ResponseBody.Companion.toResponseBody
 import okio.Buffer
 import org.json.JSONObject
@@ -26,8 +32,12 @@ import org.ntust.app.tigerduck.network.resolveAnnouncementEndpoint
 import org.ntust.app.tigerduck.shared.account.SignInSeries
 import org.ntust.app.tigerduck.util.JvmContext
 import org.ntust.app.tigerduck.util.testSignIn
+import java.io.IOException
+import java.net.UnknownHostException
 import java.util.concurrent.ConcurrentLinkedQueue
 import java.util.concurrent.CopyOnWriteArrayList
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
 
 /**
  * A1 to A3 on the wire: a POST of `{"code"}` with the session, the code in the body and never in
@@ -40,21 +50,53 @@ class WebPairingClientTest {
     private val sent = CopyOnWriteArrayList<Request>()
     private val bodies = CopyOnWriteArrayList<String>()
     private val answers = ConcurrentLinkedQueue<Answer>()
+    /** No route to the backend: every request fails before it is sent, as with the radio off. */
+    @Volatile
+    private var offline = false
+
+    /** Holds A1's answer until it is let go, as a slow backend would, and sends [heldBody] then. */
+    @Volatile
+    private var held: CountDownLatch? = null
+    private val heldBody = TrackedBody(
+        """{"confirmation_number": "0420", "client": {}, "expires_in": 120}""",
+    )
+
     private val backend = OkHttpClient.Builder()
         .addInterceptor { chain ->
             val request = chain.request()
+            if (offline) throw UnknownHostException("offline")
             sent += request
             bodies += Buffer().also { request.body?.writeTo(it) }.readUtf8()
-            val answer = answers.poll() ?: Answer(500)
-            Response.Builder()
-                .request(request)
-                .protocol(Protocol.HTTP_1_1)
-                .code(answer.code)
-                .message("")
-                .body(answer.body.toResponseBody("application/json".toMediaType()))
-                .build()
+            val response = Response.Builder().request(request).protocol(Protocol.HTTP_1_1).message("")
+            val gate = held?.takeIf { request.url.encodedPath.endsWith("/inspect") }
+            if (gate != null) {
+                gate.await()
+                response.code(200).body(heldBody).build()
+            } else {
+                val answer = answers.poll() ?: Answer(500)
+                response.code(answer.code).body(answer.body.toResponseBody("application/json".toMediaType())).build()
+            }
         }
         .build()
+
+    /** A body that says when it is closed, which is when its connection goes back to the pool. */
+    private class TrackedBody(private val text: String) : ResponseBody() {
+        val closed = CountDownLatch(1)
+        private val source by lazy { Buffer().writeUtf8(text) }
+
+        override fun contentType() = "application/json".toMediaType()
+
+        override fun contentLength() = -1L
+
+        override fun source() = source
+
+        override fun close() {
+            closed.countDown()
+            super.close()
+        }
+    }
+
+    private lateinit var tokens: V3TokenStore
 
     private lateinit var manager: AuthTokenManager
 
@@ -63,7 +105,7 @@ class WebPairingClientTest {
         val prefs = AppPreferences(context).apply { announcementApiBaseUrlOverride = "http://127.0.0.1:9/v3" }
         // Never the real backend, even past the fake one.
         assertTrue(resolveAnnouncementEndpoint(prefs).overrideApplied)
-        val tokens = V3TokenStore(context.getSharedPreferences("v3-tokens-web-pairing-test", Context.MODE_PRIVATE))
+        tokens = V3TokenStore(context.getSharedPreferences("v3-tokens-web-pairing-test", Context.MODE_PRIVATE))
         tokens.save("access", "refresh", Long.MAX_VALUE)
         manager = AuthTokenManager(tokens, backend, prefs, "device-1").apply {
             // Stands in for AuthService's, which sends the stored account through login().
@@ -130,6 +172,39 @@ class WebPairingClientTest {
             sent.map { it.url.encodedPath },
         )
         assertEquals("Bearer access-2", sent.last().header("Authorization"))
+    }
+
+    @Test
+    fun `offline with an access token past its time, the session cannot be had now, which is no sign-out`() = runTest {
+        // A stored session whose access token has run out: the header takes a refresh first.
+        tokens.save("access", "refresh", 0L)
+        offline = true
+
+        @OptIn(StartsAccountWork::class)
+        val signIn = manager.session.current
+        // Both now and during the pause that follows the failed refresh.
+        repeat(2) {
+            try {
+                client.inspect(code, signIn)
+                fail("expected no connection")
+            } catch (e: NotSignedInException) {
+                fail("signed in, only offline: $e")
+            } catch (_: IOException) {
+            }
+        }
+        assertTrue(sent.isEmpty())
+    }
+
+    @Test
+    fun `a call called off while it is out closes its answer, so its connection goes back`() = runBlocking {
+        held = CountDownLatch(1)
+        val call = launch(Dispatchers.IO) { client.inspect(code, testSignIn()) }
+        withTimeout(5_000) { while (sent.none { it.url.encodedPath.endsWith("/inspect") }) delay(10) }
+
+        call.cancel()
+        held!!.countDown()
+
+        assertTrue(heldBody.closed.await(5, TimeUnit.SECONDS))
     }
 
     @Test

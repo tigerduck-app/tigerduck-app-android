@@ -10,8 +10,10 @@ import okhttp3.Call
 import okhttp3.OkHttpClient
 import okhttp3.Response
 import org.ntust.app.tigerduck.auth.AuthTokenManager
+import org.ntust.app.tigerduck.auth.NotSignedInException
 import org.ntust.app.tigerduck.auth.guardedBy
 import org.ntust.app.tigerduck.auth.retryingAfterRelogin
+import org.ntust.app.tigerduck.browser.await
 import org.ntust.app.tigerduck.data.preferences.AppPreferences
 import org.ntust.app.tigerduck.network.BackendServices
 import org.ntust.app.tigerduck.network.backend.BackendError
@@ -62,34 +64,50 @@ class WebPairingClient @Inject constructor(
     private val api = BackendServices(WebPairingApi::class.java, client)
 
     override suspend fun inspect(code: WebLoginCode, signIn: SignIn): WebPairing =
-        send(signIn) { auth -> inspect(auth, body(code)) }.use { WebPairing.parse(it.body.string()) }
+        send(signIn, { auth -> inspect(auth, body(code)) }) { WebPairing.parse(it.body.string()) }
 
     override suspend fun approve(code: WebLoginCode, signIn: SignIn): WebPairing =
-        send(signIn) { auth -> approve(auth, body(code)) }.use { WebPairing.parse(it.body.string()) }
+        send(signIn, { auth -> approve(auth, body(code)) }) { WebPairing.parse(it.body.string()) }
 
     override suspend fun deny(code: WebLoginCode, signIn: SignIn) {
-        send(signIn) { auth -> deny(auth, body(code)) }.close()
+        send(signIn, { auth -> deny(auth, body(code)) }) { }
     }
 
     private fun body(code: WebLoginCode) = mapOf("code" to code.value)
 
     /**
-     * [call]'s answer when it is a 2xx; a refusal throws its [BackendError], read once. A refused
-     * session signs in again and sends the same request once more, as the other backend calls do:
-     * the refusal came before the backend read the code, so nothing was decided.
+     * [read] of [call]'s answer when it is a 2xx; a refusal throws its [BackendError], read once. A
+     * refused session signs in again and sends the same request once more, as the other backend
+     * calls do: the refusal came before the backend read the code, so nothing was decided.
+     *
+     * The answer is read and closed here, whatever happens to the caller: a page closed while the
+     * call is out cancels it ([await]), and an answer that lands anyway is closed, so its connection
+     * goes back to the pool.
      */
-    private suspend fun send(signIn: SignIn, call: WebPairingApi.(String) -> Call): Response =
+    private suspend fun <T> send(signIn: SignIn, call: WebPairingApi.(String) -> Call, read: (Response) -> T): T =
         retryingAfterRelogin(signIn, authTokenManager::signInAgain) { under ->
             withContext(Dispatchers.IO) {
-                val auth = authTokenManager.requireAuthHeader(under)
-                val response = api.at(baseUrl).call(auth).execute()
-                if (!response.isSuccessful) {
-                    val error = response.use { BackendError.of(it) }
-                    throw BackendException(error, "web pairing refused: HTTP ${error.status} ${error.code}")
+                api.at(baseUrl).call(header(under)).await().use { response ->
+                    if (!response.isSuccessful) {
+                        val error = BackendError.of(response)
+                        throw BackendException(error, "web pairing refused: HTTP ${error.status} ${error.code}")
+                    }
+                    read(response)
                 }
-                response
             }
         }
+
+    /**
+     * The session's header. Signed in, with a session at this backend and no sign-in that failed,
+     * a header that cannot be had is a refresh that could not reach the backend just now, or the
+     * pause after one: no connection, which Try again gets past, and no sign-out.
+     */
+    private suspend fun header(signIn: SignIn): String = try {
+        authTokenManager.requireAuthHeader(signIn)
+    } catch (e: NotSignedInException) {
+        val signedOut = !signIn.isCurrent || !authTokenManager.hasSessionAt(baseUrl) || authTokenManager.lastSignInFailed.value
+        throw if (signedOut) e else WebPairingUnreachableException()
+    }
 }
 
 /** The page's three routes are [WebPairingClient]'s; a test hands the page its own. */
