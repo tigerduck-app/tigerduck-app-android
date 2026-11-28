@@ -60,7 +60,8 @@ import java.util.Date
 @Composable
 internal fun WebLoginDecisionPage(model: WebLoginModel, state: WebLoginState, onClose: () -> Unit, onOpenTigerSync: () -> Unit) {
     PageScaffold(
-        title = WebLoginCopy.SCANNER_TITLE,
+        // The question is the page's own heading while it is asked.
+        title = if (state.step is WebLoginStep.Asking) "" else WebLoginCopy.SCANNER_TITLE,
         actions = {
             IconButton(onClick = onClose) { Icon(Icons.Filled.Close, contentDescription = WebLoginCopy.CLOSE) }
         },

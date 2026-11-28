@@ -22,6 +22,7 @@ import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -59,8 +60,11 @@ internal fun WebLoginMap(point: MapPoint, label: String?, description: String, m
     val colors = MapColors(
         sea = MaterialTheme.colorScheme.primary.copy(alpha = 0.08f).compositeOver(MaterialTheme.colorScheme.surface),
         land = MaterialTheme.colorScheme.surfaceVariant,
-        taiwan = MaterialTheme.colorScheme.secondaryContainer,
+        // A shade stronger than its neighbors in either theme.
+        taiwan = lerp(MaterialTheme.colorScheme.surfaceVariant, MaterialTheme.colorScheme.onSurface, 0.15f),
         border = MaterialTheme.colorScheme.outline.copy(alpha = 0.7f),
+        // Thin lines of the page's own color between Taiwan's counties, as a printed map draws them.
+        countyBorder = MaterialTheme.colorScheme.surface,
         dot = MaterialTheme.colorScheme.primary,
         dotRing = MaterialTheme.colorScheme.surface,
         labelBackground = MaterialTheme.colorScheme.surface.copy(alpha = 0.9f),
@@ -85,8 +89,9 @@ internal fun WebLoginMap(point: MapPoint, label: String?, description: String, m
                 onDrawBehind {
                     drawRect(colors.sea)
                     paths?.forEach { (kind, path) ->
-                        drawPath(path, if (kind == MapRing.Kind.COUNTY) colors.taiwan else colors.land)
-                        drawPath(path, colors.border, style = Stroke(width = BORDER.toPx()))
+                        val county = kind == MapRing.Kind.COUNTY
+                        drawPath(path, if (county) colors.taiwan else colors.land)
+                        drawPath(path, if (county) colors.countyBorder else colors.border, style = Stroke(width = BORDER.toPx()))
                     }
                     drawDot(dot, colors)
                     text?.let { drawLabel(it, dot, colors.labelBackground) }
@@ -100,6 +105,7 @@ private class MapColors(
     val land: Color,
     val taiwan: Color,
     val border: Color,
+    val countyBorder: Color,
     val dot: Color,
     val dotRing: Color,
     val labelBackground: Color,
