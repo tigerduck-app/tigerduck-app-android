@@ -27,6 +27,7 @@ internal object WebLoginCopy {
     const val APPROVE = "Approve"
     const val DENY = "Deny"
     const val LOADING = "Checking the sign-in…"
+    const val NEWER_REQUEST_WAITING = "Another sign-in request came in. It opens when you close this one."
 
     const val APPROVED = "Signed in. Go back to your browser."
     const val DENIED = "Sign-in denied."

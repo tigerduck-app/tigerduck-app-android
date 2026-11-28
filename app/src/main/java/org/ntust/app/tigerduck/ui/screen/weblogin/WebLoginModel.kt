@@ -81,6 +81,8 @@ data class WebLoginState(
     /** Opened by Settings' scanner, which a dead end can go back to. */
     val fromScanner: Boolean,
     val notice: ScannerNotice? = null,
+    /** Another sign-in request came while this one was shown; it opens once this page is closed. */
+    val newerWaiting: Boolean = false,
 )
 
 /**
@@ -172,6 +174,19 @@ class WebLoginModel(
     fun approve() = decide(WebLoginDecision.APPROVE)
 
     fun deny() = decide(WebLoginDecision.DENY)
+
+    /**
+     * Whether a pairing is on its way to the page or on it: A1 is out, or the number is shown. A
+     * newer request must not take the page's place then, or a tap meant for this number would go
+     * to another's.
+     */
+    val holdsPairing: Boolean
+        get() = _state.value.step.let { it == WebLoginStep.Loading || it is WebLoginStep.Asking }
+
+    /** Another request came, and waits for this page to close. */
+    fun newerRequestWaiting() {
+        _state.update { it.copy(newerWaiting = true) }
+    }
 
     /** A1 again, after it got no answer. */
     fun retry() {

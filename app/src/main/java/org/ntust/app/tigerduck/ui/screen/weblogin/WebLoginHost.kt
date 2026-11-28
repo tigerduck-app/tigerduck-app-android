@@ -16,6 +16,7 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.remember
@@ -27,7 +28,10 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.repeatOnLifecycle
 import dagger.hilt.android.EntryPointAccessors
 import org.ntust.app.tigerduck.ui.component.PageDefaults
 import org.ntust.app.tigerduck.ui.component.PageScaffold
@@ -50,8 +54,14 @@ internal typealias WebLoginCamera = @Composable (onScanned: (String) -> ScanAnsw
  */
 @Composable
 fun WebLoginHost(viewModel: WebLoginViewModel, onOpenTigerSync: () -> Unit) {
+    // Requests open only while this activity is on screen; another, stopped behind another app's,
+    // leaves them to the one that is.
+    val lifecycle = LocalLifecycleOwner.current.lifecycle
+    LaunchedEffect(viewModel, lifecycle) {
+        lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) { viewModel.takeRequests() }
+    }
     val model = viewModel.session.collectAsStateWithLifecycle().value ?: return
-    // Keyed by the sign-in: a link's takes the place of the one on screen, and starts afresh.
+    // Keyed by the sign-in: the page of a request that takes the place of another starts afresh.
     key(model) {
         WebLoginPage(
             model = model,

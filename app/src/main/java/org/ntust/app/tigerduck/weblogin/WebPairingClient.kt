@@ -1,5 +1,9 @@
 package org.ntust.app.tigerduck.weblogin
 
+import dagger.Binds
+import dagger.Module
+import dagger.hilt.InstallIn
+import dagger.hilt.components.SingletonComponent
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import okhttp3.Call
@@ -86,4 +90,12 @@ class WebPairingClient @Inject constructor(
                 response
             }
         }
+}
+
+/** The page's three routes are [WebPairingClient]'s; a test hands the page its own. */
+@Module
+@InstallIn(SingletonComponent::class)
+abstract class WebPairingsModule {
+    @Binds
+    abstract fun webPairings(client: WebPairingClient): WebPairings
 }

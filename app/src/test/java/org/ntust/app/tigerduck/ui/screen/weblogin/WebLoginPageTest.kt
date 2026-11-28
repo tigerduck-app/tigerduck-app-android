@@ -82,6 +82,17 @@ class WebLoginPageTest {
     }
 
     @Test
+    fun `a request that came meanwhile is said to wait, over the pairing still shown`() {
+        val model = model()
+        composeRule.setContent { WebLoginPage(model, onClose = {}, onOpenTigerSync = {}) }
+        composeRule.onNodeWithText(WebLoginCopy.NEWER_REQUEST_WAITING).assertDoesNotExist()
+
+        composeRule.runOnIdle { model.newerRequestWaiting() }
+        composeRule.onNodeWithText(WebLoginCopy.NEWER_REQUEST_WAITING).assertExists()
+        composeRule.onNodeWithText("0420").assertExists()
+    }
+
+    @Test
     fun `no map without a point`() {
         pairings.answer = pairing.copy(client = taipei.copy(latitude = null, longitude = null))
         composeRule.setContent { WebLoginPage(model(), onClose = {}, onOpenTigerSync = {}) }

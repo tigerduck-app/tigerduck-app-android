@@ -68,28 +68,55 @@ internal fun WebLoginDecisionPage(model: WebLoginModel, state: WebLoginState, on
         // A full-screen dialog, so no host has padded the page.
         barWindowInsets = PageDefaults.systemBarWindowInsets,
     ) { padding ->
-        Box(Modifier.fillMaxSize().padding(padding)) {
-            when (val step = state.step) {
-                WebLoginStep.Scanning -> Unit
-                WebLoginStep.Loading -> Loading()
-                is WebLoginStep.Asking -> Asking(step, onApprove = model::approve, onDeny = model::deny)
-                WebLoginStep.Approved -> Outcome(Icons.Filled.CheckCircle, WebLoginCopy.APPROVED, WebLoginCopy.DONE to onClose)
-                WebLoginStep.Denied -> Outcome(Icons.Filled.Block, WebLoginCopy.DENIED, WebLoginCopy.DONE to onClose)
-                is WebLoginStep.Ended -> Outcome(
-                    Icons.Filled.Info, endMessage(step.end), WebLoginCopy.DONE to onClose,
-                    (WebLoginCopy.SCAN_AGAIN to model::scanAgain).takeIf { state.fromScanner },
-                )
-                is WebLoginStep.Failed -> Outcome(
-                    Icons.Filled.WarningAmber, failureMessage(step.failure), WebLoginCopy.TRY_AGAIN to model::retry,
-                    WebLoginCopy.CLOSE to onClose,
-                )
-                WebLoginStep.NotSignedIn -> Outcome(
-                    Icons.Filled.Info, WebLoginCopy.NOT_SIGNED_IN, WebLoginCopy.TIGERSYNC_SETTINGS to onOpenTigerSync,
-                    WebLoginCopy.CLOSE to onClose,
-                )
-                WebLoginStep.Demo -> Outcome(Icons.Filled.Info, WebLoginCopy.DEMO, WebLoginCopy.DONE to onClose)
-            }
+        Column(Modifier.fillMaxSize().padding(padding)) {
+            if (state.newerWaiting) NewerRequestWaiting()
+            Box(Modifier.weight(1f)) { Step(model, state, onClose, onOpenTigerSync) }
         }
+    }
+}
+
+/** Another request came while this page was shown: it waits, and the student is told so. */
+@Composable
+private fun NewerRequestWaiting() {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 16.dp, vertical = 8.dp)
+            .background(MaterialTheme.colorScheme.secondaryContainer, RoundedCornerShape(12.dp))
+            .padding(12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        Icon(Icons.Filled.Info, contentDescription = null, tint = MaterialTheme.colorScheme.onSecondaryContainer)
+        Text(
+            WebLoginCopy.NEWER_REQUEST_WAITING,
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSecondaryContainer,
+        )
+    }
+}
+
+@Composable
+private fun Step(model: WebLoginModel, state: WebLoginState, onClose: () -> Unit, onOpenTigerSync: () -> Unit) {
+    when (val step = state.step) {
+        WebLoginStep.Scanning -> Unit
+        WebLoginStep.Loading -> Loading()
+        is WebLoginStep.Asking -> Asking(step, onApprove = model::approve, onDeny = model::deny)
+        WebLoginStep.Approved -> Outcome(Icons.Filled.CheckCircle, WebLoginCopy.APPROVED, WebLoginCopy.DONE to onClose)
+        WebLoginStep.Denied -> Outcome(Icons.Filled.Block, WebLoginCopy.DENIED, WebLoginCopy.DONE to onClose)
+        is WebLoginStep.Ended -> Outcome(
+            Icons.Filled.Info, endMessage(step.end), WebLoginCopy.DONE to onClose,
+            (WebLoginCopy.SCAN_AGAIN to model::scanAgain).takeIf { state.fromScanner },
+        )
+        is WebLoginStep.Failed -> Outcome(
+            Icons.Filled.WarningAmber, failureMessage(step.failure), WebLoginCopy.TRY_AGAIN to model::retry,
+            WebLoginCopy.CLOSE to onClose,
+        )
+        WebLoginStep.NotSignedIn -> Outcome(
+            Icons.Filled.Info, WebLoginCopy.NOT_SIGNED_IN, WebLoginCopy.TIGERSYNC_SETTINGS to onOpenTigerSync,
+            WebLoginCopy.CLOSE to onClose,
+        )
+        WebLoginStep.Demo -> Outcome(Icons.Filled.Info, WebLoginCopy.DEMO, WebLoginCopy.DONE to onClose)
     }
 }
 

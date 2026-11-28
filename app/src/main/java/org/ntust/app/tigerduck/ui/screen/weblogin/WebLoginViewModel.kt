@@ -11,7 +11,6 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.job
-import kotlinx.coroutines.launch
 import org.ntust.app.tigerduck.BuildConfig
 import org.ntust.app.tigerduck.auth.AuthService
 import org.ntust.app.tigerduck.auth.session.AccountSessions
@@ -21,17 +20,18 @@ import org.ntust.app.tigerduck.shared.account.SignInSeries
 import org.ntust.app.tigerduck.weblogin.WebLoginLink
 import org.ntust.app.tigerduck.weblogin.WebLoginRequest
 import org.ntust.app.tigerduck.weblogin.WebLoginRequests
-import org.ntust.app.tigerduck.weblogin.WebPairingClient
+import org.ntust.app.tigerduck.weblogin.WebPairings
 import javax.inject.Inject
 
 /**
  * The app's one TigerDuck Web sign-in page, held at the activity, above the pages, as the class
  * table import is: a link, the class table's scanner and Settings can each open it from anywhere.
- * It takes each request [WebLoginRequests] holds, in place of the page open before.
+ * It takes each request [WebLoginRequests] holds while its activity is on screen ([takeRequests]),
+ * in place of the page open before unless a pairing is on that one.
  */
 @HiltViewModel
 class WebLoginViewModel @Inject constructor(
-    private val client: WebPairingClient,
+    private val client: WebPairings,
     private val requests: WebLoginRequests,
     private val sessions: AccountSessions,
     private val authService: AuthService,
@@ -44,17 +44,38 @@ class WebLoginViewModel @Inject constructor(
     // Each page's calls and countdown, ended with it.
     private var pageScope: CoroutineScope? = null
 
-    init {
-        viewModelScope.launch {
-            requests.pending.collect { if (it != null) requests.take()?.let(::open) }
-        }
+    // A request that came while a pairing was on screen, which opens once that page is closed.
+    private var waiting: WebLoginRequest? = null
+
+    /**
+     * Takes each request [WebLoginRequests] holds, for as long as the caller runs it. The host runs
+     * it only while its activity is on screen: one stopped behind another app's, as the app's own
+     * is when a link starts a second one in that app's task, would open the page where no one sees
+     * it, and the request would be gone.
+     */
+    suspend fun takeRequests() {
+        requests.pending.collect { if (it != null) requests.take()?.let(::open) }
     }
 
     /** Settings' row: the scanner. */
     fun scan() = requests.scan()
 
+    /**
+     * Shows [request], unless a pairing is on screen: then it waits, the page says so, and it opens
+     * once the student closes that page. A decision always goes to the number it was made on.
+     */
     private fun open(request: WebLoginRequest) {
-        end()
+        val shown = _session.value
+        if (shown != null && shown.holdsPairing) {
+            waiting = request
+            shown.newerRequestWaiting()
+            return
+        }
+        show(request)
+    }
+
+    private fun show(request: WebLoginRequest) {
+        dismiss()
         val scope = CoroutineScope(viewModelScope.coroutineContext + SupervisorJob(viewModelScope.coroutineContext.job))
         pageScope = scope
         _session.value = when (request) {
@@ -85,7 +106,16 @@ class WebLoginViewModel @Inject constructor(
         WebLoginLink.read(WebLoginPreview.LINK), SystemClock::elapsedRealtime,
     )
 
+    /** The student closed the page: a request that waited for it opens now. */
     fun end() {
+        dismiss()
+        waiting?.let {
+            waiting = null
+            show(it)
+        }
+    }
+
+    private fun dismiss() {
         _session.value?.close()
         _session.value = null
         pageScope?.cancel()
@@ -93,6 +123,7 @@ class WebLoginViewModel @Inject constructor(
     }
 
     override fun onCleared() {
-        end()
+        waiting = null
+        dismiss()
     }
 }
