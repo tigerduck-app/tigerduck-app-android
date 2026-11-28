@@ -11,7 +11,6 @@ import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
-import org.junit.Assert.assertNull
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.ntust.app.tigerduck.auth.NotSignedInException
@@ -84,7 +83,8 @@ class WebLoginModelTest {
 
     private val WebLoginModel.step get() = state.value.step
 
-    private fun refusal(status: Int, code: String?) = BackendException(BackendError(status, code), "refused")
+    private fun refusal(status: Int, code: String?, detail: String = "") =
+        BackendException(BackendError(status, code), "refused $detail")
 
     @Test
     fun `a link asks what is signing in, then approving signs it in`() = runTest {
@@ -332,24 +332,24 @@ class WebLoginModelTest {
     }
 
     @Test
-    fun `the map's point costs no call, the backend sees A1 alone`() = runTest {
-        val model = model()
-        advanceTimeBy(10_000)
-        runCurrent()
-        assertEquals(taipei, (model.step as WebLoginStep.Asking).pairing.client)
-        assertEquals(listOf("inspect"), pairings.calls)
-    }
-
-    @Test
-    fun `the code is never logged, nor in the page's state`() = runTest {
+    fun `the code is never logged, nor in the page's state, even from failures that carry it`() = runTest {
         ShadowLog.clear()
-        pairings.inspect = { throw refusal(500, "internal_error") }
+        // Each failure names the code, as a careless proxy or a wrapped exception could.
+        pairings.inspect = { throw refusal(500, "internal_error", detail = code) }
         val model = model()
-        pairings.inspect = { throw IllegalStateException("odd") }
+        pairings.inspect = { throw IllegalStateException("odd answer for $code") }
         model.retry()
         runCurrent()
-        assertFalse(ShadowLog.getLogs().any { code in it.msg.orEmpty() || code in it.throwable?.message.orEmpty() })
+        pairings.inspect = { pairing }
+        pairings.approve = { throw IllegalStateException("approve of $code failed") }
+        model.retry()
+        runCurrent()
+        model.approve()
+        runCurrent()
+
+        // The failures went through the line that logs, three times over, and no line names the code.
+        assertEquals(3, ShadowLog.getLogs().count { it.tag == "WebLogin" })
+        assertFalse(ShadowLog.getLogs().any { code in it.msg.orEmpty() || code in it.throwable?.toString().orEmpty() })
         assertFalse(code in model.state.value.toString())
-        assertNull(model.state.value.notice)
     }
 }

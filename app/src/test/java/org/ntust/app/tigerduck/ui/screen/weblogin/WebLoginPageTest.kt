@@ -16,6 +16,7 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -27,8 +28,15 @@ import org.ntust.app.tigerduck.weblogin.WebLoginCode
 import org.ntust.app.tigerduck.weblogin.WebLoginLink
 import org.ntust.app.tigerduck.weblogin.WebPairing
 import org.ntust.app.tigerduck.weblogin.WebPairings
+import org.ntust.app.tigerduck.weblogin.map.MapArea
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
+import java.io.IOException
+import java.net.Proxy
+import java.net.ProxySelector
+import java.net.SocketAddress
+import java.net.URI
+import java.util.concurrent.CopyOnWriteArrayList
 
 /** The sign-in page as the student sees it: what it shows, and its buttons while a decision is out. */
 @RunWith(RobolectricTestRunner::class)
@@ -79,6 +87,34 @@ class WebLoginPageTest {
         composeRule.onNodeWithText("Taipei, Taipei City, Taiwan").assertExists()
         composeRule.onNodeWithContentDescription(WebLoginCopy.mapOf("Taipei, Taipei City, Taiwan")).assertExists()
         composeRule.onNodeWithText(WebLoginCopy.WARNING).performScrollTo().assertExists()
+    }
+
+    @Test
+    fun `the page draws its map from the app's own outlines, and nothing goes out for it`() {
+        WebLoginMaps.forget()
+        // Every HTTP stack on the JVM asks the proxy selector where to connect: none may be asked.
+        val asked = CopyOnWriteArrayList<URI>()
+        val previous = ProxySelector.getDefault()
+        ProxySelector.setDefault(object : ProxySelector() {
+            override fun select(uri: URI): List<Proxy> {
+                asked += uri
+                throw IOException("no network in this test: $uri")
+            }
+
+            override fun connectFailed(uri: URI, address: SocketAddress, e: IOException) = Unit
+        })
+        try {
+            composeRule.setContent { WebLoginPage(model(), onClose = {}, onOpenTigerSync = {}) }
+            composeRule.onNodeWithContentDescription(WebLoginCopy.mapOf("Taipei, Taipei City, Taiwan")).assertExists()
+            composeRule.waitUntil(5_000) { WebLoginMaps.cached(MapArea.TAIWAN) != null }
+            composeRule.waitForIdle()
+        } finally {
+            ProxySelector.setDefault(previous)
+        }
+        assertTrue(WebLoginMaps.cached(MapArea.TAIWAN)!!.isNotEmpty())
+        assertEquals(emptyList<URI>(), asked)
+        // The backend heard A1 alone: the map asked it nothing.
+        assertEquals(listOf("inspect"), pairings.calls)
     }
 
     @Test

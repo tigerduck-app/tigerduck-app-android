@@ -2,6 +2,7 @@ package org.ntust.app.tigerduck.ui.screen.weblogin
 
 import android.content.res.AssetManager
 import android.util.Log
+import androidx.annotation.VisibleForTesting
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -153,6 +154,10 @@ internal object WebLoginMaps {
     private val loaded = ConcurrentHashMap<MapArea, List<MapRing>>()
 
     fun cached(area: MapArea): List<MapRing>? = loaded[area]
+
+    /** Forgets what was read, so a test sees the page read the map itself. */
+    @VisibleForTesting
+    internal fun forget() = loaded.clear()
 
     /** [area]'s outlines; null for an asset that would not read, which leaves the map without land. */
     fun load(assets: AssetManager, area: MapArea): List<MapRing>? = loaded[area] ?: try {
