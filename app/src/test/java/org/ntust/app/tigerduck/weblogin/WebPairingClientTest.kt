@@ -2,10 +2,12 @@ package org.ntust.app.tigerduck.weblogin
 
 import android.content.Context
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.asCoroutineDispatcher
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.test.runTest
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeout
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
@@ -37,6 +39,7 @@ import java.net.UnknownHostException
 import java.util.concurrent.ConcurrentLinkedQueue
 import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.CountDownLatch
+import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
 
 /**
@@ -79,10 +82,16 @@ class WebPairingClientTest {
         }
         .build()
 
-    /** A body that says when it is closed, which is when its connection goes back to the pool. */
+    /** A body that says when it is closed, which is when its connection goes back to the pool, and where it was read. */
     private class TrackedBody(private val text: String) : ResponseBody() {
         val closed = CountDownLatch(1)
-        private val source by lazy { Buffer().writeUtf8(text) }
+
+        @Volatile
+        var readOn: String? = null
+        private val source by lazy {
+            readOn = Thread.currentThread().name
+            Buffer().writeUtf8(text)
+        }
 
         override fun contentType() = "application/json".toMediaType()
 
@@ -205,6 +214,20 @@ class WebPairingClientTest {
         held!!.countDown()
 
         assertTrue(heldBody.closed.await(5, TimeUnit.SECONDS))
+    }
+
+    @Test
+    fun `the answer is read off the caller's thread, which is the page's main thread`() = runBlocking {
+        held = CountDownLatch(0)
+        val caller = Executors.newSingleThreadExecutor { Thread(it, "page-main") }.asCoroutineDispatcher()
+        try {
+            withContext(caller) { client.inspect(code, testSignIn()) }
+        } finally {
+            caller.close()
+        }
+        // The debug agent adds the coroutine's name to the thread's: " @coroutine#1".
+        val readOn = heldBody.readOn
+        assertTrue("read on $readOn", readOn != null && !readOn.startsWith("page-main"))
     }
 
     @Test
