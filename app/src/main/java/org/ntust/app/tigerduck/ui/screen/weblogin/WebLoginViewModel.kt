@@ -44,7 +44,9 @@ class WebLoginViewModel @Inject constructor(
     // Each page's calls and countdown, ended with it.
     private var pageScope: CoroutineScope? = null
 
-    // A request that came while a pairing was on screen, which opens once that page is closed.
+    // The request the page on screen was opened with, and one that came while a pairing was on
+    // screen, which opens once that page is closed.
+    private var shownRequest: WebLoginRequest? = null
     private var waiting: WebLoginRequest? = null
 
     /**
@@ -64,9 +66,11 @@ class WebLoginViewModel @Inject constructor(
      * Shows [request], unless a pairing is on screen: then it waits, the page says so, and it opens
      * once the student closes that page. A decision always goes to the number it was made on. The
      * newest request wins: one that waited is dropped once a newer one is shown or waits instead.
+     * The page's own request again, as a link tapped twice, is that page: it opens nothing more.
      */
     private fun open(request: WebLoginRequest) {
         val shown = _session.value
+        if (shown != null && request == shownRequest) return
         if (shown != null && shown.holdsPairing) {
             waiting = request
             shown.newerRequestWaiting()
@@ -78,6 +82,7 @@ class WebLoginViewModel @Inject constructor(
 
     private fun show(request: WebLoginRequest) {
         dismiss()
+        shownRequest = request
         val scope = CoroutineScope(viewModelScope.coroutineContext + SupervisorJob(viewModelScope.coroutineContext.job))
         pageScope = scope
         _session.value = when (request) {
@@ -118,6 +123,7 @@ class WebLoginViewModel @Inject constructor(
     }
 
     private fun dismiss() {
+        shownRequest = null
         _session.value?.close()
         _session.value = null
         pageScope?.cancel()

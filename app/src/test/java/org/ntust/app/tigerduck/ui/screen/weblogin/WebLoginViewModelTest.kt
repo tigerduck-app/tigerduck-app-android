@@ -185,6 +185,41 @@ class WebLoginViewModelTest {
     }
 
     @Test
+    fun `the same link again, while its page checks it or shows it, is that page and opens nothing more`() = runTest(dispatcher) {
+        deliver()
+        val answer = CompletableDeferred<Unit>()
+        pairings.inspect = { name ->
+            answer.await()
+            pairingOf(name)
+        }
+        requests.open(link)
+        runCurrent()
+        val page = viewModel.session.value!!
+        assertEquals(WebLoginStep.Loading, page.state.value.step)
+
+        // Tapped again while A1 is out, and again once the number is shown.
+        requests.open(WebLoginLink.read("https://share.tigerduck.app/WEBLOGIN#$codeA")!!)
+        runCurrent()
+        answer.complete(Unit)
+        runCurrent()
+        assertEquals("1111", shownNumber)
+        requests.open(link)
+        runCurrent()
+
+        assertSame(page, viewModel.session.value)
+        assertEquals(false, page.state.value.newerWaiting)
+        page.approve()
+        runCurrent()
+        assertEquals(WebLoginStep.Approved, page.state.value.step)
+
+        // Done leaves nothing behind, and A1 went out once.
+        viewModel.end()
+        runCurrent()
+        assertNull(viewModel.session.value)
+        assertEquals(listOf("inspect A", "approve A"), pairings.calls)
+    }
+
+    @Test
     fun `a request shown at once drops an older one that waited, so the newest wins`() = runTest(dispatcher) {
         deliver()
         requests.open(link)
