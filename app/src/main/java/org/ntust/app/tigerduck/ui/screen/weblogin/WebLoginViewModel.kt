@@ -66,15 +66,15 @@ class WebLoginViewModel @Inject constructor(
     }
 
     /**
-     * Who the page approves for, read once as it opens: the demo never, and no one while the school
-     * account is signed out, as TigerSync's session is that account's.
+     * Who the page approves for, read once as it opens: no one while the school account is signed
+     * out, as TigerSync's session is that account's, and never the demo, which counts as signed in.
      */
     @OptIn(StartsAccountWork::class)
     private fun access(): WebLoginAccess {
         val signIn = sessions.school.current
         return when {
-            !DemoLimits.approvesWebSignIns(signIn) -> WebLoginAccess.Demo
             !authService.authState.value || !signIn.isCurrent -> WebLoginAccess.NotSignedIn
+            !DemoLimits.approvesWebSignIns(signIn) -> WebLoginAccess.Demo
             else -> WebLoginAccess.SignedIn(signIn)
         }
     }

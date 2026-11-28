@@ -17,6 +17,7 @@ import org.junit.Assert.fail
 import org.junit.Test
 import org.ntust.app.tigerduck.auth.AuthTokenManager
 import org.ntust.app.tigerduck.auth.NotSignedInException
+import org.ntust.app.tigerduck.auth.session.StartsAccountWork
 import org.ntust.app.tigerduck.data.preferences.AppPreferences
 import org.ntust.app.tigerduck.data.preferences.V3TokenStore
 import org.ntust.app.tigerduck.network.backend.BackendError
@@ -55,6 +56,8 @@ class WebPairingClientTest {
         }
         .build()
 
+    private lateinit var manager: AuthTokenManager
+
     private val client: WebPairingClient = run {
         val context = JvmContext()
         val prefs = AppPreferences(context).apply { announcementApiBaseUrlOverride = "http://127.0.0.1:9/v3" }
@@ -62,7 +65,14 @@ class WebPairingClientTest {
         assertTrue(resolveAnnouncementEndpoint(prefs).overrideApplied)
         val tokens = V3TokenStore(context.getSharedPreferences("v3-tokens-web-pairing-test", Context.MODE_PRIVATE))
         tokens.save("access", "refresh", Long.MAX_VALUE)
-        WebPairingClient(AuthTokenManager(tokens, backend, prefs, "device-1"), prefs, backend)
+        manager = AuthTokenManager(tokens, backend, prefs, "device-1").apply {
+            // Stands in for AuthService's, which sends the stored account through login().
+            signInWithStoredAccount = { signIn ->
+                login("B00000000", "moodle", moodlePrivateToken = null, signIn = signIn)
+                AuthTokenManager.SignInAttempt.SIGNED_IN
+            }
+        }
+        WebPairingClient(manager, prefs, backend)
     }
 
     private val answer = """{"confirmation_number": "0420", "client": {"browser": "Chrome", "os": "macOS",
@@ -102,6 +112,24 @@ class WebPairingClientTest {
             assertEquals(BackendError(409, "pairing_expired"), e.backendError())
             assertFalse(e.message.orEmpty().contains(code.value))
         }
+    }
+
+    @Test
+    fun `a refused session signs in again once, and the same request goes again under it`() = runTest {
+        answers += Answer(401, """{"error": "session_revoked", "message": "Signed out."}""")
+        answers += Answer(200, """{"access_token": "access-2", "refresh_token": "refresh-2", "expires_in": 900, "device_id": "d"}""")
+        answers += Answer(200, answer)
+
+        // The account's own sign-in, as the page reads it: a sign-in again is only ever its.
+        @OptIn(StartsAccountWork::class)
+        val signIn = manager.session.current
+        assertEquals("0420", client.approve(code, signIn).confirmationNumber)
+
+        assertEquals(
+            listOf("/v4/web-pairings/approve", "/v4/auth/login", "/v4/web-pairings/approve"),
+            sent.map { it.url.encodedPath },
+        )
+        assertEquals("Bearer access-2", sent.last().header("Authorization"))
     }
 
     @Test

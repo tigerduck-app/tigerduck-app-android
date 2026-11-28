@@ -7,6 +7,7 @@ import okhttp3.OkHttpClient
 import okhttp3.Response
 import org.ntust.app.tigerduck.auth.AuthTokenManager
 import org.ntust.app.tigerduck.auth.guardedBy
+import org.ntust.app.tigerduck.auth.retryingAfterRelogin
 import org.ntust.app.tigerduck.data.preferences.AppPreferences
 import org.ntust.app.tigerduck.network.BackendServices
 import org.ntust.app.tigerduck.network.backend.BackendError
@@ -68,14 +69,21 @@ class WebPairingClient @Inject constructor(
 
     private fun body(code: WebLoginCode) = mapOf("code" to code.value)
 
-    /** [call]'s answer when it is a 2xx; a refusal throws its [BackendError], read once. */
-    private suspend fun send(signIn: SignIn, call: WebPairingApi.(String) -> Call): Response = withContext(Dispatchers.IO) {
-        val auth = authTokenManager.requireAuthHeader(signIn)
-        val response = api.at(baseUrl).call(auth).execute()
-        if (!response.isSuccessful) {
-            val error = response.use { BackendError.of(it) }
-            throw BackendException(error, "web pairing refused: HTTP ${error.status} ${error.code}")
+    /**
+     * [call]'s answer when it is a 2xx; a refusal throws its [BackendError], read once. A refused
+     * session signs in again and sends the same request once more, as the other backend calls do:
+     * the refusal came before the backend read the code, so nothing was decided.
+     */
+    private suspend fun send(signIn: SignIn, call: WebPairingApi.(String) -> Call): Response =
+        retryingAfterRelogin(signIn, authTokenManager::signInAgain) { under ->
+            withContext(Dispatchers.IO) {
+                val auth = authTokenManager.requireAuthHeader(under)
+                val response = api.at(baseUrl).call(auth).execute()
+                if (!response.isSuccessful) {
+                    val error = response.use { BackendError.of(it) }
+                    throw BackendException(error, "web pairing refused: HTTP ${error.status} ${error.code}")
+                }
+                response
+            }
         }
-        response
-    }
 }
