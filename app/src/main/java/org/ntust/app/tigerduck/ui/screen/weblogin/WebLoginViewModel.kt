@@ -62,7 +62,8 @@ class WebLoginViewModel @Inject constructor(
 
     /**
      * Shows [request], unless a pairing is on screen: then it waits, the page says so, and it opens
-     * once the student closes that page. A decision always goes to the number it was made on.
+     * once the student closes that page. A decision always goes to the number it was made on. The
+     * newest request wins: one that waited is dropped once a newer one is shown or waits instead.
      */
     private fun open(request: WebLoginRequest) {
         val shown = _session.value
@@ -71,6 +72,7 @@ class WebLoginViewModel @Inject constructor(
             shown.newerRequestWaiting()
             return
         }
+        waiting = null
         show(request)
     }
 

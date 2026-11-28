@@ -185,6 +185,29 @@ class WebLoginViewModelTest {
     }
 
     @Test
+    fun `a request shown at once drops an older one that waited, so the newest wins`() = runTest(dispatcher) {
+        deliver()
+        requests.open(link)
+        runCurrent()
+        requests.open(linkB)
+        runCurrent()
+        viewModel.session.value!!.approve()
+        runCurrent()
+        assertEquals(WebLoginStep.Approved, viewModel.session.value!!.state.value.step)
+
+        // A's page holds no pairing now: the Settings scanner takes its place at once.
+        requests.scan()
+        runCurrent()
+        assertEquals(WebLoginStep.Scanning, viewModel.session.value!!.state.value.step)
+
+        // Closed, it leaves nothing behind: B was passed over for a newer request.
+        viewModel.end()
+        runCurrent()
+        assertNull(viewModel.session.value)
+        assertEquals(listOf("inspect A", "approve A"), pairings.calls)
+    }
+
+    @Test
     fun `a page with no pairing on it gives way to a link at once`() = runTest(dispatcher) {
         deliver()
         pairings.inspect = { name -> if (name == "A") throw BackendException(BackendError(409, "pairing_expired"), "x") else pairingOf(name) }
