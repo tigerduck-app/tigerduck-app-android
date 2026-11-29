@@ -11,7 +11,10 @@ is written. The files are data: they are only read as JSON, never run.
 Natural Earth is public domain (https://www.naturalearthdata.com/about/terms-of-use/).
 
 Writes, under app/src/main/assets/maps/:
-  world.tdmap      every country's outline, from the 1:110m countries.
+  world.tdmap      every country's outline, from the 1:110m countries; and
+                   Taiwan's islands beyond its main island's box there,
+                   Kinmen, Matsu and Penghu among them, each as its box from
+                   the sources taiwan.tdmap uses.
   east_asia.tdmap  the countries around Taiwan, from the 1:50m countries, cut
                    to the region any East Asia window shows; and Taiwan's
                    islands, from the same file but for those it leaves out,
@@ -44,6 +47,7 @@ Stdlib only, Python 3.9 or newer.
 import argparse
 import hashlib
 import json
+import math
 import os
 import sys
 import urllib.request
@@ -240,13 +244,25 @@ def is_taiwan(country):
     return country["properties"].get("ADM0_A3") == "TWN"
 
 
-def world(countries):
+def world(countries, provinces, islands):
     rings, own = [], []
     for feature in countries["features"]:
         for ring in outer_rings(feature["geometry"]):
             points = quantized(simplify_ring(ring, WORLD_TOLERANCE), WORLD_SCALE)
             if points:
                 (own if is_taiwan(feature) else rings).append(points)
+    # The 1:110m Taiwan is the main island alone, and its coast here runs over Kinmen. Each island of
+    # Taiwan's beyond the main island's box, Kinmen, Matsu and Penghu among them, is a speck at this
+    # scale: it is drawn as its 1:10m box rounded outward to the grid, which rounding can neither drop
+    # nor move off its land. One inside another's box is that one's.
+    main = [box(ring) for feature in countries["features"] if is_taiwan(feature) for ring in outer_rings(feature["geometry"])]
+    specks = set()
+    for feature in taiwan_counties(provinces) + taiwan_islands(islands):
+        for ring in outer_rings(feature["geometry"]):
+            if not any(overlaps(box(ring), b) for b in main):
+                specks.add(outward(box(ring), WORLD_SCALE))
+    kept = sorted(s for s in specks if not any(t != s and holds(t, s) for t in specks))
+    own += [[(west, south), (east, south), (east, north), (west, north)] for west, south, east, north in kept]
     return [(LAND, points) for points in rings] + [(ISLAND, points) for points in own]
 
 
@@ -326,6 +342,17 @@ def overlaps(a, b):
     return not (a[2] < b[0] or a[0] > b[2] or a[3] < b[1] or a[1] > b[3])
 
 
+def outward(bounds, scale):
+    """[bounds] in units of 1/[scale] degree, rounded outward."""
+    west, south, east, north = bounds
+    return (math.floor(west * scale), math.floor(south * scale), math.ceil(east * scale), math.ceil(north * scale))
+
+
+def holds(a, b):
+    """Whether box [a] holds box [b] whole."""
+    return a[0] <= b[0] and a[1] <= b[1] and a[2] >= b[2] and a[3] >= b[3]
+
+
 def middle(ring):
     """The mean of a ring's points, which lies inside it for any island but a crescent."""
     return sum(p[0] for p in ring) / len(ring), sum(p[1] for p in ring) / len(ring)
@@ -352,7 +379,7 @@ def main():
     countries_50m = load(args.source_dir, "ne_50m_admin_0_countries.geojson")
     provinces = load(args.source_dir, "ne_10m_admin_1_states_provinces.geojson")
     islands = load(args.source_dir, "ne_10m_admin_0_scale_rank_minor_islands.geojson")
-    write("world.tdmap", WORLD_SCALE, world(countries_110m))
+    write("world.tdmap", WORLD_SCALE, world(countries_110m, provinces, islands))
     write("east_asia.tdmap", EAST_ASIA_SCALE, east_asia(countries_50m, provinces, islands))
     write("taiwan.tdmap", TAIWAN_SCALE, taiwan(countries_50m, provinces, islands))
 

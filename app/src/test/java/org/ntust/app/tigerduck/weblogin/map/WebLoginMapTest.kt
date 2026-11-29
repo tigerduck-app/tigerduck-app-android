@@ -159,7 +159,6 @@ class WebLoginMapTest {
                     assertEquals("$name $point", MapArea.TAIWAN, WebLoginMapArea.areaOf(point))
                 }
             }
-            assertTrue(name, own.any { it.holds(taipeiCity) })
             assertFalse(name, rings.filter { !it.kind.isTaiwan }.any { it.holds(taipeiCity) })
         }
     }
@@ -191,17 +190,16 @@ class WebLoginMapTest {
     }
 
     @Test
-    fun `Taiwan's own land is drawn under its outlying islands, Kinmen, Matsu and Penghu`() {
-        val taiwan = WebLoginMapData.read(asset(WebLoginMapData.TAIWAN_ASSET).inputStream())
-        val own = taiwan.filter { it.kind != MapRing.Kind.NEIGHBOR }
-        // Nangan (Matsu), Kinmen, and Magong (Penghu): some of Taiwan's own outline within 0.1 degrees.
-        for (place in listOf(MapPoint(26.16, 119.95), kinmen, MapPoint(23.57, 119.58))) {
-            val near = own.any { ring ->
-                (0 until ring.size).any { i ->
-                    Math.abs(ring.points[2 * i + 1] - place.latitude) < 0.1 && Math.abs(ring.points[2 * i] - place.longitude) < 0.1
-                }
+    fun `on every map, Taiwan's land is Taiwan's color at Taipei, Kinmen, Matsu and Penghu`() {
+        // Taipei, Kinmen, Lesser Kinmen, Nangan (Matsu) and Magong (Penghu): the last ring drawn over each is Taiwan's.
+        // Nangan's point is south of 26.16, which lies in its north bay by the 1:10m coast.
+        val places = listOf(taipeiCity, MapPoint(24.44, 118.32), MapPoint(24.43, 118.24), MapPoint(26.15, 119.94), MapPoint(23.57, 119.58))
+        for (area in MapArea.entries) {
+            val rings = WebLoginMapData.read(asset(WebLoginMapData.assetOf(area)).inputStream())
+            for (place in places) {
+                val top = rings.lastOrNull { it.holds(place) }
+                assertTrue("$area $place: ${top?.kind}", top?.kind?.isTaiwan == true)
             }
-            assertTrue("$place", near)
         }
     }
 
