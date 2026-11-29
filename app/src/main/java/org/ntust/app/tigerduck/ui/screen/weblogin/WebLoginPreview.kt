@@ -20,8 +20,9 @@ internal class WebLoginPreview(private val sample: WebLoginSample) : WebPairings
         val client = when (sample) {
             WebLoginSample.TAIWAN, WebLoginSample.EXPIRING ->
                 WebClient("Chrome", "macOS", "Taipei", "Taipei City", "TW", 25.0, 121.5, "203.0.113.0/24")
+            WebLoginSample.EAST_ASIA -> WebClient("Edge", "Windows", "Hong Kong", null, "HK", 22.3, 114.2, "192.0.2.0/24")
             WebLoginSample.ABROAD ->
-                WebClient("Safari", "iOS", "Shinjuku", "Tokyo", "JP", 35.7, 139.7, "2001:db8:1234::/48")
+                WebClient("Safari", "iOS", "Frankfurt am Main", "Hesse", "DE", 50.1, 8.7, "2001:db8:1234::/48")
             WebLoginSample.NO_PLACE -> WebClient("Firefox", "Windows", null, null, null, null, null, "198.51.100.0/24")
         }
         val seconds = if (sample == WebLoginSample.EXPIRING) 15L else 120L

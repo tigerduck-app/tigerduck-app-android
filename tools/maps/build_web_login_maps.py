@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
-"""Builds the two outline maps the TigerDuck Web sign-in page draws.
+"""Builds the three outline maps the TigerDuck Web sign-in page draws.
 
     python3 tools/maps/build_web_login_maps.py SOURCE_DIR
 
-SOURCE_DIR holds the three Natural Earth files below, at the pinned release.
+SOURCE_DIR holds the four Natural Earth files below, at the pinned release.
 Fetch them with --download (to SOURCE_DIR, which must not exist yet), or get
 them yourself; either way each file's SHA-256 must match its pin, or nothing
 is written. The files are data: they are only read as JSON, never run.
@@ -11,12 +11,19 @@ is written. The files are data: they are only read as JSON, never run.
 Natural Earth is public domain (https://www.naturalearthdata.com/about/terms-of-use/).
 
 Writes, under app/src/main/assets/maps/:
-  world.tdmap   every country's outline, from the 1:110m countries.
-  taiwan.tdmap  Taiwan's counties and cities, from the 1:10m states and
-                provinces; Taiwan's islands those leave out, Matsu's among
-                them, from the 1:10m minor islands by country; over its
-                neighbors' coasts from the 1:50m countries, cut to the
-                region around Taiwan.
+  world.tdmap      every country's outline, from the 1:110m countries.
+  east_asia.tdmap  the countries around Taiwan, from the 1:50m countries, cut
+                   to the region any East Asia window shows; and Taiwan's
+                   islands, from the same file but for those it leaves out,
+                   Matsu's and Penghu's among them, which come from the
+                   sources taiwan.tdmap uses.
+  taiwan.tdmap     Taiwan's counties and cities, from the 1:10m states and
+                   provinces; Taiwan's islands those leave out, Matsu's among
+                   them, from the 1:10m minor islands by country; over its
+                   neighbors' coasts from the 1:50m countries, cut to the
+                   region around Taiwan.
+Taiwan's rings come last in each file, so they are drawn over any neighbor's
+coarser coast.
 
 The format (read by WebLoginMapData.kt), all integers unsigned LEB128
 varints unless named otherwise:
@@ -25,7 +32,9 @@ varints unless named otherwise:
   ring count
   per ring:
     kind                    1 byte: 0 land, 1 a Taiwan county or city, 2 a neighbor,
-                            3 an island of Taiwan's that no county ring holds
+                            3 an island of Taiwan's with no county border: on
+                            taiwan.tdmap one no county ring holds, on the
+                            others each of Taiwan's islands, the main one too
     point count             at least 3; a ring closes on its first point
     points                  zigzag varints: longitude then latitude times scale,
                             the first from 0, each after from the one before
@@ -67,7 +76,17 @@ WORLD_TOLERANCE = 0.05
 TAIWAN_SCALE = 1000
 COUNTY_TOLERANCE = 0.002
 NEIGHBOR_TOLERANCE = 0.005
-REGION = (115.0, 19.0, 125.5, 29.0)  # west, south, east, north
+TAIWAN_REGION = (115.0, 19.0, 125.5, 29.0)  # west, south, east, north
+
+# East Asia's view: about 1 km to a unit. Its windows run from about 10 degrees
+# wide (just west of Xiamen) to 55 (the far corners of East Asia's box), so a
+# coast is kept to 2 km, a pixel or two at the closest. Taiwan's own islands keep every
+# turn a unit shows. The neighbors are cut to a box a degree past every window
+# an East Asia point gets (WebLoginMapArea.kt).
+EAST_ASIA_SCALE = 100
+EAST_ASIA_TOLERANCE = 0.02
+EAST_ASIA_TAIWAN_TOLERANCE = 0.005
+EAST_ASIA_REGION = (78.0, -2.0, 159.0, 52.0)  # west, south, east, north
 
 
 def download(directory):
@@ -217,30 +236,68 @@ def write(name, scale, rings):
     print("%s: %d rings, %d points, %d bytes" % (name, len(rings), sum(len(p) for _, p in rings), len(body)))
 
 
+def is_taiwan(country):
+    return country["properties"].get("ADM0_A3") == "TWN"
+
+
 def world(countries):
-    rings = []
+    rings, own = [], []
     for feature in countries["features"]:
         for ring in outer_rings(feature["geometry"]):
             points = quantized(simplify_ring(ring, WORLD_TOLERANCE), WORLD_SCALE)
             if points:
+                (own if is_taiwan(feature) else rings).append(points)
+    return [(LAND, points) for points in rings] + [(ISLAND, points) for points in own]
+
+
+def east_asia(countries, provinces, islands):
+    rings = []
+    for feature in countries["features"]:
+        if is_taiwan(feature):
+            continue
+        for ring in outer_rings(feature["geometry"]):
+            cut = clip(simplify_ring(ring, EAST_ASIA_TOLERANCE), EAST_ASIA_REGION)
+            points = quantized(cut, EAST_ASIA_SCALE) if cut else None
+            if points:
                 rings.append((LAND, points))
+    # The 1:50m Taiwan is the main island and Kinmen. The rest, Matsu and Penghu among them, come from
+    # the 1:10m counties and minor islands: each ring whose middle no ring already taken holds.
+    own = [ring for feature in countries["features"] if is_taiwan(feature) for ring in outer_rings(feature["geometry"])]
+    for feature in taiwan_counties(provinces) + taiwan_islands(islands):
+        for ring in outer_rings(feature["geometry"]):
+            if not any(inside(middle(ring), taken) for taken in own):
+                own.append(ring)
+    found = []
+    for ring in own:
+        points = quantized(simplify_ring(ring, EAST_ASIA_TAIWAN_TOLERANCE), EAST_ASIA_SCALE)
+        if points:
+            found.append(points)
+    rings.extend((ISLAND, points) for points in sorted(found))
     return rings
+
+
+def taiwan_counties(provinces):
+    """Taiwan's counties and cities, sorted by name, so the file is the same from one run to the next."""
+    counties = [f for f in provinces["features"] if f["properties"].get("adm0_a3") == "TWN"]
+    return sorted(counties, key=lambda f: f["properties"].get("name_en") or "")
+
+
+def taiwan_islands(islands):
+    return [f for f in islands["features"] if f["properties"].get("sr_adm0_a3") == "TWN"]
 
 
 def taiwan(countries, provinces, islands):
     rings = []
     for feature in countries["features"]:
-        if feature["properties"].get("ADM0_A3") == "TWN":
+        if is_taiwan(feature):
             continue
         for ring in outer_rings(feature["geometry"]):
-            cut = clip(simplify_ring(ring, NEIGHBOR_TOLERANCE), REGION)
+            cut = clip(simplify_ring(ring, NEIGHBOR_TOLERANCE), TAIWAN_REGION)
             points = quantized(cut, TAIWAN_SCALE) if cut else None
             if points:
                 rings.append((NEIGHBOR, points))
-    counties = [f for f in provinces["features"] if f["properties"].get("adm0_a3") == "TWN"]
     boxes = []
-    # Sorted by name, so the file is the same from one run to the next.
-    for feature in sorted(counties, key=lambda f: f["properties"].get("name_en") or ""):
+    for feature in taiwan_counties(provinces):
         for ring in outer_rings(feature["geometry"]):
             boxes.append(box(ring))
             points = quantized(simplify_ring(ring, COUNTY_TOLERANCE), TAIWAN_SCALE)
@@ -249,9 +306,7 @@ def taiwan(countries, provinces, islands):
     # The counties leave out Lienchiang (Matsu) and a few islets; the minor islands name them
     # Taiwan's. One whose box meets a county's is that county's, already drawn.
     found = []
-    for feature in islands["features"]:
-        if feature["properties"].get("sr_adm0_a3") != "TWN":
-            continue
+    for feature in taiwan_islands(islands):
         for ring in outer_rings(feature["geometry"]):
             if not any(overlaps(box(ring), b) for b in boxes):
                 points = quantized(simplify_ring(ring, COUNTY_TOLERANCE), TAIWAN_SCALE)
@@ -271,6 +326,21 @@ def overlaps(a, b):
     return not (a[2] < b[0] or a[0] > b[2] or a[3] < b[1] or a[1] > b[3])
 
 
+def middle(ring):
+    """The mean of a ring's points, which lies inside it for any island but a crescent."""
+    return sum(p[0] for p in ring) / len(ring), sum(p[1] for p in ring) / len(ring)
+
+
+def inside(point, ring):
+    """Whether [point] lies inside [ring], by the crossings of a ray east from it."""
+    x, y = point
+    crossings = False
+    for a, b in zip(ring, ring[1:] + ring[:1]):
+        if (a[1] > y) != (b[1] > y) and x < (b[0] - a[0]) * (y - a[1]) / (b[1] - a[1]) + a[0]:
+            crossings = not crossings
+    return crossings
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("source_dir")
@@ -283,6 +353,7 @@ def main():
     provinces = load(args.source_dir, "ne_10m_admin_1_states_provinces.geojson")
     islands = load(args.source_dir, "ne_10m_admin_0_scale_rank_minor_islands.geojson")
     write("world.tdmap", WORLD_SCALE, world(countries_110m))
+    write("east_asia.tdmap", EAST_ASIA_SCALE, east_asia(countries_50m, provinces, islands))
     write("taiwan.tdmap", TAIWAN_SCALE, taiwan(countries_50m, provinces, islands))
 
 

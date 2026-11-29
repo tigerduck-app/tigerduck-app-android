@@ -76,6 +76,7 @@ private fun WebLoginPreviewRows() {
     val requests = rememberWebLoginRequests()
     val samples = listOf(
         "Web sign-in: from Taiwan" to WebLoginSample.TAIWAN,
+        "Web sign-in: from Hong Kong" to WebLoginSample.EAST_ASIA,
         "Web sign-in: from abroad" to WebLoginSample.ABROAD,
         "Web sign-in: no location" to WebLoginSample.NO_PLACE,
         "Web sign-in: expiring in 15 s" to WebLoginSample.EXPIRING,

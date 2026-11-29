@@ -19,17 +19,30 @@ class WebLoginMapTest {
     private val matsu = MapPoint(26.2, 120.0)
     private val penghu = MapPoint(23.6, 119.6)
     private val orchidIsland = MapPoint(22.0, 121.5)
+    private val xiamen = MapPoint(24.5, 118.1)
     private val tokyo = MapPoint(35.7, 139.7)
+
+    // Hong Kong, Macau, Shanghai, Beijing, Seoul, Tokyo, Sapporo, Okinawa, Manila, Hanoi.
+    private val eastAsia = listOf(
+        MapPoint(22.3, 114.2), MapPoint(22.2, 113.5), MapPoint(31.2, 121.5), MapPoint(39.9, 116.4), MapPoint(37.6, 127.0),
+        tokyo, MapPoint(43.1, 141.4), MapPoint(26.2, 127.7), MapPoint(14.6, 121.0), MapPoint(21.0, 105.8),
+    )
+    private val taipeiCity = MapPoint(25.04, 121.56)
 
     private fun client(latitude: Double?, longitude: Double?) =
         WebClient("Chrome", "macOS", "Taipei", null, "TW", latitude, longitude, null)
 
     @Test
-    fun `a point in or near Taiwan gets Taiwan's map, and any other the world's`() {
-        for (point in listOf(taipei, kinmen, matsu, penghu, orchidIsland)) {
+    fun `a point in or near Taiwan gets Taiwan's map, one in East Asia the region's, and any other the world's`() {
+        for (point in listOf(taipei, kinmen, matsu, penghu, orchidIsland, xiamen)) {
             assertEquals("$point", MapArea.TAIWAN, WebLoginMapArea.areaOf(point))
         }
-        for (point in listOf(tokyo, MapPoint(40.7, -74.0), MapPoint(-33.9, 151.2), MapPoint(22.3, 114.2), MapPoint(14.6, 121.0))) {
+        for (point in eastAsia) {
+            assertEquals("$point", MapArea.EAST_ASIA, WebLoginMapArea.areaOf(point))
+        }
+        // Frankfurt, San Francisco, Sydney, New York, Delhi, Ulaanbaatar.
+        val world = listOf(MapPoint(50.1, 8.7), MapPoint(37.8, -122.4), MapPoint(-33.9, 151.2), MapPoint(40.7, -74.0), MapPoint(28.6, 77.2), MapPoint(47.9, 106.9))
+        for (point in world) {
             assertEquals("$point", MapArea.WORLD, WebLoginMapArea.areaOf(point))
         }
     }
@@ -87,10 +100,84 @@ class WebLoginMapTest {
     }
 
     @Test
+    fun `East Asia's map holds Taiwan's main island and the point, apart and off its edges`() {
+        assertEquals(WebLoginMapArea.TAIWAN_ASPECT, WebLoginMapArea.aspectOf(MapArea.EAST_ASIA), 1e-9)
+        val width = 1000f
+        val edge = width / 20
+        for (point in eastAsia) {
+            val viewport = WebLoginMapArea.viewportOf(MapArea.EAST_ASIA, point)
+            val height = (width / viewport.aspect).toFloat()
+            // Taiwan's main island, from Tainan's coast to Sandiao Cape and from Eluanbi to Fugui Cape.
+            val left = viewport.x(120.0, width)
+            val right = viewport.x(122.1, width)
+            val top = viewport.y(25.3, height)
+            val bottom = viewport.y(21.9, height)
+            val x = viewport.x(point.longitude, width)
+            val y = viewport.y(point.latitude, height)
+            for ((what, at) in listOf("Taiwan's west" to left, "Taiwan's east" to right, "the point" to x)) {
+                assertTrue("$what at $at for $point: $viewport", at in edge..width - edge)
+            }
+            for ((what, at) in listOf("Taiwan's north" to top, "Taiwan's south" to bottom, "the point" to y)) {
+                assertTrue("$what at $at for $point: $viewport", at in edge..height - edge)
+            }
+            // The dot a tenth of the map's width from the island at least, so neither covers the other.
+            val apart = Math.hypot(maxOf(0f, left - x, x - right).toDouble(), maxOf(0f, top - y, y - bottom).toDouble())
+            assertTrue("$point $apart", apart >= width / 10)
+        }
+    }
+
+    @Test
+    fun `every window lies inside the region its asset's neighbors were cut to`() {
+        // tools/maps cuts the neighbors' coasts to a region: a window past it would show sea where land is.
+        val script = file("tools/maps/build_web_login_maps.py").readText()
+        for ((area, name) in listOf(MapArea.TAIWAN to "TAIWAN_REGION", MapArea.EAST_ASIA to "EAST_ASIA_REGION")) {
+            val numbers = Regex("^$name = \\(([^)]*)\\)", RegexOption.MULTILINE).find(script)?.groupValues?.get(1)
+            val (west, south, east, north) = numbers!!.split(",").map { it.trim().toDouble() }
+            // Every quarter degree from 60E to 180E and from 5S to 70N.
+            for (lat in -20..280) {
+                for (lon in 240..720) {
+                    val point = MapPoint(lat / 4.0, lon / 4.0)
+                    if (WebLoginMapArea.areaOf(point) != area) continue
+                    val viewport = WebLoginMapArea.viewportOf(area, point)
+                    val inside = viewport.west >= west && viewport.east <= east && viewport.south >= south && viewport.north <= north
+                    assertTrue("$point: $viewport", inside)
+                }
+            }
+        }
+    }
+
+    @Test
+    fun `Taiwan is its own land on the world's and East Asia's maps, and nothing else is`() {
+        for (name in listOf(WebLoginMapData.WORLD_ASSET, WebLoginMapData.EAST_ASIA_ASSET)) {
+            val rings = WebLoginMapData.read(asset(name).inputStream())
+            val own = rings.filter { it.kind.isTaiwan }
+            assertTrue(name, own.isNotEmpty() && rings.all { it.kind.isTaiwan || it.kind == MapRing.Kind.LAND })
+            // Every ring of Taiwan's lies around Taiwan, Kinmen and Matsu, where Taiwan's own map is drawn for.
+            for (ring in own) {
+                for (i in 0 until ring.size) {
+                    val point = MapPoint(ring.points[2 * i + 1].toDouble(), ring.points[2 * i].toDouble())
+                    assertEquals("$name $point", MapArea.TAIWAN, WebLoginMapArea.areaOf(point))
+                }
+            }
+            assertTrue(name, own.any { it.holds(taipeiCity) })
+            assertFalse(name, rings.filter { !it.kind.isTaiwan }.any { it.holds(taipeiCity) })
+        }
+    }
+
+    @Test
+    fun `Taiwan's land is drawn last on every map, over any neighbor's coarser coast`() {
+        for (area in MapArea.entries) {
+            val kinds = WebLoginMapData.read(asset(WebLoginMapData.assetOf(area)).inputStream()).map { it.kind.isTaiwan }
+            assertTrue("$area", kinds.contains(true))
+            assertEquals("$area", kinds.sorted(), kinds)
+        }
+    }
+
+    @Test
     fun `the bundled outlines read, Taiwan's counties among them`() {
         val world = WebLoginMapData.read(asset(WebLoginMapData.WORLD_ASSET).inputStream())
         val taiwan = WebLoginMapData.read(asset(WebLoginMapData.TAIWAN_ASSET).inputStream())
-        assertTrue(world.size > 150 && world.all { it.kind == MapRing.Kind.LAND })
+        assertTrue(world.size > 150)
         val counties = taiwan.filter { it.kind == MapRing.Kind.COUNTY }
         assertTrue(counties.size >= 21)
         assertTrue(taiwan.any { it.kind == MapRing.Kind.NEIGHBOR })
@@ -120,7 +207,7 @@ class WebLoginMapTest {
 
     @Test
     fun `the bundled outlines stay small`() {
-        val bytes = listOf(WebLoginMapData.WORLD_ASSET, WebLoginMapData.TAIWAN_ASSET).sumOf { asset(it).length() }
+        val bytes = MapArea.entries.sumOf { asset(WebLoginMapData.assetOf(it)).length() }
         assertTrue("$bytes bytes", bytes <= 300 * 1024)
     }
 
@@ -149,6 +236,21 @@ class WebLoginMapTest {
                 assertFalse(network, source.contains(network))
             }
         }
+    }
+
+    /** Whether [point] lies inside the ring, by the crossings of a ray east from it. */
+    private fun MapRing.holds(point: MapPoint): Boolean {
+        val x = point.longitude.toFloat()
+        val y = point.latitude.toFloat()
+        var inside = false
+        var j = size - 1
+        for (i in 0 until size) {
+            val (xi, yi) = points[2 * i] to points[2 * i + 1]
+            val (xj, yj) = points[2 * j] to points[2 * j + 1]
+            if ((yi > y) != (yj > y) && x < (xj - xi) * (y - yi) / (yj - yi) + xi) inside = !inside
+            j = i
+        }
+        return inside
     }
 
     private fun asset(name: String): File = file("src/main/assets/$name")

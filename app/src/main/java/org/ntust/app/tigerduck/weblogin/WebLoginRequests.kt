@@ -23,7 +23,7 @@ sealed interface WebLoginRequest {
 }
 
 /** The made-up pairings Settings › Developer opens the page with. */
-enum class WebLoginSample { TAIWAN, ABROAD, NO_PLACE, EXPIRING }
+enum class WebLoginSample { TAIWAN, EAST_ASIA, ABROAD, NO_PLACE, EXPIRING }
 
 /**
  * Where every way into the sign-in page hands its request: the links MainActivity takes, the class

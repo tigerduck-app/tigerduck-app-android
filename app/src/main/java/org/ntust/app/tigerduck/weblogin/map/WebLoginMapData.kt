@@ -6,7 +6,7 @@ import java.io.InputStream
 /** One outline: [points] holds longitude, latitude pairs in degrees, and closes on its first. */
 class MapRing(val kind: Kind, val points: FloatArray) {
     enum class Kind {
-        /** A country, on the world map. */
+        /** A country, on the world's and East Asia's maps. */
         LAND,
 
         /** One of Taiwan's counties and cities, whose edges are its borders. */
@@ -15,8 +15,15 @@ class MapRing(val kind: Kind, val points: FloatArray) {
         /** A neighbor's coast, around Taiwan. */
         NEIGHBOR,
 
-        /** An island of Taiwan's that no county ring holds, Matsu's among them, drawn as Taiwan's land. */
+        /**
+         * An island of Taiwan's with no county border, drawn as Taiwan's land: on Taiwan's map one no
+         * county ring holds, Matsu's among them, and on the others each of Taiwan's, the main one too.
+         */
         ISLAND,
+        ;
+
+        /** Taiwan's own land, in Taiwan's color on every map, and drawn last, over any neighbor's coast. */
+        val isTaiwan: Boolean get() = this == COUNTY || this == ISLAND
     }
 
     val size: Int get() = points.size / 2
@@ -30,10 +37,12 @@ class MapRing(val kind: Kind, val points: FloatArray) {
 object WebLoginMapData {
     const val WORLD_ASSET = "maps/world.tdmap"
     const val TAIWAN_ASSET = "maps/taiwan.tdmap"
+    const val EAST_ASIA_ASSET = "maps/east_asia.tdmap"
 
     /** [area]'s asset. */
     fun assetOf(area: MapArea): String = when (area) {
         MapArea.TAIWAN -> TAIWAN_ASSET
+        MapArea.EAST_ASIA -> EAST_ASIA_ASSET
         MapArea.WORLD -> WORLD_ASSET
     }
 

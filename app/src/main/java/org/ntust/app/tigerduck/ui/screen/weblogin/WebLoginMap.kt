@@ -47,8 +47,9 @@ import java.util.concurrent.ConcurrentHashMap
 
 /**
  * Where the sign-in came from, drawn from the app's own outlines ([WebLoginMapData]): Taiwan's
- * counties for a point in or near Taiwan, the world's countries otherwise, with a dot at the coarse
- * point and [label] beside it. No map service is asked, so where the browser is goes nowhere.
+ * counties for a point in or near Taiwan, East Asia's countries for one elsewhere in the region, the
+ * world's otherwise, Taiwan in its own color on each, with a dot at the coarse point and [label]
+ * beside it. No map service is asked, so where the browser is goes nowhere.
  */
 @Composable
 internal fun WebLoginMap(point: MapPoint, label: String?, description: String, modifier: Modifier = Modifier) {
@@ -90,9 +91,8 @@ internal fun WebLoginMap(point: MapPoint, label: String?, description: String, m
                 onDrawBehind {
                     drawRect(colors.sea)
                     paths?.forEach { (kind, path) ->
-                        val county = kind == MapRing.Kind.COUNTY || kind == MapRing.Kind.ISLAND
-                        drawPath(path, if (county) colors.taiwan else colors.land)
-                        drawPath(path, if (county) colors.countyBorder else colors.border, style = Stroke(width = BORDER.toPx()))
+                        drawPath(path, if (kind.isTaiwan) colors.taiwan else colors.land)
+                        drawPath(path, edgeOf(kind, colors), style = Stroke(width = BORDER.toPx()))
                     }
                     drawDot(dot, colors)
                     text?.let { drawLabel(it, dot, colors.labelBackground) }
@@ -111,6 +111,17 @@ private class MapColors(
     val dotRing: Color,
     val labelBackground: Color,
 )
+
+/**
+ * A ring's edge: the page's own color between Taiwan's counties, and Taiwan's own around an island
+ * of Taiwan's with no county border, so that one a few pixels across, as Taiwan is on the world
+ * map, stays Taiwan's color rather than the page's.
+ */
+private fun edgeOf(kind: MapRing.Kind, colors: MapColors): Color = when (kind) {
+    MapRing.Kind.COUNTY -> colors.countyBorder
+    MapRing.Kind.ISLAND -> colors.taiwan
+    MapRing.Kind.LAND, MapRing.Kind.NEIGHBOR -> colors.border
+}
 
 /** Each ring as a path in a box of [size], with its kind. */
 private fun outlines(rings: List<MapRing>, viewport: MapViewport, size: Size): List<Pair<MapRing.Kind, Path>> = rings.map { ring ->
