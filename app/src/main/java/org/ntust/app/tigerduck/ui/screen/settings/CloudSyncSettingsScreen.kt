@@ -120,6 +120,7 @@ internal fun hasSyncContentLeft(
 fun CloudSyncSettingsScreen(
     onBack: () -> Unit,
     onNavigateToSyncContent: () -> Unit,
+    onSignInToWeb: () -> Unit,
     viewModel: SettingsViewModel = hiltViewModel(),
 ) {
     var syncEnabled by remember { mutableStateOf(viewModel.appState.cloudSyncEnabled) }
@@ -217,9 +218,7 @@ fun CloudSyncSettingsScreen(
         },
     ) { padding ->
         LazyColumn(
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(padding),
+            modifier = Modifier.fillMaxSize().padding(padding),
             contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
@@ -269,11 +268,7 @@ fun CloudSyncSettingsScreen(
             }
             if (syncEnabled) {
                 item {
-                    ContentCard {
-                        SettingsLinkRow(stringResource(R.string.sync_content_nav_label)) {
-                            onNavigateToSyncContent()
-                        }
-                    }
+                    ContentCard { SettingsLinkRow(stringResource(R.string.sync_content_nav_label), onClick = onNavigateToSyncContent) }
                 }
             }
             // `syncEnabled` (this same directly user-togglable switch, above)
@@ -335,6 +330,9 @@ fun CloudSyncSettingsScreen(
                     )
                 }
             }
+
+            // Approves a TigerDuck Web sign-in with this phone's session: the scanner, for the browser's QR code.
+            item { ContentCard { SettingsLinkRow(stringResource(R.string.web_login_settings_row), onClick = onSignInToWeb) } }
 
             // ── TigerSync 狀態 ─────────────────────────────────────────
             // A title, not a row that goes somewhere (spec §6): the

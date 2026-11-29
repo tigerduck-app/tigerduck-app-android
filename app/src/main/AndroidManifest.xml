@@ -117,6 +117,23 @@
                 <data android:scheme="https" />
                 <data android:host="share.tigerduck.app" />
             </intent-filter>
+            <!-- App Links: a TigerDuck Web sign-in's QR code is the link <site>/WEBLOGIN#<code>, the
+                 site being the one whose page shows it, so the camera or another QR app opens the
+                 sign-in page here (WebLoginLink, which reads any site's). The site claimed is the
+                 build's (webLoginPlaceholders in build.gradle.kts): https://web.tigerduck.app,
+                 verified by its assetlinks.json, or a debug build's local one, never verified. Only
+                 that path is claimed: the rest of the site opens in the browser. No port is named,
+                 so a local site's port matches. -->
+            <intent-filter android:autoVerify="${webLoginAutoVerify}">
+                <action android:name="android.intent.action.VIEW" />
+
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+
+                <data android:scheme="${webLoginScheme}" />
+                <data android:host="${webLoginHost}" />
+                <data android:path="/WEBLOGIN" />
+            </intent-filter>
         </activity>
 
         <!-- The launcher's entry for the app, one per app icon Settings offers (AppIcon.kt), of

@@ -19,6 +19,7 @@ import org.ntust.app.tigerduck.auth.session.AccountSessions
 import org.ntust.app.tigerduck.data.sharing.ImportedClassTableStore
 import org.ntust.app.tigerduck.data.sharing.ImportedCourseLookup
 import org.ntust.app.tigerduck.data.sharing.QrCodeImageReader
+import org.ntust.app.tigerduck.weblogin.WebLoginRequests
 import javax.inject.Inject
 
 /**
@@ -32,6 +33,7 @@ class ClassTableImportViewModel @Inject constructor(
     private val authService: AuthService,
     private val lookup: ImportedCourseLookup,
     private val sessions: AccountSessions,
+    private val webLogins: WebLoginRequests,
 ) : ViewModel() {
     private val _session = MutableStateFlow<ClassTableImportModel?>(null)
 
@@ -80,6 +82,11 @@ class ClassTableImportViewModel @Inject constructor(
         lookup = lookup::courses,
         scope = viewModelScope,
         fromLink = fromLink,
+        // The import gives way to the sign-in's page, which opens over the page under it.
+        openWebLogin = { link ->
+            end()
+            webLogins.open(link)
+        },
     )
 
     internal companion object {

@@ -1,3 +1,4 @@
+import java.net.URI
 import java.security.MessageDigest
 import java.util.Properties
 import java.util.zip.ZipFile
@@ -52,6 +53,23 @@ class InputFileProperty(
 fun localProp(key: String, default: String = ""): String =
     localProps.getProperty(key) ?: (project.findProperty(key) as? String) ?: default
 
+/**
+ * The TigerDuck Web site whose sign-in links the system hands to a build ([site]), as the manifest's
+ * placeholders for that link's filter. The scanner reads any site's codes (`WebLoginLink`). Only a site that can be verified asks for it
+ * ([verify]); a debug build's local one never could. Android 10 and 11 still verify every http(s)
+ * host of an app once any filter asks, all or nothing, so release's site must verify before it
+ * ships or the share host's links stop opening the app there too. A debug build, signed with a key
+ * the share host's assetlinks.json does not list, is verified for neither.
+ */
+fun webLoginPlaceholders(site: String, verify: Boolean): Map<String, String> {
+    val uri = URI(site)
+    return mapOf(
+        "webLoginScheme" to uri.scheme,
+        "webLoginHost" to uri.host,
+        "webLoginAutoVerify" to verify.toString(),
+    )
+}
+
 android {
     namespace = "org.ntust.app.tigerduck"
     compileSdk = 37
@@ -96,6 +114,14 @@ android {
                 "PUSH_BASE_URL",
                 "\"${localProp("pushBaseUrl", "http://10.0.2.2:40000/v3")}\"",
             )
+            // The TigerDuck Web site whose sign-in links the system hands to this build (the
+            // manifest's filter, never verified): the local web dev server's. The scanner reads any
+            // site's codes, so this matters only for a link the camera opens; a web page opened at
+            // another address (the Mac's LAN address) names that address: override `webBaseUrl` in
+            // local.properties to match.
+            val webBaseUrl = localProp("webBaseUrl", "http://localhost:5173")
+            buildConfigField("String", "WEB_BASE_URL", "\"$webBaseUrl\"")
+            manifestPlaceholders += webLoginPlaceholders(webBaseUrl, verify = false)
         }
         release {
             isMinifyEnabled = true
@@ -119,6 +145,9 @@ android {
                         ?: localProp("pushBaseUrlRelease", "https://api.tigerduck.app/v3")
                 }\"",
             )
+            // Fixed: its filter is verified by this host's assetlinks.json.
+            buildConfigField("String", "WEB_BASE_URL", "\"https://web.tigerduck.app\"")
+            manifestPlaceholders += webLoginPlaceholders("https://web.tigerduck.app", verify = true)
         }
     }
 

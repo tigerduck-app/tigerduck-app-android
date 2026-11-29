@@ -25,6 +25,7 @@ import org.ntust.app.tigerduck.data.sharing.ImportedClassTableStore
 import org.ntust.app.tigerduck.ui.screen.announcements.testSessions
 import org.ntust.app.tigerduck.util.bare
 import org.ntust.app.tigerduck.util.set
+import org.ntust.app.tigerduck.weblogin.WebLoginRequests
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
 import org.robolectric.annotation.Config
@@ -56,6 +57,7 @@ class ClassTableImportFollowsTheAccountTest {
             auth,
             bare(),
             sessions,
+            WebLoginRequests(),
         )
     }
 

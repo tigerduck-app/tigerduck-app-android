@@ -73,6 +73,17 @@
       "website": "https://github.com/javier-mora/pptx-to-html",
       "note": "Renders a PowerPoint deck's slides in the file viewer. Version 1.1.2 (@jvmr/pptx-to-html), shipped unmodified as assets/viewer/pptx-to-html.js.",
       "licenseRef": "MIT"
+    },
+    {
+      "id": "natural-earth",
+      "title": "Natural Earth",
+      "licenseName": "Public domain",
+      "holders": [
+        "Made with Natural Earth: Tom Patterson, Nathaniel Vaughn Kelso and other contributors"
+      ],
+      "website": "https://www.naturalearthdata.com/",
+      "note": "The country, county and city outlines of the map on the TigerDuck Web sign-in page, from Natural Earth's vector data release v5.1.2, simplified into assets/maps/*.tdmap by tools/maps/build_web_login_maps.py. Made with Natural Earth.",
+      "text": "All versions of Natural Earth raster + vector map data found on this website are in the public domain. You may use the maps in any manner, including modifying the content and design, electronic dissemination, and offset printing. The primary authors, Tom Patterson and Nathaniel Vaughn Kelso, and all other contributors renounce all financial claim to the maps and invites you to use them for personal, educational, and commercial purposes.\n\nNo permission is needed to use Natural Earth. Crediting the authors is unnecessary.\n\nhttps://www.naturalearthdata.com/about/terms-of-use/"
     }
   ],
   "holders": {
