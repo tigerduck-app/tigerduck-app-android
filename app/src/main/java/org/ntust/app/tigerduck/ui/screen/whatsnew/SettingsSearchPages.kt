@@ -1,0 +1,308 @@
+package org.ntust.app.tigerduck.ui.screen.whatsnew
+
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.wrapContentHeight
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Cancel
+import androidx.compose.material.icons.filled.ChevronRight
+import androidx.compose.material.icons.filled.Search
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.derivedStateOf
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.layout.layout
+import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import org.ntust.app.tigerduck.R
+import org.ntust.app.tigerduck.ui.screen.settings.SettingsPlace
+import org.ntust.app.tigerduck.ui.screen.settings.SettingsRow
+import org.ntust.app.tigerduck.ui.screen.settings.SettingsSearch
+import org.ntust.app.tigerduck.ui.screen.settings.SettingsSearchResult
+import org.ntust.app.tigerduck.ui.screen.settings.SettingsSection
+import kotlin.math.ceil
+import kotlin.math.roundToInt
+
+/**
+ * "Find any setting": Settings in sections and pages, searched by pulling down under its title,
+ * each result read as where its setting is; and each page's ⋮ menu with that page's settings.
+ */
+internal fun settingsSearchPage() = WhatsNewPage.Feature(
+    id = "settings-search",
+    visual = WhatsNewVisual.Custom { animate -> SettingsSearchDemo(animate) },
+    title = WhatsNewText(
+        en = "Find any setting",
+        zhHant = "設定一搜就找到",
+    ),
+    body = WhatsNewText(
+        en = "Settings is now sorted into sections and pages. Pull down under its title to search: each result says where its setting is, such as Appearance › Display and text size. Each page's More actions menu (⋮) at the top right also has that page's settings.",
+        zhHant = "設定現在依區塊和頁面整理好了。在設定的標題下往下拉就能搜尋，每個結果都會標出設定的位置，例如「外觀 › 顯示與文字大小」。每一頁右上角的「更多操作」選單（⋮）也放了該頁的設定。",
+    ),
+)
+
+/**
+ * What the demo types in Settings' search: it finds [SettingsRow.DISPLAY_SIZE] alone, in either
+ * language, as a test checks.
+ */
+internal val settingsSearchDemoQuery = WhatsNewText(en = "text size", zhHant = "文字大小")
+
+internal val settingsSearchDemoDescription = WhatsNewText(
+    en = "Demo: from More, Settings opens. Pulling down under its title shows the search field, and typing \"text size\" finds Appearance › Display and text size. A tap on it goes back to Appearance, where Display and text size opens.",
+    zhHant = "示範：從「更多」打開設定，在標題下往下拉出現搜尋欄，輸入「文字大小」找到「外觀 › 顯示與文字大小」；點一下回到「外觀」，再點開「顯示與文字大小」。",
+)
+
+private val pullCaption = WhatsNewText(en = "Pull down to search", zhHant = "往下拉就能搜尋")
+
+private const val SETTINGS_SEARCH_MILLIS = 10_000
+
+// The feature's steps, as parts of it: the pull that opens the search, the field tapped and typed
+// in, the result tapped, which clears the search and scrolls to Appearance, then its row tapped
+// and its page in.
+private const val PULL_FROM = 0.05f
+private const val PULL_TO = 0.15f
+private const val FIELD_TAP = 0.24f
+private const val TYPED_FROM = 0.27f
+private const val TYPED_TO = 0.37f
+private const val RESULT_TAP = 0.50f
+private const val SCROLLED = 0.60f
+private const val ROW_TAP = 0.71f
+private const val PAGE_IN = 0.77f
+
+// Settings' root, in fixed heights, so the scroll to Appearance lands the same whatever the fonts.
+private val TitleHeight = 28.dp
+private val SectionTitleHeight = 18.dp
+private val RowHeight = 22.dp
+private val SectionGap = 10.dp
+private val CardGap = 4.dp
+private val SearchDrawerHeight = 32.dp
+
+/** From the list's top to Appearance's title, with the search open, less a little room above it. */
+private val ToAppearance = TitleHeight + SearchDrawerHeight + SectionTitleHeight + CardGap + RowHeight * 3 + SectionGap - 4.dp
+
+@Composable
+private fun SettingsSearchDemo(animate: Boolean) {
+    PathDemo(
+        description = settingsSearchDemoDescription.resolve(),
+        animate = animate,
+        featureMillis = SETTINGS_SEARCH_MILLIS,
+        start = PathStart.SettingsGear,
+        stops = emptyList(),
+        // Still: the result, under what was typed, before the finger comes to it.
+        featureStill = 0.40f,
+        below = { t -> DemoCaption(pullCaption.resolve(), alpha = { window(t(), 0f, RESULT_TAP + 0.02f, fade = 0.03f) }) },
+    ) { t -> SettingsSearchScene(t) }
+}
+
+/** Settings searched, then Appearance and Display and text size, through [t] (0 to 1). */
+@Composable
+private fun SettingsSearchScene(t: () -> Float) {
+    val query = settingsSearchDemoQuery.resolve()
+    // Typed a character at a time, and cleared by the result's tap.
+    val typed by remember(t, query) {
+        derivedStateOf {
+            if (t() >= RESULT_TAP) "" else query.take(ceil(span(t(), TYPED_FROM, TYPED_TO, LinearEasing) * query.length).toInt())
+        }
+    }
+    Box(Modifier.fillMaxSize()) {
+        SettingsRoot(
+            drawer = { span(t(), PULL_FROM, PULL_TO, LinearEasing) },
+            typed = { typed },
+            focused = { span(t(), FIELD_TAP, FIELD_TAP + 0.02f) * (1f - span(t(), RESULT_TAP, RESULT_TAP + 0.01f)) },
+            scroll = { span(t(), RESULT_TAP + 0.02f, SCROLLED) },
+            resultLit = { window(t(), RESULT_TAP - 0.03f, RESULT_TAP + 0.01f, fade = 0.01f) },
+            rowLit = { window(t(), ROW_TAP - 0.02f, PAGE_IN + 0.02f) },
+        )
+        SettingsSearchDemoDisplaySize(Modifier.graphicsLayer { translationX = (1f - span(t(), PAGE_IN - 0.04f, PAGE_IN)) * size.width })
+        // Where the pull's finger is: it goes down with the field it pulls out.
+        Box(Modifier.padding(start = 110.dp, top = 90.dp).graphicsLayer { translationY = span(t(), PULL_FROM, PULL_TO, LinearEasing) * 44.dp.toPx() }) {
+            Box(Modifier.size(1.dp).tapTarget("pull"))
+        }
+        // Held down through the pull, then lifted.
+        Fingertip("pull", shown = { window(t(), PULL_FROM - 0.03f, PULL_TO + 0.03f) }, press = { span(t(), PULL_FROM - 0.02f, PULL_FROM) })
+        Fingertip("search", shown = { window(t(), FIELD_TAP - 0.06f, FIELD_TAP + 0.03f) }, press = { span(t(), FIELD_TAP - 0.03f, FIELD_TAP) })
+        Fingertip("result", shown = { window(t(), RESULT_TAP - 0.08f, RESULT_TAP + 0.03f) }, press = { span(t(), RESULT_TAP - 0.03f, RESULT_TAP) })
+        Fingertip("display size", shown = { window(t(), ROW_TAP - 0.08f, ROW_TAP + 0.03f) }, press = { span(t(), ROW_TAP - 0.03f, ROW_TAP) })
+    }
+}
+
+/**
+ * Settings' root: its title, the search drawer opened by [drawer], then the sections while nothing
+ * is [typed], or what the search finds; scrolled by [scroll] to Appearance, whose Display and text
+ * size row [rowLit] lights.
+ */
+@Composable
+private fun SettingsRoot(
+    drawer: () -> Float,
+    typed: () -> String,
+    focused: () -> Float,
+    scroll: () -> Float,
+    resultLit: () -> Float,
+    rowLit: () -> Float,
+) {
+    val searching by remember(typed) { derivedStateOf { typed().isNotEmpty() } }
+    Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.surfaceContainerLow).clipToBounds()) {
+        Column(
+            Modifier
+                .wrapContentHeight(Alignment.Top, unbounded = true)
+                .padding(horizontal = 12.dp)
+                .graphicsLayer { translationY = -scroll() * ToAppearance.toPx() },
+        ) {
+            Box(Modifier.height(TitleHeight), contentAlignment = Alignment.CenterStart) {
+                MockText(stringResource(R.string.feature_settings), size = 15.sp, weight = FontWeight.Bold)
+            }
+            // As the app's drawer: as tall as it is open, the field sliding out from under the title.
+            Box(
+                Modifier
+                    .fillMaxWidth()
+                    .clipToBounds()
+                    .layout { measurable, constraints ->
+                        val placeable = measurable.measure(constraints)
+                        val height = (placeable.height * drawer()).roundToInt()
+                        layout(placeable.width, height) { placeable.place(0, height - placeable.height) }
+                    },
+            ) {
+                SearchField(typed, focused)
+            }
+            if (searching) FoundRow(resultLit) else Sections(rowLit)
+        }
+    }
+}
+
+/** What the search finds, read as the app reads it: `Appearance › Display and text size`. */
+@Composable
+private fun FoundRow(lit: () -> Float) {
+    val context = LocalContext.current
+    val configuration = LocalConfiguration.current
+    val text = remember(context, configuration) {
+        SettingsSearchResult(SettingsRow.DISPLAY_SIZE, SettingsSearch.path(SettingsRow.DISPLAY_SIZE, context::getString)).text
+    }
+    val accent = MaterialTheme.colorScheme.primary
+    Card {
+        Box(
+            Modifier
+                .fillMaxWidth()
+                .height(RowHeight + 6.dp)
+                .drawBehind { drawRect(accent.copy(alpha = 0.16f * lit())) }
+                .tapTarget("result")
+                .padding(horizontal = 10.dp),
+            contentAlignment = Alignment.CenterStart,
+        ) {
+            MockText(text, size = 10.sp, weight = FontWeight.Normal)
+        }
+    }
+}
+
+/** Account, Appearance and Notifications, each row the catalog's; Appearance's Display and text size lit by [lit]. */
+@Composable
+private fun Sections(lit: () -> Float) {
+    Column {
+        Section(SettingsSection.ACCOUNT)
+        Spacer(Modifier.height(SectionGap))
+        Section(SettingsSection.APPEARANCE, lit)
+        Spacer(Modifier.height(SectionGap))
+        Section(SettingsSection.NOTIFICATIONS)
+    }
+}
+
+/** [section]'s title over its card of rows, as the catalog lists them. */
+@Composable
+private fun Section(section: SettingsSection, lit: () -> Float = { 0f }) {
+    val colors = MaterialTheme.colorScheme
+    val accent = colors.primary
+    Box(Modifier.height(SectionTitleHeight), contentAlignment = Alignment.BottomStart) {
+        MockText(stringResource(section.title), size = 12.sp, weight = FontWeight.SemiBold)
+    }
+    Spacer(Modifier.height(CardGap))
+    Card {
+        SettingsRow.entries.filter { it.place == SettingsPlace.Section(section) }.forEach { row ->
+            val tapped = row == SettingsRow.DISPLAY_SIZE
+            Row(
+                Modifier
+                    .fillMaxWidth()
+                    .height(RowHeight)
+                    .then(if (tapped) Modifier.tapTarget("display size").drawBehind { drawRect(accent.copy(alpha = 0.16f * lit())) } else Modifier)
+                    .padding(horizontal = 10.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                MockText(stringResource(row.title), Modifier.weight(1f), size = 10.sp, weight = FontWeight.Normal)
+                Icon(Icons.Filled.ChevronRight, contentDescription = null, tint = colors.onSurfaceVariant, modifier = Modifier.size(12.dp))
+            }
+        }
+    }
+}
+
+@Composable
+private fun Card(content: @Composable ColumnScope.() -> Unit) {
+    Column(
+        Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp)).background(MaterialTheme.colorScheme.surface),
+        content = content,
+    )
+}
+
+/** Settings' search field, [SearchDrawerHeight] tall with its margin: its prompt or what's [typed], and Clear once there is some. */
+@Composable
+private fun SearchField(typed: () -> String, focused: () -> Float) {
+    val colors = MaterialTheme.colorScheme
+    val text = typed()
+    Row(
+        Modifier
+            .padding(vertical = 3.dp)
+            .fillMaxWidth()
+            .height(SearchDrawerHeight - 6.dp)
+            .tapTarget("search")
+            .drawBehind {
+                val stroke = (1f + focused() * 0.5f).dp.toPx()
+                drawRoundRect(
+                    lerp(colors.outline, colors.primary, focused()),
+                    topLeft = Offset(stroke / 2, stroke / 2),
+                    size = Size(size.width - stroke, size.height - stroke),
+                    cornerRadius = CornerRadius(8.dp.toPx()),
+                    style = Stroke(stroke),
+                )
+            }
+            .padding(horizontal = 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Icon(Icons.Filled.Search, contentDescription = null, tint = colors.onSurfaceVariant, modifier = Modifier.size(12.dp))
+        Spacer(Modifier.width(5.dp))
+        val caret = Modifier.padding(horizontal = 1.dp).width(1.dp).height(12.dp).graphicsLayer { alpha = focused() }.background(colors.primary)
+        if (text.isEmpty()) {
+            Box(caret)
+            MockText(stringResource(R.string.action_search), Modifier.weight(1f), size = 10.sp, weight = FontWeight.Normal, color = colors.onSurfaceVariant)
+        } else {
+            MockText(text, size = 10.sp, weight = FontWeight.Normal)
+            Box(caret)
+            Spacer(Modifier.weight(1f))
+            Icon(Icons.Filled.Cancel, contentDescription = null, tint = colors.onSurfaceVariant, modifier = Modifier.size(12.dp))
+        }
+    }
+}

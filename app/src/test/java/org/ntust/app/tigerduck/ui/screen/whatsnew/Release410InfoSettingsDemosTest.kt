@@ -1,0 +1,175 @@
+package org.ntust.app.tigerduck.ui.screen.whatsnew
+
+import android.app.Application
+import android.content.Context
+import android.content.res.Configuration
+import androidx.activity.ComponentActivity
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.width
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.test.assertCountEquals
+import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
+import androidx.compose.ui.test.onAllNodesWithContentDescription
+import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.unit.dp
+import androidx.test.core.app.ApplicationProvider
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.ntust.app.tigerduck.R
+import org.ntust.app.tigerduck.network.model.PortalLink
+import org.ntust.app.tigerduck.ui.screen.informationsystem.PortalSearch
+import org.ntust.app.tigerduck.ui.screen.settings.SettingsRow
+import org.ntust.app.tigerduck.ui.screen.settings.SettingsSearch
+import org.ntust.app.tigerduck.ui.screen.settings.SettingsState
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+import java.util.Locale
+
+/**
+ * 4.1.0's Information System and Settings search demos: each draws through its loop, animated and
+ * still, in both languages, heard as its one description; and what each types finds, through the
+ * app's own search, the very row it then taps.
+ */
+@RunWith(RobolectricTestRunner::class)
+// A plain Application: the real one is a Hilt app these tests do not need.
+@Config(application = Application::class)
+class Release410InfoSettingsDemosTest {
+
+    @get:Rule
+    val composeRule = createAndroidComposeRule<ComponentActivity>()
+
+    /** A demo: its page, the start of its description, and text it shows that TalkBack mustn't hear separately. */
+    private class Demo(val page: WhatsNewPage.Feature, val description: WhatsNewText, val hidden: List<WhatsNewText>)
+
+    /** An app string: the same in both of the demo's languages, which follow the app's locale for these. */
+    private fun string(id: Int) = composeRule.activity.getString(id).let { WhatsNewText(en = it, zhHant = it) }
+
+    private val demos: List<Demo> by lazy {
+        listOf(
+            Demo(
+                informationSystemPage(),
+                WhatsNewText(en = "Demo: from More, Information System opens", zhHant = "示範：從「更多」打開資訊系統"),
+                listOf(
+                    string(R.string.information_system_search_prompt),
+                    string(R.string.browser_signed_in),
+                    infoSystemDemoHit.name,
+                    WhatsNewText(en = "Opens signed in", zhHant = "直接登入"),
+                ),
+            ),
+            Demo(
+                settingsSearchPage(),
+                WhatsNewText(en = "Demo: from More, Settings opens", zhHant = "示範：從「更多」打開設定"),
+                listOf(
+                    string(R.string.settings_display_size_title),
+                    string(R.string.settings_section_appearance),
+                    WhatsNewText(en = "Pull down to search", zhHant = "往下拉就能搜尋"),
+                ),
+            ),
+        )
+    }
+
+    @Test
+    fun `both demos draw through their loop, animated and still, in both languages`() {
+        var language by mutableStateOf(WhatsNewLanguage.En)
+        var animate by mutableStateOf(true)
+        var index by mutableIntStateOf(0)
+        // Off before the content is set: turned off after it, the first demo's loop would stay at its start.
+        composeRule.mainClock.autoAdvance = false
+        composeRule.setContent {
+            MaterialTheme {
+                CompositionLocalProvider(LocalWhatsNewLanguage provides language) {
+                    // As wide as What's New's page on a small phone.
+                    Box(Modifier.width(312.dp)) { (demos[index].page.visual as WhatsNewVisual.Custom).content(animate) }
+                }
+            }
+        }
+        for (i in demos.indices) for (lang in WhatsNewLanguage.entries) for (moving in listOf(true, false)) {
+            index = i
+            language = lang
+            animate = moving
+            composeRule.waitForIdle()
+            // Through two whole loops (each is under 12 s), past the reset, a step at a time.
+            repeat(26) { composeRule.mainClock.advanceTimeBy(1_000) }
+            val demo = demos[i]
+            composeRule.onAllNodesWithContentDescription(demo.description.resolve(lang), substring = true)
+                .assertCountEquals(1)
+            demo.hidden.forEach { text ->
+                composeRule.onAllNodesWithText(text.resolve(lang), substring = true).assertCountEquals(0)
+            }
+        }
+    }
+
+    @Test
+    fun `the pages keep their ids and describe their demos as demos`() {
+        assertEquals("information-system", informationSystemPage().id)
+        assertEquals("settings-search", settingsSearchPage().id)
+        for (description in listOf(infoSystemDemoDescription, settingsSearchDemoDescription)) {
+            assertTrue(description.en, description.en.startsWith("Demo: "))
+            assertTrue(description.zhHant, description.zhHant.startsWith("示範："))
+        }
+    }
+
+    private fun localized(locale: Locale): Context {
+        val app = ApplicationProvider.getApplicationContext<Application>()
+        val config = Configuration(app.resources.configuration).apply { setLocale(locale) }
+        return app.createConfigurationContext(config)
+    }
+
+    private fun links(language: WhatsNewLanguage) =
+        infoSystemDemoLinks.map { PortalLink(it.category, it.name.resolve(language), it.url) }
+
+    @Test
+    fun `what the Information System demo types finds the link it opens, by the real search`() {
+        val zh = links(WhatsNewLanguage.ZhHant)
+        val en = links(WhatsNewLanguage.En)
+
+        val inChinese = PortalSearch.search(PortalSearch.pairs(zh, en), infoSystemDemoQuery.zhHant, uiEnglish = false)
+        val inEnglish = PortalSearch.search(PortalSearch.pairs(en, zh), infoSystemDemoQuery.en, uiEnglish = true)
+
+        assertEquals(listOf(infoSystemDemoHit.name.zhHant), inChinese.map { it.name })
+        assertEquals(listOf(infoSystemDemoHit.name.en), inEnglish.map { it.name })
+        assertEquals(infoSystemDemoHit.url, inEnglish.single().url)
+    }
+
+    /** Every row shown: what the search finds must not hang on what this phone happens to hide. */
+    private val everything = SettingsState(
+        schoolSignedIn = true, mailSignedIn = true, librarySignedIn = true, tigerSyncOn = true,
+        coursesInEnglish = true, usesEnglishClassroomNames = true, hasFlipToLibrary = true, hasWatch = true,
+        hasLiveUpdateGradient = true, hasUpdateCheck = true, hasWhatsNew = true, hasMoodleApp = true,
+        hasImportedClassTables = true,
+    )
+
+    @Test
+    fun `what the Settings demo types finds Display and text size alone, by the real search`() {
+        for ((locale, query) in listOf(Locale.US to settingsSearchDemoQuery.en, Locale.TAIWAN to settingsSearchDemoQuery.zhHant)) {
+            val context = localized(locale)
+            for (state in listOf(SettingsState(), everything)) {
+                val results = SettingsSearch.results(query, state, context::getString)
+                assertEquals("$locale $query", listOf(SettingsRow.DISPLAY_SIZE), results.map { it.row })
+            }
+        }
+    }
+
+    @Test
+    fun `each page says where it is in the app's own words`() {
+        val en = localized(Locale.US)
+        val zh = localized(Locale.TAIWAN)
+        fun path(context: Context) = SettingsSearch.path(SettingsRow.DISPLAY_SIZE, context::getString).joinToString(" › ")
+
+        assertTrue(settingsSearchPage().body.en, settingsSearchPage().body.en.contains(path(en)))
+        assertTrue(settingsSearchPage().body.zhHant, settingsSearchPage().body.zhHant.contains(path(zh)))
+        for ((context, body) in listOf(en to informationSystemPage().body.en, zh to informationSystemPage().body.zhHant)) {
+            assertTrue(body, body.contains(context.getString(R.string.feature_more)))
+            assertTrue(body, body.contains(context.getString(R.string.feature_information_system)))
+        }
+    }
+}
