@@ -1,3 +1,5 @@
+package org.ntust.app.tigerduck.browser
+
 /**
  * The page side of find, as iOS's `BrowserFindScript.source`, run with `action`, `ranges`,
  * `index`, `budget` and `dark` ([BrowserFind]). A run is the text nodes of one stretch of inline
