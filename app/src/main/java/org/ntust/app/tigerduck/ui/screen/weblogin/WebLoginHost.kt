@@ -24,6 +24,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
@@ -33,6 +34,7 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.repeatOnLifecycle
 import dagger.hilt.android.EntryPointAccessors
+import org.ntust.app.tigerduck.R
 import org.ntust.app.tigerduck.ui.component.PageDefaults
 import org.ntust.app.tigerduck.ui.component.PageScaffold
 import org.ntust.app.tigerduck.ui.component.TigerDuckDialog
@@ -108,9 +110,9 @@ private fun WebLoginScanner(model: WebLoginModel, state: WebLoginState, onClose:
         onAccentColor = MaterialTheme.colorScheme.onPrimary,
     ) {
         PageScaffold(
-            title = WebLoginCopy.SCANNER_TITLE,
+            title = stringResource(R.string.web_login_scanner_title),
             actions = {
-                IconButton(onClick = onClose) { Icon(Icons.Filled.Close, contentDescription = WebLoginCopy.CLOSE) }
+                IconButton(onClick = onClose) { Icon(Icons.Filled.Close, contentDescription = stringResource(R.string.action_close)) }
             },
             barColors = PageDefaults.barColors(containerColor = Color.Black),
             // A full-screen dialog, so no host has padded the page.
@@ -126,7 +128,11 @@ private fun WebLoginScanner(model: WebLoginModel, state: WebLoginState, onClose:
                     horizontalAlignment = Alignment.CenterHorizontally,
                     verticalArrangement = Arrangement.spacedBy(16.dp),
                 ) {
-                    Text(WebLoginCopy.SCANNER_HINT, style = MaterialTheme.typography.bodyLarge, textAlign = TextAlign.Center)
+                    Text(
+                        stringResource(R.string.web_login_scanner_hint),
+                        style = MaterialTheme.typography.bodyLarge,
+                        textAlign = TextAlign.Center,
+                    )
                     if (torch.isAvailable) TorchToggle(isOn = torch.isOn, onToggle = torch::toggle)
                 }
             },
@@ -139,11 +145,13 @@ private fun WebLoginScanner(model: WebLoginModel, state: WebLoginState, onClose:
     state.notice?.let { notice ->
         TigerDuckDialog(
             onDismissRequest = model::dismissNotice,
-            message = when (notice) {
-                ScannerNotice.NOT_WEB_LOGIN -> WebLoginCopy.NOT_WEB_LOGIN_CODE
-                ScannerNotice.INVALID_CODE -> WebLoginCopy.INVALID_CODE
-            },
-            confirmText = WebLoginCopy.OK,
+            message = stringResource(
+                when (notice) {
+                    ScannerNotice.NOT_WEB_LOGIN -> R.string.web_login_not_web_login_code
+                    ScannerNotice.INVALID_CODE -> R.string.web_login_invalid_code
+                },
+            ),
+            confirmText = stringResource(R.string.action_ok),
         )
     }
 }

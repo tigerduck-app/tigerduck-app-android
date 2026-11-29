@@ -2,6 +2,7 @@ package org.ntust.app.tigerduck.ui.screen.weblogin
 
 import android.app.Application
 import androidx.activity.ComponentActivity
+import androidx.annotation.StringRes
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
@@ -20,6 +21,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
+import org.ntust.app.tigerduck.R
 import org.ntust.app.tigerduck.shared.account.SignIn
 import org.ntust.app.tigerduck.shared.account.SignInSeries
 import org.ntust.app.tigerduck.ui.screen.classtable.sharing.ClassTableImportModel.ScanAnswer
@@ -40,7 +42,7 @@ import java.util.concurrent.CopyOnWriteArrayList
 
 /** The sign-in page as the student sees it: what it shows, and its buttons while a decision is out. */
 @RunWith(RobolectricTestRunner::class)
-@Config(application = Application::class)
+@Config(application = Application::class, qualifiers = "en")
 class WebLoginPageTest {
     @get:Rule
     val composeRule = createAndroidComposeRule<ComponentActivity>()
@@ -72,6 +74,10 @@ class WebLoginPageTest {
     private fun model(access: WebLoginAccess = WebLoginAccess.SignedIn(SignInSeries().current), opened: WebLoginLink? = link) =
         WebLoginModel(pairings, access, scope, opened, elapsedMs = { 0L })
 
+    private fun text(@StringRes id: Int, vararg args: Any) = composeRule.activity.getString(id, *args)
+    private fun chromeOnMacOs() = text(R.string.web_login_browser_on_system, "Chrome", "macOS")
+    private fun taipeiPlace() = "Taipei, Taipei City, ${text(R.string.web_login_country_taiwan)}"
+
     @After
     fun stop() = scope.cancel()
 
@@ -79,14 +85,26 @@ class WebLoginPageTest {
     fun `the page shows the number, what is asking and from where, and a map`() {
         composeRule.setContent { WebLoginPage(model(), onClose = {}, onOpenTigerSync = {}) }
 
-        composeRule.onNodeWithText(WebLoginCopy.TITLE).assertExists()
+        composeRule.onNodeWithText(text(R.string.web_login_title)).assertExists()
         composeRule.onNodeWithText("0420").assertExists()
-        composeRule.onNodeWithText(WebLoginCopy.NUMBER_HINT).assertExists()
-        composeRule.onNodeWithText("Chrome on macOS").assertExists()
+        composeRule.onNodeWithText(text(R.string.web_login_number_hint)).assertExists()
+        composeRule.onNodeWithText(chromeOnMacOs()).assertExists()
         composeRule.onNodeWithText("127.0.0.x").assertExists()
-        composeRule.onNodeWithText("Taipei, Taipei City, Taiwan").assertExists()
-        composeRule.onNodeWithContentDescription(WebLoginCopy.mapOf("Taipei, Taipei City, Taiwan")).assertExists()
-        composeRule.onNodeWithText(WebLoginCopy.WARNING).performScrollTo().assertExists()
+        composeRule.onNodeWithText(taipeiPlace()).assertExists()
+        composeRule.onNodeWithContentDescription(text(R.string.web_login_map, taipeiPlace())).assertExists()
+        composeRule.onNodeWithText(text(R.string.web_login_warning)).performScrollTo().assertExists()
+    }
+
+    @Test
+    @Config(qualifiers = "zh-rTW")
+    fun `the page is in the app's language, with Taiwan by the page's own name`() {
+        composeRule.setContent { WebLoginPage(model(), onClose = {}, onOpenTigerSync = {}) }
+
+        composeRule.onNodeWithText(text(R.string.web_login_title)).assertExists()
+        composeRule.onNodeWithText(text(R.string.web_login_device)).assertExists()
+        composeRule.onNodeWithText(chromeOnMacOs()).assertExists()
+        composeRule.onNodeWithText(taipeiPlace()).assertExists()
+        composeRule.onNodeWithText(text(R.string.web_login_approve)).performScrollTo().assertExists()
     }
 
     @Test
@@ -105,7 +123,7 @@ class WebLoginPageTest {
         })
         try {
             composeRule.setContent { WebLoginPage(model(), onClose = {}, onOpenTigerSync = {}) }
-            composeRule.onNodeWithContentDescription(WebLoginCopy.mapOf("Taipei, Taipei City, Taiwan")).assertExists()
+            composeRule.onNodeWithContentDescription(text(R.string.web_login_map, taipeiPlace())).assertExists()
             composeRule.waitUntil(5_000) { WebLoginMaps.cached(MapArea.TAIWAN) != null }
             composeRule.waitForIdle()
         } finally {
@@ -121,10 +139,10 @@ class WebLoginPageTest {
     fun `a request that came meanwhile is said to wait, over the pairing still shown`() {
         val model = model()
         composeRule.setContent { WebLoginPage(model, onClose = {}, onOpenTigerSync = {}) }
-        composeRule.onNodeWithText(WebLoginCopy.NEWER_REQUEST_WAITING).assertDoesNotExist()
+        composeRule.onNodeWithText(text(R.string.web_login_newer_request_waiting)).assertDoesNotExist()
 
         composeRule.runOnIdle { model.newerRequestWaiting() }
-        composeRule.onNodeWithText(WebLoginCopy.NEWER_REQUEST_WAITING).assertExists()
+        composeRule.onNodeWithText(text(R.string.web_login_newer_request_waiting)).assertExists()
         composeRule.onNodeWithText("0420").assertExists()
     }
 
@@ -133,27 +151,27 @@ class WebLoginPageTest {
         pairings.answer = pairing.copy(client = taipei.copy(latitude = null, longitude = null))
         composeRule.setContent { WebLoginPage(model(), onClose = {}, onOpenTigerSync = {}) }
 
-        composeRule.onNodeWithText("Chrome on macOS").assertExists()
-        composeRule.onNodeWithContentDescription(WebLoginCopy.mapOf("Taipei, Taipei City, Taiwan")).assertDoesNotExist()
+        composeRule.onNodeWithText(chromeOnMacOs()).assertExists()
+        composeRule.onNodeWithContentDescription(text(R.string.web_login_map, taipeiPlace())).assertDoesNotExist()
     }
 
     @Test
     fun `both buttons are off while the decision is out, so a second tap sends nothing`() {
         composeRule.setContent { WebLoginPage(model(), onClose = {}, onOpenTigerSync = {}) }
-        val approve = composeRule.onNodeWithText(WebLoginCopy.APPROVE).performScrollTo()
+        val approve = composeRule.onNodeWithText(text(R.string.web_login_approve)).performScrollTo()
         approve.assertIsEnabled()
 
         approve.performClick()
         composeRule.waitForIdle()
         approve.assertIsNotEnabled()
-        composeRule.onNodeWithText(WebLoginCopy.DENY).assertIsNotEnabled()
+        composeRule.onNodeWithText(text(R.string.web_login_deny)).assertIsNotEnabled()
         approve.performClick()
         composeRule.waitForIdle()
         assertEquals(listOf("inspect", "approve"), pairings.calls)
 
         approved.complete(pairing)
         composeRule.waitForIdle()
-        composeRule.onNodeWithText(WebLoginCopy.APPROVED).assertExists()
+        composeRule.onNodeWithText(text(R.string.web_login_approved)).assertExists()
     }
 
     @Test
@@ -161,8 +179,8 @@ class WebLoginPageTest {
         var opened = 0
         composeRule.setContent { WebLoginPage(model(access = WebLoginAccess.NotSignedIn), onClose = {}, onOpenTigerSync = { opened++ }) }
 
-        composeRule.onNodeWithText(WebLoginCopy.NOT_SIGNED_IN).assertExists()
-        composeRule.onNodeWithText(WebLoginCopy.TIGERSYNC_SETTINGS).performClick()
+        composeRule.onNodeWithText(text(R.string.web_login_not_signed_in)).assertExists()
+        composeRule.onNodeWithText(text(R.string.web_login_tigersync_settings)).performClick()
         assertEquals(1, opened)
         assertEquals(emptyList<String>(), pairings.calls)
     }
@@ -174,7 +192,7 @@ class WebLoginPageTest {
         composeRule.setContent {
             WebLoginPage(model, onClose = {}, onOpenTigerSync = {}, camera = { onScanned, _, _ -> scan = onScanned })
         }
-        composeRule.onNodeWithText(WebLoginCopy.SCANNER_HINT).assertExists()
+        composeRule.onNodeWithText(text(R.string.web_login_scanner_hint)).assertExists()
 
         composeRule.runOnIdle { assertEquals(ScanAnswer.TAKEN, scan!!("https://share.tigerduck.app/WEBLOGIN#aB3_-xYz09QwErTyUiOpAsDfGhJkLzXcVbNm1234567")) }
         composeRule.waitForIdle()

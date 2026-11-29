@@ -332,7 +332,7 @@ fun CloudSyncSettingsScreen(
             }
 
             // Approves a TigerDuck Web sign-in with this phone's session: the scanner, for the browser's QR code.
-            item { ContentCard { SettingsLinkRow(org.ntust.app.tigerduck.ui.screen.weblogin.WebLoginCopy.SETTINGS_ROW, onClick = onSignInToWeb) } }
+            item { ContentCard { SettingsLinkRow(stringResource(R.string.web_login_settings_row), onClick = onSignInToWeb) } }
 
             // ── TigerSync 狀態 ─────────────────────────────────────────
             // A title, not a row that goes somewhere (spec §6): the

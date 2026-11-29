@@ -1,5 +1,6 @@
 package org.ntust.app.tigerduck.ui.screen.weblogin
 
+import androidx.annotation.StringRes
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -36,6 +37,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalResources
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
@@ -44,6 +47,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import org.ntust.app.tigerduck.R
 import org.ntust.app.tigerduck.ui.component.ContentCard
 import org.ntust.app.tigerduck.ui.component.PageDefaults
 import org.ntust.app.tigerduck.ui.component.PageScaffold
@@ -61,9 +65,9 @@ import java.util.Date
 internal fun WebLoginDecisionPage(model: WebLoginModel, state: WebLoginState, onClose: () -> Unit, onOpenTigerSync: () -> Unit) {
     PageScaffold(
         // The question is the page's own heading while it is asked.
-        title = if (state.step is WebLoginStep.Asking) "" else WebLoginCopy.SCANNER_TITLE,
+        title = if (state.step is WebLoginStep.Asking) "" else stringResource(R.string.web_login_scanner_title),
         actions = {
-            IconButton(onClick = onClose) { Icon(Icons.Filled.Close, contentDescription = WebLoginCopy.CLOSE) }
+            IconButton(onClick = onClose) { Icon(Icons.Filled.Close, contentDescription = stringResource(R.string.action_close)) }
         },
         // A full-screen dialog, so no host has padded the page.
         barWindowInsets = PageDefaults.systemBarWindowInsets,
@@ -89,7 +93,7 @@ private fun NewerRequestWaiting() {
     ) {
         Icon(Icons.Filled.Info, contentDescription = null, tint = MaterialTheme.colorScheme.onSecondaryContainer)
         Text(
-            WebLoginCopy.NEWER_REQUEST_WAITING,
+            stringResource(R.string.web_login_newer_request_waiting),
             style = MaterialTheme.typography.bodyMedium,
             color = MaterialTheme.colorScheme.onSecondaryContainer,
         )
@@ -102,37 +106,39 @@ private fun Step(model: WebLoginModel, state: WebLoginState, onClose: () -> Unit
         WebLoginStep.Scanning -> Unit
         WebLoginStep.Loading -> Loading()
         is WebLoginStep.Asking -> Asking(step, onApprove = model::approve, onDeny = model::deny)
-        WebLoginStep.Approved -> Outcome(Icons.Filled.CheckCircle, WebLoginCopy.APPROVED, WebLoginCopy.DONE to onClose)
-        WebLoginStep.Denied -> Outcome(Icons.Filled.Block, WebLoginCopy.DENIED, WebLoginCopy.DONE to onClose)
+        WebLoginStep.Approved -> Outcome(Icons.Filled.CheckCircle, R.string.web_login_approved, R.string.action_done to onClose)
+        WebLoginStep.Denied -> Outcome(Icons.Filled.Block, R.string.web_login_denied, R.string.action_done to onClose)
         is WebLoginStep.Ended -> Outcome(
-            Icons.Filled.Info, endMessage(step.end), WebLoginCopy.DONE to onClose,
-            (WebLoginCopy.SCAN_AGAIN to model::scanAgain).takeIf { state.fromScanner },
+            Icons.Filled.Info, endMessage(step.end), R.string.action_done to onClose,
+            (R.string.web_login_scan_again to model::scanAgain).takeIf { state.fromScanner },
         )
         is WebLoginStep.Failed -> Outcome(
-            Icons.Filled.WarningAmber, failureMessage(step.failure), WebLoginCopy.TRY_AGAIN to model::retry,
-            WebLoginCopy.CLOSE to onClose,
+            Icons.Filled.WarningAmber, failureMessage(step.failure), R.string.action_try_again to model::retry,
+            R.string.action_close to onClose,
         )
         WebLoginStep.NotSignedIn -> Outcome(
-            Icons.Filled.Info, WebLoginCopy.NOT_SIGNED_IN, WebLoginCopy.TIGERSYNC_SETTINGS to onOpenTigerSync,
-            WebLoginCopy.CLOSE to onClose,
+            Icons.Filled.Info, R.string.web_login_not_signed_in, R.string.web_login_tigersync_settings to onOpenTigerSync,
+            R.string.action_close to onClose,
         )
-        WebLoginStep.Demo -> Outcome(Icons.Filled.Info, WebLoginCopy.DEMO, WebLoginCopy.DONE to onClose)
+        WebLoginStep.Demo -> Outcome(Icons.Filled.Info, R.string.web_login_demo, R.string.action_done to onClose)
     }
 }
 
-internal fun endMessage(end: WebLoginEnd): String = when (end) {
-    WebLoginEnd.EXPIRED -> WebLoginCopy.EXPIRED
-    WebLoginEnd.USED -> WebLoginCopy.USED
-    WebLoginEnd.CANCELLED -> WebLoginCopy.CANCELLED
-    WebLoginEnd.DENIED -> WebLoginCopy.ALREADY_DENIED
-    WebLoginEnd.NOT_FOUND -> WebLoginCopy.NOT_FOUND
-    WebLoginEnd.INVALID_CODE -> WebLoginCopy.INVALID_CODE
+@StringRes
+internal fun endMessage(end: WebLoginEnd): Int = when (end) {
+    WebLoginEnd.EXPIRED -> R.string.web_login_expired
+    WebLoginEnd.USED -> R.string.web_login_used
+    WebLoginEnd.CANCELLED -> R.string.web_login_cancelled
+    WebLoginEnd.DENIED -> R.string.web_login_already_denied
+    WebLoginEnd.NOT_FOUND -> R.string.web_login_not_found
+    WebLoginEnd.INVALID_CODE -> R.string.web_login_invalid_code
 }
 
-internal fun failureMessage(failure: WebLoginFailure): String = when (failure) {
-    WebLoginFailure.RATE_LIMITED -> WebLoginCopy.RATE_LIMITED
-    WebLoginFailure.NO_NETWORK -> WebLoginCopy.NO_NETWORK
-    WebLoginFailure.OTHER -> WebLoginCopy.FAILED
+@StringRes
+internal fun failureMessage(failure: WebLoginFailure): Int = when (failure) {
+    WebLoginFailure.RATE_LIMITED -> R.string.web_login_rate_limited
+    WebLoginFailure.NO_NETWORK -> R.string.web_login_no_network
+    WebLoginFailure.OTHER -> R.string.web_login_failed
 }
 
 @Composable
@@ -143,24 +149,29 @@ private fun Loading() {
         verticalArrangement = Arrangement.spacedBy(16.dp, Alignment.CenterVertically),
     ) {
         CircularProgressIndicator()
-        Text(WebLoginCopy.LOADING, style = MaterialTheme.typography.bodyLarge, textAlign = TextAlign.Center)
+        Text(stringResource(R.string.web_login_loading), style = MaterialTheme.typography.bodyLarge, textAlign = TextAlign.Center)
     }
 }
 
-/** How it ended: [message] under [icon], then [primary] and, when there is one, [secondary]. */
+/** How it ended: [message] under [icon], then [primary] and, when there is one, [secondary], each by its text's id. */
 @Composable
-private fun Outcome(icon: ImageVector, message: String, primary: Pair<String, () -> Unit>, secondary: Pair<String, () -> Unit>? = null) {
+private fun Outcome(
+    icon: ImageVector,
+    @StringRes message: Int,
+    primary: Pair<Int, () -> Unit>,
+    secondary: Pair<Int, () -> Unit>? = null,
+) {
     Column(
         modifier = Modifier.fillMaxSize().verticalScroll(rememberScrollState()).navigationBarsPadding().padding(32.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(16.dp, Alignment.CenterVertically),
     ) {
         Icon(icon, contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(56.dp))
-        Text(message, style = MaterialTheme.typography.titleMedium, textAlign = TextAlign.Center)
+        Text(stringResource(message), style = MaterialTheme.typography.titleMedium, textAlign = TextAlign.Center)
         Spacer(Modifier.size(8.dp))
-        Button(onClick = primary.second, modifier = Modifier.fillMaxWidth()) { Text(primary.first) }
+        Button(onClick = primary.second, modifier = Modifier.fillMaxWidth()) { Text(stringResource(primary.first)) }
         secondary?.let { (label, onClick) ->
-            OutlinedButton(onClick = onClick, modifier = Modifier.fillMaxWidth()) { Text(label) }
+            OutlinedButton(onClick = onClick, modifier = Modifier.fillMaxWidth()) { Text(stringResource(label)) }
         }
     }
 }
@@ -181,7 +192,7 @@ private fun Asking(step: WebLoginStep.Asking, onApprove: () -> Unit, onDeny: () 
         verticalArrangement = Arrangement.spacedBy(16.dp),
     ) {
         Text(
-            WebLoginCopy.TITLE,
+            stringResource(R.string.web_login_title),
             style = MaterialTheme.typography.headlineSmall,
             modifier = Modifier.semantics { heading() },
         )
@@ -190,7 +201,7 @@ private fun Asking(step: WebLoginStep.Asking, onApprove: () -> Unit, onDeny: () 
         PairingMap(pairing)
         Warning()
         step.failure?.let {
-            Text(failureMessage(it), color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodyMedium)
+            Text(stringResource(failureMessage(it)), color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodyMedium)
         }
         Decisions(step.sending, onApprove, onDeny)
     }
@@ -213,7 +224,7 @@ private fun ConfirmationNumber(number: String) {
                 // Read digit by digit, as it is compared.
                 modifier = Modifier.semantics { contentDescription = number.toList().joinToString(" ") },
             )
-            Text(WebLoginCopy.NUMBER_HINT, style = MaterialTheme.typography.bodyMedium, textAlign = TextAlign.Center)
+            Text(stringResource(R.string.web_login_number_hint), style = MaterialTheme.typography.bodyMedium, textAlign = TextAlign.Center)
         }
     }
 }
@@ -221,17 +232,18 @@ private fun ConfirmationNumber(number: String) {
 @Composable
 private fun Details(pairing: WebPairing, secondsLeft: Long?) {
     val context = LocalContext.current
+    val strings: (Int) -> String = LocalResources.current::getString
     val locale = LocalConfiguration.current.locales[0]
     val requested = remember(pairing.createdAt) {
         pairing.createdAt?.let { android.text.format.DateFormat.getTimeFormat(context).format(Date.from(it)) }
     }
     ContentCard(applyOuterPadding = false) {
         Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            DetailRow(WebLoginCopy.DEVICE, WebLoginFormat.device(pairing.client))
-            DetailRow(WebLoginCopy.IP_ADDRESS, WebLoginFormat.network(pairing.client.network))
-            DetailRow(WebLoginCopy.PLACE, WebLoginFormat.place(pairing.client, locale))
-            requested?.let { DetailRow(WebLoginCopy.REQUESTED, it) }
-            secondsLeft?.let { DetailRow(WebLoginCopy.EXPIRES_IN, WebLoginFormat.countdown(it)) }
+            DetailRow(stringResource(R.string.web_login_device), WebLoginFormat.device(pairing.client, strings))
+            DetailRow(stringResource(R.string.web_login_ip_address), WebLoginFormat.network(pairing.client.network, strings))
+            DetailRow(stringResource(R.string.web_login_location), WebLoginFormat.place(pairing.client, locale, strings))
+            requested?.let { DetailRow(stringResource(R.string.web_login_requested), it) }
+            secondsLeft?.let { DetailRow(stringResource(R.string.web_login_expires_in), WebLoginFormat.countdown(it)) }
         }
     }
 }
@@ -253,12 +265,13 @@ private fun DetailRow(title: String, value: String) {
 @Composable
 private fun PairingMap(pairing: WebPairing) {
     val point = WebLoginMapArea.pointOf(pairing.client) ?: return
+    val strings: (Int) -> String = LocalResources.current::getString
     val locale = LocalConfiguration.current.locales[0]
-    val label = WebLoginFormat.mapLabel(pairing.client, locale)
+    val label = WebLoginFormat.mapLabel(pairing.client, locale, strings)
     WebLoginMap(
         point,
         label,
-        WebLoginCopy.mapOf(WebLoginFormat.place(pairing.client, locale)),
+        stringResource(R.string.web_login_map, WebLoginFormat.place(pairing.client, locale, strings)),
         fromTaiwan = WebLoginMapArea.isFromTaiwan(pairing.client.country),
     )
 }
@@ -274,7 +287,11 @@ private fun Warning() {
         horizontalArrangement = Arrangement.spacedBy(12.dp),
     ) {
         Icon(Icons.Filled.WarningAmber, contentDescription = null, tint = MaterialTheme.colorScheme.onErrorContainer)
-        Text(WebLoginCopy.WARNING, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onErrorContainer)
+        Text(
+            stringResource(R.string.web_login_warning),
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onErrorContainer,
+        )
     }
 }
 
@@ -283,10 +300,10 @@ private fun Warning() {
 private fun Decisions(sending: WebLoginDecision?, onApprove: () -> Unit, onDeny: () -> Unit) {
     Column(Modifier.fillMaxWidth().padding(bottom = 16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Button(onClick = onApprove, enabled = sending == null, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)) {
-            Label(WebLoginCopy.APPROVE, sending == WebLoginDecision.APPROVE)
+            Label(stringResource(R.string.web_login_approve), sending == WebLoginDecision.APPROVE)
         }
         OutlinedButton(onClick = onDeny, enabled = sending == null, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)) {
-            Label(WebLoginCopy.DENY, sending == WebLoginDecision.DENY)
+            Label(stringResource(R.string.web_login_deny), sending == WebLoginDecision.DENY)
         }
     }
 }
