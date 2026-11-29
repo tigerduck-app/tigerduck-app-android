@@ -45,12 +45,12 @@ object BrowserFind {
                     val end = matcher.end(find.group)
                     // A boundary the expression starts with fails here: the next match starts after.
                     if (!find.startsAt(chars, start)) {
-                        from = matcher.start() + 1
+                        from = past(chars, matcher.start())
                         continue
                     }
                     if (end > start) found += listOf(index, start, end)
                     // On from the match itself, not the character after it a boundary at its end read.
-                    from = if (end > start) end else matcher.start() + 1
+                    from = if (end > start) end else past(chars, matcher.start())
                 }
             }
         } catch (_: DeadlinePassed) {
@@ -61,6 +61,10 @@ object BrowserFind {
         }
         return found
     }
+
+    /** The position after the whole character at [index], never inside a surrogate pair. */
+    private fun past(chars: CharSequence, index: Int): Int =
+        if (index < chars.length) index + Character.charCount(Character.codePointAt(chars, index)) else index + 1
 
     private object DeadlinePassed : RuntimeException() {
         private fun readResolve(): Any = DeadlinePassed

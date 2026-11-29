@@ -153,6 +153,13 @@ class BrowserFindPatternTest {
     }
 
     @Test
+    fun `after a start a boundary refuses, the search goes on past the whole character`() {
+        // U+10400, a letter beyond the BMP, is two UTF-16 units: never start inside it.
+        assertEquals(emptyList<List<Int>>(), ranges("\uD801\uDC00", "\\B."))
+        assertEquals(listOf(listOf(0, 2, 4)), ranges("\uD801\uDC00\uD801\uDC00", "\\B."))
+    }
+
+    @Test
     fun `a quoted boundary is the characters themselves`() {
         assertEquals(listOf(listOf(0, 1, 3)), ranges("a\\b", "\\Q\\b\\E"))
     }
