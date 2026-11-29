@@ -22,6 +22,12 @@ function expect(label, actual, expected) {
 /** A window laid out as far as find asks, with the highlight API or, for an old WebView, without. */
 function standIns(w, highlights) {
   w.Element.prototype.getClientRects = function () { return [{}]; };
+  // A box as wide and as tall as the element's own style says, or of some size.
+  w.Element.prototype.getBoundingClientRect = function () {
+    const width = this.style.width === '' ? 100 : parseFloat(this.style.width);
+    const height = this.style.height === '' ? 50 : parseFloat(this.style.height);
+    return { left: 0, top: 0, right: width, bottom: height, width, height };
+  };
   w.Range.prototype.getBoundingClientRect = function () { return { left: 10, top: 20, right: 60, bottom: 40, width: 50, height: 20 }; };
   w.Range.prototype.getClientRects = function () { return [this.getBoundingClientRect()]; };
   w.scrolled = [];
@@ -124,6 +130,21 @@ const shownText = (w, name) => [...(w.CSS.highlights.get(name) || [])].map((rang
   expect("clearing takes every frame's highlights, style and dimming away", [frame.contentWindow.CSS.highlights.size, inner.contentWindow.CSS.highlights.size,
     frame.contentDocument.querySelectorAll('[data-tigerduck-find], [data-tigerduck-find-light]').length], [0, 0, 0]);
   expect("and leaves the frame's text as it was", frame.contentDocument.body.innerHTML, before);
+}
+
+{
+  // Frames no one sees: hidden, in something hidden, of no size, or not rendered at all.
+  const w = page('<p>needle outside</p><iframe id="hidden" style="visibility: hidden"></iframe>'
+    + '<div style="visibility: hidden"><iframe id="inside"></iframe></div><iframe id="flat" style="width: 300px; height: 0px"></iframe>'
+    + '<iframe id="unrendered"></iframe><iframe id="shown"></iframe>');
+  for (const id of ['hidden', 'inside', 'flat', 'unrendered', 'shown']) {
+    const frame = w.document.getElementById(id);
+    standIns(frame.contentWindow, true);
+    frame.contentDocument.body.innerHTML = `<p>needle in ${id}</p>`;
+  }
+  w.document.getElementById('unrendered').checkVisibility = () => false;
+  const { texts } = search(w, 'needle');
+  expect('a frame no one sees is not searched, as text no one sees is not', texts, ['needle outside', 'needle in shown']);
 }
 
 {

@@ -6,10 +6,11 @@ package org.ntust.app.tigerduck.browser
  * text, so a phrase split by `<b>`, `<i>`, a `<span>` or `display: contents` still matches; a
  * block, a line break or skipped content that shows ends it. Editable text, SVG and text hidden by
  * `display` or `visibility` are skipped. A frame from the page's own site, an `<iframe>` or a
- * frameset's `<frame>`, is searched where it sits, its own frames too, and its matches are
- * highlighted, centered and dimmed around in its own document; another site's frame has no
- * document the page may read, and is left out, as the iPhone leaves out every frame. It keeps its
- * state on `window`, as the WebView has no script world apart from the page's.
+ * frameset's `<frame>`, is searched where it sits, its own frames too, when it shows as text must
+ * (not hidden, not of no size, rendered), and its matches are highlighted, centered and dimmed
+ * around in its own document; another site's frame has no document the page may read, and is left
+ * out, as the iPhone leaves out every frame. It keeps its state on `window`, as the WebView has no
+ * script world apart from the page's.
  *
  * Matches are painted as two CSS custom highlights, every match and the current one, as on the
  * iPhone (tigerduck-app 926c6659): the page's text nodes stay as they are, so a page script that
@@ -79,6 +80,15 @@ function blockOf(element) {
   }
   return element;
 }
+// Whether a frame shows, as text must: not hidden, here or above it in its page, nor of no size, nor
+// left out of the rendering (checkVisibility, where the WebView has it). Its own document's text
+// cannot tell, as hiding does not pass into a frame.
+function shows(frame) {
+  if (styleOf(frame).visibility !== 'visible' || frame.getClientRects().length === 0) return false;
+  var box = frame.getBoundingClientRect();
+  if (box.width === 0 || box.height === 0) return false;
+  return !frame.checkVisibility || frame.checkVisibility({ checkVisibilityCSS: true, visibilityProperty: true });
+}
 // The box scrolls with the page; a scrolled frame or a new layout moves the match under it.
 function listen(view) {
   if (view.tigerduckFindListens) return;
@@ -109,7 +119,7 @@ function texts() {
             run = null;
             // Another site's frame has no document this page may read, and is left out.
             var inner = null;
-            try { inner = node.contentDocument; } catch (e) {}
+            try { inner = shows(node) ? node.contentDocument : null; } catch (e) {}
             if (inner && docs.indexOf(inner) < 0) walk(inner);
             return NodeFilter.FILTER_REJECT;
           }
