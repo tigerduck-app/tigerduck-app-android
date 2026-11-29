@@ -72,13 +72,64 @@ class BrowserFindTest {
     }
 
     @Test(timeout = 60_000)
-    fun `a slow expression gives up within its budget`() {
+    fun `a pathological expression runs in linear time and still finds its matches`() {
+        // Warm up: the first search loads the engine and its tables.
+        BrowserFind.ranges("a", FindMode.REGEX, listOf("a"))
         val started = System.nanoTime()
-        val found = BrowserFind.ranges(SLOW_PATTERN, FindMode.REGEX, SLOW_TEXTS, budgetMs = 200)
+        val found = BrowserFind.ranges(PATHOLOGICAL_PATTERN, FindMode.REGEX, PATHOLOGICAL_TEXTS)
         val tookMs = (System.nanoTime() - started) / 1_000_000
 
+        // A backtracking engine (ICU's on Android, OpenJDK's here) takes polynomial or exponential
+        // time on the long text, so it either never ends or runs out of its budget and finds nothing.
+        assertEquals(listOf(listOf(0, 0, 1)), found)
+        assertTrue("linear, well within the budget ($tookMs ms)", tookMs < 250)
+    }
+
+    @Test
+    fun `a search past its budget finds nothing, whatever it found before`() {
+        var now = 0L
+        // Each read of the clock is a second later.
+        val found = BrowserFind.ranges("a", FindMode.PLAIN, List(10) { "a a" }, budgetMs = 500) { now.also { now += 1_000_000_000 } }
+
         assertEquals(emptyList<List<Int>>(), found)
-        assertTrue("stopped near its budget ($tookMs ms)", tookMs < 1_000)
+    }
+
+    @Test
+    fun `a long text is stopped in the middle once its budget has passed`() {
+        var reads = 0L
+        // The clock stays still until the matcher has read well into the one long text.
+        val found = BrowserFind.ranges("b", FindMode.PLAIN, listOf("a".repeat(100_000) + "b"), budgetMs = 500) {
+            if (++reads > 10) 1_000_000_000L else 0L
+        }
+
+        assertEquals(emptyList<List<Int>>(), found)
+    }
+
+    @Test
+    fun `an expression that needs backtracking, as a backreference or a lookaround, finds nothing`() {
+        assertEquals(emptyList<List<Int>>(), ranges("abab", "(ab)\\1", FindMode.REGEX))
+        assertEquals(emptyList<List<Int>>(), ranges("HW1 hw2", "hw(?=1)", FindMode.REGEX))
+        assertEquals(emptyList<List<Int>>(), ranges("HW1 hw2", "(?<!x)hw", FindMode.REGEX))
+    }
+
+    @Test
+    fun `digits, word characters and white space are Unicode's, as on the iPhone`() {
+        assertEquals(listOf(listOf(0, 1, 3)), ranges("第１２週", "\\d+", FindMode.REGEX))
+        assertEquals(listOf(listOf(0, 0, 3)), ranges("第一週", "第\\w週", FindMode.REGEX))
+        assertEquals(listOf(listOf(0, 0, 4)), ranges("HW\u00A01 x", "HW\\s1", FindMode.REGEX))
+        assertEquals(listOf(listOf(0, 0, 2), listOf(0, 3, 5)), ranges("作業\u00A0ok", "\\S+", FindMode.REGEX))
+        assertEquals(listOf(listOf(0, 1, 3)), ranges("第１週", "[\\d]週", FindMode.REGEX))
+    }
+
+    @Test
+    fun `a class shorthand that is quoted or escaped stays as written`() {
+        assertEquals(listOf(listOf(0, 0, 2)), ranges("\\d1", "\\Q\\d\\E", FindMode.REGEX))
+        assertEquals(listOf(listOf(0, 0, 2)), ranges("\\d", "\\\\d", FindMode.REGEX))
+    }
+
+    @Test
+    fun `a space in plain text matches Unicode white space, a no-break space among it`() {
+        assertEquals(listOf(listOf(0, 0, 6)), ranges("作業\u00A0\u3000 一 due", "作業 一"))
     }
 
     @Test
@@ -92,11 +143,12 @@ class BrowserFindTest {
 
     companion object {
         /**
-         * Fast on the first text, exponential on the second: done, the search would find the x.
-         * Java's engine remembers where a loop like iOS's `(a+)+$` failed, so it finishes that
-         * one at once; a backreference turns that off.
+         * Fast on the first text, and on the second polynomial of degree 12 for a backtracking
+         * engine, which tries every way to split the run of `a` before the `!` fails it: OpenJDK's
+         * remembers where a loop like iOS's `(a+)+$` failed and finishes that one at once, but not
+         * this. Linear, the search finds the x at once.
          */
-        val SLOW_TEXTS = listOf("x", "a".repeat(40) + "!")
-        const val SLOW_PATTERN = "x|(a+)+\\1$"
+        val PATHOLOGICAL_TEXTS = listOf("x", "a".repeat(2_000) + "!")
+        const val PATHOLOGICAL_PATTERN = "x|(.*a){12}$"
     }
 }

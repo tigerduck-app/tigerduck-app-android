@@ -38,11 +38,12 @@ class BrowserFindFlowTest {
         }
     }
 
-    private fun TestScope.flow() = BrowserFindFlow(
+    private fun TestScope.flow(nanoTime: () -> Long = System::nanoTime) = BrowserFindFlow(
         state,
         backgroundScope,
         run = { answer(it) },
         matching = StandardTestDispatcher(testScheduler),
+        nanoTime = nanoTime,
     )
 
     @Test
@@ -114,12 +115,27 @@ class BrowserFindFlowTest {
     }
 
     @Test(timeout = 60_000)
-    fun `a slow expression says no matches`() = runTest {
-        texts = BrowserFindTest.SLOW_TEXTS
+    fun `a pathological expression still finds its matches`() = runTest {
+        texts = BrowserFindTest.PATHOLOGICAL_TEXTS
         val find = flow()
         find.start()
         find.setMode(FindMode.REGEX)
-        find.type(BrowserFindTest.SLOW_PATTERN)
+        find.type(BrowserFindTest.PATHOLOGICAL_PATTERN)
+        advanceTimeBy(BrowserFindFlow.PAUSE_MS + 1)
+        runCurrent()
+
+        assertEquals(listOf("texts", "mark", "select"), calls)
+        assertEquals(1, state.find?.count)
+    }
+
+    @Test
+    fun `a search that runs out of its budget while matching says no matches`() = runTest {
+        texts = List(2_000) { "作業" }
+        var now = 0L
+        // Each read of the clock is a millisecond later: the walk is quick, the matching is not.
+        val find = flow(nanoTime = { now.also { now += 1_000_000 } })
+        find.start()
+        find.type("作業")
         advanceTimeBy(BrowserFindFlow.PAUSE_MS + 1)
         runCurrent()
 

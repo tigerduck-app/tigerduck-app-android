@@ -1,16 +1,13 @@
 package org.ntust.app.tigerduck.browser
 
-import java.util.regex.Pattern
-import java.util.regex.PatternSyntaxException
-
 /** How find in page reads what is typed: as it is, or as a regular expression. */
 enum class FindMode { PLAIN, REGEX }
 
 /**
  * Find in page, as the iPhone's: the page script ([SCRIPT]) collects the page's text in runs and
- * marks the matches; matching ([ranges]) runs in the app, off the main thread, where a slow
- * regular expression can be stopped. Run in the page, it would hold the page's thread until done.
- * The WebView's own find (`findAllAsync`) has no regular expressions.
+ * marks the matches; matching ([ranges]) runs in the app, off the main thread, in linear time and
+ * within a budget. Run in the page, it would hold the page's thread until done. The WebView's own
+ * find (`findAllAsync`) has no regular expressions.
  */
 object BrowserFind {
     /** Safari stops at a thousand matches too; more would only slow the page. */
@@ -21,12 +18,10 @@ object BrowserFind {
 
     /**
      * Each match of [query] in [texts] as `[text, start, end]`, in the UTF-16 offsets the DOM
-     * counts, ignoring case, up to [LIMIT]. Plain text matches any run of white space where the
-     * query has one, at its ends too, as a page's source line breaks show as a single space. None
-     * for a query of only white space or an expression that does not compile, and none once the
-     * search has run past [budgetMs]: `java.util.regex` has no timeout of its own, so the text is
-     * read through [DeadlineChars], which stops a pattern that backtracks exponentially, such as
-     * `(a+)+\1$` over a long run of `a`. Empty matches are skipped.
+     * counts, ignoring case, up to [LIMIT]; empty matches are skipped. None where
+     * [BrowserFindPattern] has no pattern, and none once the search has run past [budgetMs]. The
+     * matcher (RE2/J's, linear in the text) reads the text through [DeadlineChars], which stops a
+     * long search on its next read past the deadline.
      */
     fun ranges(
         query: String,
@@ -35,17 +30,7 @@ object BrowserFind {
         budgetMs: Long = BUDGET_MS,
         nanoTime: () -> Long = System::nanoTime,
     ): List<List<Int>> {
-        if (mode == FindMode.PLAIN && query.isBlank()) return emptyList()
-        val source = when (mode) {
-            FindMode.REGEX -> query
-            // Kept at the ends too: a space typed there must be there.
-            FindMode.PLAIN -> WHITE_SPACE.split(query, -1).joinToString("\\s+") { if (it.isEmpty()) "" else Pattern.quote(it) }
-        }
-        val pattern = try {
-            Pattern.compile(source, Pattern.CASE_INSENSITIVE or Pattern.UNICODE_CASE or Pattern.UNICODE_CHARACTER_CLASS)
-        } catch (_: PatternSyntaxException) {
-            return emptyList()
-        }
+        val pattern = BrowserFindPattern.of(query, mode) ?: return emptyList()
         val deadline = nanoTime() + budgetMs * 1_000_000
         val found = mutableListOf<List<Int>>()
         try {
@@ -65,9 +50,6 @@ object BrowserFind {
         }
         return found
     }
-
-    /** Unicode white space, the no-break space a page often has among it, as ICU's `\s` reads it. */
-    private val WHITE_SPACE: Pattern = Pattern.compile("\\s+", Pattern.UNICODE_CHARACTER_CLASS)
 
     private object DeadlinePassed : RuntimeException() {
         private fun readResolve(): Any = DeadlinePassed
