@@ -64,8 +64,8 @@ internal fun settingsSearchPage() = WhatsNewPage.Feature(
         zhHant = "設定一搜就找到",
     ),
     body = WhatsNewText(
-        en = "Settings is now sorted into sections and pages. Pull down under its title to search: each result says where its setting is, such as Appearance › Display and text size. Each page's More actions menu (⋮) at the top right also has that page's settings.",
-        zhHant = "設定現在依區塊和頁面整理好了。在設定的標題下往下拉就能搜尋，每個結果都會標出設定的位置，例如「外觀 › 顯示與文字大小」。每一頁右上角的「更多操作」選單（⋮）也放了該頁的設定。",
+        en = "Settings is now sorted into sections and pages. Pull down under its title to search.\nEach page's More actions menu (⋮) at the top right also has that page's settings.",
+        zhHant = "設定現在依區塊和頁面整理好了，在設定的標題下往下拉就能搜尋。\n每一頁右上角的「更多操作」選單（⋮）也放了該頁的設定。",
     ),
 )
 

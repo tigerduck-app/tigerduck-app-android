@@ -48,8 +48,8 @@ internal fun classTableMenuPage() = WhatsNewPage.Feature(
         zhHant = "把課表放進行事曆",
     ),
     body = WhatsNewText(
-        en = "Choose Export ICS under More actions, right below Export screenshot, to share the term as a calendar file: each class repeats weekly until the term ends, skipping holidays.\nThe class table's top left corner now shows the week of the term, such as W12.",
-        zhHant = "在課表右上角的「更多操作」選「匯出截圖」下方的「匯出 ICS」，就能把整學期的課分享成行事曆檔：每堂課每週重複到學期結束，並跳過假日。\n課表左上角也會顯示現在是學期第幾週，例如 W12。",
+        en = "Choose Export ICS under More actions, right below Export screenshot, to share the term as a calendar file. Each class repeats weekly until the term ends, skipping holidays.\nThe class table's top left corner now shows the week of the term, such as W12.",
+        zhHant = "在課表右上角的「更多操作」選「匯出截圖」下方的「匯出 ICS」，就能把整學期的課分享成行事曆檔。每堂課每週重複到學期結束，並跳過假日。\n課表左上角也會顯示現在是學期第幾週，例如 W12。",
     ),
 )
 

@@ -65,8 +65,8 @@ internal fun appIconPage() = WhatsNewPage.Feature(
         zhHant = "換上喜歡的程式圖標",
     ),
     body = WhatsNewText(
-        en = "In Settings › Other settings › App icon, choose the icon on your home screen: TigerDuck, Naihu or Christmas. Default is now Naihu.",
-        zhHant = "在「設定 › 其他設定 › 程式圖標」裡，可以換掉主畫面上的程式圖標：TigerDuck、奶虎或聖誕。「預設」現在是奶虎。",
+        en = "In Settings › Other settings › App icon, choose the icon on your home screen: TigerDuck, Naihu or Christmas.",
+        zhHant = "在「設定 › 其他設定 › 程式圖標」裡，可以換掉主畫面上的程式圖標：TigerDuck、奶虎或聖誕。",
     ),
 )
 

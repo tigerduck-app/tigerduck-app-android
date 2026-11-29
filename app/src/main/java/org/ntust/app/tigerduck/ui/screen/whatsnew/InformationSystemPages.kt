@@ -59,8 +59,8 @@ internal fun informationSystemPage() = WhatsNewPage.Feature(
         zhHant = "學校服務，一點就登入",
     ),
     body = WhatsNewText(
-        en = "Open Information System from More for the school's services, and search them in Chinese or English. A service opens in TigerDuck's browser already signed in with your school account, and a site with its own sign-in form gets your account filled in.",
-        zhHant = "從「更多」打開資訊系統，就能找到學校的各項服務，用中文或英文都能搜尋。點開的服務會在 TigerDuck 瀏覽器中以你的學校帳號直接登入；有自己登入表單的網站，也會幫你填好帳號。",
+        en = "Open Information System from More for the school's services. A site with its own sign-in form gets your account filled in.",
+        zhHant = "從「更多」打開資訊系統，就能找到學校的各項服務。有自己登入表單的網站，也會幫你填好帳號。",
     ),
 )
 
@@ -86,8 +86,8 @@ internal val infoSystemDemoQuery = WhatsNewText(en = "grade", zhHant = "成績")
 internal val infoSystemDemoHit = infoSystemDemoLinks[3]
 
 internal val infoSystemDemoDescription = WhatsNewText(
-    en = "Demo: from More, Information System opens. Typing \"grade\" in its search finds Grade History, which opens in TigerDuck's browser already signed in: its address sheet says Signed in.",
-    zhHant = "示範：從「更多」打開資訊系統，在搜尋欄輸入「成績」，找到「歷年成績查詢」；點開後直接在 TigerDuck 瀏覽器中以登入的狀態開啟，網址資訊顯示「已登入」。",
+    en = "Demo: from More, Information System opens. Typing \"grade\" in its search finds Grade History.\nIt opens in TigerDuck's browser already signed in: its address sheet says Signed in.",
+    zhHant = "示範：從「更多」打開資訊系統，在搜尋欄輸入「成績」，找到「歷年成績查詢」。\n點開後直接在 TigerDuck 瀏覽器中以登入的狀態開啟，網址資訊顯示「已登入」。",
 )
 
 private val searchCaption = WhatsNewText(en = "Search in Chinese or English", zhHant = "中英文都能搜尋")

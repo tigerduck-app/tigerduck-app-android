@@ -68,8 +68,8 @@ internal fun mailTextSizePage() = WhatsNewPage.Feature(
         zhHant = "信件更好讀",
     ),
     body = WhatsNewText(
-        en = "Mail now fills the screen. Under More actions, at a mail's top right, make the text smaller or larger, from 50% to 200%, for every mail. Tap an image in a mail to preview it.",
-        zhHant = "信件現在佔滿整個畫面。在信件右上角的「更多操作」裡，可以把文字縮小或放大，從 50% 到 200%，每封信都適用。點信件裡的圖片，就能預覽圖片。",
+        en = "Under More actions, at a mail's top right, make the text smaller or larger.\nTap an image in a mail to preview it.",
+        zhHant = "在信件右上角的「更多操作」裡，可以把文字縮小或放大。\n點信件裡的圖片，就能預覽圖片。",
     ),
 )
 
