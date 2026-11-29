@@ -12,15 +12,18 @@ import com.google.re2j.PatternSyntaxException
  */
 internal object BrowserFindPattern {
     /**
-     * [query] read as [mode], ignoring case; null for a plain query of only white space or an
-     * expression that does not compile. A space in plain text matches any run of white space, at
-     * its ends too, as a page's source line breaks show as a single space.
+     * [query] read as [mode], ignoring case; null for a plain query of only white space, a query
+     * longer than [BrowserFindRegexShape.MAX_LENGTH], or an expression that does not compile or
+     * would compile too large ([BrowserFindRegexShape.fits]), which is never handed to RE2. A space
+     * in plain text matches any run of white space, at its ends too, as a page's source line breaks
+     * show as a single space.
      */
     fun of(query: String, mode: FindMode): Pattern? {
         if (mode == FindMode.PLAIN && query.isBlank()) return null
+        if (query.length > BrowserFindRegexShape.MAX_LENGTH) return null
         val source = when (mode) {
             FindMode.PLAIN -> plain(query)
-            FindMode.REGEX -> unicodeShorthands(query)
+            FindMode.REGEX -> if (BrowserFindRegexShape.fits(query)) unicodeShorthands(query) else return null
         }
         return try {
             Pattern.compile(source, Pattern.CASE_INSENSITIVE)
