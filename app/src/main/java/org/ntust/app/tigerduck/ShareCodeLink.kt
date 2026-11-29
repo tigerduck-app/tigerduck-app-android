@@ -62,17 +62,14 @@ internal object ShareCodeLink {
     /**
      * The TigerDuck Web sign-in [link] is, read as [WebLoginLink.read] reads a scanned one, or null
      * for any other link. Its code is the fragment, which [codeText] drops, so it is read here
-     * first; `tigerduck://share/WEBLOGIN#<code>` reads as the share host's.
+     * first. A sign-in link is on the web's own site ([AppUrls.WEB]), never the share host, so
+     * `tigerduck://share/WEBLOGIN` is the share host's, which the import answers.
      */
     fun webLogin(link: Uri?): WebLoginLink? {
         link ?: return null
-        val text = when {
-            link.scheme == AppLink.SCHEME && link.host == HOST ->
-                WEB_ROOT + link.encodedPath.orEmpty().removePrefix("/") + link.encodedFragment?.let { "#$it" }.orEmpty()
-            link.scheme.equals(SHARE_HOST.scheme, ignoreCase = true) -> link.toString()
-            else -> return null
-        }
-        return WebLoginLink.read(text)
+        val scheme = link.scheme ?: return null
+        if (!scheme.equals("https", ignoreCase = true) && !scheme.equals("http", ignoreCase = true)) return null
+        return WebLoginLink.read(link.toString())
     }
 }
 

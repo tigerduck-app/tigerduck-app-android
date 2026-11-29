@@ -16,7 +16,10 @@ class WebLoginCode internal constructor(val value: String) {
     override fun toString(): String = "WebLoginCode(…)"
 }
 
-/** A TigerDuck Web sign-in link, `https://share.tigerduck.app/WEBLOGIN#<code>`, as read. */
+/**
+ * A TigerDuck Web sign-in link, `<site>/WEBLOGIN#<code>`, as read: the site is the one whose page
+ * shows the QR code, `https://web.tigerduck.app` ([AppUrls.WEB]).
+ */
 sealed interface WebLoginLink {
     data class Code(val code: WebLoginCode) : WebLoginLink
 
@@ -26,8 +29,8 @@ sealed interface WebLoginLink {
     companion object {
         private val SHARE_HOST = AppUrls.SHARE.substringAfter("://")
 
-        /** The share type, read in any letter case, as the other share types are. */
-        private const val TYPE = "weblogin"
+        /** The sign-in path, read in any letter case, as the share types are. */
+        private const val PATH = "weblogin"
 
         /**
          * The backend's codes are 43 base64url characters; it takes up to 128 (`CodeRequest`), so a
@@ -36,17 +39,21 @@ sealed interface WebLoginLink {
         private val CODE = Regex("[A-Za-z0-9_-]{1,128}")
 
         /**
-         * [text] as scanned, typed or opened as a link, when it is a sign-in link: the share host
-         * with `https://`, `http://` or no scheme, then `/WEBLOGIN` and an optional `/`, the host and
-         * the type in any letter case, and the code in the fragment, as written. A query a chat app
-         * tags a link it passes on with (`?fbclid=…`) is dropped, as for the other share links. Null
-         * for anything else, another share type included. The code keeps its letter case: unlike a
+         * [text] as scanned, typed or opened as a link, when it is a sign-in link: [site]'s host and
+         * port with `https://`, `http://` or no scheme, then `/WEBLOGIN` and an optional `/`, the host
+         * and the path in any letter case, and the code in the fragment, as written. A query a chat
+         * app tags a link it passes on with (`?fbclid=…`) is dropped, as for the share links. Null for
+         * anything else, the share host's links included. The code keeps its letter case: unlike a
          * class table's, it is base64url.
+         *
+         * [site] is this build's: a release build reads only `https://web.tigerduck.app`'s links, and
+         * a debug build only its local web's, whose pairings its local backend holds. The app never
+         * loads the link, so the site decides only which codes are read, never where one goes.
          */
-        fun read(text: String): WebLoginLink? {
+        fun read(text: String, site: String = AppUrls.WEB): WebLoginLink? {
             val trimmed = text.trim()
             val path = withoutScheme(trimmed.substringBefore('#').substringBefore('?').lowercase())
-            if (path.removeSuffix("/") != "$SHARE_HOST/$TYPE") return null
+            if (path.removeSuffix("/") != "${withoutScheme(site.lowercase()).removeSuffix("/")}/$PATH") return null
             val code = trimmed.substringAfter('#', missingDelimiterValue = "")
             return if (CODE.matches(code)) Code(WebLoginCode(code)) else Invalid
         }

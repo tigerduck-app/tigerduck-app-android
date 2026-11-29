@@ -16,6 +16,7 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
+import org.ntust.app.tigerduck.AppUrls
 import org.ntust.app.tigerduck.R
 import org.ntust.app.tigerduck.data.sharing.ClassTableShareCode
 import org.ntust.app.tigerduck.data.sharing.ImportedClassTableStore
@@ -59,14 +60,14 @@ class ClassTableImportModelTest {
         val model = ClassTableImportModel(
             store, { account.lowercase() }, { current }, { _, _ -> listOf(calculus) }, this, openWebLogin = { opened += it },
         )
-        val signIn = "https://share.tigerduck.app/WEBLOGIN#aB3_-xYz09QwErTyUiOpAsDfGhJkLzXcVbNm1234567"
+        val signIn = "${AppUrls.WEB}/WEBLOGIN#aB3_-xYz09QwErTyUiOpAsDfGhJkLzXcVbNm1234567"
 
         assertEquals(ScanAnswer.TAKEN, model.scan(signIn))
         assertEquals(listOf(WebLoginLink.read(signIn)), opened)
         assertNull(model.state.value.prompt)
 
         // A link typed in goes the same way, and one with no code is the sign-in page's to explain.
-        model.linkOpened("https://share.tigerduck.app/weblogin")
+        model.linkOpened("${AppUrls.WEB}/weblogin")
         assertEquals(listOf(WebLoginLink.read(signIn), WebLoginLink.Invalid), opened)
         assertNull(model.state.value.prompt)
     }
@@ -80,7 +81,7 @@ class ClassTableImportModelTest {
         model.scan(mingCode.dropLast(1) + "A")
         assertEquals(Prompt.Invalid, model.state.value.prompt)
 
-        assertEquals(ScanAnswer.BUSY, model.scan("https://share.tigerduck.app/WEBLOGIN#abc"))
+        assertEquals(ScanAnswer.BUSY, model.scan("${AppUrls.WEB}/WEBLOGIN#abc"))
         assertEquals(emptyList<WebLoginLink>(), opened)
     }
 

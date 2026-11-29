@@ -21,6 +21,7 @@ import org.junit.Assert.assertSame
 import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
+import org.ntust.app.tigerduck.AppUrls
 import org.ntust.app.tigerduck.auth.AuthService
 import org.ntust.app.tigerduck.auth.session.AccountSessions
 import org.ntust.app.tigerduck.network.backend.BackendError
@@ -54,8 +55,8 @@ class WebLoginViewModelTest {
     private lateinit var viewModel: WebLoginViewModel
     private val codeA = "A".repeat(43)
     private val codeB = "B".repeat(43)
-    private val link = WebLoginLink.read("https://share.tigerduck.app/WEBLOGIN#$codeA")!!
-    private val linkB = WebLoginLink.read("https://share.tigerduck.app/WEBLOGIN#$codeB")!!
+    private val link = WebLoginLink.read("${AppUrls.WEB}/WEBLOGIN#$codeA")!!
+    private val linkB = WebLoginLink.read("${AppUrls.WEB}/WEBLOGIN#$codeB")!!
 
     /** A1 answers each code with its own number; A2 waits for [approval]. Records which code each call carried. */
     private inner class Pairings : WebPairings {
@@ -198,7 +199,7 @@ class WebLoginViewModelTest {
         assertEquals(WebLoginStep.Loading, page.state.value.step)
 
         // Tapped again while A1 is out, and again once the number is shown.
-        requests.open(WebLoginLink.read("https://share.tigerduck.app/WEBLOGIN#$codeA")!!)
+        requests.open(WebLoginLink.read("${AppUrls.WEB}/WEBLOGIN#$codeA")!!)
         runCurrent()
         answer.complete(Unit)
         runCurrent()

@@ -1,6 +1,7 @@
 package org.ntust.app.tigerduck.ui.screen.weblogin
 
 import kotlinx.coroutines.delay
+import org.ntust.app.tigerduck.AppUrls
 import org.ntust.app.tigerduck.shared.account.SignIn
 import org.ntust.app.tigerduck.weblogin.WebClient
 import org.ntust.app.tigerduck.weblogin.WebLoginCode
@@ -38,7 +39,7 @@ internal class WebLoginPreview(private val sample: WebLoginSample) : WebPairings
 
     companion object {
         /** No pairing's: no real code is this short. */
-        const val LINK = "https://share.tigerduck.app/WEBLOGIN#preview"
+        const val LINK = "${AppUrls.WEB}/WEBLOGIN#preview"
         private const val DELAY_MS = 800L
     }
 }

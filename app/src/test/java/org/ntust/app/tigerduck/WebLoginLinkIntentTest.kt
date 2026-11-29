@@ -3,8 +3,11 @@ package org.ntust.app.tigerduck
 import android.app.Application
 import android.content.Intent
 import android.net.Uri
+import androidx.test.core.app.ApplicationProvider
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.ntust.app.tigerduck.weblogin.WebLoginLink
@@ -30,13 +33,15 @@ class WebLoginLinkIntentTest {
 
     private fun codeOf(link: WebLoginLink) = (link as WebLoginLink.Code).code.value
 
+    /** The build's own TigerDuck Web site: a debug build's local one, as these tests run. */
+    private val site = AppUrls.WEB
+
     @Test
-    fun `an App Link or the custom scheme opens the sign-in page with the code, and not the import`() {
+    fun `an App Link opens the sign-in page with the code, and not the import`() {
         for (link in listOf(
-            "https://share.tigerduck.app/WEBLOGIN#$code",
-            "https://share.tigerduck.app/weblogin#$code",
-            "https://share.tigerduck.app/WebLogin/?utm=x#$code",
-            "tigerduck://share/WEBLOGIN#$code",
+            "$site/WEBLOGIN#$code",
+            "$site/weblogin#$code",
+            "$site/WebLogin/?utm=x#$code",
         )) {
             val intent = intentOf(link)
             val (text, opened) = take(intent)
@@ -49,7 +54,7 @@ class WebLoginLinkIntentTest {
 
     @Test
     fun `a sign-in link without a code opens the page to say so`() {
-        for (link in listOf("https://share.tigerduck.app/WEBLOGIN", "https://share.tigerduck.app/WEBLOGIN#")) {
+        for (link in listOf("$site/WEBLOGIN", "$site/WEBLOGIN#")) {
             val (text, opened) = take(intentOf(link))
             assertNull(text)
             assertEquals(listOf(WebLoginLink.Invalid), opened)
@@ -58,11 +63,11 @@ class WebLoginLinkIntentTest {
 
     @Test
     fun `a rebuilt Activity or one from Recents opens nothing, and drops the code`() {
-        val restored = intentOf("https://share.tigerduck.app/WEBLOGIN#$code")
+        val restored = intentOf("$site/WEBLOGIN#$code")
         assertEquals(null to emptyList<WebLoginLink>(), take(restored, restored = true))
         assertNull(restored.data)
 
-        val fromRecents = intentOf("https://share.tigerduck.app/WEBLOGIN#$code")
+        val fromRecents = intentOf("$site/WEBLOGIN#$code")
             .addFlags(Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY)
         assertEquals(null to emptyList<WebLoginLink>(), take(fromRecents))
     }
@@ -76,5 +81,30 @@ class WebLoginLinkIntentTest {
         val other = intentOf("tigerduck://assignment/12")
         assertEquals(null to emptyList<WebLoginLink>(), take(other))
         assertEquals(Uri.parse("tigerduck://assignment/12"), other.data)
+    }
+
+    @Test
+    fun `a sign-in link on the share host or another site opens no sign-in page`() {
+        // The share host's links all go to the import, which answers an unknown type itself.
+        for (link in listOf("https://share.tigerduck.app/WEBLOGIN#$code", "tigerduck://share/WEBLOGIN#$code")) {
+            val (text, opened) = take(intentOf(link))
+            assertEquals(link, "https://share.tigerduck.app/WEBLOGIN", text)
+            assertEquals(link, emptyList<WebLoginLink>(), opened)
+        }
+        val elsewhere = intentOf("https://example.com/WEBLOGIN#$code")
+        assertEquals(null to emptyList<WebLoginLink>(), take(elsewhere))
+    }
+
+    @Test
+    fun `the manifest hands the build's sign-in link to the app, and leaves the rest of the site to the browser`() {
+        val packages = ApplicationProvider.getApplicationContext<Application>().packageManager
+        fun opensHere(link: String) = packages.queryIntentActivities(
+            intentOf(link).addCategory(Intent.CATEGORY_BROWSABLE), 0,
+        ).any { it.activityInfo.packageName == BuildConfig.APPLICATION_ID }
+
+        assertTrue(opensHere("$site/WEBLOGIN#$code"))
+        assertFalse(opensHere("$site/"))
+        assertFalse(opensHere("$site/classtable"))
+        assertFalse(opensHere("https://example.com/WEBLOGIN#$code"))
     }
 }

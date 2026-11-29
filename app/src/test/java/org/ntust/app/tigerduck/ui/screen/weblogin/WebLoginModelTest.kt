@@ -13,6 +13,7 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Test
 import org.junit.runner.RunWith
+import org.ntust.app.tigerduck.AppUrls
 import org.ntust.app.tigerduck.auth.NotSignedInException
 import org.ntust.app.tigerduck.network.backend.BackendError
 import org.ntust.app.tigerduck.network.backend.BackendException
@@ -38,7 +39,7 @@ import java.io.IOException
 @Config(application = Application::class)
 class WebLoginModelTest {
     private val code = "aB3_-xYz09QwErTyUiOpAsDfGhJkLzXcVbNm1234567"
-    private val link = "https://share.tigerduck.app/WEBLOGIN#$code"
+    private val link = "${AppUrls.WEB}/WEBLOGIN#$code"
     private val signIn = SignInSeries().current
     private val taipei = WebClient("Chrome", "macOS", "Taipei", "Taipei City", "TW", 25.0, 121.5, "127.0.0.0/24")
     private val pairing = WebPairing("0420", taipei, null, null, expiresIn = 120)
@@ -268,8 +269,8 @@ class WebLoginModelTest {
 
     @Test
     fun `a link with no code is an invalid code, and sends nothing`() = runTest {
-        assertEquals(WebLoginStep.Ended(WebLoginEnd.INVALID_CODE), model(opened = "https://share.tigerduck.app/WEBLOGIN").step)
-        assertEquals(WebLoginStep.Ended(WebLoginEnd.INVALID_CODE), model(opened = "https://share.tigerduck.app/WEBLOGIN#").step)
+        assertEquals(WebLoginStep.Ended(WebLoginEnd.INVALID_CODE), model(opened = "${AppUrls.WEB}/WEBLOGIN").step)
+        assertEquals(WebLoginStep.Ended(WebLoginEnd.INVALID_CODE), model(opened = "${AppUrls.WEB}/WEBLOGIN#").step)
         assertEquals(emptyList<String>(), pairings.calls)
     }
 
@@ -298,7 +299,7 @@ class WebLoginModelTest {
     @Test
     fun `the scanner says a sign-in link with no code is invalid`() = runTest {
         val model = model(opened = null)
-        assertEquals(ScanAnswer.TAKEN, model.scanned("https://share.tigerduck.app/WEBLOGIN"))
+        assertEquals(ScanAnswer.TAKEN, model.scanned("${AppUrls.WEB}/WEBLOGIN"))
         assertEquals(ScannerNotice.INVALID_CODE, model.state.value.notice)
         assertEquals(emptyList<String>(), pairings.calls)
     }

@@ -21,6 +21,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
+import org.ntust.app.tigerduck.AppUrls
 import org.ntust.app.tigerduck.R
 import org.ntust.app.tigerduck.shared.account.SignIn
 import org.ntust.app.tigerduck.shared.account.SignInSeries
@@ -48,7 +49,7 @@ class WebLoginPageTest {
     val composeRule = createAndroidComposeRule<ComponentActivity>()
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
-    private val link = WebLoginLink.read("https://share.tigerduck.app/WEBLOGIN#aB3_-xYz09QwErTyUiOpAsDfGhJkLzXcVbNm1234567")
+    private val link = WebLoginLink.read("${AppUrls.WEB}/WEBLOGIN#aB3_-xYz09QwErTyUiOpAsDfGhJkLzXcVbNm1234567")
     private val taipei = WebClient("Chrome", "macOS", "Taipei", "Taipei City", "TW", 25.0, 121.5, "127.0.0.0/24")
 
     // No end given, so no countdown runs under the test's clock.
@@ -194,7 +195,7 @@ class WebLoginPageTest {
         }
         composeRule.onNodeWithText(text(R.string.web_login_scanner_hint)).assertExists()
 
-        composeRule.runOnIdle { assertEquals(ScanAnswer.TAKEN, scan!!("https://share.tigerduck.app/WEBLOGIN#aB3_-xYz09QwErTyUiOpAsDfGhJkLzXcVbNm1234567")) }
+        composeRule.runOnIdle { assertEquals(ScanAnswer.TAKEN, scan!!("${AppUrls.WEB}/WEBLOGIN#aB3_-xYz09QwErTyUiOpAsDfGhJkLzXcVbNm1234567")) }
         composeRule.waitForIdle()
         composeRule.onNodeWithText("0420").assertExists()
     }

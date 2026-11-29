@@ -22,6 +22,12 @@ object AppUrls {
      */
     const val SHARE = "https://share.tigerduck.app"
 
+    /**
+     * The TigerDuck Web site whose sign-in QR codes this build reads (`WebLoginLink`):
+     * `https://web.tigerduck.app`, or a debug build's local one (`webBaseUrl` in build.gradle.kts).
+     */
+    const val WEB = BuildConfig.WEB_BASE_URL
+
     /** Public uptime page for every TigerDuck-facing service. */
     const val SERVER_STATUS = "https://status.tigerduck.app/"
 }
