@@ -34,8 +34,12 @@ internal object WebLoginFormat {
     fun mapLabel(client: WebClient, locale: Locale): String? =
         client.city ?: client.region ?: client.country?.let { countryName(it, locale) }
 
-    /** [code]'s name in [locale], as `TW` is "Taiwan" in English; the code itself for one Java does not know. */
+    /**
+     * [code]'s name in [locale], as `JP` is "Japan" in English; the code itself for one Java does not know.
+     * Taiwan is always [WebLoginCopy.TAIWAN], never the device's name for it.
+     */
     fun countryName(code: String, locale: Locale): String {
+        if (code.equals("TW", ignoreCase = true)) return WebLoginCopy.TAIWAN
         val region = try {
             Locale.Builder().setRegion(code).build()
         } catch (_: IllformedLocaleException) {

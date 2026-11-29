@@ -69,6 +69,24 @@ class WebLoginMapTest {
     }
 
     @Test
+    fun `Taiwan's map always holds Kinmen and Matsu, wherever in Taiwan the point is`() {
+        // The far ends of Taiwan's land: Lesser Kinmen's west, Dongyin's north and east, Juguang,
+        // Pengjia Islet, Orchid Island's south. A map of Taiwan without Kinmen or Matsu drops a county.
+        val ends = listOf(MapPoint(24.43, 118.22), MapPoint(26.37, 120.49), MapPoint(25.96, 119.94), MapPoint(25.63, 122.07), MapPoint(22.0, 121.55))
+        val kaohsiung = MapPoint(22.6, 120.3)
+        val hualien = MapPoint(24.0, 121.6)
+        for (point in listOf(taipei, kaohsiung, hualien, penghu, orchidIsland, kinmen, matsu)) {
+            val viewport = WebLoginMapArea.viewportOf(MapArea.TAIWAN, point)
+            for (end in ends) {
+                assertTrue(
+                    "$end outside the map for $point: $viewport",
+                    end.longitude in viewport.west..viewport.east && end.latitude in viewport.south..viewport.north,
+                )
+            }
+        }
+    }
+
+    @Test
     fun `the bundled outlines read, Taiwan's counties among them`() {
         val world = WebLoginMapData.read(asset(WebLoginMapData.WORLD_ASSET).inputStream())
         val taiwan = WebLoginMapData.read(asset(WebLoginMapData.TAIWAN_ASSET).inputStream())

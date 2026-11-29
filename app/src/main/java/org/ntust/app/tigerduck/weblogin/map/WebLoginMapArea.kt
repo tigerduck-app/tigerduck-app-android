@@ -38,8 +38,11 @@ object WebLoginMapArea {
     /** Where a point counts as near Taiwan: the islands and the sea between them. */
     private val NEAR_TAIWAN = MapViewport(west = 117.8, east = 122.8, south = 21.3, north = 26.6, xScale = 1.0)
 
-    /** Taiwan's own window, the main island and Penghu, before a point outside it widens it. */
-    private val TAIWAN = MapViewport(west = 119.2, east = 122.2, south = 21.8, north = 25.4, xScale = 1.0)
+    /**
+     * Taiwan's own window, before a point outside it widens it: the main island, Penghu, and Kinmen
+     * and Matsu on every map of Taiwan, wherever the point is. Leaving either out drops a county.
+     */
+    private val TAIWAN = MapViewport(west = 118.1, east = 122.2, south = 21.8, north = 26.5, xScale = 1.0)
     private const val TAIWAN_MARGIN = 0.3
 
     /** The world, but for the poles, where no browser signs in from. */

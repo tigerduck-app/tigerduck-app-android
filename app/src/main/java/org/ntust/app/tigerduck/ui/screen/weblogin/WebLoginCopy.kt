@@ -22,6 +22,9 @@ internal object WebLoginCopy {
     const val UNKNOWN_BROWSER = "Unknown browser"
     const val UNKNOWN = "Unknown"
     const val LOCATION_UNKNOWN = "Location unknown"
+
+    /** Taiwan's name, never the device's own: some phones sold in China rename it in their locale data. */
+    const val TAIWAN = "Taiwan"
     const val WARNING =
         "Only approve a sign-in you started yourself, on a computer in front of you. Never approve a code someone sent you."
     const val APPROVE = "Approve"

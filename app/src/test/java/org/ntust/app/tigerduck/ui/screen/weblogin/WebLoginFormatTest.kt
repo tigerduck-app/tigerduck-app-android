@@ -48,6 +48,16 @@ class WebLoginFormatTest {
     }
 
     @Test
+    fun `Taiwan is called Taiwan in every locale, whatever the device's own names say`() {
+        // Some phones sold in China rename it in their system's locale data; the page never asks them.
+        for (locale in listOf(Locale.ENGLISH, Locale.TAIWAN, Locale.CHINA, Locale.SIMPLIFIED_CHINESE, Locale.JAPAN, Locale.ROOT)) {
+            assertEquals("$locale", WebLoginCopy.TAIWAN, WebLoginFormat.countryName("TW", locale))
+            assertEquals("$locale", WebLoginCopy.TAIWAN, WebLoginFormat.countryName("tw", locale))
+        }
+        assertEquals("Taipei, Taipei City, ${WebLoginCopy.TAIWAN}", WebLoginFormat.place(client(city = "Taipei", region = "Taipei City", country = "TW"), Locale.CHINA))
+    }
+
+    @Test
     fun `a country code Java does not know is shown as sent`() {
         assertEquals("Q1", WebLoginFormat.countryName("Q1", Locale.ENGLISH))
     }
