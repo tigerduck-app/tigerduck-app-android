@@ -89,7 +89,7 @@ class BrowserFindTest {
     fun `a search past its budget finds nothing, whatever it found before`() {
         var now = 0L
         // Each read of the clock is a second later.
-        val found = BrowserFind.ranges("a", FindMode.PLAIN, List(10) { "a a" }, budgetMs = 500) { now.also { now += 1_000_000_000 } }
+        val found = BrowserFind.ranges("a", FindMode.PLAIN, List(10) { "a a" }, budgetMs = 500, nanoTime = { now.also { now += 1_000_000_000 } })
 
         assertEquals(emptyList<List<Int>>(), found)
     }
@@ -98,9 +98,19 @@ class BrowserFindTest {
     fun `a long text is stopped in the middle once its budget has passed`() {
         var reads = 0L
         // The clock stays still until the matcher has read well into the one long text.
-        val found = BrowserFind.ranges("b", FindMode.PLAIN, listOf("a".repeat(100_000) + "b"), budgetMs = 500) {
+        val found = BrowserFind.ranges("b", FindMode.PLAIN, listOf("a".repeat(100_000) + "b"), budgetMs = 500, nanoTime = {
             if (++reads > 10) 1_000_000_000L else 0L
-        }
+        })
+
+        assertEquals(emptyList<List<Int>>(), found)
+    }
+
+    @Test
+    fun `reading and compiling the expression is part of the search's budget`() {
+        var now = 0L
+        // An expression that takes 600 ms to read and compile, on a clock that moves only then.
+        val slow = { query: String, mode: FindMode -> now += 600_000_000; BrowserFindPattern.of(query, mode) }
+        val found = BrowserFind.ranges("a", FindMode.PLAIN, listOf("a a"), budgetMs = 500, nanoTime = { now }, compile = slow)
 
         assertEquals(emptyList<List<Int>>(), found)
     }

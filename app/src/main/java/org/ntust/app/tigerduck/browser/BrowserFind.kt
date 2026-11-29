@@ -19,19 +19,22 @@ object BrowserFind {
     /**
      * Each match of [query] in [texts] as `[text, start, end]`, in the UTF-16 offsets the DOM
      * counts, ignoring case, up to [LIMIT]; empty matches are skipped. None where
-     * [BrowserFindPattern] has no pattern, and none once the search has run past [budgetMs]. The
+     * [BrowserFindPattern] has no pattern, and none once the search has run past [budgetMs], which
+     * starts before the expression is read and compiled ([compile]), so that is part of it. The
      * matcher (RE2/J's, linear in the text) reads the text through [DeadlineChars], which stops a
      * long search on its next read past the deadline.
      */
-    fun ranges(
+    internal fun ranges(
         query: String,
         mode: FindMode,
         texts: List<String>,
         budgetMs: Long = BUDGET_MS,
         nanoTime: () -> Long = System::nanoTime,
+        compile: (String, FindMode) -> FindPattern? = BrowserFindPattern::of,
     ): List<List<Int>> {
-        val find = BrowserFindPattern.of(query, mode) ?: return emptyList()
         val deadline = nanoTime() + budgetMs * 1_000_000
+        val find = compile(query, mode) ?: return emptyList()
+        if (nanoTime() > deadline) return emptyList()
         val found = mutableListOf<List<Int>>()
         try {
             for ((index, text) in texts.withIndex()) {
