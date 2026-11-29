@@ -2,11 +2,8 @@ package org.ntust.app.tigerduck.ui.screen.whatsnew
 
 import android.content.pm.PackageManager
 import android.os.Build
-import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.animation.AnimatedContent
-import androidx.compose.animation.SizeTransform
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
@@ -14,11 +11,6 @@ import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.keyframes
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
-import androidx.compose.animation.slideInHorizontally
-import androidx.compose.animation.slideOutHorizontally
-import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
@@ -53,7 +45,6 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -63,7 +54,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
@@ -77,60 +67,10 @@ import org.ntust.app.tigerduck.data.model.WhatsNewSummary
 import org.ntust.app.tigerduck.data.model.WhatsNewSummaryItem
 import org.ntust.app.tigerduck.ui.theme.TigerDuckTheme
 
-/**
- * [WhatsNewFlow.steps] one at a time, under a row with the way back and the page dots; the last
- * page's button runs [onFinish]. The system back gesture goes a page back, and on the first page
- * does nothing: the last page's button is the only way out, for an update's flow and one opened
- * again from Settings alike.
- */
-@Composable
-internal fun WhatsNewFlowContent(
-    flow: WhatsNewFlow,
-    animate: Boolean,
-    onFinish: () -> Unit,
-    modifier: Modifier = Modifier,
-) {
-    val lastIndex = flow.stepCount - 1
-    var index by rememberSaveable { mutableIntStateOf(0) }
-    val current = index.coerceIn(0, lastIndex)
-    val advance: () -> Unit = { if (current >= lastIndex) onFinish() else index = current + 1 }
-    BackHandler { if (current > 0) index = current - 1 }
-
-    Column(modifier = modifier.fillMaxWidth()) {
-        WhatsNewTopBar(flow, current, onBack = { index = current - 1 })
-
-        AnimatedContent(
-            targetState = current,
-            transitionSpec = {
-                val transform = if (!animate) {
-                    fadeIn(tween(150)) togetherWith fadeOut(tween(150))
-                } else {
-                    // Forward slides in from the right edge.
-                    val forward = targetState > initialState
-                    val sign = if (forward) 1 else -1
-                    (slideInHorizontally { width -> sign * width } + fadeIn()) togetherWith
-                        (slideOutHorizontally { width -> -sign * width } + fadeOut())
-                }
-                transform.using(SizeTransform(clip = false))
-            },
-            modifier = Modifier
-                .weight(1f)
-                .fillMaxWidth(),
-            label = "whatsNewStep",
-        ) { step ->
-            val label = stringResource(flow.advanceLabel(step))
-            when (val shown = flow.steps[step]) {
-                is WhatsNewStep.Page -> PageStep(page = shown.page, primaryLabel = label, animate = animate, advance = advance)
-                is WhatsNewStep.Summary -> SummaryStep(summary = shown.summary, primaryLabel = label, advance = advance)
-            }
-        }
-    }
-}
-
 // --- Feature pages ---
 
 @Composable
-private fun PageStep(page: WhatsNewPage, primaryLabel: String, animate: Boolean, advance: () -> Unit) {
+internal fun PageStep(page: WhatsNewPage, primaryLabel: String, animate: Boolean, advance: () -> Unit) {
     Column(modifier = Modifier.fillMaxSize()) {
         when (page) {
             is WhatsNewPage.Feature -> {
@@ -512,7 +452,7 @@ private fun PermissionButtons(page: WhatsNewPage.Permission, advance: () -> Unit
 // --- Summary page ---
 
 @Composable
-private fun SummaryStep(summary: WhatsNewSummary, primaryLabel: String, advance: () -> Unit) {
+internal fun SummaryStep(summary: WhatsNewSummary, primaryLabel: String, advance: () -> Unit) {
     Column(modifier = Modifier.fillMaxSize()) {
         Column(
             modifier = Modifier
