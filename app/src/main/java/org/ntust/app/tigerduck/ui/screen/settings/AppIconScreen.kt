@@ -59,6 +59,7 @@ import org.ntust.app.tigerduck.appicon.choose
 import org.ntust.app.tigerduck.appicon.show
 import org.ntust.app.tigerduck.ui.component.ContentCard
 import org.ntust.app.tigerduck.ui.component.PageScaffold
+import org.ntust.app.tigerduck.ui.component.flashOnRequest
 
 private const val COLUMNS = 3
 private val IconSize = 72.dp
@@ -108,8 +109,10 @@ internal fun AppIconChoices(chosen: AppIcon, modifier: Modifier = Modifier, onCh
 
 @Composable
 private fun AppIconCell(icon: AppIcon, selected: Boolean, modifier: Modifier, onClick: () -> Unit) {
+    val name = stringResource(icon.title)
     Column(
         modifier
+            .flashOnRequest(name)
             .selectable(selected = selected, role = Role.RadioButton, onClick = onClick)
             .padding(horizontal = 4.dp, vertical = 12.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
@@ -118,7 +121,7 @@ private fun AppIconCell(icon: AppIcon, selected: Boolean, modifier: Modifier, on
         Spacer(Modifier.height(8.dp))
         // One line, as the launcher labels icons.
         Text(
-            stringResource(icon.title),
+            name,
             style = MaterialTheme.typography.bodyMedium,
             fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
             textAlign = TextAlign.Center,

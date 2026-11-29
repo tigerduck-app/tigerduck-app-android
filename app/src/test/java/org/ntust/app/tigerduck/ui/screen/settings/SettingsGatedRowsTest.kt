@@ -25,12 +25,14 @@ import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.swipeDown
 import androidx.compose.ui.unit.dp
+import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.ntust.app.tigerduck.R
+import org.ntust.app.tigerduck.ui.component.FlashRequests
 import org.ntust.app.tigerduck.ui.component.PageSettings
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
@@ -48,6 +50,9 @@ class SettingsGatedRowsTest {
 
     @get:Rule
     val composeRule = createAndroidComposeRule<ComponentActivity>()
+
+    @After
+    fun dropFlashRequests() = FlashRequests.clear()
 
     private val context = RuntimeEnvironment.getApplication()
     private val needsLibrary = context.getString(R.string.settings_gate_library_sign_in)

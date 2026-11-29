@@ -1134,7 +1134,7 @@
   {
     "path": "app/src/main/java/org/ntust/app/tigerduck/ui/screen/settings/CloudSyncSettingsScreen.kt",
     "kind": "long-file",
-    "count": 634
+    "count": 632
   },
   {
     "path": "app/src/main/java/org/ntust/app/tigerduck/ui/screen/settings/CloudSyncSettingsScreen.kt",
@@ -1211,13 +1211,7 @@
   {
     "path": "app/src/main/java/org/ntust/app/tigerduck/ui/screen/settings/SettingsRows.kt",
     "kind": "long-file",
-    "count": 442
-  },
-  {
-    "path": "app/src/main/java/org/ntust/app/tigerduck/ui/screen/settings/SettingsRows.kt",
-    "kind": "long-function",
-    "name": "AccountRow(String, Boolean, String?, Boolean, ()->Unit, ()->Unit, Dp, Boolean, ()->Unit)",
-    "lines": 91
+    "count": 426
   },
   {
     "path": "app/src/main/java/org/ntust/app/tigerduck/ui/screen/settings/SettingsScreen.kt",

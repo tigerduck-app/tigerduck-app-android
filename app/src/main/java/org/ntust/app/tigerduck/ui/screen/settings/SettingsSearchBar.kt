@@ -30,6 +30,7 @@ import androidx.compose.ui.unit.Velocity
 import androidx.compose.ui.unit.dp
 import org.ntust.app.tigerduck.R
 import org.ntust.app.tigerduck.ui.component.ContentCard
+import org.ntust.app.tigerduck.ui.component.FlashRequests
 import org.ntust.app.tigerduck.ui.component.PageSettings
 import org.ntust.app.tigerduck.ui.component.SearchFieldIcon
 import org.ntust.app.tigerduck.ui.component.SearchRevealState
@@ -85,7 +86,7 @@ internal class SearchPull(private val reveal: SearchRevealState, private val lis
  * The rows [query] finds, each read as its path (`Pages › Page › Setting`): one on a page opens it
  * with [onOpenPage], one on a sub-page opens that with [onOpen], and one on the root goes back to
  * the list at it with [onReveal]. An item on the page a row opens opens that page, through
- * whichever fits. None found shows nothing.
+ * whichever fits. What it found flashes there ([FlashRequests]). None found shows nothing.
  */
 @Composable
 internal fun SettingsSearchResults(
@@ -108,6 +109,8 @@ internal fun SettingsSearchResults(
                         .fillMaxWidth()
                         .heightIn(min = SettingRowHeight)
                         .clickable(role = Role.Button) {
+                            // What it found flashes on the page it opens; the root asks once it has scrolled.
+                            if (result.opens != null) FlashRequests.request(result.path.last())
                             when (val opens = result.opens) {
                                 is SettingsDestination.Page -> onOpenPage(opens.page)
                                 is SettingsDestination.Link -> onOpen(opens.link)

@@ -5,12 +5,14 @@ import androidx.activity.ComponentActivity
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.ntust.app.tigerduck.R
+import org.ntust.app.tigerduck.ui.component.FlashRequests
 import org.ntust.app.tigerduck.ui.component.PageSettings
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
@@ -24,6 +26,9 @@ class SettingsSearchResultsTest {
     val composeRule = createAndroidComposeRule<ComponentActivity>()
 
     private fun label(id: Int) = composeRule.activity.getString(id)
+
+    @After
+    fun dropFlashRequests() = FlashRequests.clear()
 
     private val links = mutableListOf<SettingsLink>()
     private val pages = mutableListOf<PageSettings>()

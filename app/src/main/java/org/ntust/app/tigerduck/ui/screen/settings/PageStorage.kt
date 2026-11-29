@@ -12,6 +12,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.compose.LifecycleResumeEffect
@@ -20,6 +21,7 @@ import org.ntust.app.tigerduck.R
 import org.ntust.app.tigerduck.data.storage.AppStorage.Kind
 import org.ntust.app.tigerduck.ui.component.ContentCard
 import org.ntust.app.tigerduck.ui.component.PageSettings
+import org.ntust.app.tigerduck.ui.component.flashOnRequest
 
 /** What the page keeps on the phone, in the order its Storage section lists it; none for most. */
 internal val PageSettings.storageKinds: List<Kind>
@@ -55,9 +57,11 @@ internal fun PageStorageSection(page: PageSettings, viewModel: StorageViewModel 
         onPauseOrDispose { }
     }
     var asking by rememberSaveable { mutableStateOf<StorageQuestion?>(null) }
-    SettingsSectionTitle(stringResource(R.string.settings_storage_title))
+    val title = stringResource(R.string.settings_storage_title)
+    SettingsSectionTitle(title)
     ContentCard {
-        Column {
+        // The page's Storage row, which search finds, is this card.
+        Column(Modifier.flashOnRequest(title)) {
             page.storageKinds.forEachIndexed { index, kind ->
                 if (index > 0) HorizontalDivider()
                 KindRow(kind, sizes?.get(kind)) { kind.question?.let { asking = it } ?: viewModel.clear(kind) }

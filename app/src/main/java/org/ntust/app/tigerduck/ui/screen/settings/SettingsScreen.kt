@@ -44,6 +44,7 @@ import org.ntust.app.tigerduck.data.model.ManualCheckResult
 import org.ntust.app.tigerduck.data.preferences.AppLanguageManager
 import org.ntust.app.tigerduck.liveactivity.LiveUpdateSegments
 import org.ntust.app.tigerduck.sensor.FlipDetector
+import org.ntust.app.tigerduck.ui.component.FlashRequests
 import org.ntust.app.tigerduck.ui.component.PageHeaderPosition
 import org.ntust.app.tigerduck.ui.component.PageScaffold
 import org.ntust.app.tigerduck.ui.component.PageSettings
@@ -128,7 +129,7 @@ fun SettingsScreen(
 /**
  * The root's list: its [header], the search drawer, then each part, [SettingsSectionGap] apart, or
  * while there is a query, what it finds. A row found on the root goes back to the parts, scrolled
- * to its section, as iOS's search reveals it.
+ * to its section, as iOS's search reveals it, and flashes.
  */
 @Composable
 internal fun SettingsList(
@@ -149,12 +150,16 @@ internal fun SettingsList(
     val searchPull = remember(searchReveal, listState) { SearchPull(searchReveal, listState) }
     val focusManager = LocalFocusManager.current
     val parts = remember { RootPart.entries.filter { it != RootPart.DEVELOPER || BuildConfig.DEBUG } }
+    val context = LocalContext.current
     LaunchedEffect(revealed) {
-        val section = (revealed?.row?.place as? SettingsPlace.Section)?.section ?: return@LaunchedEffect
+        val row = revealed?.row ?: return@LaunchedEffect
+        val section = (row.place as? SettingsPlace.Section)?.section ?: return@LaunchedEffect
         val index = RootPart.FIRST_INDEX + parts.indexOf(RootPart.of(section))
         // The parts are back in the list from the layout after the query cleared, not this one.
         snapshotFlow { listState.layoutInfo.totalItemsCount }.first { it > index }
         listState.animateScrollToItem(index)
+        // Asked only now, so the row's own bringing into view does not stop the scroll part way.
+        FlashRequests.request(context.getString(row.title))
     }
     LazyColumn(
         state = listState,

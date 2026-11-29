@@ -27,6 +27,7 @@ import androidx.compose.ui.unit.dp
 import org.ntust.app.tigerduck.R
 import org.ntust.app.tigerduck.data.storage.AppStorage.Kind
 import org.ntust.app.tigerduck.ui.component.TigerDuckDialog
+import org.ntust.app.tigerduck.ui.component.flashOnRequest
 import org.ntust.app.tigerduck.ui.theme.ContentAlpha
 import org.ntust.app.tigerduck.util.replaceIosArg
 
@@ -130,6 +131,7 @@ internal fun SizeRow(
     Row(
         modifier = Modifier
             .fillMaxWidth()
+            .flashOnRequest(label)
             .heightIn(min = SettingRowHeight)
             .padding(start = 16.dp, end = if (action != null) 8.dp else 16.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -158,6 +160,7 @@ internal fun DestructiveRow(label: String, enabled: Boolean, onClick: () -> Unit
     Row(
         modifier = Modifier
             .fillMaxWidth()
+            .flashOnRequest(label)
             .heightIn(min = SettingRowHeight)
             .clickable(enabled = enabled, role = Role.Button, onClick = onClick)
             .padding(horizontal = 16.dp),

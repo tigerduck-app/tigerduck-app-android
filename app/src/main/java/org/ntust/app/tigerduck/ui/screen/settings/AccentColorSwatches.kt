@@ -50,6 +50,7 @@ import org.ntust.app.tigerduck.data.preferences.AccentPolicy
 import org.ntust.app.tigerduck.data.preferences.AppPreferences
 import org.ntust.app.tigerduck.shared.AccentGradient
 import org.ntust.app.tigerduck.shared.toned
+import org.ntust.app.tigerduck.ui.component.flashOnRequest
 import org.ntust.app.tigerduck.ui.theme.ContentAlpha
 import org.ntust.app.tigerduck.ui.theme.brush
 import org.ntust.app.tigerduck.ui.theme.readableOnGradient
@@ -219,20 +220,18 @@ internal fun EvenLines(
  */
 @Composable
 internal fun AccentColorRow(preview: Brush, pickName: String, onClick: () -> Unit) {
+    val label = stringResource(R.string.settings_accent_color)
     Row(
         modifier = Modifier
             .fillMaxWidth()
+            .flashOnRequest(label)
             .heightIn(min = SettingRowHeight)
             .semantics(mergeDescendants = true) { role = Role.Button }
             .clickable { onClick() }
             .padding(horizontal = 16.dp, vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Text(
-            stringResource(R.string.settings_accent_color),
-            style = MaterialTheme.typography.bodyMedium,
-            modifier = Modifier.weight(1f),
-        )
+        Text(label, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f))
         Spacer(Modifier.width(8.dp))
         Box(
             modifier = Modifier

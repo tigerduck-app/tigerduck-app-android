@@ -57,6 +57,7 @@ import org.ntust.app.tigerduck.push.PushDiagnostic
 import org.ntust.app.tigerduck.ui.component.ContentCard
 import org.ntust.app.tigerduck.ui.component.PageScaffold
 import org.ntust.app.tigerduck.ui.component.SectionHeader
+import org.ntust.app.tigerduck.ui.component.flashOnRequest
 import org.ntust.app.tigerduck.ui.openLink
 import org.ntust.app.tigerduck.ui.theme.ContentAlpha
 import org.ntust.app.tigerduck.ui.screen.signin.NtustSignInViewModel
@@ -391,7 +392,7 @@ private fun ToggleWithFooterRow(
 ) {
     Row(
         modifier = Modifier
-            .fillMaxWidth()
+            .fillMaxWidth().flashOnRequest(label)
             .padding(horizontal = 16.dp, vertical = 12.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(12.dp),
@@ -497,10 +498,7 @@ internal fun SignInAgainRow(onSignInAgain: () -> Unit) {
 
 @Composable
 private fun StatusRow(label: String, ok: Boolean, okText: String, badText: String) {
-    Row(
-        verticalAlignment = Alignment.CenterVertically,
-        modifier = Modifier.fillMaxWidth().padding(vertical = 6.dp),
-    ) {
+    Row(Modifier.fillMaxWidth().padding(vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
         Icon(
             imageVector = if (ok) Icons.Filled.CheckCircle else Icons.Filled.WarningAmber,
             contentDescription = null,
@@ -536,7 +534,7 @@ private fun DeviceIdRow(deviceId: String) {
     val copiedMessage = stringResource(R.string.device_id_copied)
     Row(
         modifier = Modifier
-            .fillMaxWidth()
+            .fillMaxWidth().flashOnRequest(stringResource(R.string.cloud_sync_device_id))
             .heightIn(min = SettingRowHeight)
             .clickable {
                 val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
@@ -579,7 +577,7 @@ private fun DeviceIdRow(deviceId: String) {
 internal fun LinkRow(label: String, onClick: () -> Unit) {
     Row(
         modifier = Modifier
-            .fillMaxWidth()
+            .fillMaxWidth().flashOnRequest(label)
             .heightIn(min = SettingRowHeight)
             .semantics(mergeDescendants = true) { role = Role.Button }
             .clickable(onClick = onClick)
