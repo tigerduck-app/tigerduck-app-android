@@ -12,7 +12,8 @@ import kotlin.concurrent.thread
  * [BrowserFindPatternFuzz] in a JVM of its own with a 64 MB heap, which stops at once if it runs
  * out of memory: every expression the reading lets through must compile, small and fast, as RE2/J
  * reads it. Three seeds of 1500 expressions each. Its output is read as it comes, so a JVM that
- * hangs is stopped at the time limit rather than holding the test.
+ * hangs is stopped at the time limit rather than holding the test, and it is stopped however the
+ * test ends.
  */
 class BrowserFindPatternFuzzTest {
 
@@ -26,12 +27,14 @@ class BrowserFindPatternFuzzTest {
                 BrowserFindPatternFuzz::class.java.name, seed.toString(), COUNT.toString(),
             ).redirectErrorStream(true).start()
             val output = Collections.synchronizedList(mutableListOf<String>())
-            val reader = thread(isDaemon = true) { process.inputStream.bufferedReader().forEachLine { output += it } }
-            if (!process.waitFor(LIMIT_SECONDS, TimeUnit.SECONDS)) {
-                process.destroyForcibly()
-                fail("seed $seed ran past $LIMIT_SECONDS s:\n" + tail(output))
+            try {
+                val reader = thread(isDaemon = true) { process.inputStream.bufferedReader().forEachLine { output += it } }
+                if (!process.waitFor(LIMIT_SECONDS, TimeUnit.SECONDS)) fail("seed $seed ran past $LIMIT_SECONDS s:\n" + tail(output))
+                reader.join(5_000)
+            } finally {
+                // However the test ends, the whole run's own time limit included, the JVM goes with it.
+                if (process.isAlive) process.destroyForcibly()
             }
-            reader.join(5_000)
             assertEquals("seed $seed:\n" + tail(output), 0, process.exitValue())
             val done = synchronized(output) { output.last { it.startsWith("DONE") } }
             println(done)
