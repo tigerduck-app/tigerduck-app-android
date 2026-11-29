@@ -1,22 +1,24 @@
 package org.ntust.app.tigerduck.browser
 
 /**
- * The page side of find, as iOS's `BrowserFindScript.source`, run with `action`, `ranges`, `index`,
- * `budget` and `dark` ([BrowserFind]). A run is the text nodes of one stretch of inline text, so a phrase
- * split by `<b>`, `<i>`, a `<span>` or `display: contents` still matches; a block, a line break or
- * skipped content that shows ends it. Editable text, SVG and text hidden by `display` or
- * `visibility` are skipped. It keeps its state on `window`, as the WebView has no script world apart
- * from the page's.
+ * The page side of find, as iOS's `BrowserFindScript.source`, run with `action`, `ranges`,
+ * `index`, `budget` and `dark` ([BrowserFind]). A run is the text nodes of one stretch of inline
+ * text, so a phrase split by `<b>`, `<i>`, a `<span>` or `display: contents` still matches; a
+ * block, a line break or skipped content that shows ends it. Editable text, SVG and text hidden by
+ * `display` or `visibility` are skipped. A frame from the page's own site, an `<iframe>` or a
+ * frameset's `<frame>`, is searched where it sits, its own frames too, and its matches are
+ * highlighted, centered and dimmed around in its own document; another site's frame has no
+ * document the page may read, and is left out, as the iPhone leaves out every frame. It keeps its
+ * state on `window`, as the WebView has no script world apart from the page's.
  *
  * Matches are painted as two CSS custom highlights, every match and the current one, as on the
  * iPhone (tigerduck-app 926c6659): the page's text nodes stay as they are, so a page script that
- * holds one and changes it while find is on changes the page as it meant to. A WebView with no
- * highlight API (before Chromium 105) wraps the matches in `<mark>`s instead, which keep their
- * colors on a page the WebView darkens; their text goes back into the page's nodes when find ends.
- * The WebView darkens a highlight's text but not its background, so on a page it darkens (`dark`)
- * the highlights are dark under light text.
- * The highlights' style goes in a constructed style sheet, which a page's content security policy
- * does not refuse as it does a `<style>` element.
+ * holds one and changes it while find is on changes the page as it meant to. Their style goes in a
+ * constructed style sheet, which a page's content security policy does not refuse as it does a
+ * `<style>` element. The WebView darkens a highlight's text but not its background, so on a page
+ * it darkens (`dark`) the highlights are dark under light text. A WebView with no highlight API
+ * (before Chromium 105) wraps the matches in `<mark>`s instead, which keep their colors on a page
+ * the WebView darkens; their text goes back into the page's nodes when find ends.
  *
  * The current match is centered in each box that scrolls it, and then, by a probe in its place, in
  * the page, which fills the space the bars and the keyboard leave, so its middle is theirs; the
@@ -103,6 +105,14 @@ function texts() {
           var display = styleOf(node).display;
           // Nothing under it shows, a block inside included.
           if (display === 'none') return NodeFilter.FILTER_REJECT;
+          if (node.localName === 'iframe' || node.localName === 'frame') {
+            run = null;
+            // Another site's frame has no document this page may read, and is left out.
+            var inner = null;
+            try { inner = node.contentDocument; } catch (e) {}
+            if (inner && docs.indexOf(inner) < 0) walk(inner);
+            return NodeFilter.FILTER_REJECT;
+          }
           var skipped = node.isContentEditable || node.matches('script, style, noscript, textarea, select, template, svg');
           // The walk never stops at an element, so one that shows between two texts ends the run here.
           if (skipped || node.localName === 'br' || !/^(inline|contents)$/.test(display)) run = null;

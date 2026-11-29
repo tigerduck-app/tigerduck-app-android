@@ -93,6 +93,58 @@ const shownText = (w, name) => [...(w.CSS.highlights.get(name) || [])].map((rang
 }
 
 {
+  // A same-origin frame, as old school sites have, with one of its own; and one from another site,
+  // whose document the page cannot read.
+  const w = page('<p>outside needle</p><iframe id="same"></iframe><iframe id="other"></iframe><p>after</p>');
+  const frame = w.document.getElementById('same');
+  standIns(frame.contentWindow, true);
+  frame.contentDocument.body.innerHTML = '<p>unique-needle in a frame</p><iframe id="inner"></iframe>';
+  const inner = frame.contentDocument.getElementById('inner');
+  standIns(inner.contentWindow, true);
+  inner.contentDocument.body.innerHTML = '<p>needle, deeper</p>';
+  const other = w.document.getElementById('other');
+  standIns(other.contentWindow, true);
+  other.contentDocument.body.innerHTML = '<p>needle elsewhere</p>';
+  Object.defineProperty(other, 'contentDocument', { get: () => null });
+  const before = frame.contentDocument.body.innerHTML;
+  const { texts, marked } = search(w, 'needle');
+  expect("a same-origin frame's text is searched where the frame is, its frames' too; another site's is not", texts,
+    ['outside needle', 'unique-needle in a frame', 'needle, deeper', 'after']);
+  expect("each frame's matches are highlighted in its own document", [marked, shownText(w, 'tigerduck-find'), shownText(frame.contentWindow, 'tigerduck-find'), shownText(inner.contentWindow, 'tigerduck-find')],
+    [3, ['needle'], ['needle'], ['needle']]);
+  w.find('select', [], 1);
+  expect("the current match in a frame is that frame's current highlight, and no other's",
+    [shownText(frame.contentWindow, 'tigerduck-find-current'), shownText(w, 'tigerduck-find-current')], [['needle'], []]);
+  expect('the frame is dimmed around it', !!frame.contentDocument.querySelector('[data-tigerduck-find-light]'), true);
+  expect('the match is centered, the frame and the page with it', w.scrolled.length + frame.contentWindow.scrolled.length, 1);
+  w.find('select', [], 2);
+  expect('a match in a frame in a frame', [shownText(inner.contentWindow, 'tigerduck-find-current'), shownText(frame.contentWindow, 'tigerduck-find-current'),
+    !!frame.contentDocument.querySelector('[data-tigerduck-find-light]')], [['needle'], [], false]);
+  w.find('clear');
+  expect("clearing takes every frame's highlights, style and dimming away", [frame.contentWindow.CSS.highlights.size, inner.contentWindow.CSS.highlights.size,
+    frame.contentDocument.querySelectorAll('[data-tigerduck-find], [data-tigerduck-find-light]').length], [0, 0, 0]);
+  expect("and leaves the frame's text as it was", frame.contentDocument.body.innerHTML, before);
+}
+
+{
+  // A page made of frames, with no body of its own; an old WebView, whose marks go in each frame.
+  const dom = new JSDOM('<!doctype html><frameset cols="50%,50%"><frame><frame></frameset>', { url: 'https://moodle2.ntust.edu.tw/', runScripts: 'outside-only' });
+  const w = dom.window;
+  standIns(w, false);
+  w.eval(script);
+  w.find = (action, ranges = [], index = 0) => w.eval(`tigerduckFind('${action}', ${JSON.stringify(ranges)}, ${index}, 500, false)`);
+  const frames = [...w.document.querySelectorAll('frame')];
+  frames.forEach((frame, i) => { standIns(frame.contentWindow, false); frame.contentDocument.body.innerHTML = `<p>menu ${i}: HW${i}</p>`; });
+  const { texts, marked } = search(w, 'hw\\d');
+  expect("a frameset's frames are searched", [texts, marked], [['menu 0: HW0', 'menu 1: HW1'], 2]);
+  expect('their marks are in their own documents', frames.map((frame) => frame.contentDocument.querySelectorAll('mark[data-tigerduck-find]').length), [1, 1]);
+  w.find('select', [], 1);
+  expect("the current mark in the second frame", (frames[1].contentDocument.querySelector('mark') || { style: {} }).style.background, 'rgb(255, 179, 64)');
+  w.find('clear');
+  expect("clearing puts each frame's text back", frames.map((frame) => frame.contentDocument.body.innerHTML), ['<p>menu 0: HW0</p>', '<p>menu 1: HW1</p>']);
+}
+
+{
   // The WebView darkens a light page's text but not a highlight's background: there the matches are
   // dark, under light text, and a page it does not darken keeps the light ones under dark text.
   const styleOf = (w) => w.document.querySelector('style[data-tigerduck-find]').textContent;
