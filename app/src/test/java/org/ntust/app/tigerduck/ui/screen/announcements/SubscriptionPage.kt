@@ -6,18 +6,23 @@ import android.content.Context
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.ViewModelStore
+import androidx.lifecycle.viewModelScope
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExecutorCoroutineDispatcher
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.asCoroutineDispatcher
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.job
+import kotlinx.coroutines.joinAll
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.setMain
+import kotlinx.coroutines.withTimeoutOrNull
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Assert.fail
@@ -73,6 +78,9 @@ class SubscriptionPage(private val savesOnTheirOwnThread: Boolean = false) : Tes
     private lateinit var savesScope: CoroutineScope
     private val stores = HashMap<SubscriptionSettingsViewModel, ViewModelStore>()
 
+    /** The scope of every page this test opened, closed ones too, which [finished] waits out. */
+    private val pageWork = mutableListOf<Job>()
+
     override fun starting(description: Description) {
         main = Executors.newSingleThreadExecutor().asCoroutineDispatcher()
         Dispatchers.setMain(main)
@@ -87,6 +95,11 @@ class SubscriptionPage(private val savesOnTheirOwnThread: Boolean = false) : Tes
      * reported to whichever test runs next. So the saves first handle every save they began
      * (a test that failed with a request still held gives up after the wait), then the pages are
      * cleared and the saves stopped, on Main.
+     *
+     * Main stays until every page's work and the saves' have ended. A read the page cut short,
+     * at a sign-out, a sign-in or a read after it, is cancelled, but its request still runs to
+     * its end on an IO thread and then comes back to Main to finish: with Main gone by then, it
+     * fails, and the next test that runs `runTest` fails for it.
      */
     override fun finished(description: Description) {
         runCatching {
@@ -99,9 +112,16 @@ class SubscriptionPage(private val savesOnTheirOwnThread: Boolean = false) : Tes
             stores.clear()
             savesScope.cancel()
         }
-        Dispatchers.resetMain()
-        main.close()
-        savesThread?.close()
+        try {
+            val ended = runBlocking {
+                withTimeoutOrNull(10_000) { (pageWork + savesScope.coroutineContext.job).joinAll() }
+            }
+            check(ended != null) { "the pages' or the saves' work outlived the test" }
+        } finally {
+            Dispatchers.resetMain()
+            main.close()
+            savesThread?.close()
+        }
     }
 
     /**
@@ -131,7 +151,10 @@ class SubscriptionPage(private val savesOnTheirOwnThread: Boolean = false) : Tes
                 override fun <T : ViewModel> create(modelClass: Class<T>): T =
                     SubscriptionSettingsViewModel(api, BulletinRepository(), SystemPermissions(context), manager.session, saves) as T
             }
-            ViewModelProvider(store, factory)[SubscriptionSettingsViewModel::class.java].also { stores[it] = store }
+            ViewModelProvider(store, factory)[SubscriptionSettingsViewModel::class.java].also {
+                stores[it] = store
+                pageWork += it.viewModelScope.coroutineContext.job
+            }
         }
         // The page's one read nothing else waits for, which must not be out when the test ends.
         eventually("the taxonomy is in") { page.state.value.taxonomy != null }
