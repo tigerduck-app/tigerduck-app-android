@@ -410,7 +410,7 @@ fun SchoolMailScreen(
                                 trailingIcon = searchClearIcon(state.searchText) { viewModel.setSearchText("") },
                                 placeholder = { Text(stringResource(R.string.school_mail_search_prompt)) },
                                 singleLine = true,
-                                shape = RoundedCornerShape(12.dp),
+                                shape = org.ntust.app.tigerduck.ui.component.SearchFieldShape,
                                 keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
                                 keyboardActions = KeyboardActions(onSearch = { viewModel.submitSearch() }),
                             )

@@ -41,6 +41,7 @@ import org.ntust.app.tigerduck.network.model.PortalCategory
 import org.ntust.app.tigerduck.network.model.PortalLink
 import org.ntust.app.tigerduck.ui.component.EmptyStateView
 import org.ntust.app.tigerduck.ui.component.PageScaffold
+import org.ntust.app.tigerduck.ui.component.SearchFieldShape
 import org.ntust.app.tigerduck.ui.component.TigerPullToRefresh
 
 @Composable
@@ -127,7 +128,7 @@ private fun SearchField(value: String, onValueChange: (String) -> Unit) {
         leadingIcon = { Icon(Icons.Filled.Search, contentDescription = null) },
         placeholder = { Text(stringResource(R.string.information_system_search_prompt)) },
         singleLine = true,
-        shape = RoundedCornerShape(12.dp),
+        shape = SearchFieldShape,
     )
 }
 

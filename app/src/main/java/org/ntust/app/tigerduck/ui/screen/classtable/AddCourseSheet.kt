@@ -63,6 +63,7 @@ import org.ntust.app.tigerduck.coursecatalog.CourseCatalogStore
 import org.ntust.app.tigerduck.network.CourseService
 import org.ntust.app.tigerduck.shared.Course
 import org.ntust.app.tigerduck.ui.component.DetentSheetState
+import org.ntust.app.tigerduck.ui.component.SearchFieldShape
 import org.ntust.app.tigerduck.ui.component.rememberExpandOnKeyboard
 import org.ntust.app.tigerduck.ui.component.scrollbar
 import org.ntust.app.tigerduck.ui.theme.ContentAlpha
@@ -225,6 +226,7 @@ private fun AddCourseSearchPage(
                 placeholder = { Text(stringResource(R.string.add_course_placeholder)) },
                 leadingIcon = { Icon(Icons.Filled.Search, contentDescription = null) },
                 singleLine = true,
+                shape = SearchFieldShape,
                 // A course number or a name as typed: no autocorrect, no capitals, as the iPhone's field.
                 keyboardOptions = KeyboardOptions(KeyboardCapitalization.None, autoCorrectEnabled = false, imeAction = ImeAction.Search),
                 keyboardActions = KeyboardActions(onSearch = {

@@ -7,7 +7,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyListState
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
@@ -33,6 +32,7 @@ import org.ntust.app.tigerduck.ui.component.ContentCard
 import org.ntust.app.tigerduck.ui.component.FlashRequests
 import org.ntust.app.tigerduck.ui.component.PageSettings
 import org.ntust.app.tigerduck.ui.component.SearchFieldIcon
+import org.ntust.app.tigerduck.ui.component.SearchFieldShape
 import org.ntust.app.tigerduck.ui.component.SearchRevealState
 import org.ntust.app.tigerduck.ui.component.searchClearIcon
 
@@ -54,7 +54,7 @@ internal fun SettingsSearchField(query: String, onQueryChange: (String) -> Unit,
         trailingIcon = searchClearIcon(query) { onQueryChange("") },
         placeholder = { Text(stringResource(R.string.action_search)) },
         singleLine = true,
-        shape = RoundedCornerShape(12.dp),
+        shape = SearchFieldShape,
         keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
     )
 }

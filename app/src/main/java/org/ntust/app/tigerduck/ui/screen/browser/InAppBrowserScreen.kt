@@ -373,7 +373,7 @@ private fun FindBar(find: FindState, actions: BrowserActions) {
                 focusedIndicatorColor = MaterialTheme.colorScheme.surface,
                 unfocusedIndicatorColor = MaterialTheme.colorScheme.surface,
             ),
-            shape = MaterialTheme.shapes.extraLarge,
+            shape = org.ntust.app.tigerduck.ui.component.SearchFieldShape,
         )
         IconButton(onClick = { actions.findNext(false) }, enabled = find.count > 0) {
             Icon(Icons.Filled.KeyboardArrowUp, contentDescription = stringResource(R.string.browser_find_previous))
