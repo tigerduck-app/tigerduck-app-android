@@ -62,8 +62,8 @@ internal fun clubsPage() = WhatsNewPage.Feature(
         zhHant = "社團活動排進課表",
     ),
     body = WhatsNewText(
-        en = "Choose Subscribe to clubs under More actions, at the class table's top right, and add your clubs. Their activities show on the class table in each club's color, and on Home's time machine too. Tap one for its details.",
-        zhHant = "在課表右上角的「更多操作」選「訂閱社團」，加入你的社團。社團活動會以社團的顏色排進課表，也會出現在首頁的時光機，點一下就能看詳細資訊。",
+        en = "Choose Subscribe to clubs under More actions, at the class table's top right, and add your clubs.\nTheir activities show on the class table in each club's color, and on Home's time machine too. Tap one for its details.",
+        zhHant = "在課表右上角的「更多操作」選「訂閱社團」，加入你的社團。\n社團活動會以社團的顏色排進課表，也會出現在首頁的時光機，點一下就能看詳細資訊。",
     ),
 )
 

@@ -209,28 +209,28 @@
     "zh-Hant": {
       "title": "4.1.0 新功能",
       "items": [
-        { "icon": "search", "title": "資訊系統", "body": "列出學生資訊系統的連結，可搜尋中英文頁面，App 內瀏覽器會自動登入學校網站。" },
+        { "icon": "search", "title": "資訊系統", "body": "列出學生資訊系統的連結，App 內瀏覽器會自動登入學校網站。" },
         { "icon": "calendar", "title": "社團", "body": "訂閱社團，活動顯示在課表與首頁。" },
-        { "icon": "classtable", "title": "課程異動", "body": "課表、提醒與小工具都會顯示學校的課程異動；考試與報告會特別標示，改為線上的課顯示「線上」。" },
+        { "icon": "classtable", "title": "課程異動", "body": "課表、提醒與小工具都會顯示學校的課程異動。" },
         { "icon": "share", "title": "課表更好用", "body": "顯示目前週次、匯出 ICS、打開課綱，匯入的課表可以放進切換或長按選單。" },
         { "icon": "widget", "title": "小工具", "body": "課表小工具重新設計，可選要顯示誰的課表。" },
         { "icon": "watch", "title": "手錶", "body": "手錶顯示上課時段、倒數與教室，課程異動也看得到。", "needs": "watch" },
-        { "icon": "settings", "title": "設定與外觀", "body": "設定依頁面分組並可搜尋；可更換程式圖標；漸層主題最多五個顏色。" },
+        { "icon": "settings", "title": "設定與外觀", "body": "設定依頁面分組並可搜尋。" },
         { "icon": "mail", "title": "校園信箱", "body": "可調整字體大小、預覽圖片，搜尋更快，切換信箱也不會清掉搜尋。" },
-        { "icon": "grades", "title": "Moodle 與行事曆", "body": "教材直接打開到本週、成員列表可把自己固定在最上面、無期限作業也會列出；行事曆可左右滑動切換月份。" },
+        { "icon": "grades", "title": "Moodle 與行事曆", "body": "教材打開直接到本週、成員列表可把自己固定在最上面、無期限作業也會列出；行事曆可左右滑動切換月份。" },
         { "icon": "sparkles", "title": "瀏覽器與其他優化", "body": "連結改在 App 內瀏覽器開啟，深色模式更完整；同步更穩定，並修正許多問題。" }
       ]
     },
     "en": {
       "title": "What's new in 4.1.0",
       "items": [
-        { "icon": "search", "title": "Information System", "body": "Links to the student information system, searchable in Chinese and English. The in-app browser signs you in to school sites." },
+        { "icon": "search", "title": "Information System", "body": "Links to the student information system. The in-app browser signs you in to school sites." },
         { "icon": "calendar", "title": "Clubs", "body": "Subscribe to clubs and see their activities on the class table and Home." },
-        { "icon": "classtable", "title": "Course changes", "body": "The school's course changes show on the class table, reminders and widgets. Exams and presentations are marked, and a class moved online shows Online." },
+        { "icon": "classtable", "title": "Course changes", "body": "The school's course changes show on the class table, reminders and widgets." },
         { "icon": "share", "title": "More from the class table", "body": "See the week number, export to ICS, open the syllabus, and put imported class tables in the switcher or the long-press menu." },
         { "icon": "widget", "title": "Widgets", "body": "Redesigned class widgets that can show anyone's class table." },
         { "icon": "watch", "title": "Wear OS", "body": "Your watch shows class times, a countdown and the room, and course changes too.", "needs": "watch" },
-        { "icon": "settings", "title": "Settings and looks", "body": "Settings are grouped by page, with search. Pick an app icon, and use up to five colors in a gradient." },
+        { "icon": "settings", "title": "Settings and looks", "body": "Settings are grouped by page, with search." },
         { "icon": "mail", "title": "School Mail", "body": "Adjust the text size and preview images. Search is faster and stays when you switch mailboxes." },
         { "icon": "grades", "title": "Moodle and calendar", "body": "Materials open at this week, you can pin yourself atop the members list, and assignments with no due date are listed. Swipe the calendar to change months." },
         { "icon": "sparkles", "title": "Browser and more", "body": "Links open in the in-app browser, and dark mode covers more pages. Syncing is more reliable, with many fixes." }

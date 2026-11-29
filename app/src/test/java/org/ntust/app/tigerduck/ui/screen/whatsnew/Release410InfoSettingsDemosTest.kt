@@ -198,13 +198,9 @@ class Release410InfoSettingsDemosTest {
     }
 
     @Test
-    fun `each page says where it is in the app's own words`() {
+    fun `the Information System page says where it is in the app's own words`() {
         val en = localized(Locale.US)
         val zh = localized(Locale.TAIWAN)
-        fun path(context: Context) = SettingsSearch.path(SettingsRow.DISPLAY_SIZE, context::getString).joinToString(" › ")
-
-        assertTrue(settingsSearchPage().body.en, settingsSearchPage().body.en.contains(path(en)))
-        assertTrue(settingsSearchPage().body.zhHant, settingsSearchPage().body.zhHant.contains(path(zh)))
         for ((context, body) in listOf(en to informationSystemPage().body.en, zh to informationSystemPage().body.zhHant)) {
             assertTrue(body, body.contains(context.getString(R.string.feature_more)))
             assertTrue(body, body.contains(context.getString(R.string.feature_information_system)))

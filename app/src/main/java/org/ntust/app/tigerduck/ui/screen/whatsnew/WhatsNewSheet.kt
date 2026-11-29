@@ -179,12 +179,7 @@ private fun ColumnScope.PageBody(
             modifier = Modifier.semantics { heading() },
         )
         Spacer(Modifier.height(12.dp))
-        Text(
-            body.resolve(),
-            style = MaterialTheme.typography.bodyLarge,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-            textAlign = TextAlign.Center,
-        )
+        PageParagraphs(body.resolve())
         extra()
         Spacer(Modifier.height(16.dp))
     }

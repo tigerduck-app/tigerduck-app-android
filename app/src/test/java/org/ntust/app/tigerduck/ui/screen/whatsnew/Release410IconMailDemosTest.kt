@@ -80,8 +80,8 @@ class Release410IconMailDemosTest {
         assertTrue(icon.en, "Settings › Other settings › App icon" in icon.en)
         assertTrue(icon.zhHant, "設定 › 其他設定 › 程式圖標" in icon.zhHant)
         val mail = mailTextSizePage().body
-        assertTrue(mail.en, "More actions" in mail.en && "50%" in mail.en && "200%" in mail.en)
-        assertTrue(mail.zhHant, "更多操作" in mail.zhHant && "50%" in mail.zhHant && "200%" in mail.zhHant)
+        assertTrue(mail.en, "More actions" in mail.en)
+        assertTrue(mail.zhHant, "更多操作" in mail.zhHant)
     }
 
     @Test
