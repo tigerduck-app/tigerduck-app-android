@@ -170,7 +170,7 @@ private fun ServerFailureRow(
             TigerDuckTextField(
                 value = currentFailure.label,
                 onValueChange = {},
-                readOnly = true, shape = FieldShape,
+                readOnly = true, singleLine = true, shape = FieldShape,
                 trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded) },
                 modifier = Modifier
                     .fillMaxWidth()

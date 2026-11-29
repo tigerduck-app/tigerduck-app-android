@@ -6,6 +6,7 @@ import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.LayoutDirection
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
+import org.junit.Assert.fail
 import org.junit.Test
 import java.io.File
 
@@ -67,17 +68,47 @@ class FieldShapeTest {
         for (field in fields) {
             // A BasicTextField drawn inside a container of its own takes the shape on that container.
             val shapes = if (field.kind == "BasicTextField" && !SHAPE.containsMatchIn(field.args)) field.before else field.args
-            assertTrue("${field.where}: a ${field.kind} without FieldShape or MultilineFieldShape", SHAPE.containsMatchIn(shapes))
             val exception = EXCEPTIONS.firstOrNull { it.file == field.where.substringBefore(':') && it.marker in field.args }
             if (exception != null) excepted += exception
-            val tall = exception != null || Regex("""\b(minLines|maxLines)\s*=""").containsMatchIn(field.args)
-            if (tall) {
-                assertTrue("${field.where}: grows past a line, or is excepted, so MultilineFieldShape", "MultilineFieldShape" in shapes)
-            } else {
-                assertTrue("${field.where}: one line, so a pill, FieldShape", Regex("""\bFieldShape\b""").containsMatchIn(shapes))
-            }
+            shapeProblem(field.args, shapes, exception != null)?.let { fail("${field.where}: $it") }
         }
         assertEquals("every exception names a field", EXCEPTIONS.toSet(), excepted)
+    }
+
+    @Test
+    fun `a field is a pill only where it keeps to one line, whatever its arguments leave to the defaults`() {
+        // A pill where it keeps to one line, by singleLine or by a maxLines of 1.
+        assertEquals(null, shapeProblem("singleLine = true, shape = FieldShape"))
+        assertEquals(null, shapeProblem("singleLine = true, maxLines = 1, shape = FieldShape"))
+        assertEquals(null, shapeProblem("maxLines = 1, shape = FieldShape"))
+        // Anything else can grow, the default included, so it is the rounded box.
+        for (grows in listOf("singleLine = false, shape = FieldShape", "value = v, shape = FieldShape", "maxLines = 3, shape = FieldShape")) {
+            assertTrue(grows, shapeProblem(grows)?.contains("MultilineFieldShape") == true)
+        }
+        assertEquals(null, shapeProblem("singleLine = false, shape = MultilineFieldShape"))
+        assertEquals(null, shapeProblem("minLines = 10, shape = MultilineFieldShape"))
+        // One line in the rounded box only by a named exception.
+        assertTrue(shapeProblem("singleLine = true, shape = MultilineFieldShape")?.contains("FieldShape") == true)
+        assertEquals(null, shapeProblem("singleLine = true, shape = MultilineFieldShape", excepted = true))
+        assertTrue(shapeProblem("singleLine = true")?.contains("without") == true)
+    }
+
+    /**
+     * What is wrong with a field's shape, from its [args] ([shapes] where the shape is named): none
+     * named, or not the one for how many lines it keeps to; null for none. A field keeps to one line
+     * where `singleLine = true`, or `maxLines = 1` with no more `minLines`; one that leaves both to
+     * the default grows, as Material's and the app's fields do.
+     */
+    private fun shapeProblem(args: String, shapes: String = args, excepted: Boolean = false): String? {
+        if (!SHAPE.containsMatchIn(shapes)) return "a field without FieldShape or MultilineFieldShape"
+        val maxLines = Regex("""\bmaxLines\s*=\s*(\d+)""").find(args)?.groupValues?.get(1)?.toInt()
+        val minLines = Regex("""\bminLines\s*=\s*(\d+)""").find(args)?.groupValues?.get(1)?.toInt() ?: 1
+        val oneLine = Regex("""\bsingleLine\s*=\s*true\b""").containsMatchIn(args) || (maxLines == 1 && minLines <= 1)
+        return when {
+            !oneLine || excepted -> if ("MultilineFieldShape" in shapes) null else "can grow past a line, or is excepted, so MultilineFieldShape"
+            Regex("""(?<!Multiline)FieldShape\b""").containsMatchIn(shapes) -> null
+            else -> "keeps to one line, so a pill, FieldShape"
+        }
     }
 
     @Test
