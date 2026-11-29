@@ -2453,10 +2453,10 @@
         },
         {
             "uniqueId": "androidx.wear.compose:compose-foundation",
-            "artifactVersion": "1.7.1",
+            "artifactVersion": "1.7.2",
             "name": "Android Wear Compose Foundation",
             "description": "WearOS Compose Foundation Library. This library makes it easier for developersto write Jetpack Compose applications for Wearable devices by providing functionality to support wearable specific devices sizes, shapes and navigation gestures. It builds upon the Jetpack Compose libraries.",
-            "website": "https://developer.android.com/jetpack/androidx/releases/wear-compose#1.7.1",
+            "website": "https://developer.android.com/jetpack/androidx/releases/wear-compose#1.7.2",
             "developers": [
                 {
                     "name": "The Android Open Source Project"
@@ -2478,10 +2478,10 @@
         },
         {
             "uniqueId": "androidx.wear.compose:compose-material",
-            "artifactVersion": "1.7.1",
+            "artifactVersion": "1.7.2",
             "name": "Android Wear Compose Material",
             "description": "WearOS Compose Material Library. This library makes it easier for developers to write Jetpack Compose applications for Wearable devices that implement Wear Material Design UX guidelines and specifications. It builds upon the Jetpack Compose libraries.",
-            "website": "https://developer.android.com/jetpack/androidx/releases/wear-compose#1.7.1",
+            "website": "https://developer.android.com/jetpack/androidx/releases/wear-compose#1.7.2",
             "developers": [
                 {
                     "name": "The Android Open Source Project"
@@ -2503,10 +2503,10 @@
         },
         {
             "uniqueId": "androidx.wear.compose:compose-material-core",
-            "artifactVersion": "1.7.1",
+            "artifactVersion": "1.7.2",
             "name": "Android Wear Compose Material Core",
             "description": "WearOS Compose Material Core Library. This library contains themeless components that are shared between different WearOS Compose Material libraries. It builds upon the Jetpack Compose libraries.",
-            "website": "https://developer.android.com/jetpack/androidx/releases/wear-compose#1.7.1",
+            "website": "https://developer.android.com/jetpack/androidx/releases/wear-compose#1.7.2",
             "developers": [
                 {
                     "name": "The Android Open Source Project"
@@ -2528,10 +2528,10 @@
         },
         {
             "uniqueId": "androidx.wear.compose:compose-material3",
-            "artifactVersion": "1.7.1",
+            "artifactVersion": "1.7.2",
             "name": "Android Wear Compose Material 3",
             "description": "WearOS Compose Material 3 Library. This library makes it easier for developers to write Jetpack Compose applications for Wearable devices that implement Wear Material 3 Design UX guidelines and specifications. It builds upon the Jetpack Compose libraries.",
-            "website": "https://developer.android.com/jetpack/androidx/releases/wear-compose#1.7.1",
+            "website": "https://developer.android.com/jetpack/androidx/releases/wear-compose#1.7.2",
             "developers": [
                 {
                     "name": "The Android Open Source Project"
@@ -2553,10 +2553,10 @@
         },
         {
             "uniqueId": "androidx.wear.compose:compose-navigation",
-            "artifactVersion": "1.7.1",
+            "artifactVersion": "1.7.2",
             "name": "Android Wear Compose Navigation",
             "description": "WearOS Compose Navigation Library. This library makes it easier for developersto write Jetpack Compose applications for Wearable devices by providing functionality to support navigation. It builds upon the Jetpack Compose libraries.",
-            "website": "https://developer.android.com/jetpack/androidx/releases/wear-compose#1.7.1",
+            "website": "https://developer.android.com/jetpack/androidx/releases/wear-compose#1.7.2",
             "developers": [
                 {
                     "name": "The Android Open Source Project"
