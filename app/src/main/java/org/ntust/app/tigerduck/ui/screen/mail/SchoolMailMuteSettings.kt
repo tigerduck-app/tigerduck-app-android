@@ -57,6 +57,7 @@ import org.ntust.app.tigerduck.mail.notify.MailMuteRule
 import org.ntust.app.tigerduck.mail.notify.MailMuteSettings
 import org.ntust.app.tigerduck.mail.notify.MailQuietHours
 import org.ntust.app.tigerduck.ui.component.ContentCard
+import org.ntust.app.tigerduck.ui.component.FieldShape
 import org.ntust.app.tigerduck.ui.component.FlashScope
 import org.ntust.app.tigerduck.ui.component.SectionHeader
 import org.ntust.app.tigerduck.ui.component.flashOnRequest
@@ -275,7 +276,7 @@ internal fun MuteRuleDialog(
                     value = value,
                     onValueChange = { value = it },
                     label = { Text(stringResource(field.labelRes)) },
-                    singleLine = true,
+                    singleLine = true, shape = FieldShape,
                     keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.None, autoCorrectEnabled = false),
                     modifier = Modifier.fillMaxWidth(),
                 )
@@ -315,7 +316,7 @@ private fun <T> MuteChoice(
             value = stringResource(labelRes(selected)),
             onValueChange = {},
             readOnly = true,
-            singleLine = true,
+            singleLine = true, shape = FieldShape,
             trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded) },
             modifier = Modifier.fillMaxWidth().menuAnchor(ExposedDropdownMenuAnchorType.PrimaryNotEditable),
         )

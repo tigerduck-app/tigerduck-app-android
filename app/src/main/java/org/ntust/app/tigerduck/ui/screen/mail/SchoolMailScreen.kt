@@ -410,7 +410,7 @@ fun SchoolMailScreen(
                                 trailingIcon = searchClearIcon(state.searchText) { viewModel.setSearchText("") },
                                 placeholder = { Text(stringResource(R.string.school_mail_search_prompt)) },
                                 singleLine = true,
-                                shape = org.ntust.app.tigerduck.ui.component.SearchFieldShape,
+                                shape = org.ntust.app.tigerduck.ui.component.FieldShape,
                                 keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
                                 keyboardActions = KeyboardActions(onSearch = { viewModel.submitSearch() }),
                             )
@@ -940,7 +940,7 @@ private fun SchoolMailLoginCard(
                 value = password,
                 onValueChange = { typedPassword = it },
                 label = { Text(stringResource(R.string.sign_in_password)) },
-                singleLine = true,
+                singleLine = true, shape = org.ntust.app.tigerduck.ui.component.FieldShape,
                 visualTransformation = if (passwordVisible) VisualTransformation.None else PasswordVisualTransformation(),
                 trailingIcon = if (!isLoggingIn) {
                     {

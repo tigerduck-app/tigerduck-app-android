@@ -471,7 +471,7 @@ fun OnboardingScreen(
                                     value = password,
                                     onValueChange = { password = it },
                                     label = { Text(stringResource(R.string.sign_in_password)) },
-                                    singleLine = true,
+                                    singleLine = true, shape = org.ntust.app.tigerduck.ui.component.FieldShape,
                                     visualTransformation = if (passwordVisible) VisualTransformation.None
                                     else PasswordVisualTransformation(),
                                     trailingIcon = if (!isLoggingIn) {

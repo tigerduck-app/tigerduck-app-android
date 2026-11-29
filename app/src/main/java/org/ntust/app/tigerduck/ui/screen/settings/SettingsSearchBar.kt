@@ -29,10 +29,10 @@ import androidx.compose.ui.unit.Velocity
 import androidx.compose.ui.unit.dp
 import org.ntust.app.tigerduck.R
 import org.ntust.app.tigerduck.ui.component.ContentCard
+import org.ntust.app.tigerduck.ui.component.FieldShape
 import org.ntust.app.tigerduck.ui.component.FlashRequests
 import org.ntust.app.tigerduck.ui.component.PageSettings
 import org.ntust.app.tigerduck.ui.component.SearchFieldIcon
-import org.ntust.app.tigerduck.ui.component.SearchFieldShape
 import org.ntust.app.tigerduck.ui.component.SearchRevealState
 import org.ntust.app.tigerduck.ui.component.searchClearIcon
 
@@ -54,7 +54,7 @@ internal fun SettingsSearchField(query: String, onQueryChange: (String) -> Unit,
         trailingIcon = searchClearIcon(query) { onQueryChange("") },
         placeholder = { Text(stringResource(R.string.action_search)) },
         singleLine = true,
-        shape = SearchFieldShape,
+        shape = FieldShape,
         keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
     )
 }

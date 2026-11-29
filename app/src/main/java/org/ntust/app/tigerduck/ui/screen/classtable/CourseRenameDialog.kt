@@ -25,6 +25,7 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import org.ntust.app.tigerduck.R
 import org.ntust.app.tigerduck.shared.Course
+import org.ntust.app.tigerduck.ui.component.FieldShape
 import org.ntust.app.tigerduck.ui.component.TigerDuckDialog
 import org.ntust.app.tigerduck.ui.component.WholeWordsText
 import org.ntust.app.tigerduck.ui.theme.ContentAlpha
@@ -66,7 +67,7 @@ internal fun CourseRenameDialog(
                     value = renameText,
                     onValueChange = { renameText = it },
                     label = { Text(stringResource(R.string.class_table_course_name)) },
-                    singleLine = true,
+                    singleLine = true, shape = FieldShape,
                     modifier = Modifier.fillMaxWidth(),
                 )
                 Spacer(Modifier.height(8.dp))

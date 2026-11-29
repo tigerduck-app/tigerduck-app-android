@@ -33,6 +33,7 @@ import androidx.compose.ui.unit.dp
 import org.ntust.app.tigerduck.R
 import org.ntust.app.tigerduck.data.model.AppFeature
 import org.ntust.app.tigerduck.data.model.HomeSection
+import org.ntust.app.tigerduck.ui.component.FieldShape
 import org.ntust.app.tigerduck.ui.component.TigerDuckDialog
 import org.ntust.app.tigerduck.ui.navigation.icon
 
@@ -112,7 +113,7 @@ fun AddSectionDialog(
                         value = customTitle,
                         onValueChange = { customTitle = it },
                         label = { Text(stringResource(R.string.home_section_name)) },
-                        singleLine = true,
+                        singleLine = true, shape = FieldShape,
                         modifier = Modifier.weight(1f),
                     )
                     IconButton(

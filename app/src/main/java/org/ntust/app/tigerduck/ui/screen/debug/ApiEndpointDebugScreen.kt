@@ -45,6 +45,7 @@ import org.ntust.app.tigerduck.data.preferences.AppPreferences
 import org.ntust.app.tigerduck.network.EndpointHealthCheck
 import org.ntust.app.tigerduck.network.OverrideValidator
 import org.ntust.app.tigerduck.network.resolveAnnouncementEndpoint
+import org.ntust.app.tigerduck.ui.component.FieldShape
 import org.ntust.app.tigerduck.ui.component.PageScaffold
 import org.ntust.app.tigerduck.ui.component.TigerDuckDialog
 import org.ntust.app.tigerduck.ui.component.flashOnRequest
@@ -168,7 +169,7 @@ fun ApiEndpointDebugScreen(onBack: () -> Unit) {
                     draft = it
                     if (error != null) error = null
                 },
-                singleLine = true,
+                singleLine = true, shape = FieldShape,
                 enabled = !isChecking,
                 placeholder = { Text(stringResource(R.string.settings_api_endpoint_placeholder)) },
                 keyboardOptions = KeyboardOptions(

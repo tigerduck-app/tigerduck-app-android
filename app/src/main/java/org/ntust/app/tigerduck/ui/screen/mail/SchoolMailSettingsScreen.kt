@@ -25,6 +25,7 @@ import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import org.ntust.app.tigerduck.R
 import org.ntust.app.tigerduck.ui.component.ContentCard
+import org.ntust.app.tigerduck.ui.component.FieldShape
 import org.ntust.app.tigerduck.ui.component.PageScaffold
 import org.ntust.app.tigerduck.ui.component.PageSettings
 import org.ntust.app.tigerduck.ui.component.flashOnRequest
@@ -97,7 +98,7 @@ private fun DisplayNameField(name: String, closedReason: String?, onChange: (Str
                 value = name,
                 onValueChange = onChange,
                 enabled = closedReason == null,
-                singleLine = true,
+                singleLine = true, shape = FieldShape,
                 // Closed, the cover below speaks for it.
                 modifier = Modifier.fillMaxWidth().then(if (closedReason != null) Modifier.clearAndSetSemantics { } else Modifier),
             )

@@ -54,6 +54,7 @@ import org.ntust.app.tigerduck.mail.MailProbeCredentials
 import org.ntust.app.tigerduck.mail.MailServerConfig
 import org.ntust.app.tigerduck.mail.MailSite
 import org.ntust.app.tigerduck.mail.MailTransportSecurity
+import org.ntust.app.tigerduck.ui.component.FieldShape
 import org.ntust.app.tigerduck.ui.component.PageScaffold
 
 /**
@@ -187,7 +188,7 @@ fun MailDevServerDebugScreen(onBack: () -> Unit) {
                 onValueChange = { draft = draft.copy(domain = it) },
                 label = { Text("Address domain") },
                 supportingText = { Text("Replaces ${MailServerConfig.DOMAIN} in your own address.") },
-                singleLine = true,
+                singleLine = true, shape = FieldShape,
                 keyboardOptions = hostKeyboard,
                 modifier = Modifier.fillMaxWidth(),
             )
@@ -224,7 +225,7 @@ fun MailDevServerDebugScreen(onBack: () -> Unit) {
                 value = testUsername,
                 onValueChange = { testUsername = it },
                 label = { Text("Username for the test") },
-                singleLine = true,
+                singleLine = true, shape = FieldShape,
                 keyboardOptions = KeyboardOptions(
                     keyboardType = KeyboardType.Email,
                     imeAction = ImeAction.Next,
@@ -237,7 +238,7 @@ fun MailDevServerDebugScreen(onBack: () -> Unit) {
                 value = testPassword,
                 onValueChange = { testPassword = it },
                 label = { Text("Password for the test") },
-                singleLine = true,
+                singleLine = true, shape = FieldShape,
                 visualTransformation = PasswordVisualTransformation(),
                 keyboardOptions = KeyboardOptions(
                     keyboardType = KeyboardType.Password,
@@ -331,7 +332,7 @@ private fun EndpointEditor(label: String, endpoint: MailEndpoint, onChange: (Mai
             value = endpoint.host,
             onValueChange = { onChange(endpoint.copy(host = it)) },
             label = { Text("$label host") },
-            singleLine = true,
+            singleLine = true, shape = FieldShape,
             keyboardOptions = hostKeyboard,
             modifier = Modifier.fillMaxWidth(),
         )
@@ -343,7 +344,7 @@ private fun EndpointEditor(label: String, endpoint: MailEndpoint, onChange: (Mai
                 onChange(endpoint.copy(port = text.filter { it.isDigit() }.take(5).toIntOrNull() ?: 0))
             },
             label = { Text("$label port") },
-            singleLine = true,
+            singleLine = true, shape = FieldShape,
             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number, imeAction = ImeAction.Next),
             modifier = Modifier.fillMaxWidth(),
         )

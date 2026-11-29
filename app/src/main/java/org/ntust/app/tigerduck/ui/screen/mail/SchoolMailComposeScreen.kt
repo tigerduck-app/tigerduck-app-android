@@ -62,6 +62,8 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import org.ntust.app.tigerduck.R
 import org.ntust.app.tigerduck.mail.ComposeMode
 import org.ntust.app.tigerduck.mail.MailError
+import org.ntust.app.tigerduck.ui.component.FieldShape
+import org.ntust.app.tigerduck.ui.component.MultilineFieldShape
 import org.ntust.app.tigerduck.ui.component.PageScaffold
 import org.ntust.app.tigerduck.ui.component.TigerDuckDialog
 import org.ntust.app.tigerduck.ui.navigation.AskBeforeLeaving
@@ -252,7 +254,7 @@ fun SchoolMailComposeScreen(
                 value = state.subject,
                 onValueChange = viewModel::setSubject,
                 label = { Text(stringResource(R.string.school_mail_subject)) },
-                singleLine = true,
+                singleLine = true, shape = FieldShape,
                 enabled = fieldsEnabled,
                 modifier = Modifier.fillMaxWidth(),
                 keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences, imeAction = ImeAction.Next),
@@ -262,7 +264,7 @@ fun SchoolMailComposeScreen(
                 onValueChange = viewModel::setBody,
                 label = { Text(stringResource(R.string.school_mail_body)) },
                 enabled = fieldsEnabled,
-                minLines = 10,
+                minLines = 10, shape = MultilineFieldShape,
                 modifier = Modifier.fillMaxWidth().heightIn(min = 240.dp),
                 keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences),
             )

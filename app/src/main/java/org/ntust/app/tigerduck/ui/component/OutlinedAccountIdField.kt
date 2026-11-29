@@ -273,7 +273,7 @@ fun OutlinedAccountIdField(
             OutlinedTextFieldDefaults.Container(
                 enabled = enabled,
                 isError = false,
-                interactionSource = interactionSource,
+                interactionSource = interactionSource, shape = FieldShape,
             )
         },
     )

@@ -300,7 +300,7 @@ private fun SearchField(typed: () -> String, focused: () -> Float) {
             .fillMaxWidth()
             .height(SearchDrawerHeight - 6.dp)
             .tapTarget("search")
-            .drawBehind { searchFieldOutline(lerp(colors.outline, colors.primary, focused()), (1f + focused() * 0.5f).dp.toPx()) }
+            .drawBehind { fieldOutline(lerp(colors.outline, colors.primary, focused()), (1f + focused() * 0.5f).dp.toPx()) }
             .padding(horizontal = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {

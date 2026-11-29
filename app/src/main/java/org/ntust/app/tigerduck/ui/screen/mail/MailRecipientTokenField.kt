@@ -66,6 +66,7 @@ import androidx.compose.ui.unit.dp
 import org.ntust.app.tigerduck.R
 import org.ntust.app.tigerduck.mail.compose.ComposeRules
 import org.ntust.app.tigerduck.mail.model.MailAddress
+import org.ntust.app.tigerduck.ui.component.MultilineFieldShape
 
 /** A capsule on one line -- half a one-line bubble's height -- that stays a rounded box, rather than a stretched pill, when a long address wraps. */
 private val BubbleShape = RoundedCornerShape(16.dp)
@@ -264,7 +265,7 @@ internal fun MailRecipientTokenField(
                                 enabled = enabled,
                                 isError = false,
                                 interactionSource = interactionSource,
-                                colors = colors,
+                                colors = colors, shape = MultilineFieldShape,
                             )
                         },
                     )

@@ -795,7 +795,7 @@ internal fun BrowserPageDialog(dialog: PageDialog, actions: BrowserActions) {
             Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 if (dialog.message.isNotEmpty()) Text(dialog.message)
                 if (dialog.kind == PageDialog.Kind.PROMPT) {
-                    OutlinedTextField(value = value, onValueChange = { value = it }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                    OutlinedTextField(value = value, onValueChange = { value = it }, singleLine = true, shape = org.ntust.app.tigerduck.ui.component.FieldShape, modifier = Modifier.fillMaxWidth())
                 }
             }
         },

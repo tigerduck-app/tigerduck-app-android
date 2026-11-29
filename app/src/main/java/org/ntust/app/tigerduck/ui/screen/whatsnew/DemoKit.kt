@@ -57,7 +57,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import org.ntust.app.tigerduck.ui.component.SearchFieldShape
+import org.ntust.app.tigerduck.ui.component.FieldShape
 
 // The pieces the feature demos are built from: a small screen to draw in, a
 // clock that loops through a demo's steps, a fingertip that taps, and grey
@@ -340,10 +340,10 @@ internal fun MockSwitch(on: () -> Float, modifier: Modifier = Modifier) {
 }
 
 /**
- * A mock search field's outline, [stroke] wide in [color], inside what it is drawn behind: the
- * app's [SearchFieldShape], a pill, as every search field is.
+ * A mock field's outline, [stroke] wide in [color], inside what it is drawn behind: the
+ * app's [FieldShape], a pill, as every one-line field is.
  */
-internal fun DrawScope.searchFieldOutline(color: Color, stroke: Float) {
-    val outline = SearchFieldShape.createOutline(Size(size.width - stroke, size.height - stroke), layoutDirection, this)
+internal fun DrawScope.fieldOutline(color: Color, stroke: Float) {
+    val outline = FieldShape.createOutline(Size(size.width - stroke, size.height - stroke), layoutDirection, this)
     translate(stroke / 2, stroke / 2) { drawOutline(outline, color, style = Stroke(stroke)) }
 }

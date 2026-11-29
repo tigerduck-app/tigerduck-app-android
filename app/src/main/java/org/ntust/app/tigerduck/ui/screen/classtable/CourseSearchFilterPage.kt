@@ -47,7 +47,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import org.ntust.app.tigerduck.R
-import org.ntust.app.tigerduck.ui.component.SearchFieldShape
+import org.ntust.app.tigerduck.ui.component.FieldShape
 import org.ntust.app.tigerduck.ui.theme.ContentAlpha
 
 /** The Add course sheet's pages: the search, and the filters with the pages they open. */
@@ -143,7 +143,7 @@ private fun ColumnScope.DepartmentPage(model: CourseSearchModel, language: Strin
         placeholder = { Text(stringResource(R.string.action_search)) },
         leadingIcon = { Icon(Icons.Filled.Search, contentDescription = null) },
         singleLine = true,
-        shape = SearchFieldShape,
+        shape = FieldShape,
         modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp),
     )
     LazyColumn(Modifier.weight(1f)) {

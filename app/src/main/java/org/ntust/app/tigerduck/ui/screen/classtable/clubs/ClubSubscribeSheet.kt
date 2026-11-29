@@ -47,8 +47,8 @@ import org.ntust.app.tigerduck.clubs.ClubCard
 import org.ntust.app.tigerduck.clubs.ClubDirectoryState
 import org.ntust.app.tigerduck.ui.component.DetentSheet
 import org.ntust.app.tigerduck.ui.component.EmptyStateView
+import org.ntust.app.tigerduck.ui.component.FieldShape
 import org.ntust.app.tigerduck.ui.component.SearchFieldIcon
-import org.ntust.app.tigerduck.ui.component.SearchFieldShape
 import org.ntust.app.tigerduck.ui.component.rememberDetentSheetState
 import org.ntust.app.tigerduck.ui.theme.ContentAlpha
 
@@ -106,7 +106,7 @@ private fun ClubSubscribeContent(
             placeholder = { Text(stringResource(R.string.class_table_club_search_prompt)) },
             leadingIcon = { SearchFieldIcon(searching = loading && query.isNotEmpty()) },
             singleLine = true,
-            shape = SearchFieldShape,
+            shape = FieldShape,
             modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp),
         )
         LazyColumn(

@@ -309,7 +309,7 @@ private fun SearchRow(query: String, onQueryChange: (String) -> Unit) {
         leadingIcon = { SearchFieldIcon() },
         trailingIcon = searchClearIcon(query) { onQueryChange("") },
         keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
-        shape = org.ntust.app.tigerduck.ui.component.SearchFieldShape,
+        shape = org.ntust.app.tigerduck.ui.component.FieldShape,
         // As much room below the field as the list keeps above its first item: the list draws
         // under that padding, and with less the field's bottom edge would show through it at rest.
         modifier = Modifier

@@ -329,7 +329,7 @@ private fun EnterLinkDialog(onImport: (String) -> Unit, onDismiss: () -> Unit) {
             value = text,
             onValueChange = { text = it },
             placeholder = { Text(stringResource(R.string.class_table_import_link_placeholder)) },
-            singleLine = true,
+            singleLine = true, shape = org.ntust.app.tigerduck.ui.component.FieldShape,
             keyboardOptions = KeyboardOptions(
                 keyboardType = KeyboardType.Uri,
                 capitalization = KeyboardCapitalization.None,
@@ -378,7 +378,7 @@ private fun ImportConfirmDialog(model: ClassTableImportModel, code: ClassTableSh
                 value = state.nickname,
                 onValueChange = model::setNickname,
                 label = { Text(stringResource(R.string.class_table_nickname)) },
-                singleLine = true,
+                singleLine = true, shape = org.ntust.app.tigerduck.ui.component.FieldShape,
                 enabled = !state.isLookingUp,
                 keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
                 keyboardActions = KeyboardActions(onDone = { model.importPending() }),

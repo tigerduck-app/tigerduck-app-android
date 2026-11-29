@@ -411,7 +411,7 @@ internal fun LoginPromptCard(
                 value = password,
                 onValueChange = onPasswordChange,
                 label = { Text(stringResource(R.string.library_sign_in_password)) },
-                singleLine = true,
+                singleLine = true, shape = org.ntust.app.tigerduck.ui.component.FieldShape,
                 visualTransformation = if (passwordVisible) VisualTransformation.None
                 else PasswordVisualTransformation(),
                 trailingIcon = if (!isLoggingIn) {

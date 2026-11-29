@@ -57,6 +57,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import org.ntust.app.tigerduck.R
+import org.ntust.app.tigerduck.ui.component.FieldShape
 import org.ntust.app.tigerduck.ui.component.OutlinedAccountIdField
 import org.ntust.app.tigerduck.ui.component.usesStandardKeyboard
 import org.ntust.app.tigerduck.ui.component.hardwareKeyboardInUse
@@ -202,7 +203,7 @@ fun LoginSheet(
                         value = password,
                         onValueChange = { typedPassword = it },
                         label = { Text(passwordPlaceholder) },
-                        singleLine = true,
+                        singleLine = true, shape = FieldShape,
                         visualTransformation = if (passwordVisible) VisualTransformation.None
                         else PasswordVisualTransformation(),
                         trailingIcon = if (!isLoggingIn) {

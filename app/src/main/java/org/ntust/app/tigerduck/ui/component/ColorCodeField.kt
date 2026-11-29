@@ -17,6 +17,7 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.input.KeyboardType
 import org.ntust.app.tigerduck.R
+import org.ntust.app.tigerduck.ui.component.FieldShape
 
 /**
  * What a [ColorCodeField] holds: the code of the color being picked, or what
@@ -71,7 +72,7 @@ fun ColorCodeField(
         value = state.text,
         onValueChange = { typed -> state.type(typed)?.let(onColor) },
         label = { Text(stringResource(R.string.color_picker_hex_code)) },
-        singleLine = true,
+        singleLine = true, shape = FieldShape,
         keyboardOptions = KeyboardOptions(
             capitalization = KeyboardCapitalization.Characters,
             keyboardType = KeyboardType.Ascii,

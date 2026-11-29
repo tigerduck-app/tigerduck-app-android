@@ -14,6 +14,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
 import org.ntust.app.tigerduck.R
 import org.ntust.app.tigerduck.data.sharing.ImportedPerson
+import org.ntust.app.tigerduck.ui.component.FieldShape
 import org.ntust.app.tigerduck.ui.component.TigerDuckDialog
 
 /**
@@ -36,7 +37,7 @@ internal fun ImportedPersonRenameDialog(person: ImportedPerson, onRename: (Strin
             value = draft,
             onValueChange = { draft = it },
             label = { Text(stringResource(R.string.class_table_nickname)) },
-            singleLine = true,
+            singleLine = true, shape = FieldShape,
             modifier = Modifier.fillMaxWidth(),
         )
     }

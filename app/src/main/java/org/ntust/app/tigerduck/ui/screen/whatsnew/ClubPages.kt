@@ -41,7 +41,7 @@ import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import org.ntust.app.tigerduck.R
-import org.ntust.app.tigerduck.ui.component.SearchFieldShape
+import org.ntust.app.tigerduck.ui.component.FieldShape
 import org.ntust.app.tigerduck.ui.screen.classtable.clubs.clubDisplayColor
 import org.ntust.app.tigerduck.ui.screen.classtable.courseSecondaryTextColor
 import org.ntust.app.tigerduck.ui.screen.classtable.courseTextColor
@@ -220,7 +220,7 @@ private fun SearchField() {
             .fillMaxWidth()
             .padding(horizontal = 12.dp)
             .height(24.dp)
-            .border(1.dp, colors.outline, SearchFieldShape)
+            .border(1.dp, colors.outline, FieldShape)
             .padding(horizontal = 6.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {

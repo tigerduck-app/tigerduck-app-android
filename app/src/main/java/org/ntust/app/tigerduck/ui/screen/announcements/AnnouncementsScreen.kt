@@ -383,7 +383,7 @@ private fun SearchBar(
         trailingIcon = searchClearIcon(value) { onValueChange("") },
         placeholder = { Text(stringResource(R.string.bulletin_search_prompt)) },
         singleLine = true,
-        shape = org.ntust.app.tigerduck.ui.component.SearchFieldShape,
+        shape = org.ntust.app.tigerduck.ui.component.FieldShape,
     )
 }
 
