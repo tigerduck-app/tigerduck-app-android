@@ -38,6 +38,7 @@ import org.ntust.app.tigerduck.R
 import org.ntust.app.tigerduck.data.preferences.AppPreferences
 import org.ntust.app.tigerduck.ui.component.PageScaffold
 import org.ntust.app.tigerduck.ui.component.flashOnRequest
+import org.ntust.app.tigerduck.ui.component.rememberFlashListState
 import org.ntust.app.tigerduck.ui.haptics.HapticScenario
 import org.ntust.app.tigerduck.ui.haptics.Haptics
 
@@ -67,9 +68,8 @@ fun VibrationSettingsScreen(
         onBack = onBack,
     ) { padding ->
         LazyColumn(
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(padding),
+            state = rememberFlashListState(),
+            modifier = Modifier.fillMaxSize().padding(padding),
             contentPadding = PaddingValues(top = 12.dp, bottom = 32.dp),
         ) {
             item(key = "motor_warning") {

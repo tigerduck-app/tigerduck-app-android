@@ -14,6 +14,7 @@ import org.ntust.app.tigerduck.R
 import org.ntust.app.tigerduck.ui.component.ContentCard
 import org.ntust.app.tigerduck.ui.component.PageScaffold
 import org.ntust.app.tigerduck.ui.component.PageSettings
+import org.ntust.app.tigerduck.ui.component.rememberFlashListState
 import org.ntust.app.tigerduck.ui.navigation.FlipToLibraryGate
 
 /**
@@ -33,9 +34,8 @@ internal fun LibrarySettingsScreen(
         onBack = onBack,
     ) { scaffoldPadding ->
         LazyColumn(
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(scaffoldPadding),
+            state = rememberFlashListState(),
+            modifier = Modifier.fillMaxSize().padding(scaffoldPadding),
             contentPadding = PaddingValues(top = 12.dp, bottom = 32.dp),
         ) {
             if (SettingsRow.FLIP_TO_LIBRARY.isShown(state)) {

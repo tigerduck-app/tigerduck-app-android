@@ -55,6 +55,7 @@ import org.ntust.app.tigerduck.notification.AppPermission
 import org.ntust.app.tigerduck.notification.PermissionState
 import org.ntust.app.tigerduck.ui.component.ContentCard
 import org.ntust.app.tigerduck.ui.component.PageScaffold
+import org.ntust.app.tigerduck.ui.component.rememberFlashListState
 import org.ntust.app.tigerduck.ui.screen.settings.PermissionRow
 import org.ntust.app.tigerduck.ui.screen.settings.SettingsToggleRow
 import org.ntust.app.tigerduck.ui.screen.settings.rememberAllowNotificationsAction
@@ -83,11 +84,9 @@ fun SchoolMailNotificationSettingsScreen(
         onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
     }
 
-    PageScaffold(
-        title = stringResource(R.string.school_mail_notification_settings_title),
-        onBack = onBack,
-    ) { padding ->
+    PageScaffold(title = stringResource(R.string.school_mail_notification_settings_title), onBack = onBack) { padding ->
         LazyColumn(
+            state = rememberFlashListState(),
             modifier = Modifier.fillMaxSize().padding(padding),
             contentPadding = PaddingValues(top = 12.dp, bottom = 32.dp),
         ) {

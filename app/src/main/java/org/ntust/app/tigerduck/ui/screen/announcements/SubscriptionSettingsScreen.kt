@@ -136,7 +136,7 @@ fun SubscriptionSettingsScreen(
                 .padding(padding)
         ) {
             LazyColumn(
-                modifier = Modifier.fillMaxSize(),
+                state = org.ntust.app.tigerduck.ui.component.rememberFlashListState(), modifier = Modifier.fillMaxSize(),
                 contentPadding = PaddingValues(16.dp),
                 verticalArrangement = Arrangement.spacedBy(12.dp),
             ) {

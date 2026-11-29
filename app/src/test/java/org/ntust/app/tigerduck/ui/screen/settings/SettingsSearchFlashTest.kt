@@ -10,9 +10,12 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.hasAnyDescendant
 import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.isDisplayed
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
+import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.unit.dp
@@ -174,6 +177,29 @@ class SettingsSearchFlashTest {
         val widgets = composeRule.onNodeWithText(label(R.string.settings_display_size_widget_section)).fetchSemanticsNode().boundsInRoot.top
         assertTrue("nothing flashed", tops.isNotEmpty())
         assertTrue("the app's slider flashed: $tops, the widgets' section at $widgets", tops.all { it > widgets })
+    }
+
+    @Test
+    @Config(qualifiers = "w400dp-h480dp")
+    fun `an item below the fold of a lazy page is scrolled to and flashed, with no scroll of the user's`() {
+        var opened by mutableStateOf<SettingsLink?>(null)
+        val size = label(R.string.settings_font_size_title)
+        composeRule.setContent {
+            if (opened == SettingsLink.DISPLAY_SIZE) {
+                DisplaySizeContent(emptyMap(), 1f, { _, _ -> }, {}, {}, {})
+            } else {
+                SettingsSearchResults(size, SettingsState(), onOpenPage = {}, onOpen = { opened = it }, onReveal = {})
+            }
+        }
+        composeRule.mainClock.autoAdvance = false
+        tap(path(R.string.settings_section_appearance, R.string.settings_display_size_title, R.string.settings_font_size_title))
+        // The page's first frame: opened at its top, the row is past the bottom of the screen, not
+        // even laid out.
+        composeRule.mainClock.advanceTimeByFrame()
+        assertTrue(composeRule.onNodeWithText(label(R.string.settings_font_size_preview_section)).isDisplayed())
+        assertTrue(composeRule.onAllNodesWithText(size).fetchSemanticsNodes().isEmpty())
+        assertTrue(flashes(size))
+        composeRule.onNodeWithText(size).assertIsDisplayed()
     }
 
     @Test

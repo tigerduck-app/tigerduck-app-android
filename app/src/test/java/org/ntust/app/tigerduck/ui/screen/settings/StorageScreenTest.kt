@@ -4,6 +4,7 @@ import android.app.Application
 import android.text.format.Formatter
 import androidx.activity.ComponentActivity
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isDialog
@@ -28,6 +29,7 @@ import org.ntust.app.tigerduck.R
 import org.ntust.app.tigerduck.data.moodle.MoodleFileDownloads
 import org.ntust.app.tigerduck.data.storage.AppStorage
 import org.ntust.app.tigerduck.mail.store.MailCache
+import org.ntust.app.tigerduck.ui.component.FlashRequests
 import org.ntust.app.tigerduck.util.replaceIosArg
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
@@ -48,7 +50,10 @@ class StorageScreenTest {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined)
 
     @After
-    fun tearDown() = scope.cancel()
+    fun tearDown() {
+        scope.cancel()
+        FlashRequests.clear()
+    }
 
     private val moodleFile get() = File(temp.root, "files/moodle_files/a1b2/1234/m/slot/0/Week 1.pdf")
     private val attachment get() = File(temp.root, "cache/mail/attachments/0b5e/Syllabus.pdf")
@@ -75,7 +80,8 @@ class StorageScreenTest {
 
     private fun shows(text: String) = composeRule.onAllNodesWithText(text).fetchSemanticsNodes().isNotEmpty()
 
-    private fun openPage() {
+    /** The page, measured: [settled] shown, by default the total. */
+    private fun openPage(settled: () -> String = { size(8_770_000) }) {
         write(moodleFile, 1_000_000)
         write(attachment, 300_000)
         write(image, 50_000)
@@ -94,7 +100,7 @@ class StorageScreenTest {
         composeRule.setContent {
             MaterialTheme { StorageScreen(onBack = {}, viewModel = viewModel) }
         }
-        composeRule.waitUntil { shows(size(8_770_000)) }
+        composeRule.waitUntil { shows(settled()) }
     }
 
     private fun description(label: Int) =
@@ -128,6 +134,17 @@ class StorageScreenTest {
         SettingsDestination.Link(SettingsLink.STORAGE).items(SettingsState()).forEach { item ->
             assertTrue(string(item.title), shows(string(item.title)))
         }
+    }
+
+    @Test
+    @Config(qualifiers = "w400dp-h480dp")
+    fun `opened by a search result for a row below the fold, the page goes down to it`() {
+        val websiteData = string(R.string.settings_storage_browser_data)
+        FlashRequests.request(websiteData)
+        // The total, at the top, has gone up past the screen by then.
+        openPage { websiteData }
+        composeRule.waitForIdle()
+        composeRule.onNodeWithText(websiteData).assertIsDisplayed()
     }
 
     @Test

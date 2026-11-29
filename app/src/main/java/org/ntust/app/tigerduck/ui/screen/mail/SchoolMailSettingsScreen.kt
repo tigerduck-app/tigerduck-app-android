@@ -28,6 +28,7 @@ import org.ntust.app.tigerduck.ui.component.ContentCard
 import org.ntust.app.tigerduck.ui.component.PageScaffold
 import org.ntust.app.tigerduck.ui.component.PageSettings
 import org.ntust.app.tigerduck.ui.component.flashOnRequest
+import org.ntust.app.tigerduck.ui.component.rememberFlashListState
 import org.ntust.app.tigerduck.ui.screen.settings.PageGap
 import org.ntust.app.tigerduck.ui.screen.settings.PageLinkRow
 import org.ntust.app.tigerduck.ui.screen.settings.PageStorageSection
@@ -65,6 +66,7 @@ internal fun SchoolMailSettingsScreen(
         onBack = onBack,
     ) { padding ->
         LazyColumn(
+            state = rememberFlashListState(),
             modifier = Modifier.fillMaxSize().padding(padding),
             contentPadding = PaddingValues(top = 12.dp, bottom = 32.dp),
         ) {
