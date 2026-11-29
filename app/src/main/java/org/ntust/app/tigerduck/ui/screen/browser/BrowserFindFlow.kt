@@ -32,9 +32,12 @@ internal class BrowserFindFlow(
 ) {
     private var search: Job? = null
 
+    /** The mode find last had, which it opens with again while this browser is open, as on the iPhone. */
+    private var mode = FindMode.PLAIN
+
     fun start() {
         search?.cancel()
-        state.find = FindState()
+        state.find = FindState(mode = mode)
     }
 
     /** What is looked for, searched once typing pauses. */
@@ -48,6 +51,7 @@ internal class BrowserFindFlow(
     fun setMode(mode: FindMode) {
         val find = state.find ?: return
         if (find.mode == mode) return
+        this.mode = mode
         state.find = find.copy(mode = mode, ordinal = 0, count = 0, done = find.query.isEmpty())
         searchSoon(pauseMs)
     }

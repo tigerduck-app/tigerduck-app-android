@@ -260,6 +260,18 @@ class BrowserFindFlowTest {
     }
 
     @Test
+    fun `find opened again keeps the mode it had, as on the iPhone, and starts empty`() = runTest {
+        val find = flow()
+        find.start()
+        find.setMode(FindMode.REGEX)
+        find.type("作業.")
+        find.end()
+        find.start()
+
+        assertEquals(FindState(mode = FindMode.REGEX), state.find)
+    }
+
+    @Test
     fun `a page that loads with find closed is not searched`() = runTest {
         val find = flow()
         find.pageLoaded()
