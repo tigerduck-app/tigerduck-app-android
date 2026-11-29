@@ -1,335 +1,296 @@
 package org.ntust.app.tigerduck.browser
 
+import com.google.re2j.FindRegexp
+import com.google.re2j.FindRegexp.Op
+import com.google.re2j.PatternSyntaxException
 import kotlin.math.max
 import kotlin.math.min
 
 /**
- * The shape of a regular expression as RE2 reads it, read before RE2 compiles it.
+ * A find expression read through RE2/J's own parser ([FindRegexp]) before it is compiled, so what is
+ * measured and placed is what RE2/J compiles, however the expression is written.
  *
  * Its size: RE2/J copies the body of a counted repetition once per count as it compiles, with no
  * limit of its own, so `((a{1000}){1000}){1000}` asks for a billion copies and runs the app out of
- * memory, which no catch can be trusted to stop. An expression fits when it is at most [MAX_LENGTH]
- * characters, no count is over [MAX_COUNT], the counts along any nesting multiply to at most
- * [MAX_PRODUCT] (`*`, `+` and `?` count as one), and it compiles to at most [MAX_INSTRUCTIONS]
- * instructions. The instructions are counted node by node as RE2/J's `Simplify` and `Compiler`
- * make them, each one a count copies counted once per copy: a character, a class or an empty-width
- * test is one, a capturing group two more than its body, `*` two more, `+` and `?` one more, each
- * `|` one, `x{n,m}` m copies and m - n tests, `x{n,}` n copies and a loop, and the program's own
- * start and end two more. That is never less than RE2/J's `Pattern.programSize()`.
+ * memory, which no catch can be trusted to stop. The very string handed to RE2/J ([Reading.source])
+ * fits when it is at most [MAX_LENGTH] characters as typed, its counts along any nesting multiply to
+ * at most [MAX_PRODUCT] (`*`, `+` and `?` count as one), and it compiles to at most
+ * [MAX_INSTRUCTIONS] instructions. Those are counted node by node as RE2/J's `Simplify` and
+ * `Compiler` make them, each one a count copies counted once per copy: a character, a class or an
+ * empty-width test is one, a capturing group two more than its body, `*` two more, `+` and `?` one
+ * more, each `|` one, `x{n,m}` m copies and m - n tests, `x{n,}` n copies and a loop, `x{0}` one,
+ * nothing at all one, and the program's own start and end two more. That is never less than
+ * `Pattern.programSize()`.
  *
  * Its word boundaries: RE2's `\b` and `\B` are ASCII's, where no Chinese character is a word
- * character, and RE2 has no lookaround to write Unicode's with. A boundary placed where the kinds of
- * the characters on either side are known, word or not ([BrowserFindWords]), holds always or never
- * and is written so. One at the very start of the expression is checked at each match's start
- * ([Reading.leading]), as it depends on that position alone. One at the very end becomes the
- * character after the match, consumed, of the kind the boundary asks, or the end of the text; the
- * match is then group 1. Any other, which only a backtracking search could place, makes the
- * expression none, rather than one that finds the wrong text.
- *
- * A reading, not a full parser: what RE2 refuses it may let through, and RE2 refuses it then. Counts
- * are read as RE2/J 1.8 reads them ([COUNT]): a brace that is no count to it (`{00}`, `{ 5}`,
- * `a{,5}`, `\{`, one in a class or in `\Q…\E`) is a character here too, and a count after flags
- * alone (`(?i)`) counts the item before them. `BrowserFindPatternFuzzTest` holds the reading to
- * RE2/J's own compiler over thousands of random expressions.
+ * character, and RE2 has no lookaround to write Unicode's with. Each is read where RE2/J puts it:
+ * it is swapped for a named empty group, the expression parsed, and the group found in the tree.
+ * One placed where the kinds of the characters on either side are known, word or not
+ * ([BrowserFindWords]), holds always or never and is written so. One at the very start of the
+ * expression is checked at each match's start ([Reading.leading]), as it depends on that position
+ * alone. One at the very end becomes an empty group, which marks the match's end ([Reading.ends]),
+ * and the character after it, consumed, of the kind the boundary asks, or the end of the text. Any
+ * other, which only a backtracking search could place, makes the expression none, rather than one
+ * that finds the wrong text; so does a boundary the parse does not show where it was read.
  */
-internal class BrowserFindRegexShape private constructor(private val text: String) {
-    private var at = 0
+internal object BrowserFindRegexShape {
+    /** A find query no one types longer, and RE2's parse of it stays small. */
+    const val MAX_LENGTH = 1000
 
-    /** Whether something makes the expression none: a count over [MAX_COUNT], a boundary it cannot place. */
-    private var refused = false
-
-    /** Word boundaries met, by where they stand. */
-    private val boundaries = mutableListOf<Boundary>()
+    /** Nesting can multiply no further than one count, which RE2 bounds at 1000, may already say. */
+    const val MAX_PRODUCT = 1000L
 
     /**
-     * At most how many instructions RE2/J compiles for a part ([size]) and the most its nested
-     * counts multiply to; whether it may match nothing; and the kinds ([BrowserFindWords] masks) of
-     * its first and last characters, 0 for a part that never consumes one. [boundary] for a `\b` or
-     * `\B` itself.
+     * Instructions RE2/J compiles: a program of some hundreds of kilobytes at most, compiled in
+     * milliseconds, and a search over it stays linear and within its budget.
      */
-    private class Part(
-        val size: Long,
-        val product: Long,
-        val nullable: Boolean,
-        val first: Int,
-        val last: Int,
-        val boundary: Boundary? = null,
-    )
+    const val MAX_INSTRUCTIONS = 10_000L
 
-    /** A `\b` or `\B` at [offset], and what becomes of it ([fate]). */
-    private class Boundary(val offset: Int, val word: Boolean) {
-        var fate = Fate.REFUSED
-        var lastIsWord = false
+    /** The group that marks where a match ends, before the character a boundary at its end reads. */
+    const val END = "tigerduckEnd"
+
+    private const val MARK = "tigerduckBoundary"
+
+    /**
+     * What to compile, RE2's syntax: [source]; whether its [END] group marks the match's end
+     * ([ends]); the boundaries to check at each match's start, true for `\b` and false for `\B`
+     * ([leading]); and at most how many instructions RE2/J compiles for it ([instructions]).
+     */
+    class Reading(val source: String, val ends: Boolean, val leading: List<Boolean>, val instructions: Long)
+
+    /**
+     * [pattern], a regular expression, read for RE2 with its shorthands made Unicode's by
+     * [shorthands]; null where it does not parse, does not fit, or has a boundary it cannot place.
+     */
+    fun read(pattern: String, shorthands: (String) -> String): Reading? {
+        if (pattern.length > MAX_LENGTH) return null
+        val tokens = boundaryTokens(pattern)
+        val fates = if (tokens.isEmpty()) emptyList() else place(pattern, tokens, shorthands) ?: return null
+        val source = StringBuilder(pattern)
+        for ((token, fate) in tokens.zip(fates).asReversed()) {
+            source.replace(token.offset, token.offset + 2, fate.written)
+        }
+        val leading = tokens.zip(fates).filter { it.second == Fate.Leading }.map { it.first.word }
+        return bounded(shorthands(source.toString()), ends = fates.any { it is Fate.Trailing }, leading = leading)
     }
 
-    private enum class Fate { ALWAYS, NEVER, LEADING, TRAILING, REFUSED }
+    /** [source] as it is, to compile; null where it does not parse or does not fit. */
+    fun bounded(source: String, ends: Boolean = false, leading: List<Boolean> = emptyList()): Reading? {
+        val tree = parse(source) ?: return null
+        if (product(tree) > MAX_PRODUCT) return null
+        val instructions = capped(instructions(tree) + 2)
+        if (instructions > MAX_INSTRUCTIONS) return null
+        return Reading(source, ends, leading, instructions)
+    }
 
-    private fun alternation(top: Boolean): Part {
-        val parts = mutableListOf<Part>()
-        while (true) {
-            parts += concatenation(top)
-            if (at < text.length && text[at] == '|') at++ else break
-        }
-        if (top && parts.size > 1) {
-            // A boundary at the start or end of one side is no edge of the match.
-            boundaries.filter { it.fate == Fate.LEADING || it.fate == Fate.TRAILING }.forEach { it.fate = Fate.REFUSED }
-        }
-        return Part(
-            // An alternation instruction for each `|`.
-            size = capped(parts.sumOf { it.size } + parts.size - 1),
-            product = parts.maxOf { it.product },
-            nullable = parts.any { it.nullable },
-            first = parts.fold(0) { mask, part -> mask or part.first },
-            last = parts.fold(0) { mask, part -> mask or part.last },
+    private fun parse(source: String): FindRegexp? = try {
+        FindRegexp.parse(source)
+    } catch (_: PatternSyntaxException) {
+        null
+    } catch (_: StackOverflowError) {
+        null
+    }
+
+    // ── Size ──────────────────────────────────────────────────────────────
+
+    /** At most how many instructions RE2/J compiles for [node], as above. */
+    private fun instructions(node: FindRegexp): Long {
+        val subs = node.subs.map(::instructions)
+        val body = subs.firstOrNull() ?: 0
+        return capped(
+            when (node.op) {
+                Op.NO_MATCH -> 0
+                Op.EMPTY_MATCH, Op.CHAR_CLASS, Op.ANY_CHAR, Op.EMPTY_WIDTH, Op.WORD_BOUNDARY -> 1
+                Op.LITERAL -> max(node.runes.size, 1).toLong()
+                Op.CAPTURE -> body + 2
+                // A loop, and on a body that may match nothing a test before it too.
+                Op.STAR -> body + 2
+                Op.PLUS, Op.QUEST -> body + 1
+                Op.REPEAT -> when {
+                    // n - 1 copies and x+, or x* for none.
+                    node.max == -1 -> max(node.min, 1) * body + 2
+                    // x{0}: one no-op; RE2/J does not compile its body.
+                    node.max == 0 -> 1
+                    // n copies, then m - n more, each behind a test.
+                    else -> node.max * body + (node.max - node.min)
+                }
+                Op.CONCAT -> if (subs.isEmpty()) 1 else subs.sum()
+                Op.ALTERNATE -> if (subs.isEmpty()) 1 else subs.sum() + subs.size - 1
+            },
         )
     }
 
-    private fun concatenation(top: Boolean): Part {
-        val items = mutableListOf<Part>()
-        while (at < text.length && text[at] != '|' && text[at] != ')') {
-            if (text.startsWith("\\Q", at)) {
-                // Each quoted character is an atom; a count after the run is the last one's.
-                val quoted = quoted()
-                if (quoted.isEmpty()) continue
-                quoted.dropLast(1).forEach { items += literal(it) }
-                items += counted(literal(quoted.last()))
-            } else {
-                val atom = atom()
-                // Flags alone are no operand to RE2/J: a count after them is the item's before.
-                if (atom === FLAGS_ALONE) items.removeLastOrNull()?.let { items += counted(it) } ?: counted(EMPTY) else items += counted(atom)
-            }
-        }
-        items.forEachIndexed { index, item -> item.boundary?.let { place(it, items, index, top) } }
-        return sequence(items)
+    /** The most the counts along any nesting in [node] multiply to; a count of zero is one. */
+    private fun product(node: FindRegexp): Long {
+        val inner = node.subs.maxOfOrNull(::product) ?: 1
+        if (node.op != Op.REPEAT) return inner
+        return capped(max(if (node.max == -1) node.min else node.max, 1) * inner)
     }
 
-    /** Decides [boundary]'s fate from what stands before and after it in [items]. */
-    private fun place(boundary: Boundary, items: List<Part>, index: Int, top: Boolean) {
+    /** Keeps sums and products from overflowing: past this, they are too large all the same. */
+    private fun capped(value: Long): Long = min(value, 1L shl 40)
+
+    // ── Word boundaries ───────────────────────────────────────────────────
+
+    /** A `\b` or `\B` at [offset] in the expression as typed. */
+    private class Token(val offset: Int, val word: Boolean)
+
+    /** What becomes of a boundary, and what is [written] in its place: never so little that what stands either side of it runs together. */
+    private sealed class Fate(val written: String) {
+        /** Holds wherever the expression can match. */
+        data object Always : Fate("(?:)")
+
+        /** Holds nowhere: ASCII's boundary and its absence at once, which no position has. */
+        data object Never : Fate("\\b\\B")
+
+        /** Checked at each match's start. */
+        data object Leading : Fate("(?:)")
+
+        /** The match's end, then the character after it of the kind the boundary asks, or the text's end. */
+        data class Trailing(val nextIsWord: Boolean) : Fate(
+            "(?P<$END>)" + if (nextIsWord) "[${BrowserFindWords.WORD_CHARS}]" else "(?:[^${BrowserFindWords.WORD_CHARS}]|\\z)",
+        )
+    }
+
+    /**
+     * Where `\b` and `\B` are typed: outside a class and `\Q…\E`. A misreading here is caught where
+     * they are placed, as RE2/J's parse then shows a boundary or a mark where none was expected.
+     */
+    private fun boundaryTokens(pattern: String): List<Token> {
+        val tokens = mutableListOf<Token>()
+        var i = 0
+        var inClass = false
+        while (i < pattern.length) {
+            val c = pattern[i]
+            when {
+                !inClass && pattern.startsWith("\\Q", i) -> i = pattern.indexOf("\\E", i + 2).let { if (it < 0) pattern.length else it + 2 }
+                c == '\\' && i + 1 < pattern.length -> {
+                    val next = pattern[i + 1]
+                    if (!inClass && (next == 'b' || next == 'B')) tokens += Token(i, word = next == 'b')
+                    i += 2
+                    // `\p{Han}`, `\x{41}`: the braces are the escape's own.
+                    if ((next == 'p' || next == 'P' || next == 'x') && pattern.startsWith("{", i)) {
+                        i = pattern.indexOf('}', i).let { if (it < 0) pattern.length else it + 1 }
+                    }
+                }
+                !inClass && c == '[' -> {
+                    inClass = true
+                    i++
+                    if (pattern.startsWith("^", i)) i++
+                    // A `]` first is the class's own.
+                    if (pattern.startsWith("]", i)) i++
+                }
+                inClass && pattern.startsWith("[:", i) && pattern.indexOf(":]", i + 2) >= 0 -> i = pattern.indexOf(":]", i + 2) + 2
+                inClass && c == ']' -> inClass = false.also { i++ }
+                else -> i++
+            }
+        }
+        return tokens
+    }
+
+    /**
+     * Each of [tokens]' fate, read from RE2/J's parse of [pattern] with every one swapped for an
+     * empty group of its own name; null where one cannot be placed, or the parse does not show each
+     * mark once and no boundary of its own.
+     */
+    private fun place(pattern: String, tokens: List<Token>, shorthands: (String) -> String): List<Fate>? {
+        val marked = StringBuilder(pattern)
+        tokens.withIndex().reversed().forEach { (index, token) -> marked.replace(token.offset, token.offset + 2, "(?P<$MARK$index>)") }
+        val tree = parse(shorthands(marked.toString())) ?: return null
+        val found = arrayOfNulls<Fate>(tokens.size)
+        val seen = BooleanArray(tokens.size)
+        var unexpected = false
+        fun visit(node: FindRegexp, parent: FindRegexp?) {
+            val index = markOf(node)
+            when {
+                index != null -> if (index !in tokens.indices || seen[index]) {
+                    unexpected = true
+                } else {
+                    seen[index] = true
+                    found[index] = fate(tokens[index], node, parent, root = tree)
+                }
+                // A boundary the reading took for something else.
+                node.op == Op.WORD_BOUNDARY -> unexpected = true
+                else -> node.subs.forEach { visit(it, node) }
+            }
+        }
+        visit(tree, null)
+        if (unexpected || !seen.all { it }) return null
+        return found.map { it ?: return null }
+    }
+
+    /** The token a mark stands for, by its name. */
+    private fun markOf(node: FindRegexp): Int? =
+        node.name?.takeIf { node.op == Op.CAPTURE && it.startsWith(MARK) }?.removePrefix(MARK)?.toIntOrNull()
+
+    /** [token]'s fate, from where its [mark] stands; null where no linear search can give one exactly. */
+    private fun fate(token: Token, mark: FindRegexp, parent: FindRegexp?, root: FindRegexp): Fate? {
+        // A mark alone is the whole expression.
+        val items = if (parent?.op == Op.CONCAT) parent.subs else if (parent == null) listOf(mark) else return null
+        val top = parent == null || parent === root
+        val index = items.indexOfFirst { it === mark }
         val before = sequence(items.subList(0, index))
         val after = sequence(items.subList(index + 1, items.size))
-        boundary.fate = when {
+        return when {
             !before.nullable && !after.nullable && single(before.last) && single(after.first) ->
-                if ((before.last != after.first) == boundary.word) Fate.ALWAYS else Fate.NEVER
-            top && items.subList(0, index).all { it.nullable && it.first == 0 && it.last == 0 } -> Fate.LEADING
-            top && index == items.lastIndex && !before.nullable && single(before.last) -> Fate.TRAILING
-            else -> Fate.REFUSED
-        }
-        boundary.lastIsWord = before.last == BrowserFindWords.WORD
-    }
-
-    private fun atom(): Part = when (text[at]) {
-        '(' -> group()
-        '[' -> char(BrowserFindWords.classAt(text, at).also { at = it.end }.mask)
-        '\\' -> escape()
-        '.' -> char(BrowserFindWords.EITHER).also { at++ }
-        '^', '$' -> EMPTY_WIDTH.also { at++ }
-        else -> text.codePointAt(at).let { at += Character.charCount(it); literal(it) }
-    }
-
-    private fun escape(): Part {
-        val start = at
-        if (start + 1 >= text.length) return char(BrowserFindWords.EITHER).also { at = text.length }
-        return when (text[start + 1]) {
-            'b', 'B' -> {
-                at += 2
-                val boundary = Boundary(start, word = text[start + 1] == 'b')
-                boundaries += boundary
-                // Two: written `\b\B` where it never holds.
-                Part(2, 1, nullable = true, first = 0, last = 0, boundary = boundary)
-            }
-            'A', 'z' -> EMPTY_WIDTH.also { at += 2 }
-            else -> BrowserFindWords.escapeAt(text, start).let { at = it.end; char(it.mask) }
+                if ((before.last != after.first) == token.word) Fate.Always else Fate.Never
+            top && items.subList(0, index).all { consumesNothing(it) } -> Fate.Leading
+            top && index == items.lastIndex && !before.nullable && single(before.last) ->
+                Fate.Trailing(nextIsWord = (before.last == BrowserFindWords.WORD) != token.word)
+            else -> null
         }
     }
 
-    private fun group(): Part {
-        at++
-        var capturing = !text.startsWith("?", at)
-        if (text.startsWith("?P<", at) || (text.startsWith("?<", at) && !text.startsWith("?<=", at) && !text.startsWith("?<!", at))) {
-            capturing = true
-            at = text.indexOf('>', at).let { if (it < 0) text.length else it + 1 }
-        } else if (text.startsWith("?", at)) {
-            at++
-            while (at < text.length && text[at] in FLAGS) at++
-            // Flags alone, as `(?i)`, set them for what follows and match nothing.
-            if (text.startsWith(")", at)) return FLAGS_ALONE.also { at++ }
-            if (text.startsWith(":", at)) at++
-        }
-        val inner = alternation(top = false)
-        if (at < text.length) at++
-        // A capture is an instruction at either end.
-        return if (capturing) Part(capped(inner.size + 2), inner.product, inner.nullable, inner.first, inner.last) else inner
-    }
+    /** Whether a part may match nothing, and the kinds of its first and last characters, 0 for none. */
+    private class Kinds(val nullable: Boolean, val first: Int, val last: Int)
 
-    /** [atom] with the counts after it; one that is no count to RE2 is left for the next atom. */
-    private fun counted(atom: Part): Part {
-        var part = atom
-        while (at < text.length) {
-            val count = when (text[at]) {
-                // A star is a loop, and on a body that may match nothing a test before it too.
-                '*' -> Count(nesting = 1, optional = true) { it + 2 }.also { at++ }
-                '?' -> Count(nesting = 1, optional = true) { it + 1 }.also { at++ }
-                '+' -> Count(nesting = 1, optional = false) { it + 1 }.also { at++ }
-                '{' -> count() ?: break
-                else -> break
-            }
-            // Lazy.
-            if (text.startsWith("?", at)) at++
-            // A repeated boundary is no edge.
-            if (part.boundary != null) refused = true
-            part = Part(
-                capped(count.cost(part.size)),
-                capped(part.product * count.nesting),
-                part.nullable || count.optional,
-                part.first,
-                part.last,
+    private fun single(mask: Int) = mask == BrowserFindWords.WORD || mask == BrowserFindWords.OTHER
+
+    private fun consumesNothing(node: FindRegexp): Boolean = kinds(node).let { it.nullable && it.first == 0 && it.last == 0 }
+
+    private fun kinds(node: FindRegexp): Kinds = when (node.op) {
+        // Matches no text at all: no kind to go by.
+        Op.NO_MATCH -> Kinds(nullable = false, first = 0, last = 0)
+        Op.EMPTY_MATCH, Op.EMPTY_WIDTH, Op.WORD_BOUNDARY -> Kinds(nullable = true, first = 0, last = 0)
+        Op.LITERAL -> if (node.runes.isEmpty()) {
+            Kinds(nullable = true, first = 0, last = 0)
+        } else {
+            Kinds(nullable = false, first = BrowserFindWords.maskOf(node.runes.first()), last = BrowserFindWords.maskOf(node.runes.last()))
+        }
+        Op.CHAR_CLASS -> BrowserFindWords.rangesMask(node.runes).let { Kinds(nullable = false, first = it, last = it) }
+        Op.ANY_CHAR -> Kinds(nullable = false, first = BrowserFindWords.EITHER, last = BrowserFindWords.EITHER)
+        // A mark, or any other group: its body's.
+        Op.CAPTURE -> kinds(node.subs.first())
+        Op.STAR, Op.QUEST -> kinds(node.subs.first()).let { Kinds(nullable = true, first = it.first, last = it.last) }
+        Op.PLUS -> kinds(node.subs.first())
+        Op.REPEAT -> if (node.max == 0) {
+            Kinds(nullable = true, first = 0, last = 0)
+        } else {
+            kinds(node.subs.first()).let { Kinds(nullable = it.nullable || node.min == 0, first = it.first, last = it.last) }
+        }
+        Op.CONCAT -> sequence(node.subs)
+        Op.ALTERNATE -> node.subs.map(::kinds).let { sides ->
+            Kinds(
+                nullable = sides.isEmpty() || sides.any { it.nullable },
+                first = sides.fold(0) { mask, side -> mask or side.first },
+                last = sides.fold(0) { mask, side -> mask or side.last },
             )
         }
-        return part
     }
 
-    /**
-     * What a count makes of its body: what it multiplies a nesting by ([nesting]), whether it allows
-     * none ([optional]), and at most how many instructions RE2/J compiles from the body's ([cost]).
-     * Neither is ever less than one body: a zero erases nothing.
-     */
-    private class Count(val nesting: Long, val optional: Boolean, val cost: (Long) -> Long)
-
-    /** `{n}`, `{n,}` or `{n,m}` at [at]; null, and nothing read, where it is no count. */
-    private fun count(): Count? {
-        val match = COUNT.matchAt(text, at) ?: return null
-        at = match.range.last + 1
-        val low = match.groupValues[1].take(6).toLong()
-        val high = match.groupValues[3].takeIf { it.isNotEmpty() }?.take(6)?.toLong()
-        val open = match.groupValues[2] == "," && high == null
-        val most = high ?: low
-        if (low > MAX_COUNT || most > MAX_COUNT) refused = true
-        val cost: (Long) -> Long = when {
-            // x{n,}: n - 1 copies and x+, or x* for none.
-            open -> { body -> max(low, 1) * body + 2 }
-            // x{n,m}: n copies, then m - n more, each behind a test.
-            most > low -> { body -> most * body + (most - low) }
-            // x{n}: n copies; x{0} is one no-op, never more than one body.
-            else -> { body -> max(low, 1) * body }
+    /** [items] one after another. */
+    private fun sequence(items: List<FindRegexp>): Kinds {
+        val kinds = items.map(::kinds)
+        var first = 0
+        var last = 0
+        for (item in kinds) {
+            first = first or item.first
+            if (!item.nullable) break
         }
-        return Count(nesting = max(most, 1), optional = low == 0L, cost = cost)
-    }
-
-    /** Reads `\Q…\E`, or to the end; gives the code points it quotes. */
-    private fun quoted(): List<Int> {
-        val end = text.indexOf("\\E", at + 2).let { if (it < 0) text.length else it }
-        val points = text.substring(at + 2, end).codePoints().toArray().toList()
-        at = min(end + 2, text.length)
-        return points
-    }
-
-    /**
-     * What RE2 is to compile: the boundaries as their fates have them, and the start's to check; null
-     * past [MAX_INSTRUCTIONS], from the expression's [size] and what the rewrite adds.
-     */
-    private fun reading(size: Long): Reading? {
-        if (refused || boundaries.any { it.fate == Fate.REFUSED }) return null
-        val source = StringBuilder(text)
-        var trailing: Boundary? = null
-        for (boundary in boundaries.sortedByDescending { it.offset }) {
-            when (boundary.fate) {
-                Fate.ALWAYS, Fate.LEADING -> source.delete(boundary.offset, boundary.offset + 2)
-                // ASCII's boundary and its absence at once: no position has both.
-                Fate.NEVER -> source.replace(boundary.offset, boundary.offset + 2, "\\b\\B")
-                Fate.TRAILING -> {
-                    source.delete(boundary.offset, boundary.offset + 2)
-                    trailing = boundary
-                }
-                Fate.REFUSED -> Unit
-            }
+        for (item in kinds.asReversed()) {
+            last = last or item.last
+            if (!item.nullable) break
         }
-        val leading = boundaries.filter { it.fate == Fate.LEADING }.sortedBy { it.offset }.map { it.word }
-        // The program's own first and last instructions; for a boundary at the end, a capture and at most three more.
-        val instructions = capped(size + 2 + if (trailing != null) 5 else 0)
-        if (instructions > MAX_INSTRUCTIONS) return null
-        val end = trailing ?: return Reading(source.toString(), group = 0, leading = leading, instructions = instructions)
-        // The character after the match, of the kind the boundary asks; a boundary after a word character may be the text's end.
-        val nextIsWord = end.lastIsWord != end.word
-        val next = if (nextIsWord) "[${BrowserFindWords.WORD_CHARS}]" else "(?:[^${BrowserFindWords.WORD_CHARS}]|\\z)"
-        return Reading("($source)$next", group = 1, leading = leading, instructions = instructions)
-    }
-
-    /**
-     * What to compile, RE2's syntax still: [source]; which group is the match ([group]); the
-     * boundaries to check at each match's start, true for `\b` and false for `\B` ([leading]); and at
-     * most how many instructions RE2/J compiles for it ([instructions], 0 where not read).
-     */
-    class Reading(val source: String, val group: Int, val leading: List<Boolean>, val instructions: Long = 0)
-
-    companion object {
-        /** A find query no one types longer, and RE2's parse of it stays small. */
-        const val MAX_LENGTH = 1000
-
-        /** RE2's own bound on one count. */
-        const val MAX_COUNT = 1000
-
-        /** Nesting can multiply no further than one count may already say. */
-        const val MAX_PRODUCT = 1000L
-
-        /**
-         * Instructions RE2/J compiles: a program of some hundreds of kilobytes at most, compiled in
-         * milliseconds, and a search over it stays linear and within its budget.
-         */
-        const val MAX_INSTRUCTIONS = 10_000L
-
-        private val EMPTY = Part(0, 1, nullable = true, first = 0, last = 0)
-        private val FLAGS_ALONE = Part(0, 1, nullable = true, first = 0, last = 0)
-        private val EMPTY_WIDTH = Part(1, 1, nullable = true, first = 0, last = 0)
-        private const val FLAGS = "imsU-"
-
-        /**
-         * A count exactly as RE2/J 1.8's parser reads one (`Parser.parseRepeat`, `parseInt`): `{n}`,
-         * `{n,}` or `{n,m}`, each number ASCII digits with no leading zero but `0` itself and no
-         * space. Anything else, `{00}`, `{ 5}`, `{,5}`, `{}`, is a `{` that is itself. A number
-         * over 1000, or the larger first, RE2/J refuses outright.
-         */
-        private val COUNT = Regex("""\{(0|[1-9][0-9]*)(?:(,)(0|[1-9][0-9]*)?)?}""")
-
-        private fun char(mask: Int) = Part(1, 1, nullable = false, first = mask, last = mask)
-
-        private fun literal(codePoint: Int) = char(BrowserFindWords.maskOf(codePoint))
-
-        private fun single(mask: Int) = mask == BrowserFindWords.WORD || mask == BrowserFindWords.OTHER
-
-        /** Keeps sums and products from overflowing: past this, they are too large all the same. */
-        private fun capped(value: Long): Long = min(value, 1L shl 40)
-
-        /** [items] one after another. */
-        private fun sequence(items: List<Part>): Part {
-            var first = 0
-            var last = 0
-            for (item in items) {
-                first = first or item.first
-                if (!item.nullable) break
-            }
-            for (item in items.asReversed()) {
-                last = last or item.last
-                if (!item.nullable) break
-            }
-            return Part(
-                // Nothing at all compiles to one no-op.
-                size = if (items.isEmpty()) 1 else capped(items.sumOf { it.size }),
-                product = items.maxOfOrNull { it.product } ?: 1,
-                nullable = items.all { it.nullable },
-                first = first,
-                last = last,
-            )
-        }
-
-        /** [pattern] read for RE2, as above; null where it does not fit or has a boundary it cannot place. */
-        fun read(pattern: String): Reading? {
-            if (pattern.length > MAX_LENGTH) return null
-            val shape = BrowserFindRegexShape(pattern)
-            val whole = shape.alternation(top = true)
-            // A `)` with no `(`: RE2 refuses the expression, before it compiles anything.
-            if (shape.at < pattern.length) return null
-            if (whole.product > MAX_PRODUCT) return null
-            return shape.reading(whole.size)
-        }
+        return Kinds(nullable = kinds.all { it.nullable }, first = first, last = last)
     }
 }

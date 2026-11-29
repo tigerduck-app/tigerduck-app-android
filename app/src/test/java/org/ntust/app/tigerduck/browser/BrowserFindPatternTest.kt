@@ -13,6 +13,8 @@ class BrowserFindPatternTest {
 
     private fun ranges(text: String, pattern: String) = BrowserFind.ranges(pattern, FindMode.REGEX, listOf(text))
 
+    private fun reading(pattern: String) = BrowserFindPattern.read(pattern, FindMode.REGEX)
+
     @Test(timeout = 10_000)
     fun `counted repetition nested past its bound is no pattern, and is never compiled`() {
         // RE2/J expands this to a billion copies as it compiles, with no limit of its own.
@@ -31,10 +33,10 @@ class BrowserFindPatternTest {
     @Test
     fun `a count that allows none or no end still costs its body`() {
         // RE2/J still compiles the body of x{0,}, x{0} and x{0,0}: a count of zero erases nothing.
-        assertNull(BrowserFindRegexShape.read("(((a{1000}){1000}){1000}){0,}"))
-        assertNull(BrowserFindRegexShape.read("(((a{1000}){1000}){1000}){0}"))
-        assertNull(BrowserFindRegexShape.read("(((a{1000}){1000}){1000}){0,0}"))
-        assertNull(BrowserFindRegexShape.read("((a{1000}){0,1000}){2}"))
+        assertNull(reading("(((a{1000}){1000}){1000}){0,}"))
+        assertNull(reading("(((a{1000}){1000}){1000}){0}"))
+        assertNull(reading("(((a{1000}){1000}){1000}){0,0}"))
+        assertNull(reading("((a{1000}){0,1000}){2}"))
         assertNotNull(of("(a{1000}){0,}"))
         assertEquals(listOf(listOf(0, 0, 3)), ranges("aaa", "a{0,}"))
     }
@@ -42,18 +44,18 @@ class BrowserFindPatternTest {
     @Test
     fun `braces RE2-J does not read as a count are characters, whatever they look like`() {
         // A leading zero, a space, a missing first number: RE2/J reads the brace as itself.
-        assertNull(BrowserFindRegexShape.read("((a{00}){1000}){1000}"))
-        assertNull(BrowserFindRegexShape.read("((a{01}){1000}){1000}"))
-        assertNull(BrowserFindRegexShape.read("((a{0,01}){1000}){1000}"))
-        assertNull(BrowserFindRegexShape.read("((a{ 5}){1000}){1000}"))
+        assertNull(reading("((a{00}){1000}){1000}"))
+        assertNull(reading("((a{01}){1000}){1000}"))
+        assertNull(reading("((a{0,01}){1000}){1000}"))
+        assertNull(reading("((a{ 5}){1000}){1000}"))
         // Read as a count, a{00} is one atom; as RE2/J reads it, five.
-        assertNull(BrowserFindRegexShape.read("(a{00}){1000}".repeat(3)))
+        assertNull(reading("(a{00}){1000}".repeat(3)))
         assertEquals(listOf(listOf(0, 0, 5)), ranges("a{00}", "a{00}"))
     }
 
     @Test
     fun `a count after flags alone is the count of the item before them, as RE2-J reads it`() {
-        assertNull(BrowserFindRegexShape.read("a(?i){1000}".repeat(11)))
+        assertNull(reading("a(?i){1000}".repeat(11)))
         assertEquals(listOf(listOf(0, 0, 2), listOf(0, 2, 4)), ranges("aaaa", "a(?i){2}"))
     }
 
@@ -61,7 +63,7 @@ class BrowserFindPatternTest {
     fun `stars, pluses and groups nested under a count cost what RE2-J compiles for each`() {
         // Each * or + adds instructions of its own, which the count around them copies: at 100 deep
         // under {1000}, RE2/J compiles 150,002 instructions from 511 characters.
-        for (depth in listOf(20, 50, 100)) assertNull("$depth deep", BrowserFindRegexShape.read(nestedUnary(depth)))
+        for (depth in listOf(20, 50, 100)) assertNull("$depth deep", reading(nestedUnary(depth)))
         assertNotNull(of(nestedUnary(1)))
     }
 
@@ -72,10 +74,28 @@ class BrowserFindPatternTest {
             "\\bHW\\d+\\b", "a\\bb", "(?P<n>\\w+)\\s*\\B", "[\\W]{0}z", "(?i)(a(?i){999})",
         )
         for (pattern in patterns) {
-            val reading = BrowserFindRegexShape.read(pattern) ?: continue
+            val reading = reading(pattern) ?: continue
             val compiled = BrowserFindPattern.of(pattern, FindMode.REGEX) ?: continue
             assertTrue("$pattern: ${reading.instructions} < ${compiled.pattern.programSize()}", reading.instructions >= compiled.pattern.programSize())
         }
+    }
+
+    @Test
+    fun `an empty quote between an operand and its count leaves the count the operand's, as RE2-J reads it`() {
+        // RE2/J compiles a\Q\E{1000} to 1002 instructions: the count is a's.
+        val reading = reading("a\\Q\\E{1000}")!!
+        val compiled = BrowserFindPattern.of("a\\Q\\E{1000}", FindMode.REGEX)!!
+        assertTrue("${reading.instructions} counted", reading.instructions >= compiled.pattern.programSize())
+        // 10,002 and 1,000,002 instructions: past the bound.
+        assertNull(reading("a{1000}\\Q\\E{10}"))
+        assertNull(reading("(?:a{1000})\\Q\\E{1000}"))
+        assertEquals(listOf(listOf(0, 0, 3)), ranges("aaa", "a\\Q\\E{3}"))
+    }
+
+    @Test
+    fun `a boundary is placed by what RE2-J reads around it, an empty quote and a star included`() {
+        // a\Q\E*\b is a*\b: the star may leave nothing before the boundary, so it is no pattern.
+        assertEquals(emptyList<List<Int>>(), ranges("ab", "a\\Q\\E*\\b"))
     }
 
     @Test

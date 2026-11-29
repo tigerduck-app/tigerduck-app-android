@@ -30,7 +30,7 @@ object BrowserFindPatternFuzz {
         var largest = 0
         repeat(count) { index ->
             val pattern = grammar.pattern()
-            val reading = BrowserFindRegexShape.read(pattern) ?: return@repeat
+            val reading = BrowserFindPattern.read(pattern, FindMode.REGEX) ?: return@repeat
             read++
             // Printed first, so a pattern that runs this JVM out of memory is the last line out.
             println("TRY $seed/$index ${quote(pattern)}")

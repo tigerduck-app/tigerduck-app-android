@@ -41,8 +41,8 @@ object BrowserFind {
                 val matcher = find.pattern.matcher(chars)
                 var from = 0
                 while (found.size < LIMIT && from <= chars.length && matcher.find(from)) {
-                    val start = matcher.start(find.group)
-                    val end = matcher.end(find.group)
+                    val start = matcher.start()
+                    val end = find.endOf(matcher)
                     // A boundary the expression starts with fails here: the next match starts after.
                     if (!find.startsAt(chars, start)) {
                         from = past(chars, matcher.start())

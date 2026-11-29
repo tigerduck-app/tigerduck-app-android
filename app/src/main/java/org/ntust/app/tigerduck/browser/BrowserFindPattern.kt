@@ -1,5 +1,6 @@
 package org.ntust.app.tigerduck.browser
 
+import com.google.re2j.Matcher
 import com.google.re2j.Pattern
 import com.google.re2j.PatternSyntaxException
 
@@ -19,20 +20,25 @@ internal object BrowserFindPattern {
      * any run of white space, at its ends too, as a page's source line breaks show as a single space.
      */
     fun of(query: String, mode: FindMode): FindPattern? {
-        if (mode == FindMode.PLAIN && query.isBlank()) return null
-        if (query.length > BrowserFindRegexShape.MAX_LENGTH) return null
-        val reading = when (mode) {
-            FindMode.PLAIN -> BrowserFindRegexShape.Reading(plain(query), group = 0, leading = emptyList())
-            FindMode.REGEX -> BrowserFindRegexShape.read(query) ?: return null
-        }
-        val source = if (mode == FindMode.REGEX) unicodeShorthands(reading.source) else reading.source
+        val reading = read(query, mode) ?: return null
         return try {
-            FindPattern(Pattern.compile(source, Pattern.CASE_INSENSITIVE), reading.group, reading.leading)
+            val pattern = Pattern.compile(reading.source, Pattern.CASE_INSENSITIVE)
+            FindPattern(pattern, end = if (reading.ends) pattern.namedGroups()[BrowserFindRegexShape.END] ?: return null else 0, reading.leading)
         } catch (_: PatternSyntaxException) {
             null
         } catch (_: StackOverflowError) {
             // A pattern nested thousands deep: no answer is better than a crash.
             null
+        }
+    }
+
+    /** What [of] compiles for [query], measured; null where it compiles nothing. */
+    fun read(query: String, mode: FindMode): BrowserFindRegexShape.Reading? {
+        if (mode == FindMode.PLAIN && query.isBlank()) return null
+        if (query.length > BrowserFindRegexShape.MAX_LENGTH) return null
+        return when (mode) {
+            FindMode.PLAIN -> BrowserFindRegexShape.bounded(plain(query))
+            FindMode.REGEX -> BrowserFindRegexShape.read(query, ::unicodeShorthands)
         }
     }
 
@@ -119,10 +125,14 @@ internal object BrowserFindPattern {
 }
 
 /**
- * A compiled find: the RE2 [pattern], the [group] in it that is the match, and the word boundaries
- * that hold at a match's start, `\b` (true) or `\B` (false), which the pattern no longer says.
+ * A compiled find: the RE2 [pattern]; the group that marks where a match ends, before a character
+ * a boundary at its end read ([end], 0 for none); and the word boundaries that hold at a match's
+ * start, `\b` (true) or `\B` (false), which the pattern no longer says.
  */
-internal class FindPattern(val pattern: Pattern, val group: Int, private val leading: List<Boolean>) {
+internal class FindPattern(val pattern: Pattern, private val end: Int, private val leading: List<Boolean>) {
     /** Whether the boundaries the expression started with hold at [start] in [text]. */
     fun startsAt(text: CharSequence, start: Int): Boolean = leading.all { BrowserFindWords.isBoundary(text, start) == it }
+
+    /** Where [matcher]'s match ends, the character a boundary at its end read left out. */
+    fun endOf(matcher: Matcher): Int = if (end > 0) matcher.start(end) else matcher.end()
 }
