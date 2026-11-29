@@ -24,6 +24,9 @@ class BrowserFindFlowTest {
     private var texts = listOf("作業一", "作業二", "作業三")
     private val calls = mutableListOf<String>()
 
+    /** Whether each mark asked for the colors of a page the WebView darkens. */
+    private val darkMarks = mutableListOf<Boolean>()
+
     /** Runs as the page is asked for its texts, before it gives them: a slow page, or one still loading. */
     private var collecting: suspend () -> Unit = {}
 
@@ -31,6 +34,7 @@ class BrowserFindFlowTest {
         val action = ACTIONS.first { script.contains("})('$it'") }
         calls += action
         if (action == "texts") collecting()
+        if (action == "mark") darkMarks += script.endsWith(", true);")
         return when (action) {
             "texts" -> texts.joinToString(",", "[", "]") { "\"$it\"" }
             "mark" -> MARK_RANGES.find(script)!!.groupValues[1].split("],[").size.toString()
@@ -61,6 +65,21 @@ class BrowserFindFlowTest {
 
         assertEquals(listOf("texts", "mark", "select"), calls)
         assertEquals(FindState(query = "作業.", ordinal = 1, count = 3, done = true, mode = FindMode.REGEX), state.find)
+    }
+
+    @Test
+    fun `a page the WebView darkens gets the highlights of a dark page`() = runTest {
+        val find = flow()
+        find.start()
+        find.type("作業")
+        advanceTimeBy(BrowserFindFlow.PAUSE_MS + 1)
+        runCurrent()
+        state.darkened = true
+        find.type("作業一")
+        advanceTimeBy(BrowserFindFlow.PAUSE_MS + 1)
+        runCurrent()
+
+        assertEquals(listOf(false, true), darkMarks)
     }
 
     @Test
@@ -280,7 +299,7 @@ class BrowserFindFlowTest {
 
     private companion object {
         val ACTIONS = listOf("texts", "mark", "select", "clear")
-        val MARK_RANGES = Regex("""\('mark', \[\[(.*)]], \d+, \d+\);$""")
+        val MARK_RANGES = Regex("""\('mark', \[\[(.*)]], \d+, \d+, (true|false)\);$""")
 
         init {
             // The page calls the test tells apart are the ones BrowserFind builds.

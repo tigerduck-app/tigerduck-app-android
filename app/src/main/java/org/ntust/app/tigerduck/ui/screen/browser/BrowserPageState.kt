@@ -8,6 +8,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import org.ntust.app.tigerduck.util.PageZoom
+import org.ntust.app.tigerduck.browser.BrowserColors
 import org.ntust.app.tigerduck.browser.CertificateInfo
 import org.ntust.app.tigerduck.browser.CertificateRefusal
 import org.ntust.app.tigerduck.browser.FindMode
@@ -31,6 +32,9 @@ class BrowserPageState {
 
     /** Whether the page is dark, as last read from it; null until known. */
     var pageDark by mutableStateOf<Boolean?>(null)
+
+    /** Whether the WebView itself darkens the page, as last read from it: find's highlights follow. */
+    var darkened by mutableStateOf(false)
 
     var error by mutableStateOf<BrowserError?>(null)
     var find by mutableStateOf<FindState?>(null)
@@ -62,6 +66,16 @@ class BrowserPageState {
      * signs in, and the zoom and desktop site stay as they start.
      */
     var atRisk by mutableStateOf(false)
+
+    /**
+     * Reads how dark the page is ([pageDark]), and whether the WebView darkens it ([darkened]), from
+     * [result], what [BrowserColors.TONE_PROBE] gave back, as the page was told ([toldDark]), where
+     * the WebView [darkens] pages.
+     */
+    fun readTone(result: String?, toldDark: Boolean, darkens: Boolean) {
+        runCatching { BrowserColors.pageTone(result, toldDark, darkened = darkens) }.getOrNull()?.let { pageDark = it }
+        darkened = runCatching { BrowserColors.darkensPage(result, toldDark, darkens) }.getOrDefault(false)
+    }
 
     val host: String? get() = url?.toHttpUrlOrNull()?.host
     val isHttps: Boolean get() = url?.toHttpUrlOrNull()?.isHttps == true

@@ -111,7 +111,7 @@ internal class BrowserFindFlow(
             val leftMs = BrowserFind.BUDGET_MS - (nanoTime() - started) / 1_000_000
             if (texts.isEmpty() || leftMs <= 0) emptyList() else BrowserFind.ranges(find.query, find.mode, texts, leftMs, nanoTime)
         }
-        val marked = if (found.isEmpty()) 0 else run(BrowserFind.mark(found))?.toDoubleOrNull()?.toInt() ?: 0
+        val marked = if (found.isEmpty()) 0 else run(BrowserFind.mark(found, state.darkened))?.toDoubleOrNull()?.toInt() ?: 0
         if (state.find?.let { it.query == find.query && it.mode == find.mode } != true) return
         state.find = find.copy(ordinal = if (marked > 0) 1 else 0, count = marked, done = true)
         if (marked > 0) run(BrowserFind.select(0))

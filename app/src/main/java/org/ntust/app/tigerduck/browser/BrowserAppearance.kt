@@ -144,10 +144,25 @@ object BrowserColors {
      * the style says nothing.
      */
     fun pageTone(probeResult: String?, toldDark: Boolean, darkened: Boolean = false): Boolean? {
-        val probe = runCatching { JsonParser.parseString(probeResult ?: return null) }.getOrNull()
-            ?.takeIf { it.isJsonObject }?.asJsonObject ?: return null
-        val own = ownTone(probe, toldDark)
-        if (own || !darkened || !toldDark || probe.flag("prefersScheme")) return own
+        val probe = probeOf(probeResult) ?: return null
+        return ownTone(probe, toldDark) || isDarkened(probe, toldDark, darkened)
+    }
+
+    /**
+     * Whether the WebView itself darkens the page [probeResult] describes: one [pageTone] reads as
+     * dark only by the darkening, its own colors light. The darkening changes how the page's text is
+     * drawn, not find's highlights behind it.
+     */
+    fun darkensPage(probeResult: String?, toldDark: Boolean, darkened: Boolean): Boolean {
+        val probe = probeOf(probeResult) ?: return false
+        return !ownTone(probe, toldDark) && isDarkened(probe, toldDark, darkened)
+    }
+
+    private fun probeOf(probeResult: String?): JsonObject? =
+        runCatching { JsonParser.parseString(probeResult ?: return null) }.getOrNull()?.takeIf { it.isJsonObject }?.asJsonObject
+
+    private fun isDarkened(probe: JsonObject, toldDark: Boolean, darkened: Boolean): Boolean {
+        if (!darkened || !toldDark || probe.flag("prefersScheme")) return false
         val scheme = probe.pageScheme()
         return "dark" !in scheme && "only" !in scheme
     }

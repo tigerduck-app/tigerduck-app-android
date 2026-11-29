@@ -134,11 +134,12 @@ class BrowserFindTest {
 
     @Test
     fun `the page calls name their action and carry what it needs`() {
-        assertTrue(BrowserFind.texts().endsWith("})('texts', [], 0, ${BrowserFind.BUDGET_MS});"))
-        assertTrue(BrowserFind.texts(120).endsWith("})('texts', [], 0, 120);"))
+        assertTrue(BrowserFind.texts().endsWith("})('texts', [], 0, ${BrowserFind.BUDGET_MS}, false);"))
+        assertTrue(BrowserFind.texts(120).endsWith("})('texts', [], 0, 120, false);"))
         assertTrue(BrowserFind.mark(listOf(listOf(0, 1, 4), listOf(2, 0, 3))).contains("})('mark', [[0,1,4],[2,0,3]], 0, "))
+        assertTrue(BrowserFind.mark(listOf(listOf(0, 1, 4)), dark = true).endsWith(", true);"))
         assertTrue(BrowserFind.select(7).contains("})('select', [], 7, "))
-        assertTrue(BrowserFind.clear().startsWith("(function(action, ranges, index, budget) {\n"))
+        assertTrue(BrowserFind.clear().startsWith("(function(action, ranges, index, budget, dark) {\n"))
     }
 
     companion object {

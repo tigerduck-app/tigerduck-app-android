@@ -609,7 +609,7 @@ class InAppBrowserActivity : AppCompatActivity() {
     private fun probeTone() {
         val told = toldDark ?: false
         webView.evaluateJavascript(BrowserColors.TONE_PROBE) { result ->
-            runCatching { BrowserColors.pageTone(result, told, darkened = darkensPages) }.getOrNull()?.let { state.pageDark = it }
+            state.readTone(result, told, darkens = darkensPages)
         }
     }
 
