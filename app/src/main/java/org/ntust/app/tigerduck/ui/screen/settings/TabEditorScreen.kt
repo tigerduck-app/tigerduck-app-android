@@ -265,6 +265,7 @@ private fun ActiveTabRow(
     Row(
         modifier = Modifier
             .fillMaxWidth()
+            .flashOnRequest(stringResource(feature.displayNameRes))
             .padding(start = 8.dp, end = 8.dp, top = 4.dp, bottom = 4.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
@@ -330,6 +331,7 @@ private fun AvailableTabRow(
     Row(
         modifier = Modifier
             .fillMaxWidth()
+            .flashOnRequest(stringResource(feature.displayNameRes))
             .padding(start = 8.dp, end = 16.dp, top = 4.dp, bottom = 4.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {

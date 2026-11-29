@@ -16,6 +16,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material3.AssistChip
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -36,6 +37,7 @@ import androidx.compose.ui.unit.dp
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import org.ntust.app.tigerduck.R
 import org.ntust.app.tigerduck.data.preferences.AppPreferences
+import org.ntust.app.tigerduck.ui.component.FlashScope
 import org.ntust.app.tigerduck.ui.component.PageScaffold
 import org.ntust.app.tigerduck.ui.component.flashOnRequest
 import org.ntust.app.tigerduck.ui.component.rememberFlashListState
@@ -85,7 +87,8 @@ fun VibrationSettingsScreen(
             }
 
             HapticScenario.tunable.forEach { scenario ->
-                item(key = scenario.name) {
+                // Each card's controls answer a search result for them in that scenario.
+                item(key = scenario.name) { FlashScope(scenario.labelRes) {
                     ScenarioCard(
                         scenarioLabel = stringResource(scenario.labelRes),
                         strength = appState.hapticStrength(scenario),
@@ -103,14 +106,14 @@ fun VibrationSettingsScreen(
                         },
                     )
                     Spacer(Modifier.height(24.dp))
-                }
+                } }
             }
         }
     }
 }
 
 @Composable
-private fun ScenarioCard(
+internal fun ScenarioCard(
     scenarioLabel: String,
     strength: Int,
     durationMs: Int,
@@ -135,7 +138,7 @@ private fun ScenarioCard(
                     style = MaterialTheme.typography.titleSmall,
                     modifier = Modifier.weight(1f),
                 )
-                TextButton(onClick = onRevert) {
+                TextButton(onClick = onRevert, modifier = Modifier.flashOnRequest(stringResource(R.string.vibration_settings_revert), shape = ButtonDefaults.textShape)) {
                     Icon(
                         Icons.Filled.Refresh,
                         contentDescription = null,
@@ -205,7 +208,7 @@ private fun SliderSection(
     onValueChange: (Int) -> Unit,
     onValueChangeFinished: () -> Unit,
 ) {
-    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+    Column(Modifier.flashOnRequest(label), verticalArrangement = Arrangement.spacedBy(4.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text(
                 label,

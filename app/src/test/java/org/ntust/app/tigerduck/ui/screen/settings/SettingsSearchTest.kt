@@ -7,7 +7,9 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.ntust.app.tigerduck.R
+import org.ntust.app.tigerduck.data.model.AppFeature
 import org.ntust.app.tigerduck.ui.component.PageSettings
+import org.ntust.app.tigerduck.ui.haptics.HapticScenario
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
 import org.robolectric.annotation.Config
@@ -245,6 +247,50 @@ class SettingsSearchTest {
         val synced = R.string.sync_content_nav_label
         assertTrue(search(label(synced)).none { it.item?.title == synced })
         assertTrue(search(label(synced), everyRowShown.copy(tigerSyncOn = true)).any { it.item?.title == synced })
+    }
+
+    @Test
+    fun `each vibration scenario's strength, length and reset are found, read under the scenario`() {
+        val strength = search("${label(SettingsRow.VIBRATION.title)} ${label(R.string.vibration_settings_section_strength_pct)}")
+            .filter { it.item?.title == R.string.vibration_settings_section_strength_pct }
+        assertEquals(HapticScenario.tunable.map { it.labelRes }, strength.map { it.item?.section })
+        val first = HapticScenario.tunable.first().labelRes
+        assertEquals(
+            listOf(
+                label(SettingsSection.OTHER.title), label(SettingsRow.VIBRATION.title), label(first),
+                label(R.string.vibration_settings_section_strength_pct),
+            ),
+            strength.first().path,
+        )
+        for (control in listOf(R.string.vibration_settings_section_length_ms, R.string.vibration_settings_revert)) {
+            assertTrue(search("${label(first)} ${label(control)}").any { it.item == SettingsItem(control, first) })
+        }
+    }
+
+    @Test
+    fun `quiet hours' start, end and repeat are found only while quiet hours are on, as their page shows them`() {
+        val mail = everyRowShown.copy(mailSignedIn = true)
+        val controls = listOf(
+            R.string.school_mail_quiet_hours_start, R.string.school_mail_quiet_hours_end, R.string.school_mail_quiet_hours_days,
+        )
+        for (control in controls) {
+            val query = "${label(R.string.school_mail_quiet_hours)} ${label(control)}"
+            assertTrue("$control while off", search(query, mail).none { it.item?.title == control })
+            assertEquals(
+                "$control while on",
+                listOf(SettingsRow.NOTIFICATION_MAIL, SettingsRow.MAIL_NOTIFICATIONS),
+                search(query, mail.copy(mailQuietHoursOn = true))
+                    .filter { it.item == SettingsItem(control, R.string.school_mail_quiet_hours) }.map { it.row },
+            )
+        }
+    }
+
+    @Test
+    fun `the tabs the bottom bar can hold are found on its editor`() {
+        AppFeature.pinnableFeatures.forEach { feature ->
+            val found = search("${label(SettingsRow.TAB_BAR.title)} ${label(feature.displayNameRes)}")
+            assertTrue("$feature", found.any { it.row == SettingsRow.TAB_BAR && it.item?.title == feature.displayNameRes })
+        }
     }
 
     @Test

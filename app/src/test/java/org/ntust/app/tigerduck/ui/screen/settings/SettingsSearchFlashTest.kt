@@ -4,6 +4,7 @@ import android.app.Application
 import androidx.activity.ComponentActivity
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.material3.Text
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -28,11 +29,17 @@ import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.ntust.app.tigerduck.R
+import org.ntust.app.tigerduck.mail.notify.MailMuteSettings
+import org.ntust.app.tigerduck.mail.notify.MailQuietHours
 import org.ntust.app.tigerduck.notification.SystemPermissions
 import org.ntust.app.tigerduck.shared.AccentGradient
+import org.ntust.app.tigerduck.ui.component.FlashScope
 import org.ntust.app.tigerduck.ui.component.Flashing
 import org.ntust.app.tigerduck.ui.component.FlashRequests
 import org.ntust.app.tigerduck.ui.component.PageSettings
+import org.ntust.app.tigerduck.ui.haptics.HapticScenario
+import org.ntust.app.tigerduck.ui.screen.mail.MailMuteActions
+import org.ntust.app.tigerduck.ui.screen.mail.mailMuteItems
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 
@@ -250,6 +257,48 @@ class SettingsSearchFlashTest {
         // Display size's is past the bottom of the screen: the page goes down to it.
         assertTrue(asked(reset) { page = SettingsLink.DISPLAY_SIZE })
         assertTrue(asked(reset) { page = SettingsLink.COURSE_NAME_SIZE })
+    }
+
+    /** Whether, asked for [text] in [scope], a node reading it flashed within 1.5 s, and where they were. */
+    private fun askedIn(text: String, scope: Any): List<Float> {
+        FlashRequests.request(text, scope)
+        val tops = mutableListOf<Float>()
+        repeat(15) {
+            composeRule.mainClock.advanceTimeBy(100)
+            composeRule.waitForIdle()
+            tops += flashingTops(text)
+        }
+        return tops
+    }
+
+    @Test
+    fun `a vibration scenario's strength flashes in that scenario's card only`() {
+        val (first, second) = HapticScenario.tunable.take(2)
+        composeRule.setContent {
+            Column {
+                for (scenario in listOf(first, second)) {
+                    FlashScope(scenario.labelRes) { ScenarioCard(label(scenario.labelRes), 60, 20, {}, {}, { _, _ -> }, {}) }
+                }
+            }
+        }
+        composeRule.mainClock.autoAdvance = false
+        val strength = label(R.string.vibration_settings_section_strength_pct)
+        val tops = askedIn(strength, second.labelRes)
+        val secondTop = composeRule.onNodeWithText(label(second.labelRes)).fetchSemanticsNode().boundsInRoot.top
+        assertTrue("nothing flashed", tops.isNotEmpty())
+        assertTrue("the first card's flashed", tops.all { it > secondTop })
+        assertTrue(askedIn(label(R.string.vibration_settings_revert), first.labelRes).isNotEmpty())
+    }
+
+    @Test
+    fun `quiet hours' start, end and repeat flash in their card`() {
+        val actions = MailMuteActions({}, {}, {}, {}, { _, _ -> }, {}, {})
+        val quiet = MailMuteSettings(quietHours = MailQuietHours(enabled = true))
+        composeRule.setContent { LazyColumn { mailMuteItems(quiet, enabled = true, actions = actions) } }
+        composeRule.mainClock.autoAdvance = false
+        for (control in listOf(R.string.school_mail_quiet_hours_start, R.string.school_mail_quiet_hours_end, R.string.school_mail_quiet_hours_days)) {
+            assertTrue(label(control), askedIn(label(control), R.string.school_mail_quiet_hours).isNotEmpty())
+        }
     }
 
     @Test

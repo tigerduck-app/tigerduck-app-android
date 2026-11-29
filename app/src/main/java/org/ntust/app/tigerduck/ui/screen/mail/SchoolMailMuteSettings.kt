@@ -59,6 +59,7 @@ import org.ntust.app.tigerduck.mail.notify.MailQuietHours
 import org.ntust.app.tigerduck.ui.component.ContentCard
 import org.ntust.app.tigerduck.ui.component.FlashScope
 import org.ntust.app.tigerduck.ui.component.SectionHeader
+import org.ntust.app.tigerduck.ui.component.flashOnRequest
 import org.ntust.app.tigerduck.ui.screen.settings.SettingsLinkRow
 import org.ntust.app.tigerduck.ui.screen.settings.SettingsLinkRowWithValue
 import org.ntust.app.tigerduck.ui.screen.settings.SettingsToggleRow
@@ -142,7 +143,7 @@ private fun QuietHoursCard(quiet: MailQuietHours, enabled: Boolean, actions: Mai
             val week = weekOf(locale)
             val captions = week.associateWith { stringResource(it.captionRes) }
             val textAlpha = if (enabled) 1f else ContentAlpha.DISABLED
-            Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp)) {
+            Column(Modifier.fillMaxWidth().flashOnRequest(stringResource(R.string.school_mail_quiet_hours_days)).padding(horizontal = 16.dp, vertical = 12.dp)) {
                 Row(Modifier.fillMaxWidth()) {
                     Text(
                         stringResource(R.string.school_mail_quiet_hours_days),

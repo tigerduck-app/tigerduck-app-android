@@ -10,6 +10,7 @@ import android.os.Build
 import androidx.annotation.StringRes
 import org.ntust.app.tigerduck.R
 import org.ntust.app.tigerduck.appicon.AppIcon
+import org.ntust.app.tigerduck.data.model.AppFeature
 import org.ntust.app.tigerduck.data.sharing.ImportedPerson
 import org.ntust.app.tigerduck.data.storage.AppStorage.Kind
 import org.ntust.app.tigerduck.mail.notify.MailMutePreset
@@ -86,9 +87,19 @@ internal fun SettingsDestination.items(state: SettingsState): List<SettingsItem>
 private fun SettingsLink.items(state: SettingsState): List<SettingsItem> = when (this) {
     SettingsLink.DISPLAY_SIZE -> displaySizeItems
     SettingsLink.LIVE_ACTIVITY -> liveUpdateItems
-    SettingsLink.MAIL_NOTIFICATIONS -> mailNotificationItems
+    SettingsLink.MAIL_NOTIFICATIONS -> mailNotificationItems(state)
+    SettingsLink.VIBRATION -> vibrationItems
     else -> titles(state).map(::SettingsItem)
 }
+
+/** Vibration's: each scenario's card, its strength, its length and its reset, read as in that scenario. */
+private val vibrationItems: List<SettingsItem>
+    get() = HapticScenario.tunable.flatMap { scenario ->
+        listOf(
+            scenario.labelRes, R.string.vibration_settings_section_strength_pct, R.string.vibration_settings_section_length_ms,
+            R.string.vibration_settings_revert,
+        ).map { SettingsItem(it, scenario.labelRes) }
+    }
 
 /** The display size's: each section's two sliders, read as in their section. */
 private val displaySizeItems: List<SettingsItem>
@@ -109,10 +120,11 @@ private val displaySizeItems: List<SettingsItem>
 @StringRes
 private fun SettingsLink.titles(state: SettingsState): List<Int> = when (this) {
     SettingsLink.ACCENT_COLOR -> accentColorItems
-    SettingsLink.DISPLAY_SIZE, SettingsLink.LIVE_ACTIVITY, SettingsLink.MAIL_NOTIFICATIONS -> emptyList()
+    SettingsLink.DISPLAY_SIZE, SettingsLink.LIVE_ACTIVITY, SettingsLink.MAIL_NOTIFICATIONS, SettingsLink.VIBRATION -> emptyList()
+    // Each tab the bar can hold is in one of the two lists, the bar's or the ones to add.
     SettingsLink.TAB_EDITOR -> listOf(
         R.string.tab_editor_reset_default, R.string.tab_editor_section_current_tabs, R.string.tab_editor_section_available_tabs,
-    )
+    ) + AppFeature.pinnableFeatures.map { it.displayNameRes }
     SettingsLink.NOTIFICATION_PERMISSIONS ->
         listOf(R.string.live_activity_settings_section_system_permissions) + AppPermission.entries.map(SystemPermissions::displayNameResId)
     SettingsLink.ASSIGNMENT_REMINDERS ->
@@ -126,7 +138,6 @@ private fun SettingsLink.titles(state: SettingsState): List<Int> = when (this) {
         R.string.settings_api_endpoint_effective_title, R.string.settings_api_endpoint_change_title,
         R.string.settings_api_endpoint_reset_action,
     )
-    SettingsLink.VIBRATION -> HapticScenario.tunable.map { it.labelRes }
     SettingsLink.ABOUT_OTHERS -> listOf(
         R.string.settings_feedback_bug_report, R.string.settings_privacy_policy, R.string.settings_delete_account,
         R.string.settings_open_source_licenses, R.string.settings_view_source_code,
@@ -176,12 +187,20 @@ private val liveUpdateItems: List<SettingsItem>
 
 /**
  * The mail's notification settings': Quiet hours is the switch in its card, which its header
- * shares a name with, then the muted mail's presets and the custom rules.
+ * shares a name with, and while they are on their start, end and days, then the muted mail's
+ * presets and the custom rules.
  */
-private val mailNotificationItems: List<SettingsItem>
-    get() = listOf(SettingsItem(R.string.school_mail_quiet_hours, R.string.school_mail_quiet_hours)) +
+private fun mailNotificationItems(state: SettingsState): List<SettingsItem> {
+    val quietHours = R.string.school_mail_quiet_hours
+    val quiet = listOf(quietHours) + if (state.mailQuietHoursOn) {
+        listOf(R.string.school_mail_quiet_hours_start, R.string.school_mail_quiet_hours_end, R.string.school_mail_quiet_hours_days)
+    } else {
+        emptyList()
+    }
+    return quiet.map { SettingsItem(it, quietHours) } +
         (listOf(R.string.school_mail_filters) + MailMutePreset.entries.map { it.labelRes } +
             listOf(R.string.school_mail_filter_custom, R.string.school_mail_filter_add)).map(::SettingsItem)
+}
 
 /** TigerSync's: what it syncs, what is synced only while course sync is on, its status and its links. */
 private fun tigerSyncItems(state: SettingsState): List<Int> = listOfNotNull(

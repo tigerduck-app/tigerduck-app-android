@@ -242,6 +242,7 @@ internal fun settingsState(hasWhatsNew: Boolean = false, gates: SettingsGatesVie
         hasWhatsNew = hasWhatsNew,
         hasMoodleApp = hasMoodleApp,
         hasImportedClassTables = importedTables.hasImportedClassTables,
+        mailQuietHoursOn = remember(gates) { gates.mailQuietHoursOn() },
     )
 }
 
