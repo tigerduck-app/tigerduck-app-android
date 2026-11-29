@@ -130,6 +130,9 @@ class WhatsNewDemosTest {
         var language by mutableStateOf(WhatsNewLanguage.En)
         var animate by mutableStateOf(true)
         var index by mutableStateOf(0)
+        // Held before the first frame: an infinite animation started while the clock still runs by
+        // itself is cancelled, which left the first demo at its start.
+        composeRule.mainClock.autoAdvance = false
         composeRule.setContent {
             MaterialTheme {
                 CompositionLocalProvider(LocalWhatsNewLanguage provides language) {
@@ -138,7 +141,6 @@ class WhatsNewDemosTest {
                 }
             }
         }
-        composeRule.mainClock.autoAdvance = false
         for (i in demos.indices) for (lang in WhatsNewLanguage.entries) for (moving in listOf(true, false)) {
             index = i
             language = lang
