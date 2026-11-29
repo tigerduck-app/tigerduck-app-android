@@ -54,8 +54,8 @@ fun localProp(key: String, default: String = ""): String =
     localProps.getProperty(key) ?: (project.findProperty(key) as? String) ?: default
 
 /**
- * The TigerDuck Web site whose sign-in QR codes a build reads ([site], `WebLoginLink`), as the
- * manifest's placeholders for that link's filter. Only a site that can be verified asks for it
+ * The TigerDuck Web site whose sign-in links the system hands to a build ([site]), as the manifest's
+ * placeholders for that link's filter. The scanner reads any site's codes (`WebLoginLink`). Only a site that can be verified asks for it
  * ([verify]); a debug build's local one never could. Android 10 and 11 still verify every http(s)
  * host of an app once any filter asks, all or nothing, so release's site must verify before it
  * ships or the share host's links stop opening the app there too. A debug build, signed with a key
@@ -114,11 +114,11 @@ android {
                 "PUSH_BASE_URL",
                 "\"${localProp("pushBaseUrl", "http://10.0.2.2:40000/v3")}\"",
             )
-            // The TigerDuck Web site whose sign-in QR codes this build reads: the local web dev
-            // server's, which talks to the same local backend as this build, so a debug build never
-            // takes a production code to it. A web page opened at another address (the Mac's LAN
-            // address, from another device) shows that address in its QR code: override
-            // `webBaseUrl` in local.properties to match.
+            // The TigerDuck Web site whose sign-in links the system hands to this build (the
+            // manifest's filter, never verified): the local web dev server's. The scanner reads any
+            // site's codes, so this matters only for a link the camera opens; a web page opened at
+            // another address (the Mac's LAN address) names that address: override `webBaseUrl` in
+            // local.properties to match.
             val webBaseUrl = localProp("webBaseUrl", "http://localhost:5173")
             buildConfigField("String", "WEB_BASE_URL", "\"$webBaseUrl\"")
             manifestPlaceholders += webLoginPlaceholders(webBaseUrl, verify = false)

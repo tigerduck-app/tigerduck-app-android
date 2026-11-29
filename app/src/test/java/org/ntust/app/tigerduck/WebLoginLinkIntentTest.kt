@@ -84,15 +84,20 @@ class WebLoginLinkIntentTest {
     }
 
     @Test
-    fun `a sign-in link on the share host or another site opens no sign-in page`() {
-        // The share host's links all go to the import, which answers an unknown type itself.
-        for (link in listOf("https://share.tigerduck.app/WEBLOGIN#$code", "tigerduck://share/WEBLOGIN#$code")) {
-            val (text, opened) = take(intentOf(link))
-            assertEquals(link, "https://share.tigerduck.app/WEBLOGIN", text)
-            assertEquals(link, emptyList<WebLoginLink>(), opened)
+    fun `a sign-in link on another site or the share page's custom scheme opens the page too`() {
+        for (link in listOf(
+            "https://share.tigerduck.app/WEBLOGIN#$code",
+            "https://example.com/WEBLOGIN#$code",
+            "tigerduck://share/WEBLOGIN#$code",
+        )) {
+            val intent = intentOf(link)
+            val (text, opened) = take(intent)
+            assertNull(link, text)
+            assertEquals(link, listOf(code), opened.map(::codeOf))
+            assertNull(link, intent.data)
         }
-        val elsewhere = intentOf("https://example.com/WEBLOGIN#$code")
-        assertEquals(null to emptyList<WebLoginLink>(), take(elsewhere))
+        // The custom scheme's host is matched exactly, as the manifest's filter matches it.
+        assertEquals(null to emptyList<WebLoginLink>(), take(intentOf("tigerduck://Share/WEBLOGIN#$code")))
     }
 
     @Test

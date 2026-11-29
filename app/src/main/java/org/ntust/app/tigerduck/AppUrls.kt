@@ -23,8 +23,9 @@ object AppUrls {
     const val SHARE = "https://share.tigerduck.app"
 
     /**
-     * The TigerDuck Web site whose sign-in QR codes this build reads (`WebLoginLink`):
-     * `https://web.tigerduck.app`, or a debug build's local one (`webBaseUrl` in build.gradle.kts).
+     * The TigerDuck Web site whose sign-in links the system hands to this build (the manifest's App
+     * Links filter): `https://web.tigerduck.app`, or a debug build's local one (`webBaseUrl` in
+     * build.gradle.kts). The scanner reads any site's codes (`WebLoginLink`).
      */
     const val WEB = BuildConfig.WEB_BASE_URL
 
