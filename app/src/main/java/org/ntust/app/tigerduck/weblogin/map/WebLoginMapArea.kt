@@ -64,6 +64,24 @@ object WebLoginMapArea {
     private const val WORLD_MARGIN = 3.0
     val WORLD_ASPECT: Double = WORLD.aspect
 
+    /**
+     * Taiwan's land, a box each: the main island with Green Island, Orchid Island and Liuqiu;
+     * Penghu; Kinmen; Matsu. A label of a sign-in from elsewhere stays off all of them.
+     */
+    private val TAIWAN_LANDS = listOf(
+        MapViewport(west = 119.9, east = 122.1, south = 21.85, north = 25.35, xScale = 1.0),
+        MapViewport(west = 119.3, east = 119.75, south = 23.15, north = 23.8, xScale = 1.0),
+        MapViewport(west = 118.2, east = 118.5, south = 24.35, north = 24.55, xScale = 1.0),
+        MapViewport(west = 119.85, east = 120.55, south = 25.9, north = 26.4, xScale = 1.0),
+    )
+
+    /**
+     * What a dot's label keeps clear of for a sign-in from [country]: nothing for Taiwan's own, whose
+     * dot is on Taiwan, and Taiwan's land for any other, so no other place's name sits on Taiwan.
+     */
+    fun keepClearOf(country: String?): List<MapViewport> =
+        if (country.equals("TW", ignoreCase = true)) emptyList() else TAIWAN_LANDS
+
     /** The map point [client] gives, null without one: then the page draws no map. */
     fun pointOf(client: WebClient): MapPoint? {
         val latitude = client.latitude ?: return null

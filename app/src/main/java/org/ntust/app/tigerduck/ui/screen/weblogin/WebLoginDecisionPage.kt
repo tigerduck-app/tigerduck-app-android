@@ -255,7 +255,12 @@ private fun PairingMap(pairing: WebPairing) {
     val point = WebLoginMapArea.pointOf(pairing.client) ?: return
     val locale = LocalConfiguration.current.locales[0]
     val label = WebLoginFormat.mapLabel(pairing.client, locale)
-    WebLoginMap(point, label, WebLoginCopy.mapOf(WebLoginFormat.place(pairing.client, locale)))
+    WebLoginMap(
+        point,
+        label,
+        WebLoginCopy.mapOf(WebLoginFormat.place(pairing.client, locale)),
+        keepClear = WebLoginMapArea.keepClearOf(pairing.client.country),
+    )
 }
 
 @Composable

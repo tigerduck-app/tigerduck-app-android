@@ -37,11 +37,13 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import org.ntust.app.tigerduck.util.logSummary
 import org.ntust.app.tigerduck.weblogin.map.MapArea
+import org.ntust.app.tigerduck.weblogin.map.MapBox
 import org.ntust.app.tigerduck.weblogin.map.MapPoint
 import org.ntust.app.tigerduck.weblogin.map.MapRing
 import org.ntust.app.tigerduck.weblogin.map.MapViewport
 import org.ntust.app.tigerduck.weblogin.map.WebLoginMapArea
 import org.ntust.app.tigerduck.weblogin.map.WebLoginMapData
+import org.ntust.app.tigerduck.weblogin.map.WebLoginMapLabel
 import java.io.IOException
 import java.util.concurrent.ConcurrentHashMap
 
@@ -52,7 +54,13 @@ import java.util.concurrent.ConcurrentHashMap
  * beside it. No map service is asked, so where the browser is goes nowhere.
  */
 @Composable
-internal fun WebLoginMap(point: MapPoint, label: String?, description: String, modifier: Modifier = Modifier) {
+internal fun WebLoginMap(
+    point: MapPoint,
+    label: String?,
+    description: String,
+    keepClear: List<MapViewport>,
+    modifier: Modifier = Modifier,
+) {
     val assets = LocalContext.current.assets
     val area = remember(point) { WebLoginMapArea.areaOf(point) }
     val viewport = remember(point, area) { WebLoginMapArea.viewportOf(area, point) }
@@ -95,7 +103,10 @@ internal fun WebLoginMap(point: MapPoint, label: String?, description: String, m
                         drawPath(path, edgeOf(kind, colors), style = Stroke(width = BORDER.toPx()))
                     }
                     drawDot(dot, colors)
-                    text?.let { drawLabel(it, dot, colors.labelBackground) }
+                    text?.let {
+                        val clear = keepClear.map { land -> MapBox.of(land, viewport, size.width, size.height).grown(BORDER.toPx()) }
+                        drawLabel(it, dot, clear, colors.labelBackground)
+                    }
                 }
             },
     )
@@ -143,15 +154,13 @@ private fun DrawScope.drawDot(center: Offset, colors: MapColors) {
 }
 
 /** [text] beside the dot: to its right, or to its left where the right runs out of room. */
-private fun DrawScope.drawLabel(text: TextLayoutResult, dot: Offset, background: Color) {
+private fun DrawScope.drawLabel(text: TextLayoutResult, dot: Offset, keepClear: List<MapBox>, background: Color) {
     val pad = LABEL_PADDING.toPx()
-    val gap = HALO.toPx()
     val width = text.size.width + 2 * pad
     val height = text.size.height + pad
-    val left = if (dot.x + gap + width <= size.width) dot.x + gap else (dot.x - gap - width).coerceAtLeast(0f)
-    val top = (dot.y - height / 2).coerceIn(0f, (size.height - height).coerceAtLeast(0f))
-    drawRoundRect(background, topLeft = Offset(left, top), size = Size(width, height), cornerRadius = CornerRadius(height / 2))
-    drawText(text, topLeft = Offset(left + pad, top + pad / 2))
+    val box = WebLoginMapLabel.place(dot.x, dot.y, width, height, HALO.toPx(), size.width, size.height, keepClear)
+    drawRoundRect(background, topLeft = Offset(box.left, box.top), size = Size(width, height), cornerRadius = CornerRadius(height / 2))
+    drawText(text, topLeft = Offset(box.left + pad, box.top + pad / 2))
 }
 
 private val BORDER = 0.75.dp
