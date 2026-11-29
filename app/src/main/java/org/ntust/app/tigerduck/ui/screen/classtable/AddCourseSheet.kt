@@ -63,6 +63,7 @@ import org.ntust.app.tigerduck.coursecatalog.CourseCatalogStore
 import org.ntust.app.tigerduck.network.CourseService
 import org.ntust.app.tigerduck.shared.Course
 import org.ntust.app.tigerduck.ui.component.DetentSheetState
+import org.ntust.app.tigerduck.ui.component.rememberExpandOnKeyboard
 import org.ntust.app.tigerduck.ui.component.scrollbar
 import org.ntust.app.tigerduck.ui.theme.ContentAlpha
 import java.io.IOException
@@ -231,6 +232,7 @@ private fun AddCourseSearchPage(
                     model.submit()
                 }),
                 modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp).focusRequester(focusRequester)
+                    .then(rememberExpandOnKeyboard(sheetState))
             )
             model.failure?.let {
                 Text(
