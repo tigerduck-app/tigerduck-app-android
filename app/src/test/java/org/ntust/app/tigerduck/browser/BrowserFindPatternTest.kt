@@ -39,6 +39,24 @@ class BrowserFindPatternTest {
     }
 
     @Test
+    fun `braces RE2-J does not read as a count are characters, whatever they look like`() {
+        // A leading zero, a space, a missing first number: RE2/J reads the brace as itself.
+        assertNull(BrowserFindRegexShape.read("((a{00}){1000}){1000}"))
+        assertNull(BrowserFindRegexShape.read("((a{01}){1000}){1000}"))
+        assertNull(BrowserFindRegexShape.read("((a{0,01}){1000}){1000}"))
+        assertNull(BrowserFindRegexShape.read("((a{ 5}){1000}){1000}"))
+        // Read as a count, a{00} is one atom; as RE2/J reads it, five.
+        assertNull(BrowserFindRegexShape.read("(a{00}){1000}".repeat(3)))
+        assertEquals(listOf(listOf(0, 0, 5)), ranges("a{00}", "a{00}"))
+    }
+
+    @Test
+    fun `a count after flags alone is the count of the item before them, as RE2-J reads it`() {
+        assertNull(BrowserFindRegexShape.read("a(?i){1000}".repeat(11)))
+        assertEquals(listOf(listOf(0, 0, 2), listOf(0, 2, 4)), ranges("aaaa", "a(?i){2}"))
+    }
+
+    @Test
     fun `counted repetition within its bound still matches`() {
         assertEquals(listOf(listOf(0, 0, 1000)), ranges("a".repeat(1000), "(a{10}){100}"))
         assertEquals(listOf(listOf(0, 0, 4)), ranges("HW12", "hw\\d{1,1000}"))

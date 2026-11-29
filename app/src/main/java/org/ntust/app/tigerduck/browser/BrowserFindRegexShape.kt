@@ -22,8 +22,11 @@ import kotlin.math.min
  * match is then group 1. Any other, which only a backtracking search could place, makes the
  * expression none, rather than one that finds the wrong text.
  *
- * A reading, not a full parser: what RE2 refuses it may let through, and RE2 refuses it then. A
- * brace that is no count to RE2 (`a{,5}`, `\{`, one in a class or in `\Q…\E`) is a character here too.
+ * A reading, not a full parser: what RE2 refuses it may let through, and RE2 refuses it then. Counts
+ * are read as RE2/J 1.8 reads them ([COUNT]): a brace that is no count to it (`{00}`, `{ 5}`,
+ * `a{,5}`, `\{`, one in a class or in `\Q…\E`) is a character here too, and a count after flags
+ * alone (`(?i)`) counts the item before them. `BrowserFindPatternFuzzTest` holds the reading to
+ * RE2/J's own compiler over thousands of random expressions.
  */
 internal class BrowserFindRegexShape private constructor(private val text: String) {
     private var at = 0
@@ -85,7 +88,9 @@ internal class BrowserFindRegexShape private constructor(private val text: Strin
                 quoted.dropLast(1).forEach { items += literal(it) }
                 items += counted(literal(quoted.last()))
             } else {
-                items += counted(atom())
+                val atom = atom()
+                // Flags alone are no operand to RE2/J: a count after them is the item's before.
+                if (atom === FLAGS_ALONE) items.removeLastOrNull()?.let { items += counted(it) } ?: counted(EMPTY) else items += counted(atom)
             }
         }
         items.forEachIndexed { index, item -> item.boundary?.let { place(it, items, index, top) } }
@@ -138,7 +143,7 @@ internal class BrowserFindRegexShape private constructor(private val text: Strin
             at++
             while (at < text.length && text[at] in FLAGS) at++
             // Flags alone, as `(?i)`, set them for what follows and match nothing.
-            if (text.startsWith(")", at)) return EMPTY.also { at++ }
+            if (text.startsWith(")", at)) return FLAGS_ALONE.also { at++ }
             if (text.startsWith(":", at)) at++
         }
         val inner = alternation(top = false)
@@ -249,11 +254,17 @@ internal class BrowserFindRegexShape private constructor(private val text: Strin
         const val MAX_SIZE = 10_000L
 
         private val EMPTY = Part(0, 1, nullable = true, first = 0, last = 0)
+        private val FLAGS_ALONE = Part(0, 1, nullable = true, first = 0, last = 0)
         private val EMPTY_WIDTH = Part(1, 1, nullable = true, first = 0, last = 0)
         private const val FLAGS = "imsU-"
 
-        // ASCII digits, as RE2 reads a count; `\d` would be Unicode's in Android's ICU.
-        private val COUNT = Regex("""\{([0-9]+)(,?)([0-9]*)}""")
+        /**
+         * A count exactly as RE2/J 1.8's parser reads one (`Parser.parseRepeat`, `parseInt`): `{n}`,
+         * `{n,}` or `{n,m}`, each number ASCII digits with no leading zero but `0` itself and no
+         * space. Anything else, `{00}`, `{ 5}`, `{,5}`, `{}`, is a `{` that is itself. A number
+         * over 1000, or the larger first, RE2/J refuses outright.
+         */
+        private val COUNT = Regex("""\{(0|[1-9][0-9]*)(?:(,)(0|[1-9][0-9]*)?)?}""")
 
         private fun char(mask: Int) = Part(1, 1, nullable = false, first = mask, last = mask)
 
