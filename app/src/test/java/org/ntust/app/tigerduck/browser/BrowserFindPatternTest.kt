@@ -143,6 +143,16 @@ class BrowserFindPatternTest {
     }
 
     @Test
+    fun `a class member RE2 still reads as ASCII's may be either kind`() {
+        // In a class \W stays ASCII's, which a Chinese character is not a word character of.
+        assertEquals(emptyList<List<Int>>(), ranges("中!", "[\\W]\\B!"))
+        assertNull(of("[\\W]\\B!"))
+        // Outside a class it is Unicode's, all of one kind.
+        assertEquals(emptyList<List<Int>>(), ranges("中!", "\\W\\B!"))
+        assertEquals(listOf(listOf(0, 0, 2)), ranges("!!", "\\W\\B!"))
+    }
+
+    @Test
     fun `a quoted boundary is the characters themselves`() {
         assertEquals(listOf(listOf(0, 1, 3)), ranges("a\\b", "\\Q\\b\\E"))
     }

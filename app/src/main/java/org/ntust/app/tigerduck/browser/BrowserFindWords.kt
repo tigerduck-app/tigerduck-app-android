@@ -34,15 +34,20 @@ internal object BrowserFindWords {
     /** What an escape or a class matches ([mask]), where it ends, and the one character it is, if it is one. */
     class Read(val mask: Int, val end: Int, val codePoint: Int? = null)
 
-    /** The escape at [start], a backslash, as RE2 reads it in a class or out of one. */
-    fun escapeAt(text: String, start: Int): Read {
+    /**
+     * The escape at [start], a backslash, as RE2 reads it once [BrowserFindPattern] has rewritten
+     * `\d`, `\w`, `\s` and their negations to Unicode's: in a class ([inClass]) `\W` and `\S` stay
+     * ASCII's, under which a Chinese character is no word character, so either kind.
+     */
+    fun escapeAt(text: String, start: Int, inClass: Boolean = false): Read {
         var at = start + 1
         if (at >= text.length) return Read(EITHER, text.length)
         val c = text.codePointAt(at)
         at += Character.charCount(c)
         return when (c) {
             'd'.code, 'w'.code -> Read(WORD, at)
-            's'.code, 'W'.code -> Read(OTHER, at)
+            's'.code -> Read(OTHER, at)
+            'W'.code -> Read(if (inClass) EITHER else OTHER, at)
             'D'.code, 'S'.code, 'C'.code -> Read(EITHER, at)
             'p'.code, 'P'.code -> property(text, at, negated = c == 'P'.code)
             'x'.code -> hex(text, at)
@@ -93,7 +98,7 @@ internal object BrowserFindWords {
     }
 
     private fun itemAt(text: String, at: Int): Read =
-        if (text[at] == '\\') escapeAt(text, at) else character(text.codePointAt(at), at + Character.charCount(text.codePointAt(at)))
+        if (text[at] == '\\') escapeAt(text, at, inClass = true) else character(text.codePointAt(at), at + Character.charCount(text.codePointAt(at)))
 
     private fun character(codePoint: Int, end: Int) = Read(maskOf(codePoint), end, codePoint)
 
