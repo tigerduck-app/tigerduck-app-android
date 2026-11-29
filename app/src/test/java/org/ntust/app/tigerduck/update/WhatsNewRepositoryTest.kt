@@ -3,6 +3,7 @@ package org.ntust.app.tigerduck.update
 import com.google.gson.Gson
 import com.google.gson.reflect.TypeToken
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
@@ -58,6 +59,48 @@ class WhatsNewRepositoryTest {
     fun `falls back to english for a non-chinese non-english language tag`() {
         val summary = WhatsNewRepository.parse(json, versionCode = 21, languageTag = "ja-JP")
         assertEquals("What's new in 1.5.0", summary?.title)
+    }
+
+    @Test
+    fun `a row that needs the watch shows only where the build ships the watch app`() {
+        val watchJson = """
+            {
+              "31": {
+                "en": {
+                  "title": "What's new in 4.1.0",
+                  "items": [
+                    { "icon": "widget", "title": "Widgets", "body": "Redesigned." },
+                    { "icon": "watch", "title": "Wear OS", "body": "Countdowns.", "needs": "watch" }
+                  ]
+                }
+              }
+            }
+        """.trimIndent()
+        assertEquals(
+            listOf("Widgets", "Wear OS"),
+            WhatsNewRepository.parse(watchJson, 31, "en-US", hasWatch = true)?.items?.map { it.title },
+        )
+        assertEquals(
+            listOf("Widgets"),
+            WhatsNewRepository.parse(watchJson, 31, "en-US", hasWatch = false)?.items?.map { it.title },
+        )
+        assertEquals(
+            listOf("Widgets"),
+            WhatsNewRepository.parseAll(watchJson, "en-US", hasWatch = false)[31]?.items?.map { it.title },
+        )
+    }
+
+    @Test
+    fun `the shipped 4_1_0 summary names the watch only in rows that need it`() {
+        val shipped = File("src/main/assets/whatsnew.json").readText()
+        for (tag in listOf("en-US", "zh-Hant-TW")) {
+            val rows = WhatsNewRepository.parse(shipped, 31, tag, hasWatch = false)?.items.orEmpty()
+            assertTrue(rows.isNotEmpty())
+            for (row in rows) {
+                val text = "${row.title} ${row.body}"
+                assertFalse(text, text.contains("watch", ignoreCase = true) || text.contains("Wear OS") || text.contains("手錶"))
+            }
+        }
     }
 
     @Test

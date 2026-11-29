@@ -291,5 +291,8 @@ class UpdateChecker @Inject constructor(
 
     companion object {
         private const val TAG = "UpdateChecker"
+
+        /** This build checks for its own updates, so Settings' About lists Check for updates. */
+        const val IN_APP = true
     }
 }

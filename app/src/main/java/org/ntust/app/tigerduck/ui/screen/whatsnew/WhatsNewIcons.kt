@@ -22,6 +22,7 @@ import androidx.compose.material.icons.filled.Share
 import androidx.compose.material.icons.filled.Speed
 import androidx.compose.material.icons.filled.Sync
 import androidx.compose.material.icons.filled.TableChart
+import androidx.compose.material.icons.filled.Watch
 import androidx.compose.material.icons.filled.Widgets
 import androidx.compose.ui.graphics.vector.ImageVector
 
@@ -55,6 +56,7 @@ object WhatsNewIcons {
         "textsize" to Icons.Filled.FormatSize,
         "theme" to Icons.Filled.Palette,
         "widget" to Icons.Filled.Widgets,
+        "watch" to Icons.Filled.Watch,
     )
 
     /** Neutral glyph for a missing or unknown name. */

@@ -11,10 +11,14 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.test.assertCountEquals
+import androidx.compose.ui.test.assertWidthIsEqualTo
+import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.width
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -151,12 +155,17 @@ class Release410ChangesWidgetsDemosTest {
             }
         }
         composeRule.onAllNodesWithContentDescription("watch", substring = true, ignoreCase = true).assertCountEquals(1)
+        // The demo is one node, its drawing hidden from TalkBack: the watch shows in its width.
+        val withWatch = composeRule.onNodeWithContentDescription("Demo: a Today widget", substring = true)
+            .getUnclippedBoundsInRoot().width
+        assertTrue("$withWatch", withWatch > MockScreenWidth)
 
         hasWatch = false
         composeRule.waitForIdle()
 
         composeRule.onAllNodesWithContentDescription("watch", substring = true, ignoreCase = true).assertCountEquals(0)
-        composeRule.onAllNodesWithContentDescription("Demo: a Today widget", substring = true).assertCountEquals(1)
+        composeRule.onNodeWithContentDescription("Demo: a Today widget", substring = true)
+            .assertWidthIsEqualTo(MockScreenWidth)
     }
 
     @Test
