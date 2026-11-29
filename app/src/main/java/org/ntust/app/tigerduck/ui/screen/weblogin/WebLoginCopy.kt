@@ -25,6 +25,10 @@ internal object WebLoginCopy {
 
     /** Taiwan's name, never the device's own: some phones sold in China rename it in their locale data. */
     const val TAIWAN = "Taiwan"
+
+    /** Hong Kong's and Macau's short names: the locale data's are "Hong Kong SAR China" and its like. */
+    const val HONG_KONG = "Hong Kong"
+    const val MACAU = "Macau"
     const val WARNING =
         "Only approve a sign-in you started yourself, on a computer in front of you. Never approve a code someone sent you."
     const val APPROVE = "Approve"

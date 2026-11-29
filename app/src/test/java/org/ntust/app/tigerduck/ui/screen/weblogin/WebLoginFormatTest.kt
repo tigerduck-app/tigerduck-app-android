@@ -58,6 +58,15 @@ class WebLoginFormatTest {
     }
 
     @Test
+    fun `Hong Kong and Macau go by their short names, not the long ones the locale data gives`() {
+        for (locale in listOf(Locale.ENGLISH, Locale.TAIWAN, Locale.CHINA, Locale.JAPAN)) {
+            assertEquals("$locale", WebLoginCopy.HONG_KONG, WebLoginFormat.countryName("HK", locale))
+            assertEquals("$locale", WebLoginCopy.MACAU, WebLoginFormat.countryName("mo", locale))
+        }
+        assertEquals("China", WebLoginFormat.countryName("CN", Locale.ENGLISH))
+    }
+
+    @Test
     fun `a country code Java does not know is shown as sent`() {
         assertEquals("Q1", WebLoginFormat.countryName("Q1", Locale.ENGLISH))
     }

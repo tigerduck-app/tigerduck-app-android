@@ -36,10 +36,10 @@ internal object WebLoginFormat {
 
     /**
      * [code]'s name in [locale], as `JP` is "Japan" in English; the code itself for one Java does not know.
-     * Taiwan is always [WebLoginCopy.TAIWAN], never the device's name for it.
+     * Taiwan, Hong Kong and Macau are always the page's own names ([OWN_NAMES]), never the device's.
      */
     fun countryName(code: String, locale: Locale): String {
-        if (code.equals("TW", ignoreCase = true)) return WebLoginCopy.TAIWAN
+        OWN_NAMES[code.uppercase(Locale.ROOT)]?.let { return it }
         val region = try {
             Locale.Builder().setRegion(code).build()
         } catch (_: IllformedLocaleException) {
@@ -47,6 +47,12 @@ internal object WebLoginFormat {
         }
         return region.getDisplayCountry(locale).takeIf { it.isNotBlank() } ?: code
     }
+
+    /**
+     * The names the page writes itself: Taiwan's, as some phones sold in China rename it in their
+     * locale data, and Hong Kong's and Macau's, whose locale names are the long "SAR China" ones.
+     */
+    private val OWN_NAMES = mapOf("TW" to WebLoginCopy.TAIWAN, "HK" to WebLoginCopy.HONG_KONG, "MO" to WebLoginCopy.MACAU)
 
     /** [seconds] left as `1:05`. */
     fun countdown(seconds: Long): String {
