@@ -161,6 +161,8 @@ internal fun AccentSwatch(
     Box(
         modifier = Modifier
             .size(AccentSwatchSize)
+            // Around the circle, which its own fill would hide a flash behind.
+            .flashOnRequest(name, shape = CircleShape, outset = 6.dp)
             .clip(CircleShape)
             .background(fill)
             .selectable(selected = selected, role = Role.RadioButton, onClick = onClick)

@@ -26,10 +26,17 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.composed
 import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.RectangleShape
+import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.graphics.drawOutline
+import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.SemanticsPropertyKey
 import androidx.compose.ui.semantics.SemanticsPropertyReceiver
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
 import kotlin.math.PI
 import kotlin.math.sin
 
@@ -62,9 +69,15 @@ private var SemanticsPropertyReceiver.flashing by Flashing
 /**
  * Flashes the background behind what follows each time [trigger] turns to a new value that is not
  * null ([FlashHighlight]), then calls [onDone]; with the system's animations off it calls it at
- * once and flashes nothing.
+ * once and flashes nothing. The flash fills [shape], [outset] past the bounds on every side, so a
+ * thing that fills its own shape, as an accent swatch, shows it as a halo around it.
  */
-fun Modifier.flashHighlight(trigger: Any?, onDone: () -> Unit = {}): Modifier = composed {
+fun Modifier.flashHighlight(
+    trigger: Any?,
+    shape: Shape = RectangleShape,
+    outset: Dp = 0.dp,
+    onDone: () -> Unit = {},
+): Modifier = composed {
     val context = LocalContext.current
     val accent = MaterialTheme.colorScheme.primary
     val done by rememberUpdatedState(onDone)
@@ -86,7 +99,12 @@ fun Modifier.flashHighlight(trigger: Any?, onDone: () -> Unit = {}): Modifier = 
     if (!lit) return@composed this
     this
         .semantics { flashing = true }
-        .drawBehind { drawRect(accent.copy(alpha = FlashHighlight.PEAK_ALPHA * FlashHighlight.pulse(progress.value))) }
+        .drawBehind {
+            val grow = outset.toPx()
+            val outline = shape.createOutline(Size(size.width + 2 * grow, size.height + 2 * grow), layoutDirection, this)
+            val color = accent.copy(alpha = FlashHighlight.PEAK_ALPHA * FlashHighlight.pulse(progress.value))
+            translate(-grow, -grow) { drawOutline(outline, color) }
+        }
 }
 
 /**
@@ -148,9 +166,10 @@ private val LocalFlashScope = compositionLocalOf<Any?> { null }
 
 /**
  * The row that shows [label], in [scope] (by default the [FlashScope] it is in): asked by
- * [FlashRequests] to, it comes into view and flashes ([flashHighlight]).
+ * [FlashRequests] to, it comes into view and flashes ([flashHighlight]) in [shape], [outset] past
+ * its bounds.
  */
-fun Modifier.flashOnRequest(label: String, scope: Any? = null): Modifier = composed {
+fun Modifier.flashOnRequest(label: String, scope: Any? = null, shape: Shape = RectangleShape, outset: Dp = 0.dp): Modifier = composed {
     val request = FlashRequests.pendingFor(label, scope ?: LocalFlashScope.current)
     val requester = remember { BringIntoViewRequester() }
     var claimed by remember { mutableStateOf<Any?>(null) }
@@ -163,5 +182,5 @@ fun Modifier.flashOnRequest(label: String, scope: Any? = null): Modifier = compo
         requester.bringIntoView()
         flash = taken
     }
-    bringIntoViewRequester(requester).flashHighlight(flash)
+    bringIntoViewRequester(requester).flashHighlight(flash, shape, outset)
 }

@@ -12,6 +12,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.hasAnyDescendant
+import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isDisplayed
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
@@ -28,6 +29,7 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import org.ntust.app.tigerduck.R
 import org.ntust.app.tigerduck.notification.SystemPermissions
+import org.ntust.app.tigerduck.shared.AccentGradient
 import org.ntust.app.tigerduck.ui.component.Flashing
 import org.ntust.app.tigerduck.ui.component.FlashRequests
 import org.ntust.app.tigerduck.ui.component.PageSettings
@@ -200,6 +202,54 @@ class SettingsSearchFlashTest {
         assertTrue(composeRule.onAllNodesWithText(size).fetchSemanticsNodes().isEmpty())
         assertTrue(flashes(size))
         composeRule.onNodeWithText(size).assertIsDisplayed()
+    }
+
+    /**
+     * Asks for [text] as a result would, then [opens] the page, and whether a node that reads it, as
+     * text or aloud, flashed within 1.5 s.
+     */
+    private fun asked(text: String, opens: () -> Unit = {}): Boolean {
+        FlashRequests.request(text)
+        opens()
+        var seen = false
+        repeat(15) {
+            composeRule.mainClock.advanceTimeBy(100)
+            composeRule.waitForIdle()
+            seen = seen || composeRule.onAllNodes(
+                (hasText(text) or hasAnyDescendant(hasText(text)) or hasContentDescription(text)) and SemanticsMatcher.keyIsDefined(Flashing),
+            ).fetchSemanticsNodes().isNotEmpty()
+        }
+        return seen
+    }
+
+    @Test
+    fun `the accent's swatches flash around their circle, the custom gradient's too`() {
+        composeRule.setContent {
+            AccentColorPage(
+                accent = AccentGradient.color(0x007AFF), followsWallpaper = false, isDark = false,
+                onPick = {}, onPickAccent = {}, onPickWallpaper = {},
+            )
+        }
+        composeRule.mainClock.autoAdvance = false
+        assertTrue(asked(label(R.string.color_name_pink)))
+        assertTrue(asked(label(R.string.settings_accent_gradient_custom)))
+    }
+
+    @Test
+    fun `the reset rows of display size and of the course name's size flash`() {
+        var page by mutableStateOf<SettingsLink?>(null)
+        composeRule.mainClock.autoAdvance = false
+        composeRule.setContent {
+            when (page) {
+                SettingsLink.DISPLAY_SIZE -> DisplaySizeContent(emptyMap(), 1f, { _, _ -> }, {}, {}, {})
+                SettingsLink.COURSE_NAME_SIZE -> CourseNameSizeContent(1f, {}, {}, {})
+                else -> Unit
+            }
+        }
+        val reset = label(R.string.settings_font_size_reset_button)
+        // Display size's is past the bottom of the screen: the page goes down to it.
+        assertTrue(asked(reset) { page = SettingsLink.DISPLAY_SIZE })
+        assertTrue(asked(reset) { page = SettingsLink.COURSE_NAME_SIZE })
     }
 
     @Test

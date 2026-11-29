@@ -43,6 +43,7 @@ import org.ntust.app.tigerduck.data.preferences.CourseNameScale
 import org.ntust.app.tigerduck.ui.component.ContentCard
 import org.ntust.app.tigerduck.ui.component.PageScaffold
 import org.ntust.app.tigerduck.ui.component.SectionHeader
+import org.ntust.app.tigerduck.ui.component.flashOnRequest
 import org.ntust.app.tigerduck.ui.component.rememberFlashListState
 import org.ntust.app.tigerduck.ui.haptics.Haptics
 import org.ntust.app.tigerduck.ui.theme.ContentAlpha
@@ -177,7 +178,7 @@ internal fun CourseNameSizeContent(
                         Spacer(Modifier.height(4.dp))
                         Row(
                             modifier = Modifier
-                                .fillMaxWidth()
+                                .fillMaxWidth().flashOnRequest(stringResource(R.string.settings_font_size_reset_button))
                                 .height(SettingRowHeight)
                                 .clickable(
                                     enabled = scale != CourseNameScale.DEFAULT,

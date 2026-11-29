@@ -9,6 +9,9 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.test.hasAnyDescendant
+import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.onNodeWithContentDescription
@@ -25,6 +28,7 @@ import okhttp3.Protocol
 import okhttp3.Response
 import okhttp3.ResponseBody.Companion.toResponseBody
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -38,6 +42,8 @@ import org.ntust.app.tigerduck.data.preferences.V3TokenStore
 import org.ntust.app.tigerduck.debug.DebugFixtureStore
 import org.ntust.app.tigerduck.network.BulletinApiClient
 import org.ntust.app.tigerduck.notification.SystemPermissions
+import org.ntust.app.tigerduck.ui.component.FlashRequests
+import org.ntust.app.tigerduck.ui.component.Flashing
 import org.ntust.app.tigerduck.ui.component.LocalOpenPageSettings
 import org.ntust.app.tigerduck.ui.component.PageSettings
 import org.ntust.app.tigerduck.ui.navigation.popIfTop
@@ -124,6 +130,28 @@ class BulletinSettingsSignedInTest {
         }
         composeRule.waitForIdle()
         return closed
+    }
+
+    @Test
+    fun `sent to the push settings by a search result, the page flashes where they are`() {
+        val push = context.getString(R.string.bulletin_push_settings_header)
+        val vm = SubscriptionSettingsViewModel(api(), BulletinRepository(), SystemPermissions(context), testSessions(context).school)
+        composeRule.mainClock.autoAdvance = false
+        FlashRequests.request(push)
+        composeRule.setContent { MaterialTheme { SubscriptionSettingsScreen(signedIn = true, onBack = {}, viewModel = vm) } }
+        // The rules' header, or on F-Droid, which has no push, the notice that says so.
+        val shown = listOf(R.string.bulletin_rules_header, R.string.bulletin_fdroid_no_push_title).map(context::getString)
+        var flashed = false
+        repeat(15) {
+            composeRule.mainClock.advanceTimeBy(100)
+            composeRule.waitForIdle()
+            flashed = flashed || shown.any { text ->
+                composeRule.onAllNodes((hasText(text) or hasAnyDescendant(hasText(text))) and SemanticsMatcher.keyIsDefined(Flashing))
+                    .fetchSemanticsNodes().isNotEmpty()
+            }
+        }
+        FlashRequests.clear()
+        assertTrue(flashed)
     }
 
     @Test

@@ -66,6 +66,7 @@ import org.ntust.app.tigerduck.notification.AppPermission
 import org.ntust.app.tigerduck.notification.SystemPermissions
 import org.ntust.app.tigerduck.ui.component.ContentCard
 import org.ntust.app.tigerduck.ui.component.PageScaffold
+import org.ntust.app.tigerduck.ui.component.flashOnRequest
 import org.ntust.app.tigerduck.ui.screen.settings.rememberAllowNotificationsAction
 
 private data class EditingTarget(
@@ -150,16 +151,14 @@ fun SubscriptionSettingsScreen(
                     item { FdroidNoticeCard() }
                 }
 
-                if (!isFdroidFlavor) {
-                    item {
-                        NotificationPermissionCard(viewModel.systemPermissions)
-                    }
-                }
+                if (!isFdroidFlavor) item { NotificationPermissionCard(viewModel.systemPermissions) }
 
                 if (!isFdroidFlavor) {
                     item {
                         Text(
                             text = stringResource(R.string.bulletin_rules_header),
+                            // Where the push settings a search result names are: these rules.
+                            modifier = Modifier.fillMaxWidth().flashOnRequest(stringResource(R.string.bulletin_push_settings_header)),
                             style = MaterialTheme.typography.titleSmall,
                             color = MaterialTheme.colorScheme.outline,
                         )
@@ -261,7 +260,7 @@ fun SubscriptionSettingsScreen(
 @Composable
 private fun FdroidNoticeCard() {
     ContentCard(applyOuterPadding = false) {
-        Column(modifier = Modifier.padding(16.dp)) {
+        Column(modifier = Modifier.flashOnRequest(stringResource(R.string.bulletin_push_settings_header)).padding(16.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Icon(
                     Icons.Filled.WarningAmber,

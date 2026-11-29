@@ -179,7 +179,7 @@ internal fun DisplaySizeContent(
                 ContentCard {
                     Row(
                         modifier = Modifier
-                            .fillMaxWidth()
+                            .fillMaxWidth().flashOnRequest(stringResource(R.string.settings_font_size_reset_button))
                             .heightIn(min = SettingRowHeight)
                             .clickable(enabled = !allDefault) {
                                 DisplayScale.entries.forEach {

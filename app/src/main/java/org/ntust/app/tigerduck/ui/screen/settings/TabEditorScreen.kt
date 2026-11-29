@@ -19,6 +19,7 @@ import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.DragHandle
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.RemoveCircle
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -47,6 +48,7 @@ import org.ntust.app.tigerduck.R
 import org.ntust.app.tigerduck.data.model.AppFeature
 import org.ntust.app.tigerduck.ui.AppState
 import org.ntust.app.tigerduck.ui.component.PageScaffold
+import org.ntust.app.tigerduck.ui.component.flashOnRequest
 import org.ntust.app.tigerduck.ui.component.rememberFlashListState
 import org.ntust.app.tigerduck.ui.navigation.icon
 import org.ntust.app.tigerduck.ui.component.ContentCard
@@ -84,7 +86,7 @@ fun TabEditorScreen(
         title = stringResource(R.string.tab_editor_title),
         onBack = onBack,
         actions = {
-            TextButton(onClick = { save(AppFeature.defaultTabs) }) {
+            TextButton(onClick = { save(AppFeature.defaultTabs) }, modifier = Modifier.flashOnRequest(stringResource(R.string.tab_editor_reset_default), shape = ButtonDefaults.textShape)) {
                 Text(stringResource(R.string.tab_editor_reset_default))
             }
         },

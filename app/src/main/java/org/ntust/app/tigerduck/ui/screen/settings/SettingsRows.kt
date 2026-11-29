@@ -104,7 +104,7 @@ internal fun AccountRow(
             .fillMaxWidth()
             // The app's flash when a surface elsewhere (a signed-out empty state) sends the user
             // here to sign in, or Settings' search does.
-            .flashHighlight(highlight.takeIf { it }, onHighlightConsumed)
+            .flashHighlight(highlight.takeIf { it }, onDone = onHighlightConsumed)
             .flashOnRequest(title)
             .padding(horizontal = 16.dp, vertical = 12.dp),
         verticalAlignment = Alignment.CenterVertically,
