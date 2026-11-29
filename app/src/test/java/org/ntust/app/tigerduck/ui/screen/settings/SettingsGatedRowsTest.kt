@@ -123,7 +123,8 @@ class SettingsGatedRowsTest {
         var query by mutableStateOf(showClassroom)
         composeRule.setContent { SettingsSearchResults(query, SettingsState(), { opened += it }, { links += it }) { revealed += it } }
 
-        composeRule.onNodeWithText("${context.getString(R.string.feature_class_table)} › $showClassroom").performClick()
+        composeRule.onNodeWithText("${context.getString(R.string.settings_section_pages)} › ${context.getString(R.string.feature_class_table)} › $showClassroom")
+            .performClick()
         composeRule.runOnIdle { query = appIcon }
         composeRule.onNodeWithText("${context.getString(R.string.settings_section_other_settings)} › $appIcon").performClick()
         composeRule.runOnIdle { query = vibration }

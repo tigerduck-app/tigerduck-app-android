@@ -82,7 +82,7 @@ internal class SearchPull(private val reveal: SearchRevealState, private val lis
 }
 
 /**
- * The rows [query] finds, each read `Page › Setting`: one on a page opens it with [onOpenPage], one
+ * The rows [query] finds, each read as its path, `Pages › Page › Setting`: one on a page opens it with [onOpenPage], one
  * on a sub-page opens that with [onOpen], and one on the root goes back to the list at it with
  * [onReveal]. None found shows nothing.
  */

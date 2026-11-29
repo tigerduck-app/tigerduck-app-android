@@ -72,7 +72,10 @@ class SettingsSearchTest {
     @Test
     fun `a result reads its page or section, then its title`() {
         val result = search(label(SettingsRow.SHOW_CLASSROOM.title)).first { it.row == SettingsRow.SHOW_CLASSROOM }
-        assertEquals("${label(PageSettings.CLASS_TABLE.title)} › ${label(SettingsRow.SHOW_CLASSROOM.title)}", result.text)
+        assertEquals(
+            "${label(R.string.settings_section_pages)} › ${label(PageSettings.CLASS_TABLE.title)} › ${label(SettingsRow.SHOW_CLASSROOM.title)}",
+            result.text,
+        )
         assertEquals(
             listOf(label(SettingsSection.OTHER.title), label(SettingsRow.APP_ICON.title)),
             SettingsSearch.path(SettingsRow.APP_ICON, label),
@@ -112,6 +115,35 @@ class SettingsSearchTest {
         )
         // Found by the sub-page's name too.
         assertTrue(found(SettingsRow.ACCENT_GRADIENT_ON_LIVE_ACTIVITIES, label(R.string.settings_accent_gradient_usage)))
+    }
+
+    @Test
+    fun `every result starts with the root's part it is under`() {
+        val parts = SettingsSection.entries.map { label(it.title) } + label(R.string.settings_section_pages)
+        SettingsRow.entries.forEach { row ->
+            assertTrue("$row", SettingsSearch.path(row, label).first() in parts)
+        }
+        // The app's pages are under Pages, the browser's and Moodle's under Other settings.
+        assertEquals(
+            listOf(label(R.string.settings_section_pages), label(PageSettings.CLASS_TABLE.title), label(SettingsRow.COURSE_NAME_SIZE.title)),
+            SettingsSearch.path(SettingsRow.COURSE_NAME_SIZE, label),
+        )
+        assertEquals(
+            listOf(label(SettingsSection.OTHER.title), label(PageSettings.MOODLE.title), label(SettingsRow.PIN_MYSELF.title)),
+            SettingsSearch.path(SettingsRow.PIN_MYSELF, label),
+        )
+    }
+
+    @Test
+    fun `a part's name finds its rows`() {
+        val pages = search(label(R.string.settings_section_pages)).map { it.row }
+        PageSettings.entries.filter { it.linkedFrom == RootPart.PAGES }.forEach { page ->
+            assertTrue("$page", pages.containsAll(page.rows.filter { it.isShown(everyRowShown) }))
+        }
+        assertTrue(pages.none { it.place == SettingsPlace.Page(PageSettings.MOODLE) })
+        val other = search(label(SettingsSection.OTHER.title)).map { it.row }
+        assertTrue(other.containsAll(PageSettings.MOODLE.rows))
+        assertTrue(other.containsAll(listOf(SettingsRow.APP_ICON, SettingsRow.API_ENDPOINT)))
     }
 
     @Test
