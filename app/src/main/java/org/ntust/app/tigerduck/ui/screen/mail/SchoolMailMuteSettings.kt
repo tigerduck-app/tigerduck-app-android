@@ -57,6 +57,7 @@ import org.ntust.app.tigerduck.mail.notify.MailMuteRule
 import org.ntust.app.tigerduck.mail.notify.MailMuteSettings
 import org.ntust.app.tigerduck.mail.notify.MailQuietHours
 import org.ntust.app.tigerduck.ui.component.ContentCard
+import org.ntust.app.tigerduck.ui.component.FlashScope
 import org.ntust.app.tigerduck.ui.component.SectionHeader
 import org.ntust.app.tigerduck.ui.screen.settings.SettingsLinkRow
 import org.ntust.app.tigerduck.ui.screen.settings.SettingsLinkRowWithValue
@@ -91,7 +92,7 @@ internal fun SchoolMailSettingsViewModel.muteActions() = MailMuteActions(
 /** The three mute sections, under one another; [enabled] greys them all out. */
 internal fun LazyListScope.mailMuteItems(settings: MailMuteSettings, enabled: Boolean, actions: MailMuteActions) {
     item { SectionHeader(stringResource(R.string.school_mail_quiet_hours), Modifier.padding(top = 12.dp)) }
-    item { QuietHoursCard(settings.quietHours, enabled, actions) }
+    item { FlashScope(R.string.school_mail_quiet_hours) { QuietHoursCard(settings.quietHours, enabled, actions) } }
     item { SectionHeader(stringResource(R.string.school_mail_filters), Modifier.padding(top = 12.dp)) }
     item {
         ContentCard {

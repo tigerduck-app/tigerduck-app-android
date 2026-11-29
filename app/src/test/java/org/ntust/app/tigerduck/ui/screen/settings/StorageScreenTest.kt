@@ -126,7 +126,7 @@ class StorageScreenTest {
         openPage()
 
         SettingsDestination.Link(SettingsLink.STORAGE).items(SettingsState()).forEach { item ->
-            assertTrue(string(item), shows(string(item)))
+            assertTrue(string(item.title), shows(string(item.title)))
         }
     }
 

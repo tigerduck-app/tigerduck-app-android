@@ -1,14 +1,14 @@
 package org.ntust.app.tigerduck.ui.screen.settings
 
-import androidx.annotation.StringRes
 import java.text.Normalizer
 
 /**
  * A row search found, or with [item] one of the items on the page the row opens
  * ([SettingsRow.itemsOn]), named by its path: the root's part it is under, where in it, and its
- * title, as `Pages › Page › Setting`, `Section › Sub-page › Setting` or `Section › Setting › Item`.
+ * title, as `Pages › Page › Setting`, `Section › Sub-page › Setting` or `Section › Setting › Item`,
+ * an item in a section of its page read `… › Setting › Section › Item`.
  */
-internal data class SettingsSearchResult(val row: SettingsRow, val path: List<String>, @StringRes val item: Int? = null) {
+internal data class SettingsSearchResult(val row: SettingsRow, val path: List<String>, val item: SettingsItem? = null) {
     val text: String get() = path.joinToString(" › ")
 
     /**
@@ -32,9 +32,9 @@ internal object SettingsSearch {
     /**
      * The shown rows whose path ([path]) holds every word of [query], in its title or any name before
      * it, ignoring case and character width: a part's name finds every row under it. Each row is
-     * followed by the items on the page it opens that the query is about: one whose own title holds
-     * every word, or whose path does with a word in its title the row's path lacks, which narrows
-     * from the row to it. A row's or a part's name alone so lists no item. A row whose gate is
+     * followed by the items on the page it opens that the query is about: one whose own names (its
+     * section's and title) hold every word, or whose path does with a word in them the row's path
+     * lacks, which narrows from the row to it. A row's or a part's name alone so lists no item. A row whose gate is
      * closed opens no page, so lists none. A blank query finds none.
      */
     fun results(query: String, state: SettingsState, label: (Int) -> String): List<SettingsSearchResult> {
@@ -58,12 +58,13 @@ internal object SettingsSearch {
         if (row.closedReason(state) != null) return emptyList()
         val items = row.itemsOn?.items(state).orEmpty()
         return items.mapNotNull { item ->
-            val title = label(item)
-            val itemPath = said(path + title)
+            // The item's own names: its section's, where it has one, and its title.
+            val own = listOfNotNull(item.section, item.title).map(label)
+            val itemPath = said(path + own)
             // An item read as its row is the row.
             if (itemPath.size == path.size) return@mapNotNull null
-            val narrows = words.any { word -> !holds(path, listOf(word)) && holds(listOf(title), listOf(word)) }
-            val found = holds(listOf(title), words) || (holds(itemPath, words) && narrows)
+            val narrows = words.any { word -> !holds(path, listOf(word)) && holds(own, listOf(word)) }
+            val found = holds(own, words) || (holds(itemPath, words) && narrows)
             if (found) SettingsSearchResult(row, itemPath, item) else null
         }
     }

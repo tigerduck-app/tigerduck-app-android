@@ -42,15 +42,15 @@ class SettingsPageItemsTest {
         composeRule.waitForIdle()
         val items = SettingsDestination.Link(link).items(everything)
         assertTrue("$link lists nothing", items.isNotEmpty())
-        items.forEach { item ->
-            val shown = composeRule.onAllNodes(hasText(label(item)) or hasContentDescription(label(item)), useUnmergedTree = true)
-            assertTrue("$link does not show ${label(item)}", shown.fetchSemanticsNodes().isNotEmpty())
+        items.flatMap { listOfNotNull(it.section, it.title) }.distinct().forEach { id ->
+            val shown = composeRule.onAllNodes(hasText(label(id)) or hasContentDescription(label(id)), useUnmergedTree = true)
+            assertTrue("$link does not show ${label(id)}", shown.fetchSemanticsNodes().isNotEmpty())
         }
     }
 
     @Test
     fun `the notification permission settings show their permissions, the notifications' among them`() {
-        assertTrue(R.string.permission_notifications_name in SettingsDestination.Link(SettingsLink.NOTIFICATION_PERMISSIONS).items(everything))
+        assertTrue(SettingsItem(R.string.permission_notifications_name) in SettingsDestination.Link(SettingsLink.NOTIFICATION_PERMISSIONS).items(everything))
         val viewModel = NotificationPermissionSettingsViewModel(SystemPermissions(composeRule.activity.applicationContext))
         assertShowsItems(SettingsLink.NOTIFICATION_PERMISSIONS) { NotificationPermissionSettingsScreen(onBack = {}, viewModel = viewModel) }
     }

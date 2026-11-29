@@ -149,7 +149,7 @@ class SettingsSearchTest {
     @Test
     fun `an item on a page a row opens is found under the row, and opens that page`() {
         val permission = label(R.string.permission_notifications_name)
-        val result = search(permission).single { it.item == R.string.permission_notifications_name }
+        val result = search(permission).single { it.item?.title == R.string.permission_notifications_name }
         assertEquals(SettingsRow.NOTIFICATION_PERMISSIONS, result.row)
         assertEquals(
             listOf(label(SettingsSection.NOTIFICATIONS.title), label(SettingsRow.NOTIFICATION_PERMISSIONS.title), permission),
@@ -166,8 +166,10 @@ class SettingsSearchTest {
         SettingsRow.entries.forEach { row ->
             val items = row.itemsOn?.items(open).orEmpty()
             items.forEach { item ->
-                assertTrue("$row ${label(item)}", search(label(item), open).any { it.row == row && it.item == item })
-                assertFalse("$row lists its own title", label(item) == label(row.title))
+                // An item in a section is found by its section's name and its own.
+                val query = listOfNotNull(item.section, item.title).distinct().joinToString(" ") { label(it) }
+                assertTrue("$row $query", search(query, open).any { it.row == row && it.item == item })
+                assertFalse("$row lists its own title", label(item.title) == label(row.title))
             }
             assertEquals("$row lists an item twice", items.distinct(), items)
         }
@@ -175,7 +177,7 @@ class SettingsSearchTest {
         val lockScreen = R.string.live_activity_settings_show_on_lock_screen
         assertEquals(
             listOf(SettingsRow.NOTIFICATION_LIVE_ACTIVITY, SettingsRow.LIVE_ACTIVITY),
-            search(label(lockScreen)).filter { it.item == lockScreen }.map { it.row },
+            search(label(lockScreen)).filter { it.item?.title == lockScreen }.map { it.row },
         )
     }
 
@@ -186,11 +188,29 @@ class SettingsSearchTest {
         assertEquals(listOf(SettingsRow.TIGERSYNC), byRow.filter { it.item == null }.map { it.row })
         // A word of the item's and one of its row's narrow to the item.
         val narrowed = search("${label(SettingsSection.NOTIFICATIONS.title)} ${label(R.string.permission_exact_alarm_name)}")
-        assertEquals(listOf(R.string.permission_exact_alarm_name), narrowed.map { it.item })
-        // "Text size" is the row's and one item's whole title; Display size and Course name size,
-        // which share only a word the row has, are not what it asks for.
+        assertEquals(listOf(R.string.permission_exact_alarm_name), narrowed.map { it.item?.title })
+        // "Text size" is the row's and two items' whole title, one in each section of the page;
+        // Display size and Course name size, which share only a word the row has, are not what it
+        // asks for.
         val textSize = search(label(R.string.settings_display_size_text)).filter { it.row == SettingsRow.DISPLAY_SIZE }
-        assertEquals(listOf(null, R.string.settings_display_size_text), textSize.map { it.item })
+        assertEquals(
+            listOf(
+                null, SettingsItem(R.string.settings_display_size_text, R.string.settings_display_size_app_section),
+                SettingsItem(R.string.settings_display_size_text, R.string.settings_display_size_widget_section),
+            ),
+            textSize.map { it.item },
+        )
+        // A section's name and the title narrow to the one.
+        val widgets = search("${label(R.string.settings_display_size_widget_section)} ${label(R.string.settings_display_size_text)}")
+        assertEquals(
+            listOf(
+                listOf(
+                    label(SettingsSection.APPEARANCE.title), label(R.string.settings_display_size_title),
+                    label(R.string.settings_display_size_widget_section), label(R.string.settings_display_size_text),
+                ),
+            ),
+            widgets.filter { it.item?.title == R.string.settings_display_size_text }.map { it.path },
+        )
     }
 
     @Test
@@ -206,16 +226,16 @@ class SettingsSearchTest {
         )
         assertEquals(SettingsDestination.Page(PageSettings.MOODLE), moodle.opens)
         // The Storage page's own list of it too, under Other settings › Storage.
-        assertTrue(results.any { it.row == SettingsRow.STORAGE && it.item == R.string.settings_downloaded_files_moodle })
+        assertTrue(results.any { it.row == SettingsRow.STORAGE && it.item?.title == R.string.settings_downloaded_files_moodle })
 
-        val tigerSync = search(label(SettingsRow.TIGERSYNC.title)).map { it.row to it.item }
+        val tigerSync = search(label(SettingsRow.TIGERSYNC.title)).map { it.row to it.item?.title }
         assertEquals(SettingsRow.TIGERSYNC to null, tigerSync.first())
     }
 
     @Test
     fun `an item shows with its row, and not while its row's gate is closed`() {
         val quietHours = label(R.string.school_mail_quiet_hours)
-        fun mailItems(state: SettingsState) = search(quietHours, state).filter { it.item == R.string.school_mail_quiet_hours }.map { it.row }
+        fun mailItems(state: SettingsState) = search(quietHours, state).filter { it.item?.title == R.string.school_mail_quiet_hours }.map { it.row }
         assertTrue(mailItems(everyRowShown).isEmpty())
         assertEquals(
             listOf(SettingsRow.NOTIFICATION_MAIL, SettingsRow.MAIL_NOTIFICATIONS),
@@ -223,8 +243,8 @@ class SettingsSearchTest {
         )
         // Synced content is on TigerSync's page only while course sync is on.
         val synced = R.string.sync_content_nav_label
-        assertTrue(search(label(synced)).none { it.item == synced })
-        assertTrue(search(label(synced), everyRowShown.copy(tigerSyncOn = true)).any { it.item == synced })
+        assertTrue(search(label(synced)).none { it.item?.title == synced })
+        assertTrue(search(label(synced), everyRowShown.copy(tigerSyncOn = true)).any { it.item?.title == synced })
     }
 
     @Test

@@ -70,7 +70,8 @@ internal fun LeadTimeRow(
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .flashOnRequest(label)
+            // Every lead time is Timing's, where a search result for one finds it.
+            .flashOnRequest(label, R.string.live_activity_settings_section_timing)
             .padding(horizontal = 16.dp, vertical = 12.dp),
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {

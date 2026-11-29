@@ -21,6 +21,14 @@ import org.ntust.app.tigerduck.ui.haptics.HapticScenario
 import org.ntust.app.tigerduck.ui.screen.classtable.sharing.title
 import org.ntust.app.tigerduck.ui.screen.mail.labelRes
 
+/**
+ * An item on a page Settings opens: its [title], and the [section] of the page it is in where the
+ * page shows that title in more than one, as display size's in-app and widget sliders. Search reads
+ * the section in the item's path, and the item flashes only in that part of the page
+ * ([org.ntust.app.tigerduck.ui.component.FlashScope]).
+ */
+internal data class SettingsItem(@StringRes val title: Int, @StringRes val section: Int? = null)
+
 /** A page a search result opens: one Settings links to, or a page's own settings. */
 internal sealed interface SettingsDestination {
     data class Link(val link: SettingsLink) : SettingsDestination
@@ -69,32 +77,47 @@ internal val SettingsRow.itemsOn: SettingsDestination?
         SettingsRow.MOODLE_OPEN_IN, SettingsRow.PIN_MYSELF -> null
     }
 
-/** The titles of what the page holds beyond the catalog's rows, in its order: its items and section headers. */
-@StringRes
-internal fun SettingsDestination.items(state: SettingsState): List<Int> = when (this) {
+/** What the page holds beyond the catalog's rows, in its order: its items and section headers. */
+internal fun SettingsDestination.items(state: SettingsState): List<SettingsItem> = when (this) {
     is SettingsDestination.Link -> link.items(state)
-    is SettingsDestination.Page -> page.storageKinds.map { it.label }
+    is SettingsDestination.Page -> page.storageKinds.map { SettingsItem(it.label) }
 }
 
+private fun SettingsLink.items(state: SettingsState): List<SettingsItem> = when (this) {
+    SettingsLink.DISPLAY_SIZE -> displaySizeItems
+    SettingsLink.LIVE_ACTIVITY -> liveUpdateItems
+    SettingsLink.MAIL_NOTIFICATIONS -> mailNotificationItems
+    else -> titles(state).map(::SettingsItem)
+}
+
+/** The display size's: each section's two sliders, read as in their section. */
+private val displaySizeItems: List<SettingsItem>
+    get() {
+        val app = R.string.settings_display_size_app_section
+        val widgets = R.string.settings_display_size_widget_section
+        return listOf(
+            SettingsItem(R.string.settings_font_size_preview_section), SettingsItem(app),
+            SettingsItem(R.string.settings_display_size_ui, app), SettingsItem(R.string.settings_display_size_text, app),
+            SettingsItem(widgets),
+            SettingsItem(R.string.settings_display_size_ui, widgets), SettingsItem(R.string.settings_display_size_text, widgets),
+            SettingsItem(R.string.feature_class_table), SettingsItem(R.string.settings_font_size_title),
+            SettingsItem(R.string.settings_font_size_reset_button),
+        )
+    }
+
+/** The titles of a page whose items each show a title of their own. */
 @StringRes
-private fun SettingsLink.items(state: SettingsState): List<Int> = when (this) {
+private fun SettingsLink.titles(state: SettingsState): List<Int> = when (this) {
     SettingsLink.ACCENT_COLOR -> accentColorItems
-    SettingsLink.DISPLAY_SIZE -> listOf(
-        R.string.settings_font_size_preview_section, R.string.settings_display_size_app_section,
-        R.string.settings_display_size_ui, R.string.settings_display_size_text, R.string.settings_display_size_widget_section,
-        R.string.feature_class_table, R.string.settings_font_size_title, R.string.settings_font_size_reset_button,
-    )
+    SettingsLink.DISPLAY_SIZE, SettingsLink.LIVE_ACTIVITY, SettingsLink.MAIL_NOTIFICATIONS -> emptyList()
     SettingsLink.TAB_EDITOR -> listOf(
         R.string.tab_editor_reset_default, R.string.tab_editor_section_current_tabs, R.string.tab_editor_section_available_tabs,
     )
     SettingsLink.NOTIFICATION_PERMISSIONS ->
         listOf(R.string.live_activity_settings_section_system_permissions) + AppPermission.entries.map(SystemPermissions::displayNameResId)
-    SettingsLink.LIVE_ACTIVITY -> liveUpdateItems
     SettingsLink.ASSIGNMENT_REMINDERS ->
         listOf(R.string.live_activity_settings_assignment_notification_header) + AssignmentReminderOffset.entries.map { it.labelRes }
     SettingsLink.CLASS_REMINDERS -> listOf(R.string.settings_class_reminder_lead_time)
-    SettingsLink.MAIL_NOTIFICATIONS -> listOf(R.string.school_mail_quiet_hours, R.string.school_mail_filters) +
-        MailMutePreset.entries.map { it.labelRes } + listOf(R.string.school_mail_filter_custom, R.string.school_mail_filter_add)
     SettingsLink.CLOUD_SYNC -> tigerSyncItems(state)
     SettingsLink.LANGUAGE -> listOf(R.string.settings_language_follow_system)
     SettingsLink.APP_ICON -> AppIcon.entries.map { it.title }
@@ -124,22 +147,41 @@ private val accentColorItems: List<Int>
     get() = listOfNotNull(R.string.color_name_wallpaper.takeIf { Build.VERSION.SDK_INT >= Build.VERSION_CODES.S }) +
         listOf(R.string.color_picker_presets_note) + accentColorNames + R.string.settings_accent_gradient_custom
 
-private val liveUpdateItems = listOf(
-    R.string.live_activity_settings_enable,
-    R.string.live_activity_settings_section_display_scenarios,
-    R.string.live_activity_status_in_class,
-    R.string.live_activity_status_class_preparing,
-    R.string.home_section_upcoming_assignments,
-    R.string.live_activity_settings_section_sound,
-    R.string.live_activity_settings_sound_in_class,
-    R.string.live_activity_settings_sound_class_preparing,
-    R.string.live_activity_settings_sound_assignment,
-    R.string.live_activity_settings_section_lock_screen,
-    R.string.live_activity_settings_show_on_lock_screen,
-    R.string.live_activity_settings_section_timing,
-    R.string.live_activity_settings_assignment_warning,
-    R.string.live_activity_settings_reset_defaults,
-)
+/**
+ * Live Updates': the timing's lead times read as in their section, since Class starting soon is
+ * also a switch of the display scenarios.
+ */
+private val liveUpdateItems: List<SettingsItem>
+    get() {
+        val timing = R.string.live_activity_settings_section_timing
+        return listOf(
+            R.string.live_activity_settings_enable,
+            R.string.live_activity_settings_section_display_scenarios,
+            R.string.live_activity_status_in_class,
+            R.string.live_activity_status_class_preparing,
+            R.string.home_section_upcoming_assignments,
+            R.string.live_activity_settings_section_sound,
+            R.string.live_activity_settings_sound_in_class,
+            R.string.live_activity_settings_sound_class_preparing,
+            R.string.live_activity_settings_sound_assignment,
+            R.string.live_activity_settings_section_lock_screen,
+            R.string.live_activity_settings_show_on_lock_screen,
+            timing,
+        ).map(::SettingsItem) + listOf(
+            SettingsItem(R.string.live_activity_settings_assignment_warning, timing),
+            SettingsItem(R.string.live_activity_status_class_preparing, timing),
+            SettingsItem(R.string.live_activity_settings_reset_defaults),
+        )
+    }
+
+/**
+ * The mail's notification settings': Quiet hours is the switch in its card, which its header
+ * shares a name with, then the muted mail's presets and the custom rules.
+ */
+private val mailNotificationItems: List<SettingsItem>
+    get() = listOf(SettingsItem(R.string.school_mail_quiet_hours, R.string.school_mail_quiet_hours)) +
+        (listOf(R.string.school_mail_filters) + MailMutePreset.entries.map { it.labelRes } +
+            listOf(R.string.school_mail_filter_custom, R.string.school_mail_filter_add)).map(::SettingsItem)
 
 /** TigerSync's: what it syncs, what is synced only while course sync is on, its status and its links. */
 private fun tigerSyncItems(state: SettingsState): List<Int> = listOfNotNull(

@@ -142,6 +142,40 @@ class SettingsSearchFlashTest {
         assertFalse(flashing(label(R.string.permission_exact_alarm_name)))
     }
 
+    /** The tops of the rows reading [text] that flash now. */
+    private fun flashingTops(text: String) = composeRule.onAllNodes(
+        (hasText(text) or hasAnyDescendant(hasText(text))) and SemanticsMatcher.keyIsDefined(Flashing),
+    ).fetchSemanticsNodes().map { it.boundsInRoot.top }
+
+    @Test
+    fun `the widgets' text size found flashes the widgets' slider, not the app's of the same name`() {
+        var opened by mutableStateOf<SettingsLink?>(null)
+        val textSize = label(R.string.settings_display_size_text)
+        composeRule.setContent {
+            if (opened == SettingsLink.DISPLAY_SIZE) {
+                DisplaySizeContent(emptyMap(), 1f, { _, _ -> }, {}, {}, {})
+            } else {
+                SettingsSearchResults(textSize, SettingsState(), onOpenPage = {}, onOpen = { opened = it }, onReveal = {})
+            }
+        }
+        composeRule.mainClock.autoAdvance = false
+        tap(
+            path(
+                R.string.settings_section_appearance, R.string.settings_display_size_title, R.string.settings_display_size_widget_section,
+                R.string.settings_display_size_text,
+            ),
+        )
+        val tops = mutableSetOf<Float>()
+        repeat(30) {
+            composeRule.mainClock.advanceTimeBy(100)
+            composeRule.waitForIdle()
+            tops += flashingTops(textSize)
+        }
+        val widgets = composeRule.onNodeWithText(label(R.string.settings_display_size_widget_section)).fetchSemanticsNode().boundsInRoot.top
+        assertTrue("nothing flashed", tops.isNotEmpty())
+        assertTrue("the app's slider flashed: $tops, the widgets' section at $widgets", tops.all { it > widgets })
+    }
+
     @Test
     fun `the sign-in row asked for flashes with the same flash`() {
         var highlight by mutableStateOf(false)

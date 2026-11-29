@@ -14,7 +14,10 @@ import androidx.compose.animation.core.tween
 import androidx.compose.foundation.relocation.BringIntoViewRequester
 import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -87,10 +90,11 @@ fun Modifier.flashHighlight(trigger: Any?, onDone: () -> Unit = {}): Modifier = 
 }
 
 /**
- * A label a screen was sent to, such as by Settings' search: the first row with
- * [flashOnRequest] that shows it within [WINDOW_MILLIS] of the [request] comes into view and
- * flashes. One that comes later finds it gone, so a label sent to and never shown does not flash
- * on some other screen afterwards.
+ * What a screen was sent to, such as by Settings' search: a row's label, and the part of the page
+ * it is in where the page shows the same label twice ([FlashScope]). The first row with
+ * [flashOnRequest] that shows it in that part within [WINDOW_MILLIS] of the [request] comes into
+ * view and flashes. One that comes later finds it gone, so a row sent to and never shown does not
+ * flash on some other screen afterwards.
  */
 object FlashRequests {
     const val WINDOW_MILLIS = 3_000L
@@ -98,18 +102,24 @@ object FlashRequests {
     /** The clock the window is read on; a test's own in tests. */
     internal var clock: () -> Long = SystemClock::uptimeMillis
 
-    internal class Request(val label: String, val at: Long)
+    internal class Request(val label: String, val scope: Any?, val at: Long)
 
     private var pending by mutableStateOf<Request?>(null)
 
-    /** Asks the next row that shows [label] to flash. */
-    fun request(label: String) {
-        pending = Request(label, clock())
+    /** Asks the next row that shows [label], in the part [scope] names (none: outside every part), to flash. */
+    fun request(label: String, scope: Any? = null) {
+        pending = Request(label, scope, clock())
     }
 
-    /** The request for [label], while it waits and is new enough. */
-    internal fun pendingFor(label: String): Request? =
-        pending?.takeIf { it.label == label && clock() - it.at <= WINDOW_MILLIS }
+    /** The request for [label] in [scope], while it waits and is new enough. */
+    internal fun pendingFor(label: String, scope: Any?): Request? =
+        waiting()?.takeIf { it.label == label && it.scope == scope }
+
+    /** What waits for a row, while it is new enough. */
+    internal fun waiting(): Request? = pending?.takeIf { clock() - it.at <= WINDOW_MILLIS }
+
+    /** Whether [request] still waits for its row. */
+    internal fun waits(request: Request): Boolean = pending === request
 
     /** Drops what waits, so a test's request does not reach the next test's rows. */
     internal fun clear() {
@@ -125,11 +135,23 @@ object FlashRequests {
 }
 
 /**
- * The row that shows [label]: asked by [FlashRequests] to, it comes into view and flashes
- * ([flashHighlight]).
+ * The part of a page [content] is: a row in it answers only a [FlashRequests.request] for that
+ * part, so a page that shows a label twice, as display size's in-app and widget sliders, flashes
+ * the one the request names.
  */
-fun Modifier.flashOnRequest(label: String): Modifier = composed {
-    val request = FlashRequests.pendingFor(label)
+@Composable
+fun FlashScope(scope: Any, content: @Composable () -> Unit) {
+    CompositionLocalProvider(LocalFlashScope provides scope, content = content)
+}
+
+private val LocalFlashScope = compositionLocalOf<Any?> { null }
+
+/**
+ * The row that shows [label], in [scope] (by default the [FlashScope] it is in): asked by
+ * [FlashRequests] to, it comes into view and flashes ([flashHighlight]).
+ */
+fun Modifier.flashOnRequest(label: String, scope: Any? = null): Modifier = composed {
+    val request = FlashRequests.pendingFor(label, scope ?: LocalFlashScope.current)
     val requester = remember { BringIntoViewRequester() }
     var claimed by remember { mutableStateOf<Any?>(null) }
     var flash by remember { mutableStateOf<Any?>(null) }

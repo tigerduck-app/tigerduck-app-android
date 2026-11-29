@@ -110,7 +110,7 @@ internal fun SettingsSearchResults(
                         .heightIn(min = SettingRowHeight)
                         .clickable(role = Role.Button) {
                             // What it found flashes on the page it opens; the root asks once it has scrolled.
-                            if (result.opens != null) FlashRequests.request(result.path.last())
+                            if (result.opens != null) FlashRequests.request(result.path.last(), result.item?.section)
                             when (val opens = result.opens) {
                                 is SettingsDestination.Page -> onOpenPage(opens.page)
                                 is SettingsDestination.Link -> onOpen(opens.link)
