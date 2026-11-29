@@ -30,16 +30,27 @@ object BrowserFind {
         budgetMs: Long = BUDGET_MS,
         nanoTime: () -> Long = System::nanoTime,
     ): List<List<Int>> {
-        val pattern = BrowserFindPattern.of(query, mode) ?: return emptyList()
+        val find = BrowserFindPattern.of(query, mode) ?: return emptyList()
         val deadline = nanoTime() + budgetMs * 1_000_000
         val found = mutableListOf<List<Int>>()
         try {
             for ((index, text) in texts.withIndex()) {
                 if (found.size >= LIMIT) break
                 if (nanoTime() > deadline) return emptyList()
-                val matcher = pattern.matcher(DeadlineChars(text, deadline, nanoTime))
-                while (found.size < LIMIT && matcher.find()) {
-                    if (matcher.end() > matcher.start()) found += listOf(index, matcher.start(), matcher.end())
+                val chars = DeadlineChars(text, deadline, nanoTime)
+                val matcher = find.pattern.matcher(chars)
+                var from = 0
+                while (found.size < LIMIT && from <= chars.length && matcher.find(from)) {
+                    val start = matcher.start(find.group)
+                    val end = matcher.end(find.group)
+                    // A boundary the expression starts with fails here: the next match starts after.
+                    if (!find.startsAt(chars, start)) {
+                        from = matcher.start() + 1
+                        continue
+                    }
+                    if (end > start) found += listOf(index, start, end)
+                    // On from the match itself, not the character after it a boundary at its end read.
+                    from = if (end > start) end else matcher.start() + 1
                 }
             }
         } catch (_: DeadlinePassed) {

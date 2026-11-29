@@ -8,25 +8,26 @@ import com.google.re2j.PatternSyntaxException
  * text: no pattern can backtrack for minutes, as one can in a backtracking engine such as
  * Android's `java.util.regex` (ICU), which also reads the text whole and so cannot be stopped
  * half way. What RE2 has no linear way to match, a backreference or a lookaround, does not
- * compile, as a broken expression does not.
+ * compile, as a broken expression does not; nor does one [BrowserFindRegexShape] does not read.
  */
 internal object BrowserFindPattern {
     /**
      * [query] read as [mode], ignoring case; null for a plain query of only white space, a query
-     * longer than [BrowserFindRegexShape.MAX_LENGTH], or an expression that does not compile or
-     * would compile too large ([BrowserFindRegexShape.fits]), which is never handed to RE2. A space
-     * in plain text matches any run of white space, at its ends too, as a page's source line breaks
-     * show as a single space.
+     * longer than [BrowserFindRegexShape.MAX_LENGTH], or an expression that does not compile, would
+     * compile too large or has a word boundary only a backtracking search could place
+     * ([BrowserFindRegexShape.read]), which is never handed to RE2. A space in plain text matches
+     * any run of white space, at its ends too, as a page's source line breaks show as a single space.
      */
-    fun of(query: String, mode: FindMode): Pattern? {
+    fun of(query: String, mode: FindMode): FindPattern? {
         if (mode == FindMode.PLAIN && query.isBlank()) return null
         if (query.length > BrowserFindRegexShape.MAX_LENGTH) return null
-        val source = when (mode) {
-            FindMode.PLAIN -> plain(query)
-            FindMode.REGEX -> if (BrowserFindRegexShape.fits(query)) unicodeShorthands(query) else return null
+        val reading = when (mode) {
+            FindMode.PLAIN -> BrowserFindRegexShape.Reading(plain(query), group = 0, leading = emptyList())
+            FindMode.REGEX -> BrowserFindRegexShape.read(query) ?: return null
         }
+        val source = if (mode == FindMode.REGEX) unicodeShorthands(reading.source) else reading.source
         return try {
-            Pattern.compile(source, Pattern.CASE_INSENSITIVE)
+            FindPattern(Pattern.compile(source, Pattern.CASE_INSENSITIVE), reading.group, reading.leading)
         } catch (_: PatternSyntaxException) {
             null
         } catch (_: StackOverflowError) {
@@ -98,8 +99,7 @@ internal object BrowserFindPattern {
     private const val SPACE_CHARS = "\\t-\\r\\x{85}\\p{Z}"
     private const val SPACE = "[$SPACE_CHARS]"
 
-    /** Unicode's word characters: letters, marks, decimal digits and connector punctuation. */
-    private const val WORD_CHARS = "\\p{L}\\p{M}\\p{Nd}\\p{Pc}"
+    private const val WORD_CHARS = BrowserFindWords.WORD_CHARS
 
     private val OUTSIDE = mapOf(
         'd' to "\\p{Nd}",
@@ -116,4 +116,13 @@ internal object BrowserFindPattern {
         'w' to WORD_CHARS,
         's' to SPACE_CHARS,
     )
+}
+
+/**
+ * A compiled find: the RE2 [pattern], the [group] in it that is the match, and the word boundaries
+ * that hold at a match's start, `\b` (true) or `\B` (false), which the pattern no longer says.
+ */
+internal class FindPattern(val pattern: Pattern, val group: Int, private val leading: List<Boolean>) {
+    /** Whether the boundaries the expression started with hold at [start] in [text]. */
+    fun startsAt(text: CharSequence, start: Int): Boolean = leading.all { BrowserFindWords.isBoundary(text, start) == it }
 }

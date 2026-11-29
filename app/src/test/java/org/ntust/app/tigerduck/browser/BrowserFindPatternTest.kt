@@ -63,4 +63,58 @@ class BrowserFindPatternTest {
         assertNotNull(of("a{1000}".repeat(10)))
         assertNull(of("a{1000}".repeat(11)))
     }
+
+    @Test
+    fun `a word boundary is Unicode's, between Chinese characters too, as on the iPhone`() {
+        // 本作業，作業。作業1: the first has a character before it, the last a digit after it.
+        assertEquals(listOf(listOf(0, 4, 6)), ranges("本作業，作業。作業1", "\\b作業\\b"))
+        assertEquals(listOf(listOf(0, 0, 2)), ranges("作業", "\\b作業\\b"))
+    }
+
+    @Test
+    fun `a word boundary in Latin text, where an underscore is a word character`() {
+        assertEquals(listOf(listOf(0, 0, 3), listOf(0, 30, 33)), ranges("cat category concat cat_ _cat cat.", "\\bcat\\b"))
+        assertEquals(listOf(listOf(0, 4, 6)), ranges("a_x _x", "\\b_x\\b"))
+        assertEquals(listOf(listOf(0, 2, 5)), ranges("a cat", "cat\\b"))
+    }
+
+    @Test
+    fun `a word boundary after digits, a full-width one among them`() {
+        // HW12作業: no boundary after 12, nor after 1, as 2 follows it.
+        assertEquals(listOf(listOf(0, 7, 10), listOf(0, 12, 15)), ranges("HW12作業 HW3. hw４ x", "\\bHW\\d+\\b"))
+        assertEquals(listOf(listOf(0, 4, 5)), ranges("第１週 １", "\\b１\\b"))
+    }
+
+    @Test
+    fun `no word boundary, at the start, at the end and at both`() {
+        assertEquals(listOf(listOf(0, 1, 2)), ranges("作業 業", "\\B業"))
+        assertEquals(listOf(listOf(0, 0, 1)), ranges("作業 作", "作\\B"))
+        assertEquals(listOf(listOf(0, 3, 6)), ranges("concatenate cat", "\\Bcat\\B"))
+    }
+
+    @Test
+    fun `a boundary between two characters of known kinds always holds or never does`() {
+        assertEquals(listOf(listOf(0, 0, 5)), ranges("HW1-2 HW12-3", "HW\\d\\b-\\d"))
+        assertEquals(listOf(listOf(0, 0, 2)), ranges("作業", "作\\B業"))
+        assertEquals(emptyList<List<Int>>(), ranges("ab a b", "a\\bb"))
+        assertNotNull(of("a\\bb"))
+    }
+
+    @Test
+    fun `a boundary that only a backtracking search could place is no pattern`() {
+        // The character before or after it could be either kind, or none.
+        assertNull(of(".\\b"))
+        assertNull(of("x(a|!)\\by"))
+        assertNull(of("a?\\bb"))
+        // Inside a group or one side of an alternation, where the match's own edges are not its edges.
+        assertNull(of("(\\bfoo)"))
+        assertNull(of("\\bfoo|bar"))
+        // Repeated.
+        assertNull(of("a\\b*"))
+    }
+
+    @Test
+    fun `a quoted boundary is the characters themselves`() {
+        assertEquals(listOf(listOf(0, 1, 3)), ranges("a\\b", "\\Q\\b\\E"))
+    }
 }
