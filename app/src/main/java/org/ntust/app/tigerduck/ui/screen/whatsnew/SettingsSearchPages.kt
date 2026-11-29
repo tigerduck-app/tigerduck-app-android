@@ -40,10 +40,11 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import org.ntust.app.tigerduck.R
+import org.ntust.app.tigerduck.ui.component.FlashHighlight
 import org.ntust.app.tigerduck.ui.screen.settings.SettingsPlace
 import org.ntust.app.tigerduck.ui.screen.settings.SettingsRow
 import org.ntust.app.tigerduck.ui.screen.settings.SettingsSearch
-import org.ntust.app.tigerduck.ui.screen.settings.SettingsSearchResult
+import org.ntust.app.tigerduck.ui.screen.settings.SettingsState
 import org.ntust.app.tigerduck.ui.screen.settings.SettingsSection
 import kotlin.math.ceil
 import kotlin.math.roundToInt
@@ -78,20 +79,32 @@ internal val settingsSearchDemoDescription = WhatsNewText(
 
 private val pullCaption = WhatsNewText(en = "Pull down to search", zhHant = "往下拉就能搜尋")
 
-private const val SETTINGS_SEARCH_MILLIS = 10_000
+internal const val SETTINGS_SEARCH_MILLIS = 10_000
 
 // The feature's steps, as parts of it: the pull that opens the search, the field tapped and typed
-// in, the result tapped, which clears the search and scrolls to Appearance, then its row tapped
-// and its page in.
+// in, the result tapped, which clears the search and scrolls to Appearance, the row it found
+// flashed twice, as the app flashes it, then that row tapped and its page in.
 private const val PULL_FROM = 0.05f
 private const val PULL_TO = 0.15f
 private const val FIELD_TAP = 0.24f
 private const val TYPED_FROM = 0.27f
 private const val TYPED_TO = 0.37f
 private const val RESULT_TAP = 0.50f
-private const val SCROLLED = 0.60f
-private const val ROW_TAP = 0.71f
-private const val PAGE_IN = 0.77f
+internal const val SETTINGS_SEARCH_SCROLLED = 0.60f
+private const val FLASHED = SETTINGS_SEARCH_SCROLLED + FlashHighlight.MILLIS.toFloat() / SETTINGS_SEARCH_MILLIS
+private const val ROW_TAP = 0.78f
+private const val PAGE_IN = 0.84f
+
+/** When the finger comes down on the row the search found, once its flash is over. */
+internal const val SETTINGS_SEARCH_ROW_PRESS = ROW_TAP - 0.03f
+
+/** What the demo's search lists for [query]: the real search's results, read as the app reads them. */
+internal fun settingsSearchDemoResults(query: String, label: (Int) -> String): List<String> =
+    SettingsSearch.results(query, SettingsState(), label).map { it.text }
+
+/** How lit the found row's flash is at [t]: the app's two pulses, from the scroll's end. */
+internal fun settingsSearchDemoFlash(t: Float): Float =
+    FlashHighlight.pulse(span(t, SETTINGS_SEARCH_SCROLLED, FLASHED, LinearEasing))
 
 // Settings' root, in fixed heights, so the scroll to Appearance lands the same whatever the fonts.
 private val TitleHeight = 28.dp
@@ -133,9 +146,10 @@ private fun SettingsSearchScene(t: () -> Float) {
             drawer = { span(t(), PULL_FROM, PULL_TO, LinearEasing) },
             typed = { typed },
             focused = { span(t(), FIELD_TAP, FIELD_TAP + 0.02f) * (1f - span(t(), RESULT_TAP, RESULT_TAP + 0.01f)) },
-            scroll = { span(t(), RESULT_TAP + 0.02f, SCROLLED) },
+            scroll = { span(t(), RESULT_TAP + 0.02f, SETTINGS_SEARCH_SCROLLED) },
             resultLit = { window(t(), RESULT_TAP - 0.03f, RESULT_TAP + 0.01f, fade = 0.01f) },
             rowLit = { window(t(), ROW_TAP - 0.02f, PAGE_IN + 0.02f) },
+            rowFlash = { settingsSearchDemoFlash(t()) },
         )
         SettingsSearchDemoDisplaySize(Modifier.graphicsLayer { translationX = (1f - span(t(), PAGE_IN - 0.04f, PAGE_IN)) * size.width })
         // Where the pull's finger is: it goes down with the field it pulls out.
@@ -153,7 +167,7 @@ private fun SettingsSearchScene(t: () -> Float) {
 /**
  * Settings' root: its title, the search drawer opened by [drawer], then the sections while nothing
  * is [typed], or what the search finds; scrolled by [scroll] to Appearance, whose Display and text
- * size row [rowLit] lights.
+ * size row [rowFlash] flashes and [rowLit] lights.
  */
 @Composable
 private fun SettingsRoot(
@@ -163,6 +177,7 @@ private fun SettingsRoot(
     scroll: () -> Float,
     resultLit: () -> Float,
     rowLit: () -> Float,
+    rowFlash: () -> Float,
 ) {
     val searching by remember(typed) { derivedStateOf { typed().isNotEmpty() } }
     Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.surfaceContainerLow).clipToBounds()) {
@@ -188,42 +203,49 @@ private fun SettingsRoot(
             ) {
                 SearchField(typed, focused)
             }
-            if (searching) FoundRow(resultLit) else Sections(rowLit)
+            if (searching) FoundRows(resultLit) else Sections(rowLit, rowFlash)
         }
     }
 }
 
-/** What the search finds, read as the app reads it: `Appearance › Display and text size`. */
+/**
+ * What the search finds, read as the app reads it: `Appearance › Display and text size`, the one
+ * tapped, then the Text size on its page.
+ */
 @Composable
-private fun FoundRow(lit: () -> Float) {
+private fun FoundRows(lit: () -> Float) {
     val context = LocalContext.current
     val configuration = LocalConfiguration.current
-    val text = remember(context, configuration) {
-        SettingsSearchResult(SettingsRow.DISPLAY_SIZE, SettingsSearch.path(SettingsRow.DISPLAY_SIZE, context::getString)).text
-    }
+    val query = settingsSearchDemoQuery.resolve()
+    val texts = remember(context, configuration, query) { settingsSearchDemoResults(query, context::getString) }
     val accent = MaterialTheme.colorScheme.primary
     Card {
-        Box(
-            Modifier
-                .fillMaxWidth()
-                .height(RowHeight + 6.dp)
-                .drawBehind { drawRect(accent.copy(alpha = 0.16f * lit())) }
-                .tapTarget("result")
-                .padding(horizontal = 10.dp),
-            contentAlignment = Alignment.CenterStart,
-        ) {
-            MockText(text, size = 10.sp, weight = FontWeight.Normal)
+        texts.forEachIndexed { index, text ->
+            val tapped = index == 0
+            Box(
+                Modifier
+                    .fillMaxWidth()
+                    .height(RowHeight + 6.dp)
+                    .then(if (tapped) Modifier.drawBehind { drawRect(accent.copy(alpha = 0.16f * lit())) }.tapTarget("result") else Modifier)
+                    .padding(horizontal = 10.dp),
+                contentAlignment = Alignment.CenterStart,
+            ) {
+                MockText(text, size = 10.sp, weight = FontWeight.Normal)
+            }
         }
     }
 }
 
-/** Account, Appearance and Notifications, each row the catalog's; Appearance's Display and text size lit by [lit]. */
+/**
+ * Account, Appearance and Notifications, each row the catalog's; Appearance's Display and text size
+ * flashed by [flash] and lit by [lit].
+ */
 @Composable
-private fun Sections(lit: () -> Float) {
+private fun Sections(lit: () -> Float, flash: () -> Float) {
     Column {
         Section(SettingsSection.ACCOUNT)
         Spacer(Modifier.height(SectionGap))
-        Section(SettingsSection.APPEARANCE, lit)
+        Section(SettingsSection.APPEARANCE, lit, flash)
         Spacer(Modifier.height(SectionGap))
         Section(SettingsSection.NOTIFICATIONS)
     }
@@ -231,7 +253,7 @@ private fun Sections(lit: () -> Float) {
 
 /** [section]'s title over its card of rows, as the catalog lists them. */
 @Composable
-private fun Section(section: SettingsSection, lit: () -> Float = { 0f }) {
+private fun Section(section: SettingsSection, lit: () -> Float = { 0f }, flash: () -> Float = { 0f }) {
     val colors = MaterialTheme.colorScheme
     val accent = colors.primary
     Box(Modifier.height(SectionTitleHeight), contentAlignment = Alignment.BottomStart) {
@@ -245,7 +267,7 @@ private fun Section(section: SettingsSection, lit: () -> Float = { 0f }) {
                 Modifier
                     .fillMaxWidth()
                     .height(RowHeight)
-                    .then(if (tapped) Modifier.tapTarget("display size").drawBehind { drawRect(accent.copy(alpha = 0.16f * lit())) } else Modifier)
+                    .then(if (tapped) Modifier.tapTarget("display size").drawBehind { drawRect(accent.copy(alpha = rowAlpha(lit(), flash()))) } else Modifier)
                     .padding(horizontal = 10.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
@@ -255,6 +277,9 @@ private fun Section(section: SettingsSection, lit: () -> Float = { 0f }) {
         }
     }
 }
+
+/** The tapped row's accent: lit under the finger, or at the app's flash's alpha while it flashes. */
+private fun rowAlpha(lit: Float, flash: Float): Float = maxOf(0.16f * lit, FlashHighlight.PEAK_ALPHA * flash)
 
 @Composable
 private fun Card(content: @Composable ColumnScope.() -> Unit) {

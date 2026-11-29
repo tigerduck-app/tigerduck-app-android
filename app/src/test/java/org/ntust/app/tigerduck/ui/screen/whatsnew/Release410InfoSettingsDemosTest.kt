@@ -26,6 +26,7 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import org.ntust.app.tigerduck.R
 import org.ntust.app.tigerduck.network.model.PortalLink
+import org.ntust.app.tigerduck.ui.component.FlashHighlight
 import org.ntust.app.tigerduck.ui.screen.informationsystem.PortalSearch
 import org.ntust.app.tigerduck.ui.screen.settings.SettingsRow
 import org.ntust.app.tigerduck.ui.screen.settings.SettingsSearch
@@ -161,6 +162,35 @@ class Release410InfoSettingsDemosTest {
                 )
             }
         }
+    }
+
+    @Test
+    fun `the Settings demo shows what the real search finds for its query, its row first`() {
+        for (locale in listOf(Locale.US, Locale.TAIWAN)) {
+            val context = localized(locale)
+            val query = if (locale == Locale.US) settingsSearchDemoQuery.en else settingsSearchDemoQuery.zhHant
+            val shown = settingsSearchDemoResults(query, context::getString)
+            assertEquals("$locale", SettingsSearch.results(query, SettingsState(), context::getString).map { it.text }, shown)
+            assertEquals("$locale", SettingsSearch.path(SettingsRow.DISPLAY_SIZE, context::getString).joinToString(" › "), shown.first())
+        }
+    }
+
+    @Test
+    fun `after the scroll, the found row flashes twice, the app's flash, before the finger presses it`() {
+        val steps = (0..2_000).map { it / 2_000f }
+        val lit = steps.filter { settingsSearchDemoFlash(it) > 0f }
+        assertTrue(lit.isNotEmpty())
+        assertTrue("flashes before the scroll ends", lit.first() >= SETTINGS_SEARCH_SCROLLED)
+        assertTrue("flashes into the press", lit.last() < SETTINGS_SEARCH_ROW_PRESS)
+        // As long as the app's, on the demo's clock.
+        assertEquals(FlashHighlight.MILLIS / SETTINGS_SEARCH_MILLIS.toFloat(), lit.last() - lit.first(), 0.002f)
+        // Two pulses: two peaks lit fully, dark between them.
+        val peaks = steps.zipWithNext().zipWithNext().count { (a, b) ->
+            val (before, at) = a
+            settingsSearchDemoFlash(at) > settingsSearchDemoFlash(before) && settingsSearchDemoFlash(at) >= settingsSearchDemoFlash(b.second) &&
+                settingsSearchDemoFlash(at) > 0.99f
+        }
+        assertEquals(2, peaks)
     }
 
     @Test
