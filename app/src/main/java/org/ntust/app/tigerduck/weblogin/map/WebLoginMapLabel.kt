@@ -10,14 +10,6 @@ data class MapBox(val left: Float, val top: Float, val right: Float, val bottom:
     fun fitsIn(width: Float, height: Float): Boolean = left >= 0f && top >= 0f && right <= width && bottom <= height
 
     fun grown(by: Float) = MapBox(left - by, top - by, right + by, bottom + by)
-
-    companion object {
-        /** [area]'s degrees as they land on [viewport]'s map, [width] by [height] pixels. */
-        fun of(area: MapViewport, viewport: MapViewport, width: Float, height: Float) = MapBox(
-            viewport.x(area.west, width), viewport.y(area.north, height),
-            viewport.x(area.east, width), viewport.y(area.south, height),
-        )
-    }
 }
 
 /**
@@ -49,6 +41,27 @@ object WebLoginMapLabel {
         onMap.firstOrNull(::clear)?.let { return it }
         val lastResort = if (dotX + gap + width <= mapWidth) sides[0] else box((dotX - gap - width).coerceAtLeast(0f), middleTop, width, height)
         return lastResort.takeIf(::clear)
+    }
+
+    /**
+     * What a label keeps clear of: nothing for a sign-in from Taiwan, whose dot is on Taiwan; for any
+     * other, every Taiwan ring the map draws ([rings]), each as the box it covers on [viewport]'s map
+     * of [width] by [height] pixels, so no islet of Taiwan's is missed.
+     */
+    fun keepClear(rings: List<MapRing>, viewport: MapViewport, width: Float, height: Float, fromTaiwan: Boolean): List<MapBox> {
+        if (fromTaiwan) return emptyList()
+        return rings.filter { it.kind.isTaiwan }.map { ring ->
+            var left = Float.POSITIVE_INFINITY
+            var top = Float.POSITIVE_INFINITY
+            var right = Float.NEGATIVE_INFINITY
+            var bottom = Float.NEGATIVE_INFINITY
+            for (i in 0 until ring.size) {
+                val x = viewport.x(ring.points[2 * i].toDouble(), width)
+                val y = viewport.y(ring.points[2 * i + 1].toDouble(), height)
+                left = minOf(left, x); right = maxOf(right, x); top = minOf(top, y); bottom = maxOf(bottom, y)
+            }
+            MapBox(left, top, right, bottom)
+        }
     }
 
     private fun box(left: Float, top: Float, width: Float, height: Float) = MapBox(left, top, left + width, top + height)

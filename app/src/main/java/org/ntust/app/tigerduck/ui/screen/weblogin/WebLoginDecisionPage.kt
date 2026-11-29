@@ -259,7 +259,7 @@ private fun PairingMap(pairing: WebPairing) {
         point,
         label,
         WebLoginCopy.mapOf(WebLoginFormat.place(pairing.client, locale)),
-        keepClear = WebLoginMapArea.keepClearOf(pairing.client.country),
+        fromTaiwan = WebLoginMapArea.isFromTaiwan(pairing.client.country),
     )
 }
 

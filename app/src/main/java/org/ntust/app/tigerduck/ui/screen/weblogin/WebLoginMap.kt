@@ -59,7 +59,7 @@ internal fun WebLoginMap(
     point: MapPoint,
     label: String?,
     description: String,
-    keepClear: List<MapViewport>,
+    fromTaiwan: Boolean,
     modifier: Modifier = Modifier,
 ) {
     val assets = LocalContext.current.assets
@@ -99,12 +99,13 @@ internal fun WebLoginMap(
                 }
                 onDrawBehind {
                     drawRect(colors.sea)
-                    val (under, over) = WebLoginMapLayers.split(paths.orEmpty(), { it.first.isTaiwan }, fromTaiwan = keepClear.isEmpty())
+                    val (under, over) = WebLoginMapLayers.split(paths.orEmpty(), { it.first.isTaiwan }, fromTaiwan)
                     under.forEach { (kind, path) -> drawOutline(kind, path, colors) }
                     drawDot(dot, colors)
                     over.forEach { (kind, path) -> drawOutline(kind, path, colors) }
                     text?.let {
-                        val clear = keepClear.map { land -> MapBox.of(land, viewport, size.width, size.height).grown(BORDER.toPx()) }
+                        val clear = WebLoginMapLabel.keepClear(rings.orEmpty(), viewport, size.width, size.height, fromTaiwan)
+                            .map { land -> land.grown(BORDER.toPx()) }
                         drawLabel(it, dot, clear, colors.labelBackground)
                     }
                 }
