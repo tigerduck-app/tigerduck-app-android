@@ -55,9 +55,13 @@ class WebPairingClient @Inject constructor(
 
     // OkHttp may send a request again on a connection that dropped, as it does for every client:
     // A2 and A3 answer the device that decided as they did the first time, so a decision sent twice
-    // is still one.
+    // is still one. A redirect is not followed: a 307 or 308 would carry the code in the body, without
+    // the session OkHttp drops at another host, to wherever the answer points. No pairing route
+    // redirects, so one is the refusal it reads as.
     private val client = baseClient.newBuilder()
         .cache(null)
+        .followRedirects(false)
+        .followSslRedirects(false)
         .guardedBy(authTokenManager)
         .build()
 
