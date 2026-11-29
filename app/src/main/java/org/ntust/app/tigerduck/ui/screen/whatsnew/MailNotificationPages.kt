@@ -40,14 +40,14 @@ internal fun mailNotificationsPage() = WhatsNewPage.Feature(
         zhHant = "信件通知由你決定",
     ),
     body = WhatsNewText(
-        en = "In Settings › Notifications › School Mail notifications, mute mail from the NTUST Bulletin Board and Moodle's submission receipts, and set quiet hours.",
-        zhHant = "在「設定 › 通知 › 校園信箱通知」裡，可以不通知台科公告欄與 Moodle 繳交通知的信，也能設定勿擾時段。",
+        en = "In Settings › Notifications › Notification switches and settings › New mail notifications, mute mail from the NTUST Bulletin Board and Moodle's submission receipts, and set quiet hours.",
+        zhHant = "在「設定 › 通知 › 通知開關及設定 › 新郵件通知」裡，可以不通知台科公告欄與 Moodle 繳交通知的信，也能設定勿擾時段。",
     ),
 )
 
 private val mailDemoDescription = WhatsNewText(
-    en = "Demo: from Settings, Notifications, School Mail notifications: quiet hours turn on from 23:00 to 07:00, then the NTUST Bulletin Board and Moodle submission receipts are muted.",
-    zhHant = "示範：從設定的「通知」進入「校園信箱通知」，開啟 23:00 到 07:00 的勿擾時段，再關閉台科公告欄與 Moodle 繳交通知。",
+    en = "Demo: from Settings, Notifications, Notification switches and settings, New mail notifications: quiet hours turn on from 23:00 to 07:00, then the NTUST Bulletin Board and Moodle submission receipts are muted.",
+    zhHant = "示範：從設定的「通知」進入「通知開關及設定」的「新郵件通知」，開啟 23:00 到 07:00 的勿擾時段，再關閉台科公告欄與 Moodle 繳交通知。",
 )
 
 private const val MAIL_LOOP_MILLIS = 8_000
@@ -61,15 +61,28 @@ private fun MailNotificationsDemo(animate: Boolean) {
         featureMillis = MAIL_LOOP_MILLIS,
         start = PathStart.SettingsGear,
         stops = listOf(
+            // Notifications, under Account and Appearance.
             PathStop(
                 title = stringResource(R.string.feature_settings),
                 section = stringResource(R.string.settings_section_notifications),
                 rows = listOf(
-                    stringResource(R.string.settings_class_reminder),
-                    stringResource(R.string.school_mail_notification_settings_title),
-                    stringResource(R.string.live_activity_channel_name),
+                    stringResource(R.string.notification_permission_settings_nav_title),
+                    stringResource(R.string.settings_notification_switches),
                 ),
                 tapped = 1,
+            ),
+            PathStop(
+                title = stringResource(R.string.settings_notification_switches),
+                section = null,
+                rows = listOf(
+                    stringResource(R.string.live_activity_channel_name),
+                    stringResource(R.string.settings_assignment_due_reminder),
+                    stringResource(R.string.settings_class_reminder),
+                    stringResource(R.string.bulletin_notifications_title),
+                    stringResource(R.string.school_mail_settings_notifications),
+                ),
+                tapped = 4,
+                scrolled = false,
             ),
         ),
         // Still: everything on.

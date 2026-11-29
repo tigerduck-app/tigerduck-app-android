@@ -59,8 +59,8 @@ internal fun replayPage() = WhatsNewPage.Feature(
 )
 
 private val replayDemoDescription = WhatsNewText(
-    en = "Demo: from More, Settings opens, scrolls down to What’s new, and the new features show again.",
-    zhHant = "示範：從「更多」打開設定，往下滑到「新功能說明」，新功能說明就會再出現一次。",
+    en = "Demo: from More, Settings opens, scrolls down to About, What’s new is tapped, and the new features show again.",
+    zhHant = "示範：從「更多」打開設定，往下滑到「關於」，點「新功能說明」，新功能說明就會再出現一次。",
 )
 
 private const val REPLAY_LOOP_MILLIS = 3_500
@@ -77,11 +77,13 @@ private fun ReplayDemo(animate: Boolean) {
                 title = stringResource(R.string.feature_settings),
                 section = stringResource(R.string.settings_section_about),
                 rows = listOf(
-                    stringResource(R.string.settings_check_server_status),
+                    stringResource(R.string.settings_version),
+                    stringResource(R.string.settings_check_for_updates),
                     stringResource(R.string.settings_whats_new),
                     stringResource(R.string.settings_official_website),
+                    stringResource(R.string.settings_about_others),
                 ),
-                tapped = 1,
+                tapped = 2,
             ),
         ),
         // Still: What's New up.
