@@ -148,7 +148,7 @@ const shownText = (w, name) => [...(w.CSS.highlights.get(name) || [])].map((rang
 }
 
 {
-  // A page made of frames, with no body of its own; an old WebView, whose marks go in each frame.
+  // A page made of frames, with no body of its own; an old WebView, whose selection is each frame's own.
   const dom = new JSDOM('<!doctype html><frameset cols="50%,50%"><frame><frame></frameset>', { url: 'https://moodle2.ntust.edu.tw/', runScripts: 'outside-only' });
   const w = dom.window;
   standIns(w, false);
@@ -158,11 +158,11 @@ const shownText = (w, name) => [...(w.CSS.highlights.get(name) || [])].map((rang
   frames.forEach((frame, i) => { standIns(frame.contentWindow, false); frame.contentDocument.body.innerHTML = `<p>menu ${i}: HW${i}</p>`; });
   const { texts, marked } = search(w, 'hw\\d');
   expect("a frameset's frames are searched", [texts, marked], [['menu 0: HW0', 'menu 1: HW1'], 2]);
-  expect('their marks are in their own documents', frames.map((frame) => frame.contentDocument.querySelectorAll('mark[data-tigerduck-find]').length), [1, 1]);
   w.find('select', [], 1);
-  expect("the current mark in the second frame", (frames[1].contentDocument.querySelector('mark') || { style: {} }).style.background, 'rgb(255, 179, 64)');
+  expect('the current match is the selection in its own frame', frames.map((frame) => frame.contentWindow.getSelection().toString()), ['', 'HW1']);
   w.find('clear');
-  expect("clearing puts each frame's text back", frames.map((frame) => frame.contentDocument.body.innerHTML), ['<p>menu 0: HW0</p>', '<p>menu 1: HW1</p>']);
+  expect("clearing leaves each frame's text as it was, and no selection", frames.map((frame) => [frame.contentDocument.body.innerHTML, frame.contentWindow.getSelection().rangeCount]),
+    [['<p>menu 0: HW0</p>', 0], ['<p>menu 1: HW1</p>', 0]]);
 }
 
 {
@@ -180,17 +180,59 @@ const shownText = (w, name) => [...(w.CSS.highlights.get(name) || [])].map((rang
 }
 
 {
-  // An old WebView: marks, which keep their colors on a page the WebView darkens.
+  // An old WebView, with no highlight API: nothing is wrapped, and the current match is the page's selection.
   const w = page('<p>Week <b>one</b>: HW1 due, hw2</p>', { highlights: false });
   const before = w.document.body.innerHTML;
   const { marked } = search(w, 'hw\\d');
-  const marks = [...w.document.querySelectorAll('mark[data-tigerduck-find]')];
-  expect('without the highlight API the matches are marks', [marked, marks.map((m) => m.textContent)], [2, ['HW1', 'hw2']]);
-  expect('which keep their colors on a darkened page', marks.every((m) => m.style.colorScheme === 'only light'), true);
+  expect('without the highlight API every match still counts', marked, 2);
   w.find('select', [], 1);
-  expect('the current mark is the darker one', marks.map((m) => m.style.background), ['rgb(255, 232, 163)', 'rgb(255, 179, 64)']);
+  expect('the current match is the selection, the page dimmed around it', [w.getSelection().toString(), !!w.document.querySelector('[data-tigerduck-find-light]')], ['hw2', true]);
+  w.find('select', [], 0);
+  expect('next and previous move the selection', w.getSelection().toString(), 'HW1');
+  expect("and the page's text and elements stay as they were", w.document.body.innerHTML, before);
   w.find('clear');
-  expect('clearing puts the text back as it was', w.document.body.innerHTML, before);
+  expect('clearing takes the selection and the dimming away', [w.getSelection().rangeCount, !!w.document.querySelector('[data-tigerduck-find-light]')], [0, false]);
+}
+
+{
+  // A page script keeps a text node and changes it while find is on, in a WebView with no highlight API.
+  const w = page('<p>hello world</p>', { highlights: false });
+  const kept = w.document.querySelector('p').firstChild;
+  search(w, 'world');
+  w.find('select', [], 0);
+  kept.data = 'goodbye';
+  w.find('clear');
+  expect('with no highlight API too, a node the page changes keeps its new text', w.document.querySelector('p').textContent, 'goodbye');
+}
+
+{
+  // A big flat page, and a budget spent at once: the walk stops outright rather than going on to
+  // turn down every node left.
+  const w = page('<p>x</p>'.repeat(3000));
+  let visits = 0;
+  const create = w.document.createTreeWalker.bind(w.document);
+  w.document.createTreeWalker = (root, what, filter) => create(root, what, { acceptNode: (node) => { visits++; return filter.acceptNode(node); } });
+  let now = 0;
+  Object.defineProperty(w.performance, 'now', { value: () => (now += 1) });
+  expect('past its budget the walk gives nothing', w.eval("tigerduckFind('texts', [], 0, 5, false)"), null);
+  expect('and stops where the budget ran out', visits < 20, true);
+}
+
+{
+  // Web components: an open shadow root's text is searched where it shows, text slotted into it where
+  // its slot is; a closed one's cannot be reached.
+  const w = page('<p>before needle</p><x-card id="card">needle slotted</x-card><x-closed id="closed"></x-closed><p>after</p>');
+  const shadow = w.document.getElementById('card').attachShadow({ mode: 'open' });
+  shadow.innerHTML = '<div style="display: block">needle inside <slot style="display: contents"></slot></div>';
+  w.document.getElementById('closed').attachShadow({ mode: 'closed' }).innerHTML = '<p>needle closed</p>';
+  const { texts, marked } = search(w, 'needle');
+  expect("an open shadow root's text is searched, slotted text where its slot is", texts, ['before needle', 'needle inside needle slotted', 'after']);
+  expect('and highlighted, its style in the shadow root too', [marked, shownText(w, 'tigerduck-find'), !!shadow.querySelector('style[data-tigerduck-find]')],
+    [3, ['needle', 'needle', 'needle'], true]);
+  w.find('select', [], 1);
+  expect('a match in a shadow root is the current one there', shownText(w, 'tigerduck-find-current'), ['needle']);
+  w.find('clear');
+  expect("clearing takes the shadow root's style away too", [w.CSS.highlights.size, !!shadow.querySelector('style[data-tigerduck-find]')], [0, false]);
 }
 
 console.log(`${passes} passed, ${failures} failed`);

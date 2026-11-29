@@ -1,25 +1,27 @@
-package org.ntust.app.tigerduck.browser
-
 /**
  * The page side of find, as iOS's `BrowserFindScript.source`, run with `action`, `ranges`,
  * `index`, `budget` and `dark` ([BrowserFind]). A run is the text nodes of one stretch of inline
  * text, so a phrase split by `<b>`, `<i>`, a `<span>` or `display: contents` still matches; a
  * block, a line break or skipped content that shows ends it. Editable text, SVG and text hidden by
- * `display` or `visibility` are skipped. A frame from the page's own site, an `<iframe>` or a
- * frameset's `<frame>`, is searched where it sits, its own frames too, when it shows as text must
- * (not hidden, not of no size, rendered), and its matches are highlighted, centered and dimmed
- * around in its own document; another site's frame has no document the page may read, and is left
- * out, as the iPhone leaves out every frame. It keeps its state on `window`, as the WebView has no
- * script world apart from the page's.
+ * `display` or `visibility` are skipped. The walk stops outright once it has taken longer than
+ * `budget`, and the search finds nothing then.
+ *
+ * A frame from the page's own site, an `<iframe>` or a frameset's `<frame>`, is searched where it
+ * sits, its own frames too, when it shows as text must (not hidden, not of no size, rendered), and
+ * its matches are highlighted, centered and dimmed around in its own document; another site's frame
+ * has no document the page may read, and is left out, as the iPhone leaves out every frame. A web
+ * component's open shadow root is searched as it shows, in its host's place, the text slotted into
+ * it where its slots are; a closed one cannot be reached, and is left out. It keeps its state on
+ * `window`, as the WebView has no script world apart from the page's.
  *
  * Matches are painted as two CSS custom highlights, every match and the current one, as on the
  * iPhone (tigerduck-app 926c6659): the page's text nodes stay as they are, so a page script that
  * holds one and changes it while find is on changes the page as it meant to. Their style goes in a
- * constructed style sheet, which a page's content security policy does not refuse as it does a
- * `<style>` element. The WebView darkens a highlight's text but not its background, so on a page
- * it darkens (`dark`) the highlights are dark under light text. A WebView with no highlight API
- * (before Chromium 105) wraps the matches in `<mark>`s instead, which keep their colors on a page
- * the WebView darkens; their text goes back into the page's nodes when find ends.
+ * constructed style sheet, the document's and each shadow root's, which a page's content security
+ * policy does not refuse as it does a `<style>` element. The WebView darkens a highlight's text but
+ * not its background, so on a page it darkens (`dark`) the highlights are dark under light text. A
+ * WebView with no highlight API (before Chromium 105) changes nothing in the page either: the matches
+ * are counted, and the current one is the page's selection.
  *
  * The current match is centered in each box that scrolls it, and then, by a probe in its place, in
  * the page, which fills the space the bars and the keyboard leave, so its middle is theirs; the
@@ -29,30 +31,27 @@ package org.ntust.app.tigerduck.browser
 internal object BrowserFindScript {
     const val SOURCE = """var marker = 'data-tigerduck-find';
 var all = 'tigerduck-find', shown = 'tigerduck-find-current';
+// Thrown out of the walk once its budget is spent, which stops it where it is.
+var late = { late: true };
 function registry(view) {
   return view && view.CSS && view.CSS.highlights && view.Highlight ? view.CSS.highlights : null;
 }
 var highlights = !!registry(window);
-function clearIn(doc) {
-  var found = registry(doc.defaultView);
+// The element a node shows in: its slot where one holds it, else its parent, a shadow root's host above its top.
+function up(node) {
+  return node.assignedSlot || node.parentElement || (node.parentNode && node.parentNode.host) || null;
+}
+// The documents and the open shadow roots the last walk went through.
+function scopes() {
+  return (window.tigerduckFindDocs || []).concat(window.tigerduckFindRoots || []);
+}
+function clearIn(scope) {
+  var found = scope.nodeType === Node.DOCUMENT_NODE ? registry(scope.defaultView) : null;
   if (found) {
     found.delete(all);
     found.delete(shown);
   }
-  doc.querySelectorAll('[' + marker + '-light], style[' + marker + ']').forEach(function(element) { element.remove(); });
-  // Wrapping split one text node into the original, the mark and a new rest; joining them back
-  // into the original keeps the nodes a page script may hold, which normalize() would merge away.
-  doc.querySelectorAll('mark[' + marker + ']').forEach(function(mark) {
-    var before = mark.previousSibling, after = mark.nextSibling;
-    if (before && before.nodeType === Node.TEXT_NODE && after && after.nodeType === Node.TEXT_NODE) {
-      before.data += mark.textContent + after.data;
-      after.remove();
-      mark.remove();
-      return;
-    }
-    while (mark.firstChild) mark.parentNode.insertBefore(mark.firstChild, mark);
-    mark.remove();
-  });
+  scope.querySelectorAll('[' + marker + '-light], style[' + marker + ']').forEach(function(element) { element.remove(); });
 }
 function clear() {
   (window.tigerduckFindSheets || []).forEach(function(kept) {
@@ -60,12 +59,14 @@ function clear() {
       kept[0].adoptedStyleSheets = kept[0].adoptedStyleSheets.filter(function(sheet) { return sheet !== kept[1]; });
     } catch (e) {}
   });
-  (window.tigerduckFindDocs || []).concat([document]).forEach(function(doc) {
-    try { clearIn(doc); } catch (e) {}
+  scopes().concat([document]).forEach(function(scope) {
+    try { clearIn(scope); } catch (e) {}
   });
+  choose([]);
   window.tigerduckFindRuns = [];
   window.tigerduckFindMatches = [];
   window.tigerduckFindDocs = [];
+  window.tigerduckFindRoots = [];
   window.tigerduckFindSheets = [];
   window.tigerduckFindLight = null;
   window.tigerduckFindCurrent = -1;
@@ -75,10 +76,9 @@ function styleOf(node) {
   return node.ownerDocument.defaultView.getComputedStyle(node);
 }
 function blockOf(element) {
-  while (element !== element.ownerDocument.body && /^(inline|contents)$/.test(styleOf(element).display)) {
-    element = element.parentElement;
-  }
-  return element;
+  var body = element.ownerDocument.body;
+  while (element && element !== body && /^(inline|contents)$/.test(styleOf(element).display)) element = up(element);
+  return element || body;
 }
 // Whether a frame shows, as text must: not hidden, here or above it in its page, nor of no size, nor
 // left out of the rendering (checkVisibility, where the WebView has it). Its own document's text
@@ -89,69 +89,95 @@ function shows(frame) {
   if (box.width === 0 || box.height === 0) return false;
   return !frame.checkVisibility || frame.checkVisibility({ checkVisibilityCSS: true, visibilityProperty: true });
 }
-// The box scrolls with the page; a scrolled frame or a new layout moves the match under it.
-function listen(view) {
-  if (view.tigerduckFindListens) return;
-  view.tigerduckFindListens = true;
-  view.addEventListener('scroll', spotlight, true);
-  view.addEventListener('resize', spotlight);
+// The box scrolls with the page; a scrolled frame, a scrolled box in a shadow root or a new layout
+// moves the match under it.
+function listen(target) {
+  if (target.tigerduckFindListens) return;
+  target.tigerduckFindListens = true;
+  target.addEventListener('scroll', spotlight, true);
+  if (target.nodeType === undefined) target.addEventListener('resize', spotlight);
 }
 // Null once the walk has taken longer than `budget` milliseconds: the search finds nothing then.
 function texts() {
   clear();
-  var runs = [], docs = [], started = performance.now(), late = false;
-  function walk(doc) {
+  var runs = [], docs = [], roots = [], started = performance.now(), run = null, block = null;
+  function take(node) {
+    var nodeBlock = blockOf(up(node));
+    if (!run || nodeBlock !== block) {
+      run = { nodes: [], starts: [], values: [], text: '' };
+      runs.push(run);
+      block = nodeBlock;
+    }
+    run.nodes.push(node);
+    run.starts.push(run.text.length);
+    run.values.push(node.nodeValue);
+    run.text += node.nodeValue;
+  }
+  function accept(node) {
+    if (performance.now() - started > budget) throw late;
+    if (node.nodeType === Node.ELEMENT_NODE) {
+      var display = styleOf(node).display;
+      // Nothing under it shows, a block inside included.
+      if (display === 'none') return NodeFilter.FILTER_REJECT;
+      if (node.localName === 'iframe' || node.localName === 'frame') {
+        run = null;
+        // Another site's frame has no document this page may read, and is left out.
+        var inner = null;
+        try { inner = shows(node) ? node.contentDocument : null; } catch (e) {}
+        if (inner && docs.indexOf(inner) < 0) walkDocument(inner);
+        run = null;
+        return NodeFilter.FILTER_REJECT;
+      }
+      var skipped = node.isContentEditable || node.matches('script, style, noscript, textarea, select, template, svg');
+      // The walk never stops at an element, so one that shows between two texts ends the run here.
+      if (skipped || node.localName === 'br' || !/^(inline|contents)$/.test(display)) run = null;
+      if (skipped) return NodeFilter.FILTER_REJECT;
+      // An open shadow root is what shows of its host; its own children show where its slots put them.
+      if (node.shadowRoot) {
+        roots.push(node.shadowRoot);
+        listen(node.shadowRoot);
+        walk(node.shadowRoot);
+        return NodeFilter.FILTER_REJECT;
+      }
+      // A slot shows what is put in it, or its own content where nothing is.
+      var assigned = node.localName === 'slot' && node.assignedNodes ? node.assignedNodes({ flatten: true }) : [];
+      if (assigned.length) {
+        assigned.forEach(function(child) {
+          var kind = accept(child);
+          if (kind === NodeFilter.FILTER_ACCEPT && child.nodeType === Node.TEXT_NODE) take(child);
+          if (kind === NodeFilter.FILTER_SKIP) walk(child);
+        });
+        return NodeFilter.FILTER_REJECT;
+      }
+      return NodeFilter.FILTER_SKIP;
+    }
+    if (node.nodeType !== Node.TEXT_NODE) return NodeFilter.FILTER_REJECT;
+    var parent = up(node);
+    if (!parent || styleOf(parent).visibility !== 'visible') return NodeFilter.FILTER_REJECT;
+    while (parent && styleOf(parent).display === 'contents') parent = up(parent);
+    if (!parent || parent.getClientRects().length === 0) return NodeFilter.FILTER_REJECT;
+    return NodeFilter.FILTER_ACCEPT;
+  }
+  function walk(root) {
+    var walker = (root.ownerDocument || root).createTreeWalker(root, NodeFilter.SHOW_ELEMENT | NodeFilter.SHOW_TEXT, { acceptNode: accept });
+    while (walker.nextNode()) take(walker.currentNode);
+  }
+  function walkDocument(doc) {
     if (!doc.body) return;
     docs.push(doc);
     listen(doc.defaultView);
-    var run = null, block = null;
-    var walker = doc.createTreeWalker(doc.body, NodeFilter.SHOW_ELEMENT | NodeFilter.SHOW_TEXT, {
-      acceptNode: function(node) {
-        if (late || performance.now() - started > budget) {
-          late = true;
-          return NodeFilter.FILTER_REJECT;
-        }
-        if (node.nodeType === Node.ELEMENT_NODE) {
-          var display = styleOf(node).display;
-          // Nothing under it shows, a block inside included.
-          if (display === 'none') return NodeFilter.FILTER_REJECT;
-          if (node.localName === 'iframe' || node.localName === 'frame') {
-            run = null;
-            // Another site's frame has no document this page may read, and is left out.
-            var inner = null;
-            try { inner = shows(node) ? node.contentDocument : null; } catch (e) {}
-            if (inner && docs.indexOf(inner) < 0) walk(inner);
-            return NodeFilter.FILTER_REJECT;
-          }
-          var skipped = node.isContentEditable || node.matches('script, style, noscript, textarea, select, template, svg');
-          // The walk never stops at an element, so one that shows between two texts ends the run here.
-          if (skipped || node.localName === 'br' || !/^(inline|contents)$/.test(display)) run = null;
-          return skipped ? NodeFilter.FILTER_REJECT : NodeFilter.FILTER_SKIP;
-        }
-        var parent = node.parentElement;
-        if (!parent || styleOf(parent).visibility !== 'visible') return NodeFilter.FILTER_REJECT;
-        while (parent && styleOf(parent).display === 'contents') parent = parent.parentElement;
-        if (!parent || parent.getClientRects().length === 0) return NodeFilter.FILTER_REJECT;
-        return NodeFilter.FILTER_ACCEPT;
-      }
-    });
-    while (walker.nextNode()) {
-      var node = walker.currentNode;
-      var nodeBlock = blockOf(node.parentElement);
-      if (!run || nodeBlock !== block) {
-        run = { nodes: [], starts: [], values: [], text: '' };
-        runs.push(run);
-        block = nodeBlock;
-      }
-      run.nodes.push(node);
-      run.starts.push(run.text.length);
-      run.values.push(node.nodeValue);
-      run.text += node.nodeValue;
-    }
+    walk(doc.body);
   }
-  walk(document);
+  try {
+    walkDocument(document);
+  } catch (e) {
+    if (e !== late) throw e;
+    window.tigerduckFindDocs = docs;
+    window.tigerduckFindRoots = roots;
+    return null;
+  }
   window.tigerduckFindDocs = docs;
-  if (late) return null;
+  window.tigerduckFindRoots = roots;
   runs = runs.filter(function(run) { return run.text.trim(); });
   window.tigerduckFindRuns = runs;
   return runs.map(function(run) { return run.text; });
@@ -180,24 +206,26 @@ function piecesOf(found, runs) {
   }
   return pieces;
 }
-// In a constructed sheet where there is one, which no content security policy refuses. The WebView
-// darkens a light page's text but not a highlight's background: there the highlights are dark,
-// under light text.
-function addStyle(doc) {
+// In a constructed sheet where there is one, which no content security policy refuses, the
+// document's or a shadow root's, as a document's style does not reach into a shadow root. The
+// WebView darkens a light page's text but not a highlight's background: there the highlights are
+// dark, under light text.
+function addStyle(scope) {
+  var doc = scope.nodeType === Node.DOCUMENT_NODE ? scope : scope.ownerDocument;
   var colors = dark ? ['#FFF', '#6B5200', '#B06A00'] : ['#000', '#FFE8A3', '#FFB340'];
   var css = '::highlight(' + all + ') { color: ' + colors[0] + '; background-color: ' + colors[1] + ' } '
     + '::highlight(' + shown + ') { color: ' + colors[0] + '; background-color: ' + colors[2] + ' }';
   try {
     var sheet = new doc.defaultView.CSSStyleSheet();
     sheet.replaceSync(css);
-    doc.adoptedStyleSheets = doc.adoptedStyleSheets.concat([sheet]);
-    (window.tigerduckFindSheets = window.tigerduckFindSheets || []).push([doc, sheet]);
+    scope.adoptedStyleSheets = scope.adoptedStyleSheets.concat([sheet]);
+    (window.tigerduckFindSheets = window.tigerduckFindSheets || []).push([scope, sheet]);
     return;
   } catch (e) {}
   var style = doc.createElement('style');
   style.setAttribute(marker, '');
   style.textContent = css;
-  (doc.head || doc.documentElement).appendChild(style);
+  (scope === doc ? doc.head || doc.documentElement : scope).appendChild(style);
 }
 function paint(name, pieces, priority) {
   (window.tigerduckFindDocs || []).forEach(function(doc) {
@@ -211,35 +239,12 @@ function paint(name, pieces, priority) {
     found.set(name, highlight);
   });
 }
-// From the last piece back, so wrapping one leaves the offsets before it in place.
-function wrap(matches) {
-  var pieces = [];
-  matches.forEach(function(match, count) { match.forEach(function(range) { pieces.push([range, count]); }); });
-  var marks = matches.map(function() { return []; });
-  for (var i = pieces.length - 1; i >= 0; i--) {
-    var mark = pieces[i][0].startContainer.ownerDocument.createElement('mark');
-    mark.setAttribute(marker, pieces[i][1]);
-    // Only light: a page the WebView darkens leaves the marks' colors as they are.
-    mark.style.cssText = 'color: #000; background: #FFE8A3; border-radius: 3px; padding: 0; box-shadow: none; color-scheme: only light';
-    pieces[i][0].surroundContents(mark);
-    marks[pieces[i][1]].unshift(mark);
-  }
-  return marks.map(function(own) {
-    return own.map(function(mark) {
-      var range = mark.ownerDocument.createRange();
-      range.selectNodeContents(mark);
-      return range;
-    });
-  });
-}
 function mark() {
   var runs = window.tigerduckFindRuns || [];
   var matches = ranges.map(function(found) { return piecesOf(found, runs); }).filter(function(pieces) { return pieces.length; });
   if (highlights && matches.length) {
-    (window.tigerduckFindDocs || []).forEach(addStyle);
+    scopes().forEach(addStyle);
     paint(all, [].concat.apply([], matches), 0);
-  } else {
-    matches = wrap(matches);
   }
   window.tigerduckFindMatches = matches;
   return matches.length;
@@ -248,6 +253,24 @@ function mark() {
 function current() {
   var pieces = (window.tigerduckFindMatches || [])[window.tigerduckFindCurrent] || [];
   return pieces.filter(function(range) { return !range.collapsed; });
+}
+// With no highlight API, the current match is its document's selection, which changes no text;
+// the one find made last goes first.
+function choose(pieces) {
+  var made = window.tigerduckFindSelected;
+  window.tigerduckFindSelected = null;
+  if (made) {
+    try { made.removeAllRanges(); } catch (e) {}
+  }
+  if (!pieces.length) return;
+  var doc = pieces[0].startContainer.ownerDocument, selection = doc.defaultView.getSelection(), last = pieces[pieces.length - 1];
+  if (!selection) return;
+  var range = doc.createRange();
+  range.setStart(pieces[0].startContainer, pieces[0].startOffset);
+  range.setEnd(last.endContainer, last.endOffset);
+  selection.removeAllRanges();
+  selection.addRange(range);
+  window.tigerduckFindSelected = selection;
 }
 // A clear box over the current match whose shadow dims the rest of the page, as Safari's find does.
 function spotlight() {
@@ -272,13 +295,13 @@ function spotlight() {
     + 'box-shadow: 0 0 0 100000px rgba(0, 0, 0, 0.35); left: ' + (box[0] + view.scrollX) + 'px; top: ' + (box[1] + view.scrollY)
     + 'px; width: ' + (box[2] - box[0]) + 'px; height: ' + (box[3] - box[1]) + 'px';
 }
-// Centered in each box that scrolls it, from the innermost out; then a probe in its place, which
-// the page's own scrollIntoView centers in the page, frames and all. Across, only a match out of
-// view moves.
+// Centered in each box that scrolls it, from the innermost out, shadow roots' hosts and all; then a
+// probe in its place, which the page's own scrollIntoView centers in the page, frames and all.
+// Across, only a match out of view moves.
 function centre(range) {
   var r = range.getBoundingClientRect(), rect = [r.left, r.top, r.right, r.bottom];
   var doc = range.startContainer.ownerDocument, view = doc.defaultView;
-  for (var box = range.startContainer.parentElement; box && box !== doc.body && box !== doc.documentElement; box = box.parentElement) {
+  for (var box = up(range.startContainer); box && box !== doc.body && box !== doc.documentElement; box = up(box)) {
     var style = view.getComputedStyle(box), b = box.getBoundingClientRect(), before;
     if (box.scrollHeight > box.clientHeight && /auto|scroll/.test(style.overflowY)) {
       before = box.scrollTop;
@@ -303,15 +326,7 @@ function centre(range) {
 function select() {
   window.tigerduckFindCurrent = index;
   var pieces = current();
-  if (highlights) {
-    paint(shown, pieces, 1);
-  } else {
-    (window.tigerduckFindDocs || []).forEach(function(doc) {
-      doc.querySelectorAll('mark[' + marker + ']').forEach(function(mark) {
-        mark.style.background = Number(mark.getAttribute(marker)) === index ? '#FFB340' : '#FFE8A3';
-      });
-    });
-  }
+  if (highlights) paint(shown, pieces, 1); else choose(pieces);
   if (pieces.length) centre(pieces[0]);
   spotlight();
   return pieces.length ? 1 : 0;
