@@ -2,6 +2,7 @@ package org.ntust.app.tigerduck.ui.screen.whatsnew
 
 import org.ntust.app.tigerduck.data.model.AppFeature
 import org.ntust.app.tigerduck.ui.AppState
+import org.ntust.app.tigerduck.wear.WearCompanion
 
 /**
  * Feature pages, keyed by the versionCode that introduced them. The summary
@@ -33,6 +34,7 @@ object WhatsNewCatalog {
             mailBarQuestionAsked = { appState.prefs.mailBarQuestionAsked },
             markMailBarQuestionAsked = { appState.prefs.mailBarQuestionAsked = true },
         ),
+        31 to release410Pages(hasWatch = WearCompanion.SHIPS),
     )
 }
 
@@ -67,4 +69,19 @@ internal fun release240Pages(
     mailNotificationsPage(),
     emptyClassroomPage(),
     displaySizePage(),
+)
+
+/**
+ * 4.1.0's pages, the features in the order the release was planned. [hasWatch] is whether this build
+ * ships the watch app: without it the pages leave the watch out of their demos and copy.
+ */
+internal fun release410Pages(hasWatch: Boolean): List<WhatsNewPage> = listOf(
+    informationSystemPage(),
+    clubsPage(),
+    courseChangesPage(hasWatch = { hasWatch }),
+    classTableMenuPage(),
+    widgetsWatchPage(hasWatch = { hasWatch }),
+    settingsSearchPage(),
+    appIconPage(),
+    mailTextSizePage(),
 )

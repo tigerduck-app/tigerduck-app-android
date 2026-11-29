@@ -2,6 +2,7 @@ package org.ntust.app.tigerduck.ui.screen.whatsnew
 
 import org.junit.Assert.assertEquals
 import org.junit.Test
+import org.ntust.app.tigerduck.R
 import org.ntust.app.tigerduck.data.model.AppFeature
 import org.ntust.app.tigerduck.data.preferences.AppPreferences
 import org.ntust.app.tigerduck.update.WhatsNewGate.Plan
@@ -32,6 +33,23 @@ class Release240PagesTest {
             ),
             pages.map { it.id },
         )
+    }
+
+    @Test
+    fun `the replay walks the About rows this build has, and taps What's new`() {
+        val withUpdates = replayAboutRows(inAppUpdates = true)
+        assertEquals(
+            listOf(
+                R.string.settings_version,
+                R.string.settings_check_for_updates,
+                R.string.settings_whats_new,
+                R.string.settings_official_website,
+                R.string.settings_about_others,
+            ),
+            withUpdates,
+        )
+        // F-Droid checks for updates itself, so its About has no such row.
+        assertEquals(withUpdates - R.string.settings_check_for_updates, replayAboutRows(inAppUpdates = false))
     }
 
     @Test

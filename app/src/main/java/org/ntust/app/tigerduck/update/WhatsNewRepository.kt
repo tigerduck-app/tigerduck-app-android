@@ -6,6 +6,8 @@ import com.google.gson.Gson
 import com.google.gson.JsonParser
 import com.google.gson.reflect.TypeToken
 import dagger.hilt.android.qualifiers.ApplicationContext
+import javax.inject.Inject
+import javax.inject.Singleton
 import org.ntust.app.tigerduck.data.model.WhatsNewContent
 import org.ntust.app.tigerduck.data.model.WhatsNewItemContent
 import org.ntust.app.tigerduck.data.model.WhatsNewSummary
@@ -14,8 +16,7 @@ import org.ntust.app.tigerduck.data.preferences.AppLanguageManager
 import org.ntust.app.tigerduck.update.WhatsNewRepository.Companion.parseAll
 import org.ntust.app.tigerduck.update.WhatsNewRepository.Companion.select
 import org.ntust.app.tigerduck.util.logSummary
-import javax.inject.Inject
-import javax.inject.Singleton
+import org.ntust.app.tigerduck.wear.WearCompanion
 
 /**
  * Loads the maintainer-authored summary page ("What's new in X") from
@@ -35,7 +36,7 @@ class WhatsNewRepository @Inject constructor(
      */
     fun summaries(languageTag: String): Map<Int, WhatsNewSummary> {
         val json = readAsset() ?: return emptyMap()
-        return parseAll(json, languageTag)
+        return parseAll(json, languageTag, hasWatch = WearCompanion.SHIPS)
     }
 
     private fun readAsset(): String? = runCatching {
@@ -50,25 +51,28 @@ class WhatsNewRepository @Inject constructor(
         private const val TAG = "WhatsNewRepository"
         private val gson = Gson()
 
+        /** [WhatsNewItemContent.needs] for a row about the watch app, which only some builds ship. */
+        private const val NEEDS_WATCH = "watch"
+
         /**
          * Pure parse step for [summaries] — no Android dependencies,
          * unit-testable. A version whose key isn't a number, whose entry
          * doesn't decode, or whose entry has no usable text in the resolved
          * locale, is left out. See [select] for locale resolution.
          */
-        fun parseAll(json: String, languageTag: String): Map<Int, WhatsNewSummary> {
+        fun parseAll(json: String, languageTag: String, hasWatch: Boolean = true): Map<Int, WhatsNewSummary> {
             val byVersion = deserialize(json) ?: return emptyMap()
             return buildMap {
                 for ((key, versionEntry) in byVersion) {
                     val versionCode = key.toIntOrNull() ?: continue
-                    select(versionEntry, versionCode, languageTag)?.let { put(versionCode, it) }
+                    select(versionEntry, versionCode, languageTag, hasWatch)?.let { put(versionCode, it) }
                 }
             }
         }
 
         /** [parseAll] narrowed to one version. */
-        fun parse(json: String, versionCode: Int, languageTag: String): WhatsNewSummary? =
-            parseAll(json, languageTag)[versionCode]
+        fun parse(json: String, versionCode: Int, languageTag: String, hasWatch: Boolean = true): WhatsNewSummary? =
+            parseAll(json, languageTag, hasWatch)[versionCode]
 
         /**
          * Decodes each version on its own, so one malformed entry (say
@@ -101,26 +105,29 @@ class WhatsNewRepository @Inject constructor(
             versionEntry: Map<String, WhatsNewContent>?,
             versionCode: Int,
             languageTag: String,
+            hasWatch: Boolean,
         ): WhatsNewSummary? {
             versionEntry ?: return null
             val localeKey =
                 if (AppLanguageManager.isChineseLanguageTag(languageTag)) "zh-Hant" else "en"
             val content = versionEntry[localeKey] ?: versionEntry["en"] ?: return null
             val title = content.title.trimToNull() ?: return null
-            val items = resolveItems(content)
+            val items = resolveItems(content, hasWatch)
             if (items.isEmpty()) return null
             return WhatsNewSummary(versionCode = versionCode, title = title, items = items)
         }
 
         /**
-         * [WhatsNewContent.items] when it has a usable row, otherwise the
+         * [WhatsNewContent.items] when it has a usable row (one that needs the watch only when
+         * [hasWatch]), otherwise the
          * legacy [WhatsNewContent.highlights] as body-only rows. Gson fills a
          * stray `null` array element with null despite the non-null element
          * type, hence the nullable lambda parameters.
          */
-        private fun resolveItems(content: WhatsNewContent): List<WhatsNewSummaryItem> {
+        private fun resolveItems(content: WhatsNewContent, hasWatch: Boolean): List<WhatsNewSummaryItem> {
             val items = content.items.orEmpty().mapNotNull { item: Any? ->
                 val row = item as? WhatsNewItemContent ?: return@mapNotNull null
+                if (row.needs == NEEDS_WATCH && !hasWatch) return@mapNotNull null
                 val title = row.title.trimToNull()
                 val body = row.body.trimToNull()
                 if (title == null && body == null) return@mapNotNull null

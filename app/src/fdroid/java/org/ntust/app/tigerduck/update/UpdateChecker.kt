@@ -50,4 +50,9 @@ class UpdateChecker @Inject constructor() {
 
     /** No-op: fdroid has no update prompt, so there is nothing to arm. */
     fun armForDebug() = Unit
+
+    companion object {
+        /** The F-Droid client checks for updates, so Settings' About has no Check for updates. */
+        const val IN_APP = false
+    }
 }

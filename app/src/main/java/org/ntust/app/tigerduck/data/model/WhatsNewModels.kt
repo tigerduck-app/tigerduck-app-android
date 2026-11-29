@@ -30,6 +30,11 @@ data class WhatsNewItemContent(
     val title: String? = null,
     val body: String? = null,
     val icon: String? = null,
+    /**
+     * What the row is about that not every build has: `"watch"` leaves the row out where the build
+     * ships no watch app (F-Droid). Null for a row every build shows.
+     */
+    val needs: String? = null,
 )
 
 /**

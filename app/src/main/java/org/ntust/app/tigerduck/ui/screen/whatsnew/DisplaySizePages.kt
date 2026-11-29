@@ -51,14 +51,14 @@ internal fun displaySizePage() = WhatsNewPage.Feature(
         zhHant = "大小由你調整",
     ),
     body = WhatsNewText(
-        en = "In Settings › Other settings › Display and text size, set the display and text size for the app and for widgets, each on its own.",
-        zhHant = "在「設定 › 其他設定 › 顯示與文字大小」裡，App 與小工具的顯示和文字大小都能分開調整。",
+        en = "In Settings › Appearance › Display and text size, set the display and text size for the app and for widgets, each on its own.",
+        zhHant = "在「設定 › 外觀 › 顯示與文字大小」裡，App 與小工具的顯示和文字大小都能分開調整。",
     ),
 )
 
 private val sizeDemoDescription = WhatsNewText(
-    en = "Demo: from Settings, Other settings, Display and text size: the display size slider grows the preview, then the text size slider grows its text.",
-    zhHant = "示範：從設定的「其他設定」進入「顯示與文字大小」，拉動顯示大小滑桿，預覽跟著放大；再拉動文字大小滑桿，預覽的文字跟著變大。",
+    en = "Demo: from Settings, Appearance, Display and text size: the display size slider grows the preview, then the text size slider grows its text.",
+    zhHant = "示範：從設定的「外觀」進入「顯示與文字大小」，拉動顯示大小滑桿，預覽跟著放大；再拉動文字大小滑桿，預覽的文字跟著變大。",
 )
 
 private const val SIZE_LOOP_MILLIS = 8_000
@@ -77,24 +77,19 @@ private fun DisplaySizeDemo(animate: Boolean) {
         featureMillis = SIZE_LOOP_MILLIS,
         start = PathStart.SettingsGear,
         stops = listOf(
+            // Appearance, right under Account, which the screen leaves out.
             PathStop(
                 title = stringResource(R.string.feature_settings),
-                section = stringResource(R.string.settings_section_other_settings),
+                section = stringResource(R.string.settings_section_appearance),
                 rows = listOf(
-                    stringResource(R.string.settings_library_related_features),
-                    stringResource(R.string.school_mail_account_title),
-                    stringResource(R.string.settings_section_other_settings),
-                ),
-                tapped = 2,
-            ),
-            PathStop(
-                title = stringResource(R.string.settings_section_other_settings),
-                section = null,
-                rows = listOf(
+                    stringResource(R.string.settings_accent_color),
+                    stringResource(R.string.settings_accent_gradient_usage),
+                    stringResource(R.string.settings_visual_preset_label),
+                    stringResource(R.string.settings_color_theme),
                     stringResource(R.string.settings_display_size_title),
-                    stringResource(R.string.vibration_settings_title),
+                    stringResource(R.string.tab_editor_title),
                 ),
-                tapped = 0,
+                tapped = 4,
                 scrolled = false,
             ),
         ),
