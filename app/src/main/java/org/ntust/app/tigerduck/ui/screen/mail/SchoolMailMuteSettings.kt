@@ -376,7 +376,7 @@ private val DayOfWeek.captionRes: Int
         DayOfWeek.SUNDAY -> R.string.weekday_sun_caption
     }
 
-private val MailMutePreset.labelRes: Int
+internal val MailMutePreset.labelRes: Int
     get() = when (this) {
         MailMutePreset.BULLETIN -> R.string.school_mail_filter_preset_bulletin
         MailMutePreset.MOODLE_SUBMISSION -> R.string.school_mail_filter_preset_moodle_submission

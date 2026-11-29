@@ -149,12 +149,16 @@ class Release410InfoSettingsDemosTest {
     )
 
     @Test
-    fun `what the Settings demo types finds Display and text size alone, by the real search`() {
+    fun `what the Settings demo types finds Display and text size, then its page's Text size, by the real search`() {
         for ((locale, query) in listOf(Locale.US to settingsSearchDemoQuery.en, Locale.TAIWAN to settingsSearchDemoQuery.zhHant)) {
             val context = localized(locale)
             for (state in listOf(SettingsState(), everything)) {
                 val results = SettingsSearch.results(query, state, context::getString)
-                assertEquals("$locale $query", listOf(SettingsRow.DISPLAY_SIZE), results.map { it.row })
+                assertEquals(
+                    "$locale $query",
+                    listOf(SettingsRow.DISPLAY_SIZE to null, SettingsRow.DISPLAY_SIZE to R.string.settings_display_size_text),
+                    results.map { it.row to it.item },
+                )
             }
         }
     }

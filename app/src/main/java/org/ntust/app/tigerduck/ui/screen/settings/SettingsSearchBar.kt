@@ -82,9 +82,10 @@ internal class SearchPull(private val reveal: SearchRevealState, private val lis
 }
 
 /**
- * The rows [query] finds, each read as its path, `Pages › Page › Setting`: one on a page opens it with [onOpenPage], one
- * on a sub-page opens that with [onOpen], and one on the root goes back to the list at it with
- * [onReveal]. None found shows nothing.
+ * The rows [query] finds, each read as its path (`Pages › Page › Setting`): one on a page opens it
+ * with [onOpenPage], one on a sub-page opens that with [onOpen], and one on the root goes back to
+ * the list at it with [onReveal]. An item on the page a row opens opens that page, through
+ * whichever fits. None found shows nothing.
  */
 @Composable
 internal fun SettingsSearchResults(
@@ -107,10 +108,10 @@ internal fun SettingsSearchResults(
                         .fillMaxWidth()
                         .heightIn(min = SettingRowHeight)
                         .clickable(role = Role.Button) {
-                            when (val place = result.row.place) {
-                                is SettingsPlace.Page -> onOpenPage(place.page)
-                                is SettingsPlace.SubPage -> onOpen(place.subPage.link)
-                                is SettingsPlace.Section -> onReveal(result.row)
+                            when (val opens = result.opens) {
+                                is SettingsDestination.Page -> onOpenPage(opens.page)
+                                is SettingsDestination.Link -> onOpen(opens.link)
+                                null -> onReveal(result.row)
                             }
                         }
                         .padding(horizontal = 16.dp, vertical = 8.dp),

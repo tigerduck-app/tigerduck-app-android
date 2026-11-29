@@ -122,6 +122,15 @@ class StorageScreenTest {
     }
 
     @Test
+    fun `the page shows every item search lists for it`() {
+        openPage()
+
+        SettingsDestination.Link(SettingsLink.STORAGE).items(SettingsState()).forEach { item ->
+            assertTrue(string(item), shows(string(item)))
+        }
+    }
+
+    @Test
     fun `a downloaded kind's delete takes only that kind, at once`() {
         openPage()
 

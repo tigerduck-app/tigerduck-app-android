@@ -60,7 +60,7 @@ import kotlin.math.ceil
  * order. The same keys as iOS `AppState.themeColors`, whose seventh colour it
  * calls cyan.
  */
-private val accentColorNames = listOf(
+internal val accentColorNames = listOf(
     R.string.color_name_blue,
     R.string.color_name_purple,
     R.string.color_name_pink,
