@@ -53,12 +53,12 @@ import org.ntust.app.tigerduck.ui.component.rememberHostWindow
 /**
  * What's New over the whole screen: [WhatsNewFlow.steps] one at a time, in a window of its own
  * that slides up as it opens and back down as it closes. The button on the last page closes it,
- * the only way out of a flow an update shows; one the person opened again themselves, [skippable],
- * also closes on the system back gesture from any page. [onDismiss] runs once it has slid away,
- * once, so the caller records the flow as seen in one place.
+ * the only way out, for a flow an update shows and one the person opened again from Settings alike:
+ * the system back gesture goes a page back. [onDismiss] runs once it has slid away, once, so the
+ * caller records the flow as seen in one place.
  */
 @Composable
-fun WhatsNewScreen(flow: WhatsNewFlow, onDismiss: () -> Unit, skippable: Boolean = false) {
+fun WhatsNewScreen(flow: WhatsNewFlow, onDismiss: () -> Unit) {
     val context = LocalContext.current
     // A Binder call, so read once rather than per recomposition.
     val animate = remember(context) { animationsEnabled(context) }
@@ -89,7 +89,7 @@ fun WhatsNewScreen(flow: WhatsNewFlow, onDismiss: () -> Unit, skippable: Boolean
         properties = DialogProperties(
             usePlatformDefaultWidth = false,
             decorFitsSystemWindows = false,
-            dismissOnBackPress = skippable,
+            dismissOnBackPress = false,
             dismissOnClickOutside = false,
         ),
     ) {
@@ -105,7 +105,6 @@ fun WhatsNewScreen(flow: WhatsNewFlow, onDismiss: () -> Unit, skippable: Boolean
                         flow = flow,
                         animate = animate,
                         onFinish = close,
-                        backGoesBack = !skippable,
                         modifier = Modifier.windowInsetsPadding(WindowInsets.safeDrawing),
                     )
                 }

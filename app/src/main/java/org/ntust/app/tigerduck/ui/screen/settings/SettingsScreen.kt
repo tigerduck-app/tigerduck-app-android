@@ -289,7 +289,7 @@ private class ManualWhatsNew(
      */
     @Composable
     fun Screen() {
-        shown()?.let { flow -> WhatsNewScreen(flow = flow, onDismiss = { setShown(null) }, skippable = true) }
+        shown()?.let { flow -> WhatsNewScreen(flow = flow, onDismiss = { setShown(null) }) }
     }
 }
 

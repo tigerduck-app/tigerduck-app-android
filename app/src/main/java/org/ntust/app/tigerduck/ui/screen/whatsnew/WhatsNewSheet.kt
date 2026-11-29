@@ -79,22 +79,22 @@ import org.ntust.app.tigerduck.ui.theme.TigerDuckTheme
 
 /**
  * [WhatsNewFlow.steps] one at a time, under a row with the way back and the page dots; the last
- * page's button runs [onFinish]. With [backGoesBack], the system back gesture goes a page back,
- * and on the first page does nothing.
+ * page's button runs [onFinish]. The system back gesture goes a page back, and on the first page
+ * does nothing: the last page's button is the only way out, for an update's flow and one opened
+ * again from Settings alike.
  */
 @Composable
 internal fun WhatsNewFlowContent(
     flow: WhatsNewFlow,
     animate: Boolean,
     onFinish: () -> Unit,
-    backGoesBack: Boolean,
     modifier: Modifier = Modifier,
 ) {
     val lastIndex = flow.stepCount - 1
     var index by rememberSaveable { mutableIntStateOf(0) }
     val current = index.coerceIn(0, lastIndex)
     val advance: () -> Unit = { if (current >= lastIndex) onFinish() else index = current + 1 }
-    BackHandler(enabled = backGoesBack) { if (current > 0) index = current - 1 }
+    BackHandler { if (current > 0) index = current - 1 }
 
     Column(modifier = modifier.fillMaxWidth()) {
         WhatsNewTopBar(flow, current, onBack = { index = current - 1 })
