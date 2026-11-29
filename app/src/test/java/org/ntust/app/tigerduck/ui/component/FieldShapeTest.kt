@@ -4,6 +4,7 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Outline
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.LayoutDirection
+import androidx.compose.ui.unit.dp
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Assert.fail
@@ -112,24 +113,38 @@ class FieldShapeTest {
     }
 
     @Test
-    fun `a pill's label and text are set in past its round end, so the label's gap falls on the straight top`() {
-        val height = 56f
-        val radius = height / 2
-        for ((leading, trailing) in listOf(false to false, false to true, true to false)) {
-            val padding = FieldDefaults.contentPadding(FieldShape, leading, trailing)
-            val start = padding.calculateLeftPadding(LayoutDirection.Ltr).value
-            val end = padding.calculateRightPadding(LayoutDirection.Ltr).value
-            // The outline's gap for a floated label opens 4dp before the label: how far below the
-            // top the pill's arc is there.
+    fun `a pill's label and text are set in past its round end, at every height, so the label's gap falls on the straight top`() {
+        // Material's 56dp, and taller as a larger text size makes it.
+        for (height in listOf(56f, 64f, 80f, 96f)) {
+            val radius = height / 2
+            // How far below the top the pill's round end is at x, from its end.
             fun dip(x: Float) = radius - kotlin.math.sqrt(radius * radius - (radius - x).coerceAtLeast(0f).let { it * it })
-            if (!leading) assertTrue("start $start", dip(start - 4f) < 0.5f)
-            if (!trailing) assertTrue("end $end", dip(end - 4f) < 0.5f)
-            // Beside an icon, Material's own 16dp, so the icon and the text keep their places.
-            if (leading) assertEquals(16f, start, 0.01f)
-            if (trailing) assertEquals(16f, end, 0.01f)
+            for ((leading, trailing) in listOf(false to false, false to true, true to false)) {
+                val padding = FieldDefaults.contentPadding(FieldShape, leading, trailing, height.dp)
+                val start = padding.calculateLeftPadding(LayoutDirection.Ltr).value
+                val end = padding.calculateRightPadding(LayoutDirection.Ltr).value
+                // The outline's gap for a floated label opens 4dp before the label: on the straight
+                // top, and never nearer the end than 28dp.
+                if (!leading) assertTrue("$height start $start", dip(start - 4f) < 0.05f && start >= 28f)
+                if (!trailing) assertTrue("$height end $end", dip(end - 4f) < 0.05f && end >= 28f)
+                // Beside an icon, Material's own 16dp, so the icon and the text keep their places.
+                if (leading) assertEquals(16f, start, 0.01f)
+                if (trailing) assertEquals(16f, end, 0.01f)
+            }
+            // The supporting text under a pill lines up with its text.
+            val text = FieldDefaults.contentPadding(FieldShape, false, false, height.dp).calculateLeftPadding(LayoutDirection.Ltr)
+            assertEquals(text.value, 16f + FieldDefaults.supportingInset(FieldShape, false, height.dp).value, 0.01f)
         }
         // The rounded box keeps Material's padding: its 16dp corners clear a label 16dp in.
-        assertEquals(16f, FieldDefaults.contentPadding(MultilineFieldShape, false, false).calculateLeftPadding(LayoutDirection.Ltr).value, 0.01f)
+        assertEquals(16f, FieldDefaults.contentPadding(MultilineFieldShape, false, false, 120.dp).calculateLeftPadding(LayoutDirection.Ltr).value, 0.01f)
+    }
+
+    @Test
+    fun `a pill is as tall as Material's 56dp, or its text's line and padding at a larger text size`() {
+        assertEquals(56f, FieldDefaults.pillHeight(24.dp).value, 0.01f)
+        assertEquals(64f, FieldDefaults.pillHeight(32.dp).value, 0.01f)
+        assertEquals(80f, FieldDefaults.pillHeight(48.dp).value, 0.01f)
+        assertEquals(56f, FieldDefaults.pillHeight(16.dp).value, 0.01f)
     }
 
     @Test

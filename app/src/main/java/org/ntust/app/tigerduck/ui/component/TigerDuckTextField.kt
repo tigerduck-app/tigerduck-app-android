@@ -16,18 +16,25 @@ import androidx.compose.material3.TextFieldColors
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.composed
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.takeOrElse
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.error
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.input.VisualTransformation
+import androidx.compose.ui.unit.Density
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.isSpecified
 
 /**
  * The app's outlined text field: Material's [androidx.compose.material3.OutlinedTextField], the
@@ -62,9 +69,11 @@ fun TigerDuckTextField(
 ) {
     val interactions = interactionSource ?: remember { MutableInteractionSource() }
     val focused by interactions.collectIsFocusedAsState()
-    val textColor = textStyle.color.takeOrElse { colors.textColor(enabled, isError, focused) }
+    val style = textStyle.merge(TextStyle(color = textStyle.color.takeOrElse { colors.textColor(enabled, isError, focused) }))
+    val density = LocalDensity.current
     // Material's room above a labeled field, for the label floated across its top edge.
-    val labelHalfHeight = with(LocalDensity.current) { MaterialTheme.typography.bodySmall.lineHeight.toDp() / 2 }
+    val labelHalfHeight = with(density) { MaterialTheme.typography.bodySmall.lineHeight.toDp() / 2 }
+    val height = rememberFieldHeight(style)
     val errorMessage = stringResource(androidx.compose.ui.R.string.default_error_message)
     CompositionLocalProvider(LocalTextSelectionColors provides colors.textSelectionColors) {
         BasicTextField(
@@ -76,7 +85,7 @@ fun TigerDuckTextField(
                 .defaultMinSize(minWidth = OutlinedTextFieldDefaults.MinWidth, minHeight = OutlinedTextFieldDefaults.MinHeight),
             enabled = enabled,
             readOnly = readOnly,
-            textStyle = textStyle.merge(TextStyle(color = textColor)),
+            textStyle = style,
             cursorBrush = SolidColor(if (isError) colors.errorCursorColor else colors.cursorColor),
             visualTransformation = visualTransformation,
             keyboardOptions = keyboardOptions,
@@ -100,12 +109,12 @@ fun TigerDuckTextField(
                     trailingIcon = trailingIcon,
                     // Under a pill, set in as its text is.
                     supportingText = supportingText?.let { text ->
-                        { Box(Modifier.padding(start = FieldDefaults.supportingInset(shape, leadingIcon != null))) { text() } }
+                        { Box(Modifier.padding(start = FieldDefaults.supportingInset(shape, leadingIcon != null, height.value))) { text() } }
                     },
                     colors = colors,
-                    contentPadding = FieldDefaults.contentPadding(shape, leadingIcon != null, trailingIcon != null),
+                    contentPadding = FieldDefaults.contentPadding(shape, leadingIcon != null, trailingIcon != null, height.value),
                     container = {
-                        OutlinedTextFieldDefaults.Container(enabled, isError, interactions, colors = colors, shape = shape)
+                        OutlinedTextFieldDefaults.Container(enabled, isError, interactions, Modifier.measuring(height), colors, shape)
                     },
                 )
             },
@@ -119,4 +128,43 @@ private fun TextFieldColors.textColor(enabled: Boolean, isError: Boolean, focuse
     isError -> errorTextColor
     focused -> focusedTextColor
     else -> unfocusedTextColor
+}
+
+/**
+ * How tall the field's outline is, so a pill's label and text are set in for its round ends: known
+ * from its text's line before it is laid out ([FieldDefaults.pillHeight]), so the first frame is
+ * right, then as measured, should anything else make it taller.
+ */
+internal class FieldHeight(private val predicted: Dp) {
+    var measured by mutableStateOf(Dp.Unspecified)
+
+    val value: Dp get() = if (measured.isSpecified) measured else predicted
+}
+
+@Composable
+internal fun rememberFieldHeight(style: TextStyle): FieldHeight {
+    val line = with(LocalDensity.current) { lineHeightOf(style) }
+    val predicted = if (line.isSpecified) FieldDefaults.pillHeight(line) else OutlinedTextFieldDefaults.MinHeight
+    return remember(predicted) { FieldHeight(predicted) }
+}
+
+/**
+ * The height of a line of [style] as text lays it out: at a larger text size the font grows less
+ * than the scale (Android's nonlinear font scaling), and the line keeps its ratio to the font.
+ */
+private fun Density.lineHeightOf(style: TextStyle): Dp {
+    val font = style.fontSize
+    val line = style.lineHeight
+    return when {
+        font.isSp && line.isSp -> font.toDp() * (line.value / font.value)
+        font.isSp && line.isEm -> font.toDp() * line.value
+        line.isSp -> line.toDp()
+        else -> Dp.Unspecified
+    }
+}
+
+/** Keeps [height] to the outline this is set on, as it is laid out. */
+internal fun Modifier.measuring(height: FieldHeight): Modifier = composed {
+    val density = LocalDensity.current
+    onSizeChanged { height.measured = with(density) { it.height.toDp() } }
 }
