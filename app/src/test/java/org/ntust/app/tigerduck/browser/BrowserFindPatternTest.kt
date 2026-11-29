@@ -28,6 +28,17 @@ class BrowserFindPatternTest {
     }
 
     @Test
+    fun `a count that allows none or no end still costs its body`() {
+        // RE2/J still compiles the body of x{0,}, x{0} and x{0,0}: a count of zero erases nothing.
+        assertNull(BrowserFindRegexShape.read("(((a{1000}){1000}){1000}){0,}"))
+        assertNull(BrowserFindRegexShape.read("(((a{1000}){1000}){1000}){0}"))
+        assertNull(BrowserFindRegexShape.read("(((a{1000}){1000}){1000}){0,0}"))
+        assertNull(BrowserFindRegexShape.read("((a{1000}){0,1000}){2}"))
+        assertNotNull(of("(a{1000}){0,}"))
+        assertEquals(listOf(listOf(0, 0, 3)), ranges("aaa", "a{0,}"))
+    }
+
+    @Test
     fun `counted repetition within its bound still matches`() {
         assertEquals(listOf(listOf(0, 0, 1000)), ranges("a".repeat(1000), "(a{10}){100}"))
         assertEquals(listOf(listOf(0, 0, 4)), ranges("HW12", "hw\\d{1,1000}"))

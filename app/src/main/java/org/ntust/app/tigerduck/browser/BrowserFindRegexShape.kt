@@ -150,9 +150,9 @@ internal class BrowserFindRegexShape private constructor(private val text: Strin
     private fun counted(atom: Part): Part {
         var part = atom
         while (at < text.length) {
-            val (count, optional) = when (text[at]) {
-                '*', '?' -> (1L to true).also { at++ }
-                '+' -> (1L to false).also { at++ }
+            val count = when (text[at]) {
+                '*', '?' -> Count(copies = 1, nesting = 1, optional = true).also { at++ }
+                '+' -> Count(copies = 1, nesting = 1, optional = false).also { at++ }
                 '{' -> count() ?: break
                 else -> break
             }
@@ -160,19 +160,36 @@ internal class BrowserFindRegexShape private constructor(private val text: Strin
             if (text.startsWith("?", at)) at++
             // A repeated boundary is no edge.
             if (part.boundary != null) refused = true
-            part = Part(capped(part.size * count), capped(part.product * count), part.nullable || optional, part.first, part.last)
+            part = Part(
+                capped(part.size * count.copies),
+                capped(part.product * count.nesting),
+                part.nullable || count.optional,
+                part.first,
+                part.last,
+            )
         }
         return part
     }
 
-    /** `{n}`, `{n,}` or `{n,m}` at [at]: the larger number, and whether it may be none; null, and nothing read, where it is no count. */
-    private fun count(): Pair<Long, Boolean>? {
+    /**
+     * What a count makes of its body: how many copies RE2/J compiles ([copies]), what it multiplies
+     * a nesting by ([nesting]), and whether it allows none ([optional]). Neither is ever below one:
+     * RE2/J compiles the body of `x{0,}` and `x{0}` too, so a zero erases nothing.
+     */
+    private class Count(val copies: Long, val nesting: Long, val optional: Boolean)
+
+    /** `{n}`, `{n,}` or `{n,m}` at [at]; null, and nothing read, where it is no count. */
+    private fun count(): Count? {
         val match = COUNT.matchAt(text, at) ?: return null
         at = match.range.last + 1
-        val numbers = listOfNotNull(match.groupValues[1], match.groupValues[2].takeIf { it.isNotEmpty() })
-            .map { it.take(6).toLong() }
-        if (numbers.any { it > MAX_COUNT }) refused = true
-        return numbers.max() to (numbers.first() == 0L)
+        val low = match.groupValues[1].take(6).toLong()
+        val high = match.groupValues[3].takeIf { it.isNotEmpty() }?.take(6)?.toLong()
+        val open = match.groupValues[2] == "," && high == null
+        val most = high ?: low
+        if (low > MAX_COUNT || most > MAX_COUNT) refused = true
+        // x{n,} is n copies and a star.
+        val copies = if (open) low + 1 else max(most, 1)
+        return Count(copies = copies, nesting = max(most, 1), optional = low == 0L)
     }
 
     /** Reads `\Q…\E`, or to the end; gives the code points it quotes. */
@@ -236,7 +253,7 @@ internal class BrowserFindRegexShape private constructor(private val text: Strin
         private const val FLAGS = "imsU-"
 
         // ASCII digits, as RE2 reads a count; `\d` would be Unicode's in Android's ICU.
-        private val COUNT = Regex("""\{([0-9]+)(?:,([0-9]*))?}""")
+        private val COUNT = Regex("""\{([0-9]+)(,?)([0-9]*)}""")
 
         private fun char(mask: Int) = Part(1, 1, nullable = false, first = mask, last = mask)
 
