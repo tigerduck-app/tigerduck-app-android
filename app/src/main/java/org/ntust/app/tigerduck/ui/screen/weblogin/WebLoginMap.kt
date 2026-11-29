@@ -44,6 +44,7 @@ import org.ntust.app.tigerduck.weblogin.map.MapViewport
 import org.ntust.app.tigerduck.weblogin.map.WebLoginMapArea
 import org.ntust.app.tigerduck.weblogin.map.WebLoginMapData
 import org.ntust.app.tigerduck.weblogin.map.WebLoginMapLabel
+import org.ntust.app.tigerduck.weblogin.map.WebLoginMapLayers
 import java.io.IOException
 import java.util.concurrent.ConcurrentHashMap
 
@@ -98,11 +99,10 @@ internal fun WebLoginMap(
                 }
                 onDrawBehind {
                     drawRect(colors.sea)
-                    paths?.forEach { (kind, path) ->
-                        drawPath(path, if (kind.isTaiwan) colors.taiwan else colors.land)
-                        drawPath(path, edgeOf(kind, colors), style = Stroke(width = BORDER.toPx()))
-                    }
+                    val (under, over) = WebLoginMapLayers.split(paths.orEmpty(), { it.first.isTaiwan }, fromTaiwan = keepClear.isEmpty())
+                    under.forEach { (kind, path) -> drawOutline(kind, path, colors) }
                     drawDot(dot, colors)
+                    over.forEach { (kind, path) -> drawOutline(kind, path, colors) }
                     text?.let {
                         val clear = keepClear.map { land -> MapBox.of(land, viewport, size.width, size.height).grown(BORDER.toPx()) }
                         drawLabel(it, dot, clear, colors.labelBackground)
@@ -146,6 +146,12 @@ private fun outlines(rings: List<MapRing>, viewport: MapViewport, size: Size): L
     ring.kind to path
 }
 
+/** One outline, filled in its kind's color and edged. */
+private fun DrawScope.drawOutline(kind: MapRing.Kind, path: Path, colors: MapColors) {
+    drawPath(path, if (kind.isTaiwan) colors.taiwan else colors.land)
+    drawPath(path, edgeOf(kind, colors), style = Stroke(width = BORDER.toPx()))
+}
+
 /** The point, with a faint halo for how coarse it is. */
 private fun DrawScope.drawDot(center: Offset, colors: MapColors) {
     drawCircle(colors.dot.copy(alpha = 0.2f), radius = HALO.toPx(), center = center)
@@ -158,7 +164,7 @@ private fun DrawScope.drawLabel(text: TextLayoutResult, dot: Offset, keepClear: 
     val pad = LABEL_PADDING.toPx()
     val width = text.size.width + 2 * pad
     val height = text.size.height + pad
-    val box = WebLoginMapLabel.place(dot.x, dot.y, width, height, HALO.toPx(), size.width, size.height, keepClear)
+    val box = WebLoginMapLabel.place(dot.x, dot.y, width, height, HALO.toPx(), size.width, size.height, keepClear) ?: return
     drawRoundRect(background, topLeft = Offset(box.left, box.top), size = Size(width, height), cornerRadius = CornerRadius(height / 2))
     drawText(text, topLeft = Offset(box.left + pad, box.top + pad / 2))
 }
