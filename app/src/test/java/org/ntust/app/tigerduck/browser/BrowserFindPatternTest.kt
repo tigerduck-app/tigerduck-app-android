@@ -3,6 +3,7 @@ package org.ntust.app.tigerduck.browser
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 /** What find's regular expressions may be: bounded before RE2 compiles them. */
@@ -57,6 +58,27 @@ class BrowserFindPatternTest {
     }
 
     @Test
+    fun `stars, pluses and groups nested under a count cost what RE2-J compiles for each`() {
+        // Each * or + adds instructions of its own, which the count around them copies: at 100 deep
+        // under {1000}, RE2/J compiles 150,002 instructions from 511 characters.
+        for (depth in listOf(20, 50, 100)) assertNull("$depth deep", BrowserFindRegexShape.read(nestedUnary(depth)))
+        assertNotNull(of(nestedUnary(1)))
+    }
+
+    @Test
+    fun `the reading never counts fewer instructions than RE2-J compiles`() {
+        val patterns = (1..5).map(::nestedUnary) + listOf(
+            "(a{10}){100}", "hw\\d{1,1000}", "((a*)+){1000}", "(a|b|)*{3,9}", "(?:x?){0,}y{2,}",
+            "\\bHW\\d+\\b", "a\\bb", "(?P<n>\\w+)\\s*\\B", "[\\W]{0}z", "(?i)(a(?i){999})",
+        )
+        for (pattern in patterns) {
+            val reading = BrowserFindRegexShape.read(pattern) ?: continue
+            val compiled = BrowserFindPattern.of(pattern, FindMode.REGEX) ?: continue
+            assertTrue("$pattern: ${reading.instructions} < ${compiled.pattern.programSize()}", reading.instructions >= compiled.pattern.programSize())
+        }
+    }
+
+    @Test
     fun `counted repetition within its bound still matches`() {
         assertEquals(listOf(listOf(0, 0, 1000)), ranges("a".repeat(1000), "(a{10}){100}"))
         assertEquals(listOf(listOf(0, 0, 4)), ranges("HW12", "hw\\d{1,1000}"))
@@ -89,8 +111,9 @@ class BrowserFindPatternTest {
         assertNotNull(of("a".repeat(1000)))
         assertNull(of("a".repeat(1001)))
         assertNull(BrowserFindPattern.of("a".repeat(1001), FindMode.PLAIN))
-        assertNotNull(of("a{1000}".repeat(10)))
-        assertNull(of("a{1000}".repeat(11)))
+        // 1000 instructions each, and the program's own two: 9002 and 10,002.
+        assertNotNull(of("a{1000}".repeat(9)))
+        assertNull(of("a{1000}".repeat(10)))
     }
 
     @Test
@@ -162,5 +185,14 @@ class BrowserFindPatternTest {
     @Test
     fun `a quoted boundary is the characters themselves`() {
         assertEquals(listOf(listOf(0, 1, 3)), ranges("a\\b", "\\Q\\b\\E"))
+    }
+
+    private companion object {
+        /** `a` under [depth] groups, each with a `*` or a `+` in turn, all under `{1000}`. */
+        fun nestedUnary(depth: Int): String {
+            var pattern = "a"
+            repeat(depth) { pattern = "(?:$pattern)" + if (it % 2 == 0) "*" else "+" }
+            return "(?:$pattern){1000}"
+        }
     }
 }

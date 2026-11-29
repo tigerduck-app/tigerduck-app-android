@@ -5,14 +5,15 @@ import kotlin.system.exitProcess
 
 /**
  * Random regular expressions from a small grammar, each one [BrowserFindRegexShape] lets through
- * compiled by RE2/J: it must compile within [MAX_COMPILE_MS] and to at most [MAX_PROGRAM]
- * instructions. Run in a JVM of its own with a small heap ([BrowserFindPatternFuzzTest]), so an
+ * compiled by RE2/J: it must compile within [MAX_COMPILE_MS], to at most [MAX_PROGRAM]
+ * instructions, and to no more than the reading counted ([BrowserFindRegexShape.Reading.instructions]). Run in a JVM of its own with a small heap ([BrowserFindPatternFuzzTest]), so an
  * expression the bound misreads runs that JVM out of memory, not the test run. Seeded, so a failure
  * comes back: `main(seed, count)`.
  *
  * The grammar has literals, classes, escapes (`\x{…}`, `\p{…}`, `\Q…\E` closed or not), groups of
- * every kind nested up to four deep, alternation, flags alone, and braces both as RE2/J reads a
- * count and as it does not (`{00}`, `{ 5}`, `{,5}`, `{5,3}`), with counts near the bounds.
+ * every kind nested up to four deep, alternation, flags alone, braces both as RE2/J reads a count
+ * and as it does not (`{00}`, `{ 5}`, `{,5}`, `{5,3}`), counts near the bounds, and chains of up to
+ * thirty groups each with a `*`, `+` or `?`, often under a large count.
  */
 object BrowserFindPatternFuzz {
     const val MAX_COMPILE_MS = 250L
@@ -29,7 +30,7 @@ object BrowserFindPatternFuzz {
         var largest = 0
         repeat(count) { index ->
             val pattern = grammar.pattern()
-            if (BrowserFindRegexShape.read(pattern) == null) return@repeat
+            val reading = BrowserFindRegexShape.read(pattern) ?: return@repeat
             read++
             // Printed first, so a pattern that runs this JVM out of memory is the last line out.
             println("TRY $seed/$index ${quote(pattern)}")
@@ -40,9 +41,9 @@ object BrowserFindPatternFuzz {
             if (find != null) compiled++
             largest = maxOf(largest, size)
             // The first compiles also load RE2/J and its tables.
-            if ((tookMs > MAX_COMPILE_MS && index > 20) || size > MAX_PROGRAM) {
+            if ((tookMs > MAX_COMPILE_MS && index > 20) || size > MAX_PROGRAM || size > reading.instructions) {
                 failures++
-                println("FAIL $seed/$index ${quote(pattern)}: $tookMs ms, $size instructions")
+                println("FAIL $seed/$index ${quote(pattern)}: $tookMs ms, $size instructions, ${reading.instructions} counted")
             }
         }
         println("DONE seed $seed: $count made, $read read, $compiled compiled, $failures failed, largest $largest instructions")
@@ -64,14 +65,22 @@ object BrowserFindPatternFuzz {
             }
         }
 
-        private fun item(depth: Int): String = when (random.nextInt(if (depth < 4) 11 else 7)) {
+        private fun item(depth: Int): String = when (random.nextInt(if (depth < 4) 12 else 7)) {
             0, 1 -> LITERALS.random(random)
             2 -> CLASSES.random(random)
             3 -> ESCAPES.random(random)
             4 -> "\\Q" + QUOTED.random(random) + (if (random.nextInt(5) > 0) "\\E" else "")
             5 -> BRACES.random(random)
             6 -> FLAGS.random(random)
+            7 -> chain(depth)
             else -> "(" + GROUPS.random(random) + alternation(depth + 1) + ")"
+        }
+
+        /** An item under up to thirty groups, each with a `*`, `+` or `?`; often all under a large count. */
+        private fun chain(depth: Int): String {
+            var pattern = item(depth + 1)
+            repeat(random.nextInt(1, 31)) { pattern = "(" + listOf("?:", "").random(random) + pattern + ")" + UNARY.random(random) }
+            return if (random.nextBoolean()) "(?:$pattern){${listOf(10, 100, 999, 1000).random(random)}}" else pattern
         }
 
         private fun quantifier(): String {
@@ -98,4 +107,5 @@ object BrowserFindPatternFuzz {
     private val FLAGS = listOf("(?i)", "(?s)", "(?-i)")
     private val GROUPS = listOf("", "?:", "?i:", "?P<n>")
     private val NUMBERS = listOf(0, 1, 2, 3, 9, 10, 31, 99, 100, 500, 999, 1000, 1001)
+    private val UNARY = listOf("*", "+", "?", "*?", "+?", "??")
 }

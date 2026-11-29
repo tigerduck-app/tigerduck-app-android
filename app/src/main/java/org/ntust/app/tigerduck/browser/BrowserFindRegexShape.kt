@@ -10,8 +10,12 @@ import kotlin.math.min
  * limit of its own, so `((a{1000}){1000}){1000}` asks for a billion copies and runs the app out of
  * memory, which no catch can be trusted to stop. An expression fits when it is at most [MAX_LENGTH]
  * characters, no count is over [MAX_COUNT], the counts along any nesting multiply to at most
- * [MAX_PRODUCT] (`*`, `+` and `?` count as one), and it comes to at most [MAX_SIZE] atoms once every
- * repetition is copied out.
+ * [MAX_PRODUCT] (`*`, `+` and `?` count as one), and it compiles to at most [MAX_INSTRUCTIONS]
+ * instructions. The instructions are counted node by node as RE2/J's `Simplify` and `Compiler`
+ * make them, each one a count copies counted once per copy: a character, a class or an empty-width
+ * test is one, a capturing group two more than its body, `*` two more, `+` and `?` one more, each
+ * `|` one, `x{n,m}` m copies and m - n tests, `x{n,}` n copies and a loop, and the program's own
+ * start and end two more. That is never less than RE2/J's `Pattern.programSize()`.
  *
  * Its word boundaries: RE2's `\b` and `\B` are ASCII's, where no Chinese character is a word
  * character, and RE2 has no lookaround to write Unicode's with. A boundary placed where the kinds of
@@ -38,9 +42,10 @@ internal class BrowserFindRegexShape private constructor(private val text: Strin
     private val boundaries = mutableListOf<Boundary>()
 
     /**
-     * How many atoms a part comes to once copied out and the most its nested counts multiply to;
-     * whether it may match nothing; and the kinds ([BrowserFindWords] masks) of its first and last
-     * characters, 0 for a part that never consumes one. [boundary] for a `\b` or `\B` itself.
+     * At most how many instructions RE2/J compiles for a part ([size]) and the most its nested
+     * counts multiply to; whether it may match nothing; and the kinds ([BrowserFindWords] masks) of
+     * its first and last characters, 0 for a part that never consumes one. [boundary] for a `\b` or
+     * `\B` itself.
      */
     private class Part(
         val size: Long,
@@ -70,7 +75,8 @@ internal class BrowserFindRegexShape private constructor(private val text: Strin
             boundaries.filter { it.fate == Fate.LEADING || it.fate == Fate.TRAILING }.forEach { it.fate = Fate.REFUSED }
         }
         return Part(
-            size = capped(parts.sumOf { it.size }),
+            // An alternation instruction for each `|`.
+            size = capped(parts.sumOf { it.size } + parts.size - 1),
             product = parts.maxOf { it.product },
             nullable = parts.any { it.nullable },
             first = parts.fold(0) { mask, part -> mask or part.first },
@@ -128,7 +134,8 @@ internal class BrowserFindRegexShape private constructor(private val text: Strin
                 at += 2
                 val boundary = Boundary(start, word = text[start + 1] == 'b')
                 boundaries += boundary
-                Part(1, 1, nullable = true, first = 0, last = 0, boundary = boundary)
+                // Two: written `\b\B` where it never holds.
+                Part(2, 1, nullable = true, first = 0, last = 0, boundary = boundary)
             }
             'A', 'z' -> EMPTY_WIDTH.also { at += 2 }
             else -> BrowserFindWords.escapeAt(text, start).let { at = it.end; char(it.mask) }
@@ -137,7 +144,9 @@ internal class BrowserFindRegexShape private constructor(private val text: Strin
 
     private fun group(): Part {
         at++
+        var capturing = !text.startsWith("?", at)
         if (text.startsWith("?P<", at) || (text.startsWith("?<", at) && !text.startsWith("?<=", at) && !text.startsWith("?<!", at))) {
+            capturing = true
             at = text.indexOf('>', at).let { if (it < 0) text.length else it + 1 }
         } else if (text.startsWith("?", at)) {
             at++
@@ -148,7 +157,8 @@ internal class BrowserFindRegexShape private constructor(private val text: Strin
         }
         val inner = alternation(top = false)
         if (at < text.length) at++
-        return inner
+        // A capture is an instruction at either end.
+        return if (capturing) Part(capped(inner.size + 2), inner.product, inner.nullable, inner.first, inner.last) else inner
     }
 
     /** [atom] with the counts after it; one that is no count to RE2 is left for the next atom. */
@@ -156,8 +166,10 @@ internal class BrowserFindRegexShape private constructor(private val text: Strin
         var part = atom
         while (at < text.length) {
             val count = when (text[at]) {
-                '*', '?' -> Count(copies = 1, nesting = 1, optional = true).also { at++ }
-                '+' -> Count(copies = 1, nesting = 1, optional = false).also { at++ }
+                // A star is a loop, and on a body that may match nothing a test before it too.
+                '*' -> Count(nesting = 1, optional = true) { it + 2 }.also { at++ }
+                '?' -> Count(nesting = 1, optional = true) { it + 1 }.also { at++ }
+                '+' -> Count(nesting = 1, optional = false) { it + 1 }.also { at++ }
                 '{' -> count() ?: break
                 else -> break
             }
@@ -166,7 +178,7 @@ internal class BrowserFindRegexShape private constructor(private val text: Strin
             // A repeated boundary is no edge.
             if (part.boundary != null) refused = true
             part = Part(
-                capped(part.size * count.copies),
+                capped(count.cost(part.size)),
                 capped(part.product * count.nesting),
                 part.nullable || count.optional,
                 part.first,
@@ -177,11 +189,11 @@ internal class BrowserFindRegexShape private constructor(private val text: Strin
     }
 
     /**
-     * What a count makes of its body: how many copies RE2/J compiles ([copies]), what it multiplies
-     * a nesting by ([nesting]), and whether it allows none ([optional]). Neither is ever below one:
-     * RE2/J compiles the body of `x{0,}` and `x{0}` too, so a zero erases nothing.
+     * What a count makes of its body: what it multiplies a nesting by ([nesting]), whether it allows
+     * none ([optional]), and at most how many instructions RE2/J compiles from the body's ([cost]).
+     * Neither is ever less than one body: a zero erases nothing.
      */
-    private class Count(val copies: Long, val nesting: Long, val optional: Boolean)
+    private class Count(val nesting: Long, val optional: Boolean, val cost: (Long) -> Long)
 
     /** `{n}`, `{n,}` or `{n,m}` at [at]; null, and nothing read, where it is no count. */
     private fun count(): Count? {
@@ -192,9 +204,15 @@ internal class BrowserFindRegexShape private constructor(private val text: Strin
         val open = match.groupValues[2] == "," && high == null
         val most = high ?: low
         if (low > MAX_COUNT || most > MAX_COUNT) refused = true
-        // x{n,} is n copies and a star.
-        val copies = if (open) low + 1 else max(most, 1)
-        return Count(copies = copies, nesting = max(most, 1), optional = low == 0L)
+        val cost: (Long) -> Long = when {
+            // x{n,}: n - 1 copies and x+, or x* for none.
+            open -> { body -> max(low, 1) * body + 2 }
+            // x{n,m}: n copies, then m - n more, each behind a test.
+            most > low -> { body -> most * body + (most - low) }
+            // x{n}: n copies; x{0} is one no-op, never more than one body.
+            else -> { body -> max(low, 1) * body }
+        }
+        return Count(nesting = max(most, 1), optional = low == 0L, cost = cost)
     }
 
     /** Reads `\Q…\E`, or to the end; gives the code points it quotes. */
@@ -205,8 +223,11 @@ internal class BrowserFindRegexShape private constructor(private val text: Strin
         return points
     }
 
-    /** What RE2 is to compile: the boundaries as their fates have them, and the start's to check. */
-    private fun reading(): Reading? {
+    /**
+     * What RE2 is to compile: the boundaries as their fates have them, and the start's to check; null
+     * past [MAX_INSTRUCTIONS], from the expression's [size] and what the rewrite adds.
+     */
+    private fun reading(size: Long): Reading? {
         if (refused || boundaries.any { it.fate == Fate.REFUSED }) return null
         val source = StringBuilder(text)
         var trailing: Boundary? = null
@@ -223,18 +244,22 @@ internal class BrowserFindRegexShape private constructor(private val text: Strin
             }
         }
         val leading = boundaries.filter { it.fate == Fate.LEADING }.sortedBy { it.offset }.map { it.word }
-        val end = trailing ?: return Reading(source.toString(), group = 0, leading = leading)
+        // The program's own first and last instructions; for a boundary at the end, a capture and at most three more.
+        val instructions = capped(size + 2 + if (trailing != null) 5 else 0)
+        if (instructions > MAX_INSTRUCTIONS) return null
+        val end = trailing ?: return Reading(source.toString(), group = 0, leading = leading, instructions = instructions)
         // The character after the match, of the kind the boundary asks; a boundary after a word character may be the text's end.
         val nextIsWord = end.lastIsWord != end.word
         val next = if (nextIsWord) "[${BrowserFindWords.WORD_CHARS}]" else "(?:[^${BrowserFindWords.WORD_CHARS}]|\\z)"
-        return Reading("($source)$next", group = 1, leading = leading)
+        return Reading("($source)$next", group = 1, leading = leading, instructions = instructions)
     }
 
     /**
-     * What to compile, RE2's syntax still: [source]; which group is the match ([group]); and the
-     * boundaries to check at each match's start, true for `\b` and false for `\B` ([leading]).
+     * What to compile, RE2's syntax still: [source]; which group is the match ([group]); the
+     * boundaries to check at each match's start, true for `\b` and false for `\B` ([leading]); and at
+     * most how many instructions RE2/J compiles for it ([instructions], 0 where not read).
      */
-    class Reading(val source: String, val group: Int, val leading: List<Boolean>)
+    class Reading(val source: String, val group: Int, val leading: List<Boolean>, val instructions: Long = 0)
 
     companion object {
         /** A find query no one types longer, and RE2's parse of it stays small. */
@@ -247,11 +272,10 @@ internal class BrowserFindRegexShape private constructor(private val text: Strin
         const val MAX_PRODUCT = 1000L
 
         /**
-         * Atoms once copied out: RE2/J compiles each to an instruction or two, so a program of a few
-         * tens of thousands of instructions at most, some megabytes, compiled in milliseconds; the
-         * search over it stays linear and within its budget.
+         * Instructions RE2/J compiles: a program of some hundreds of kilobytes at most, compiled in
+         * milliseconds, and a search over it stays linear and within its budget.
          */
-        const val MAX_SIZE = 10_000L
+        const val MAX_INSTRUCTIONS = 10_000L
 
         private val EMPTY = Part(0, 1, nullable = true, first = 0, last = 0)
         private val FLAGS_ALONE = Part(0, 1, nullable = true, first = 0, last = 0)
@@ -288,7 +312,8 @@ internal class BrowserFindRegexShape private constructor(private val text: Strin
                 if (!item.nullable) break
             }
             return Part(
-                size = capped(items.sumOf { it.size }),
+                // Nothing at all compiles to one no-op.
+                size = if (items.isEmpty()) 1 else capped(items.sumOf { it.size }),
                 product = items.maxOfOrNull { it.product } ?: 1,
                 nullable = items.all { it.nullable },
                 first = first,
@@ -303,8 +328,8 @@ internal class BrowserFindRegexShape private constructor(private val text: Strin
             val whole = shape.alternation(top = true)
             // A `)` with no `(`: RE2 refuses the expression, before it compiles anything.
             if (shape.at < pattern.length) return null
-            if (whole.size > MAX_SIZE || whole.product > MAX_PRODUCT) return null
-            return shape.reading()
+            if (whole.product > MAX_PRODUCT) return null
+            return shape.reading(whole.size)
         }
     }
 }
