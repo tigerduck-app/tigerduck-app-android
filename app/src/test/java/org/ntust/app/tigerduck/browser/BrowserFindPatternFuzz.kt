@@ -13,10 +13,10 @@ import kotlin.system.exitProcess
  *
  * The grammar has literals, classes, escapes (`\x{…}`, `\p{…}`, `\A`, `\z`, `\Q…\E` closed, open or
  * empty, an empty one between an operand and its count too), groups of every kind nested up to four
- * deep (named `(?P<…>)` and `(?<…>)`, with the `i`, `m`, `s` and `U` flags), alternation, flags
- * alone, braces both as RE2/J reads a count and as it does not (`{00}`, `{ 5}`, `{,5}`, `{5,3}`),
- * counts near the bounds, and chains of up to thirty groups each with a `*`, `+` or `?`, often under
- * a large count.
+ * deep (named `(?P<…>)` and `(?<…>)`, often like the names find gives its own groups, with the `i`,
+ * `m`, `s` and `U` flags), alternation, flags alone, braces both as RE2/J reads a count and as it
+ * does not (`{00}`, `{ 5}`, `{,5}`, `{5,3}`), counts near the bounds, and chains of up to thirty
+ * groups each with a `*`, `+` or `?`, often under a large count.
  */
 object BrowserFindPatternFuzz {
     const val MAX_COMPILE_MS = 250L
@@ -98,8 +98,20 @@ object BrowserFindPatternFuzz {
         }
 
         private fun group(): String = when (val kind = GROUPS.random(random)) {
-            "?P<", "?<" -> kind + "n${names++}>"
+            "?P<", "?<" -> kind + name() + ">"
             else -> kind
+        }
+
+        /** A group name, unique in its pattern; as often as not one like a name find gives its own groups. */
+        private fun name(): String {
+            val number = names++
+            return when (random.nextInt(6)) {
+                0 -> "tigerduckBoundary$number"
+                1 -> "tigerduckBoundary0$number"
+                2 -> if (number == 0) "tigerduckEnd" else "tigerduckEnd$number"
+                3 -> "tigerduckEndX$number"
+                else -> "n$number"
+            }
         }
 
         /** An item under up to thirty groups, each with a `*`, `+` or `?`; often all under a large count. */
