@@ -60,15 +60,25 @@ class FieldShapeTest {
             "LoginSheet.kt", "SettingsSearchBar.kt", "LanguagePickerScreen.kt", "ServerFailureDebugScreen.kt",
         )) assertTrue("$known has no field this test sees", known in where)
         assertTrue("only ${fields.size} fields", fields.size >= 38)
+        val excepted = mutableSetOf<Excepted>()
         for (field in fields) {
             // A BasicTextField drawn inside a container of its own takes the shape on that container.
-            val shaped = SHAPE.containsMatchIn(field.args) || (field.kind == "BasicTextField" && SHAPE.containsMatchIn(field.before))
-            assertTrue("${field.where}: a ${field.kind} without FieldShape or MultilineFieldShape", shaped)
-            if (Regex("""\b(minLines|maxLines)\s*=""").containsMatchIn(field.args)) {
-                assertTrue("${field.where}: grows past a line, so MultilineFieldShape", "MultilineFieldShape" in field.args)
+            val shapes = if (field.kind == "BasicTextField" && !SHAPE.containsMatchIn(field.args)) field.before else field.args
+            assertTrue("${field.where}: a ${field.kind} without FieldShape or MultilineFieldShape", SHAPE.containsMatchIn(shapes))
+            val exception = EXCEPTIONS.firstOrNull { it.file == field.where.substringBefore(':') && it.marker in field.args }
+            if (exception != null) excepted += exception
+            val tall = exception != null || Regex("""\b(minLines|maxLines)\s*=""").containsMatchIn(field.args)
+            if (tall) {
+                assertTrue("${field.where}: grows past a line, or is excepted, so MultilineFieldShape", "MultilineFieldShape" in shapes)
+            } else {
+                assertTrue("${field.where}: one line, so a pill, FieldShape", Regex("""\bFieldShape\b""").containsMatchIn(shapes))
             }
         }
+        assertEquals("every exception names a field", EXCEPTIONS.toSet(), excepted)
     }
+
+    /** A one-line field that takes the rounded box on purpose: its [file], a [marker] in its arguments, and why. */
+    private data class Excepted(val file: String, val marker: String, val why: String)
 
     @Test
     fun `the What's New demos draw their mock fields in the shape`() {
@@ -81,6 +91,10 @@ class FieldShapeTest {
     }
 
     private companion object {
+        val EXCEPTIONS = listOf(
+            Excepted("MailRecipientTokenField.kt", "RecipientBubble", "its bubbles wrap onto more lines as recipients are added"),
+            Excepted("SchoolMailComposeScreen.kt", "R.string.school_mail_subject", "consistency within the page: one box shape for the compose page"),
+        )
         val FIELD = Regex("""\b(OutlinedTextField|TextField|BasicTextField|OutlinedSecureTextField|SecureTextField|DecorationBox)\s*\(""")
         val SHAPE = Regex("""\b(Multiline)?FieldShape\b""")
     }
