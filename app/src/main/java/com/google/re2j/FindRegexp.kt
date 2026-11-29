@@ -17,6 +17,8 @@ class FindRegexp private constructor(
     val max: Int,
     /** [Op.CAPTURE]: its name, if it has one. */
     val name: String?,
+    /** [Op.LITERAL]: whether each character also matches the others of its case orbit ([foldOrbit]). */
+    val foldCase: Boolean,
 ) {
     /** RE2/J's operators, the empty-width ones but word boundaries as one. */
     enum class Op {
@@ -30,6 +32,18 @@ class FindRegexp private constructor(
          * flags; throws [PatternSyntaxException] where that would.
          */
         fun parse(pattern: String): FindRegexp = of(Parser.parse("(?i)$pattern", RE2.PERL))
+
+        /**
+         * [codePoint] and every character a case-folded literal of it matches, as RE2/J folds them
+         * (`Unicode.simpleFold`, its own orbits and the runtime's case mappings). Bounded, should a
+         * mapping not come back round.
+         */
+        fun foldOrbit(codePoint: Int): IntArray {
+            val orbit = linkedSetOf(codePoint)
+            var next = Unicode.simpleFold(codePoint)
+            while (next != codePoint && orbit.add(next) && orbit.size < 16) next = Unicode.simpleFold(next)
+            return orbit.toIntArray()
+        }
 
         /**
          * The code points RE2/J's own tables (Unicode 6.0) put in `\p{L}`, `\p{M}`, `\p{Nd}` and
@@ -86,6 +100,7 @@ class FindRegexp private constructor(
             min = re.min,
             max = re.max,
             name = re.name,
+            foldCase = re.flags and RE2.FOLD_CASE != 0,
         )
     }
 }

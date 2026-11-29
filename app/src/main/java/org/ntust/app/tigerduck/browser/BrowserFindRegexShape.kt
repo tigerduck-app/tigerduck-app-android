@@ -28,7 +28,7 @@ import kotlin.math.min
  * One placed where the kinds of the characters on either side are known, word or not
  * ([BrowserFindWords]), holds always or never and is written so. One at the very start of the
  * expression is checked at each match's start ([Reading.leading]), as it depends on that position
- * alone. One at the very end becomes an empty group, which marks the match's end ([Reading.ends]),
+ * alone. One at the very end becomes an empty group, which marks the match's end ([Reading.endName]),
  * and the character after it, consumed, of the kind the boundary asks, or the end of the text. Any
  * other, which only a backtracking search could place, makes the expression none, rather than one
  * that finds the wrong text; so does a boundary the parse does not show where it was read.
@@ -46,17 +46,21 @@ internal object BrowserFindRegexShape {
      */
     const val MAX_INSTRUCTIONS = 10_000L
 
-    /** The group that marks where a match ends, before the character a boundary at its end reads. */
-    const val END = "tigerduckEnd"
-
+    /**
+     * The names the groups find adds are made from: a mark for each boundary while it is placed, and
+     * the group that marks where a match ends. Each is made fresh for an expression, a name none of
+     * its own groups has and, for the marks, none of whose names begins with, so a group of the
+     * user's is never taken for one of find's, and no name of the user's is refused.
+     */
     private const val MARK = "tigerduckBoundary"
+    private const val END = "tigerduckEnd"
 
     /**
-     * What to compile, RE2's syntax: [source]; whether its [END] group marks the match's end
-     * ([ends]); the boundaries to check at each match's start, true for `\b` and false for `\B`
+     * What to compile, RE2's syntax: [source]; the group that marks the match's end, if one does
+     * ([endName]); the boundaries to check at each match's start, true for `\b` and false for `\B`
      * ([leading]); and at most how many instructions RE2/J compiles for it ([instructions]).
      */
-    class Reading(val source: String, val ends: Boolean, val leading: List<Boolean>, val instructions: Long)
+    class Reading(val source: String, val endName: String?, val leading: List<Boolean>, val instructions: Long)
 
     /**
      * [pattern], a regular expression, read for RE2 with its shorthands made Unicode's by
@@ -65,22 +69,32 @@ internal object BrowserFindRegexShape {
     fun read(pattern: String, shorthands: (String) -> String): Reading? {
         if (pattern.length > MAX_LENGTH) return null
         val tokens = boundaryTokens(pattern)
-        val fates = if (tokens.isEmpty()) emptyList() else place(pattern, tokens, shorthands) ?: return null
+        if (tokens.isEmpty()) return bounded(shorthands(pattern))
+        val names = namesIn(parse(shorthands(pattern)) ?: return null)
+        var mark = MARK
+        while (names.any { it.startsWith(mark) }) mark += "X"
+        var end = END
+        while (end in names) end += "X"
+        val fates = place(pattern, tokens, shorthands, mark, end) ?: return null
         val source = StringBuilder(pattern)
         for ((token, fate) in tokens.zip(fates).asReversed()) {
             source.replace(token.offset, token.offset + 2, fate.written)
         }
         val leading = tokens.zip(fates).filter { it.second == Fate.Leading }.map { it.first.word }
-        return bounded(shorthands(source.toString()), ends = fates.any { it is Fate.Trailing }, leading = leading)
+        return bounded(shorthands(source.toString()), endName = end.takeIf { fates.any { it is Fate.Trailing } }, leading = leading)
     }
 
+    /** Every group name in [node]. */
+    private fun namesIn(node: FindRegexp): Set<String> =
+        node.subs.flatMapTo(mutableSetOf()) { namesIn(it) }.apply { node.name?.let { add(it) } }
+
     /** [source] as it is, to compile; null where it does not parse or does not fit. */
-    fun bounded(source: String, ends: Boolean = false, leading: List<Boolean> = emptyList()): Reading? {
+    fun bounded(source: String, endName: String? = null, leading: List<Boolean> = emptyList()): Reading? {
         val tree = parse(source) ?: return null
         if (product(tree) > MAX_PRODUCT) return null
         val instructions = capped(instructions(tree) + 2)
         if (instructions > MAX_INSTRUCTIONS) return null
-        return Reading(source, ends, leading, instructions)
+        return Reading(source, endName, leading, instructions)
     }
 
     private fun parse(source: String): FindRegexp? = try {
@@ -146,9 +160,9 @@ internal object BrowserFindRegexShape {
         /** Checked at each match's start. */
         data object Leading : Fate("(?:)")
 
-        /** The match's end, then the character after it of the kind the boundary asks, or the text's end. */
-        data class Trailing(val nextIsWord: Boolean) : Fate(
-            "(?P<$END>)" + if (nextIsWord) "[${BrowserFindWords.WORD_CHARS}]" else "(?:[^${BrowserFindWords.WORD_CHARS}]|\\z)",
+        /** The match's end, by a group named [end], then the character after it of the kind the boundary asks, or the text's end. */
+        data class Trailing(val nextIsWord: Boolean, val end: String) : Fate(
+            "(?P<$end>)" + if (nextIsWord) "[${BrowserFindWords.WORD_CHARS}]" else "(?:[^${BrowserFindWords.WORD_CHARS}]|\\z)",
         )
     }
 
@@ -190,24 +204,26 @@ internal object BrowserFindRegexShape {
 
     /**
      * Each of [tokens]' fate, read from RE2/J's parse of [pattern] with every one swapped for an
-     * empty group of its own name; null where one cannot be placed, or the parse does not show each
-     * mark once and no boundary of its own.
+     * empty group named [mark] and its number; null where one cannot be placed, or the parse does
+     * not show each mark once and no boundary of its own. One at the end marks it by a group named [end].
      */
-    private fun place(pattern: String, tokens: List<Token>, shorthands: (String) -> String): List<Fate>? {
+    private fun place(pattern: String, tokens: List<Token>, shorthands: (String) -> String, mark: String, end: String): List<Fate>? {
         val marked = StringBuilder(pattern)
-        tokens.withIndex().reversed().forEach { (index, token) -> marked.replace(token.offset, token.offset + 2, "(?P<$MARK$index>)") }
+        tokens.withIndex().reversed().forEach { (index, token) -> marked.replace(token.offset, token.offset + 2, "(?P<$mark$index>)") }
         val tree = parse(shorthands(marked.toString())) ?: return null
+        // Exactly the names given, never a user's that only looks like one.
+        val marks = tokens.indices.associateBy { "$mark$it" }
         val found = arrayOfNulls<Fate>(tokens.size)
         val seen = BooleanArray(tokens.size)
         var unexpected = false
         fun visit(node: FindRegexp, parent: FindRegexp?) {
-            val index = markOf(node)
+            val index = node.name?.takeIf { node.op == Op.CAPTURE }?.let(marks::get)
             when {
                 index != null -> if (index !in tokens.indices || seen[index]) {
                     unexpected = true
                 } else {
                     seen[index] = true
-                    found[index] = fate(tokens[index], node, parent, root = tree)
+                    found[index] = fate(tokens[index], node, parent, root = tree, end = end)
                 }
                 // A boundary the reading took for something else.
                 node.op == Op.WORD_BOUNDARY -> unexpected = true
@@ -219,12 +235,8 @@ internal object BrowserFindRegexShape {
         return found.map { it ?: return null }
     }
 
-    /** The token a mark stands for, by its name. */
-    private fun markOf(node: FindRegexp): Int? =
-        node.name?.takeIf { node.op == Op.CAPTURE && it.startsWith(MARK) }?.removePrefix(MARK)?.toIntOrNull()
-
     /** [token]'s fate, from where its [mark] stands; null where no linear search can give one exactly. */
-    private fun fate(token: Token, mark: FindRegexp, parent: FindRegexp?, root: FindRegexp): Fate? {
+    private fun fate(token: Token, mark: FindRegexp, parent: FindRegexp?, root: FindRegexp, end: String): Fate? {
         // A mark alone is the whole expression.
         val items = if (parent?.op == Op.CONCAT) parent.subs else if (parent == null) listOf(mark) else return null
         val top = parent == null || parent === root
@@ -236,7 +248,7 @@ internal object BrowserFindRegexShape {
                 if ((before.last != after.first) == token.word) Fate.Always else Fate.Never
             top && items.subList(0, index).all { consumesNothing(it) } -> Fate.Leading
             top && index == items.lastIndex && !before.nullable && single(before.last) ->
-                Fate.Trailing(nextIsWord = (before.last == BrowserFindWords.WORD) != token.word)
+                Fate.Trailing(nextIsWord = (before.last == BrowserFindWords.WORD) != token.word, end = end)
             else -> null
         }
     }
@@ -248,6 +260,10 @@ internal object BrowserFindRegexShape {
 
     private fun consumesNothing(node: FindRegexp): Boolean = kinds(node).let { it.nullable && it.first == 0 && it.last == 0 }
 
+    /** The kinds a literal's [codePoint] matches: with its case orbit too where the literal folds case. */
+    private fun literalMask(node: FindRegexp, codePoint: Int): Int =
+        if (!node.foldCase) BrowserFindWords.maskOf(codePoint) else FindRegexp.foldOrbit(codePoint).fold(0) { mask, it -> mask or BrowserFindWords.maskOf(it) }
+
     private fun kinds(node: FindRegexp): Kinds = when (node.op) {
         // Matches no text at all: no kind to go by.
         Op.NO_MATCH -> Kinds(nullable = false, first = 0, last = 0)
@@ -255,7 +271,7 @@ internal object BrowserFindRegexShape {
         Op.LITERAL -> if (node.runes.isEmpty()) {
             Kinds(nullable = true, first = 0, last = 0)
         } else {
-            Kinds(nullable = false, first = BrowserFindWords.maskOf(node.runes.first()), last = BrowserFindWords.maskOf(node.runes.last()))
+            Kinds(nullable = false, first = literalMask(node, node.runes.first()), last = literalMask(node, node.runes.last()))
         }
         Op.CHAR_CLASS -> BrowserFindWords.rangesMask(node.runes).let { Kinds(nullable = false, first = it, last = it) }
         Op.ANY_CHAR -> Kinds(nullable = false, first = BrowserFindWords.EITHER, last = BrowserFindWords.EITHER)

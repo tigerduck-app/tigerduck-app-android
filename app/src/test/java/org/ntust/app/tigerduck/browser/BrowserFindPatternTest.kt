@@ -203,6 +203,25 @@ class BrowserFindPatternTest {
     }
 
     @Test
+    fun `a case-folded character is of every kind its folds are`() {
+        // U+03F3 is a word character to RE2/J's tables; it folds with U+037F, which is not there, and
+        // the literal matches both: no kind to place a boundary by.
+        assertNull(reading("\\x{3F3}\\b"))
+        assertNull(reading("[\\x{3F3}]\\b"))
+        // k, K and the Kelvin sign are all word characters.
+        assertEquals(listOf(listOf(0, 0, 1), listOf(0, 2, 3), listOf(0, 5, 6)), ranges("k K kk", "k\\b"))
+    }
+
+    @Test
+    fun `a capture of the user's own, named like a mark or the match's end, is the user's`() {
+        assertEquals(emptyList<List<Int>>(), ranges("ab", "(?P<tigerduckBoundary00>a\\b)"))
+        assertEquals(emptyList<List<Int>>(), ranges("ab", "(?P<tigerduckBoundary0>a\\b)"))
+        assertEquals(listOf(listOf(0, 3, 4)), ranges("ba a", "\\b(?P<tigerduckBoundary1>a)"))
+        assertEquals(listOf(listOf(0, 0, 1)), ranges("a ab", "(?P<tigerduckEnd>a)\\b"))
+        assertEquals(listOf(listOf(0, 0, 1)), ranges("a ab", "(?<tigerduckEndX>a)\\b"))
+    }
+
+    @Test
     fun `a quoted boundary is the characters themselves`() {
         assertEquals(listOf(listOf(0, 1, 3)), ranges("a\\b", "\\Q\\b\\E"))
     }

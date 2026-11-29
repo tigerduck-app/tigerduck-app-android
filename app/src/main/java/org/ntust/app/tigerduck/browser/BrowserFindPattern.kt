@@ -23,7 +23,7 @@ internal object BrowserFindPattern {
         val reading = read(query, mode) ?: return null
         return try {
             val pattern = Pattern.compile(reading.source, Pattern.CASE_INSENSITIVE)
-            FindPattern(pattern, end = if (reading.ends) pattern.namedGroups()[BrowserFindRegexShape.END] ?: return null else 0, reading.leading)
+            FindPattern(pattern, end = reading.endName?.let { pattern.namedGroups()[it] ?: return null } ?: 0, reading.leading)
         } catch (_: PatternSyntaxException) {
             null
         } catch (_: StackOverflowError) {
