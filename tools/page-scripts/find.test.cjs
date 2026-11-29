@@ -206,6 +206,21 @@ const shownText = (w, name) => [...(w.CSS.highlights.get(name) || [])].map((rang
 }
 
 {
+  // With no highlight API, a match that runs from a shadow root's text into text slotted into it: one
+  // selection cannot span the two trees, so the longer part shows, and is the one centered.
+  const w = page('<p>find the <x-card id="card">edle here</x-card></p>', { highlights: false });
+  const shadow = w.document.getElementById('card').attachShadow({ mode: 'open' });
+  shadow.innerHTML = '<span style="display: inline">ne<slot style="display: contents"></slot></span>';
+  w.document.getElementById('card').style.display = 'inline';
+  const { texts, marked } = search(w, 'needle');
+  expect('the match runs across the two trees', [texts, marked], [['find the needle here'], 1]);
+  w.scrolled.length = 0;
+  w.find('select', [], 0);
+  expect('the current match shows: its longer part in one tree is the selection', w.getSelection().toString(), 'edle');
+  expect('and the page is moved to it', w.scrolled.length, 1);
+}
+
+{
   // A big flat page, and a budget spent at once: the walk stops outright rather than going on to
   // turn down every node left.
   const w = page('<p>x</p>'.repeat(3000));

@@ -257,22 +257,35 @@ function current() {
   return pieces.filter(function(range) { return !range.collapsed; });
 }
 // With no highlight API, the current match is its document's selection, which changes no text;
-// the one find made last goes first.
+// the one find made last goes first. A selection cannot span two trees, as a match from a shadow
+// root's text into text slotted into it does: its longest part in one tree is selected then, so the
+// current match always shows. Gives the range selected, for the page to be moved to.
 function choose(pieces) {
   var made = window.tigerduckFindSelected;
   window.tigerduckFindSelected = null;
   if (made) {
     try { made.removeAllRanges(); } catch (e) {}
   }
-  if (!pieces.length) return;
-  var doc = pieces[0].startContainer.ownerDocument, selection = doc.defaultView.getSelection(), last = pieces[pieces.length - 1];
-  if (!selection) return;
-  var range = doc.createRange();
-  range.setStart(pieces[0].startContainer, pieces[0].startOffset);
-  range.setEnd(last.endContainer, last.endOffset);
+  var range = null, longest = -1;
+  for (var i = 0; i < pieces.length; i++) {
+    // Pieces running on in one tree.
+    var j = i;
+    while (j + 1 < pieces.length && pieces[j + 1].startContainer.getRootNode() === pieces[i].startContainer.getRootNode()) j++;
+    var part = pieces[i].startContainer.ownerDocument.createRange();
+    part.setStart(pieces[i].startContainer, pieces[i].startOffset);
+    part.setEnd(pieces[j].endContainer, pieces[j].endOffset);
+    if (part.toString().length > longest) {
+      range = part;
+      longest = part.toString().length;
+    }
+    i = j;
+  }
+  var selection = range && range.startContainer.ownerDocument.defaultView.getSelection();
+  if (!selection) return range;
   selection.removeAllRanges();
   selection.addRange(range);
   window.tigerduckFindSelected = selection;
+  return range;
 }
 // A clear box over the current match whose shadow dims the rest of the page, as Safari's find does.
 function spotlight() {
@@ -327,9 +340,9 @@ function centre(range) {
 }
 function select() {
   window.tigerduckFindCurrent = index;
-  var pieces = current();
-  if (highlights) paint(shown, pieces, 1); else choose(pieces);
-  if (pieces.length) centre(pieces[0]);
+  var pieces = current(), moveTo = pieces[0];
+  if (highlights) paint(shown, pieces, 1); else moveTo = choose(pieces);
+  if (moveTo) centre(moveTo);
   spotlight();
   return pieces.length ? 1 : 0;
 }
