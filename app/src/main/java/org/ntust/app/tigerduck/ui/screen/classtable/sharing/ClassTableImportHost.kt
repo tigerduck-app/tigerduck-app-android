@@ -35,7 +35,6 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -70,6 +69,7 @@ import org.ntust.app.tigerduck.shared.time.AcademicTerm
 import org.ntust.app.tigerduck.ui.component.PageDefaults
 import org.ntust.app.tigerduck.ui.component.PageScaffold
 import org.ntust.app.tigerduck.ui.component.TigerDuckDialog
+import org.ntust.app.tigerduck.ui.component.TigerDuckTextField
 import org.ntust.app.tigerduck.ui.screen.classtable.sharing.ClassTableImportModel.Prompt
 import org.ntust.app.tigerduck.ui.theme.ContentAlpha
 import org.ntust.app.tigerduck.ui.theme.TigerDuckAppTheme
@@ -325,7 +325,7 @@ private fun EnterLinkDialog(onImport: (String) -> Unit, onDismiss: () -> Unit) {
         dismissText = stringResource(R.string.action_cancel),
         onDismiss = onDismiss,
     ) {
-        OutlinedTextField(
+        TigerDuckTextField(
             value = text,
             onValueChange = { text = it },
             placeholder = { Text(stringResource(R.string.class_table_import_link_placeholder)) },
@@ -374,7 +374,7 @@ private fun ImportConfirmDialog(model: ClassTableImportModel, code: ClassTableSh
         dismissable = !state.isLookingUp,
     ) {
         Column(modifier = Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            OutlinedTextField(
+            TigerDuckTextField(
                 value = state.nickname,
                 onValueChange = model::setNickname,
                 label = { Text(stringResource(R.string.class_table_nickname)) },

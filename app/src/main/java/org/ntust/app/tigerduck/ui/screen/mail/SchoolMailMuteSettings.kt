@@ -32,7 +32,6 @@ import androidx.compose.material3.ExposedDropdownMenuDefaults
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TimeInput
@@ -60,6 +59,7 @@ import org.ntust.app.tigerduck.ui.component.ContentCard
 import org.ntust.app.tigerduck.ui.component.FieldShape
 import org.ntust.app.tigerduck.ui.component.FlashScope
 import org.ntust.app.tigerduck.ui.component.SectionHeader
+import org.ntust.app.tigerduck.ui.component.TigerDuckTextField
 import org.ntust.app.tigerduck.ui.component.flashOnRequest
 import org.ntust.app.tigerduck.ui.screen.settings.SettingsLinkRow
 import org.ntust.app.tigerduck.ui.screen.settings.SettingsLinkRowWithValue
@@ -272,7 +272,7 @@ internal fun MuteRuleDialog(
                     MuteChoice(MailMuteRule.Field.entries, field, { it.labelRes }, { field = it }, Modifier.weight(1f))
                     MuteChoice(MailMuteRule.Operator.entries, op, { it.labelRes }, { op = it }, Modifier.weight(1f))
                 }
-                OutlinedTextField(
+                TigerDuckTextField(
                     value = value,
                     onValueChange = { value = it },
                     label = { Text(stringResource(field.labelRes)) },
@@ -312,7 +312,7 @@ private fun <T> MuteChoice(
 ) {
     var expanded by remember { mutableStateOf(false) }
     ExposedDropdownMenuBox(expanded = expanded, onExpandedChange = { expanded = it }, modifier = modifier) {
-        OutlinedTextField(
+        TigerDuckTextField(
             value = stringResource(labelRes(selected)),
             onValueChange = {},
             readOnly = true,

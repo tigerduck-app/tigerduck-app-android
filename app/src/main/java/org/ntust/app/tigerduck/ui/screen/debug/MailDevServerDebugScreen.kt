@@ -21,7 +21,6 @@ import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -56,6 +55,7 @@ import org.ntust.app.tigerduck.mail.MailSite
 import org.ntust.app.tigerduck.mail.MailTransportSecurity
 import org.ntust.app.tigerduck.ui.component.FieldShape
 import org.ntust.app.tigerduck.ui.component.PageScaffold
+import org.ntust.app.tigerduck.ui.component.TigerDuckTextField
 
 /**
  * Points School Mail at a mail server that is not the school's, so the whole feature can
@@ -183,7 +183,7 @@ fun MailDevServerDebugScreen(onBack: () -> Unit) {
 
             HorizontalDivider()
 
-            OutlinedTextField(
+            TigerDuckTextField(
                 value = draft.domain,
                 onValueChange = { draft = draft.copy(domain = it) },
                 label = { Text("Address domain") },
@@ -221,7 +221,7 @@ fun MailDevServerDebugScreen(onBack: () -> Unit) {
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
-            OutlinedTextField(
+            TigerDuckTextField(
                 value = testUsername,
                 onValueChange = { testUsername = it },
                 label = { Text("Username for the test") },
@@ -234,7 +234,7 @@ fun MailDevServerDebugScreen(onBack: () -> Unit) {
                 ),
                 modifier = Modifier.fillMaxWidth(),
             )
-            OutlinedTextField(
+            TigerDuckTextField(
                 value = testPassword,
                 onValueChange = { testPassword = it },
                 label = { Text("Password for the test") },
@@ -328,7 +328,7 @@ fun MailDevServerDebugScreen(onBack: () -> Unit) {
 private fun EndpointEditor(label: String, endpoint: MailEndpoint, onChange: (MailEndpoint) -> Unit) {
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Text(label, style = MaterialTheme.typography.titleSmall)
-        OutlinedTextField(
+        TigerDuckTextField(
             value = endpoint.host,
             onValueChange = { onChange(endpoint.copy(host = it)) },
             label = { Text("$label host") },
@@ -336,7 +336,7 @@ private fun EndpointEditor(label: String, endpoint: MailEndpoint, onChange: (Mai
             keyboardOptions = hostKeyboard,
             modifier = Modifier.fillMaxWidth(),
         )
-        OutlinedTextField(
+        TigerDuckTextField(
             // A blank field reads back as port 0, which [MailEndpoint.isComplete] rejects, so
             // a half-typed port can never be saved and applied.
             value = if (endpoint.port == 0) "" else endpoint.port.toString(),

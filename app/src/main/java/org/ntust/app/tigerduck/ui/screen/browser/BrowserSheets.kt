@@ -72,7 +72,6 @@ import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedIconButton
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.SegmentedButton
 import androidx.compose.material3.SegmentedButtonDefaults
 import androidx.compose.material3.SingleChoiceSegmentedButtonRow
@@ -123,6 +122,7 @@ import kotlinx.coroutines.delay
 import org.ntust.app.tigerduck.R
 import org.ntust.app.tigerduck.browser.BrowserAppearance
 import org.ntust.app.tigerduck.browser.BrowserDownload
+import org.ntust.app.tigerduck.ui.component.TigerDuckTextField
 import org.ntust.app.tigerduck.util.PageZoom
 import org.ntust.app.tigerduck.browser.CertificateInfo
 import org.ntust.app.tigerduck.browser.UploadSource
@@ -795,7 +795,7 @@ internal fun BrowserPageDialog(dialog: PageDialog, actions: BrowserActions) {
             Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 if (dialog.message.isNotEmpty()) Text(dialog.message)
                 if (dialog.kind == PageDialog.Kind.PROMPT) {
-                    OutlinedTextField(value = value, onValueChange = { value = it }, singleLine = true, shape = org.ntust.app.tigerduck.ui.component.FieldShape, modifier = Modifier.fillMaxWidth())
+                    TigerDuckTextField(value = value, onValueChange = { value = it }, singleLine = true, shape = org.ntust.app.tigerduck.ui.component.FieldShape, modifier = Modifier.fillMaxWidth())
                 }
             }
         },

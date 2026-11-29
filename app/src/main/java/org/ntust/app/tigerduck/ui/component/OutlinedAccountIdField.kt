@@ -257,7 +257,7 @@ fun OutlinedAccountIdField(
         singleLine = true,
         visualTransformation = VisualTransformation.None,
         interactionSource = interactionSource,
-        label = { Text(label) },
+        label = { Text(label) }, contentPadding = FieldDefaults.contentPadding(FieldShape, leading = false, trailing = enabled && value.isNotEmpty()),
         trailingIcon = if (enabled && value.isNotEmpty()) {
             {
                 IconButton(onClick = { onValueChange("") }) {

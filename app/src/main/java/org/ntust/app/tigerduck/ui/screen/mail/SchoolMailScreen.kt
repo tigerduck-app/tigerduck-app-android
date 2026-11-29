@@ -64,7 +64,6 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -130,6 +129,7 @@ import org.ntust.app.tigerduck.ui.component.PasswordTrailingIcons
 import org.ntust.app.tigerduck.ui.component.SearchDrawer
 import org.ntust.app.tigerduck.ui.component.SecureScreen
 import org.ntust.app.tigerduck.ui.component.TigerDuckDialog
+import org.ntust.app.tigerduck.ui.component.TigerDuckTextField
 import org.ntust.app.tigerduck.ui.component.TigerPullToRefresh
 import org.ntust.app.tigerduck.ui.component.listTopAnchor
 import org.ntust.app.tigerduck.ui.component.readToggleIcon
@@ -399,7 +399,7 @@ fun SchoolMailScreen(
                         }
                         sentCopyNotice?.let { SentCopyNoticeBanner(it, onDismiss = viewModel::dismissSentCopyNotice) }
                         SearchDrawer(searchReveal) {
-                            OutlinedTextField(
+                            TigerDuckTextField(
                                 value = state.searchText,
                                 onValueChange = viewModel::setSearchText,
                                 modifier = Modifier
@@ -936,7 +936,7 @@ private fun SchoolMailLoginCard(
                 autofillHint = android.view.View.AUTOFILL_HINT_USERNAME,
                 modifier = Modifier.fillMaxWidth(),
             )
-            OutlinedTextField(
+            TigerDuckTextField(
                 value = password,
                 onValueChange = { typedPassword = it },
                 label = { Text(stringResource(R.string.sign_in_password)) },

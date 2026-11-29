@@ -28,7 +28,10 @@ class FieldShapeTest {
     private class Field(val where: String, val kind: String, val args: String, val before: String)
 
     /** Every call of a text field, or of a decoration box a custom field draws itself in, under [root]. */
-    private fun fields(root: File): List<Field> = root.walk().filter { it.extension == "kt" }.flatMap { file ->
+    private fun fields(root: File): List<Field> = root.walk()
+        // The app's field itself, whose callers name its shape.
+        .filter { it.extension == "kt" && it.name != "TigerDuckTextField.kt" }
+        .flatMap { file ->
         val text = file.readText()
         FIELD.findAll(text).mapNotNull { match ->
             val lineStart = text.lastIndexOf('\n', match.range.first) + 1
@@ -77,6 +80,43 @@ class FieldShapeTest {
         assertEquals("every exception names a field", EXCEPTIONS.toSet(), excepted)
     }
 
+    @Test
+    fun `a pill's label and text are set in past its round end, so the label's gap falls on the straight top`() {
+        val height = 56f
+        val radius = height / 2
+        for ((leading, trailing) in listOf(false to false, false to true, true to false)) {
+            val padding = FieldDefaults.contentPadding(FieldShape, leading, trailing)
+            val start = padding.calculateLeftPadding(LayoutDirection.Ltr).value
+            val end = padding.calculateRightPadding(LayoutDirection.Ltr).value
+            // The outline's gap for a floated label opens 4dp before the label: how far below the
+            // top the pill's arc is there.
+            fun dip(x: Float) = radius - kotlin.math.sqrt(radius * radius - (radius - x).coerceAtLeast(0f).let { it * it })
+            if (!leading) assertTrue("start $start", dip(start - 4f) < 0.5f)
+            if (!trailing) assertTrue("end $end", dip(end - 4f) < 0.5f)
+            // Beside an icon, Material's own 16dp, so the icon and the text keep their places.
+            if (leading) assertEquals(16f, start, 0.01f)
+            if (trailing) assertEquals(16f, end, 0.01f)
+        }
+        // The rounded box keeps Material's padding: its 16dp corners clear a label 16dp in.
+        assertEquals(16f, FieldDefaults.contentPadding(MultilineFieldShape, false, false).calculateLeftPadding(LayoutDirection.Ltr).value, 0.01f)
+    }
+
+    @Test
+    fun `every outlined field is the app's, which sets its label in, and a pill drawn by hand passes the same padding`() {
+        val field = File("src/main/java/org/ntust/app/tigerduck/ui/component/TigerDuckTextField.kt").readText()
+        assertTrue("TigerDuckTextField sets its label and text in", "FieldDefaults.contentPadding(shape" in field)
+        val fields = fields(File("src/main/java/org/ntust/app/tigerduck"))
+        for (field in fields) {
+            assertTrue(
+                "${field.where}: an OutlinedTextField, whose label's gap falls on a pill's curve; use TigerDuckTextField",
+                field.kind != "OutlinedTextField",
+            )
+            if (field.kind == "DecorationBox" && Regex("""(?<!Multiline)FieldShape\b""").containsMatchIn(field.args)) {
+                assertTrue("${field.where}: a pill without FieldDefaults.contentPadding", "FieldDefaults.contentPadding" in field.args)
+            }
+        }
+    }
+
     /** A one-line field that takes the rounded box on purpose: its [file], a [marker] in its arguments, and why. */
     private data class Excepted(val file: String, val marker: String, val why: String)
 
@@ -95,7 +135,7 @@ class FieldShapeTest {
             Excepted("MailRecipientTokenField.kt", "RecipientBubble", "its bubbles wrap onto more lines as recipients are added"),
             Excepted("SchoolMailComposeScreen.kt", "R.string.school_mail_subject", "consistency within the page: one box shape for the compose page"),
         )
-        val FIELD = Regex("""\b(OutlinedTextField|TextField|BasicTextField|OutlinedSecureTextField|SecureTextField|DecorationBox)\s*\(""")
+        val FIELD = Regex("""\b(OutlinedTextField|TextField|BasicTextField|OutlinedSecureTextField|SecureTextField|DecorationBox|TigerDuckTextField)\s*\(""")
         val SHAPE = Regex("""\b(Multiline)?FieldShape\b""")
     }
 }

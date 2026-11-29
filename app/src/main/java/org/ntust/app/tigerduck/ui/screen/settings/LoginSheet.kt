@@ -24,7 +24,6 @@ import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -59,6 +58,7 @@ import androidx.compose.ui.window.DialogProperties
 import org.ntust.app.tigerduck.R
 import org.ntust.app.tigerduck.ui.component.FieldShape
 import org.ntust.app.tigerduck.ui.component.OutlinedAccountIdField
+import org.ntust.app.tigerduck.ui.component.TigerDuckTextField
 import org.ntust.app.tigerduck.ui.component.usesStandardKeyboard
 import org.ntust.app.tigerduck.ui.component.hardwareKeyboardInUse
 import org.ntust.app.tigerduck.ui.component.rememberStandardKeyboardChoice
@@ -199,7 +199,7 @@ fun LoginSheet(
                             .fillMaxWidth()
                             .focusRequester(usernameFocusRequester),
                     )
-                    OutlinedTextField(
+                    TigerDuckTextField(
                         value = password,
                         onValueChange = { typedPassword = it },
                         label = { Text(passwordPlaceholder) },

@@ -3,7 +3,6 @@ package org.ntust.app.tigerduck.ui.component
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Stable
@@ -68,7 +67,7 @@ fun ColorCodeField(
     modifier: Modifier = Modifier,
 ) {
     val focusManager = LocalFocusManager.current
-    OutlinedTextField(
+    TigerDuckTextField(
         value = state.text,
         onValueChange = { typed -> state.type(typed)?.let(onColor) },
         label = { Text(stringResource(R.string.color_picker_hex_code)) },

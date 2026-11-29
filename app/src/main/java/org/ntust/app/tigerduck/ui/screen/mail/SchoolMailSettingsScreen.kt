@@ -10,7 +10,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -28,6 +27,7 @@ import org.ntust.app.tigerduck.ui.component.ContentCard
 import org.ntust.app.tigerduck.ui.component.FieldShape
 import org.ntust.app.tigerduck.ui.component.PageScaffold
 import org.ntust.app.tigerduck.ui.component.PageSettings
+import org.ntust.app.tigerduck.ui.component.TigerDuckTextField
 import org.ntust.app.tigerduck.ui.component.flashOnRequest
 import org.ntust.app.tigerduck.ui.component.rememberFlashListState
 import org.ntust.app.tigerduck.ui.screen.settings.PageGap
@@ -94,7 +94,7 @@ private fun DisplayNameField(name: String, closedReason: String?, onChange: (Str
     val label = SettingsRow.MAIL_DISPLAY_NAME.label()
     Column(Modifier.flashOnRequest(label).padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Box {
-            OutlinedTextField(
+            TigerDuckTextField(
                 value = name,
                 onValueChange = onChange,
                 enabled = closedReason == null,

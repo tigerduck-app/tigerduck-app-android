@@ -3,7 +3,6 @@ package org.ntust.app.tigerduck.ui.screen.classtable.sharing
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -16,6 +15,7 @@ import org.ntust.app.tigerduck.R
 import org.ntust.app.tigerduck.data.sharing.ImportedPerson
 import org.ntust.app.tigerduck.ui.component.FieldShape
 import org.ntust.app.tigerduck.ui.component.TigerDuckDialog
+import org.ntust.app.tigerduck.ui.component.TigerDuckTextField
 
 /**
  * The nickname of someone else's class table, edited from [person]'s own, for the class table's ⋮
@@ -33,7 +33,7 @@ internal fun ImportedPersonRenameDialog(person: ImportedPerson, onRename: (Strin
         onConfirm = { onRename(draft) },
         dismissText = stringResource(R.string.action_cancel),
     ) {
-        OutlinedTextField(
+        TigerDuckTextField(
             value = draft,
             onValueChange = { draft = it },
             label = { Text(stringResource(R.string.class_table_nickname)) },

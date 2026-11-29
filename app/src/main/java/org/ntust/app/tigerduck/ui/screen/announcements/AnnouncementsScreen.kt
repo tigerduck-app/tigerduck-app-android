@@ -31,7 +31,6 @@ import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -83,6 +82,7 @@ import org.ntust.app.tigerduck.ui.component.PageScaffold
 import org.ntust.app.tigerduck.ui.component.SearchDrawer
 import org.ntust.app.tigerduck.ui.component.ServerKind
 import org.ntust.app.tigerduck.ui.component.SyncStatusDot
+import org.ntust.app.tigerduck.ui.component.TigerDuckTextField
 import org.ntust.app.tigerduck.ui.component.TigerPullToRefresh
 import org.ntust.app.tigerduck.ui.component.fillHeightBelowChrome
 import org.ntust.app.tigerduck.ui.component.listTopAnchor
@@ -372,7 +372,7 @@ private fun SearchBar(
     onValueChange: (String) -> Unit,
     onFocusChanged: (Boolean) -> Unit,
 ) {
-    OutlinedTextField(
+    TigerDuckTextField(
         value = value,
         onValueChange = onValueChange,
         modifier = Modifier

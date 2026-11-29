@@ -21,7 +21,6 @@ import androidx.compose.material.icons.filled.Build
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -49,6 +48,7 @@ import org.ntust.app.tigerduck.ui.component.DetentSheet
 import org.ntust.app.tigerduck.ui.component.EmptyStateView
 import org.ntust.app.tigerduck.ui.component.FieldShape
 import org.ntust.app.tigerduck.ui.component.SearchFieldIcon
+import org.ntust.app.tigerduck.ui.component.TigerDuckTextField
 import org.ntust.app.tigerduck.ui.component.rememberDetentSheetState
 import org.ntust.app.tigerduck.ui.theme.ContentAlpha
 
@@ -100,7 +100,7 @@ private fun ClubSubscribeContent(
             TextButton(onClick = onClose) { Text(stringResource(R.string.action_close)) }
         }
         Spacer(Modifier.height(12.dp))
-        OutlinedTextField(
+        TigerDuckTextField(
             value = searchText,
             onValueChange = { searchText = it },
             placeholder = { Text(stringResource(R.string.class_table_club_search_prompt)) },

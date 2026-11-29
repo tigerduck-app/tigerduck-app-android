@@ -26,7 +26,6 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -64,6 +63,7 @@ import org.ntust.app.tigerduck.network.CourseService
 import org.ntust.app.tigerduck.shared.Course
 import org.ntust.app.tigerduck.ui.component.DetentSheetState
 import org.ntust.app.tigerduck.ui.component.FieldShape
+import org.ntust.app.tigerduck.ui.component.TigerDuckTextField
 import org.ntust.app.tigerduck.ui.component.rememberExpandOnKeyboard
 import org.ntust.app.tigerduck.ui.component.scrollbar
 import org.ntust.app.tigerduck.ui.theme.ContentAlpha
@@ -220,7 +220,7 @@ private fun AddCourseSearchPage(
             }, onDismiss = onDismiss)
             Spacer(Modifier.height(12.dp))
             // One field for a course number, a name or a teacher. Enter only retries a failure.
-            OutlinedTextField(
+            TigerDuckTextField(
                 value = searchText,
                 onValueChange = onSearchText,
                 placeholder = { Text(stringResource(R.string.add_course_placeholder)) },

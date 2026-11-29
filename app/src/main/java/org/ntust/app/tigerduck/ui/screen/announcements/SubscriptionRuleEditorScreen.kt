@@ -22,7 +22,6 @@ import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.SegmentedButton
 import androidx.compose.material3.SegmentedButtonDefaults
 import androidx.compose.material3.SingleChoiceSegmentedButtonRow
@@ -44,6 +43,7 @@ import org.ntust.app.tigerduck.network.model.SubscriptionRule
 import org.ntust.app.tigerduck.network.model.TaxonomyResponse
 import org.ntust.app.tigerduck.ui.component.FieldShape
 import org.ntust.app.tigerduck.ui.component.PageScaffold
+import org.ntust.app.tigerduck.ui.component.TigerDuckTextField
 
 /**
  * Full-screen rule editor. Replaces the prior `AlertDialog`-based editor
@@ -104,7 +104,7 @@ fun SubscriptionRuleEditorScreen(
         ) {
             // --- Name
             SectionHeader(stringResource(R.string.bulletin_rule_editor_name_section))
-            OutlinedTextField(
+            TigerDuckTextField(
                 value = name,
                 onValueChange = { name = it },
                 placeholder = { Text(stringResource(R.string.bulletin_rule_editor_name_placeholder)) },
