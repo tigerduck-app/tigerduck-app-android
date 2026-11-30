@@ -18,9 +18,9 @@ import androidx.compose.ui.unit.dp
  * content and 10dp above and below, and sets a row taller than about two lines from the top. The
  * parameters of Material's older row the app uses, [headlineContent] its text.
  *
- * Material's older row set a three-line row (a supporting text that wraps) from the top, 12dp down,
- * which centering matches at its 88dp; none of the app's rows has one but a file's details on a
- * narrow screen.
+ * Material's older row set a three-line row, one whose supporting text wraps, from the top with
+ * 12dp above and below; this centers it with 8dp. Of the app's rows only an archive file's details
+ * can wrap, on a narrow screen or at a large text size.
  */
 @Composable
 fun TigerDuckListItem(

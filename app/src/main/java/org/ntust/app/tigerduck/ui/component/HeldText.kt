@@ -20,7 +20,8 @@ import androidx.compose.ui.text.TextRange
  * recreated, is what the field shows.
  *
  * It is the field's [InputTransformation], which every user edit runs through. One that does not
- * (an undo) is caught at the next composition, handed over, and the screen's answer followed.
+ * (an undo) is caught at the next composition, handed over, and the screen's answer followed. An
+ * undo reaches back only to the screen's last change of the text.
  */
 internal class HeldText(initial: String) : InputTransformation {
     /** The cursor starts at the start, as the value-based field's `TextFieldValue(text)` did. */
@@ -53,12 +54,15 @@ internal class HeldText(initial: String) : InputTransformation {
             }
             // The screen's own change, or its answer to an edit, which the field takes as the
             // value-based field did: the text replaced, the selection kept where it still fits.
+            // Not undone, nor what came before it: an undo would bring back text the screen turned
+            // down or cleared, and turning it down again would make another step to undo.
             shown != value -> {
                 val selection = state.selection
                 state.edit {
                     replace(0, length, value)
                     this.selection = TextRange(selection.start.coerceAtMost(value.length), selection.end.coerceAtMost(value.length))
                 }
+                state.undoState.clearHistory()
                 agreed = value
             }
         }

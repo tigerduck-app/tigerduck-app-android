@@ -26,6 +26,7 @@ import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.input.ImeAction
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -110,26 +111,52 @@ class TextFieldHolderTest {
         composeRule.runOnIdle { assertEquals("B113", text) }
     }
 
-    /**
-     * Ctrl+Z on a hardware keyboard undoes the field's own text, going around what the screen is
-     * handed as it is typed; the screen answers the undone text too. Undone on the field's state:
-     * Robolectric types a z for the key.
-     */
-    @Test
-    fun `an undo of an edit the screen turned down is turned down too`() {
-        lateinit var held: HeldText
+    /** A field of the screen's [text] that hands it what is typed, kept on [handed], and [held]. */
+    private fun showHeld(accept: (String) -> Boolean) {
         composeRule.setContent {
-            held = rememberHeldText(text) { typed -> if (typed.all { it.code < 128 }) text = typed }
+            held = rememberHeldText(text) { typed -> handed += typed; if (accept(typed)) text = typed }
             BasicTextField(held.state, inputTransformation = held)
         }
+    }
+
+    private lateinit var held: HeldText
+    private val handed = mutableListOf<String>()
+
+    /**
+     * Ctrl+Z on a hardware keyboard undoes the field's own text, going around what the screen is
+     * handed as it is typed; the screen is handed the undone text all the same. Undone on the field's
+     * state: Robolectric types a z for the key.
+     */
+    @Test
+    fun `an undo of what was typed reaches the screen`() {
+        showHeld { true }
         field().performTextInput("abcd")
-        field().performTextInput("\u00e9")
-        field().assert(holds("abcd"))
+        field().performTextInput(" e")
 
         composeRule.runOnIdle { held.state.undoState.undo() }
 
+        composeRule.runOnIdle {
+            assertEquals(held.state.text.toString(), text)
+            assertTrue("undone: $text", text.length < "abcd e".length)
+        }
+    }
+
+    /** Nor does Ctrl+Z bring back text the screen turned down, however often it is pressed. */
+    @Test
+    fun `an undo never brings back what the screen turned down`() {
+        showHeld { typed -> typed.all { it.code < 128 } }
+        field().performTextInput("abcd")
+        field().performTextInput("\u00e9")
         field().assert(holds("abcd"))
-        composeRule.runOnIdle { assertEquals("abcd", text) }
+        val before = composeRule.runOnIdle { handed.toList() }
+
+        repeat(2) { composeRule.runOnIdle { held.state.undoState.undo() } }
+
+        field().assert(holds("abcd"))
+        composeRule.runOnIdle {
+            assertEquals(before, handed)
+            assertEquals("abcd", text)
+        }
     }
 
     @Test
