@@ -22,14 +22,15 @@ internal class CountedClubStores(context: Context, server: FakeClubServer) : Aut
     /** Each store built so far, as `<store> on <thread>`, in the order they were built. */
     val built: MutableList<String> = Collections.synchronizedList(mutableListOf())
 
-    val stores = ClubStores(
-        counted("subscriptions") { ClubSubscriptions(context.getSharedPreferences("club_subscriptions", 0)) },
-        counted("feed") { ClubActivities(context.getSharedPreferences("club_activities", 0), server.api) },
-        counted("directory") {
-            ClubDirectory(context.getSharedPreferences("club_directory", 0), server.api, { true }, emptyFlow(), CoroutineScope(Dispatchers.Unconfined))
-        },
-        io,
-    )
+    val subscriptions = counted("subscriptions") { ClubSubscriptions(context.getSharedPreferences("club_subscriptions", 0)) }
+
+    val activities = counted("feed") { ClubActivities(context.getSharedPreferences("club_activities", 0), server.api) }
+
+    val directory = counted("directory") {
+        ClubDirectory(context.getSharedPreferences("club_directory", 0), server.api, { true }, emptyFlow(), CoroutineScope(Dispatchers.Unconfined))
+    }
+
+    val stores = ClubStores(subscriptions, activities, directory, io)
 
     /** Holds the stores' thread until the latch counts down: nothing can be built on it meanwhile. */
     fun hold(): CountDownLatch = CountDownLatch(1).also { gate -> thread.execute { gate.await() } }
