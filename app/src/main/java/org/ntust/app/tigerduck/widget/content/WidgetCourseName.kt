@@ -14,6 +14,7 @@ import androidx.glance.text.TextStyle
 import androidx.glance.unit.ColorProvider
 import org.ntust.app.tigerduck.R
 import org.ntust.app.tigerduck.ui.component.AssessmentInk
+import org.ntust.app.tigerduck.widget.CourseBlock
 
 /**
  * A course name in a class widget. For a class with an assessment ([isAssessment]), the nearest a
@@ -53,3 +54,22 @@ internal fun WidgetCourseName(
 /** `course_change_online`, which a widget writes in place of the room of a class held online. */
 @Composable
 internal fun onlineRoomWord(): String = LocalContext.current.getString(R.string.course_change_online)
+
+/**
+ * What a widget writes for a cancelled [block]: `course_card_cancelled`, and after it the note the
+ * school gave the cancellation, in the app's language, as `停課 · 錄影授課`; the word alone for none.
+ */
+@Composable
+internal fun cancelledWords(block: CourseBlock?): String {
+    val context = LocalContext.current
+    val cancelled = context.getString(R.string.course_card_cancelled)
+    return block?.cancelledText(cancelled, context.resources.configuration.locales[0]) ?: cancelled
+}
+
+/** What TalkBack reads for a cancelled [block]: `course_card_cancelled`, then the note of its cancellation, as [WidgetCourseName] joins its notes. */
+@Composable
+internal fun spokenCancellation(block: CourseBlock): String {
+    val context = LocalContext.current
+    return listOfNotNull(context.getString(R.string.course_card_cancelled), block.cancelledNote(context.resources.configuration.locales[0]))
+        .joinToString(", ")
+}

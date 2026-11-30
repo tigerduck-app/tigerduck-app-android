@@ -24,7 +24,10 @@ data class CourseChange(
     /** The new time as `HH:mm`, Taipei time. */
     val start: String?,
     val end: String?,
-    /** A note's text, an assessment's name (required) or an online class's description (optional). */
+    /**
+     * A note's text, an assessment's name (required), or an online or cancelled class's description
+     * (optional; 錄影授課 for a lecture replaced by a recording, from backend 4.7.1).
+     */
     val noteZh: String?,
     /** `note_en`, or [noteZh] when the feed has none. */
     val noteEn: String?,
@@ -51,6 +54,24 @@ data class CourseChange(
 
     /** The note in the app's language: Chinese in either script, English otherwise. */
     fun note(locale: Locale): String? = if (locale.language == "zh") noteZh else noteEn
+
+    companion object {
+        /**
+         * The note the school gave a cancellation among [changes], newest first: the first one's
+         * that has one in [locale]'s language, as [note] picks it, trimmed. Null when none has, so
+         * the cancellation reads as it did before the feed carried one.
+         */
+        fun cancelledNote(changes: List<CourseChange>, locale: Locale): String? =
+            changes.firstNotNullOfOrNull { change ->
+                change.takeIf { it.kind == Kind.CANCELLED }?.note(locale)?.trim()?.takeIf { it.isNotEmpty() }
+            }
+
+        /**
+         * A cancellation as the app writes it: [cancelled] (停課), then the school's [note] for it
+         * when it gave one, as the 課程異動 list joins a value and its detail: `停課 · 錄影授課`.
+         */
+        fun cancelledText(cancelled: String, note: String?): String = if (note == null) cancelled else "$cancelled · $note"
+    }
 }
 
 /**

@@ -248,7 +248,7 @@ fun CurrentClassCard(
 }
 
 /**
- * A course card's room line: 停課 for a cancelled class, the room the school moved it to, or 線上
+ * A course card's room line: 停課 and its note for a cancelled class, the room the school moved it to, or 線上
  * for a class held online, in the change ink, else [cardRoom]. Nothing for a class without a room.
  */
 @Composable
@@ -262,14 +262,7 @@ private fun CardRoomLine(
 ) {
     val style = MaterialTheme.typography.labelSmall
     when {
-        change?.isCancelled == true -> Text(
-            text = stringResource(R.string.course_card_cancelled),
-            style = style,
-            color = color,
-            fontWeight = FontWeight.SemiBold,
-            maxLines = 1,
-            modifier = modifier,
-        )
+        change?.isCancelled == true -> CancelledLine(change, style, color, modifier)
         change?.hasChangedRoom == true -> Row(verticalAlignment = Alignment.CenterVertically, modifier = modifier) {
             val ink = courseChangeInk()
             Icon(Icons.Filled.SwapHoriz, contentDescription = null, tint = ink, modifier = Modifier.size(12.dp))

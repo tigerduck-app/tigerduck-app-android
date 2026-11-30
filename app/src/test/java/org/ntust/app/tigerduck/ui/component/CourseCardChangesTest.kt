@@ -51,6 +51,20 @@ class CourseCardChangesTest {
     }
 
     @Test
+    fun `a cancelled class gives the school's note after the cancellation`() {
+        val recorded = mapOf("note_zh" to "錄影授課", "note_en" to "Recorded lecture")
+        val meeting = CourseMeetings.meeting(course(), morning, thursday, changes(row(1, "cancelled", periods = morning, values = recorded)))
+        composeRule.setContent {
+            CourseCard(course = course(), timeRange = "09:10-12:10", weekday = 4, periods = morning, change = meeting, onClick = {})
+        }
+
+        val cancelled = composeRule.activity.getString(R.string.course_card_cancelled)
+        composeRule.onNodeWithText("$cancelled · Recorded lecture").assertExists()
+        composeRule.onNodeWithText(cancelled).assertDoesNotExist()
+        assertEquals(TextDecoration.LineThrough, decorationOf("Compilers"))
+    }
+
+    @Test
     fun `a moved class shows its new room`() {
         val meeting = CourseMeetings.meeting(
             course(), morning, thursday, changes(row(1, "room", periods = morning, values = mapOf("room" to "TR-313"))),

@@ -143,7 +143,8 @@ private fun TileLineText(line: TileLine) {
 
 /**
  * What TalkBack reads for [course]'s Week block over [periods] on [weekday]: its name, an
- * assessment, its time and its room, or that it is cancelled, as iOS `WeekCourseBlock.spoken`.
+ * assessment, its time and its room, or that it is cancelled and the note the school gave it, as
+ * iOS `WeekCourseBlock.spoken`.
  * [change] is the block as the school changed it, [room] the timetable's.
  */
 internal fun weekBlockSpoken(
@@ -168,5 +169,6 @@ internal fun weekBlockSpoken(
         else -> room
     }
     val assessment = if (block.isAssessment) context.getString(R.string.course_change_assessment) else null
-    return listOfNotNull(course.displayName, assessment, time, where).filter { it.isNotEmpty() }.joinToString(", ")
+    val note = block.cancelledNote(context.resources.configuration.locales[0])
+    return listOfNotNull(course.displayName, assessment, time, where, note).filter { it.isNotEmpty() }.joinToString(", ")
 }

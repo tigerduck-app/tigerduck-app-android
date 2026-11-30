@@ -3,7 +3,9 @@ package org.ntust.app.tigerduck.ui.screen.classtable
 import android.app.Application
 import androidx.activity.ComponentActivity
 import androidx.compose.foundation.layout.Column
+import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
+import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithText
 import org.junit.Rule
 import org.junit.Test
@@ -83,6 +85,25 @@ class CourseDetailChangesTest {
         show(afternoon, emptyList())
         composeRule.onNodeWithText(text(R.string.course_card_cancelled)).assertExists()
         composeRule.onNodeWithText("09:10 - 12:10").assertDoesNotExist()
+    }
+
+    @Test
+    fun `a cancelled meeting's time card and a later day's row give the school's note`() {
+        val recorded = mapOf("note_zh" to "錄影授課", "note_en" to "Recorded lecture")
+        val noted = CourseChangeFixture.changes(
+            row(1, "cancelled", periods = listOf("7", "8"), values = recorded),
+            row(2, "cancelled", periods = listOf("7", "8"), days = listOf("2026-11-12"), values = recorded),
+        )
+        val afternoon = CourseChangeSummary.shownMeeting(course, null, listOf("7", "8"), CourseChangeFixture.thursday, noted)
+        val rows = CourseChangeSummary.rows(
+            CourseMeetings.upcomingChanges(course, CourseChangeFixture.thursday, noted), afternoon,
+            CourseChangeWords(text(R.string.course_card_cancelled), text(R.string.course_change_assessment), text(R.string.course_change_online)), Locale.US,
+        )
+        show(afternoon, rows)
+        val cancelled = text(R.string.course_card_cancelled)
+        // Thursday's on the card, the Thursday after in the list.
+        composeRule.onAllNodesWithText("$cancelled · Recorded lecture").assertCountEquals(2)
+        composeRule.onNodeWithText(cancelled).assertDoesNotExist()
     }
 
     @Test

@@ -2,6 +2,7 @@ package org.ntust.app.tigerduck.widget
 
 import org.ntust.app.tigerduck.AppConstants
 import org.ntust.app.tigerduck.shared.timeline.ClassSlot
+import org.ntust.app.tigerduck.shared.timeline.CourseChange
 import org.ntust.app.tigerduck.shared.timeline.CourseChanges
 import org.ntust.app.tigerduck.shared.timeline.CourseMeetings
 import org.ntust.app.tigerduck.shared.Course
@@ -42,6 +43,8 @@ data class CourseBlock(
     val isOnline: Boolean = false,
     /** Whether the class has an assessment, which marks its name; never for a cancelled one. */
     val isAssessment: Boolean = false,
+    /** The school's cancellations of the class, newest first, for the note one may carry; none for a class held. */
+    val cancellations: List<CourseChange> = emptyList(),
 ) {
     val firstPeriodId: String get() = periods.first()
     val lastPeriodId: String get() = periods.last()
@@ -58,6 +61,12 @@ data class CourseBlock(
     val endChanged: Boolean get() = changedEnd != null
     val timeChanged: Boolean get() = startChanged || endChanged
     val roomChanged: Boolean get() = movedRoom != null || isOnline
+
+    /** The note the school gave the cancellation, in [locale]'s language, as [ClassSlot.cancelledNote]; null for none. */
+    fun cancelledNote(locale: Locale): String? = CourseChange.cancelledNote(cancellations, locale)
+
+    /** [cancelled] (停課) and the cancellation's note after it, as [ClassSlot.cancelledText]. */
+    fun cancelledText(cancelled: String, locale: Locale): String = CourseChange.cancelledText(cancelled, cancelledNote(locale))
 
     /** "3" for a single period, "3–4" for a longer block. */
     val periodRange: String
@@ -138,6 +147,7 @@ data class CourseBlock(
             movedRoom = slot.movedRooms(online = null).joinToString(", ").ifEmpty { null },
             isOnline = slot.online != null,
             isAssessment = slot.assessment != null,
+            cancellations = slot.changes.filter { it.kind == CourseChange.Kind.CANCELLED },
         )
 
         // Latin digits in every locale, as the timetable's own times are written.

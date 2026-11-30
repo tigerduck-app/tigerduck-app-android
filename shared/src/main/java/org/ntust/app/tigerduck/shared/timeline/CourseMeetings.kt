@@ -53,6 +53,15 @@ data class ClassSlot(
     val isCancelled: Boolean get() = changes.any { it.kind == Kind.CANCELLED }
 
     /**
+     * The note the school gave the class's cancellation, in [locale]'s language (錄影授課 for a
+     * lecture replaced by a recording); null for a class held, or cancelled without one.
+     */
+    fun cancelledNote(locale: Locale): String? = CourseChange.cancelledNote(changes, locale)
+
+    /** [cancelled] (停課) and the note of the class's cancellation after it, as [CourseChange.cancelledText] writes them. */
+    fun cancelledText(cancelled: String, locale: Locale): String = CourseChange.cancelledText(cancelled, cancelledNote(locale))
+
+    /**
      * Whether [now] is within this class: from its start minute, and over from its end minute
      * (`start <= now < end`). A cancelled class is judged by its times too; callers that skip it say so.
      */

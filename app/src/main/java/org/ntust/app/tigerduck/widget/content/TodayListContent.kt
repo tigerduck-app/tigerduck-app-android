@@ -255,7 +255,6 @@ private fun TodayRow(
 
 @Composable
 private fun TodayTileContent(row: WidgetClassRow, large: Boolean, tile: WidgetTile, courseNameScale: Float, tileWidth: Dp) {
-    val context = LocalContext.current
     val online = onlineRoomWord()
     val progress = row.progress
     val inner = tileWidth - (if (progress != null) TILE_OUTLINE.scaled * 2 else 0.dp)
@@ -267,13 +266,13 @@ private fun TodayTileContent(row: WidgetClassRow, large: Boolean, tile: WidgetTi
                     nameSize = (if (large) 15.sp else 13.sp).scaled * courseNameScale,
                     roomSize = (if (large) 14.sp else 12.sp).scaled,
                     nameWeight = if (large) FontWeight.Bold else FontWeight.Medium,
-                    // Medium shows a cancellation by its stroke alone; large names it below.
-                    nameNote = if (!large && row.block.isCancelled) context.getString(R.string.course_card_cancelled) else null,
+                    // Medium shows a cancellation by its stroke alone, read with its note; large names both below.
+                    nameNote = if (!large && row.block.isCancelled) spokenCancellation(row.block) else null,
                 )
                 when {
                     !large -> Unit
                     row.block.isCancelled -> Text(
-                        text = context.getString(R.string.course_card_cancelled),
+                        text = cancelledWords(row.block),
                         style = TextStyle(color = ColorProvider(tile.secondaryInk), fontSize = 11.sp.scaled, fontWeight = FontWeight.Medium),
                         maxLines = 1,
                     )
