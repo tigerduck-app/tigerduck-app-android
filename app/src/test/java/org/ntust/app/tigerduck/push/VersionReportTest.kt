@@ -31,11 +31,17 @@ class VersionReportTest {
 
     private var sent = 0
 
+    // The monotonic clock the report reads, which a test moves.
+    private var now = 1_000L
+
     /** A report of [build] whose sends answer [outcomes] in turn, the last one from then on. */
-    private fun report(build: Long, vararg outcomes: Outcome) = VersionReport(prefs, scope, build) {
+    private fun report(build: Long, vararg outcomes: Outcome) = VersionReport(prefs, scope, build, { now }) {
         sent++
         outcomes[minOf(sent, outcomes.size) - 1]
     }
+
+    /** [VersionReport.holdsRetirement] for a request sent now. */
+    private fun VersionReport.holdsRetirement() = holdsRetirement(sentAt = now)
 
     @Test
     fun `the first start of a build sends its version, and later starts do not`() {
@@ -78,7 +84,7 @@ class VersionReportTest {
     @Test
     fun `a retirement waits while the report is out, and asks for no second one`() {
         val answer = CompletableDeferred<Outcome>()
-        val report = VersionReport(prefs, scope, 31) { sent++; answer.await() }
+        val report = VersionReport(prefs, scope, 31, { now }) { sent++; answer.await() }
         report.reportIfDue()
 
         assertTrue("the backend may be judging the build that ran before", report.holdsRetirement())
@@ -123,6 +129,32 @@ class VersionReportTest {
         report(31).recordLanded()
 
         assertFalse(report(31, Outcome.LANDED).holdsRetirement())
+        assertEquals(0, sent)
+    }
+
+    @Test
+    fun `a retirement of a request sent before the report landed is held, and one sent after is not`() {
+        val answer = CompletableDeferred<Outcome>()
+        val report = VersionReport(prefs, scope, 31, { now }) { sent++; answer.await() }
+        report.reportIfDue()
+        val sentWhileOut = now + 10
+        now += 50
+        answer.complete(Outcome.LANDED)
+
+        assertTrue("the backend judged it by the build before", report.holdsRetirement(sentAt = sentWhileOut))
+        assertFalse("it judged this one by this build", report.holdsRetirement(sentAt = now + 1))
+        assertEquals("a late answer asks for no report", 1, sent)
+    }
+
+    @Test
+    fun `a retirement of a request sent before a token registration landed is held`() {
+        val report = report(31, Outcome.LANDED)
+        val sentBefore = now
+        now += 50
+        report.recordLanded()
+
+        assertTrue(report.holdsRetirement(sentAt = sentBefore))
+        assertFalse(report.holdsRetirement(sentAt = now + 1))
         assertEquals(0, sent)
     }
 }

@@ -39,18 +39,19 @@ object ApiVersionGate {
     val isRetired: StateFlow<Boolean> = _isRetired.asStateFlow()
 
     /**
-     * Asked before an `app_version_retired` latches; true holds it back. The backend judges the
-     * version it holds for this device, which after an update is the build that ran before until
-     * this one has told it ([org.ntust.app.tigerduck.push.VersionReport]), set at app start. A
-     * retired API, or a 410 naming no code, is not about the device's version and never asks.
+     * Asked before an `app_version_retired` latches, with when the refused request went out
+     * ([System.nanoTime]); true holds it back. The backend judges the version it holds for this
+     * device, which after an update is the build that ran before until this one has told it
+     * ([org.ntust.app.tigerduck.push.VersionReport]), set at app start. A retired API, or a 410
+     * naming no code, is not about the device's version and never asks.
      */
     @Volatile
-    var holdsVersionRetirement: (() -> Boolean)? = null
+    var holdsVersionRetirement: ((sentAt: Long) -> Boolean)? = null
 
-    /** Report the status and code of a response from our own backend. */
-    fun note(error: BackendError) {
+    /** Report the status and code of a response from our own backend, to a request sent at [sentAt]. */
+    fun note(error: BackendError, sentAt: Long = System.nanoTime()) {
         if (!error.retiresApp) return
-        if (error.retiresAppVersion && holdsVersionRetirement?.invoke() == true) return
+        if (error.retiresAppVersion && holdsVersionRetirement?.invoke(sentAt) == true) return
         _isRetired.value = true
     }
 

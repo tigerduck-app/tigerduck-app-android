@@ -124,7 +124,7 @@ class VersionReportRegistrationTest {
     }
 
     /** Whether the report still holds an `app_version_retired` back; asked once nothing is on the wire. */
-    private fun holds(): Boolean = ApiVersionGate.holdsVersionRetirement?.invoke() == true
+    private fun holds(): Boolean = ApiVersionGate.holdsVersionRetirement?.invoke(System.nanoTime()) == true
 
     private suspend fun awaitUntil(condition: () -> Boolean) = withContext(Dispatchers.Default) {
         withTimeout(5_000) { while (!condition()) delay(10) }

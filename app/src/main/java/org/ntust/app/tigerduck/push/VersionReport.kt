@@ -32,6 +32,7 @@ internal class VersionReport(
     private val prefs: SharedPreferences,
     private val scope: CoroutineScope,
     private val build: Long,
+    private val clock: () -> Long,
     private val send: suspend () -> Outcome,
 ) {
     enum class Outcome {
@@ -65,6 +66,10 @@ internal class VersionReport(
 
     private val sending = AtomicBoolean(false)
 
+    // When this build's version reached the backend in this process, on [clock]; null before.
+    @Volatile
+    private var landedAt: Long? = null
+
     // The report on its way, if any.
     @Volatile
     private var job: Job? = null
@@ -78,15 +83,20 @@ internal class VersionReport(
 
     /** A registration of this device that carried this build's version has landed. */
     fun recordLanded() {
+        // Before the record, so a thread that finds the record finds the time too.
+        landedAt = clock()
         prefs.edit().putLong(KEY_BUILD, build).apply()
     }
 
     /**
-     * Whether an `app_version_retired` may judge the build that ran before, which a report then
-     * corrects: true while one is out, and after one that did not reach the backend, which this
+     * Whether an `app_version_retired` to a request sent at [sentAt] ([clock]'s time) may judge
+     * the build that ran before: true for a request sent before this build's version landed in
+     * this process, while a report is out, and after one that did not reach the backend, which this
      * sends again. Called from the HTTP client's threads, so it never waits.
      */
-    fun holdsRetirement(): Boolean {
+    fun holdsRetirement(sentAt: Long): Boolean {
+        // Sent before this build's version reached the backend: judged by the build before.
+        if (landedAt?.let { sentAt - it < 0 } == true) return true
         if (!isDue || settled) return false
         start()
         return true

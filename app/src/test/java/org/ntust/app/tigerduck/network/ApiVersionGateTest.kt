@@ -22,8 +22,20 @@ class ApiVersionGateTest {
 
     @After fun tearDown() = ApiVersionGate.resetForTesting()
 
+    // When the request the last question was about went out.
+    private var askedAbout: Long? = null
+
     private fun holding(holds: Boolean) {
-        ApiVersionGate.holdsVersionRetirement = { asked++; holds }
+        ApiVersionGate.holdsVersionRetirement = { sentAt -> asked++; askedAbout = sentAt; holds }
+    }
+
+    @Test
+    fun `the version report is asked about the time the refused request went out`() {
+        holding(true)
+
+        ApiVersionGate.note(BackendError(410, "app_version_retired"), sentAt = 42L)
+
+        assertEquals(42L, askedAbout)
     }
 
     @Test

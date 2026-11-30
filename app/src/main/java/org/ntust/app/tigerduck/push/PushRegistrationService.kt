@@ -123,7 +123,7 @@ class PushRegistrationService @Inject constructor(
         context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
 
     // Tells the backend this build's version after an update; see startVersionReport.
-    private val versionReport = VersionReport(prefs, scope, BuildConfig.VERSION_CODE.toLong(), ::sendVersion)
+    private val versionReport = VersionReport(prefs, scope, BuildConfig.VERSION_CODE.toLong(), System::nanoTime, ::sendVersion)
 
     private val _diagnostic = MutableStateFlow(loadInitialDiagnostic())
     val diagnostic: StateFlow<PushDiagnostic> = _diagnostic.asStateFlow()
