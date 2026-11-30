@@ -351,12 +351,13 @@ class HomeViewModel @Inject constructor(
             }
         }
         viewModelScope.launch {
-            // Pick up color changes triggered from Settings (e.g. "重設課表顏色").
+            // Pick up color changes triggered from Settings (e.g. "重設課表顏色"), as reloadCoursesFromCache reads.
             courseColorStore.changeEvent.collect {
+                val signIn = signInNow()
                 val fresh = dataCache.loadCourses()
-                if (fresh.isNotEmpty()) {
+                if (fresh.isNotEmpty() && authService.authState.value && signIn.isCurrent) {
                     TigerDuckTheme.buildCourseColorMap(fresh)
-                    updateCoursesAndAssignments(fresh, _allAssignments.value)
+                    updateCoursesAndAssignments(fresh, _allAssignments.value, signIn = signIn)
                 }
             }
         }
@@ -688,11 +689,10 @@ class HomeViewModel @Inject constructor(
     }
 
     /**
-     * Pull from the backend, then re-publish whatever landed in the cache: the "catch up quietly"
-     * path of the foreground sync and the poller, no Moodle refresh, no spinner. The re-read is not
-     * redundant, as the sync writes merged courses and deletions straight to disk. Under the sign-in
-     * read before the pull, as the cache's other readers here: a sign-out while it is out leaves the
-     * departing account's files on disk until its late wipe, which nothing here shows or arms.
+     * Pull from the backend, then re-publish what landed in the cache: the foreground sync's and the
+     * poller's quiet catch-up, no Moodle refresh, no spinner (the sync writes merged courses and
+     * deletions straight to disk). Under the sign-in read before the pull: a sign-out while it is out
+     * leaves the departing account's files on disk until its late wipe, which nothing here shows or arms.
      */
     private suspend fun syncAndRepublish() {
         val signIn = signInNow()

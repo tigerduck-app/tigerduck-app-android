@@ -94,6 +94,9 @@ class HomeViewModelTest {
     private val signedIn = SignedInState(true)
     private val session = AccountSession(series, CoroutineScope(SupervisorJob())).also { it.signedInFrom(signedIn.signedIn) }
 
+    /** Settings' course color changes, such as its reset, which Home reads the courses again on. */
+    private val colorChanges = MutableSharedFlow<Unit>()
+
     @Before
     fun setUp() {
         Dispatchers.setMain(dispatcher)
@@ -108,7 +111,7 @@ class HomeViewModelTest {
             it.set("authState", signedIn.signedIn)
             it.set("credentials", credentials)
         }
-        val colors = bare<CourseColorStore>().also { it.set("changeEvent", MutableSharedFlow<Unit>()) }
+        val colors = bare<CourseColorStore>().also { it.set("changeEvent", colorChanges) }
         val courses = bare<CourseService>().also { it.set("academicCalendar", calendar) }
         val tokens = bare<AuthTokenManager>().also { it.set("session", session) }
         home = HomeViewModel(
@@ -245,6 +248,22 @@ class HomeViewModelTest {
             // The class table's save, then a round's end: neither may reach Home under an ended sign-in.
             cache.saveCourses(listOf(Course(courseNo = "CS1001", courseName = "The account's that left")), testSignIn())
             cache.notifyBackgroundSyncComplete()
+
+            assertEquals(emptyList<String>(), homeCourseNos())
+        } finally {
+            home.viewModelScope.cancel()
+        }
+    }
+
+    @Test
+    fun `a color change after the sign-in ended shows nothing of the files`() = runTest {
+        try {
+            dispatcher.scheduler.runCurrent()
+            series.end()
+            // The departing account's courses, which the sign-out's late wipe has yet to take.
+            cache.saveCourses(listOf(Course(courseNo = "CS1001", courseName = "The account's that left")), testSignIn())
+
+            colorChanges.emit(Unit)
 
             assertEquals(emptyList<String>(), homeCourseNos())
         } finally {
