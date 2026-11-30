@@ -95,9 +95,10 @@ internal class VersionReport(
      * sends again. Called from the HTTP client's threads, so it never waits.
      */
     fun holdsRetirement(sentAt: Long): Boolean {
-        // Sent before this build's version reached the backend: judged by the build before.
-        if (landedAt?.let { sentAt - it < 0 } == true) return true
-        if (!isDue || settled) return false
+        // The record first, then the time recordLanded wrote before it: a request sent before
+        // this build's version reached the backend in this process was judged by the build before.
+        if (!isDue) return landedAt?.let { sentAt - it < 0 } == true
+        if (settled) return false
         start()
         return true
     }
