@@ -16,7 +16,7 @@ RepoType: git
 Repo: https://github.com/tigerduck-app/tigerduck-app-android.git
 
 Builds:
-  - versionName: 4.0.0-fdroid
+  - versionName: 4.1.0-fdroid
     versionCode: 31
     commit: 2967bb55efbc850fb003e0630a1aadf0a71fed14
     subdir: app
@@ -26,5 +26,5 @@ Builds:
 
 AutoUpdateMode: Version
 UpdateCheckMode: Tags
-CurrentVersion: 4.0.0-fdroid
+CurrentVersion: 4.1.0-fdroid
 CurrentVersionCode: 31

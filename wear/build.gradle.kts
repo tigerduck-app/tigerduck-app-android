@@ -31,7 +31,7 @@ android {
         // phone stays under 10000, which version-bumped.yaml asserts rather
         // than leaves to chance. versionName still tracks the phone exactly.
         versionCode = 10031
-        versionName = "4.0.0"
+        versionName = "4.1.0"
     }
 
     // Mirrors :app. The watch APK/AAB carries the same applicationId as the
