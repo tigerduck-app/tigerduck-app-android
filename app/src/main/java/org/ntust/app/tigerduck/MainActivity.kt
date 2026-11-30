@@ -64,7 +64,6 @@ import org.ntust.app.tigerduck.serverpush.ServerPushPopupCoordinator
 import org.ntust.app.tigerduck.ui.AppProcessing
 import org.ntust.app.tigerduck.ui.AppScale
 import org.ntust.app.tigerduck.ui.AppState
-import org.ntust.app.tigerduck.ui.BrowserPreference
 import org.ntust.app.tigerduck.ui.component.AppProcessingHost
 import org.ntust.app.tigerduck.ui.component.PinMismatchHost
 import org.ntust.app.tigerduck.ui.component.TigerDuckDialog
@@ -73,7 +72,6 @@ import org.ntust.app.tigerduck.ui.firsttrigger.FirstTriggerPromptHost
 import org.ntust.app.tigerduck.ui.firsttrigger.firstTriggerPromptMayShow
 import org.ntust.app.tigerduck.ui.navigation.AppNavigation
 import org.ntust.app.tigerduck.ui.navigation.Screen
-import org.ntust.app.tigerduck.ui.openLink
 import org.ntust.app.tigerduck.ui.screen.classtable.sharing.ClassTableImportViewModel
 import org.ntust.app.tigerduck.ui.screen.update.UpdatePromptDialog
 import org.ntust.app.tigerduck.ui.screen.whatsnew.WhatsNewCatalog
@@ -83,6 +81,7 @@ import org.ntust.app.tigerduck.ui.screen.whatsnew.ranRelease23x
 import org.ntust.app.tigerduck.ui.theme.TigerDuckAppTheme
 import org.ntust.app.tigerduck.ui.theme.TigerDuckTheme
 import org.ntust.app.tigerduck.update.UpdateChecker
+import org.ntust.app.tigerduck.update.UpdateStore
 import org.ntust.app.tigerduck.update.WhatsNewGate
 import org.ntust.app.tigerduck.update.WhatsNewRepository
 import org.ntust.app.tigerduck.widget.LibraryShortcutWidget
@@ -751,7 +750,7 @@ private fun UpdateRequiredHost() {
         text = { Text(stringResource(R.string.update_required_message)) },
         confirmButton = {
             TextButton(onClick = {
-                openLink(context, AppUrls.WEBSITE, BrowserPreference.SYSTEM)
+                UpdateStore.open(context)
                 acknowledged = true
             }) {
                 Text(stringResource(R.string.update_required_action))
