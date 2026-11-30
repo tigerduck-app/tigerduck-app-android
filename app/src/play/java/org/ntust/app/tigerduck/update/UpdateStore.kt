@@ -4,8 +4,8 @@ import android.content.ActivityNotFoundException
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
-import android.util.Log
-import org.ntust.app.tigerduck.util.logSummary
+import org.ntust.app.tigerduck.ui.BrowserPreference
+import org.ntust.app.tigerduck.ui.openLink
 
 /**
  * Where a Play build is updated: this app's Play Store listing. Shared by the
@@ -13,8 +13,6 @@ import org.ntust.app.tigerduck.util.logSummary
  * ships a same-named object that opens F-Droid instead.
  */
 object UpdateStore {
-    private const val TAG = "UpdateStore"
-
     /**
      * applicationId — not packageName — is the Play store id and the only
      * correct value for the deep link. Strip any debug suffix so the link
@@ -28,20 +26,19 @@ object UpdateStore {
         "https://play.google.com/store/apps/details?id=${storeId(packageName)}"
 
     /**
-     * Opens the listing in the Play Store app, else on the web. True once an
-     * intent launched; false when neither has a handler.
+     * Opens the listing in the Play Store app, else on the web, as any link
+     * opens, which tells the user when nothing can. True once an intent
+     * launched; false when neither has a handler.
      */
     fun open(context: Context): Boolean {
         val packageName = context.packageName
         return try {
             context.startActivity(viewIntent(appUri(packageName)))
             true
-        } catch (e: ActivityNotFoundException) {
+        } catch (_: ActivityNotFoundException) {
             // Play Store app missing (sideloaded play APK / stripped image):
             // fall back to the web product page. Same applicationId scheme.
-            runCatching { context.startActivity(viewIntent(webUri(packageName))) }
-                .onFailure { Log.w(TAG, "Play Store deep link failed: ${it.logSummary()}") }
-                .isSuccess
+            openLink(context, webUri(packageName), BrowserPreference.SYSTEM)
         }
     }
 
