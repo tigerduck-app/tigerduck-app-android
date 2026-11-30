@@ -31,6 +31,7 @@ import org.ntust.app.tigerduck.network.NetworkChecker
 import org.ntust.app.tigerduck.network.NtustPortalService
 import org.ntust.app.tigerduck.network.NtustSessionManager
 import org.ntust.app.tigerduck.network.SsoLoginService
+import org.ntust.app.tigerduck.ui.component.ServerStatusTracker
 import org.ntust.app.tigerduck.ui.screen.informationsystem.InformationSystemViewModel
 import org.ntust.app.tigerduck.ui.screen.informationsystem.InformationSystemViewModel.LoadState
 import org.robolectric.RobolectricTestRunner
@@ -62,8 +63,12 @@ class DemoInformationSystemTest {
         WorkManagerTestInitHelper.initializeTestWorkManager(context)
     }
 
+    /** Demo mode is the process's: a test that ends signed in to the demo must not leave it on for the next. */
     @After
-    fun tearDown() = appScope.cancel()
+    fun tearDown() {
+        appScope.cancel()
+        ServerStatusTracker.exitDemoMode()
+    }
 
     private fun world(): AccountWorld = accountWorld(
         context, context.getSharedPreferences("demo-portal-credentials", Context.MODE_PRIVATE), appScope, idleScope,
