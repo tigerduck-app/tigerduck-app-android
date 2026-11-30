@@ -9,6 +9,7 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import org.ntust.app.tigerduck.auth.NotSignedInException
 import org.ntust.app.tigerduck.clubs.ClubFeeds
+import org.ntust.app.tigerduck.clubs.ClubStores
 import org.ntust.app.tigerduck.clubs.ClubSubscriptions
 import org.ntust.app.tigerduck.di.ApplicationScope
 import org.ntust.app.tigerduck.shared.account.SignIn
@@ -29,12 +30,16 @@ import javax.inject.Singleton
  * current and TigerSync is on, asked once its bearer is on it ([SettingsDocumentApiClient.write]).
  * The club subscriptions have no 同步內容 switch of their own, as on iOS: [SyncPolicies]' master
  * switch alone gates them, which is off on fdroid. Edits are kept all the same, and sent once it is on.
+ *
+ * Home builds it with its sync and calls its checks on the main thread, so the store is asked for
+ * on [scope] alone, where it is built off the main thread ([ClubStores]).
  */
 @Singleton
 class ClubSubscriptionsSyncer internal constructor(
     /** The document's requests, each carrying the sign-in given here. */
     private val documents: (SignIn) -> SettingsDocumentTransport,
-    private val subscriptions: ClubSubscriptions,
+    /** The store, built the first time a run or a check on [scope] asks for it. */
+    private val subscriptions: suspend () -> ClubSubscriptions,
     private val tigerSyncOn: () -> Boolean,
     private val scope: CoroutineScope,
     /** Runs when a run adopts the account's first subscribed club, made on another device. */
@@ -42,7 +47,7 @@ class ClubSubscriptionsSyncer internal constructor(
 ) {
     @Inject constructor(
         client: SettingsDocumentApiClient,
-        subscriptions: ClubSubscriptions,
+        stores: ClubStores,
         policies: SyncPolicies,
         feeds: ClubFeeds,
         @ApplicationScope scope: CoroutineScope,
@@ -60,7 +65,7 @@ class ClubSubscriptionsSyncer internal constructor(
                     client.write(CLUB_SUBSCRIPTIONS_NAMESPACE, document, baseRevision, signIn, JsonObject::class.java, isCurrent)
             }
         },
-        subscriptions = subscriptions,
+        subscriptions = { stores.subscriptions() },
         tigerSyncOn = { policies.current.tigerSyncOn },
         scope = scope,
         firstSubscription = feeds::refresh,
@@ -106,22 +111,26 @@ class ClubSubscriptionsSyncer internal constructor(
      * the account's revision, so until it moves there is nothing new to read.
      */
     fun afterFullSync(signIn: SignIn, revision: Long) {
-        if (!subscriptions.hasUnsentChanges && !owed.value && settledAt.value == revision) return
-        scope.launch { if (sync(signIn) == SyncOutcome.SYNCED) settledAt.set(revision, signIn) }
+        scope.launch {
+            if (!subscriptions().hasUnsentChanges && !owed.value && settledAt.value == revision) return@launch
+            if (sync(signIn) == SyncOutcome.SYNCED) settledAt.set(revision, signIn)
+        }
     }
 
     /** At a revision poll: a run while a change waits to go up or a run is owed, as a failed read leaves nothing unsent. */
     fun retryIfOwed(signIn: SignIn) {
-        if (tigerSyncOn() && (subscriptions.hasUnsentChanges || owed.value)) requestSync(signIn)
+        if (!tigerSyncOn()) return
+        scope.launch { if (subscriptions().hasUnsentChanges || owed.value) sync(signIn) }
     }
 
     private suspend fun run(signIn: SignIn): SyncOutcome {
         val mayWrite = { signIn.isCurrent && tigerSyncOn() }
         if (!mayWrite()) return SyncOutcome.SKIPPED
         return try {
-            val synced = syncClubSubscriptions(subscriptions.document.value, documents(signIn), mayWrite)
+            val store = subscriptions()
+            val synced = syncClubSubscriptions(store.document.value, documents(signIn), mayWrite)
             if (synced == null || !mayWrite()) return SyncOutcome.SKIPPED
-            val first = subscriptions.adopt(synced, signIn)
+            val first = store.adopt(synced, signIn)
             owed.set(false, signIn)
             if (first) scope.launch { firstSubscription(signIn) }
             SyncOutcome.SYNCED
