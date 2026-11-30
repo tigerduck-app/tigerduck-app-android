@@ -156,7 +156,7 @@ internal fun accountWorld(
         DemoAccount(
             context, fixtures, dataCache, bulletinCache, appPrefs, imported, sessions,
             { courseChanges }, { clubDirectory },
-            ClubStores({ clubSubscriptions }, { clubActivities }, { clubDirectory }, Dispatchers.Unconfined),
+            ClubStores({ clubSubscriptions }, { clubActivities }, { clubDirectory }, Dispatchers.Unconfined), portalLinksCache,
         )
     }
     val sessionManager = NtustSessionManager(appPrefs, DemoModeInterceptor(fixtures), session = sessions.school)

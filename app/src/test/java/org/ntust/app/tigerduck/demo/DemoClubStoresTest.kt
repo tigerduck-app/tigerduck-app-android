@@ -16,6 +16,7 @@ import org.ntust.app.tigerduck.clubs.FakeClubServer
 import org.ntust.app.tigerduck.coursechanges.CourseChangeStore
 import org.ntust.app.tigerduck.data.cache.BulletinCache
 import org.ntust.app.tigerduck.data.cache.DataCache
+import org.ntust.app.tigerduck.data.cache.PortalLinksCache
 import org.ntust.app.tigerduck.data.preferences.AppPreferences
 import org.ntust.app.tigerduck.data.sharing.ImportedClassTableStore
 import org.ntust.app.tigerduck.debug.DebugFixtureStore
@@ -51,7 +52,7 @@ class DemoClubStoresTest {
             BulletinCache(context), prefs,
             ImportedClassTableStore({ File(context.filesDir, "imported.json") }, { null }, Dispatchers.Unconfined), sessions,
             dagger.Lazy { CourseChangeStore(context.getSharedPreferences("course_changes", 0), OkHttpClient(), { "" }, { true }) },
-            counted.directory, counted.stores,
+            counted.directory, counted.stores, PortalLinksCache(context),
         )
     }
 

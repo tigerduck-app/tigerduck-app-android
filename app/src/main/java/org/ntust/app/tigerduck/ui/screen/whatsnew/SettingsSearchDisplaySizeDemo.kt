@@ -26,7 +26,6 @@ import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
-import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -35,9 +34,12 @@ import org.ntust.app.tigerduck.R
 // Where the Settings search demo ends: the page its result leads to, as Settings shows it, at the
 // sizes it starts at.
 
-/** Display and text size: its preview, then the app's sliders and the widgets', each at 100%. */
+/**
+ * Display and text size, each string read through [label], as the Settings it opens from: its
+ * preview, then the app's sliders and the widgets', each at 100%.
+ */
 @Composable
-internal fun SettingsSearchDemoDisplaySize(modifier: Modifier) {
+internal fun SettingsSearchDemoDisplaySize(label: (Int) -> String, modifier: Modifier) {
     val colors = MaterialTheme.colorScheme
     Column(
         modifier.fillMaxSize().background(colors.surfaceContainerLow).padding(horizontal = 10.dp, vertical = 8.dp),
@@ -46,17 +48,17 @@ internal fun SettingsSearchDemoDisplaySize(modifier: Modifier) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = null, modifier = Modifier.size(14.dp))
             Spacer(Modifier.width(6.dp))
-            MockText(stringResource(R.string.settings_display_size_title), size = 12.sp, weight = FontWeight.Bold)
+            MockText(label(R.string.settings_display_size_title), size = 12.sp, weight = FontWeight.Bold)
         }
         Panel(Modifier.padding(8.dp)) {
-            MockText(stringResource(R.string.widget_next_class), size = 9.sp, weight = FontWeight.SemiBold, color = colors.primary)
-            MockText(stringResource(R.string.settings_font_size_preview_course_name), size = 12.sp, weight = FontWeight.SemiBold)
+            MockText(label(R.string.widget_next_class), size = 9.sp, weight = FontWeight.SemiBold, color = colors.primary)
+            MockText(label(R.string.settings_font_size_preview_course_name), size = 12.sp, weight = FontWeight.SemiBold)
             MockText("08:10–09:00", size = 9.sp, color = colors.onSurfaceVariant)
         }
-        SectionName(stringResource(R.string.settings_display_size_app_section))
-        Sliders()
-        SectionName(stringResource(R.string.settings_display_size_widget_section))
-        Sliders()
+        SectionName(label(R.string.settings_display_size_app_section))
+        Sliders(label)
+        SectionName(label(R.string.settings_display_size_widget_section))
+        Sliders(label)
     }
 }
 
@@ -65,10 +67,10 @@ private const val DISPLAY_AT = (100f - 75f) / (130f - 75f)
 private const val TEXT_AT = (100f - 80f) / (150f - 80f)
 
 @Composable
-private fun Sliders() {
+private fun Sliders(label: (Int) -> String) {
     Panel(Modifier.padding(horizontal = 8.dp, vertical = 4.dp)) {
-        Slider(stringResource(R.string.settings_display_size_ui), DISPLAY_AT)
-        Slider(stringResource(R.string.settings_display_size_text), TEXT_AT)
+        Slider(label(R.string.settings_display_size_ui), DISPLAY_AT)
+        Slider(label(R.string.settings_display_size_text), TEXT_AT)
     }
 }
 

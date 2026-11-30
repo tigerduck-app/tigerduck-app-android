@@ -5,6 +5,11 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import org.ntust.app.tigerduck.browser.SchoolBrowserSignIn
+import org.ntust.app.tigerduck.network.model.PortalCategory
+import org.ntust.app.tigerduck.network.model.PortalLink
+import org.ntust.app.tigerduck.ui.screen.informationsystem.PortalSearch
+import org.ntust.app.tigerduck.util.HanScript
 import java.io.File
 import java.time.Instant
 
@@ -227,6 +232,52 @@ class DemoFixtureTest {
         assertFalse(fixture.matches("B1", ""))
         assertFalse(fixture.matchesLibrary("B1", ""))
         assertFalse(DemoFixture.parse("{}", DemoFixture.LANG_EN).matches("", ""))
+    }
+
+    @Test
+    fun `the Information System's services are read for both of the portal's pages, whatever the language`() {
+        val json = """
+            { "informationSystem": [
+              { "category": "Curriculum", "name": { "zh": "選課系統", "en": "Course Selection" }, "url": "https://courseselection.ntust.edu.tw/" },
+              { "category": "resources", "name": "Software",
+                "url": { "zh": "https://software.ntust.edu.tw/?lang=zh-tw", "en": "https://software.ntust.edu.tw/?lang=en" } },
+              { "category": "no such category", "name": "Lost", "url": "https://lost.ntust.edu.tw/" },
+              { "category": "resources", "url": "https://nameless.ntust.edu.tw/" }
+            ] }
+        """.trimIndent()
+
+        val pages = DemoFixture.parse(json, DemoFixture.LANG_EN).informationSystem!!
+
+        assertEquals(
+            listOf(
+                PortalLink(PortalCategory.CURRICULUM, "選課系統", "https://courseselection.ntust.edu.tw/"),
+                PortalLink(PortalCategory.RESOURCES, "Software", "https://software.ntust.edu.tw/?lang=zh-tw"),
+            ),
+            pages[DemoFixture.LANG_ZH],
+        )
+        assertEquals(
+            listOf(
+                PortalLink(PortalCategory.CURRICULUM, "Course Selection", "https://courseselection.ntust.edu.tw/"),
+                PortalLink(PortalCategory.RESOURCES, "Software", "https://software.ntust.edu.tw/?lang=en"),
+            ),
+            pages[DemoFixture.LANG_EN],
+        )
+        assertNull(DemoFixture.parse("{}", DemoFixture.LANG_EN).informationSystem)
+    }
+
+    @Test
+    fun `the shipped demo lists services in every category, each a school page on both of the portal's pages`() {
+        val pages = DemoFixture.parse(File("src/main/assets/demo.json").readText(), DemoFixture.LANG_ZH).informationSystem!!
+        val zh = pages.getValue(DemoFixture.LANG_ZH)
+        val en = pages.getValue(DemoFixture.LANG_EN)
+
+        assertEquals(PortalCategory.entries.toSet(), zh.map { it.category }.toSet())
+        assertTrue("each page in its own language", zh.all { HanScript.containsHan(it.name) } && en.none { HanScript.containsHan(it.name) })
+        // A service opens as any school page does in the demo: in the TigerDuck browser, which signs
+        // the demo in to nothing.
+        assertTrue((zh + en).all { SchoolBrowserSignIn.isSchool(it.url) })
+        // And pairs with the other page's, so a search in either language finds it.
+        assertTrue(PortalSearch.pairs(zh, en).all { it.shown != null && it.other != null })
     }
 
     private fun root() = com.google.gson.JsonParser.parseString(File("src/main/assets/demo.json").readText()).asJsonObject
