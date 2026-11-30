@@ -154,6 +154,25 @@ class RecipientTokenFieldTest {
         }
     }
 
+    /**
+     * Ctrl+Z on a hardware keyboard after an address went into its bubble: it does not come back to
+     * make a second one. Undone on the draft's state: Robolectric types a z for the key.
+     */
+    @Test
+    fun anUndoAfterABubbleDoesNotMakeASecond() {
+        val draft = RecipientDraft("")
+        val onChange: ((RecipientField) -> RecipientField) -> RecipientField = { change -> change(state.value).also { state.value = it } }
+        draft.state.edit { append("a@x.tw,") }
+        draft.hand(onChange)
+        assertEquals(listOf("a@x.tw"), field.tokens.map { it.text })
+
+        draft.state.undoState.undo()
+        draft.hand(onChange)
+
+        assertEquals(listOf("a@x.tw"), field.tokens.map { it.text })
+        assertEquals("", field.draft)
+    }
+
     private fun hasEditableText(text: String) =
         SemanticsMatcher.expectValue(SemanticsProperties.EditableText, AnnotatedString(text))
 

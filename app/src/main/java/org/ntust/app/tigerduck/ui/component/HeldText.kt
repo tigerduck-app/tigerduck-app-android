@@ -5,7 +5,10 @@ import androidx.compose.foundation.text.input.TextFieldBuffer
 import androidx.compose.foundation.text.input.TextFieldState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.text.TextRange
 
 /**
@@ -17,14 +20,18 @@ import androidx.compose.ui.text.TextRange
  * recreated, is what the field shows.
  *
  * It is the field's [InputTransformation], which every user edit runs through. One that does not
- * (an undo) is caught at the next composition.
+ * (an undo) is caught at the next composition, handed over, and the screen's answer followed.
  */
 internal class HeldText(initial: String) : InputTransformation {
     /** The cursor starts at the start, as the value-based field's `TextFieldValue(text)` did. */
     val state = TextFieldState(initial, TextRange.Zero)
 
-    /** What the screen was last handed or last showed: the field and the screen agree on it. */
-    private var agreed = initial
+    /**
+     * What the screen was last handed or last showed: the field and the screen agree on it. State,
+     * so that handing over an undo composes the field again to follow the screen's answer.
+     */
+    var agreed by mutableStateOf(initial)
+        private set
     private var onValueChange: (String) -> Unit = {}
 
     override fun TextFieldBuffer.transformInput() {
@@ -35,12 +42,12 @@ internal class HeldText(initial: String) : InputTransformation {
         }
     }
 
-    /** After a composition that showed [shown] with the screen's [value]. */
-    fun follow(shown: String, value: String, onValueChange: (String) -> Unit) {
+    /** After a composition that showed [shown], with [lastAgreed] agreed on, and the screen's [value]. */
+    fun follow(shown: String, lastAgreed: String, value: String, onValueChange: (String) -> Unit) {
         this.onValueChange = onValueChange
         when {
             // An edit that did not run through the transformation.
-            shown != agreed -> {
+            shown != lastAgreed -> {
                 agreed = shown
                 onValueChange(shown)
             }
@@ -64,6 +71,7 @@ internal fun rememberHeldText(value: String, onValueChange: (String) -> Unit): H
     val held = remember { HeldText(value) }
     // Read here, so that every edit composes the field again and the screen's answer is followed.
     val shown = held.state.text.toString()
-    SideEffect { held.follow(shown, value, onValueChange) }
+    val agreed = held.agreed
+    SideEffect { held.follow(shown, agreed, value, onValueChange) }
     return held
 }

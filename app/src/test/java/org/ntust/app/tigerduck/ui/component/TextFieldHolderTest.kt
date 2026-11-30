@@ -2,6 +2,7 @@ package org.ntust.app.tigerduck.ui.component
 
 import android.app.Application
 import androidx.activity.ComponentActivity
+import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.MaterialTheme
@@ -107,6 +108,28 @@ class TextFieldHolderTest {
         field().performTextInput("0")
         field().assert(holds("B113"))
         composeRule.runOnIdle { assertEquals("B113", text) }
+    }
+
+    /**
+     * Ctrl+Z on a hardware keyboard undoes the field's own text, going around what the screen is
+     * handed as it is typed; the screen answers the undone text too. Undone on the field's state:
+     * Robolectric types a z for the key.
+     */
+    @Test
+    fun `an undo of an edit the screen turned down is turned down too`() {
+        lateinit var held: HeldText
+        composeRule.setContent {
+            held = rememberHeldText(text) { typed -> if (typed.all { it.code < 128 }) text = typed }
+            BasicTextField(held.state, inputTransformation = held)
+        }
+        field().performTextInput("abcd")
+        field().performTextInput("\u00e9")
+        field().assert(holds("abcd"))
+
+        composeRule.runOnIdle { held.state.undoState.undo() }
+
+        field().assert(holds("abcd"))
+        composeRule.runOnIdle { assertEquals("abcd", text) }
     }
 
     @Test

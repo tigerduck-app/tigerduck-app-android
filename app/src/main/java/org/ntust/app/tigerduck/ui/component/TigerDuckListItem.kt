@@ -7,20 +7,25 @@ import androidx.compose.material3.ListItem
 import androidx.compose.material3.ListItemColors
 import androidx.compose.material3.ListItemDefaults
 import androidx.compose.runtime.Composable
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 
 /**
  * Material's list row as the app's rows have always been laid out: 16dp at its sides and between
- * its leading or trailing content and its text, 8dp above and below, a one- or two-line row's text
- * centered in it. Material3 1.5's row, which this draws, keeps 12dp beside that content and 10dp
- * above and below. The same parameters as Material's older row, [headlineContent] its text.
+ * its leading or trailing content and its text, 8dp above and below, and its content centered, a
+ * title on two lines included. Material3 1.5's row, which this draws, keeps 12dp beside that
+ * content and 10dp above and below, and sets a row taller than about two lines from the top. The
+ * parameters of Material's older row the app uses, [headlineContent] its text.
+ *
+ * Material's older row set a three-line row (a supporting text that wraps) from the top, 12dp down,
+ * which centering matches at its 88dp; none of the app's rows has one but a file's details on a
+ * narrow screen.
  */
 @Composable
 fun TigerDuckListItem(
     headlineContent: @Composable () -> Unit,
     modifier: Modifier = Modifier,
-    overlineContent: @Composable (() -> Unit)? = null,
     supportingContent: @Composable (() -> Unit)? = null,
     leadingContent: @Composable (() -> Unit)? = null,
     trailingContent: @Composable (() -> Unit)? = null,
@@ -30,8 +35,8 @@ fun TigerDuckListItem(
         modifier = modifier,
         leadingContent = leadingContent?.let { content -> { Box(Modifier.padding(end = ExtraGap)) { content() } } },
         trailingContent = trailingContent?.let { content -> { Box(Modifier.padding(start = ExtraGap)) { content() } } },
-        overlineContent = overlineContent,
         supportingContent = supportingContent,
+        verticalAlignment = Alignment.CenterVertically,
         colors = colors,
         contentPadding = RowPadding,
         content = headlineContent,

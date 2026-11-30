@@ -125,14 +125,12 @@ internal fun MailRecipientTokenField(
     val removeLabel = stringResource(R.string.action_remove)
 
     fun showDraftOf(updated: RecipientField) = draft.show(updated.draft)
-
     fun onDraftChange() = draft.hand(latestOnChange)
     LaunchedEffect(draft) { snapshotFlow { draft.state.text.toString() to draft.state.composition }.collect { onDraftChange() } }
 
-    // Finishing a bubble and reopening one both replace the text being typed, so neither runs
-    // under a live composition, for the reason [RecipientDraft.hand] gives: the student picks the
-    // characters first.
-    // Leaving the field ends the composition before this hears of it.
+    // Finishing a bubble and reopening one both replace the text being typed, so neither runs under a
+    // live composition, for the reason [RecipientDraft.hand] gives: the student picks the characters
+    // first. Leaving the field ends the composition before this hears of it.
     fun finishDraft() {
         if (draft.state.composition != null) return
         onDraftChange()
@@ -275,13 +273,15 @@ internal fun MailRecipientTokenField(
  * known, which a state-based field tells only then; and first thing wherever the view model's
  * draft is read, which may not have heard of the latest edit yet.
  */
-private class RecipientDraft(initial: String) {
+internal class RecipientDraft(initial: String) {
     val state = TextFieldState(initial, TextRange(initial.length))
     private var told = initial
 
+    // Not undone: what it replaced went into bubbles, which an undo would make a second time.
     fun show(text: String) {
         told = text
         state.setTextAndPlaceCursorAtEnd(text)
+        state.undoState.clearHistory()
     }
 
     fun hand(onChange: ((RecipientField) -> RecipientField) -> RecipientField) {
