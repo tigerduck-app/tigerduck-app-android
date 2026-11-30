@@ -1,7 +1,10 @@
 package org.ntust.app.tigerduck.ui.screen.home
 
 import android.app.Application
+import android.net.ConnectivityManager
+import android.net.NetworkCapabilities
 import androidx.lifecycle.viewModelScope
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -10,6 +13,7 @@ import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.job
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
@@ -45,10 +49,17 @@ import org.ntust.app.tigerduck.liveactivity.LiveActivityManager
 import org.ntust.app.tigerduck.liveactivity.LiveActivityNotifier
 import org.ntust.app.tigerduck.liveactivity.LiveActivityPreferences
 import org.ntust.app.tigerduck.network.CourseService
+import org.ntust.app.tigerduck.network.NetworkChecker
 import org.ntust.app.tigerduck.notification.AssignmentNotificationScheduler
 import org.ntust.app.tigerduck.notification.ClassReminderAlarms
 import org.ntust.app.tigerduck.notification.NotificationChannelRegistrar
 import org.ntust.app.tigerduck.data.model.Assignment
+import org.ntust.app.tigerduck.push.BackendSyncResult
+import org.ntust.app.tigerduck.shared.account.SignIn
+import org.ntust.app.tigerduck.sync.PassSteps
+import org.ntust.app.tigerduck.sync.SyncPass
+import org.ntust.app.tigerduck.sync.Synchronizer
+import org.ntust.app.tigerduck.sync.reconcile.Reconciler
 import org.ntust.app.tigerduck.data.model.AssignmentFilter
 import org.ntust.app.tigerduck.shared.Course
 import org.ntust.app.tigerduck.shared.clock.AppClock
@@ -61,6 +72,8 @@ import org.ntust.app.tigerduck.util.set
 import org.ntust.app.tigerduck.util.testSignIn
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
+import org.robolectric.Shadows.shadowOf
+import org.robolectric.shadows.ShadowNetworkCapabilities
 import org.robolectric.annotation.Config
 
 /**
@@ -270,6 +283,110 @@ class HomeViewModelTest {
         } finally {
             home.viewModelScope.cancel()
         }
+    }
+
+    /**
+     * Home's quiet sync, on a return or a poll, has its pull out when a school sign-out ends the
+     * sign-in. The departing account's files stay on disk until the sign-out's late wipe, and Home
+     * has already emptied its lists: the pull's answer must neither show those files again nor
+     * arm their assignments' reminders, which the sign-out cancelled.
+     */
+    @Test
+    fun `a quiet sync whose sign-in ended while its pull was out shows nothing and arms nothing`() = runTest {
+        try {
+            dispatcher.scheduler.runCurrent()
+            AppClock.setOverride(ClockOverride(taipei("09:00:00"), frozen = true, savedAtRealMillis = 0L))
+            prefs.notifyAssignments = true
+            // The departing account's files, which the late wipe has yet to take.
+            cache.saveCourses(listOf(Course(courseNo = "CS1001", courseName = "The account's that left")), testSignIn())
+            cache.saveAssignments(listOf(assignment("7", taipei("21:00:00"))), testSignIn())
+            val pull = HeldPull()
+            home.set("networkChecker", online())
+            home.set("backendSync", pull.backendSync())
+
+            val before = home.viewModelScope.coroutineContext.job.children.toSet()
+            home.syncOnForeground()
+            val sync = (home.viewModelScope.coroutineContext.job.children.toSet() - before).single()
+            dispatcher.scheduler.runCurrent()
+            assertTrue("the pull is out", pull.out.isCompleted)
+
+            series.end()
+            signedIn.set(false) { session.emit(AccountEvent.SignedOut(Account.SCHOOL, SignOutReason.SCHOOL, series.current, null)) }
+            dispatcher.scheduler.runCurrent()
+            pull.held.complete(Unit)
+            runUntil { sync.isCompleted }
+
+            assertEquals(emptyList<Course>(), home.allCourses.value)
+            val tracker = RuntimeEnvironment.getApplication().getSharedPreferences("notification_tracker", 0)
+            assertEquals(null, tracker.getStringSet("scheduled_ids", null))
+        } finally {
+            AppClock.setOverride(null)
+            home.viewModelScope.cancel()
+        }
+    }
+
+    /** A network NetworkChecker takes for one: the default network, with the internet and validated. */
+    private fun online(): NetworkChecker {
+        val context = RuntimeEnvironment.getApplication()
+        val connectivity = context.getSystemService(ConnectivityManager::class.java)
+        val capabilities = ShadowNetworkCapabilities.newInstance()
+        shadowOf(capabilities).addCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
+        shadowOf(capabilities).addCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED)
+        shadowOf(connectivity).setNetworkCapabilities(connectivity.activeNetwork, capabilities)
+        return NetworkChecker(context).also { assertTrue("online", it.isAvailable()) }
+    }
+
+    /**
+     * Home's pull, through the real [Synchronizer], held out until [held] completes: [out] says it
+     * is out. It then answers that no sync ran, as a pull with TigerSync off does.
+     */
+    private class HeldPull {
+        val out = CompletableDeferred<Unit>()
+        val held = CompletableDeferred<Unit>()
+
+        private val steps = object : PassSteps {
+            override suspend fun mayRun(): Boolean {
+                out.complete(Unit)
+                held.await()
+                return false
+            }
+            override fun beginCourseSync() = error("not reached")
+            override fun endCourseSync(courseSync: DataCache.CourseSync) = error("not reached")
+            override suspend fun stampDeletes() = error("not reached")
+            override suspend fun fetch(signIn: SignIn, courseSync: DataCache.CourseSync) = error("not reached")
+            override suspend fun listed(result: BackendSyncResult, signIn: SignIn) = error("not reached")
+            override fun policy() = error("not reached")
+            override fun recordTaken(pass: SyncPass, took: Set<String>) = error("not reached")
+            override fun noteRevision(pass: SyncPass) = error("not reached")
+            override fun notePull(pass: SyncPass) = error("not reached")
+            override fun synced() = error("not reached")
+            override fun afterSync(pass: SyncPass) = error("not reached")
+            override fun failed() = error("not reached")
+        }
+
+        private val none = object : Reconciler {
+            override suspend fun reconcile(pass: SyncPass) = true
+        }
+
+        fun backendSync(): HomeBackendSync = bare<HomeBackendSync>().also {
+            it.set(
+                "synchronizer",
+                Synchronizer(
+                    drain = {}, foreground = steps, background = steps,
+                    marks = none, ignores = none, overrides = none, holidays = none, roster = none,
+                ),
+            )
+        }
+    }
+
+    /** Runs Home's coroutines until [done], giving the cache's IO reads their time. */
+    private fun runUntil(done: () -> Boolean) {
+        repeat(200) {
+            dispatcher.scheduler.runCurrent()
+            if (done()) return
+            Thread.sleep(10)
+        }
+        throw AssertionError("Home did not finish in time")
     }
 
     /**
