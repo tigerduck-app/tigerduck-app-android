@@ -375,6 +375,28 @@
     }
   ],
 
+  "informationSystem": [
+    { "category": "curriculum", "name": { "zh": "選課系統", "en": "Course Selection" }, "url": "https://courseselection.ntust.edu.tw/" },
+    { "category": "curriculum", "name": { "zh": "課程查詢", "en": "Course Search" }, "url": "https://querycourse.ntust.edu.tw/querycourse/" },
+    { "category": "curriculum", "name": { "zh": "校際選課", "en": "Inter-University Course Enrollment" }, "url": "https://interuniversity.ntust.edu.tw/" },
+    { "category": "curriculum", "name": { "zh": "Moodle 數位學習平台", "en": "Moodle" }, "url": "https://moodle2.ntust.edu.tw/" },
+    { "category": "curriculum", "name": { "zh": "學術研究倫理課程報名", "en": "Research Ethics Course Registration" },
+      "url": { "zh": "https://ae.cge.ntust.edu.tw/index.php?lang=zh", "en": "https://ae.cge.ntust.edu.tw/index.php?lang=en" } },
+    { "category": "person_info", "name": { "zh": "學生資訊系統", "en": "Student Information System" }, "url": "https://stuinfosys.ntust.edu.tw/" },
+    { "category": "person_info", "name": { "zh": "學生證卡務系統", "en": "Student Card Services" }, "url": "https://cardsystem.ntust.edu.tw/std/index.php/user/login" },
+    { "category": "campus_life", "name": { "zh": "宿舍申請", "en": "Dormitory" }, "url": "https://sa.ntust.edu.tw/dorm/" },
+    { "category": "campus_life", "name": { "zh": "線上諮商預約", "en": "Counseling Appointments" }, "url": "https://sa02.ntust.edu.tw/webcounseling/" },
+    { "category": "campus_life", "name": { "zh": "校園意見信箱", "en": "Suggestion Box" }, "url": "https://suggestionbox.ntust.edu.tw/" },
+    { "category": "financial_support", "name": { "zh": "學雜費繳費", "en": "Tuition Payment" }, "url": "https://studentpay.ntust.edu.tw/" },
+    { "category": "financial_support", "name": { "zh": "助學措施申請", "en": "Financial Aid Application" }, "url": "https://stu.ntust.edu.tw/stueduneed/" },
+    { "category": "activities", "name": { "zh": "交換學生", "en": "Exchange Students" }, "url": "https://oia.ntust.edu.tw/" },
+    { "category": "activities", "name": { "zh": "社團活動", "en": "Club Activities" }, "url": "https://clubs.ntust.edu.tw/" },
+    { "category": "resources", "name": { "zh": "校園授權軟體", "en": "Licensed Software" },
+      "url": { "zh": "https://software.ntust.edu.tw/websoftware/login.aspx?lang=zh-tw", "en": "https://software.ntust.edu.tw/websoftware/login.aspx?lang=en" } },
+    { "category": "resources", "name": { "zh": "圖書館", "en": "Library" }, "url": "https://www.lib.ntust.edu.tw/" },
+    { "category": "resources", "name": { "zh": "計算機與網路中心", "en": "Computer and Network Center" }, "url": "https://www.cc.ntust.edu.tw/" }
+  ],
+
   "moodle": {
     "ownMemberId": 9001,
     "courses": [

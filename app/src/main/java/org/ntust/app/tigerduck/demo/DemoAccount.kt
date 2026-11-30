@@ -12,6 +12,8 @@ import org.ntust.app.tigerduck.clubs.ClubSubscriptions
 import org.ntust.app.tigerduck.coursechanges.CourseChangeStore
 import org.ntust.app.tigerduck.data.cache.BulletinCache
 import org.ntust.app.tigerduck.data.cache.DataCache
+import org.ntust.app.tigerduck.data.cache.PortalLinksCache
+import org.ntust.app.tigerduck.data.cache.PortalLinksSnapshot
 import org.ntust.app.tigerduck.data.preferences.AppLanguageManager
 import org.ntust.app.tigerduck.data.preferences.AppPreferences
 import org.ntust.app.tigerduck.data.sharing.ClassTableShareCode
@@ -51,8 +53,9 @@ import javax.inject.Singleton
  * demo ([org.ntust.app.tigerduck.auth.session.AccountSession.isDemo]): this
  * class moves it, and the stored flag it starts from at the next process.
  *
- * The file's dates follow today ([DemoDates]). Its course changes, transcript and clubs go where the
- * real ones do, the club directory and activities in memory alone, since those caches are public.
+ * The file's dates follow today ([DemoDates]). Its course changes, transcript, Information System
+ * services and clubs go where the real ones do, the club directory and activities in memory alone,
+ * since those caches are public.
  */
 @Singleton
 class DemoAccount @Inject constructor(
@@ -68,6 +71,7 @@ class DemoAccount @Inject constructor(
     private val clubDirectory: dagger.Lazy<ClubDirectory>,
     private val clubActivities: dagger.Lazy<ClubActivities>,
     private val clubSubscriptions: dagger.Lazy<ClubSubscriptions>,
+    private val portalLinks: PortalLinksCache,
 ) {
     private val isActive: Boolean get() = sessions.school.isDemo
 
@@ -217,8 +221,9 @@ class DemoAccount @Inject constructor(
     }
 
     /**
-     * The course changes, each on its coming weekday, the transcript under the demo's student ID,
-     * and the clubs, shown in memory alone: again on each start, which nothing else writes.
+     * The course changes, each on its coming weekday, the transcript and the Information System's
+     * services under the demo's student ID, and the clubs, shown in memory alone: again on each
+     * start, which nothing else writes.
      */
     private suspend fun writeFeatures(fixture: DemoFixture, term: String, signIn: SignIn) {
         val today = TaipeiClock.today()
@@ -231,6 +236,11 @@ class DemoAccount @Inject constructor(
         val enrolled = fixture.courses.orEmpty().sumOf { it.credits.toDouble() }.toFloat()
         val report = fixture.scores?.let { DemoFeatures.scoreReport(it, term, enrolled) }
         if (studentId != null && report != null) dataCache.saveScoreReport(report, studentId, signIn)
+        // Each page of the portal where its scrape keeps it, which the page shows while the demo
+        // refuses the scrape. A service opens as any school page does in the demo: signed in to nothing.
+        if (studentId != null) {
+            fixture.informationSystem?.forEach { (lang, links) -> portalLinks.save(PortalLinksSnapshot(links, null, studentId), lang, signIn) }
+        }
         fixture.clubs?.let { clubs ->
             val activities = clubs.flatMap { DemoFeatures.activities(it, today) }
             val (directory, feed) = clubDirectory.get() to clubActivities.get()

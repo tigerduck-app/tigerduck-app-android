@@ -9,6 +9,7 @@ import kotlinx.coroutines.runBlocking
 import okhttp3.OkHttpClient
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.ntust.app.tigerduck.academic.AcademicCalendarStore
@@ -20,6 +21,7 @@ import org.ntust.app.tigerduck.clubs.ClubSubscriptions
 import org.ntust.app.tigerduck.coursechanges.CourseChangeStore
 import org.ntust.app.tigerduck.data.cache.BulletinCache
 import org.ntust.app.tigerduck.data.cache.DataCache
+import org.ntust.app.tigerduck.data.cache.PortalLinksCache
 import org.ntust.app.tigerduck.data.preferences.AppLanguageManager
 import org.ntust.app.tigerduck.data.preferences.AppPreferences
 import org.ntust.app.tigerduck.data.sharing.ImportedClassTableStore
@@ -57,6 +59,7 @@ class DemoAccountTest {
         },
         clubActivities = { ClubActivities(prefs("club_activities"), ClubApiClient(OkHttpClient())) },
         clubSubscriptions = { ClubSubscriptions(prefs("club_subscriptions")) },
+        portalLinks = PortalLinksCache(context),
     )
 
     @After
@@ -81,5 +84,26 @@ class DemoAccountTest {
         val courses = dataCache.loadCourses()
         assertEquals("Art Studio Renamed", courses.single { it.courseNo == renamed }.customCourseName)
         assertEquals(listOf(null), courses.filter { it.courseNo != renamed }.map { it.customCourseName }.distinct())
+    }
+
+    /**
+     * The Information System lists the portal's services from the last scrape kept for the student
+     * signed in, on the page in the app's language and the other page for a search in its language;
+     * the demo's refused scrape keeps what is there, as with no network.
+     */
+    @OptIn(StartsAccountWork::class)
+    @Test
+    fun `the Information System lists the demo's services on both of the portal's pages`() = runBlocking {
+        demo.enter(sessions.school.current)!!
+        // As the sign-in stores the student ID; not printed.
+        val studentId = com.google.gson.JsonParser.parseString(DemoDates.read(context)).asJsonObject
+            .get("studentId").asString.trim().uppercase()
+
+        val portal = PortalLinksCache(context)
+        val zh = portal.load("zh", studentId)?.links.orEmpty()
+        val en = portal.load("en", studentId)?.links.orEmpty()
+
+        assertTrue("the Chinese page lists services", zh.isNotEmpty())
+        assertEquals("each service is on both pages", zh.size, en.size)
     }
 }
