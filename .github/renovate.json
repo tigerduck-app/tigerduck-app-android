@@ -27,7 +27,9 @@
   ],
   "prConcurrentLimit": 5,
   "prHourlyLimit": 2,
-  "dependencyDashboard": true,
+  "dependencyDashboard": {
+    "enabled": true
+  },
   "automerge": false,
   "gitIgnoredAuthors": [
     "342786336+tigerduck-android-licenses[bot]@users.noreply.github.com"
