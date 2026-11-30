@@ -32,12 +32,15 @@ class ApiVersionInterceptor internal constructor(
     })
 
     override fun intercept(chain: Interceptor.Chain): Response {
+        // Read before it goes: an answer that comes back after this build's version reached the
+        // backend may still judge the build before it (ApiVersionGate.holdsVersionRetirement).
+        val sentAt = System.nanoTime()
         val response = chain.proceed(chain.request())
         // Only a 410 can retire the app, so only a 410's body is read for its code, and only a
         // code that retires it latches (BackendError.retiresApp). Peeked, so the caller still
         // reads the whole body.
         if (response.code == 410 && isOurBackend(chain.request().url.toString())) {
-            ApiVersionGate.note(BackendError.of(response))
+            ApiVersionGate.note(BackendError.of(response), sentAt)
         }
         return response
     }

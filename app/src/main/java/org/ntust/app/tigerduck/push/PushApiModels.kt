@@ -26,6 +26,8 @@ data class DeviceRegisterRequest(
      */
     @SerializedName("device_class") val deviceClass: String? = null,
     @SerializedName("app_version") val appVersion: String? = null,
+    /** The version code as text, e.g. "31", beside [appVersion]. */
+    @SerializedName("app_build") val appBuild: String? = null,
     @SerializedName("os_version") val osVersion: String? = null,
     /** Hardware model, for the portal — see [deviceModelName]. */
     @SerializedName("device_model") val deviceModel: String? = null,

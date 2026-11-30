@@ -175,6 +175,7 @@ class BackendRequestBytesTest {
             put("client_device_id", "device-1")
             put("platform", "android")
             put("app_version", BuildConfig.VERSION_NAME)
+            put("app_build", BuildConfig.VERSION_CODE.toString())
             put("os_version", "Android ${android.os.Build.VERSION.RELEASE}")
             put("device_model", currentDeviceModel())
         })

@@ -20,7 +20,6 @@ import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
 import org.json.JSONObject
-import org.ntust.app.tigerduck.BuildConfig
 import org.ntust.app.tigerduck.auth.session.AccountSession
 import org.ntust.app.tigerduck.auth.session.StartsAccountWork
 import org.ntust.app.tigerduck.data.preferences.AppPreferences
@@ -30,7 +29,7 @@ import org.ntust.app.tigerduck.network.backend.ApiBase
 import org.ntust.app.tigerduck.network.canonicalBackend
 import org.ntust.app.tigerduck.network.resolveAnnouncementEndpoint
 import org.ntust.app.tigerduck.push.OwedUnregister
-import org.ntust.app.tigerduck.push.currentDeviceModel
+import org.ntust.app.tigerduck.push.loginDeviceInfo
 import org.ntust.app.tigerduck.shared.account.SignIn
 import org.ntust.app.tigerduck.shared.account.SignInSeries
 import org.ntust.app.tigerduck.util.logSummary
@@ -508,13 +507,7 @@ class AuthTokenManager(
             put("student_id", studentId)
             put("moodle_token", moodleToken)
             put("moodle_private_token", moodlePrivateToken)
-            put("device_info", JSONObject().apply {
-                put("client_device_id", deviceUuid)
-                put("platform", platform)
-                put("app_version", BuildConfig.VERSION_NAME)
-                put("os_version", "Android ${android.os.Build.VERSION.RELEASE}")
-                put("device_model", currentDeviceModel())
-            })
+            put("device_info", loginDeviceInfo(deviceUuid, platform))
         }
         val body = json.toString().toRequestBody(jsonType).oneShot()
         return signIns.at(issuer).login(body).execute().use { response ->

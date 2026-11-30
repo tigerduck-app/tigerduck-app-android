@@ -42,6 +42,7 @@ import org.ntust.app.tigerduck.notification.ClassReminders
 import org.ntust.app.tigerduck.notification.NotificationChannelRegistrar
 import org.ntust.app.tigerduck.analytics.AnalyticsLogger
 import org.ntust.app.tigerduck.push.FcmBootstrap
+import org.ntust.app.tigerduck.push.PushRegistrationService
 import org.ntust.app.tigerduck.wear.WearScheduleBridge
 import org.ntust.app.tigerduck.widget.WidgetUpdater
 import org.ntust.app.tigerduck.ui.theme.preloadKeptCjkCorrections
@@ -59,6 +60,9 @@ class TigerDuckApp : Application(), Configuration.Provider {
 
     @Inject
     lateinit var fcmBootstrap: FcmBootstrap
+
+    @Inject
+    lateinit var pushRegistration: PushRegistrationService
 
     @Inject
     lateinit var dataMigration: DataMigration
@@ -180,6 +184,23 @@ class TigerDuckApp : Application(), Configuration.Provider {
         }
     }
 
+    /**
+     * Wear OS bridge: publishes to the paired watch on schedule, auth and accent changes. On fdroid
+     * the bridge is a no-op stub; these calls are still safe.
+     */
+    private fun startWearBridge() {
+        dataCache.setOnCoursesSavedListener {
+            appScope.launch { wearBridge.publish() }
+        }
+        appScope.launch {
+            appPreferences.accentColorChanged.collect { wearBridge.publish() }
+        }
+        // The watch's course cards follow the interface style.
+        appScope.launch {
+            merge(appPreferences.visualPresetChanged, moodleColorStore.colorsChanged).collect { wearBridge.publish() }
+        }
+    }
+
     override fun onCreate() {
         super.onCreate()
         val signOutCutShort = signOutPlans.finishOwedSignOut() // before anything acts on the account, the migration too
@@ -213,23 +234,14 @@ class TigerDuckApp : Application(), Configuration.Provider {
         appScope.showKeptIcon(appPreferences.appIcon.flow, ::showAppIcon)
         uiLanguage.onLocales(resources.configuration.locales.toLanguageTags())
         fcmBootstrap.start()
+        // After an update, the backend learns this build's version, on fdroid too.
+        pushRegistration.startVersionReport()
         warnIfPinsNearExpiry()
         // What browsers opened at risk left, which only a later process can delete.
         BrowserRiskProfiles.shared.sweepAtStart(this)
         startTlsPins()
         startClubFeeds()
-        // Wear OS bridge — publish to paired watch on schedule/auth/accent changes.
-        // On fdroid the bridge is a no-op stub; these calls are still safe.
-        dataCache.setOnCoursesSavedListener {
-            appScope.launch { wearBridge.publish() }
-        }
-        appScope.launch {
-            appPreferences.accentColorChanged.collect { wearBridge.publish() }
-        }
-        // The watch's course cards follow the interface style.
-        appScope.launch {
-            merge(appPreferences.visualPresetChanged, moodleColorStore.colorsChanged).collect { wearBridge.publish() }
-        }
+        startWearBridge()
         // The background sync, reminders, notifications and Live Update follow the sign-in from every page.
         accountSessionEffects.start(appScope, signOutCutShort)
         // A stored password the school or the library refused goes again once its wait is over.

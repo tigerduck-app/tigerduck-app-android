@@ -38,13 +38,26 @@ object ApiVersionGate {
     /** True once a backend call has come back retiring the app. */
     val isRetired: StateFlow<Boolean> = _isRetired.asStateFlow()
 
-    /** Report the status and code of a response from our own backend. */
-    fun note(error: BackendError) {
-        if (error.retiresApp) _isRetired.value = true
+    /**
+     * Asked before an `app_version_retired` latches, with when the refused request went out
+     * ([System.nanoTime]); true holds it back. The backend judges the version it holds for this
+     * device, which after an update is the build that ran before until this one has told it
+     * ([org.ntust.app.tigerduck.push.VersionReport]), set at app start. A retired API, or a 410
+     * naming no code, is not about the device's version and never asks.
+     */
+    @Volatile
+    var holdsVersionRetirement: ((sentAt: Long) -> Boolean)? = null
+
+    /** Report the status and code of a response from our own backend, to a request sent at [sentAt]. */
+    fun note(error: BackendError, sentAt: Long = System.nanoTime()) {
+        if (!error.retiresApp) return
+        if (error.retiresAppVersion && holdsVersionRetirement?.invoke(sentAt) == true) return
+        _isRetired.value = true
     }
 
     /** Test seam. The latch is process-wide by design. */
     fun resetForTesting() {
         _isRetired.value = false
+        holdsVersionRetirement = null
     }
 }

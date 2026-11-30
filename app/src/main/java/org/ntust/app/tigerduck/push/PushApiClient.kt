@@ -117,7 +117,7 @@ class PushApiClient @Inject constructor(
             service.registeredDevice(authHeader(signIn), req).execute().use { response ->
                 val text = response.body.string()
                 if (!response.isSuccessful) {
-                    throw PushApiException("register failed: HTTP ${response.code} $text")
+                    throw PushApiException("register failed: HTTP ${response.code} $text", response.code)
                 }
                 // Gson throws JsonSyntaxException on "" instead of returning
                 // null, so the null branch alone wouldn't surface our message.

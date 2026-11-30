@@ -32,6 +32,12 @@ data class BackendError(val status: Int, val code: String?) {
     val retiresApp: Boolean get() = status == 410 && (code == null || code in RETIRING)
 
     /**
+     * The backend retires the app version it holds for this device, rather than the API: one of
+     * [retiresApp]'s answers, which after an update can be about the build that ran before.
+     */
+    val retiresAppVersion: Boolean get() = status == 410 && code == APP_VERSION_RETIRED
+
+    /**
      * The backend refused the session the request went with. Every 401 is: `/v4`'s
      * `session_revoked` and `session_user_mismatch` ask for a sign-in, and its
      * `invalid_access_token` for a refresh, and [org.ntust.app.tigerduck.auth.AuthTokenManager.signInAgain]
@@ -49,7 +55,8 @@ data class BackendError(val status: Int, val code: String?) {
         const val SYNC_REVISION_EXPIRED = "sync_revision_expired"
         private const val DEVICE_SECRET_INVALID = "device_secret_invalid"
 
-        private val RETIRING = setOf("api_retired", "app_version_retired")
+        private const val APP_VERSION_RETIRED = "app_version_retired"
+        private val RETIRING = setOf("api_retired", APP_VERSION_RETIRED)
         private val WORD = Regex("[a-z_]+")
 
         // An error's body is a few short fields; a longer one names no code anyone branches on.

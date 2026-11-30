@@ -26,6 +26,7 @@ import org.ntust.app.tigerduck.data.preferences.AppLanguageManager
 import org.ntust.app.tigerduck.data.preferences.AppPreferences
 import org.ntust.app.tigerduck.data.preferences.UiLanguageMonitor
 import org.ntust.app.tigerduck.di.ApplicationScope
+import org.ntust.app.tigerduck.network.ApiVersionGate
 import org.ntust.app.tigerduck.shared.account.SignIn
 import org.ntust.app.tigerduck.util.logSummary
 import javax.inject.Inject
@@ -121,6 +122,9 @@ class PushRegistrationService @Inject constructor(
     private val prefs: SharedPreferences =
         context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
 
+    // Tells the backend this build's version after an update; see startVersionReport.
+    private val versionReport = VersionReport(prefs, scope, BuildConfig.VERSION_CODE.toLong(), System::nanoTime, ::sendVersion)
+
     private val _diagnostic = MutableStateFlow(loadInitialDiagnostic())
     val diagnostic: StateFlow<PushDiagnostic> = _diagnostic.asStateFlow()
 
@@ -154,6 +158,36 @@ class PushRegistrationService @Inject constructor(
         if (changed) {
             updateDiagnostic { it.copy(hasFcmToken = true) }
             scheduleRegister()
+        }
+    }
+
+    /**
+     * Tells the backend this build's version if it may still hold the one before ([VersionReport]),
+     * and holds back the gate's `app_version_retired` until it has. At app start, once the owed
+     * sign-out has finished: a report sent before it would go as the account it is ending.
+     */
+    fun startVersionReport() {
+        ApiVersionGate.holdsVersionRetirement = versionReport::holdsRetirement
+        departingUnregister.awaitBeforeSending = versionReport::awaitAnswered
+        versionReport.reportIfDue()
+    }
+
+    /**
+     * The version report's registration, as the account signed in now; none before consent, with no
+     * backend session (the demo has none) or during an unregister. The diagnostic is the token's.
+     */
+    private suspend fun sendVersion(): VersionReport.Outcome {
+        val signIn = signInNow()
+        if (!appPreferences.hasCompletedOnboarding || !authTokenManager.isLoggedIn) return VersionReport.Outcome.UNSENT
+        if (mutex.withLock { isUnregistering }) return VersionReport.Outcome.UNSENT
+        return try {
+            api.register(requests.versionRequest(currentLocaleTag()), signIn)
+            VersionReport.Outcome.LANDED
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Log.w(TAG, "version report failed: ${e.logSummary()}")
+            VersionReport.Outcome.after(e)
         }
     }
 
@@ -498,6 +532,7 @@ class PushRegistrationService @Inject constructor(
             api.register(request.copy(cloudSyncEnabled = cloudSyncEnabled), signIn)
         }.fold(
             onSuccess = {
+                versionReport.recordLanded() // It carried this build's version.
                 updateDiagnostic {
                     it.copy(
                         hasFcmToken = true,
@@ -784,8 +819,8 @@ class PushRegistrationService @Inject constructor(
 
 /**
  * The effective server-push opt-out: fdroid is always read as opted out — it
- * never completes a device registration to opt in or out of in the first
- * place (no FCM token) — regardless of what [storedOptOut] says.
+ * never registers a push token to opt in or out of in the first place (no
+ * FCM token) — regardless of what [storedOptOut] says.
  *
  * [flavor] defaults to [BuildConfig.FLAVOR] for the one production call
  * site, [PushRegistrationService.isServerPushOptedOut]. Tests pass it
@@ -805,7 +840,8 @@ internal fun effectiveServerPushOptedOut(storedOptOut: Boolean, flavor: String =
  * a token rotation or the process dying, with no bound on how long that is.
  *
  * Due only when every one of these holds:
- * - [flavor] is not fdroid, which has no FCM token and never registers;
+ * - [flavor] is not fdroid, which has no FCM token to register (its
+ *   version goes by [VersionReport]);
  * - [hasCompletedOnboarding]: nothing identifying leaves the device before
  *   the user has been through onboarding and seen the privacy page, the
  *   same gate `performRegister` applies to every registration;
@@ -831,43 +867,6 @@ internal fun isRegistrationRetryDue(
     if (flavor.equals("fdroid", ignoreCase = true)) return false
     if (!hasCompletedOnboarding || !registrationOwed || registrationPending) return false
     return millisSinceLastAttempt >= registrationRetryBackoffMillis(consecutiveFailures)
-}
-
-/**
- * The two pieces of bookkeeping [isRegistrationRetryDue] reads, as
- * [PushRegistrationService] holds them: whether a registration asked for in
- * this process still has not landed, and how many attempts have failed in a
- * row.
- */
-internal data class RegistrationAttemptState(
-    val registrationOwed: Boolean,
-    val consecutiveFailures: Int,
-)
-
-/**
- * [RegistrationAttemptState] after one pass through the registration path.
- *
- * - [landed]: a registration reached the server. The debt is paid and the
- *   streak resets — this is what makes the retry a no-op afterwards.
- * - a failure that [countsAsFailure] (no FCM token, or a rejected POST): the
- *   debt stands and the streak grows, so [registrationRetryBackoffMillis]
- *   spaces the next attempt further out.
- * - a failure that does not (the consent gate): nothing changes but the
- *   caller's clock. No retry can open that gate — only the user finishing
- *   onboarding, which registers immediately — so climbing the ladder there
- *   would leave the first attempt after consent half an hour away.
- *
- * Extracted as a pure function, like [applyOptOutIfAccepted] and
- * [isRegistrationRetryDue] itself, so this state→flag mapping is testable
- * on its own.
- */
-internal fun RegistrationAttemptState.afterRegistrationAttempt(
-    landed: Boolean,
-    countsAsFailure: Boolean = true,
-): RegistrationAttemptState = when {
-    landed -> copy(registrationOwed = false, consecutiveFailures = 0)
-    countsAsFailure -> copy(consecutiveFailures = consecutiveFailures + 1)
-    else -> this
 }
 
 /**
@@ -906,52 +905,6 @@ internal fun RegistrationPass.covers(
  */
 internal fun RegistrationPass.leftSwitchBehind(cloudSyncNow: Boolean): Boolean =
     landed && withAccount && cloudSyncEnabled != cloudSyncNow
-
-/**
- * Whether a failed registration climbs the retry's backoff: not when the
- * backoff was started over while it ran (a sign-in, or TigerSync turned on
- * after a failure), as iOS's `registerAgain` does not count it either; the
- * registration that follows at once starts the streak.
- */
-internal fun failureCounts(streakResetWhileRunning: Boolean): Boolean = !streakResetWhileRunning
-
-/**
- * What a registration request does: the bookkeeping it leaves behind, and
- * whether it may start a POST right now.
- */
-internal data class RegistrationRequest(
-    val state: RegistrationAttemptState,
-    val startNow: Boolean,
-)
-
-/**
- * What [PushRegistrationService.scheduleRegister] does with a registration
- * request — a sign-in, an FCM token arriving, or consent landing — given
- * whether an unregister's DELETE is still in flight.
- *
- * [RegistrationRequest.startNow] is false for the duration of that DELETE:
- * a POST then would re-announce the `user_devices` row the DELETE is
- * removing under `anon-$deviceId`. The debt is recorded either way, which is
- * the whole point — a user who signs out and straight back in inside that
- * window has asked for a registration that cannot be served yet, and unless
- * the request is remembered the window swallows it, leaving neither a
- * registration nor anything for [isRegistrationRetryDue] to pick up.
- */
-internal fun RegistrationAttemptState.onRegistrationRequested(isUnregistering: Boolean): RegistrationRequest =
-    RegistrationRequest(state = copy(registrationOwed = true), startNow = !isUnregistering)
-
-/**
- * How long the automatic registration retry waits after the last attempt:
- * 30 s after the first failure, 5 min after the second, then every 30 min
- * for as long as it keeps failing. [consecutiveFailures] of 0 is the wait
- * after the process starts, counted from then, which gives the startup
- * registration time to land before anything retries it.
- */
-internal fun registrationRetryBackoffMillis(consecutiveFailures: Int): Long = when {
-    consecutiveFailures <= 1 -> 30_000L
-    consecutiveFailures == 2 -> 5 * 60_000L
-    else -> 30 * 60_000L
-}
 
 /**
  * Commits [optOut] to [prefs] under [key] only once [attempt] — the PATCH /

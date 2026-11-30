@@ -4,6 +4,7 @@ import android.util.Log
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import org.json.JSONObject
 import org.ntust.app.tigerduck.BuildConfig
 import org.ntust.app.tigerduck.network.backend.backendError
 import org.ntust.app.tigerduck.util.logSummary
@@ -92,18 +93,42 @@ internal class DeviceRequests(
      * The account's registration of this device with [token], in the app's language [locale]; the
      * caller adds the TigerSync switch. Throws while the secret cannot be read.
      */
-    fun registerRequest(token: String, locale: String?) = DeviceRegisterRequest(
+    fun registerRequest(token: String, locale: String?) = versionRequest(locale).copy(
+        pushToken = PushTokenIn(tokenValue = token),
+        deviceSecret = identity.secret(),
+    )
+
+    /**
+     * The account's registration of this device's version and facts alone, in the app's language
+     * [locale], as [VersionReport] sends it. No token, secret or switch: the backend leaves what it
+     * is not sent as it is, so this changes nothing a registration with them decides.
+     */
+    fun versionRequest(locale: String?) = DeviceRegisterRequest(
         clientDeviceId = identity.uuid(),
         deviceClass = identity.deviceClass(),
         appVersion = BuildConfig.VERSION_NAME,
-        osVersion = "Android ${android.os.Build.VERSION.RELEASE}",
+        appBuild = BuildConfig.VERSION_CODE.toString(),
+        osVersion = osVersion(),
         deviceModel = currentDeviceModel(),
-        pushToken = PushTokenIn(tokenValue = token),
         locale = locale,
-        deviceSecret = identity.secret(),
     )
 
     private companion object {
         const val TAG = "Push.Register"
     }
 }
+
+/**
+ * The `device_info` a sign-in carries: the device's version, build and facts, as
+ * [DeviceRequests.versionRequest] reports them.
+ */
+internal fun loginDeviceInfo(clientDeviceId: String, platform: String): JSONObject = JSONObject().apply {
+    put("client_device_id", clientDeviceId)
+    put("platform", platform)
+    put("app_version", BuildConfig.VERSION_NAME)
+    put("app_build", BuildConfig.VERSION_CODE.toString())
+    put("os_version", osVersion())
+    put("device_model", currentDeviceModel())
+}
+
+private fun osVersion() = "Android ${android.os.Build.VERSION.RELEASE}"

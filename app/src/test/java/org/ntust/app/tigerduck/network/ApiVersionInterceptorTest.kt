@@ -128,4 +128,30 @@ class ApiVersionInterceptorTest {
     private companion object {
         const val BACKEND = "https://api.example.test/v3"
     }
+
+    /** A response that comes back after the version report landed may judge the build before it. */
+    @Test
+    fun `the gate is told when the request went out, not when its answer came`() {
+        var sentAt: Long? = null
+        ApiVersionGate.holdsVersionRetirement = { sentAt = it; true }
+        var answeredAt = 0L
+        val client = OkHttpClient.Builder()
+            .addInterceptor(ApiVersionInterceptor { BACKEND })
+            .addInterceptor { chain ->
+                answeredAt = System.nanoTime()
+                Response.Builder()
+                    .request(chain.request())
+                    .protocol(Protocol.HTTP_1_1)
+                    .code(410)
+                    .message("Gone")
+                    .body("""{"error": "app_version_retired"}""".toResponseBody("application/json".toMediaType()))
+                    .build()
+            }
+            .build()
+
+        client.newCall(Request.Builder().url("$BACKEND/sync/revision").build()).execute().close()
+
+        assertTrue("sent before it was answered", sentAt!! - answeredAt < 0)
+        assertFalse(ApiVersionGate.isRetired.value)
+    }
 }
