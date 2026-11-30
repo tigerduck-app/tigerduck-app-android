@@ -182,16 +182,16 @@ class TigerDuckApp : Application(), Configuration.Provider {
 
     override fun onCreate() {
         super.onCreate()
-        val signOutCutShort = signOutPlans.finishOwedSignOut() // before anything acts on the account
+        val signOutCutShort = signOutPlans.finishOwedSignOut() // before anything acts on the account, the migration too
         // The theme reads it on its first frame: start loading it from disk now.
         preloadKeptCjkCorrections(this)
         // Debug builds: the developer settings' "pretend an app is missing" switches.
         PretendMissingApps.init(this)
-        // First, before anything can read or write DataCache. BootReceiver and
-        // BackgroundSyncWorker both run without an Activity, so leaving this
-        // to AppState let WorkManager's persisted periodic sync fire on the
-        // upgrade launch and rebuild caches that a pending migration step then
-        // deleted. AppState re-reads the cached outcome for the reset prompt.
+        // Before anything can read or write DataCache: the owed sign-out above clears none of its
+        // files, and its wipe below does. BootReceiver and BackgroundSyncWorker both run without an
+        // Activity, so leaving this to AppState let WorkManager's persisted periodic sync fire on the
+        // upgrade launch and rebuild caches that a pending migration step then deleted. AppState
+        // re-reads the cached outcome for the reset prompt.
         dataMigration.run()
         // Then its wipe, after which the school session opens (SignOutWipe).
         if (signOutCutShort) signOutPlans.finishOwedWipe()

@@ -6,9 +6,8 @@ import androidx.core.os.ConfigurationCompat
 import dagger.hilt.android.qualifiers.ApplicationContext
 import org.ntust.app.tigerduck.auth.session.AccountSessions
 import org.ntust.app.tigerduck.auth.session.StartsAccountWork
-import org.ntust.app.tigerduck.clubs.ClubActivities
 import org.ntust.app.tigerduck.clubs.ClubDirectory
-import org.ntust.app.tigerduck.clubs.ClubSubscriptions
+import org.ntust.app.tigerduck.clubs.ClubStores
 import org.ntust.app.tigerduck.coursechanges.CourseChangeStore
 import org.ntust.app.tigerduck.data.cache.BulletinCache
 import org.ntust.app.tigerduck.data.cache.DataCache
@@ -68,9 +67,10 @@ class DemoAccount @Inject constructor(
     private val sessions: AccountSessions,
     // Lazy, as in SchoolStores: built when the demo writes or leaves, not with the sign-in at the app's start.
     private val courseChanges: dagger.Lazy<CourseChangeStore>,
+    // Its exit, a synchronous step of the sign-out, shows the stored directory again.
     private val clubDirectory: dagger.Lazy<ClubDirectory>,
-    private val clubActivities: dagger.Lazy<ClubActivities>,
-    private val clubSubscriptions: dagger.Lazy<ClubSubscriptions>,
+    // Its writes, on each start, take the club stores built off the main thread.
+    private val clubStores: ClubStores,
     private val portalLinks: PortalLinksCache,
 ) {
     private val isActive: Boolean get() = sessions.school.isDemo
@@ -243,7 +243,7 @@ class DemoAccount @Inject constructor(
         }
         fixture.clubs?.let { clubs ->
             val activities = clubs.flatMap { DemoFeatures.activities(it, today) }
-            val (directory, feed) = clubDirectory.get() to clubActivities.get()
+            val (directory, feed) = clubStores.directory() to clubStores.activities()
             signIn.ifCurrent {
                 directory.show(clubs.map(DemoFeatures::card))
                 feed.show(activities)
@@ -261,7 +261,7 @@ class DemoAccount @Inject constructor(
      */
     suspend fun signedIn(signIn: SignIn) {
         val fixture = load(currentLang()) ?: return
-        fixture.clubs.orEmpty().filter { it.subscribed }.forEach { clubSubscriptions.get().subscribe(it.id, signIn) }
+        fixture.clubs.orEmpty().filter { it.subscribed }.forEach { clubStores.subscriptions().subscribe(it.id, signIn) }
         val classmates = fixture.classmates ?: return
         importDemoClassmates(
             importedClassTables, dataCache.currentSemesterCode(), classmates,

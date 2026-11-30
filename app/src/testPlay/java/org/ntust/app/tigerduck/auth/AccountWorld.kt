@@ -29,6 +29,7 @@ import org.ntust.app.tigerduck.browser.StorageClearing
 import org.ntust.app.tigerduck.clubs.ClubActivities
 import org.ntust.app.tigerduck.clubs.ClubApiClient
 import org.ntust.app.tigerduck.clubs.ClubDirectory
+import org.ntust.app.tigerduck.clubs.ClubStores
 import org.ntust.app.tigerduck.clubs.ClubSubscriptions
 import org.ntust.app.tigerduck.coursechanges.CourseChangeStore
 import org.ntust.app.tigerduck.data.BulletinReadStateStore
@@ -154,7 +155,8 @@ internal fun accountWorld(
     val demoAccount = with(demoShows) {
         DemoAccount(
             context, fixtures, dataCache, bulletinCache, appPrefs, imported, sessions,
-            { courseChanges }, { clubDirectory }, { clubActivities }, { clubSubscriptions }, portalLinksCache,
+            { courseChanges }, { clubDirectory },
+            ClubStores({ clubSubscriptions }, { clubActivities }, { clubDirectory }, Dispatchers.Unconfined), portalLinksCache,
         )
     }
     val sessionManager = NtustSessionManager(appPrefs, DemoModeInterceptor(fixtures), session = sessions.school)

@@ -17,6 +17,7 @@ import org.ntust.app.tigerduck.auth.session.StartsAccountWork
 import org.ntust.app.tigerduck.clubs.ClubActivities
 import org.ntust.app.tigerduck.clubs.ClubApiClient
 import org.ntust.app.tigerduck.clubs.ClubDirectory
+import org.ntust.app.tigerduck.clubs.ClubStores
 import org.ntust.app.tigerduck.clubs.ClubSubscriptions
 import org.ntust.app.tigerduck.coursechanges.CourseChangeStore
 import org.ntust.app.tigerduck.data.cache.BulletinCache
@@ -49,16 +50,22 @@ class DemoAccountTest {
 
     private fun prefs(name: String) = context.getSharedPreferences(name, Context.MODE_PRIVATE)
 
+    private val directory by lazy {
+        ClubDirectory(prefs("club_directory"), ClubApiClient(OkHttpClient()), { false }, emptyFlow(), CoroutineScope(Dispatchers.Unconfined))
+    }
+
     private val demo = DemoAccount(
         context, DebugFixtureStore(context), dataCache, BulletinCache(context), prefs,
         ImportedClassTableStore({ ImportedClassTableStore.fileIn(context) }, { null }, Dispatchers.Unconfined),
         sessions,
         courseChanges = { CourseChangeStore(prefs("course_changes"), OkHttpClient(), { "http://127.0.0.1:9/" }, { true }) },
-        clubDirectory = {
-            ClubDirectory(prefs("club_directory"), ClubApiClient(OkHttpClient()), { false }, emptyFlow(), CoroutineScope(Dispatchers.Unconfined))
-        },
-        clubActivities = { ClubActivities(prefs("club_activities"), ClubApiClient(OkHttpClient())) },
-        clubSubscriptions = { ClubSubscriptions(prefs("club_subscriptions")) },
+        clubDirectory = { directory },
+        clubStores = ClubStores(
+            { ClubSubscriptions(prefs("club_subscriptions")) },
+            { ClubActivities(prefs("club_activities"), ClubApiClient(OkHttpClient())) },
+            { directory },
+            Dispatchers.Unconfined,
+        ),
         portalLinks = PortalLinksCache(context),
     )
 
