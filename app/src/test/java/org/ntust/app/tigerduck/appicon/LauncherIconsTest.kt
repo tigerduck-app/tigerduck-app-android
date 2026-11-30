@@ -1,6 +1,8 @@
 package org.ntust.app.tigerduck.appicon
 
 import android.app.Application
+import android.app.Notification
+import android.app.NotificationManager
 import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
@@ -22,7 +24,11 @@ import org.ntust.app.tigerduck.data.preferences.AppPreferences
 import org.ntust.app.tigerduck.library.LibraryQrShortcut
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
+import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
+import org.robolectric.shadows.ShadowSystem
+import org.robolectric.shadows.ShadowSystemClock
+import java.time.Duration
 
 /**
  * The app icon picked in Settings, on the launcher, as on the iPhone (tigerduck-app#1026): an
@@ -52,6 +58,23 @@ open class LauncherIconsTest {
         ).map { it.activityInfo.name }
 
     private fun state(icon: AppIcon) = packageManager.getComponentEnabledSetting(ComponentName(context, icon.alias))
+
+    private val notifications = context.getSystemService(NotificationManager::class.java)
+
+    private fun post(id: Int) =
+        notifications.notify(id, Notification.Builder(context, "test").setSmallIcon(R.mipmap.ic_launcher).build())
+
+    /**
+     * This build installed now, as the system records it: what the app posted before, an earlier
+     * build posted. On the clock a notification is posted by, which is Robolectric's, not the test's.
+     */
+    private fun installedNow() {
+        ShadowSystemClock.advanceBy(Duration.ofSeconds(1))
+        shadowOf(packageManager).getInternalMutablePackageInfo(context.packageName).lastUpdateTime = ShadowSystem.currentTimeMillis()
+        ShadowSystemClock.advanceBy(Duration.ofSeconds(1))
+    }
+
+    private fun shownIds(): List<Int> = notifications.activeNotifications.map { it.id }.sorted()
 
     @Test
     fun `an install that never picked an icon has the build's own on the launcher, and MainActivityHost no entry`() {
@@ -154,6 +177,55 @@ open class LauncherIconsTest {
         assertEquals(PackageManager.COMPONENT_ENABLED_STATE_DEFAULT, state(AppIcon.TIGER_DUCK))
         assertEquals(PackageManager.COMPONENT_ENABLED_STATE_ENABLED, state(AppIcon.TIGER_DUCK_CHRISTMAS))
         assertEquals(listOf(AppIcon.TIGER_DUCK_CHRISTMAS.alias), launcherEntries())
+    }
+
+    /**
+     * Every build before the icons opened the app by the default's alias's name, its notifications
+     * too, so a tap on one still in the shade would open nothing once that alias is off.
+     */
+    @Test
+    fun `a pick away from the default takes down the notifications from before this build's install`() {
+        post(1)
+        installedNow()
+        post(2)
+
+        assertTrue(LauncherIcons(context).show(AppIcon.TIGER_DUCK))
+
+        assertEquals(listOf(2), shownIds())
+    }
+
+    @Test
+    fun `only a pick that turns the default's alias off takes any down`() {
+        val launcher = LauncherIcons(context)
+        post(1)
+        installedNow()
+
+        launcher.show(AppIcon.NAIHU)
+        launcher.show(AppIcon.DEFAULT)
+        assertEquals(listOf(1), shownIds())
+
+        launcher.show(AppIcon.TIGER_DUCK)
+        assertEquals(emptyList<Int>(), shownIds())
+
+        post(3)
+        installedNow()
+        launcher.show(AppIcon.TIGER_DUCK_CHRISTMAS)
+        launcher.show(AppIcon.DEFAULT)
+        assertEquals(listOf(3), shownIds())
+
+        launcher.show(AppIcon.TIGER_DUCK)
+        assertEquals(emptyList<Int>(), shownIds())
+    }
+
+    @Test
+    fun `they go before the default's alias goes off, while their taps still open the app`() {
+        val atTakeDown = mutableListOf<Int>()
+        val launcher = LauncherIcons(packageManager, context.packageName) { atTakeDown += state(AppIcon.DEFAULT) }
+
+        launcher.show(AppIcon.TIGER_DUCK)
+        launcher.show(AppIcon.TIGER_DUCK_CHRISTMAS)
+
+        assertEquals(listOf(PackageManager.COMPONENT_ENABLED_STATE_DEFAULT), atTakeDown)
     }
 
     @Test
