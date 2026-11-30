@@ -5,7 +5,11 @@ plugins {
 
 android {
     namespace = "org.ntust.app.tigerduck.wear"
-    compileSdk = 37
+    compileSdk {
+        version = release(37) {
+            minorApiLevel = 1
+        }
+    }
 
     defaultConfig {
         // The wear app is shipped only alongside the play distribution of
