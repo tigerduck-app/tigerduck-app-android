@@ -44,6 +44,22 @@ class CourseChangesTest {
     }
 
     @Test
+    fun `a cancelled change keeps the note the backend may send with it, and one without stays as it was`() {
+        // backend 4.7.1 (tigerduck-backend#288): a recorded lecture is a cancellation with 錄影授課.
+        val changes = changes(
+            row(1, "cancelled", periods = listOf("2"), values = mapOf("note_zh" to "錄影授課", "note_en" to "Recorded lecture")),
+            row(2, "cancelled", periods = listOf("7"), values = mapOf("note_zh" to "錄影授課")),
+            row(3, "cancelled", periods = listOf("8")),
+        )
+
+        val (plain, zhOnly, both) = changes.changes("CC900", thursday)   // newest id first
+        assertEquals(listOf(CourseChange.Kind.CANCELLED), listOf(plain, zhOnly, both).map { it.kind }.distinct())
+        assertEquals("錄影授課" to "Recorded lecture", both.noteZh to both.noteEn)
+        assertEquals("錄影授課" to "錄影授課", zhOnly.noteZh to zhOnly.noteEn)
+        assertEquals(null to null, plain.noteZh to plain.noteEn)
+    }
+
+    @Test
     fun `a row of the wrong shape is dropped and the rest of the feed stays`() {
         val badId = row(1, "cancelled").put("id", "1")
         val badCourse = row(2, "cancelled").put("course_no", JSONObject.NULL)
