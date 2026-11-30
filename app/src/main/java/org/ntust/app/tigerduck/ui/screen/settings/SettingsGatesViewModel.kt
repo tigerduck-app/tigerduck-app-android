@@ -14,6 +14,7 @@ import org.ntust.app.tigerduck.data.sharing.ImportedClassTableStore
 import org.ntust.app.tigerduck.data.sharing.ImportedClassTables
 import org.ntust.app.tigerduck.library.LibrarySession
 import org.ntust.app.tigerduck.mail.MailAccount
+import org.ntust.app.tigerduck.mail.store.MailStateStore
 import org.ntust.app.tigerduck.ui.AppState
 import org.ntust.app.tigerduck.wear.WatchSeen
 import javax.inject.Inject
@@ -38,9 +39,16 @@ class SettingsGatesViewModel @Inject constructor(
     importedClassTables: ImportedClassTableStore,
     watch: WatchSeen,
     val appState: AppState,
+    private val mailState: MailStateStore,
 ) : ViewModel() {
     /** Whose class tables are imported: the class table's page lists them while there is anyone. */
     val importedTables: StateFlow<ImportedClassTables> = importedClassTables.tables
+
+    /**
+     * Whether School Mail's quiet hours are on, as their page last stored it: read as a page of
+     * Settings opens, which it does again on the way back from the mail's notification settings.
+     */
+    fun mailQuietHoursOn(): Boolean = mailState.muteSettings.quietHours.enabled
 
     /** Whether a Wear OS watch has been seen on this phone: looked for again each time Settings opens. */
     val watchSeen: StateFlow<Boolean> = watch.seen

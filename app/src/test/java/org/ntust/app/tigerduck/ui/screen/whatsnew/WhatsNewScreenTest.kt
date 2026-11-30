@@ -1,6 +1,6 @@
 // What's New over the whole screen: its top row sits just under the status bar, and the status bar's
-// icons stay readable on the page. A flow an update shows has no way out but its last page's button:
-// no close button, and Back goes a page back. One opened again from Settings closes on Back.
+// icons stay readable on the page. Every flow, an update's or one opened again from Settings, has no
+// way out but its last page's button: no close button, and Back goes a page back.
 //
 // Robolectric gives the window no status bar, so open hands the page's window one.
 
@@ -59,12 +59,12 @@ class WhatsNewScreenTest {
 
     private var dismissals = 0
 
-    private fun open(dark: Boolean = false, skippable: Boolean = false) {
+    private fun open(dark: Boolean = false) {
         composeRule.setContent {
             if (dark) {
                 MaterialTheme(colorScheme = darkColorScheme()) { WhatsNewScreen(twoSteps, onDismiss = { dismissals++ }) }
             } else {
-                WhatsNewScreen(twoSteps, onDismiss = { dismissals++ }, skippable = skippable)
+                WhatsNewScreen(twoSteps, onDismiss = { dismissals++ })
             }
         }
         composeRule.waitForIdle()
@@ -192,13 +192,19 @@ class WhatsNewScreenTest {
     }
 
     @Test
-    fun `one opened again from Settings closes on back from a later page`() {
-        open(skippable = true)
+    fun `back on a later page and then the first, as from Settings too, closes nothing`() {
+        open()
         next()
 
         back()
 
-        assertEquals(1, dismissals)
+        composeRule.onNodeWithText("What's new in 2.3.1").assertIsDisplayed()
+        assertEquals(0, dismissals)
+
+        back()
+
+        composeRule.onNodeWithText("What's new in 2.3.1").assertIsDisplayed()
+        assertEquals(0, dismissals)
     }
 
     @Test

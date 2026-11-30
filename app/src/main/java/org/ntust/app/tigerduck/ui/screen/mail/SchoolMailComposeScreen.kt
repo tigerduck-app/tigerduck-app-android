@@ -33,7 +33,6 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.SnackbarDuration
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
@@ -62,8 +61,10 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import org.ntust.app.tigerduck.R
 import org.ntust.app.tigerduck.mail.ComposeMode
 import org.ntust.app.tigerduck.mail.MailError
+import org.ntust.app.tigerduck.ui.component.MultilineFieldShape
 import org.ntust.app.tigerduck.ui.component.PageScaffold
 import org.ntust.app.tigerduck.ui.component.TigerDuckDialog
+import org.ntust.app.tigerduck.ui.component.TigerDuckTextField
 import org.ntust.app.tigerduck.ui.navigation.AskBeforeLeaving
 import org.ntust.app.tigerduck.ui.navigation.HeldMove
 import org.ntust.app.tigerduck.ui.navigation.LeaveGuard
@@ -248,21 +249,21 @@ fun SchoolMailComposeScreen(
             } else {
                 TextButton(onClick = viewModel::showCcBcc, enabled = fieldsEnabled) { Text(stringResource(R.string.school_mail_show_cc_bcc)) }
             }
-            OutlinedTextField(
+            TigerDuckTextField(
                 value = state.subject,
                 onValueChange = viewModel::setSubject,
                 label = { Text(stringResource(R.string.school_mail_subject)) },
-                singleLine = true,
+                singleLine = true, shape = MultilineFieldShape,
                 enabled = fieldsEnabled,
                 modifier = Modifier.fillMaxWidth(),
                 keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences, imeAction = ImeAction.Next),
             )
-            OutlinedTextField(
+            TigerDuckTextField(
                 value = state.body,
                 onValueChange = viewModel::setBody,
                 label = { Text(stringResource(R.string.school_mail_body)) },
                 enabled = fieldsEnabled,
-                minLines = 10,
+                minLines = 10, shape = MultilineFieldShape,
                 modifier = Modifier.fillMaxWidth().heightIn(min = 240.dp),
                 keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences),
             )

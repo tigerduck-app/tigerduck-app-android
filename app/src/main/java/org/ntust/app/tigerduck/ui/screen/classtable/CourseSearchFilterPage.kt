@@ -26,7 +26,6 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.SegmentedButton
 import androidx.compose.material3.SegmentedButtonDefaults
 import androidx.compose.material3.SingleChoiceSegmentedButtonRow
@@ -47,6 +46,8 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import org.ntust.app.tigerduck.R
+import org.ntust.app.tigerduck.ui.component.FieldShape
+import org.ntust.app.tigerduck.ui.component.TigerDuckTextField
 import org.ntust.app.tigerduck.ui.theme.ContentAlpha
 
 /** The Add course sheet's pages: the search, and the filters with the pages they open. */
@@ -136,12 +137,13 @@ private fun ColumnScope.DepartmentPage(model: CourseSearchModel, language: Strin
         back()
     }
     PageHeader(stringResource(R.string.course_search_department), onBack = back)
-    OutlinedTextField(
+    TigerDuckTextField(
         value = query,
         onValueChange = { query = it },
         placeholder = { Text(stringResource(R.string.action_search)) },
         leadingIcon = { Icon(Icons.Filled.Search, contentDescription = null) },
         singleLine = true,
+        shape = FieldShape,
         modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp),
     )
     LazyColumn(Modifier.weight(1f)) {

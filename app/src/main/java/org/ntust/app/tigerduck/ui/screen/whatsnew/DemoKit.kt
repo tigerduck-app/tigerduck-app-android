@@ -39,6 +39,10 @@ import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.drawOutline
+import androidx.compose.ui.graphics.drawscope.DrawScope
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.onPlaced
@@ -53,6 +57,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import org.ntust.app.tigerduck.ui.component.FieldShape
 
 // The pieces the feature demos are built from: a small screen to draw in, a
 // clock that loops through a demo's steps, a fingertip that taps, and grey
@@ -332,4 +337,13 @@ internal fun MockSwitch(on: () -> Float, modifier: Modifier = Modifier) {
                 .drawBehind { drawCircle(lerp(offThumb, onThumb, on())) },
         )
     }
+}
+
+/**
+ * A mock field's outline, [stroke] wide in [color], inside what it is drawn behind: the
+ * app's [FieldShape], a pill, as every one-line field is.
+ */
+internal fun DrawScope.fieldOutline(color: Color, stroke: Float) {
+    val outline = FieldShape.createOutline(Size(size.width - stroke, size.height - stroke), layoutDirection, this)
+    translate(stroke / 2, stroke / 2) { drawOutline(outline, color, style = Stroke(stroke)) }
 }

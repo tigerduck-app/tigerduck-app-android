@@ -22,6 +22,7 @@ import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import org.ntust.app.tigerduck.AppUrls
+import org.ntust.app.tigerduck.ui.component.flashOnRequest
 import org.ntust.app.tigerduck.ui.openLink
 import org.ntust.app.tigerduck.ui.theme.ContentAlpha
 
@@ -71,9 +72,11 @@ internal fun AboutSection(
  */
 @Composable
 internal fun CheckForUpdatesRow(isChecking: Boolean, onClick: () -> Unit) {
+    val label = SettingsRow.CHECK_FOR_UPDATES.label()
     Row(
         modifier = Modifier
             .fillMaxWidth()
+            .flashOnRequest(label)
             .height(SettingRowHeight)
             .semantics(mergeDescendants = true) { role = Role.Button }
             .clickable(enabled = !isChecking) { onClick() }
@@ -81,7 +84,7 @@ internal fun CheckForUpdatesRow(isChecking: Boolean, onClick: () -> Unit) {
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Text(
-            SettingsRow.CHECK_FOR_UPDATES.label(),
+            label,
             modifier = Modifier.weight(1f),
             style = MaterialTheme.typography.bodyMedium,
         )

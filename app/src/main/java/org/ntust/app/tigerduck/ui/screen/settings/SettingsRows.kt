@@ -5,8 +5,6 @@
 
 package org.ntust.app.tigerduck.ui.screen.settings
 
-import androidx.compose.animation.core.Animatable
-import androidx.compose.animation.core.keyframes
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -41,7 +39,6 @@ import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -63,6 +60,8 @@ import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import org.ntust.app.tigerduck.R
+import org.ntust.app.tigerduck.ui.component.flashHighlight
+import org.ntust.app.tigerduck.ui.component.flashOnRequest
 import org.ntust.app.tigerduck.ui.theme.ContentAlpha
 import org.ntust.app.tigerduck.ui.theme.tigerDuckSwitchColors
 
@@ -100,34 +99,13 @@ internal fun AccountRow(
     highlight: Boolean = false,
     onHighlightConsumed: () -> Unit = {},
 ) {
-    // Two-pulse attention flash when an off-screen surface (e.g. a
-    // signed-out empty state) deep-links here to surface the "Sign in"
-    // action. Uses keyframes so the row briefly tints with the accent
-    // container, fades, tints again, then settles back — enough motion
-    // to catch the eye without being noisy.
-    val highlightAlpha = remember { Animatable(0f) }
-    LaunchedEffect(highlight) {
-        if (!highlight) return@LaunchedEffect
-        highlightAlpha.snapTo(0f)
-        highlightAlpha.animateTo(
-            targetValue = 0f,
-            animationSpec = keyframes {
-                durationMillis = 2200
-                0f at 0
-                1f at 250
-                0f at 900
-                1f at 1200
-                0f at 1900
-            },
-        )
-        onHighlightConsumed()
-    }
-    val highlightColor = MaterialTheme.colorScheme.primaryContainer
-        .copy(alpha = 0.55f * highlightAlpha.value)
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .background(highlightColor)
+            // The app's flash when a surface elsewhere (a signed-out empty state) sends the user
+            // here to sign in, or Settings' search does.
+            .flashHighlight(highlight.takeIf { it }, onDone = onHighlightConsumed)
+            .flashOnRequest(title)
             .padding(horizontal = 16.dp, vertical = 12.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -216,6 +194,7 @@ internal fun SettingsValueRow(label: String, value: String) {
     Row(
         modifier = Modifier
             .fillMaxWidth()
+            .flashOnRequest(label)
             .heightIn(min = SettingRowHeight)
             .padding(horizontal = 16.dp, vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically
@@ -244,6 +223,7 @@ internal fun SettingsToggleRow(
     Row(
         modifier = Modifier
             .fillMaxWidth()
+            .flashOnRequest(label)
             .heightIn(min = SettingRowHeight)
             // The whole row is the switch, so TalkBack reads the label and
             // summary with its state and a tap anywhere on it toggles.
@@ -307,6 +287,7 @@ internal fun SettingsPickerRow(
     Row(
         modifier = Modifier
             .fillMaxWidth()
+            .flashOnRequest(label)
             // `heightIn` (not `height`) so a long label that wraps to two
             // lines can grow the row instead of getting its descenders
             // clipped — Mandarin labels are tall enough to need the extra
@@ -369,6 +350,7 @@ internal fun SettingsLinkRow(label: String, enabled: Boolean = true, closedReaso
     Row(
         modifier = Modifier
             .fillMaxWidth()
+            .flashOnRequest(label)
             .height(SettingRowHeight)
             .semantics(mergeDescendants = true) { role = Role.Button }
             .then(if (closedReason == null) Modifier.clickable(enabled = enabled) { onClick() } else Modifier.explainsClosed(closedReason))
@@ -397,6 +379,7 @@ internal fun SettingsLinkRowWithValue(label: String, value: String, enabled: Boo
     Row(
         modifier = Modifier
             .fillMaxWidth()
+            .flashOnRequest(label)
             .heightIn(min = SettingRowHeight)
             .semantics(mergeDescendants = true) { role = Role.Button }
             .clickable(enabled = enabled) { onClick() }
@@ -432,6 +415,7 @@ internal fun SettingsActionRow(label: String, color: Color = Color.Unspecified, 
     Row(
         modifier = Modifier
             .fillMaxWidth()
+            .flashOnRequest(label)
             .heightIn(min = SettingRowHeight)
             .clickable(role = Role.Button, onClick = onClick)
             .padding(horizontal = 16.dp, vertical = 8.dp),

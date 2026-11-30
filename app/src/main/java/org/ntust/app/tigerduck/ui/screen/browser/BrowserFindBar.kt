@@ -43,6 +43,7 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.unit.dp
 import org.ntust.app.tigerduck.R
 import org.ntust.app.tigerduck.browser.FindMode
+import org.ntust.app.tigerduck.ui.component.FieldShape
 
 /**
  * Find in page's bar, in place of the top bar while find is open: Stop finding, the field with
@@ -86,7 +87,7 @@ internal fun FindBar(find: FindState, usable: Boolean, actions: BrowserActions) 
                 focusedIndicatorColor = MaterialTheme.colorScheme.surface,
                 unfocusedIndicatorColor = MaterialTheme.colorScheme.surface,
             ),
-            shape = MaterialTheme.shapes.extraLarge,
+            shape = FieldShape,
         )
         IconButton(onClick = { actions.findNext(false) }, enabled = find.count > 0) {
             Icon(Icons.Filled.KeyboardArrowUp, contentDescription = stringResource(R.string.browser_find_previous))

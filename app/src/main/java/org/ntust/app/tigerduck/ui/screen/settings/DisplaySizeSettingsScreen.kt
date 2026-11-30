@@ -51,6 +51,8 @@ import org.ntust.app.tigerduck.ui.AppScale
 import org.ntust.app.tigerduck.ui.component.ContentCard
 import org.ntust.app.tigerduck.ui.component.PageScaffold
 import org.ntust.app.tigerduck.ui.component.SectionHeader
+import org.ntust.app.tigerduck.ui.component.flashOnRequest
+import org.ntust.app.tigerduck.ui.component.rememberFlashListState
 import org.ntust.app.tigerduck.ui.haptics.Haptics
 import org.ntust.app.tigerduck.ui.theme.ContentAlpha
 
@@ -115,9 +117,8 @@ internal fun DisplaySizeContent(
         onBack = onBack,
     ) { scaffoldPadding ->
         LazyColumn(
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(scaffoldPadding),
+            state = rememberFlashListState(),
+            modifier = Modifier.fillMaxSize().padding(scaffoldPadding),
             contentPadding = PaddingValues(top = 12.dp, bottom = 32.dp),
         ) {
             item { SectionHeader(stringResource(R.string.settings_font_size_preview_section)) }
@@ -178,7 +179,7 @@ internal fun DisplaySizeContent(
                 ContentCard {
                     Row(
                         modifier = Modifier
-                            .fillMaxWidth()
+                            .fillMaxWidth().flashOnRequest(stringResource(R.string.settings_font_size_reset_button))
                             .heightIn(min = SettingRowHeight)
                             .clickable(enabled = !allDefault) {
                                 DisplayScale.entries.forEach {
@@ -208,6 +209,13 @@ internal fun DisplaySizeContent(
  * above it, the smaller and larger ends at its sides. TalkBack reads the
  * percentage, not the step's position.
  */
+/** The section of the page the size's slider is in, which a search result for it names. */
+private val DisplayScale.section: Int
+    get() = when (this) {
+        DisplayScale.AppUi, DisplayScale.AppText -> R.string.settings_display_size_app_section
+        DisplayScale.WidgetUi, DisplayScale.WidgetText -> R.string.settings_display_size_widget_section
+    }
+
 @Composable
 private fun ScaleSlider(
     label: String,
@@ -218,7 +226,7 @@ private fun ScaleSlider(
 ) {
     val percent = percentLabel(value, LocalConfiguration.current.locales[0])
     val secondary = MaterialTheme.colorScheme.onSurface.copy(alpha = ContentAlpha.SECONDARY)
-    Column(modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp)) {
+    Column(modifier = Modifier.flashOnRequest(label, scale.section).padding(horizontal = 16.dp, vertical = 12.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text(label, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f))
             Text(percent, style = MaterialTheme.typography.bodySmall, color = secondary)

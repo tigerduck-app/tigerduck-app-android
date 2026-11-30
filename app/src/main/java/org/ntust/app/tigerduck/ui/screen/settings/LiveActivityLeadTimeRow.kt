@@ -30,6 +30,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import org.ntust.app.tigerduck.R
+import org.ntust.app.tigerduck.ui.component.flashOnRequest
 import org.ntust.app.tigerduck.ui.haptics.Haptics
 import org.ntust.app.tigerduck.ui.theme.ContentAlpha
 
@@ -69,6 +70,8 @@ internal fun LeadTimeRow(
     Column(
         modifier = Modifier
             .fillMaxWidth()
+            // Every lead time is Timing's, where a search result for one finds it.
+            .flashOnRequest(label, R.string.live_activity_settings_section_timing)
             .padding(horizontal = 16.dp, vertical = 12.dp),
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {

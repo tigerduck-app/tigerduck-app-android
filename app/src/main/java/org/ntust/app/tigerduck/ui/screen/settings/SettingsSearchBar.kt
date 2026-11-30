@@ -7,11 +7,9 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyListState
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
@@ -30,9 +28,12 @@ import androidx.compose.ui.unit.Velocity
 import androidx.compose.ui.unit.dp
 import org.ntust.app.tigerduck.R
 import org.ntust.app.tigerduck.ui.component.ContentCard
+import org.ntust.app.tigerduck.ui.component.FieldShape
+import org.ntust.app.tigerduck.ui.component.FlashRequests
 import org.ntust.app.tigerduck.ui.component.PageSettings
 import org.ntust.app.tigerduck.ui.component.SearchFieldIcon
 import org.ntust.app.tigerduck.ui.component.SearchRevealState
+import org.ntust.app.tigerduck.ui.component.TigerDuckTextField
 import org.ntust.app.tigerduck.ui.component.searchClearIcon
 
 /**
@@ -42,7 +43,7 @@ import org.ntust.app.tigerduck.ui.component.searchClearIcon
  */
 @Composable
 internal fun SettingsSearchField(query: String, onQueryChange: (String) -> Unit, onFocusChanged: (Boolean) -> Unit) {
-    OutlinedTextField(
+    TigerDuckTextField(
         value = query,
         onValueChange = onQueryChange,
         modifier = Modifier
@@ -53,7 +54,7 @@ internal fun SettingsSearchField(query: String, onQueryChange: (String) -> Unit,
         trailingIcon = searchClearIcon(query) { onQueryChange("") },
         placeholder = { Text(stringResource(R.string.action_search)) },
         singleLine = true,
-        shape = RoundedCornerShape(12.dp),
+        shape = FieldShape,
         keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
     )
 }
@@ -82,9 +83,10 @@ internal class SearchPull(private val reveal: SearchRevealState, private val lis
 }
 
 /**
- * The rows [query] finds, each read `Page › Setting`: one on a page opens it with [onOpenPage], one
- * on a sub-page opens that with [onOpen], and one on the root goes back to the list at it with
- * [onReveal]. None found shows nothing.
+ * The rows [query] finds, each read as its path (`Pages › Page › Setting`): one on a page opens it
+ * with [onOpenPage], one on a sub-page opens that with [onOpen], and one on the root goes back to
+ * the list at it with [onReveal]. An item on the page a row opens opens that page, through
+ * whichever fits. What it found flashes there ([FlashRequests]). None found shows nothing.
  */
 @Composable
 internal fun SettingsSearchResults(
@@ -107,10 +109,12 @@ internal fun SettingsSearchResults(
                         .fillMaxWidth()
                         .heightIn(min = SettingRowHeight)
                         .clickable(role = Role.Button) {
-                            when (val place = result.row.place) {
-                                is SettingsPlace.Page -> onOpenPage(place.page)
-                                is SettingsPlace.SubPage -> onOpen(place.subPage.link)
-                                is SettingsPlace.Section -> onReveal(result.row)
+                            // What it found flashes on the page it opens; the root asks once it has scrolled.
+                            if (result.opens != null) FlashRequests.request(result.path.last(), result.item?.section)
+                            when (val opens = result.opens) {
+                                is SettingsDestination.Page -> onOpenPage(opens.page)
+                                is SettingsDestination.Link -> onOpen(opens.link)
+                                null -> onReveal(result.row)
                             }
                         }
                         .padding(horizontal = 16.dp, vertical = 8.dp),

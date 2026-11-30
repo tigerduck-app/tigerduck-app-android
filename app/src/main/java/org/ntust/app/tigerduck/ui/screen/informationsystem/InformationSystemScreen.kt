@@ -22,7 +22,6 @@ import androidx.compose.material.icons.filled.Search
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -40,7 +39,9 @@ import org.ntust.app.tigerduck.R
 import org.ntust.app.tigerduck.network.model.PortalCategory
 import org.ntust.app.tigerduck.network.model.PortalLink
 import org.ntust.app.tigerduck.ui.component.EmptyStateView
+import org.ntust.app.tigerduck.ui.component.FieldShape
 import org.ntust.app.tigerduck.ui.component.PageScaffold
+import org.ntust.app.tigerduck.ui.component.TigerDuckTextField
 import org.ntust.app.tigerduck.ui.component.TigerPullToRefresh
 
 @Composable
@@ -118,7 +119,7 @@ private fun Modifier.pullable(): Modifier =
 
 @Composable
 private fun SearchField(value: String, onValueChange: (String) -> Unit) {
-    OutlinedTextField(
+    TigerDuckTextField(
         value = value,
         onValueChange = onValueChange,
         modifier = Modifier
@@ -127,7 +128,7 @@ private fun SearchField(value: String, onValueChange: (String) -> Unit) {
         leadingIcon = { Icon(Icons.Filled.Search, contentDescription = null) },
         placeholder = { Text(stringResource(R.string.information_system_search_prompt)) },
         singleLine = true,
-        shape = RoundedCornerShape(12.dp),
+        shape = FieldShape,
     )
 }
 

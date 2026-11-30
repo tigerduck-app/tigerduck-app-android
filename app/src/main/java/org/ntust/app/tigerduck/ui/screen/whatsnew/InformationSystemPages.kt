@@ -30,10 +30,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.draw.drawBehind
-import androidx.compose.ui.geometry.CornerRadius
-import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.geometry.Size
-import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.res.stringResource
@@ -183,16 +179,7 @@ private fun SearchField(typed: () -> String, focused: () -> Float) {
             .fillMaxWidth()
             .height(26.dp)
             .tapTarget("search")
-            .drawBehind {
-                val stroke = (1f + focused() * 0.5f).dp.toPx()
-                drawRoundRect(
-                    lerp(colors.outline, colors.primary, focused()),
-                    topLeft = Offset(stroke / 2, stroke / 2),
-                    size = Size(size.width - stroke, size.height - stroke),
-                    cornerRadius = CornerRadius(8.dp.toPx()),
-                    style = Stroke(stroke),
-                )
-            }
+            .drawBehind { fieldOutline(lerp(colors.outline, colors.primary, focused()), (1f + focused() * 0.5f).dp.toPx()) }
             .padding(horizontal = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {

@@ -57,6 +57,8 @@ import org.ntust.app.tigerduck.ui.component.ContentCard
 import org.ntust.app.tigerduck.ui.component.PageScaffold
 import org.ntust.app.tigerduck.ui.component.TigerDuckDialog
 import org.ntust.app.tigerduck.ui.component.SectionHeader
+import org.ntust.app.tigerduck.ui.component.flashOnRequest
+import org.ntust.app.tigerduck.ui.component.rememberFlashListState
 import org.ntust.app.tigerduck.ui.theme.ContentAlpha
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -95,9 +97,8 @@ fun LiveActivitySettingsScreen(
         onBack = onBack,
     ) { scaffoldPadding ->
         LazyColumn(
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(scaffoldPadding),
+            state = rememberFlashListState(),
+            modifier = Modifier.fillMaxSize().padding(scaffoldPadding),
             contentPadding = PaddingValues(top = 12.dp, bottom = 32.dp),
         ) {
             if (missingPermissions.isNotEmpty()) {
@@ -252,7 +253,7 @@ fun LiveActivitySettingsScreen(
                         colors = ButtonDefaults.outlinedButtonColors(
                             contentColor = MaterialTheme.colorScheme.error,
                         ),
-                        modifier = Modifier.fillMaxWidth(),
+                        modifier = Modifier.fillMaxWidth().flashOnRequest(stringResource(R.string.live_activity_settings_reset_defaults), shape = ButtonDefaults.outlinedShape),
                     ) { Text(stringResource(R.string.live_activity_settings_reset_defaults)) }
                 }
             }

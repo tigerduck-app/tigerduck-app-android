@@ -144,6 +144,7 @@ fun OutlinedAccountIdField(
     // skips the IME reconnect (no IME connection on initial compose).
     var lastAppliedInputType by remember { mutableIntStateOf(-1) }
 
+    val fieldHeight = rememberFieldHeight(MaterialTheme.typography.bodyLarge)
     OutlinedTextFieldDefaults.DecorationBox(
         value = value,
         innerTextField = {
@@ -257,7 +258,7 @@ fun OutlinedAccountIdField(
         singleLine = true,
         visualTransformation = VisualTransformation.None,
         interactionSource = interactionSource,
-        label = { Text(label) },
+        label = { Text(label) }, contentPadding = FieldDefaults.contentPadding(FieldShape, false, enabled && value.isNotEmpty(), fieldHeight.value),
         trailingIcon = if (enabled && value.isNotEmpty()) {
             {
                 IconButton(onClick = { onValueChange("") }) {
@@ -270,11 +271,7 @@ fun OutlinedAccountIdField(
             }
         } else null,
         container = {
-            OutlinedTextFieldDefaults.Container(
-                enabled = enabled,
-                isError = false,
-                interactionSource = interactionSource,
-            )
+            OutlinedTextFieldDefaults.Container(enabled, false, interactionSource, Modifier.measuring(fieldHeight), shape = FieldShape)
         },
     )
 

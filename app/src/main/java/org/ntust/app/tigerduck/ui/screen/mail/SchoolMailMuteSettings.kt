@@ -32,7 +32,6 @@ import androidx.compose.material3.ExposedDropdownMenuDefaults
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TimeInput
@@ -57,7 +56,11 @@ import org.ntust.app.tigerduck.mail.notify.MailMuteRule
 import org.ntust.app.tigerduck.mail.notify.MailMuteSettings
 import org.ntust.app.tigerduck.mail.notify.MailQuietHours
 import org.ntust.app.tigerduck.ui.component.ContentCard
+import org.ntust.app.tigerduck.ui.component.FieldShape
+import org.ntust.app.tigerduck.ui.component.FlashScope
 import org.ntust.app.tigerduck.ui.component.SectionHeader
+import org.ntust.app.tigerduck.ui.component.TigerDuckTextField
+import org.ntust.app.tigerduck.ui.component.flashOnRequest
 import org.ntust.app.tigerduck.ui.screen.settings.SettingsLinkRow
 import org.ntust.app.tigerduck.ui.screen.settings.SettingsLinkRowWithValue
 import org.ntust.app.tigerduck.ui.screen.settings.SettingsToggleRow
@@ -91,7 +94,7 @@ internal fun SchoolMailSettingsViewModel.muteActions() = MailMuteActions(
 /** The three mute sections, under one another; [enabled] greys them all out. */
 internal fun LazyListScope.mailMuteItems(settings: MailMuteSettings, enabled: Boolean, actions: MailMuteActions) {
     item { SectionHeader(stringResource(R.string.school_mail_quiet_hours), Modifier.padding(top = 12.dp)) }
-    item { QuietHoursCard(settings.quietHours, enabled, actions) }
+    item { FlashScope(R.string.school_mail_quiet_hours) { QuietHoursCard(settings.quietHours, enabled, actions) } }
     item { SectionHeader(stringResource(R.string.school_mail_filters), Modifier.padding(top = 12.dp)) }
     item {
         ContentCard {
@@ -141,7 +144,7 @@ private fun QuietHoursCard(quiet: MailQuietHours, enabled: Boolean, actions: Mai
             val week = weekOf(locale)
             val captions = week.associateWith { stringResource(it.captionRes) }
             val textAlpha = if (enabled) 1f else ContentAlpha.DISABLED
-            Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp)) {
+            Column(Modifier.fillMaxWidth().flashOnRequest(stringResource(R.string.school_mail_quiet_hours_days)).padding(horizontal = 16.dp, vertical = 12.dp)) {
                 Row(Modifier.fillMaxWidth()) {
                     Text(
                         stringResource(R.string.school_mail_quiet_hours_days),
@@ -269,11 +272,11 @@ internal fun MuteRuleDialog(
                     MuteChoice(MailMuteRule.Field.entries, field, { it.labelRes }, { field = it }, Modifier.weight(1f))
                     MuteChoice(MailMuteRule.Operator.entries, op, { it.labelRes }, { op = it }, Modifier.weight(1f))
                 }
-                OutlinedTextField(
+                TigerDuckTextField(
                     value = value,
                     onValueChange = { value = it },
                     label = { Text(stringResource(field.labelRes)) },
-                    singleLine = true,
+                    singleLine = true, shape = FieldShape,
                     keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.None, autoCorrectEnabled = false),
                     modifier = Modifier.fillMaxWidth(),
                 )
@@ -309,11 +312,11 @@ private fun <T> MuteChoice(
 ) {
     var expanded by remember { mutableStateOf(false) }
     ExposedDropdownMenuBox(expanded = expanded, onExpandedChange = { expanded = it }, modifier = modifier) {
-        OutlinedTextField(
+        TigerDuckTextField(
             value = stringResource(labelRes(selected)),
             onValueChange = {},
             readOnly = true,
-            singleLine = true,
+            singleLine = true, shape = FieldShape,
             trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded) },
             modifier = Modifier.fillMaxWidth().menuAnchor(ExposedDropdownMenuAnchorType.PrimaryNotEditable),
         )
@@ -376,7 +379,7 @@ private val DayOfWeek.captionRes: Int
         DayOfWeek.SUNDAY -> R.string.weekday_sun_caption
     }
 
-private val MailMutePreset.labelRes: Int
+internal val MailMutePreset.labelRes: Int
     get() = when (this) {
         MailMutePreset.BULLETIN -> R.string.school_mail_filter_preset_bulletin
         MailMutePreset.MOODLE_SUBMISSION -> R.string.school_mail_filter_preset_moodle_submission

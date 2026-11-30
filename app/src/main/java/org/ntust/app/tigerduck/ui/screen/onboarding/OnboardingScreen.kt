@@ -45,7 +45,6 @@ import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FilledTonalIconButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.ScaffoldDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
@@ -87,6 +86,7 @@ import kotlinx.coroutines.launch
 import org.ntust.app.tigerduck.BuildConfig
 import org.ntust.app.tigerduck.AppUrls
 import org.ntust.app.tigerduck.R
+import org.ntust.app.tigerduck.ui.component.TigerDuckTextField
 import org.ntust.app.tigerduck.ui.screen.debug.ApiEndpointDebugScreen
 import org.ntust.app.tigerduck.ui.component.OutlinedAccountIdField
 import org.ntust.app.tigerduck.ui.component.PasswordTrailingIcons
@@ -467,11 +467,11 @@ fun OnboardingScreen(
                                     autofillHint = android.view.View.AUTOFILL_HINT_USERNAME,
                                     modifier = Modifier.fillMaxWidth(),
                                 )
-                                OutlinedTextField(
+                                TigerDuckTextField(
                                     value = password,
                                     onValueChange = { password = it },
                                     label = { Text(stringResource(R.string.sign_in_password)) },
-                                    singleLine = true,
+                                    singleLine = true, shape = org.ntust.app.tigerduck.ui.component.FieldShape,
                                     visualTransformation = if (passwordVisible) VisualTransformation.None
                                     else PasswordVisualTransformation(),
                                     trailingIcon = if (!isLoggingIn) {

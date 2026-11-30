@@ -27,7 +27,6 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.ListItem
 import androidx.compose.material3.ListItemDefaults
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
@@ -68,6 +67,7 @@ import org.ntust.app.tigerduck.data.moodle.studentId
 import org.ntust.app.tigerduck.network.model.moodle.MoodleMember
 import org.ntust.app.tigerduck.ui.component.EmptyStateView
 import org.ntust.app.tigerduck.ui.component.SearchFieldIcon
+import org.ntust.app.tigerduck.ui.component.TigerDuckTextField
 import org.ntust.app.tigerduck.ui.component.searchClearIcon
 import org.ntust.app.tigerduck.ui.theme.ContentAlpha
 import java.text.NumberFormat
@@ -301,7 +301,7 @@ private val MembersListVerticalPadding = 12.dp
  */
 @Composable
 private fun SearchRow(query: String, onQueryChange: (String) -> Unit) {
-    OutlinedTextField(
+    TigerDuckTextField(
         value = query,
         onValueChange = onQueryChange,
         singleLine = true,
@@ -309,7 +309,7 @@ private fun SearchRow(query: String, onQueryChange: (String) -> Unit) {
         leadingIcon = { SearchFieldIcon() },
         trailingIcon = searchClearIcon(query) { onQueryChange("") },
         keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
-        shape = RoundedCornerShape(28.dp),
+        shape = org.ntust.app.tigerduck.ui.component.FieldShape,
         // As much room below the field as the list keeps above its first item: the list draws
         // under that padding, and with less the field's bottom edge would show through it at rest.
         modifier = Modifier

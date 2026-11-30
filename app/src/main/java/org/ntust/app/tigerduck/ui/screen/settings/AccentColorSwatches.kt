@@ -50,6 +50,7 @@ import org.ntust.app.tigerduck.data.preferences.AccentPolicy
 import org.ntust.app.tigerduck.data.preferences.AppPreferences
 import org.ntust.app.tigerduck.shared.AccentGradient
 import org.ntust.app.tigerduck.shared.toned
+import org.ntust.app.tigerduck.ui.component.flashOnRequest
 import org.ntust.app.tigerduck.ui.theme.ContentAlpha
 import org.ntust.app.tigerduck.ui.theme.brush
 import org.ntust.app.tigerduck.ui.theme.readableOnGradient
@@ -60,7 +61,7 @@ import kotlin.math.ceil
  * order. The same keys as iOS `AppState.themeColors`, whose seventh colour it
  * calls cyan.
  */
-private val accentColorNames = listOf(
+internal val accentColorNames = listOf(
     R.string.color_name_blue,
     R.string.color_name_purple,
     R.string.color_name_pink,
@@ -160,6 +161,8 @@ internal fun AccentSwatch(
     Box(
         modifier = Modifier
             .size(AccentSwatchSize)
+            // Around the circle, which its own fill would hide a flash behind.
+            .flashOnRequest(name, shape = CircleShape, outset = 6.dp)
             .clip(CircleShape)
             .background(fill)
             .selectable(selected = selected, role = Role.RadioButton, onClick = onClick)
@@ -219,20 +222,18 @@ internal fun EvenLines(
  */
 @Composable
 internal fun AccentColorRow(preview: Brush, pickName: String, onClick: () -> Unit) {
+    val label = stringResource(R.string.settings_accent_color)
     Row(
         modifier = Modifier
             .fillMaxWidth()
+            .flashOnRequest(label)
             .heightIn(min = SettingRowHeight)
             .semantics(mergeDescendants = true) { role = Role.Button }
             .clickable { onClick() }
             .padding(horizontal = 16.dp, vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Text(
-            stringResource(R.string.settings_accent_color),
-            style = MaterialTheme.typography.bodyMedium,
-            modifier = Modifier.weight(1f),
-        )
+        Text(label, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f))
         Spacer(Modifier.width(8.dp))
         Box(
             modifier = Modifier

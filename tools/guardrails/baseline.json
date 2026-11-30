@@ -2,13 +2,13 @@
   {
     "path": "app/src/main/java/org/ntust/app/tigerduck/MainActivity.kt",
     "kind": "long-file",
-    "count": 866
+    "count": 865
   },
   {
     "path": "app/src/main/java/org/ntust/app/tigerduck/TigerDuckApp.kt",
     "kind": "long-function",
     "name": "TigerDuckApp.onCreate()",
-    "lines": 101
+    "lines": 100
   },
   {
     "path": "app/src/main/java/org/ntust/app/tigerduck/auth/AuthService.kt",
@@ -64,7 +64,7 @@
   {
     "path": "app/src/main/java/org/ntust/app/tigerduck/data/moodle/MoodleCourseStore.kt",
     "kind": "long-file",
-    "count": 777
+    "count": 773
   },
   {
     "path": "app/src/main/java/org/ntust/app/tigerduck/data/moodle/MoodleLogic.kt",
@@ -89,7 +89,7 @@
   {
     "path": "app/src/main/java/org/ntust/app/tigerduck/data/sharing/ImportedClassTableStore.kt",
     "kind": "long-file",
-    "count": 453
+    "count": 409
   },
   {
     "path": "app/src/main/java/org/ntust/app/tigerduck/data/sharing/PackedClassTableCode.kt",
@@ -208,7 +208,7 @@
   {
     "path": "app/src/main/java/org/ntust/app/tigerduck/network/MoodleTokenService.kt",
     "kind": "long-file",
-    "count": 700
+    "count": 678
   },
   {
     "path": "app/src/main/java/org/ntust/app/tigerduck/network/MoodleTokenService.kt",
@@ -220,7 +220,7 @@
     "path": "app/src/main/java/org/ntust/app/tigerduck/network/SsoLoginService.kt",
     "kind": "long-function",
     "name": "SsoLoginService.logIn(String, String, String, Boolean, (()->Unit)?)",
-    "lines": 92
+    "lines": 91
   },
   {
     "path": "app/src/main/java/org/ntust/app/tigerduck/network/moodle/MoodleAutologin.kt",
@@ -252,7 +252,7 @@
     "path": "app/src/main/java/org/ntust/app/tigerduck/notification/ClassPreparingNotificationScheduler.kt",
     "kind": "long-function",
     "name": "ClassPreparingNotificationScheduler.scheduleAll(Map<String,List<Course>>, Map<String,List<String>>, Long, AcademicCalendar, Set<Int>, String?)",
-    "lines": 117
+    "lines": 115
   },
   {
     "path": "app/src/main/java/org/ntust/app/tigerduck/notification/NotificationChannels.kt",
@@ -546,18 +546,18 @@
   {
     "path": "app/src/main/java/org/ntust/app/tigerduck/ui/screen/announcements/SubscriptionSettingsScreen.kt",
     "kind": "long-file",
-    "count": 512
+    "count": 511
   },
   {
     "path": "app/src/main/java/org/ntust/app/tigerduck/ui/screen/announcements/SubscriptionSettingsScreen.kt",
     "kind": "long-function",
     "name": "SubscriptionSettingsScreen(Boolean, ()->Unit, SubscriptionSettingsViewModel)",
-    "lines": 175
+    "lines": 173
   },
   {
     "path": "app/src/main/java/org/ntust/app/tigerduck/ui/screen/browser/BrowserSheets.kt",
     "kind": "long-file",
-    "count": 855
+    "count": 854
   },
   {
     "path": "app/src/main/java/org/ntust/app/tigerduck/ui/screen/browser/BrowserSheets.kt",
@@ -608,19 +608,19 @@
   {
     "path": "app/src/main/java/org/ntust/app/tigerduck/ui/screen/classtable/ClassTableConflictCells.kt",
     "kind": "long-file",
-    "count": 590
+    "count": 585
   },
   {
     "path": "app/src/main/java/org/ntust/app/tigerduck/ui/screen/classtable/ClassTableConflictCells.kt",
     "kind": "long-function",
-    "name": "ConflictCourseCell(CellRole.ConflictStart, androidx.compose.ui.unit.Dp, androidx.compose.ui.unit.Dp, androidx.compose.ui.unit.Dp, androidx.compose.ui.unit.Dp, Int, String, List<String>, Boolean, Boolean, Boolean, Boolean, Boolean, (Course,Course,Int,String)->Unit, (()->Unit)?, (Course)->Unit, (Course)->Unit, ((Course)->Unit)?, (Course)->Unit)",
-    "lines": 248
+    "name": "ConflictCourseCell(CellRole.ConflictStart, androidx.compose.ui.unit.Dp, androidx.compose.ui.unit.Dp, androidx.compose.ui.unit.Dp, androidx.compose.ui.unit.Dp, Int, String, List<String>, Set<Pair<String,Int>>, Boolean, Boolean, Boolean, Boolean, Boolean, (Course,Course,Int,String)->Unit, (()->Unit)?, (Course)->Unit, (Course)->Unit, ((Course)->Unit)?, (Course)->Unit)",
+    "lines": 245
   },
   {
     "path": "app/src/main/java/org/ntust/app/tigerduck/ui/screen/classtable/ClassTableConflictCells.kt",
     "kind": "long-function",
-    "name": "MultiConflictCourseCell(CellRole.MultiConflictStart, androidx.compose.ui.unit.Dp, androidx.compose.ui.unit.Dp, androidx.compose.ui.unit.Dp, androidx.compose.ui.unit.Dp, Int, (String)->Boolean, (String)->Boolean, Boolean, (Course,String)->Unit, (()->Unit)?, (Course)->Unit, (Course)->Unit, ((Course)->Unit)?, (Course)->Unit)",
-    "lines": 177
+    "name": "MultiConflictCourseCell(CellRole.MultiConflictStart, androidx.compose.ui.unit.Dp, androidx.compose.ui.unit.Dp, androidx.compose.ui.unit.Dp, androidx.compose.ui.unit.Dp, Int, Set<Pair<String,Int>>, (String)->Boolean, (String)->Boolean, Boolean, (Course,String)->Unit, (()->Unit)?, (Course)->Unit, (Course)->Unit, ((Course)->Unit)?, (Course)->Unit)",
+    "lines": 175
   },
   {
     "path": "app/src/main/java/org/ntust/app/tigerduck/ui/screen/classtable/ClassTableCourseCell.kt",
@@ -636,25 +636,25 @@
   {
     "path": "app/src/main/java/org/ntust/app/tigerduck/ui/screen/classtable/ClassTableGrid.kt",
     "kind": "long-function",
-    "name": "CourseSlot(CellRole, Int, String, List<org.ntust.app.tigerduck.data.model.TimetablePeriod>, Int, String?, Dp, Dp, (course:Course,weekday:Int,periodId:String)->Unit, Set<String>, Set<String>, Boolean, (()->Unit)?, (Course)->Unit, (Course)->Unit, ((Course)->Unit)?, (Course)->Unit, (Course,Course,Int,String)->Unit, ClassSlot?, Boolean)",
-    "lines": 94
+    "name": "CourseSlot(CellRole, Int, String, List<org.ntust.app.tigerduck.data.model.TimetablePeriod>, Int, String?, Dp, Dp, (course:Course,weekday:Int,periodId:String)->Unit, Set<String>, Set<String>, Boolean, (()->Unit)?, (Course)->Unit, (Course)->Unit, ((Course)->Unit)?, (Course)->Unit, (Course,Course,Int,String)->Unit, SlotMarks, Boolean)",
+    "lines": 93
   },
   {
     "path": "app/src/main/java/org/ntust/app/tigerduck/ui/screen/classtable/ClassTableGrid.kt",
     "kind": "long-function",
     "name": "TimetableGrid(List<Course>, Boolean, List<Int>, List<org.ntust.app.tigerduck.data.model.TimetablePeriod>, Set<String>, Set<String>, Boolean, (Course)->Unit, (Course)->Unit, (Course)->Unit, ((Course)->Unit)?, (Course,Course,Int,String)->Unit, (course:Course,weekday:Int,periodId:String)->Unit, Boolean, ((rows:LayoutCoordinates,rowHeightPx:Float)->Unit)?, ClassTableWeek?, Int?, Map<Int,List<ClubOccurrence>>, (List<ClubOccurrence>)->Unit, (ClubOccurrence)->Unit)",
-    "lines": 192
+    "lines": 186
   },
   {
     "path": "app/src/main/java/org/ntust/app/tigerduck/ui/screen/classtable/ClassTableScreen.kt",
     "kind": "long-file",
-    "count": 970
+    "count": 936
   },
   {
     "path": "app/src/main/java/org/ntust/app/tigerduck/ui/screen/classtable/ClassTableScreen.kt",
     "kind": "long-function",
     "name": "ClassTableScreen(ClassTableViewModel, ()->Unit, ()->Unit)",
-    "lines": 703
+    "lines": 669
   },
   {
     "path": "app/src/main/java/org/ntust/app/tigerduck/ui/screen/classtable/ClassTableScreen.kt",
@@ -686,7 +686,7 @@
   {
     "path": "app/src/main/java/org/ntust/app/tigerduck/ui/screen/classtable/CourseDetailSheetPage.kt",
     "kind": "long-file",
-    "count": 616
+    "count": 615
   },
   {
     "path": "app/src/main/java/org/ntust/app/tigerduck/ui/screen/classtable/CourseDetailSheetPage.kt",
@@ -698,7 +698,7 @@
     "path": "app/src/main/java/org/ntust/app/tigerduck/ui/screen/classtable/CourseDetailSheetPage.kt",
     "kind": "long-function",
     "name": "CourseDetailSheetPage(ClassTableViewModel, String, (String)->Unit, ScrollState, MoodleCourseViewModel)",
-    "lines": 104
+    "lines": 102
   },
   {
     "path": "app/src/main/java/org/ntust/app/tigerduck/ui/screen/classtable/sharing/ClassTableImportHost.kt",
@@ -770,12 +770,12 @@
   {
     "path": "app/src/main/java/org/ntust/app/tigerduck/ui/screen/coursemoodle/MoodleMembersScreen.kt",
     "kind": "long-file",
-    "count": 460
+    "count": 459
   },
   {
     "path": "app/src/main/java/org/ntust/app/tigerduck/ui/screen/coursemoodle/MoodleMembersScreen.kt",
     "kind": "long-function",
-    "name": "MembersList(MoodleCourseStore, String, (String)->Unit, (MoodleMember)->Unit)",
+    "name": "MembersList(MoodleCourseStore, String, (String)->Unit, (MoodleMember)->Unit, Boolean)",
     "lines": 113
   },
   {
@@ -787,7 +787,7 @@
     "path": "app/src/main/java/org/ntust/app/tigerduck/ui/screen/debug/ApiEndpointDebugScreen.kt",
     "kind": "long-function",
     "name": "ApiEndpointDebugScreen(()->Unit)",
-    "lines": 248
+    "lines": 241
   },
   {
     "path": "app/src/main/java/org/ntust/app/tigerduck/ui/screen/debug/BrowserAllowlistDebugScreen.kt",
@@ -930,7 +930,7 @@
   {
     "path": "app/src/main/java/org/ntust/app/tigerduck/ui/screen/home/TimeSliderSection.kt",
     "kind": "long-file",
-    "count": 662
+    "count": 655
   },
   {
     "path": "app/src/main/java/org/ntust/app/tigerduck/ui/screen/home/TimeSliderSection.kt",
@@ -942,7 +942,7 @@
     "path": "app/src/main/java/org/ntust/app/tigerduck/ui/screen/home/TimeSliderSection.kt",
     "kind": "long-function",
     "name": "SlotCard(CourseTimeSlot, Boolean, Boolean, (()->Unit)?, ()->Unit, Modifier)",
-    "lines": 152
+    "lines": 144
   },
   {
     "path": "app/src/main/java/org/ntust/app/tigerduck/ui/screen/home/TimeSliderSection.kt",
@@ -995,12 +995,6 @@
     "lines": 178
   },
   {
-    "path": "app/src/main/java/org/ntust/app/tigerduck/ui/screen/mail/MailWebView.kt",
-    "kind": "long-function",
-    "name": "MailWebView(String, Set<String>, Int, Int, (index:Int)->Unit, Modifier)",
-    "lines": 82
-  },
-  {
     "path": "app/src/main/java/org/ntust/app/tigerduck/ui/screen/mail/SchoolMailComposeScreen.kt",
     "kind": "long-function",
     "name": "SchoolMailComposeScreen(()->Unit, LeaveGuard, SchoolMailComposeViewModel)",
@@ -1009,7 +1003,7 @@
   {
     "path": "app/src/main/java/org/ntust/app/tigerduck/ui/screen/mail/SchoolMailComposeViewModel.kt",
     "kind": "long-file",
-    "count": 824
+    "count": 823
   },
   {
     "path": "app/src/main/java/org/ntust/app/tigerduck/ui/screen/mail/SchoolMailComposeViewModel.kt",
@@ -1031,7 +1025,7 @@
   {
     "path": "app/src/main/java/org/ntust/app/tigerduck/ui/screen/mail/SchoolMailMessageScreen.kt",
     "kind": "long-file",
-    "count": 850
+    "count": 832
   },
   {
     "path": "app/src/main/java/org/ntust/app/tigerduck/ui/screen/mail/SchoolMailMessageScreen.kt",
@@ -1042,7 +1036,7 @@
   {
     "path": "app/src/main/java/org/ntust/app/tigerduck/ui/screen/mail/SchoolMailMessageViewModel.kt",
     "kind": "long-file",
-    "count": 929
+    "count": 913
   },
   {
     "path": "app/src/main/java/org/ntust/app/tigerduck/ui/screen/mail/SchoolMailScreen.kt",
@@ -1135,13 +1129,13 @@
   {
     "path": "app/src/main/java/org/ntust/app/tigerduck/ui/screen/settings/CloudSyncSettingsScreen.kt",
     "kind": "long-file",
-    "count": 634
+    "count": 632
   },
   {
     "path": "app/src/main/java/org/ntust/app/tigerduck/ui/screen/settings/CloudSyncSettingsScreen.kt",
     "kind": "long-function",
     "name": "CloudSyncSettingsScreen(()->Unit, ()->Unit, SettingsViewModel)",
-    "lines": 255
+    "lines": 254
   },
   {
     "path": "app/src/main/java/org/ntust/app/tigerduck/ui/screen/settings/CloudSyncSettingsScreen.kt",
@@ -1152,13 +1146,13 @@
     "path": "app/src/main/java/org/ntust/app/tigerduck/ui/screen/settings/CourseNameSizeSettingsScreen.kt",
     "kind": "long-function",
     "name": "CourseNameSizeContent(Float, (Float)->Unit, ()->Unit, ()->Unit)",
-    "lines": 133
+    "lines": 132
   },
   {
     "path": "app/src/main/java/org/ntust/app/tigerduck/ui/screen/settings/DisplaySizeSettingsScreen.kt",
     "kind": "long-function",
     "name": "DisplaySizeContent(Map<DisplayScale,Float>, Float, (DisplayScale,Float)->Unit, ()->Unit, ()->Unit, ()->Unit)",
-    "lines": 117
+    "lines": 116
   },
   {
     "path": "app/src/main/java/org/ntust/app/tigerduck/ui/screen/settings/KeepLocalCourses.kt",
@@ -1175,7 +1169,7 @@
     "path": "app/src/main/java/org/ntust/app/tigerduck/ui/screen/settings/LiveActivitySettingsScreen.kt",
     "kind": "long-function",
     "name": "LiveActivitySettingsScreen(()->Unit, ()->Unit, LiveActivitySettingsViewModel)",
-    "lines": 213
+    "lines": 212
   },
   {
     "path": "app/src/main/java/org/ntust/app/tigerduck/ui/screen/settings/LoginSheet.kt",
@@ -1187,7 +1181,7 @@
     "path": "app/src/main/java/org/ntust/app/tigerduck/ui/screen/settings/NotificationPermissionSettingsScreen.kt",
     "kind": "long-function",
     "name": "NotificationPermissionSettingsScreen(()->Unit, NotificationPermissionSettingsViewModel)",
-    "lines": 88
+    "lines": 87
   },
   {
     "path": "app/src/main/java/org/ntust/app/tigerduck/ui/screen/settings/OpenSourceLicensesScreen.kt",
@@ -1212,13 +1206,7 @@
   {
     "path": "app/src/main/java/org/ntust/app/tigerduck/ui/screen/settings/SettingsRows.kt",
     "kind": "long-file",
-    "count": 442
-  },
-  {
-    "path": "app/src/main/java/org/ntust/app/tigerduck/ui/screen/settings/SettingsRows.kt",
-    "kind": "long-function",
-    "name": "AccountRow(String, Boolean, String?, Boolean, ()->Unit, ()->Unit, Dp, Boolean, ()->Unit)",
-    "lines": 91
+    "count": 426
   },
   {
     "path": "app/src/main/java/org/ntust/app/tigerduck/ui/screen/settings/SettingsScreen.kt",
@@ -1286,7 +1274,7 @@
     "path": "app/src/main/java/org/ntust/app/tigerduck/ui/screen/settings/TabEditorScreen.kt",
     "kind": "long-function",
     "name": "TabEditorScreen(AppState, ()->Unit)",
-    "lines": 195
+    "lines": 194
   },
   {
     "path": "app/src/main/java/org/ntust/app/tigerduck/ui/screen/settings/VibrationSettingsScreen.kt",
@@ -1302,7 +1290,7 @@
   {
     "path": "app/src/main/java/org/ntust/app/tigerduck/ui/screen/whatsnew/WhatsNewSheet.kt",
     "kind": "long-file",
-    "count": 635
+    "count": 575
   },
   {
     "path": "app/src/main/java/org/ntust/app/tigerduck/ui/screen/whatsnew/WhatsNewSheet.kt",
@@ -1330,7 +1318,7 @@
     "path": "app/src/main/java/org/ntust/app/tigerduck/widget/content/NextClassContent.kt",
     "kind": "long-function",
     "name": "CompactLayout(WidgetState, WidgetColors, Action)",
-    "lines": 158
+    "lines": 154
   },
   {
     "path": "app/src/main/java/org/ntust/app/tigerduck/widget/content/WeekGridContent.kt",
@@ -1340,8 +1328,8 @@
   {
     "path": "app/src/main/java/org/ntust/app/tigerduck/widget/content/WeekGridContent.kt",
     "kind": "long-function",
-    "name": "ConflictCell(ScheduleCell.Conflict, WidgetColors, VisualStylePolicy, Map<String,Color>, TileOngoing, Dp, Dp, Float)",
-    "lines": 98
+    "name": "ConflictCell(ScheduleCell.Conflict, TileChange, WidgetColors, VisualStylePolicy, Map<String,Color>, TileOngoing, Dp, Dp, Float)",
+    "lines": 86
   },
   {
     "path": "app/src/main/java/org/ntust/app/tigerduck/widget/content/WeekGridContent.kt",

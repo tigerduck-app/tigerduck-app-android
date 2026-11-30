@@ -23,7 +23,6 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -46,7 +45,9 @@ import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import org.ntust.app.tigerduck.browser.AllowlistEntry
 import org.ntust.app.tigerduck.browser.BrowserAllowlist
 import org.ntust.app.tigerduck.browser.BrowserAllowlistStore
+import org.ntust.app.tigerduck.ui.component.FieldShape
 import org.ntust.app.tigerduck.ui.component.PageScaffold
+import org.ntust.app.tigerduck.ui.component.TigerDuckTextField
 import org.ntust.app.tigerduck.ui.screen.browser.InAppBrowser
 
 /**
@@ -105,14 +106,14 @@ fun BrowserAllowlistDebugScreen(
         ) {
             Text("Open a page", style = MaterialTheme.typography.titleSmall)
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                OutlinedTextField(
+                TigerDuckTextField(
                     value = page,
                     onValueChange = {
                         page = it
                         pageNote = null
                     },
                     modifier = Modifier.weight(1f).testTag(OPEN_PAGE_FIELD_TAG),
-                    singleLine = true,
+                    singleLine = true, shape = FieldShape,
                     placeholder = { Text("e.g. example.com or http://10.0.2.2:8080/") },
                     keyboardOptions = KeyboardOptions(
                         capitalization = KeyboardCapitalization.None,
@@ -160,14 +161,14 @@ fun BrowserAllowlistDebugScreen(
 
             Text("Add a domain", style = MaterialTheme.typography.titleSmall)
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                OutlinedTextField(
+                TigerDuckTextField(
                     value = draft,
                     onValueChange = {
                         draft = it
                         note = null
                     },
                     modifier = Modifier.weight(1f).testTag(ADD_DOMAIN_FIELD_TAG),
-                    singleLine = true,
+                    singleLine = true, shape = FieldShape,
                     placeholder = { Text("e.g. example.com or *.example.com") },
                     keyboardOptions = KeyboardOptions(
                         capitalization = KeyboardCapitalization.None,

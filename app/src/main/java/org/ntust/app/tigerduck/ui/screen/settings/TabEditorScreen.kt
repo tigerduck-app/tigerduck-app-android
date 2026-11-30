@@ -19,6 +19,7 @@ import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.DragHandle
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.RemoveCircle
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -47,6 +48,8 @@ import org.ntust.app.tigerduck.R
 import org.ntust.app.tigerduck.data.model.AppFeature
 import org.ntust.app.tigerduck.ui.AppState
 import org.ntust.app.tigerduck.ui.component.PageScaffold
+import org.ntust.app.tigerduck.ui.component.flashOnRequest
+import org.ntust.app.tigerduck.ui.component.rememberFlashListState
 import org.ntust.app.tigerduck.ui.navigation.icon
 import org.ntust.app.tigerduck.ui.component.ContentCard
 import org.ntust.app.tigerduck.ui.component.SectionHeader
@@ -83,16 +86,15 @@ fun TabEditorScreen(
         title = stringResource(R.string.tab_editor_title),
         onBack = onBack,
         actions = {
-            TextButton(onClick = { save(AppFeature.defaultTabs) }) {
+            TextButton(onClick = { save(AppFeature.defaultTabs) }, modifier = Modifier.flashOnRequest(stringResource(R.string.tab_editor_reset_default), shape = ButtonDefaults.textShape)) {
                 Text(stringResource(R.string.tab_editor_reset_default))
             }
         },
         contentWindowInsets = WindowInsets(0, 0, 0, 0),
     ) { padding ->
         LazyColumn(
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(padding),
+            state = rememberFlashListState(),
+            modifier = Modifier.fillMaxSize().padding(padding),
             contentPadding = PaddingValues(top = 12.dp, bottom = 32.dp)
         ) {
             // ── Section: Current tabs ──
@@ -263,6 +265,7 @@ private fun ActiveTabRow(
     Row(
         modifier = Modifier
             .fillMaxWidth()
+            .flashOnRequest(stringResource(feature.displayNameRes))
             .padding(start = 8.dp, end = 8.dp, top = 4.dp, bottom = 4.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
@@ -328,6 +331,7 @@ private fun AvailableTabRow(
     Row(
         modifier = Modifier
             .fillMaxWidth()
+            .flashOnRequest(stringResource(feature.displayNameRes))
             .padding(start = 8.dp, end = 16.dp, top = 4.dp, bottom = 4.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {

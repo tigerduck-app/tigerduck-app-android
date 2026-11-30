@@ -7,7 +7,9 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.ntust.app.tigerduck.R
+import org.ntust.app.tigerduck.data.model.AppFeature
 import org.ntust.app.tigerduck.ui.component.PageSettings
+import org.ntust.app.tigerduck.ui.haptics.HapticScenario
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
 import org.robolectric.annotation.Config
@@ -72,7 +74,10 @@ class SettingsSearchTest {
     @Test
     fun `a result reads its page or section, then its title`() {
         val result = search(label(SettingsRow.SHOW_CLASSROOM.title)).first { it.row == SettingsRow.SHOW_CLASSROOM }
-        assertEquals("${label(PageSettings.CLASS_TABLE.title)} › ${label(SettingsRow.SHOW_CLASSROOM.title)}", result.text)
+        assertEquals(
+            "${label(R.string.settings_section_pages)} › ${label(PageSettings.CLASS_TABLE.title)} › ${label(SettingsRow.SHOW_CLASSROOM.title)}",
+            result.text,
+        )
         assertEquals(
             listOf(label(SettingsSection.OTHER.title), label(SettingsRow.APP_ICON.title)),
             SettingsSearch.path(SettingsRow.APP_ICON, label),
@@ -112,6 +117,180 @@ class SettingsSearchTest {
         )
         // Found by the sub-page's name too.
         assertTrue(found(SettingsRow.ACCENT_GRADIENT_ON_LIVE_ACTIVITIES, label(R.string.settings_accent_gradient_usage)))
+    }
+
+    @Test
+    fun `every result starts with the root's part it is under`() {
+        val parts = SettingsSection.entries.map { label(it.title) } + label(R.string.settings_section_pages)
+        SettingsRow.entries.forEach { row ->
+            assertTrue("$row", SettingsSearch.path(row, label).first() in parts)
+        }
+        // The app's pages are under Pages, the browser's and Moodle's under Other settings.
+        assertEquals(
+            listOf(label(R.string.settings_section_pages), label(PageSettings.CLASS_TABLE.title), label(SettingsRow.COURSE_NAME_SIZE.title)),
+            SettingsSearch.path(SettingsRow.COURSE_NAME_SIZE, label),
+        )
+        assertEquals(
+            listOf(label(SettingsSection.OTHER.title), label(PageSettings.MOODLE.title), label(SettingsRow.PIN_MYSELF.title)),
+            SettingsSearch.path(SettingsRow.PIN_MYSELF, label),
+        )
+    }
+
+    @Test
+    fun `a part's name finds its rows`() {
+        val pages = search(label(R.string.settings_section_pages)).map { it.row }
+        PageSettings.entries.filter { it.linkedFrom == RootPart.PAGES }.forEach { page ->
+            assertTrue("$page", pages.containsAll(page.rows.filter { it.isShown(everyRowShown) }))
+        }
+        assertTrue(pages.none { it.place == SettingsPlace.Page(PageSettings.MOODLE) })
+        val other = search(label(SettingsSection.OTHER.title)).map { it.row }
+        assertTrue(other.containsAll(PageSettings.MOODLE.rows))
+        assertTrue(other.containsAll(listOf(SettingsRow.APP_ICON, SettingsRow.API_ENDPOINT)))
+    }
+
+    @Test
+    fun `an item on a page a row opens is found under the row, and opens that page`() {
+        val permission = label(R.string.permission_notifications_name)
+        val result = search(permission).single { it.item?.title == R.string.permission_notifications_name }
+        assertEquals(SettingsRow.NOTIFICATION_PERMISSIONS, result.row)
+        assertEquals(
+            listOf(label(SettingsSection.NOTIFICATIONS.title), label(SettingsRow.NOTIFICATION_PERMISSIONS.title), permission),
+            result.path,
+        )
+        assertEquals(SettingsDestination.Link(SettingsLink.NOTIFICATION_PERMISSIONS), result.opens)
+        // The row itself still goes back to the root, at it.
+        assertEquals(null, SettingsSearchResult(SettingsRow.NOTIFICATION_PERMISSIONS, emptyList()).opens)
+    }
+
+    @Test
+    fun `with every row shown and open, every item is found by its own title, under each row that opens its page`() {
+        val open = everyRowShown.copy(schoolSignedIn = true, mailSignedIn = true, tigerSyncOn = true)
+        SettingsRow.entries.forEach { row ->
+            val items = row.itemsOn?.items(open).orEmpty()
+            items.forEach { item ->
+                // An item in a section is found by its section's name and its own.
+                val query = listOfNotNull(item.section, item.title).distinct().joinToString(" ") { label(it) }
+                assertTrue("$row $query", search(query, open).any { it.row == row && it.item == item })
+                assertFalse("$row lists its own title", label(item.title) == label(row.title))
+            }
+            assertEquals("$row lists an item twice", items.distinct(), items)
+        }
+        // Live Updates' items, on Home's page and on the notification switches alike.
+        val lockScreen = R.string.live_activity_settings_show_on_lock_screen
+        assertEquals(
+            listOf(SettingsRow.NOTIFICATION_LIVE_ACTIVITY, SettingsRow.LIVE_ACTIVITY),
+            search(label(lockScreen)).filter { it.item?.title == lockScreen }.map { it.row },
+        )
+    }
+
+    @Test
+    fun `an item is found only by a word of its own, not by its row's or part's names alone`() {
+        assertTrue(search(label(R.string.settings_section_pages)).none { it.item != null })
+        val byRow = search(label(SettingsRow.TIGERSYNC.title))
+        assertEquals(listOf(SettingsRow.TIGERSYNC), byRow.filter { it.item == null }.map { it.row })
+        // A word of the item's and one of its row's narrow to the item.
+        val narrowed = search("${label(SettingsSection.NOTIFICATIONS.title)} ${label(R.string.permission_exact_alarm_name)}")
+        assertEquals(listOf(R.string.permission_exact_alarm_name), narrowed.map { it.item?.title })
+        // "Text size" is the row's and two items' whole title, one in each section of the page;
+        // Display size and Course name size, which share only a word the row has, are not what it
+        // asks for.
+        val textSize = search(label(R.string.settings_display_size_text)).filter { it.row == SettingsRow.DISPLAY_SIZE }
+        assertEquals(
+            listOf(
+                null, SettingsItem(R.string.settings_display_size_text, R.string.settings_display_size_app_section),
+                SettingsItem(R.string.settings_display_size_text, R.string.settings_display_size_widget_section),
+            ),
+            textSize.map { it.item },
+        )
+        // A section's name and the title narrow to the one.
+        val widgets = search("${label(R.string.settings_display_size_widget_section)} ${label(R.string.settings_display_size_text)}")
+        assertEquals(
+            listOf(
+                listOf(
+                    label(SettingsSection.APPEARANCE.title), label(R.string.settings_display_size_title),
+                    label(R.string.settings_display_size_widget_section), label(R.string.settings_display_size_text),
+                ),
+            ),
+            widgets.filter { it.item?.title == R.string.settings_display_size_text }.map { it.path },
+        )
+    }
+
+    @Test
+    fun `a row's items come right after it, and a page's storage lists what it keeps`() {
+        val results = search(label(R.string.settings_downloaded_files_moodle))
+        val moodle = results.single { it.row == SettingsRow.MOODLE_STORAGE }
+        assertEquals(
+            listOf(
+                label(SettingsSection.OTHER.title), label(PageSettings.MOODLE.title), label(SettingsRow.MOODLE_STORAGE.title),
+                label(R.string.settings_downloaded_files_moodle),
+            ),
+            moodle.path,
+        )
+        assertEquals(SettingsDestination.Page(PageSettings.MOODLE), moodle.opens)
+        // The Storage page's own list of it too, under Other settings › Storage.
+        assertTrue(results.any { it.row == SettingsRow.STORAGE && it.item?.title == R.string.settings_downloaded_files_moodle })
+
+        val tigerSync = search(label(SettingsRow.TIGERSYNC.title)).map { it.row to it.item?.title }
+        assertEquals(SettingsRow.TIGERSYNC to null, tigerSync.first())
+    }
+
+    @Test
+    fun `an item shows with its row, and not while its row's gate is closed`() {
+        val quietHours = label(R.string.school_mail_quiet_hours)
+        fun mailItems(state: SettingsState) = search(quietHours, state).filter { it.item?.title == R.string.school_mail_quiet_hours }.map { it.row }
+        assertTrue(mailItems(everyRowShown).isEmpty())
+        assertEquals(
+            listOf(SettingsRow.NOTIFICATION_MAIL, SettingsRow.MAIL_NOTIFICATIONS),
+            mailItems(everyRowShown.copy(mailSignedIn = true)),
+        )
+        // Synced content is on TigerSync's page only while course sync is on.
+        val synced = R.string.sync_content_nav_label
+        assertTrue(search(label(synced)).none { it.item?.title == synced })
+        assertTrue(search(label(synced), everyRowShown.copy(tigerSyncOn = true)).any { it.item?.title == synced })
+    }
+
+    @Test
+    fun `each vibration scenario's strength, length and reset are found, read under the scenario`() {
+        val strength = search("${label(SettingsRow.VIBRATION.title)} ${label(R.string.vibration_settings_section_strength_pct)}")
+            .filter { it.item?.title == R.string.vibration_settings_section_strength_pct }
+        assertEquals(HapticScenario.tunable.map { it.labelRes }, strength.map { it.item?.section })
+        val first = HapticScenario.tunable.first().labelRes
+        assertEquals(
+            listOf(
+                label(SettingsSection.OTHER.title), label(SettingsRow.VIBRATION.title), label(first),
+                label(R.string.vibration_settings_section_strength_pct),
+            ),
+            strength.first().path,
+        )
+        for (control in listOf(R.string.vibration_settings_section_length_ms, R.string.vibration_settings_revert)) {
+            assertTrue(search("${label(first)} ${label(control)}").any { it.item == SettingsItem(control, first) })
+        }
+    }
+
+    @Test
+    fun `quiet hours' start, end and repeat are found only while quiet hours are on, as their page shows them`() {
+        val mail = everyRowShown.copy(mailSignedIn = true)
+        val controls = listOf(
+            R.string.school_mail_quiet_hours_start, R.string.school_mail_quiet_hours_end, R.string.school_mail_quiet_hours_days,
+        )
+        for (control in controls) {
+            val query = "${label(R.string.school_mail_quiet_hours)} ${label(control)}"
+            assertTrue("$control while off", search(query, mail).none { it.item?.title == control })
+            assertEquals(
+                "$control while on",
+                listOf(SettingsRow.NOTIFICATION_MAIL, SettingsRow.MAIL_NOTIFICATIONS),
+                search(query, mail.copy(mailQuietHoursOn = true))
+                    .filter { it.item == SettingsItem(control, R.string.school_mail_quiet_hours) }.map { it.row },
+            )
+        }
+    }
+
+    @Test
+    fun `the tabs the bottom bar can hold are found on its editor`() {
+        AppFeature.pinnableFeatures.forEach { feature ->
+            val found = search("${label(SettingsRow.TAB_BAR.title)} ${label(feature.displayNameRes)}")
+            assertTrue("$feature", found.any { it.row == SettingsRow.TAB_BAR && it.item?.title == feature.displayNameRes })
+        }
     }
 
     @Test

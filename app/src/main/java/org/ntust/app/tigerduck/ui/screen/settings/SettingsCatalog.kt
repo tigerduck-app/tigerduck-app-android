@@ -33,6 +33,8 @@ internal data class SettingsState(
     val hasMoodleApp: Boolean = false,
     /** Someone's class table is imported, so the class tables have a list to manage. */
     val hasImportedClassTables: Boolean = false,
+    /** School Mail's quiet hours are on, so their start, end and days are on its notification page. */
+    val mailQuietHoursOn: Boolean = false,
 )
 
 /** The root's sections, in order, around the list of pages. */
@@ -241,6 +243,11 @@ internal val PageSettings.linkedFrom: RootPart
         PageSettings.HOME, PageSettings.CLASS_TABLE, PageSettings.BULLETINS, PageSettings.MAIL, PageSettings.LIBRARY ->
             RootPart.PAGES
     }
+
+/** The name of the root's part that lists the page: its section's for Other settings, Pages for the rest. */
+@get:StringRes
+internal val PageSettings.partTitle: Int
+    get() = SettingsSection.entries.firstOrNull { RootPart.of(it) == linkedFrom }?.title ?: R.string.settings_section_pages
 
 internal val PageSettings.rows: List<SettingsRow>
     get() = SettingsRow.entries.filter { it.place == SettingsPlace.Page(this) }

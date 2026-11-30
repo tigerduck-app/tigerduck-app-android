@@ -10,7 +10,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -25,8 +24,12 @@ import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import org.ntust.app.tigerduck.R
 import org.ntust.app.tigerduck.ui.component.ContentCard
+import org.ntust.app.tigerduck.ui.component.FieldShape
 import org.ntust.app.tigerduck.ui.component.PageScaffold
 import org.ntust.app.tigerduck.ui.component.PageSettings
+import org.ntust.app.tigerduck.ui.component.TigerDuckTextField
+import org.ntust.app.tigerduck.ui.component.flashOnRequest
+import org.ntust.app.tigerduck.ui.component.rememberFlashListState
 import org.ntust.app.tigerduck.ui.screen.settings.PageGap
 import org.ntust.app.tigerduck.ui.screen.settings.PageLinkRow
 import org.ntust.app.tigerduck.ui.screen.settings.PageStorageSection
@@ -64,6 +67,7 @@ internal fun SchoolMailSettingsScreen(
         onBack = onBack,
     ) { padding ->
         LazyColumn(
+            state = rememberFlashListState(),
             modifier = Modifier.fillMaxSize().padding(padding),
             contentPadding = PaddingValues(top = 12.dp, bottom = 32.dp),
         ) {
@@ -88,13 +92,13 @@ internal fun SchoolMailSettingsScreen(
 @Composable
 private fun DisplayNameField(name: String, closedReason: String?, onChange: (String) -> Unit) {
     val label = SettingsRow.MAIL_DISPLAY_NAME.label()
-    Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+    Column(Modifier.flashOnRequest(label).padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Box {
-            OutlinedTextField(
+            TigerDuckTextField(
                 value = name,
                 onValueChange = onChange,
                 enabled = closedReason == null,
-                singleLine = true,
+                singleLine = true, shape = FieldShape,
                 // Closed, the cover below speaks for it.
                 modifier = Modifier.fillMaxWidth().then(if (closedReason != null) Modifier.clearAndSetSemantics { } else Modifier),
             )
