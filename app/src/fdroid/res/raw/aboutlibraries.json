@@ -3334,17 +3334,19 @@
         },
         {
             "uniqueId": "com.google.re2j:re2j",
-            "artifactVersion": "1.8",
+            "artifactVersion": "1.9",
             "name": "RE2/J",
             "description": "Linear time regular expressions for Java",
-            "website": "http://github.com/google/re2j",
+            "website": "https://github.com/google/re2j",
             "developers": [
                 {
                     "name": "The RE2/J Contributors"
                 }
             ],
             "scm": {
-                "url": "https://github.com/google/re2j.git"
+                "connection": "scm:git:https://github.com/google/re2j.git",
+                "developerConnection": "scm:git:ssh://git@github.com/google/re2j.git",
+                "url": "https://github.com/google/re2j"
             },
             "licenses": [
                 "2895aeae23f1ae6eaa282fe471e528c6"
@@ -4698,13 +4700,19 @@
         },
         {
             "uniqueId": "org.jspecify:jspecify",
-            "artifactVersion": "1.0.0",
+            "artifactVersion": "1.0.1",
             "name": "JSpecify annotations",
             "description": "An artifact of well-named and well-specified annotations to power static analysis checks",
-            "website": "http://jspecify.org/",
+            "website": "https://jspecify.dev/",
             "developers": [
                 {
+                    "name": "Chris Povirk"
+                },
+                {
                     "name": "Kevin Bourrillion"
+                },
+                {
+                    "name": "David P. Baker"
                 }
             ],
             "scm": {
