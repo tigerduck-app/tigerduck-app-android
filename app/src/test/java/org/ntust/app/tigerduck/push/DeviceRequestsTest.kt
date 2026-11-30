@@ -2,6 +2,7 @@ package org.ntust.app.tigerduck.push
 
 import android.app.Application
 import android.content.Context
+import com.google.gson.Gson
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -9,6 +10,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Assert.fail
 import org.junit.Test
 import org.junit.runner.RunWith
+import org.ntust.app.tigerduck.BuildConfig
 import org.ntust.app.tigerduck.data.preferences.AppPreferences
 import org.ntust.app.tigerduck.data.preferences.DeviceSecretPrefs
 import org.ntust.app.tigerduck.network.backend.BackendError
@@ -76,5 +78,32 @@ class DeviceRequestsTest {
         requests.sendOptOut("fcm-2", serverPushEnabled = false)
 
         assertTrue(store.refused)
+    }
+
+    /**
+     * The version report's registration: the device's version, build and facts, and nothing a
+     * registration with a token, a secret or a switch decides, which the backend leaves as it is
+     * for a field it is not sent.
+     */
+    @Test
+    fun `a version report carries the device's version and nothing it could change`() {
+        val json = Gson().toJsonTree(DeviceRequests(identity) {}.versionRequest("zh-Hant-TW")).asJsonObject
+
+        assertEquals(identity.uuid(), json.get("client_device_id").asString)
+        assertEquals(BuildConfig.VERSION_NAME, json.get("app_version").asString)
+        assertEquals(BuildConfig.VERSION_CODE.toString(), json.get("app_build").asString)
+        assertEquals("zh-Hant-TW", json.get("locale").asString)
+        assertTrue(json.has("os_version"))
+        for (key in listOf("push_token", "device_secret", "cloud_sync_enabled", "server_push_enabled", "bulletin_push_enabled")) {
+            assertFalse("$key is not the report's to send", json.has(key))
+        }
+    }
+
+    @Test
+    fun `the account's registration carries the build too`() {
+        val request = DeviceRequests(identity) {}.registerRequest("fcm-1", locale = null)
+
+        assertEquals(BuildConfig.VERSION_CODE.toString(), request.appBuild)
+        assertEquals("fcm-1", request.pushToken?.tokenValue)
     }
 }

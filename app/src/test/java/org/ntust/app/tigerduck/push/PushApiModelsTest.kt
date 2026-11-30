@@ -213,4 +213,11 @@ class PushApiModelsTest {
         assertFalse(jsonOf(AnonymousDeviceRequest("device-1", deviceClass = "android")).has("device_secret"))
         assertFalse(jsonOf(DeviceRegisterRequest("device-1")).has("device_secret"))
     }
+
+    /** The build number goes as `app_build`, the text of the version code, and not at all when unset. */
+    @Test
+    fun `the build goes as app_build, and not at all when there is none`() {
+        assertEquals("31", jsonOf(DeviceRegisterRequest("device-1", appBuild = "31")).get("app_build").asString)
+        assertFalse(jsonOf(DeviceRegisterRequest("device-1")).has("app_build"))
+    }
 }
