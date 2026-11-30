@@ -123,6 +123,26 @@ class MoodleFileDownloadsTest {
     }
 
     @Test
+    fun `Storage's measure and delete take the files, not the member pictures beside them`() = runTest(UnconfinedTestDispatcher()) {
+        val downloads = MoodleFileDownloads(root = { tmp.root }, scope = backgroundScope, io = Dispatchers.Unconfined)
+        location.parentFile!!.mkdirs()
+        location.writeBytes(ByteArray(100))
+        val picture = File(tmp.root, "acct/${MoodleFileDownloads.PICTURES_DIR}/7-3/photo.jpg").apply {
+            parentFile!!.mkdirs()
+            writeBytes(ByteArray(40))
+        }
+        assertEquals(100L, downloads.measure())
+
+        assertEquals(0L, downloads.clearFiles())
+
+        assertFalse(location.exists())
+        assertTrue(picture.exists())
+        // A sign-out's takes the pictures too.
+        downloads.clear()
+        assertFalse(picture.exists())
+    }
+
+    @Test
     fun `the partial file of a download on its way is not swept`() = runTest(UnconfinedTestDispatcher()) {
         val downloads = MoodleFileDownloads(root = { tmp.root }, scope = backgroundScope, io = Dispatchers.Unconfined)
         val started = CompletableDeferred<Unit>()

@@ -5,6 +5,8 @@ import android.text.format.Formatter
 import androidx.activity.ComponentActivity
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsEnabled
+import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isDialog
@@ -13,6 +15,7 @@ import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -65,6 +68,7 @@ class StorageScreenTest {
         val store = AppStorage.Store(bytes = { bytes }, clear = { clears++; bytes = 0 })
     }
 
+    private val moodleData = FakeStore(30_000)
     private val cachedMail = FakeStore(20_000)
     private val downloadedMail = FakeStore(7_000_000)
     private val websiteData = FakeStore(400_000)
@@ -81,19 +85,19 @@ class StorageScreenTest {
     private fun shows(text: String) = composeRule.onAllNodesWithText(text).fetchSemanticsNodes().isNotEmpty()
 
     /** The page, measured: [settled] shown, by default the total. */
-    private fun openPage(settled: () -> String = { size(8_770_000) }) {
+    private fun openPage(cachedMailStore: AppStorage.Store = cachedMail.store, settled: () -> String = { size(8_800_000) }) {
         write(moodleFile, 1_000_000)
         write(attachment, 300_000)
         write(image, 50_000)
         val storage = AppStorage(
             moodle = MoodleFileDownloads(root = { File(temp.root, "files/moodle_files") }, scope = scope, io = Dispatchers.Unconfined),
+            moodleData = moodleData.store,
             mailAttachments = { MailCache(File(temp.root, "cache/mail")).attachmentsDir },
             attachmentsInUse = { emptySet() },
             classTableImages = { File(temp.root, "cache/class_table_export") },
-            cachedMail = cachedMail.store,
+            cachedMail = cachedMailStore,
             downloadedMail = downloadedMail.store,
             websiteData = websiteData.store,
-            now = { System.currentTimeMillis() + 60 * 60 * 1000L },
             io = Dispatchers.Unconfined,
         )
         val viewModel = StorageViewModel(storage, scope)
@@ -115,6 +119,7 @@ class StorageScreenTest {
 
         for ((label, bytes) in listOf(
             R.string.settings_downloaded_files_moodle to 1_000_000L,
+            R.string.settings_storage_moodle_data to 30_000L,
             R.string.settings_downloaded_files_mail to 300_000L,
             R.string.settings_downloaded_files_images to 50_000L,
             R.string.school_mail_cache_size to 20_000L,
@@ -155,7 +160,24 @@ class StorageScreenTest {
         composeRule.waitUntil { !moodleFile.exists() }
 
         assertTrue(attachment.exists() && image.exists())
-        composeRule.waitUntil { shows(size(7_770_000)) }
+        assertEquals(0, moodleData.clears)
+        composeRule.waitUntil { shows(size(7_800_000)) }
+    }
+
+    @Test
+    fun `every delete waits while a clearing runs`() {
+        val gate = CompletableDeferred<Unit>()
+        openPage(cachedMailStore = AppStorage.Store(bytes = { 20_000L }, clear = { gate.await() }))
+        val moodleDelete = composeRule.onNodeWithContentDescription(description(R.string.settings_downloaded_files_moodle))
+        moodleDelete.assertIsEnabled()
+
+        composeRule.onNodeWithText(string(R.string.school_mail_clear_cache)).performClick()
+        composeRule.waitForIdle()
+        moodleDelete.assertIsNotEnabled()
+        composeRule.onNodeWithText(string(R.string.settings_downloaded_files_delete_all)).assertIsNotEnabled()
+
+        gate.complete(Unit)
+        composeRule.waitUntil { runCatching { moodleDelete.assertIsEnabled() }.isSuccess }
     }
 
     @Test
@@ -170,6 +192,7 @@ class StorageScreenTest {
         composeRule.waitUntil { !moodleFile.exists() && !attachment.exists() && !image.exists() }
 
         assertEquals(0, cachedMail.clears + downloadedMail.clears + websiteData.clears)
+        composeRule.waitUntil { moodleData.clears == 1 }
     }
 
     @Test

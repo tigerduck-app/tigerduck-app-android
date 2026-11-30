@@ -147,19 +147,26 @@ class MailCache(
         root.deleteRecursively()
     }
 
-    /** The cached folder pages, bodies and sources: what [clearMessages] deletes. */
+    /** The cached folder pages: what [clearLists] deletes. As iOS's `MailCache.Part.lists`. */
     @Synchronized
-    fun messagesBytes(): Long =
-        listOf(foldersDir, bodiesDir).sumOf { dir -> dir.walkTopDown().filter { it.isFile }.sumOf { it.length() } }
+    fun listsBytes(): Long = foldersDir.walkTopDown().filter { it.isFile }.sumOf { it.length() }
+
+    /** Deletes the cached folder pages, which fetch again as a folder opens. Nothing else goes. */
+    @Synchronized
+    fun clearLists() {
+        foldersDir.deleteRecursively()
+    }
 
     /**
-     * Deletes the cached folder pages, bodies and sources, as Settings' Storage page does: each
-     * downloads again when it's next read. The attachments stay, which Storage counts on their own,
-     * and so do the files a send is staging.
+     * The mails' bodies and sources: with the search index, what Settings' Storage page calls the
+     * downloaded mail, as iOS's `MailCache.Part.messages`. [clearBodies] deletes them.
      */
     @Synchronized
-    fun clearMessages() {
-        foldersDir.deleteRecursively()
+    fun bodiesBytes(): Long = bodiesDir.walkTopDown().filter { it.isFile }.sumOf { it.length() }
+
+    /** Deletes the bodies and sources; the attachments and the files a send is staging stay. */
+    @Synchronized
+    fun clearBodies() {
         bodiesDir.deleteRecursively()
     }
 

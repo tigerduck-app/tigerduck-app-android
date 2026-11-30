@@ -51,6 +51,7 @@ class StorageViewModelTest {
         file.writeBytes(ByteArray(1_000))
         return AppStorage(
             moodle = MoodleFileDownloads(root = { File(temp.root, "files/moodle_files") }, scope = appScope, io = Dispatchers.Unconfined),
+            moodleData = AppStorage.Store(bytes = { 0L }, clear = { }),
             mailAttachments = { File(temp.root, "cache/mail/attachments") },
             attachmentsInUse = { emptySet() },
             classTableImages = { File(temp.root, "cache/class_table_export") },
