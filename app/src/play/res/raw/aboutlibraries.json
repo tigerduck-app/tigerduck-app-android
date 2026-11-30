@@ -3904,7 +3904,7 @@
         },
         {
             "uniqueId": "com.google.firebase:firebase-messaging",
-            "artifactVersion": "26.0.1",
+            "artifactVersion": "26.0.2",
             "name": "com.google.firebase:firebase-messaging",
             "description": "",
             "developers": [
