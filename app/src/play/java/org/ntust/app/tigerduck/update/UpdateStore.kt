@@ -34,18 +34,18 @@ object UpdateStore {
     fun open(context: Context): Boolean {
         val packageName = context.packageName
         return try {
-            context.startActivity(viewIntent(context, appUri(packageName)))
+            context.startActivity(viewIntent(appUri(packageName)))
             true
         } catch (e: ActivityNotFoundException) {
             // Play Store app missing (sideloaded play APK / stripped image):
             // fall back to the web product page. Same applicationId scheme.
-            runCatching { context.startActivity(viewIntent(context, webUri(packageName))) }
+            runCatching { context.startActivity(viewIntent(webUri(packageName))) }
                 .onFailure { Log.w(TAG, "Play Store deep link failed: ${it.logSummary()}") }
                 .isSuccess
         }
     }
 
-    private fun viewIntent(context: Context, uri: String) =
+    private fun viewIntent(uri: String) =
         Intent(Intent.ACTION_VIEW, Uri.parse(uri)).apply {
             // The Play Store app refuses ACTION_VIEW into its own task
             // unless we hand it a fresh one; this matches Google's own
