@@ -168,6 +168,7 @@ class PushRegistrationService @Inject constructor(
      */
     fun startVersionReport() {
         ApiVersionGate.holdsVersionRetirement = versionReport::holdsRetirement
+        departingUnregister.awaitBeforeSending = versionReport::awaitAnswered
         versionReport.reportIfDue()
     }
 
@@ -331,7 +332,6 @@ class PushRegistrationService @Inject constructor(
                 registrationAskedWhileRunning = false
             }
             try {
-                versionReport.awaitAnswered()
                 if (departing != null) {
                     departingUnregister.owe(deviceId, departing)
                     // Queued before the first try, so a process ended during

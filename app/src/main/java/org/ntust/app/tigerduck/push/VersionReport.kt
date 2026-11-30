@@ -93,8 +93,9 @@ internal class VersionReport(
     }
 
     /**
-     * Waits until the report on its way, if any, is answered. A sign-out's DELETE goes after it:
-     * one that reached the backend first would see the report's upsert bring the row back.
+     * Waits until the report on its way, if any, is answered. A sign-out's DELETE goes after it
+     * ([DepartingDeviceUnregister.awaitBeforeSending]): one that reached the backend first would
+     * see the report's upsert bring the row back.
      */
     suspend fun awaitAnswered() {
         job?.join()

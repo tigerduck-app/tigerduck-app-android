@@ -117,7 +117,20 @@ class DepartingDeviceUnregister internal constructor(
     /** Gives up on the debt, dropping the tokens it is kept with. */
     suspend fun abandon() = mutex.withLock { drop() }
 
-    suspend fun send(): Outcome = mutex.withLock {
+    /**
+     * Waited for before each send, outside the lock, so a debt is kept meanwhile: the version
+     * report's registration on the wire ([VersionReport.awaitAnswered]), whose upsert landing after
+     * the DELETE would bring the row back. Set by [PushRegistrationService].
+     */
+    @Volatile
+    internal var awaitBeforeSending: suspend () -> Unit = {}
+
+    suspend fun send(): Outcome {
+        awaitBeforeSending()
+        return sendOwed()
+    }
+
+    private suspend fun sendOwed(): Outcome = mutex.withLock {
         val pending = load() ?: return@withLock Outcome.RETRY
         for (debt in pending.sortedBy { it.owedAt }) {
             if (sendDebt(debt) == Outcome.DONE) drop(debt.session.baseUrl)

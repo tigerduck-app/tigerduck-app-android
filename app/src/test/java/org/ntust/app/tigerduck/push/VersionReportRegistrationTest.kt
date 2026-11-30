@@ -232,10 +232,12 @@ class VersionReportRegistrationTest {
         service.unregister(auth.logout())
         withContext(Dispatchers.Default) { delay(300) }
         val whileOut = answered.none { it.startsWith("DELETE ") }
+        val keptWhileOut = owedStore.load().isNotEmpty()
         answer.complete(200)
         awaitUntil { answered.any { it.startsWith("DELETE ") } }
 
         assertTrue("a DELETE before the report's upsert lands would see the row brought back", whileOut)
+        assertTrue("the debt is on disk while it waits, so a process ended meanwhile still owes it", keptWhileOut)
         assertTrue(answered.indexOfFirst { it.endsWith("/devices/register") } < answered.indexOfFirst { it.startsWith("DELETE ") })
     }
 
