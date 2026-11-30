@@ -242,36 +242,11 @@
             ]
         },
         {
-            "uniqueId": "androidx.browser:browser",
-            "artifactVersion": "1.10.0",
-            "name": "Browser",
-            "description": "Provides support for embedding Custom Tabs in an app.",
-            "website": "https://developer.android.com/jetpack/androidx/releases/browser#1.10.0",
-            "developers": [
-                {
-                    "name": "The Android Open Source Project"
-                }
-            ],
-            "organization": {
-                "name": "The Android Open Source Project"
-            },
-            "scm": {
-                "connection": "scm:git:https://android.googlesource.com/platform/frameworks/support",
-                "url": "https://cs.android.com/androidx/platform/frameworks/support"
-            },
-            "licenses": [
-                "Apache-2.0"
-            ],
-            "funding": [
-                
-            ]
-        },
-        {
             "uniqueId": "androidx.camera.featurecombinationquery:featurecombinationquery",
-            "artifactVersion": "1.6.2",
+            "artifactVersion": "1.7.0",
             "name": "Camera Feature Combination Query",
             "description": "Camera feature combination components for the Camera Library, a library providing a seamless experience for querying camera features across all of Android.",
-            "website": "https://developer.android.com/jetpack/androidx/releases/camera-featurecombinationquery#1.6.2",
+            "website": "https://developer.android.com/jetpack/androidx/releases/camera-featurecombinationquery#1.7.0",
             "developers": [
                 {
                     "name": "The Android Open Source Project"
@@ -293,10 +268,10 @@
         },
         {
             "uniqueId": "androidx.camera.viewfinder:viewfinder-compose",
-            "artifactVersion": "1.6.2",
+            "artifactVersion": "1.7.0",
             "name": "Camera Viewfinder Compose",
             "description": "Standalone Composable Viewfinder for Camera",
-            "website": "https://developer.android.com/jetpack/androidx/releases/camera-viewfinder#1.6.2",
+            "website": "https://developer.android.com/jetpack/androidx/releases/camera-viewfinder#1.7.0",
             "developers": [
                 {
                     "name": "The Android Open Source Project"
@@ -318,10 +293,10 @@
         },
         {
             "uniqueId": "androidx.camera.viewfinder:viewfinder-core",
-            "artifactVersion": "1.6.2",
+            "artifactVersion": "1.7.0",
             "name": "Camera Viewfinder Core",
             "description": "Core dependencies for Viewfinder",
-            "website": "https://developer.android.com/jetpack/androidx/releases/camera-viewfinder#1.6.2",
+            "website": "https://developer.android.com/jetpack/androidx/releases/camera-viewfinder#1.7.0",
             "developers": [
                 {
                     "name": "The Android Open Source Project"
@@ -343,10 +318,10 @@
         },
         {
             "uniqueId": "androidx.camera:camera-camera2",
-            "artifactVersion": "1.6.2",
+            "artifactVersion": "1.7.0",
             "name": "Camera2",
             "description": "A Camera2 Pipe implementation of CameraX, a library providing a consistent and reliable camera foundation that enables great camera driven experiences across all of Android.",
-            "website": "https://developer.android.com/jetpack/androidx/releases/camera#1.6.2",
+            "website": "https://developer.android.com/jetpack/androidx/releases/camera#1.7.0",
             "developers": [
                 {
                     "name": "The Android Open Source Project"
@@ -368,10 +343,35 @@
         },
         {
             "uniqueId": "androidx.camera:camera-camera2-pipe",
-            "artifactVersion": "1.6.2",
+            "artifactVersion": "1.7.0",
             "name": "Camera2 Pipe",
-            "description": "A set of opinionated camera interfaces and implementations on top of Camera2 that will form a flexible shim layer to power Frameserver and CameraX.",
-            "website": "https://developer.android.com/jetpack/androidx/releases/camera#1.6.2",
+            "description": "CameraPipe is a low level, high performance alternative to Camera2 built on Kotlin",
+            "website": "https://developer.android.com/jetpack/androidx/releases/camera#1.7.0",
+            "developers": [
+                {
+                    "name": "The Android Open Source Project"
+                }
+            ],
+            "organization": {
+                "name": "The Android Open Source Project"
+            },
+            "scm": {
+                "connection": "scm:git:https://android.googlesource.com/platform/frameworks/support",
+                "url": "https://cs.android.com/androidx/platform/frameworks/support"
+            },
+            "licenses": [
+                "Apache-2.0"
+            ],
+            "funding": [
+                
+            ]
+        },
+        {
+            "uniqueId": "androidx.camera:camera-common",
+            "artifactVersion": "1.7.0",
+            "name": "androidx.camera:camera-common",
+            "description": "CameraX Common is a collection of well documented common types, interfaces, wrappers, math and utilities designed to enable library and application developers to build on a shared set of types regardless of CameraX or Camera2 usage.",
+            "website": "https://developer.android.com/jetpack/androidx/releases/camera#1.7.0",
             "developers": [
                 {
                     "name": "The Android Open Source Project"
@@ -393,10 +393,10 @@
         },
         {
             "uniqueId": "androidx.camera:camera-compose",
-            "artifactVersion": "1.6.2",
+            "artifactVersion": "1.7.0",
             "name": "Camera Compose",
             "description": "Jetpack Compose tools for users of the Jetpack Camera camera-core library",
-            "website": "https://developer.android.com/jetpack/androidx/releases/camera#1.6.2",
+            "website": "https://developer.android.com/jetpack/androidx/releases/camera#1.7.0",
             "developers": [
                 {
                     "name": "The Android Open Source Project"
@@ -418,10 +418,10 @@
         },
         {
             "uniqueId": "androidx.camera:camera-core",
-            "artifactVersion": "1.6.2",
+            "artifactVersion": "1.7.0",
             "name": "Camera Core",
             "description": "Core components for the Jetpack Camera Library, a library providing a consistent and reliable camera foundation that enables great camera driven experiences across all of Android. This library includes code from libyuv, which is licensed under the BSD-3-Clause license.",
-            "website": "https://developer.android.com/jetpack/androidx/releases/camera#1.6.2",
+            "website": "https://developer.android.com/jetpack/androidx/releases/camera#1.7.0",
             "developers": [
                 {
                     "name": "The Android Open Source Project"
@@ -444,10 +444,10 @@
         },
         {
             "uniqueId": "androidx.camera:camera-lifecycle",
-            "artifactVersion": "1.6.2",
+            "artifactVersion": "1.7.0",
             "name": "Camera Lifecycle",
             "description": "Lifecycle components for the Jetpack Camera Library, a library providing a consistent and reliable camera foundation that enables great camera driven experiences across all of Android.",
-            "website": "https://developer.android.com/jetpack/androidx/releases/camera#1.6.2",
+            "website": "https://developer.android.com/jetpack/androidx/releases/camera#1.7.0",
             "developers": [
                 {
                     "name": "The Android Open Source Project"
@@ -519,10 +519,10 @@
         },
         {
             "uniqueId": "androidx.compose.animation:animation",
-            "artifactVersion": "1.12.1",
+            "artifactVersion": "1.13.0",
             "name": "Compose Animation",
             "description": "Compose animation library",
-            "website": "https://developer.android.com/jetpack/androidx/releases/compose-animation#1.12.1",
+            "website": "https://developer.android.com/jetpack/androidx/releases/compose-animation#1.13.0",
             "developers": [
                 {
                     "name": "The Android Open Source Project"
@@ -544,10 +544,10 @@
         },
         {
             "uniqueId": "androidx.compose.animation:animation-core",
-            "artifactVersion": "1.12.1",
+            "artifactVersion": "1.13.0",
             "name": "Compose Animation Core",
             "description": "Animation engine and animation primitives that are the building blocks of the Compose animation library",
-            "website": "https://developer.android.com/jetpack/androidx/releases/compose-animation#1.12.1",
+            "website": "https://developer.android.com/jetpack/androidx/releases/compose-animation#1.13.0",
             "developers": [
                 {
                     "name": "The Android Open Source Project"
@@ -569,10 +569,10 @@
         },
         {
             "uniqueId": "androidx.compose.foundation:foundation",
-            "artifactVersion": "1.12.1",
+            "artifactVersion": "1.13.0",
             "name": "Compose Foundation",
             "description": "Higher level abstractions of the Compose UI primitives. This library is design system agnostic, providing the high-level building blocks for both application and design-system developers",
-            "website": "https://developer.android.com/jetpack/androidx/releases/compose-foundation#1.12.1",
+            "website": "https://developer.android.com/jetpack/androidx/releases/compose-foundation#1.13.0",
             "developers": [
                 {
                     "name": "The Android Open Source Project"
@@ -594,10 +594,10 @@
         },
         {
             "uniqueId": "androidx.compose.foundation:foundation-layout",
-            "artifactVersion": "1.12.1",
+            "artifactVersion": "1.13.0",
             "name": "Compose Layouts",
             "description": "Compose layout implementations",
-            "website": "https://developer.android.com/jetpack/androidx/releases/compose-foundation#1.12.1",
+            "website": "https://developer.android.com/jetpack/androidx/releases/compose-foundation#1.13.0",
             "developers": [
                 {
                     "name": "The Android Open Source Project"
@@ -619,10 +619,35 @@
         },
         {
             "uniqueId": "androidx.compose.material3:material3",
-            "artifactVersion": "1.4.0",
+            "artifactVersion": "1.5.0",
             "name": "Compose Material3 Components",
             "description": "Compose Material You Design Components library",
-            "website": "https://developer.android.com/jetpack/androidx/releases/compose-material3#1.4.0",
+            "website": "https://developer.android.com/jetpack/androidx/releases/compose-material3#1.5.0",
+            "developers": [
+                {
+                    "name": "The Android Open Source Project"
+                }
+            ],
+            "organization": {
+                "name": "The Android Open Source Project"
+            },
+            "scm": {
+                "connection": "scm:git:https://android.googlesource.com/platform/frameworks/support",
+                "url": "https://cs.android.com/androidx/platform/frameworks/support"
+            },
+            "licenses": [
+                "Apache-2.0"
+            ],
+            "funding": [
+                
+            ]
+        },
+        {
+            "uniqueId": "androidx.compose.material3:material3-ripple",
+            "artifactVersion": "1.5.0",
+            "name": "Compose Material3 Ripple",
+            "description": "Building block APIs to build ripples that follow a Material 3 specification.",
+            "website": "https://developer.android.com/jetpack/androidx/releases/compose-material3#1.5.0",
             "developers": [
                 {
                     "name": "The Android Open Source Project"
@@ -694,10 +719,10 @@
         },
         {
             "uniqueId": "androidx.compose.material:material-ripple",
-            "artifactVersion": "1.12.1",
+            "artifactVersion": "1.13.0",
             "name": "Compose Material Ripple",
             "description": "Material ripple used to build interactive components",
-            "website": "https://developer.android.com/jetpack/androidx/releases/compose-material#1.12.1",
+            "website": "https://developer.android.com/jetpack/androidx/releases/compose-material#1.13.0",
             "developers": [
                 {
                     "name": "The Android Open Source Project"
@@ -719,10 +744,10 @@
         },
         {
             "uniqueId": "androidx.compose.runtime:runtime",
-            "artifactVersion": "1.12.1",
+            "artifactVersion": "1.13.0",
             "name": "Compose Runtime",
             "description": "Tree composition support for code generated by the Compose compiler plugin and corresponding public API",
-            "website": "https://developer.android.com/jetpack/androidx/releases/compose-runtime#1.12.1",
+            "website": "https://developer.android.com/jetpack/androidx/releases/compose-runtime#1.13.0",
             "developers": [
                 {
                     "name": "The Android Open Source Project"
@@ -744,10 +769,10 @@
         },
         {
             "uniqueId": "androidx.compose.runtime:runtime-annotation",
-            "artifactVersion": "1.12.1",
+            "artifactVersion": "1.13.0",
             "name": "Compose Runtime Annotation",
             "description": "Provides Compose-specific annotations used by the compiler and tooling",
-            "website": "https://developer.android.com/jetpack/androidx/releases/compose-runtime#1.12.1",
+            "website": "https://developer.android.com/jetpack/androidx/releases/compose-runtime#1.13.0",
             "developers": [
                 {
                     "name": "The Android Open Source Project"
@@ -769,10 +794,10 @@
         },
         {
             "uniqueId": "androidx.compose.runtime:runtime-retain",
-            "artifactVersion": "1.12.1",
+            "artifactVersion": "1.13.0",
             "name": "Compose Runtime Retain",
             "description": "Preserve state in composable methods across configuration changes and other transient content destruction scenarios",
-            "website": "https://developer.android.com/jetpack/androidx/releases/compose-runtime#1.12.1",
+            "website": "https://developer.android.com/jetpack/androidx/releases/compose-runtime#1.13.0",
             "developers": [
                 {
                     "name": "The Android Open Source Project"
@@ -794,10 +819,10 @@
         },
         {
             "uniqueId": "androidx.compose.runtime:runtime-saveable",
-            "artifactVersion": "1.12.1",
+            "artifactVersion": "1.13.0",
             "name": "Compose Saveable",
             "description": "Compose components that allow saving and restoring the local ui state",
-            "website": "https://developer.android.com/jetpack/androidx/releases/compose-runtime#1.12.1",
+            "website": "https://developer.android.com/jetpack/androidx/releases/compose-runtime#1.13.0",
             "developers": [
                 {
                     "name": "The Android Open Source Project"
@@ -819,10 +844,10 @@
         },
         {
             "uniqueId": "androidx.compose.ui:ui",
-            "artifactVersion": "1.12.1",
+            "artifactVersion": "1.13.0",
             "name": "Compose UI",
             "description": "Compose UI primitives. This library contains the primitives that form the Compose UI Toolkit, such as drawing, measurement and layout.",
-            "website": "https://developer.android.com/jetpack/androidx/releases/compose-ui#1.12.1",
+            "website": "https://developer.android.com/jetpack/androidx/releases/compose-ui#1.13.0",
             "developers": [
                 {
                     "name": "The Android Open Source Project"
@@ -844,10 +869,10 @@
         },
         {
             "uniqueId": "androidx.compose.ui:ui-geometry",
-            "artifactVersion": "1.12.1",
+            "artifactVersion": "1.13.0",
             "name": "Compose Geometry",
             "description": "Compose classes related to dimensions without units",
-            "website": "https://developer.android.com/jetpack/androidx/releases/compose-ui#1.12.1",
+            "website": "https://developer.android.com/jetpack/androidx/releases/compose-ui#1.13.0",
             "developers": [
                 {
                     "name": "The Android Open Source Project"
@@ -869,10 +894,10 @@
         },
         {
             "uniqueId": "androidx.compose.ui:ui-graphics",
-            "artifactVersion": "1.12.1",
+            "artifactVersion": "1.13.0",
             "name": "Compose Graphics",
             "description": "Compose graphics",
-            "website": "https://developer.android.com/jetpack/androidx/releases/compose-ui#1.12.1",
+            "website": "https://developer.android.com/jetpack/androidx/releases/compose-ui#1.13.0",
             "developers": [
                 {
                     "name": "The Android Open Source Project"
@@ -894,10 +919,10 @@
         },
         {
             "uniqueId": "androidx.compose.ui:ui-text",
-            "artifactVersion": "1.12.1",
+            "artifactVersion": "1.13.0",
             "name": "Compose UI Text",
             "description": "Compose Text primitives and utilities",
-            "website": "https://developer.android.com/jetpack/androidx/releases/compose-ui#1.12.1",
+            "website": "https://developer.android.com/jetpack/androidx/releases/compose-ui#1.13.0",
             "developers": [
                 {
                     "name": "The Android Open Source Project"
@@ -919,10 +944,10 @@
         },
         {
             "uniqueId": "androidx.compose.ui:ui-tooling-preview",
-            "artifactVersion": "1.12.1",
+            "artifactVersion": "1.13.0",
             "name": "Compose UI Preview Tooling",
             "description": "Compose tooling library API. This library provides the API required to declare @Preview composables in user apps.",
-            "website": "https://developer.android.com/jetpack/androidx/releases/compose-ui#1.12.1",
+            "website": "https://developer.android.com/jetpack/androidx/releases/compose-ui#1.13.0",
             "developers": [
                 {
                     "name": "The Android Open Source Project"
@@ -944,10 +969,10 @@
         },
         {
             "uniqueId": "androidx.compose.ui:ui-unit",
-            "artifactVersion": "1.12.1",
+            "artifactVersion": "1.13.0",
             "name": "Compose Unit",
             "description": "Compose classes for simple units",
-            "website": "https://developer.android.com/jetpack/androidx/releases/compose-ui#1.12.1",
+            "website": "https://developer.android.com/jetpack/androidx/releases/compose-ui#1.13.0",
             "developers": [
                 {
                     "name": "The Android Open Source Project"
@@ -969,10 +994,10 @@
         },
         {
             "uniqueId": "androidx.compose.ui:ui-util",
-            "artifactVersion": "1.12.1",
+            "artifactVersion": "1.13.0",
             "name": "Compose Util",
             "description": "Internal Compose utilities used by other modules",
-            "website": "https://developer.android.com/jetpack/androidx/releases/compose-ui#1.12.1",
+            "website": "https://developer.android.com/jetpack/androidx/releases/compose-ui#1.13.0",
             "developers": [
                 {
                     "name": "The Android Open Source Project"
@@ -1448,15 +1473,18 @@
         },
         {
             "uniqueId": "androidx.emoji2:emoji2",
-            "artifactVersion": "1.4.0",
+            "artifactVersion": "1.7.0",
             "name": "Emoji2",
             "description": "Core library to enable emoji compatibility in Kitkat and newer devices to avoid the empty emoji characters.",
-            "website": "https://developer.android.com/jetpack/androidx/releases/emoji2#1.4.0",
+            "website": "https://developer.android.com/jetpack/androidx/releases/emoji2#1.7.0",
             "developers": [
                 {
                     "name": "The Android Open Source Project"
                 }
             ],
+            "organization": {
+                "name": "The Android Open Source Project"
+            },
             "scm": {
                 "connection": "scm:git:https://android.googlesource.com/platform/frameworks/support",
                 "url": "https://cs.android.com/androidx/platform/frameworks/support"
@@ -1470,15 +1498,18 @@
         },
         {
             "uniqueId": "androidx.emoji2:emoji2-views-helper",
-            "artifactVersion": "1.4.0",
+            "artifactVersion": "1.7.0",
             "name": "Emoji2 Views Helper",
             "description": "Provide helper classes for Emoji2 views.",
-            "website": "https://developer.android.com/jetpack/androidx/releases/emoji2#1.4.0",
+            "website": "https://developer.android.com/jetpack/androidx/releases/emoji2#1.7.0",
             "developers": [
                 {
                     "name": "The Android Open Source Project"
                 }
             ],
+            "organization": {
+                "name": "The Android Open Source Project"
+            },
             "scm": {
                 "connection": "scm:git:https://android.googlesource.com/platform/frameworks/support",
                 "url": "https://cs.android.com/androidx/platform/frameworks/support"
@@ -1639,9 +1670,34 @@
         },
         {
             "uniqueId": "androidx.graphics:graphics-path",
-            "artifactVersion": "1.0.1",
+            "artifactVersion": "1.1.0",
             "name": "Android Graphics Path",
             "description": "Query segment data for android.graphics.Path objects",
+            "website": "https://developer.android.com/jetpack/androidx/releases/graphics#1.1.0",
+            "developers": [
+                {
+                    "name": "The Android Open Source Project"
+                }
+            ],
+            "organization": {
+                "name": "The Android Open Source Project"
+            },
+            "scm": {
+                "connection": "scm:git:https://android.googlesource.com/platform/frameworks/support",
+                "url": "https://cs.android.com/androidx/platform/frameworks/support"
+            },
+            "licenses": [
+                "Apache-2.0"
+            ],
+            "funding": [
+                
+            ]
+        },
+        {
+            "uniqueId": "androidx.graphics:graphics-shapes",
+            "artifactVersion": "1.0.1",
+            "name": "Graphics Shapes",
+            "description": "create and render rounded polygonal shapes",
             "website": "https://developer.android.com/jetpack/androidx/releases/graphics#1.0.1",
             "developers": [
                 {
@@ -1833,10 +1889,10 @@
         },
         {
             "uniqueId": "androidx.lifecycle:lifecycle-common",
-            "artifactVersion": "2.11.0",
+            "artifactVersion": "2.11.1",
             "name": "Lifecycle-Common",
             "description": "Android Lifecycle-Common",
-            "website": "https://developer.android.com/jetpack/androidx/releases/lifecycle#2.11.0",
+            "website": "https://developer.android.com/jetpack/androidx/releases/lifecycle#2.11.1",
             "developers": [
                 {
                     "name": "The Android Open Source Project"
@@ -1858,10 +1914,10 @@
         },
         {
             "uniqueId": "androidx.lifecycle:lifecycle-common-java8",
-            "artifactVersion": "2.11.0",
+            "artifactVersion": "2.11.1",
             "name": "Lifecycle-Common for Java 8",
             "description": "Android Lifecycle-Common for Java 8 Language",
-            "website": "https://developer.android.com/jetpack/androidx/releases/lifecycle#2.11.0",
+            "website": "https://developer.android.com/jetpack/androidx/releases/lifecycle#2.11.1",
             "developers": [
                 {
                     "name": "The Android Open Source Project"
@@ -1883,10 +1939,10 @@
         },
         {
             "uniqueId": "androidx.lifecycle:lifecycle-livedata",
-            "artifactVersion": "2.11.0",
+            "artifactVersion": "2.11.1",
             "name": "Lifecycle LiveData",
             "description": "Android Lifecycle LiveData",
-            "website": "https://developer.android.com/jetpack/androidx/releases/lifecycle#2.11.0",
+            "website": "https://developer.android.com/jetpack/androidx/releases/lifecycle#2.11.1",
             "developers": [
                 {
                     "name": "The Android Open Source Project"
@@ -1908,10 +1964,10 @@
         },
         {
             "uniqueId": "androidx.lifecycle:lifecycle-livedata-core",
-            "artifactVersion": "2.11.0",
+            "artifactVersion": "2.11.1",
             "name": "Lifecycle LiveData Core",
             "description": "Android Lifecycle LiveData Core",
-            "website": "https://developer.android.com/jetpack/androidx/releases/lifecycle#2.11.0",
+            "website": "https://developer.android.com/jetpack/androidx/releases/lifecycle#2.11.1",
             "developers": [
                 {
                     "name": "The Android Open Source Project"
@@ -1933,10 +1989,10 @@
         },
         {
             "uniqueId": "androidx.lifecycle:lifecycle-livedata-core-ktx",
-            "artifactVersion": "2.11.0",
+            "artifactVersion": "2.11.1",
             "name": "LiveData Core Kotlin Extensions",
             "description": "Kotlin extensions for 'livedata-core' artifact",
-            "website": "https://developer.android.com/jetpack/androidx/releases/lifecycle#2.11.0",
+            "website": "https://developer.android.com/jetpack/androidx/releases/lifecycle#2.11.1",
             "developers": [
                 {
                     "name": "The Android Open Source Project"
@@ -1958,10 +2014,10 @@
         },
         {
             "uniqueId": "androidx.lifecycle:lifecycle-process",
-            "artifactVersion": "2.11.0",
+            "artifactVersion": "2.11.1",
             "name": "Lifecycle Process",
             "description": "Android Lifecycle Process",
-            "website": "https://developer.android.com/jetpack/androidx/releases/lifecycle#2.11.0",
+            "website": "https://developer.android.com/jetpack/androidx/releases/lifecycle#2.11.1",
             "developers": [
                 {
                     "name": "The Android Open Source Project"
@@ -1983,10 +2039,10 @@
         },
         {
             "uniqueId": "androidx.lifecycle:lifecycle-runtime",
-            "artifactVersion": "2.11.0",
+            "artifactVersion": "2.11.1",
             "name": "Lifecycle Runtime",
             "description": "Android Lifecycle Runtime",
-            "website": "https://developer.android.com/jetpack/androidx/releases/lifecycle#2.11.0",
+            "website": "https://developer.android.com/jetpack/androidx/releases/lifecycle#2.11.1",
             "developers": [
                 {
                     "name": "The Android Open Source Project"
@@ -2008,10 +2064,10 @@
         },
         {
             "uniqueId": "androidx.lifecycle:lifecycle-runtime-compose",
-            "artifactVersion": "2.11.0",
+            "artifactVersion": "2.11.1",
             "name": "Lifecycle Runtime Compose",
             "description": "Compose integration with Lifecycle",
-            "website": "https://developer.android.com/jetpack/androidx/releases/lifecycle#2.11.0",
+            "website": "https://developer.android.com/jetpack/androidx/releases/lifecycle#2.11.1",
             "developers": [
                 {
                     "name": "The Android Open Source Project"
@@ -2033,10 +2089,10 @@
         },
         {
             "uniqueId": "androidx.lifecycle:lifecycle-runtime-ktx",
-            "artifactVersion": "2.11.0",
+            "artifactVersion": "2.11.1",
             "name": "Lifecycle Kotlin Extensions",
             "description": "Kotlin extensions for 'lifecycle' artifact",
-            "website": "https://developer.android.com/jetpack/androidx/releases/lifecycle#2.11.0",
+            "website": "https://developer.android.com/jetpack/androidx/releases/lifecycle#2.11.1",
             "developers": [
                 {
                     "name": "The Android Open Source Project"
@@ -2058,10 +2114,10 @@
         },
         {
             "uniqueId": "androidx.lifecycle:lifecycle-service",
-            "artifactVersion": "2.11.0",
+            "artifactVersion": "2.11.1",
             "name": "Lifecycle Service",
             "description": "Android Lifecycle Service",
-            "website": "https://developer.android.com/jetpack/androidx/releases/lifecycle#2.11.0",
+            "website": "https://developer.android.com/jetpack/androidx/releases/lifecycle#2.11.1",
             "developers": [
                 {
                     "name": "The Android Open Source Project"
@@ -2083,10 +2139,10 @@
         },
         {
             "uniqueId": "androidx.lifecycle:lifecycle-viewmodel",
-            "artifactVersion": "2.11.0",
+            "artifactVersion": "2.11.1",
             "name": "Lifecycle ViewModel",
             "description": "Android Lifecycle ViewModel",
-            "website": "https://developer.android.com/jetpack/androidx/releases/lifecycle#2.11.0",
+            "website": "https://developer.android.com/jetpack/androidx/releases/lifecycle#2.11.1",
             "developers": [
                 {
                     "name": "The Android Open Source Project"
@@ -2108,10 +2164,10 @@
         },
         {
             "uniqueId": "androidx.lifecycle:lifecycle-viewmodel-compose",
-            "artifactVersion": "2.11.0",
+            "artifactVersion": "2.11.1",
             "name": "Lifecycle ViewModel Compose",
             "description": "Compose integration with Lifecycle ViewModel",
-            "website": "https://developer.android.com/jetpack/androidx/releases/lifecycle#2.11.0",
+            "website": "https://developer.android.com/jetpack/androidx/releases/lifecycle#2.11.1",
             "developers": [
                 {
                     "name": "The Android Open Source Project"
@@ -2133,10 +2189,10 @@
         },
         {
             "uniqueId": "androidx.lifecycle:lifecycle-viewmodel-ktx",
-            "artifactVersion": "2.11.0",
+            "artifactVersion": "2.11.1",
             "name": "Lifecycle ViewModel Kotlin Extensions",
             "description": "Kotlin extensions for 'viewmodel' artifact",
-            "website": "https://developer.android.com/jetpack/androidx/releases/lifecycle#2.11.0",
+            "website": "https://developer.android.com/jetpack/androidx/releases/lifecycle#2.11.1",
             "developers": [
                 {
                     "name": "The Android Open Source Project"
@@ -2158,10 +2214,10 @@
         },
         {
             "uniqueId": "androidx.lifecycle:lifecycle-viewmodel-savedstate",
-            "artifactVersion": "2.11.0",
+            "artifactVersion": "2.11.1",
             "name": "Lifecycle ViewModel with SavedState",
             "description": "Android Lifecycle ViewModel",
-            "website": "https://developer.android.com/jetpack/androidx/releases/lifecycle#2.11.0",
+            "website": "https://developer.android.com/jetpack/androidx/releases/lifecycle#2.11.1",
             "developers": [
                 {
                     "name": "The Android Open Source Project"
@@ -3904,7 +3960,7 @@
         },
         {
             "uniqueId": "com.google.firebase:firebase-messaging",
-            "artifactVersion": "26.0.1",
+            "artifactVersion": "26.0.2",
             "name": "com.google.firebase:firebase-messaging",
             "description": "",
             "developers": [
@@ -4012,6 +4068,29 @@
             },
             "licenses": [
                 "Apache-2.0"
+            ],
+            "funding": [
+                
+            ]
+        },
+        {
+            "uniqueId": "com.google.re2j:re2j",
+            "artifactVersion": "1.9",
+            "name": "RE2/J",
+            "description": "Linear time regular expressions for Java",
+            "website": "https://github.com/google/re2j",
+            "developers": [
+                {
+                    "name": "The RE2/J Contributors"
+                }
+            ],
+            "scm": {
+                "connection": "scm:git:https://github.com/google/re2j.git",
+                "developerConnection": "scm:git:ssh://git@github.com/google/re2j.git",
+                "url": "https://github.com/google/re2j"
+            },
+            "licenses": [
+                "2895aeae23f1ae6eaa282fe471e528c6"
             ],
             "funding": [
                 
@@ -4574,9 +4653,9 @@
         },
         {
             "uniqueId": "org.bouncycastle:bcprov-jdk18on",
-            "artifactVersion": "1.86",
+            "artifactVersion": "1.87",
             "name": "Bouncy Castle Provider",
-            "description": "The Bouncy Castle Crypto package is a Java implementation of cryptographic algorithms. This jar contains the  JCA/JCE provider and low-level API for the BC Java version 1.86 for Java 1.8 and later.",
+            "description": "The Bouncy Castle Crypto package is a Java implementation of cryptographic algorithms. This jar contains the  JCA/JCE provider and low-level API for the BC Java version 1.87 for Java 1.8 and later.",
             "website": "https://www.bouncycastle.org/download/bouncy-castle-java/",
             "developers": [
                 {
@@ -5270,6 +5349,28 @@
             ]
         },
         {
+            "uniqueId": "org.jetbrains.kotlinx:kotlinx-coroutines-guava",
+            "artifactVersion": "1.11.0",
+            "name": "kotlinx-coroutines-guava",
+            "description": "Coroutines support libraries for Kotlin",
+            "website": "https://github.com/Kotlin/kotlinx.coroutines",
+            "developers": [
+                {
+                    "name": "JetBrains Team",
+                    "organisationUrl": "https://www.jetbrains.com"
+                }
+            ],
+            "scm": {
+                "url": "https://github.com/Kotlin/kotlinx.coroutines"
+            },
+            "licenses": [
+                "Apache-2.0"
+            ],
+            "funding": [
+                
+            ]
+        },
+        {
             "uniqueId": "org.jetbrains.kotlinx:kotlinx-coroutines-play-services",
             "artifactVersion": "1.11.0",
             "name": "kotlinx-coroutines-play-services",
@@ -5384,7 +5485,7 @@
         },
         {
             "uniqueId": "org.jsoup:jsoup",
-            "artifactVersion": "1.23.2",
+            "artifactVersion": "1.24.1",
             "name": "jsoup Java HTML Parser",
             "description": "jsoup is a Java library that simplifies working with real-world HTML and XML. It offers an easy-to-use API for URL fetching, data parsing, extraction, and manipulation using DOM API methods, CSS, and xpath selectors. jsoup implements the WHATWG HTML5 specification, and parses HTML to the same DOM as modern browsers.",
             "website": "https://jsoup.org/",
@@ -5410,13 +5511,19 @@
         },
         {
             "uniqueId": "org.jspecify:jspecify",
-            "artifactVersion": "1.0.0",
+            "artifactVersion": "1.0.1",
             "name": "JSpecify annotations",
             "description": "An artifact of well-named and well-specified annotations to power static analysis checks",
-            "website": "http://jspecify.org/",
+            "website": "https://jspecify.dev/",
             "developers": [
                 {
+                    "name": "Chris Povirk"
+                },
+                {
                     "name": "Kevin Bourrillion"
+                },
+                {
+                    "name": "David P. Baker"
                 }
             ],
             "scm": {
@@ -5462,6 +5569,12 @@
             "internalHash": "0BSD",
             "spdxId": "0BSD",
             "hash": "0BSD"
+        },
+        "2895aeae23f1ae6eaa282fe471e528c6": {
+            "name": "Go License",
+            "url": "https://golang.org/LICENSE",
+            "content": "This is a work derived from Russ Cox's RE2 in Go, whose license\nhttp://golang.org/LICENSE is as follows:\n\nCopyright (c) 2009 The Go Authors. All rights reserved.\n\nRedistribution and use in source and binary forms, with or without\nmodification, are permitted provided that the following conditions are\nmet:\n\n   * Redistributions of source code must retain the above copyright\n     notice, this list of conditions and the following disclaimer.\n\n   * Redistributions in binary form must reproduce the above copyright\n     notice, this list of conditions and the following disclaimer in\n     the documentation and/or other materials provided with the\n     distribution.\n\n   * Neither the name of Google Inc. nor the names of its contributors\n     may be used to endorse or promote products derived from this\n     software without specific prior written permission.\n\nTHIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS\n\"AS IS\" AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT\nLIMITED TO, THE IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR\nA PARTICULAR PURPOSE ARE DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT\nOWNER OR CONTRIBUTORS BE LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL,\nSPECIAL, EXEMPLARY, OR CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT\nLIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR SERVICES; LOSS OF USE,\nDATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER CAUSED AND ON ANY\nTHEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT\n(INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE\nOF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.\n",
+            "hash": "d748c1dabecb3f1c7f28c2778f676d3d"
         },
         "73252b46f36df25ef51a7994de439aea": {
             "name": "Bouncy Castle Licence",

@@ -13,10 +13,7 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
-import org.ntust.app.tigerduck.data.cache.DataCache
 import org.ntust.app.tigerduck.data.model.ImportedClassTablesFileDto
-import org.ntust.app.tigerduck.data.model.ImportedPersonDto
-import org.ntust.app.tigerduck.data.model.ImportedTermDto
 import org.ntust.app.tigerduck.data.preferences.CredentialManager
 import org.ntust.app.tigerduck.di.IoDispatcher
 import org.ntust.app.tigerduck.shared.Course
@@ -29,34 +26,6 @@ import java.time.temporal.ChronoUnit
 import java.util.UUID
 import javax.inject.Inject
 import javax.inject.Singleton
-
-/** Someone whose class table the user imported from a share code. */
-data class ImportedPerson(
-    val id: String,
-    /** Null when the share code carried none. */
-    val studentId: String?,
-    val nickname: String,
-    val importedAt: Instant,
-    val sharedAt: Instant?,
-    val terms: List<Term>,
-) {
-    data class Term(
-        /** The app's semester code, such as `1151`. */
-        val semester: String,
-        val courseNos: List<String>,
-        /** The courses' names, times and rooms from NTUST's course query. */
-        val courses: List<Course>,
-    )
-
-    /** Newest first, as the term picker lists them. */
-    val semesters: List<String> get() = terms.map { it.semester }.sortedDescending()
-
-    /** The term to open this class table on: [keeping] when the person shared it, else their latest. */
-    fun semester(keeping: String): String =
-        if (keeping in semesters) keeping else semesters.firstOrNull() ?: keeping
-
-    fun courses(semester: String): List<Course> = terms.firstOrNull { it.semester == semester }?.courses.orEmpty()
-}
 
 /**
  * What a change to a person did. One deleted, or imported again, since the change began is
@@ -98,7 +67,7 @@ class ImportedClassTableStore internal constructor(
     locateFile: () -> File,
     private val signedInStudentId: () -> String?,
     private val ioDispatcher: CoroutineDispatcher,
-) {
+) : org.ntust.app.tigerduck.auth.session.LateAccountScoped {
     @Inject
     constructor(
         @ApplicationContext context: Context,
@@ -153,16 +122,18 @@ class ImportedClassTableStore internal constructor(
 
     /**
      * Adds the person [code] is from, each term with its course details from [courses], keyed by
-     * semester. A student ID already here keeps its entry, place and nickname, and takes the
-     * code's terms, its share time and [importedAt]. Null when a new person's nickname is blank, or
-     * when the file could not be written: nothing changes then, in memory or on disk.
+     * semester. A student ID already here keeps its entry, place and nickname, and takes the code's
+     * terms, its share time and [importedAt]. Null, with nothing changed, for a blank new nickname,
+     * a file not written, or once [stillCurrent], asked under [clearForSignOut]'s lock, says no.
      */
     suspend fun add(
         code: ClassTableShareCode,
         nickname: String,
         courses: Map<String, List<Course>>,
         importedAt: Instant = AppClock.instant(),
+        stillCurrent: () -> Boolean = { true },
     ): ImportedPerson? = locked {
+        if (!stillCurrent()) return@locked null
         loadIfNeeded()
         val account = signedInStudentId()
         if (account != null) accountDidSignInLocked(account)
@@ -252,6 +223,24 @@ class ImportedClassTableStore internal constructor(
         ImportedClassTableChange.SAVED
     }
 
+    /**
+     * Moves [id] into [placement], right before [before] when that person is there, else after
+     * everyone there; skipped for someone no longer here, or before themselves. The order within a
+     * placement is the people's order in the store.
+     */
+    suspend fun move(id: String, placement: ImportedPerson.Placement, before: String?): ImportedClassTableChange = locked {
+        loadIfNeeded()
+        val people = _tables.value.people
+        val moving = people.firstOrNull { it.id == id }
+        if (moving == null || before == id) return@locked ImportedClassTableChange.SKIPPED
+        val rest = people.filter { it.id != id }.toMutableList()
+        val index = rest.indexOfFirst { it.id == before && it.placement == placement }.takeIf { it >= 0 } ?: rest.size
+        rest.add(index, moving.copy(placement = placement))
+        if (!save(rest, owner)) return@locked ImportedClassTableChange.FAILED
+        _tables.update { it.copy(people = rest) }
+        ImportedClassTableChange.SAVED
+    }
+
     /** Shows [id]'s class table, or the user's own for null; an id not in the store is ignored. */
     fun show(id: String?) {
         synchronized(shownLock) {
@@ -275,15 +264,15 @@ class ImportedClassTableStore internal constructor(
     }
 
     /**
-     * Shows the class table after the shown one: the user's own, then each person in import
-     * order, then the user's own again.
+     * Shows the class table after the shown one: the user's own, then each person in the rotation
+     * in order, then the user's own again. From someone outside the rotation, the rotation's first.
      */
     fun showNext() {
         synchronized(shownLock) { showNextLocked() }
     }
 
     private fun showNextLocked() {
-        val order = listOf<String?>(null) + _tables.value.people.map { it.id }
+        val order = listOf<String?>(null) + _tables.value.people.filter { it.placement == ImportedPerson.Placement.ROTATION }.map { it.id }
         val index = order.indexOf(_tables.value.shownPersonId).coerceAtLeast(0)
         setShownLocked(order[(index + 1) % order.size])
     }
@@ -296,10 +285,10 @@ class ImportedClassTableStore internal constructor(
         _tables.update { it.copy(shownPersonId = id) }
     }
 
+    override suspend fun forgetAccount() = clearForSignOut()
+
     /** For the user's own sign-out: a renewed session or a relogin in the background must not call it. */
-    suspend fun clearForSignOut() {
-        locked { clear() }
-    }
+    suspend fun clearForSignOut() = locked { clear() }
 
     /**
      * Another student ID than the one the people were imported under empties the store; a store
@@ -336,9 +325,9 @@ class ImportedClassTableStore internal constructor(
             _tables.value = ImportedClassTables()
         }
         if (file.exists() && !file.delete()) Log.w(TAG, "Could not delete the imported class tables")
+        // A write a process death cut short leaves its temporary file, with the tables it held.
+        unfinishedWrite().delete()
     }
-
-    // --- File ---
 
     private fun loadIfNeeded() {
         if (loaded) return
@@ -381,6 +370,9 @@ class ImportedClassTableStore internal constructor(
         return Stored(stored.owner, people)
     }
 
+    /** Where [save] writes before it renames the file into place. */
+    private fun unfinishedWrite() = File(file.parentFile, "${file.name}.tmp")
+
     /**
      * Writes [people] under [owner] and says whether the file now holds them. A caller publishes a
      * change only after this, so the people on screen are always the ones a relaunch reads back.
@@ -389,7 +381,7 @@ class ImportedClassTableStore internal constructor(
         if (!mayWrite) return false
         val stored = ImportedClassTablesFileDto(FILE_VERSION, owner, people.map { it.toDto() })
         // Written whole and moved over the old file, so a crash mid-write leaves the last good one.
-        val tmp = File(file.parentFile, "${file.name}.tmp")
+        val tmp = unfinishedWrite()
         return try {
             file.parentFile?.mkdirs()
             tmp.writeText(gson.toJson(stored))
@@ -414,35 +406,4 @@ class ImportedClassTableStore internal constructor(
         /** In the no-backup folder, so neither a backup nor a restore carries other people's class tables. */
         internal fun fileIn(context: Context) = File(context.noBackupFilesDir, "imported_class_tables.json")
     }
-}
-
-private fun ImportedPerson.toDto() = ImportedPersonDto(
-    id = id,
-    studentId = studentId,
-    nickname = nickname,
-    importedAtMillis = importedAt.toEpochMilli(),
-    sharedAtMillis = sharedAt?.toEpochMilli(),
-    terms = terms.map { ImportedTermDto(it.semester, it.courseNos, it.courses) },
-)
-
-/** Null when a key the store always writes is missing. */
-private fun ImportedPersonDto.toPerson(): ImportedPerson? {
-    val id = id ?: return null
-    val nickname = nickname ?: return null
-    val terms = terms?.map { it?.toTerm() ?: return null } ?: return null
-    return ImportedPerson(
-        id = id,
-        studentId = studentId,
-        nickname = nickname,
-        importedAt = Instant.ofEpochMilli(importedAtMillis),
-        sharedAt = sharedAtMillis?.let(Instant::ofEpochMilli),
-        terms = terms,
-    )
-}
-
-private fun ImportedTermDto.toTerm(): ImportedPerson.Term? {
-    val semester = semester ?: return null
-    val courseNos = courseNos?.map { it ?: return null } ?: return null
-    val courses = courses?.filterNotNull() ?: return null
-    return ImportedPerson.Term(semester, courseNos, DataCache.usableRows(courses))
 }

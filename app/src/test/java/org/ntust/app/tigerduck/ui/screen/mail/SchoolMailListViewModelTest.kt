@@ -2,6 +2,8 @@
 
 package org.ntust.app.tigerduck.ui.screen.mail
 
+import org.ntust.app.tigerduck.auth.session.SignOutReason
+import org.ntust.app.tigerduck.mail.index.MailIndexProgress
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -43,6 +45,7 @@ import org.ntust.app.tigerduck.mail.model.FolderStatus
 import org.ntust.app.tigerduck.mail.model.MailAddress
 import org.ntust.app.tigerduck.mail.model.MailBody
 import org.ntust.app.tigerduck.mail.model.MailPage
+import org.ntust.app.tigerduck.mail.signInNow
 import org.ntust.app.tigerduck.mail.store.MailCache
 import org.ntust.app.tigerduck.mail.sync.CheckOutcome
 import org.ntust.app.tigerduck.mail.sync.CheckSource
@@ -81,7 +84,7 @@ class SchoolMailListViewModelTest {
         checker = MailChecker(account, state, server.factory(), RecordingNotifier(), MailCache(tmp.root)) { now }
         // What a write is told under, as the real repository reads it: the list takes only the
         // signed-in account's own.
-        repo.accountGeneration = { account.accountGeneration }
+        repo.currentSignIn = { account.signInNow }
         vm = SchoolMailListViewModel(
             repo, account, checker, schoolMailSite(),
             { main.dispatcher.scheduler.currentTime }, notices,
@@ -144,6 +147,289 @@ class SchoolMailListViewModelTest {
         assertTrue(vm.state.value.searchLocalOnly)
         vm.setSearchText("")
         assertEquals(2, vm.state.value.displayed.size)
+    }
+
+    /** A pull is the user asking for the mail as it is now: mail for search downloads at once (#586). */
+    @Test
+    fun `a pull to refresh asks for mail to be downloaded for search at once`() {
+        repo.add("INBOX", mailSummary(1))
+        vm.load()
+
+        vm.refresh()
+
+        assertEquals(1, repo.downloadsAsked)
+    }
+
+    /** A pull after the folder list failed starts over from it, and still asks for mail for search. */
+    @Test
+    fun `a pull with no folders yet still asks for mail to be downloaded for search`() {
+        vm.refresh()
+
+        assertEquals(1, repo.downloadsAsked)
+    }
+
+    /** The download's end runs the search once more, over the last batch it brought. */
+    @Test
+    fun `a search on screen runs once more when the download ends`() {
+        repo.add("INBOX", mailSummary(1, subject = "期中考"))
+        vm.load()
+        vm.setSearchText("期中")
+        vm.submitSearch()
+        repo.searchIndexProgress.value = MailIndexProgress(1, 2)
+        main.dispatcher.scheduler.runCurrent()
+        val searched = repo.searchCalls
+
+        repo.add("INBOX", mailSummary(2, subject = "期中考 補考"))
+        repo.searchIndexProgress.value = null
+        main.dispatcher.scheduler.advanceTimeBy(SchoolMailListViewModel.SEARCH_REGROW_MS + 1)
+        main.dispatcher.scheduler.runCurrent()
+
+        assertTrue(repo.searchCalls > searched)
+        assertEquals(listOf(2L, 1L), vm.state.value.displayed.map { it.uid })
+    }
+
+    /** A search that found nothing yet runs again as mail comes, and shows what it then finds. */
+    @Test
+    fun `a search with no matches yet grows as mail for it downloads`() {
+        repo.add("INBOX", mailSummary(1, subject = "other"))
+        vm.load()
+        vm.setSearchText("期中")
+        vm.submitSearch()
+        assertEquals(emptyList<Long>(), vm.state.value.displayed.map { it.uid })
+
+        repo.add("INBOX", mailSummary(2, subject = "期中考"))
+        repo.searchIndexProgress.value = MailIndexProgress(1, 10)
+        main.dispatcher.scheduler.runCurrent()
+
+        assertEquals(listOf(2L), vm.state.value.displayed.map { it.uid })
+    }
+
+    /** A download whose batches were never seen, only its start and its end, still ends in a run. */
+    @Test
+    fun `a search on screen runs once more when a download it saw only begin ends`() {
+        repo.add("INBOX", mailSummary(1, subject = "期中考"))
+        vm.load()
+        vm.setSearchText("期中")
+        vm.submitSearch()
+        repo.searchIndexProgress.value = MailIndexProgress.COUNTING
+        main.dispatcher.scheduler.runCurrent()
+        val searched = repo.searchCalls
+
+        repo.add("INBOX", mailSummary(2, subject = "期中考 補考"))
+        repo.searchIndexProgress.value = null
+        main.dispatcher.scheduler.runCurrent()
+
+        assertTrue(repo.searchCalls > searched)
+        assertEquals(listOf(2L, 1L), vm.state.value.displayed.map { it.uid })
+    }
+
+    /** A query being edited is not run before it is submitted: the search on screen is the one submitted. */
+    @Test
+    fun `a query being edited is not run as mail downloads`() {
+        repo.add("INBOX", mailSummary(1, subject = "期中考"))
+        vm.load()
+        vm.setSearchText("期中")
+        vm.submitSearch()
+        val searched = repo.searchCalls
+
+        vm.setSearchText("期末")
+        repo.searchIndexProgress.value = MailIndexProgress(1, 10)
+        main.dispatcher.scheduler.runCurrent()
+
+        assertEquals(searched, repo.searchCalls)
+        assertEquals(listOf(1L), vm.state.value.displayed.map { it.uid })
+    }
+
+    /** Pages of the search the user scrolled to stay: run again, it would show only the first. */
+    @Test
+    fun `a search scrolled past its first page is not run again as mail downloads`() {
+        repo.pageSize = 2
+        repo.add("INBOX", *(1L..5L).map { mailSummary(it, subject = "期中考 $it") }.toTypedArray())
+        vm.load()
+        vm.selectFolder(FolderSelection.Real("INBOX"))
+        vm.setSearchText("期中")
+        vm.submitSearch()
+        vm.loadMoreIfNeeded(vm.state.value.displayed.last())
+        val shown = vm.state.value.displayed.map { it.uid }
+        val searched = repo.searchCalls
+
+        repo.searchIndexProgress.value = MailIndexProgress(1, 10)
+        main.dispatcher.scheduler.runCurrent()
+
+        assertEquals(searched, repo.searchCalls)
+        assertEquals(shown, vm.state.value.displayed.map { it.uid })
+    }
+
+    /**
+     * While mail downloads for search, a search on screen runs again as it comes in, at most every
+     * [SchoolMailListViewModel.SEARCH_REGROW_MS], its results staying on screen meanwhile, so they
+     * grow rather than wait for a new search (#586).
+     */
+    @Test
+    fun `a search on screen grows as mail for it downloads, at most every few seconds`() {
+        repo.add("INBOX", mailSummary(1, subject = "期中考"))
+        vm.load()
+        vm.setSearchText("期中")
+        vm.submitSearch()
+        assertEquals(listOf(1L), vm.state.value.displayed.map { it.uid })
+        val searched = repo.searchCalls
+
+        // Downloaded meanwhile, and now found by the search.
+        repo.add("INBOX", mailSummary(2, subject = "期中考 補考"))
+        val held = CompletableDeferred<Unit>().also { repo.searchGate = it }
+        repo.searchIndexProgress.value = MailIndexProgress(1, 10)
+        main.dispatcher.scheduler.runCurrent()
+        assertTrue("it ran again", repo.searchCalls > searched)
+        assertEquals("the results stay while it runs", listOf(1L), vm.state.value.displayed.map { it.uid })
+        assertFalse(vm.state.value.isSearching)
+        repo.searchGate = null
+        held.complete(Unit)
+        main.dispatcher.scheduler.runCurrent()
+        assertEquals(listOf(2L, 1L), vm.state.value.displayed.map { it.uid })
+
+        // More mail within the few seconds: not yet.
+        val again = repo.searchCalls
+        repo.searchIndexProgress.value = MailIndexProgress(2, 10)
+        main.dispatcher.scheduler.runCurrent()
+        assertEquals(again, repo.searchCalls)
+        main.dispatcher.scheduler.advanceTimeBy(SchoolMailListViewModel.SEARCH_REGROW_MS + 1)
+        main.dispatcher.scheduler.runCurrent()
+        assertTrue(repo.searchCalls > again)
+    }
+
+    /**
+     * The user's own search reads the inbox, then the download's last batch lands and the
+     * download ends while that search is still out on Sent: the mail came after it read the inbox.
+     */
+    private fun searchOutAsTheDownloadEnds(): CompletableDeferred<Unit> {
+        repo.add("INBOX", mailSummary(1, subject = "期中考"))
+        vm.load()
+        vm.setSearchText("期中")
+        repo.searchIndexProgress.value = MailIndexProgress.COUNTING
+        main.dispatcher.scheduler.runCurrent()
+        val held = CompletableDeferred<Unit>()
+        repo.onSearched = { folder ->
+            if (folder == "INBOX") {
+                repo.onSearched = null
+                repo.add("INBOX", mailSummary(2, subject = "期中考 補考"))
+                repo.searchIndexProgress.value = null
+                repo.searchGate = held
+            }
+        }
+        vm.submitSearch()
+        main.dispatcher.scheduler.runCurrent()
+        assertTrue(vm.state.value.isSearching)
+        repo.searchGate = null
+        return held
+    }
+
+    /** A download that ends during the user's own search runs it once more when it ends, quietly. */
+    @Test
+    fun `a download that ends during the user's own search runs it once more when it ends`() {
+        val held = searchOutAsTheDownloadEnds()
+        val searched = repo.searchCalls
+
+        held.complete(Unit)
+        main.dispatcher.scheduler.advanceTimeBy(3 * SchoolMailListViewModel.SEARCH_REGROW_MS)
+        main.dispatcher.scheduler.runCurrent()
+
+        assertEquals(listOf(2L, 1L), vm.state.value.displayed.map { it.uid })
+        // The two folders the held search had still to ask, then all four again.
+        assertEquals("once more, over All mail's four folders", searched + 2 + 4, repo.searchCalls)
+    }
+
+    /** Another query submitted meanwhile read the index after the mail came: no run once more. */
+    @Test
+    fun `another query submitted during that search drops its run once more`() {
+        val held = searchOutAsTheDownloadEnds()
+        vm.setSearchText("補考")
+        vm.submitSearch()
+        val searched = repo.searchCalls
+
+        held.complete(Unit)
+        main.dispatcher.scheduler.advanceTimeBy(3 * SchoolMailListViewModel.SEARCH_REGROW_MS)
+        main.dispatcher.scheduler.runCurrent()
+
+        assertEquals(listOf(2L), vm.state.value.displayed.map { it.uid })
+        assertEquals(searched, repo.searchCalls)
+    }
+
+    /**
+     * The last row reached while the search runs again quietly: the screen asks no more while that
+     * row stays the last, so its page loads once the run lands.
+     */
+    @Test
+    fun `a page asked for while the search runs again quietly loads once it lands`() {
+        repo.pageSize = 2
+        repo.add("INBOX", *(1L..5L).map { mailSummary(it, subject = "期中考 $it") }.toTypedArray())
+        vm.load()
+        vm.selectFolder(FolderSelection.Real("INBOX"))
+        vm.setSearchText("期中")
+        vm.submitSearch()
+        assertEquals(listOf(5L, 4L), vm.state.value.displayed.map { it.uid })
+        val held = CompletableDeferred<Unit>().also { repo.searchGate = it }
+        repo.searchIndexProgress.value = MailIndexProgress(1, 10)
+        main.dispatcher.scheduler.runCurrent()
+
+        vm.loadMoreIfNeeded(vm.state.value.displayed.last())
+        repo.searchGate = null
+        held.complete(Unit)
+        main.dispatcher.scheduler.runCurrent()
+
+        assertEquals(listOf("INBOX" to listOf(3L, 2L, 1L)), repo.searchPages)
+        assertEquals(listOf(5L, 4L, 3L, 2L, 1L), vm.state.value.displayed.map { it.uid })
+    }
+
+    /**
+     * A folder the server cannot search as the search runs again quietly: its matches among the
+     * loaded mail alone do not stand for the older ones the server found, which stay.
+     */
+    @Test
+    fun `a folder that fails as the search runs again quietly keeps the matches shown`() {
+        repo.pageSize = 2
+        repo.add(
+            "INBOX",
+            mailSummary(1, subject = "other"), mailSummary(2, subject = "期中考 B"), mailSummary(3, subject = "other"),
+            mailSummary(4, subject = "other"), mailSummary(5, subject = "期中考 A"),
+        )
+        vm.load()
+        vm.selectFolder(FolderSelection.Real("INBOX"))
+        vm.setSearchText("期中")
+        vm.submitSearch()
+        assertEquals(listOf(5L, 2L), vm.state.value.displayed.map { it.uid })
+        val searched = repo.searchCalls
+
+        repo.searchError = MailError.Network()
+        repo.searchIndexProgress.value = MailIndexProgress(1, 10)
+        main.dispatcher.scheduler.runCurrent()
+
+        assertTrue(repo.searchCalls > searched)
+        val s = vm.state.value
+        assertEquals(listOf(5L, 2L), s.displayed.map { it.uid })
+        assertFalse(s.searchLocalOnly)
+        assertNull(s.actionError)
+    }
+
+    /** Nor do the matches of that folder still to fetch go: scrolling on fetches them. */
+    @Test
+    fun `a folder that fails as the search runs again quietly keeps its matches still to fetch`() {
+        repo.pageSize = 2
+        repo.add("INBOX", *(1L..5L).map { mailSummary(it, subject = "期中考 $it") }.toTypedArray())
+        vm.load()
+        vm.selectFolder(FolderSelection.Real("INBOX"))
+        vm.setSearchText("期中")
+        vm.submitSearch()
+        assertEquals(listOf(5L, 4L), vm.state.value.displayed.map { it.uid })
+
+        repo.searchError = MailError.Network()
+        repo.searchIndexProgress.value = MailIndexProgress(1, 10)
+        main.dispatcher.scheduler.runCurrent()
+        repo.searchError = null
+        vm.loadMoreIfNeeded(vm.state.value.displayed.last())
+        main.dispatcher.scheduler.runCurrent()
+
+        assertEquals(listOf("INBOX" to listOf(3L, 2L, 1L)), repo.searchPages)
+        assertEquals(listOf(5L, 4L, 3L, 2L, 1L), vm.state.value.displayed.map { it.uid })
     }
 
     @Test
@@ -394,15 +680,15 @@ class SchoolMailListViewModelTest {
     }
 
     @Test
-    fun `a recreated folder's failed reload leaves a cache that already holds the new mailbox alone`() {
+    fun `a recreated folder's reload that lands while another folder fails shows the new mailbox`() {
         repo.pageSize = 2
         repo.add("INBOX", mailSummary(1, sentAt = at(100)), mailSummary(2, sentAt = at(200)), mailSummary(3, sentAt = at(300)), mailSummary(4, sentAt = at(400)))
         repo.add(SENT, mailSummary(9, sentAt = at(50)))
         vm.load()
         vm.selectFolder(FolderSelection.Real("INBOX"))
-        // The inbox was recreated. A refresh of All mail caches its page under the new UIDVALIDITY
-        // but fails at Sent, so the rows on screen -- and the cursor into them -- stay the old
-        // mailbox's.
+        // The inbox was recreated. A refresh of All mail reads its new page and fails at Sent: the
+        // folders that answered are shown, so the inbox's rows are the new mailbox's, with the
+        // cursor into them, and the page cached under the new validity matches them.
         repo.pageValidity = 2
         repo.loadError = MailError.Network()
         repo.loadErrorFolder = SENT
@@ -410,19 +696,15 @@ class SchoolMailListViewModelTest {
         assertTrue(vm.state.value.loadState is SchoolMailListViewModel.LoadState.Failed)
         assertEquals(2L, runBlocking { repo.cachedPage("INBOX") }!!.uidValidity)
         assertEquals(mapOf("INBOX" to 2), vm.state.value.cursors)
-        // The older page comes down under the new validity, and the connection goes right after.
+        assertEquals(listOf(4L, 3L), vm.state.value.displayed.filter { it.folder == "INBOX" }.map { it.uid })
+        // The older page comes down under the new validity, which the list now holds, and merges.
         repo.olderPage = { _, _ ->
             repo.loadErrorFolder = null
             MailPage(2, 4, listOf(mailSummary(2, sentAt = at(200)), mailSummary(1, sentAt = at(100))), null)
         }
         vm.loadMoreIfNeeded(vm.state.value.displayed.last())
-        // The old rows go, as they must. The page cached under the new validity is the only
-        // offline copy of the new mailbox there is, and it is not what was found obsolete: it stays.
-        assertTrue(vm.state.value.messages.none { it.folder == "INBOX" })
+        assertEquals(listOf(4L, 3L, 2L, 1L), vm.state.value.displayed.filter { it.folder == "INBOX" }.map { it.uid })
         assertEquals(2L, runBlocking { repo.cachedPage("INBOX") }!!.uidValidity)
-        // So the inbox still paints from it while the server is away.
-        vm.selectFolder(FolderSelection.Real("INBOX"))
-        assertEquals(listOf(4L, 3L), vm.state.value.displayed.map { it.uid })
     }
 
     @Test
@@ -501,6 +783,70 @@ class SchoolMailListViewModelTest {
 
         repo.searchComplete = true
         vm.submitSearch()
+        assertFalse(vm.state.value.searchIndexPartial)
+    }
+
+    /**
+     * The search on screen stops saying it may have missed mail once the download has brought the
+     * folders it searched whole, while another folder still downloads, though a query being edited
+     * keeps it from running again, and though the download is gone by the time it is looked at (#752).
+     */
+    @Test
+    fun `a search that may have missed mail stops saying so once the folders it searched are whole`() {
+        repo.add("INBOX", mailSummary(1, subject = "期中考"))
+        vm.load()
+        vm.selectFolder(FolderSelection.Real("INBOX"))
+        repo.searchComplete = false
+        repo.searchIndexProgress.value = MailIndexProgress(1, 10)
+        vm.setSearchText("期中")
+        vm.submitSearch()
+        vm.setSearchText("期中考")
+        assertTrue(vm.state.value.searchIndexPartial)
+
+        repo.searchIndexWhole.value = setOf("寄件備份匣")
+        main.dispatcher.scheduler.runCurrent()
+        assertTrue("only another folder is whole", vm.state.value.searchIndexPartial)
+
+        repo.searchIndexWhole.value = setOf("INBOX", "寄件備份匣")
+        repo.searchIndexProgress.value = null
+        main.dispatcher.scheduler.runCurrent()
+        assertFalse(vm.state.value.searchIndexPartial)
+        assertEquals(listOf(1L), vm.state.value.displayed.map { it.uid })
+    }
+
+    /** All mail's search waits on every folder it merged, but not on Junk or Trash, which it leaves out. */
+    @Test
+    fun `All mail's search that may have missed mail waits on every folder it searched, and on no other`() {
+        repo.add("INBOX", mailSummary(1, subject = "期中考"))
+        vm.load()
+        repo.searchComplete = false
+        vm.setSearchText("期中")
+        vm.submitSearch()
+        vm.setSearchText("期中考")
+        val searched = vm.state.value.targets
+        assertTrue(vm.state.value.searchIndexPartial)
+
+        repo.searchIndexWhole.value = (searched - "Moodle 課程討論區").toSet()
+        main.dispatcher.scheduler.runCurrent()
+        assertTrue(vm.state.value.searchIndexPartial)
+
+        repo.searchIndexWhole.value = searched.toSet()
+        main.dispatcher.scheduler.runCurrent()
+        assertFalse(vm.state.value.searchIndexPartial)
+    }
+
+    /** Folders the download brought whole while the search ran are not still said to have missed mail. */
+    @Test
+    fun `a search whose folders were brought whole while it ran does not say it may have missed mail`() {
+        repo.add("INBOX", mailSummary(1, subject = "期中考"))
+        vm.load()
+        vm.selectFolder(FolderSelection.Real("INBOX"))
+        repo.searchComplete = false
+        repo.onSearched = { repo.searchIndexWhole.value = setOf("INBOX") }
+        vm.setSearchText("期中")
+
+        vm.submitSearch()
+
         assertFalse(vm.state.value.searchIndexPartial)
     }
 
@@ -667,9 +1013,9 @@ class SchoolMailListViewModelTest {
     }
 
     @Test
-    fun `another folder picked while a search is out stops its spinner`() {
+    fun `another folder picked while a search is out reruns it there and drops the old answer`() {
         repo.add("INBOX", mailSummary(1, subject = "期中考"))
-        repo.add(SENT, mailSummary(2))
+        repo.add(SENT, mailSummary(2, subject = "期中寄件"), mailSummary(3, subject = "other"))
         vm.load()
         vm.selectFolder(FolderSelection.Real("INBOX"))
         val gate = CompletableDeferred<Unit>()
@@ -677,12 +1023,163 @@ class SchoolMailListViewModelTest {
         vm.setSearchText("期中")
         vm.submitSearch()
 
+        // The new mailbox's search goes out ungated; the old one's is still held.
+        repo.onLoaded = { folder -> if (folder == SENT) repo.searchGate = null }
         vm.selectFolder(FolderSelection.Real(SENT))
+        repo.onLoaded = null
+        assertEquals("期中", vm.state.value.searchText)
+        assertEquals(listOf("INBOX", SENT), repo.searchesSent)
+        assertEquals(listOf(2L), vm.state.value.displayed.map { it.uid })
         assertFalse(vm.state.value.searchBusy)
 
-        repo.searchGate = null
         gate.complete(Unit)
         assertFalse(vm.state.value.searchBusy)
+        assertEquals(listOf(2L), vm.state.value.displayed.map { it.uid })
+    }
+
+    @Test
+    fun `switching folders keeps the query and searches the mailbox picked`() {
+        repo.add("INBOX", mailSummary(1, subject = "期中考 Inbox"))
+        repo.add(SENT, mailSummary(2, subject = "期中考 Sent"), mailSummary(3, subject = "other"))
+        vm.load()
+        vm.selectFolder(FolderSelection.Real("INBOX"))
+        vm.setSearchText("期中")
+        vm.submitSearch()
+
+        vm.selectFolder(FolderSelection.Real(SENT))
+
+        assertEquals("期中", vm.state.value.searchText)
+        assertEquals(listOf("INBOX", SENT), repo.searchesSent)
+        assertEquals(listOf(2L), vm.state.value.displayed.map { it.uid })
+    }
+
+    @Test
+    fun `a mailbox left before its first page lands is not searched`() {
+        repo.add("INBOX", mailSummary(1, subject = "期中考"))
+        repo.add(SENT, mailSummary(2, subject = "期中寄件"))
+        vm.load()
+        vm.selectFolder(FolderSelection.Real("INBOX"))
+        vm.setSearchText("期中")
+        vm.submitSearch()
+
+        repo.onLoaded = { folder ->
+            if (folder == SENT) {
+                repo.onLoaded = null
+                vm.selectFolder(FolderSelection.Real("INBOX"))
+            }
+        }
+        vm.selectFolder(FolderSelection.Real(SENT))
+
+        assertEquals(listOf("INBOX", "INBOX"), repo.searchesSent)
+        assertEquals(listOf(1L), vm.state.value.displayed.map { it.uid })
+    }
+
+    @Test
+    fun `a mailbox left and picked again before its first page lands is searched once`() {
+        repo.add("INBOX", mailSummary(1, subject = "期中考"))
+        repo.add(SENT, mailSummary(2, subject = "期中寄件"))
+        vm.load()
+        vm.selectFolder(FolderSelection.Real("INBOX"))
+        vm.setSearchText("期中")
+        vm.submitSearch()
+        vm.selectFolder(FolderSelection.Real(SENT))
+
+        // Inbox picked, then Sent and Inbox again while the first Inbox page is still out: Sent,
+        // left before its page, searches nothing, and Inbox is searched once, for the last pick.
+        repo.onLoaded = { folder ->
+            if (folder == "INBOX") {
+                repo.onLoaded = null
+                vm.selectFolder(FolderSelection.Real(SENT))
+                vm.selectFolder(FolderSelection.Real("INBOX"))
+            }
+        }
+        vm.selectFolder(FolderSelection.Real("INBOX"))
+
+        assertEquals(listOf("INBOX", SENT, "INBOX"), repo.searchesSent)
+        assertEquals(listOf(1L), vm.state.value.displayed.map { it.uid })
+    }
+
+    @Test
+    fun `a mailbox whose first page fails keeps the query and is not searched`() {
+        repo.add("INBOX", mailSummary(1, subject = "期中考"))
+        repo.add(SENT, mailSummary(2, subject = "期中寄件"))
+        vm.load()
+        vm.selectFolder(FolderSelection.Real("INBOX"))
+        vm.setSearchText("期中")
+        vm.submitSearch()
+        repo.folderLoadErrors[SENT] = MailError.Network()
+
+        vm.selectFolder(FolderSelection.Real(SENT))
+
+        assertEquals("期中", vm.state.value.searchText)
+        assertEquals(listOf("INBOX"), repo.searchesSent)
+        assertEquals(null, vm.state.value.searchResults)
+        assertTrue(vm.state.value.loadState is SchoolMailListViewModel.LoadState.Failed)
+
+        // Retry loads the list, then searches it for the query kept in the field.
+        repo.folderLoadErrors.remove(SENT)
+        vm.refresh()
+        assertEquals(listOf("INBOX", SENT), repo.searchesSent)
+        assertEquals(listOf(2L), vm.state.value.displayed.map { it.uid })
+    }
+
+    @Test
+    fun `Retry after a failed mailbox does not search a query typed since the last search`() {
+        repo.add("INBOX", mailSummary(1, subject = "期中考"))
+        repo.add(SENT, mailSummary(2, subject = "期中寄件"))
+        vm.load()
+        vm.selectFolder(FolderSelection.Real("INBOX"))
+        vm.setSearchText("期中")
+        vm.submitSearch()
+        repo.folderLoadErrors[SENT] = MailError.Network()
+        vm.selectFolder(FolderSelection.Real(SENT))
+        vm.setSearchText("寄件")
+
+        repo.folderLoadErrors.remove(SENT)
+        vm.refresh()
+
+        assertEquals(listOf("INBOX"), repo.searchesSent)
+    }
+
+    @Test
+    fun `a pull with a query typed but not searched for only loads the list`() {
+        repo.add("INBOX", mailSummary(1, subject = "期中考"), mailSummary(2))
+        vm.load()
+        vm.setSearchText("期中")
+
+        vm.refresh()
+
+        assertEquals(emptyList<String>(), repo.searchesSent)
+        assertEquals(2, vm.state.value.displayed.size)
+    }
+
+    @Test
+    fun `a pull after a search was cleared and its query typed again only loads the list`() {
+        repo.add("INBOX", mailSummary(1, subject = "期中考"), mailSummary(2))
+        vm.load()
+        vm.selectFolder(FolderSelection.Real("INBOX"))
+        vm.setSearchText("期中")
+        vm.submitSearch()
+        vm.setSearchText("")
+        vm.setSearchText("期中")
+
+        vm.refresh()
+
+        assertEquals(listOf("INBOX"), repo.searchesSent)
+        assertEquals(2, vm.state.value.displayed.size)
+    }
+
+    @Test
+    fun `switching folders with nothing typed shows the mailbox's list`() {
+        repo.add("INBOX", mailSummary(1))
+        repo.add(SENT, mailSummary(2), mailSummary(3))
+        vm.load()
+        vm.selectFolder(FolderSelection.Real("INBOX"))
+
+        vm.selectFolder(FolderSelection.Real(SENT))
+
+        assertEquals(emptyList<String>(), repo.searchesSent)
+        assertEquals(setOf(2L, 3L), vm.state.value.displayed.map { it.uid }.toSet())
     }
 
     @Test
@@ -740,15 +1237,15 @@ class SchoolMailListViewModelTest {
     }
 
     @Test
-    fun `a server that cannot search does not match rows of a mailbox generation the server has replaced`() {
+    fun `a server that cannot search matches the rows of the new mailbox a partly failed load showed`() {
         repo.pageSize = 2
         repo.add("INBOX", mailSummary(1, subject = "期中考 1", sentAt = at(100)), mailSummary(2, subject = "期中考 2", sentAt = at(200)))
         repo.add(SENT, mailSummary(9, subject = "other", sentAt = at(50)))
         vm.load()
         vm.selectFolder(FolderSelection.Real("INBOX"))
         // The inbox was recreated, with one mail that reads differently under the same UID. A
-        // refresh of All mail caches its page under the new UIDVALIDITY but fails at Sent, so the
-        // rows on screen stay the old mailbox's.
+        // refresh of All mail reads its page under the new UIDVALIDITY and fails at Sent: the rows
+        // on screen are the new mailbox's, read under the version the list holds.
         repo.mail.getValue("INBOX").clear()
         repo.add("INBOX", mailSummary(1, subject = "期中考 新", sentAt = at(300)))
         repo.pageValidity = 2
@@ -756,10 +1253,9 @@ class SchoolMailListViewModelTest {
         repo.loadErrorFolder = SENT
         selectAll()
         assertTrue(vm.state.value.loadState is SchoolMailListViewModel.LoadState.Failed)
-        assertEquals(listOf(2L, 1L, 9L), vm.state.value.displayed.map { it.uid })
+        assertEquals(listOf(1L, 9L), vm.state.value.displayed.map { it.uid })
         assertEquals(2L, runBlocking { repo.cachedPage("INBOX") }!!.uidValidity)
-        // The server cannot search. The repository matched the new mailbox's cached page; the
-        // inbox rows on screen were read under the old UIDVALIDITY and must not stand in for it.
+        // The server cannot search; the inbox rows on screen are the new mailbox's and stand in.
         repo.searchUnsupported = true
         vm.setSearchText("期中")
         vm.submitSearch()
@@ -815,7 +1311,7 @@ class SchoolMailListViewModelTest {
         repo.searchPageGate = gate
         repo.searchPageError = MailError.Network()
         vm.loadMoreIfNeeded(vm.state.value.displayed.last())
-        account.signOut()
+        account.signOut(SignOutReason.MAIL)
         repo.searchPageGate = null
         gate.complete(Unit)
         val s = vm.state.value
@@ -1680,7 +2176,7 @@ class SchoolMailListViewModelTest {
     fun `a sent-copy notice outlives the reload after compose and goes only when dismissed`() {
         repo.add("INBOX", mailSummary(1))
         vm.load()
-        notices.report(SentCopyNotice.NoFolder, SentCopyOrigin.List, notices.accountGeneration)
+        notices.report(SentCopyNotice.NoFolder, SentCopyOrigin.List, account.signInNow)
         vm.refresh()
         vm.load()
         assertEquals(SentCopyNotice.NoFolder, vm.sentCopyNotice.value)
@@ -1690,14 +2186,14 @@ class SchoolMailListViewModelTest {
 
     @Test
     fun `a notice about a reply sent from a mail is that mail's, not the list's`() {
-        notices.report(SentCopyNotice.NoFolder, SentCopyOrigin.Message("INBOX", 1), notices.accountGeneration)
+        notices.report(SentCopyNotice.NoFolder, SentCopyOrigin.Message("INBOX", 1), account.signInNow)
         assertNull(vm.sentCopyNotice.value)
     }
 
     @Test
     fun `signing out takes the sent-copy notice with it`() {
-        notices.report(SentCopyNotice.Unknown, SentCopyOrigin.List, notices.accountGeneration)
-        account.signOut()
+        notices.report(SentCopyNotice.Unknown, SentCopyOrigin.List, account.signInNow)
+        account.signOut(SignOutReason.MAIL)
         main.dispatcher.scheduler.runCurrent()
         assertNull(notices.posted)
         assertNull(vm.sentCopyNotice.value)
@@ -1708,9 +2204,30 @@ class SchoolMailListViewModelTest {
         repo.add("INBOX", mailSummary(1), mailSummary(2))
         vm.load()
         assertEquals(2, vm.state.value.displayed.size)
-        account.signOut()
+        account.signOut(SignOutReason.MAIL)
         main.dispatcher.scheduler.runCurrent()
         assertEquals(SchoolMailListViewModel.UiState(), vm.state.value)
+    }
+
+    @Test
+    fun `a search from before a sign-out is not run by a pull after the next sign-in`() {
+        repo.add("INBOX", mailSummary(1, subject = "期中考"), mailSummary(2))
+        vm.load()
+        vm.selectFolder(FolderSelection.Real("INBOX"))
+        vm.setSearchText("期中")
+        vm.submitSearch()
+        account.signOut(SignOutReason.MAIL)
+        main.dispatcher.scheduler.runCurrent()
+        runBlocking { account.signIn("b10000001", "pw") }
+        main.dispatcher.scheduler.runCurrent()
+        vm.load()
+        vm.selectFolder(FolderSelection.Real("INBOX"))
+        vm.setSearchText("期中")
+
+        vm.refresh()
+
+        assertEquals(listOf("INBOX"), repo.searchesSent)
+        assertEquals(2, vm.state.value.displayed.size)
     }
 
     // --- the "Last synced" row --------------------------------------------------------------
@@ -1787,7 +2304,7 @@ class SchoolMailListViewModelTest {
 
         now = 9_000
         pollOnce()
-        assertEquals(listOf("寄件備份匣"), repo.folderStatusCalls)
+        assertEquals(listOf("寄件備份匣", "草稿匣", "Moodle 課程討論區"), repo.folderStatusCalls)
         assertEquals(9_000L, state.fetchedAt("INBOX"))
         assertEquals(9_000L, state.fetchedAt("寄件備份匣"))
         assertEquals(9_000L, vm.state.value.fetchedAt)
@@ -1838,7 +2355,7 @@ class SchoolMailListViewModelTest {
         vm.selectFolder(FolderSelection.Real("INBOX"))
         assertEquals(5_000L, state.fetchedAt("INBOX"))
         // As the real repository: a page whose account moved while it was out is not cached.
-        repo.accountGeneration = { account.accountGeneration }
+        repo.currentSignIn = { account.signInNow }
         repo.dropCache("INBOX")
         repo.onLoaded = {
             repo.onLoaded = null
@@ -2029,7 +2546,7 @@ class SchoolMailListViewModelTest {
 
     /** The account leaves and another arrives, as Settings does it, in the middle of whatever is running. */
     private fun signOutAndSignInAnother() {
-        account.signOut()
+        account.signOut(SignOutReason.MAIL)
         main.dispatcher.scheduler.runCurrent()
         server.passwords["B10000002"] = "pw"
         runBlocking { account.signIn("b10000002", "pw") }
@@ -2152,7 +2669,7 @@ class SchoolMailListViewModelTest {
         vm.load()
         assertEquals(5_000L, vm.state.value.fetchedAt)
 
-        account.signOut()
+        account.signOut(SignOutReason.MAIL)
         main.dispatcher.scheduler.runCurrent()
         assertEquals(0L, vm.state.value.fetchedAt)
         assertEquals(0L, state.fetchedAt("INBOX"))
@@ -2248,10 +2765,10 @@ class SchoolMailListViewModelTest {
         advanceUntilIdle()
 
         val prefetched = repo.pageLimits.filter { it.second == SchoolMailListViewModel.PREFETCH_LIMIT }
-        // The real decoded names (see SpecialFolder): DRAFTS, JUNK, TRASH -- everything but the
-        // two folders All mail already merged in (INBOX, SENT).
+        // The real decoded names (see SpecialFolder): JUNK, TRASH -- everything but the folders
+        // All mail already merges in (INBOX, SENT, DRAFTS and the student's own).
         assertEquals(
-            setOf("草稿匣", "廣告信匣", "回收筒"),
+            setOf("廣告信匣", "回收筒"),
             prefetched.map { it.first }.toSet(),
         )
     }
@@ -2283,7 +2800,7 @@ class SchoolMailListViewModelTest {
         // The failure actually happened to every folder in the queue -- proof it was
         // swallowed, not just that prefetch never got a chance to run at all.
         val prefetched = repo.pageLimits.filter { it.second == SchoolMailListViewModel.PREFETCH_LIMIT }
-        assertEquals(setOf("草稿匣", "廣告信匣", "回收筒"), prefetched.map { it.first }.toSet())
+        assertEquals(setOf("廣告信匣", "回收筒"), prefetched.map { it.first }.toSet())
 
         assertTrue(vm.state.value.loadState is SchoolMailListViewModel.LoadState.Loaded)
         assertNull(vm.state.value.actionError)
@@ -2296,19 +2813,21 @@ class SchoolMailListViewModelTest {
         advanceUntilIdle()
         val before = repo.pageLimits.size
 
-        vm.selectFolder(FolderSelection.Real("草稿匣"))
+        // The folder the parked warm call is on, so the new queue (which skips what the switch shows)
+        // cannot ask for it again and hide a survivor behind a repeat.
+        vm.selectFolder(FolderSelection.Real("廣告信匣"))
         advanceUntilIdle()
         repo.blockPrefetch = false
         advanceUntilIdle()
 
         // The switch's own load comes first, at full size and never queued behind the warm.
-        assertEquals("草稿匣" to 50, repo.pageLimits[before])
+        assertEquals("廣告信匣" to 50, repo.pageLimits[before])
         // The parked call really was cancelled rather than merely abandoned: it released its slot
         // inside loadPage before the switch's own load entered it, so no two loads were ever open
         // at once. A prefetch left running would have overlapped that load and made this 2.
         assertEquals(1, repo.maxConcurrentLoads)
         // And the cancelled queue did not carry on beside the one the switch starts: it would
-        // have gone on to 廣告信匣 and 回收筒, which the new queue also covers, so a survivor
+        // have gone on to 回收筒, which the new queue also covers, so a survivor
         // shows up as a folder warmed twice.
         val prefetched = repo.pageLimits.filter { it.second == SchoolMailListViewModel.PREFETCH_LIMIT }
         assertEquals(prefetched.size, prefetched.distinct().size)
@@ -2358,19 +2877,22 @@ class SchoolMailListViewModelTest {
     private fun selectAll() = vm.selectFolder(FolderSelection.AllMail)
 
     @Test
-    fun `All mail merges only the inbox and sent folders, newest first`() {
+    fun `All mail merges every folder but junk and trash, newest first`() {
         repo.add("INBOX", mailSummary(1, sentAt = at(300)), mailSummary(2, sentAt = at(100)))
         repo.add(SENT, mailSummary(5, sentAt = at(200)))
-        // The folders the merge deliberately leaves out: drafts, junk, trash, user folders.
-        repo.add("草稿匣", mailSummary(60, sentAt = at(999)))
+        // Drafts and the student's own folders join the merge; junk and trash stay out.
+        repo.add("草稿匣", mailSummary(60, sentAt = at(150)))
         repo.add("廣告信匣", mailSummary(61, sentAt = at(999)))
         repo.add("回收筒", mailSummary(62, sentAt = at(999)))
-        repo.add("Moodle 課程討論區", mailSummary(63, sentAt = at(999)))
+        repo.add("Moodle 課程討論區", mailSummary(63, sentAt = at(50)))
         vm.load()
         selectAll()
 
         val rows = vm.state.value.displayed
-        assertEquals(listOf("INBOX" to 1L, SENT to 5L, "INBOX" to 2L), rows.map { it.folder to it.uid })
+        assertEquals(
+            listOf("INBOX" to 1L, SENT to 5L, "草稿匣" to 60L, "INBOX" to 2L, "Moodle 課程討論區" to 63L),
+            rows.map { it.folder to it.uid },
+        )
     }
 
     @Test
@@ -2573,7 +3095,7 @@ class SchoolMailListViewModelTest {
         // And warming resumed afterwards rather than ending for the view model's life -- the bug
         // that cancelling without restarting would have reintroduced.
         val after = repo.pageLimits.drop(before + 1).filter { it.second == SchoolMailListViewModel.PREFETCH_LIMIT }
-        assertEquals(setOf("草稿匣", "廣告信匣", "回收筒"), after.map { it.first }.toSet())
+        assertEquals(setOf("廣告信匣", "回收筒"), after.map { it.first }.toSet())
     }
 
     @Test
@@ -2588,7 +3110,7 @@ class SchoolMailListViewModelTest {
 
         advanceUntilIdle()
         // And the warm does still happen once the moment has passed.
-        assertEquals(3, repo.pageLimits.count { it.second == SchoolMailListViewModel.PREFETCH_LIMIT })
+        assertEquals(2, repo.pageLimits.count { it.second == SchoolMailListViewModel.PREFETCH_LIMIT })
     }
 
     @Test
@@ -2608,7 +3130,7 @@ class SchoolMailListViewModelTest {
         vm.startPolling()
         main.dispatcher.scheduler.advanceTimeBy(SchoolMailListViewModel.PREFETCH_START_DELAY_MS + 1)
         main.dispatcher.scheduler.runCurrent()
-        assertEquals(setOf("草稿匣", "廣告信匣", "回收筒"), warm().map { it.first }.toSet())
+        assertEquals(setOf("廣告信匣", "回收筒"), warm().map { it.first }.toSet())
         vm.stopPolling()
     }
 
@@ -2618,15 +3140,15 @@ class SchoolMailListViewModelTest {
         vm.load()
         main.dispatcher.scheduler.advanceTimeBy(SchoolMailListViewModel.PREFETCH_START_DELAY_MS + 1)
         main.dispatcher.scheduler.runCurrent()
-        assertEquals(3, warm().size)
+        assertEquals(2, warm().size)
 
         vm.stopPolling()
         vm.startPolling()
         main.dispatcher.scheduler.advanceTimeBy(SchoolMailListViewModel.PREFETCH_START_DELAY_MS + 1)
         main.dispatcher.scheduler.runCurrent()
 
-        // The queue ran out before the pause, so resuming must not warm the same three again.
-        assertEquals(3, warm().size)
+        // The queue ran out before the pause, so resuming must not warm the same two again.
+        assertEquals(2, warm().size)
         vm.stopPolling()
     }
 
@@ -2638,7 +3160,7 @@ class SchoolMailListViewModelTest {
         vm.load()
         val row = vm.state.value.displayed.first { it.uid == 2L }
         vm.delete(row)
-        assertEquals(SchoolMailListViewModel.PendingDelete(row, permanently = false, account.accountGeneration), vm.state.value.pendingDelete)
+        assertEquals(SchoolMailListViewModel.PendingDelete(row, permanently = false, account.signInNow), vm.state.value.pendingDelete)
 
         vm.confirmDelete(false)
         assertNull(vm.state.value.pendingDelete)
@@ -2660,7 +3182,7 @@ class SchoolMailListViewModelTest {
         vm.selectFolder(FolderSelection.Real(trash))
         val row = vm.state.value.displayed.first { it.uid == 8L }
         vm.delete(row)
-        assertEquals(SchoolMailListViewModel.PendingDelete(row, permanently = true, account.accountGeneration), vm.state.value.pendingDelete)
+        assertEquals(SchoolMailListViewModel.PendingDelete(row, permanently = true, account.signInNow), vm.state.value.pendingDelete)
 
         vm.confirmDelete(false)
         assertNull(vm.state.value.pendingDelete)
@@ -3006,6 +3528,54 @@ class SchoolMailListViewModelTest {
         vm.requestMove(vm.state.value.displayed.single())
         assertNull(vm.state.value.pendingMove)
         assertTrue(vm.state.value.actionError is MailError.Network)
+    }
+
+    /** The same student again: the sign-in ends, and nothing resets the screen, as a student change would. */
+    private fun typeThePasswordAgain() {
+        runBlocking { account.signIn("b10000001", "pw") }
+    }
+
+    @Test
+    fun `a write that ends once the sign-in this list loaded for has ended leaves the list as it is`() {
+        repo.add("INBOX", mailSummary(1))
+        vm.loadIfNeeded()
+        val gate = CompletableDeferred<Unit>()
+        repo.writeGate = gate
+        vm.delete(vm.state.value.displayed.single())
+        vm.confirmDelete(true)
+        typeThePasswordAgain()
+        repo.writeGate = null
+        gate.complete(Unit)
+        main.dispatcher.scheduler.runCurrent()
+        assertEquals(listOf(1L), vm.state.value.displayed.map { it.uid })
+    }
+
+    @Test
+    fun `a write under a later sign-in than this list loaded for leaves the list as it is`() {
+        repo.add("INBOX", mailSummary(1))
+        vm.loadIfNeeded()
+        typeThePasswordAgain()
+        runBlocking { repo.delete("INBOX", 1L) }
+        main.dispatcher.scheduler.runCurrent()
+        assertEquals(listOf(1L), vm.state.value.displayed.map { it.uid })
+    }
+
+    @Test
+    fun `a delete confirmed once the sign-in it was asked under has ended is never started`() {
+        repo.add("INBOX", mailSummary(1))
+        vm.loadIfNeeded()
+        val row = vm.state.value.displayed.single()
+        vm.delete(row)
+        assertNotNull(vm.state.value.pendingDelete)
+        typeThePasswordAgain()
+        val gate = CompletableDeferred<Unit>()
+        repo.writeQueueGate = gate
+        vm.confirmDelete(true)
+        assertFalse("the write was started", row.key in vm.state.value.writing)
+        repo.writeQueueGate = null
+        gate.complete(Unit)
+        main.dispatcher.scheduler.runCurrent()
+        assertTrue(repo.deleted.isEmpty())
     }
 
     @Test

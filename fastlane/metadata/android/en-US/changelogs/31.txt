@@ -1,0 +1,9 @@
+• Information System links, signed in to school sites.
+• Clubs: subscribe and see their activities.
+• Course changes on the class table, reminders and widgets.
+• Class table: week number, ICS export, syllabus.
+• Redesigned class widgets.
+• Settings grouped by page, with search.
+• School Mail: text size and image preview.
+• Moodle and calendar improvements.
+• Links open in the in-app browser, plus many fixes.

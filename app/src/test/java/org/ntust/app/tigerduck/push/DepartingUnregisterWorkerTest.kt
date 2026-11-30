@@ -1,6 +1,5 @@
 package org.ntust.app.tigerduck.push
 
-import android.app.Application
 import android.content.Context
 import androidx.work.ListenableWorker
 import androidx.work.WorkerFactory
@@ -10,40 +9,37 @@ import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Test
-import org.junit.runner.RunWith
 import org.ntust.app.tigerduck.auth.DepartingRefresh
 import org.ntust.app.tigerduck.auth.DepartingSession
-import org.robolectric.RobolectricTestRunner
-import org.robolectric.RuntimeEnvironment
-import org.robolectric.annotation.Config
+import org.ntust.app.tigerduck.network.backend.ApiBase
 import java.io.IOException
+import org.ntust.app.tigerduck.util.JvmContext
 
 /** The worker that sends the owed unregister gives up in the end, and drops the debt then. */
-@RunWith(RobolectricTestRunner::class)
-@Config(application = Application::class)
 class DepartingUnregisterWorkerTest {
 
-    private val context: Application = RuntimeEnvironment.getApplication()
+    private val context: Context = JvmContext()
 
     private var pending: PendingUnregister? = null
     private val store = object : PendingUnregisterStore {
-        override fun load() = pending
+        override fun load() = listOfNotNull(pending)
         override fun save(pending: PendingUnregister): Boolean {
             this@DepartingUnregisterWorkerTest.pending = pending
             return true
         }
-        override fun clear() {
-            pending = null
+        override fun clear(base: String?) {
+            if (base == null || pending?.let { ApiBase.sameBackend(it.session.baseUrl, base) } == true) pending = null
         }
     }
 
     // Never reaches the server: every DELETE gets no reply.
     private val unregister = DepartingDeviceUnregister(
         owed = OwedUnregister(store),
-        deleteDevice = { _, _, _ -> throw IOException("offline") },
-        refresh = { _, _ -> DepartingRefresh.Unavailable },
+        deleteDevice = { _, _, _, _ -> throw IOException("offline") },
+        refresh = { _, _, _ -> DepartingRefresh.Unavailable },
         sessionAt = { _ -> false },
         now = { 0L },
+        endpoint = { "https://backend.example/v3" },
     )
 
     private fun worker(attempt: Int) = TestListenableWorkerBuilder<DepartingUnregisterWorker>(context)

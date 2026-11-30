@@ -16,6 +16,8 @@ import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.isImeVisible
+import androidx.compose.foundation.text.input.TextFieldLineLimits
+import androidx.compose.foundation.text.input.TextFieldState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Cancel
 import androidx.compose.material.icons.filled.Keyboard
@@ -46,7 +48,6 @@ import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardCapitalization
-import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntRect
 import androidx.compose.ui.unit.IntSize
@@ -64,7 +65,7 @@ import org.ntust.app.tigerduck.R
 /**
  * Outlined text field for account-ID style inputs (NTUST student ID,
  * library account). Wraps a raw [EditText] inside Material 3's
- * [OutlinedTextFieldDefaults.DecorationBox] so the chrome matches a
+ * [OutlinedTextFieldDefaults.decorator] so the chrome matches a
  * normal `OutlinedTextField` (floating label that cuts the stroke,
  * animated focus colors, identical height).
  *
@@ -144,120 +145,14 @@ fun OutlinedAccountIdField(
     // skips the IME reconnect (no IME connection on initial compose).
     var lastAppliedInputType by remember { mutableIntStateOf(-1) }
 
-    OutlinedTextFieldDefaults.DecorationBox(
-        value = value,
-        innerTextField = {
-            AndroidView(
-                modifier = Modifier.fillMaxWidth(),
-                factory = { ctx ->
-                    EditText(ctx).apply {
-                        background = null
-                        // Strip EditText's own padding so the
-                        // DecorationBox-supplied padding governs layout.
-                        setPadding(0, 0, 0, 0)
-                        includeFontPadding = false
-                        textSize = 16f
-                        setSingleLine()
-                        setTextColor(onSurfaceArgb)
-                        setHintTextColor(onSurfaceVariantArgb)
-                        // Tag is a "suppress listener" flag while setText()
-                        // runs from the update block — avoids bouncing back
-                        // into onValueChange and looping when the parent
-                        // transforms the value (e.g. uppercase).
-                        tag = false
-
-                        var focusInteraction: FocusInteraction.Focus? = null
-                        setOnFocusChangeListener { _, focused ->
-                            isFocused = focused
-                            coroutineScope.launch {
-                                if (focused) {
-                                    val interaction = FocusInteraction.Focus()
-                                    focusInteraction = interaction
-                                    interactionSource.emit(interaction)
-                                } else {
-                                    focusInteraction?.let {
-                                        interactionSource.emit(FocusInteraction.Unfocus(it))
-                                    }
-                                    focusInteraction = null
-                                }
-                            }
-                        }
-
-                        addTextChangedListener(object : TextWatcher {
-                            override fun beforeTextChanged(
-                                s: CharSequence?,
-                                start: Int,
-                                count: Int,
-                                after: Int
-                            ) {
-                            }
-
-                            override fun onTextChanged(
-                                s: CharSequence?,
-                                start: Int,
-                                before: Int,
-                                count: Int
-                            ) {
-                            }
-
-                            override fun afterTextChanged(s: Editable?) {
-                                if (tag == true) return
-                                onValueChangeState.value(s?.toString().orEmpty())
-                            }
-                        })
-
-                        setOnEditorActionListener { _, actionId, _ ->
-                            when (actionId) {
-                                EditorInfo.IME_ACTION_NEXT,
-                                EditorInfo.IME_ACTION_DONE,
-                                EditorInfo.IME_ACTION_GO,
-                                EditorInfo.IME_ACTION_SEARCH,
-                                EditorInfo.IME_ACTION_SEND -> {
-                                    onImeActionState.value()
-                                    true
-                                }
-
-                                else -> false
-                            }
-                        }
-                    }
-                },
-                update = { editText ->
-                    // Empty value lets the user's IME choose layout for the
-                    // leading letter; non-empty flips to a pure numeric pad.
-                    // The compatibility toggle pins to TYPE_CLASS_TEXT to skip
-                    // the flip entirely for IMEs that mishandle it.
-                    val newInputType = computeAccountInputType(
-                        useStandardKeyboard, value, capitalization,
-                    )
-                    if (newInputType != lastAppliedInputType) {
-                        editText.inputType = newInputType
-                        if (lastAppliedInputType != -1) {
-                            val imm = editText.context
-                                .getSystemService(Context.INPUT_METHOD_SERVICE) as? InputMethodManager
-                            imm?.restartInput(editText)
-                        }
-                        lastAppliedInputType = newInputType
-                    }
-                    editText.imeOptions = imeAction.toEditorInfoFlag()
-                    if (autofillHint != null) {
-                        editText.setAutofillHints(autofillHint)
-                    }
-                    editText.isEnabled = enabled
-                    if (editText.text.toString() != value) {
-                        editText.tag = true
-                        editText.setText(value)
-                        editText.setSelection(value.length)
-                        editText.tag = false
-                    }
-                },
-            )
-        },
+    val fieldHeight = rememberFieldHeight(MaterialTheme.typography.bodyLarge)
+    OutlinedTextFieldDefaults.decorator(
+        state = remember(value) { TextFieldState(value) },
         enabled = enabled,
-        singleLine = true,
-        visualTransformation = VisualTransformation.None,
+        lineLimits = TextFieldLineLimits.SingleLine,
+        outputTransformation = null,
         interactionSource = interactionSource,
-        label = { Text(label) },
+        label = { Text(label) }, contentPadding = FieldDefaults.contentPadding(FieldShape, false, enabled && value.isNotEmpty(), fieldHeight.value),
         trailingIcon = if (enabled && value.isNotEmpty()) {
             {
                 IconButton(onClick = { onValueChange("") }) {
@@ -270,13 +165,115 @@ fun OutlinedAccountIdField(
             }
         } else null,
         container = {
-            OutlinedTextFieldDefaults.Container(
-                enabled = enabled,
-                isError = false,
-                interactionSource = interactionSource,
-            )
+            OutlinedTextFieldDefaults.Container(enabled, false, interactionSource, Modifier.measuring(fieldHeight), shape = FieldShape)
         },
-    )
+    ).Decoration {
+        AndroidView(
+            modifier = Modifier.fillMaxWidth(),
+            factory = { ctx ->
+                EditText(ctx).apply {
+                    background = null
+                    // Strip EditText's own padding so the
+                    // decorator-supplied padding governs layout.
+                    setPadding(0, 0, 0, 0)
+                    includeFontPadding = false
+                    textSize = 16f
+                    setSingleLine()
+                    setTextColor(onSurfaceArgb)
+                    setHintTextColor(onSurfaceVariantArgb)
+                    // Tag is a "suppress listener" flag while setText()
+                    // runs from the update block — avoids bouncing back
+                    // into onValueChange and looping when the parent
+                    // transforms the value (e.g. uppercase).
+                    tag = false
+
+                    var focusInteraction: FocusInteraction.Focus? = null
+                    setOnFocusChangeListener { _, focused ->
+                        isFocused = focused
+                        coroutineScope.launch {
+                            if (focused) {
+                                val interaction = FocusInteraction.Focus()
+                                focusInteraction = interaction
+                                interactionSource.emit(interaction)
+                            } else {
+                                focusInteraction?.let {
+                                    interactionSource.emit(FocusInteraction.Unfocus(it))
+                                }
+                                focusInteraction = null
+                            }
+                        }
+                    }
+
+                    addTextChangedListener(object : TextWatcher {
+                        override fun beforeTextChanged(
+                            s: CharSequence?,
+                            start: Int,
+                            count: Int,
+                            after: Int
+                        ) {
+                        }
+
+                        override fun onTextChanged(
+                            s: CharSequence?,
+                            start: Int,
+                            before: Int,
+                            count: Int
+                        ) {
+                        }
+
+                        override fun afterTextChanged(s: Editable?) {
+                            if (tag == true) return
+                            onValueChangeState.value(s?.toString().orEmpty())
+                        }
+                    })
+
+                    setOnEditorActionListener { _, actionId, _ ->
+                        when (actionId) {
+                            EditorInfo.IME_ACTION_NEXT,
+                            EditorInfo.IME_ACTION_DONE,
+                            EditorInfo.IME_ACTION_GO,
+                            EditorInfo.IME_ACTION_SEARCH,
+                            EditorInfo.IME_ACTION_SEND -> {
+                                onImeActionState.value()
+                                true
+                            }
+
+                            else -> false
+                        }
+                    }
+                }
+            },
+            update = { editText ->
+                // Empty value lets the user's IME choose layout for the
+                // leading letter; non-empty flips to a pure numeric pad.
+                // The compatibility toggle pins to TYPE_CLASS_TEXT to skip
+                // the flip entirely for IMEs that mishandle it.
+                val newInputType = computeAccountInputType(
+                    useStandardKeyboard, value, capitalization,
+                )
+                if (newInputType != lastAppliedInputType) {
+                    editText.inputType = newInputType
+                    if (lastAppliedInputType != -1) {
+                        val imm = editText.context
+                            .getSystemService(Context.INPUT_METHOD_SERVICE) as? InputMethodManager
+                        imm?.restartInput(editText)
+                    }
+                    lastAppliedInputType = newInputType
+                }
+                editText.imeOptions = imeAction.toEditorInfoFlag()
+                if (autofillHint != null) {
+                    editText.setAutofillHints(autofillHint)
+                }
+                editText.isEnabled = enabled
+                if (editText.text.toString() != value) {
+                    editText.tag = true
+                    editText.setText(value)
+                    editText.setSelection(value.length)
+                    editText.tag = false
+                }
+            },
+        )
+    }
 
     // Built-in floating chip is only rendered when the caller hasn't
     // taken over the toggle (override == null). Also gated on IME
@@ -317,11 +314,7 @@ fun OutlinedAccountIdField(
                     val screenWidth = composeView.context.resources.displayMetrics.widthPixels
 
                     val targetScreenY = statusBarHeight + edgePx
-                    val targetScreenX = if (layoutDirection == LayoutDirection.Ltr) {
-                        screenWidth - popupContentSize.width - edgePx
-                    } else {
-                        edgePx
-                    }
+                    val targetScreenX = screenWidth - popupContentSize.width - edgePx
 
                     return IntOffset(
                         targetScreenX - parentLoc[0],

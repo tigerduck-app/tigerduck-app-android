@@ -2,7 +2,7 @@
 <img width="2000" src="https://github.com/user-attachments/assets/cf6a1d18-a348-4b83-adfd-81c6dc82855f" />
 <br>
 
-[![Version](https://img.shields.io/badge/Version-v2.4.0-00BB00?style=for-the-badge)](https://github.com/tigerduck-app/tigerduck-app-android/releases/tag/v2.4.0)
+[![Version](https://img.shields.io/badge/Version-v4.1.0-00BB00?style=for-the-badge)](https://github.com/tigerduck-app/tigerduck-app-android/releases/tag/v4.1.0)
 [![License](https://img.shields.io/github/license/tigerduck-app/tigerduck-app-android?style=for-the-badge)](LICENSE)
 [![Kotlin](https://img.shields.io/badge/Kotlin-2.4-7F52FF?style=for-the-badge&logo=kotlin&logoColor=white)](https://kotlinlang.org)
 [![Android](https://img.shields.io/badge/Android-10.0%2B-3DDC84?style=for-the-badge&logo=android&logoColor=white)](https://developer.android.com)
@@ -262,8 +262,8 @@ ADB, push backend wiring, and common pitfalls, see [`debug/DEBUG.md`](debug/DEBU
 Translation strings live in the [`app-translation/`](https://github.com/tigerduck-app/app-translation)
 submodule and are shared with the iOS client.
 
-- Source files in `app-translation/source/` — 55 files (`en.json`, `zh-Hant.json`, `ja.json`,
-  `ko.json`, `ar.json`, …)
+- Source files in `app-translation/source/` — 51 files (`en.json`, `zh-Hant.json`, `ja.json`,
+  `ko.json`, `de.json`, …)
 - Every build generates the Android strings from the submodule's `source/*.json`: the
   `generateAppTranslationStrings` task (`gradle/app-translation.gradle.kts`, applied by `:app` and
   `:wear`) writes `values*/strings.xml`, and the phone's `xml/locales_config.xml`, into

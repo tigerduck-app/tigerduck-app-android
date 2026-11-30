@@ -55,6 +55,7 @@ import androidx.compose.ui.unit.dp
 import org.ntust.app.tigerduck.R
 import org.ntust.app.tigerduck.notification.AppPermission
 import org.ntust.app.tigerduck.notification.SystemPermissions
+import org.ntust.app.tigerduck.ui.component.flashOnRequest
 import org.ntust.app.tigerduck.ui.theme.ContentAlpha
 
 /** iOS systemRed, the "off" dot on every permission surface in the app. */
@@ -153,9 +154,11 @@ internal fun PermissionRow(
     // permission this Android version does not have stays inert: there is no
     // page to send it to.
     val clickable = state.applicable
+    val name = stringResource(SystemPermissions.displayNameResId(state.permission))
     Row(
         modifier = Modifier
             .fillMaxWidth()
+            .flashOnRequest(name)
             .let { if (clickable) it.clickable(onClick = onClick) else it }
             .padding(horizontal = 16.dp, vertical = 12.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -175,7 +178,7 @@ internal fun PermissionRow(
         Spacer(Modifier.width(10.dp))
         Column(modifier = Modifier.weight(1f)) {
             Text(
-                stringResource(SystemPermissions.displayNameResId(state.permission)),
+                name,
                 style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Medium),
             )
             Text(

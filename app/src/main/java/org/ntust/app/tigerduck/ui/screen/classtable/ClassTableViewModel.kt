@@ -6,6 +6,7 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Job
@@ -24,16 +25,20 @@ import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.merge
 import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import org.ntust.app.tigerduck.data.CourseRosterMerge
 import org.ntust.app.tigerduck.AppConstants
+import org.ntust.app.tigerduck.BuildConfig
 import org.ntust.app.tigerduck.auth.AuthService
+import org.ntust.app.tigerduck.auth.AuthTokenManager
+import org.ntust.app.tigerduck.auth.session.StartsAccountWork
 import org.ntust.app.tigerduck.data.CourseColorStore
 import org.ntust.app.tigerduck.data.CourseIgnoreSync
 import org.ntust.app.tigerduck.data.CourseIgnores
-import org.ntust.app.tigerduck.shared.OngoingCourseInfo
 import org.ntust.app.tigerduck.data.CourseTombstoneKeys
 import org.ntust.app.tigerduck.data.OutstandingAssignments
+import org.ntust.app.tigerduck.data.RecordedSelection
 import org.ntust.app.tigerduck.data.RefreshPolicy
 import org.ntust.app.tigerduck.data.RefreshTriggers
 import org.ntust.app.tigerduck.data.cache.DataCache
@@ -44,9 +49,10 @@ import org.ntust.app.tigerduck.data.sharing.ImportedClassTables
 import org.ntust.app.tigerduck.data.sharing.ImportedCourseLookup
 import org.ntust.app.tigerduck.debug.DebugFixtureStore
 import org.ntust.app.tigerduck.di.ApplicationScope
-import org.ntust.app.tigerduck.shared.computeOngoingCourses
 import org.ntust.app.tigerduck.data.model.Assignment
+import org.ntust.app.tigerduck.data.model.ScoreReport
 import org.ntust.app.tigerduck.shared.Course
+import org.ntust.app.tigerduck.shared.account.SignIn
 import org.ntust.app.tigerduck.data.model.TimetablePeriod
 import org.ntust.app.tigerduck.data.preferences.AppLanguageManager
 import org.ntust.app.tigerduck.data.preferences.AppPreferences
@@ -55,10 +61,15 @@ import org.ntust.app.tigerduck.network.CourseService
 import org.ntust.app.tigerduck.network.MoodleCourseIds
 import org.ntust.app.tigerduck.network.MoodleService
 import org.ntust.app.tigerduck.network.NetworkChecker
+import org.ntust.app.tigerduck.network.NtustScoreService
 import org.ntust.app.tigerduck.network.SemesterCatalog
 import org.ntust.app.tigerduck.network.model.MoodleEnrolledCourse
 import org.ntust.app.tigerduck.review.ReviewPrompt
 import org.ntust.app.tigerduck.shared.clock.AppClock
+import org.ntust.app.tigerduck.shared.time.AcademicTerm
+import org.ntust.app.tigerduck.ui.component.ServerFailureSimulator
+import org.ntust.app.tigerduck.ui.component.ServerKind
+import org.ntust.app.tigerduck.ui.component.ServerStatusTracker
 import org.ntust.app.tigerduck.ui.theme.TigerDuckTheme
 import org.ntust.app.tigerduck.util.SingleFlight
 import org.ntust.app.tigerduck.util.logSummary
@@ -86,6 +97,7 @@ class ClassTableViewModel @Inject constructor(
     private val authService: AuthService,
     internal val courseService: CourseService,
     private val moodleService: MoodleService,
+    private val scoreService: NtustScoreService,
     private val dataCache: DataCache,
     private val courseColorStore: CourseColorStore,
     private val appPreferences: AppPreferences,
@@ -104,9 +116,11 @@ class ClassTableViewModel @Inject constructor(
     private val pendingCourseDeletes: org.ntust.app.tigerduck.data.PendingCourseDeletes,
     private val pendingCourseOverrides: org.ntust.app.tigerduck.data.PendingCourseOverrides,
     private val reviewPrompt: ReviewPrompt,
+    private val courseChangeStore: org.ntust.app.tigerduck.coursechanges.CourseChangeStore,
+    private val authTokenManager: AuthTokenManager,
     @param:ApplicationScope private val appScope: CoroutineScope,
+    private val schoolUploads: org.ntust.app.tigerduck.sync.SchoolUploads,
 ) : ViewModel() {
-
 
     private val _courses = MutableStateFlow<List<Course>>(emptyList())
     val courses: StateFlow<List<Course>> = _courses
@@ -146,12 +160,13 @@ class ClassTableViewModel @Inject constructor(
 
     // A term's reset as far as files and the backend go; see resetCourses.
     private val termReset = ClassTableTermReset(dataCache)
+    private val termResets = org.ntust.app.tigerduck.sync.TermResets(pendingCourseAdds, schoolUploads)
 
     // The other terms' caches, filled after the first fetch; see warmTerms.
     private val termWarm = ClassTableTermWarm(
         terms = { semesterCatalog.availableSemesters() },
         isCached = { dataCache.loadCourses(it).isNotEmpty() },
-        mayFetch = { authService.authState.value && !debugFixtures.demoMode && networkChecker.isAvailable() },
+        mayFetch = { authService.canAskSchool && networkChecker.isAvailable() },
         shownTerm = { _currentSemester.value },
     )
     private var warmJob: Job? = null
@@ -171,6 +186,40 @@ class ClassTableViewModel @Inject constructor(
 
     private fun noteTermEdit(semester: String) {
         termEdits[semester] = (termEdits[semester] ?: 0) + 1
+    }
+
+    // By tap, the term and the courses each in-place edit of the list on screen added, took off or
+    // changed, until its save of the list lands: the term's cache lacks them meanwhile, and a fetch
+    // takes those from the screen; see ClassTableTermFetch.foldLatest.
+    private val unsavedEdits = HashMap<Long, Pair<String, Set<String>>>()
+    private var nextUnsavedEdit = 0L
+
+    private fun unsavedEditsIn(semester: String): Set<String> =
+        unsavedEdits.values.filter { it.first == semester }.flatMapTo(mutableSetOf()) { it.second }
+
+    /**
+     * Puts [updated], an in-place edit of [semester]'s list, on screen: the edit counted, and the
+     * courses it changed noted unsaved until [saveEdit] is handed the edit returned, which holds
+     * the sign-in the tap was made in and the list it was made of.
+     */
+    private fun showEdit(updated: List<Course>, semester: String): UnsavedEdit {
+        val edit = UnsavedEdit(nextUnsavedEdit++, signInNow(), before = _courses.value)
+        val edited = ClassTableCourseMerge.editedNos(edit.before, updated)
+        _courses.value = updated
+        noteTermEdit(semester)
+        unsavedEdits[edit.id] = semester to edited
+        return edit
+    }
+
+    private class UnsavedEdit(val id: Long, val signIn: SignIn, val before: List<Course>)
+
+    /** Saves what [updated], the list [edit] left, changed, onto the term as it stands, and lets the edit go once saved. */
+    private suspend fun saveEdit(updated: List<Course>, semester: String, edit: UnsavedEdit) {
+        try {
+            dataCache.saveClassTableEdit(semester, edit.signIn, edit.before, updated)
+        } finally {
+            unsavedEdits.remove(edit.id)
+        }
     }
 
     // When each term's courses without a room were last looked up again, on
@@ -236,13 +285,12 @@ class ClassTableViewModel @Inject constructor(
     private val _selectedCourse = MutableStateFlow<Course?>(null)
     val selectedCourse: StateFlow<Course?> = _selectedCourse
 
-    // Cached idnumber → numeric Moodle course id, harvested off the
-    // `fetchEnrolledCourses` response. The course-detail popup uses this
-    // to build the `/course/view.php?id=<N>` deep link — Moodle's web
-    // endpoint requires the numeric id, not the idnumber. Persisted via
-    // [DataCache.saveMoodleCourseIds] so a transient Moodle failure
-    // doesn't make the button vanish; [DataCache.clearAllUserData] wipes
-    // it on logout so a stale map can't survive an account switch.
+    // Cached idnumber → numeric Moodle course id, harvested off the `fetchEnrolledCourses`
+    // response. The course-detail popup uses this to build the `/course/view.php?id=<N>` deep link
+    // — Moodle's web endpoint requires the numeric id, not the idnumber. Persisted via
+    // [DataCache.saveMoodleCourseIds] so a transient Moodle failure doesn't make the button vanish;
+    // [DataCache.clearAllUserData] wipes it on logout so a stale map can't survive an account
+    // switch.
     private val _moodleCourseIdByIdnumber = MutableStateFlow<Map<String, Int>>(emptyMap())
 
     /**
@@ -271,6 +319,12 @@ class ClassTableViewModel @Inject constructor(
     // meeting twice a day shows the times of the one tapped, not the day's.
     private val _selectedPeriods = MutableStateFlow<List<String>?>(null)
 
+    /** The day the detail was opened for, whose course changes it shows; null shows none. */
+    private val _selectedDate = MutableStateFlow<java.time.LocalDate?>(null)
+
+    /** The class the detail was opened for, as the Current class card names it; null merges its block. */
+    private val _selectedSlot = MutableStateFlow<org.ntust.app.tigerduck.shared.timeline.ClassSlot?>(null)
+
     // The term the selected course belongs to. Not always the picker's: the
     // today carousel shows the live term's courses whatever term the grid
     // is on, and a course added by hand is looked up in Moodle by
@@ -288,7 +342,7 @@ class ClassTableViewModel @Inject constructor(
     // The catalogue can land after construction on a cold launch, so
     // followNewestSemesterIfUnpicked re-applies the rule once it does.
     private val _currentSemester = MutableStateFlow(
-        semesterCatalog.selectedSemester(appPreferences.classTableSelectedSemester)
+        semesterCatalog.selectedSemester(appPreferences.school.classTableSelectedSemester.get())
     )
     val currentSemester: StateFlow<String> = _currentSemester
 
@@ -318,6 +372,8 @@ class ClassTableViewModel @Inject constructor(
     val availableSemesters: StateFlow<List<String>> = _availableSemesters
 
     private val _currentDayTime = MutableStateFlow(currentDayTime())
+    // Each page resume restarts the minute ticks: their wait does not count a phone's deep sleep.
+    private val clockRestarts = MutableStateFlow(0)
     val currentMinute: StateFlow<Int> = _currentDayTime
         .map { it.minuteOfDay }
         .stateIn(
@@ -405,6 +461,21 @@ class ClassTableViewModel @Inject constructor(
         ShownClassTable(null, _currentSemester.value, _availableSemesters.value, emptyList(), 0),
     )
 
+    /**
+     * The class table as a week from today, with the school's course changes on its blocks, while
+     * it shows the term in session and the changes feed has answered, with the term's week; null for
+     * a plain timetable. Rechecked each minute, for the day and the term to roll over, and as the
+     * academic calendar loads. As the iPhone's `showsThisWeek`.
+     */
+    val thisWeek: StateFlow<ClassTableWeek?> = combine(
+        courseChangeStore.changes,
+        shownTable,
+        _currentDayTime,
+        academicCalendar.calendar,
+    ) { changes, shown, _, calendar ->
+        ClassTableThisWeek.weekOf(AppClock.localDateTime().toLocalDate(), changes, shown.semester, courseService.currentSemesterCode(), calendar)
+    }.stateIn(viewModelScope, SharingStarted.Eagerly, null)
+
     private val _isRefreshingShownPerson = MutableStateFlow(false)
 
     /** A pull to refresh on someone else's class table, which looks their term up again. */
@@ -445,16 +516,9 @@ class ClassTableViewModel @Inject constructor(
             importedTables.collect(::followShownTable)
         }
         viewModelScope.launch {
-            // Tick at 5s so transitions land within at most a few seconds of
-            // the wall-clock minute boundary (e.g., the "現在課程" card appears
-            // ~5s after a class starts, not up to a minute later). The
-            // _currentDayTime MutableStateFlow dedupes by structural equality,
-            // so emissions only propagate when minuteOfDay actually changes —
-            // downstream collectors aren't woken on every poll.
-            while (true) {
-                kotlinx.coroutines.delay(5_000)
-                _currentDayTime.value = currentDayTime()
-            }
+            // Each minute boundary, so a class shows as ongoing the moment it starts. The first tick
+            // is at once; the field dedupes by equality, so only a changed minute wakes collectors.
+            ClassTableSelection.dayTimes(clockRestarts).collect { _currentDayTime.value = it }
         }
         viewModelScope.launch {
             // Reload course state whenever Settings resets tile colors so
@@ -476,13 +540,12 @@ class ClassTableViewModel @Inject constructor(
         viewModelScope.launch {
             dataCache.backgroundSyncVersion.drop(1).collect {
                 if (!authService.authState.value) return@collect
-                val account = authService.storedStudentId
+                val signIn = signInNow()
                 val semester = _currentSemester.value
                 val courses = dataCache.loadCourses(semester)
                 val assignments = dataCache.loadAssignments()
-                // Signed out, or in as someone else, while the files were
-                // read: what they held was the departing account's.
-                if (!authService.isStillSignedInAs(account)) return@collect
+                // Signed out while the files were read: what they held was the departing account's.
+                if (!signIn.isCurrent) return@collect
                 // Taken as-is, empty included: a sync can now prune the
                 // whole term (a reset made elsewhere), and holding on to
                 // the old list would keep showing courses that are gone.
@@ -497,13 +560,13 @@ class ClassTableViewModel @Inject constructor(
                 if (authService.authState.value) loadAssignmentMarks()
             }
         }
-        viewModelScope.launch {
+        viewModelScope.launch(start = CoroutineStart.UNDISPATCHED) {
             // Clear on logout, refresh on login — a login while the app is
-            // open, not the value replayed to this collector. load() fetches
-            // for a user signed in at launch; fetching on the replay as well
-            // ran the pipeline twice on every cold start.
+            // open, not the state this collector starts from. load() fetches
+            // for a user signed in at launch; fetching on that as well ran
+            // the pipeline twice on every cold start.
             var wasAuthed: Boolean? = null
-            authService.authState.collect { isAuthed ->
+            authTokenManager.session.changes.collect { isAuthed ->
                 val signedIn = isAuthed && wasAuthed == false
                 wasAuthed = isAuthed
                 if (!isAuthed) {
@@ -559,16 +622,18 @@ class ClassTableViewModel @Inject constructor(
                     semester, _courses.value
                 )
                 if (relabeled != _courses.value) {
-                    _courses.value = relabeled
                     // An edit of the list like any other, for a commit
-                    // reading the term meanwhile; see noteTermEdit.
-                    noteTermEdit(semester)
-                    dataCache.saveCourses(relabeled, semester)
+                    // reading the term meanwhile; see showEdit.
+                    val edit = showEdit(relabeled, semester)
+                    saveEdit(relabeled, semester, edit)
                     TigerDuckTheme.buildCourseColorMap(relabeled)
                 }
             }
         }
     }
+
+    /** Says the time at once and waits afresh for the next minute. Fetches nothing. */
+    fun realignClock() = clockRestarts.update { it + 1 }
 
     private fun currentDayTime(): ClassTableSelection.DayTime =
         ClassTableSelection.dayTimeFrom(AppClock.calendar())
@@ -591,7 +656,7 @@ class ClassTableViewModel @Inject constructor(
 
     /**
      * A double tap on the Class Table tab while it shows: back to the class table shown before,
-     * or within three seconds of the last double tap, the next one. Returns whether it switched.
+     * or within 1.5 seconds of the last double tap, the next in the rotation. Returns whether it switched.
      */
     fun tabDoubleTapped(): Boolean {
         val before = importedTables.value.shownPersonId
@@ -641,15 +706,17 @@ class ClassTableViewModel @Inject constructor(
     }
 
     private suspend fun loadAssignmentMarks() {
-        val account = authService.storedStudentId
+        val signIn = signInNow()
         val readAt = dataCache.assignmentMarksVersion.value
         val ignored = dataCache.loadIgnoredAssignments()
         val marked = dataCache.loadMarkedCompletedAssignments()
         val courseKeys = dataCache.loadIgnoredCourses()
-        if (!authService.isStillSignedInAs(account)) return
-        _ignoredAssignmentIds.value = ignored
-        _markedCompletedIds.value = marked
-        ignoredCourses.reloaded(courseKeys, readAt)
+        if (!authService.authState.value) return
+        signIn.ifCurrent {
+            _ignoredAssignmentIds.value = ignored
+            _markedCompletedIds.value = marked
+            ignoredCourses.reloaded(courseKeys, readAt)
+        }
     }
 
     /** [edit]'s write is done, so the cache decides again; it may hold more by now. */
@@ -704,7 +771,7 @@ class ClassTableViewModel @Inject constructor(
      * to be newest at first launch.
      */
     private suspend fun followNewestSemesterIfUnpicked() {
-        if (appPreferences.classTableSelectedSemester != null) return
+        if (appPreferences.school.classTableSelectedSemester.get() != null) return
         val newest = semesterCatalog.availableSemesters().firstOrNull() ?: return
         if (newest == _currentSemester.value) return
         _currentSemester.value = newest
@@ -720,10 +787,7 @@ class ClassTableViewModel @Inject constructor(
     }
 
     /** Format semester code for display, e.g. "1142" → "114-2". */
-    fun displayLabel(code: String): String {
-        if (code.length < 2) return code
-        return code.dropLast(1) + "-" + code.last()
-    }
+    fun displayLabel(code: String): String = semesterDisplayLabel(code)
 
     fun setSemester(code: String) {
         val displayed = _displayed.value
@@ -733,7 +797,7 @@ class ClassTableViewModel @Inject constructor(
             return
         }
         if (code == _currentSemester.value) return
-        appPreferences.classTableSelectedSemester = code
+        appPreferences.school.classTableSelectedSemester.set(code, signInNow())
         _currentSemester.value = code
         // A warm of this term in flight is overtaken by the fetch below.
         termWarm.supersede(code)
@@ -759,7 +823,7 @@ class ClassTableViewModel @Inject constructor(
         val shown = _courses.value
         val semesters = _availableSemesters.value
         viewModelScope.launch {
-            val account = authService.storedStudentId
+            val signIn = signInNow()
             val deleted = dataCache.loadDeletedCourseNos()
             val terms = semesters.mapNotNull { semester ->
                 val courses = if (semester == shownSemester) shown else dataCache.loadCourses(semester)
@@ -768,7 +832,7 @@ class ClassTableViewModel @Inject constructor(
                     ?.let { ClassTableShare.Term(semester, it) }
             }
             // Read for an account that has since signed out: none of it is the next one's.
-            _shareTerms.value = if (authService.isStillSignedInAs(account)) terms else emptyList()
+            _shareTerms.value = if (authService.authState.value && signIn.isCurrent) terms else emptyList()
         }
     }
 
@@ -872,22 +936,64 @@ class ClassTableViewModel @Inject constructor(
             )
         }
 
-    fun isCourseFinishedToday(course: Course): Boolean =
-        ClassTableSelection.isFinishedAt(course, _currentDayTime.value)
-
-    val ongoingCourses: List<OngoingCourseInfo>
+    /** The selected block on the selected day as the school changed it; null without a day or a change. */
+    val selectedMeeting: org.ntust.app.tigerduck.shared.timeline.ClassSlot?
         get() {
-            val dayTime = _currentDayTime.value
-            return computeOngoingCourses(liveCourses, dayTime.weekday, dayTime.minuteOfDay)
+            val course = _selectedCourse.value ?: return null
+            return org.ntust.app.tigerduck.shared.timeline.CourseChangeSummary.shownMeeting(
+                course, _selectedSlot.value, _selectedPeriods.value, _selectedDate.value, courseChangeStore.current(),
+            )
         }
 
-    // coursesAt / cellRole were removed for the same reason hasAssignment was
-    // (below): they read _courses.value, which Compose does not track. The
-    // grid took only the view model and the weekday/period lists, so a course
-    // added into rows and days already on screen left every one of those
-    // inputs equal, Compose skipped the grid, and the new course only showed
-    // up after a restart. TimetableGrid is now handed the collected list and
-    // asks ClassTableCellLayout directly.
+    /**
+     * 課程異動's rows for the selected course from today on, leaving [shown]'s own change to the
+     * cards; none for a detail opened without a day.
+     */
+    fun selectedChangeRows(
+        shown: org.ntust.app.tigerduck.shared.timeline.ClassSlot?,
+        words: org.ntust.app.tigerduck.shared.timeline.CourseChangeWords,
+        locale: java.util.Locale,
+    ): List<org.ntust.app.tigerduck.shared.timeline.CourseChangeRow> {
+        val course = _selectedCourse.value ?: return emptyList()
+        if (_selectedDate.value == null) return emptyList()
+        val changes = courseChangeStore.current()
+        val today = AppClock.localDateTime().toLocalDate()
+        return org.ntust.app.tigerduck.shared.timeline.CourseChangeSummary.rows(
+            org.ntust.app.tigerduck.shared.timeline.CourseMeetings.upcomingChanges(course, today, changes),
+            shown,
+            words,
+            locale,
+        )
+    }
+
+    /** The school's course changes, for the today strip to follow. */
+    val courseChanges: StateFlow<org.ntust.app.tigerduck.shared.timeline.CourseChanges>
+        get() = courseChangeStore.changes
+
+    /** A today-strip card for [course] now, by the times the school changed it to. */
+    fun todayCard(course: Course): ClassTableSelection.TodayCard =
+        ClassTableSelection.todayCard(
+            course,
+            AppClock.localDateTime().toLocalDate(),
+            _currentDayTime.value.minuteOfDay,
+            courseChangeStore.current(),
+        )
+
+    /** The classes going on now as the school changed them; a cancelled one is not. */
+    val ongoingCourses: List<org.ntust.app.tigerduck.shared.timeline.ClassSlot>
+        get() = ClassTableSelection.ongoingClasses(
+            liveCourses,
+            AppClock.localDateTime().toLocalDate(),
+            _currentDayTime.value.minuteOfDay,
+            courseChangeStore.current(),
+        )
+
+    // coursesAt / cellRole were removed for the same reason hasAssignment was (below): they read
+    // _courses.value, which Compose does not track. The grid took only the view model and the
+    // weekday/period lists, so a course added into rows and days already on screen left every one
+    // of those inputs equal, Compose skipped the grid, and the new course only showed up after a
+    // restart. TimetableGrid is now handed the collected list and asks ClassTableCellLayout
+    // directly.
 
     fun wouldCauseTripleConflict(candidate: Course): TripleConflictError? =
         ClassTableCellLayout.findTripleConflict(_courses.value, candidate)
@@ -915,7 +1021,14 @@ class ClassTableViewModel @Inject constructor(
         fromLiveTerm: Boolean = false,
         // The block a today card stands for; a grid tap opens the cell's, around [periodId].
         periods: List<String>? = null,
+        // The day whose course changes the detail shows: the column's in a week from today, a
+        // card's own; null shows none.
+        date: java.time.LocalDate? = null,
+        // The piece the Current class card or a Home card stands for, whose own changes the detail shows.
+        slot: org.ntust.app.tigerduck.shared.timeline.ClassSlot? = null,
     ) {
+        _selectedDate.value = date
+        _selectedSlot.value = slot
         _selectedWeekday.value = weekday
         _selectedPeriodId.value = periodId
         _selectedPeriods.value = periods ?: ClassTableSelection.block(
@@ -970,6 +1083,19 @@ class ClassTableViewModel @Inject constructor(
         return lookupMoodleCourseId(idnumber)
     }
 
+    /** The term the selected course is shown from, for its syllabus; see [moodleCourseIdFor]. */
+    val selectedCourseTerm: String
+        get() = selectedCourseSemester ?: _currentSemester.value
+
+    /**
+     * [course]'s syllabus in [semester] from the school's course query, public as it is; null
+     * when it has none, or no course number to ask by. Throws when it cannot be fetched.
+     */
+    suspend fun syllabusFor(course: Course, semester: String): org.ntust.app.tigerduck.network.CourseSyllabus? {
+        if (semester.isBlank() || course.courseNo.isBlank()) return null
+        return courseService.syllabus(semester, course.courseNo)
+    }
+
     /** Normalised on both sides: see [MoodleCourseIds.normalizedIdnumber]. */
     private fun lookupMoodleCourseId(idnumber: String): Int? =
         _moodleCourseIdByIdnumber.value[MoodleCourseIds.normalizedIdnumber(idnumber)]
@@ -981,9 +1107,6 @@ class ClassTableViewModel @Inject constructor(
         selectedIsSomeoneElses = false
     }
 
-    val existingCourseNos: Set<String>
-        get() = _courses.value.map { it.courseNo }.toSet()
-
     fun addCourse(course: Course): Boolean {
         if (isShowingSomeoneElse) return false
         wouldCauseTripleConflict(course)?.let {
@@ -992,37 +1115,38 @@ class ClassTableViewModel @Inject constructor(
         }
         val flagged = course.copy(isManual = true)
         val updated = _courses.value + flagged
-        _courses.value = updated
         val semester = _currentSemester.value
-        noteTermEdit(semester)
+        val edit = showEdit(updated, semester)
         // Ahead of the write below: a fetch folding meanwhile reads the
         // tombstones with this on top, or its filter would drop the course
         // just added back; see ClassTableTombstoneEdits.
         val tombstone = tombstoneEdits.edit { CourseTombstoneKeys.unhide(course.courseNo, semester, it) }
         viewModelScope.launch {
-            // First, before the writes below: a removal asked after this add
-            // must read as the newer action however long they take. The
-            // launch runs here, on this thread, up to its first suspension
-            // (Main.immediate), so the stamp is the tap's.
+            // First, before the writes below: a removal asked after this add must read as the newer
+            // action however long they take. The launch runs here, on this thread, up to its first
+            // suspension (Main.immediate), so the stamp is the tap's.
+            val signIn = signInNow()
             val reAddedAt = pendingCourseDeletes.stamp()
             try {
-                val deleted = dataCache.loadDeletedCourseNos()
-                if (CourseTombstoneKeys.isHidden(course.courseNo, semester, deleted)) {
-                    dataCache.saveDeletedCourseNos(
-                        CourseTombstoneKeys.unhide(course.courseNo, semester, deleted)
-                    )
+                try {
+                    // Its hide lifted, and the add noted for every sync under way
+                    // or begun before it is sent, whose older read must not prune
+                    // it again; see DataCache.addCourseBack.
+                    dataCache.addCourseBack(course.courseNo, semester, signIn)
+                } finally {
+                    tombstoneEdits.saved(tombstone)
                 }
+                saveEdit(updated, semester, edit)
+                // A delete of it still queued goes first, or it could land after
+                // this add and take the course off the server again; as the
+                // iPhone's `discardCourseDeletes` before an add.
+                pendingCourseDeletes.forget(semester, course.courseNo, reAddedAt, signIn)
+                // Kept until it lands: in a term the server already has, no
+                // sync would send it again otherwise.
+                pendingCourseAdds.send(updated, semester, course.courseNo, addedAt = reAddedAt, signIn = signIn)
             } finally {
-                tombstoneEdits.saved(tombstone)
+                dataCache.courseAddSent(course.courseNo, semester)
             }
-            dataCache.saveCourses(updated, semester)
-            // A delete of it still queued goes first, or it could land after
-            // this add and take the course off the server again; as the
-            // iPhone's `discardCourseDeletes` before an add.
-            pendingCourseDeletes.forget(semester, course.courseNo, reAddedAt)
-            // Kept until it lands: in a term the server already has, no
-            // sync would send it again otherwise.
-            pendingCourseAdds.send(updated, semester, course.courseNo)
             widgetUpdater.requestUpdate()
         }
         localEdits.noteEdit()
@@ -1084,15 +1208,17 @@ class ClassTableViewModel @Inject constructor(
         courseCustomNames =
             CourseNameOverrides.withOverride(courseCustomNames, courseNo, locale, override)
         val updated = ClassTableSelection.renamed(_courses.value, courseNo, override)
-        _courses.value = updated
-        noteTermEdit(_currentSemester.value)
+        val edit = showEdit(updated, _currentSemester.value)
         _liveSemesterCourses.value = ClassTableSelection.renamed(_liveSemesterCourses.value, courseNo, override)
+        val kept = syncCourseOverride(course, semester, customName = trimmed.ifEmpty { "" }, locale = locale)
         viewModelScope.launch {
-            dataCache.saveCourseCustomNames(courseCustomNames)
-            dataCache.saveCourses(updated, _currentSemester.value)
+            // The course, then its name once its change is kept: a pull between would take the name away (race 5).
+            saveEdit(updated, _currentSemester.value, edit)
+            kept.await()
+            // Onto the names as they stand, not this screen's copy: a sync may have changed others since.
+            dataCache.updateCourseCustomNames(edit.signIn) { CourseNameOverrides.withOverride(it, courseNo, locale, override) }
             widgetUpdater.requestUpdate()
         }
-        syncCourseOverride(course, semester, customName = trimmed.ifEmpty { "" }, locale = locale)
         localEdits.noteEdit()
     }
 
@@ -1117,15 +1243,16 @@ class ClassTableViewModel @Inject constructor(
         courseCustomNames =
             CourseNameOverrides.withOverride(courseCustomNames, courseNo, locale, null)
         val updated = ClassTableSelection.renamed(_courses.value, courseNo, null)
-        _courses.value = updated
-        noteTermEdit(_currentSemester.value)
+        val edit = showEdit(updated, _currentSemester.value)
         _liveSemesterCourses.value = ClassTableSelection.renamed(_liveSemesterCourses.value, courseNo, null)
+        val kept = if (course != null && semester != null) syncCourseOverride(course, semester, customName = "", locale = locale) else null
         viewModelScope.launch {
-            dataCache.saveCourseCustomNames(courseCustomNames)
-            dataCache.saveCourses(updated, _currentSemester.value)
+            // As setCustomCourseName: the course, then the names as they stand once the change is kept.
+            saveEdit(updated, _currentSemester.value, edit)
+            kept?.await()
+            dataCache.updateCourseCustomNames(edit.signIn) { CourseNameOverrides.withOverride(it, courseNo, locale, null) }
             widgetUpdater.requestUpdate()
         }
-        if (course != null && semester != null) syncCourseOverride(course, semester, customName = "", locale = locale)
         localEdits.noteEdit()
     }
 
@@ -1153,7 +1280,7 @@ class ClassTableViewModel @Inject constructor(
             try {
                 // Done with the write, not the PATCH: a slow request must not
                 // hold the tap over a change made meanwhile, such as Use Server.
-                courseIgnoreSync.setIgnored(semester, course.courseNo, moodleId, moodleCourseId, ignore) {
+                courseIgnoreSync.setIgnored(semester, course.courseNo, moodleId, moodleCourseId, ignore, signInNow()) {
                     ignoredCoursesSaved(edit)
                 }
             } finally {
@@ -1176,14 +1303,14 @@ class ClassTableViewModel @Inject constructor(
         val deletedCourse = _courses.value.firstOrNull { it.courseNo == courseNo }
         val moodleId = deletedCourse?.moodleIdNumber
         val updated = _courses.value.filter { it.courseNo != courseNo }
-        _courses.value = updated
         val semester = _currentSemester.value
-        noteTermEdit(semester)
+        val listEdit = showEdit(updated, semester)
         val ignoreKey = CourseIgnores.key(semester, courseNo)
         val edit = ignoredCourses.edit { it - ignoreKey }
+        val signIn = signInNow()
         appScope.launch {
             try {
-                courseIgnoreSync.forget { it == ignoreKey }
+                courseIgnoreSync.forget(signIn) { it == ignoreKey }
             } finally {
                 ignoredCoursesSaved(edit)
             }
@@ -1197,37 +1324,35 @@ class ClassTableViewModel @Inject constructor(
             null
         }
         viewModelScope.launch {
-            // First, as for an add: a re-add asked before this removal must
-            // not let its delete go, however long the writes below take.
+            // First, as for an add: a re-add asked before this removal must not let its delete go, however long the writes take.
             val queuedAt = pendingCourseDeletes.stamp()
             if (tombstoneEdit != null) {
                 try {
                     // Kept before the mark, which a course selection answer
                     // lifts only once no DELETE of the course is waiting; see
-                    // DataCache.hideDeletedCourse.
-                    pendingCourseDeletes.keep(semester, courseNo, queuedAt)
-                    dataCache.hideDeletedCourse(courseNo, semester, deletedCourse)
+                    // DataCache.hideDeletedCourse. Its kind is chosen before the writes (#698).
+                    pendingCourseDeletes.keep(semester, courseNo, queuedAt, signIn, pendingCourseDeletes.chooseKind(semester, courseNo, deletedCourse, hides = true))
+                    dataCache.hideDeletedCourse(courseNo, semester, deletedCourse, signIn)
                 } finally {
                     tombstoneEdits.saved(tombstoneEdit)
                 }
             }
-            dataCache.saveCourses(updated, semester)
+            saveEdit(updated, semester, listEdit)
             // A colour or name of it still waiting to go up goes with it; see
             // PendingCourseOverrides.forget.
-            pendingCourseOverrides.forget(listOfNotNull(moodleId))
+            pendingCourseOverrides.forget(listOfNotNull(moodleId), signIn = signIn)
             widgetUpdater.requestUpdate()
-            // Kept and sent again by every full sync until it lands, which
-            // keeps the course out of the term meanwhile, and sent after an
-            // add of it already under way, which landing later would bring it
-            // back: the outbox takes PendingCourseAdds.removing itself, so it
-            // is not taken here. See PendingCourseDeletes. One kept above
-            // goes as kept: a full sync's retry may have sent it already.
+            // Kept and sent again by every full sync until it lands, which keeps the course out of
+            // the term meanwhile, and sent after an add of it already under way, which landing
+            // later would bring it back: the outbox takes PendingCourseAdds.removing itself, so it
+            // is not taken here. See PendingCourseDeletes. One kept above goes as kept: a full
+            // sync's retry may have sent it already.
             if (tombstoneEdit != null) {
-                pendingCourseDeletes.sendKept(semester, courseNo)
+                pendingCourseDeletes.sendKept(semester, courseNo, signIn)
             } else {
-                pendingCourseDeletes.send(semester, courseNo, queuedAt)
+                pendingCourseDeletes.send(semester, courseNo, queuedAt, signIn, pendingCourseDeletes.chooseKind(semester, courseNo, deletedCourse, hides = false))
             }
-            runCatching { pushApiClient.uploadCourses(updated, semester) }
+            runCatching { pushApiClient.uploadCourses(updated, semester, signIn) }
                 .onFailure { e -> Log.w("ClassTable", "uploadCourses after delete failed: ${e.logSummary()}") }
         }
         localEdits.noteEdit()
@@ -1249,20 +1374,21 @@ class ClassTableViewModel @Inject constructor(
             shown = TigerDuckTheme::courseColorVibrant,
         )
         val updated = pick.courses
-        _courses.value = updated
-        noteTermEdit(_currentSemester.value)
+        val edit = showEdit(updated, _currentSemester.value)
         TigerDuckTheme.buildCourseColorMap(updated)
         viewModelScope.launch {
-            dataCache.saveCourses(updated, _currentSemester.value)
+            saveEdit(updated, _currentSemester.value, edit)
             widgetUpdater.requestUpdate()
         }
-        // A concrete hex each, a default included: the backend reads a
-        // missing one as "unchanged".
+        // A concrete hex each, a default included: the backend reads a missing one as "unchanged".
         for ((no, hex) in pick.toSync) {
             updated.firstOrNull { it.courseNo == no }?.let { syncCourseOverride(it, _currentSemester.value, colorHex = hex) }
         }
         localEdits.noteEdit()
     }
+
+    @OptIn(StartsAccountWork::class)
+    private fun signInNow() = authTokenManager.session.current
 
     /**
      * Sends [course]'s colour or name to the backend, keyed by that course's
@@ -1272,7 +1398,7 @@ class ClassTableViewModel @Inject constructor(
      * from, for the outbox to tell a course that has since left this phone.
      * On the application scope, and started at once: leaving the table must
      * not cut the write short, and two changes in a row must reach the
-     * outbox in the order they were made.
+     * outbox in the order they were made. Returns what completes once the change is kept, or not.
      */
     private fun syncCourseOverride(
         course: Course,
@@ -1280,18 +1406,20 @@ class ClassTableViewModel @Inject constructor(
         colorHex: String? = null,
         customName: String? = null,
         locale: String? = null,
-    ) {
-        val moodleId = course.moodleIdNumber ?: return
+    ): CompletableDeferred<Unit> {
+        val kept = CompletableDeferred<Unit>()
+        val moodleId = course.moodleIdNumber ?: return kept.apply { complete(Unit) }
         appScope.launch(start = CoroutineStart.UNDISPATCHED) {
-            pendingCourseOverrides.send(
-                moodleId,
-                colorHex = colorHex,
-                customName = customName,
-                locale = locale,
-                semester = semester,
-                courseNo = course.courseNo,
-            )
+            try {
+                pendingCourseOverrides.send(
+                    moodleId, colorHex = colorHex, customName = customName, locale = locale, semester = semester,
+                    courseNo = course.courseNo, signIn = signInNow(), kept = kept,
+                )
+            } finally {
+                kept.complete(Unit)
+            }
         }
+        return kept
     }
 
     fun load() {
@@ -1309,7 +1437,7 @@ class ClassTableViewModel @Inject constructor(
         loadJob = viewModelScope.launch {
             loadAssignmentMarks()
             val semester = _currentSemester.value
-            val cached = dataCache.loadCourses(semester)
+            val cached = courseColorStore.loadCourses(semester)
             val cachedA = dataCache.loadAssignments()
             val cachedMoodleIds = dataCache.loadMoodleCourseIds()
             courseCustomNames = dataCache.loadCourseCustomNames()
@@ -1375,6 +1503,7 @@ class ClassTableViewModel @Inject constructor(
      * launch, to whether it is still on screen and resumed.
      */
     fun onPageResumed(pageResumed: () -> Boolean) {
+        realignClock() // First, whatever the prompt decides.
         if (_selectedCourse.value != null) return
         reviewPrompt.calmMoment(pageResumed)
     }
@@ -1437,23 +1566,23 @@ class ClassTableViewModel @Inject constructor(
     private suspend fun wipeTerm(semester: String): Boolean {
         // Read before the wipe takes the term's cache: the colours and names
         // still waiting to go up for its courses go with it below.
+        val signIn = signInNow()
         val moodleIds = dataCache.loadCourses(semester).mapNotNull { it.moodleIdNumber }
-        // With no course add sent between the DELETE and the wipe; see PendingCourseAdds.removing.
-        val held = pendingCourseAdds.removing {
-            termReset.run(semester) { pushApiClient.deleteAllCourses(semester) }
-                // The wipe took the term's rows, queued single deletes included.
-                // Before the lock goes: a retry waiting behind the wipe would
-                // otherwise send one after the refetch re-uploads the roster.
-                ?.also { pendingCourseDeletes.forgetTerm(semester) }
+        // With no course add sent between the DELETE and the wipe, and the term's waiting school uploads let go with it; see TermResets.
+        val held = termResets.run(semester) {
+            termReset.run(semester, signIn) { pushApiClient.deleteAllCoursesAnswered(semester, signIn, resetAt = null) }
+                // The wipe took the term's rows, queued single deletes included, before the lock goes:
+                // a retry waiting behind the wipe would otherwise send one after the refetch re-uploads the roster.
+                ?.also { pendingCourseDeletes.forgetTerm(semester, signIn) }
         } ?: return false
         if (_currentSemester.value == semester) _courses.value = emptyList()
         // Their names went from the file with the term.
         courseCustomNames = courseCustomNames - held
-        pendingCourseOverrides.forget(moodleIds)
+        pendingCourseOverrides.forget(moodleIds, signIn = signIn)
         val inTerm = { key: String -> CourseIgnores.semesterOf(key) == semester }
         val edit = ignoredCourses.edit { keys -> keys.filterNotTo(mutableSetOf(), inTerm) }
         try {
-            courseIgnoreSync.forget(inTerm)
+            courseIgnoreSync.forget(signIn, inTerm)
         } finally {
             ignoredCoursesSaved(edit)
         }
@@ -1463,6 +1592,8 @@ class ClassTableViewModel @Inject constructor(
 
     /** A pull to refresh: what the schools have now, not an answer kept for sharing. */
     fun refresh() {
+        // The school's course changes too, on either class table, as on iOS (#911).
+        viewModelScope.launch { courseChangeStore.refresh() }
         if (isShowingSomeoneElse) {
             refreshShownPerson()
             return
@@ -1495,6 +1626,8 @@ class ClassTableViewModel @Inject constructor(
     private suspend fun fetchData() {
         // Whatever asked for it, a pull included — see RefreshPolicy.minInterval.
         refreshTriggers.fetchStarted()
+        // Before the student, and before the fetch: a sign-out while it runs drops what it brings.
+        val signIn = signInNow()
         val studentId = authService.storedStudentId ?: run { _isLoading.value = false; return }
         val password = authService.storedPassword ?: run { _isLoading.value = false; return }
         if (!networkChecker.isAvailable()) {
@@ -1502,10 +1635,9 @@ class ClassTableViewModel @Inject constructor(
         }
         _isLoading.value = true
         try {
-            // Before anything else, so a newly-published term is offered by the
-            // picker and 選課 enrolments are attributed to the term the portal
-            // is actually serving. TTL-throttled, so this costs one request an
-            // hour no matter how often the class table refreshes.
+            // Before anything else, so a newly-published term is offered by the picker and 選課
+            // enrolments are attributed to the term the portal is actually serving. TTL-throttled,
+            // so this costs one request an hour no matter how often the class table refreshes.
             semesterCatalog.refreshIfStale()
             followNewestSemesterIfUnpicked()
             val semester = _currentSemester.value
@@ -1515,12 +1647,10 @@ class ClassTableViewModel @Inject constructor(
             // Assignments are "upcoming from now", so they belong to the term
             // in session.
             val isCurrentSemester = semester == courseService.currentSemesterCode()
-            // 選課 serves exactly one term and its 選課清單 page has no term
-            // marker, so its course numbers belong to whichever term the
-            // catalogue reports as open — not to whatever term is in session.
-            // Keying this off currentSemesterCode() mis-filed 115-1 enrolments
-            // into 114-2 for the weeks between 選課 opening and the month
-            // heuristic rolling over.
+            // 選課 serves exactly one term and its 選課清單 page has no term marker, so its course
+            // numbers belong to whichever term the catalogue reports as open — not to whatever term
+            // is in session. Keying this off currentSemesterCode() mis-filed 115-1 enrolments into
+            // 114-2 for the weeks between 選課 opening and the month heuristic rolling over.
             val servesSelectionSemester = semester == semesterCatalog.selectionSemesterCode()
             Log.i(
                 "ClassTableVM",
@@ -1528,13 +1658,27 @@ class ClassTableViewModel @Inject constructor(
                     "servesSelection=$servesSelectionSemester"
             )
 
-            // Kick off the two enrolment sources concurrently — they hit
-            // different hosts (courseselection.ntust.edu.tw vs.
-            // moodle2.ntust.edu.tw) and neither depends on the other.
+            // The transcript for this fetch and the warm of the other terms
+            // after it: asked of the score system once at most, through its
+            // day-long cache, for the account this fetch began under.
+            val transcript = ClassTableTranscript(
+                fetch = {
+                    if (BuildConfig.DEBUG) ServerFailureSimulator.check(ServerKind.SCORE_SYSTEM)
+                    scoreService.fetchScoreReport(studentId, password, signIn)
+                },
+                cached = { dataCache.loadScoreReport(studentId)?.report },
+                stillSignedIn = { signIn.isCurrent },
+                record = { ServerStatusTracker.set(it, ServerKind.SCORE_SYSTEM) },
+            )
+
+            // Kick off the enrollment sources concurrently — they hit different hosts
+            // (courseselection, moodle2 and stuinfosys .ntust.edu.tw).
             //   Source 1: course-selection portal, open term only.
-            //   Source 2: Moodle enrolment list, all semesters (needed for
-            //             historical terms and for fanning out assignments).
-            val (selectionNos, moodleAll) = coroutineScope {
+            //   Source 2: Moodle enrollment list, all semesters: names, Moodle IDs and links, and
+            //             the assignments' courses. It adds no course to a term (tigerduck-app#890).
+            //   Source 3: the transcript, once course selection gave nothing: past terms are built
+            //             from it, and the open term falls back on it.
+            val (selectionNos, moodleAll, report) = coroutineScope {
                 val selectionDef = async {
                     if (servesSelectionSemester) {
                         try {
@@ -1553,31 +1697,32 @@ class ClassTableViewModel @Inject constructor(
                         emptyList<MoodleEnrolledCourse>()
                     }
                 }
-                selectionDef.await() to moodleDef.await()
+                val reportDef = async {
+                    if (selectionDef.await().isEmpty()) transcript.fetched() else transcript.cachedOnly()
+                }
+                Triple(selectionDef.await(), moodleDef.await(), reportDef.await())
             }
             Log.i("ClassTableVM", "selectionNos=${selectionNos.size} -> $selectionNos")
             // Before the merge below rewrites the cache — see
-            // DataCache.recordSelectionRoster.
-            dataCache.recordSelectionRoster(semester, selectionNos)
+            // DataCache.recordSelectionRoster. The fetch's version of the term.
+            val recorded = dataCache.recordSelectionRoster(semester, selectionNos, signIn)
             Log.i(
                 "ClassTableVM",
                 "moodleAll=${moodleAll.size} sampleIdnums=${
                     moodleAll.take(5).map { it.idnumber }
                 } semesters=${moodleAll.map { it.semesterCode }.distinct()}"
             )
-            // Build the idnumber → numeric-id map across ALL semesters
-            // (not just the one currently displayed) so the detail popup's
-            // Moodle button works for historical semesters too, keyed on
-            // every code a course answers to so a 合開 course reached through
-            // its second department's code still resolves — see
-            // MoodleCourseIds.idMap. Only overwrite when Moodle returned
-            // something so a transient failure keeps the previously cached
-            // mapping live; account switches still reset it because logout
-            // wipes the cache file via DataCache.clearAllUserData.
+            // Build the idnumber → numeric-id map across ALL semesters (not just the one currently
+            // displayed) so the detail popup's Moodle button works for historical semesters too,
+            // keyed on every code a course answers to so a 合開 course reached through its second
+            // department's code still resolves — see MoodleCourseIds.idMap. Only overwrite when
+            // Moodle returned something so a transient failure keeps the previously cached mapping
+            // live; account switches still reset it because logout wipes the cache file via
+            // DataCache.clearAllUserData.
             if (moodleAll.isNotEmpty()) {
                 val fresh = MoodleCourseIds.idMap(moodleAll)
                 _moodleCourseIdByIdnumber.value = fresh
-                dataCache.saveMoodleCourseIds(fresh)
+                courseColorStore.saveMoodleIds(fresh, moodleAll.mapTo(mutableSetOf()) { it.id }, _courses.value, signIn)
             }
 
             val moodleForSem = CourseRosterMerge.moodleCoursesFor(semester, moodleAll)
@@ -1587,29 +1732,33 @@ class ClassTableViewModel @Inject constructor(
                 "moodleForSem[$semester]=${moodleForSem.size} -> ${moodleForSem.map { it.courseNo }}"
             )
 
-            val orderedCourseNos = CourseRosterMerge.rosterOrder(selectionNos, moodleForSem)
-            Log.i("ClassTableVM", "orderedCourseNos=${orderedCourseNos.size} -> $orderedCourseNos")
+            val source = ClassTableTermSource.of(semester, selectionNos, report, servesSelectionSemester, cached = latestCourses(semester))
+            Log.i("ClassTableVM", "source[$semester]=$source")
+            // Whose assignments are asked for: course selection's courses,
+            // else every Moodle course of the term, as before Moodle stopped
+            // adding courses to it.
+            val assignmentNos = CourseRosterMerge.assignmentCourseNos(selectionNos, moodleForSem)
 
             // Course detail lookups and assignment fetching are fully
             // independent — run them concurrently and apply each result as
             // soon as it lands.
             coroutineScope {
-                val coursesJob = launch { fetchTermCourses(semester, orderedCourseNos, moodleByNo, countsAsUse = true) }
+                val coursesJob = launch {
+                    fetchTermCourses(semester, source, moodleByNo, recorded, signIn, countsAsUse = true) { signIn.isCurrent }
+                }
 
-                // Assignments are always "upcoming from now", so they belong
-                // to the active enrolment — fetch only when viewing the
-                // current semester. Uses the Moodle enrolment list we already
-                // fetched above.
+                // Assignments are always "upcoming from now", so they belong to the active
+                // enrolment — fetch only when viewing the current semester. Uses the Moodle
+                // enrolment list we already fetched above.
                 val assignmentsJob = if (isCurrentSemester) {
                     launch {
                         try {
                             val answer = moodleService.fetchAssignments(
                                 enrolledCourses = moodleAll,
-                                rosterCourseNos = orderedCourseNos.toSet()
+                                rosterCourseNos = assignmentNos.toSet()
                             )
-                            // Null keeps the cache: an enrolment fetch that
-                            // failed above left no course to ask about. An
-                            // empty answer replaces it like any other, see
+                            // Null keeps the cache: an enrolment fetch that failed above left no
+                            // course to ask about. An empty answer replaces it like any other, see
                             // CourseRosterMerge.assignmentsToStore.
                             val merged = CourseRosterMerge.assignmentsToStore(
                                 remote = answer?.assignments,
@@ -1636,22 +1785,21 @@ class ClassTableViewModel @Inject constructor(
                 assignmentsJob?.join()
             }
             _syncCompleteEvent.tryEmit(Unit)
-            // The other terms, now that Moodle has answered once for all of
-            // them; without that answer their rosters would be empty anyway.
-            if (moodleAll.isNotEmpty()) warmTerms(studentId, password, moodleAll)
+            // The other terms, with Moodle's answer and this fetch's
+            // transcript, which their rosters come from.
+            warmTerms(studentId, password, moodleAll, transcript, signIn)
         } catch (e: CancellationException) {
             // Structured concurrency: viewModelScope cancellation has to keep
             // propagating, or navigating away mid-refresh leaves this coroutine
             // running against a dead screen.
             throw e
         } catch (e: Exception) {
-            // This method had no catch at all. Nothing here is guarded except
-            // the per-course lookups and the assignments job, so anything that
-            // threw in between — a null row in a network payload, a cache row
-            // Gson could not populate — propagated out of viewModelScope. With
-            // no CoroutineExceptionHandler anywhere in the app, that reached
-            // the default uncaught handler and killed the process instead of
-            // failing one refresh. This is the only boundary in that path.
+            // This method had no catch at all. Nothing here is guarded except the per-course
+            // lookups and the assignments job, so anything that threw in between — a null row in a
+            // network payload, a cache row Gson could not populate — propagated out of
+            // viewModelScope. With no CoroutineExceptionHandler anywhere in the app, that reached
+            // the default uncaught handler and killed the process instead of failing one refresh.
+            // This is the only boundary in that path.
             Log.e("ClassTableVM", "fetchData failed: ${e.logSummary()}")
             reviewPrompt.loadFailed()
         } finally {
@@ -1663,10 +1811,13 @@ class ClassTableViewModel @Inject constructor(
      * [semester]'s courses as the school has them now — see
      * [ClassTableTermFetch] — folded onto the term's list as it stands once
      * the lookups land and, when it is the term on screen, shown; then saved,
-     * uploaded and sent to the widget. QueryCourse only indexes the latest
-     * term or two, so lookupOrFallback drops to Moodle metadata for
-     * historical courses, which still render with the name and credits but
-     * no schedule.
+     * uploaded and sent to the widget. A course QueryCourse has no rows for
+     * keeps the row the term has, or else drops to Moodle metadata, which
+     * still renders with the name and credits but no schedule.
+     *
+     * [source] says what is looked up and how it is drawn; see
+     * [ClassTableTermSource]. A past term rebuilt from its transcript records
+     * its drops before it is saved, see [ClassTableTermFetch.committed].
      *
      * The commit runs under [PendingCourseAdds.uploading], in the order the
      * backend's DELETEs run in and held through the upload: a reset's DELETE
@@ -1674,7 +1825,12 @@ class ClassTableViewModel @Inject constructor(
      * is left as it is when nothing came back, and when [mayCommit] says no
      * under that lock, before the snapshot or again before the upload: a warm
      * whose term was picked, fetched or reset meanwhile has rows older than
-     * what that left — see [ClassTableTermWarm.supersede].
+     * what that left — see [ClassTableTermWarm.supersede]. Nor when the
+     * course selection answer the fetch [recorded] was replaced by a newer
+     * one, at the snapshot or before the upload ([DataCache.isLatestAnswer]):
+     * that answer dropped what it no longer lists, and its fetch saves and
+     * sends the term. One refused as it was recorded is not even looked up
+     * ([RecordedSelection.Refused]). The upload waits for this process's first pull: see [SchoolUploads.term].
      *
      * Returns whether every query went through: false when one failed, which
      * [warmTerms] stops on — the Moodle metadata a failed lookup falls back
@@ -1682,48 +1838,92 @@ class ClassTableViewModel @Inject constructor(
      */
     private suspend fun fetchTermCourses(
         semester: String,
-        rosterNos: List<String>,
+        source: ClassTableTermSource,
         moodleByNo: Map<String, MoodleEnrolledCourse>,
+        recorded: RecordedSelection?,
+        // Read before the fetch: the next account's token would take this roster as its own.
+        signIn: SignIn,
         // The page's own fetch is a day of use; a warm of the other terms is not.
         countsAsUse: Boolean = false,
         mayCommit: () -> Boolean = { true },
     ): Boolean {
-        val answers = termFetch.lookUp(semester, rosterNos, moodleByNo, before = latestCourses(semester))
-        if (answers.isEmpty) return answers.answered
+        // A newer answer's fetch, or a wipe, has the term already: no failure for the warm to stop on.
+        if (recorded == RecordedSelection.Refused) return true
+        val answer = recorded?.answer
+        val answers = termFetch.lookUp(
+            semester, source.rosterNos, moodleByNo, before = latestCourses(semester), atMost = source.lookupsAtOnce,
+        )
+        // A rebuilt term is its transcript's even with nothing to look up.
+        if (answers.isEmpty && source !is ClassTableTermSource.Rebuild) return answers.answered
+        // A rebuilt past term's roster, read off its final transcript as it is committed.
+        var rebuiltRoster: List<String>? = null
+        // As the term's roster when this fetch's course selection answer or a past term's final
+        // transcript gave it, and the upload lists all of it; see CourseUpload.of.
+        fun roster(): List<String>? = when (source) {
+            is ClassTableTermSource.Selection -> source.rosterNos
+            is ClassTableTermSource.Rebuild -> rebuiltRoster
+            else -> null
+        }
         pendingCourseAdds.uploading {
             if (!mayCommit()) return@uploading
-            // The reads that suspend first, the list chosen and folded after
-            // them with nothing in between; the order is foldLatest's.
-            val merged = termFetch.foldLatest(
-                answers, semester,
-                editGeneration = { termEdits[semester] ?: 0 },
-                cachedCourses = { dataCache.loadCourses(semester) },
-                storedTombstones = { dataCache.loadDeletedCourseNos() },
-                shownCourses = { _courses.value.takeIf { coursesSemester == semester } },
-                withPendingEdits = tombstoneEdits::over,
-                names = { courseCustomNames },
-                locale = currentCourseLocale,
-            ) ?: run {
-                // Edited throughout its reads: left as it is, for the next fetch.
-                Log.w("ClassTableVM", "fetchTermCourses: $semester edited throughout the snapshot, left as it is")
+            val merged = termFetch.committed(
+                answers, source, semester, moodleByNo.keys,
+                latest = { latestCourses(semester) },
+                waitingAdds = { pendingCourseAdds.waitingIn(semester) },
+                // With the courses dropped on the server, which a term only gaining leaves out too.
+                droppedNos = { dataCache.fetchDropsIn(semester) },
+                recordFinalRoster = {
+                    rebuiltRoster = it.roster
+                    dataCache.recordFinalRoster(semester, it.roster, alsoListed = it.dropping, signIn)
+                },
+            ) { drawn ->
+                // Folded and saved under the courses' lock, onto the term as its cache holds it: a
+                // sync or the background fetch that took a course out of it lands wholly before.
+                var folded: List<Course>? = null
+                dataCache.updateCourses(semester, signIn) { current, _ ->
+                    if (answer != null && !dataCache.isLatestAnswer(semester, answer)) return@updateCourses current
+                    // The reads that suspend first, the list chosen and folded after them with nothing in between; foldLatest's order.
+                    folded = termFetch.foldLatest(
+                        drawn, semester,
+                        editGeneration = { termEdits[semester] ?: 0 },
+                        cachedCourses = { current },
+                        storedTombstones = { dataCache.loadDeletedCourseNos() },
+                        shownCourses = { _courses.value.takeIf { coursesSemester == semester } },
+                        unsavedEdits = { unsavedEditsIn(semester) },
+                        // Again under the lock: a course selection answer or a sync may have dropped a course since.
+                        droppedNos = { dataCache.fetchDropsIn(semester) },
+                        waitingAdds = { pendingCourseAdds.waitingIn(semester) },
+                        withPendingEdits = tombstoneEdits::over,
+                        names = { courseCustomNames },
+                        locale = currentCourseLocale,
+                    )
+                    // With the write, the roster it was committed as (DataCache.committedWith); shown if the picker is still on the term.
+                    folded?.let { merged ->
+                        dataCache.committedWith(semester, roster(), signIn)
+                        if (_currentSemester.value == semester) {
+                            showCourses(merged, semester)
+                            TigerDuckTheme.buildCourseColorMap(merged)
+                        }
+                    }
+                    folded ?: current
+                }
+                folded
+            } ?: run {
+                // Nothing to draw, edited throughout its reads, or a newer answer's: left as it is, for the next fetch.
+                Log.w("ClassTableVM", "fetchTermCourses: $semester drew nothing, was edited throughout the snapshot or superseded, left as it is")
                 return@uploading
             }
-            // Only apply if the user hasn't flipped to a different semester
-            // mid-flight.
-            if (_currentSemester.value == semester) {
-                showCourses(merged, semester)
-                TigerDuckTheme.buildCourseColorMap(merged)
-            }
-            dataCache.saveCourses(merged, semester)
-            // The class table loaded: a day of use towards the Play rating ask
-            // (issue #332).
+            // The class table loaded: a day of use towards the Play rating ask (issue #332).
             if (countsAsUse) reviewPrompt.classTableLoaded()
-            // Superseded during the save: the reset's wipe, or the newer
-            // fetch's save, takes the file, and these rows need not go up to
-            // be taken down again.
+            // Superseded during the save: the reset's wipe, or the newer fetch's save, takes the file, and
+            // these rows need not go up to be taken down again. A newer answer's roster would be undone.
             if (!mayCommit()) return@uploading
-            runCatching { pushApiClient.uploadCourses(merged, semester) }
-                .onFailure { Log.w("ClassTableVM", "uploadCourses failed (non-fatal): ${it.logSummary()}") }
+            if (answer != null && !dataCache.isLatestAnswer(semester, answer)) return@uploading
+            // After this process's first pull; until then the term waits, as it stands once it opens.
+            schoolUploads.term(signIn, semester, merged, roster(), { pendingCourseAdds.uploading(it) }, mayCommit) { upload ->
+                runCatching { pushApiClient.uploadCourses(upload.courses, semester, signIn, rosterTerms = upload.rosterTerms) }
+                    .onFailure { Log.w("ClassTableVM", "uploadCourses failed (non-fatal): ${it.logSummary()}") }
+            }
             widgetUpdater.requestUpdate()
         }
         return answers.answered
@@ -1742,15 +1942,27 @@ class ClassTableViewModel @Inject constructor(
      * has no cache yet, fetched in the background, one at a time, so a term
      * picked later shows at once (tigerduck-app-android#265); see
      * [ClassTableTermWarm], which runs it once per sign-in. Reuses the fetch's
-     * [moodleAll], Moodle's one answer for every term. On a job of its own,
-     * not the fetch's: a pull must not wait on the other terms, and a
-     * sign-out cancels it.
+     * [moodleAll], Moodle's one answer for every term, and its [transcript],
+     * which the terms' rosters come from: asked for here if the fetch had no
+     * need of it. Without one, only the term course selection serves is
+     * warmed, and the rest wait for a later fetch. Both are [studentId]'s, and reach no term
+     * once that account has left. On a job of its own, not the fetch's: a pull must not wait on
+     * the other terms, and a sign-out cancels it.
      */
-    private fun warmTerms(studentId: String, password: String, moodleAll: List<MoodleEnrolledCourse>) {
+    private fun warmTerms(
+        studentId: String,
+        password: String,
+        moodleAll: List<MoodleEnrolledCourse>,
+        transcript: ClassTableTranscript,
+        signIn: SignIn,
+    ) {
         if (warmJob?.isActive == true) return
         warmJob = viewModelScope.launch {
             try {
-                termWarm.run { term, isCurrent -> warmTerm(term, isCurrent, studentId, password, moodleAll) }
+                termWarm.run(
+                    stillSignedIn = { signIn.isCurrent },
+                    shared = { transcript.fetched() },
+                ) { term, report, isCurrent -> warmTerm(term, isCurrent, studentId, password, moodleAll, report, signIn) }
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
@@ -1765,10 +1977,12 @@ class ClassTableViewModel @Inject constructor(
 
     /**
      * One term of [warmTerms], fetched as [fetchData] fetches the term on
-     * screen: 選課's roster when 選課 serves it, else Moodle's, looked up course
-     * by course and cached — unless [isCurrent] says a pick, a fetch or a
-     * reset of the term overtook it meanwhile. Says whether the school
-     * answered.
+     * screen: 選課's roster when 選課 serves it, else the classes [report], the
+     * transcript, lists for it — a past term rebuilt from them — looked up
+     * course by course and cached, unless [isCurrent] says a pick, a fetch or
+     * a reset of the term overtook it meanwhile, or the account left. A term
+     * neither answers for, a past one with [report] null among them, is left
+     * for a later warm. Says whether the school answered.
      */
     private suspend fun warmTerm(
         semester: String,
@@ -1776,11 +1990,14 @@ class ClassTableViewModel @Inject constructor(
         studentId: String,
         password: String,
         moodleAll: List<MoodleEnrolledCourse>,
+        report: ScoreReport?,
+        signIn: SignIn,
     ): Boolean {
         // A reset in progress wipes the term; a roster saved under it would
         // be the old one, kept. Its own refetch fills the term.
         if (semester in dataCache.resettingSemesters()) return true
-        val selectionNos = if (semester == semesterCatalog.selectionSemesterCode()) {
+        val servesSelection = semester == semesterCatalog.selectionSemesterCode()
+        val selectionNos = if (servesSelection) {
             try {
                 courseService.fetchEnrolledCourseNos(studentId, password)
             } catch (e: CancellationException) {
@@ -1792,14 +2009,15 @@ class ClassTableViewModel @Inject constructor(
         } else {
             emptyList()
         }
-        dataCache.recordSelectionRoster(semester, selectionNos)
-        val moodleForSem = CourseRosterMerge.moodleCoursesFor(semester, moodleAll)
-        val rosterNos = CourseRosterMerge.rosterOrder(selectionNos, moodleForSem)
-        val moodleByNo = moodleForSem.associateBy { it.courseNo }
-        Log.i("ClassTableVM", "warm: $semester roster=${rosterNos.size}")
+        val recorded = dataCache.recordSelectionRoster(semester, selectionNos, signIn)
+        val moodleByNo = CourseRosterMerge.moodleCoursesFor(semester, moodleAll).associateBy { it.courseNo }
+        val source = ClassTableTermSource.of(semester, selectionNos, report, servesSelection, cached = latestCourses(semester))
+        Log.i("ClassTableVM", "warm: $semester $source")
+        // Nothing to draw an uncached term from.
+        if (source == ClassTableTermSource.Unanswered) return true
         // Not over a reset or a fetch of the term begun since, nor under a
         // reset Settings has latched meanwhile.
-        val answered = fetchTermCourses(semester, rosterNos, moodleByNo) {
+        val answered = fetchTermCourses(semester, source, moodleByNo, recorded, signIn) {
             isCurrent() && semester !in dataCache.resettingSemesters()
         }
         // The today strip reads the live term off its own copy while the
@@ -1829,19 +2047,17 @@ class ClassTableViewModel @Inject constructor(
         val courseNos = ClassTableCourseMerge.nosWithoutRoom(_courses.value)
         if (courseNos.isEmpty() || !networkChecker.isAvailable()) return
         roomLookupsAtMs[semester] = now
-        val account = authService.storedStudentId
+        val signIn = signInNow()
         viewModelScope.launch {
             val found = courseNos.map { courseNo ->
-                // Without Moodle to fall back on: null for a query that failed
-                // or a course it does not know, which the row then waits out.
-                async { courseNo to courseService.lookupOrFallback(semester, courseNo, moodle = null) }
+                // Without Moodle to fall back on: null for a failed query or an unknown course, which the row waits out.
+                async { courseNo to courseService.lookupOrFallback(semester, courseNo, moodle = null).course }
             }.awaitAll().mapNotNull { (courseNo, course) -> course?.let { courseNo to it } }.toMap()
-            if (!authService.isStillSignedInAs(account) || coursesSemester != semester) return@launch
+            if (!authService.authState.value || !signIn.isCurrent || coursesSemester != semester) return@launch
             val updated = ClassTableCourseMerge.withRoomsFound(_courses.value, found) ?: return@launch
-            _courses.value = updated
-            noteTermEdit(semester)
+            val edit = showEdit(updated, semester)
             TigerDuckTheme.buildCourseColorMap(updated)
-            dataCache.saveCourses(updated, semester)
+            saveEdit(updated, semester, edit)
             widgetUpdater.requestUpdate()
             if (semester == liveSemesterCode) {
                 // Home and the Live Update read today's courses off the cache.
@@ -1851,3 +2067,5 @@ class ClassTableViewModel @Inject constructor(
         }
     }
 }
+
+internal fun semesterDisplayLabel(code: String) = if (code.length < 2) code else AcademicTerm.labelOf(code)

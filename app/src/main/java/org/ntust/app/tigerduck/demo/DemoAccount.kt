@@ -4,8 +4,15 @@ import android.content.Context
 import android.util.Log
 import androidx.core.os.ConfigurationCompat
 import dagger.hilt.android.qualifiers.ApplicationContext
+import org.ntust.app.tigerduck.auth.session.AccountSessions
+import org.ntust.app.tigerduck.auth.session.StartsAccountWork
+import org.ntust.app.tigerduck.clubs.ClubDirectory
+import org.ntust.app.tigerduck.clubs.ClubStores
+import org.ntust.app.tigerduck.coursechanges.CourseChangeStore
 import org.ntust.app.tigerduck.data.cache.BulletinCache
 import org.ntust.app.tigerduck.data.cache.DataCache
+import org.ntust.app.tigerduck.data.cache.PortalLinksCache
+import org.ntust.app.tigerduck.data.cache.PortalLinksSnapshot
 import org.ntust.app.tigerduck.data.preferences.AppLanguageManager
 import org.ntust.app.tigerduck.data.preferences.AppPreferences
 import org.ntust.app.tigerduck.data.sharing.ClassTableShareCode
@@ -14,8 +21,12 @@ import org.ntust.app.tigerduck.debug.DebugFixtureStore
 import org.ntust.app.tigerduck.network.CourseService
 import org.ntust.app.tigerduck.network.MoodleCourseIds
 import org.ntust.app.tigerduck.network.moodle.MoodleCourseApi
+import org.ntust.app.tigerduck.shared.Course
+import org.ntust.app.tigerduck.shared.account.SignIn
 import org.ntust.app.tigerduck.shared.clock.AppClock
+import org.ntust.app.tigerduck.shared.time.TaipeiClock
 import org.ntust.app.tigerduck.ui.component.ServerStatusTracker
+import org.ntust.app.tigerduck.ui.screen.classtable.CourseNameOverrides
 import org.ntust.app.tigerduck.util.logSummary
 import java.time.Instant
 import java.time.temporal.ChronoUnit
@@ -37,7 +48,13 @@ import javax.inject.Singleton
  * every OkHttp client, the file's data goes into the same caches the real
  * fetches fill, and [ServerStatusTracker] holds every status dot at OK. Each
  * screen then takes the offline path it already has, over the demo data.
- * Signing out leaves it.
+ * Signing out leaves it. The school session answers whether the app is in the
+ * demo ([org.ntust.app.tigerduck.auth.session.AccountSession.isDemo]): this
+ * class moves it, and the stored flag it starts from at the next process.
+ *
+ * The file's dates follow today ([DemoDates]). Its course changes, transcript, Information System
+ * services and clubs go where the real ones do, the club directory and activities in memory alone,
+ * since those caches are public.
  */
 @Singleton
 class DemoAccount @Inject constructor(
@@ -47,10 +64,16 @@ class DemoAccount @Inject constructor(
     private val bulletinCache: BulletinCache,
     private val appPreferences: AppPreferences,
     private val importedClassTables: ImportedClassTableStore,
+    private val sessions: AccountSessions,
+    // Lazy, as in SchoolStores: built when the demo writes or leaves, not with the sign-in at the app's start.
+    private val courseChanges: dagger.Lazy<CourseChangeStore>,
+    // Its exit, a synchronous step of the sign-out, shows the stored directory again.
+    private val clubDirectory: dagger.Lazy<ClubDirectory>,
+    // Its writes, on each start, take the club stores built off the main thread.
+    private val clubStores: ClubStores,
+    private val portalLinks: PortalLinksCache,
 ) {
-    /** Whether the demo account is signed in. Read live: sign-in flips it without a restart. */
-    val isActive: Boolean
-        get() = store.demoMode
+    private val isActive: Boolean get() = sessions.school.isDemo
 
     /** Whether these are the demo account's credentials. Reads the bundled file and nothing else. */
     fun matches(studentId: String, password: String): Boolean =
@@ -99,18 +122,24 @@ class DemoAccount @Inject constructor(
     }
 
     /**
-     * Switch to the demo account. Demo mode goes on first, so nothing that
-     * starts after this can reach a server and overwrite the data written
-     * next.
+     * Switch to the demo account, in place of the sign-in [from], and hand back the sign-in that
+     * follows it; null, with nothing changed, when a sign-out has ended [from]. Demo mode goes on
+     * first, then the session's answer, so nothing that starts after this can reach a server and
+     * overwrite the data written next. All that the demo's sign-out takes away goes on in one step
+     * against that sign-out's end of [from]: it came first, and nothing is left behind it, or it
+     * clears all of this after.
      */
-    suspend fun enter() {
-        val fixture = load(currentLang()) ?: return
-        store.demoMode = true
-        store.studentIdOverride = fixture.studentId
-        store.libraryQrContent = fixture.libraryQrContent
-        store.libraryFakeSignedIn = fixture.libraryFakeSignedIn
-        ServerStatusTracker.enterDemoMode()
-        write(fixture)
+    suspend fun enter(from: SignIn): SignIn? {
+        val fixture = load(currentLang()) ?: return from
+        val signIn = sessions.school.startDemo(from) {
+            store.demoMode = true
+            store.studentIdOverride = fixture.studentId
+            store.libraryQrContent = fixture.libraryQrContent
+            store.libraryFakeSignedIn = fixture.libraryFakeSignedIn
+            ServerStatusTracker.enterDemoMode()
+        } ?: return null
+        write(fixture, signIn)
+        return signIn
     }
 
     /**
@@ -118,17 +147,29 @@ class DemoAccount @Inject constructor(
      * language the app now shows, and over anything a request already in
      * flight at sign-in may have written after it.
      */
+    @OptIn(StartsAccountWork::class)
     suspend fun reapply() {
-        if (!isActive) return
-        load(currentLang())?.let { write(it) }
+        val signIn = sessions.school.current
+        if (!signIn.isDemo) return
+        load(currentLang())?.let { write(it, signIn) }
     }
 
     /**
-     * Leave the demo account. Part of the school sign-out, which clears the cached data itself; a
-     * demo library signed in stays, as a real library account does, until [signOutLibrary].
+     * Leave the demo account. Part of the school sign-out, which clears the cached data itself, the
+     * transcript, the club subscriptions and the club feed among them; a demo library signed in
+     * stays, as a real library account does, until [signOutLibrary]. Then what the demo kept outside
+     * the account's stores: the public course-change feed, and its directory of clubs shown in place
+     * of the stored one. The stored flag after those and before the rest: one that would not clear
+     * leaves the session's answer as the flag reads, which the next start tries again from, and
+     * School Mail, which only that answer keeps shut, shut until then.
      */
     fun exit() {
+        if (store.demoMode) {
+            courseChanges.get().replaceFeed(null)
+            clubDirectory.get().showStored()
+        }
         store.clearSchool()
+        sessions.school.signIns.leaveDemo()
         ServerStatusTracker.exitDemoMode()
     }
 
@@ -146,43 +187,91 @@ class DemoAccount @Inject constructor(
         )
     }
 
-    private suspend fun write(fixture: DemoFixture) {
-        fixture.courses?.let { dataCache.saveCourses(it) }
+    private suspend fun write(fixture: DemoFixture, signIn: SignIn) {
+        fixture.courses?.let { saveCourses(it, signIn) }
+        val term = dataCache.currentSemesterCode()
         // The ids the course detail finds the demo courses' Moodle content under. A course has
         // no idnumber of its own, so it is looked up as `<term><courseNo>`, as one added by hand.
         fixture.moodle?.let { moodle ->
-            val term = dataCache.currentSemesterCode()
             val ids = moodle.courses.associate {
                 MoodleCourseIds.normalizedIdnumber(term + it.courseNo) to it.moodleId
             }
-            dataCache.saveMoodleCourseIds(dataCache.loadMoodleCourseIds() + ids)
+            dataCache.saveMoodleCourseIds(dataCache.loadMoodleCourseIds() + ids, signIn)
+            dataCache.saveMoodleEnrolledCourseIds(dataCache.loadMoodleEnrolledCourseIds() + ids.values, signIn)
         }
-        fixture.assignments?.let { dataCache.saveAssignments(it) }
+        fixture.assignments?.let { dataCache.saveAssignments(it, signIn) }
         // The assignments' pages read these, as a round would have kept them.
-        fixture.moodle?.let { dataCache.saveAssignmentRecords(DemoMoodleFixture.records(it, fixture.assignments.orEmpty())) }
-        fixture.bulletins?.let { bulletinCache.save(it) }
-        fixture.calendar?.let { dataCache.saveCalendarEvents(it) }
+        fixture.moodle?.let { dataCache.saveAssignmentRecords(DemoMoodleFixture.records(it, fixture.assignments.orEmpty()), signIn) }
+        // Only while still this sign-in, asked under the cache's lock: a sign-out ends it before
+        // its clear, which a write let through earlier lands before.
+        fixture.bulletins?.let { bulletins -> bulletinCache.saveIf(bulletins, fetchedAt = null) { signIn.isCurrent } }
+        fixture.calendar?.let { dataCache.saveCalendarEvents(it, signIn) }
+        writeFeatures(fixture, term, signIn)
     }
 
     /**
-     * The classmates' class tables, imported as their share codes would import them, on the term
-     * the demo courses are in. Called by the demo sign-in once the store knows the demo account
-     * signed in, so another account's leftovers are gone first. Only at sign-in, not on each
-     * start: a classmate the reviewer deleted stays deleted. A sign-out empties them with every
-     * other import.
+     * The file's [courses], with the names the student gave them in the language the courses show
+     * in, as every write of the cached courses has them: the class table reads the names file, but
+     * the widgets and the watch read the names off the cached courses, so a rename would go from
+     * them at each start.
      */
-    suspend fun importClassmates() {
+    private suspend fun saveCourses(courses: List<Course>, signIn: SignIn) {
+        val locale = AppLanguageManager.resolvedCourseApiLanguage(appPreferences.appLanguage)
+        dataCache.saveCourses(CourseNameOverrides.resolve(courses, dataCache.loadCourseCustomNames(), locale), signIn)
+    }
+
+    /**
+     * The course changes, each on its coming weekday, the transcript and the Information System's
+     * services under the demo's student ID, and the clubs, shown in memory alone: again on each
+     * start, which nothing else writes.
+     */
+    private suspend fun writeFeatures(fixture: DemoFixture, term: String, signIn: SignIn) {
+        val today = TaipeiClock.today()
+        fixture.courseChanges?.let { changes ->
+            val feed = DemoFeatures.courseChangeFeed(term, changes, today)
+            val store = courseChanges.get()
+            signIn.ifCurrent { store.replaceFeed(feed) }
+        }
+        val studentId = fixture.studentId?.trim()?.uppercase()
+        val enrolled = fixture.courses.orEmpty().sumOf { it.credits.toDouble() }.toFloat()
+        val report = fixture.scores?.let { DemoFeatures.scoreReport(it, term, enrolled) }
+        if (studentId != null && report != null) dataCache.saveScoreReport(report, studentId, signIn)
+        // Each page of the portal where its scrape keeps it, which the page shows while the demo
+        // refuses the scrape. A service opens as any school page does in the demo: signed in to nothing.
+        if (studentId != null) {
+            fixture.informationSystem?.forEach { (lang, links) -> portalLinks.save(PortalLinksSnapshot(links, null, studentId), lang, signIn) }
+        }
+        fixture.clubs?.let { clubs ->
+            val activities = clubs.flatMap { DemoFeatures.activities(it, today) }
+            val (directory, feed) = clubStores.directory() to clubStores.activities()
+            signIn.ifCurrent {
+                directory.show(clubs.map(DemoFeatures::card))
+                feed.show(activities)
+            }
+        }
+    }
+
+    /**
+     * The file's subscribed clubs, subscribed, and the classmates' class tables, imported as their
+     * share codes would import them, on the term the demo courses are in. Called by the demo
+     * sign-in once the store knows the demo account signed in, so another account's leftovers are
+     * gone first. Only at sign-in, not on each start: a club unsubscribed and a classmate deleted
+     * stay so. A sign-out empties them with every other subscription and import, and one past
+     * [signIn]'s end, whose would be the next student's, is not made.
+     */
+    suspend fun signedIn(signIn: SignIn) {
         val fixture = load(currentLang()) ?: return
+        fixture.clubs.orEmpty().filter { it.subscribed }.forEach { clubStores.subscriptions().subscribe(it.id, signIn) }
         val classmates = fixture.classmates ?: return
         importDemoClassmates(
             importedClassTables, dataCache.currentSemesterCode(), classmates,
             AppClock.instant().truncatedTo(ChronoUnit.MINUTES),
-        )
+        ) { signIn.isCurrent }
     }
 
     private fun load(lang: String): DemoFixture? = runCatching {
-        context.assets.open(ASSET).bufferedReader().use { DemoFixture.parse(it.readText(), lang) }
-    }.onFailure { Log.e(TAG, "cannot read $ASSET: ${it.logSummary()}") }.getOrNull()
+        DemoFixture.parse(DemoDates.read(context), lang)
+    }.onFailure { Log.e(TAG, "cannot read ${DemoDates.ASSET}: ${it.logSummary()}") }.getOrNull()
 
     /** The language the app is showing, resolved the way push registration resolves it. */
     private fun currentLang(): String {
@@ -193,19 +282,20 @@ class DemoAccount @Inject constructor(
 
     private companion object {
         const val TAG = "DemoAccount"
-        const val ASSET = "demo.json"
     }
 }
 
 /**
  * Imports [classmates] into [store] on [semester], each as its share code shared at
- * [sharedAt] would import it: the course codes NTUST's query can look up, with their details.
+ * [sharedAt] would import it: the course codes NTUST's query can look up, with their details;
+ * each while [stillCurrent] says so ([ImportedClassTableStore.add]).
  */
 internal suspend fun importDemoClassmates(
     store: ImportedClassTableStore,
     semester: String,
     classmates: List<DemoFixture.Classmate>,
     sharedAt: Instant,
+    stillCurrent: () -> Boolean = { true },
 ) {
     for (classmate in classmates) {
         val courses = classmate.courses.filter { CourseService.isCourseNo(it.courseNo) }
@@ -215,7 +305,7 @@ internal suspend fun importDemoClassmates(
             sharedAt,
             listOf(ClassTableShareCode.Term(semester, courses.map { it.courseNo })),
         )
-        store.add(code, classmate.nickname, mapOf(semester to courses))
+        store.add(code, classmate.nickname, mapOf(semester to courses), stillCurrent = stillCurrent)
     }
 }
 

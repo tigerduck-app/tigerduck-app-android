@@ -10,7 +10,7 @@ import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
 import androidx.core.content.ContextCompat
 import dagger.hilt.android.qualifiers.ApplicationContext
-import org.ntust.app.tigerduck.MainActivity
+import org.ntust.app.tigerduck.MainActivityHost
 import org.ntust.app.tigerduck.StartRoute
 import org.ntust.app.tigerduck.R
 import org.ntust.app.tigerduck.mail.MailRoutes
@@ -23,7 +23,7 @@ import org.ntust.app.tigerduck.util.replaceIosArg
 import javax.inject.Inject
 import javax.inject.Singleton
 
-/** Posts what [MailNotificationPlanner] decides. Taps open the mail through MainActivity's [StartRoute] extra. */
+/** Posts what [MailNotificationPlanner] decides. Taps open the mail through MainActivityHost's [StartRoute] extra. */
 @Singleton
 class AndroidMailNotifier @Inject constructor(
     @param:ApplicationContext private val context: Context,
@@ -40,7 +40,7 @@ class AndroidMailNotifier @Inject constructor(
     private fun tap(route: String, requestCode: Int): PendingIntent = PendingIntent.getActivity(
         context,
         requestCode,
-        Intent(context, MainActivity::class.java)
+        Intent(context, MainActivityHost::class.java)
             .putExtra(StartRoute.EXTRA, route)
             .addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP),
         PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
@@ -111,8 +111,17 @@ class AndroidMailNotifier @Inject constructor(
 
     override fun cancelAuthFailure() = NotificationGroup.MAIL.cancel(context, MailNotificationPlanner.AUTH_FAILED_ID)
 
-    override fun cancelMessage(uid: Long) =
-        NotificationGroup.MAIL.cancel(context, MailNotificationPlanner.notificationId(uid), MailNotificationPlanner.TAG)
+    override fun cancelMessage(uid: Long) {
+        val id = MailNotificationPlanner.notificationId(uid)
+        // 2.3.1 and before posted a mail's notification with no tag, and one can still be in the
+        // shade after the update. Taken down only from the mail stack: an untagged id in this
+        // range can be another notification's, as the Live Update's is.
+        val olderPost = manager.activeNotifications.any {
+            it.tag == null && it.id == id && it.notification.group == NotificationGroup.MAIL.key
+        }
+        if (olderPost) NotificationGroup.MAIL.cancel(context, id)
+        NotificationGroup.MAIL.cancel(context, id, MailNotificationPlanner.TAG)
+    }
 
     override fun cancelPosted(messages: List<MailSummary>) {
         // By id, not from activeNotifications as cancelAll goes: the system lists a notification

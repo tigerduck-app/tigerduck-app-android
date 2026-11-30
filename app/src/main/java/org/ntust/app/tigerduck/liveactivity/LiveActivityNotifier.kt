@@ -130,7 +130,7 @@ class LiveActivityNotifier @Inject constructor(
         }
 
         // The due-soon assignment opens its page and a class opens the class
-        // table, through MainActivity; see LiveActivitySnapshot.link.
+        // table, through MainActivityHost; see LiveActivitySnapshot.link.
         val contentIntent = snapshot.link?.pendingIntent(context) ?: openAppPendingIntent(context)
 
         val visibility = if (preferences.showOnLockScreen) {
@@ -172,7 +172,7 @@ class LiveActivityNotifier @Inject constructor(
         // accent still drives the watch, which reads it from prefs via
         // WearScheduleBridge, not from here.
         val builder = context.brandedNotification(CHANNEL_ID, skin = deviceSkin)
-            .setContentTitle(snapshot.title)
+            .setContentTitle(liveUpdateTitle(snapshot, localized))
             .setContentText(statusLine(snapshot, localized))
             .setContentIntent(contentIntent)
             .setOngoing(true)
@@ -229,7 +229,7 @@ class LiveActivityNotifier @Inject constructor(
             filled?.let {
                 builder.setStyle(
                     NotificationCompat.ProgressStyle()
-                        .addProgressSegment(NotificationCompat.ProgressStyle.Segment(PROGRESS_MAX))
+                        .setProgressSegments(LiveUpdateSegments.of(snapshot, PROGRESS_MAX))
                         .setProgress(it)
                 )
             }
@@ -409,7 +409,7 @@ class LiveActivityNotifier @Inject constructor(
         ) == PackageManager.PERMISSION_GRANTED
     }
 
-    private fun localizedContext(): Context {
+    internal fun localizedContext(): Context {
         val language = appPreferences.appLanguage
         localized?.let { (cachedFor, cached) -> if (cachedFor == language) return cached }
         return AppLanguageManager.localizedContext(context, language)

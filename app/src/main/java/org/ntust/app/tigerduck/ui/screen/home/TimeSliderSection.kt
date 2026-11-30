@@ -13,31 +13,31 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.InlineTextContent
+import androidx.compose.foundation.text.appendInlineContent
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.DirectionsWalk
 import androidx.compose.material.icons.automirrored.filled.Undo
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Lock
-import androidx.compose.material3.Card
-import androidx.compose.material3.CardDefaults
+import androidx.compose.material.icons.filled.Schedule
+import androidx.compose.material.icons.filled.SwapHoriz
 import androidx.compose.material3.Button
 import androidx.compose.material3.Icon
-import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
-import androidx.compose.runtime.mutableIntStateOf
-import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
@@ -51,6 +51,7 @@ import androidx.compose.ui.draw.scale
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.SubcomposeLayout
@@ -62,30 +63,38 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
+import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.Placeholder
+import androidx.compose.ui.text.PlaceholderVerticalAlign
+import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.Constraints
-import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.core.os.LocaleListCompat
 import kotlinx.coroutines.launch
 import org.ntust.app.tigerduck.AppConstants
 import org.ntust.app.tigerduck.R
 import org.ntust.app.tigerduck.academic.QuietDays
+import org.ntust.app.tigerduck.shared.timeline.CourseChanges
 import org.ntust.app.tigerduck.shared.Course
 import org.ntust.app.tigerduck.shared.clock.AppClock
+import org.ntust.app.tigerduck.ui.component.CancelledLine
+import org.ntust.app.tigerduck.ui.component.CourseName
 import org.ntust.app.tigerduck.ui.component.JumpToNowChip
+import org.ntust.app.tigerduck.ui.component.courseChangeInk
 import org.ntust.app.tigerduck.ui.component.courseNameForDisplay
+import org.ntust.app.tigerduck.ui.screen.classtable.clubs.ClubActivityDetailSheet
 import org.ntust.app.tigerduck.ui.theme.ContentAlpha
 import org.ntust.app.tigerduck.ui.theme.LocalVisualStylePolicy
 import org.ntust.app.tigerduck.ui.theme.TigerDuckTheme
 // import java.text.SimpleDateFormat  // 翹課 (parked) — isSkippedFor's date key
-import java.util.Calendar
 import java.util.Date
-import java.util.Locale
 import kotlin.math.abs
 import kotlin.math.roundToInt
 
@@ -98,22 +107,27 @@ fun TimeSliderSection(
     initialLoadComplete: Boolean = true,
     /** Signed out: where its "Sign in" button goes. */
     onSignIn: () -> Unit = {},
+    /**
+     * The slider's state, the time picked above all. Home holds its own, so the time outlives
+     * the section's turn as an outline while Home is arranged.
+     */
+    viewModel: TimeSliderViewModel = remember { TimeSliderViewModel() },
+    /** The school's course changes, which split, move and cancel the classes shown. */
+    courseChanges: CourseChanges = CourseChanges.EMPTY,
     // 翹課 — parked until after add-friend. See HomeViewModel._skippedDates.
     // skippedDates: Map<String, List<String>> = emptyMap(),
     // onSkipCourse: (Course, Date) -> Unit = { _, _ -> },
     onSelectCourse: (CourseTimeSlot) -> Unit
 ) {
-    val viewModel = remember { TimeSliderViewModel() }
-
-    LaunchedEffect(courses, quietDays) {
-        viewModel.configure(courses, quietDays::contains)
+    LaunchedEffect(courses, quietDays, courseChanges) {
+        viewModel.configure(courses, changes = courseChanges, isQuietDay = quietDays::contains)
     }
 
-    // Tick every second
+    // Tick every second, on the second: the thumb moves with the time, a second at a time.
     LaunchedEffect(Unit) {
         while (true) {
             viewModel.tick(Date(AppClock.nowMillis()))
-            kotlinx.coroutines.delay(1000)
+            kotlinx.coroutines.delay(millisToNextSecond(AppClock.nowMillis()))
         }
     }
 
@@ -144,16 +158,17 @@ fun TimeSliderSection(
             }
         }
 
-        if (viewModel.hasCourses) {
+        if (viewModel.hasItems) {
             Column(
                 modifier = Modifier.padding(horizontal = 16.dp),
                 verticalArrangement = Arrangement.spacedBy(12.dp)
             ) {
                 CourseTimeCard(
-                    state = viewModel.currentCourseState,
+                    state = viewModel.currentState,
                     // skippedDates = skippedDates,
                     // onSkipCourse = onSkipCourse,
-                    onSelect = onSelectCourse
+                    onSelect = onSelectCourse,
+                    onSelectClub = { viewModel.openedClub = it },
                 )
 
                 // Time label
@@ -169,193 +184,48 @@ fun TimeSliderSection(
             // Cache hasn't been consulted yet — don't flash "目前沒有課程"
             // while the on-disk cache is still being read.
         } else {
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(vertical = 24.dp),
-                horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                Icon(
-                    if (isLoggedIn) Icons.Filled.CheckCircle else Icons.Filled.Lock,
-                    contentDescription = null,
-                    tint = MaterialTheme.colorScheme.onSurface.copy(alpha = ContentAlpha.DISABLED),
-                    modifier = Modifier.size(32.dp)
-                )
-                Text(
-                    if (isLoggedIn) {
-                        stringResource(R.string.home_time_slider_no_courses)
-                    } else {
-                        stringResource(R.string.common_sign_in_required_feature)
-                    },
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurface.copy(alpha = ContentAlpha.SECONDARY)
-                )
-                if (!isLoggedIn) {
-                    Button(onClick = onSignIn) {
-                        Text(stringResource(R.string.onboarding_sign_in_button))
-                    }
-                }
-            }
+            EmptyState(isLoggedIn, onSignIn)
         }
     }
+    // A club card's tap opens the same details as the class table's.
+    viewModel.openedClub?.let { ClubActivityDetailSheet(it, onDismiss = { viewModel.openedClub = null }) }
 }
 
+/** Nothing to scrub: signed out, or no classes and no club activities. */
 @Composable
-private fun CourseTimeCard(
-    state: CourseState,
-    // skippedDates: Map<String, List<String>>,
-    // onSkipCourse: (Course, Date) -> Unit,
-    onSelect: (CourseTimeSlot) -> Unit
-) {
-    // val isoFmt = remember { SimpleDateFormat("yyyy-MM-dd", Locale.US) }
-    // val isSkippedFor: (CourseTimeSlot) -> Boolean = { slot ->
-    //     val dateKey = isoFmt.format(slot.date)
-    //     skippedDates[slot.course.courseNo]?.contains(dateKey) == true
-    // }
-
-    // Pin the card area to the tallest height seen this session so the slider
-    // track below doesn't bob up and down as the user scrubs across states
-    // with different card layouts. `remember` resets on Home tab destruction.
-    var maxHeightPx by remember { mutableIntStateOf(0) }
-    val minHeightDp = with(LocalDensity.current) { maxHeightPx.toDp() }
-
-    Box(
+private fun EmptyState(isLoggedIn: Boolean, onSignIn: () -> Unit) {
+    Column(
         modifier = Modifier
             .fillMaxWidth()
-            .heightIn(min = minHeightDp)
+            .padding(vertical = 24.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(8.dp)
     ) {
-        EqualHeightRow(
-            spacing = 8.dp,
-            modifier = Modifier
-                .fillMaxWidth()
-                .onSizeChanged {
-                    if (it.height > maxHeightPx) maxHeightPx = it.height
-                }
-        ) {
-            // 翹課 is parked, so every SlotCard below takes the `isSkipped =
-            // false` / `onSkipToggle = null` defaults: no red course name, no
-            // left-swipe gesture, nothing to discover. SlotCard itself still
-            // implements both — uncommenting the argument lines is what turns
-            // the feature back on. See HomeViewModel._skippedDates for when.
-            when (state) {
-                is CourseState.InClass -> {
-                    // 衝堂: render one card per overlapping slot so each
-                    // can be tapped individually for its own room/assignments.
-                    state.slots.forEach { slot ->
-                        SlotCard(
-                            slot = slot,
-                            muted = false,
-                            // isSkipped = isSkippedFor(slot),
-                            // onSkipToggle = { onSkipCourse(slot.course, slot.date) },
-                            onClick = { onSelect(slot) },
-                        )
-                    }
-                }
-
-                is CourseState.Between -> {
-                    state.previous?.let {
-                        SlotCard(
-                            slot = it, muted = true,
-                            // isSkipped = isSkippedFor(it),
-                            // onSkipToggle = { onSkipCourse(it.course, it.date) },
-                            onClick = { onSelect(it) },
-                        )
-                    }
-                    state.next?.let {
-                        SlotCard(
-                            slot = it, muted = true,
-                            // isSkipped = isSkippedFor(it),
-                            // onSkipToggle = { onSkipCourse(it.course, it.date) },
-                            onClick = { onSelect(it) },
-                        )
-                    }
-                }
-
-                is CourseState.BeforeFirst -> {
-                    SlotCard(
-                        slot = state.next, muted = true,
-                        // isSkipped = isSkippedFor(state.next),
-                        // onSkipToggle = { onSkipCourse(state.next.course, state.next.date) },
-                        onClick = { onSelect(state.next) },
-                    )
-                }
-
-                is CourseState.AfterLast -> {
-                    SlotCard(
-                        slot = state.previous, muted = true,
-                        // isSkipped = isSkippedFor(state.previous),
-                        // onSkipToggle = { onSkipCourse(state.previous.course, state.previous.date) },
-                        onClick = { onSelect(state.previous) },
-                    )
-                }
+        Icon(
+            if (isLoggedIn) Icons.Filled.CheckCircle else Icons.Filled.Lock,
+            contentDescription = null,
+            tint = MaterialTheme.colorScheme.onSurface.copy(alpha = ContentAlpha.DISABLED),
+            modifier = Modifier.size(32.dp)
+        )
+        Text(
+            if (isLoggedIn) {
+                stringResource(R.string.home_time_slider_no_courses)
+            } else {
+                stringResource(R.string.common_sign_in_required_feature)
+            },
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurface.copy(alpha = ContentAlpha.SECONDARY)
+        )
+        if (!isLoggedIn) {
+            Button(onClick = onSignIn) {
+                Text(stringResource(R.string.onboarding_sign_in_button))
             }
         }
     }
 }
 
-/**
- * Lays children out in a single row, splitting available width equally and
- * forcing every child to the tallest natural height in the group. Avoids
- * `Modifier.height(IntrinsicSize.Min)` which crashes for SubcomposeLayout
- * children (SlotCard contains FitOrStack / InlineOrStackText). Uses two
- * subcompositions — one to probe natural heights, one for placement —
- * because Compose only permits a single `measure()` call per Measurable.
- */
 @Composable
-private fun EqualHeightRow(
-    spacing: Dp,
-    modifier: Modifier = Modifier,
-    content: @Composable () -> Unit,
-) {
-    SubcomposeLayout(modifier) { constraints ->
-        val spacingPx = spacing.roundToPx()
-        val probeMeasurables = subcompose(EqualHeightSlot.Probe, content)
-        val n = probeMeasurables.size
-        if (n == 0) return@SubcomposeLayout layout(constraints.maxWidth, 0) {}
-        val totalSpacing = if (n > 1) spacingPx * (n - 1) else 0
-        val widthPerChild = ((constraints.maxWidth - totalSpacing) / n).coerceAtLeast(0)
-        val probeConstraints = Constraints(
-            minWidth = widthPerChild, maxWidth = widthPerChild,
-            minHeight = 0, maxHeight = Constraints.Infinity,
-        )
-        val maxH = probeMeasurables.maxOf { it.measure(probeConstraints).height }
-        val finalMeasurables = subcompose(EqualHeightSlot.Place, content)
-        val finalConstraints = Constraints(
-            minWidth = widthPerChild, maxWidth = widthPerChild,
-            minHeight = maxH, maxHeight = maxH,
-        )
-        val placeables = finalMeasurables.map { it.measure(finalConstraints) }
-        layout(constraints.maxWidth, maxH) {
-            var x = 0
-            placeables.forEach { p ->
-                p.place(x, 0)
-                x += p.width + spacingPx
-            }
-        }
-    }
-}
-
-private enum class EqualHeightSlot { Probe, Place }
-
-/**
- * Expands a child to its parent's max height only when the parent supplies a
- * bounded height constraint. Lets EqualHeightRow's place pass stretch the
- * Card to the equalized slot height while still allowing the probe pass
- * (unbounded max height) to measure natural content height without crashing.
- */
-private fun Modifier.fillBoundedHeight(): Modifier = layout { measurable, constraints ->
-    val adjusted = if (constraints.hasBoundedHeight) {
-        constraints.copy(minHeight = constraints.maxHeight)
-    } else {
-        constraints
-    }
-    val placeable = measurable.measure(adjusted)
-    layout(placeable.width, placeable.height) { placeable.place(0, 0) }
-}
-
-@Composable
-private fun SlotCard(
+internal fun SlotCard(
     slot: CourseTimeSlot,
     // Beside the class the slider is on, rather than on it: a fainter card.
     muted: Boolean,
@@ -365,21 +235,8 @@ private fun SlotCard(
     modifier: Modifier = Modifier
 ) {
     val color = TigerDuckTheme.courseColorVibrant(slot.course.courseNo)
-    val cal = Calendar.getInstance(AppConstants.TAIPEI_TZ)
-    val timeRange = slot.periods.let { periods ->
-        if (periods.isEmpty()) ""
-        else {
-            val first = AppConstants.PeriodTimes.mapping[periods.first()]
-            val last = AppConstants.PeriodTimes.mapping[periods.last()]
-            if (first != null && last != null) "${first.first} - ${last.second}" else ""
-        }
-    }
-
-    val isToday = AppClock.calendar().let {
-        val today = it.get(Calendar.DAY_OF_YEAR)
-        cal.time = slot.date
-        today == cal.get(Calendar.DAY_OF_YEAR) && it.get(Calendar.YEAR) == cal.get(Calendar.YEAR)
-    }
+    val timeRange = "${formatClock(slot.start)} - ${formatClock(slot.end)}"
+    val strike = if (slot.isCancelled) TextDecoration.LineThrough else null
 
     val latestOnSkipToggle by rememberUpdatedState(onSkipToggle)
     val density = LocalDensity.current
@@ -448,20 +305,11 @@ private fun SlotCard(
                             }
                         },
                         onDragCancel = {
-                            coroutineScope.launch {
-                                swipeOffset.animateTo(
-                                    0f,
-                                    animationSpec = spring()
-                                )
-                            }
+                            coroutineScope.launch { swipeOffset.animateTo(0f, animationSpec = spring()) }
                         },
                         onHorizontalDrag = { _, delta ->
                             coroutineScope.launch {
-                                swipeOffset.snapTo(
-                                    (swipeOffset.value + delta * 0.6f).coerceAtMost(
-                                        0f
-                                    )
-                                )
+                                swipeOffset.snapTo((swipeOffset.value + delta * 0.6f).coerceAtMost(0f))
                             }
                         }
                     )
@@ -472,55 +320,44 @@ private fun SlotCard(
                 .fillBoundedHeight()
         }
 
-        val style = LocalVisualStylePolicy.current
-        val isDark = TigerDuckTheme.isDarkMode
-        val slotContainer = style.courseCardFill(
-            courseColor = color,
-            tintAlpha = when {
-                isDark -> if (muted) 0.40f else 0.55f
-                else -> if (muted) 0.35f else 0.50f
-            },
+        TimeSliderCardSurface(
+            tint = color,
             muted = muted,
-            surface = MaterialTheme.colorScheme.surface,
-            isDark = isDark,
-        )
-        // Also the card's content colour, so its press ripple reads on the fill.
-        val nameColor = style.courseCardTextColor(LocalContentColor.current)
-        Card(
+            date = slot.date,
             onClick = onClick,
             modifier = cardModifier,
-            shape = RoundedCornerShape(16.dp),
-            colors = CardDefaults.cardColors(containerColor = slotContainer, contentColor = nameColor)
-        ) {
-            Column(modifier = Modifier.padding(14.dp)) {
-                val metaStyle = MaterialTheme.typography.labelSmall
-                val metaBoldStyle = metaStyle.copy(fontWeight = FontWeight.Bold)
-                val metaColor =
-                    style.courseCardSecondaryTextColor(MaterialTheme.colorScheme.onSurface)
-                if (isToday) {
-                    Text(timeRange, style = metaBoldStyle, color = metaColor)
+            time = { ink ->
+                val metaBoldStyle = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold)
+                if (slot.hasChangedTime && !slot.isCancelled) {
+                    val changeInk = courseChangeInk()
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Icon(Icons.Filled.Schedule, contentDescription = null, tint = changeInk, modifier = Modifier.size(11.dp))
+                        Spacer(Modifier.width(3.dp))
+                        Text(timeRange, style = metaBoldStyle, color = changeInk)
+                    }
                 } else {
-                    FitOrStack(
-                        modifier = Modifier.fillMaxWidth(),
-                        first = { Text(timeRange, style = metaBoldStyle, color = metaColor) },
-                        second = {
-                            Text(formatDateLabel(slot.date), style = metaStyle, color = metaColor)
-                        },
-                    )
+                    Text(timeRange, style = metaBoldStyle, color = ink.meta, textDecoration = strike)
                 }
-                Spacer(Modifier.height(4.dp))
-                Text(
-                    courseNameForDisplay(slot.course.displayName, maxChars = 30),
-                    style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
-                    color = if (isSkipped) Color(0xFFFF2D55) else nameColor,
-                    maxLines = 2,
-                    overflow = TextOverflow.Ellipsis
-                )
+            },
+        ) { ink ->
+            val metaStyle = MaterialTheme.typography.labelSmall
+            CourseName(
+                courseNameForDisplay(slot.course.displayName, maxChars = 30), isAssessment = slot.isAssessment,
+                style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
+                color = if (isSkipped) Color(0xFFFF2D55) else ink.name,
+                textDecoration = strike,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis
+            )
+            if (slot.isCancelled) {
+                CancelledLine(slot.classSlot, metaStyle, ink.meta)
+            } else {
                 InlineOrStackText(
-                    primary = slot.classroom,
+                    primary = slot.classroom(stringResource(R.string.course_change_online))
+                        .let { if (slot.hasChangedRoom) movedRoomText(it, courseChangeInk()) else AnnotatedString(it) },
                     secondary = slot.course.instructor,
                     style = metaStyle,
-                    color = metaColor,
+                    color = ink.meta,
                 )
             }
         }
@@ -538,6 +375,10 @@ private fun FluidTrack(viewModel: TimeSliderViewModel, invertDirection: Boolean)
     val style = LocalVisualStylePolicy.current
     val activeOutline = style.timeSliderActiveOutline
     val activeOutlineWidthPx = with(density) { 1.5.dp.toPx() }
+    val cancelledBorderPx = with(density) { 1.dp.toPx() }
+    val cancelledDash = remember(density) {
+        with(density) { PathEffect.dashPathEffect(floatArrayOf(3.dp.toPx(), 2.dp.toPx())) }
+    }
     val a11yLabel = stringResource(R.string.home_time_slider_title)
     val a11ySwipeHint = stringResource(R.string.a11y_time_slider_swipe_hint)
     val selectedTimeLabel = formatTimeLabel(viewModel.selectedTime)
@@ -574,8 +415,8 @@ private fun FluidTrack(viewModel: TimeSliderViewModel, invertDirection: Boolean)
                 val layouts = viewModel.slotLayouts
                 val cornerRadiusPx = 4f
 
-                // Draw course segments
-                for (slot in viewModel.timeSlots) {
+                // Draw the segments, a class's or a club's
+                for (slot in viewModel.items) {
                     val startOff = viewModel.xOffset(slot.start) * pxPerDp
                     val endOff = viewModel.xOffset(slot.end) * pxPerDp
                     val segW = maxOf(
@@ -586,9 +427,8 @@ private fun FluidTrack(viewModel: TimeSliderViewModel, invertDirection: Boolean)
                     val left = segCenterX - segW / 2
 
                     if (left + segW > -50 && left < size.width + 50) {
-                        val isActive =
-                            viewModel.selectedTime >= slot.start && viewModel.selectedTime <= slot.end
-                        val courseColor = TigerDuckTheme.courseColorVibrant(slot.course.courseNo)
+                        val isActive = slot.isOn(viewModel.selectedTime)
+                        val courseColor = slot.tint
 
                         // 衝堂: lanes meet flush inside the same band, so the
                         // bar still reads as one block with stacked colours.
@@ -632,6 +472,16 @@ private fun FluidTrack(viewModel: TimeSliderViewModel, invertDirection: Boolean)
                                     ),
                                 )
                             )
+                        }
+                        if (slot.isCancelled) {
+                            // A cancelled class: a faint fill in a dashed outline, as on iOS.
+                            drawPath(path = laneShape(0f), color = courseColor.copy(alpha = 0.06f))
+                            drawPath(
+                                path = laneShape(cancelledBorderPx / 2),
+                                color = courseColor.copy(alpha = 0.6f),
+                                style = Stroke(width = cancelledBorderPx, pathEffect = cancelledDash),
+                            )
+                            continue
                         }
                         drawPath(
                             path = laneShape(0f),
@@ -694,12 +544,7 @@ private fun FluidTrack(viewModel: TimeSliderViewModel, invertDirection: Boolean)
                 )
 
                 // Glow dot
-                val glowColor = when (val s = viewModel.currentCourseState) {
-                    is CourseState.InClass -> style.timeSliderInClassDotColor(
-                        TigerDuckTheme.courseColorVibrant(s.slots.first().course.courseNo)
-                    )
-                    else -> Color.White
-                }
+                val glowColor = viewModel.thumbItem?.let { style.timeSliderInClassDotColor(it.tint) } ?: Color.White
                 val gs = TimeSliderViewModel.GLOW_DOT_SIZE
                 drawCircle(
                     color = glowColor,
@@ -711,14 +556,8 @@ private fun FluidTrack(viewModel: TimeSliderViewModel, invertDirection: Boolean)
 }
 
 private val timeFmt = java.time.format.DateTimeFormatter.ofPattern("HH:mm")
-private fun appLocale(): Locale =
-    LocaleListCompat.getAdjustedDefault()[0] ?: Locale.getDefault()
-
 private fun dateTimeFmt() =
     java.time.format.DateTimeFormatter.ofPattern("M/d (EEEEE) HH:mm", appLocale())
-
-private fun dateLabelFmt() =
-    java.time.format.DateTimeFormatter.ofPattern("M/d (EEEEE)", appLocale())
 
 private fun formatTimeLabel(date: Date): String {
     val instant = date.toInstant().atZone(AppConstants.TAIPEI_ZONE)
@@ -730,39 +569,30 @@ private fun formatTimeLabel(date: Date): String {
     }
 }
 
-private fun formatDateLabel(date: Date): String =
-    dateLabelFmt().format(date.toInstant().atZone(AppConstants.TAIPEI_ZONE))
+private fun formatClock(date: Date): String = timeFmt.format(date.toInstant().atZone(AppConstants.TAIPEI_ZONE))
 
-/**
- * Places [first] at the start and [second] at the end on a single row if both
- * fit; otherwise stacks them vertically with [first] above [second].
- */
-@Composable
-private fun FitOrStack(
-    first: @Composable () -> Unit,
-    second: @Composable () -> Unit,
-    modifier: Modifier = Modifier,
-    minGap: Dp = 8.dp,
-) {
-    SubcomposeLayout(modifier) { constraints ->
-        val unbounded = Constraints()
-        val f = subcompose("first", first).first().measure(unbounded)
-        val s = subcompose("second", second).first().measure(unbounded)
-        val gap = minGap.roundToPx()
-        val width = constraints.maxWidth
-        if (f.width + gap + s.width <= width) {
-            val h = maxOf(f.height, s.height)
-            layout(width, h) {
-                f.place(0, (h - f.height) / 2)
-                s.place(width - s.width, (h - s.height) / 2)
-            }
-        } else {
-            layout(width, f.height + s.height) {
-                f.place(0, 0)
-                s.place(0, f.height)
-            }
-        }
+/** `⇄ room`, semibold in the change ink, for a class the school moved to [room]. As iOS `CourseTimeCard`. */
+private fun movedRoomText(room: String, ink: Color): AnnotatedString = buildAnnotatedString {
+    withStyle(SpanStyle(color = ink, fontWeight = FontWeight.SemiBold)) {
+        appendInlineContent(MOVED_ROOM_ICON, "⇄")
+        append(" ")
+        append(room)
     }
+}
+
+private const val MOVED_ROOM_ICON = "moved-room"
+
+/** The `⇄` of [movedRoomText], drawn as the class table draws it. */
+@Composable
+private fun movedRoomIcon(style: TextStyle): Map<String, InlineTextContent> {
+    val ink = courseChangeInk()
+    return mapOf(
+        MOVED_ROOM_ICON to InlineTextContent(
+            Placeholder(style.fontSize, style.fontSize, PlaceholderVerticalAlign.TextCenter),
+        ) {
+            Icon(Icons.Filled.SwapHoriz, contentDescription = null, tint = ink, modifier = Modifier.fillMaxSize())
+        },
+    )
 }
 
 /**
@@ -771,24 +601,26 @@ private fun FitOrStack(
  */
 @Composable
 private fun InlineOrStackText(
-    primary: String,
+    primary: AnnotatedString,
     secondary: String,
     style: TextStyle,
     color: Color,
     separator: String = " · ",
     modifier: Modifier = Modifier,
 ) {
+    val inlineContent = movedRoomIcon(style)
     SubcomposeLayout(modifier) { constraints ->
         val unbounded = Constraints()
         val bounded = constraints.copy(minWidth = 0, maxHeight = Constraints.Infinity)
         val inline = subcompose("inline") {
             Text(
-                primary + separator + secondary,
+                primary + AnnotatedString(separator + secondary),
                 style = style,
                 color = color,
                 maxLines = 1,
                 softWrap = false,
                 overflow = TextOverflow.Clip,
+                inlineContent = inlineContent,
             )
         }.first().measure(unbounded)
 
@@ -800,6 +632,7 @@ private fun InlineOrStackText(
                 Text(
                     primary, style = style, color = color,
                     maxLines = 1, overflow = TextOverflow.Ellipsis,
+                    inlineContent = inlineContent,
                 )
             }.first().measure(bounded)
             val s = subcompose("secondary") {

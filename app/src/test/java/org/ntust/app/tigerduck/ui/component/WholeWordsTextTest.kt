@@ -18,6 +18,7 @@ import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.text.TextMeasurer
+import androidx.compose.ui.text.intl.LocaleList
 import androidx.compose.ui.text.style.Hyphens
 import androidx.compose.ui.unit.dp
 import org.junit.Assert.assertEquals
@@ -90,7 +91,7 @@ class WholeWordsTextTest {
         val input = layout.layoutInput
         val text = input.text.text
         val plain = input.style.copy(hyphens = Hyphens.None)
-        val measurer = TextMeasurer(input.fontFamilyResolver, input.density, input.layoutDirection)
+        val measurer = TextMeasurer(input.fontFamilyResolver, LocaleList("en"), input.density, input.layoutDirection)
         fun width(s: String) = measurer.measure(s, plain).let { it.getLineRight(0) - it.getLineLeft(0) }
         val hyphen = width("-")
         val breaks = BreakIterator.getLineInstance(java.util.Locale.ENGLISH).apply { setText(text) }

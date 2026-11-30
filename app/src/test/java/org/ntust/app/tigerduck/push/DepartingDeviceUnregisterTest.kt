@@ -12,9 +12,11 @@ import org.json.JSONException
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.ntust.app.tigerduck.auth.DepartingRefresh
 import org.ntust.app.tigerduck.auth.DepartingSession
+import org.ntust.app.tigerduck.network.backend.ApiBase
 import org.ntust.app.tigerduck.push.DepartingDeviceUnregister.Outcome
 import java.io.IOException
 
@@ -28,21 +30,23 @@ class DepartingDeviceUnregisterTest {
     private var now = 1_800_000_000_000L
 
     private class MemoryStore : PendingUnregisterStore {
-        var pending: PendingUnregister? = null
+        private var entries = emptyList<PendingUnregister>()
+        val pending get() = entries.singleOrNull()
 
         /**
          * A disk that refuses every write from now on. As SharedPreferences does, the edit still
          * lands in memory, and only the commit reports the failure.
          */
         var refuseSaves = false
+        var refuseBackend: String? = null
 
-        override fun load() = pending
+        override fun load() = entries.toList()
         override fun save(pending: PendingUnregister): Boolean {
-            this.pending = pending
-            return !refuseSaves
+            entries = entries.filterNot { ApiBase.sameBackend(it.session.baseUrl, pending.session.baseUrl) } + pending
+            return !refuseSaves && (refuseBackend?.let { ApiBase.sameBackend(it, pending.session.baseUrl) } != true)
         }
-        override fun clear() {
-            pending = null
+        override fun clear(base: String?) {
+            entries = if (base == null) emptyList() else entries.filterNot { ApiBase.sameBackend(it.session.baseUrl, base) }
         }
     }
 
@@ -55,6 +59,7 @@ class DepartingDeviceUnregisterTest {
     /** Each DELETE as "device token". */
     private val deletes = mutableListOf<String>()
     private val deleteReplies = ArrayDeque<Any>()
+    private val tokenBackends = mutableMapOf<String, String>()
 
     /** The refresh tokens sent. */
     private val refreshes = mutableListOf<String>()
@@ -63,6 +68,12 @@ class DepartingDeviceUnregisterTest {
 
     /** The backend the session [signedInSince] stands for is from. */
     private var sessionBackend = BACKEND
+
+    /** The backend the debt is owed to, which its session came from. */
+    private var backend = BACKEND
+
+    /** The backend the API endpoint setting names. */
+    private var endpoint = BACKEND
 
     /** Holds each refresh's reply until the test completes it. */
     private var refreshGate: CompletableDeferred<Unit>? = null
@@ -73,10 +84,19 @@ class DepartingDeviceUnregisterTest {
     /** Runs as each refresh is sent, before its reply. */
     private var onRefresh: () -> Unit = {}
 
+    /** Runs as each DELETE reaches the I/O thread, before it asks whether it may go. */
+    private var beforeDelete: () -> Unit = {}
+
+    /** What the last refresh was told to ask right before its token goes out. */
+    private var lastMayDepart: (() -> Boolean)? = null
+
     private fun unregister() = DepartingDeviceUnregister(
         owed = owed,
-        deleteDevice = { base, device, token ->
-            assertEquals("the DELETE goes to the backend that issued the token", BACKEND, base)
+        deleteDevice = { base, device, token, mayDepart ->
+            assertEquals("the DELETE goes to the backend that issued the token, at the API the app speaks", ApiBase.of(tokenBackends[token] ?: backend), base)
+            // As PushApiClient.deleteDevice: asked once on the I/O thread, right before it goes.
+            beforeDelete()
+            if (!mayDepart()) throw UnregisterHeldBack()
             deletes += "$device $token"
             heldDelete?.let { held -> heldDelete = null; return@DepartingDeviceUnregister held.await() }
             when (val reply = deleteReplies.removeFirstOrNull() ?: 204) {
@@ -84,10 +104,11 @@ class DepartingDeviceUnregisterTest {
                 else -> reply as Int
             }
         },
-        refresh = { session, sendsWithoutReply ->
-            assertEquals("the refresh goes to the backend that issued the token", BACKEND, session.baseUrl)
+        refresh = { session, sendsWithoutReply, mayDepart ->
+            assertEquals("the refresh goes to the backend that issued the token", tokenBackends[session.refreshToken] ?: backend, session.baseUrl)
             // As AuthTokenManager.refreshDeparting: a token gone twice without a reply is not sent.
             if (sendsWithoutReply >= 2) return@DepartingDeviceUnregister DepartingRefresh.Refused
+            lastMayDepart = mayDepart
             refreshes += session.refreshToken
             onRefresh()
             refreshGate?.await()
@@ -96,16 +117,142 @@ class DepartingDeviceUnregisterTest {
         },
         sessionAt = { base -> signedInSince && base == sessionBackend },
         now = { now },
+        endpoint = { endpoint },
     )
 
     private fun session(access: String, refresh: String, expiresAt: Long) =
-        DepartingSession(access, refresh, expiresAt, BACKEND, STUDENT)
+        DepartingSession(access, refresh, expiresAt, backend, STUDENT)
 
     private fun refreshed(access: String, refresh: String) =
         DepartingRefresh.Refreshed(session(access, refresh, now + 900_000))
 
     private suspend fun owe(expiresAt: Long = now + 600_000) =
         unregister().owe("device-1", session("access-1", "refresh-1", expiresAt))
+
+    @Test
+    fun `debts to two backends go oldest first, and one still owed means retry`() = runTest {
+        owe()
+        now++
+        backend = ELSEWHERE
+        unregister().owe("device-2", session("access-b", "refresh-b", now + 600_000))
+        tokenBackends["access-1"] = BACKEND
+        tokenBackends["access-b"] = ELSEWHERE
+        deleteReplies += 503
+        deleteReplies += 204
+
+        assertEquals(Outcome.RETRY, unregister().send())
+        assertEquals(listOf("device-1 access-1", "device-2 access-b"), deletes)
+
+        assertEquals(Outcome.DONE, unregister().send())
+        assertEquals(listOf("device-1 access-1", "device-2 access-b", "device-1 access-1"), deletes)
+        assertTrue(store.load().isEmpty())
+    }
+
+    @Test
+    fun `refreshing an older debt does not put its next send behind the newer debt`() = runTest {
+        owe(expiresAt = now - 1)
+        refreshReplies += refreshed("access-2", "refresh-2")
+        now++
+        backend = ELSEWHERE
+        unregister().owe("device-b", session("access-b", "refresh-b", now + 600_000))
+        tokenBackends["refresh-1"] = BACKEND
+        tokenBackends["access-2"] = BACKEND
+        tokenBackends["access-b"] = ELSEWHERE
+        deleteReplies += 503
+        deleteReplies += 503
+
+        assertEquals(Outcome.RETRY, unregister().send())
+        assertEquals(Outcome.DONE, unregister().send())
+
+        assertEquals(listOf("refresh-1"), refreshes)
+        assertEquals(
+            listOf("device-1 access-2", "device-b access-b", "device-1 access-2", "device-b access-b"),
+            deletes,
+        )
+        assertTrue(store.load().isEmpty())
+    }
+
+    @Test
+    fun `a second debt to the same backend replaces the first across API versions`() = runTest {
+        owe()
+        backend = "https://BACKEND.example:443/v4/"
+        unregister().owe("device-new", session("access-new", "refresh-new", now + 600_000))
+
+        assertEquals(Outcome.DONE, unregister().send())
+        assertEquals(listOf("device-new access-new"), deletes)
+    }
+
+    @Test
+    fun `a sign-in at B ends only B's debt`() = runTest {
+        owe()
+        backend = ELSEWHERE
+        owe()
+
+        owed.signingIn(STUDENT, ELSEWHERE) { Unit }
+
+        backend = BACKEND
+        assertEquals(Outcome.DONE, unregister().send())
+        assertEquals(listOf("device-1 access-1"), deletes)
+    }
+
+    @Test
+    fun `unanswered refreshes belong to each debt, so giving up A still refreshes B`() = runTest {
+        owe(expiresAt = now - 1)
+        now++
+        backend = ELSEWHERE
+        unregister().owe("device-b", session("access-b", "refresh-b", now - 1))
+        tokenBackends["refresh-1"] = BACKEND
+        tokenBackends["refresh-b"] = ELSEWHERE
+        refreshReplies += DepartingRefresh.NoReply
+        refreshReplies += DepartingRefresh.NoReply
+        refreshReplies += refreshed("access-b-new", "refresh-b-new")
+
+        assertEquals(Outcome.DONE, unregister().send())
+        assertEquals(listOf("refresh-1", "refresh-1", "refresh-b"), refreshes)
+        assertEquals(listOf("device-b access-b-new"), deletes)
+        assertTrue(store.load().isEmpty())
+    }
+
+    @Test
+    fun `a refused count for A sends no refresh there and still sends B's debt`() = runTest {
+        owe(expiresAt = now - 1)
+        backend = ELSEWHERE
+        unregister().owe("device-b", session("access-b", "refresh-b", now + 600_000))
+        tokenBackends["access-b"] = ELSEWHERE
+        store.refuseBackend = BACKEND
+
+        assertEquals(Outcome.RETRY, unregister().send())
+        assertEquals(emptyList<String>(), refreshes)
+        assertEquals(listOf("device-b access-b"), deletes)
+        assertEquals(0, store.pending?.unansweredRefreshes)
+
+        store.refuseBackend = null
+        backend = BACKEND
+        refreshReplies += refreshed("access-2", "refresh-2")
+        assertEquals(Outcome.DONE, unregister().send())
+        assertEquals(listOf("refresh-1"), refreshes)
+        assertEquals(listOf("device-b access-b", "device-1 access-2"), deletes)
+        assertTrue(store.load().isEmpty())
+    }
+
+    @Test
+    fun `an older debt held back at an http backend does not hold back the next backend's debt`() = runTest {
+        backend = LAN
+        owe()
+        now++
+        backend = ELSEWHERE
+        unregister().owe("device-b", session("access-b", "refresh-b", now + 600_000))
+        tokenBackends["access-b"] = ELSEWHERE
+
+        assertEquals(Outcome.RETRY, unregister().send())
+        assertEquals(listOf("device-b access-b"), deletes)
+
+        backend = LAN
+        endpoint = LAN
+        assertEquals(Outcome.DONE, unregister().send())
+        assertEquals(listOf("device-b access-b", "device-1 access-1"), deletes)
+        assertTrue(store.load().isEmpty())
+    }
 
     @Test
     fun `a token that lasts goes out as it is, and the debt ends with the reply`() = runTest {
@@ -455,6 +602,147 @@ class DepartingDeviceUnregisterTest {
         assertEquals(1, store.pending?.unansweredRefreshes)
     }
 
+    // A self-hosted http backend (#593)
+
+    /**
+     * The endpoint setting takes plain http to a private address. Once it names another backend,
+     * that address may be another network's host: the departing refresh token would go to it in
+     * cleartext. So nothing is sent, and the debt waits, as on the iPhone (tigerduck-app#908).
+     */
+    @Test
+    fun `a debt to an http backend no longer in use sends nothing, and waits`() = runTest {
+        backend = LAN
+        endpoint = BACKEND
+        owe(expiresAt = now - 1)
+
+        assertEquals(Outcome.RETRY, unregister().send())
+
+        assertEquals(emptyList<String>(), refreshes)
+        assertEquals(emptyList<String>(), deletes)
+        assertEquals("refresh-1", store.pending?.session?.refreshToken)
+    }
+
+    /** The only way that backend learns the device left: switched back to, it goes out. */
+    @Test
+    fun `a debt to an http backend goes out once the setting names it again`() = runTest {
+        backend = LAN
+        endpoint = BACKEND
+        owe()
+        assertEquals(Outcome.RETRY, unregister().send())
+
+        endpoint = "http://192.168.1.10:8000/v3/"
+        assertEquals(Outcome.DONE, unregister().send())
+
+        assertEquals(listOf("device-1 access-1"), deletes)
+        assertNull(store.pending)
+    }
+
+    @Test
+    fun `a debt to an http backend still past its lifetime is dropped`() = runTest {
+        backend = LAN
+        endpoint = BACKEND
+        owe()
+
+        now += 90L * 24 * 60 * 60 * 1000
+        assertEquals(Outcome.DONE, unregister().send())
+
+        assertEquals(emptyList<String>(), deletes)
+        assertNull(store.pending)
+    }
+
+    /** The setting moves while the refresh is out: the refreshed pair is kept, and nothing more goes. */
+    @Test
+    fun `a debt to an http backend the setting moves off during the refresh sends no DELETE`() = runTest {
+        backend = LAN
+        endpoint = LAN
+        owe(expiresAt = now - 1)
+        refreshReplies += refreshed("access-2", "refresh-2")
+        onRefresh = { endpoint = BACKEND }
+
+        assertEquals(Outcome.RETRY, unregister().send())
+
+        assertEquals(listOf("refresh-1"), refreshes)
+        assertEquals(emptyList<String>(), deletes)
+        assertEquals("refresh-2", store.pending?.session?.refreshToken)
+    }
+
+    /**
+     * The refresh may first wait for the session's own, and the setting may move meanwhile: it is
+     * told to ask again right before the token goes out (AuthTokenManager.refreshDeparting).
+     */
+    @Test
+    fun `the refresh asks right before it sends whether the http backend is still in use`() = runTest {
+        backend = LAN
+        endpoint = LAN
+        owe(expiresAt = now - 1)
+        refreshReplies += refreshed("access-2", "refresh-2")
+
+        unregister().send()
+        assertTrue(lastMayDepart!!())
+
+        endpoint = BACKEND
+        assertFalse(lastMayDepart!!())
+    }
+
+    /** The setting moves while the DELETE waits for its thread: it does not go. */
+    @Test
+    fun `a DELETE the setting moves off the http backend before it goes is not sent`() = runTest {
+        backend = LAN
+        endpoint = LAN
+        owe()
+        beforeDelete = { endpoint = BACKEND }
+
+        assertEquals(Outcome.RETRY, unregister().send())
+
+        assertEquals(emptyList<String>(), deletes)
+        assertEquals("refresh-1", store.pending?.session?.refreshToken)
+    }
+
+    /** A refresh whose reply was lost is sent once more at most -- and not after the setting moved. */
+    @Test
+    fun `a lost refresh reply is not sent again once the setting moved off the http backend`() = runTest {
+        backend = LAN
+        endpoint = LAN
+        owe(expiresAt = now - 1)
+        refreshReplies += DepartingRefresh.NoReply
+        onRefresh = { endpoint = BACKEND }
+
+        assertEquals(Outcome.RETRY, unregister().send())
+
+        assertEquals(listOf("refresh-1"), refreshes)
+        assertEquals(emptyList<String>(), deletes)
+        assertEquals("refresh-1", store.pending?.session?.refreshToken)
+    }
+
+    /** A 401 that comes back after the setting moved is not answered with a refresh and a resend. */
+    @Test
+    fun `a 401 that lands after the setting moved off the http backend sends nothing more`() = runTest {
+        backend = LAN
+        endpoint = LAN
+        owe()
+        val held = CompletableDeferred<Int>().also { heldDelete = it }
+
+        val sending = async { unregister().send() }
+        runCurrent()
+        endpoint = BACKEND
+        held.complete(401)
+
+        assertEquals(Outcome.RETRY, sending.await())
+        assertEquals(listOf("device-1 access-1"), deletes)
+        assertEquals(emptyList<String>(), refreshes)
+    }
+
+    /** TLS keeps the token to the host that issued it, wherever the phone is. */
+    @Test
+    fun `a debt to an https backend no longer in use still goes out to it`() = runTest {
+        endpoint = ELSEWHERE
+        owe()
+
+        assertEquals(Outcome.DONE, unregister().send())
+
+        assertEquals(listOf("device-1 access-1"), deletes)
+    }
+
     @Test
     fun `giving up drops the debt`() = runTest {
         owe()
@@ -468,5 +756,6 @@ class DepartingDeviceUnregisterTest {
         const val STUDENT = "B11300001"
         const val BACKEND = "https://backend.example/v3"
         const val ELSEWHERE = "https://elsewhere.example/v3"
+        const val LAN = "http://192.168.1.10:8000/v3"
     }
 }

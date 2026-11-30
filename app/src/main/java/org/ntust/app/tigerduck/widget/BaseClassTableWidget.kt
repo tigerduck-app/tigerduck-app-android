@@ -44,15 +44,21 @@ abstract class BaseClassTableWidget(
     sizeMode: SizeMode = SizeMode.Exact,
     /** Where the settings come from: Hilt's, except in a test, which has no Hilt. */
     private val preferencesOf: (Context) -> AppPreferences = ::widgetPreferences,
-    /** What the widget draws: [WidgetDataLoader.load], except in a test. */
-    private val loadState: suspend (Context) -> WidgetState = WidgetDataLoader::load,
+    /**
+     * What the widget draws, for the imported person it is set to or null for the user's own:
+     * [WidgetDataLoader.load], except in a test.
+     */
+    private val loadState: suspend (Context, String?) -> WidgetState = WidgetDataLoader::load,
 ) : GlanceAppWidget() {
 
-    // SizeMode.Exact lets layouts read LocalSize.current (used by Week and
-    // NextClass for responsive variants). Today doesn't read LocalSize and
-    // switches to SizeMode.Single so RemoteViews fill match_parent — works
-    // around launchers (e.g. Motorola g34 stock) that report a smaller
-    // OPTION_APPWIDGET_MIN_HEIGHT than the actual host cell allocation.
+    /** Whether the widget shows the class table chosen for it ([WidgetClassTable]): Next Class shows the user's own. */
+    internal val showsChosenTable: Boolean get() = layout != WidgetLayout.NextClass
+
+    // SizeMode.Exact lets layouts read LocalSize.current, for their responsive
+    // variants: Today's medium and large lists, Week's dates, Next Class's
+    // compact card. Every layout still fills match_parent, so a launcher that
+    // reports a smaller OPTION_APPWIDGET_MIN_HEIGHT than the cells it gives
+    // (the Motorola g34's) costs a Today widget rows, not its fill.
     override val sizeMode: SizeMode = sizeMode
 
     override suspend fun provideGlance(context: Context, id: GlanceId) {
@@ -65,19 +71,21 @@ abstract class BaseClassTableWidget(
             // provideGlance itself only runs once per Glance session, so any
             // prefs-derived state has to live inside provideContent.
             val tick = currentState(WidgetState.TickKey) ?: 0L
+            // Whose class table, as the widget's configuration chose it; read the same way, so a
+            // new choice redraws.
+            val personId = if (showsChosenTable) currentState(WidgetClassTable.PersonKey) else null
             val isDark = resolveWidgetIsDark(prefs, context)
-            val accent = resolveWidgetAccentColor(prefs, isDark)
-            val colors = (if (isDark) WidgetTheme.Dark else WidgetTheme.Light)
-                .copy(highlight = accent, onHighlight = resolveWidgetOnAccentColor(prefs, isDark))
+            // The accent, its gradient while Settings' widgets switch is on.
+            val colors = widgetColorsWithAccent(prefs, isDark)
             // The interface style, for the Week grid, which draws as the class table
             // does, and the Today list's course colors.
             val style = VisualStylePolicy(prefs.visualPreset)
-            // The widget sizes picked on the Display and text size page.
-            val scale = WidgetScale.of(prefs)
+            // The widget sizes picked on the Display and text size page, the phone's font size capped.
+            val scale = WidgetScale.of(prefs).capped(context.resources.configuration.fontScale)
 
             var state by remember { mutableStateOf<WidgetState?>(null) }
-            LaunchedEffect(tick) {
-                state = loadState(context)
+            LaunchedEffect(tick, personId) {
+                state = loadState(context, personId)
             }
             val s = state
             if (s == null) {

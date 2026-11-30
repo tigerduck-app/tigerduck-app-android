@@ -25,7 +25,9 @@ import okhttp3.ResponseBody.Companion.toResponseBody
 import okio.Buffer
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
@@ -205,7 +207,7 @@ class AuthTokenManagerRefreshTest {
     fun `a sign-in writes its pair in one commit`() = runTest {
         val manager = manager(Reply.Pair("access-2", "refresh-2"))
 
-        manager.login("B00000000", moodleToken = "moodle", moodlePrivateToken = null)
+        manager.login("B00000000", moodleToken = "moodle", moodlePrivateToken = null, signIn = manager.session.signIns.current)
 
         // With the backend that issued it and the student it is for, for the sign-out's unregister.
         assertEquals(listOf(PAIR_KEYS + KEY_ISSUED_BY + KEY_STUDENT_ID), file.commits)
@@ -472,7 +474,7 @@ class AuthTokenManagerRefreshTest {
         LoopbackBackend(listOf(LoopbackReply(pairJson("access-2", "refresh-2", expiresIn = 0)))).use { backend ->
             val prefs = AppPreferences(context).apply { announcementApiBaseUrlOverride = backend.baseUrl }
             val manager = AuthTokenManager(tokens, OkHttpClient(), prefs, "device-1", now = { clock })
-            manager.login("B00000000", moodleToken = "moodle", moodlePrivateToken = null)
+            manager.login("B00000000", moodleToken = "moodle", moodlePrivateToken = null, signIn = manager.session.signIns.current)
 
             assertNull(manager.authHeader())
 
@@ -510,13 +512,249 @@ class AuthTokenManagerRefreshTest {
         assertEquals(0, relogins)
     }
 
+    // A sign-in ends the device's other sessions (tigerduck-backend#213, #594)
+
+    /**
+     * The backend's login ends the account's other sessions on this device, so a refresh of the
+     * pair a sign-in has just replaced answers for a session that is gone or going: its late pair
+     * must not be stored over the sign-in's.
+     */
+    @Test
+    fun `a refresh still out when a sign-in stores a pair does not store its late pair over it`() = runBlocking {
+        val manager = manager(Reply.Pair("access-login", "refresh-login"), Reply.Pair("access-2", "refresh-2"))
+        onRefreshSent = {
+            onRefreshSent = {}
+            runBlocking { manager.login("B00000000", moodleToken = "moodle", moodlePrivateToken = null, signIn = manager.session.signIns.current) }
+        }
+
+        val header = manager.authHeader()
+
+        assertEquals("refresh-login", tokens.refreshToken)
+        assertEquals("Bearer access-login", header)
+        assertEquals(0, relogins)
+    }
+
+    /** Its late 401 is the replaced session's: no relogin, which would end the sign-in's, and no clear. */
+    @Test
+    fun `a refresh turned down after a sign-in stored a pair leaves that pair alone`() = runBlocking {
+        val manager = manager(Reply.Pair("access-login", "refresh-login"), Reply.Status(401))
+        onRefreshSent = {
+            onRefreshSent = {}
+            runBlocking { manager.login("B00000000", moodleToken = "moodle", moodlePrivateToken = null, signIn = manager.session.signIns.current) }
+        }
+
+        val header = manager.authHeader()
+
+        assertEquals("refresh-login", tokens.refreshToken)
+        assertEquals("Bearer access-login", header)
+        assertEquals(0, relogins)
+    }
+
+    /** One login at a time, so the pair stored last is the one the backend issued last. */
+    @Test
+    fun `a second sign-in waits for the first to land before it sends`() = runBlocking {
+        val manager = manager(Reply.Pair("access-a", "refresh-a"), Reply.Pair("access-b", "refresh-b"))
+        val logins = AtomicInteger()
+        val firstSent = CountDownLatch(1)
+        val firstAnswer = CountDownLatch(1)
+        onLoginSent = {
+            if (logins.incrementAndGet() == 1) {
+                firstSent.countDown()
+                firstAnswer.await(5, TimeUnit.SECONDS)
+            }
+        }
+
+        val first = async(Dispatchers.IO) { manager.login("B00000000", moodleToken = "moodle", moodlePrivateToken = null, signIn = manager.session.signIns.current) }
+        assertTrue(firstSent.await(5, TimeUnit.SECONDS))
+        val second = async(Dispatchers.IO) { manager.login("B00000000", moodleToken = "moodle", moodlePrivateToken = null, signIn = manager.session.signIns.current) }
+        Thread.sleep(300)
+        assertEquals("the second login waits", 1, logins.get())
+
+        firstAnswer.countDown()
+        first.await()
+        second.await()
+        assertEquals(2, logins.get())
+        assertEquals("refresh-b", tokens.refreshToken)
+    }
+
+    /** A sign-in waiting its turn when the account signs out sends nothing. */
+    @Test
+    fun `a sign-in a sign-out overtook in the queue sends nothing`() = runBlocking {
+        val manager = manager(Reply.Pair("access-a", "refresh-a"), Reply.Pair("access-b", "refresh-b"))
+        val logins = AtomicInteger()
+        val firstSent = CountDownLatch(1)
+        val firstAnswer = CountDownLatch(1)
+        onLoginSent = {
+            if (logins.incrementAndGet() == 1) {
+                firstSent.countDown()
+                firstAnswer.await(5, TimeUnit.SECONDS)
+            }
+        }
+        val signIn = manager.session.signIns.current
+
+        val first = async(Dispatchers.IO) {
+            runCatching { manager.login("B00000000", moodleToken = "moodle", moodlePrivateToken = null, signIn = signIn) }
+        }
+        assertTrue(firstSent.await(5, TimeUnit.SECONDS))
+        val second = async(Dispatchers.IO) {
+            runCatching { manager.login("B00000000", moodleToken = "moodle", moodlePrivateToken = null, signIn = signIn) }
+        }
+        Thread.sleep(300)
+        manager.logout()
+        firstAnswer.countDown()
+
+        first.await()
+        assertTrue(second.await().exceptionOrNull() is AuthTokenManager.AuthException)
+        assertEquals(1, logins.get())
+        assertNull(tokens.refreshToken)
+    }
+
+    /**
+     * A request refused with the pair a relogin has since replaced: signing in again would end
+     * the relogin's session, and with steady traffic every refused request would end the last
+     * one's. The caller retries with the stored pair instead.
+     */
+    @Test
+    fun `signing in again goes only when the stored access token is the one refused`() = runBlocking {
+        storePair(expiresAt = clock + 900_000)
+        val manager = manager()
+
+        assertTrue(manager.signInAgain(manager.session.signIns.current))
+        assertEquals(0, relogins)
+
+        manager.noteRefused("access-1")
+        manager.signInAgain(manager.session.signIns.current)
+        assertEquals(1, relogins)
+    }
+
+    /** The pair stored is whoever signed in since: a refusal of the last one's says nothing of it. */
+    @Test
+    fun `a relogin for a sign-in that ended signs nobody in, and there is nothing to retry`() = runBlocking {
+        storePair(expiresAt = clock + 900_000)
+        val manager = manager()
+        val signIn = manager.session.signIns.current
+        manager.noteRefused("access-1")
+        manager.logout()
+        manager.session.open()
+
+        assertFalse(manager.signInAgain(signIn))
+
+        assertEquals(0, relogins)
+    }
+
+    /** Lands a sign-out and the next sign-in as [key] is next read, once. */
+    private fun nextStudentAtRead(manager: AuthTokenManager, key: String) {
+        file.onRead = { read ->
+            if (read == key) {
+                file.onRead = {}
+                manager.logout()
+                manager.session.open()
+            }
+        }
+    }
+
+    /** Past the check of its sign-in, a relogin's turn may come after the next student's has begun. */
+    @Test
+    fun `a relogin that outlives its sign-in past the check starts none for the next student`() = runBlocking {
+        val manager = manager()
+        val signIn = manager.session.signIns.current
+        manager.noteRefused("access-1")
+        nextStudentAtRead(manager, KEY_REFRESH_TOKEN)
+
+        assertFalse(manager.signInAgain(signIn))
+
+        assertEquals(0, relogins)
+        assertFalse(manager.lastSignInFailed.value)
+    }
+
+    @Test
+    fun `a request that outlives its sign-in past the check starts none for the next student`() = runBlocking {
+        context.getSharedPreferences("v3-tokens-test", Context.MODE_PRIVATE).edit().clear().commit()
+        val manager = manager()
+        val signIn = manager.session.signIns.current
+        nextStudentAtRead(manager, KEY_REFRESH_TOKEN)
+
+        assertThrows(NotSignedInException::class.java) { runBlocking { manager.requireAuthHeader(signIn) } }
+
+        assertEquals(0, relogins)
+    }
+
+    @Test
+    fun `a refused refresh that outlives its sign-in past the check starts none for the next student`() = runTest {
+        val manager = manager(Reply.Status(401))
+        val signIn = manager.session.signIns.current
+        // Read as the refusal is settled, past the check of the sign-in.
+        onRefreshSent = { nextStudentAtRead(manager, KEY_REFRESH_TOKEN) }
+
+        assertThrows(NotSignedInException::class.java) { runBlocking { manager.requireAuthHeader(signIn) } }
+
+        assertEquals(0, relogins)
+    }
+
+    /**
+     * A relogin after a refusal whose pair a refresh replaced while it renewed the Moodle token:
+     * at its turn the login is moot, and sending it would end the refresh's session. It sends
+     * nothing, counts as signed in with the stored pair, and starts no pause.
+     */
+    @Test
+    fun `a relogin whose pair was replaced before its login sends nothing`() = runBlocking {
+        storePair(expiresAt = clock + 900_000)
+        val manager = manager(Reply.Pair("access-x", "refresh-x"))
+        val logins = AtomicInteger()
+        onLoginSent = { logins.incrementAndGet() }
+        manager.signInWithStoredAccount = { generation ->
+            // A refresh lands while the Moodle token is renewed.
+            tokens.save("access-2", "refresh-2", clock + 900_000)
+            runCatching {
+                manager.login("B00000000", moodleToken = "moodle", moodlePrivateToken = null, signIn = generation)
+            }.fold({ SignInAttempt.SIGNED_IN }, { SignInAttempt.FAILED })
+        }
+        manager.noteRefused("access-1")
+
+        assertTrue(manager.signInAgain(manager.session.signIns.current))
+
+        assertEquals(0, logins.get())
+        assertEquals("refresh-2", tokens.refreshToken)
+        assertEquals(false, manager.lastSignInFailed.value)
+    }
+
+    /** Refusals of older pairs, however many, do not hide that the stored one was refused. */
+    @Test
+    fun `refusals of older tokens do not hide the stored one's`() = runBlocking {
+        storePair(expiresAt = clock + 900_000)
+        val manager = manager()
+        manager.noteRefused("access-1")
+        repeat(10) { manager.noteRefused("access-old-$it") }
+
+        manager.signInAgain(manager.session.signIns.current)
+
+        assertEquals(1, relogins)
+    }
+
+    /** The backend clients' guard notes every access token a backend answers 401, for signInAgain. */
+    @Test
+    fun `the session guard notes an access token the backend refused`() = runBlocking {
+        storePair(expiresAt = clock + 900_000)
+        val manager = manager()
+        val client = OkHttpClient.Builder()
+            .guardedBy(manager)
+            .addInterceptor { chain -> answer(chain.request(), 401, """{"detail":"session_revoked"}""") }
+            .build()
+        val url = resolveAnnouncementEndpoint(AppPreferences(context)).url + "/sync/revision"
+        client.newCall(Request.Builder().url(url).header("Authorization", "Bearer access-1").build()).execute().close()
+
+        manager.signInAgain(manager.session.signIns.current)
+
+        assertEquals(1, relogins)
+    }
+
     @Test
     fun `a sign-in reply that comes back after a sign-out stores nothing`() = runTest {
         val manager = manager(Reply.Pair("access-2", "refresh-2"))
         onLoginSent = { manager.logout() }
 
         val failure = runCatching {
-            manager.login("B00000000", moodleToken = "moodle", moodlePrivateToken = null)
+            manager.login("B00000000", moodleToken = "moodle", moodlePrivateToken = null, signIn = manager.session.signIns.current)
         }.exceptionOrNull()
 
         assertTrue(failure is AuthTokenManager.AuthException)
@@ -524,17 +762,133 @@ class AuthTokenManagerRefreshTest {
         assertEquals(1, file.commits.size)
     }
 
+    /** AuthService's sign-out ends the sign-in first, and drops the pair a step later. */
+    @Test
+    fun `a refresh reply landing after the sign-in ended stores nothing, with the pair not dropped yet`() = runTest {
+        val manager = manager(Reply.Pair("access-2", "refresh-2"), Reply.Pair("access-3", "refresh-3"))
+        onRefreshSent = { manager.session.signIns.end() }
+
+        assertNull(manager.authHeader())
+        assertEquals("nothing stored for a sign-in that ended", "refresh-1", tokens.refreshToken)
+
+        // Kept aside for the unregister, so the token the backend rotated is not sent again.
+        val departing = manager.logout()!!
+        val reply = manager.refreshDeparting(departing, sendsWithoutReply = 0)
+        assertEquals("refresh-2", (reply as DepartingRefresh.Refreshed).session.refreshToken)
+        assertEquals(listOf("refresh-1"), sentRefreshTokens)
+    }
+
+    @Test
+    fun `a sign-in reply landing after the sign-in ended stores nothing, with the pair not dropped yet`() = runTest {
+        val manager = manager(Reply.Pair("access-2", "refresh-2"))
+        onLoginSent = { manager.session.signIns.end() }
+
+        val failure = runCatching {
+            manager.login("B00000000", moodleToken = "moodle", moodlePrivateToken = null, signIn = manager.session.signIns.current)
+        }.exceptionOrNull()
+
+        assertTrue(failure is AuthTokenManager.AuthException)
+        assertEquals("refresh-1", tokens.refreshToken)
+    }
+
+    /**
+     * The sign-out lands between the relogin's answer and the token it hands back. A caller that
+     * shared the relogin goes on first, unconfined, as the attempt completes, and signs out.
+     */
+    @Test
+    fun `a sign-out right after the relogin gives the old request none of the next pair`() = runBlocking {
+        val manager = manager(Reply.Status(401))
+        val signIn = manager.session.signIns.current
+        manager.noteRefused("access-1")
+        manager.signInWithStoredAccount = {
+            launch(Dispatchers.Unconfined) {
+                manager.signInAgain(signIn)
+                manager.logout()
+                manager.session.open()
+                tokens.save("access-b", "refresh-b", clock + 900_000)
+            }
+            tokens.save("access-relogin", "refresh-relogin", clock + 900_000)
+            SignInAttempt.SIGNED_IN
+        }
+
+        assertNull(manager.authHeader())
+
+        assertEquals("the next student's pair stands", "refresh-b", tokens.refreshToken)
+    }
+
+    /** Dropped here, the sign-out would find no session, and owe no unregister. */
+    @Test
+    fun `a sign-in that ended during the relogin leaves the pair for the sign-out to take`() = runTest {
+        val manager = manager(Reply.Status(401))
+        manager.signInWithStoredAccount = {
+            manager.session.signIns.end()
+            SignInAttempt.FAILED
+        }
+
+        assertNull(manager.authHeader())
+
+        assertEquals("refresh-1", manager.logout()?.refreshToken)
+    }
+
+    /** The student is the same throughout: only the sign-in tells the two sessions apart. */
+    @Test
+    fun `a refresh reply across a sign-out and the same student's next sign-in leaves the new pair`() = runTest {
+        val manager = manager(Reply.Pair("access-2", "refresh-2"))
+        onRefreshSent = {
+            manager.logout()
+            manager.session.open()
+            tokens.save("access-b", "refresh-b", clock + 900_000, studentId = "B00000000")
+        }
+
+        assertNull("the old run's request gets neither pair", manager.authHeader())
+
+        assertEquals("refresh-b", tokens.refreshToken)
+        assertEquals("Bearer access-b", manager.authHeader())
+    }
+
+    /** With the store and the sign-in's end apart, a sign-out could end it between the two. */
+    @Test
+    fun `a sign-out waits for a pair being stored`() = runBlocking {
+        val manager = manager(Reply.Pair("access-2", "refresh-2"))
+        val storing = CountDownLatch(1)
+        val mayStore = CountDownLatch(1)
+        file.onCommit = { keys ->
+            if (KEY_REFRESH_TOKEN in keys) {
+                storing.countDown()
+                mayStore.await(10, TimeUnit.SECONDS)
+            }
+        }
+        val request = async(Dispatchers.IO) { manager.authHeader() }
+        assertTrue("the store never began", storing.await(10, TimeUnit.SECONDS))
+
+        val ends = thread(name = "sign-out") { manager.session.signIns.end() }
+        try {
+            val waited = (1..2_000).any {
+                Thread.sleep(2)
+                ends.state == Thread.State.BLOCKED
+            }
+            assertTrue("the sign-in ended with its pair half stored, ${ends.state}", waited)
+        } finally {
+            mayStore.countDown()
+        }
+        ends.join(10_000)
+        request.await()
+
+        assertFalse(manager.session.signIns.current.isCurrent)
+        assertEquals("the store came first, and the sign-out's clear takes it", "refresh-2", tokens.refreshToken)
+    }
+
     @Test
     fun `a sign-in that read the credentials before a sign-out stores nothing`() = runTest {
         val manager = manager(Reply.Pair("access-2", "refresh-2"))
         // Read as AuthService reads it, before the credentials and the Moodle harvest.
-        val signIn = manager.signInGeneration
+        val signIn = manager.session.signIns.current
         manager.logout()
 
         val failure = runCatching {
             manager.login(
                 "B00000000", moodleToken = "moodle", moodlePrivateToken = null,
-                signInGeneration = signIn,
+                signIn = signIn,
             )
         }.exceptionOrNull()
 
@@ -697,7 +1051,7 @@ class AuthTokenManagerRefreshTest {
                 // As StoredAccountSignIn signs in after the refused refresh.
                 signInWithStoredAccount = { signIn ->
                     relogins++
-                    runCatching { login("B00000000", "moodle", null, signInGeneration = signIn) }
+                    runCatching { login("B00000000", "moodle", null, signIn = signIn) }
                         .fold({ SignInAttempt.SIGNED_IN }, { SignInAttempt.FAILED })
                 }
             }
@@ -784,6 +1138,15 @@ class AuthTokenManagerRefreshTest {
         // phone. Neither counts as a send, unlike a 5xx, which may follow the backend's rotation.
         assertEquals(DepartingRefresh.Unused, manager(Reply.Status(429)).refreshDeparting(departing(), sendsWithoutReply = 0))
         assertEquals(DepartingRefresh.Unused, manager(Reply.Unsent).refreshDeparting(departing(), sendsWithoutReply = 0))
+    }
+
+    /** Told no right before the send, as a debt to an http backend the setting moved off is: nothing goes. */
+    @Test
+    fun `a departing refresh told not to depart sends nothing and says the token is unused`() = runTest {
+        val manager = manager(Reply.Pair("access-2", "refresh-2"))
+
+        assertEquals(DepartingRefresh.Unused, manager.refreshDeparting(departing(), sendsWithoutReply = 0) { false })
+        assertEquals(emptyList<String>(), sentRefreshTokens)
     }
 
     @Test
@@ -898,6 +1261,39 @@ class AuthTokenManagerRefreshTest {
 
         assertNull(sessionRefresh.await())
         assertEquals("refresh-2", (unregisterRefresh.await() as DepartingRefresh.Refreshed).session.refreshToken)
+        assertEquals(listOf("refresh-1"), sentRefreshTokens)
+    }
+
+    /**
+     * Its check is asked after that wait, right before the send (#593): the setting may move
+     * while the session's refresh is out, and a send after it would go to the old http backend.
+     */
+    @Test
+    fun `a departing refresh told not to depart during its wait sends nothing after it`() = runBlocking {
+        val manager = manager(Reply.Status(503), Reply.Pair("access-3", "refresh-3"))
+        val sent = CountDownLatch(1)
+        val answer = CountDownLatch(1)
+        var departing: DepartingSession? = null
+        onRefreshSent = {
+            departing = manager.departingSession()
+            manager.logout()
+            onRefreshSent = {}
+            sent.countDown()
+            answer.await(5, TimeUnit.SECONDS)
+        }
+        val sessionRefresh = async(Dispatchers.IO) { manager.authHeader() }
+        assertTrue(sent.await(5, TimeUnit.SECONDS))
+
+        val mayDepart = java.util.concurrent.atomic.AtomicBoolean(true)
+        val unregisterRefresh = async(Dispatchers.IO) {
+            manager.refreshDeparting(departing!!, sendsWithoutReply = 0) { mayDepart.get() }
+        }
+        Thread.sleep(300)
+        mayDepart.set(false)
+        answer.countDown()
+
+        assertNull(sessionRefresh.await())
+        assertEquals(DepartingRefresh.Unused, unregisterRefresh.await())
         assertEquals(listOf("refresh-1"), sentRefreshTokens)
     }
 
@@ -1132,7 +1528,18 @@ private class SavesRecorder(private val inner: SharedPreferences) : SharedPrefer
 
     /** How many commits of [failCommitsOf] go through before the disk starts refusing them. */
     var failCommitsAfter = 0
+
+    /** Runs as each commit goes to the disk, with the keys it writes. */
+    var onCommit: (Set<String>) -> Unit = {}
     private var commitsOfFailing = 0
+
+    /** Runs as a read of this key reaches the disk. */
+    var onRead: (String) -> Unit = {}
+
+    override fun getString(key: String, defValue: String?): String? {
+        onRead(key)
+        return inner.getString(key, defValue)
+    }
 
     override fun edit(): SharedPreferences.Editor = Editor(inner.edit())
 
@@ -1165,6 +1572,7 @@ private class SavesRecorder(private val inner: SharedPreferences) : SharedPrefer
         }
 
         override fun commit(): Boolean {
+            onCommit(keys.toSet())
             commits += keys.toSet()
             val failing = failCommitsOf?.let { it in keys && ++commitsOfFailing > failCommitsAfter } ?: false
             return editor.commit() && !failing

@@ -36,20 +36,52 @@ import org.ntust.app.tigerduck.shared.tls.pinnedClientBuilder
 
 /** What the browser does with a file a page offers. */
 sealed interface DownloadPlan {
-    /** Saves it to the phone's Downloads as [fileName]. */
-    data class Save(val url: String, val fileName: String, val mimeType: String) : DownloadPlan
+    /**
+     * Saves it to the phone's Downloads as [fileName]. [anyPage]: asked for in a browser the
+     * caller left unrestricted, whose every hop may go anywhere. [restriction] follows the launch
+     * through redirects, including its first host and any SSO hosts added at opening. Without
+     * [withCookies], asked for in a browser opened at risk, it carries none of the browser's cookies
+     * and keeps none. With [cookies], asked for in the links browser, it carries and keeps that
+     * profile's alone, never the app's own.
+     */
+    data class Save(
+        val url: String,
+        val fileName: String,
+        val mimeType: String,
+        val anyPage: Boolean = false,
+        val restriction: BrowserAllowlist? = null,
+        val withCookies: Boolean = true,
+        val cookies: DownloadCookies? = null,
+    ) : DownloadPlan
 
     /** Not saved: off the allowlist, or not an https file the browser can fetch again (`blob:`, `data:`). */
     data object Refused : DownloadPlan
+}
+
+/** A WebView profile's cookies, as a download carries and keeps them; the links browser's ([DownloadPlan.Save.cookies]). */
+interface DownloadCookies {
+    /** The cookies [url] is sent, as `CookieManager.getCookie` gives them. */
+    fun cookieFor(url: String): String?
+
+    /** Keeps a redirect's Set-Cookie value for the address that sent it, done before it returns. */
+    fun keep(url: String, setCookie: String)
 }
 
 object BrowserDownloadPlans {
     private const val GENERIC_TYPE = "application/octet-stream"
 
     /**
+     * Unicode's direction marks and overrides: in a name, `invoice` + U+202E + `fdp.apk` reads
+     * `invoicekpa.pdf`.
+     */
+    private val DIRECTION_MARKS = setOf('\u061C', '\u200E', '\u200F', '\u202A', '\u202B', '\u202C', '\u202D', '\u202E', '\u2066', '\u2067', '\u2068', '\u2069')
+
+    /**
      * The plan for a download of [url]: only an https file on a site the
      * allowlist lets in is saved, under the name [guessFileName] makes of it
-     * (`URLUtil.guessFileName`) and the type the server gave, or the name's.
+     * (`URLUtil.guessFileName`), with no direction marks, so it reads as it
+     * is where the browser asks and in Downloads, and the type the server
+     * gave, or the name's.
      */
     fun plan(
         url: String,
@@ -61,9 +93,9 @@ object BrowserDownloadPlans {
     ): DownloadPlan {
         if (!allowlist.allows(url)) return DownloadPlan.Refused
         val given = mimeType?.substringBefore(';')?.trim()?.lowercase()?.takeIf { it.isNotEmpty() && it != GENERIC_TYPE }
-        val name = guessFileName(url, contentDisposition, given).trim().ifEmpty { "download" }
+        val name = guessFileName(url, contentDisposition, given).filterNot { it in DIRECTION_MARKS }.trim().ifEmpty { "download" }
         val type = given ?: name.substringAfterLast('.', "").takeIf { it.isNotEmpty() }?.let { mimeOfExtension(it.lowercase()) } ?: GENERIC_TYPE
-        return DownloadPlan.Save(url, name, type)
+        return DownloadPlan.Save(url, name, type, anyPage = allowlist.anyPage, restriction = allowlist)
     }
 }
 
@@ -166,7 +198,9 @@ class BrowserDownloads(
  * and done, inside the download, which the clearing stops and waits for
  * before it removes the browser's cookies. Nor one that leaves the download
  * running (Settings' website data): a cookie is kept only while the session
- * the download began in goes on, and then no more.
+ * the download began in goes on, and then no more. A plan without the
+ * browser's cookies ([DownloadPlan.Save.withCookies]) sends and keeps none;
+ * one with a profile's own ([DownloadPlan.Save.cookies]) sends and keeps those.
  * Redirects are followed here, one at a time, so a cookie never goes to a
  * host it is not for and a redirect off the allowlist stops the download.
  * The file is written to MediaStore's Downloads, pending until complete and
@@ -187,22 +221,27 @@ class MediaStoreDownloadTransfer(
 
     override suspend fun download(plan: DownloadPlan.Save, progress: (Long, Long?) -> Unit): Uri = withContext(Dispatchers.IO) {
         val session = BrowserSession.generation.value
+        val cookieOf = plan.cookies?.let { it::cookieFor } ?: cookieFor
+        val keep = plan.cookies?.let { it::keep } ?: keepCookie
         var url = plan.url
         repeat(MAX_REDIRECTS + 1) {
             // A download stopped at a sign-out asks for nothing more, under anyone's cookies.
             currentCoroutineContext().ensureActive()
-            if (!allowlist().allows(url)) throw IOException("download left the allowlist")
+            val hopAllowlist = plan.restriction ?: allowlist().let { if (plan.anyPage) it.lettingAnyPageIn() else it }
+            if (!hopAllowlist.allows(url)) throw IOException("download left the allowlist")
+            // It carries the browser's cookies, SSO's session among them, which a logout would end.
+            if (BrowserRouting.isRefusedLogout(url, hopAllowlist)) throw IOException("download reached a logout")
             val request = Request.Builder().url(url).apply {
-                cookieFor(url)?.takeIf { it.isNotBlank() }?.let { header("Cookie", it) }
+                if (plan.withCookies) cookieOf(url)?.takeIf { it.isNotBlank() }?.let { header("Cookie", it) }
                 userAgent()?.let { header("User-Agent", it) }
             }.build()
             when (val hop = hop(client.newCall(request), plan, progress)) {
                 is Hop.Redirect -> {
-                    for (cookie in hop.cookies) {
+                    for (cookie in hop.cookies.takeIf { plan.withCookies }.orEmpty()) {
                         // Stopped by a clearing meanwhile: nothing more goes into the browser's cookies.
                         currentCoroutineContext().ensureActive()
                         // Nor after one that let it run: the cookies it cleared stay gone.
-                        BrowserSession.ifStill(session) { keepCookie(url, cookie) }
+                        BrowserSession.ifStill(session) { keep(url, cookie) }
                     }
                     url = hop.url
                 }
@@ -278,20 +317,6 @@ class MediaStoreDownloadTransfer(
         }
     }
 
-    /** The call, stopped when the coroutine waiting on it is: a blocking execute() would run on. */
-    private suspend fun Call.await(): Response = suspendCancellableCoroutine { cont ->
-        cont.invokeOnCancellation { cancel() }
-        enqueue(object : Callback {
-            override fun onResponse(call: Call, response: Response) {
-                cont.resume(response) { _, _, _ -> response.close() }
-            }
-
-            override fun onFailure(call: Call, e: IOException) {
-                if (cont.isActive) cont.resumeWithException(e)
-            }
-        })
-    }
-
     companion object {
         private const val MAX_REDIRECTS = 10
 
@@ -306,4 +331,18 @@ class MediaStoreDownloadTransfer(
             .readTimeout(60, TimeUnit.SECONDS)
             .build()
     }
+}
+
+/** The call, stopped when the coroutine waiting on it is: a blocking execute() would run on. */
+internal suspend fun Call.await(): Response = suspendCancellableCoroutine { cont ->
+    cont.invokeOnCancellation { cancel() }
+    enqueue(object : Callback {
+        override fun onResponse(call: Call, response: Response) {
+            cont.resume(response) { _, _, _ -> response.close() }
+        }
+
+        override fun onFailure(call: Call, e: IOException) {
+            if (cont.isActive) cont.resumeWithException(e)
+        }
+    })
 }

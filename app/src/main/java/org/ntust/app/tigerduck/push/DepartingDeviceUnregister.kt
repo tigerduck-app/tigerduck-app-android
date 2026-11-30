@@ -10,6 +10,9 @@ import kotlinx.coroutines.withContext
 import org.ntust.app.tigerduck.auth.AuthTokenManager
 import org.ntust.app.tigerduck.auth.DepartingRefresh
 import org.ntust.app.tigerduck.auth.DepartingSession
+import org.ntust.app.tigerduck.data.preferences.AppPreferences
+import org.ntust.app.tigerduck.network.backend.ApiBase
+import org.ntust.app.tigerduck.network.resolveAnnouncementEndpoint
 import org.ntust.app.tigerduck.util.logSummary
 import java.io.IOException
 import javax.inject.Inject
@@ -33,13 +36,15 @@ class PendingUnregister(
         PendingUnregister(deviceId, session, owedAt, unansweredRefreshes)
 }
 
-/** Keeps the owed unregister between launches. It holds tokens, so it is stored encrypted. */
+/** Keeps one owed unregister per backend between launches. It holds tokens, so it is stored encrypted. */
 interface PendingUnregisterStore {
-    fun load(): PendingUnregister?
+    fun load(): List<PendingUnregister>
 
-    /** Says whether the disk took it: a send counted in memory only is not made. */
+    /** Replaces only this backend's entry; says whether the disk took it before a counted send. */
     fun save(pending: PendingUnregister): Boolean
-    fun clear()
+
+    /** Clears only [base]'s backend, or every debt when null. */
+    fun clear(base: String? = null)
 }
 
 /**
@@ -57,29 +62,39 @@ interface PendingUnregisterStore {
  * other account then. Sent after a sign-in of the same account, the unregister would delete that
  * session's device instead. A sign-in at another backend, which the API endpoint setting can name
  * since the sign-out, moves nothing at this one, and the debt still goes to the backend it is owed
- * to: its tokens are that backend's, whatever the setting names.
+ * to: its tokens are that backend's, whatever the setting names. A backend is one across its API
+ * versions ([ApiBase.sameBackend]), and the debt goes at the API the app speaks ([ApiBase.of]):
+ * one an older build stored for `/v3` is still that backend's after the move to `/v4`.
  */
 @Singleton
 class DepartingDeviceUnregister internal constructor(
     private val owed: OwedUnregister,
-    /** The HTTP status; throws [IOException] when no reply came back. */
-    private val deleteDevice: suspend (base: String, deviceId: String, accessToken: String) -> Int,
-    private val refresh: suspend (DepartingSession, sendsWithoutReply: Int) -> DepartingRefresh,
+    /**
+     * [PushApiClient.deleteDevice]: the HTTP status; throws [IOException] when no reply came
+     * back, or when its last argument, asked right before the request goes, says no.
+     */
+    private val deleteDevice: suspend (base: String, deviceId: String, accessToken: String, mayDepart: () -> Boolean) -> Int,
+    /** [AuthTokenManager.refreshDeparting]: sends nothing once its last argument says no. */
+    private val refresh: suspend (DepartingSession, sendsWithoutReply: Int, mayDepart: () -> Boolean) -> DepartingRefresh,
     /** Whether this phone has a session from the backend it is given. */
     private val sessionAt: (base: String) -> Boolean,
     private val now: () -> Long,
+    /** The backend the API endpoint setting names now. */
+    private val endpoint: () -> String,
 ) {
     @Inject
     constructor(
         owed: OwedUnregister,
         api: PushApiClient,
         authTokenManager: AuthTokenManager,
+        prefs: AppPreferences,
     ) : this(
         owed = owed,
         deleteDevice = api::deleteDevice,
         refresh = authTokenManager::refreshDeparting,
         sessionAt = authTokenManager::hasSessionAt,
         now = System::currentTimeMillis,
+        endpoint = { resolveAnnouncementEndpoint(prefs).url },
     )
 
     enum class Outcome {
@@ -95,37 +110,62 @@ class DepartingDeviceUnregister internal constructor(
     // Shared with a backend sign-in; see OwedUnregister.signingIn.
     private val mutex = owed.mutex
 
-    /** Keeps the unregister of [deviceId] as [session] until the server has it, in place of any owed before. */
+    /** Keeps [deviceId]'s unregister as [session], replacing only what its backend was owed before. */
     suspend fun owe(deviceId: String, session: DepartingSession) =
         mutex.withLock { store.save(PendingUnregister(deviceId, session, now(), session.sendsWithoutReply)) }
 
     /** Gives up on the debt, dropping the tokens it is kept with. */
     suspend fun abandon() = mutex.withLock { drop() }
 
-    suspend fun send(): Outcome = mutex.withLock {
-        val pending = try {
+    /**
+     * Waited for before each send, outside the lock, so a debt is kept meanwhile: the version
+     * report's registration on the wire ([VersionReport.awaitAnswered]), whose upsert landing after
+     * the DELETE would bring the row back. Set by [PushRegistrationService].
+     */
+    @Volatile
+    internal var awaitBeforeSending: suspend () -> Unit = {}
+
+    suspend fun send(): Outcome {
+        awaitBeforeSending()
+        return sendOwed()
+    }
+
+    private suspend fun sendOwed(): Outcome = mutex.withLock {
+        val pending = load() ?: return@withLock Outcome.RETRY
+        for (debt in pending.sortedBy { it.owedAt }) {
+            if (sendDebt(debt) == Outcome.DONE) drop(debt.session.baseUrl)
+        }
+        if (load()?.isEmpty() == true) Outcome.DONE else Outcome.RETRY
+    }
+
+    private fun load(): List<PendingUnregister>? =
+        try {
             store.load()
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
             Log.w(TAG, "owed unregister unreadable: ${e.javaClass.simpleName}")
-            return@withLock Outcome.RETRY
-        } ?: return@withLock Outcome.DONE
+            null
+        }
+
+    private suspend fun sendDebt(pending: PendingUnregister): Outcome {
         if (sessionAt(pending.session.baseUrl)) {
             // See the class comment: a sign-in since moved the device to its account.
-            drop()
-            return@withLock Outcome.DONE
+            return Outcome.DONE
         }
         if (now() - pending.owedAt >= OWED_AT_MOST_MS) {
             // Past the refresh token's lifetime nothing can go out as the account any more.
             Log.w(TAG, "the unregister was owed past the session's lifetime; it is dropped")
-            drop()
-            return@withLock Outcome.DONE
+            return Outcome.DONE
         }
-        val outcome = try {
+        if (heldBack(pending.session.baseUrl)) return Outcome.RETRY
+        return try {
             sendAs(pending)
         } catch (e: CancellationException) {
             throw e
+        } catch (_: UnregisterHeldBack) {
+            // An http backend the setting moved off while the DELETE waited to go: see heldBack.
+            Outcome.RETRY
         } catch (e: IOException) {
             Log.w(TAG, "unregister got no reply: ${e.logSummary()}")
             Outcome.RETRY
@@ -135,13 +175,22 @@ class DepartingDeviceUnregister internal constructor(
             Log.w(TAG, "unregister failed: ${e.javaClass.simpleName}")
             Outcome.RETRY
         }
-        if (outcome == Outcome.DONE) drop()
-        outcome
     }
 
+    /**
+     * Whether the debt waits rather than go to [base]: a plain http backend, which the endpoint
+     * setting takes on a private address, that the setting no longer names. On the network the
+     * phone is on now, that address may be another host, and the refresh token would reach it in
+     * cleartext (#593). The debt is kept, not dropped: it goes out once the setting names that
+     * backend again, the only way the backend learns the device left, or is dropped at the end of
+     * its lifetime. As the iPhone's retriesKeptSession (tigerduck-app#908).
+     */
+    private fun heldBack(base: String): Boolean =
+        base.startsWith("http://", ignoreCase = true) && !ApiBase.sameBackend(base, endpoint())
+
     // Under the mutex.
-    private fun drop() {
-        runCatching { store.clear() }
+    private fun drop(base: String? = null) {
+        runCatching { store.clear(base) }
             .onFailure { Log.w(TAG, "owed unregister not cleared: ${it.javaClass.simpleName}") }
     }
 
@@ -158,12 +207,16 @@ class DepartingDeviceUnregister internal constructor(
         if (sessionAt(current.session.baseUrl)) return Outcome.DONE
         // A stop that came during the refresh ends here, with the rotated pair kept.
         currentCoroutineContext().ensureActive()
-        var status = deleteDevice(current.session.baseUrl, current.deviceId, current.session.accessToken)
+        // Asked again before each send: the setting can move while a refresh or a DELETE is out.
+        if (heldBack(current.session.baseUrl)) return Outcome.RETRY
+        val base = ApiBase.of(current.session.baseUrl)
+        var status = deleteDevice(base, current.deviceId, current.session.accessToken) { !heldBack(base) }
         if (status == 401 && !refreshed) {
             // Turned down before its time, a revoked token, say: a refreshed one may still go out.
             current = renew(current) ?: return afterFailedRefresh()
             if (sessionAt(current.session.baseUrl)) return Outcome.DONE
-            status = deleteDevice(current.session.baseUrl, current.deviceId, current.session.accessToken)
+            if (heldBack(current.session.baseUrl)) return Outcome.RETRY
+            status = deleteDevice(base, current.deviceId, current.session.accessToken) { !heldBack(base) }
         }
         return when {
             // 404: the device is not registered to the account any more.
@@ -190,6 +243,12 @@ class DepartingDeviceUnregister internal constructor(
         var current = pending
         var reply: DepartingRefresh
         do {
+            // Held back since the last send, an http backend the setting moved off: left for a
+            // later try, with the count and any pair already kept.
+            if (heldBack(current.session.baseUrl)) {
+                refreshUnavailable = true
+                return@withContext null
+            }
             // Counted on disk before it goes out: a process ended during the send has it counted.
             // A reply that cannot be read throws, and stays counted, as one that never came.
             val sending = current.with(unansweredRefreshes = current.unansweredRefreshes + 1)
@@ -204,7 +263,10 @@ class DepartingDeviceUnregister internal constructor(
                 refreshUnavailable = true
                 return@withContext null
             }
-            reply = refresh(current.session, current.unansweredRefreshes)
+            // Asked again right before the token goes out: the refresh may first wait for the
+            // session's own, and the setting may move meanwhile.
+            val base = current.session.baseUrl
+            reply = refresh(current.session, current.unansweredRefreshes) { !heldBack(base) }
             // Sent once more at most: the next call refuses at two.
             if (reply == DepartingRefresh.NoReply) current = sending
         } while (reply == DepartingRefresh.NoReply)

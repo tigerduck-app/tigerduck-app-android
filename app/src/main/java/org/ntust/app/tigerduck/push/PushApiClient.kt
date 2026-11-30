@@ -7,22 +7,29 @@ import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
 import okhttp3.Call
 import okhttp3.Request
-import org.json.JSONObject
 import okhttp3.RequestBody.Companion.toRequestBody
 import org.ntust.app.tigerduck.BuildConfig
 import org.ntust.app.tigerduck.network.BackendServices
 import org.ntust.app.tigerduck.network.EmptyBody
+import org.ntust.app.tigerduck.network.backend.BackendError
+import org.ntust.app.tigerduck.network.backend.BackendException
 import org.ntust.app.tigerduck.auth.AuthTokenManager
 import org.ntust.app.tigerduck.auth.NotSignedInException
 import org.ntust.app.tigerduck.auth.guardedBy
 import org.ntust.app.tigerduck.network.resolveAnnouncementEndpoint
+import org.ntust.app.tigerduck.data.CourseDeleteKind
 import org.ntust.app.tigerduck.data.preferences.AppPreferences
 import org.ntust.app.tigerduck.data.model.Assignment
 import org.ntust.app.tigerduck.shared.Course
+import org.ntust.app.tigerduck.shared.account.SignIn
+import org.ntust.app.tigerduck.sync.DeviceClocks
+import org.ntust.app.tigerduck.sync.EditTime
+import org.ntust.app.tigerduck.sync.SyncCategory
+import org.ntust.app.tigerduck.sync.SyncPolicies
+import org.ntust.app.tigerduck.sync.outbox.EditFloors
 import java.text.SimpleDateFormat
 import java.util.Locale
 import java.util.TimeZone
-import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.TimeUnit
 import javax.inject.Inject
 import javax.inject.Singleton
@@ -35,13 +42,14 @@ class PushApiClient @Inject constructor(
     baseClient: OkHttpClient,
     private val prefs: AppPreferences,
     private val authTokenManager: AuthTokenManager,
+    /** What a write's age is read by as it is sent (`age_ms`); the wall clock alone in tests. */
+    private val clocks: DeviceClocks = DeviceClocks.WALL,
+    uploadNews: dagger.Lazy<CourseUploadListener>? = null,
+    /** Where each write's end raises the floors of the edits of its key still queued: the outbox; none in tests. */
+    floors: dagger.Lazy<EditFloors>? = null,
 ) {
-
-    // prefs.cloudSyncEnabled already reads false on fdroid at its source
-    // (AppPreferences.cloudSyncEnabled -> effectiveCloudSyncEnabled), so
-    // ANDing a second flavor check here would only ever restate it.
-    private val isSyncCapable: Boolean
-        get() = prefs.cloudSyncEnabled
+    // Whether a write goes, as the switches stand at each read; the re-enable hold is the callers'.
+    private val policies = SyncPolicies(prefs)
 
     private val baseUrl: String
         get() = resolveAnnouncementEndpoint(prefs).url.trimEnd('/')
@@ -67,13 +75,21 @@ class PushApiClient @Inject constructor(
     private val deletes by lazy { BackendServices(PushApi::class.java, deleteClient) }
     private val uploads = BackendServices(PushApi::class.java) { request -> uploadCall(request) }
 
+    // The sync writes, each in a file of its own beside this one, each aged by the device's clocks,
+    // one write of a key at a time, an edit from the end of a write of its key out when it was made (FieldAges).
+    private val ages = FieldAges(clocks) { floors?.get() }
+    private val overrides = OverrideRequests(api, policies, { baseUrl }, ::authHeader, ages)
+    private val courseSync = CourseSyncRequests(api, uploads, prefs, policies, { baseUrl }, ::authHeader, ages, uploadNews)
+
+    /** The time of an edit made now, by the clocks the writes read their ages by: for a caller's own adds. */
+    internal fun editedNow(): EditTime = clocks.now()
+
     /**
-     * The Bearer Authorization header, signing in first when there is no
-     * session. Without one it throws [NotSignedInException] and the request
-     * is not sent.
+     * The Bearer Authorization header of a request of [signIn]'s, signing in
+     * first when there is no session. Without one, or once [signIn] has ended,
+     * it throws [NotSignedInException] and the request is not sent.
      */
-    private suspend fun authHeader(signIn: Int? = null): String =
-        if (signIn == null) authTokenManager.requireAuthHeader() else authTokenManager.requireAuthHeader(signIn)
+    private suspend fun authHeader(signIn: SignIn): String = authTokenManager.requireAuthHeader(signIn)
 
     /**
      * Register the device with no account attached.
@@ -81,26 +97,27 @@ class PushApiClient @Inject constructor(
      * Unauthenticated by design — there is no session yet. Deliberately does
      * not send an Authorization header even if one happens to exist: the
      * signed-in path is [register], and mixing the two would create a second,
-     * unlinked row for a device that already has one.
+     * unlinked row for a device that already has one. A refusal is a [BackendException].
      */
     suspend fun registerAnonymous(req: AnonymousDeviceRequest): Unit =
         withContext(Dispatchers.IO) {
             api.at(baseUrl).anonymousDevice(req).execute().use { response ->
                 if (!response.isSuccessful) {
-                    throw PushApiException(
-                        "anonymous register failed: HTTP ${response.code} ${response.body.string()}"
+                    throw BackendException(
+                        BackendError.of(response),
+                        "anonymous register failed: HTTP ${response.code} ${response.body.string()}",
                     )
                 }
             }
         }
 
-    suspend fun register(req: DeviceRegisterRequest): DeviceRegisterResponse =
+    suspend fun register(req: DeviceRegisterRequest, signIn: SignIn): DeviceRegisterResponse =
         withContext(Dispatchers.IO) {
             val service = api.at(baseUrl)
-            service.registeredDevice(authHeader(), req).execute().use { response ->
+            service.registeredDevice(authHeader(signIn), req).execute().use { response ->
                 val text = response.body.string()
                 if (!response.isSuccessful) {
-                    throw PushApiException("register failed: HTTP ${response.code} $text")
+                    throw PushApiException("register failed: HTTP ${response.code} $text", response.code)
                 }
                 // Gson throws JsonSyntaxException on "" instead of returning
                 // null, so the null branch alone wouldn't surface our message.
@@ -115,14 +132,17 @@ class PushApiClient @Inject constructor(
      * session it left, at [base], the backend that issued it, and gives the HTTP status. The
      * sign-out's unregister runs after the tokens are wiped, and a session looked up now could be
      * the next account's, or its sign-in, whose row the DELETE would remove; and the endpoint
-     * setting may name another host by now. Throws [java.io.IOException] when no reply came back.
+     * setting may name another host by now. Throws [java.io.IOException] when no reply came back,
+     * and [UnregisterHeldBack] when [mayDepart], asked right before the request goes, says no.
      */
     suspend fun deleteDevice(
         base: String,
         deviceId: String,
         accessToken: String,
+        mayDepart: () -> Boolean = { true },
     ): Int = withContext(Dispatchers.IO) {
-        // v3: DELETE /devices/{client_device_id}, scoped to the authed user
+        if (!mayDepart()) throw UnregisterHeldBack()
+        // DELETE /devices/{client_device_id}, scoped to the authed user
         // (matches iOS + the server). `deviceId` is PushIdentity.uuid().
         deletes.at(base).removeDevice("Bearer $accessToken", deviceId, EmptyBody).execute().use { response -> response.code }
     }
@@ -137,32 +157,13 @@ class PushApiClient @Inject constructor(
             .build()
     }
 
-    /** PATCH the user-facing server-push opt-out for this device. */
-    /**
-     * Upload one holiday exception so the user's other devices agree.
-     *
-     * A no-op when cloud sync is off or on fdroid: the local preference has
-     * already been written by then, and this call is only about agreement
-     * between devices, not about whether the guard works. With [signIn], sent
-     * only as that sign-in: see `PendingHolidayOverrides`. Says whether it was
-     * sent, so a skipped PUT is not taken for one that landed.
-     */
-    suspend fun putHolidayOverride(holidayId: Int, notify: Boolean, signIn: Int? = null): Boolean =
-        withContext(Dispatchers.IO) {
-            if (!isSyncCapable) return@withContext false
-            val service = api.at(baseUrl)
-            service.holidayOverride(authHeader(signIn), holidayId, HolidayOverrideRequest(notify)).execute().use { response ->
-                if (!response.isSuccessful) {
-                    throw PushApiException(
-                        "holiday override failed: HTTP ${response.code}"
-                    )
-                }
-                true
-            }
-        }
+    /** One holiday's choice, with the backend's answer; see [OverrideRequests.putHoliday]. */
+    suspend fun putHolidayOverrideAnswered(holidayId: Int, notify: Boolean, signIn: SignIn, madeAt: EditTime?): WriteAnswer =
+        overrides.putHoliday(holidayId, notify, signIn, madeAt)
 
     suspend fun updateDevicePreferences(
         deviceId: String,
+        signIn: SignIn,
         serverPushEnabled: Boolean? = null,
         syncCourses: Boolean? = null,
         syncCourseColors: Boolean? = null,
@@ -193,7 +194,7 @@ class PushApiClient @Inject constructor(
             throw PushApiException("updateDevicePreferences refused: fdroid cannot change sync or push preferences")
         }
         val service = api.at(baseUrl)
-        service.devicePreferences(authHeader(), deviceId, payload).execute().use { response ->
+        service.devicePreferences(authHeader(signIn), deviceId, payload).execute().use { response ->
             val text = response.body.string()
             if (!response.isSuccessful) {
                 throw PushApiException("updateDevicePreferences failed: HTTP ${response.code} $text")
@@ -206,14 +207,15 @@ class PushApiClient @Inject constructor(
 
     suspend fun updateCredentials(
         moodleToken: String,
+        signIn: SignIn,
         moodlePrivateToken: String? = null,
     ) = withContext(Dispatchers.IO) {
         val payload = mapOf(
             "moodle_token" to moodleToken,
-            "moodle_private_token" to moodlePrivateToken,
+            "moodle_private_token" to moodlePrivateToken.takeUnless { resolveAnnouncementEndpoint(prefs).overrideApplied },
         )
         val service = api.at(baseUrl)
-        service.credentials(authHeader(), payload).execute().use { response ->
+        service.credentials(authHeader(signIn), payload).execute().use { response ->
             if (!response.isSuccessful) {
                 throw PushApiException("updateCredentials failed: HTTP ${response.code}")
             }
@@ -221,119 +223,32 @@ class PushApiClient @Inject constructor(
     }
 
     /**
-     * [signIn], when given, pins the request to that sign-in
-     * ([AuthTokenManager.signInGeneration]): after a sign-out it goes without
-     * a token rather than with the next account's.
+     * One assignment's mark, with the backend's answer, while [allowed], its caller's gate (a queue's
+     * re-enable check), lets it go; see [OverrideRequests.patchMark]. Use Local's own marks, which
+     * resolve that check, have no gate but the switch.
      */
-    suspend fun patchAssignmentOverride(
-        assignmentId: Int,
-        localStatus: String,
-        signIn: Int? = null,
-    ) = withContext(Dispatchers.IO) {
-        if (!isSyncCapable || !prefs.syncAssignments) return@withContext
-        val payload = mapOf("local_status" to localStatus)
-        val service = api.at(baseUrl)
-        service.assignmentOverride(authHeader(signIn), assignmentId, payload).execute().use { response ->
-            if (!response.isSuccessful) {
-                throw PushApiException("patchAssignmentOverride failed: HTTP ${response.code}", response.code)
-            }
-        }
-    }
+    suspend fun patchAssignmentOverrideAnswered(
+        assignmentId: Int, localStatus: String, signIn: SignIn, madeAt: EditTime?, allowed: () -> Boolean = { true },
+    ): WriteAnswer = overrides.patchMark(assignmentId, localStatus, signIn, madeAt, allowed)
 
-    /**
-     * PATCH the colour of the course [courseId], or its name in [locale].
-     * Returns whether anything went out: false when TigerSync, or the switch
-     * for colours or names, is off, or when [allowed] says no right before
-     * the request goes, after the header is made. Throws when the request
-     * fails. [signIn], when given, pins the request to that sign-in, as
-     * [patchAssignmentOverride]'s is.
-     */
-    suspend fun patchCourseOverride(
-        courseId: Any,
-        colorHex: String? = null,
-        customName: String? = null,
-        locale: String? = null,
-        signIn: Int? = null,
-        allowed: () -> Boolean = { true },
-    ): Boolean = withContext(Dispatchers.IO) {
-        if (!isSyncCapable) return@withContext false
-        if (colorHex != null && !prefs.syncCourseColors) return@withContext false
-        if (customName != null && !prefs.syncCourseNames) return@withContext false
-        val payload = mutableMapOf<String, Any?>()
-        if (colorHex != null) payload["color_hex"] = colorHex
-        if (customName != null) payload["custom_name"] = customName
-        if (locale != null) payload["locale"] = locale
-        val service = api.at(baseUrl)
-        val call = service.courseOverride(authHeader(signIn), courseId.toString(), payload)
-        // Read once the header is made, which can renew the session and so
-        // suspend: a hold the course outbox put on the kind meanwhile must
-        // stop the request, which the switches above alone would let through.
-        if (!allowed()) return@withContext false
-        call.execute().use { response ->
-            if (!response.isSuccessful) {
-                throw PushApiException("patchCourseOverride failed: HTTP ${response.code}", response.code)
-            }
-        }
-        true
-    }
+    /** One course's color, or its name in [locale], with the backend's answer; see [OverrideRequests.patchCourse]. */
+    suspend fun patchCourseOverrideAnswered(
+        target: CourseRef, signIn: SignIn, colorHex: String? = null, customName: String? = null, locale: String? = null,
+        allowed: () -> Boolean = { true }, madeAt: EditTime? = null,
+    ): WriteAnswer = overrides.patchCourse(target, signIn, colorHex, customName, locale, allowed, madeAt)
 
-    /**
-     * PATCH whether every assignment of the course [moodleId] is ignored,
-     * through the same override as its colour and name. [moodleCourseId] is
-     * the course's numeric Moodle id, which the backend's reminder scan
-     * matches the assignments it fetches itself by. Either may be null.
-     *
-     * Returns whether the backend stored it: false when the answer has no
-     * `ignore_assignments`, as from a backend that predates the field and
-     * drops it unread, and null when course or assignment sync is off and
-     * nothing went out. Throws when the request fails.
-     */
-    suspend fun patchCourseIgnore(
-        moodleId: String,
-        ignore: Boolean?,
-        moodleCourseId: Int?,
-    ): Boolean? = withContext(Dispatchers.IO) {
-        if (!isSyncCapable || !prefs.syncAssignments || !prefs.syncCourses) return@withContext null
-        val payload = mutableMapOf<String, Any>()
-        if (ignore != null) payload["ignore_assignments"] = ignore
-        if (moodleCourseId != null && moodleCourseId >= 1) payload["moodle_course_id"] = moodleCourseId
-        if (payload.isEmpty()) return@withContext null
-        val service = api.at(baseUrl)
-        service.courseIgnore(authHeader(), moodleId, payload).execute().use { response ->
-            if (!response.isSuccessful) {
-                throw PushApiException("patchCourseIgnore failed: HTTP ${response.code}", response.code)
-            }
-            runCatching { JSONObject(response.body.string()).has("ignore_assignments") }
-                .getOrDefault(false)
-        }
-    }
+    /** Whether a course's assignments are ignored, with the backend's answer, while [allowed] lets it go; see [OverrideRequests.patchIgnore]. */
+    suspend fun patchCourseIgnoreAnswered(
+        target: CourseRef, ignore: Boolean?, moodleCourseId: Int?, signIn: SignIn, madeAt: EditTime?, allowed: () -> Boolean = { true },
+    ): WriteAnswer = overrides.patchIgnore(target, ignore, moodleCourseId, signIn, madeAt, allowed)
 
     private val assignmentUploads = UploadLedger(
         store = object : UploadLedgerStore {
-            override val fingerprint: String? get() = prefs.assignmentsUploadFingerprint
-            override val acceptedAtMs: Long get() = prefs.assignmentsUploadedAtMs
-            override fun record(fingerprint: String, atMs: Long) {
-                prefs.assignmentsUploadFingerprint = fingerprint
-                prefs.assignmentsUploadedAtMs = atMs
-            }
+            override val fingerprint: String? get() = prefs.school.assignmentsUploadFingerprint.get()
+            override val acceptedAtMs: Long get() = prefs.school.assignmentsUploadedAtMs.get()
         },
         clock = System::currentTimeMillis,
     )
-
-    // One ledger per term, over the term's own slot in AppPreferences; see
-    // AppPreferences.coursesUploadFingerprint for why not one slot for all.
-    private val courseUploads = ConcurrentHashMap<String, UploadLedger>()
-
-    private fun courseUploads(semester: String): UploadLedger = courseUploads.getOrPut(semester) {
-        UploadLedger(
-            store = object : UploadLedgerStore {
-                override val fingerprint: String? get() = prefs.coursesUploadFingerprint(semester)
-                override val acceptedAtMs: Long get() = prefs.coursesUploadedAtMs(semester)
-                override fun record(fingerprint: String, atMs: Long) = prefs.recordCoursesUpload(semester, fingerprint, atMs)
-            },
-            clock = System::currentTimeMillis,
-        )
-    }
 
     /**
      * Fire-and-forget upload of the user's assignment list so the backend can
@@ -342,29 +257,27 @@ class PushApiClient @Inject constructor(
      *
      * A list the backend already accepted goes again only once it changes,
      * or six hours on ([UploadLedger]); each upload defers the server's own
-     * Moodle sync by two hours. Pinned to the sign-in it starts under.
+     * Moodle sync by two hours. Pinned to [signIn], the sign-in the list was made under.
      */
-    suspend fun uploadAssignments(
-        assignments: List<Assignment>,
-    ) = withContext(Dispatchers.IO) {
-        if (!isSyncCapable || !prefs.syncAssignments) return@withContext
-        val signIn = authTokenManager.signInGeneration
+    suspend fun uploadAssignments(assignments: List<Assignment>, signIn: SignIn) = withContext(Dispatchers.IO) {
+        if (!policies.current.syncs(SyncCategory.ASSIGNMENTS)) return@withContext
         val iso8601 = SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss'Z'", Locale.US).apply {
             timeZone = TimeZone.getTimeZone("UTC")
         }
         val items = assignments.sortedBy { it.assignmentId.toIntOrNull() ?: 0 }.map { a ->
-            mapOf(
+            listOfNotNull(
                 "moodle_assignment_id" to (a.assignmentId.toIntOrNull() ?: 0),
                 "course_no" to a.courseNo,
                 "course_name" to a.courseName,
                 "title" to a.title,
                 // The date the student's work is due, a teacher's extension included: what iOS
                 // uploads, and what the backend's own Moodle fetch writes (tigerduck-backend#82).
-                "due_at" to iso8601.format(a.studentDueDate),
+                // Left out with none, which the backend stores as null and its reminders skip.
+                a.studentDueDate?.let { "due_at" to iso8601.format(it) },
                 "moodle_url" to a.moodleUrl,
                 "is_submitted" to a.isCompleted,
                 "grade" to null,
-            )
+            ).toMap()
         }
         val json = gson.toJson(mapOf("assignments" to items))
         // Resolved once, for the fingerprint and the request alike, so the
@@ -372,9 +285,14 @@ class PushApiClient @Inject constructor(
         val base = baseUrl
         assignmentUploads.sendIfDue(
             fingerprint = uploadFingerprint(base, json),
-            // Recorded under the sign-in lock, so a sign-out's clear cannot
-            // fall between the check and the record; see UploadLedger.sendIfDue.
-            ifCurrent = { record -> authTokenManager.runIfSignedIn(signIn, record) },
+            // The pair in one step, so a sign-out's clear cannot fall between the check and the
+            // record, or between the two; see UploadLedger.sendIfDue.
+            record = { fingerprint, atMs ->
+                signIn.ifCurrent {
+                    prefs.school.assignmentsUploadFingerprint.set(fingerprint, signIn)
+                    prefs.school.assignmentsUploadedAtMs.set(atMs, signIn)
+                }
+            },
             signIn = signIn,
         ) {
             val service = api.at(base)
@@ -399,121 +317,28 @@ class PushApiClient @Inject constructor(
         const val UPLOAD_CALL_TIMEOUT_SECONDS = 60L
     }
 
-    /**
-     * Upload the user's course list so the backend can persist it for
-     * cross-device sync. Callers wrap this in `runCatching` — a failure here
-     * must never block the normal fetch/save flow.
-     *
-     * A term's list the backend already accepted goes again only once it
-     * changes, or six hours on ([UploadLedger]), as assignments do; one with
-     * [forceKeys] goes whatever the ledger holds, and so does one sent with
-     * [resend], for a term the server has emptied since. Each upload defers
-     * the server's own Moodle sync by two hours.
-     *
-     * Returns the course numbers the server actually accepted, or null when
-     * nothing was sent (sync off). A 200 is not acceptance: the server skips
-     * any course another device has tombstoned and says so in the body, and
-     * a caller that took the status for "the server has seen these" would
-     * retire a hand-typed course's protection on an upload that was refused.
-     * A list skipped as unchanged answers with none: the server accepted
-     * them lately, and said so then.
-     *
-     * [signIn], when given, pins the request to that sign-in, as
-     * [patchAssignmentOverride]'s is.
-     */
+    /** [uploadCoursesAnswered]'s course numbers settled: see [CourseSyncRequests.uploadCoursesAnswered]. */
     suspend fun uploadCourses(
-        courses: List<Course>,
-        semester: String,
-        forceKeys: List<String> = emptyList(),
-        signIn: Int? = null,
-        resend: Boolean = false,
-    ): List<String>? = withContext(Dispatchers.IO) {
-        if (!isSyncCapable || !prefs.syncCourses) return@withContext null
-        val payload = CourseUploadPayload.build(courses, semester, forceKeys)
-        val body = gson.toJson(payload).toRequestBody(jsonType)
-        // Resolved once, for the fingerprint and the request alike, so the
-        // ledger remembers what this backend accepted; see uploadFingerprint.
-        val base = baseUrl
-        // The sign-in the ledger's record is pinned to, as the assignment
-        // upload's is; the request's own header is pinned only when the
-        // caller pinned it ([signIn]), as before.
-        val startedIn = signIn ?: authTokenManager.signInGeneration
-        var accepted: List<String> = emptyList()
-        courseUploads(semester).sendIfDue(
-            fingerprint = courseUploadFingerprint(base, courses, semester),
-            // Recorded under the sign-in lock, so a sign-out's clear cannot
-            // fall between the check and the record; see UploadLedger.sendIfDue.
-            ifCurrent = { record -> authTokenManager.runIfSignedIn(startedIn, record) },
-            always = resend || forceKeys.isNotEmpty(),
-            signIn = startedIn,
-        ) {
-            // Through uploadCall, with its deadline for the whole call.
-            val service = uploads.at(base)
-            accepted = service.coursesUpload(authHeader(signIn), body).execute().use { response ->
-                if (!response.isSuccessful) {
-                    throw PushApiException("uploadCourses failed: HTTP ${response.code}", response.code)
-                }
-                // A 2xx with an unreadable body (a captive portal, a proxy) is
-                // still an upload that landed; it just cannot say what was accepted.
-                val json = runCatching { JSONObject(response.body.string()) }.getOrNull()
-                val keys = json?.optJSONArray("accepted_keys") ?: return@use emptyList()
-                // "client:{semester}:{course_no}" — the shape CourseUploadPayload sends.
-                (0 until keys.length()).map { keys.getString(it).substringAfterLast(':') }
-            }
-        }
-        accepted
-    }
+        courses: List<Course>, semester: String, signIn: SignIn, forceKeys: List<String> = emptyList(), resend: Boolean = false,
+        rosterTerms: List<String> = emptyList(), addedAt: Map<String, EditTime> = emptyMap(),
+    ): List<String>? = uploadCoursesAnswered(courses, semester, signIn, forceKeys, resend, rosterTerms, addedAt)?.settled
 
-    /**
-     * Deletes the course row [courseKey] names. [signIn] pins the request to
-     * that sign-in ([AuthTokenManager.signInGeneration]), as [uploadCourses]
-     * does: a delete queued as one account and sent after a sign-out and
-     * another sign-in goes without a token, not with the next account's,
-     * which could take that account's own course off.
-     */
-    suspend fun deleteCourse(courseKey: String, signIn: Int? = null) = withContext(Dispatchers.IO) {
-        if (!isSyncCapable || !prefs.syncCourses) return@withContext
-        val service = api.at(baseUrl)
-        service.removeCourse(authHeader(signIn), courseKey, EmptyBody).execute().use { response ->
-            if (!response.isSuccessful) {
-                throw PushApiException("deleteCourse failed: HTTP ${response.code}")
-            }
-        }
-    }
+    /** See [CourseSyncRequests.uploadCoursesAnswered]. */
+    suspend fun uploadCoursesAnswered(
+        courses: List<Course>, semester: String, signIn: SignIn, forceKeys: List<String> = emptyList(), resend: Boolean = false,
+        rosterTerms: List<String> = emptyList(), addedAt: Map<String, EditTime> = emptyMap(),
+    ): CourseUploadAnswer? = courseSync.uploadCoursesAnswered(courses, semester, signIn, forceKeys, resend, rosterTerms, addedAt)
 
-    /**
-     * Reset the user's courses on the backend.
-     *
-     * [semester] scopes the reset to one term. The backend leaves
-     * `courses_reset_at` alone for a scoped reset, so other devices do not
-     * wipe every term's local overlay — an unscoped reset still stamps it and
-     * still means "wipe everything". Reset is offered per term because the
-     * timetable is now per term; see `DELETE /sync/courses` in the backend's
-     * `routes/sync/courses.py`.
-     */
-    suspend fun deleteAllCourses(semester: String? = null) = withContext(Dispatchers.IO) {
-        if (!isSyncCapable || !prefs.syncCourses) return@withContext
-        val service = api.at(baseUrl)
-        val call = service.removeCourses(
-            authHeader(),
-            semester?.let { java.net.URLEncoder.encode(it, "UTF-8") },
-            EmptyBody,
-        )
-        val reset: suspend () -> Unit = {
-            call.execute().use { response ->
-                if (!response.isSuccessful) {
-                    throw PushApiException("deleteAllCourses failed: HTTP ${response.code}")
-                }
-            }
-            // The upload after the reset, usually the list sent before it,
-            // releases the reset's tombstones: it has to go.
-            prefs.forgetCourseUploads(semester)
-        }
-        // Under the term's upload ledger, so no upload is out across the
-        // reset; see UploadLedger.holdingUploads. Nothing resets every term
-        // today, and that path holds no ledger.
-        if (semester != null) courseUploads(semester).holdingUploads(reset) else reset()
-    }
+    /** See [CourseSyncRequests.serverDropped]. */
+    suspend fun serverDropped(semester: String, courseNos: Collection<String>) = courseSync.serverDropped(semester, courseNos)
+
+    /** A course's delete, with the backend's answer; see [CourseSyncRequests.deleteCourse]. */
+    suspend fun deleteCourseAnswered(courseKey: String, signIn: SignIn, hiddenAt: EditTime?, kind: CourseDeleteKind? = null): WriteAnswer =
+        courseSync.deleteCourse(courseKey, signIn, hiddenAt, kind)
+
+    /** A term's reset, or every term's, with the backend's answer; see [CourseSyncRequests.deleteAllCourses]. */
+    suspend fun deleteAllCoursesAnswered(semester: String?, signIn: SignIn, resetAt: EditTime?): WriteAnswer =
+        courseSync.deleteAllCourses(semester, signIn, resetAt)
 }
 
 /**
@@ -552,3 +377,6 @@ internal fun preferencesPatchBlockedOnFdroid(
 }
 
 private const val DELETE_TIMEOUT_SECONDS = 20L
+
+/** A sign-out's device unregister not sent, as its caller said right before it would go. */
+class UnregisterHeldBack : java.io.IOException("unregister held back")

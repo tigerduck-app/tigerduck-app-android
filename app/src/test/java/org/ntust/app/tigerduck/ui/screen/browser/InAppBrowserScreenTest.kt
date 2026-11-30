@@ -19,6 +19,9 @@ import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.click
+import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.semantics.SemanticsActions
@@ -32,6 +35,7 @@ import org.ntust.app.tigerduck.R
 import org.ntust.app.tigerduck.browser.BrowserAppearance
 import org.ntust.app.tigerduck.browser.BrowserDownload
 import org.ntust.app.tigerduck.browser.CertificateInfo
+import org.ntust.app.tigerduck.browser.FindMode
 import org.ntust.app.tigerduck.browser.UploadSource
 import org.ntust.app.tigerduck.util.replaceIosArg
 import org.robolectric.RobolectricTestRunner
@@ -59,22 +63,34 @@ class InAppBrowserScreenTest {
         override fun setAppearance(appearance: BrowserAppearance) { calls += "appearance $appearance" }
         override fun setDesktopSite(desktop: Boolean) { calls += "desktop $desktop" }
         override fun leaveFor(url: String) { calls += "leave $url" }
+        override fun expandBars() {
+            calls += "expandBars"
+            // As the activity's: the bars back for good.
+            shown?.barsCollapsed = false
+        }
         override fun stayHere() { calls += "stay" }
         override fun retry() { calls += "retry" }
         override fun openCurrentExternal() { calls += "external" }
-        override fun signInAgain() { calls += "signIn" }
-        override fun signInOnWeb() { calls += "signInWeb" }
+        override fun retrySignIn() { calls += "signIn" }
         override fun pickUpload(source: UploadSource) { calls += "upload $source" }
         override fun cancelUpload() { calls += "uploadCancel" }
-        override fun answerDialog(confirmed: Boolean, value: String?) { calls += "dialog $confirmed" }
+        override fun answerDialog(dialog: PageDialog, confirmed: Boolean, value: String?) {
+            calls += listOfNotNull("dialog", dialog.message, "$confirmed", value).joinToString(" ")
+        }
         override fun openDownload(download: BrowserDownload) { calls += "open ${download.fileName}" }
+        override fun endFind() { calls += "endFind" }
+        override fun setFindMode(mode: FindMode) { calls += "findMode $mode" }
     }
 
     private fun string(id: Int) = composeRule.activity.getString(id)
 
     private val page = "https://moodle2.ntust.edu.tw/user/edit.php"
 
+    /** The state on screen, which [actions]' expandBars changes as the activity's does. */
+    private var shown: BrowserPageState? = null
+
     private fun show(state: BrowserPageState, downloads: List<BrowserDownload> = emptyList(), appearance: BrowserAppearance = BrowserAppearance.AUTO) {
+        shown = state
         composeRule.setContent {
             MaterialTheme {
                 InAppBrowserScreen(state, appearance, downloads, actions) { Box(it) }
@@ -107,10 +123,21 @@ class InAppBrowserScreenTest {
         composeRule.onNodeWithContentDescription(string(R.string.browser_back)).assertIsNotEnabled()
         composeRule.onNodeWithContentDescription(string(R.string.browser_forward)).assertIsNotEnabled()
         composeRule.onNodeWithContentDescription(string(R.string.browser_more)).performClick()
-        composeRule.onNodeWithText(string(R.string.browser_share)).performClick()
+        composeRule.onNodeWithText(string(R.string.browser_share_short)).performClick()
         composeRule.onNodeWithContentDescription(string(R.string.browser_close)).performClick()
 
         assertEquals(listOf("share $page", "close"), calls)
+    }
+
+    @Test
+    fun `the menu's quick actions say Copy and Share, short as the others`() {
+        show(loaded())
+        composeRule.onNodeWithContentDescription(string(R.string.browser_more)).performClick()
+
+        composeRule.onNodeWithText(string(R.string.browser_copy_short)).assertExists()
+        composeRule.onNodeWithText(string(R.string.browser_share_short)).assertExists()
+        composeRule.onNodeWithText(string(R.string.browser_copy)).assertDoesNotExist()
+        composeRule.onNodeWithText(string(R.string.browser_share)).assertDoesNotExist()
     }
 
     @Test
@@ -339,10 +366,183 @@ class InAppBrowserScreenTest {
     }
 
     @Test
+    fun `find is off before anything has loaded, in the bar and in the menu`() {
+        show(BrowserPageState())
+
+        composeRule.onNodeWithContentDescription(string(R.string.browser_find)).assertIsNotEnabled()
+        composeRule.onNodeWithContentDescription(string(R.string.browser_more)).performClick()
+        composeRule.onNodeWithText(string(R.string.browser_find)).assertIsNotEnabled()
+        composeRule.onNodeWithText(string(R.string.browser_print)).assertIsNotEnabled()
+    }
+
+    @Test
+    fun `find is off on an error page, in the bar and in the menu`() {
+        show(loaded().apply { error = BrowserError.Unreachable("moodle2.ntust.edu.tw") })
+
+        composeRule.onNodeWithContentDescription(string(R.string.browser_find)).assertIsNotEnabled()
+        composeRule.onNodeWithContentDescription(string(R.string.browser_more)).performClick()
+        composeRule.onNodeWithText(string(R.string.browser_find)).assertIsNotEnabled()
+    }
+
+    @Test
+    fun `an open find ends when the page shows an error`() {
+        val state = loaded().apply { find = FindState(query = "due", ordinal = 1, count = 2, done = true) }
+        show(state)
+
+        state.error = BrowserError.Unreachable("moodle2.ntust.edu.tw")
+        composeRule.waitForIdle()
+
+        assertEquals(listOf("endFind"), calls)
+    }
+
+    @Test
+    fun `find and print are off during a sign-in, in the bar and in the menu, though the bars name its page`() {
+        // A sign-in names the page on its way before any page has loaded (BrowserSignInFlow.signIn).
+        show(BrowserPageState().apply { url = page; signIn = SignInState("Moodle", page, working = true) })
+
+        composeRule.onNodeWithContentDescription(string(R.string.browser_find)).assertIsNotEnabled()
+        composeRule.onNodeWithContentDescription(string(R.string.browser_more)).performClick()
+        composeRule.onNodeWithText(string(R.string.browser_find)).assertIsNotEnabled()
+        composeRule.onNodeWithText(string(R.string.browser_print)).assertIsNotEnabled()
+    }
+
+    @Test
+    fun `an open find ends when the sign-in screen takes the page's place`() {
+        val state = loaded().apply { find = FindState(query = "due", ordinal = 1, count = 2, done = true) }
+        show(state)
+
+        state.signIn = SignInState("Moodle", page, working = true)
+        composeRule.waitForIdle()
+
+        assertEquals(listOf("endFind"), calls)
+    }
+
+    @Test
+    fun `an open find stays as the page scrolls the bars away, and holds them shown`() {
+        val state = loaded().apply { find = FindState(query = "due", ordinal = 1, count = 2, done = true) }
+        show(state)
+
+        state.barsCollapsed = true
+        composeRule.waitForIdle()
+
+        assertEquals(listOf("expandBars"), calls)
+        composeRule.onNodeWithText("1/2").assertExists()
+        composeRule.onNodeWithContentDescription(string(R.string.browser_back)).assertExists()
+    }
+
+    @Test
+    fun `the find field starts with its mode, plain text or a regular expression`() {
+        show(loaded().apply { find = FindState() })
+
+        composeRule.onNodeWithContentDescription(string(R.string.browser_find_plain)).performClick()
+        composeRule.onNodeWithText(string(R.string.browser_find_plain)).assertExists()
+        composeRule.onNodeWithText(string(R.string.browser_find_regex)).performClick()
+
+        assertEquals(listOf("findMode REGEX"), calls)
+    }
+
+    @Test
+    fun `in a regular expression the mode says so`() {
+        show(loaded().apply { find = FindState(mode = FindMode.REGEX) })
+
+        composeRule.onNodeWithContentDescription(string(R.string.browser_find_regex)).assertExists()
+    }
+
+    @Test
     fun `find in page with nothing found says no matches`() {
         show(loaded().apply { find = FindState(query = "zzz", ordinal = 0, count = 0, done = true) })
         composeRule.onNodeWithText(string(R.string.browser_find_none)).assertExists()
         composeRule.onNodeWithContentDescription(string(R.string.browser_find_next)).assertIsNotEnabled()
+    }
+
+    @Test
+    fun `collapsed, the bars keep the host alone, and their buttons are gone, from TalkBack too`() {
+        show(loaded().apply { barsCollapsed = true })
+
+        composeRule.onNodeWithText("moodle2.ntust.edu.tw").assertExists()
+        composeRule.onNodeWithText("Edit profile").assertDoesNotExist()
+        composeRule.onNodeWithContentDescription(string(R.string.browser_close)).assertDoesNotExist()
+        composeRule.onNodeWithContentDescription(string(R.string.browser_back)).assertDoesNotExist()
+        composeRule.onNodeWithContentDescription(string(R.string.browser_more)).assertDoesNotExist()
+    }
+
+    @Test
+    fun `a tap on the collapsed bar brings the bars back rather than open the address`() {
+        show(loaded().apply { barsCollapsed = true })
+
+        composeRule.onNodeWithContentDescription(string(R.string.browser_address).replaceIosArg(1, "moodle2.ntust.edu.tw")).performClick()
+
+        assertEquals(listOf("expandBars"), calls)
+        composeRule.onNodeWithText(string(R.string.browser_address_title)).assertDoesNotExist()
+        composeRule.onNodeWithContentDescription(string(R.string.browser_back)).assertExists()
+        composeRule.onNodeWithContentDescription(string(R.string.browser_close)).assertExists()
+    }
+
+    @Test
+    fun `as the bars collapse, their buttons take no touch and leave TalkBack at once, while they still fade`() {
+        val state = loaded()
+        show(state)
+        val reload = composeRule.onNodeWithContentDescription(string(R.string.browser_reload)).getBoundsInRoot()
+
+        composeRule.mainClock.autoAdvance = false
+        composeRule.runOnUiThread {
+            state.barsCollapsed = true
+            androidx.compose.runtime.snapshots.Snapshot.sendApplyNotifications()
+        }
+        // A frame or two into a fade of some hundred milliseconds.
+        composeRule.mainClock.advanceTimeBy(32)
+
+        composeRule.onNodeWithContentDescription(string(R.string.browser_reload)).assertDoesNotExist()
+        composeRule.onNodeWithContentDescription(string(R.string.browser_close)).assertDoesNotExist()
+        composeRule.onRoot().performTouchInput {
+            click(androidx.compose.ui.geometry.Offset(((reload.left + reload.right) / 2).toPx(), ((reload.top + reload.bottom) / 2).toPx()))
+        }
+        assertEquals(emptyList<String>(), calls)
+    }
+
+    @Test
+    fun `the load's progress line stays while the bars are collapsed`() {
+        show(loaded().apply { barsCollapsed = true; loading = true; progress = 40 })
+
+        composeRule.onNode(SemanticsMatcher.keyIsDefined(SemanticsProperties.ProgressBarRangeInfo)).assertExists()
+    }
+
+    @Test
+    fun `find, a page's dialog or an error page keep the bars shown, and once they go the bars stay`() {
+        val holds = listOf<BrowserPageState.() -> Unit>(
+            { find = FindState() },
+            { dialog = PageDialog(PageDialog.Kind.ALERT, "moodle2.ntust.edu.tw", "Saved") { _, _ -> } },
+            { error = BrowserError.Unreachable("moodle2.ntust.edu.tw") },
+        )
+        val state = loaded()
+        show(state)
+        for (hold in holds) {
+            calls.clear()
+            state.barsCollapsed = true
+            composeRule.waitForIdle()
+            composeRule.onNodeWithContentDescription(string(R.string.browser_back)).assertDoesNotExist()
+
+            state.hold()
+            composeRule.waitForIdle()
+            composeRule.onNodeWithContentDescription(string(R.string.browser_back)).assertExists()
+            assertEquals(listOf("expandBars"), calls)
+
+            state.find = null
+            state.dialog = null
+            state.error = null
+            composeRule.waitForIdle()
+            composeRule.onNodeWithContentDescription(string(R.string.browser_back)).assertExists()
+        }
+    }
+
+    @Test
+    fun `with TalkBack on the bars stay shown`() {
+        val accessibility = composeRule.activity.getSystemService(android.view.accessibility.AccessibilityManager::class.java)
+        org.robolectric.Shadows.shadowOf(accessibility).setTouchExplorationEnabled(true)
+        show(loaded().apply { barsCollapsed = true })
+
+        composeRule.onNodeWithContentDescription(string(R.string.browser_back)).assertExists()
+        composeRule.onNodeWithContentDescription(string(R.string.browser_close)).assertExists()
     }
 
     @Test
@@ -418,25 +618,23 @@ class InAppBrowserScreenTest {
     }
 
     @Test
-    fun `the sign-in screen counts down to the next try and offers the web sign-in`() {
-        show(loaded().apply { signIn = SignInState("Moodle", page, msLeft = 65_000) })
+    fun `a sign-in that failed says so and offers Retry, with no countdown and no web sign-in`() {
+        show(loaded().apply { signIn = SignInState("Moodle", page) })
 
         composeRule.onNodeWithText(string(R.string.browser_sign_in_title).replaceIosArg(1, "Moodle")).assertExists()
-        composeRule.onNodeWithText(string(R.string.browser_sign_in_wait).replaceIosArg(1, "1:05")).assertExists()
-        composeRule.onNodeWithText(string(R.string.action_sign_in_again)).assertIsNotEnabled()
-        composeRule.onNodeWithText(string(R.string.browser_sign_in_web)).performClick()
+        composeRule.onNodeWithText(string(R.string.browser_sign_in_failed_short)).assertExists()
+        composeRule.onNodeWithText(string(R.string.browser_sign_in_web)).assertDoesNotExist()
+        composeRule.onNodeWithText(string(R.string.action_retry)).performClick()
 
-        assertEquals(listOf("signInWeb"), calls)
+        assertEquals(listOf("signIn"), calls)
     }
 
     @Test
-    fun `when a try may go, sign in again tries`() {
-        show(loaded().apply { signIn = SignInState("Moodle", page, msLeft = 0, failed = true) })
+    fun `a sign-in on its way says so, with nothing to tap`() {
+        show(loaded().apply { signIn = SignInState("Moodle", page, working = true) })
 
-        composeRule.onNodeWithText(string(R.string.browser_sign_in_failed)).assertExists()
-        composeRule.onNodeWithText(string(R.string.action_sign_in_again)).performClick()
-
-        assertEquals(listOf("signIn"), calls)
+        composeRule.onNodeWithText(string(R.string.browser_sign_in_working)).assertExists()
+        composeRule.onNodeWithText(string(R.string.action_retry)).assertDoesNotExist()
     }
 
     @Test
@@ -460,7 +658,7 @@ class InAppBrowserScreenTest {
         composeRule.onNodeWithText(string(R.string.browser_dialog_title).replaceIosArg(1, "moodle2.ntust.edu.tw")).assertExists()
         composeRule.onNodeWithText(string(R.string.action_cancel)).assertExists()
         composeRule.onNodeWithText(string(R.string.browser_dialog_ok)).performClick()
-        assertEquals(listOf("dialog true"), calls)
+        assertEquals(listOf("dialog Delete this? true"), calls)
     }
 
     @Test
@@ -468,6 +666,45 @@ class InAppBrowserScreenTest {
         show(loaded().apply { dialog = PageDialog(PageDialog.Kind.ALERT, "moodle2.ntust.edu.tw", "Saved") { _, _ -> } })
         composeRule.onNodeWithText("Saved").assertExists()
         composeRule.onNodeWithText(string(R.string.action_cancel)).assertDoesNotExist()
+    }
+
+    @Test
+    fun `a prompt starts with the page's text, and each button answers the dialog on screen`() {
+        val state = loaded().apply { dialog = PageDialog(PageDialog.Kind.PROMPT, "moodle2.ntust.edu.tw", "Which week?", "Week 1") { _, _ -> } }
+        show(state)
+        composeRule.onNodeWithText("Week 1").assertExists()
+        composeRule.onNodeWithText(string(R.string.browser_dialog_ok)).performClick()
+        state.dialog = PageDialog(PageDialog.Kind.CONFIRM, "moodle2.ntust.edu.tw", "Submit?") { _, _ -> }
+        composeRule.waitForIdle()
+        composeRule.onNodeWithText(string(R.string.action_cancel)).performClick()
+
+        assertEquals(listOf("dialog Which week? true Week 1", "dialog Submit? false"), calls)
+    }
+
+    @Test
+    fun `a dialog from no host at all has no title`() {
+        show(loaded().apply { dialog = PageDialog(PageDialog.Kind.ALERT, null, "Saved") { _, _ -> } })
+        composeRule.onNodeWithText("Saved").assertExists()
+        composeRule.onNodeWithText(string(R.string.browser_dialog_title).replaceIosArg(1, ""), substring = true).assertDoesNotExist()
+    }
+
+    @Test
+    fun `a download a page starts asks with the file's name and where it comes from, and Save or Cancel answers it`() {
+        val state = loaded().apply { dialog = PageDialog(PageDialog.Kind.DOWNLOAD, "files.example.com", "invoice.pdf.apk") { _, _ -> } }
+        show(state)
+
+        composeRule.onNodeWithText(string(R.string.browser_download_ask_title)).assertExists()
+        composeRule.onNodeWithText("invoice.pdf.apk").assertExists()
+        composeRule.onNodeWithText(string(R.string.browser_download_ask_message).replaceIosArg(1, "files.example.com")).assertExists()
+        // Not a page's own dialog: no "files.example.com says", no OK.
+        composeRule.onNodeWithText(string(R.string.browser_dialog_title).replaceIosArg(1, "files.example.com")).assertDoesNotExist()
+        composeRule.onNodeWithText(string(R.string.browser_dialog_ok)).assertDoesNotExist()
+        composeRule.onNodeWithText(string(R.string.action_save)).performClick()
+        state.dialog = PageDialog(PageDialog.Kind.DOWNLOAD, "files.example.com", "notes.pdf") { _, _ -> }
+        composeRule.waitForIdle()
+        composeRule.onNodeWithText(string(R.string.action_cancel)).performClick()
+
+        assertEquals(listOf("dialog invoice.pdf.apk true", "dialog notes.pdf false"), calls)
     }
 
     @Test
@@ -479,13 +716,6 @@ class InAppBrowserScreenTest {
         composeRule.onNodeWithText(string(R.string.browser_download_open)).performClick()
 
         assertEquals(listOf("open week3.pdf"), calls)
-    }
-
-    @Test
-    fun `the countdown shows minutes and seconds, rounded up`() {
-        assertEquals("6:00", countdown(360_000))
-        assertEquals("1:05", countdown(64_001))
-        assertEquals("0:01", countdown(1))
     }
 
     @Test

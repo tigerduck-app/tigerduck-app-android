@@ -8,6 +8,7 @@ import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.absoluteOffset
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
@@ -15,9 +16,12 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.Chat
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.Palette
+import androidx.compose.material.icons.filled.Schedule
+import androidx.compose.material.icons.filled.SwapHoriz
 import androidx.compose.material.icons.filled.Visibility
 import androidx.compose.material.icons.filled.VisibilityOff
 import androidx.compose.material3.DropdownMenu
@@ -35,19 +39,25 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.role
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import org.ntust.app.tigerduck.R
+import org.ntust.app.tigerduck.shared.timeline.ClassSlot
 import org.ntust.app.tigerduck.shared.Course
+import org.ntust.app.tigerduck.ui.component.CourseName
+import org.ntust.app.tigerduck.ui.component.courseChangeInk
 import org.ntust.app.tigerduck.ui.component.isEnglishUiLanguage
 import org.ntust.app.tigerduck.ui.component.middleEllipsize
 import org.ntust.app.tigerduck.ui.theme.LocalVisualStylePolicy
@@ -82,26 +92,40 @@ internal fun SoloCourseCell(
     /** Null where the menu does not offer it; see [ClassTableViewModel.canIgnoreAssignments]. */
     onToggleIgnoreAssignments: ((Course) -> Unit)?,
     onDelete: (Course) -> Unit,
+    /** The block as the school changed it on its column's date; null for the timetable's. */
+    change: ClassSlot? = null,
+    /** Whether the table shows rooms, for a moved room to show though [roomHint] is null. */
+    showsRooms: Boolean = roomHint != null,
 ) {
     val style = LocalVisualStylePolicy.current
     val tiles = style.drawsPeriodTiles
-    val cellBg = style.courseFill(course.courseNo)
-    val cellTextColor = style.courseTextColor
+    val cancelled = change?.isCancelled == true
+    // A cancelled class stays in place, faded and struck through, as on iOS.
+    val cellBg = style.courseFill(course.courseNo).let { if (cancelled) it.copy(alpha = it.alpha * 0.4f) else it }
+    val cellTextColor = style.courseTextColor.let { if (cancelled) it.copy(alpha = 0.45f) else it }
+    val nameDecoration = if (cancelled) TextDecoration.LineThrough else null
     val cellSecondaryColor = style.courseSecondaryTextColor
+    val ink = courseChangeInk()
     val outline = if (outlineRequired && course.isRequired) style.courseOutline(course.courseNo) else null
     val blockShape = RoundedCornerShape(if (tiles) PERIOD_TILE_CORNER else 6.dp)
     var showMenu by remember { mutableStateOf(false) }
-    val cellLabel = classTableCellLabels()
-        .label(course, weekday, periodId, hasAssignment, assignmentsIgnored)
+    val cancelledLabel = stringResource(R.string.course_card_cancelled)
+    val online = stringResource(R.string.course_change_online)
+    val locale = LocalConfiguration.current.locales[0]
+    val isAssessment = change?.assessment != null
+    val cellLabel = classTableCellLabels().label(
+        course, weekday, periodId, hasAssignment, assignmentsIgnored,
+        room = change?.takeIf { it.hasChangedRoom }?.room(online), isAssessment = isAssessment,
+    ).let { label -> change?.let { label + spokenChanges(it, cancelledLabel, locale) } ?: label }
+    val bottomLine = blockBottomLine(change, roomHint, showsRooms, cancelledLabel, online, locale)
+    val timeLine = change?.takeIf { !cancelled }?.let(::changedTimeText)
     // A notch under the course name, so the name keeps the visual weight:
     // the room is a reminder, not a second title.
     val hintFontSize = 10.sp * TigerDuckTheme.courseNameScale * 0.85f
     val hintLineHeight = hintFontSize * 1.2f
-    val hintSpace = if (roomHint == null) {
-        0.dp
-    } else {
-        with(LocalDensity.current) { hintLineHeight.toDp() } + 2.dp
-    }
+    val lineSpace = with(LocalDensity.current) { hintLineHeight.toDp() } + 2.dp
+    val hintSpace = if (bottomLine == null) 0.dp else lineSpace
+    val topSpace = if (timeLine == null) 0.dp else lineSpace
     Box(
         modifier = Modifier
             .width(dayColWidth)
@@ -135,11 +159,13 @@ internal fun SoloCourseCell(
     ) {
         if (tiles) {
             ClassTablePeriodTiles(
-                name = course.displayName,
+                name = course.displayName, isAssessment = isAssessment,
                 spanCount = spanCount,
                 cellHeight = cellHeight,
                 fill = cellBg,
                 textColor = cellTextColor,
+                nameDecoration = nameDecoration,
+                firstTileTopSpace = topSpace,
                 // A tile's third line reaches the bottom corners, so the last
                 // tile also leaves its line to the mark, not only to the hint.
                 lastTileBottomSpace = if (hasAssignment || assignmentsIgnored) {
@@ -151,28 +177,23 @@ internal fun SoloCourseCell(
             )
         } else {
             ClassTableCourseNameText(
-                text = course.displayName,
+                text = course.displayName, isAssessment = isAssessment,
                 color = cellTextColor,
+                textDecoration = nameDecoration,
                 maxLines = if (spanCount >= 2) 3 else 2,
                 modifier = Modifier
                     .padding(2.dp)
                     // Hand the hint's line back to it. Without this the centred
                     // name keeps the whole cell, and a two-line name in a
                     // one-period cell prints straight through the room.
-                    .padding(bottom = hintSpace)
+                    .padding(bottom = hintSpace, top = topSpace)
                     .align(Alignment.Center),
             )
         }
-        if (roomHint != null) {
-            Text(
-                text = roomHint,
-                style = MaterialTheme.typography.labelSmall,
-                color = cellSecondaryColor,
-                fontSize = hintFontSize,
-                lineHeight = hintLineHeight,
-                maxLines = 1,
-                softWrap = false,
-                overflow = TextOverflow.Ellipsis,
+        if (bottomLine != null) {
+            val moved = bottomLine.moved
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
                 modifier = Modifier
                     .align(Alignment.BottomStart)
                     // Clear of the assignment badge in the opposite corner.
@@ -181,6 +202,64 @@ internal fun SoloCourseCell(
                         bottom = 2.dp,
                         end = if (hasAssignment || assignmentsIgnored) 18.dp else 3.dp,
                     ),
+            ) {
+                if (moved) {
+                    Icon(
+                        Icons.Filled.SwapHoriz,
+                        contentDescription = null,
+                        tint = ink,
+                        modifier = Modifier.size(with(LocalDensity.current) { hintLineHeight.toDp() }),
+                    )
+                }
+                Text(
+                    text = bottomLine.text,
+                    style = MaterialTheme.typography.labelSmall,
+                    color = if (moved) ink else cellSecondaryColor,
+                    fontWeight = if (bottomLine.cancelled || moved) FontWeight.SemiBold else null,
+                    fontSize = hintFontSize,
+                    lineHeight = hintLineHeight,
+                    maxLines = 1,
+                    softWrap = false,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+        }
+        if (timeLine != null) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                modifier = Modifier
+                    .align(Alignment.TopStart)
+                    // Clear of the note mark in the opposite corner.
+                    .padding(start = 3.dp, top = 2.dp, end = if (change.notes.isNotEmpty()) 14.dp else 3.dp),
+            ) {
+                Icon(
+                    Icons.Filled.Schedule,
+                    contentDescription = null,
+                    tint = ink,
+                    modifier = Modifier.size(with(LocalDensity.current) { hintLineHeight.toDp() }),
+                )
+                Text(
+                    text = timeLine,
+                    style = MaterialTheme.typography.labelSmall,
+                    color = ink,
+                    fontWeight = FontWeight.SemiBold,
+                    fontSize = hintFontSize,
+                    lineHeight = hintLineHeight,
+                    maxLines = 1,
+                    softWrap = false,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+        }
+        if (change?.notes?.isNotEmpty() == true) {
+            Icon(
+                Icons.AutoMirrored.Filled.Chat,
+                contentDescription = null,
+                tint = ink,
+                modifier = Modifier
+                    .align(Alignment.TopEnd)
+                    .padding(3.dp)
+                    .size(9.dp),
             )
         }
         CourseCellBadge(
@@ -209,6 +288,44 @@ internal fun SoloCourseCell(
         }
     }
 }
+
+/** A block's bottom line: its room, or the school's change to it. */
+internal data class BlockLine(val text: String, val moved: Boolean, val cancelled: Boolean)
+
+/**
+ * The cancellation and its note in [locale]'s language whether or not rooms show, else a moved room,
+ * or [online] for a class held online, where they do, though the timetable named none; else the room hint.
+ */
+internal fun blockBottomLine(change: ClassSlot?, roomHint: String?, showsRooms: Boolean, cancelled: String, online: String, locale: java.util.Locale): BlockLine? =
+    when {
+        change?.isCancelled == true -> BlockLine(change.cancelledText(cancelled, locale), moved = false, cancelled = true)
+        change?.hasChangedRoom == true && showsRooms -> BlockLine(change.room(online), moved = true, cancelled = false)
+        else -> roomHint?.let { BlockLine(it, moved = false, cancelled = false) }
+    }
+
+/**
+ * A changed block's time as the block shows it: both ends, the start alone, or the end alone. A
+ * block whose inner meeting moved while its own ends held shows both ends, as neither end alone moved.
+ */
+internal fun changedTimeText(meeting: ClassSlot): String? = when {
+    meeting.originalStart != null && meeting.originalEnd != null -> "${hm(meeting.start)}–${hm(meeting.end)}"
+    meeting.originalStart != null -> hm(meeting.start)
+    meeting.originalEnd != null -> "–${hm(meeting.end)}"
+    meeting.innerTimesChanged -> "${hm(meeting.start)}–${hm(meeting.end)}"
+    else -> null
+}
+
+/**
+ * What TalkBack adds for a changed block, after the label that already names a moved room: the
+ * cancellation and its note, or the new time, then the notes.
+ */
+internal fun spokenChanges(meeting: ClassSlot, cancelled: String, locale: java.util.Locale): String {
+    val time = "${hm(meeting.start)} - ${hm(meeting.end)}".takeIf { meeting.hasChangedTime }
+    val parts = if (meeting.isCancelled) listOfNotNull(cancelled, meeting.cancelledNote(locale)) else listOfNotNull(time)
+    return (parts + meeting.notes.mapNotNull { it.note(locale) }).joinToString("") { ". $it" }
+}
+
+private fun hm(time: java.time.LocalTime): String = "%02d:%02d".format(time.hour, time.minute)
 
 /**
  * What a period tile's name leaves below it for the corner mark: the mark's
@@ -297,14 +414,19 @@ internal fun ClassTableCourseNameText(
     color: Color,
     maxLines: Int,
     modifier: Modifier = Modifier,
+    /** A line through the name, as for a cancelled class. */
+    textDecoration: TextDecoration? = null,
+    /** Whether the class has an assessment that day, which dashes a line under the name; the cell's label reads it. */
+    isAssessment: Boolean = false,
 ) {
     val useMiddle = isEnglishUiLanguage()
     var displayText by remember(text, useMiddle) { mutableStateOf(text) }
-    Text(
-        text = displayText,
+    CourseName(
+        text = displayText, isAssessment = isAssessment, readsAssessment = false,
         style = MaterialTheme.typography.labelSmall,
         color = color,
         textAlign = TextAlign.Center,
+        textDecoration = textDecoration,
         maxLines = maxLines,
         overflow = TextOverflow.Ellipsis,
         modifier = modifier,
@@ -312,9 +434,9 @@ internal fun ClassTableCourseNameText(
         onTextLayout = { layout ->
             if (!useMiddle) {
                 if (displayText != text) displayText = text
-                return@Text
+                return@CourseName
             }
-            if (!layout.hasVisualOverflow || layout.lineCount == 0) return@Text
+            if (!layout.hasVisualOverflow || layout.lineCount == 0) return@CourseName
             val capacity = layout.getLineEnd(layout.lineCount - 1, visibleEnd = true)
             val next = middleEllipsize(text, capacity.coerceAtLeast(5))
             if (next != displayText) displayText = next

@@ -6,16 +6,10 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
-import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
-import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Modifier
@@ -28,14 +22,13 @@ import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 import org.ntust.app.tigerduck.R
-import org.ntust.app.tigerduck.data.cache.DataCache
-import org.ntust.app.tigerduck.notification.AssignmentNotificationScheduler
 import org.ntust.app.tigerduck.notification.AssignmentReminderOffset
 import org.ntust.app.tigerduck.push.NotificationSettingsSync
 import org.ntust.app.tigerduck.ui.AppState
 import org.ntust.app.tigerduck.ui.component.ContentCard
-import org.ntust.app.tigerduck.ui.component.NoTopBarInsets
+import org.ntust.app.tigerduck.ui.component.PageScaffold
 import org.ntust.app.tigerduck.ui.component.SectionHeader
+import org.ntust.app.tigerduck.ui.component.rememberFlashListState
 import org.ntust.app.tigerduck.ui.theme.ContentAlpha
 import org.ntust.app.tigerduck.util.logSummary
 import javax.inject.Inject
@@ -43,8 +36,7 @@ import javax.inject.Inject
 @HiltViewModel
 class AssignmentReminderSettingsViewModel @Inject constructor(
     val appState: AppState,
-    private val scheduler: AssignmentNotificationScheduler,
-    private val dataCache: DataCache,
+    private val reminders: AssignmentReminderSwitch,
     private val notificationSettingsSync: NotificationSettingsSync,
 ) : ViewModel() {
 
@@ -70,37 +62,13 @@ class AssignmentReminderSettingsViewModel @Inject constructor(
         }
     }
 
-    fun setEnabled(value: Boolean) {
-        appState.notifyAssignments = value
-        notificationSettingsSync.markAssignmentUnconfirmedAndPush()
-        if (value) {
-            rescheduleFromCache()
-        } else {
-            scheduler.cancelAllTracked()
-        }
-    }
+    /** The same write as Home's ⋮ makes: see [AssignmentReminderSwitch]. */
+    fun setEnabled(value: Boolean) = reminders.setEnabled(value, viewModelScope)
 
     fun setOffsetEnabled(offset: AssignmentReminderOffset, enabled: Boolean) {
         appState.setNotifyAssignmentOffsetEnabled(offset, enabled)
         notificationSettingsSync.markAssignmentUnconfirmedAndPush()
-        if (appState.prefs.notifyAssignments) rescheduleFromCache()
-    }
-
-    /**
-     * Rebuild every pending reminder against the on-disk assignment cache.
-     * Called whenever the master toggle or any offset toggle changes so the
-     * user sees immediate effect instead of waiting for the next sync to
-     * re-arm alarms with the new preference set. Reads the stored offsets,
-     * not AppState's copy of them, for the reason
-     * AssignmentReminderSettingsState gives.
-     */
-    private fun rescheduleFromCache() {
-        viewModelScope.launch {
-            scheduler.scheduleAll(
-                dataCache.loadOutstandingAssignments(),
-                appState.prefs.notifyAssignmentOffsets,
-            )
-        }
+        if (appState.prefs.notifyAssignments) reminders.reschedule(viewModelScope)
     }
 
     private companion object {
@@ -117,28 +85,13 @@ fun AssignmentReminderSettingsScreen(
     val masterEnabled = viewModel.appState.notifyAssignments
     val selected = viewModel.appState.notifyAssignmentOffsets
 
-    Scaffold(
-        topBar = {
-            TopAppBar(
-                windowInsets = NoTopBarInsets,
-                title = { Text(stringResource(R.string.settings_assignment_due_reminder)) },
-                navigationIcon = {
-                    IconButton(onClick = onBack) {
-                        Icon(
-                            Icons.AutoMirrored.Filled.ArrowBack,
-                            contentDescription = stringResource(R.string.action_back),
-                        )
-                    }
-                },
-                expandedHeight = SubSettingsBarHeight,
-            )
-        },
-        containerColor = MaterialTheme.colorScheme.background,
+    PageScaffold(
+        title = stringResource(R.string.settings_assignment_due_reminder),
+        onBack = onBack,
     ) { scaffoldPadding ->
         LazyColumn(
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(scaffoldPadding),
+            state = rememberFlashListState(),
+            modifier = Modifier.fillMaxSize().padding(scaffoldPadding),
             contentPadding = PaddingValues(top = 12.dp, bottom = 32.dp),
         ) {
             item {

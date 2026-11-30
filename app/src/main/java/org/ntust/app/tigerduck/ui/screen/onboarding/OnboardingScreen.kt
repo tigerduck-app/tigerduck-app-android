@@ -29,6 +29,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.text.input.TextObfuscationMode
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.ArrowForward
@@ -45,7 +46,6 @@ import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FilledTonalIconButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.ScaffoldDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
@@ -78,8 +78,6 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.input.KeyboardType
-import androidx.compose.ui.text.input.PasswordVisualTransformation
-import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
@@ -87,6 +85,7 @@ import kotlinx.coroutines.launch
 import org.ntust.app.tigerduck.BuildConfig
 import org.ntust.app.tigerduck.AppUrls
 import org.ntust.app.tigerduck.R
+import org.ntust.app.tigerduck.ui.component.TigerDuckSecureTextField
 import org.ntust.app.tigerduck.ui.screen.debug.ApiEndpointDebugScreen
 import org.ntust.app.tigerduck.ui.component.OutlinedAccountIdField
 import org.ntust.app.tigerduck.ui.component.PasswordTrailingIcons
@@ -467,13 +466,12 @@ fun OnboardingScreen(
                                     autofillHint = android.view.View.AUTOFILL_HINT_USERNAME,
                                     modifier = Modifier.fillMaxWidth(),
                                 )
-                                OutlinedTextField(
+                                TigerDuckSecureTextField(
                                     value = password,
                                     onValueChange = { password = it },
                                     label = { Text(stringResource(R.string.sign_in_password)) },
-                                    singleLine = true,
-                                    visualTransformation = if (passwordVisible) VisualTransformation.None
-                                    else PasswordVisualTransformation(),
+                                    shape = org.ntust.app.tigerduck.ui.component.FieldShape,
+                                    textObfuscationMode = if (passwordVisible) TextObfuscationMode.Visible else TextObfuscationMode.Hidden,
                                     trailingIcon = if (!isLoggingIn) {
                                         {
                                             PasswordTrailingIcons(

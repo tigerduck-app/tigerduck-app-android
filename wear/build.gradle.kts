@@ -5,7 +5,11 @@ plugins {
 
 android {
     namespace = "org.ntust.app.tigerduck.wear"
-    compileSdk = 37
+    compileSdk {
+        version = release(37) {
+            minorApiLevel = 1
+        }
+    }
 
     defaultConfig {
         // The wear app is shipped only alongside the play distribution of
@@ -26,8 +30,8 @@ android {
         // android.hardware.type.watch. It separates the ranges only while the
         // phone stays under 10000, which version-bumped.yaml asserts rather
         // than leaves to chance. versionName still tracks the phone exactly.
-        versionCode = 10030
-        versionName = "2.4.0"
+        versionCode = 10031
+        versionName = "4.1.0"
     }
 
     // Mirrors :app. The watch APK/AAB carries the same applicationId as the

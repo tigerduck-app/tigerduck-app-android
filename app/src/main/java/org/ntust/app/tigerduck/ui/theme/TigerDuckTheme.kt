@@ -23,6 +23,7 @@ import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.sp
+import org.ntust.app.tigerduck.data.MoodleColorBook
 import org.ntust.app.tigerduck.shared.Course
 import kotlin.random.Random
 
@@ -123,42 +124,25 @@ object TigerDuckTheme {
     }
 
     /**
-     * If the stored color matches an entry in the canonical (light) palette,
-     * return the corresponding dark variant when dark mode is active.
-     * Custom HSV picks don't land on a palette index so they're returned as-is.
+     * If the stored color matches an entry in the canonical (light) palette, or
+     * is a Moodle color, return its dark variant when dark mode is active.
+     * Custom HSV picks have none, so they're returned as-is.
      */
     private fun resolveForMode(stored: Color): Color {
         if (!_isDarkMode.value) return stored
         val argb = stored.toArgb()
         val idx = courseColorPalette.indexOfFirst { it.toArgb() == argb }
-        return if (idx >= 0) courseColorPaletteDark[idx] else stored
+        return if (idx >= 0) courseColorPaletteDark[idx] else MoodleColorBook.darkFor(argb and 0xFFFFFF)?.let { Color(it or (0xFF shl 24)) } ?: stored
     }
 
+    /**
+     * [courses] laid out from scratch as the widgets lay theirs out ([buildCourseColorAssignments]),
+     * so nothing held for them outlives what it was computed from. Other courses keep their entry:
+     * Home and the class table share the map and show other terms.
+     */
     fun buildCourseColorMap(courses: List<Course>) {
-        val existing = courseColorMapRef.get().toMutableMap()
-
-        val pinnedCourseNos = mutableSetOf<String>()
-        courses.forEach { course ->
-            val pinned = parseHexOrNull(course.customColorHex) ?: return@forEach
-            pinnedCourseNos.add(course.courseNo)
-            existing[course.courseNo] = pinned
-        }
-
-        // Evict auto-assigned entries that now conflict with a pinned color
-        val pinnedColors = pinnedCourseNos.mapNotNullTo(mutableSetOf()) { existing[it] }
-        val evict = existing.keys.filter { it !in pinnedCourseNos && existing[it] in pinnedColors }
-        evict.forEach { existing.remove(it) }
-
-        val taken = existing.values.toMutableSet()
-        courses.filter { existing[it.courseNo] == null }
-            .sortedBy { it.courseNo }
-            .forEach { course ->
-                val color = pickFreeCourseColor(course.courseNo, taken)
-                existing[course.courseNo] = color
-                taken.add(color)
-            }
-
-        courseColorMapRef.set(existing)
+        MoodleColorBook.shared.reconcile(courses)
+        courseColorMapRef.set(courseColorMapRef.get() + buildCourseColorAssignments(courses))
     }
 
     fun clearCourseColorMap() {
@@ -188,7 +172,6 @@ object TigerDuckTheme {
         return if (_isDarkMode.value) (lightModeAlpha * 2.3f).coerceAtMost(1f)
         else lightModeAlpha
     }
-
 }
 
 /**
@@ -201,9 +184,9 @@ object TigerDuckTheme {
 fun buildCourseColorAssignments(courses: List<Course>): Map<String, Color> {
     val map = mutableMapOf<String, Color>()
     val taken = mutableSetOf<Color>()
-
+    val moodle = MoodleColorBook.shared.colorsFor(courses)
     courses.forEach { course ->
-        val pinned = parseHexOrNull(course.customColorHex) ?: return@forEach
+        val pinned = parseHexOrNull(course.customColorHex) ?: moodle[course.courseNo]?.let { Color(0xFF000000L or it.toLong()) } ?: return@forEach
         map[course.courseNo] = pinned
         taken.add(pinned)
     }
@@ -425,8 +408,8 @@ fun TigerDuckAppTheme(
     accentColor: Color = Color(0xFF007AFF),
     /** What text and icons on [accentColor] draw in, where the theme's own would not read; null for the theme's own. */
     onAccentColor: Color? = null,
-    /** The gradient picked, from [accentColor] to its end; null for a single color. */
-    accentGradient: AccentGradient? = null,
+    /** The gradient picked, each stop as this mode draws it, the first [accentColor]; null for one color. */
+    accentGradient: org.ntust.app.tigerduck.shared.AccentGradient? = null,
     /**
      * Whether the accent slots take the wallpaper's colors in place of
      * [accentColor], from Android 12. A theme nested in another follows the
@@ -463,13 +446,13 @@ fun TigerDuckAppTheme(
         )
     }
     // The wallpaper's colors draw no gradient: a gradient picked waits behind them.
-    val accentBrush: Brush = if (!followsWallpaper && accentGradient != null) {
-        AccentGradientBrush(accentColor, accentGradient.end, accentGradient.direction)
+    val accentBrush: Brush = if (!followsWallpaper && accentGradient != null && accentGradient.isGradient) {
+        AccentGradientBrush(accentGradient)
     } else {
         SolidColor(colorScheme.primary)
     }
     val onAccentBrush = if (accentBrush is AccentGradientBrush) {
-        readableOnGradient(accentBrush.start, accentBrush.end, colorScheme.onPrimary)
+        readableOnGradient(accentBrush.drawn, colorScheme.onPrimary)
     } else {
         colorScheme.onPrimary
     }
@@ -484,7 +467,7 @@ fun TigerDuckAppTheme(
             LocalUsesDynamicColor provides useDynamicColor,
             LocalAccentBrush provides accentBrush,
             LocalOnAccentBrush provides onAccentBrush,
-            content = content,
+            content = { LeftToRight(content) },
         )
     }
 }

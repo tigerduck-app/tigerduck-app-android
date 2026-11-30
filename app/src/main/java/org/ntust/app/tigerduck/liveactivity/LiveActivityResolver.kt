@@ -2,13 +2,12 @@ package org.ntust.app.tigerduck.liveactivity
 
 import org.ntust.app.tigerduck.AppConstants
 import org.ntust.app.tigerduck.AppLink
-import org.ntust.app.tigerduck.shared.blockClassroom
-import org.ntust.app.tigerduck.shared.contiguousPeriodRuns
+import org.ntust.app.tigerduck.shared.timeline.ClassSlot
+import org.ntust.app.tigerduck.shared.timeline.CourseChanges
+import org.ntust.app.tigerduck.shared.timeline.ClassTimeline
+import org.ntust.app.tigerduck.shared.timeline.CourseMeetings
 import org.ntust.app.tigerduck.data.model.Assignment
 import org.ntust.app.tigerduck.shared.Course
-import java.time.LocalTime
-import java.time.ZonedDateTime
-import java.util.Calendar
 import java.util.Date
 
 /**
@@ -23,6 +22,13 @@ import java.util.Date
  *    leave out; see [org.ntust.app.tigerduck.data.OutstandingAssignments].
  * 2. inClass         — current course for today
  * 3. classPreparing  — next course within `classPreparingLeadTime`
+ *
+ * Today's classes are the timetable's as the school's course changes leave
+ * them ([ClassTimeline]), as iOS's `CourseTimelineResolver`
+ * builds its timeline from them: a cancelled class is passed over like a
+ * skipped one, and the rest run at their changed times in their changed
+ * rooms, online ones in `online`'s, and a class with an assessment says so,
+ * as iOS's Live Activity starts do.
  */
 class LiveActivityResolver {
 
@@ -33,36 +39,39 @@ class LiveActivityResolver {
         preferences: LiveActivityPreferences,
         accentHex: Int,
         now: Date = Date(),
+        changes: CourseChanges = CourseChanges.EMPTY,
+        /** `course_change_online` in the app's language, the room of a class held online. */
+        online: String,
     ): LiveActivitySnapshot? {
         if (!preferences.isEnabled) return null
 
-        val todaySlots = buildTodaySlots(courses, now)
-            .filter { !it.isSkipped(skippedDates) }
+        val meeting = unskippedToday(courses, now, skippedDates)
         // Whether or not the in-class scenario is on: a deadline shown now
         // says whether a class is going on under it.
-        val current = todaySlots.firstOrNull { now in it.start..it.end }
+        val current = ClassTimeline.ongoing(meeting, now.toInstant(), changes).firstOrNull()?.let(::Slot)
 
         if (preferences.showAssignment) {
+            // One with no due date has nothing to count down to.
             val urgent = assignments
                 .asSequence()
-                .filter { !it.isCompleted && it.studentDueDate.after(now) }
-                .filter { (it.studentDueDate.time - now.time) / 1000 <= preferences.assignmentLeadTimeSec }
-                .minByOrNull { it.studentDueDate }
-            if (urgent != null) return assignmentSnapshot(urgent, accentHex, duringClass = current != null)
+                .filter { !it.isCompleted }
+                .mapNotNull { a -> a.studentDueDate?.takeIf { it.after(now) }?.let { a to it } }
+                .filter { (_, due) -> (due.time - now.time) / 1000 <= preferences.assignmentLeadTimeSec }
+                .minByOrNull { (_, due) -> due }
+            if (urgent != null) return assignmentSnapshot(urgent.first, urgent.second, accentHex, duringClass = current != null)
         }
 
         if (preferences.showInClass && current != null) {
-            return inClassSnapshot(current, now, accentHex)
+            return inClassSnapshot(current, now, accentHex, online)
         }
 
         if (preferences.showClassPreparing) {
-            val upcoming = todaySlots
-                .filter { it.start.after(now) }
-                .minByOrNull { it.start }
+            // Today alone: a class tomorrow is not one to get ready for.
+            val upcoming = ClassTimeline.next(meeting, now.toInstant(), changes, daysAhead = 0)?.let(::Slot)
             if (upcoming != null) {
                 val secUntil = (upcoming.start.time - now.time) / 1000
                 if (secUntil <= preferences.classPreparingLeadTimeSec) {
-                    return classPreparingSnapshot(upcoming, accentHex)
+                    return classPreparingSnapshot(upcoming, accentHex, online)
                 }
             }
         }
@@ -74,75 +83,74 @@ class LiveActivityResolver {
      * Today's class slots whose end is still after [now], sorted by start.
      * Used by the boundary scheduler so it can wake the manager at the
      * preparing-window crossing / class-start / class-end of the next slot.
-     * Skipped slots are excluded (mirroring [resolve]) so no alarm is armed
-     * for a class the user marked as skipped — the wakeup would resolve to
-     * nothing and just burn battery.
+     * Skipped and cancelled slots are excluded (mirroring [resolve]) so no
+     * alarm is armed for a class that does not meet — the wakeup would
+     * resolve to nothing and just burn battery.
      */
     fun todaySlotsAfter(
         courses: List<Course>,
         now: Date,
         skippedDates: Map<String, List<String>> = emptyMap(),
+        changes: CourseChanges = CourseChanges.EMPTY,
     ): List<Slot> =
-        buildTodaySlots(courses, now)
-            .filter { !it.isSkipped(skippedDates) }
+        classesToday(courses, now, skippedDates, changes)
             .filter { it.end.after(now) }
 
-    data class Slot(
-        val course: Course,
-        /** This block's periods, not every period of the course that day. */
-        val periods: List<String>,
-        val start: Date,
-        val end: Date,
-        val weekday: Int,
-    ) {
-        fun isSkipped(skippedDates: Map<String, List<String>>): Boolean {
-            val key = start.toInstant()
-                .atZone(AppConstants.TAIPEI_ZONE)
-                .toLocalDate()
-                .toString()
-            return skippedDates[course.courseNo]?.contains(key) == true
-        }
+    /** One class today: a timetable block, or the piece of one a course change split off. */
+    class Slot internal constructor(private val slot: ClassSlot) {
+        val course: Course get() = slot.course
 
-        /** This block's room: a course meeting twice a day can switch rooms in between. */
-        val classroom: String get() = course.blockClassroom(weekday, periods)
+        /** This class's periods, not every period of the course that day. */
+        val periods: List<String> get() = slot.periods
+
+        /** Its changed start and end, when the school moved them. */
+        val start: Date get() = Date.from(slot.startsAt)
+        val end: Date get() = Date.from(slot.endsAt)
+
+        /**
+         * Its room, the changed one included, [online] for a class held
+         * online: a course meeting twice a day can switch rooms in between.
+         */
+        fun classroom(online: String): String = slot.room(online)
+
+        /** Whether the class has an assessment, which its title marks. */
+        val isAssessment: Boolean get() = slot.assessment != null
     }
 
-    private fun buildTodaySlots(courses: List<Course>, now: Date): List<Slot> {
-        val cal = Calendar.getInstance(AppConstants.TAIPEI_TZ).apply { time = now }
-        val weekdayIdx = when (cal.get(Calendar.DAY_OF_WEEK)) {
-            Calendar.MONDAY -> 1
-            Calendar.TUESDAY -> 2
-            Calendar.WEDNESDAY -> 3
-            Calendar.THURSDAY -> 4
-            Calendar.FRIDAY -> 5
-            Calendar.SATURDAY -> 6
-            Calendar.SUNDAY -> 7
-            else -> 1
-        }
+    /**
+     * Today's classes that meet, by start: none the user skipped or the
+     * school cancelled. Each piece of a meeting ends at its own end, as iOS
+     * ends a class's activity ([CourseMeetings.hasEnded], #905); one a change
+     * dropped is not built at all, so the meeting's other pieces carry on
+     * (#904).
+     */
+    private fun classesToday(
+        courses: List<Course>,
+        now: Date,
+        skippedDates: Map<String, List<String>>,
+        changes: CourseChanges,
+    ): List<Slot> {
         val today = now.toInstant().atZone(AppConstants.TAIPEI_ZONE).toLocalDate()
-
-        val results = mutableListOf<Slot>()
-        for (course in courses) {
-            val periods = course.schedule[weekdayIdx] ?: continue
-            if (periods.isEmpty()) continue
-            for (block in contiguousPeriodRuns(periods)) {
-                val startTime = periodStart(block.first()) ?: continue
-                val endTime = periodEnd(block.last()) ?: continue
-                val startZdt = ZonedDateTime.of(today, startTime, AppConstants.TAIPEI_ZONE)
-                val endZdt = ZonedDateTime.of(today, endTime, AppConstants.TAIPEI_ZONE)
-                results += Slot(
-                    course = course,
-                    periods = block,
-                    start = Date.from(startZdt.toInstant()),
-                    end = Date.from(endZdt.toInstant()),
-                    weekday = weekdayIdx,
-                )
-            }
-        }
-        return results.sortedBy { it.start }
+        return ClassTimeline.meetings(unskippedToday(courses, now, skippedDates), today, changes)
+            .filter { !it.isCancelled }
+            .map(::Slot)
     }
 
-    private fun inClassSnapshot(slot: Slot, now: Date, accentHex: Int): LiveActivitySnapshot {
+    /**
+     * The courses not skipped today. The timeline doesn't know skipped dates, so they are left
+     * out here; LiveActivityManager hands over no courses on a day classes do not meet.
+     */
+    private fun unskippedToday(
+        courses: List<Course>,
+        now: Date,
+        skippedDates: Map<String, List<String>>,
+    ): List<Course> {
+        val today = now.toInstant().atZone(AppConstants.TAIPEI_ZONE).toLocalDate()
+        val skipped = CourseMeetings.skipsFrom(skippedDates)
+        return courses.filterNot { skipped(it, today) }
+    }
+
+    private fun inClassSnapshot(slot: Slot, now: Date, accentHex: Int, online: String): LiveActivitySnapshot {
         val total = (slot.end.time - slot.start.time).coerceAtLeast(1L)
         val elapsed = (now.time - slot.start.time).coerceAtLeast(0L)
         val progress = (elapsed.toDouble() / total.toDouble()).coerceIn(0.0, 1.0)
@@ -150,7 +158,7 @@ class LiveActivityResolver {
             scenario = LiveActivityScenario.IN_CLASS,
             title = slot.course.displayName,
             subtitle = formatTimeRange(slot.start, slot.end),
-            locationText = slot.classroom.ifBlank { null },
+            locationText = slot.classroom(online).ifBlank { null },
             instructor = slot.course.instructor.ifBlank { null },
             countdownTarget = slot.end,
             progress = progress,
@@ -158,31 +166,33 @@ class LiveActivityResolver {
             sourceId = "class-${slot.course.courseNo}-${slot.periods.firstOrNull()}",
             link = AppLink.ClassTable,
             duringClass = true,
+            assessment = slot.isAssessment,
         )
     }
 
-    private fun classPreparingSnapshot(slot: Slot, accentHex: Int): LiveActivitySnapshot =
+    private fun classPreparingSnapshot(slot: Slot, accentHex: Int, online: String): LiveActivitySnapshot =
         LiveActivitySnapshot(
             scenario = LiveActivityScenario.CLASS_PREPARING,
             title = slot.course.displayName,
             subtitle = formatTimeRange(slot.start, slot.end),
-            locationText = slot.classroom.ifBlank { null },
+            locationText = slot.classroom(online).ifBlank { null },
             instructor = slot.course.instructor.ifBlank { null },
             countdownTarget = slot.start,
             progress = null,
             accentHex = accentHex,
             sourceId = "prep-${slot.course.courseNo}-${slot.periods.firstOrNull()}",
             link = AppLink.ClassTable,
+            assessment = slot.isAssessment,
         )
 
-    private fun assignmentSnapshot(a: Assignment, accentHex: Int, duringClass: Boolean): LiveActivitySnapshot =
+    private fun assignmentSnapshot(a: Assignment, due: Date, accentHex: Int, duringClass: Boolean): LiveActivitySnapshot =
         LiveActivitySnapshot(
             scenario = LiveActivityScenario.ASSIGNMENT_URGENT,
             title = a.title,
             subtitle = a.courseName,
             locationText = null,
             instructor = null,
-            countdownTarget = a.studentDueDate,
+            countdownTarget = due,
             progress = null,
             accentHex = accentHex,
             sourceId = "assignment-${a.assignmentId}",
@@ -196,19 +206,5 @@ class LiveActivityResolver {
         return "%02d:%02d–%02d:%02d".format(
             startTime.hour, startTime.minute, endTime.hour, endTime.minute,
         )
-    }
-
-    companion object {
-        private fun parseTime(text: String): LocalTime? = runCatching {
-            val (h, m) = text.split(":").map { it.toInt() }
-            LocalTime.of(h, m)
-        }.getOrNull()
-
-        private fun periodStart(id: String): LocalTime? =
-            AppConstants.PeriodTimes.mapping[id]?.first?.let(::parseTime)
-
-        private fun periodEnd(id: String): LocalTime? =
-            AppConstants.PeriodTimes.mapping[id]?.second?.let(::parseTime)
-
     }
 }

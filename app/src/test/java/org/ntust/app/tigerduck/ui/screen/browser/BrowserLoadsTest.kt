@@ -8,6 +8,7 @@ import org.junit.Test
 import org.ntust.app.tigerduck.browser.BrowserSignIn
 import org.ntust.app.tigerduck.browser.BrowserSignIns
 import org.ntust.app.tigerduck.browser.CertificateInfo
+import org.ntust.app.tigerduck.browser.CertificateRefusal
 import org.ntust.app.tigerduck.browser.MoodleBrowserSignIn
 
 /**
@@ -28,8 +29,6 @@ class BrowserLoadsTest {
         override fun isReturnPage(url: String) = MoodleBrowserSignIn.isMoodleReturnPage(url)
         override fun isSignInLink(url: String) = MoodleBrowserSignIn.isMoodleSignInLink(url)
         override suspend fun signedInUrl(target: String): String? = null
-        override fun msUntilRetry() = 0L
-        override fun webSignInUrl(target: String): String? = null
     }
     private val loads = BrowserLoads(state, BrowserSignIns(listOf(moodle)))
 
@@ -190,6 +189,33 @@ class BrowserLoadsTest {
     }
 
     @Test
+    fun `a refused page carries what opens it at risk, and only for its own address`() {
+        val leaf = "c".repeat(64)
+        loads.requested(B)
+        loads.started(B)
+
+        assertFalse(loads.certificateFailed(IMAGE, "files.ntust.edu.tw", refusal = CertificateRefusal(IMAGE, leaf)))
+        assertNull(state.riskRefusal)
+        assertTrue(loads.certificateFailed(B, "moodle2.ntust.edu.tw", refusal = CertificateRefusal(B, leaf)))
+        assertEquals(CertificateRefusal(B, leaf), state.riskRefusal)
+
+        // Another page starting takes the error, and the way past it, down.
+        loads.requested(A)
+        loads.started(A)
+        assertNull(state.riskRefusal)
+    }
+
+    @Test
+    fun `a refusal named for another address is not offered`() {
+        loads.requested(B)
+
+        assertTrue(loads.certificateFailed(B, "moodle2.ntust.edu.tw", refusal = CertificateRefusal(A, "c".repeat(64))))
+
+        assertTrue(state.certificateRefused)
+        assertNull(state.riskRefusal)
+    }
+
+    @Test
     fun `a sign-in link goes by the page it signs in to`() {
         loads.signInTarget = A
         loads.requested(SIGNED_IN)
@@ -257,6 +283,10 @@ class BrowserLoadsTest {
     }
 
     private companion object {
+        const val SITE_A = "https://stuinfosys.ntust.edu.tw/StudentInformation"
+        const val SITE_B = "https://cour01.ntust.edu.tw/StudentDoubleMajor/"
+        const val AUTHORIZE = "https://ssoam2.ntust.edu.tw/connect/authorize?client_id=made-up"
+        const val SSO_LOGIN = "https://ssoam2.ntust.edu.tw/account/login?ReturnUrl=%2Fconnect%2Fauthorize%3Fclient_id%3Dmade-up"
         const val IMAGE = "https://files.ntust.edu.tw/logo.png"
         const val A = "https://moodle2.ntust.edu.tw/user/edit.php"
         const val B = "https://moodle2.ntust.edu.tw/course/view.php?id=1"
@@ -264,5 +294,64 @@ class BrowserLoadsTest {
         const val SIGN_IN_PAGE = "https://moodle2.ntust.edu.tw/login/index.php"
         const val SIGNED_IN = "https://moodle2.ntust.edu.tw/admin/tool/mobile/autologin.php?userid=1&key=k&urltogo=x"
         const val SSO = "https://ssoam2.ntust.edu.tw/nidp/app/login"
+    }
+
+    /** The school's sites, as far as where a sign-in may go on to; the sign-in itself never runs here. */
+    private val school = org.ntust.app.tigerduck.browser.SchoolBrowserSignIn(
+        run = { error("no sign-in here") },
+        warm = { false },
+        usable = { true },
+        generation = { 0 },
+        writeCookie = { _, _ -> },
+        flush = {},
+    )
+    private val schoolLoads = BrowserLoads(state, BrowserSignIns(listOf(moodle, school)))
+
+    @Test
+    fun `a school site's sign-in goes on to the page asked for, through SSO's authorize on the way`() {
+        schoolLoads.requested(SITE_A)
+        schoolLoads.requested(AUTHORIZE)
+
+        assertEquals(SITE_A, schoolLoads.signInReturn(SSO_LOGIN))
+    }
+
+    @Test
+    fun `from a school page, a sign-in goes on to the page asked for next, not the one shown`() {
+        state.url = SITE_A
+        schoolLoads.requested(SITE_B)
+        schoolLoads.requested(AUTHORIZE)
+
+        assertEquals(SITE_B, schoolLoads.signInReturn(SSO_LOGIN))
+    }
+
+    @Test
+    fun `a page the history brings back is the one a sign-in goes on to, through SSO's authorize on the way`() {
+        schoolLoads.requested(SITE_A)
+        schoolLoads.started(SITE_A)
+        schoolLoads.requested(SITE_B)
+        schoolLoads.started(SITE_B)
+        // Back: the history only starts the page.
+        schoolLoads.started(SITE_A)
+        schoolLoads.requested(AUTHORIZE)
+        schoolLoads.started(AUTHORIZE)
+
+        assertEquals(SITE_A, schoolLoads.signInReturn(SSO_LOGIN))
+    }
+
+    @Test
+    fun `a form's POST to a school page is the page asked for`() {
+        state.url = SITE_A
+        schoolLoads.mainFrameRequested(SITE_B)
+
+        assertEquals(SITE_B, schoolLoads.signInReturn(SSO_LOGIN))
+    }
+
+    @Test
+    fun `a page no provider signs in leaves no school page asked for`() {
+        schoolLoads.requested(SITE_A)
+        schoolLoads.requested("https://example.com/")
+        schoolLoads.requested(AUTHORIZE)
+
+        assertFalse(schoolLoads.signInReturn(SSO_LOGIN) == SITE_A)
     }
 }

@@ -1,10 +1,7 @@
 package org.ntust.app.tigerduck.update
 
 import android.app.Activity
-import android.content.ActivityNotFoundException
 import android.content.Context
-import android.content.Intent
-import android.net.Uri
 import android.util.Log
 import com.google.android.play.core.appupdate.AppUpdateManagerFactory
 import com.google.android.play.core.install.InstallException
@@ -29,7 +26,7 @@ import javax.inject.Singleton
  * product page so the user upgrades through Play's normal install UI —
  * matching the iOS coordinator's three-button sheet pattern.
  *
- * The fdroid flavor ships a no-op stub at the same FQN so `MainActivity` in
+ * The fdroid flavor ships a no-op stub at the same FQN so `MainActivityHost` in
  * `main/` can inject and call this regardless of flavor — same pattern as
  * `FcmBootstrap`.
  *
@@ -204,33 +201,7 @@ class UpdateChecker @Inject constructor(
      * prompt stays armed so the user can retry rather than losing the action.
      */
     fun onUpdateNow(activity: Activity) {
-        // applicationId — not packageName — is the Play store id and the
-        // only correct value for the deep link. Strip any debug suffix that
-        // the build flavor may have appended (e.g. ".debug") so the link
-        // resolves on test installs too.
-        val storeId = context.packageName.removeSuffix(".debug")
-        val marketUri = Uri.parse("market://details?id=$storeId")
-        val intent = Intent(Intent.ACTION_VIEW, marketUri).apply {
-            // The Play Store app refuses ACTION_VIEW into its own task
-            // unless we hand it a fresh one; this matches Google's own
-            // sample. Without it, the deep link silently no-ops on some
-            // OEM launchers.
-            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-        }
-        val launched = try {
-            activity.startActivity(intent)
-            true
-        } catch (e: ActivityNotFoundException) {
-            // Play Store app missing (sideloaded play APK / stripped image):
-            // fall back to the web product page. Same applicationId scheme.
-            val webIntent = Intent(
-                Intent.ACTION_VIEW,
-                Uri.parse("https://play.google.com/store/apps/details?id=$storeId"),
-            ).apply { addFlags(Intent.FLAG_ACTIVITY_NEW_TASK) }
-            runCatching { activity.startActivity(webIntent) }
-                .onFailure { Log.w(TAG, "Play Store deep link failed: ${it.logSummary()}") }
-                .isSuccess
-        }
+        val launched = UpdateStore.open(activity)
         // Only retire the prompt once an intent actually launched. If both the
         // market deep link and the web fallback have no handler, keep it armed
         // so the user can retry instead of silently losing the update action.
@@ -291,5 +262,8 @@ class UpdateChecker @Inject constructor(
 
     companion object {
         private const val TAG = "UpdateChecker"
+
+        /** This build checks for its own updates, so Settings' About lists Check for updates. */
+        const val IN_APP = true
     }
 }

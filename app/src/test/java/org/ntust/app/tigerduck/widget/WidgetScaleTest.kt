@@ -5,7 +5,6 @@ import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.Color
 import android.graphics.drawable.BitmapDrawable
-import android.os.Build
 import android.view.View
 import android.view.ViewGroup
 import android.widget.FrameLayout
@@ -39,7 +38,7 @@ import org.robolectric.annotation.GraphicsMode
  * and their own padding multiplied, the phone's sizes left as they are.
  */
 @RunWith(RobolectricTestRunner::class)
-@Config(application = Application::class, sdk = [Build.VERSION_CODES.R])
+@Config(application = Application::class)
 class WidgetScaleTest {
 
     private val app: Application = RuntimeEnvironment.getApplication()
@@ -55,7 +54,7 @@ class WidgetScaleTest {
         WidgetLayout.Today,
         SizeMode.Single,
         preferencesOf = { prefs },
-        loadState = {
+        loadState = { _, _ ->
             WidgetState(
                 courses = emptyList(),
                 activeWeekdays = (1..5).toList(),
@@ -144,7 +143,7 @@ class WidgetScaleTest {
     private fun weekWidget(courses: List<Course>) = object : BaseClassTableWidget(
         WidgetLayout.Week,
         preferencesOf = { prefs },
-        loadState = {
+        loadState = { _, _ ->
             WidgetState(
                 courses = courses,
                 activeWeekdays = listOf(1),

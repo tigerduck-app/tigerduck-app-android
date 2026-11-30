@@ -6,7 +6,6 @@
 package org.ntust.app.tigerduck.ui.screen.more
 
 import android.app.Application
-import android.os.Build
 import androidx.activity.ComponentActivity
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.requiredWidth
@@ -24,6 +23,7 @@ import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.text.TextMeasurer
+import androidx.compose.ui.text.intl.LocaleList
 import androidx.compose.ui.text.style.Hyphens
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.Dp
@@ -57,8 +57,8 @@ class FeatureGridTest {
 
     @Test
     fun `cards keep their shape when every name fits one line`() {
-        // Wide enough for "Empty classroom", the longest English name, on one line.
-        show(width = 1000.dp, fontScale = 1f)
+        // Wide enough for "Information System", the longest English name, on one line.
+        show(width = 1200.dp, fontScale = 1f)
 
         val cards = cards()
         val cellWidth = cards.first().width
@@ -91,7 +91,7 @@ class FeatureGridTest {
         val labels = labels()
         val layout = labels.getValue("Announcements").layout
         val input = layout.layoutInput
-        val oneLine = TextMeasurer(input.fontFamilyResolver, input.density, input.layoutDirection)
+        val oneLine = TextMeasurer(input.fontFamilyResolver, LocaleList("en"), input.density, input.layoutDirection)
             .measure(input.text, input.style.copy(fontSize = 24.sp))
         assertTrue("fits its line anyway", oneLine.size.width > input.constraints.maxWidth)
         assertSameSize(labels)
@@ -104,10 +104,11 @@ class FeatureGridTest {
     }
 
     @Test
-    @Config(sdk = [Build.VERSION_CODES.S_V2], qualifiers = "+en")
-    fun `an English app on a Chinese phone hyphenates in English below API 33`() {
+    @Config(qualifiers = "+en")
+    fun `an English app on a Chinese phone hyphenates in English, though the default locale is the phone's`() {
         // Below API 33 the app's own language changes its resources, not the default locale, which
-        // stays the phone's: hyphenation must follow the language the names are in.
+        // stays the phone's: hyphenation must follow the language the names are in. The test sets
+        // that default itself, and nothing on the way reads the SDK level, so it runs on the default.
         val phone = java.util.Locale.getDefault()
         java.util.Locale.setDefault(java.util.Locale.TAIWAN)
         try {

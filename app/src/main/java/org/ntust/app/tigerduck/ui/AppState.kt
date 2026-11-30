@@ -8,6 +8,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshots.SnapshotStateMap
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.toArgb
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -22,7 +23,6 @@ import org.ntust.app.tigerduck.auth.StoredPasswordLatch
 import org.ntust.app.tigerduck.data.DataMigration
 import org.ntust.app.tigerduck.data.cache.DataCache
 import org.ntust.app.tigerduck.data.model.AppFeature
-import org.ntust.app.tigerduck.data.model.CalendarEvent
 import org.ntust.app.tigerduck.data.model.EventSource
 import org.ntust.app.tigerduck.data.preferences.AccentPolicy
 import org.ntust.app.tigerduck.data.preferences.AppLanguageManager
@@ -39,9 +39,10 @@ import org.ntust.app.tigerduck.network.CalendarService
 import org.ntust.app.tigerduck.network.NtustSessionManager
 import org.ntust.app.tigerduck.notification.AssignmentReminderOffset
 import org.ntust.app.tigerduck.notification.SystemPermissions
-import org.ntust.app.tigerduck.shared.AccentGradientDirection
+import org.ntust.app.tigerduck.shared.AccentGradient
+import org.ntust.app.tigerduck.shared.toned
 import org.ntust.app.tigerduck.ui.haptics.HapticScenario
-import org.ntust.app.tigerduck.ui.theme.AccentGradient
+import org.ntust.app.tigerduck.ui.screen.calendar.withMoodleRows
 import org.ntust.app.tigerduck.ui.theme.TigerDuckTheme
 import org.ntust.app.tigerduck.ui.theme.VisualPreset
 import org.ntust.app.tigerduck.util.logSummary
@@ -119,19 +120,19 @@ class AppState @Inject constructor(
     private val widgetUpdater: org.ntust.app.tigerduck.widget.WidgetUpdater,
     private val pushRegistration: org.ntust.app.tigerduck.push.PushRegistrationService,
     private val demoAccount: org.ntust.app.tigerduck.demo.DemoAccount,
-    private val mailAccount: org.ntust.app.tigerduck.mail.MailAccount,
+    session: org.ntust.app.tigerduck.auth.session.AccountSession,
+    private val signOutPlans: org.ntust.app.tigerduck.auth.session.SignOutPlans,
     val librarySession: LibrarySession,
     private val wearBridge: org.ntust.app.tigerduck.wear.WearScheduleBridge,
     private val browserData: org.ntust.app.tigerduck.browser.BrowserDataCleaner,
+    private val courseChangeStore: org.ntust.app.tigerduck.coursechanges.CourseChangeStore,
 ) {
     /**
-     * Whether the demo account was signed in when this process started.
-     *
-     * Sampled once, for what is decided once per process — the onboarding
-     * skip below, and rewriting the demo data. The demo sign-in switches the
-     * network and the status dots itself, without waiting for a restart.
+     * Whether the demo account was signed in when this process started. Sampled once, for what
+     * is decided once per process: the onboarding skip below, and rewriting the demo data. The
+     * demo sign-in switches the network and the status dots itself, without waiting for a restart.
      */
-    private val demoMode = demoAccount.isActive
+    private val demoMode = session.isDemo
 
     init {
         if (demoMode) {
@@ -152,10 +153,9 @@ class AppState @Inject constructor(
     val loadingState: StateFlow<LoadingState> = _loadingState
 
     /**
-     * `true` when on-device data could not be migrated cleanly (e.g. Keystore
-     * corruption wiped the credential store, or the user downgraded the app).
-     * The UI shows a non-dismissable dialog and calls [performFullReset] on
-     * confirm.
+     * `true` when on-device data could not be migrated cleanly (e.g. Keystore corruption wiped the
+     * credential store, or the user downgraded the app). The UI shows a non-dismissable dialog and
+     * calls [performFullReset] on confirm.
      */
     private val _needsUserReset = MutableStateFlow(false)
     val needsUserReset: StateFlow<Boolean> = _needsUserReset
@@ -212,14 +212,18 @@ class AppState @Inject constructor(
     val showOnboarding: Boolean
         get() = !hasCompletedOnboarding || needsOnboardingRerun
 
-    // The widgets draw the swatch, and redraw only when asked.
-    private val accentSetting = AccentSetting(prefs, onFixedChange = { widgetUpdater.requestUpdate() })
+    // The widgets draw the accent, and redraw only when asked.
+    private val accentSetting = AccentSetting(prefs, onWidgetsChange = { widgetUpdater.requestUpdate() })
 
     /**
-     * The accent swatch last picked, as its canonical (light) hex. It stays
-     * while the wallpaper's colors are picked, and is what every surface that
-     * cannot follow them draws; see [AccentPolicy].
+     * The accent picked: one color, or a gradient of up to five whose first stop is [accentColorHex].
+     * It stays while the wallpaper's colors are picked, for every surface that cannot follow them; see
+     * [AccentPolicy].
      */
+    val accent: AccentGradient
+        get() = accentSetting.accent
+
+    /** The accent's first stop, as its canonical (light) hex: what every surface of one color draws. */
     val accentColorHex: Int
         get() = accentSetting.lightHex
 
@@ -233,37 +237,30 @@ class AppState @Inject constructor(
     /** Picks the accent swatch of canonical (light) hex [lightHex], in place of the wallpaper too. */
     fun pickAccentColor(lightHex: Int) = accentSetting.pick(lightHex)
 
-    /** Picks the wallpaper's colors for the app's screens, keeping the swatch for the rest. */
+    /** Picks the wallpaper's colors for the app's screens, keeping the accent for the rest. */
     fun pickWallpaperColors() = accentSetting.pickWallpaper()
 
     /**
-     * The swatch's color for the current theme mode. [accentColorHex] always
+     * The accent as the current theme mode draws it. [accentColorHex] always
      * stores the canonical (light) hex; in dark mode we return the paired
-     * dark variant so the tint stays vibrant against dark surfaces.
+     * dark variant so the tint stays vibrant against dark surfaces, and in
+     * light mode a tone dark enough for the light cards, which for Orange,
+     * Green and Teal is darker than their swatches (see [AccentPolicy.fixedColor]).
      */
     fun accentColor(isDark: Boolean = TigerDuckTheme.isDarkMode): Color =
         AccentPolicy.fixedColor(accentColorHex, isDark)
 
-    /**
-     * The end of the gradient picked, as its canonical (light) hex, or null for
-     * a single color. [accentColorHex] is its start.
-     */
-    val accentGradientEndHex: Int?
-        get() = accentSetting.gradientEnd
+    /** Picks [accent], canonical (light) hexes, from the gradient editor, in place of the wallpaper too. */
+    fun pickAccent(accent: AccentGradient) = accentSetting.pickAccent(accent)
 
-    /** The way the accent gradient runs. */
-    val accentGradientDirection: AccentGradientDirection
-        get() = accentSetting.gradientDirection
+    /** The switches that hand the gradient to the widgets, the watch and the Live Update. */
+    var accentGradientSwitches: AccentGradientSwitchStates
+        get() = accentSetting.switches
+        set(value) { accentSetting.switches = value }
 
-    /** Picks the gradient from [startHex] to [endHex], canonical (light) hexes, in place of the wallpaper too. */
-    fun pickAccentGradient(startHex: Int, endHex: Int) = accentSetting.pickGradient(startHex, endHex)
-
-    /** Picks the way the accent gradient runs. */
-    fun pickAccentGradientDirection(direction: AccentGradientDirection) = accentSetting.pickDirection(direction)
-
-    /** The gradient picked as the current theme mode draws it, or null for a single color. */
+    /** The gradient picked, each stop as the current theme mode draws it, or null for a single color. */
     fun accentGradient(isDark: Boolean = TigerDuckTheme.isDarkMode): AccentGradient? =
-        accentGradientEndHex?.let { AccentGradient(AccentPolicy.fixedColor(it, isDark), accentGradientDirection) }
+        accent.takeIf { it.isGradient }?.toned { AccentPolicy.fixedColor(it, isDark).toArgb() }
 
     /** What text on the accent draws in, for a color of the user's own; null for the theme's own. */
     fun accentOnColor(isDark: Boolean = TigerDuckTheme.isDarkMode): Color? =
@@ -273,7 +270,7 @@ class AppState @Inject constructor(
         VisualPresetSetting(prefs, onChange = { widgetUpdater.requestUpdate() })
 
     /**
-     * The interface style picked in Settings > Display. The app root provides
+     * The interface style picked in Settings > Appearance. The app root provides
      * it to every screen through [org.ntust.app.tigerduck.ui.theme.LocalVisualStylePolicy].
      */
     var visualPreset: VisualPreset
@@ -377,6 +374,17 @@ class AppState @Inject constructor(
             prefs.browserPreference = value
         }
 
+    private var moodleOpenInState by mutableStateOf(prefs.moodleOpenIn)
+
+    /** The Open Moodle in setting; see [AppPreferences.moodleOpenIn]. */
+    var moodleOpenIn: String
+        get() = moodleOpenInState
+        set(value) {
+            if (moodleOpenInState == value) return
+            moodleOpenInState = value
+            prefs.moodleOpenIn = value
+        }
+
     private var themeModeState by mutableStateOf(prefs.themeMode)
 
     /** One of "system", "dark", "light". */
@@ -446,7 +454,7 @@ class AppState @Inject constructor(
         displayScaleSetting[scale] = value
     }
 
-    /** The app's display and text sizes as picked, which MainActivity makes itself again at. */
+    /** The app's display and text sizes as picked, which MainActivityHost makes itself again at. */
     val appScale: AppScale get() = displayScaleSetting.app
 
     private var rotationModeState by mutableStateOf(prefs.rotationMode)
@@ -600,6 +608,8 @@ class AppState @Inject constructor(
         // during onboarding — nothing else would re-trigger a register for
         // a user who never signs in.
         scope.launch { pushRegistration.onOnboardingCompleted() }
+        // Asked nothing until now, and no return to the app comes at the wizard's end.
+        scope.launch { courseChangeStore.refresh() }
     }
 
     /**
@@ -609,13 +619,9 @@ class AppState @Inject constructor(
      * the "fresh start" it promises not one.
      */
     private val fullReset = FullReset(
-        // Its password, caches, alarms and posted notifications.
-        signOutMail = { mailAccount.signOut() },
-        // The school sign-out keeps a demo library signed in; a full reset does not.
-        signOutSchool = {
-            authService.logout()
-            demoAccount.signOutLibrary()
-        },
+        // School Mail, the school, and the demo library the school's sign-out keeps; see FullReset.
+        signOut = { signOutPlans.signOut(org.ntust.app.tigerduck.auth.session.SignOutReason.FULL_RESET) },
+        wiped = signOutPlans::resetWiped,
         clearCaches = { dataCache.clearEverything() },
         credentials = credentials,
         prefs = prefs,
@@ -647,6 +653,7 @@ class AppState @Inject constructor(
             useEnglishClassroomAbbreviationState = prefs.useEnglishClassroomAbbreviation
             classroomMandarinDisplayState = prefs.classroomMandarinDisplay
             browserPreferenceState = prefs.browserPreference
+            moodleOpenInState = prefs.moodleOpenIn
             themeModeState = prefs.themeMode
             appLanguageState = prefs.appLanguage
             invertSliderDirectionState = prefs.invertSliderDirection
@@ -675,6 +682,7 @@ class AppState @Inject constructor(
 
     @Suppress("unused")
     fun backgroundSync(
+        signIn: org.ntust.app.tigerduck.shared.account.SignIn,
         fetchCourses: suspend () -> Unit,
         fetchAssignments: suspend () -> Unit
     ) {
@@ -709,16 +717,10 @@ class AppState @Inject constructor(
             var changed = false
 
             if (assignmentsResult.isSuccess) {
-                val moodleEvents = dataCache.loadAssignments().map { assignment ->
-                    CalendarEvent(
-                        eventId = CalendarEvent.moodleEventId(assignment.assignmentId),
-                        title = assignment.title,
-                        date = assignment.studentDueDate,
-                        sourceRaw = EventSource.MOODLE.raw
-                    )
-                }
-                cached.removeAll { it.sourceRaw == EventSource.MOODLE.raw }
-                cached.addAll(moodleEvents)
+                // As the calendar makes them.
+                val withMoodle = withMoodleRows(cached, dataCache.loadAssignments())
+                cached.clear()
+                cached.addAll(withMoodle)
                 changed = true
             }
 
@@ -732,7 +734,7 @@ class AppState @Inject constructor(
             }
 
             if (changed) {
-                dataCache.saveCalendarEvents(cached)
+                dataCache.saveCalendarEvents(cached, signIn)
             }
 
             val hasCachedData = cached.isNotEmpty()

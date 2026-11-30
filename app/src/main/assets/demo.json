@@ -1,4 +1,5 @@
 {
+  "anchor": "2026-10-15",
   "studentId": "B11308964",
   "school-password": "its-my-duty",
   "library-password": "its-my-duty",
@@ -19,11 +20,11 @@
           "zh": "115 學年度第 1 學期期中考試時間公告",
           "en": "Midterm exam schedule, fall 2026"
         },
-        "date": "2026-09-14T09:00:00+08:00",
+        "date": "2026-10-12T09:00:00+08:00",
         "seen": false,
         "html": {
-          "zh": "<div style=\"font-family:sans-serif\"><img src=\"https://www.ntust.edu.tw/var/file/0/1000/img/logo.png\" alt=\"NTUST\"><h2 style=\"color:#1a4f8b\">期中考試時間</h2><p>各位同學好：</p><p>本學期期中考試週為 <b>11 月 2 日至 11 月 6 日</b>，請留意各課程公告。</p><table style=\"border-collapse:collapse\"><tr><td style=\"border:1px solid #ccc;padding:4px\">11/2–11/6</td><td style=\"border:1px solid #ccc;padding:4px\">期中考試週</td></tr></table><p>教務處 敬啟</p></div>",
-          "en": "<div style=\"font-family:sans-serif\"><img src=\"https://www.ntust.edu.tw/var/file/0/1000/img/logo.png\" alt=\"NTUST\"><h2 style=\"color:#1a4f8b\">Midterm exams</h2><p>Dear students,</p><p>Midterm week runs <b>November 2–6</b>. Please check each course's announcements.</p><table style=\"border-collapse:collapse\"><tr><td style=\"border:1px solid #ccc;padding:4px\">11/2–11/6</td><td style=\"border:1px solid #ccc;padding:4px\">Midterm week</td></tr></table><p>Office of Academic Affairs</p></div>"
+          "zh": "<div style=\"font-family:sans-serif\"><img src=\"https://www.ntust.edu.tw/var/file/0/1000/img/logo.png\" alt=\"NTUST\"><h2 style=\"color:#1a4f8b\">期中考試時間</h2><p>各位同學好：</p><p>本學期期中考試週將至，<b>各科考試時間</b>請留意各課程公告。</p><table style=\"border-collapse:collapse\"><tr><td style=\"border:1px solid #ccc;padding:4px\">期中考試週</td><td style=\"border:1px solid #ccc;padding:4px\">詳見學校行事曆</td></tr></table><p>教務處 敬啟</p></div>",
+          "en": "<div style=\"font-family:sans-serif\"><img src=\"https://www.ntust.edu.tw/var/file/0/1000/img/logo.png\" alt=\"NTUST\"><h2 style=\"color:#1a4f8b\">Midterm exams</h2><p>Dear students,</p><p>Midterm week is coming up. Please check each course's announcements for <b>its exam time</b>.</p><table style=\"border-collapse:collapse\"><tr><td style=\"border:1px solid #ccc;padding:4px\">Midterm week</td><td style=\"border:1px solid #ccc;padding:4px\">See the academic calendar</td></tr></table><p>Office of Academic Affairs</p></div>"
         }
       },
       {
@@ -35,7 +36,7 @@
           "zh": "圖書館國慶日開放時間異動",
           "en": "Library hours over the National Day holiday"
         },
-        "date": "2026-09-15T14:30:00+08:00",
+        "date": "2026-10-13T14:30:00+08:00",
         "seen": true,
         "plain": {
           "zh": "各位讀者好：\n\n國慶日連假期間開放時間異動，詳見附件或 https://www.lib.ntust.edu.tw。如有疑問請來信 library@mail.ntust.edu.tw。\n\n圖書館",
@@ -48,7 +49,8 @@
               "en": "opening-hours.pdf"
             },
             "type": "application/pdf",
-            "size": 48213
+            "size": 686,
+            "base64": "JVBERi0xLjQKMSAwIG9iago8PCAvVHlwZSAvQ2F0YWxvZyAvUGFnZXMgMiAwIFIgPj4KZW5kb2JqCjIgMCBvYmoKPDwgL1R5cGUgL1BhZ2VzIC9LaWRzIFszIDAgUl0gL0NvdW50IDEgPj4KZW5kb2JqCjMgMCBvYmoKPDwgL1R5cGUgL1BhZ2UgL1BhcmVudCAyIDAgUiAvTWVkaWFCb3ggWzAgMCAyODAgMTMwXSAvUmVzb3VyY2VzIDw8IC9Gb250IDw8IC9GMSA0IDAgUiA+PiA+PiAvQ29udGVudHMgNSAwIFIgPj4KZW5kb2JqCjQgMCBvYmoKPDwgL1R5cGUgL0ZvbnQgL1N1YnR5cGUgL1R5cGUxIC9CYXNlRm9udCAvQ291cmllciA+PgplbmRvYmoKNSAwIG9iago8PCAvTGVuZ3RoIDE0NCA+PgpzdHJlYW0KQlQKL0YxIDE0IFRmCjE4IFRMCjQwIDk1IFRkCigxMC8wOSAgMDk6MDAgLSAxNzowMCkgVGoKVCogKDEwLzEwICAwOTowMCAtIDE3OjAwKSBUagpUKiAoMTAvMTEgIDA5OjAwIC0gMTc6MDApIFRqClQqICgxMC8xMiAgMDg6MDAgLSAyMjowMCkgVGoKRVQKZW5kc3RyZWFtCmVuZG9iagp4cmVmCjAgNgowMDAwMDAwMDAwIDY1NTM1IGYgCjAwMDAwMDAwMDkgMDAwMDAgbiAKMDAwMDAwMDA1OCAwMDAwMCBuIAowMDAwMDAwMTE1IDAwMDAwIG4gCjAwMDAwMDAyNDEgMDAwMDAgbiAKMDAwMDAwMDMwOSAwMDAwMCBuIAp0cmFpbGVyCjw8IC9TaXplIDYgL1Jvb3QgMSAwIFIgPj4Kc3RhcnR4cmVmCjUwMwolJUVPRgo="
           }
         ]
       },
@@ -61,7 +63,7 @@
           "zh": "你的課程本週開始",
           "en": "Your course starts this week"
         },
-        "date": "2026-09-15T20:10:00+08:00",
+        "date": "2026-10-13T20:10:00+08:00",
         "seen": false,
         "plain": {
           "zh": "你好，\n\n你報名的課程將於本週開始，祝學習愉快！",
@@ -77,7 +79,7 @@
           "zh": "【重要】信箱容量已滿，請立即驗證帳號",
           "en": "[Important] Mailbox full — verify your account now"
         },
-        "date": "2026-09-16T08:05:00+08:00",
+        "date": "2026-10-14T08:05:00+08:00",
         "seen": false,
         "html": {
           "zh": "<p>您的信箱容量已滿，24 小時內未完成驗證將停用帳號。</p><p>請點選 <a href=\"https://ntust-mail-verify.com/login\">https://mail.ntust.edu.tw</a> 重新登入並輸入密碼。</p>",
@@ -100,7 +102,7 @@
           "zh": "詢問轉系申請截止日期",
           "en": "Question about the transfer application deadline"
         },
-        "date": "2026-09-16T21:40:00+08:00",
+        "date": "2026-10-14T21:40:00+08:00",
         "seen": true,
         "plain": {
           "zh": "您好，\n\n想請問轉系申請的截止日期是什麼時候呢？謝謝。",
@@ -123,7 +125,7 @@
           "zh": "Re: 115 學年度第 1 學期期中考試時間公告",
           "en": "Re: Midterm exam schedule, fall 2026"
         },
-        "date": "2026-09-14T10:15:00+08:00",
+        "date": "2026-10-12T10:15:00+08:00",
         "seen": true,
         "plain": {
           "zh": "收到，謝謝提醒！",
@@ -243,7 +245,7 @@
       "courseNo": "CS3005301",
       "courseName": "Data Structures",
       "title": "Homework 3: Balanced Binary Trees",
-      "due": "2026-09-15T23:59",
+      "due": "2026-10-15T23:59",
       "completed": false
     },
     {
@@ -251,7 +253,7 @@
       "courseNo": "CS3204301",
       "courseName": "Operating Systems",
       "title": "Lab 2: Process Scheduling",
-      "due": "2026-09-18T18:00",
+      "due": "2026-10-20T18:00",
       "completed": false
     },
     {
@@ -259,7 +261,7 @@
       "courseNo": "EE2004301",
       "courseName": "Linear Algebra",
       "title": "Exercises 4.1 – 4.3",
-      "due": "2026-09-12T23:59",
+      "due": "2026-10-10T23:59",
       "completed": true
     }
   ],
@@ -268,23 +270,131 @@
     {
       "title": "圖書館換證系統維護通知",
       "org": "圖書館",
-      "summary": "9 月 14 日 02:00–06:00 進行系統維護，期間虛擬證無法使用。",
+      "summary": "近日凌晨 02:00–06:00 進行系統維護，期間虛擬證無法使用。",
       "tags": ["圖書館"],
-      "postedAt": "2026-09-07T14:30:00Z"
+      "postedAt": "2026-10-14T14:30:00Z"
     },
     {
       "title": "校園徵才博覽會報名開始",
       "org": "學務處",
-      "summary": "本年度校園徵才博覽會將於 10 月 22 日舉行，即日起開放報名。",
+      "summary": "本年度校園徵才博覽會即日起開放報名。",
       "tags": ["活動", "就業"],
-      "postedAt": "2026-09-05T11:00:00Z"
+      "postedAt": "2026-10-12T11:00:00Z"
     }
   ],
 
   "calendar": [
     { "title": "開學日", "date": "2026-09-14", "source": "semester" },
-    { "title": "中秋節", "date": "2026-09-25", "source": "holiday" },
-    { "title": "期中考週", "date": "2026-11-09", "source": "exam" }
+    { "title": "中秋節", "date": "2026-10-21", "source": "holiday" },
+    { "title": "期中考週", "date": "2026-10-19", "source": "exam" }
+  ],
+
+  "courseChanges": [
+    { "id": 1, "courseNo": "CS3005301", "kind": "assessment", "weekday": 3, "periods": ["6", "7"], "note": { "zh": "期中考", "en": "Midterm exam" } },
+    { "id": 2, "courseNo": "CS3005301", "kind": "room", "weekday": 3, "periods": ["6", "7"], "room": "TR-313" },
+    { "id": 3, "courseNo": "CS3204301", "kind": "online", "weekday": 4, "periods": ["3", "4"] },
+    { "id": 4, "courseNo": "EE2004301", "kind": "note", "weekday": 4, "periods": ["8"], "note": { "zh": "補課", "en": "Make-up class" } }
+  ],
+
+  "scores": {
+    "student": { "zh": "示範同學", "en": "Demo Student" },
+    "terms": [
+      {
+        "termsAgo": 4,
+        "semester": { "classRank": 8, "deptRank": 15, "gpa": 3.85 },
+        "cumulative": { "classRank": 8, "deptRank": 15, "gpa": 3.85 },
+        "courses": [
+          { "code": "MA1001301", "name": { "zh": "微積分（一）", "en": "Calculus (I)" }, "credits": 3, "grade": "A-" },
+          { "code": "PH1003301", "name": { "zh": "普通物理（一）", "en": "General Physics (I)" }, "credits": 3, "grade": "B+" },
+          { "code": "CS1001301", "name": { "zh": "計算機概論", "en": "Introduction to Computer Science" }, "credits": 3, "grade": "A+" },
+          { "code": "CS1002301", "name": { "zh": "程式設計（一）", "en": "Programming (I)" }, "credits": 3, "grade": "A" },
+          { "code": "FL1001301", "name": { "zh": "英文（一）", "en": "English (I)" }, "credits": 2, "grade": "A" },
+          { "code": "PE1001301", "name": { "zh": "體育（一）", "en": "Physical Education (I)" }, "credits": 0, "grade": "通過", "status": "passed" }
+        ]
+      },
+      {
+        "termsAgo": 3,
+        "semester": { "classRank": 14, "deptRank": 27, "gpa": 3.59 },
+        "cumulative": { "classRank": 10, "deptRank": 19, "gpa": 3.71 },
+        "courses": [
+          { "code": "MA1002301", "name": { "zh": "微積分（二）", "en": "Calculus (II)" }, "credits": 3, "grade": "B+" },
+          { "code": "CS1003301", "name": { "zh": "程式設計（二）", "en": "Programming (II)" }, "credits": 3, "grade": "A" },
+          { "code": "CS1004301", "name": { "zh": "離散數學", "en": "Discrete Mathematics" }, "credits": 3, "grade": "A-" },
+          { "code": "EE1001301", "name": { "zh": "數位邏輯", "en": "Digital Logic" }, "credits": 3, "grade": "B" },
+          { "code": "FL1002301", "name": { "zh": "英文（二）", "en": "English (II)" }, "credits": 2, "grade": "A-" },
+          { "code": "GE1101301", "name": { "zh": "台灣歷史與文化", "en": "Taiwanese History and Culture" }, "credits": 2, "grade": "A" },
+          { "code": "PE1002301", "name": { "zh": "體育（二）", "en": "Physical Education (II)" }, "credits": 0, "grade": "通過", "status": "passed" }
+        ]
+      },
+      {
+        "termsAgo": 2,
+        "semester": { "classRank": 6, "deptRank": 11, "gpa": 3.89 },
+        "cumulative": { "classRank": 7, "deptRank": 13, "gpa": 3.77 },
+        "courses": [
+          { "code": "CS2001301", "name": { "zh": "計算機組織", "en": "Computer Organization" }, "credits": 3, "grade": "B+" },
+          { "code": "CS2002301", "name": { "zh": "物件導向程式設計", "en": "Object-Oriented Programming" }, "credits": 3, "grade": "A+" },
+          { "code": "MA2003301", "name": { "zh": "機率與統計", "en": "Probability and Statistics" }, "credits": 3, "grade": "A-" },
+          { "code": "CS2006301", "name": { "zh": "資料庫系統", "en": "Database Systems" }, "credits": 3, "grade": "A" },
+          { "code": "GE1205301", "name": { "zh": "音樂欣賞", "en": "Music Appreciation" }, "credits": 2, "grade": "A+" }
+        ]
+      },
+      {
+        "termsAgo": 1,
+        "semester": { "classRank": 12, "deptRank": 22, "gpa": 3.57 },
+        "cumulative": { "classRank": 9, "deptRank": 16, "gpa": 3.72 },
+        "courses": [
+          { "code": "CS2003301", "name": { "zh": "演算法", "en": "Algorithms" }, "credits": 3, "grade": "A-" },
+          { "code": "CS2004301", "name": { "zh": "軟體工程", "en": "Software Engineering" }, "credits": 3, "grade": "B+" },
+          { "code": "CS2005301", "name": { "zh": "系統程式", "en": "System Programming" }, "credits": 3, "grade": "A" },
+          { "code": "MA2004301", "name": { "zh": "工程數學", "en": "Engineering Mathematics" }, "credits": 3, "grade": "B" },
+          { "code": "FL2001301", "name": { "zh": "英文簡報", "en": "English Presentations" }, "credits": 2, "grade": "A" },
+          { "code": "SL1001301", "name": { "zh": "服務學習", "en": "Service Learning" }, "credits": 0, "grade": "通過", "status": "passed" }
+        ]
+      }
+    ]
+  },
+
+  "clubs": [
+    {
+      "id": 990001,
+      "name": { "zh": "開源技術開發研究社", "en": "Open Source Technology Development Research Club" },
+      "attribute": "學藝性",
+      "subscribed": true,
+      "activities": [
+        { "id": 991001, "name": { "zh": "期初社員大會", "en": "Start-of-term general meeting" }, "weekday": 3, "start": "19:00", "end": "21:00", "location": "TR-214", "type": "社課或會議" }
+      ]
+    },
+    {
+      "id": 990002,
+      "name": { "zh": "資訊安全研究社", "en": "Cyber Security Research Club" },
+      "attribute": "學藝性",
+      "subscribed": true,
+      "activities": [
+        { "id": 991002, "name": { "zh": "Kali Linux 101 — 從 pwd 到 root", "en": "Kali Linux 101 — from pwd to root" }, "weekday": 1, "start": "19:00", "end": "21:00", "location": "TR-211", "type": "社課或會議" }
+      ]
+    }
+  ],
+
+  "informationSystem": [
+    { "category": "curriculum", "name": { "zh": "選課系統", "en": "Course Selection" }, "url": "https://courseselection.ntust.edu.tw/" },
+    { "category": "curriculum", "name": { "zh": "課程查詢", "en": "Course Search" }, "url": "https://querycourse.ntust.edu.tw/querycourse/" },
+    { "category": "curriculum", "name": { "zh": "校際選課", "en": "Inter-University Course Enrollment" }, "url": "https://interuniversity.ntust.edu.tw/" },
+    { "category": "curriculum", "name": { "zh": "Moodle 數位學習平台", "en": "Moodle" }, "url": "https://moodle2.ntust.edu.tw/" },
+    { "category": "curriculum", "name": { "zh": "學術研究倫理課程報名", "en": "Research Ethics Course Registration" },
+      "url": { "zh": "https://ae.cge.ntust.edu.tw/index.php?lang=zh", "en": "https://ae.cge.ntust.edu.tw/index.php?lang=en" } },
+    { "category": "person_info", "name": { "zh": "學生資訊系統", "en": "Student Information System" }, "url": "https://stuinfosys.ntust.edu.tw/" },
+    { "category": "person_info", "name": { "zh": "學生證卡務系統", "en": "Student Card Services" }, "url": "https://cardsystem.ntust.edu.tw/std/index.php/user/login" },
+    { "category": "campus_life", "name": { "zh": "宿舍申請", "en": "Dormitory" }, "url": "https://sa.ntust.edu.tw/dorm/" },
+    { "category": "campus_life", "name": { "zh": "線上諮商預約", "en": "Counseling Appointments" }, "url": "https://sa02.ntust.edu.tw/webcounseling/" },
+    { "category": "campus_life", "name": { "zh": "校園意見信箱", "en": "Suggestion Box" }, "url": "https://suggestionbox.ntust.edu.tw/" },
+    { "category": "financial_support", "name": { "zh": "學雜費繳費", "en": "Tuition Payment" }, "url": "https://studentpay.ntust.edu.tw/" },
+    { "category": "financial_support", "name": { "zh": "助學措施申請", "en": "Financial Aid Application" }, "url": "https://stu.ntust.edu.tw/stueduneed/" },
+    { "category": "activities", "name": { "zh": "交換學生", "en": "Exchange Students" }, "url": "https://oia.ntust.edu.tw/" },
+    { "category": "activities", "name": { "zh": "社團活動", "en": "Club Activities" }, "url": "https://clubs.ntust.edu.tw/" },
+    { "category": "resources", "name": { "zh": "校園授權軟體", "en": "Licensed Software" },
+      "url": { "zh": "https://software.ntust.edu.tw/websoftware/login.aspx?lang=zh-tw", "en": "https://software.ntust.edu.tw/websoftware/login.aspx?lang=en" } },
+    { "category": "resources", "name": { "zh": "圖書館", "en": "Library" }, "url": "https://www.lib.ntust.edu.tw/" },
+    { "category": "resources", "name": { "zh": "計算機與網路中心", "en": "Computer and Network Center" }, "url": "https://www.cc.ntust.edu.tw/" }
   ],
 
   "moodle": {
@@ -302,11 +412,16 @@
               "en": "<p>Implement an <strong>AVL tree</strong> with insert, delete and search, and compare its performance with an unbalanced binary search tree.</p><ul><li>Include your tests and their output</li><li>Submit the report as a PDF</li></ul>"
             },
             "attachments": [
-              { "name": "hw3.pdf", "size": 183420, "mime": "application/pdf" }
+              {
+                "name": "hw3.pdf",
+                "size": 1687,
+                "mime": "application/pdf",
+                "base64": "JVBERi0xLjQKMSAwIG9iago8PCAvVHlwZSAvQ2F0YWxvZyAvUGFnZXMgMiAwIFIgPj4KZW5kb2JqCjIgMCBvYmoKPDwgL1R5cGUgL1BhZ2VzIC9LaWRzIFszIDAgUl0gL0NvdW50IDEgPj4KZW5kb2JqCjMgMCBvYmoKPDwgL1R5cGUgL1BhZ2UgL1BhcmVudCAyIDAgUiAvTWVkaWFCb3ggWzAgMCAzMDAgMTkwXSAvUmVzb3VyY2VzIDw8IC9Gb250IDw8IC9GMSA0IDAgUiA+PiA+PiAvQ29udGVudHMgNSAwIFIgPj4KZW5kb2JqCjQgMCBvYmoKPDwgL1R5cGUgL0ZvbnQgL1N1YnR5cGUgL1R5cGUxIC9CYXNlRm9udCAvSGVsdmV0aWNhID4+CmVuZG9iago1IDAgb2JqCjw8IC9MZW5ndGggMTE0MCA+PgpzdHJlYW0KMCAwIDAgcmcKQlQgL0YxIDE0IFRmIDExMS4xIDE2MC4wIFRkICgxMC8xNSAgMjM6NTkpIFRqIEVUCjAuMTIgMC4zMCAwLjQ3IFJHCjEuMiB3CjE1MCAxMjUgbSA5NSA4NSBsIFMKMTUwIDEyNSBtIDIwNSA4NSBsIFMKOTUgODUgbSA2NSA0NSBsIFMKOTUgODUgbSAxMjUgNDUgbCBTCjIwNSA4NSBtIDIzNSA0NSBsIFMKMC44NyAwLjkyIDAuOTcgcmcKMTYzIDEyNSBtIDE2MyAxMzIuMiAxNTcuMiAxMzggMTUwIDEzOCBjIDE0Mi44IDEzOCAxMzcgMTMyLjIgMTM3IDEyNSBjIDEzNyAxMTcuOCAxNDIuOCAxMTIgMTUwIDExMiBjIDE1Ny4yIDExMiAxNjMgMTE3LjggMTYzIDEyNSBjIEIKMTA4IDg1IG0gMTA4IDkyLjIgMTAyLjIgOTggOTUgOTggYyA4Ny44IDk4IDgyIDkyLjIgODIgODUgYyA4MiA3Ny44IDg3LjggNzIgOTUgNzIgYyAxMDIuMiA3MiAxMDggNzcuOCAxMDggODUgYyBCCjIxOCA4NSBtIDIxOCA5Mi4yIDIxMi4yIDk4IDIwNSA5OCBjIDE5Ny44IDk4IDE5MiA5Mi4yIDE5MiA4NSBjIDE5MiA3Ny44IDE5Ny44IDcyIDIwNSA3MiBjIDIxMi4yIDcyIDIxOCA3Ny44IDIxOCA4NSBjIEIKNzggNDUgbSA3OCA1Mi4yIDcyLjIgNTggNjUgNTggYyA1Ny44IDU4IDUyIDUyLjIgNTIgNDUgYyA1MiAzNy44IDU3LjggMzIgNjUgMzIgYyA3Mi4yIDMyIDc4IDM3LjggNzggNDUgYyBCCjEzOCA0NSBtIDEzOCA1Mi4yIDEzMi4yIDU4IDEyNSA1OCBjIDExNy44IDU4IDExMiA1Mi4yIDExMiA0NSBjIDExMiAzNy44IDExNy44IDMyIDEyNSAzMiBjIDEzMi4yIDMyIDEzOCAzNy44IDEzOCA0NSBjIEIKMjQ4IDQ1IG0gMjQ4IDUyLjIgMjQyLjIgNTggMjM1IDU4IGMgMjI3LjggNTggMjIyIDUyLjIgMjIyIDQ1IGMgMjIyIDM3LjggMjI3LjggMzIgMjM1IDMyIGMgMjQyLjIgMzIgMjQ4IDM3LjggMjQ4IDQ1IGMgQgowIDAgMCByZwpCVCAvRjEgMTEgVGYgMTQzLjkgMTIxLjAgVGQgKDMwKSBUaiBFVApCVCAvRjEgMTEgVGYgODguOSA4MS4wIFRkICgyMCkgVGogRVQKQlQgL0YxIDExIFRmIDE5OC45IDgxLjAgVGQgKDQwKSBUaiBFVApCVCAvRjEgMTEgVGYgNTguOSA0MS4wIFRkICgxMCkgVGogRVQKQlQgL0YxIDExIFRmIDExOC45IDQxLjAgVGQgKDI1KSBUaiBFVApCVCAvRjEgMTEgVGYgMjI4LjkgNDEuMCBUZCAoNTApIFRqIEVUCmVuZHN0cmVhbQplbmRvYmoKeHJlZgowIDYKMDAwMDAwMDAwMCA2NTUzNSBmIAowMDAwMDAwMDA5IDAwMDAwIG4gCjAwMDAwMDAwNTggMDAwMDAgbiAKMDAwMDAwMDExNSAwMDAwMCBuIAowMDAwMDAwMjQxIDAwMDAwIG4gCjAwMDAwMDAzMTEgMDAwMDAgbiAKdHJhaWxlcgo8PCAvU2l6ZSA2IC9Sb290IDEgMCBSID4+CnN0YXJ0eHJlZgoxNTAzCiUlRU9GCg=="
+              }
             ],
             "submission": {
               "status": "draft",
-              "time": "2026-09-13T21:40",
+              "time": "2026-10-11T21:40",
               "text": {
                 "zh": "<p>草稿：目前完成插入與旋轉，刪除還在寫。</p>",
                 "en": "<p>Draft: insertion and rotations done, deletion still in progress.</p>"
@@ -344,8 +459,9 @@
             "attachments": [
               {
                 "name": "syllabus.pdf",
-                "size": 284512,
-                "mime": "application/pdf"
+                "size": 1028,
+                "mime": "application/pdf",
+                "base64": "JVBERi0xLjQKMSAwIG9iago8PCAvVHlwZSAvQ2F0YWxvZyAvUGFnZXMgMiAwIFIgPj4KZW5kb2JqCjIgMCBvYmoKPDwgL1R5cGUgL1BhZ2VzIC9LaWRzIFszIDAgUl0gL0NvdW50IDEgPj4KZW5kb2JqCjMgMCBvYmoKPDwgL1R5cGUgL1BhZ2UgL1BhcmVudCAyIDAgUiAvTWVkaWFCb3ggWzAgMCAzMDAgMTcwXSAvUmVzb3VyY2VzIDw8IC9Gb250IDw8IC9GMSA0IDAgUiA+PiA+PiAvQ29udGVudHMgNSAwIFIgPj4KZW5kb2JqCjQgMCBvYmoKPDwgL1R5cGUgL0ZvbnQgL1N1YnR5cGUgL1R5cGUxIC9CYXNlRm9udCAvSGVsdmV0aWNhID4+CmVuZG9iago1IDAgb2JqCjw8IC9MZW5ndGggNDgzID4+CnN0cmVhbQowIDAgMCByZwpCVCAvRjEgMTQgVGYgOTUuNSAxNDAuMCBUZCAoMTE1MSAgQ1MzMDA1MzAxKSBUaiBFVAowLjg3IDAuOTIgMC45NyByZwowLjEyIDAuMzAgMC40NyBSRwoxIHcKNDAgMTA1IDE2MCAxNCByZSBCCjAgMCAwIHJnCkJUIC9GMSAxMSBUZiAyMDguMCAxMDguMCBUZCAoNDAlKSBUaiBFVAowLjg3IDAuOTIgMC45NyByZwowLjEyIDAuMzAgMC40NyBSRwoxIHcKNDAgODAgMTAwIDE0IHJlIEIKMCAwIDAgcmcKQlQgL0YxIDExIFRmIDE0OC4wIDgzLjAgVGQgKDI1JSkgVGogRVQKMC44NyAwLjkyIDAuOTcgcmcKMC4xMiAwLjMwIDAuNDcgUkcKMSB3CjQwIDU1IDEwMCAxNCByZSBCCjAgMCAwIHJnCkJUIC9GMSAxMSBUZiAxNDguMCA1OC4wIFRkICgyNSUpIFRqIEVUCjAuODcgMC45MiAwLjk3IHJnCjAuMTIgMC4zMCAwLjQ3IFJHCjEgdwo0MCAzMCA0MCAxNCByZSBCCjAgMCAwIHJnCkJUIC9GMSAxMSBUZiA4OC4wIDMzLjAgVGQgKDEwJSkgVGogRVQKZW5kc3RyZWFtCmVuZG9iagp4cmVmCjAgNgowMDAwMDAwMDAwIDY1NTM1IGYgCjAwMDAwMDAwMDkgMDAwMDAgbiAKMDAwMDAwMDA1OCAwMDAwMCBuIAowMDAwMDAwMTE1IDAwMDAwIG4gCjAwMDAwMDAyNDEgMDAwMDAgbiAKMDAwMDAwMDMxMSAwMDAwMCBuIAp0cmFpbGVyCjw8IC9TaXplIDYgL1Jvb3QgMSAwIFIgPj4Kc3RhcnR4cmVmCjg0NQolJUVPRgo="
               }
             ]
           },
@@ -364,19 +480,21 @@
               "en": "Homework 3: balanced binary trees"
             },
             "message": {
-              "zh": "<p>作業三已公布，繳交期限為 <strong>10 月 15 日 23:59</strong>。請實作 AVL 樹的插入與刪除，並附上測試結果。</p><p>遲交每日扣 10%。</p>",
-              "en": "<p>Homework 3 is out and due <strong>October 15, 23:59</strong>. Implement insertion and deletion for an AVL tree and include your test results.</p><p>Late work loses 10% a day.</p>"
+              "zh": "<p>作業三已公布，請於作業頁面所列期限前繳交。請實作 AVL 樹的插入與刪除，並附上測試結果。</p><p>遲交每日扣 10%。</p>",
+              "en": "<p>Homework 3 is out; hand it in by the deadline on its assignment page. Implement insertion and deletion for an AVL tree and include your test results.</p><p>Late work loses 10% a day.</p>"
             },
             "attachments": [
               {
                 "name": "hw3.pdf",
-                "size": 151200,
-                "mime": "application/pdf"
+                "size": 1687,
+                "mime": "application/pdf",
+                "base64": "JVBERi0xLjQKMSAwIG9iago8PCAvVHlwZSAvQ2F0YWxvZyAvUGFnZXMgMiAwIFIgPj4KZW5kb2JqCjIgMCBvYmoKPDwgL1R5cGUgL1BhZ2VzIC9LaWRzIFszIDAgUl0gL0NvdW50IDEgPj4KZW5kb2JqCjMgMCBvYmoKPDwgL1R5cGUgL1BhZ2UgL1BhcmVudCAyIDAgUiAvTWVkaWFCb3ggWzAgMCAzMDAgMTkwXSAvUmVzb3VyY2VzIDw8IC9Gb250IDw8IC9GMSA0IDAgUiA+PiA+PiAvQ29udGVudHMgNSAwIFIgPj4KZW5kb2JqCjQgMCBvYmoKPDwgL1R5cGUgL0ZvbnQgL1N1YnR5cGUgL1R5cGUxIC9CYXNlRm9udCAvSGVsdmV0aWNhID4+CmVuZG9iago1IDAgb2JqCjw8IC9MZW5ndGggMTE0MCA+PgpzdHJlYW0KMCAwIDAgcmcKQlQgL0YxIDE0IFRmIDExMS4xIDE2MC4wIFRkICgxMC8xNSAgMjM6NTkpIFRqIEVUCjAuMTIgMC4zMCAwLjQ3IFJHCjEuMiB3CjE1MCAxMjUgbSA5NSA4NSBsIFMKMTUwIDEyNSBtIDIwNSA4NSBsIFMKOTUgODUgbSA2NSA0NSBsIFMKOTUgODUgbSAxMjUgNDUgbCBTCjIwNSA4NSBtIDIzNSA0NSBsIFMKMC44NyAwLjkyIDAuOTcgcmcKMTYzIDEyNSBtIDE2MyAxMzIuMiAxNTcuMiAxMzggMTUwIDEzOCBjIDE0Mi44IDEzOCAxMzcgMTMyLjIgMTM3IDEyNSBjIDEzNyAxMTcuOCAxNDIuOCAxMTIgMTUwIDExMiBjIDE1Ny4yIDExMiAxNjMgMTE3LjggMTYzIDEyNSBjIEIKMTA4IDg1IG0gMTA4IDkyLjIgMTAyLjIgOTggOTUgOTggYyA4Ny44IDk4IDgyIDkyLjIgODIgODUgYyA4MiA3Ny44IDg3LjggNzIgOTUgNzIgYyAxMDIuMiA3MiAxMDggNzcuOCAxMDggODUgYyBCCjIxOCA4NSBtIDIxOCA5Mi4yIDIxMi4yIDk4IDIwNSA5OCBjIDE5Ny44IDk4IDE5MiA5Mi4yIDE5MiA4NSBjIDE5MiA3Ny44IDE5Ny44IDcyIDIwNSA3MiBjIDIxMi4yIDcyIDIxOCA3Ny44IDIxOCA4NSBjIEIKNzggNDUgbSA3OCA1Mi4yIDcyLjIgNTggNjUgNTggYyA1Ny44IDU4IDUyIDUyLjIgNTIgNDUgYyA1MiAzNy44IDU3LjggMzIgNjUgMzIgYyA3Mi4yIDMyIDc4IDM3LjggNzggNDUgYyBCCjEzOCA0NSBtIDEzOCA1Mi4yIDEzMi4yIDU4IDEyNSA1OCBjIDExNy44IDU4IDExMiA1Mi4yIDExMiA0NSBjIDExMiAzNy44IDExNy44IDMyIDEyNSAzMiBjIDEzMi4yIDMyIDEzOCAzNy44IDEzOCA0NSBjIEIKMjQ4IDQ1IG0gMjQ4IDUyLjIgMjQyLjIgNTggMjM1IDU4IGMgMjI3LjggNTggMjIyIDUyLjIgMjIyIDQ1IGMgMjIyIDM3LjggMjI3LjggMzIgMjM1IDMyIGMgMjQyLjIgMzIgMjQ4IDM3LjggMjQ4IDQ1IGMgQgowIDAgMCByZwpCVCAvRjEgMTEgVGYgMTQzLjkgMTIxLjAgVGQgKDMwKSBUaiBFVApCVCAvRjEgMTEgVGYgODguOSA4MS4wIFRkICgyMCkgVGogRVQKQlQgL0YxIDExIFRmIDE5OC45IDgxLjAgVGQgKDQwKSBUaiBFVApCVCAvRjEgMTEgVGYgNTguOSA0MS4wIFRkICgxMCkgVGogRVQKQlQgL0YxIDExIFRmIDExOC45IDQxLjAgVGQgKDI1KSBUaiBFVApCVCAvRjEgMTEgVGYgMjI4LjkgNDEuMCBUZCAoNTApIFRqIEVUCmVuZHN0cmVhbQplbmRvYmoKeHJlZgowIDYKMDAwMDAwMDAwMCA2NTUzNSBmIAowMDAwMDAwMDA5IDAwMDAwIG4gCjAwMDAwMDAwNTggMDAwMDAgbiAKMDAwMDAwMDExNSAwMDAwMCBuIAowMDAwMDAwMjQxIDAwMDAwIG4gCjAwMDAwMDAzMTEgMDAwMDAgbiAKdHJhaWxlcgo8PCAvU2l6ZSA2IC9Sb290IDEgMCBSID4+CnN0YXJ0eHJlZgoxNTAzCiUlRU9GCg=="
               },
               {
                 "name": "hw3-starter.zip",
-                "size": 20480,
-                "mime": "application/zip"
+                "size": 298,
+                "mime": "application/zip",
+                "base64": "UEsDBBQAAAAIAABALl2ilg12ugAAAIcBAAAHAAAAYXZsLmNwcJWOwQ6CMAyG73uKJl7AaNArKF48y8UXQKywODoziokhvLsbDPSoO2xr/7/9/oWkQrVXhF2uSm0kV3UqRMOmLRhO2gqdAHskMdzxlcxFhbKsGPawHXvOuwSFN9ejVqkHm2/FePss9YkQn0VBoalh7yV7h9CBQW4NDSUchmedem4MmwR6IcYBSQ0aDjxJa15NgUOfP4rgnB2z2FuBK3Tyyn3Igi65yqnAweuxbo+NOTEM1vqJPzFG6z+MN1BLAQIUAxQAAAAIAABALl2ilg12ugAAAIcBAAAHAAAAAAAAAAAAAACkAQAAAABhdmwuY3BwUEsFBgAAAAABAAEANQAAAN8AAAAAAA=="
               }
             ]
           },
@@ -414,8 +532,8 @@
               "en": "Midterm scope and room"
             },
             "message": {
-              "zh": "<p>期中考將於 <strong>11 月 4 日</strong>上課時間舉行，地點 TR-313。</p><ol><li>範圍：第 1–7 章</li><li>可攜帶一張 A4 手寫筆記</li></ol><p>考古題請見<a href=\"https://moodle2.ntust.edu.tw/course/view.php?id=90501\">課程頁面</a>。</p>",
-              "en": "<p>The midterm is on <strong>November 4</strong> in class time, room TR-313.</p><ol><li>Scope: chapters 1–7</li><li>One handwritten A4 sheet allowed</li></ol><p>Past papers are on the <a href=\"https://moodle2.ntust.edu.tw/course/view.php?id=90501\">course page</a>.</p>"
+              "zh": "<p>期中考將於<strong>期中考週</strong>上課時間舉行，地點 TR-313。</p><ol><li>範圍：第 1–7 章</li><li>可攜帶一張 A4 手寫筆記</li></ol><p>考古題請見<a href=\"https://moodle2.ntust.edu.tw/course/view.php?id=90501\">課程頁面</a>。</p>",
+              "en": "<p>The midterm is in class time <strong>during midterm week</strong>, room TR-313.</p><ol><li>Scope: chapters 1–7</li><li>One handwritten A4 sheet allowed</li></ol><p>Past papers are on the <a href=\"https://moodle2.ntust.edu.tw/course/view.php?id=90501\">course page</a>.</p>"
             }
           }
         ],
@@ -490,8 +608,9 @@
                     "attachments": [
                       {
                         "name": "avl-delete.pdf",
-                        "size": 96256,
-                        "mime": "application/pdf"
+                        "size": 2320,
+                        "mime": "application/pdf",
+                        "base64": "JVBERi0xLjQKMSAwIG9iago8PCAvVHlwZSAvQ2F0YWxvZyAvUGFnZXMgMiAwIFIgPj4KZW5kb2JqCjIgMCBvYmoKPDwgL1R5cGUgL1BhZ2VzIC9LaWRzIFszIDAgUl0gL0NvdW50IDEgPj4KZW5kb2JqCjMgMCBvYmoKPDwgL1R5cGUgL1BhZ2UgL1BhcmVudCAyIDAgUiAvTWVkaWFCb3ggWzAgMCAzNDAgMTcwXSAvUmVzb3VyY2VzIDw8IC9Gb250IDw8IC9GMSA0IDAgUiA+PiA+PiAvQ29udGVudHMgNSAwIFIgPj4KZW5kb2JqCjQgMCBvYmoKPDwgL1R5cGUgL0ZvbnQgL1N1YnR5cGUgL1R5cGUxIC9CYXNlRm9udCAvSGVsdmV0aWNhID4+CmVuZG9iago1IDAgb2JqCjw8IC9MZW5ndGggMTc3MyA+PgpzdHJlYW0KMC4xMiAwLjMwIDAuNDcgUkcKMS4yIHcKNjAgMTMwIG0gMzAgODUgbCBTCjYwIDEzMCBtIDkwIDg1IGwgUwo5MCA4NSBtIDcwIDQwIGwgUwo5MCA4NSBtIDExMCA0MCBsIFMKMC44NyAwLjkyIDAuOTcgcmcKNzMgMTMwIG0gNzMgMTM3LjIgNjcuMiAxNDMgNjAgMTQzIGMgNTIuOCAxNDMgNDcgMTM3LjIgNDcgMTMwIGMgNDcgMTIyLjggNTIuOCAxMTcgNjAgMTE3IGMgNjcuMiAxMTcgNzMgMTIyLjggNzMgMTMwIGMgQgo0MyA4NSBtIDQzIDkyLjIgMzcuMiA5OCAzMCA5OCBjIDIyLjggOTggMTcgOTIuMiAxNyA4NSBjIDE3IDc3LjggMjIuOCA3MiAzMCA3MiBjIDM3LjIgNzIgNDMgNzcuOCA0MyA4NSBjIEIKMTAzIDg1IG0gMTAzIDkyLjIgOTcuMiA5OCA5MCA5OCBjIDgyLjggOTggNzcgOTIuMiA3NyA4NSBjIDc3IDc3LjggODIuOCA3MiA5MCA3MiBjIDk3LjIgNzIgMTAzIDc3LjggMTAzIDg1IGMgQgo4MyA0MCBtIDgzIDQ3LjIgNzcuMiA1MyA3MCA1MyBjIDYyLjggNTMgNTcgNDcuMiA1NyA0MCBjIDU3IDMyLjggNjIuOCAyNyA3MCAyNyBjIDc3LjIgMjcgODMgMzIuOCA4MyA0MCBjIEIKMTIzIDQwIG0gMTIzIDQ3LjIgMTE3LjIgNTMgMTEwIDUzIGMgMTAyLjggNTMgOTcgNDcuMiA5NyA0MCBjIDk3IDMyLjggMTAyLjggMjcgMTEwIDI3IGMgMTE3LjIgMjcgMTIzIDMyLjggMTIzIDQwIGMgQgowIDAgMCByZwpCVCAvRjEgMTEgVGYgNTMuOSAxMjYuMCBUZCAoMjApIFRqIEVUCkJUIC9GMSAxMSBUZiAyMy45IDgxLjAgVGQgKDEwKSBUaiBFVApCVCAvRjEgMTEgVGYgODMuOSA4MS4wIFRkICgzMCkgVGogRVQKQlQgL0YxIDExIFRmIDYzLjkgMzYuMCBUZCAoMjUpIFRqIEVUCkJUIC9GMSAxMSBUZiAxMDMuOSAzNi4wIFRkICg0MCkgVGogRVQKMC44MCAwLjE1IDAuMTUgUkcKMiB3CjE5IDc0IG0gNDEgOTYgbCBTCjE5IDk2IG0gNDEgNzQgbCBTCjAuMTIgMC4zMCAwLjQ3IFJHCjEuMiB3CjE0MCA4NSBtIDE3NCA4NSBsIFMKMC4xMiAwLjMwIDAuNDcgcmcKMTgwIDg1IG0gMTcyIDg5IGwgMTcyIDgxIGwgZgowLjEyIDAuMzAgMC40NyBSRwoxLjIgdwoyNjUgMTMwIG0gMjMwIDg1IGwgUwoyNjUgMTMwIG0gMzAwIDg1IGwgUwoyMzAgODUgbSAyNTAgNDAgbCBTCjAuODcgMC45MiAwLjk3IHJnCjI3OCAxMzAgbSAyNzggMTM3LjIgMjcyLjIgMTQzIDI2NSAxNDMgYyAyNTcuOCAxNDMgMjUyIDEzNy4yIDI1MiAxMzAgYyAyNTIgMTIyLjggMjU3LjggMTE3IDI2NSAxMTcgYyAyNzIuMiAxMTcgMjc4IDEyMi44IDI3OCAxMzAgYyBCCjI0MyA4NSBtIDI0MyA5Mi4yIDIzNy4yIDk4IDIzMCA5OCBjIDIyMi44IDk4IDIxNyA5Mi4yIDIxNyA4NSBjIDIxNyA3Ny44IDIyMi44IDcyIDIzMCA3MiBjIDIzNy4yIDcyIDI0MyA3Ny44IDI0MyA4NSBjIEIKMzEzIDg1IG0gMzEzIDkyLjIgMzA3LjIgOTggMzAwIDk4IGMgMjkyLjggOTggMjg3IDkyLjIgMjg3IDg1IGMgMjg3IDc3LjggMjkyLjggNzIgMzAwIDcyIGMgMzA3LjIgNzIgMzEzIDc3LjggMzEzIDg1IGMgQgoyNjMgNDAgbSAyNjMgNDcuMiAyNTcuMiA1MyAyNTAgNTMgYyAyNDIuOCA1MyAyMzcgNDcuMiAyMzcgNDAgYyAyMzcgMzIuOCAyNDIuOCAyNyAyNTAgMjcgYyAyNTcuMiAyNyAyNjMgMzIuOCAyNjMgNDAgYyBCCjAgMCAwIHJnCkJUIC9GMSAxMSBUZiAyNTguOSAxMjYuMCBUZCAoMzApIFRqIEVUCkJUIC9GMSAxMSBUZiAyMjMuOSA4MS4wIFRkICgyMCkgVGogRVQKQlQgL0YxIDExIFRmIDI5My45IDgxLjAgVGQgKDQwKSBUaiBFVApCVCAvRjEgMTEgVGYgMjQzLjkgMzYuMCBUZCAoMjUpIFRqIEVUCmVuZHN0cmVhbQplbmRvYmoKeHJlZgowIDYKMDAwMDAwMDAwMCA2NTUzNSBmIAowMDAwMDAwMDA5IDAwMDAwIG4gCjAwMDAwMDAwNTggMDAwMDAgbiAKMDAwMDAwMDExNSAwMDAwMCBuIAowMDAwMDAwMjQxIDAwMDAwIG4gCjAwMDAwMDAzMTEgMDAwMDAgbiAKdHJhaWxlcgo8PCAvU2l6ZSA2IC9Sb290IDEgMCBSID4+CnN0YXJ0eHJlZgoyMTM2CiUlRU9GCg=="
                       }
                     ]
                   },
@@ -613,9 +732,10 @@
                 },
                 "file": {
                   "name": "syllabus.pdf",
-                  "size": 284512,
+                  "size": 1028,
                   "mime": "application/pdf",
-                  "modified": "2026-09-01T09:00"
+                  "modified": "2026-09-01T09:00",
+                  "base64": "JVBERi0xLjQKMSAwIG9iago8PCAvVHlwZSAvQ2F0YWxvZyAvUGFnZXMgMiAwIFIgPj4KZW5kb2JqCjIgMCBvYmoKPDwgL1R5cGUgL1BhZ2VzIC9LaWRzIFszIDAgUl0gL0NvdW50IDEgPj4KZW5kb2JqCjMgMCBvYmoKPDwgL1R5cGUgL1BhZ2UgL1BhcmVudCAyIDAgUiAvTWVkaWFCb3ggWzAgMCAzMDAgMTcwXSAvUmVzb3VyY2VzIDw8IC9Gb250IDw8IC9GMSA0IDAgUiA+PiA+PiAvQ29udGVudHMgNSAwIFIgPj4KZW5kb2JqCjQgMCBvYmoKPDwgL1R5cGUgL0ZvbnQgL1N1YnR5cGUgL1R5cGUxIC9CYXNlRm9udCAvSGVsdmV0aWNhID4+CmVuZG9iago1IDAgb2JqCjw8IC9MZW5ndGggNDgzID4+CnN0cmVhbQowIDAgMCByZwpCVCAvRjEgMTQgVGYgOTUuNSAxNDAuMCBUZCAoMTE1MSAgQ1MzMDA1MzAxKSBUaiBFVAowLjg3IDAuOTIgMC45NyByZwowLjEyIDAuMzAgMC40NyBSRwoxIHcKNDAgMTA1IDE2MCAxNCByZSBCCjAgMCAwIHJnCkJUIC9GMSAxMSBUZiAyMDguMCAxMDguMCBUZCAoNDAlKSBUaiBFVAowLjg3IDAuOTIgMC45NyByZwowLjEyIDAuMzAgMC40NyBSRwoxIHcKNDAgODAgMTAwIDE0IHJlIEIKMCAwIDAgcmcKQlQgL0YxIDExIFRmIDE0OC4wIDgzLjAgVGQgKDI1JSkgVGogRVQKMC44NyAwLjkyIDAuOTcgcmcKMC4xMiAwLjMwIDAuNDcgUkcKMSB3CjQwIDU1IDEwMCAxNCByZSBCCjAgMCAwIHJnCkJUIC9GMSAxMSBUZiAxNDguMCA1OC4wIFRkICgyNSUpIFRqIEVUCjAuODcgMC45MiAwLjk3IHJnCjAuMTIgMC4zMCAwLjQ3IFJHCjEgdwo0MCAzMCA0MCAxNCByZSBCCjAgMCAwIHJnCkJUIC9GMSAxMSBUZiA4OC4wIDMzLjAgVGQgKDEwJSkgVGogRVQKZW5kc3RyZWFtCmVuZG9iagp4cmVmCjAgNgowMDAwMDAwMDAwIDY1NTM1IGYgCjAwMDAwMDAwMDkgMDAwMDAgbiAKMDAwMDAwMDA1OCAwMDAwMCBuIAowMDAwMDAwMTE1IDAwMDAwIG4gCjAwMDAwMDAyNDEgMDAwMDAgbiAKMDAwMDAwMDMxMSAwMDAwMCBuIAp0cmFpbGVyCjw8IC9TaXplIDYgL1Jvb3QgMSAwIFIgPj4Kc3RhcnR4cmVmCjg0NQolJUVPRgo="
                 }
               },
               {
@@ -645,9 +765,10 @@
                 },
                 "file": {
                   "name": "week1-arrays-lists.pptx",
-                  "size": 3145728,
+                  "size": 4782,
                   "mime": "application/vnd.openxmlformats-officedocument.presentationml.presentation",
-                  "modified": "2026-09-14T08:00"
+                  "modified": "2026-09-14T08:00",
+                  "base64": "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"
                 }
               },
               {
@@ -660,21 +781,24 @@
                 "files": [
                   {
                     "name": "linked_list.cpp",
-                    "size": 4096,
+                    "size": 571,
                     "mime": "text/x-c++src",
-                    "modified": "2026-09-14T08:05"
+                    "modified": "2026-09-14T08:05",
+                    "base64": "I2luY2x1ZGUgPGlvc3RyZWFtPgoKc3RydWN0IE5vZGUgewogICAgaW50IHZhbHVlOwogICAgTm9kZSogbmV4dDsKfTsKCnZvaWQgcHVzaEZyb250KE5vZGUqJiBoZWFkLCBpbnQgdmFsdWUpIHsKICAgIGhlYWQgPSBuZXcgTm9kZXt2YWx1ZSwgaGVhZH07Cn0KCnZvaWQgcHJpbnQoY29uc3QgTm9kZSogaGVhZCkgewogICAgZm9yIChjb25zdCBOb2RlKiBub2RlID0gaGVhZDsgbm9kZSAhPSBudWxscHRyOyBub2RlID0gbm9kZS0+bmV4dCkgewogICAgICAgIHN0ZDo6Y291dCA8PCBub2RlLT52YWx1ZSA8PCAnICc7CiAgICB9CiAgICBzdGQ6OmNvdXQgPDwgJ1xuJzsKfQoKaW50IG1haW4oKSB7CiAgICBOb2RlKiBoZWFkID0gbnVsbHB0cjsKICAgIGZvciAoaW50IHZhbHVlIDogezMsIDEsIDQsIDEsIDV9KSB7CiAgICAgICAgcHVzaEZyb250KGhlYWQsIHZhbHVlKTsKICAgIH0KICAgIHByaW50KGhlYWQpOwogICAgd2hpbGUgKGhlYWQgIT0gbnVsbHB0cikgewogICAgICAgIE5vZGUqIG5leHQgPSBoZWFkLT5uZXh0OwogICAgICAgIGRlbGV0ZSBoZWFkOwogICAgICAgIGhlYWQgPSBuZXh0OwogICAgfQp9Cg=="
                   },
                   {
                     "name": "array_stack.cpp",
-                    "size": 3072,
+                    "size": 651,
                     "mime": "text/x-c++src",
-                    "modified": "2026-09-14T08:05"
+                    "modified": "2026-09-14T08:05",
+                    "base64": "I2luY2x1ZGUgPGlvc3RyZWFtPgojaW5jbHVkZSA8c3RkZXhjZXB0PgoKY2xhc3MgQXJyYXlTdGFjayB7CnB1YmxpYzoKICAgIHZvaWQgcHVzaChpbnQgdmFsdWUpIHsKICAgICAgICBpZiAoc2l6ZV8gPT0ga0NhcGFjaXR5KSB0aHJvdyBzdGQ6Om92ZXJmbG93X2Vycm9yKCJzdGFjayBpcyBmdWxsIik7CiAgICAgICAgaXRlbXNfW3NpemVfKytdID0gdmFsdWU7CiAgICB9CgogICAgaW50IHBvcCgpIHsKICAgICAgICBpZiAoc2l6ZV8gPT0gMCkgdGhyb3cgc3RkOjp1bmRlcmZsb3dfZXJyb3IoInN0YWNrIGlzIGVtcHR5Iik7CiAgICAgICAgcmV0dXJuIGl0ZW1zX1stLXNpemVfXTsKICAgIH0KCiAgICBib29sIGVtcHR5KCkgY29uc3QgeyByZXR1cm4gc2l6ZV8gPT0gMDsgfQoKcHJpdmF0ZToKICAgIHN0YXRpYyBjb25zdGV4cHIgaW50IGtDYXBhY2l0eSA9IDE2OwogICAgaW50IGl0ZW1zX1trQ2FwYWNpdHldID0ge307CiAgICBpbnQgc2l6ZV8gPSAwOwp9OwoKaW50IG1haW4oKSB7CiAgICBBcnJheVN0YWNrIHN0YWNrOwogICAgZm9yIChpbnQgdmFsdWUgPSAxOyB2YWx1ZSA8PSAzOyArK3ZhbHVlKSBzdGFjay5wdXNoKHZhbHVlKTsKICAgIHdoaWxlICghc3RhY2suZW1wdHkoKSkgc3RkOjpjb3V0IDw8IHN0YWNrLnBvcCgpIDw8ICdcbic7Cn0K"
                   },
                   {
                     "name": "examples.zip",
-                    "size": 20480,
+                    "size": 284,
                     "mime": "application/zip",
-                    "modified": "2026-09-14T08:06"
+                    "modified": "2026-09-14T08:06",
+                    "base64": "UEsDBBQAAAAIAABALl0TQ/JBmAAAAOQAAAARAAAAZHluYW1pY19hcnJheS5jcHBFjsEOgjAQRO/9ikk4AJIYL15o5UtITC01boSW0JZEDf9uAcHdwybzZnY3IaPa0GgIss4PWnYVS3Zt1MrboWKMjEcnyWQ5PgyxnG/KcsUiwgqjbIN2fIF3OyCbI4QLTjwOgTNHUdAWn2tNHPvgHtebVM+McADlfDcsN5QNHkJsbkdvHZ+IQhr7ryvZS0X+9WO1Sdc9E5vYF1BLAQIUAxQAAAAIAABALl0TQ/JBmAAAAOQAAAARAAAAAAAAAAAAAACkAQAAAABkeW5hbWljX2FycmF5LmNwcFBLBQYAAAAAAQABAD8AAADHAAAAAAA="
                   }
                 ]
               }
@@ -696,9 +820,10 @@
                 },
                 "file": {
                   "name": "avl-trees.pdf",
-                  "size": 512000,
+                  "size": 1847,
                   "mime": "application/pdf",
-                  "modified": "2026-10-12T08:00"
+                  "modified": "2026-10-12T08:00",
+                  "base64": "JVBERi0xLjQKMSAwIG9iago8PCAvVHlwZSAvQ2F0YWxvZyAvUGFnZXMgMiAwIFIgPj4KZW5kb2JqCjIgMCBvYmoKPDwgL1R5cGUgL1BhZ2VzIC9LaWRzIFszIDAgUl0gL0NvdW50IDEgPj4KZW5kb2JqCjMgMCBvYmoKPDwgL1R5cGUgL1BhZ2UgL1BhcmVudCAyIDAgUiAvTWVkaWFCb3ggWzAgMCAzMzAgMTcwXSAvUmVzb3VyY2VzIDw8IC9Gb250IDw8IC9GMSA0IDAgUiA+PiA+PiAvQ29udGVudHMgNSAwIFIgPj4KZW5kb2JqCjQgMCBvYmoKPDwgL1R5cGUgL0ZvbnQgL1N1YnR5cGUgL1R5cGUxIC9CYXNlRm9udCAvSGVsdmV0aWNhID4+CmVuZG9iago1IDAgb2JqCjw8IC9MZW5ndGggMTMwMCA+PgpzdHJlYW0KMC4xMiAwLjMwIDAuNDcgUkcKMS4yIHcKNDAgMTMwIG0gODAgOTAgbCBTCjgwIDkwIG0gMTIwIDUwIGwgUwowLjg3IDAuOTIgMC45NyByZwo1MyAxMzAgbSA1MyAxMzcuMiA0Ny4yIDE0MyA0MCAxNDMgYyAzMi44IDE0MyAyNyAxMzcuMiAyNyAxMzAgYyAyNyAxMjIuOCAzMi44IDExNyA0MCAxMTcgYyA0Ny4yIDExNyA1MyAxMjIuOCA1MyAxMzAgYyBCCjkzIDkwIG0gOTMgOTcuMiA4Ny4yIDEwMyA4MCAxMDMgYyA3Mi44IDEwMyA2NyA5Ny4yIDY3IDkwIGMgNjcgODIuOCA3Mi44IDc3IDgwIDc3IGMgODcuMiA3NyA5MyA4Mi44IDkzIDkwIGMgQgoxMzMgNTAgbSAxMzMgNTcuMiAxMjcuMiA2MyAxMjAgNjMgYyAxMTIuOCA2MyAxMDcgNTcuMiAxMDcgNTAgYyAxMDcgNDIuOCAxMTIuOCAzNyAxMjAgMzcgYyAxMjcuMiAzNyAxMzMgNDIuOCAxMzMgNTAgYyBCCjAgMCAwIHJnCkJUIC9GMSAxMSBUZiAzMy45IDEyNi4wIFRkICgxMCkgVGogRVQKQlQgL0YxIDExIFRmIDczLjkgODYuMCBUZCAoMjApIFRqIEVUCkJUIC9GMSAxMSBUZiAxMTMuOSA0Ni4wIFRkICgzMCkgVGogRVQKMC4xMiAwLjMwIDAuNDcgUkcKMS4yIHcKMTQ1IDkwIG0gMTc0IDkwIGwgUwowLjEyIDAuMzAgMC40NyByZwoxODAgOTAgbSAxNzIgOTQgbCAxNzIgODYgbCBmCjAuMTIgMC4zMCAwLjQ3IFJHCjEuMiB3CjI1MCAxMjAgbSAyMTAgNzAgbCBTCjI1MCAxMjAgbSAyOTAgNzAgbCBTCjAuODcgMC45MiAwLjk3IHJnCjI2MyAxMjAgbSAyNjMgMTI3LjIgMjU3LjIgMTMzIDI1MCAxMzMgYyAyNDIuOCAxMzMgMjM3IDEyNy4yIDIzNyAxMjAgYyAyMzcgMTEyLjggMjQyLjggMTA3IDI1MCAxMDcgYyAyNTcuMiAxMDcgMjYzIDExMi44IDI2MyAxMjAgYyBCCjIyMyA3MCBtIDIyMyA3Ny4yIDIxNy4yIDgzIDIxMCA4MyBjIDIwMi44IDgzIDE5NyA3Ny4yIDE5NyA3MCBjIDE5NyA2Mi44IDIwMi44IDU3IDIxMCA1NyBjIDIxNy4yIDU3IDIyMyA2Mi44IDIyMyA3MCBjIEIKMzAzIDcwIG0gMzAzIDc3LjIgMjk3LjIgODMgMjkwIDgzIGMgMjgyLjggODMgMjc3IDc3LjIgMjc3IDcwIGMgMjc3IDYyLjggMjgyLjggNTcgMjkwIDU3IGMgMjk3LjIgNTcgMzAzIDYyLjggMzAzIDcwIGMgQgowIDAgMCByZwpCVCAvRjEgMTEgVGYgMjQzLjkgMTE2LjAgVGQgKDIwKSBUaiBFVApCVCAvRjEgMTEgVGYgMjAzLjkgNjYuMCBUZCAoMTApIFRqIEVUCkJUIC9GMSAxMSBUZiAyODMuOSA2Ni4wIFRkICgzMCkgVGogRVQKMCAwIDAgcmcKQlQgL0YxIDkgVGYgNTguMCAxNDAuMCBUZCAoLTIpIFRqIEVUCkJUIC9GMSA5IFRmIDI2OC4wIDEzMC4wIFRkICgwKSBUaiBFVAplbmRzdHJlYW0KZW5kb2JqCnhyZWYKMCA2CjAwMDAwMDAwMDAgNjU1MzUgZiAKMDAwMDAwMDAwOSAwMDAwMCBuIAowMDAwMDAwMDU4IDAwMDAwIG4gCjAwMDAwMDAxMTUgMDAwMDAgbiAKMDAwMDAwMDI0MSAwMDAwMCBuIAowMDAwMDAwMzExIDAwMDAwIG4gCnRyYWlsZXIKPDwgL1NpemUgNiAvUm9vdCAxIDAgUiA+PgpzdGFydHhyZWYKMTY2MwolJUVPRgo="
                 }
               },
               {
@@ -710,9 +835,10 @@
                 },
                 "file": {
                   "name": "hw3-rubric.xlsx",
-                  "size": 18432,
+                  "size": 1585,
                   "mime": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
-                  "modified": "2026-09-28T20:00"
+                  "modified": "2026-09-28T20:00",
+                  "base64": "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"
                 }
               },
               {
@@ -850,7 +976,20 @@
             },
             "role": "auditor_student",
             "idNumber": "B11309015"
-          }
+          },
+          { "id": 9019, "name": { "zh": "B11315003 @ 派大星", "en": "B11315003 @ Pai Ta-Hsing" }, "role": "student", "idNumber": "B11315003", "email": "b11315003@mail.ntust.example" },
+          { "id": 9007, "name": { "zh": "B11315012 @ 林冠宇", "en": "B11315012 @ Lin Kuan-Yu" }, "role": "student", "idNumber": "B11315012", "email": "b11315012@mail.ntust.example" },
+          { "id": 9008, "name": { "zh": "B11315025 @ 吳佳穎", "en": "B11315025 @ Wu Chia-Ying" }, "role": "student", "idNumber": "B11315025", "email": "b11315025@mail.ntust.example" },
+          { "id": 9009, "name": { "zh": "B11315033 @ 蔡承翰", "en": "B11315033 @ Tsai Cheng-Han" }, "role": "student", "idNumber": "B11315033", "email": "b11315033@mail.ntust.example" },
+          { "id": 9010, "name": { "zh": "B11315040 @ 劉品妤", "en": "B11315040 @ Liu Pin-Yu" }, "role": "student", "idNumber": "B11315040", "email": "b11315040@mail.ntust.example" },
+          { "id": 9011, "name": { "zh": "B11315048 @ 鄭宇翔", "en": "B11315048 @ Cheng Yu-Hsiang" }, "role": "student", "idNumber": "B11315048", "email": "b11315048@mail.ntust.example" },
+          { "id": 9012, "name": { "zh": "B11308956 @ 許書瑋", "en": "B11308956 @ Hsu Shu-Wei" }, "role": "student", "idNumber": "B11308956", "email": "b11308956@mail.ntust.example" },
+          { "id": 9013, "name": { "zh": "B11315071 @ 楊子涵", "en": "B11315071 @ Yang Tzu-Han" }, "role": "student", "idNumber": "B11315071", "email": "b11315071@mail.ntust.example" },
+          { "id": 9014, "name": { "zh": "B11309083 @ 謝昀廷", "en": "B11309083 @ Hsieh Yun-Ting" }, "role": "student", "idNumber": "B11309083", "email": "b11309083@mail.ntust.example" },
+          { "id": 9015, "name": { "zh": "B11308990 @ 郭芷晴", "en": "B11308990 @ Kuo Chih-Ching" }, "role": "student", "idNumber": "B11308990", "email": "b11308990@mail.ntust.example" },
+          { "id": 9016, "name": { "zh": "B11315007 @ 周柏宏", "en": "B11315007 @ Chou Po-Hung" }, "role": "student", "idNumber": "B11315007", "email": "b11315007@mail.ntust.example" },
+          { "id": 9017, "name": { "zh": "B11315021 @ 洪詩涵", "en": "B11315021 @ Hung Shih-Han" }, "role": "student", "idNumber": "B11315021", "email": "b11315021@mail.ntust.example" },
+          { "id": 9018, "name": { "zh": "B11202041 @ 曾冠霖", "en": "B11202041 @ Tseng Kuan-Lin" }, "role": "student", "idNumber": "B11202041", "email": "b11202041@mail.ntust.example" }
         ]
       },
       {
@@ -866,8 +1005,18 @@
               "en": "<p>In your lab group, implement a <em>multi-level feedback queue</em> scheduler in xv6 and measure response times under different workloads.</p><p>One report and one source archive per group.</p>"
             },
             "attachments": [
-              { "name": "lab2-handout.pdf", "size": 96210, "mime": "application/pdf" },
-              { "name": "xv6-lab2.zip", "size": 1482930, "mime": "application/zip" }
+              {
+                "name": "lab2-handout.pdf",
+                "size": 1054,
+                "mime": "application/pdf",
+                "base64": "JVBERi0xLjQKMSAwIG9iago8PCAvVHlwZSAvQ2F0YWxvZyAvUGFnZXMgMiAwIFIgPj4KZW5kb2JqCjIgMCBvYmoKPDwgL1R5cGUgL1BhZ2VzIC9LaWRzIFszIDAgUl0gL0NvdW50IDEgPj4KZW5kb2JqCjMgMCBvYmoKPDwgL1R5cGUgL1BhZ2UgL1BhcmVudCAyIDAgUiAvTWVkaWFCb3ggWzAgMCAzMDAgMTcwXSAvUmVzb3VyY2VzIDw8IC9Gb250IDw8IC9GMSA0IDAgUiA+PiA+PiAvQ29udGVudHMgNSAwIFIgPj4KZW5kb2JqCjQgMCBvYmoKPDwgL1R5cGUgL0ZvbnQgL1N1YnR5cGUgL1R5cGUxIC9CYXNlRm9udCAvSGVsdmV0aWNhID4+CmVuZG9iago1IDAgb2JqCjw8IC9MZW5ndGggNTA5ID4+CnN0cmVhbQowIDAgMCByZwpCVCAvRjEgMTQgVGYgMTM4LjMgMTQwLjAgVGQgKHh2NikgVGogRVQKMCAwIDAgcmcKQlQgL0YxIDExIFRmIDE0LjAgMTAzLjAgVGQgKFEwKSBUaiBFVAowLjg3IDAuOTIgMC45NyByZwowLjEyIDAuMzAgMC40NyBSRwoxIHcKNDAgMTAwIDQ4IDE0IHJlIEIKMCAwIDAgcmcKQlQgL0YxIDExIFRmIDk2LjAgMTAzLjAgVGQgKDggbXMpIFRqIEVUCjAgMCAwIHJnCkJUIC9GMSAxMSBUZiAxNC4wIDczLjAgVGQgKFExKSBUaiBFVAowLjg3IDAuOTIgMC45NyByZwowLjEyIDAuMzAgMC40NyBSRwoxIHcKNDAgNzAgOTYgMTQgcmUgQgowIDAgMCByZwpCVCAvRjEgMTEgVGYgMTQ0LjAgNzMuMCBUZCAoMTYgbXMpIFRqIEVUCjAgMCAwIHJnCkJUIC9GMSAxMSBUZiAxNC4wIDQzLjAgVGQgKFEyKSBUaiBFVAowLjg3IDAuOTIgMC45NyByZwowLjEyIDAuMzAgMC40NyBSRwoxIHcKNDAgNDAgMTkyIDE0IHJlIEIKMCAwIDAgcmcKQlQgL0YxIDExIFRmIDI0MC4wIDQzLjAgVGQgKDMyIG1zKSBUaiBFVAplbmRzdHJlYW0KZW5kb2JqCnhyZWYKMCA2CjAwMDAwMDAwMDAgNjU1MzUgZiAKMDAwMDAwMDAwOSAwMDAwMCBuIAowMDAwMDAwMDU4IDAwMDAwIG4gCjAwMDAwMDAxMTUgMDAwMDAgbiAKMDAwMDAwMDI0MSAwMDAwMCBuIAowMDAwMDAwMzExIDAwMDAwIG4gCnRyYWlsZXIKPDwgL1NpemUgNiAvUm9vdCAxIDAgUiA+PgpzdGFydHhyZWYKODcxCiUlRU9GCg=="
+              },
+              {
+                "name": "xv6-lab2.zip",
+                "size": 343,
+                "mime": "application/zip",
+                "base64": "UEsDBBQAAAAIAABALl2bdEd36QAAAFwBAAAGAAAAbWxmcS5jXY+9asNAEIT7fYrBauzIP1EMJqA4TXAbSOEqGCNOq+jI6STf7QWM8bvnFNkqUu7sN7OzibbKhJIxkXPHfllPKBmlrnBF809yreoVSkqutGW8f+x3+x3WRF4K0QqqtV6greAUCiuh+RyQA7a4PM+RbeZYP11zotUKb4UxXKK14ELVEN2w673sXOgEVesgNcMFa7X9Qn+dvV9SRKgx1eno6zaY8njWbMqpFxeU/FF46GZ0IUBX0zTtFq+x2rfHy1gqSoZ/2BxmEQIcS3AWj3mcRno7zDHiTseA28MLZIPzvkrTnr3lZDld6RdQSwECFAMUAAAACAAAQC5dm3RHd+kAAABcAQAABgAAAAAAAAAAAAAApAEAAAAAbWxmcS5jUEsFBgAAAAABAAEANAAAAA0BAAAAAA=="
+              }
             ],
             "submission": {
               "status": "new",
@@ -905,8 +1054,9 @@
             "attachments": [
               {
                 "name": "lab-setup.pdf",
-                "size": 98304,
-                "mime": "application/pdf"
+                "size": 774,
+                "mime": "application/pdf",
+                "base64": "JVBERi0xLjQKMSAwIG9iago8PCAvVHlwZSAvQ2F0YWxvZyAvUGFnZXMgMiAwIFIgPj4KZW5kb2JqCjIgMCBvYmoKPDwgL1R5cGUgL1BhZ2VzIC9LaWRzIFszIDAgUl0gL0NvdW50IDEgPj4KZW5kb2JqCjMgMCBvYmoKPDwgL1R5cGUgL1BhZ2UgL1BhcmVudCAyIDAgUiAvTWVkaWFCb3ggWzAgMCAzMDAgMTcwXSAvUmVzb3VyY2VzIDw8IC9Gb250IDw8IC9GMSA0IDAgUiA+PiA+PiAvQ29udGVudHMgNSAwIFIgPj4KZW5kb2JqCjQgMCBvYmoKPDwgL1R5cGUgL0ZvbnQgL1N1YnR5cGUgL1R5cGUxIC9CYXNlRm9udCAvSGVsdmV0aWNhID4+CmVuZG9iago1IDAgb2JqCjw8IC9MZW5ndGggMjI5ID4+CnN0cmVhbQowLjEyIDAuMzAgMC40NyBSRwoxLjUgdwowLjg3IDAuOTIgMC45NyByZwo5MCA3MCAxMjAgNzUgcmUgQgoxNDAgNzAgbSAxNDAgNTggbCAxNjAgNTggbCAxNjAgNzAgbCBTCjEyNSA1OCBtIDE3NSA1OCBsIFMKMCAwIDAgcmcKQlQgL0YxIDE4IFRmIDEyNy41IDEwMC4wIFRkICgyNC4wNCkgVGogRVQKQlQgL0YxIDExIFRmIDg3LjMgMzAuMCBUZCAoMiB2Q1BVICAgIDQwOTYgTUIgICAgMjUgR0IpIFRqIEVUCmVuZHN0cmVhbQplbmRvYmoKeHJlZgowIDYKMDAwMDAwMDAwMCA2NTUzNSBmIAowMDAwMDAwMDA5IDAwMDAwIG4gCjAwMDAwMDAwNTggMDAwMDAgbiAKMDAwMDAwMDExNSAwMDAwMCBuIAowMDAwMDAwMjQxIDAwMDAwIG4gCjAwMDAwMDAzMTEgMDAwMDAgbiAKdHJhaWxlcgo8PCAvU2l6ZSA2IC9Sb290IDEgMCBSID4+CnN0YXJ0eHJlZgo1OTEKJSVFT0YK"
               }
             ]
           },
@@ -925,8 +1075,8 @@
               "en": "Lab 2 deadline extended"
             },
             "message": {
-              "zh": "<p>實驗二繳交期限延長至 <strong>10 月 20 日</strong>。</p>",
-              "en": "<p>The Lab 2 deadline is extended to <strong>October 20</strong>.</p>"
+              "zh": "<p>實驗二繳交期限<strong>延長五天</strong>，新期限請見作業頁面。</p>",
+              "en": "<p>The Lab 2 deadline is <strong>extended by five days</strong>; the new one is on its assignment page.</p>"
             }
           }
         ],
@@ -977,7 +1127,14 @@
             },
             "role": "student",
             "idNumber": "B11308901"
-          }
+          },
+          { "id": 9004, "name": { "zh": "B11308977 @ 張家豪", "en": "B11308977 @ Chang Chia-Hao" }, "role": "student", "idNumber": "B11308977" },
+          { "id": 9007, "name": { "zh": "B11315012 @ 林冠宇", "en": "B11315012 @ Lin Kuan-Yu" }, "role": "student", "idNumber": "B11315012" },
+          { "id": 9008, "name": { "zh": "B11315025 @ 吳佳穎", "en": "B11315025 @ Wu Chia-Ying" }, "role": "student", "idNumber": "B11315025" },
+          { "id": 9010, "name": { "zh": "B11315040 @ 劉品妤", "en": "B11315040 @ Liu Pin-Yu" }, "role": "student", "idNumber": "B11315040" },
+          { "id": 9012, "name": { "zh": "B11308956 @ 許書瑋", "en": "B11308956 @ Hsu Shu-Wei" }, "role": "student", "idNumber": "B11308956" },
+          { "id": 9014, "name": { "zh": "B11309083 @ 謝昀廷", "en": "B11309083 @ Hsieh Yun-Ting" }, "role": "student", "idNumber": "B11309083" },
+          { "id": 9016, "name": { "zh": "B11315007 @ 周柏宏", "en": "B11315007 @ Chou Po-Hung" }, "role": "student", "idNumber": "B11315007" }
         ]
       },
       {
@@ -993,14 +1150,19 @@
             },
             "submission": {
               "status": "submitted",
-              "time": "2026-09-11T22:15",
+              "time": "2026-10-09T22:15",
               "files": [
-                { "name": "exercises-4.pdf", "size": 2410552, "mime": "application/pdf" }
+                {
+                  "name": "exercises-4.pdf",
+                  "size": 958,
+                  "mime": "application/pdf",
+                  "base64": "JVBERi0xLjQKMSAwIG9iago8PCAvVHlwZSAvQ2F0YWxvZyAvUGFnZXMgMiAwIFIgPj4KZW5kb2JqCjIgMCBvYmoKPDwgL1R5cGUgL1BhZ2VzIC9LaWRzIFszIDAgUl0gL0NvdW50IDEgPj4KZW5kb2JqCjMgMCBvYmoKPDwgL1R5cGUgL1BhZ2UgL1BhcmVudCAyIDAgUiAvTWVkaWFCb3ggWzAgMCAzMDAgMjAwXSAvUmVzb3VyY2VzIDw8IC9Gb250IDw8IC9GMSA0IDAgUiA+PiA+PiAvQ29udGVudHMgNSAwIFIgPj4KZW5kb2JqCjQgMCBvYmoKPDwgL1R5cGUgL0ZvbnQgL1N1YnR5cGUgL1R5cGUxIC9CYXNlRm9udCAvSGVsdmV0aWNhID4+CmVuZG9iago1IDAgb2JqCjw8IC9MZW5ndGggNDEzID4+CnN0cmVhbQowIDAgMCByZwpCVCAvRjEgMTMgVGYgMjAuMCAxNDYuMCBUZCAoNC4xKSBUaiBFVAowLjEyIDAuMzAgMC40NyBSRwoxIHcKNjYgMTM0IG0gNjYgMTcyIGwgUwoxMDQgMTM0IG0gMTA0IDE3MiBsIFMKMCAwIDAgcmcKQlQgL0YxIDEzIFRmIDcwLjUgMTU4LjAgVGQgKDIgICAgMSkgVGogRVQKQlQgL0YxIDEzIFRmIDcwLjUgMTQwLjAgVGQgKDEgICAgMykgVGogRVQKQlQgL0YxIDEzIFRmIDExNC4wIDE0OS4wIFRkICg9IDUpIFRqIEVUCkJUIC9GMSAxMyBUZiAyMC4wIDk1LjAgVGQgKDQuMikgVGogRVQKQlQgL0YxIDEzIFRmIDY2LjAgOTUuMCBUZCAoeCA9ICgxLCAtMikpIFRqIEVUCkJUIC9GMSAxMyBUZiAyMC4wIDUwLjAgVGQgKDQuMykgVGogRVQKQlQgL0YxIDEzIFRmIDY2LjAgNTAuMCBUZCAoeCA9IHQgKDMsIDEpKSBUaiBFVAplbmRzdHJlYW0KZW5kb2JqCnhyZWYKMCA2CjAwMDAwMDAwMDAgNjU1MzUgZiAKMDAwMDAwMDAwOSAwMDAwMCBuIAowMDAwMDAwMDU4IDAwMDAwIG4gCjAwMDAwMDAxMTUgMDAwMDAgbiAKMDAwMDAwMDI0MSAwMDAwMCBuIAowMDAwMDAwMzExIDAwMDAwIG4gCnRyYWlsZXIKPDwgL1NpemUgNiAvUm9vdCAxIDAgUiA+PgpzdGFydHhyZWYKNzc1CiUlRU9GCg=="
+                }
               ],
               "comments": [
                 {
                   "author": { "zh": "T10101 @ 李老師", "en": "T10101 @ Lee" },
-                  "time": "2026-09-13T10:20",
+                  "time": "2026-10-11T10:20",
                   "content": {
                     "zh": "<p>4.2 第 7 題的特徵值算錯了，請再檢查一次。</p>",
                     "en": "<p>The eigenvalues in 4.2 exercise 7 are off, please check again.</p>"
@@ -1008,7 +1170,7 @@
                 },
                 {
                   "author": { "zh": "B11300001 @ 示範學生", "en": "B11300001 @ Demo Student" },
-                  "time": "2026-09-13T14:05",
+                  "time": "2026-10-11T14:05",
                   "content": {
                     "zh": "<p>已重新計算，第二頁為更正版。</p>",
                     "en": "<p>Recomputed; page 2 is the corrected version.</p>"
@@ -1017,7 +1179,7 @@
               ],
               "grade": {
                 "grade": "92.00 / 100.00",
-                "gradedAt": "2026-09-14T10:00",
+                "gradedAt": "2026-10-12T10:00",
                 "feedback": {
                   "zh": "<p>第 7 題更正後正確，整體很完整。</p>",
                   "en": "<p>Exercise 7 is right after the correction; thorough work overall.</p>"
@@ -1082,7 +1244,13 @@
             },
             "role": "student",
             "idNumber": "B11202033"
-          }
+          },
+          { "id": 9009, "name": { "zh": "B11315033 @ 蔡承翰", "en": "B11315033 @ Tsai Cheng-Han" }, "role": "student", "idNumber": "B11315033" },
+          { "id": 9011, "name": { "zh": "B11315048 @ 鄭宇翔", "en": "B11315048 @ Cheng Yu-Hsiang" }, "role": "student", "idNumber": "B11315048" },
+          { "id": 9013, "name": { "zh": "B11315071 @ 楊子涵", "en": "B11315071 @ Yang Tzu-Han" }, "role": "student", "idNumber": "B11315071" },
+          { "id": 9015, "name": { "zh": "B11308990 @ 郭芷晴", "en": "B11308990 @ Kuo Chih-Ching" }, "role": "student", "idNumber": "B11308990" },
+          { "id": 9017, "name": { "zh": "B11315021 @ 洪詩涵", "en": "B11315021 @ Hung Shih-Han" }, "role": "student", "idNumber": "B11315021" },
+          { "id": 9018, "name": { "zh": "B11202041 @ 曾冠霖", "en": "B11202041 @ Tseng Kuan-Lin" }, "role": "student", "idNumber": "B11202041" }
         ]
       }
     ]

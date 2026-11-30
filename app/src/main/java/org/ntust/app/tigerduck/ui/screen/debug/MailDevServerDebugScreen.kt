@@ -13,22 +13,16 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
-import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
-import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -42,7 +36,6 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.input.KeyboardType
-import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import dagger.hilt.EntryPoint
 import dagger.hilt.InstallIn
@@ -59,7 +52,10 @@ import org.ntust.app.tigerduck.mail.MailProbeCredentials
 import org.ntust.app.tigerduck.mail.MailServerConfig
 import org.ntust.app.tigerduck.mail.MailSite
 import org.ntust.app.tigerduck.mail.MailTransportSecurity
-import org.ntust.app.tigerduck.ui.component.NoTopBarInsets
+import org.ntust.app.tigerduck.ui.component.FieldShape
+import org.ntust.app.tigerduck.ui.component.PageScaffold
+import org.ntust.app.tigerduck.ui.component.TigerDuckSecureTextField
+import org.ntust.app.tigerduck.ui.component.TigerDuckTextField
 
 /**
  * Points School Mail at a mail server that is not the school's, so the whole feature can
@@ -151,18 +147,9 @@ fun MailDevServerDebugScreen(onBack: () -> Unit) {
         }
     }
 
-    Scaffold(
-        topBar = {
-            TopAppBar(
-                windowInsets = NoTopBarInsets,
-                title = { Text("Email") },
-                navigationIcon = {
-                    IconButton(onClick = onBack) {
-                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = null)
-                    }
-                },
-            )
-        },
+    PageScaffold(
+        title = "Email",
+        onBack = onBack,
     ) { padding ->
         Column(
             modifier = Modifier
@@ -196,12 +183,12 @@ fun MailDevServerDebugScreen(onBack: () -> Unit) {
 
             HorizontalDivider()
 
-            OutlinedTextField(
+            TigerDuckTextField(
                 value = draft.domain,
                 onValueChange = { draft = draft.copy(domain = it) },
                 label = { Text("Address domain") },
                 supportingText = { Text("Replaces ${MailServerConfig.DOMAIN} in your own address.") },
-                singleLine = true,
+                singleLine = true, shape = FieldShape,
                 keyboardOptions = hostKeyboard,
                 modifier = Modifier.fillMaxWidth(),
             )
@@ -234,11 +221,11 @@ fun MailDevServerDebugScreen(onBack: () -> Unit) {
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
-            OutlinedTextField(
+            TigerDuckTextField(
                 value = testUsername,
                 onValueChange = { testUsername = it },
                 label = { Text("Username for the test") },
-                singleLine = true,
+                singleLine = true, shape = FieldShape,
                 keyboardOptions = KeyboardOptions(
                     keyboardType = KeyboardType.Email,
                     imeAction = ImeAction.Next,
@@ -247,12 +234,11 @@ fun MailDevServerDebugScreen(onBack: () -> Unit) {
                 ),
                 modifier = Modifier.fillMaxWidth(),
             )
-            OutlinedTextField(
+            TigerDuckSecureTextField(
                 value = testPassword,
                 onValueChange = { testPassword = it },
                 label = { Text("Password for the test") },
-                singleLine = true,
-                visualTransformation = PasswordVisualTransformation(),
+                shape = FieldShape,
                 keyboardOptions = KeyboardOptions(
                     keyboardType = KeyboardType.Password,
                     imeAction = ImeAction.Done,
@@ -341,15 +327,15 @@ fun MailDevServerDebugScreen(onBack: () -> Unit) {
 private fun EndpointEditor(label: String, endpoint: MailEndpoint, onChange: (MailEndpoint) -> Unit) {
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Text(label, style = MaterialTheme.typography.titleSmall)
-        OutlinedTextField(
+        TigerDuckTextField(
             value = endpoint.host,
             onValueChange = { onChange(endpoint.copy(host = it)) },
             label = { Text("$label host") },
-            singleLine = true,
+            singleLine = true, shape = FieldShape,
             keyboardOptions = hostKeyboard,
             modifier = Modifier.fillMaxWidth(),
         )
-        OutlinedTextField(
+        TigerDuckTextField(
             // A blank field reads back as port 0, which [MailEndpoint.isComplete] rejects, so
             // a half-typed port can never be saved and applied.
             value = if (endpoint.port == 0) "" else endpoint.port.toString(),
@@ -357,7 +343,7 @@ private fun EndpointEditor(label: String, endpoint: MailEndpoint, onChange: (Mai
                 onChange(endpoint.copy(port = text.filter { it.isDigit() }.take(5).toIntOrNull() ?: 0))
             },
             label = { Text("$label port") },
-            singleLine = true,
+            singleLine = true, shape = FieldShape,
             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number, imeAction = ImeAction.Next),
             modifier = Modifier.fillMaxWidth(),
         )

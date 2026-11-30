@@ -32,11 +32,9 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.PhotoCamera
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FloatingActionButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarDuration
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
@@ -76,7 +74,10 @@ import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import kotlinx.coroutines.launch
 import org.ntust.app.tigerduck.R
+import org.ntust.app.tigerduck.ui.component.PageScaffold
+import org.ntust.app.tigerduck.browser.BrowserAllowlistStore
 import org.ntust.app.tigerduck.ui.screen.browser.InAppBrowser
+import org.ntust.app.tigerduck.data.moodle.MoodleCommonTerm
 import org.ntust.app.tigerduck.data.moodle.MoodleLookup
 import org.ntust.app.tigerduck.data.moodle.MoodleMemberPlacement
 import org.ntust.app.tigerduck.data.moodle.MoodleMembers
@@ -91,7 +92,6 @@ import org.ntust.app.tigerduck.ui.theme.ContentAlpha
  * their email opening a new School Mail message where the account has School Mail, else the
  * system's mail app. A long press on the address copies it.
  */
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun MoodleMemberScreen(
     memberId: Int,
@@ -109,6 +109,7 @@ fun MoodleMemberScreen(
     val openingPictures = current?.openingPictures?.collectAsStateWithLifecycle()?.value.orEmpty()
     val scope = rememberCoroutineScope()
     val member = members?.members?.firstOrNull { it.id == memberId }
+    val commonCourses = rememberCommonCourses(current, memberId, members?.ownId)
     LaunchedEffect(member?.pictureUrl) { if (member != null) current.loadPicture(member) }
     // One's own picture can be changed where the site allows it: picked, cropped here, uploaded.
     val ownPage = member != null && isOwnPage(member, members.ownId)
@@ -163,22 +164,13 @@ fun MoodleMemberScreen(
         },
     )
 
-    Scaffold(
-        topBar = {
-            MoodleTopBar(
-                title = "",
-                onBack = onBack,
-                moodlePath = current?.let { MoodlePage.profile(memberId, it.courseId) },
-            )
-        },
+    PageScaffold(
+        title = "",
+        onBack = onBack,
+        actions = { OpenInMoodleAction(current?.let { MoodlePage.profile(memberId, it.courseId) }) },
         snackbarHost = { SnackbarHost(snackbar) },
-        containerColor = MaterialTheme.colorScheme.background,
     ) { padding ->
-        Box(
-            Modifier
-                .fillMaxSize()
-                .padding(padding),
-        ) {
+        Box(Modifier.fillMaxSize().padding(padding)) {
             if (member == null) {
                 MoodleFirstLoad(failure = (lookup as? MoodleLookup.Failed)?.error, onRetry = { attempt++ })
             } else {
@@ -212,6 +204,7 @@ fun MoodleMemberScreen(
                         null
                     },
                     changingPicture = changingPicture,
+                    commonCourses = commonCourses,
                 )
             }
         }
@@ -297,16 +290,15 @@ internal fun isOwnPage(member: MoodleMember, ownId: Int?): Boolean = ownId != nu
 internal fun ownProfileEditorUrl(): String = MoodlePage.webUrl(MoodlePage.PROFILE_EDITOR)
 
 /**
- * The pencil: Moodle's profile editor in the TigerDuck browser, whatever "Open links with" says,
- * so it opens signed in and stays in the app. Moodle has no web service for these fields. Where
- * the browser cannot open (a WebView too old to clear it), [elsewhere] opens it as before.
+ * The pencil opens Moodle's profile editor signed in, whatever "Open links with" says.
+ * [elsewhere] opens it as before when the WebView is too old to clear.
  */
 internal fun editOwnProfile(
     context: Context,
     elsewhere: (Context, String) -> Unit = { c, url -> MoodleWebPages.of(c, inApp = false).open(c, url, null) },
 ) {
     val url = ownProfileEditorUrl()
-    if (!InAppBrowser.open(context, url)) elsewhere(context, url)
+    if (!InAppBrowser.open(context, url, allowlist = BrowserAllowlistStore.of(context).allowlist.value)) elsewhere(context, url)
 }
 
 private fun writeWithMailApp(context: Context, address: String) {
@@ -353,11 +345,13 @@ internal fun MemberPage(
     onEditOnMoodle: (() -> Unit)?,
     onChangePicture: (() -> Unit)? = null,
     changingPicture: Boolean = false,
+    /** The member's courses in common with the account, by term; none on the account's own page. */
+    commonCourses: List<MoodleCommonTerm> = emptyList(),
 ) {
     Box(Modifier.fillMaxSize()) {
         // Room below the profile for the pencil, so it covers none of it at the end of the scroll.
         MemberProfile(
-            member, picture, onOpenPicture, openingPicture, onWrite, onChangePicture, changingPicture,
+            member, picture, onOpenPicture, openingPicture, onWrite, onChangePicture, changingPicture, commonCourses,
             bottom = if (onEditOnMoodle != null) 96.dp else 32.dp,
         )
         if (onEditOnMoodle != null) {
@@ -384,15 +378,12 @@ private fun MemberProfile(
     onWrite: (String) -> Unit,
     onChangePicture: (() -> Unit)?,
     changingPicture: Boolean,
+    commonCourses: List<MoodleCommonTerm>,
     bottom: Dp,
 ) {
     val rows = memberRows(member)
     Column(
-        modifier = Modifier
-            .fillMaxSize()
-            .verticalScroll(rememberScrollState())
-            .padding(horizontal = 16.dp)
-            .padding(top = 16.dp, bottom = bottom),
+        modifier = Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp).padding(top = 16.dp, bottom = bottom),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(16.dp),
     ) {
@@ -452,6 +443,7 @@ private fun MemberProfile(
                 }
             }
         }
+        if (commonCourses.isNotEmpty()) MemberCommonCourses(commonCourses)
     }
 }
 

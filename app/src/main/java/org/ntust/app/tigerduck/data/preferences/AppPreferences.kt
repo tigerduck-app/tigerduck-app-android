@@ -16,6 +16,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
 import org.ntust.app.tigerduck.BuildConfig
+import org.ntust.app.tigerduck.auth.session.AccountScoped
 import org.ntust.app.tigerduck.notification.SyncSource
 import org.ntust.app.tigerduck.data.model.AppFeature
 import org.ntust.app.tigerduck.data.model.AssignmentFilter
@@ -23,61 +24,53 @@ import org.ntust.app.tigerduck.data.model.HomeSection
 import org.ntust.app.tigerduck.data.preferences.AppPreferences.Companion.themeColorsDark
 import org.ntust.app.tigerduck.notification.AssignmentReminderOffset
 import org.ntust.app.tigerduck.notification.ClassReminders
-import org.ntust.app.tigerduck.shared.AccentGradientDirection
+import org.ntust.app.tigerduck.push.PushIdentity
+import org.ntust.app.tigerduck.shared.AccentGradient
 import org.ntust.app.tigerduck.ui.haptics.HapticScenario
 import org.ntust.app.tigerduck.ui.theme.VisualPreset
 import javax.inject.Inject
 import javax.inject.Singleton
 
 /**
- * The effective value of the `cloudSyncEnabled` preference: [storedValue] on
- * every flavor except fdroid, which ships without Google Play Services and
- * can never run TigerSync's course-sync / server-push pipeline regardless of
- * what is stored. [AppPreferences.cloudSyncEnabled]'s getter is the one call
- * site that applies this, so every reader — direct (`PushApiClient`,
+ * The effective value of the `cloudSyncEnabled` preference: [storedValue] on every flavor except
+ * fdroid, which ships without Google Play Services and can never run TigerSync's course-sync /
+ * server-push pipeline regardless of what is stored. [AppPreferences.cloudSyncEnabled]'s getter is
+ * the one call site that applies this, so every reader — direct (`PushApiClient`,
  * `NotificationSettingsSync`'s gates, `HomeBackendSync`, ...) or through
- * [org.ntust.app.tigerduck.ui.AppState.cloudSyncEnabled], which seeds its
- * in-memory mirror from this same getter — agrees on fdroid without each one
- * re-deriving the flavor check itself.
+ * [org.ntust.app.tigerduck.ui.AppState.cloudSyncEnabled], which seeds its in-memory mirror from
+ * this same getter — agrees on fdroid without each one re-deriving the flavor check itself.
  *
- * [flavor] defaults to [BuildConfig.FLAVOR] for that one production call
- * site. Tests pass it explicitly instead: [AppPreferences] can't be
- * constructed on the plain JVM this module's tests run on (its constructor
- * calls the real `Context.getSharedPreferences`, and there is neither
- * Robolectric nor a mocking library here), so this pure function — not the
- * getter itself — is what a unit test exercises. Taking the flavor as a
- * parameter also means the same test passes under both
- * `testPlayDebugUnitTest` and `testFdroidDebugUnitTest`, instead of a literal
- * expectation on `BuildConfig.FLAVOR` that would only be true under one of
- * them.
+ * [flavor] defaults to [BuildConfig.FLAVOR] for that one production call site. Tests pass it
+ * explicitly instead: [AppPreferences] can't be constructed on the plain JVM this module's tests
+ * run on (its constructor calls the real `Context.getSharedPreferences`, and there is neither
+ * Robolectric nor a mocking library here), so this pure function — not the getter itself — is what
+ * a unit test exercises. Taking the flavor as a parameter also means the same test passes under
+ * both `testPlayDebugUnitTest` and `testFdroidDebugUnitTest`, instead of a literal expectation on
+ * `BuildConfig.FLAVOR` that would only be true under one of them.
  */
 fun effectiveCloudSyncEnabled(storedValue: Boolean, flavor: String = BuildConfig.FLAVOR): Boolean =
     storedValue && !flavor.equals("fdroid", ignoreCase = true)
 
 /**
- * The stored Home layout, made safe to show: the read side of
- * [AppPreferences.homeSections], a pure function for the same reason as
- * [effectiveCloudSyncEnabled].
+ * The stored Home layout, made safe to show: the read side of [AppPreferences.homeSections], a pure
+ * function for the same reason as [effectiveCloudSyncEnabled].
  *
- * Gson builds [HomeSection] without running its constructor (CLAUDE.md,
- * "Upgrade-safe persistence"), so whatever an older build wrote differently
- * arrives as a null behind a non-null Kotlin type, which cannot be tested
- * for once the object exists. The repairs are therefore made on the JSON
- * tree, before the types are built:
+ * Gson builds [HomeSection] without running its constructor (CLAUDE.md, "Upgrade-safe
+ * persistence"), so whatever an older build wrote differently arrives as a null behind a non-null
+ * Kotlin type, which cannot be tested for once the object exists. The repairs are therefore made on
+ * the JSON tree, before the types are built:
  *
- * - a section whose `type`, or a shortcut whose `feature`, names a constant
- *   this build does not have is dropped rather than left to NPE in the
- *   grid — the one rename so far, GPA to SCORE, is instead mapped by the
- *   `@SerializedName` alternate on [AppFeature.SCORE], which `gson` applies
+ * - a section whose `type`, or a shortcut whose `feature`, names a constant this build does not
+ *   have is dropped rather than left to NPE in the grid — the one rename so far, GPA to SCORE, is
+ *   instead mapped by the `@SerializedName` alternate on [AppFeature.SCORE], which `gson` applies
  *   here too;
- * - a section without `widgets` reads back with none, where the Kotlin
- *   default would not have applied.
+ * - a section without `widgets` reads back with none, where the Kotlin default would not have
+ *   applied.
  *
- * QUICK_WIDGETS sections are kept: builds before 2.5 filtered them out of
- * what they read ("feature temporarily disabled") but left them stored, so
- * the layout a user saved comes back now that the grid ships. The
- * renumbering remains for a layout such a build re-saved with the gap that
- * left, as HomeSectionLayout.add would otherwise hand out a duplicate.
+ * QUICK_WIDGETS sections are kept: builds before 2.5 filtered them out of what they read ("feature
+ * temporarily disabled") but left them stored, so the layout a user saved comes back now that the
+ * grid ships. The renumbering remains for a layout such a build re-saved with the gap that left, as
+ * HomeSectionLayout.add would otherwise hand out a duplicate.
  */
 internal fun restoreHomeSections(json: String?, gson: Gson): List<HomeSection> {
     json ?: return HomeSection.defaults()
@@ -107,7 +100,7 @@ internal fun restoreHomeSections(json: String?, gson: Gson): List<HomeSection> {
 
 @Singleton
 class AppPreferences @Inject constructor(@ApplicationContext context: Context) :
-    FirstTriggerSeenStore, AssignmentReminderPrefs, ReviewPromptStore {
+    FirstTriggerSeenStore, AssignmentReminderPrefs, ReviewPromptStore, AccountScoped {
 
     private val prefs: SharedPreferences =
         context.getSharedPreferences(PREFS_FILE, Context.MODE_PRIVATE)
@@ -122,10 +115,12 @@ class AppPreferences @Inject constructor(@ApplicationContext context: Context) :
             .remove("rememberAnnouncementFilter")
             .remove("savedAnnouncementOrgs")
             .apply()
+        // The watch drew the gradient picked in the release before with no switch: it goes on.
+        keepWatchGradientFromBefore(prefs)
     }
 
     // Where builds before the server-time course-reset check kept this
-    // phone's clock at its last full sync; see legacyLastCourseSyncAtMs.
+    // phone's clock at its last full sync; see forgetLegacyLastCourseSyncAt.
     private val legacySyncPrefs: SharedPreferences =
         context.getSharedPreferences("tigerduck_sync", Context.MODE_PRIVATE)
     private val gson = Gson()
@@ -226,8 +221,9 @@ class AppPreferences @Inject constructor(@ApplicationContext context: Context) :
 
     // Flips so NotificationSettingsSync can reconcile: turning this switch
     // back on doesn't itself change notifyAssignments/notifyAssignmentOffsets,
-    // so nothing else would ever notice and (re-)push them. Emitted only on
-    // an actual change, mirroring syncLiveActivityChanged below.
+    // so nothing else would notice that the section has to be taken from the
+    // account's document again. Emitted only on an actual change, mirroring
+    // syncLiveActivityChanged below.
     private val _syncAssignmentRemindersChanged = MutableSharedFlow<Unit>(
         extraBufferCapacity = 1,
         onBufferOverflow = BufferOverflow.DROP_OLDEST,
@@ -245,8 +241,9 @@ class AppPreferences @Inject constructor(@ApplicationContext context: Context) :
 
     // Flips so NotificationSettingsSync can reconcile: turning this switch
     // back on doesn't itself change any of the five live_activity values,
-    // so nothing else would ever notice and (re-)push them. Emitted only on
-    // an actual change, same as appLanguageChanged above.
+    // so nothing else would notice that the section has to be taken from the
+    // account's document again. Emitted only on an actual change, same as
+    // appLanguageChanged above.
     private val _syncLiveActivityChanged = MutableSharedFlow<Unit>(
         extraBufferCapacity = 1,
         onBufferOverflow = BufferOverflow.DROP_OLDEST,
@@ -262,55 +259,13 @@ class AppPreferences @Inject constructor(@ApplicationContext context: Context) :
             if (value != previous) _syncLiveActivityChanged.tryEmit(Unit)
         }
 
-    var pendingConflictCategories: Set<String>
-        get() = prefs.getStringSet("pendingConflictCategories", emptySet()) ?: emptySet()
-        set(value) = prefs.edit().putStringSet("pendingConflictCategories", value).apply()
+    /** The school account's keys, which write only with a sign-in; see [SchoolKeys]. */
+    val school = SchoolKeys(prefs) { _schoolDataSyncedAtMs.value = it }
 
     /**
-     * The re-enable check's categories, named as in [pendingConflictCategories],
-     * whose data a full sync has applied on this phone for the signed-in
-     * account. Only these are marked for the check when switched back on: for
-     * any other, the phone holds none of the account's data to compare. Added
-     * to by `HomeBackendSync.pull`, filled by `DataMigration.migrate3to4`, and
-     * cleared at sign-out by [clearSyncStamps].
+     * Forgets this phone's clock at an older build's last full sync, which no rule reads since a
+     * reset's tombstones take the courses it cleared (LWW D10): at a sign-out and a full reset.
      */
-    var syncedCategories: Set<String>
-        get() = prefs.getStringSet("syncedCategories", emptySet()) ?: emptySet()
-        set(value) = prefs.edit().putStringSet("syncedCategories", value).apply()
-
-    /**
-     * Whether a full sync has taken the signed-in account's assignment marks
-     * on this phone, or sent them up as its first sync, so that from now on a
-     * server holding no marks is the truth — see
-     * `AssignmentOverrideReconciler.isFirstUpload`. False on an install that
-     * predates it, which therefore runs that first sync once more. Cleared at
-     * sign-out by [clearSyncStamps]. Turning sync off keeps it: turning it
-     * back on marks the category for the re-enable check, and syncs leave the
-     * marks alone until that is settled.
-     */
-    var assignmentMarksSyncedOnce: Boolean
-        get() = prefs.getBoolean("assignmentMarksSyncedOnce", false)
-        set(value) = prefs.edit().putBoolean("assignmentMarksSyncedOnce", value).apply()
-
-    /**
-     * The server's `courses_reset_at` as the last full sync read it, for the
-     * next one to tell a new reset from one already applied; empty once a
-     * sync found none, and null before the signed-in account's first sync
-     * here — see `CourseSyncReconciler.coursesReset`. Cleared at sign-out by
-     * [clearSyncStamps].
-     */
-    var lastSeenCoursesResetAt: String?
-        get() = prefs.getString("lastSeenCoursesResetAt", null)
-        set(value) = prefs.edit().putString("lastSeenCoursesResetAt", value).apply()
-
-    /**
-     * This phone's clock at an older build's last full sync, epoch ms, or 0:
-     * read by the first sync since the update, which then forgets it
-     * ([forgetLegacyLastCourseSyncAt]); see `CourseSyncReconciler.coursesReset`.
-     */
-    val legacyLastCourseSyncAtMs: Long
-        get() = legacySyncPrefs.getLong("last_course_sync_at", 0L)
-
     fun forgetLegacyLastCourseSyncAt() {
         legacySyncPrefs.edit().remove("last_course_sync_at").apply()
     }
@@ -323,16 +278,14 @@ class AppPreferences @Inject constructor(@ApplicationContext context: Context) :
      * Which revision of the wizard this install has actually been through.
      *
      * Stamped by [org.ntust.app.tigerduck.ui.AppState.completeOnboarding] with
-     * [ONBOARDING_VERSION]. The default of 0 is every pre-2.0.1 install: they
-     * finished onboarding before this key existed, which means they finished a
-     * wizard that had no TigerSync page and no 2.0.1 privacy copy. Those
-     * installs are walked through it once — still signed in, since nothing
-     * here touches [CredentialManager]. See `AppState.needsOnboardingRerun`.
+     * [ONBOARDING_VERSION]. The default of 0 is every pre-2.0.1 install: they finished onboarding
+     * before this key existed, which means they finished a wizard that had no TigerSync page and no
+     * 2.0.1 privacy copy. Those installs are walked through it once — still signed in, since
+     * nothing here touches [CredentialManager]. See `AppState.needsOnboardingRerun`.
      *
-     * Separate from [hasCompletedOnboarding] on purpose: that flag also gates
-     * push registration and the "What's new" fresh-install check, and clearing
-     * it to re-show the wizard would make an upgrading user look like a brand
-     * new one to both.
+     * Separate from [hasCompletedOnboarding] on purpose: that flag also gates push registration and
+     * the "What's new" fresh-install check, and clearing it to re-show the wizard would make an
+     * upgrading user look like a brand new one to both.
      */
     var onboardingVersion: Int
         get() = prefs.getInt("onboardingVersion", 0)
@@ -376,7 +329,7 @@ class AppPreferences @Inject constructor(@ApplicationContext context: Context) :
     // --- "What's new" dialog ---
     // WHATS_NEW_UNSET (-1) means no versionCode has been recorded yet — either
     // a fresh install or an upgrade from a build that predates this pref.
-    // MainActivity.resolveWhatsNew() tells the two apart via
+    // MainActivityHost.resolveWhatsNew() tells the two apart via
     // hasCompletedOnboarding: a fresh install is suppressed, a real upgrade
     // shows the dialog once.
     // WHATS_NEW_REPLAY (0) is the debug "Replay What's new" sentinel — it is
@@ -391,17 +344,12 @@ class AppPreferences @Inject constructor(@ApplicationContext context: Context) :
         onBufferOverflow = BufferOverflow.DROP_OLDEST,
     )
 
-    /**
-     * Fires when the accent the watch is sent changes: the swatch, the
-     * gradient (see [storeAccentPick]) or its direction.
-     */
+    /** Fires when what the watch is sent of the accent changes: its first stop, or its gradient ([storeAccent]). */
     val accentColorChanged: SharedFlow<Unit> = _accentColorChanged.asSharedFlow()
 
     /**
-     * The accent swatch last picked in Settings, as its light palette hex. It
-     * keeps its value while [useWallpaperColors] is on. Read through
-     * [AccentPolicy.fixedLightHex], so nothing ever draws a value that is no
-     * color.
+     * The accent swatch last picked, or the gradient's first stop, as its light palette hex, kept while
+     * [useWallpaperColors] is on. Read through [AccentPolicy.fixedLightHex]: nothing draws a value that is no color.
      */
     var accentColorHex: Int
         get() = AccentPolicy.fixedLightHex(prefs.getInt("accentColorHex", AccentPolicy.DEFAULT_LIGHT_HEX))
@@ -423,63 +371,73 @@ class AppPreferences @Inject constructor(@ApplicationContext context: Context) :
         set(value) = prefs.edit().putBoolean("useWallpaperColors", value).apply()
 
     /**
-     * The end color of the accent gradient picked, as its light palette hex,
-     * or [AccentPolicy.NO_GRADIENT] while the pick is a single color.
-     * [accentColorHex] holds its start, which every surface that draws no
-     * gradient draws alone.
+     * The accent picked, as the iPhone stores it: the gradient beside [accentColorHex] while it starts with that
+     * color ([AccentGradient.saved]), else that color alone. The release before stored a gradient as its start,
+     * end and direction, which reads as two stops of a linear gradient until the next pick drops them.
      */
-    var accentGradientEndHex: Int
-        get() = prefs.getInt("accentGradientEndHex", AccentPolicy.NO_GRADIENT)
-        set(value) = prefs.edit().putInt("accentGradientEndHex", value).apply()
+    val accent: AccentGradient
+        get() = AccentGradient.saved(
+            AccentGradient.decode(prefs.getString("accentGradient", null)) ?: legacyAccentGradient(prefs),
+            accentColorHex,
+        )
 
     /**
-     * The start color the gradient was picked with. An older build knows only
-     * [accentColorHex], and a pick made there changes it: the gradient counts
-     * only while the two still match (see [AccentPolicy.gradientEnd]).
+     * Stores [accent] whole, in one write: its first stop as [accentColorHex], which whatever draws one color reads,
+     * and the gradient beside it, or none. The release before's keys go, so its gradient never comes back. One
+     * [accentColorChanged] when what the watch is sent changes, which must never hear a pick half stored.
      */
-    var accentGradientStartHex: Int
-        get() = prefs.getInt("accentGradientStartHex", AccentPolicy.NO_GRADIENT)
-        set(value) = prefs.edit().putInt("accentGradientStartHex", value).apply()
-
-    /** The preferences the accent the watch is sent is read from. */
-    private fun watchAccent() =
-        listOf(accentColorHex, accentGradientStartHex, accentGradientEndHex, accentGradientDirection.code)
-
-    /**
-     * Stores a pick from the accent color page whole: the swatch [lightHex],
-     * and the gradient from [gradientStartHex] to [gradientEndHex], or
-     * [AccentPolicy.NO_GRADIENT] for both. One write, and one
-     * [accentColorChanged] when the pick changes anything: a gradient from
-     * the swatch already picked leaves [accentColorHex] as it was, and the
-     * watch, which reads all three as it hears the change, must never hear a
-     * pick half stored.
-     */
-    fun storeAccentPick(lightHex: Int, gradientStartHex: Int, gradientEndHex: Int) {
-        val changed = lightHex != accentColorHex ||
-            gradientStartHex != accentGradientStartHex ||
-            gradientEndHex != accentGradientEndHex
+    fun storeAccent(accent: AccentGradient) {
+        val before = watchAccent()
         prefs.edit()
-            .putInt("accentColorHex", lightHex)
-            .putInt("accentGradientStartHex", gradientStartHex)
-            .putInt("accentGradientEndHex", gradientEndHex)
+            .putInt("accentColorHex", accent.first)
+            .apply { if (accent.isGradient) putString("accentGradient", accent.encode()) else remove("accentGradient") }
+            .remove("accentGradientStartHex").remove("accentGradientEndHex").remove("accentGradientDirection")
             .apply()
-        if (changed) _accentColorChanged.tryEmit(Unit)
+        if (watchAccent() != before) _accentColorChanged.tryEmit(Unit)
     }
 
-    /** The way the accent gradient runs, stored as its [AccentGradientDirection.code]. */
-    var accentGradientDirection: AccentGradientDirection
-        get() = AccentGradientDirection.fromCode(
-            prefs.getInt("accentGradientDirection", AccentGradientDirection.DEFAULT.code),
-        )
+    /** Whether the widgets draw the accent's gradient, and not only its first stop. Off by default. */
+    var accentGradientOnWidgets: Boolean
+        get() = prefs.getBoolean("accentGradientOnWidgets", false)
+        set(value) = prefs.edit().putBoolean("accentGradientOnWidgets", value).apply()
+
+    /** Whether the watch is sent the accent's gradient, and not only its first stop. Off by default. */
+    var accentGradientOnWatch: Boolean
+        get() = prefs.getBoolean("accentGradientOnWatch", false)
         set(value) {
-            val previous = accentGradientDirection
-            prefs.edit().putInt("accentGradientDirection", value.code).apply()
-            if (value != previous) _accentColorChanged.tryEmit(Unit)
+            val before = watchAccent()
+            prefs.edit().putBoolean("accentGradientOnWatch", value).apply()
+            if (watchAccent() != before) _accentColorChanged.tryEmit(Unit)
         }
+
+    /** Whether the Live Update draws the accent's gradient where it can. Off by default. */
+    var accentGradientOnLiveActivities: Boolean
+        get() = prefs.getBoolean("accentGradientOnLiveActivities", false)
+        set(value) = prefs.edit().putBoolean("accentGradientOnLiveActivities", value).apply()
+
+    /** The gradient each surface away from the app's screens draws, by its switch. */
+    val deviceAccents: DeviceAccents
+        get() = AccentPolicy.deviceAccents(accent, accentGradientOnWidgets, accentGradientOnWatch, accentGradientOnLiveActivities)
+
+    /** What the watch is sent of the accent: its first stop, and the gradient while its switch is on. */
+    private fun watchAccent() = accentColorHex to deviceAccents.watch
 
     var browserPreference: String
         get() = prefs.getString("browserPreference", "system") ?: "system"
         set(value) = prefs.edit().putString("browserPreference", value).apply()
+
+    /**
+     * Where "Open in Moodle" goes while the Moodle app is installed: [MOODLE_OPEN_IN_APP], the
+     * default, as before the setting, or [MOODLE_OPEN_IN_BROWSER], the TigerDuck browser signed in.
+     * Without the app every page opens in the browser, whatever this says; see `openMoodlePage`.
+     */
+    var moodleOpenIn: String
+        get() = readMoodleOpenIn(prefs)
+        set(value) = prefs.edit().putString(MOODLE_OPEN_IN_KEY, value).apply()
+
+    val pinMyselfInCourseMembers = PinMyselfPreference(prefs)
+    val appIcon = AppIconPreference(prefs)
+    val mailTextSize = MailTextSizePreference(prefs)
 
     /** One of "system", "dark", "light". */
     var themeMode: String
@@ -508,15 +466,14 @@ class AppPreferences @Inject constructor(@ApplicationContext context: Context) :
 
     // Stored name predates the rename from "always show A/B/C" to "always
     // show every period" — keeping it carries the setting over.
-    private val _alwaysShowAllPeriods =
-        MutableStateFlow(prefs.getBoolean("alwaysShowPeriodsABC", false))
+    private val _alwaysShowAllPeriods = MutableStateFlow(prefs.getBoolean("alwaysShowPeriodsABC", false))
 
     /**
      * Observable form of [alwaysShowAllPeriods], for the class table.
      *
-     * The grid derives its row list from this, and the toggle lives on a
-     * different screen — a plain getter would leave the timetable showing
-     * the old rows until something else happened to invalidate it.
+     * The grid derives its row list from this, and the toggle lives on a different screen — a plain
+     * getter would leave the timetable showing the old rows until something else happened to
+     * invalidate it.
      */
     val alwaysShowAllPeriodsFlow: StateFlow<Boolean> =
         _alwaysShowAllPeriods.asStateFlow()
@@ -534,8 +491,7 @@ class AppPreferences @Inject constructor(@ApplicationContext context: Context) :
             _alwaysShowAllPeriods.value = value
         }
 
-    private val _showClassroomInClassTable =
-        MutableStateFlow(prefs.getBoolean("showClassroomInClassTable", true))
+    private val _showClassroomInClassTable = MutableStateFlow(prefs.getBoolean("showClassroomInClassTable", true))
 
     /**
      * Observable form of [showClassroomInClassTable], for the class table,
@@ -545,13 +501,11 @@ class AppPreferences @Inject constructor(@ApplicationContext context: Context) :
         _showClassroomInClassTable.asStateFlow()
 
     /**
-     * Print each course's room in the corner of its class-table cell. On by
-     * default, as on the iPhone: where a class meets is what students look up
-     * next to which course it is. It defaulted off until 2.6, and a default
-     * is nothing stored, so the flip alone upgrades everyone who never
-     * touched the switch; whoever turned it off stored a false and keeps it.
-     * Device-local, like every display preference; the settings document the
-     * backend syncs does not carry it.
+     * Print each course's room in the corner of its class-table cell. On by default, as on the
+     * iPhone: where a class meets is what students look up next to which course it is. It defaulted
+     * off before 2.4.0, and a default is nothing stored, so the flip alone upgrades everyone who
+     * never touched the switch; whoever turned it off stored a false and keeps it. Device-local,
+     * like every display preference; the settings document the backend syncs does not carry it.
      */
     var showClassroomInClassTable: Boolean
         get() = _showClassroomInClassTable.value
@@ -564,8 +518,7 @@ class AppPreferences @Inject constructor(@ApplicationContext context: Context) :
         MutableStateFlow(prefs.getBoolean(PIN_TODAY_COURSES_ON_CLASS_TABLE, false))
 
     /** Observable form of [pinTodayCoursesOnClassTable], for the class table. */
-    val pinTodayCoursesOnClassTableFlow: StateFlow<Boolean> =
-        _pinTodayCoursesOnClassTable.asStateFlow()
+    val pinTodayCoursesOnClassTableFlow: StateFlow<Boolean> = _pinTodayCoursesOnClassTable.asStateFlow()
 
     /**
      * Show today's courses above the class table's grid. Off by default, as
@@ -597,7 +550,7 @@ class AppPreferences @Inject constructor(@ApplicationContext context: Context) :
         }
 
     /**
-     * The interface style picked in Settings > Display. TigerDuck until the
+     * The interface style picked in Settings > Appearance. TigerDuck until the
      * user picks another; a stored style this build does not know reads as
      * TigerDuck too. Device-local, as on the iPhone: the settings the backend
      * syncs do not carry it.
@@ -825,14 +778,12 @@ class AppPreferences @Inject constructor(@ApplicationContext context: Context) :
         }
 
     /**
-     * Whether [notifyAssignments]/[notifyAssignmentOffsets] as they stand now
-     * have *not* yet been confirmed to have reached the server — the
-     * assignments-section mirror of `LiveActivityPreferences.hasUnconfirmedSyncEdit`;
-     * see that property's KDoc for why this has to be persisted rather than
-     * kept in memory, and why a plain `Boolean` rather than a version counter.
-     * A plain hand-written `getBoolean`/`putBoolean` pair, not a field on a
-     * Gson-deserialized class, so the upgrade-safe-persistence rule does not
-     * apply here.
+     * Whether [notifyAssignments]/[notifyAssignmentOffsets] as they stand now have *not* yet been
+     * confirmed to have reached the server — the assignments-section mirror of
+     * `LiveActivityPreferences.hasUnconfirmedSyncEdit`; see that property's KDoc for why this has
+     * to be persisted rather than kept in memory, and why a plain `Boolean` rather than a version
+     * counter. A plain hand-written `getBoolean`/`putBoolean` pair, not a field on a
+     * Gson-deserialized class, so the upgrade-safe-persistence rule does not apply here.
      */
     var hasUnconfirmedAssignmentSyncEdit: Boolean
         get() = prefs.getBoolean("hasUnconfirmedAssignmentSyncEdit", false)
@@ -894,6 +845,40 @@ class AppPreferences @Inject constructor(@ApplicationContext context: Context) :
         get() = prefs.getBoolean("hasUnconfirmedClassReminderSyncEdit", false)
         set(value) = prefs.edit().putBoolean("hasUnconfirmedClassReminderSyncEdit", value).apply()
 
+    /**
+     * The `notification` document's `live_activity`, `assignments` and
+     * `courses` sections as this phone last synced them, the base of the
+     * field-by-field merge; see `NotificationSettingsSync`'s
+     * `LastSyncedSections`. Cleared at sign-out with the unconfirmed-edit
+     * flags. JSON text the sync parses itself, not a class Gson fills in, so
+     * no field of it can be missing after an upgrade; a build before these
+     * keys wrote none, which the sync reads as nothing recorded.
+     */
+    var lastSyncedLiveActivitySettings: String?
+        get() = prefs.getString("lastSyncedLiveActivitySettings", null)
+        set(value) = prefs.edit().putString("lastSyncedLiveActivitySettings", value).apply()
+
+    var lastSyncedAssignmentReminderSettings: String?
+        get() = prefs.getString("lastSyncedAssignmentReminderSettings", null)
+        set(value) = prefs.edit().putString("lastSyncedAssignmentReminderSettings", value).apply()
+
+    var lastSyncedClassReminderSettings: String?
+        get() = prefs.getString("lastSyncedClassReminderSettings", null)
+        set(value) = prefs.edit().putString("lastSyncedClassReminderSettings", value).apply()
+
+    /**
+     * Set once this device has run the step for the first launch of the build
+     * that brought the three keys above, signed in or not; see
+     * `NotificationSettingsSync`'s `LastSyncedSeed`. It belongs to the device,
+     * so a sign-out keeps it, and the step runs only once. [clearAllPrefs]
+     * drops it with everything else, and the full reset sets it again
+     * (`FullReset`), like [previousDefaultTabsChecked]: nothing from before
+     * the reset is left for the step to read.
+     */
+    var lastSyncedSettingsSeedDone: Boolean
+        get() = prefs.getBoolean("lastSyncedSettingsSeedDone", false)
+        set(value) = prefs.edit().putBoolean("lastSyncedSettingsSeedDone", value).apply()
+
     /** Set once [ClassReminders.migrateIfNeeded] has given this install its class reminder settings. */
     var classReminderSettingsMigrated: Boolean
         get() = prefs.getBoolean("classReminderSettingsMigrated", false)
@@ -905,31 +890,14 @@ class AppPreferences @Inject constructor(@ApplicationContext context: Context) :
             prefs.edit().putString("homeSections", gson.toJson(value)).apply()
         }
 
-    var ssoLoginTimestamp: Long
-        get() = prefs.getLong("ssoLoginTimestamp", 0L)
-        set(value) = prefs.edit().putLong("ssoLoginTimestamp", value).apply()
-
     fun clearSsoTimestamp() {
         prefs.edit().remove("ssoLoginTimestamp").apply()
     }
 
-    /**
-     * When Moodle last answered a whole round of assignments, epoch ms; 0
-     * for never, or not since the last sign-out. The age of what Home, the
-     * class table and the calendar show, and what the background worker
-     * measures its assignment refresh against — see
-     * [org.ntust.app.tigerduck.ui.RefreshPolicies].
-     *
-     * A flow, for the "Last synced" row that shows it.
-     */
+    /** [SchoolKeys.schoolDataSyncedAtMs] as a flow, for the "Last synced" row that shows it. */
     private val _schoolDataSyncedAtMs =
         MutableStateFlow(prefs.getLong("schoolDataSyncedAtMs", 0L))
     val schoolDataSyncedAtMs: StateFlow<Long> = _schoolDataSyncedAtMs.asStateFlow()
-
-    fun markSchoolDataSynced(atMs: Long) {
-        prefs.edit().putLong("schoolDataSyncedAtMs", atMs).apply()
-        _schoolDataSyncedAtMs.value = atMs
-    }
 
     /**
      * When the library last issued the signed-in library account a QR code,
@@ -954,11 +922,30 @@ class AppPreferences @Inject constructor(@ApplicationContext context: Context) :
     }
 
     /**
-     * On sign-out, this stamp, the background worker's two below,
-     * [syncedCategories], [assignmentMarksSyncedOnce],
-     * [lastSeenCoursesResetAt] and the upload ledgers: what they record
-     * belonged to the account that left, and the next account's worker must
-     * not wait out the old one's hour before its first sync.
+     * At the school's sign-out ([org.ntust.app.tigerduck.auth.session.SchoolStores]): the sync
+     * stamps, the holiday choices and the school choices, each tried whatever became of the one
+     * before, as the sign-out's own steps are, and a failure told after.
+     */
+    override fun forgetAccount() = listOf(::clearSyncStamps, ::forgetHolidayOverrides, ::forgetSchoolChoices)
+        .map { runCatching(it) }.forEach { it.getOrThrow() }
+
+    /**
+     * The term picked in the class table, on which the next student's picker would open, and a
+     * re-enable check left pending, which would hold the next student's marks and then offer Use
+     * Local, sending the data the sign-out wipes over the server's.
+     */
+    fun forgetSchoolChoices() {
+        school.classTableSelectedSemester.clear()
+        school.pendingConflictCategories.clear()
+    }
+
+    /**
+     * On sign-out, this stamp, the background worker's two below, [SchoolKeys.syncedCategories],
+     * [SchoolKeys.assignmentMarksSyncedOnce] and the upload ledgers: what they record belonged to
+     * the account that left, and the next account's worker must not wait out the old one's hour
+     * before its first sync. So does `lastSeenCoursesResetAt`, the server's `courses_reset_at` as
+     * an older build's last full sync read it, which nothing reads since a reset's tombstones take
+     * the courses it cleared (LWW D10).
      */
     fun clearSyncStamps() {
         prefs.edit()
@@ -976,20 +963,6 @@ class AppPreferences @Inject constructor(@ApplicationContext context: Context) :
         forgetLegacyLastCourseSyncAt()
         _schoolDataSyncedAtMs.value = 0L
     }
-
-    /**
-     * The assignment list the backend last accepted from this phone, as a
-     * fingerprint, and when; see `push.UploadLedger`. Forgotten at sign-out
-     * by [clearSyncStamps] and when a sync switch comes back on by
-     * [forgetUploads].
-     */
-    var assignmentsUploadFingerprint: String?
-        get() = prefs.getString("assignmentsUploadFingerprint", null)
-        set(value) = prefs.edit().putString("assignmentsUploadFingerprint", value).apply()
-
-    var assignmentsUploadedAtMs: Long
-        get() = prefs.getLong("assignmentsUploadedAtMs", 0L)
-        set(value) = prefs.edit().putLong("assignmentsUploadedAtMs", value).apply()
 
     /**
      * The course list of [semester] the backend last accepted from this
@@ -1014,6 +987,18 @@ class AppPreferences @Inject constructor(@ApplicationContext context: Context) :
     }
 
     /**
+     * The course numbers of [semester]'s list [coursesUploadFingerprint] holds when it went as
+     * the term's roster, null when it went as none; see `PushApiClient.serverDropped`. Recorded
+     * with it, and forgotten with it.
+     */
+    fun coursesUploadRoster(semester: String): Set<String>? = prefs.getStringSet(COURSES_UPLOAD_ROSTER + semester, null)
+
+    fun recordCoursesUploadRoster(semester: String, roster: Collection<String>?) {
+        val key = COURSES_UPLOAD_ROSTER + semester
+        prefs.edit().apply { if (roster == null) remove(key) else putStringSet(key, roster.toSet()) }.apply()
+    }
+
+    /**
      * Forgets the course list the backend last accepted for [semester], or
      * for every term when null: a reset took it off the server, and the
      * upload after the reset, usually that same list, has to go.
@@ -1025,10 +1010,11 @@ class AppPreferences @Inject constructor(@ApplicationContext context: Context) :
     private fun SharedPreferences.Editor.removeCourseUploads(semester: String?): SharedPreferences.Editor {
         if (semester != null) {
             return remove(COURSES_UPLOAD_FINGERPRINT + semester).remove(COURSES_UPLOADED_AT + semester)
+                .remove(COURSES_UPLOAD_ROSTER + semester)
         }
         // The terms are not listed anywhere else; the keys are the list.
         prefs.all.keys
-            .filter { it.startsWith(COURSES_UPLOAD_FINGERPRINT) || it.startsWith(COURSES_UPLOADED_AT) }
+            .filter { key -> listOf(COURSES_UPLOAD_FINGERPRINT, COURSES_UPLOADED_AT, COURSES_UPLOAD_ROSTER).any(key::startsWith) }
             .forEach { remove(it) }
         return this
     }
@@ -1045,28 +1031,6 @@ class AppPreferences @Inject constructor(@ApplicationContext context: Context) :
             .removeCourseUploads(null)
             .apply()
     }
-
-    /** When the background worker last synced with the backend, epoch ms. */
-    var backgroundOverridesSyncedAtMs: Long
-        get() = prefs.getLong("backgroundOverridesSyncedAtMs", 0L)
-        set(value) = prefs.edit().putLong("backgroundOverridesSyncedAtMs", value).apply()
-
-    /**
-     * When the background worker last refreshed the timetable, epoch ms. Its
-     * own clock, unlike assignments': only the worker reads it, and only if
-     * the class table asks for background refreshes.
-     */
-    var backgroundCoursesSyncedAtMs: Long
-        get() = prefs.getLong("backgroundCoursesSyncedAtMs", 0L)
-        set(value) = prefs.edit().putLong("backgroundCoursesSyncedAtMs", value).apply()
-
-    /**
-     * The term the background worker last fetched courses in, by the app's clock; null before the
-     * first. Its first run in another term fetches that term's courses.
-     */
-    var backgroundCoursesTerm: String?
-        get() = prefs.getString("backgroundCoursesTerm", null)
-        set(value) = prefs.edit().putString("backgroundCoursesTerm", value).apply()
 
     /**
      * Debug-only escape hatch from the Developer section: when true,
@@ -1121,38 +1085,38 @@ class AppPreferences @Inject constructor(@ApplicationContext context: Context) :
         get() = prefs.getInt("dataSchemaVersion", 0)
         set(value) = prefs.edit().putInt("dataSchemaVersion", value).apply()
 
-    /** Wipe every pref key. Used by the full-reset flow only. */
+    /** Wipe every pref key but the device's id ([PushIdentity]), in one edit. Used by the full-reset flow only. */
     fun clearAllPrefs() {
         val accentBefore = watchAccent()
         val presetBefore = visualPreset
-        prefs.edit().clear().apply()
-        // The watch hears of the accent and the interface style only through
-        // accentColorChanged and visualPresetChanged, and a reset while signed
-        // out publishes nothing else.
+        val deviceId = prefs.getString(PushIdentity.KEY_UUID, null)
+        prefs.edit().clear().apply { deviceId?.let { putString(PushIdentity.KEY_UUID, it) } }.apply()
+        // The watch hears of the accent and the interface style only through accentColorChanged
+        // and visualPresetChanged, and a reset while signed out publishes nothing else.
         if (watchAccent() != accentBefore) _accentColorChanged.tryEmit(Unit)
         if (visualPreset != presetBefore) _visualPresetChanged.tryEmit(Unit)
         forgetLegacyLastCourseSyncAt()
-        // `alwaysShowAllPeriods` and the class table's display switches are
-        // read from in-memory mirrors rather than the file, so clearing the
-        // file alone leaves the class table pinned — and the Settings rows
-        // reading "on" — until the next process start.
+        // `alwaysShowAllPeriods`, the class table's display switches and the app icon are read from
+        // in-memory mirrors rather than the file, so clearing the file alone leaves the class table
+        // pinned, and the Settings rows reading "on", until the next process start.
         _alwaysShowAllPeriods.value = false
         _showClassroomInClassTable.value = true
         _pinTodayCoursesOnClassTable.value = false
         _outlineRequiredCourses.value = false
+        pinMyselfInCourseMembers.reload()
+        appIcon.reload()
+        mailTextSize.reload()
         _schoolDataSyncedAtMs.value = 0L
         _librarySyncedAtMs.value = 0L
     }
 
     fun getString(key: String): String? = prefs.getString(key, null)
 
-    fun putString(key: String, value: String) {
-        prefs.edit().putString(key, value).apply()
-    }
+    fun putString(key: String, value: String) = prefs.edit().putString(key, value).apply()
 
-    fun remove(key: String) {
-        prefs.edit().remove(key).apply()
-    }
+    fun commitString(key: String, value: String): Boolean = prefs.edit().putString(key, value).commit()
+
+    fun remove(key: String) = prefs.edit().remove(key).apply()
 
     /**
      * Read [key], or generate-and-persist a value via [factory] if absent.
@@ -1162,45 +1126,9 @@ class AppPreferences @Inject constructor(@ApplicationContext context: Context) :
     @Synchronized
     fun getOrCreateString(key: String, factory: () -> String): String {
         prefs.getString(key, null)?.let { return it }
-        val created = factory()
-        prefs.edit().putString(key, created).apply()
-        return created
+        return factory().also { prefs.edit().putString(key, it).apply() }
     }
 
-    /** Semester the user last viewed in the class table. Null until first pick. */
-    var classTableSelectedSemester: String?
-        get() = prefs.getString("classTableSelectedSemester", null)
-        set(value) {
-            val editor = prefs.edit()
-            if (value == null) editor.remove("classTableSelectedSemester")
-            else editor.putString("classTableSelectedSemester", value)
-            editor.apply()
-        }
-
-    /**
-     * The building the empty-classroom finder last showed at the user's pick, by the booking
-     * site's code (e.g. "TR"). Null until the first pick; cleared at sign-out, so the next
-     * account opens on its own building.
-     */
-    var emptyClassroomBuilding: String?
-        get() = prefs.getString("emptyClassroomBuilding", null)
-        set(value) {
-            val editor = prefs.edit()
-            if (value == null) editor.remove("emptyClassroomBuilding")
-            else editor.putString("emptyClassroomBuilding", value)
-            editor.apply()
-        }
-
-    /**
-     * Semester codes published by NTUST, newest first — see
-     * [org.ntust.app.tigerduck.network.SemesterCatalog]. Empty until the first
-     * successful fetch, which the catalogue reads as "fall back to the month
-     * heuristic".
-     *
-     * Stored as a delimited string rather than a `StringSet` because
-     * `SharedPreferences` sets are unordered, and this list's whole value is
-     * that it is newest-first.
-     */
     /**
      * Holidays the user asked to keep receiving class reminders on.
      *
@@ -1211,13 +1139,8 @@ class AppPreferences @Inject constructor(@ApplicationContext context: Context) :
      * and the opt-in should follow the holiday.
      */
     var holidayNotifyOverrides: Set<Int>
-        get() = prefs.getStringSet("holidayNotifyOverrides", emptySet())
-            ?.mapNotNull(String::toIntOrNull)
-            ?.toSet()
-            ?: emptySet()
-        set(value) = prefs.edit()
-            .putStringSet("holidayNotifyOverrides", value.map(Int::toString).toSet())
-            .apply()
+        get() = prefs.getIds("holidayNotifyOverrides")
+        set(value) = prefs.edit().putIds("holidayNotifyOverrides", value).apply()
 
     /**
      * Holidays whose choice in [holidayNotifyOverrides] the backend has not
@@ -1226,27 +1149,39 @@ class AppPreferences @Inject constructor(@ApplicationContext context: Context) :
      * `PendingHolidayOverrides`; the iPhone's `holidayOverridesAwaitingUpload`.
      */
     var holidayOverridesAwaitingUpload: Set<Int>
-        get() = prefs.getStringSet("holidayOverridesAwaitingUpload", emptySet())
-            ?.mapNotNull(String::toIntOrNull)
-            ?.toSet()
-            ?: emptySet()
-        set(value) = prefs.edit()
-            .putStringSet("holidayOverridesAwaitingUpload", value.map(Int::toString).toSet())
-            .apply()
+        get() = prefs.getIds("holidayOverridesAwaitingUpload")
+        set(value) = prefs.edit().putIds("holidayOverridesAwaitingUpload", value).apply()
 
     /**
-     * At sign-out: both holiday sets are the departing account's. Left
+     * When each holiday's choice was last made here, by holiday id, and its floor: its upload's age
+     * is counted from them, so a retry is no newer than the choice. None for a choice made before the
+     * time was kept. Dropped for a holiday a pull replaces; the iPhone's `holidayOverrideEditTimes`.
+     */
+    var holidayOverrideEditTimes: Map<Int, HolidayEditTime>
+        get() = prefs.getTimesById("holidayOverrideEditTimes")
+        set(value) = prefs.edit().putTimesById("holidayOverrideEditTimes", value).apply()
+
+    /** [holidayOverrideEditTimes] set on disk before this returns, off the main thread: a floor raised. */
+    fun commitHolidayOverrideEditTimes(value: Map<Int, HolidayEditTime>): Boolean = prefs.edit().putTimesById("holidayOverrideEditTimes", value).commit()
+
+    /**
+     * At sign-out: the holiday sets and edit times are the departing account's. Left
      * behind, the next student would inherit their quiet days, and the
      * awaiting set would send those choices up as the new account. As the
      * iPhone's `forgetHolidayOverrides`.
      */
     fun forgetHolidayOverrides() {
-        prefs.edit()
-            .remove("holidayNotifyOverrides")
-            .remove("holidayOverridesAwaitingUpload")
-            .apply()
+        prefs.edit().remove("holidayNotifyOverrides").remove("holidayOverridesAwaitingUpload").remove("holidayOverrideEditTimes").apply()
     }
 
+    /**
+     * Semester codes published by NTUST, newest first — see
+     * [org.ntust.app.tigerduck.network.SemesterCatalog]. Empty until the first successful fetch,
+     * which the catalogue reads as "fall back to the month heuristic".
+     *
+     * Stored as a delimited string rather than a `StringSet` because `SharedPreferences` sets are
+     * unordered, and this list's whole value is that it is newest-first.
+     */
     var semesterCatalogTerms: List<String>
         get() = prefs.getString("semesterCatalogTerms", null)
             ?.split(SEMESTER_LIST_DELIMITER)
@@ -1303,11 +1238,23 @@ class AppPreferences @Inject constructor(@ApplicationContext context: Context) :
 
         /**
          * [scale] as stored, read straight from the file: for
-         * MainActivity.attachBaseContext, which sizes the Activity before Hilt
+         * MainActivityHost.attachBaseContext, which sizes the Activity before Hilt
          * can hand it this class.
          */
         fun storedDisplayScale(context: Context, scale: DisplayScale): Float =
             scale.read(context.getSharedPreferences(PREFS_FILE, Context.MODE_PRIVATE))
+
+        /**
+         * [moodleOpenIn] as stored, read straight from the file: for `openMoodlePage`, which every
+         * "Open in Moodle" calls with no more than a context.
+         */
+        fun storedMoodleOpenIn(context: Context): String =
+            readMoodleOpenIn(context.getSharedPreferences(PREFS_FILE, Context.MODE_PRIVATE))
+
+        private const val MOODLE_OPEN_IN_KEY = "moodleOpenIn"
+
+        private fun readMoodleOpenIn(prefs: SharedPreferences): String =
+            prefs.getString(MOODLE_OPEN_IN_KEY, null)?.takeIf { it == MOODLE_OPEN_IN_BROWSER } ?: MOODLE_OPEN_IN_APP
 
         /** The same key the iPhone app stores its interface style under. */
         private const val VISUAL_PRESET_KEY = "visualPreset"
@@ -1315,9 +1262,10 @@ class AppPreferences @Inject constructor(@ApplicationContext context: Context) :
         private const val PIN_TODAY_COURSES_ON_CLASS_TABLE = "pinTodayCoursesOnClassTable"
         private const val OUTLINE_REQUIRED_COURSES = "outlineRequiredCourses"
 
-        /** The course upload ledger's keys, one pair per term, the term after the colon; see [coursesUploadFingerprint]. */
+        /** The course upload ledger's keys, one set per term, the term after the colon; see [coursesUploadFingerprint]. */
         private const val COURSES_UPLOAD_FINGERPRINT = "coursesUploadFingerprint:"
         private const val COURSES_UPLOADED_AT = "coursesUploadedAtMs:"
+        private const val COURSES_UPLOAD_ROSTER = "coursesUploadRoster:"
 
         const val WHATS_NEW_UNSET = -1
         const val WHATS_NEW_REPLAY = 0
@@ -1351,6 +1299,9 @@ class AppPreferences @Inject constructor(@ApplicationContext context: Context) :
             ROTATION_MODE_ENABLED,
             ROTATION_MODE_DISABLED,
         )
+
+        const val MOODLE_OPEN_IN_APP = "app"
+        const val MOODLE_OPEN_IN_BROWSER = "browser"
 
         const val CLASSROOM_MANDARIN_DISPLAY_ORIGINAL = "original"
         const val CLASSROOM_MANDARIN_DISPLAY_PINYIN = "pinyin"

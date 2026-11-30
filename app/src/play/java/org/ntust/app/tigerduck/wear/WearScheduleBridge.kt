@@ -2,7 +2,9 @@ package org.ntust.app.tigerduck.wear
 
 import android.content.Context
 import android.util.Log
+import com.google.android.gms.wearable.DataMap
 import com.google.android.gms.wearable.PutDataMapRequest
+import com.google.android.gms.wearable.PutDataRequest
 import com.google.android.gms.wearable.Wearable
 import com.google.gson.Gson
 import dagger.hilt.android.qualifiers.ApplicationContext
@@ -10,9 +12,12 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.tasks.await
 import org.ntust.app.tigerduck.BuildConfig
+import org.ntust.app.tigerduck.R
 import org.ntust.app.tigerduck.academic.AcademicCalendar
 import org.ntust.app.tigerduck.academic.AcademicCalendarStore
 import org.ntust.app.tigerduck.auth.AuthService
+import org.ntust.app.tigerduck.coursechanges.CourseChangeStore
+import org.ntust.app.tigerduck.data.MoodleColorBook
 import org.ntust.app.tigerduck.data.cache.DataCache
 import org.ntust.app.tigerduck.data.preferences.AccentPolicy
 import org.ntust.app.tigerduck.data.preferences.AppLanguageManager
@@ -20,9 +25,13 @@ import org.ntust.app.tigerduck.data.preferences.AppPreferences
 import org.ntust.app.tigerduck.data.preferences.CredentialManager
 import org.ntust.app.tigerduck.library.libraryCredentialsForWatch
 import org.ntust.app.tigerduck.network.tls.PinManager
+import org.ntust.app.tigerduck.shared.AccentGradient
+import org.ntust.app.tigerduck.shared.AccentGradientDirection
+import org.ntust.app.tigerduck.shared.AccentGradientStyle
 import org.ntust.app.tigerduck.shared.Course
 import org.ntust.app.tigerduck.shared.WearProtocol
 import org.ntust.app.tigerduck.shared.clock.AppClock
+import org.ntust.app.tigerduck.shared.toned
 import org.ntust.app.tigerduck.shared.tls.PinAcceptances
 import org.ntust.app.tigerduck.util.logSummary
 import java.io.ByteArrayOutputStream
@@ -40,6 +49,8 @@ class WearScheduleBridge @Inject constructor(
     private val credentials: CredentialManager,
     private val academicCalendar: AcademicCalendarStore,
     private val pins: PinManager,
+    private val courseChangeStore: CourseChangeStore,
+    private val moodleColors: org.ntust.app.tigerduck.data.MoodleColorStore,
 ) {
     private val gson = Gson()
 
@@ -73,20 +84,36 @@ class WearScheduleBridge @Inject constructor(
     }
 
     /**
-     * Publishes the current course list, accent color, login state and the
-     * user's quiet days to the watch via DataClient. Safe to call repeatedly —
-     * same payload no-ops.
+     * Publishes the current course list, accent color, login state, the
+     * user's quiet days and the classes the school changed to the watch via
+     * DataClient. Safe to call repeatedly — same payload no-ops.
      */
-    suspend fun publish() {
+    suspend fun publish() = schedule.publish()
+
+    // One publish at a time, as the TLS pins': a course save, the sign-in, the calendar, the
+    // course changes feed and the rest each start one of their own, and a publish that read the
+    // phone before another must not be put after it, which would leave the watch signed in after
+    // a sign-out or showing a feed the phone no longer holds.
+    private val schedule = WatchItemPublisher(snapshot = { scheduleItem() }) { (request, summary) ->
+        try {
+            Wearable.getDataClient(context).putDataItem(request).await()
+            Log.d(TAG, "publish ok: $summary")
+        } catch (t: Throwable) {
+            Log.w(TAG, "publish failed: ${t.logSummary()}")
+        }
+    }
+
+    /** The schedule item as the phone stands now, with what the log says of it. */
+    private suspend fun scheduleItem(): Pair<PutDataRequest, String> {
         val loggedIn = authService.authState.value
         val courses = if (loggedIn) {
-            dataCache.loadCourses()
+            // A course with no pick goes with the Moodle color it shows: the watch has no Moodle ids.
+            moodleColors.ensureLoaded()
+            dataCache.loadCourses().also { MoodleColorBook.shared.reconcile(it) }.let(MoodleColorBook.shared::withColors)
         } else {
             // On logout, explicitly clear the watch's view.
             emptyList()
         }
-        val accentHex = wearAccentHex(appPreferences)
-        val accentGradient = wearAccentGradient(appPreferences)
         val payload = gson.toJson(courses.map { it.toDto() }).toByteArray()
         val gzipped = ByteArrayOutputStream().also { bos ->
             GZIPOutputStream(bos).use { it.write(payload) }
@@ -110,17 +137,14 @@ class WearScheduleBridge @Inject constructor(
             academicCalendar.optedInHolidayIds,
             AppClock.localDateTime().toLocalDate(),
         )
+        // A class held online goes as a room change to 線上 in the phone's language, as the iPhone sends it.
+        val online = AppLanguageManager.localizedContext(context, appPreferences.appLanguage).getString(R.string.course_change_online)
+        val courseChanges = wearCourseChanges(courses, courseChangeStore.current(), online)
 
         val request = PutDataMapRequest.create(WearProtocol.Schedule.PATH).apply {
             dataMap.putByteArray(WearProtocol.Schedule.KEY_COURSES, gzipped)
-            dataMap.putString(WearProtocol.Schedule.KEY_ACCENT, accentHex)
+            dataMap.putAccent(appPreferences)
             dataMap.putString(WearProtocol.Schedule.KEY_VISUAL_PRESET, appPreferences.visualPreset.rawValue)
-            // Left out for a single color: each publish is a whole new item,
-            // so the watch then reads no gradient.
-            if (accentGradient != null) {
-                dataMap.putString(WearProtocol.Schedule.KEY_ACCENT_END, accentGradient.endHex)
-                dataMap.putInt(WearProtocol.Schedule.KEY_ACCENT_DIRECTION, accentGradient.directionCode)
-            }
             dataMap.putLong(WearProtocol.Schedule.KEY_SYNCED_AT, System.currentTimeMillis())
             dataMap.putBoolean(WearProtocol.Schedule.KEY_LOGGED_IN, loggedIn)
             dataMap.putString(WearProtocol.Schedule.KEY_LANGUAGE, languageTag)
@@ -129,18 +153,13 @@ class WearScheduleBridge @Inject constructor(
                 disableScreenCaptureProtection,
             )
             dataMap.putStringArrayList(WearProtocol.Schedule.KEY_QUIET_DAYS, quietDays)
+            // A key of its own rather than fields on CourseDto, so the course JSON keeps the
+            // shape every watch build reads.
+            dataMap.putString(WearProtocol.Schedule.KEY_COURSE_CHANGES, courseChanges)
         }.asPutDataRequest().setUrgent()
 
-        try {
-            Wearable.getDataClient(context).putDataItem(request).await()
-            Log.d(
-                TAG,
-                "publish ok: ${courses.size} courses, ${gzipped.size} bytes, " +
-                    "${quietDays.size} quiet days",
-            )
-        } catch (t: Throwable) {
-            Log.w(TAG, "publish failed: ${t.logSummary()}")
-        }
+        return request to "${courses.size} courses, ${gzipped.size} bytes, " +
+            "${quietDays.size} quiet days, ${courseChanges.length} chars of course changes"
     }
 
     /**
@@ -150,7 +169,20 @@ class WearScheduleBridge @Inject constructor(
      * watch wipes its local copy rather than holding stale creds — and while
      * the library has refused the stored password; see [libraryCredentialsForWatch].
      */
-    suspend fun publishLibraryCredentials() {
+    suspend fun publishLibraryCredentials() = libraryCredentials.publish()
+
+    // One publish at a time, as the schedule's: the watch keeps the highest version, so a sign-out's
+    // read must not go out under a version taken after a later sign-in's.
+    private val libraryCredentials = WatchItemPublisher(snapshot = { libraryCredentialsItem() }) { (request, hasCredentials) ->
+        try {
+            Wearable.getDataClient(context).putDataItem(request).await()
+            Log.d(TAG, "library credentials publish ok (has=$hasCredentials)")
+        } catch (t: Throwable) {
+            Log.w(TAG, "library credentials publish failed: ${t.logSummary()}")
+        }
+    }
+
+    private fun libraryCredentialsItem(): Pair<PutDataRequest, Boolean> {
         val account = libraryCredentialsForWatch(credentials)
         val username = account?.first
         val password = account?.second
@@ -183,13 +215,7 @@ class WearScheduleBridge @Inject constructor(
                 )
             }
         }.asPutDataRequest().setUrgent()
-
-        try {
-            Wearable.getDataClient(context).putDataItem(request).await()
-            Log.d(TAG, "library credentials publish ok (has=$hasCredentials)")
-        } catch (t: Throwable) {
-            Log.w(TAG, "library credentials publish failed: ${t.logSummary()}")
-        }
+        return request to hasCredentials
     }
 
     /**
@@ -200,7 +226,7 @@ class WearScheduleBridge @Inject constructor(
      */
     suspend fun publishTlsPins() = tlsPins.publish()
 
-    private val tlsPins = TlsPinsPublisher(
+    private val tlsPins = WatchItemPublisher(
         snapshot = {
             PutDataMapRequest.create(WearProtocol.TlsPins.PATH).apply {
                 pins.envelope?.let { dataMap.putByteArray(WearProtocol.TlsPins.KEY_ENVELOPE, it) }
@@ -252,26 +278,34 @@ class WearScheduleBridge @Inject constructor(
 internal fun tlsPinsVersion(last: Long, now: Long): Long = maxOf(last + 1, now)
 
 /**
- * The accent the watch is sent, as `#RRGGBB`: the swatch last picked, or the
- * start of the gradient last picked (see [wearAccentGradient] for the rest of
- * it), also while the phone follows the wallpaper, as the watch has no
- * wallpaper colors of its own to follow (see [AccentPolicy]).
+ * The accent the watch is sent, as `#RRGGBB`: the swatch last picked, or the first stop of the
+ * gradient last picked (see [wearAccentGradient] for the rest of it), also while the phone follows
+ * the wallpaper, as the watch has no wallpaper colors of its own to follow (see [AccentPolicy]).
  */
 internal fun wearAccentHex(prefs: AppPreferences): String = wearHex(prefs.accentColorHex)
 
-/** The rest of the accent gradient the watch is sent: its end as `#RRGGBB` and its direction's code. */
-internal data class WearAccentGradient(val endHex: String, val directionCode: Int)
+/**
+ * The gradient the watch is sent, each stop as the watch draws it ([wearHex]), or null while the
+ * accent is a single color or Settings' watch switch is off: the watch then draws [wearAccentHex]
+ * alone, as the iPhone's Apple Watch does. A gradient counts by the rule the phone's own screens
+ * follow, so one an older build picked over goes no more.
+ */
+internal fun wearAccentGradient(prefs: AppPreferences): AccentGradient? =
+    prefs.deviceAccents.watch?.toned { wearRgb(it) }
 
 /**
- * The end and direction of the gradient picked, which the watch draws from
- * [wearAccentHex], or null for a single color. A gradient counts by the rule
- * the phone's own screens follow, so one an older build picked over goes no
- * more.
+ * The accent into a schedule payload: [wearAccentHex], and with [wearAccentGradient] its JSON and,
+ * for a watch of the release before, which knows only an end and a direction, its last stop and
+ * its direction, a linear one's own and any other's from the top left. Left out for a single
+ * color: each publish is a whole new item, so the watch then reads no gradient.
  */
-internal fun wearAccentGradient(prefs: AppPreferences): WearAccentGradient? {
-    val end = AccentPolicy.gradientEnd(prefs.accentColorHex, prefs.accentGradientStartHex, prefs.accentGradientEndHex)
-        ?: return null
-    return WearAccentGradient(wearHex(end), prefs.accentGradientDirection.code)
+internal fun DataMap.putAccent(prefs: AppPreferences) {
+    putString(WearProtocol.Schedule.KEY_ACCENT, wearAccentHex(prefs))
+    val gradient = wearAccentGradient(prefs) ?: return
+    putString(WearProtocol.Schedule.KEY_ACCENT_GRADIENT, gradient.encode())
+    putString(WearProtocol.Schedule.KEY_ACCENT_END, "#%06X".format(gradient.stops.last()))
+    val direction = gradient.direction.takeIf { gradient.style == AccentGradientStyle.Linear } ?: AccentGradientDirection.DEFAULT
+    putInt(WearProtocol.Schedule.KEY_ACCENT_DIRECTION, direction.code)
 }
 
 /**
@@ -279,10 +313,10 @@ internal fun wearAccentGradient(prefs: AppPreferences): WearAccentGradient? {
  * color of the user's own as dark mode draws it, as the watch draws on black,
  * where a dark one would leave its rings and guides invisible.
  */
-private fun wearHex(lightHex: Int): String {
-    val sent = if (AccentPolicy.isPreset(lightHex)) lightHex else AccentPolicy.darkHex(lightHex)
-    return "#%06X".format(0xFFFFFF and sent)
-}
+private fun wearHex(lightHex: Int): String = "#%06X".format(wearRgb(lightHex))
+
+private fun wearRgb(lightHex: Int): Int =
+    0xFFFFFF and if (AccentPolicy.isPreset(lightHex)) lightHex else AccentPolicy.darkHex(lightHex)
 
 /**
  * How far ahead the watch is told about quiet days. Bounded because every day
@@ -320,10 +354,12 @@ internal fun Course.toWearDto(): WearScheduleBridge.CourseDto = WearScheduleBrid
 )
 
 /**
- * Publishes the TLS pins item one at a time (A8): a snapshot, its version included, is taken and
- * put with no other publish in between, so the item last put is always the newest.
+ * Publishes a Data Layer item one at a time: a snapshot is taken and put with no other publish of
+ * the item in between, so the item last put is always the newest. The TLS pins item's snapshot
+ * takes its version too (A8), as the library credentials' does; the schedule's reads the sign-in,
+ * the courses and the course changes.
  */
-internal class TlsPinsPublisher<T>(private val snapshot: () -> T, private val put: suspend (T) -> Unit) {
+internal class WatchItemPublisher<T>(private val snapshot: suspend () -> T, private val put: suspend (T) -> Unit) {
     private val mutex = Mutex()
 
     suspend fun publish() = mutex.withLock { put(snapshot()) }

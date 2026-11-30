@@ -8,20 +8,43 @@ import android.os.Build
 import dagger.hilt.android.qualifiers.ApplicationContext
 import org.ntust.app.tigerduck.AppConstants
 import org.ntust.app.tigerduck.academic.AcademicCalendarStore
+import org.ntust.app.tigerduck.coursechanges.CourseChangeStore
+import org.ntust.app.tigerduck.shared.timeline.CourseChanges
 import org.ntust.app.tigerduck.shared.Course
-import org.ntust.app.tigerduck.shared.parseHm
 import org.ntust.app.tigerduck.shared.clock.AppClock
+import org.ntust.app.tigerduck.shared.parseHm
 import org.ntust.app.tigerduck.util.logSummary
+import java.time.LocalDate
 import java.util.Calendar
 import javax.inject.Inject
 import javax.inject.Singleton
 
+/**
+ * Arms the alarm that redraws the class widgets at the next class boundary:
+ * a start or end of today's classes, the school's changed ones included, or
+ * the first of the next day with a class; and, while class widgets are placed,
+ * the one that redraws them every few minutes through today's class hours.
+ */
 @Singleton
-class WidgetBoundaryScheduler @Inject constructor(
-    @param:ApplicationContext private val context: Context,
+class WidgetBoundaryScheduler internal constructor(
+    private val context: Context,
     private val academicCalendar: AcademicCalendarStore,
+    /** The school's course changes, whose new starts and ends are boundaries too. */
+    private val courseChanges: () -> CourseChanges = { CourseChanges.EMPTY },
 ) {
-    fun scheduleForToday(courses: List<Course>) {
+    // The real entry point, which Hilt calls; tests build the scheduler
+    // around a feed of their own, as LiveActivityManager's do.
+    @Inject constructor(
+        @ApplicationContext context: Context,
+        academicCalendar: AcademicCalendarStore,
+        courseChangeStore: CourseChangeStore,
+    ) : this(context, academicCalendar, courseChangeStore::current)
+
+    /**
+     * Arms the next boundary of [courses], and, with [ticking], the next tick of today's class
+     * hours (see [armTick]).
+     */
+    fun scheduleForToday(courses: List<Course>, ticking: Boolean = false) {
         val alarmManager = context.getSystemService(AlarmManager::class.java)
         val pi = makePendingIntent()
         alarmManager.cancel(pi)
@@ -29,10 +52,14 @@ class WidgetBoundaryScheduler @Inject constructor(
         val cal = AppClock.calendar()
         val weekday = cal.toWeekday()
         val nowMinute = cal.get(Calendar.HOUR_OF_DAY) * 60 + cal.get(Calendar.MINUTE)
+        val today = AppClock.localDateTime().toLocalDate()
+        val changes = courseChanges()
+        armTick(alarmManager, if (ticking) courses else emptyList(), today, nowMinute, changes)
 
-        val nextTodayMinute = nextBoundaryMinuteAfter(courses, weekday, nowMinute)
+        val nextTodayMinute = nextBoundaryMinuteAfter(courses, weekday, nowMinute, today, changes)
         val triggerCal = if (nextTodayMinute != null) {
-            Calendar.getInstance(AppConstants.TAIPEI_TZ).apply {
+            // The app's day, not the phone's: under the debug clock they differ.
+            AppClock.calendar().apply {
                 set(Calendar.HOUR_OF_DAY, nextTodayMinute / 60)
                 set(Calendar.MINUTE, nextTodayMinute % 60)
                 set(Calendar.SECOND, 0)
@@ -43,7 +70,7 @@ class WidgetBoundaryScheduler @Inject constructor(
             // next day that has any courses, so the widget keeps advancing
             // (tomorrow's first class, next-class preview) without relying on
             // the 30-min updatePeriodMillis tick to eventually catch up.
-            firstBoundaryOnOrAfterTomorrow(courses, weekday) ?: return
+            firstBoundaryOnOrAfterTomorrow(courses, weekday, today, changes) ?: return
         }
 
         val triggerMillis = chooseTriggerMillis(
@@ -81,13 +108,37 @@ class WidgetBoundaryScheduler @Inject constructor(
         }
     }
 
+    /**
+     * Redraws the widgets at the next [WidgetDayRows.TICK_MINUTES] of today's class hours, for
+     * their progress bars and the Next Class countdown, as iOS adds those entries to its
+     * timelines. Not a wakeup: a tick due while the phone sleeps waits until it wakes, when the
+     * widgets can be seen again, so it costs nothing while the screen is off. Nothing on a quiet
+     * day, nor for no [courses].
+     */
+    private fun armTick(alarmManager: AlarmManager, courses: List<Course>, today: LocalDate, nowMinute: Int, changes: CourseChanges) {
+        val pi = makePendingIntent(ACTION_TICK, TICK_REQUEST_CODE)
+        alarmManager.cancel(pi)
+        if (courses.isEmpty() || today in academicCalendar.quietDays()) return
+        val minute = nextTickMinute(courses, today, nowMinute, changes) ?: return
+        val at = AppClock.calendar().apply {
+            set(Calendar.HOUR_OF_DAY, minute / 60)
+            set(Calendar.MINUTE, minute % 60)
+            set(Calendar.SECOND, 0)
+            set(Calendar.MILLISECOND, 0)
+        }
+        alarmManager.setWindow(AlarmManager.RTC, AppClock.realTimeFor(at.timeInMillis), TICK_WINDOW_MS, pi)
+    }
+
     private fun firstBoundaryOnOrAfterTomorrow(
         courses: List<Course>,
         fromWeekday: Int,
+        today: LocalDate,
+        changes: CourseChanges,
     ): Calendar? {
         for (offset in 1..7) {
             val targetWeekday = ((fromWeekday - 1 + offset) % 7) + 1
-            val minute = nextBoundaryMinuteAfter(courses, targetWeekday, -1) ?: continue
+            val day = today.plusDays(offset.toLong())
+            val minute = nextBoundaryMinuteAfter(courses, targetWeekday, -1, day, changes) ?: continue
             return AppClock.calendar().apply {
                 add(Calendar.DAY_OF_YEAR, offset)
                 set(Calendar.HOUR_OF_DAY, minute / 60)
@@ -99,11 +150,11 @@ class WidgetBoundaryScheduler @Inject constructor(
         return null
     }
 
-    private fun makePendingIntent(): PendingIntent {
+    private fun makePendingIntent(action: String = ACTION_BOUNDARY, requestCode: Int = REQUEST_CODE): PendingIntent {
         val intent = Intent(context, WidgetBoundaryReceiver::class.java)
-            .setAction(ACTION_BOUNDARY)
+            .setAction(action)
         return PendingIntent.getBroadcast(
-            context, REQUEST_CODE, intent,
+            context, requestCode, intent,
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
         )
     }
@@ -117,6 +168,17 @@ class WidgetBoundaryScheduler @Inject constructor(
     companion object {
         internal const val ACTION_BOUNDARY = "org.ntust.app.tigerduck.WIDGET_BOUNDARY"
         internal const val REQUEST_CODE = 9001
+        internal const val ACTION_TICK = "org.ntust.app.tigerduck.WIDGET_TICK"
+        internal const val TICK_REQUEST_CODE = 9002
+
+        /** How late a tick may come, so the system can batch it with other work. */
+        private const val TICK_WINDOW_MS = 60_000L
+
+        /** The next tick after [minute] of [day]'s class hours, from [courses] under the school's [changes]. */
+        internal fun nextTickMinute(courses: List<Course>, day: LocalDate, minute: Int, changes: CourseChanges): Int? {
+            val blocks = courses.flatMap { CourseBlock.on(it, day, changes) }.sortedBy { parseHm(it.startTime) ?: Int.MAX_VALUE }
+            return WidgetDayRows.nextTick(WidgetDayRows.rows(blocks, minute), minute)
+        }
 
         /**
          * Earlier of the next class boundary and the next 開學 / 結業 flip.
@@ -145,10 +207,19 @@ class WidgetBoundaryScheduler @Inject constructor(
             return minOf(nextTermFlip, boundaryMillis)
         }
 
+        /**
+         * The first class start or end on [weekday] after [currentMinute]. On
+         * [day], whose weekday it is, the school's [changes] add the new start
+         * and end of each class they move, as iOS `WidgetTimelineDerivation.entryDates`
+         * does; the timetable's own stay, which costs at most a redraw that
+         * changes nothing.
+         */
         internal fun nextBoundaryMinuteAfter(
             courses: List<Course>,
             weekday: Int,
             currentMinute: Int,
+            day: LocalDate? = null,
+            changes: CourseChanges = CourseChanges.EMPTY,
         ): Int? {
             val boundaries = mutableSetOf<Int>()
             for (course in courses) {
@@ -157,6 +228,12 @@ class WidgetBoundaryScheduler @Inject constructor(
                     val times = AppConstants.PeriodTimes.mapping[periodId] ?: continue
                     parseHm(times.first)?.let { boundaries.add(it) }
                     parseHm(times.second)?.let { boundaries.add(it) }
+                }
+                if (day != null) {
+                    for (block in CourseBlock.on(course, day, changes)) {
+                        parseHm(block.startTime)?.let { boundaries.add(it) }
+                        parseHm(block.endTime)?.let { boundaries.add(it) }
+                    }
                 }
             }
             return boundaries.filter { it > currentMinute }.minOrNull()

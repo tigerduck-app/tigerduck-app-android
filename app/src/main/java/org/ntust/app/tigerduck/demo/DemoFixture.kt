@@ -6,7 +6,10 @@ import com.google.gson.JsonParser
 import org.ntust.app.tigerduck.data.model.Assignment
 import org.ntust.app.tigerduck.data.model.CalendarEvent
 import org.ntust.app.tigerduck.network.model.BulletinSummary
+import org.ntust.app.tigerduck.network.model.PortalCategory
+import org.ntust.app.tigerduck.network.model.PortalLink
 import org.ntust.app.tigerduck.shared.Course
+import org.ntust.app.tigerduck.shared.time.TaipeiClock
 import java.time.LocalDate
 import java.time.LocalDateTime
 import java.time.ZoneId
@@ -24,7 +27,8 @@ import java.util.Date
  *
  * Parsed with Gson's tree API rather than `org.json`, which is only a stub
  * under this module's plain-JVM unit tests. A section the file leaves out
- * reads as null rather than empty, so a caller can tell "none" from "absent".
+ * reads as null rather than empty, so a caller can tell "none" from "absent". Its dates are read as
+ * written: [DemoDates] moves the file's next to today before it gets here.
  */
 data class DemoFixture(
     val studentId: String?,
@@ -43,6 +47,17 @@ data class DemoFixture(
      * codes, so someone else's class table and the switcher show without a server.
      */
     val classmates: List<Classmate>? = null,
+    /** The course-change feed's rows, each on its coming weekday; see [DemoFeatures]. */
+    val courseChanges: List<DemoCourseChange>? = null,
+    /** The transcript of the terms before the current one. */
+    val scores: DemoScores? = null,
+    /** Clubs of the directory, shown in memory only, and their activities on their coming weekdays. */
+    val clubs: List<DemoClub>? = null,
+    /**
+     * The Information System's services as the school's portal lists them, by the language of its
+     * page, [LANG_ZH] and [LANG_EN] both whatever language is read: the page searches the other too.
+     */
+    val informationSystem: Map<String, List<PortalLink>>? = null,
 ) {
     data class Classmate(val studentId: String, val nickname: String, val courses: List<Course>)
 
@@ -70,7 +85,7 @@ data class DemoFixture(
         const val LANG_ZH = "zh"
         const val LANG_EN = "en"
 
-        private val ZONE: ZoneId = ZoneId.of("Asia/Taipei")
+        private val ZONE: ZoneId = TaipeiClock.zone
 
         /**
          * [lang] picks which half of every `{"zh": …, "en": …}` pair to read.
@@ -95,6 +110,12 @@ data class DemoFixture(
                 calendar = root.list("calendar") { o, i -> parseCalendarEvent(o, i) },
                 moodle = DemoMoodleFixture.parse(root, lang),
                 classmates = root.list("classmates") { o, _ -> parseClassmate(o, lang) },
+                courseChanges = DemoFeatures.parseCourseChanges(root),
+                scores = DemoFeatures.parseScores(root, lang),
+                clubs = DemoFeatures.parseClubs(root, lang),
+                informationSystem = root.arr("informationSystem")?.let {
+                    listOf(LANG_ZH, LANG_EN).associateWith { page -> root.list("informationSystem") { o, _ -> parsePortalLink(o, page) }.orEmpty() }
+                },
             )
         }
 
@@ -135,6 +156,20 @@ data class DemoFixture(
                 schedule = schedule,
                 classroomMap = classroomMap,
             ).copy(customColorHex = json.str("colorHex"))
+        }
+
+        /**
+         * One service on the portal's page in [lang]: its category by name, its name and its
+         * address, either one a `{"zh", "en"}` pair where the two pages differ. Skipped without a
+         * category the portal has, a name or an address.
+         */
+        private fun parsePortalLink(json: JsonObject, lang: String): PortalLink? {
+            val category = json.str("category")
+                ?.let { name -> PortalCategory.entries.firstOrNull { it.name.equals(name, ignoreCase = true) } }
+                ?: return null
+            val name = localized(json, "name", lang).ifBlank { return null }
+            val url = localized(json, "url", lang).ifBlank { return null }
+            return PortalLink(category, name, url)
         }
 
         /** Skipped without a student ID or a nickname, which an imported person always has. */

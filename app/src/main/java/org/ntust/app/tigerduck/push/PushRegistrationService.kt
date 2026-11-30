@@ -21,10 +21,13 @@ import kotlinx.coroutines.withContext
 import org.ntust.app.tigerduck.BuildConfig
 import org.ntust.app.tigerduck.auth.AuthTokenManager
 import org.ntust.app.tigerduck.auth.DepartingSession
+import org.ntust.app.tigerduck.auth.session.StartsAccountWork
 import org.ntust.app.tigerduck.data.preferences.AppLanguageManager
 import org.ntust.app.tigerduck.data.preferences.AppPreferences
 import org.ntust.app.tigerduck.data.preferences.UiLanguageMonitor
 import org.ntust.app.tigerduck.di.ApplicationScope
+import org.ntust.app.tigerduck.network.ApiVersionGate
+import org.ntust.app.tigerduck.shared.account.SignIn
 import org.ntust.app.tigerduck.util.logSummary
 import javax.inject.Inject
 import javax.inject.Singleton
@@ -67,7 +70,6 @@ class PushRegistrationService @Inject constructor(
     private val appPreferences: AppPreferences,
     private val uiLanguage: UiLanguageMonitor,
     @param:ApplicationScope private val scope: CoroutineScope,
-    private val fixtures: org.ntust.app.tigerduck.debug.DebugFixtureStore,
     private val departingUnregister: DepartingDeviceUnregister,
 ) {
     private val mutex = Mutex()
@@ -105,13 +107,23 @@ class PushRegistrationService @Inject constructor(
     private var accountPassesEnded = 0
     private var lastAccountPass: RegistrationPass? = null
 
+    // The sign-in work starting here belongs to, read where it starts.
+    @OptIn(StartsAccountWork::class)
+    private fun signInNow() = authTokenManager.session.current
+
     // The TigerSync switch's PATCHes, in order; see SwitchPatches.
-    private val switchPatches = SwitchPatches { enabled ->
-        api.updateDevicePreferences(identity.uuid(), cloudSyncEnabled = enabled)
+    private val switchPatches = SwitchPatches { enabled, signIn ->
+        api.updateDevicePreferences(identity.uuid(), signIn, cloudSyncEnabled = enabled)
     }
+
+    // The requests that carry the device secret.
+    private val requests = DeviceRequests(identity, api::registerAnonymous)
 
     private val prefs: SharedPreferences =
         context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+
+    // Tells the backend this build's version after an update; see startVersionReport.
+    private val versionReport = VersionReport(prefs, scope, BuildConfig.VERSION_CODE.toLong(), System::nanoTime, ::sendVersion)
 
     private val _diagnostic = MutableStateFlow(loadInitialDiagnostic())
     val diagnostic: StateFlow<PushDiagnostic> = _diagnostic.asStateFlow()
@@ -146,6 +158,36 @@ class PushRegistrationService @Inject constructor(
         if (changed) {
             updateDiagnostic { it.copy(hasFcmToken = true) }
             scheduleRegister()
+        }
+    }
+
+    /**
+     * Tells the backend this build's version if it may still hold the one before ([VersionReport]),
+     * and holds back the gate's `app_version_retired` until it has. At app start, once the owed
+     * sign-out has finished: a report sent before it would go as the account it is ending.
+     */
+    fun startVersionReport() {
+        ApiVersionGate.holdsVersionRetirement = versionReport::holdsRetirement
+        departingUnregister.awaitBeforeSending = versionReport::awaitAnswered
+        versionReport.reportIfDue()
+    }
+
+    /**
+     * The version report's registration, as the account signed in now; none before consent, with no
+     * backend session (the demo has none) or during an unregister. The diagnostic is the token's.
+     */
+    private suspend fun sendVersion(): VersionReport.Outcome {
+        val signIn = signInNow()
+        if (!appPreferences.hasCompletedOnboarding || !authTokenManager.isLoggedIn) return VersionReport.Outcome.UNSENT
+        if (mutex.withLock { isUnregistering }) return VersionReport.Outcome.UNSENT
+        return try {
+            api.register(requests.versionRequest(currentLocaleTag()), signIn)
+            VersionReport.Outcome.LANDED
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Log.w(TAG, "version report failed: ${e.logSummary()}")
+            VersionReport.Outcome.after(e)
         }
     }
 
@@ -269,7 +311,7 @@ class PushRegistrationService @Inject constructor(
         // The demo account registered nothing, so there is nothing to delete
         // and no server to tell. Read now rather than in the coroutine:
         // sign-out leaves demo mode straight after calling this.
-        if (fixtures.demoMode) {
+        if (authTokenManager.session.isDemo) {
             scope.launch { updateDiagnostic { it.copy(isRegistered = false, lastError = null) } }
             return
         }
@@ -337,7 +379,7 @@ class PushRegistrationService @Inject constructor(
      *
      * Signed in only: the PATCH needs a session, and a signed-out device
      * has no `user_devices` row for `locale` to live on — a signed-out
-     * device's next real registration (`announceDevice`) will reach the
+     * device's next real registration (`DeviceRequests.announce`) will reach the
      * server anyway once it signs in, and `performRegister` always carries
      * the current tag.
      *
@@ -355,11 +397,12 @@ class PushRegistrationService @Inject constructor(
      * in init — it stays alive and retries on the next language change.
      */
     private suspend fun syncLocalePreference() {
+        val signIn = signInNow()
         if (!authTokenManager.isLoggedIn) return
         runCatching {
             val locale = currentLocaleTag() ?: return@runCatching
             val deviceId = identity.uuid()
-            api.updateDevicePreferences(deviceId, locale = locale)
+            api.updateDevicePreferences(deviceId, signIn, locale = locale)
         }.onFailure { e ->
             if (e is CancellationException) throw e
             Log.w(TAG, "locale preference PATCH failed: ${e.logSummary()}")
@@ -370,7 +413,7 @@ class PushRegistrationService @Inject constructor(
         // The demo account contacts no server, so there is nothing to
         // register; report what a registered device reports, rather than the
         // refusal every request gets.
-        if (fixtures.demoMode) {
+        if (authTokenManager.session.isDemo) {
             recordRegistrationAttempt(landed = true)
             updateDiagnostic { it.copy(isRegistered = true, lastError = null) }
             return true
@@ -388,7 +431,9 @@ class PushRegistrationService @Inject constructor(
         }
         var pass: RegistrationPass? = null
         try {
-            return registerWith(token).also { pass = it }.landed
+            // The sign-in first: a sign-out during the pass stops its POST, rather than sending
+            // it as the next account.
+            return registerWith(token, signInNow()).also { pass = it }.landed
         } finally {
             // Also after an unregister cancelled this pass, or the count stays up.
             withContext(NonCancellable) { endRegistration(token, pass) }
@@ -428,7 +473,7 @@ class PushRegistrationService @Inject constructor(
         }
     }
 
-    private suspend fun registerWith(token: String?): RegistrationPass {
+    private suspend fun registerWith(token: String?, signIn: SignIn): RegistrationPass {
         if (token == null) {
             // No token in this process — the fetch has never succeeded. This
             // pass failed as surely as a rejected POST does, so it has to
@@ -457,14 +502,13 @@ class PushRegistrationService @Inject constructor(
             recordRegistrationAttempt(landed = false, countsAsFailure = false)
             return RegistrationPass(landed = false)
         }
-        val clientDeviceId = identity.uuid()
         // Announce the hardware first, every time, signed in or not. The two
         // registrations answer different questions — "which device is this"
         // and "whose account is on it" — and only the device one puts a row in
         // the table custom-push targeting reads. Gating it on sign-in would
         // leave a device that signs in immediately just as unreachable as one
         // that never signs in at all.
-        val announceError = announceDevice(clientDeviceId, token)
+        val announceError = requests.announce(token, serverPushEnabled = !isServerPushOptedOut())
 
         // Without an account there is no second registration to make. The
         // backend links the two rows on sign-in and unlinks them on sign-out,
@@ -474,9 +518,8 @@ class PushRegistrationService @Inject constructor(
             updateDiagnostic {
                 it.copy(
                     hasFcmToken = true,
-                    // Not isRegistered: no account row exists, and the settings
-                    // screen reads that flag to mean cloud sync is live. Custom
-                    // push reaches this device; user-scoped push does not.
+                    // Not isRegistered, which the settings screen reads as cloud sync live: no
+                    // account row exists. Custom push reaches this device; user-scoped push not.
                     lastError = announceError?.diagnosticText(),
                 )
             }
@@ -485,20 +528,11 @@ class PushRegistrationService @Inject constructor(
         }
         val cloudSyncEnabled = appPreferences.cloudSyncEnabled
         return runCatching {
-            api.register(
-                DeviceRegisterRequest(
-                    clientDeviceId = clientDeviceId,
-                    deviceClass = identity.deviceClass(),
-                    appVersion = BuildConfig.VERSION_NAME,
-                    osVersion = "Android ${android.os.Build.VERSION.RELEASE}",
-                    deviceModel = currentDeviceModel(),
-                    pushToken = PushTokenIn(tokenValue = token),
-                    cloudSyncEnabled = cloudSyncEnabled,
-                    locale = currentLocaleTag(),
-                )
-            )
+            val request = requests.registerRequest(token, currentLocaleTag())
+            api.register(request.copy(cloudSyncEnabled = cloudSyncEnabled), signIn)
         }.fold(
             onSuccess = {
+                versionReport.recordLanded() // It carried this build's version.
                 updateDiagnostic {
                     it.copy(
                         hasFcmToken = true,
@@ -623,12 +657,13 @@ class PushRegistrationService @Inject constructor(
     suspend fun updateServerPushOptOut(optOut: Boolean): Boolean {
         if (BuildConfig.FLAVOR.equals("fdroid", ignoreCase = true)) return false
         // Demo account: kept on the device, and reported as accepted.
-        if (fixtures.demoMode) {
+        if (authTokenManager.session.isDemo) {
             prefs.edit().putBoolean(KEY_SERVER_PUSH_OPT_OUT, optOut).apply()
             updateDiagnostic { it.copy(lastError = null) }
             return true
         }
         val deviceId = identity.uuid()
+        val signIn = signInNow()
         // An account whose session is gone signs in first, as its row is the
         // one that decides. Outside the mutex, which registrations wait on.
         val signedIn = authTokenManager.signInIfSignedOut()
@@ -647,20 +682,15 @@ class PushRegistrationService @Inject constructor(
             // would never leave the device — so the announce carries it
             // instead. With no token yet there is no row to correct: the
             // attempt below is a no-op success, and the pref is stored so
-            // the first announce will carry it.
+            // the first announce will carry it. So it is when the backend
+            // refuses the device secret and the next launch starts over
+            // (DeviceRequests.sendOptOut).
             val token = if (isUnregistering) null else fcmToken
             val failure = applyOptOutIfAccepted(prefs, KEY_SERVER_PUSH_OPT_OUT, optOut) {
                 if (signedIn) {
-                    api.updateDevicePreferences(deviceId, serverPushEnabled = !optOut)
+                    api.updateDevicePreferences(deviceId, signIn, serverPushEnabled = !optOut)
                 } else if (token != null) {
-                    api.registerAnonymous(
-                        AnonymousDeviceRequest(
-                            deviceId = deviceId,
-                            deviceClass = identity.deviceClass(),
-                            pushToken = token,
-                            serverPushEnabled = !optOut,
-                        )
-                    )
+                    requests.sendOptOut(token, serverPushEnabled = !optOut)
                 }
             }
             failure?.let {
@@ -673,38 +703,6 @@ class PushRegistrationService @Inject constructor(
         updateDiagnostic { it.copy(lastError = error) }
         return error == null
     }
-
-    /**
-     * Register the physical device, with no account attached.
-     *
-     * Returns the failure rather than throwing, and never writes the
-     * diagnostic: the caller decides what a failure here means. Signed in it
-     * is a background detail — cloud sync still works — while signed out it
-     * is the only registration there was, so it is the thing to report.
-     */
-    private suspend fun announceDevice(deviceId: String, token: String): Throwable? =
-        runCatching {
-            api.registerAnonymous(
-                AnonymousDeviceRequest(
-                    deviceId = deviceId,
-                    deviceClass = identity.deviceClass(),
-                    pushToken = token,
-                    // Carried on every announce, not just when it changes.
-                    // This row is what operator targeting filters on, and
-                    // while signed out the preferences PATCH has no session
-                    // to authenticate with — so the announce is the only
-                    // path the opt-out has to the server.
-                    serverPushEnabled = !isServerPushOptedOut(),
-                )
-            )
-        }.fold(
-            onSuccess = { null },
-            onFailure = { e ->
-                if (e is CancellationException) throw e
-                Log.w(TAG, "device announce failed: ${e.logSummary()}")
-                e
-            },
-        )
 
     /**
      * Unlike [updateServerPushOptOut], this has no fdroid check of its own —
@@ -729,15 +727,16 @@ class PushRegistrationService @Inject constructor(
      * running (tigerduck-app-android#200).
      */
     suspend fun updateCloudSyncEnabled(enabled: Boolean) {
+        val signIn = signInNow()
         val request = switchPatches.request()
-        if (fixtures.demoMode) {
+        if (authTokenManager.session.isDemo) {
             if (enabled && switchPatches.isLatest(request)) appPreferences.cloudSyncEnabled = true
             return
         }
         val passesBefore = mutex.withLock { accountPassesEnded }
         var sent = false
         val refusal = try {
-            sent = switchPatches.send(request, enabled)
+            sent = switchPatches.send(request, enabled, signIn)
             null
         } catch (e: CancellationException) {
             throw e
@@ -767,6 +766,18 @@ class PushRegistrationService @Inject constructor(
         if (refusal != null) throw refusal
     }
 
+    /**
+     * Tells the backend the Moodle token stored now, as each return to the app does. The sign-in is
+     * read before [storedToken]: a token read after a sign-out is the next account's, and goes
+     * under its own sign-in or not at all.
+     */
+    suspend fun refreshMoodleCredentials(storedToken: () -> String?) {
+        val signIn = signInNow()
+        if (!authTokenManager.isLoggedIn) return
+        val token = storedToken() ?: return
+        runCatching { api.updateCredentials(token, signIn) }
+    }
+
     /** See [updateCloudSyncEnabled]'s note on where the fdroid guard lives. */
     suspend fun updateSyncPreferences(
         syncCourses: Boolean,
@@ -776,11 +787,13 @@ class PushRegistrationService @Inject constructor(
         syncAssignmentReminders: Boolean,
         syncLiveActivity: Boolean,
     ) {
-        if (fixtures.demoMode) return
+        if (authTokenManager.session.isDemo) return
         val deviceId = identity.uuid()
+        val signIn = signInNow()
         runCatching {
             api.updateDevicePreferences(
                 deviceId,
+                signIn,
                 syncCourses = syncCourses,
                 syncCourseColors = syncCourseColors,
                 syncCourseNames = syncCourseNames,
@@ -806,8 +819,8 @@ class PushRegistrationService @Inject constructor(
 
 /**
  * The effective server-push opt-out: fdroid is always read as opted out — it
- * never completes a device registration to opt in or out of in the first
- * place (no FCM token) — regardless of what [storedOptOut] says.
+ * never registers a push token to opt in or out of in the first place (no
+ * FCM token) — regardless of what [storedOptOut] says.
  *
  * [flavor] defaults to [BuildConfig.FLAVOR] for the one production call
  * site, [PushRegistrationService.isServerPushOptedOut]. Tests pass it
@@ -827,7 +840,8 @@ internal fun effectiveServerPushOptedOut(storedOptOut: Boolean, flavor: String =
  * a token rotation or the process dying, with no bound on how long that is.
  *
  * Due only when every one of these holds:
- * - [flavor] is not fdroid, which has no FCM token and never registers;
+ * - [flavor] is not fdroid, which has no FCM token to register (its
+ *   version goes by [VersionReport]);
  * - [hasCompletedOnboarding]: nothing identifying leaves the device before
  *   the user has been through onboarding and seen the privacy page, the
  *   same gate `performRegister` applies to every registration;
@@ -853,43 +867,6 @@ internal fun isRegistrationRetryDue(
     if (flavor.equals("fdroid", ignoreCase = true)) return false
     if (!hasCompletedOnboarding || !registrationOwed || registrationPending) return false
     return millisSinceLastAttempt >= registrationRetryBackoffMillis(consecutiveFailures)
-}
-
-/**
- * The two pieces of bookkeeping [isRegistrationRetryDue] reads, as
- * [PushRegistrationService] holds them: whether a registration asked for in
- * this process still has not landed, and how many attempts have failed in a
- * row.
- */
-internal data class RegistrationAttemptState(
-    val registrationOwed: Boolean,
-    val consecutiveFailures: Int,
-)
-
-/**
- * [RegistrationAttemptState] after one pass through the registration path.
- *
- * - [landed]: a registration reached the server. The debt is paid and the
- *   streak resets — this is what makes the retry a no-op afterwards.
- * - a failure that [countsAsFailure] (no FCM token, or a rejected POST): the
- *   debt stands and the streak grows, so [registrationRetryBackoffMillis]
- *   spaces the next attempt further out.
- * - a failure that does not (the consent gate): nothing changes but the
- *   caller's clock. No retry can open that gate — only the user finishing
- *   onboarding, which registers immediately — so climbing the ladder there
- *   would leave the first attempt after consent half an hour away.
- *
- * Extracted as a pure function, like [applyOptOutIfAccepted] and
- * [isRegistrationRetryDue] itself, so this state→flag mapping is testable
- * on its own.
- */
-internal fun RegistrationAttemptState.afterRegistrationAttempt(
-    landed: Boolean,
-    countsAsFailure: Boolean = true,
-): RegistrationAttemptState = when {
-    landed -> copy(registrationOwed = false, consecutiveFailures = 0)
-    countsAsFailure -> copy(consecutiveFailures = consecutiveFailures + 1)
-    else -> this
 }
 
 /**
@@ -930,80 +907,6 @@ internal fun RegistrationPass.leftSwitchBehind(cloudSyncNow: Boolean): Boolean =
     landed && withAccount && cloudSyncEnabled != cloudSyncNow
 
 /**
- * The TigerSync switch's PATCHes, one at a time: a flip waits for the PATCH
- * before it, so the server keeps the latest. Sent at once, an off and an on
- * in quick succession could land in either order. A flip a later one
- * overtook before it went is not sent at all.
- */
-internal class SwitchPatches(private val patch: suspend (enabled: Boolean) -> Unit) {
-    private val requests = java.util.concurrent.atomic.AtomicInteger()
-    private val mutex = Mutex()
-
-    /** A flip asked for; the number [send] and [isLatest] take. */
-    fun request(): Int = requests.incrementAndGet()
-
-    /** Whether no flip has been asked for since [request]. */
-    fun isLatest(request: Int): Boolean = requests.get() == request
-
-    /**
-     * Sends [enabled] for [request] once the PATCHes before it have ended,
-     * unless a later flip was asked for meanwhile, which sends its own.
-     * Returns whether it sent; throws what the PATCH throws.
-     */
-    suspend fun send(request: Int, enabled: Boolean): Boolean = mutex.withLock {
-        if (!isLatest(request)) return@withLock false
-        patch(enabled)
-        true
-    }
-}
-
-/**
- * Whether a failed registration climbs the retry's backoff: not when the
- * backoff was started over while it ran (a sign-in, or TigerSync turned on
- * after a failure), as iOS's `registerAgain` does not count it either; the
- * registration that follows at once starts the streak.
- */
-internal fun failureCounts(streakResetWhileRunning: Boolean): Boolean = !streakResetWhileRunning
-
-/**
- * What a registration request does: the bookkeeping it leaves behind, and
- * whether it may start a POST right now.
- */
-internal data class RegistrationRequest(
-    val state: RegistrationAttemptState,
-    val startNow: Boolean,
-)
-
-/**
- * What [PushRegistrationService.scheduleRegister] does with a registration
- * request — a sign-in, an FCM token arriving, or consent landing — given
- * whether an unregister's DELETE is still in flight.
- *
- * [RegistrationRequest.startNow] is false for the duration of that DELETE:
- * a POST then would re-announce the `user_devices` row the DELETE is
- * removing under `anon-$deviceId`. The debt is recorded either way, which is
- * the whole point — a user who signs out and straight back in inside that
- * window has asked for a registration that cannot be served yet, and unless
- * the request is remembered the window swallows it, leaving neither a
- * registration nor anything for [isRegistrationRetryDue] to pick up.
- */
-internal fun RegistrationAttemptState.onRegistrationRequested(isUnregistering: Boolean): RegistrationRequest =
-    RegistrationRequest(state = copy(registrationOwed = true), startNow = !isUnregistering)
-
-/**
- * How long the automatic registration retry waits after the last attempt:
- * 30 s after the first failure, 5 min after the second, then every 30 min
- * for as long as it keeps failing. [consecutiveFailures] of 0 is the wait
- * after the process starts, counted from then, which gives the startup
- * registration time to land before anything retries it.
- */
-internal fun registrationRetryBackoffMillis(consecutiveFailures: Int): Long = when {
-    consecutiveFailures <= 1 -> 30_000L
-    consecutiveFailures == 2 -> 5 * 60_000L
-    else -> 30 * 60_000L
-}
-
-/**
  * Commits [optOut] to [prefs] under [key] only once [attempt] — the PATCH /
  * anonymous-register call that is supposed to make the backend agree —
  * completes without throwing. A [CancellationException] is rethrown rather
@@ -1022,11 +925,11 @@ internal fun registrationRetryBackoffMillis(consecutiveFailures: Int): Long = wh
  *
  * `updateServerPushOptOut` used to write [prefs] unconditionally *before*
  * attempting the call, on the theory that a failure would eventually
- * reconcile via the next `performRegister` / `announceDevice`. That
+ * reconcile via the next `performRegister` / `DeviceRequests.announce`. That
  * silently contradicted `SettingsViewModel.setServerPushOn`'s
  * revert-and-Toast on failure, which tells the user the change did not take
  * effect while the persisted value kept the rejected one — surviving a
- * screen revisit or process death and still feeding `announceDevice`'s
+ * screen revisit or process death and still feeding `DeviceRequests.announce`'s
  * reconciliation. The rule: record a preference only once the thing it
  * claims has actually happened.
  *

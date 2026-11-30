@@ -2,6 +2,7 @@ package org.ntust.app.tigerduck.ui.screen.whatsnew
 
 import org.junit.Assert.assertEquals
 import org.junit.Test
+import org.ntust.app.tigerduck.R
 import org.ntust.app.tigerduck.data.model.AppFeature
 import org.ntust.app.tigerduck.data.preferences.AppPreferences
 import org.ntust.app.tigerduck.update.WhatsNewGate.Plan
@@ -35,8 +36,25 @@ class Release240PagesTest {
     }
 
     @Test
+    fun `the replay walks the About rows this build has, and taps What's new`() {
+        val withUpdates = replayAboutRows(inAppUpdates = true)
+        assertEquals(
+            listOf(
+                R.string.settings_version,
+                R.string.settings_check_for_updates,
+                R.string.settings_whats_new,
+                R.string.settings_official_website,
+                R.string.settings_about_others,
+            ),
+            withUpdates,
+        )
+        // F-Droid checks for updates itself, so its About has no such row.
+        assertEquals(withUpdates - R.string.settings_check_for_updates, replayAboutRows(inAppUpdates = false))
+    }
+
+    @Test
     fun `a replay from Settings opens on where to see it again too`() {
-        val replay = WhatsNewFlow.from(Plan.Show(listOf(30), summaryVersion = null, replay = true), mapOf(30 to pages), emptyMap())
+        val replay = WhatsNewFlow.from(Plan.Show(listOf(30), summaryVersions = emptyList(), replay = true), mapOf(30 to pages), emptyMap())
 
         assertEquals("whats-new-replay", replay?.pageIds?.first())
     }
@@ -49,7 +67,7 @@ class Release240PagesTest {
             isLibrarySignedIn = { false }, tabs = { tabs }, setTabs = { tabs = it },
             mailBarQuestionAsked = { asked },
         )
-        return WhatsNewFlow.from(Plan.Show(listOf(30), summaryVersion = null, replay = false), mapOf(30 to pages), emptyMap())?.pageIds
+        return WhatsNewFlow.from(Plan.Show(listOf(30), summaryVersions = emptyList(), replay = false), mapOf(30 to pages), emptyMap())?.pageIds
     }
 
     @Test
@@ -71,7 +89,7 @@ class Release240PagesTest {
             28 to release230Pages(tabs = { bar }, setTabs = {}, mailBarQuestionAsked = { asked }),
             30 to release240Pages(isLibrarySignedIn = { false }, tabs = { bar }, setTabs = {}, mailBarQuestionAsked = { asked }),
         )
-        return WhatsNewFlow.from(Plan.Show(listOf(28, 30), summaryVersion = null, replay = false), pages, emptyMap())?.pageIds
+        return WhatsNewFlow.from(Plan.Show(listOf(28, 30), summaryVersions = emptyList(), replay = false), pages, emptyMap())?.pageIds
     }
 
     @Test

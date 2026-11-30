@@ -15,20 +15,18 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.DragHandle
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.RemoveCircle
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
@@ -49,7 +47,9 @@ import androidx.compose.ui.zIndex
 import org.ntust.app.tigerduck.R
 import org.ntust.app.tigerduck.data.model.AppFeature
 import org.ntust.app.tigerduck.ui.AppState
-import org.ntust.app.tigerduck.ui.component.NoTopBarInsets
+import org.ntust.app.tigerduck.ui.component.PageScaffold
+import org.ntust.app.tigerduck.ui.component.flashOnRequest
+import org.ntust.app.tigerduck.ui.component.rememberFlashListState
 import org.ntust.app.tigerduck.ui.navigation.icon
 import org.ntust.app.tigerduck.ui.component.ContentCard
 import org.ntust.app.tigerduck.ui.component.SectionHeader
@@ -82,33 +82,19 @@ fun TabEditorScreen(
     var itemHeightPx by remember { mutableFloatStateOf(0f) }
     val context = androidx.compose.ui.platform.LocalContext.current
 
-    Scaffold(
+    PageScaffold(
+        title = stringResource(R.string.tab_editor_title),
+        onBack = onBack,
+        actions = {
+            TextButton(onClick = { save(AppFeature.defaultTabs) }, modifier = Modifier.flashOnRequest(stringResource(R.string.tab_editor_reset_default), shape = ButtonDefaults.textShape)) {
+                Text(stringResource(R.string.tab_editor_reset_default))
+            }
+        },
         contentWindowInsets = WindowInsets(0, 0, 0, 0),
-        topBar = {
-            TopAppBar(
-                windowInsets = NoTopBarInsets,
-                title = { Text(stringResource(R.string.tab_editor_title)) },
-                navigationIcon = {
-                    IconButton(onClick = onBack) {
-                        Icon(
-                            Icons.AutoMirrored.Filled.ArrowBack,
-                            contentDescription = stringResource(R.string.action_back)
-                        )
-                    }
-                },
-                actions = {
-                    TextButton(onClick = { save(AppFeature.defaultTabs) }) {
-                        Text(stringResource(R.string.tab_editor_reset_default))
-                    }
-                },
-                expandedHeight = SubSettingsBarHeight,
-            )
-        }
     ) { padding ->
         LazyColumn(
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(padding),
+            state = rememberFlashListState(),
+            modifier = Modifier.fillMaxSize().padding(padding),
             contentPadding = PaddingValues(top = 12.dp, bottom = 32.dp)
         ) {
             // ── Section: Current tabs ──
@@ -279,6 +265,7 @@ private fun ActiveTabRow(
     Row(
         modifier = Modifier
             .fillMaxWidth()
+            .flashOnRequest(stringResource(feature.displayNameRes))
             .padding(start = 8.dp, end = 8.dp, top = 4.dp, bottom = 4.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
@@ -344,6 +331,7 @@ private fun AvailableTabRow(
     Row(
         modifier = Modifier
             .fillMaxWidth()
+            .flashOnRequest(stringResource(feature.displayNameRes))
             .padding(start = 8.dp, end = 16.dp, top = 4.dp, bottom = 4.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {

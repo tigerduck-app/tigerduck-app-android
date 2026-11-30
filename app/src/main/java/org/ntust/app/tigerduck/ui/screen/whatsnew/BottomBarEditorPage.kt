@@ -51,14 +51,14 @@ internal fun bottomBarEditorPage() = WhatsNewPage.Feature(
         zhHant = "底部功能列由你排",
     ),
     body = WhatsNewText(
-        en = "In Settings › Customization › Customize bottom bar, add or remove tabs, or drag them into the order you like. More stays at the right end.",
-        zhHant = "在「設定 › 自訂 › 自訂底部功能列」可以新增、移除或拖曳調整順序，「更多」固定在最右邊。",
+        en = "In Settings › Appearance › Customize bottom bar, add or remove tabs, or drag them into the order you like. More stays at the right end.",
+        zhHant = "在「設定 › 外觀 › 自訂底部功能列」可以新增、移除或拖曳調整順序，「更多」固定在最右邊。",
     ),
 )
 
 private val editorDemoDescription = WhatsNewText(
-    en = "Demo: from Settings, Customization, Customize bottom bar: Library is dragged above Mail, and the bottom bar follows.",
-    zhHant = "示範：從設定的「自訂」進入「自訂底部功能列」，把圖書館拖到信箱上面，底部功能列跟著換順序。",
+    en = "Demo: from Settings, Appearance, Customize bottom bar: Library is dragged above Mail, and the bottom bar follows.",
+    zhHant = "示範：從設定的「外觀」進入「自訂底部功能列」，把圖書館拖到信箱上面，底部功能列跟著換順序。",
 )
 
 private const val EDITOR_LOOP_MILLIS = 5_000
@@ -77,14 +77,19 @@ private fun BottomBarEditorDemo(animate: Boolean) {
         featureMillis = EDITOR_LOOP_MILLIS,
         start = PathStart.SettingsGear,
         stops = listOf(
+            // Appearance, right under Account, which the screen leaves out.
             PathStop(
                 title = stringResource(R.string.feature_settings),
-                section = stringResource(R.string.settings_section_custom),
+                section = stringResource(R.string.settings_section_appearance),
                 rows = listOf(
-                    stringResource(R.string.tab_editor_title),
                     stringResource(R.string.settings_accent_color),
+                    stringResource(R.string.settings_accent_gradient_usage),
+                    stringResource(R.string.settings_visual_preset_label),
+                    stringResource(R.string.settings_color_theme),
+                    stringResource(R.string.settings_display_size_title),
+                    stringResource(R.string.tab_editor_title),
                 ),
-                tapped = 0,
+                tapped = 5,
                 scrolled = false,
             ),
         ),

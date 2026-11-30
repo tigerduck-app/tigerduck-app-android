@@ -23,6 +23,9 @@ import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
+import org.ntust.app.tigerduck.auth.session.Account
+import org.ntust.app.tigerduck.auth.session.AccountSession
+import org.ntust.app.tigerduck.auth.session.SignOutReason
 import org.ntust.app.tigerduck.mail.compose.MessageBuilder
 import org.ntust.app.tigerduck.mail.compose.OutgoingMail
 import org.ntust.app.tigerduck.mail.imap.MailSession
@@ -42,6 +45,7 @@ import org.ntust.app.tigerduck.mail.smtp.MailSender
 import org.ntust.app.tigerduck.mail.smtp.MailTransport
 import org.ntust.app.tigerduck.mail.smtp.SentCopy
 import org.ntust.app.tigerduck.mail.store.MailCache
+import org.ntust.app.tigerduck.shared.account.SignInSeries
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
@@ -63,6 +67,9 @@ class MailRepositoryTest {
     private val state = InMemoryMailStateStore()
     private val credentials = InMemoryCredentialStore()
     private val demo = FakeDemoGate()
+
+    /** The school's session, which mail counts as the demo with. */
+    private val school = AccountSession(SignInSeries(), appScope)
     private val sent = mutableListOf<String>()
     /** Thrown by the SMTP send instead of sending, as a server refusing its login does. */
     @Volatile private var smtpRefusal: MailError? = null
@@ -91,7 +98,10 @@ class MailRepositoryTest {
         val notifier = RecordingNotifier()
         // Its sign-out's cache wipe runs on the IO dispatcher, which the test's own scope does not
         // wait for once the test ends: [appScope] does, before TemporaryFolder deletes the cache.
-        val account = MailAccount(credentials, state, accountSessions, cache, demo, schoolMailSite(), RecordingScheduler(), notifier, appScope)
+        val account = MailAccount(
+            credentials, state, accountSessions, cache, demo, schoolMailSite(), RecordingScheduler(), notifier, appScope,
+            session = AccountSession(SignInSeries(), appScope, alsoDemoWhile = school, account = Account.MAIL),
+        )
         val repository = MailRepository(
             account, sessions, cache, state,
             MailSender(MessageBuilder(), transport, pause = {}), MessageBuilder(), demo, wrapIndex(searchIndex), indexScheduler, scope,
@@ -126,7 +136,7 @@ class MailRepositoryTest {
         fun signOutAndSettle() {
             val cleaned = CountDownLatch(1)
             notifier.onCancelAll = { cleaned.countDown() }
-            account.signOut()
+            account.signOut(SignOutReason.MAIL)
             assertTrue("sign-out's cleanup never ran", cleaned.await(5, TimeUnit.SECONDS))
             notifier.onCancelAll = null
         }
@@ -233,13 +243,13 @@ class MailRepositoryTest {
         val setup = TestSetup(backgroundScope, sessions)
         val repo = setup.signedIn()
         repo.loadPage("INBOX", null)
-        val before = setup.account.accountGeneration
+        val before = setup.account.signInNow
         setup.signOutAndSettle()
         server.passwords["B10000002"] = "pw"
         setup.account.signIn("b10000002", "pw")
         val opened = opens.get()
 
-        val outcome = runCatching { repo.status("INBOX") { setup.account.accountGeneration == before } }
+        val outcome = runCatching { repo.status("INBOX") { setup.account.signInNow == before } }
 
         assertTrue(outcome.exceptionOrNull() is MailError.Abandoned)
         assertEquals(opened, opens.get())
@@ -257,12 +267,12 @@ class MailRepositoryTest {
         val repo = setup.signedIn()
         val uid = repo.loadPage("INBOX", null).messages.single().uid
         val trash = repo.folders().nameOf(SpecialFolder.TRASH)!!
-        val before = setup.account.accountGeneration
+        val before = setup.account.signInNow
         server.passwords["B10000002"] = "pw"
         setup.account.signIn("b10000002", "pw")
 
-        val moved = runCatching { repo.move("INBOX", uid, trash) { setup.account.accountGeneration == before } }
-        val deleted = runCatching { repo.delete("INBOX", uid) { setup.account.accountGeneration == before } }
+        val moved = runCatching { repo.move("INBOX", uid, trash) { setup.account.signInNow == before } }
+        val deleted = runCatching { repo.delete("INBOX", uid) { setup.account.signInNow == before } }
 
         assertTrue(moved.exceptionOrNull() is MailError.Abandoned)
         assertTrue(deleted.exceptionOrNull() is MailError.Abandoned)
@@ -282,12 +292,12 @@ class MailRepositoryTest {
         val setup = TestSetup(backgroundScope)
         val repo = setup.signedIn()
         val uid = repo.loadPage("INBOX", null).messages.single().uid
-        val before = setup.account.accountGeneration
+        val before = setup.account.signInNow
         server.passwords["B10000002"] = "pw"
         setup.account.signIn("b10000002", "pw")
 
-        val asked = runCatching { repo.deletesPermanently("INBOX") { setup.account.accountGeneration == before } }
-        val deleted = runCatching { repo.delete("INBOX", uid) { setup.account.accountGeneration == before } }
+        val asked = runCatching { repo.deletesPermanently("INBOX") { setup.account.signInNow == before } }
+        val deleted = runCatching { repo.delete("INBOX", uid) { setup.account.signInNow == before } }
 
         assertTrue(asked.exceptionOrNull() is MailError.Abandoned)
         assertTrue(deleted.exceptionOrNull() is MailError.Abandoned)
@@ -408,9 +418,9 @@ class MailRepositoryTest {
         setup = TestSetup(backgroundScope, MailSessionFactory { setup.switchingDuringMove(fail = true, to = "b10000001").open(it) })
         val repo = setup.signedIn()
         repo.loadPage("INBOX", null)
-        val before = setup.account.accountGeneration
+        val before = setup.account.signInNow
 
-        val moved = runCatching { repo.move("INBOX", uid, "回收筒") { setup.account.accountGeneration == before } }
+        val moved = runCatching { repo.move("INBOX", uid, "回收筒") { setup.account.signInNow == before } }
 
         assertTrue(moved.exceptionOrNull() is MailError.Network)
         assertEquals("the flagged mail went unrecorded", setOf(uid), state.ownedDeleted("INBOX", server.uidValidity))
@@ -501,9 +511,9 @@ class MailRepositoryTest {
         setup = TestSetup(backgroundScope, MailSessionFactory { setup.switchingDuringMove(fail = true).open(it) })
         val repo = setup.signedIn()
         repo.loadPage("INBOX", null)
-        val before = setup.account.accountGeneration
+        val before = setup.account.signInNow
 
-        val moved = runCatching { repo.move("INBOX", uid, "回收筒") { setup.account.accountGeneration == before } }
+        val moved = runCatching { repo.move("INBOX", uid, "回收筒") { setup.account.signInNow == before } }
 
         assertTrue(moved.exceptionOrNull() is MailError.Network)
         assertTrue(state.ownedDeleted("INBOX", server.uidValidity).isEmpty())
@@ -575,13 +585,13 @@ class MailRepositoryTest {
         }
         val setup = TestSetup(backgroundScope, sessions)
         setup.signedIn()
-        val before = setup.account.accountGeneration
+        val before = setup.account.signInNow
         setup.signOutAndSettle()
         server.passwords["B10000002"] = "pw"
         setup.account.signIn("b10000002", "pw")
         val opened = opens.get()
 
-        val outcome = runCatching { setup.repository.inboxStatus { setup.account.accountGeneration == before } }
+        val outcome = runCatching { setup.repository.inboxStatus { setup.account.signInNow == before } }
 
         assertTrue(outcome.exceptionOrNull() is MailError.Abandoned)
         assertEquals(opened, opens.get())
@@ -596,15 +606,15 @@ class MailRepositoryTest {
     fun `a folder list that returns after another student signed in over this one is not kept as theirs`() = runTest {
         val setup = TestSetup(backgroundScope)
         setup.signedIn()
-        val before = setup.account.accountGeneration
+        val before = setup.account.signInNow
         server.onListFolders = {
             server.onListFolders = null
             server.passwords["B10000002"] = "pw"
             runBlocking { setup.account.signIn("b10000002", "pw") }
         }
         // The first student's LIST was sent, and comes back for nobody.
-        setup.repository.folders { setup.account.accountGeneration == before }
-        assertTrue(setup.account.accountGeneration != before)
+        setup.repository.folders { setup.account.signInNow == before }
+        assertTrue(setup.account.signInNow != before)
         val lists = server.listCalls
 
         // The second student's first request asks the server, not what the first one's LIST resolved.
@@ -1168,6 +1178,264 @@ class MailRepositoryTest {
         assertNull("gone once it is done", repo.searchIndexProgress.value)
     }
 
+    /**
+     * A download cut short, by the network say, leaves mail out of search: the status row says
+     * how far it came, stopped, rather than OK, until a later download gets through (#587).
+     */
+    @Test
+    fun `a download cut short says how far it came, stopped, until one gets through`() = runTest {
+        val inbox = MailIndexer.BATCH + 2
+        repeat(inbox) { server.deliver("收件 $it") }
+        val repo = TestSetup(backgroundScope).signedIn()
+        var fetched = 0
+        server.onFetchBody = { if (++fetched == MailIndexer.BATCH + 1) server.failBodyFetch = true }
+
+        runCatching { repo.updateSearchIndex() }
+
+        val left = repo.searchIndexProgress.value
+        assertNotNull("not OK while mail is missing", left)
+        assertFalse("stopped, not under way", left!!.running)
+        assertEquals(inbox, left.total)
+        assertTrue("${left.done} of ${left.total}", left.done < inbox)
+
+        server.failBodyFetch = false
+        repo.updateSearchIndex()
+        assertNull("gone once one gets through", repo.searchIndexProgress.value)
+    }
+
+    /**
+     * A search found mail missing while the pass ran, and the run was let go of before the pass
+     * that would fetch it: the row does not say OK, as that mail is still missing (#587).
+     */
+    @Test
+    fun `a gap found as the last pass ends, with no pass after, leaves the row saying mail is missing`() = runTest {
+        server.deliver("期中考 0")
+        val repo = TestSetup(backgroundScope).signedIn()
+        var wanted = true
+        var searching = true
+        repo.clock = {
+            if (searching) {
+                searching = false
+                (1..MailRepository.SEARCH_CATCH_UP + 5).forEach { server.deliver("期中考 $it") }
+                runBlocking { repo.search("INBOX", "期中") }
+                wanted = false
+            }
+            1_000_000L
+        }
+
+        repo.updateSearchIndex { wanted }
+
+        assertFalse("a search ran during the pass", searching)
+        val left = repo.searchIndexProgress.value
+        assertNotNull("not OK while mail is missing", left)
+        assertFalse(left!!.running)
+    }
+
+    /**
+     * The end of the search results leaves once the folders searched are whole, whatever the rest
+     * still lacks (#752): Inbox, downloaded first, is whole while Sent still downloads, and every
+     * folder stays whole once the download is done.
+     */
+    @Test
+    fun `the download tells which folders it got through, and they stay so once it is done`() = runTest {
+        repeat(MailIndexer.BATCH + 2) { server.deliver("收件 $it") }
+        server.deliver("寄出", folder = "寄件備份匣")
+        val repo = TestSetup(backgroundScope).signedIn()
+        val seen = mutableListOf<Set<String>>()
+        server.onFetchBody = { seen += repo.searchIndexWhole.value }
+
+        repo.updateSearchIndex()
+
+        assertTrue(seen.first().none { it == "INBOX" || it == "寄件備份匣" })
+        assertTrue("Inbox whole while Sent downloads: ${seen.last()}", "INBOX" in seen.last())
+        assertFalse("寄件備份匣" in seen.last())
+        assertNull(repo.searchIndexProgress.value)
+        assertTrue(repo.searchIndexWhole.value.containsAll(listOf("INBOX", "寄件備份匣")))
+    }
+
+    /** A search that finds mail missing in its folder takes that folder out of the whole ones, and only that one. */
+    @Test
+    fun `a search that finds its folder lacking mail says the folder is no longer whole`() = runTest {
+        server.deliver("期中考 0")
+        server.deliver("寄出", folder = "寄件備份匣")
+        val repo = TestSetup(backgroundScope).signedIn()
+        repo.updateSearchIndex()
+        (1..MailRepository.SEARCH_CATCH_UP + 5).forEach { server.deliver("期中考 $it") }
+
+        repo.search("INBOX", "期中")
+
+        assertNotNull(repo.searchIndexProgress.value)
+        assertFalse("INBOX" in repo.searchIndexWhole.value)
+        assertTrue("寄件備份匣" in repo.searchIndexWhole.value)
+    }
+
+    /**
+     * Inbox recreated after the download planned it, while Sent still had mail to fetch: its flags
+     * are cut short, and its empty share of the fetch is no word that it is whole.
+     */
+    @Test
+    fun `a folder recreated before its flags were refreshed is not whole, though others had mail to fetch`() = runTest {
+        server.deliver("期中考")
+        val armed = AtomicBoolean(false)
+        val sessions = MailSessionFactory { credentials ->
+            val session = server.factory().open(credentials)
+            object : MailSession by session {
+                override fun undeletedUids(folder: String): List<Long> {
+                    // Recreated once Inbox is planned: its flags would be asked of other mail.
+                    if (folder != "INBOX" && armed.getAndSet(false)) server.uidValidity++
+                    return session.undeletedUids(folder)
+                }
+            }
+        }
+        val setup = TestSetup(backgroundScope, sessions)
+        val repo = setup.signedIn()
+        var now = 1_000_000L
+        repo.clock = { now }
+        repo.updateSearchIndex()
+        assertTrue("INBOX" in repo.searchIndexWhole.value)
+        now += MailRepository.INDEX_RESYNC_MS
+        server.deliver("寄出", folder = "寄件備份匣")
+        armed.set(true)
+
+        repo.updateSearchIndex()
+
+        assertFalse("INBOX" in repo.searchIndexWhole.value)
+    }
+
+    /**
+     * A search that found its folder recreated after the index answered searched none of the new
+     * folder's mail: the end of its results says so, as a search that found mail missing does.
+     */
+    @Test
+    fun `a search that finds its folder recreated since the index answered says the folder is not whole`() = runTest {
+        server.deliver("期中考")
+        val setup = TestSetup(backgroundScope)
+        val repo = setup.signedIn()
+        repo.updateSearchIndex()
+        setup.searchIndex.onSearch = {
+            setup.searchIndex.onSearch = null
+            server.folders.getValue("INBOX").clear()
+            server.uidValidity++
+            server.nextUid = 1
+            server.deliver("other")
+        }
+
+        repo.search("INBOX", "期中")
+
+        assertFalse("INBOX" in repo.searchIndexWhole.value)
+        assertNotNull("a download is asked to show for", repo.searchIndexProgress.value)
+    }
+
+    /**
+     * The search's catch-up left mail out, a download after it brought Inbox whole, and Inbox was
+     * then recreated before the search fetched its matches: Inbox is not whole, whatever the
+     * catch-up said.
+     */
+    @Test
+    fun `a search that finds its folder recreated after a download made it whole says it is not whole`() = runTest {
+        server.deliver("期中考 0")
+        val setup = TestSetup(backgroundScope)
+        val repo = setup.signedIn()
+        repo.updateSearchIndex()
+        (1..MailRepository.SEARCH_CATCH_UP + 5).forEach { server.deliver("期中考 $it") }
+        // The download the catch-up's gap asks for, run as it is asked: before the search reads the index.
+        setup.indexScheduler.onRequestAgain = {
+            setup.indexScheduler.onRequestAgain = null
+            runBlocking { repo.updateSearchIndex() }
+        }
+        setup.searchIndex.onSearch = {
+            setup.searchIndex.onSearch = null
+            assertTrue("whole after the download", "INBOX" in repo.searchIndexWhole.value)
+            server.folders.getValue("INBOX").clear()
+            server.uidValidity++
+            server.nextUid = 1
+            server.deliver("other")
+        }
+
+        repo.search("INBOX", "期中")
+
+        assertFalse("INBOX" in repo.searchIndexWhole.value)
+    }
+
+    /**
+     * A sign-in tells of the student leaving before it moves the sign-in on, and a download can
+     * still come through for them in between: what it shows would stay on the next student's row.
+     */
+    @Test
+    fun `a download of a student told to have left shows no progress, though the sign-in has yet to move`() = runTest {
+        server.deliver("收件")
+        server.passwords["B10000002"] = "pw"
+        val setup = TestSetup(backgroundScope)
+        val repo = setup.signedIn()
+        val told = CountDownLatch(1)
+        val moveOn = CountDownLatch(1)
+        setup.account.onLockWait = {
+            setup.account.onLockWait = null
+            told.countDown()
+            moveOn.await(30, TimeUnit.SECONDS)
+        }
+        val over = thread(isDaemon = true) { runBlocking { setup.account.signIn("b10000002", "pw") } }
+        assertTrue(told.await(30, TimeUnit.SECONDS))
+        // The repository hears of the student leaving.
+        runCurrent()
+        val seen = mutableListOf<MailIndexProgress?>()
+        server.onUndeletedUids = { seen += repo.searchIndexProgress.value }
+
+        repo.updateSearchIndex()
+        moveOn.countDown()
+        over.join(30_000)
+
+        assertTrue(seen.isNotEmpty())
+        assertTrue("nothing shown after the telling: $seen", seen.all { it == null })
+    }
+
+    @Test
+    fun `an older page after a password typed again goes to the server, the numbering being the sign-in's before`() = runTest {
+        repeat(120) { server.deliver("信 $it") }
+        val setup = TestSetup(backgroundScope)
+        val repo = setup.signedIn()
+        repo.updateSearchIndex()
+        val newest = repo.loadPage("INBOX", null)
+        val fetched = server.pageFetches.size
+
+        setup.account.signIn("b10000001", "pw")
+        repo.loadPage("INBOX", newest.nextBeforeSeq)
+
+        assertEquals(fetched + 1, server.pageFetches.size)
+    }
+
+    @Test
+    fun `another student finds nothing resolved of the folders before them`() = runTest {
+        server.passwords["B10000002"] = "pw"
+        val setup = TestSetup(backgroundScope)
+        val repo = setup.signedIn()
+        repo.folders()
+
+        setup.account.signIn("b10000002", "pw")
+        val listed = server.listCalls
+        repo.folders()
+
+        assertEquals(listed + 1, server.listCalls)
+    }
+
+    @Test
+    fun `a search whose sign-in ended while it caught up asks for no download`() = runTest {
+        server.deliver("期中考")
+        val setup = TestSetup(backgroundScope)
+        val repo = setup.signedIn()
+        val requests = setup.indexScheduler.requests
+        val followUps = setup.indexScheduler.followUps
+        server.onUndeletedUids = {
+            server.onUndeletedUids = null
+            runBlocking { setup.account.signIn("b10000001", "pw") }
+        }
+
+        runCatching { repo.search("INBOX", "期中") }
+
+        assertEquals(requests, setup.indexScheduler.requests)
+        assertEquals(followUps, setup.indexScheduler.followUps)
+    }
+
     @Test
     fun `a search catching up shows no download under way`() = runTest {
         repeat(3) { server.deliver("期中考 $it") }
@@ -1325,6 +1593,51 @@ class MailRepositoryTest {
         visit(repo)
 
         assertEquals(listed, server.undeletedUidsCalls)
+    }
+
+    /** A pull to refresh downloads at once, the quarter hour after a whole download or not (#586). */
+    @Test
+    fun `a pull downloads mail for search at once, soon after a whole download too`() = runTest {
+        server.deliver("期中考")
+        val setup = TestSetup(backgroundScope)
+        val repo = setup.signedIn()
+        repo.clock = { 1_000_000L }
+        visit(repo)
+        val listed = server.undeletedUidsCalls
+        val late = server.deliver("期中考 補")
+
+        repo.downloadNow()
+        runCurrent()
+        withContext(Dispatchers.Default) { withTimeout(30_000) { while (repo.downloadingInApp) delay(10) } }
+
+        assertTrue(server.undeletedUidsCalls > listed)
+        assertTrue(late in setup.searchIndex.uids(setup.account.ownAddress!!.lowercase(), "INBOX"))
+    }
+
+    /** A pull while a download runs: that one planned before the pull, so another pass follows it. */
+    @Test
+    fun `a pull while a download runs is served by a pass after it`() = runTest {
+        server.deliver("期中考")
+        val setup = TestSetup(backgroundScope)
+        val repo = setup.signedIn()
+        repo.clock = { 1_000_000L }
+        repo.updateSearchIndex()
+        val onePass = server.undeletedUidsCalls
+        // Due again, as after the downloaded mail was deleted.
+        repo.deleteSearchIndex()
+        var pulled = false
+        server.onUndeletedUids = {
+            if (!pulled) {
+                pulled = true
+                repo.downloadNow()
+            }
+        }
+
+        val before = server.undeletedUidsCalls
+        repo.updateSearchIndex()
+
+        assertTrue(pulled)
+        assertEquals("two passes", 2 * onePass, server.undeletedUidsCalls - before)
     }
 
     @Test
@@ -1703,7 +2016,7 @@ class MailRepositoryTest {
             // The student signs out while WorkManager is being asked, and the sign-out's cleanup
             // gets as far as it can: its cancel made, or held until the search has asked.
             setup.repository.onSchedulingWait = { reached.countDown() }
-            setup.account.signOut()
+            setup.account.signOut(SignOutReason.MAIL)
             if (!reached.await(30, TimeUnit.SECONDS)) timedOut = true
         }
         val search = async(Dispatchers.IO) { runCatching { repo.search("INBOX", "期中") } }
@@ -1909,7 +2222,7 @@ class MailRepositoryTest {
         repo.updateSearchIndex()
 
         holdingTheCleanup(setup) {
-            setup.account.signOut()
+            setup.account.signOut(SignOutReason.MAIL)
             setup.account.signIn("b10000002", "pw")
             repo.updateSearchIndex()
             assertEquals("downloaded before the cleanup", 1, setup.searchIndex.uids(setup.account.ownAddress!!.lowercase(), "INBOX").size)
@@ -2000,7 +2313,7 @@ class MailRepositoryTest {
         val uid = server.deliver("a")
         val setup = TestSetup(backgroundScope)
         val repo = setup.signedIn()
-        val generation = setup.account.accountGeneration
+        val generation = setup.account.signInNow
         val changes = mutableListOf<MailChange>()
         backgroundScope.launch(start = CoroutineStart.UNDISPATCHED) { repo.changes.collect { changes += it } }
         repo.loadPage("INBOX", null)
@@ -2024,7 +2337,7 @@ class MailRepositoryTest {
     fun `a sent copy and a saved or discarded draft are told the same way`() = runTest {
         val setup = TestSetup(backgroundScope)
         val repo = setup.signedIn()
-        val generation = setup.account.accountGeneration
+        val generation = setup.account.signInNow
         val changes = mutableListOf<MailChange>()
         backgroundScope.launch(start = CoroutineStart.UNDISPATCHED) { repo.changes.collect { changes += it } }
         repo.send(OutgoingMail(repo.selfAddress(), listOf(MailAddress(null, "a@x.tw")), emptyList(), emptyList(), "s", "hi"), answered = null)
@@ -2048,7 +2361,7 @@ class MailRepositoryTest {
         val uid = server.deliver("a")
         val setup = TestSetup(backgroundScope)
         val repo = setup.signedIn()
-        val first = setup.account.accountGeneration
+        val first = setup.account.signInNow
         val changes = mutableListOf<MailChange>()
         backgroundScope.launch(start = CoroutineStart.UNDISPATCHED) { repo.changes.collect { changes += it } }
         server.passwords["B10000002"] = "pw"
@@ -2060,7 +2373,7 @@ class MailRepositoryTest {
         }
         repo.setSeen("INBOX", uid, true)
         runCurrent()
-        assertTrue(first != setup.account.accountGeneration)
+        assertTrue(first != setup.account.signInNow)
         assertEquals(listOf(MailChange.Seen("INBOX", uid, true, first)), changes)
     }
 
@@ -2229,6 +2542,37 @@ class MailRepositoryTest {
     }
 
     @Test
+    fun `the shipped demo mailbox's attachment downloads as a real PDF of its listed size`() = runTest {
+        demo.box = DemoMailFixture.parse(java.io.File("src/main/assets/demo.json").readText(), "en")!!
+        val repo = TestSetup(backgroundScope).signedIn(demo.box.studentId!!, demo.box.password!!)
+        val mail = demo.box.messages.single { it.body.attachments.isNotEmpty() }
+        val attachment = mail.body.attachments.single()
+
+        val out = java.io.ByteArrayOutputStream()
+        repo.writeAttachment("INBOX", mail.summary.uid, attachment.partId, out)
+
+        val bytes = out.toByteArray()
+        assertTrue("starts with the PDF magic", String(bytes, 0, minOf(5, bytes.size), Charsets.ISO_8859_1) == "%PDF-")
+        assertEquals(attachment.sizeBytes, bytes.size.toLong())
+        assertEquals(0, server.opens)
+    }
+
+    @Test
+    fun `a demo attachment without content keeps the placeholder`() = runTest {
+        val json = """{"mail":{"studentId":"B10000099","password":"demo","messages":[{"from":{"address":"a@x.tw"},
+            "subject":"s","date":"2026-09-15T14:30:00+08:00","plain":"p",
+            "attachments":[{"name":"a.pdf","type":"application/pdf","size":10}]}]}}"""
+        demo.box = DemoMailFixture.parse(json, "en")!!
+        val repo = TestSetup(backgroundScope).signedIn("B10000099", "demo")
+        val mail = demo.box.messages.single()
+
+        val out = java.io.ByteArrayOutputStream()
+        repo.writeAttachment("INBOX", mail.summary.uid, mail.body.attachments.single().partId, out)
+
+        assertEquals("TigerDuck demo attachment", out.toString())
+    }
+
+    @Test
     fun `discardDraft is a no-op in demo mode`() = runTest {
         val setup = TestSetup(backgroundScope)
         val repo = setup.signedIn("B10000099", "demo")
@@ -2347,7 +2691,7 @@ class MailRepositoryTest {
         val uid = server.deliver("a")
         val setup = TestSetup(backgroundScope)
         val repo = setup.signedIn()
-        demo.appDemoActive = true
+        school.signIns.startDemo()
         val opensBefore = server.opens
         repo.folders()
         repo.loadPage("INBOX", null)
@@ -2407,7 +2751,7 @@ class MailRepositoryTest {
         val repo = runBlocking { setup.signedIn() }
         runBlocking { repo.folders() }
         assertEquals(1, server.openSessions)
-        setup.account.signOut()
+        setup.account.signOut(SignOutReason.MAIL)
         withContext(Dispatchers.Default) {
             withTimeout(5_000) {
                 while (server.openSessions != 0) delay(10)
@@ -2417,12 +2761,31 @@ class MailRepositoryTest {
     }
 
     @Test
+    fun `a sign-out and a sign-in landing before it runs are both seen`() = runTest {
+        val setup = TestSetup(backgroundScope)
+        val repo = runBlocking { setup.signedIn() }
+        runBlocking { repo.folders() }
+        assertEquals(1, server.openSessions)
+
+        // The same student: the account reads the same once both have landed.
+        runBlocking {
+            setup.account.signOut(SignOutReason.MAIL)
+            setup.account.signIn("b10000001", "pw")
+        }
+        withContext(Dispatchers.Default) {
+            withTimeout(5_000) { while (server.openSessions != 0) delay(10) }
+        }
+
+        assertEquals(0, server.openSessions)
+    }
+
+    @Test
     fun `signing out closes the held connection`() = runTest {
         val setup = TestSetup(backgroundScope)
         val repo = setup.signedIn()
         repo.folders()
         assertEquals(1, server.openSessions)
-        setup.account.signOut()
+        setup.account.signOut(SignOutReason.MAIL)
         // The sign-out collector's close hops to a real Dispatchers.IO (so it
         // never blocks the application scope's Dispatchers.Default), so
         // runCurrent() alone can't flush it -- bridge with a short real-time

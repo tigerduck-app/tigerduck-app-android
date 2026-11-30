@@ -18,7 +18,6 @@ import androidx.compose.material.icons.filled.HourglassBottom
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -33,7 +32,9 @@ import androidx.compose.ui.unit.dp
 import org.ntust.app.tigerduck.R
 import org.ntust.app.tigerduck.data.model.AppFeature
 import org.ntust.app.tigerduck.data.model.HomeSection
+import org.ntust.app.tigerduck.ui.component.FieldShape
 import org.ntust.app.tigerduck.ui.component.TigerDuckDialog
+import org.ntust.app.tigerduck.ui.component.TigerDuckTextField
 import org.ntust.app.tigerduck.ui.navigation.icon
 
 /**
@@ -108,11 +109,11 @@ fun AddSectionDialog(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
-                    OutlinedTextField(
+                    TigerDuckTextField(
                         value = customTitle,
                         onValueChange = { customTitle = it },
                         label = { Text(stringResource(R.string.home_section_name)) },
-                        singleLine = true,
+                        singleLine = true, shape = FieldShape,
                         modifier = Modifier.weight(1f),
                     )
                     IconButton(

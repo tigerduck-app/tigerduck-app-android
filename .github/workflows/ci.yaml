@@ -74,7 +74,7 @@ jobs:
           submodules: true
 
       - name: Set up JDK
-        uses: actions/setup-java@b6effb05e454b25005698d916606bdc6ffcbf961 # v5.7.0
+        uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
         with:
           distribution: temurin
           java-version: '21'
@@ -99,12 +99,45 @@ jobs:
           -Pkotlin.daemon.jvmargs=-Xmx3g
           $TASKS
 
+      # The log names a failing test and its exception's type only. The XML reports hold the
+      # whole trace, including what an earlier test leaked into an UncaughtExceptionsBeforeTest.
+      - name: Keep the test reports
+        if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: test-reports-${{ matrix.leg }}
+          path: '*/build/test-results/**/*.xml'
+          if-no-files-found: ignore
+          retention-days: 7
+
+      # The browser's school sign-in scripts give the stored password to a page, and the JVM has
+      # no DOM to run them in: the play leg's unit tests write them out (SiteSignInScriptsExport)
+      # and jsdom runs them against small copies of the sites' forms. The empty-window script
+      # (PageScriptsExport) changes what a page's own window.open does, and runs there too, as
+      # does find in page's, which highlights matches in the page.
+      - name: Set up Node
+        if: matrix.leg == 'play'
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1  # v7.1.0
+        with:
+          node-version: '22'
+          cache: npm
+          cache-dependency-path: tools/page-scripts/package-lock.json
+
+      - name: Page scripts
+        if: matrix.leg == 'play'
+        run: |
+          npm ci --prefix tools/page-scripts --no-audit --no-fund
+          node tools/page-scripts/site-sign-in.test.cjs app/build/site-sign-in-scripts
+          node tools/page-scripts/empty-window.test.cjs app/build/page-scripts
+          node tools/page-scripts/find.test.cjs app/build/page-scripts
+
   release-scripts:
     # The scripts the release workflows run, which otherwise first run once
     # the PR is merged: tools/play/publish.py sends every release to Google
-    # Play, tools/github/release_notes.py writes the GitHub Release notes.
-    # Their tests use a fake Play and a scratch checkout, so they need no key
-    # and no build, and touch no real release.
+    # Play, tools/github/release_notes.py writes the GitHub Release notes, and
+    # tools/github/back_merge.py opens the pull request merging main back into
+    # dev. Their tests use a fake Play, a scratch checkout and a fake gh, so
+    # they need no key and no build, and touch no real release.
     name: release-scripts
     runs-on: ubuntu-latest
     steps:
@@ -121,8 +154,9 @@ jobs:
     # every Gradle build; its tests call into the app-translation submodule.
     # Both run on whatever Python 3 the build finds, so the oldest one a
     # contributor likely has (macOS's own 3.9) is tested as well as the newest.
+    # On Ubuntu 24.04: ubuntu-latest moved to 26.04, where setup-python has no 3.9.
     name: localization (Python ${{ matrix.python }})
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     strategy:
       fail-fast: false
       matrix:
@@ -132,9 +166,40 @@ jobs:
         with:
           submodules: true
 
-      - uses: actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97  # v7.0.0
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0  # v7.1.0
         with:
           python-version: ${{ matrix.python }}
 
       - name: Test tools/localization
         run: python3 -m unittest discover -s tools/localization -v
+
+  guardrails:
+    # tools/guardrails/check_guardrails.py fails a new Kotlin file over 400
+    # lines, a new function over 80, and a second copy of a rule that has one
+    # home (the Taipei zone, the flavor name, term-code sorting). Today's
+    # offenses sit in baseline.json, which may only shrink. Stdlib only, on
+    # the Python floor the localization job tests.
+    name: guardrails
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0  # v7.1.0
+        with:
+          # The oldest Python the build runs on, as in localization. Renovate leaves it alone.
+          python-version: "3.9"
+
+      - name: Test the checker
+        run: python3 -m unittest discover -s tools/guardrails -v
+
+      - name: Check the tree against the baseline
+        run: python3 tools/guardrails/check_guardrails.py
+
+      # A PR could raise baseline.json to make its own offenses pass, so the
+      # baseline is also held to the target branch's: it may only shrink.
+      - name: Check the baseline against the target branch
+        env:
+          BASE_REF: ${{ github.base_ref }}
+        run: |
+          git fetch --no-tags --depth=1 origin "+refs/heads/$BASE_REF:refs/remotes/origin/$BASE_REF"
+          python3 tools/guardrails/check_guardrails.py --against-ref "origin/$BASE_REF"

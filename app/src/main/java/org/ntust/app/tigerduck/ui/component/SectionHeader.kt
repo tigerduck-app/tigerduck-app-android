@@ -16,6 +16,7 @@ fun SectionHeader(title: String, modifier: Modifier = Modifier) {
         color = MaterialTheme.colorScheme.onBackground,
         modifier = modifier
             .fillMaxWidth()
+            .flashOnRequest(title)
             .padding(horizontal = 16.dp, vertical = 4.dp)
     )
 }

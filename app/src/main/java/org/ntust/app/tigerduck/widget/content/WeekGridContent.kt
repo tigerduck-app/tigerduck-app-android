@@ -3,6 +3,7 @@ package org.ntust.app.tigerduck.widget.content
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -29,13 +30,17 @@ import androidx.glance.layout.width
 import androidx.glance.text.FontWeight
 import androidx.glance.text.Text
 import androidx.glance.text.TextAlign
+import androidx.glance.text.TextDecoration
 import androidx.glance.text.TextStyle
 import androidx.glance.unit.ColorProvider
 import org.ntust.app.tigerduck.AppConstants
 import org.ntust.app.tigerduck.R
+import org.ntust.app.tigerduck.shared.timeline.CourseMeetings
 import org.ntust.app.tigerduck.shared.Course
+import org.ntust.app.tigerduck.ui.screen.classtable.ClassTableThisWeek
 import org.ntust.app.tigerduck.ui.theme.VisualStylePolicy
 import org.ntust.app.tigerduck.ui.theme.VisualStylePolicy.ClassTableGridStyle
+import org.ntust.app.tigerduck.widget.CourseBlock
 import org.ntust.app.tigerduck.widget.LayerCourse
 import org.ntust.app.tigerduck.widget.LocalWidgetScale
 import org.ntust.app.tigerduck.widget.ScheduleCell
@@ -44,14 +49,18 @@ import org.ntust.app.tigerduck.widget.WidgetScale
 import org.ntust.app.tigerduck.widget.WidgetState
 import org.ntust.app.tigerduck.widget.buildScheduleCells
 import org.ntust.app.tigerduck.widget.isOngoingTile
+import org.ntust.app.tigerduck.widget.ongoingTileProgress
 import org.ntust.app.tigerduck.widget.renderConflictLayer
 import org.ntust.app.tigerduck.widget.scaled
+import org.ntust.app.tigerduck.widget.widgetChangeInk
 import org.ntust.app.tigerduck.widget.widgetCourseColor
 
 /**
  * The Week widget: the class table's grid, drawn in the interface style as the
- * class table is — blocks, or under TAT a pastel tile per period, the period
- * without its time, bare empty slots and banded rows.
+ * class table is — blocks, or under the pastel style a pastel tile per period,
+ * the period without its time, bare empty slots and banded rows — under a
+ * header with the term's week and today marked, and each day's date on a
+ * large widget. A block in session is outlined, with its progress.
  */
 @Composable
 fun WeekGridContent(
@@ -61,15 +70,7 @@ fun WeekGridContent(
     tapAction: Action,
 ) {
     val context = LocalContext.current
-    val dayNames = listOf(
-        context.getString(R.string.weekday_mon_short),
-        context.getString(R.string.weekday_tue_short),
-        context.getString(R.string.weekday_wed_short),
-        context.getString(R.string.weekday_thu_short),
-        context.getString(R.string.weekday_fri_short),
-        context.getString(R.string.weekday_sat_short),
-        context.getString(R.string.weekday_sun_short),
-    )
+    val online = onlineRoomWord()
     val showsPeriodTimes = style.classTableShowsPeriodTimes
     // Narrower where the column holds only the period, growing with a large
     // font as the class table's does, so "10" stays on one line.
@@ -78,15 +79,15 @@ fun WeekGridContent(
     val periodColWidth = if (showsPeriodTimes) {
         32.dp * scale.textBox
     } else {
-        maxOf(20.dp.scaled, (16 * context.resources.configuration.fontScale * scale.text).dp)
+        maxOf(20.dp.scaled, (16 * WidgetScale.cappedFontScale(context.resources.configuration.fontScale) * scale.text).dp)
     }
     val outerPadding = 6.dp.scaled
-    val headerHeight = 22.dp * scale.textBox
-    val headerBottomPad = 4.dp.scaled
-
     val widgetSize = LocalSize.current
     val widgetHeight = widgetSize.height
     val widgetWidth = widgetSize.width
+    val showsDates = state.today != null && (widgetHeight >= 440.dp * scale.textBox || widgetWidth >= 480.dp * scale.textBox)
+    val headerHeight = (if (showsDates) 36.dp else 22.dp) * scale.textBox
+    val headerBottomPad = 4.dp.scaled
     val usableHeight = (widgetHeight - outerPadding * 2 - headerHeight - headerBottomPad)
         .coerceAtLeast(40.dp)
     val rowCount = state.activePeriodIds.size.coerceAtLeast(1)
@@ -138,30 +139,7 @@ fun WeekGridContent(
                 return@Column
             }
 
-            Row(
-                modifier = GlanceModifier
-                    .fillMaxWidth()
-                    .height(headerHeight)
-                    .padding(bottom = headerBottomPad),
-            ) {
-                Box(modifier = GlanceModifier.width(periodColWidth)) {}
-                state.activeWeekdays.forEach { day ->
-                    Box(
-                        modifier = GlanceModifier.defaultWeight().fillMaxHeight(),
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        Text(
-                            text = dayNames[day - 1],
-                            style = TextStyle(
-                                color = ColorProvider(colors.highlight),
-                                fontSize = 12.sp.scaled,
-                                fontWeight = FontWeight.Bold,
-                                textAlign = TextAlign.Center,
-                            ),
-                        )
-                    }
-                }
-            }
+            WeekHeaderRow(state, colors, periodColWidth, headerHeight, headerBottomPad, showsDates)
 
             Row(modifier = GlanceModifier.fillMaxWidth()) {
                 GlanceStack(
@@ -186,11 +164,21 @@ fun WeekGridContent(
                             // Per tile, not per course: only the block going
                             // on now lights up, not the course's other blocks.
                             isOngoing = { course, offset, span ->
-                                state.isOngoingTile(
-                                    course,
-                                    weekday,
-                                    state.activePeriodIds.rows(start + offset, span),
-                                )
+                                state.isOngoingTile(course, weekday, state.activePeriodIds.rows(start + offset, span))
+                            },
+                            progressOf = { course, offset, span ->
+                                state.ongoingTileProgress(course, weekday, state.activePeriodIds.rows(start + offset, span))
+                            },
+                            spokenOf = { course, offset, span ->
+                                val periods = state.activePeriodIds.rows(start + offset, span)
+                                val change = weekBlockChange(state, course, weekday, periods)
+                                weekBlockSpoken(context, course, weekday, periods, change, weekBlockRoom(course, weekday, periods), online)
+                            },
+                            changeOf = { course, offset, span ->
+                                weekBlockChange(state, course, weekday, state.activePeriodIds.rows(start + offset, span))
+                            },
+                            roomOf = { course, offset, span ->
+                                weekBlockRoom(course, weekday, state.activePeriodIds.rows(start + offset, span))
                             },
                             blockHeight = cellHeight * cell.length,
                             blockWidth = dayColWidth,
@@ -208,6 +196,18 @@ fun WeekGridContent(
  * row the tile starts at within its cell and the rows it spans.
  */
 private typealias TileOngoing = (course: Course, offset: Int, span: Int) -> Boolean
+
+/** How far through a tile's block in session is, from the same; null for one not in session. */
+private typealias TileProgressOf = (course: Course, offset: Int, span: Int) -> Float?
+
+/** What TalkBack reads for a tile, from the same; see [weekBlockSpoken]. */
+private typealias TileSpokenOf = (course: Course, offset: Int, span: Int) -> String
+
+/** A tile's block as the school changed it, from the same; see [weekBlockChange]. */
+private typealias TileChange = (course: Course, offset: Int, span: Int) -> CourseBlock?
+
+/** A tile's room as the timetable has it, from the same; see [weekBlockRoom]. */
+private typealias TileRoom = (course: Course, offset: Int, span: Int) -> String
 
 /** The period ids of [span] rows from row [start]. */
 private fun List<String>.rows(start: Int, span: Int): List<String> =
@@ -312,25 +312,35 @@ private fun ScheduleCellBox(
     style: VisualStylePolicy,
     courseColors: Map<String, Color>,
     isOngoing: TileOngoing,
+    progressOf: TileProgressOf,
+    spokenOf: TileSpokenOf,
+    changeOf: TileChange,
+    roomOf: TileRoom,
     blockHeight: Dp,
     blockWidth: Dp,
     courseNameScale: Float,
 ) {
     when (cell) {
         is ScheduleCell.Empty -> EmptyCell(blockHeight, colors, style)
+        // A 衝堂 cluster keeps the weekly look but for its assessments, as on iOS.
         is ScheduleCell.Solo -> SoloCell(
             course = cell.course,
             length = cell.length,
-            ongoing = isOngoing(cell.course, 0, cell.length),
+            progress = progressOf(cell.course, 0, cell.length),
+            spoken = spokenOf(cell.course, 0, cell.length),
+            change = changeOf(cell.course, 0, cell.length),
+            room = roomOf(cell.course, 0, cell.length),
             colors = colors,
             style = style,
             courseColors = courseColors,
             blockHeight = blockHeight,
+            blockWidth = blockWidth,
             courseNameScale = courseNameScale,
         )
 
         is ScheduleCell.Conflict -> ConflictCell(
             cell = cell,
+            changeOf = changeOf,
             colors = colors,
             style = style,
             courseColors = courseColors,
@@ -342,6 +352,7 @@ private fun ScheduleCellBox(
 
         is ScheduleCell.MultiConflict -> MultiConflictCell(
             cell = cell,
+            changeOf = changeOf,
             colors = colors,
             style = style,
             courseColors = courseColors,
@@ -376,84 +387,78 @@ private fun EmptyCell(blockHeight: Dp, colors: WidgetColors, style: VisualStyleP
 private fun SoloCell(
     course: Course,
     length: Int,
-    ongoing: Boolean,
+    /** How far through the block is while it is in session, which outlines it; null otherwise. */
+    progress: Float?,
+    spoken: String,
+    /** The block as the school changed it on its column's date; null for the timetable's. */
+    change: CourseBlock?,
+    /** The room the timetable has for this block's periods; empty where it names none. */
+    room: String,
     colors: WidgetColors,
     style: VisualStylePolicy,
     courseColors: Map<String, Color>,
     blockHeight: Dp,
+    blockWidth: Dp,
     courseNameScale: Float,
 ) {
-    val cellBg = weekCourseFill(course, ongoing, colors, style, courseColors)
-    val textColor = weekCourseTextColor(ongoing, colors, style)
+    val cancelled = change?.isCancelled == true
+    // In session, the fill is laid over the widget, so the outline behind it does not show through.
+    val session = progress?.let { TileSession(weekCourseAccent(course, courseColors, style), it, blockWidth - 2.dp.scaled) }
+    val cellBg = weekCourseFill(course, false, colors, style, courseColors, cancelled).let { if (session != null) it.compositeOver(colors.background) else it }
+    // A cancelled class steps back, as on the iPhone; it is never in session.
+    val textColor = if (cancelled) colors.onSurfaceVariant else weekCourseTextColor(false, colors, style)
+    val fontScale = WidgetScale.cappedFontScale(LocalContext.current.resources.configuration.fontScale)
+    val widgetScale = LocalWidgetScale.current
+    val textHeight = if (session != null) blockHeight - 6.dp.scaled else blockHeight // Less the outline and the bar.
+    val nameLinesBeside = { lineCount: Int -> blockNameLines(textHeight, lineCount, courseNameScale, fontScale, widgetScale) }
+    val lines = weekBlockLinesFor(
+        change = change,
+        room = room,
+        length = length,
+        cancelledLabel = cancelledWords(change),
+        online = onlineRoomWord(),
+        ink = weekChangeInk(false, colors, style),
+        stepBack = colors.onSurfaceVariant,
+        textColor = textColor,
+        fits = { style.classTableGridStyle == ClassTableGridStyle.PeriodTiles || nameLinesBeside(it) >= 1 }, // Tiles gate theirs below.
+    )
     when (style.classTableGridStyle) {
         ClassTableGridStyle.Blocks -> CourseTile(
-            name = course.displayName,
-            fill = cellBg,
-            textColor = textColor,
-            height = blockHeight,
-            cornerRadius = 6.dp.scaled,
-            maxLines = if (length >= 2) 3 else 2,
+            name = course.displayName, isAssessment = change?.isAssessment == true, isDark = colors.isDark,
+            fill = cellBg, textColor = textColor,
+            height = blockHeight, cornerRadius = 6.dp.scaled,
+            maxLines = blockNameMaxLines(length, lines.count, nameLinesBeside),
             courseNameScale = courseNameScale,
+            struckThrough = cancelled, topLine = lines.top, bottomLine = lines.bottom,
+            session = session, spoken = spoken,
         )
 
         // One tile per period, each naming the course, as on the class table.
+        // The change goes on the first tile and the last, where they fit it.
         ClassTableGridStyle.PeriodTiles -> {
             val tileHeight = blockHeight / length
-            val fontScale = LocalContext.current.resources.configuration.fontScale
+            val nameLines = tileNameLines(textHeight / length, courseNameScale, fontScale, widgetScale)
+            val fits = nameLines >= 2
             GlanceStack(
                 items = List(length) { it },
                 modifier = GlanceModifier.fillMaxWidth().height(blockHeight),
-            ) {
+            ) { index ->
+                val top = lines.top.takeIf { fits && index == 0 }
+                val bottom = lines.bottom.takeIf { fits && index == length - 1 }
                 CourseTile(
-                    name = course.displayName,
-                    fill = cellBg,
-                    textColor = textColor,
+                    name = course.displayName, isAssessment = change?.isAssessment == true, isDark = colors.isDark,
+                    fill = cellBg, textColor = textColor,
                     height = tileHeight,
                     // A period tile's corners, tighter than a block's.
                     cornerRadius = 4.dp.scaled,
-                    maxLines = tileNameLines(tileHeight, courseNameScale, fontScale, LocalWidgetScale.current),
+                    maxLines = nameLines - listOfNotNull(top, bottom).size,
                     courseNameScale = courseNameScale,
+                    struckThrough = cancelled, topLine = top, bottomLine = bottom,
+                    // The run's last tile carries the bar, as its name is read once, on its first.
+                    session = session?.let { if (index == length - 1) it else it.copy(progress = 0f) },
+                    spoken = spoken.takeIf { index == 0 },
                 )
             }
-        }
-    }
-}
-
-/** A course's name on its own fill, [height] high, with the 1dp above and below that every cell keeps. */
-@Composable
-private fun CourseTile(
-    name: String,
-    fill: Color,
-    textColor: Color,
-    height: Dp,
-    cornerRadius: Dp,
-    maxLines: Int,
-    courseNameScale: Float,
-) {
-    Box(
-        modifier = GlanceModifier
-            .fillMaxWidth()
-            .height(height)
-            .padding(vertical = 1.dp.scaled),
-    ) {
-        Box(
-            modifier = GlanceModifier
-                .fillMaxSize()
-                .background(ColorProvider(fill))
-                .cornerRadius(cornerRadius)
-                .padding(2.dp.scaled),
-            contentAlignment = Alignment.Center,
-        ) {
-            Text(
-                text = name,
-                style = TextStyle(
-                    color = ColorProvider(textColor),
-                    fontSize = 10.sp.scaled * courseNameScale,
-                    fontWeight = FontWeight.Medium,
-                    textAlign = TextAlign.Center,
-                ),
-                maxLines = maxLines,
-            )
         }
     }
 }
@@ -461,6 +466,8 @@ private fun CourseTile(
 @Composable
 private fun ConflictCell(
     cell: ScheduleCell.Conflict,
+    /** Each course's block as the school changed it, of which a cluster shows only the assessment. */
+    changeOf: TileChange,
     colors: WidgetColors,
     style: VisualStylePolicy,
     courseColors: Map<String, Color>,
@@ -493,24 +500,10 @@ private fun ConflictCell(
     val fillA = weekCourseFill(cell.courseA, highlightA, colors, style, courseColors)
     val fillB = weekCourseFill(cell.courseB, highlightB, colors, style, courseColors)
     val bitmapA = remember(cell, widthPx, heightPx, shapeDensity, fillA) {
-        renderConflictLayer(
-            clusterWidthPx = widthPx,
-            clusterHeightPx = heightPx,
-            densityFactor = shapeDensity,
-            cell = cell,
-            course = LayerCourse.A,
-            fillColor = fillA,
-        )
+        renderConflictLayer(widthPx, heightPx, densityFactor = shapeDensity, cell = cell, course = LayerCourse.A, fillColor = fillA)
     }
     val bitmapB = remember(cell, widthPx, heightPx, shapeDensity, fillB) {
-        renderConflictLayer(
-            clusterWidthPx = widthPx,
-            clusterHeightPx = heightPx,
-            densityFactor = shapeDensity,
-            cell = cell,
-            course = LayerCourse.B,
-            fillColor = fillB,
-        )
+        renderConflictLayer(widthPx, heightPx, densityFactor = shapeDensity, cell = cell, course = LayerCourse.B, fillColor = fillB)
     }
 
     val rowHeight = blockHeight / cell.combinedSpan.coerceAtLeast(1)
@@ -536,8 +529,8 @@ private fun ConflictCell(
             )
             // Course A label — pinned inside A's own Box at top-right (Γ's top bar).
             ConflictLabel(
-                courseName = cell.courseA.displayName,
-                textColor = weekCourseTextColor(highlightA, colors, style),
+                courseName = cell.courseA.displayName, isAssessment = changeOf(cell.courseA, cell.offsetA, cell.spanA)?.isAssessment == true,
+                textColor = weekCourseTextColor(highlightA, colors, style), isDark = colors.isDark,
                 alignment = Alignment.TopEnd,
                 boxTopPadding = rowHeight * cell.offsetA,
                 boxBottomPadding = rowHeight * (cell.combinedSpan - cell.offsetA - cell.spanA),
@@ -546,8 +539,8 @@ private fun ConflictCell(
             )
             // Course B label — pinned inside B's own Box at bottom-left (mirror-L's bottom bar).
             ConflictLabel(
-                courseName = cell.courseB.displayName,
-                textColor = weekCourseTextColor(highlightB, colors, style),
+                courseName = cell.courseB.displayName, isAssessment = changeOf(cell.courseB, cell.offsetB, cell.spanB)?.isAssessment == true,
+                textColor = weekCourseTextColor(highlightB, colors, style), isDark = colors.isDark,
                 alignment = Alignment.BottomStart,
                 boxTopPadding = rowHeight * cell.offsetB,
                 boxBottomPadding = rowHeight * (cell.combinedSpan - cell.offsetB - cell.spanB),
@@ -567,6 +560,8 @@ private fun ConflictCell(
 @Composable
 private fun MultiConflictCell(
     cell: ScheduleCell.MultiConflict,
+    /** Each course's block as the school changed it, of which a cluster shows only the assessment. */
+    changeOf: TileChange,
     colors: WidgetColors,
     style: VisualStylePolicy,
     courseColors: Map<String, Color>,
@@ -615,8 +610,9 @@ private fun MultiConflictCell(
                                     .padding(1.dp.scaled),
                                 contentAlignment = Alignment.Center,
                             ) {
-                                Text(
-                                    text = member.course.displayName,
+                                WidgetCourseName(
+                                    text = member.course.displayName, isDark = colors.isDark,
+                                    isAssessment = changeOf(member.course, member.offset, member.span)?.isAssessment == true,
                                     style = TextStyle(
                                         color = ColorProvider(tileTextColor),
                                         fontSize = 9.sp.scaled * courseNameScale,
@@ -647,6 +643,7 @@ private fun ConflictLabel(
     boxBottomPadding: Dp,
     barWidth: Dp,
     courseNameScale: Float,
+    isAssessment: Boolean = false, isDark: Boolean = false,
 ) {
     Box(
         modifier = GlanceModifier
@@ -660,8 +657,8 @@ private fun ConflictLabel(
                 .padding(horizontal = 2.dp.scaled, vertical = 2.dp.scaled),
             contentAlignment = Alignment.Center,
         ) {
-            Text(
-                text = courseName,
+            WidgetCourseName(
+                text = courseName, isAssessment = isAssessment, isDark = isDark,
                 style = TextStyle(
                     color = ColorProvider(textColor),
                     fontSize = 9.sp.scaled * courseNameScale,
@@ -672,50 +669,4 @@ private fun ConflictLabel(
             )
         }
     }
-}
-
-/**
- * A course's fill on the Week widget: the highlight while the class is on,
- * else the class table's pastel under TAT, else the widget's own tint, a
- * little stronger in light mode than the class table's.
- */
-internal fun weekCourseFill(
-    course: Course,
-    highlighted: Boolean,
-    colors: WidgetColors,
-    style: VisualStylePolicy,
-    courseColors: Map<String, Color>,
-): Color {
-    if (highlighted) return colors.highlight
-    val themed = widgetCourseColor(course, courseColors, colors.isDark)
-    return when (style.classTableGridStyle) {
-        ClassTableGridStyle.Blocks -> if (colors.isDark) themed else themed.copy(alpha = 0.55f)
-        ClassTableGridStyle.PeriodTiles -> style.classTableCourseFill(
-            courseColor = widgetCourseColor(course, courseColors, isDark = false),
-            themeColor = themed,
-            isDark = colors.isDark,
-        )
-    }
-}
-
-/** A course's name on [weekCourseFill]. */
-internal fun weekCourseTextColor(
-    highlighted: Boolean,
-    colors: WidgetColors,
-    style: VisualStylePolicy,
-): Color = if (highlighted) colors.onHighlight else style.classTableCourseTextColor(colors.isDark)
-
-/**
- * How many lines of a course name fit a period tile [height] high, from one up
- * to two: a second line that does not fit is cut through the middle, on every
- * tile of the run. The name is 10sp, scaled by [courseNameScale] and the
- * system [fontScale] and the widget text size, inside the tile's 1dp above
- * and below and 2dp padding at the widget display size;
- * a line of Chinese, which most course names are, takes about 1.45 times
- * its size.
- */
-internal fun tileNameLines(height: Dp, courseNameScale: Float, fontScale: Float, scale: WidgetScale = WidgetScale()): Int {
-    val textHeight = height.value - (2 * 1f + 2 * 2f) * scale.ui
-    val lineHeight = 10f * courseNameScale * fontScale * scale.text * 1.45f
-    return (textHeight / lineHeight).toInt().coerceIn(1, 2)
 }

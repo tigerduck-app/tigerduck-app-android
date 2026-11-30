@@ -24,10 +24,13 @@ import org.ntust.app.tigerduck.notification.SystemPermissions
 import org.ntust.app.tigerduck.push.AssignmentReminderAlarms
 import org.ntust.app.tigerduck.push.AssignmentReminderSyncStore
 import org.ntust.app.tigerduck.push.ClassReminderSyncStore
+import org.ntust.app.tigerduck.push.LastSyncedSections
+import org.ntust.app.tigerduck.push.LastSyncedSeed
 import org.ntust.app.tigerduck.push.NotificationSettingsSync
 import org.ntust.app.tigerduck.push.SettingsDocumentEnvelope
 import org.ntust.app.tigerduck.push.SettingsDocumentTransport
 import org.ntust.app.tigerduck.push.SettingsWriteResult
+import org.ntust.app.tigerduck.util.testSignIn
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
 import org.robolectric.Shadows.shadowOf
@@ -67,7 +70,8 @@ class ClassReminderSettingsViewModelTest {
     }
 
     private val sync = NotificationSettingsSync(
-        transport = transport,
+        documents = { transport },
+        currentSignIn = { testSignIn() },
         liveActivityPreferences = LiveActivityPreferences(context),
         assignmentStore = object : AssignmentReminderSyncStore {
             override var enabled = true
@@ -92,10 +96,21 @@ class ClassReminderSettingsViewModelTest {
                 get() = prefs.hasUnconfirmedClassReminderSyncEdit
                 set(value) { prefs.hasUnconfirmedClassReminderSyncEdit = value }
         },
+        lastSynced = object : LastSyncedSections {
+            override var liveActivity: String? = null
+            override var assignments: String? = null
+            override var courses: String?
+                get() = prefs.lastSyncedClassReminderSettings
+                set(value) { prefs.lastSyncedClassReminderSettings = value }
+        },
+        lastSyncedSeed = object : LastSyncedSeed {
+            override var done = false
+        },
         cloudSyncEnabled = { true },
         syncLiveActivity = { false },
         syncAssignmentReminders = { false },
         isLoggedIn = { true },
+        schoolAccountStored = { true },
         syncLiveActivityChanged = MutableSharedFlow(),
         syncAssignmentRemindersChanged = MutableSharedFlow(),
         scope = queue,

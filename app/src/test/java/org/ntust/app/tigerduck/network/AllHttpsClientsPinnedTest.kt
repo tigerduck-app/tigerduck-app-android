@@ -1,33 +1,30 @@
 package org.ntust.app.tigerduck.network
 
-import android.app.Application
 import android.content.Context
-import androidx.test.core.app.ApplicationProvider
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
+import okhttp3.CookieJar
 import org.junit.Test
-import org.junit.runner.RunWith
 import org.ntust.app.tigerduck.data.preferences.AppPreferences
 import org.ntust.app.tigerduck.debug.DebugFixtureStore
 import org.ntust.app.tigerduck.debug.DemoModeInterceptor
 import org.ntust.app.tigerduck.di.NetworkModule
+import org.ntust.app.tigerduck.mail.MailBodyImages
 import org.ntust.app.tigerduck.shared.tls.PinnedTls
 import org.ntust.app.tigerduck.shared.tls.PinnedTrustManager
 import org.ntust.app.tigerduck.shared.tls.PinPolicy
-import org.robolectric.RobolectricTestRunner
 import java.io.File
 import java.security.cert.X509Certificate
 import javax.net.ssl.X509ExtendedTrustManager
-import org.robolectric.annotation.Config
+import org.ntust.app.tigerduck.util.JvmContext
 
 /**
  * Every HTTPS client goes through [PinnedTrustManager] (TLS pins spec, A9): a source check that
  * no client is started any other way, and the root clients' wiring itself.
  */
-@RunWith(RobolectricTestRunner::class)
-@Config(application = Application::class)
 class AllHttpsClientsPinnedTest {
 
     private val roots = listOf(
@@ -126,12 +123,24 @@ class AllHttpsClientsPinnedTest {
 
     @Test
     fun `the root clients take the pinned socket factory`() {
-        val context = ApplicationProvider.getApplicationContext<Context>()
+        val context = JvmContext()
         val tls = PinnedTls(PinnedTrustManager(NoTrust, { _, _, _ -> emptyList() }, { PinPolicy(appVersion = 1) }, {}))
         val demoMode = DemoModeInterceptor(DebugFixtureStore(context))
 
         assertSame(tls.socketFactory, NetworkModule.provideOkHttpClient(AppPreferences(context), demoMode, tls).sslSocketFactory)
         assertSame(tls.socketFactory, NtustSessionManager(AppPreferences(context), demoMode, tls).client.sslSocketFactory)
+    }
+
+    /** A remote image a mail's reader tapped (tigerduck-app#1047), fetched as the page fetched it and no more. */
+    @Test
+    fun `a mail's body image is fetched pinned, with no cookies or cache, for 30 seconds at most`() {
+        val tls = PinnedTls(PinnedTrustManager(NoTrust, { _, _, _ -> emptyList() }, { PinPolicy(appVersion = 1) }, {}))
+        val client = MailBodyImages.client(tls, DemoModeInterceptor(DebugFixtureStore(JvmContext())))
+
+        assertSame(tls.socketFactory, client.sslSocketFactory)
+        assertSame(CookieJar.NO_COOKIES, client.cookieJar)
+        assertNull(client.cache)
+        assertEquals(30_000, client.callTimeoutMillis)
     }
 
     private object NoTrust : X509ExtendedTrustManager() {

@@ -27,7 +27,9 @@
   ],
   "prConcurrentLimit": 5,
   "prHourlyLimit": 2,
-  "dependencyDashboard": true,
+  "dependencyDashboard": {
+    "enabled": true
+  },
   "automerge": false,
   "gitIgnoredAuthors": [
     "342786336+tigerduck-android-licenses[bot]@users.noreply.github.com"
@@ -45,6 +47,19 @@
         "major"
       ],
       "dependencyDashboardApproval": true
+    },
+    {
+      "description": "CI pins Python 3.9 on purpose: it's the oldest the build runs on, macOS's own python3.",
+      "matchManagers": [
+        "github-actions"
+      ],
+      "matchDepTypes": [
+        "uses-with"
+      ],
+      "matchDepNames": [
+        "python"
+      ],
+      "enabled": false
     },
     {
       "description": "Supply-chain cooldown, as in tigerduck-app and tigerduck-backend. Submodules have no release timestamps.",

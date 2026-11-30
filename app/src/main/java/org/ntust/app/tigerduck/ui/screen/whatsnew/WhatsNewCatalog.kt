@@ -2,17 +2,20 @@ package org.ntust.app.tigerduck.ui.screen.whatsnew
 
 import org.ntust.app.tigerduck.data.model.AppFeature
 import org.ntust.app.tigerduck.ui.AppState
+import org.ntust.app.tigerduck.wear.WearCompanion
 
 /**
  * Feature pages, keyed by the versionCode that introduced them. The summary
- * page that follows them comes from `assets/whatsnew.json`, not from here.
+ * page that follows a release's pages comes from `assets/whatsnew.json`, not
+ * from here.
  *
  * Add a release's pages under its versionCode, in the order they should
  * appear. Copy is a [WhatsNewText] — Traditional Chinese and English written
  * inline, like the summary JSON, not `app-translation` strings. A user who
- * skipped versions sees every skipped version's pages, oldest first, so keep
- * each page meaningful on its own. A page that's more than a few lines (its
- * own demo, say) goes in a file of its own, as [mailBottomBarPage] does.
+ * skipped versions sees every skipped version's pages and summary, oldest
+ * first, so keep each page meaningful on its own. A page that's more than a
+ * few lines (its own demo, say) goes in a file of its own, as
+ * [mailBottomBarPage] does.
  */
 object WhatsNewCatalog {
     fun pages(appState: AppState): Map<Int, List<WhatsNewPage>> = mapOf(
@@ -31,6 +34,7 @@ object WhatsNewCatalog {
             mailBarQuestionAsked = { appState.prefs.mailBarQuestionAsked },
             markMailBarQuestionAsked = { appState.prefs.mailBarQuestionAsked = true },
         ),
+        31 to release410Pages(hasWatch = WearCompanion.SHIPS),
     )
 }
 
@@ -65,4 +69,19 @@ internal fun release240Pages(
     mailNotificationsPage(),
     emptyClassroomPage(),
     displaySizePage(),
+)
+
+/**
+ * 4.1.0's pages, the features in the order the release was planned. [hasWatch] is whether this build
+ * ships the watch app: without it the pages leave the watch out of their demos and copy.
+ */
+internal fun release410Pages(hasWatch: Boolean): List<WhatsNewPage> = listOf(
+    informationSystemPage(),
+    clubsPage(),
+    courseChangesPage(hasWatch = { hasWatch }),
+    classTableMenuPage(),
+    widgetsWatchPage(hasWatch = { hasWatch }),
+    settingsSearchPage(),
+    appIconPage(),
+    mailTextSizePage(),
 )

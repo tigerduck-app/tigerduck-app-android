@@ -4,8 +4,10 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
@@ -17,26 +19,34 @@ import androidx.compose.runtime.State
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
+import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.update
+import org.ntust.app.tigerduck.AppConstants
 import org.ntust.app.tigerduck.R
 import org.ntust.app.tigerduck.data.model.Assignment
 import org.ntust.app.tigerduck.data.model.AssignmentStatus
 import org.ntust.app.tigerduck.shared.Course
 import org.ntust.app.tigerduck.data.model.status
 import org.ntust.app.tigerduck.shared.clock.AppClock
+import org.ntust.app.tigerduck.shared.time.TaipeiClock
 import org.ntust.app.tigerduck.ui.theme.ContentAlpha
 import org.ntust.app.tigerduck.ui.theme.LocalVisualStylePolicy
 import org.ntust.app.tigerduck.ui.theme.TigerDuckTheme
 import java.text.SimpleDateFormat
+import java.util.Calendar
 import java.util.Date
 import java.util.Locale
-import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicBoolean
 import kotlin.math.abs
 
 // iOS-matched semantic colors so home status reads the same on both
@@ -44,6 +54,13 @@ import kotlin.math.abs
 private val BadgeGreen = Color(0xFF34C759)
 private val BadgeOrange = Color(0xFFFF9500)
 private val BadgeRed = Color(0xFFFF3B30)
+
+/**
+ * The font scale, the app's own text size included, from which a row stacks:
+ * beside the title, the status and the due time squeeze it to a few letters a
+ * line, so they go under it, as iOS does at its accessibility text sizes.
+ */
+internal const val STACKED_ROW_FONT_SCALE = 1.5f
 
 @Composable
 fun AssignmentItem(
@@ -70,6 +87,18 @@ fun AssignmentItem(
         assignment.submittedAt,
         clockVersion,
     ) { assignment.status() }
+    val stacked = LocalDensity.current.fontScale >= STACKED_ROW_FONT_SCALE
+
+    @Composable
+    fun trailing(alignment: Alignment.Horizontal) = AssignmentTrailing(
+        assignment = assignment,
+        status = status,
+        showAbsoluteTime = showAbsoluteTime,
+        markedCompleted = markedCompleted,
+        isIgnored = isIgnored,
+        clockVersion = clockVersion,
+        alignment = alignment,
+    )
 
     Row(
         modifier = modifier
@@ -80,13 +109,15 @@ fun AssignmentItem(
             .let { base ->
                 if (onClick != null) base.clickable { onClick() } else base.semantics(mergeDescendants = true) {}
             }
-            .padding(horizontal = 16.dp, vertical = 8.dp),
+            .padding(horizontal = 16.dp, vertical = 8.dp)
+            // As tall as its texts, so the bar can span them.
+            .then(if (stacked) Modifier.height(IntrinsicSize.Min) else Modifier),
         verticalAlignment = Alignment.CenterVertically
     ) {
         Box(
             modifier = Modifier
                 .width(4.dp)
-                .height(40.dp)
+                .then(if (stacked) Modifier.fillMaxHeight() else Modifier.height(40.dp))
                 .background(courseColor)
         )
 
@@ -103,18 +134,16 @@ fun AssignmentItem(
                 style = MaterialTheme.typography.labelSmall,
                 color = MaterialTheme.colorScheme.onSurface.copy(alpha = ContentAlpha.SECONDARY)
             )
+            if (stacked) {
+                Spacer(Modifier.height(4.dp))
+                trailing(Alignment.Start)
+            }
         }
 
-        Spacer(Modifier.width(8.dp))
-
-        AssignmentTrailing(
-            assignment = assignment,
-            status = status,
-            showAbsoluteTime = showAbsoluteTime,
-            markedCompleted = markedCompleted,
-            isIgnored = isIgnored,
-            clockVersion = clockVersion,
-        )
+        if (!stacked) {
+            Spacer(Modifier.width(8.dp))
+            trailing(Alignment.End)
+        }
     }
 }
 
@@ -126,6 +155,7 @@ private fun AssignmentTrailing(
     markedCompleted: Boolean,
     isIgnored: Boolean,
     clockVersion: Long,
+    alignment: Alignment.Horizontal,
 ) {
     val moodleBadge = statusBadge(status)
     val markCompleteLabel = stringResource(R.string.assignment_mark_complete)
@@ -141,6 +171,8 @@ private fun AssignmentTrailing(
     val emphasise = status == AssignmentStatus.OVERDUE_REJECTED
 
     val now = remember(clockVersion) { Date(AppClock.nowMillis()) }
+    val due = assignment.studentDueDate
+    val pastDue = due?.before(now) == true
 
     // Secondary overdue badge: when an item is locally completed or ignored
     // but past due, show the overdue badge stacked above (matches iOS
@@ -151,7 +183,7 @@ private fun AssignmentTrailing(
             markCompleteLabel to BadgeGreen
         (status == AssignmentStatus.SUBMITTED || status == AssignmentStatus.SUBMITTED_LATE) && isIgnored ->
             ignoredLabel to secondaryColor
-        (markedCompleted || isIgnored) && assignment.studentDueDate.before(now) -> {
+        (markedCompleted || isIgnored) && pastDue -> {
             if (assignment.studentCutoffDate?.let(now::after) == true)
                 overdueRejectedLabel to BadgeRed
             else overdueLabel to BadgeRed
@@ -159,7 +191,7 @@ private fun AssignmentTrailing(
         else -> null
     }
 
-    Column(horizontalAlignment = Alignment.End) {
+    Column(horizontalAlignment = alignment) {
         val badges = listOfNotNull(
             secondaryBadge,
             moodleBadge,
@@ -167,7 +199,7 @@ private fun AssignmentTrailing(
             if (secondaryBadge?.first == markCompleteLabel) null else markedBadge,
         )
         if (badges.isNotEmpty()) {
-            Column(horizontalAlignment = Alignment.End) {
+            Column(horizontalAlignment = alignment) {
                 badges.forEach { (label, color) ->
                     Text(
                         text = label,
@@ -181,22 +213,19 @@ private fun AssignmentTrailing(
             }
         }
 
-        val useAbsolute = showAbsoluteTime ||
-                ((assignment.isCompleted || markedCompleted || isIgnored) && assignment.studentDueDate.before(now))
-        // The student's own date, an extension included, as everything here judges by.
-        val timeText = if (useAbsolute) formatAbsolute(assignment.studentDueDate)
-        else formatRelative(assignment.studentDueDate, now)
-        val timeColor = when {
-            isOverdue -> BadgeRed
-            (isIgnored || markedCompleted) && assignment.studentDueDate.before(now) -> BadgeRed
-            else -> MaterialTheme.colorScheme.onSurface.copy(alpha = ContentAlpha.SECONDARY)
+        val useAbsolute = showAbsoluteTime || ((assignment.isCompleted || markedCompleted || isIgnored) && pastDue)
+        // The student's own date, an extension included, as everything here judges by; a dash without one.
+        val timeText = when {
+            due == null -> NO_DUE_DATE
+            useAbsolute -> formatAbsolute(due)
+            else -> formatRelative(due, now)
         }
+        val timeColor = if (isOverdue || ((isIgnored || markedCompleted) && pastDue)) BadgeRed
+        else MaterialTheme.colorScheme.onSurface.copy(alpha = ContentAlpha.SECONDARY)
         val timeWeight = if (emphasise) FontWeight.Bold else FontWeight.Normal
-        Text(
-            text = timeText,
-            style = MaterialTheme.typography.labelSmall.copy(fontWeight = timeWeight),
-            color = timeColor,
-        )
+        SkippedByTalkBack(hidden = due == null) {
+            Text(text = timeText, style = MaterialTheme.typography.labelSmall.copy(fontWeight = timeWeight), color = timeColor)
+        }
     }
 }
 
@@ -227,33 +256,91 @@ private fun statusBadge(status: AssignmentStatus): Pair<String, Color>? = when (
 }
 
 /**
- * Bridges [AppClock]'s listener mechanism into Compose. The returned state
- * advances each time [AppClock.setOverride] is called AND once per minute as
- * wall-clock time progresses, so any composable that keys on it recomputes
- * against a fresh "now". Without the periodic pulse a row that composed at
- * "in 5 minutes" would stay frozen at that label until something else
- * triggered a recomposition.
+ * Bridges [AppClock] into Compose. The returned state advances each time [AppClock.setOverride] is
+ * called, at every minute boundary of the app's clock, and when the app comes back to the front, so
+ * any composable that keys on it recomputes against a fresh "now". Without the periodic tick a row
+ * that composed at "in 5 minutes" would stay frozen at that label until something else triggered a
+ * recomposition. The state is a counter, not the time, so a tick that lands on the same time
+ * still changes it.
+ *
+ * The wait for the next boundary does not count the time a phone spends in deep sleep, so a return
+ * to the front starts the ticks afresh (as Home's do) and the labels are right at once instead of
+ * up to a minute late. A composable's `produceState` restarts when it leaves and enters
+ * composition, not on resume, hence the restarts here.
  */
 @Composable
-internal fun rememberAppClockVersion(): State<Long> =
-    produceState(initialValue = AppClock.version()) {
-        val listener: (Long) -> Unit = { value = value + 1 }
-        AppClock.addOverrideListener(listener)
-        try {
-            // Refresh once in case setOverride fired between initialValue
-            // capture and listener registration.
-            value = value + 1
-            while (true) {
-                kotlinx.coroutines.delay(60_000)
-                value = value + 1
-            }
-        } finally {
-            AppClock.removeOverrideListener(listener)
-        }
+internal fun rememberAppClockVersion(): State<Long> {
+    val resumes = remember { MutableStateFlow(0) }
+    // The first resume is the one composition starts under, and the ticks below already start then.
+    val firstResume = remember { AtomicBoolean(true) }
+    LifecycleResumeEffect(resumes) {
+        if (!firstResume.getAndSet(false)) resumes.update { it + 1 }
+        onPauseOrDispose {}
     }
+    return produceState(initialValue = AppClock.version(), resumes) {
+        TaipeiClock.minuteTicksRestartedBy(resumes).collect { value += 1 }
+    }
+}
 
-private fun formatAbsolute(date: Date): String =
-    SimpleDateFormat("M/d HH:mm:ss", Locale.getDefault()).format(date)
+/**
+ * Where a due time goes when Moodle gives an assignment none: the dash the app shows for any
+ * missing value, as iOS shows it (tigerduck-app#1029).
+ */
+internal const val NO_DUE_DATE = "—"
+
+/**
+ * [content], drawn but left out of what TalkBack reads while [hidden]: the dash of an assignment
+ * with no due date, so its row reads its title and course alone, as VoiceOver does on iOS.
+ */
+@Composable
+internal fun SkippedByTalkBack(hidden: Boolean, content: @Composable () -> Unit) {
+    Box(if (hidden) Modifier.clearAndSetSemantics {} else Modifier) { content() }
+}
+
+internal fun formatAbsolute(date: Date): String {
+    val seconds = Calendar.getInstance(AppConstants.TAIPEI_TZ).apply { time = date }.get(Calendar.SECOND)
+    val pattern = if (seconds == 0) "M/d HH:mm" else "M/d HH:mm:ss"
+    return SimpleDateFormat(pattern, Locale.getDefault()).apply {
+        timeZone = AppConstants.TAIPEI_TZ
+    }.format(date)
+}
+
+private const val RELATIVE_MINUTE_MS = 60_000L
+private const val RELATIVE_HOUR_MINUTES = 60L
+private const val RELATIVE_DAY_MINUTES = 24L * RELATIVE_HOUR_MINUTES
+
+internal enum class RelativeTimeUnit { DAYS, HOURS, MINUTES }
+
+internal data class RelativeTime(
+    val value: Int,
+    val unit: RelativeTimeUnit,
+    val isPast: Boolean,
+)
+
+/**
+ * Resolves the display unit and count for an assignment's relative due time.
+ * The UI refreshes once per minute ([rememberAppClockVersion]), so minutes are
+ * the finest unit: future times (and the due time itself) round up to whole minutes,
+ * and past times floor at 1 minute.
+ */
+internal fun resolveRelativeTime(date: Date, now: Date): RelativeTime {
+    val diffMs = date.time - now.time
+    // Past only once the due time is, as AssignmentStatus has it (`!due.before(now)` is still
+    // pending), so the row never reads "ago" while its status is not overdue. Either side reads
+    // at least 1 minute.
+    val isPast = diffMs < 0L
+    val absMs = abs(diffMs)
+    val totalMinutes = if (isPast) {
+        maxOf(1L, absMs / RELATIVE_MINUTE_MS)
+    } else {
+        maxOf(1L, (absMs + RELATIVE_MINUTE_MS - 1L) / RELATIVE_MINUTE_MS)
+    }
+    val days = (totalMinutes / RELATIVE_DAY_MINUTES).toInt()
+    if (days > 3) return RelativeTime(days, RelativeTimeUnit.DAYS, isPast)
+    val hours = (totalMinutes / RELATIVE_HOUR_MINUTES).toInt()
+    if (hours > 0) return RelativeTime(hours, RelativeTimeUnit.HOURS, isPast)
+    return RelativeTime(totalMinutes.toInt(), RelativeTimeUnit.MINUTES, isPast)
+}
 
 /**
  * Port of iOS `Date.relativeTimeString(from:)`. Steps units naturally so the
@@ -262,21 +349,13 @@ private fun formatAbsolute(date: Date): String =
  */
 @Composable
 private fun formatRelative(date: Date, now: Date): String {
-    val diffMs = date.time - now.time
-    val isPast = diffMs < 0
-    val suffix = if (isPast) stringResource(R.string.assignment_time_suffix_ago)
+    val relative = resolveRelativeTime(date, now)
+    val suffix = if (relative.isPast) stringResource(R.string.assignment_time_suffix_ago)
     else stringResource(R.string.assignment_time_suffix_later)
-    val absMs = abs(diffMs)
-    val days = TimeUnit.MILLISECONDS.toDays(absMs).toInt()
-    if (days > 3) return stringResource(R.string.assignment_time_days_with_suffix, days, suffix)
-    val hours = TimeUnit.MILLISECONDS.toHours(absMs).toInt()
-    if (hours > 0) return stringResource(R.string.assignment_time_hours_with_suffix, hours, suffix)
-    val minutes = TimeUnit.MILLISECONDS.toMinutes(absMs).toInt()
-    if (minutes > 0) return stringResource(
-        R.string.assignment_time_minutes_with_suffix,
-        minutes,
-        suffix
-    )
-    val seconds = TimeUnit.MILLISECONDS.toSeconds(absMs).toInt()
-    return stringResource(R.string.assignment_time_seconds_with_suffix, seconds, suffix)
+    val resId = when (relative.unit) {
+        RelativeTimeUnit.DAYS -> R.string.assignment_time_days_with_suffix
+        RelativeTimeUnit.HOURS -> R.string.assignment_time_hours_with_suffix
+        RelativeTimeUnit.MINUTES -> R.string.assignment_time_minutes_with_suffix
+    }
+    return stringResource(resId, relative.value, suffix)
 }

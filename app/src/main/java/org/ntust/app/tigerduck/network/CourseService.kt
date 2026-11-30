@@ -13,11 +13,14 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
+import okhttp3.HttpUrl.Companion.toHttpUrl
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.Response
 import okhttp3.RequestBody.Companion.toRequestBody
+import org.ntust.app.tigerduck.auth.session.AccountSessions
+import org.ntust.app.tigerduck.auth.session.StartsAccountWork
 import org.ntust.app.tigerduck.data.cache.DataCache
 import org.ntust.app.tigerduck.di.ApplicationScope
 import org.ntust.app.tigerduck.shared.Course
@@ -26,6 +29,7 @@ import org.ntust.app.tigerduck.data.preferences.AppPreferences
 import org.ntust.app.tigerduck.network.model.CourseSearchRequest
 import org.ntust.app.tigerduck.network.model.CourseSearchResult
 import org.ntust.app.tigerduck.network.model.MoodleEnrolledCourse
+import org.ntust.app.tigerduck.shared.account.SignIn
 import org.ntust.app.tigerduck.util.SharedFetch
 import java.io.IOException
 import java.util.concurrent.ConcurrentHashMap
@@ -33,22 +37,6 @@ import javax.inject.Inject
 import javax.inject.Singleton
 import org.ntust.app.tigerduck.util.logSummary
 import org.ntust.app.tigerduck.util.toCreditsOrZero
-
-/**
- * How long an answer from a school server is handed to the next caller that
- * asks for the same thing — see [org.ntust.app.tigerduck.util.SharedFetch].
- * Long enough to cover the screens of one launch, short enough that nothing
- * automatic can serve a minute-old roster as new. A pull to refresh drops
- * what is kept (`expireSharedResults`), so it never gets one at all.
- */
-internal const val SHARED_ANSWER_WINDOW_MS = 60_000L
-
-sealed class CourseServiceError : Exception() {
-    class NotAuthenticated : CourseServiceError()
-    class RedirectedToSSO : CourseServiceError()
-    class NoCourseData : CourseServiceError()
-    data class NetworkError(val cause_: Exception) : CourseServiceError()
-}
 
 @Singleton
 class CourseService @Inject constructor(
@@ -58,6 +46,7 @@ class CourseService @Inject constructor(
     private val dataCache: DataCache,
     private val appPreferences: AppPreferences,
     private val academicCalendar: org.ntust.app.tigerduck.academic.AcademicCalendarStore,
+    private val sessions: AccountSessions,
     @ApplicationScope appScope: CoroutineScope,
 ) {
     private val client: OkHttpClient get() = sessionManager.client
@@ -77,6 +66,23 @@ class CourseService @Inject constructor(
         appScope, windowMs = 0, SystemClock::elapsedRealtime,
     )
 
+    // Courses' syllabi from QueryCourse's `coursedetials`, kept for the app's run; see [syllabus].
+    private val syllabi = CourseSyllabusStore(appScope) { semester, courseNo, language ->
+        withContext(Dispatchers.IO) {
+            client.newCall(courseSyllabusRequest(semester, courseNo, language)).execute().use { response ->
+                if (!response.isSuccessful) throw java.io.IOException("syllabus HTTP ${response.code}")
+                response.body.string()
+            }
+        }
+    }
+
+    /**
+     * [courseNo]'s syllabus in [semester], in the app's language for the course service; null when
+     * the school has none. Throws when it cannot be fetched. Public: no account is asked for.
+     */
+    suspend fun syllabus(semester: String, courseNo: String, language: String = preferredCourseApiLanguage()): CourseSyllabus? =
+        syllabi.syllabus(semester, courseNo, language)
+
     /** See [MoodleService.expireSharedResults]. */
     fun expireSharedResults() = sharedCourseNos.expire()
 
@@ -86,6 +92,7 @@ class CourseService @Inject constructor(
     private val courseSelectionRoot = "https://courseselection.ntust.edu.tw/"
     private val courseListUrl = "https://courseselection.ntust.edu.tw/ChooseList/D01/D01"
     private val courseSearchApiBaseUrl = "https://querycourse.ntust.edu.tw/QueryCourse/api/courses"
+
 
     // Per-course metadata cache — see DataCache.CourseLookupEntry. Entries
     // are loaded from disk once on first use and written through on every
@@ -163,13 +170,19 @@ class CourseService @Inject constructor(
             applyAbbreviations(answer, language)
         }
 
-    /** The querycourse request behind [lookupCourse], written through to its cache. */
+    /**
+     * The querycourse request behind [lookupCourse], written through to its cache. A lookup is
+     * shared by whoever asks, and many who ask hold no sign-in: the one the file is written under
+     * is read here, where the request starts.
+     */
+    @OptIn(StartsAccountWork::class)
     private suspend fun fetchLookup(
         key: String,
         semester: String,
         courseNo: String,
         language: String,
     ): List<CourseSearchResult> {
+        val signIn = sessions.school.current
         val requestBody =
             gson.toJson(CourseSearchRequest.forCourseNo(courseNo, semester, language))
                 .toRequestBody("application/json".toMediaType())
@@ -184,7 +197,7 @@ class CourseService @Inject constructor(
 
         if (fresh.isNotEmpty()) {
             lookupCache[key] = DataCache.CourseLookupEntry(fresh, System.currentTimeMillis())
-            persistLookupCache()
+            persistLookupCache(signIn)
         }
         return fresh
     }
@@ -198,59 +211,9 @@ class CourseService @Inject constructor(
         }
     }
 
-    private suspend fun persistLookupCache() = lookupCacheMutex.withLock {
-        dataCache.saveCourseLookups(lookupCache.toMap())
+    private suspend fun persistLookupCache(signIn: SignIn) = lookupCacheMutex.withLock {
+        dataCache.saveCourseLookups(lookupCache.toMap(), signIn)
     }
-
-    suspend fun searchCourses(
-        semester: String,
-        courseName: String,
-        lang: String = preferredCourseApiLanguage(),
-    ): List<CourseSearchResult> =
-        withContext(Dispatchers.IO) {
-            val language = lang
-            val requestBody =
-                gson.toJson(CourseSearchRequest.forCourseName(courseName, semester, language))
-                    .toRequestBody("application/json".toMediaType())
-
-            val request = Request.Builder()
-                .url(courseSearchApiUrl(language))
-                .header("Accept", "application/json")
-                .post(requestBody)
-                .build()
-
-            client.newCall(request).execute().use { response ->
-                val body = response.body.string()
-                val type = object : TypeToken<List<CourseSearchResult>>() {}.type
-                val parsed: List<CourseSearchResult> = gson.fromJson(body, type) ?: emptyList()
-                applyAbbreviations(parsed, language)
-            }
-        }
-
-    suspend fun searchByTeacher(
-        semester: String,
-        teacher: String,
-        lang: String = preferredCourseApiLanguage(),
-    ): List<CourseSearchResult> =
-        withContext(Dispatchers.IO) {
-            val language = lang
-            val requestBody =
-                gson.toJson(CourseSearchRequest.forCourseTeacher(teacher, semester, language))
-                    .toRequestBody("application/json".toMediaType())
-
-            val request = Request.Builder()
-                .url(courseSearchApiUrl(language))
-                .header("Accept", "application/json")
-                .post(requestBody)
-                .build()
-
-            client.newCall(request).execute().use { response ->
-                val body = response.body.string()
-                val type = object : TypeToken<List<CourseSearchResult>>() {}.type
-                val parsed: List<CourseSearchResult> = gson.fromJson(body, type) ?: emptyList()
-                applyAbbreviations(parsed, language)
-            }
-        }
 
     fun parseNodeToSchedule(node: String?): Map<Int, List<String>> {
         if (node.isNullOrEmpty()) return emptyMap()
@@ -314,15 +277,17 @@ class CourseService @Inject constructor(
      * Everything else is read off the first row, which repeats the
      * course-level fields.
      *
-     * Returns null only when both sources come up empty. A lookup that throws
-     * does not fail the whole roster: it comes to [afterFailedLookup] — one
-     * unreachable course must not blank out a timetable.
+     * The course is null only when both sources come up empty. A lookup that
+     * throws does not fail the whole roster: it comes to [afterFailedLookup]
+     * — one unreachable course must not blank out a timetable — and so does
+     * one QueryCourse has no rows for, see [lookedUp]. Either way the lookup
+     * is not [LookedUpCourse.answered].
      */
     suspend fun lookupOrFallback(
         semester: String,
         courseNo: String,
         moodle: MoodleEnrolledCourse?,
-        /** The row the term already has for the course, which a failed query keeps. */
+        /** The row the term already has for the course, which a query that brings none keeps. */
         kept: Course? = null,
         /**
          * Told of a query that failed, which the fallback otherwise hides: a
@@ -330,13 +295,8 @@ class CourseService @Inject constructor(
          * would fail the same way.
          */
         onLookupFailed: (() -> Unit)? = null,
-    ): Course? = try {
-        val results = lookupCourse(semester, courseNo)
-        if (results.isEmpty()) {
-            fallbackCourseFromMoodle(courseNo, moodle)
-        } else {
-            courseFrom(results, moodle)
-        }
+    ): LookedUpCourse = try {
+        lookedUp(courseNo, lookupCourse(semester, courseNo), moodle, kept, ::courseFrom)
     } catch (e: CancellationException) {
         // ClassTableViewModel cancels its load job on every semester flip, and
         // each in-flight lookup lands here. Swallowing it would log a failure
@@ -346,7 +306,7 @@ class CourseService @Inject constructor(
     } catch (e: Exception) {
         Log.e(TAG_LOOKUP, "Failed to look up a course: ${e.logSummary()}")
         onLookupFailed?.invoke()
-        afterFailedLookup(courseNo, moodle, kept)
+        LookedUpCourse(courseNo, afterFailedLookup(courseNo, moodle, kept), answered = false)
     }
 
     /**
@@ -398,10 +358,10 @@ class CourseService @Inject constructor(
      *  calendar. Falls back to [heuristicSemesterCode] while that is
      *  unknown. */
     fun currentSemesterCode(): String =
-        academicCalendar.current()
-            .currentTerm(org.ntust.app.tigerduck.shared.clock.AppClock.localDateTime().toLocalDate())
-            ?.code
-            ?: SemesterCodes.heuristic()
+        SemesterCodes.termOn(
+            academicCalendar.current(),
+            org.ntust.app.tigerduck.shared.clock.AppClock.localDateTime().toLocalDate(),
+        )
 
     /**
      * The month-based guess, used when the published calendar has not been
@@ -476,6 +436,26 @@ class CourseService @Inject constructor(
          */
         fun afterFailedLookup(courseNo: String, moodle: MoodleEnrolledCourse?, kept: Course?): Course? =
             kept ?: fallbackCourseFromMoodle(courseNo, moodle)
+
+        /**
+         * What QueryCourse's [results] for [courseNo] come to: the course
+         * [build] makes of them, answered. No rows is no answer: QueryCourse
+         * has none for a course it no longer indexes, or is re-indexing, and
+         * that says no more of the course than a failure does, so it comes to
+         * [afterFailedLookup] too. As iOS `AppServiceBridge.refreshedCourseData`.
+         */
+        internal fun lookedUp(
+            courseNo: String,
+            results: List<CourseSearchResult>,
+            moodle: MoodleEnrolledCourse?,
+            kept: Course?,
+            build: (List<CourseSearchResult>, MoodleEnrolledCourse?) -> Course,
+        ): LookedUpCourse =
+            if (results.isEmpty()) {
+                LookedUpCourse(courseNo, afterFailedLookup(courseNo, moodle, kept), answered = false)
+            } else {
+                LookedUpCourse(courseNo, build(results, moodle), answered = true)
+            }
 
         /**
          * Build a stub [Course] from Moodle enrolment metadata when QueryCourse
@@ -565,7 +545,7 @@ class CourseService @Inject constructor(
         }
     }
 
-    private suspend fun applyAbbreviations(
+    internal suspend fun applyAbbreviations(
         results: List<CourseSearchResult>,
         language: String
     ): List<CourseSearchResult> {
@@ -650,3 +630,23 @@ class CourseService @Inject constructor(
         @SerializedName("translated") val translated: String? = null,
     )
 }
+
+private const val COURSE_SYLLABUS_API_URL = "https://querycourse.ntust.edu.tw/querycourse/api/coursedetials"
+
+/**
+ * QueryCourse's `coursedetials` for [courseNo] in [semester], answered in [language]. Asking for
+ * JSON, as every QueryCourse request does: the session's default header prefers HTML, which the
+ * service answers with a 500 in XML.
+ */
+internal fun courseSyllabusRequest(semester: String, courseNo: String, language: String): Request =
+    Request.Builder()
+        .url(
+            COURSE_SYLLABUS_API_URL.toHttpUrl().newBuilder()
+                .addQueryParameter("semester", semester)
+                .addQueryParameter("course_no", courseNo)
+                .addQueryParameter("language", language)
+                .build(),
+        )
+        .header("Accept", "application/json")
+        .get()
+        .build()

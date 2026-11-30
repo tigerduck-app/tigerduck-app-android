@@ -47,15 +47,34 @@ class BrowserDownloadsTest {
     @Test
     fun `a file on an allowlisted https site is saved under the name and type it comes with`() {
         assertEquals(
-            DownloadPlan.Save("https://moodle2.ntust.edu.tw/pluginfile.php/1/a.pdf", "week3.pdf", "application/pdf"),
+            DownloadPlan.Save("https://moodle2.ntust.edu.tw/pluginfile.php/1/a.pdf", "week3.pdf", "application/pdf", restriction = BrowserAllowlist.DEFAULT),
             plan("https://moodle2.ntust.edu.tw/pluginfile.php/1/a.pdf", cd = "attachment; filename=\"week3.pdf\"", mime = "application/pdf; charset=binary"),
         )
+    }
+
+    @Test
+    fun `the developer's Open a page browser saves a file off the allowlist, and its plan says so`() {
+        val unrestricted = BrowserAllowlist.DEFAULT.lettingAnyPageIn()
+        val plan = plan("https://example.com:8443/a.pdf", allowlist = unrestricted)
+        assertEquals(DownloadPlan.Save("https://example.com:8443/a.pdf", "a.pdf", "application/pdf", anyPage = true, restriction = unrestricted), plan)
+        assertEquals(false, (plan("https://moodle2.ntust.edu.tw/a.pdf") as DownloadPlan.Save).anyPage)
     }
 
     @Test
     fun `a generic type takes the name's`() {
         assertEquals("application/pdf", (plan("https://moodle2.ntust.edu.tw/x/notes.pdf", mime = "application/octet-stream") as DownloadPlan.Save).mimeType)
         assertEquals("application/octet-stream", (plan("https://moodle2.ntust.edu.tw/x/blob.bin") as DownloadPlan.Save).mimeType)
+    }
+
+    @Test
+    fun `a name loses its direction marks, so the name asked about and saved reads as it is`() {
+        // With its right-to-left override, "invoice\u202Efdp.apk" reads "invoicekpa.pdf".
+        val marks = listOf('\u061C', '\u200E', '\u200F', '\u202A', '\u202B', '\u202C', '\u202D', '\u202E', '\u2066', '\u2067', '\u2068', '\u2069')
+        assertEquals("invoicefdp.apk", (plan("https://moodle2.ntust.edu.tw/x", cd = "attachment; filename=\"invoice\u202Efdp.apk\"") as DownloadPlan.Save).fileName)
+        assertEquals("a.pdf", (plan("https://moodle2.ntust.edu.tw/x", cd = "attachment; filename=\"a${marks.joinToString("")}.pdf\"") as DownloadPlan.Save).fileName)
+        assertEquals("download", (plan("https://moodle2.ntust.edu.tw/x", cd = "attachment; filename=\" \u202E \"") as DownloadPlan.Save).fileName)
+        // Not a direction mark: a joiner some scripts need stays.
+        assertEquals("\u0915\u094D\u200D.pdf", (plan("https://moodle2.ntust.edu.tw/x", cd = "attachment; filename=\"\u0915\u094D\u200D.pdf\"") as DownloadPlan.Save).fileName)
     }
 
     @Test
@@ -278,6 +297,46 @@ class BrowserDownloadsTest {
     }
 
     @Test
+    fun `one asked for in a browser opened at risk sends none of the browser's cookies, and keeps none`() = runTest(StandardTestDispatcher()) {
+        val sent = mutableListOf<Pair<String, String?>>()
+        val store = FakeCookieStore(sent)
+        val hops = mapOf(
+            "https://moodle2.ntust.edu.tw/a.pdf" to Hop(302, "https://moodle2.ntust.edu.tw/b.pdf", setCookies = listOf("MoodleSession=new; Path=/")),
+            "https://moodle2.ntust.edu.tw/b.pdf" to Hop(200, body = "PDF"),
+        )
+
+        transfer(hops, sent, mutableListOf(), store).download(save.copy(withCookies = false)) { _, _ -> }
+
+        assertEquals(listOf("https://moodle2.ntust.edu.tw/a.pdf" to null, "https://moodle2.ntust.edu.tw/b.pdf" to null), sent)
+        assertTrue(store.kept.isEmpty())
+        assertEquals("MoodleSession=abc", store.cookieFor("https://moodle2.ntust.edu.tw/"))
+    }
+
+    @Test
+    fun `one asked for in the links browser carries and keeps that profile's cookies alone, never the app's`() = runTest(StandardTestDispatcher()) {
+        val sent = mutableListOf<Pair<String, String?>>()
+        val app = FakeCookieStore(sent)
+        val links = object : DownloadCookies {
+            val kept = mutableListOf<String>()
+            override fun cookieFor(url: String): String = if (kept.isEmpty()) "Links=1" else "Links=2"
+            override fun keep(url: String, setCookie: String) {
+                kept += "$url $setCookie"
+            }
+        }
+        val hops = mapOf(
+            "https://moodle2.ntust.edu.tw/a.pdf" to Hop(302, "https://moodle2.ntust.edu.tw/b.pdf", setCookies = listOf("MoodleSession=new; Path=/")),
+            "https://moodle2.ntust.edu.tw/b.pdf" to Hop(200, body = "PDF"),
+        )
+
+        transfer(hops, sent, mutableListOf(), app).download(save.copy(cookies = links)) { _, _ -> }
+
+        assertEquals(listOf("https://moodle2.ntust.edu.tw/a.pdf" to "Links=1", "https://moodle2.ntust.edu.tw/b.pdf" to "Links=2"), sent)
+        assertEquals(listOf("https://moodle2.ntust.edu.tw/a.pdf MoodleSession=new; Path=/"), links.kept)
+        assertTrue(app.kept.isEmpty())
+        assertEquals("MoodleSession=abc", app.cookieFor("https://moodle2.ntust.edu.tw/"))
+    }
+
+    @Test
     fun `a redirect that answers after the sites' data was cleared keeps none of its cookies`() = runTest(StandardTestDispatcher()) {
         val sent = mutableListOf<Pair<String, String?>>()
         val store = FakeCookieStore(sent)
@@ -303,6 +362,22 @@ class BrowserDownloadsTest {
         try {
             transfer(hops, sent, saved).download(save) { _, _ -> }
             fail("left the allowlist")
+        } catch (_: IOException) {
+        }
+
+        assertEquals(listOf("https://moodle2.ntust.edu.tw/a.pdf"), sent.map { it.first })
+        assertTrue(saved.isEmpty())
+    }
+
+    @Test
+    fun `a redirect to a school logout stops the download before anything goes there`() = runTest(StandardTestDispatcher()) {
+        val sent = mutableListOf<Pair<String, String?>>()
+        val saved = mutableListOf<String>()
+        val hops = mapOf("https://moodle2.ntust.edu.tw/a.pdf" to Hop(302, "https://ssoam2.ntust.edu.tw/connect/endsession"))
+
+        try {
+            transfer(hops, sent, saved).download(save) { _, _ -> }
+            fail("went to the logout")
         } catch (_: IOException) {
         }
 

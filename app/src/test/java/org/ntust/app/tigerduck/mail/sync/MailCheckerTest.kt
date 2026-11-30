@@ -12,6 +12,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
+import org.ntust.app.tigerduck.auth.session.SignOutReason
 import org.ntust.app.tigerduck.mail.FakeDemoGate
 import org.ntust.app.tigerduck.mail.FakeMailServer
 import org.ntust.app.tigerduck.mail.InMemoryCredentialStore
@@ -33,6 +34,7 @@ import org.ntust.app.tigerduck.mail.notify.MailMutePreset
 import org.ntust.app.tigerduck.mail.notify.MailMuteRule
 import org.ntust.app.tigerduck.mail.notify.MailMuteSettings
 import org.ntust.app.tigerduck.mail.notify.MailQuietHours
+import org.ntust.app.tigerduck.mail.signInNow
 import org.ntust.app.tigerduck.mail.store.MailCache
 import org.ntust.app.tigerduck.mail.testApplicationScope
 import java.time.Instant
@@ -71,7 +73,7 @@ class MailCheckerTest {
     private fun signOutAndSettle() {
         val cleaned = CountDownLatch(1)
         notifier.onCancelAll = { cleaned.countDown() }
-        account.signOut()
+        account.signOut(SignOutReason.MAIL)
         assertTrue("sign-out's cleanup never ran", cleaned.await(5, TimeUnit.SECONDS))
         notifier.onCancelAll = null
     }
@@ -179,14 +181,12 @@ class MailCheckerTest {
 
     /**
      * A check that was called off is not a check that failed. The cancellation used to be caught
-     * with every other Exception and classified -- classify has no case for one -- so the run was
-     * recorded as Failed:Protocol before the surrounding withContext rethrew it anyway, leaving a
-     * failure in the diagnostics the student is asked to read out when mail stops arriving.
+     * with every other Exception and classified -- classify has no case for one -- so the run
+     * ended as Failed:Protocol before the surrounding withContext rethrew it anyway.
      */
     @Test
-    fun `a cancelled check is rethrown, not recorded as a failure`() = runTest {
+    fun `a cancelled check is rethrown, not classified as a failure`() = runTest {
         account.signIn("b10000001", "pw")
-        state.diagnostics = emptyList()
         // kotlinx recovers the stack trace across withContext, so this is a copy of the
         // exception thrown below, not the same instance.
         val thrown = runCatching {
@@ -194,7 +194,6 @@ class MailCheckerTest {
         }.exceptionOrNull()
         assertTrue("expected the cancellation to propagate, got $thrown", thrown is CancellationException)
         assertEquals("called off", thrown?.message)
-        assertEquals(emptyList<String>(), state.diagnostics)
     }
 
     @Test
@@ -253,7 +252,7 @@ class MailCheckerTest {
         account.signIn("b10000001", "pw")
         server.deliver("seen in the list")
         val c = checker()
-        c.noteSeenByPage(FolderStatus(server.uidValidity, server.nextUid, 1, 1), account.accountGeneration)
+        c.noteSeenByPage(FolderStatus(server.uidValidity, server.nextUid, 1, 1), account.signInNow)
         assertEquals(CheckOutcome.NoChange, c.check(CheckSource.ALARM))
         assertTrue(notifier.posted.isEmpty())
     }
@@ -287,7 +286,7 @@ class MailCheckerTest {
             // Spec §8.5 order: notify first, advance after.
             markerWhenNotified = state.inboxSeenUidNext
             // The page poll ran in this window and saw further mail than this check fetched.
-            c.noteSeenByPage(FolderStatus(server.uidValidity, uid + 10, 1, 0), account.accountGeneration)
+            c.noteSeenByPage(FolderStatus(server.uidValidity, uid + 10, 1, 0), account.signInNow)
         }
 
         assertEquals(CheckOutcome.NewMail(1), c.check(CheckSource.ALARM))
@@ -308,7 +307,7 @@ class MailCheckerTest {
         server.deliver("new one")
         val newValidity = server.uidValidity + 1
         val c = checker()
-        notifier.onPostNewMail = { c.noteSeenByPage(FolderStatus(newValidity, 2, 1, 0), account.accountGeneration) }
+        notifier.onPostNewMail = { c.noteSeenByPage(FolderStatus(newValidity, 2, 1, 0), account.signInNow) }
 
         assertEquals(CheckOutcome.NewMail(2), c.check(CheckSource.ALARM))
         assertEquals(newValidity, state.inboxUidValidity)
@@ -459,7 +458,7 @@ class MailCheckerTest {
             state.onUidValidityRead = {
                 state.onUidValidityRead = null
                 val polled = CountDownLatch(1)
-                poll = thread { c.noteSeenByPage(FolderStatus(newValidity, 2, 1, 0), account.accountGeneration); polled.countDown() }
+                poll = thread { c.noteSeenByPage(FolderStatus(newValidity, 2, 1, 0), account.signInNow); polled.countDown() }
                 // Given the time to finish first if it could; held behind the advance, it cannot.
                 polled.await(300, TimeUnit.MILLISECONDS)
             }
@@ -502,15 +501,6 @@ class MailCheckerTest {
         assertEquals(CheckOutcome.NotSignedIn, outcome)
     }
 
-    @Test
-    fun `every check is recorded for the diagnostics screen, newest first`() = runTest {
-        account.signIn("b10000001", "pw")
-        checker().check(CheckSource.ALARM)
-        now += 1
-        checker().check(CheckSource.WORKER)
-        assertEquals(listOf("${now}|WORKER|NoChange", "${now - 1}|ALARM|NoChange"), state.diagnostics)
-    }
-
     /** What the School Mail page's "Last synced" row dates: a check that reached the inbox. */
     @Test
     fun `a check that reaches the inbox dates it, whatever it finds there`() = runTest {
@@ -551,7 +541,7 @@ class MailCheckerTest {
     fun `the demo mailbox is never dated, having no server to answer`() = runTest {
         account.signIn("B10000099", "demo")
         assertEquals(CheckOutcome.Demo, checker().check(CheckSource.ALARM))
-        checker().noteFetchedByPage("INBOX", account.accountGeneration)
+        checker().noteFetchedByPage("INBOX", account.signInNow)
         assertEquals(0L, state.fetchedAt("INBOX"))
     }
 
@@ -561,7 +551,7 @@ class MailCheckerTest {
         checker().check(CheckSource.ALARM)
         assertEquals(now, state.fetchedAt("INBOX"))
 
-        account.signOut()
+        account.signOut(SignOutReason.MAIL)
 
         assertEquals(0L, state.fetchedAt("INBOX"))
     }
@@ -589,7 +579,7 @@ class MailCheckerTest {
         account.signIn("b10000001", "pw")
         val c = checker()
         // What the page read before it fetched, as the page does.
-        val before = account.accountGeneration
+        val before = account.signInNow
         signOutAndSettle()
 
         assertFalse(c.noteFetchedByPage("INBOX", before))
@@ -607,7 +597,7 @@ class MailCheckerTest {
     fun `a page fetch for the sign-in before dates nothing, even with the same student signed in again`() = runTest {
         account.signIn("b10000001", "pw")
         val c = checker()
-        val before = account.accountGeneration
+        val before = account.signInNow
         signOutAndSettle()
         account.signIn("b10000001", "pw")
 
@@ -616,7 +606,7 @@ class MailCheckerTest {
         assertEquals(0L, state.fetchedAt("INBOX"))
         assertEquals(0L, state.fetchedAt("寄件備份匣"))
 
-        assertTrue(c.noteFetchedByPage("INBOX", account.accountGeneration))
+        assertTrue(c.noteFetchedByPage("INBOX", account.signInNow))
         assertEquals(now, state.fetchedAt("INBOX"))
     }
 
@@ -625,7 +615,7 @@ class MailCheckerTest {
     fun `a page status for the sign-in before moves no marker`() = runTest {
         account.signIn("b10000001", "pw")
         val c = checker()
-        val before = account.accountGeneration
+        val before = account.signInNow
         signOutAndSettle()
         account.signIn("b10000001", "pw")
         val marker = state.inboxSeenUidNext

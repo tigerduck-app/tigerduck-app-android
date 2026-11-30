@@ -1,8 +1,7 @@
 package org.ntust.app.tigerduck.ui.screen.library
 
-import android.app.Activity
-import android.content.ContextWrapper
 import android.content.pm.ActivityInfo
+import androidx.activity.compose.LocalActivity
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
@@ -23,6 +22,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.text.input.TextObfuscationMode
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -30,7 +30,6 @@ import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -52,7 +51,6 @@ import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalConfiguration
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentType
@@ -61,8 +59,6 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.input.KeyboardType
-import androidx.compose.ui.text.input.PasswordVisualTransformation
-import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.Lifecycle
@@ -70,13 +66,11 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import org.ntust.app.tigerduck.R
 import org.ntust.app.tigerduck.ui.component.OutlinedAccountIdField
-import org.ntust.app.tigerduck.ui.component.PageHeader
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.LocalLibrary
+import org.ntust.app.tigerduck.ui.component.PageHeaderPosition
+import org.ntust.app.tigerduck.ui.component.PageScaffold
 import org.ntust.app.tigerduck.ui.component.PasswordTrailingIcons
-import org.ntust.app.tigerduck.ui.component.ServerStatus
-import org.ntust.app.tigerduck.ui.component.SyncStatusDot
 import org.ntust.app.tigerduck.ui.component.SecureScreen
+import org.ntust.app.tigerduck.ui.component.TigerDuckSecureTextField
 import org.ntust.app.tigerduck.ui.theme.ContentAlpha
 
 @Composable
@@ -98,16 +92,8 @@ fun LibraryScreen(
     // Lock the activity to whatever orientation it is in when the user enters
     // the library page — the rotating QR is meant to be held up to a scanner,
     // and an unexpected rotate animation mid-scan disrupts that. Restore the
-    // previous request on exit so MainActivity's rotation preference resumes.
-    val context = LocalContext.current
-    val activity = remember(context) {
-        var c = context
-        while (c is ContextWrapper) {
-            if (c is Activity) return@remember c
-            c = c.baseContext
-        }
-        null
-    }
+    // previous request on exit so MainActivityHost's rotation preference resumes.
+    val activity = LocalActivity.current
     DisposableEffect(activity) {
         val previous = activity?.requestedOrientation
         activity?.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_LOCKED
@@ -163,104 +149,82 @@ fun LibraryScreen(
         onDispose { lifecycleOwner.lifecycle.removeObserver(presence) }
     }
 
-    // Key on `storedUsername` (a real StateFlow) instead of the plain
-    // suggestedUsername getter — Compose can't observe a non-State property,
-    // so keying on it doesn't re-init the field after a logout + sign-in
-    // with a different NTUST account.
-    var libUsername by remember(storedUsername) {
-        mutableStateOf(viewModel.suggestedUsername)
-    }
-    var libPassword by remember { mutableStateOf("") }
+    val fields = rememberLibraryLoginFields(isLoggedIn, storedUsername) { viewModel.suggestedUsername }
 
-    Column(
-        modifier = Modifier
-            .fillMaxSize()
-            .verticalScroll(rememberScrollState()),
-        verticalArrangement = Arrangement.spacedBy(16.dp)
-    ) {
-        PageHeader(title = stringResource(R.string.feature_library)) {
-            // The state used to be a hand-drawn circle with the word beside
-            // it. The word is what the dot's own popup says when you tap it,
-            // and every other page's header spends that space on nothing —
-            // so this now draws the shared mark, which also means it can be
-            // tapped, dims when idle and carries the pull ring like the rest.
-            //
-            // A failed refresh outranks being signed in: the session can be
-            // valid while the pass request is the thing that broke, and the
-            // error banner below says which.
-            SyncStatusDot(
-                status = when {
-                    errorMessage != null -> ServerStatus.FAILED
-                    isLoggedIn -> ServerStatus.OK
-                    else -> ServerStatus.UNKNOWN
-                },
-                label = stringResource(R.string.feature_library),
-                icon = Icons.Outlined.LocalLibrary,
-                text = if (isLoggedIn) stringResource(R.string.library_status_signed_in)
-                else stringResource(R.string.library_status_not_signed_in),
-                isLoading = isLoadingQR,
-                syncedAtMs = syncedAtMs,
-            )
-        }
+    PageScaffold(
+        title = stringResource(R.string.feature_library),
+        headerPosition = PageHeaderPosition.InContent,
+        syncDot = { LibrarySyncDot(failed = errorMessage != null, isLoggedIn, isLoadingQR, syncedAtMs) },
+        menu = rememberLibraryMenu(),
+    ) { padding ->
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(padding)
+                .verticalScroll(rememberScrollState()),
+            verticalArrangement = Arrangement.spacedBy(16.dp)
+        ) {
+            Header()
 
-        // During the wait after a failed code request the banner also offers
-        // Retry, which asks at once instead of at the backoff's next try. The
-        // countdown row stays hidden meanwhile: the cycle holds it at 0.
-        errorMessage?.let { msg ->
-            Card(
-                modifier = Modifier.padding(horizontal = 16.dp),
-                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.errorContainer)
-            ) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text(
-                        text = msg,
-                        modifier = Modifier
-                            .weight(1f, fill = false)
-                            .padding(12.dp),
-                        color = MaterialTheme.colorScheme.onErrorContainer
-                    )
-                    if (isWaitingToRetry) {
-                        TextButton(
-                            onClick = viewModel::retryNow,
-                            modifier = Modifier.padding(end = 4.dp),
-                            colors = ButtonDefaults.textButtonColors(
-                                contentColor = MaterialTheme.colorScheme.onErrorContainer
-                            ),
-                        ) {
-                            Text(stringResource(R.string.action_retry))
+            // During the wait after a failed code request the banner also offers
+            // Retry, which asks at once instead of at the backoff's next try. The
+            // countdown row stays hidden meanwhile: the cycle holds it at 0.
+            errorMessage?.let { msg ->
+                Card(
+                    modifier = Modifier.padding(horizontal = 16.dp),
+                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.errorContainer)
+                ) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text(
+                            text = msg,
+                            modifier = Modifier
+                                .weight(1f, fill = false)
+                                .padding(12.dp),
+                            color = MaterialTheme.colorScheme.onErrorContainer
+                        )
+                        if (isWaitingToRetry) {
+                            TextButton(
+                                onClick = viewModel::retryNow,
+                                modifier = Modifier.padding(end = 4.dp),
+                                colors = ButtonDefaults.textButtonColors(
+                                    contentColor = MaterialTheme.colorScheme.onErrorContainer
+                                ),
+                            ) {
+                                Text(stringResource(R.string.action_retry))
+                            }
                         }
                     }
                 }
             }
+
+            if (isLoggedIn) {
+                LibraryQRCodeCard(
+                    qrBitmap = qrBitmap,
+                    username = storedUsername,
+                    countdown = countdown,
+                    isLoadingQR = isLoadingQR,
+                )
+            } else {
+                LoginPromptCard(
+                    username = fields.username,
+                    password = fields.password,
+                    isLoggingIn = isLoggingIn,
+                    onUsernameChange = { fields.username = it.filter { ch -> !ch.isWhitespace() } },
+                    // Library credentials are provisioned against an ASCII-only
+                    // backend — strip anything the IME or paste inserts outside
+                    // printable ASCII so silent non-ASCII chars can't poison the
+                    // login attempt.
+                    onPasswordChange = { fields.password = it.filter { ch -> ch.code in 0x20..0x7E } },
+                    onSubmit = { viewModel.loginAndRefresh(fields.username, fields.password) }
+                )
+            }
+
+            // 討論小間 / 圖書館講座 would sit here, but neither has a backing data
+            // source yet. The "即將推出" card row and its FeatureCard composable are
+            // in history — restore them rather than rewriting when the APIs land.
+
+            Spacer(Modifier.height(16.dp))
         }
-
-        if (isLoggedIn) {
-            LibraryQRCodeCard(
-                qrBitmap = qrBitmap,
-                username = storedUsername,
-                countdown = countdown,
-                isLoadingQR = isLoadingQR,
-            )
-        } else {
-            LoginPromptCard(
-                username = libUsername,
-                password = libPassword,
-                isLoggingIn = isLoggingIn,
-                onUsernameChange = { libUsername = it.filter { ch -> !ch.isWhitespace() } },
-                // Library credentials are provisioned against an ASCII-only
-                // backend — strip anything the IME or paste inserts outside
-                // printable ASCII so silent non-ASCII chars can't poison the
-                // login attempt.
-                onPasswordChange = { libPassword = it.filter { ch -> ch.code in 0x20..0x7E } },
-                onSubmit = { viewModel.loginAndRefresh(libUsername, libPassword) }
-            )
-        }
-
-        // 討論小間 / 圖書館講座 would sit here, but neither has a backing data
-        // source yet. The "即將推出" card row and its FeatureCard composable are
-        // in history — restore them rather than rewriting when the APIs land.
-
-        Spacer(Modifier.height(16.dp))
     }
 }
 
@@ -397,7 +361,7 @@ private fun CountdownIndicator(countdown: Int) {
 }
 
 @Composable
-private fun LoginPromptCard(
+internal fun LoginPromptCard(
     username: String,
     password: String,
     isLoggingIn: Boolean,
@@ -442,13 +406,12 @@ private fun LoginPromptCard(
                 autofillHint = android.view.View.AUTOFILL_HINT_USERNAME,
                 modifier = Modifier.fillMaxWidth(),
             )
-            OutlinedTextField(
+            TigerDuckSecureTextField(
                 value = password,
                 onValueChange = onPasswordChange,
                 label = { Text(stringResource(R.string.library_sign_in_password)) },
-                singleLine = true,
-                visualTransformation = if (passwordVisible) VisualTransformation.None
-                else PasswordVisualTransformation(),
+                shape = org.ntust.app.tigerduck.ui.component.FieldShape,
+                textObfuscationMode = if (passwordVisible) TextObfuscationMode.Visible else TextObfuscationMode.Hidden,
                 trailingIcon = if (!isLoggingIn) {
                     {
                         PasswordTrailingIcons(

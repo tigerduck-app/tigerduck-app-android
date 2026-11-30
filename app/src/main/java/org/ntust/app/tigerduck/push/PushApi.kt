@@ -12,7 +12,7 @@ import retrofit2.http.Path
 import retrofit2.http.Query
 
 /**
- * The backend's device and sync endpoints, relative to its base (`…/v3`), for
+ * The backend's device and sync endpoints, relative to its base, for
  * [PushApiClient]. `Authorization` is the Bearer header the client resolves
  * before the call. Paths and queries are given already encoded, as the
  * client wrote its URLs before Retrofit. A DELETE carries an empty body
@@ -55,21 +55,22 @@ internal interface PushApi {
     fun assignmentOverride(
         @Header("Authorization") auth: String,
         @Path("assignmentId", encoded = true) assignmentId: Int,
-        @Body override: Map<String, String>,
+        @Body override: Map<String, Any>,
     ): Call
 
-    @PATCH("sync/courses/{courseId}/override")
+    /** [courseKey], `client:{semester}:{course_no}`, raw, as it may hold a `/`. */
+    @PATCH("sync/courses/{courseKey}/override")
     fun courseOverride(
         @Header("Authorization") auth: String,
-        @Path("courseId", encoded = true) courseId: String,
+        @Path("courseKey", encoded = true) courseKey: String,
         @Body override: Map<String, Any?>,
     ): Call
 
     /** The same override as [courseOverride], whose answer says whether the backend kept the field. */
-    @PATCH("sync/courses/{moodleId}/override")
+    @PATCH("sync/courses/{courseKey}/override")
     fun courseIgnore(
         @Header("Authorization") auth: String,
-        @Path("moodleId", encoded = true) moodleId: String,
+        @Path("courseKey", encoded = true) courseKey: String,
         @Body override: Map<String, Any>,
     ): Call
 
@@ -80,18 +81,28 @@ internal interface PushApi {
     @POST("sync/courses/upload")
     fun coursesUpload(@Header("Authorization") auth: String, @Body body: RequestBody): Call
 
+    /**
+     * [ageMs] the hide's age at this send, in ms (`age_ms`), or for the oldest hide [hlc] 0 in its
+     * place, each null where it goes not ([org.ntust.app.tigerduck.sync.EditStamp]); [kind] `hide` or
+     * `remove` (`CourseDeleteKind`), or null for none, where the backend decides from its row.
+     */
     @HTTP(method = "DELETE", path = "sync/courses/{courseKey}", hasBody = true)
     fun removeCourse(
         @Header("Authorization") auth: String,
         @Path("courseKey", encoded = true) courseKey: String,
         @Body empty: RequestBody,
+        @Query(AGE_MS) ageMs: Long?,
+        @Query(HLC) hlc: Long?,
+        @Query("kind") kind: String?,
     ): Call
 
-    /** [semester] form-encoded already (`URLEncoder`), or null for every term. */
+    /** [semester] form-encoded already (`URLEncoder`), or null for every term; [ageMs] or [hlc] the reset's stamp, as [removeCourse]'s. */
     @HTTP(method = "DELETE", path = "sync/courses", hasBody = true)
     fun removeCourses(
         @Header("Authorization") auth: String,
         @Query("semester", encoded = true) semester: String?,
         @Body empty: RequestBody,
+        @Query(AGE_MS) ageMs: Long?,
+        @Query(HLC) hlc: Long?,
     ): Call
 }

@@ -11,8 +11,11 @@ import org.ntust.app.tigerduck.data.preferences.AppLanguageManager
  * rest. Page copy deliberately stays out of `app-translation` — release copy
  * is written once in these two languages, not machine-spread to every locale.
  */
-enum class WhatsNewLanguage {
-    ZhHant, En;
+enum class WhatsNewLanguage(
+    /** The app language its copy is written in, as [AppLanguageManager.localizedContext] takes one. */
+    val appLanguage: String,
+) {
+    ZhHant("zh-Hant"), En("en");
 
     companion object {
         /**
@@ -34,7 +37,7 @@ data class WhatsNewText(val en: String, val zhHant: String) {
     }
 }
 
-/** The language [WhatsNewSheet] resolved for the flow on screen. */
+/** The language [WhatsNewScreen] resolved for the flow on screen. */
 val LocalWhatsNewLanguage = staticCompositionLocalOf { WhatsNewLanguage.En }
 
 @Composable
@@ -73,9 +76,9 @@ class WhatsNewPageContext(
 )
 
 /**
- * One feature page shown before the summary. Pages are written in
+ * One feature page shown before its release's summary. Pages are written in
  * [WhatsNewCatalog] under the versionCode that introduced them; a user who
- * skipped versions sees every skipped version's pages, oldest first.
+ * skipped versions sees every skipped version's pages and summary, oldest first.
  *
  * Every page has a stable [id] (kept across a config-change recreation so
  * the flow doesn't reshuffle) and an [isApplicable] check — return false to

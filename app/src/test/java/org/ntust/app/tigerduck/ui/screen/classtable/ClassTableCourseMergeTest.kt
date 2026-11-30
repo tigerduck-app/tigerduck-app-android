@@ -5,7 +5,10 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import org.ntust.app.tigerduck.data.TranscriptTerms
 import org.ntust.app.tigerduck.shared.Course
+import java.lang.reflect.Field
+import java.lang.reflect.Modifier
 
 /**
  * Everything the user did to a timetable has to survive the next refresh.
@@ -55,6 +58,28 @@ class ClassTableCourseMergeTest {
     }
 
     @Test
+    fun `a course added here stays added here when the school also lists it`() {
+        // Its Moodle identity stays the one it was added with, none, as a lookup again keeps it:
+        // with the school's, it would read as merged, and a past term's rebuild could drop it.
+        val out = merge(
+            fetched = listOf(course("A").copy(moodleIdNumber = "1141A", moodleNumericCourseId = 42)),
+            cached = listOf(course("A", manual = true)),
+        ).single()
+        assertTrue(out.isManual)
+        assertNull(out.moodleIdNumber)
+        assertNull(out.moodleNumericCourseId)
+    }
+
+    @Test
+    fun `a merged course takes the school's Moodle identity`() {
+        val out = merge(
+            fetched = listOf(course("A").copy(moodleIdNumber = "1141A")),
+            cached = listOf(course("A", manual = true).copy(moodleIdNumber = "1141A-old")),
+        ).single()
+        assertEquals("1141A", out.moodleIdNumber)
+    }
+
+    @Test
     fun `a course only the user knows about is kept`() {
         val out = merge(
             fetched = listOf(course("A")),
@@ -70,6 +95,25 @@ class ClassTableCourseMergeTest {
             cached = listOf(course("A"), course("STALE")),
         )
         assertEquals(listOf("A"), out.map { it.courseNo })
+    }
+
+    /**
+     * A fetch that only gains from the transcript removes nothing: a school course it does not
+     * list, saved by another fetch while its lookups ran, stays, renamed as any other, and a
+     * course deleted meanwhile is still taken off (tigerduck-app#890).
+     */
+    @Test
+    fun `a school course the fetch does not list stays when the merge is told to keep it, but not one deleted`() {
+        val out = ClassTableCourseMerge.mergeFetched(
+            fetched = listOf(course("A")),
+            cached = listOf(course("A"), course("B"), course("GONE"), course("STALE")),
+            names = CourseNameOverrides.withOverride(emptyMap(), "B", "zh", "Renamed"),
+            locale = "zh",
+            deletedNos = setOf("GONE"),
+            alsoKeeps = { it.courseNo != "STALE" },
+        )
+        assertEquals(listOf("A", "B"), out.map { it.courseNo })
+        assertEquals("Renamed", out[1].displayName)
     }
 
     @Test
@@ -189,6 +233,25 @@ class ClassTableCourseMergeTest {
         assertEquals(77, out.moodleNumericCourseId)
     }
 
+    /**
+     * As the iPhone's `filledHandAddKeepsNoMoodleId` (tigerduck-app#890). The iPhone fills a
+     * hand-added course's empty schedule from its server row; here a lookup fills it, and the sync
+     * merge never does. Either way the course keeps having no Moodle ID, so a drop still passes it.
+     */
+    @Test
+    fun `a course added here filled in from a lookup keeps having no Moodle ID`() {
+        val added = Course.fromSchedule("XB0000002", "Added here", isManual = true)
+        val looked = Course.fromSchedule(
+            "XB0000002", "Added here", schedule = mapOf(2 to listOf("3", "4")), moodleIdNumber = "1141XB0000002",
+        )
+
+        val filled = ClassTableCourseMerge.refreshed(added, looked)
+
+        assertEquals(mapOf(2 to listOf("3", "4")), filled.schedule)
+        assertNull(filled.moodleIdNumber)
+        assertTrue(TranscriptTerms.isAddedHere(filled))
+    }
+
     @Test
     fun `the manual courses the roster does not list are the ones to look up again`() {
         val cached = listOf(
@@ -248,5 +311,50 @@ class ClassTableCourseMergeTest {
 
         assertNull(ClassTableCourseMerge.withRoomsFound(listOf(noRoom, roomed), mapOf("A" to stillNone)))
         assertNull(ClassTableCourseMerge.withRoomsFound(listOf(noRoom, roomed), emptyMap()))
+    }
+
+    // --- An edit onto the term as stored, field by field (Greptile on PR #686, P1) ---
+
+    /** Every stored field of [Course], read off the class itself, so one added to it is here too. */
+    private val courseFields: List<Field> = Course::class.java.declaredFields
+        .filter { !Modifier.isStatic(it.modifiers) && !Modifier.isTransient(it.modifiers) }
+        .onEach { it.isAccessible = true }
+
+    /** A value of [field]'s type, the first or the second of two that differ. */
+    private fun valueOf(field: Field, second: Boolean): Any = when (field.type) {
+        String::class.java -> (if (second) "e-" else "a-") + field.name
+        java.lang.Float.TYPE -> if (second) 2f else 1f
+        java.lang.Integer.TYPE, Integer::class.java -> if (second) 2 else 1
+        java.lang.Boolean.TYPE, java.lang.Boolean::class.java -> second
+        else -> throw AssertionError("Course.${field.name} is a ${field.type}, which this test has no values for: give it some, and name the field in editOnto's merge")
+    }
+
+    /** Course C1 with every field but its number at the first value, or at the second when [second] says so. */
+    private fun course(second: (Field) -> Boolean): Course {
+        val course = Course(courseNo = "C1", courseName = "")
+        for (field in courseFields) if (field.name != "courseNo") field.set(course, valueOf(field, second(field)))
+        return course
+    }
+
+    /**
+     * Greptile on PR #686, P1: an edit of a course, saved after it waited behind a pull or a fetch
+     * that wrote the same course, takes from its copy only the fields it changed, and keeps every
+     * other field as stored. Each field in turn, read off [Course] itself: a field added to it that
+     * the merge does not name comes out as its default, and fails here.
+     */
+    @Test
+    fun `an edit of a course takes each field it changed and keeps every other field as stored`() {
+        assertTrue("Course's fields as read", courseFields.size >= 17)
+        for (changed in courseFields.filter { it.name != "courseNo" }) {
+            val before = course { false }
+            val after = course { it == changed }
+            // Stored meanwhile: every other field written anew, and the edited one as the tap found it.
+            val stored = course { it != changed }
+            val merged = ClassTableCourseMerge.editOnto(listOf(stored), listOf(before), listOf(after)).single()
+            for (field in courseFields.filter { it.name != "courseNo" }) {
+                val from = if (field == changed) "the edit's copy" else "the course as stored"
+                assertEquals("editing ${changed.name}: ${field.name} from $from", valueOf(field, true), field.get(merged))
+            }
+        }
     }
 }

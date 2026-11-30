@@ -12,6 +12,32 @@ import androidx.work.Worker
 import androidx.work.WorkerFactory
 import androidx.work.WorkerParameters
 import androidx.work.testing.WorkManagerTestInitHelper
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.test.runTest
+import kotlinx.coroutines.withTimeoutOrNull
+import okhttp3.OkHttpClient
+import org.ntust.app.tigerduck.academic.AcademicCalendarStore
+import org.ntust.app.tigerduck.data.HolidayOverrideApply
+import org.ntust.app.tigerduck.data.HolidayOverrideWriter
+import org.ntust.app.tigerduck.data.PendingHolidayOverrides
+import org.ntust.app.tigerduck.data.TOOK
+import org.ntust.app.tigerduck.data.cache.DataCache
+import org.ntust.app.tigerduck.data.preferences.AppPreferences
+import org.ntust.app.tigerduck.push.CourseOverrideResult
+import org.ntust.app.tigerduck.push.StampedValue
+import org.ntust.app.tigerduck.shared.Course
+import org.ntust.app.tigerduck.ui.screen.classtable.CourseNameOverrides
+import org.ntust.app.tigerduck.sync.AckClock
+import org.ntust.app.tigerduck.sync.SyncCategory
+import org.ntust.app.tigerduck.sync.SyncPolicy
+import org.ntust.app.tigerduck.sync.reconcile.PullHolds
+import org.ntust.app.tigerduck.ui.screen.home.StampedMerges
+import org.ntust.app.tigerduck.shared.account.SignInSeries
+import org.ntust.app.tigerduck.util.testSignIn
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
@@ -352,5 +378,170 @@ class BackgroundSyncWorkerTest {
         // The calendar's earliest term, before it starts.
         assertTrue(!BackgroundSyncWorker.firstRunOfTerm("1142", term, java.time.LocalDate.of(2026, 9, 6)))
         assertTrue(!BackgroundSyncWorker.firstRunOfTerm("1142", term = null, today = java.time.LocalDate.of(2026, 9, 7)))
+    }
+
+    // The worker cannot be built in a JVM test (a Hilt worker with two dozen
+    // collaborators), so these drive the two applies it calls, over a real
+    // cache and calendar store, as SyncWiringTest pins that it calls them.
+    private val appPrefs by lazy { AppPreferences(context) }
+    private val calendar by lazy {
+        AcademicCalendarStore(context, OkHttpClient(), appPrefs)
+    }
+    private val cache by lazy { DataCache(context, calendar) }
+
+    private fun override(courseNo: String, names: Map<String, String>) =
+        CourseOverrideResult(
+            moodleCourseId = "m-$courseNo", courseNo = courseNo, colorHex = null, customNames = names,
+        )
+
+    @Test
+    fun `a background sync applies the server's custom course names when name sync is on`() = runTest {
+        cache.saveCourses(listOf(course("CS1001", "Data Structures")), term, testSignIn())
+        val syncNames = SyncPolicy(cloudSync = true, flavorSyncs = true, setOf(SyncCategory.COURSE_NAMES), emptySet()).applies(SyncCategory.COURSE_NAMES)
+
+        applyNames("CS1001", mapOf("zh-Hant" to "資結"), syncNames = syncNames)
+
+        assertEquals(mapOf("CS1001" to mapOf("zh-Hant" to "資結")), cache.loadCourseCustomNames())
+    }
+
+    @Test
+    fun `a background sync leaves custom names alone when name sync is off`() = runTest {
+        cache.saveCourses(listOf(course("CS1001", "Data Structures")), term, testSignIn())
+        val off = SyncPolicy(cloudSync = true, flavorSyncs = true, emptySet(), emptySet()).applies(SyncCategory.COURSE_NAMES)
+        // On, but held for the re-enable check the user has yet to answer.
+        val names = setOf(SyncCategory.COURSE_NAMES)
+        val held = SyncPolicy(cloudSync = true, flavorSyncs = true, names, held = names).applies(SyncCategory.COURSE_NAMES)
+
+        applyNames("CS1001", mapOf("zh-Hant" to "資結"), syncNames = off)
+        applyNames("CS1001", mapOf("zh-Hant" to "資結"), syncNames = held)
+
+        assertEquals(emptyMap<String, Map<String, String>>(), cache.loadCourseCustomNames())
+    }
+
+    // The holidays' queue, which nothing sends here.
+    private fun pendingHolidays() = PendingHolidayOverrides(prefs = appPrefs, writer = HolidayOverrideWriter { _, _, _, _ -> TOOK }, syncs = { true })
+
+    @Test
+    fun `a background sync applies the server's holiday choices`() {
+        HolidayOverrideApply.applyStamped(
+            snapshot = mapOf(3 to StampedValue(true, 1L), 5 to StampedValue(true, 1L)), keeps = { false },
+            signIn = SignInSeries().current, pending = pendingHolidays(), calendar = calendar,
+        )
+
+        assertEquals(setOf(3, 5), appPrefs.holidayNotifyOverrides)
+    }
+
+    @Test
+    fun `a holiday snapshot is left unapplied when a sign-out refuses it`() {
+        appPrefs.holidayNotifyOverrides = setOf(7)
+        val series = SignInSeries()
+        val ended = series.end()
+
+        HolidayOverrideApply.applyStamped(
+            snapshot = mapOf(3 to StampedValue(true, 1L), 5 to StampedValue(true, 1L)), keeps = { false },
+            signIn = ended, pending = pendingHolidays(), calendar = calendar,
+        )
+
+        assertEquals(setOf(7), appPrefs.holidayNotifyOverrides)
+    }
+
+    private fun course(no: String, name: String) = Course(courseNo = no, courseName = name)
+
+    private val term = "1151"
+
+    // The worker's pass, as it runs it, over this test's cache: [held] is read where the pass reads
+    // what the course overrides' channel holds, in the step that writes the names.
+    private suspend fun applyNames(
+        courseNo: String,
+        names: Map<String, String>,
+        held: suspend () -> Set<String> = { emptySet() },
+        syncNames: Boolean = true,
+    ) = BackgroundCourseOverrides.apply(
+        cache, term, syncColors = false, syncNames = syncNames, locale = "zh", testSignIn(),
+        StampedMerges(
+            listOf(override(courseNo, names)), term, PullHolds(1L, AckClock()), held,
+            { cache.loadEveryTermCourses() }, { term to emptyList() },
+        ),
+    )
+
+    @Test
+    fun `a background sync's names reach the cached courses the widgets read, and a removed name clears`() = runTest {
+        cache.saveCourses(listOf(course("CS1001", "Data Structures"), course("CS1002", "Algorithms")), term, testSignIn())
+
+        applyNames("CS1001", mapOf("zh" to "資結"))
+        val named = cache.loadCourses(term)
+        assertEquals("資結", named.first { it.courseNo == "CS1001" }.customCourseName)
+        assertEquals("資結", named.first { it.courseNo == "CS1001" }.displayName)
+        assertEquals("Algorithms", named.first { it.courseNo == "CS1002" }.displayName)
+
+        // The server clears it: an empty name.
+        applyNames("CS1001", mapOf("zh" to ""))
+        val cleared = cache.loadCourses(term)
+        assertNull(cleared.first { it.courseNo == "CS1001" }.customCourseName)
+        assertEquals("Data Structures", cleared.first { it.courseNo == "CS1001" }.displayName)
+    }
+
+    @Test
+    fun `a background sync that changes no name or colour writes no course`() = runTest {
+        cache.saveCourses(listOf(course("CS1001", "Data Structures").copy(customCourseName = "資結")), term, testSignIn())
+        cache.saveCourseCustomNames(mapOf("CS1001" to mapOf("zh" to "資結")), testSignIn())
+        val before = cache.coursesVersion.value
+
+        assertNull(applyNames("CS1001", mapOf("zh" to "資結")))
+
+        assertEquals(before, cache.coursesVersion.value)
+    }
+
+    /**
+     * A write another part of the app starts from inside the sync's pass, at the point
+     * where it reads the held keys, and is given [LANDING_MS] to land. It lands at once
+     * unless a lock the pass holds keeps it off until the pass has written.
+     */
+    private fun CoroutineScope.landing(write: suspend () -> Unit): suspend () -> Job {
+        var job: Job? = null
+        return {
+            job ?: launch(start = CoroutineStart.UNDISPATCHED) { write() }.also { started ->
+                job = started
+                withTimeoutOrNull(LANDING_MS) { started.join() }
+            }
+        }
+    }
+
+    /** Greptile on #615: the sync saved the list it read before its name writes, without the course. */
+    @Test
+    fun `a course added while a background sync applies names stays`() = runBlocking {
+        cache.saveCourses(listOf(course("CS1001", "Data Structures")), term, testSignIn())
+        // The class table saves its list with the course added.
+        val add = landing {
+            cache.saveCourses(listOf(course("CS1001", "Data Structures"), course("CS1002", "Algorithms")), term, testSignIn())
+        }
+
+        applyNames("CS1001", mapOf("zh" to "資結"), held = { add(); emptySet() })
+        add().join()
+
+        assertEquals(listOf("CS1001", "CS1002"), cache.loadCourses(term).map { it.courseNo })
+    }
+
+    /**
+     * Greptile on #615: the sync wrote the names it read before the rename, with the
+     * snapshot's older name, as the held keys it took before the rename did not have it.
+     */
+    @Test
+    fun `a rename saved while a background sync applies names stands over the snapshot's`() = runBlocking {
+        cache.saveCourses(listOf(course("CS1001", "Data Structures")), term, testSignIn())
+        val rename = landing {
+            cache.updateCourseCustomNames(testSignIn()) { CourseNameOverrides.withOverride(it, "CS1001", "zh", "新名") }
+        }
+
+        // The snapshot's name is the one the rename replaces. The held keys are
+        // read before the rename lands, so they do not have it.
+        applyNames("CS1001", mapOf("zh" to "舊名"), held = { emptySet<String>().also { rename() } })
+        rename().join()
+
+        assertEquals(mapOf("CS1001" to mapOf("zh" to "新名")), cache.loadCourseCustomNames())
+    }
+
+    private companion object {
+        const val LANDING_MS = 300L
     }
 }

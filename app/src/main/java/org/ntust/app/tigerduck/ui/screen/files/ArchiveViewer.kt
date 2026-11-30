@@ -5,7 +5,6 @@ import android.content.Context
 import android.content.ContextWrapper
 import android.net.Uri
 import android.os.ParcelFileDescriptor
-import android.text.format.DateUtils
 import android.text.format.Formatter
 import android.webkit.MimeTypeMap
 import android.widget.Toast
@@ -32,7 +31,6 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
-import androidx.compose.material3.ListItem
 import androidx.compose.material3.ListItemDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -62,6 +60,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.runInterruptible
 import kotlinx.coroutines.withTimeoutOrNull
 import org.ntust.app.tigerduck.R
+import org.ntust.app.tigerduck.data.moodle.MoodleFileLine
 import org.ntust.app.tigerduck.files.ArchiveItem
 import org.ntust.app.tigerduck.files.ArchiveLimits
 import org.ntust.app.tigerduck.files.ArchiveListing
@@ -75,6 +74,8 @@ import org.ntust.app.tigerduck.files.Archives
 import org.ntust.app.tigerduck.files.FileOpening
 import org.ntust.app.tigerduck.files.FileViewer
 import org.ntust.app.tigerduck.files.FileViewing
+import org.ntust.app.tigerduck.ui.component.TigerDuckListItem
+import org.ntust.app.tigerduck.ui.screen.coursemoodle.MoodleDates
 import org.ntust.app.tigerduck.util.fileProviderAuthority
 import java.io.File
 import java.io.FileNotFoundException
@@ -232,7 +233,7 @@ private fun FolderBar(path: String, onUp: () -> Unit) {
 
 @Composable
 private fun FolderRow(folder: ArchiveNode.Folder, onClick: () -> Unit) {
-    ListItem(
+    TigerDuckListItem(
         headlineContent = { Text(folder.name, maxLines = 2, overflow = TextOverflow.Ellipsis) },
         leadingContent = { Icon(Icons.Outlined.Folder, contentDescription = stringResource(R.string.file_viewer_archive_folder)) },
         colors = rowColors(),
@@ -244,14 +245,13 @@ private fun FolderRow(folder: ArchiveNode.Folder, onClick: () -> Unit) {
 private fun FileRow(node: ArchiveNode.File, enabled: Boolean, onClick: () -> Unit) {
     val context = LocalContext.current
     val item = node.item
-    val details = listOfNotNull(
-        item.size?.let { Formatter.formatShortFileSize(context, it) },
-        item.modified?.let {
-            DateUtils.formatDateTime(context, it, DateUtils.FORMAT_SHOW_DATE or DateUtils.FORMAT_SHOW_YEAR or DateUtils.FORMAT_SHOW_TIME or DateUtils.FORMAT_ABBREV_MONTH)
-        },
-    ).joinToString(" · ")
+    val details = MoodleFileLine.of(
+        date = item.modified?.let { MoodleDates.date(it / 1000, System.currentTimeMillis()) },
+        size = item.size?.let { Formatter.formatShortFileSize(context, it) },
+        fileName = node.name,
+    )
     val reason = item.problem?.reason()?.let { stringResource(it) }
-    ListItem(
+    TigerDuckListItem(
         headlineContent = { Text(node.name, maxLines = 2, overflow = TextOverflow.Ellipsis) },
         supportingContent = if (details.isEmpty()) null else ({ Text(details) }),
         leadingContent = {

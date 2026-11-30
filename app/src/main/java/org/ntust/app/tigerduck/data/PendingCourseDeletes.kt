@@ -1,25 +1,45 @@
 package org.ntust.app.tigerduck.data
 
-import android.util.Log
-import kotlinx.coroutines.CancellationException
+import dagger.Module
+import dagger.Provides
+import dagger.hilt.InstallIn
+import dagger.hilt.components.SingletonComponent
+import dagger.multibindings.IntoSet
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
-import org.ntust.app.tigerduck.auth.AuthTokenManager
 import org.ntust.app.tigerduck.data.cache.DataCache
+import org.ntust.app.tigerduck.di.ApplicationScope
 import org.ntust.app.tigerduck.push.PushApiClient
-import org.ntust.app.tigerduck.util.logSummary
+import org.ntust.app.tigerduck.push.WriteAnswer
+import org.ntust.app.tigerduck.shared.Course
+import org.ntust.app.tigerduck.shared.account.SignIn
+import org.ntust.app.tigerduck.sync.AckClock
+import org.ntust.app.tigerduck.sync.DeviceClocks
+import org.ntust.app.tigerduck.sync.EditTime
+import org.ntust.app.tigerduck.sync.SyncPolicies
+import org.ntust.app.tigerduck.sync.outbox.EntryFloors
+import org.ntust.app.tigerduck.sync.outbox.InMemoryAttempts
+import org.ntust.app.tigerduck.sync.outbox.LanePolicy
+import org.ntust.app.tigerduck.sync.outbox.OutboxChannel
+import org.ntust.app.tigerduck.sync.outbox.OutboxChannelId
+import org.ntust.app.tigerduck.sync.outbox.OutboxLane
+import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.atomic.AtomicLong
 import javax.inject.Inject
 import javax.inject.Singleton
 
-/** Deletes one course's row from the backend by its key, as sign-in [signIn]; see [PushApiClient.deleteCourse]. */
+/**
+ * Deletes one course's row from the backend by its key, as sign-in [signIn], with the age of the
+ * time the hide was asked ([hiddenAt]); see [PushApiClient.deleteCourseAnswered].
+ */
 internal fun interface CourseDeleter {
-    suspend fun delete(courseKey: String, signIn: Int)
+    suspend fun delete(courseKey: String, signIn: SignIn, hiddenAt: EditTime)
 }
 
 /**
  * Courses deleted on the class table whose backend DELETE has not landed,
- * by term, each with the moment it was asked ([stamp]).
+ * by term, each with the moment it was asked ([stamp]): the outbox's course deletes channel.
  *
  * A delete went once. A course taken back out of Add course
  * (`ClassTableViewModel.removeAddedCourse`) writes no tombstone here, so a
@@ -30,7 +50,7 @@ internal fun interface CourseDeleter {
  * it waits for the lock or during the request keeps it too, every full sync
  * sends it again first, as [PendingCourseAdds] does for adds, and the
  * reconcile keeps the course out of the term until it lands
- * (`CourseSyncReconciler.reconcileSemester`'s `graceCourseNos`). It goes
+ * (`CourseMembership.reconcileTerm`'s `keeps`). It goes
  * once the DELETE lands, once the course is added back (the add's force key
  * would otherwise lose to a DELETE landing after it), once its term is
  * reset, which deletes the term's rows itself, or once a full sync reads a
@@ -53,6 +73,14 @@ internal fun interface CourseDeleter {
  * A new action outranks every delete already queued, a process restart and a
  * clock set back included: the stamps start above the largest one kept.
  *
+ * The deletes wait in an [OutboxLane] over the queue's own file ([CourseDeletesStore]), one per
+ * course ([membershipField]), one request per hold of the lock. A delete is never given up on for
+ * its refusals, as before. The moments are the device's clocks' ([DeviceClocks]). A delete names its kind, read as
+ * it goes, as the iPhone's does ([courseDeleteKind]): with none, the backend hid a course
+ * whose hand-add had not reached it on every device (tigerduck-app-android#698). One made while course sync is off
+ * is kept until it is on (LWW D12), and one the backend refused, the course being added since
+ * elsewhere, lifts this phone's hide of it unless the course was deleted again since.
+ *
  * The iPhone's `CloudSyncCoordinator` queues its course deletes in its outbox
  * the same way, hides them with `pendingCourseDeleteKeys` meanwhile and drops
  * them with `discardCourseDeletes` on a re-add or a reset.
@@ -61,23 +89,45 @@ internal fun interface CourseDeleter {
 class PendingCourseDeletes internal constructor(
     private val dataCache: DataCache,
     private val pendingCourseAdds: PendingCourseAdds,
-    private val deleter: CourseDeleter,
-    private val signInGeneration: () -> Int,
-    private val clock: () -> Long = System::currentTimeMillis,
+    private val deleter: AnsweredCourseDeleter,
+    private val clocks: DeviceClocks,
     // The file's read; a test holds it to order two callers around it.
-    private val load: suspend () -> Map<String, Map<String, Long>> = dataCache::loadPendingCourseDeletes,
-) {
+    private val load: suspend () -> Map<String, Map<String, Long>>,
+    private val outbox: MembershipOutbox,
+) : OutboxChannel {
+    /** A queue alone, its DELETEs answered by [deleter] and its moments read by [clock] alone. */
+    internal constructor(
+        dataCache: DataCache,
+        pendingCourseAdds: PendingCourseAdds,
+        deleter: CourseDeleter,
+        clock: () -> Long = System::currentTimeMillis,
+        load: suspend () -> Map<String, Map<String, Long>> = dataCache::loadPendingCourseDeletes,
+    ) : this(
+        dataCache, pendingCourseAdds,
+        AnsweredCourseDeleter { courseKey, signIn, hiddenAt, _ -> deleter.delete(courseKey, signIn, hiddenAt).let { ANSWERED } },
+        DeviceClocks.wallOnly(clock), load, MembershipOutbox(),
+    )
+
     @Inject constructor(
         dataCache: DataCache,
         pendingCourseAdds: PendingCourseAdds,
         pushApiClient: PushApiClient,
-        authTokenManager: AuthTokenManager,
+        clocks: DeviceClocks? = null,
+        syncPolicies: SyncPolicies? = null,
+        ackClock: AckClock? = null,
+        @ApplicationScope scope: CoroutineScope? = null,
     ) : this(
         dataCache = dataCache,
         pendingCourseAdds = pendingCourseAdds,
-        deleter = CourseDeleter(pushApiClient::deleteCourse),
-        signInGeneration = { authTokenManager.signInGeneration },
+        deleter = AnsweredCourseDeleter { courseKey, signIn, hiddenAt, kind ->
+            pushApiClient.deleteCourseAnswered(courseKey, signIn, hiddenAt, kind)
+        },
+        clocks = clocks ?: DeviceClocks.WALL,
+        load = dataCache::loadPendingCourseDeletes,
+        outbox = MembershipOutbox(syncPolicies, ackClock, scope),
     )
+
+    override val id: OutboxChannelId get() = OutboxChannelId.COURSE_DELETES
 
     // The file's lock: every read that a write follows, and the stamps' seed.
     private val mutex = Mutex()
@@ -92,10 +142,46 @@ class PendingCourseDeletes internal constructor(
     // so one asked before it and kept only after is not kept; read and set under [mutex].
     private var forgottenBefore = Long.MIN_VALUE
 
+    // The kind the class table chose for each delete it asked ([keep], [send]), by `<semester>:<courseNo>`
+    // key, with the moment of the delete it was chosen for: sent for that delete only, a newer one
+    // of the course choosing again. Chosen as asked, before the class table's own writes, which take
+    // a school course off its term's rows and hide it a step at a time. In memory: a delete from
+    // before this process goes by what the phone holds as it goes ([courseDeleteKind]).
+    private val chosenKinds = ConcurrentHashMap<String, Pair<Long, ChosenKind>>()
+
+    private val sends: CourseDeleteSends = CourseDeleteSends(
+        dataCache, deleter, outbox,
+        // The file as it stands, under the queue's lock (the lane's own is not held across it).
+        waiting = { deletesOf(waiting()) },
+        underQueueLock = { step -> mutex.withLock { step() } },
+        kindOf = { delete ->
+            val chosen = chosenKinds[CourseTombstoneKeys.key(delete.semester, delete.courseNo)]
+                ?.takeIf { (askedAt, _) -> askedAt == delete.queuedAt }?.second
+            if (chosen != null) chosen.kind else dataCache.courseDeleteKind(delete.semester, delete.courseNo)
+        },
+    )
+
+    private val lane: OutboxLane<CourseDelete> = OutboxLane(
+        OutboxChannelId.COURSE_DELETES,
+        CourseDeletesStore(dataCache, load),
+        LanePolicy(
+            field = CourseDelete::field,
+            // A delete is never given up on for its refusals, as before it was a channel.
+            maxAttempts = Int.MAX_VALUE,
+            attempts = InMemoryAttempts(CourseDelete::field, CourseDelete::isSameEdit),
+            stopsOnRetry = true,
+            floors = EntryFloors(CourseDelete::madeAt, { it.clocks?.floor?.time }, CourseDelete::withFloor),
+        ),
+        outbox.ack,
+        outbox.scope,
+        sends::sendOnce,
+    )
+
     /**
-     * The moment of a class-table action, for [send] and [forget]: the clock,
-     * and later than every earlier one's whatever the clock does, the deletes
-     * still queued from before this process included. Take it as the user
+     * The moment of a class-table action, for [send] and [forget] ([CourseMoment]):
+     * its order, the clock, and later than every earlier one's whatever the clock
+     * does, the deletes still queued from before this process included, and its
+     * time, the clock's, which its age is read from. Take it as the user
      * acts, before the work that follows suspends, so a re-add and a removal
      * compare by the order they were asked in, not by when each reached the
      * lock behind a slow request. Waits for the file's lock, the first time
@@ -104,12 +190,17 @@ class PendingCourseDeletes internal constructor(
      * the first reads gets the later one, even when it resumes inline as the
      * lock goes, as on the main thread's immediate dispatcher.
      */
-    suspend fun stamp(): Long = mutex.withLock {
+    suspend fun stamp(): CourseMoment = mutex.withLock {
         if (!seeded) {
             noteStamps(waiting())
+            // The adds' moments too, which the class table takes from here: after a restart with
+            // the clock set back, a hide must still come after an add queued before it (#591).
+            noteStamps(dataCache.loadPendingCourseAddTimes())
             seeded = true
         }
-        lastStamp.updateAndGet { last -> maxOf(last + 1, clock()) }
+        // Ordered past the clock once it was set back; its time, which its age is read from, stays the clock's.
+        val now = clocks.now()
+        CourseMoment(lastStamp.updateAndGet { last -> maxOf(last + 1, now.wallMs) }, now)
     }
 
     /**
@@ -117,65 +208,89 @@ class PendingCourseDeletes internal constructor(
      * disk without sending it, for [send] or the next full sync to send: the
      * class table keeps it before its hide is marked, so a course selection
      * answer never finds the mark without the delete
-     * (`DataCache.hideDeletedCourse`). False once the data was wiped since.
+     * (`DataCache.hideDeletedCourse`). False once [signIn] has ended. It goes
+     * as the [chosen] kind, when one was.
      */
-    suspend fun keep(semester: String, courseNo: String, queuedAt: Long): Boolean =
-        edit(dataCache.writeGeneration()) { it.with(semester, courseNo, queuedAt) }
+    suspend fun keep(semester: String, courseNo: String, queuedAt: CourseMoment, signIn: SignIn, chosen: ChosenKind? = null): Boolean {
+        choose(semester, courseNo, queuedAt.at, chosen)
+        return edit(signIn, CourseDelete(semester, courseNo, queuedAt.at, queuedAt.clocks)) { it.with(semester, courseNo, queuedAt.at) }
+    }
 
     /**
      * Sends the delete of [courseNo] in [semester] that [keep] kept, without
      * keeping it again: a full sync's retry may have sent it since, and a
      * course selection answer brought the course back with the roster after
      * it landed, which a second DELETE would take off the server again. Sent
-     * only while it is still queued, as [retry] sends. Takes
+     * only while it is still queued, as [drain] sends. Takes
      * [PendingCourseAdds.removing] itself, so call it outside that lock.
      */
-    suspend fun sendKept(semester: String, courseNo: String) {
-        val generation = dataCache.writeGeneration()
-        val signIn = signInGeneration()
-        pendingCourseAdds.removing { sendHeld(semester, courseNo, generation, signIn) }
+    suspend fun sendKept(semester: String, courseNo: String, signIn: SignIn) {
+        sendHeld(semester, courseNo, signIn)
     }
 
+    /**
+     * The kind of the class table's delete of [courseNo] in [semester], [deleted] as the term held
+     * it, for [keep] or [send] ([CourseDeleteKind.asked]): leaving a hide here when [hides]. Call it
+     * before the delete writes anything, as its save takes a school course off the term's rows.
+     */
+    suspend fun chooseKind(semester: String, courseNo: String, deleted: Course?, hides: Boolean): ChosenKind =
+        ChosenKind(CourseDeleteKind.asked(deleted, hides, dataCache.schoolLists(semester, courseNo)))
+
     /** [send] with the delete asked now. */
-    suspend fun send(semester: String, courseNo: String) = send(semester, courseNo, stamp())
+    suspend fun send(semester: String, courseNo: String, signIn: SignIn) = send(semester, courseNo, stamp(), signIn)
 
     /**
      * Deletes [courseNo]'s row in [semester] from the backend, keeping the
-     * delete, asked at [queuedAt], until it lands. Takes
-     * [PendingCourseAdds.removing] itself, so call it outside that lock.
+     * delete, asked at [queuedAt], until it lands, as the [chosen] kind when
+     * one was. Takes [PendingCourseAdds.removing] itself, so call it outside
+     * that lock.
      */
-    suspend fun send(semester: String, courseNo: String, queuedAt: Long) {
-        val generation = dataCache.writeGeneration()
-        val signIn = signInGeneration()
+    suspend fun send(semester: String, courseNo: String, queuedAt: CourseMoment, signIn: SignIn, chosen: ChosenKind? = null) {
+        choose(semester, courseNo, queuedAt.at, chosen)
         // On disk before the wait for the lock, which a slow request may hold
         // for a while: a process killed meanwhile keeps the delete for its
         // next sync. A re-add's forget waiting ahead of this cannot let it go,
         // as the delete was asked after the re-add; see [forget].
-        if (!edit(generation) { it.with(semester, courseNo, queuedAt) }) return
-        pendingCourseAdds.removing { sendHeld(semester, courseNo, generation, signIn) }
+        if (!edit(signIn, CourseDelete(semester, courseNo, queuedAt.at, queuedAt.clocks)) { it.with(semester, courseNo, queuedAt.at) }) return
+        sendHeld(semester, courseNo, signIn)
     }
+
+    /**
+     * Keeps a delete of [courseNo] in [semester] at the oldest time ([EditTime.OLDEST], LWW D13), unless one waits
+     * for the course: it fills only what the backend holds no stamp for. Sends nothing.
+     */
+    suspend fun queueAsOldest(semester: String, courseNo: String, signIn: SignIn): Boolean =
+        edit(signIn) { if (it[semester]?.containsKey(courseNo) == true) it else it.with(semester, courseNo, EditTime.OLDEST.wallMs) }
 
     /**
      * Sends every delete still waiting, each under the lock on its own, so an
      * add or a reset can come between two; each full sync starts with this,
-     * so the snapshot lacks them.
+     * so the snapshot lacks them. A delete that fails waits for the next sync,
+     * and the next one goes.
      */
-    suspend fun retry() {
-        val generation = dataCache.writeGeneration()
-        val signIn = signInGeneration()
+    override suspend fun drain(signIn: SignIn) {
         for ((semester, entries) in waiting()) {
             for (courseNo in entries.keys) {
-                val goOn = pendingCourseAdds.removing { sendHeld(semester, courseNo, generation, signIn) }
-                if (!goOn) return
+                if (!sendHeld(semester, courseNo, signIn)) return
             }
         }
     }
+
+    override suspend fun requeueParked(signIn: SignIn) = lane.requeueParked(signIn)
+
+    override suspend fun heldFields(): Set<String> = lane.heldFields()
+
+    override suspend fun raiseFloors(key: String, start: EditTime, end: EditTime, signIn: SignIn) { lane.raiseFloors(key, start, end, signIn) }
+
+    override suspend fun floorOf(key: String, madeAt: EditTime): EditTime? = lane.floorOf(key, madeAt)
+
+    override fun forgetMemory() = lane.forgetMemory()
 
     /** The course numbers whose delete in [semester] is still waiting, for the reconcile to keep out. */
     suspend fun waitingIn(semester: String): Set<String> = waiting()[semester].orEmpty().keys
 
     /** [forget] for a course added back now. */
-    suspend fun forget(semester: String, courseNo: String) = forget(semester, courseNo, stamp())
+    suspend fun forget(semester: String, courseNo: String, signIn: SignIn) = forget(semester, courseNo, stamp(), signIn)
 
     /**
      * Lets go of [courseNo]'s delete in [semester] asked before [askedAt], the
@@ -184,10 +299,9 @@ class PendingCourseDeletes internal constructor(
      * a retry that read it is then either done or finds it gone. Call it
      * outside that lock, before the add's own upload.
      */
-    suspend fun forget(semester: String, courseNo: String, askedAt: Long) {
-        val generation = dataCache.writeGeneration()
+    suspend fun forget(semester: String, courseNo: String, askedAt: CourseMoment, signIn: SignIn) {
         pendingCourseAdds.removing {
-            edit(generation) { it.without(semester, courseNo) { queuedAt -> queuedAt <= askedAt } }
+            edit(signIn) { it.without(semester, courseNo) { queuedAt -> queuedAt <= askedAt.at } }
         }
     }
 
@@ -198,8 +312,8 @@ class PendingCourseDeletes internal constructor(
      * wipe would otherwise send a delete the reset's refetch then re-uploads
      * past, taking the course off the server again and tombstoning it.
      */
-    suspend fun forgetTerm(semester: String) {
-        edit(dataCache.writeGeneration()) { it - semester }
+    suspend fun forgetTerm(semester: String, signIn: SignIn) {
+        edit(signIn) { it - semester }
     }
 
     /**
@@ -211,51 +325,47 @@ class PendingCourseDeletes internal constructor(
      * A removal stamped before [stamp] whose own writes outlast this, as the class table's may
      * before it keeps its delete, finds it let go too: [keep] and [send] then keep nothing.
      */
-    suspend fun forgetAskedBefore(stamp: Long) {
+    suspend fun forgetAskedBefore(stamp: Long, signIn: SignIn) {
         mutex.withLock { forgottenBefore = maxOf(forgottenBefore, stamp) }
-        edit(dataCache.writeGeneration()) { pending ->
+        edit(signIn) { pending ->
             pending.mapValues { (_, entries) -> entries.filterValues { queuedAt -> queuedAt > stamp } }
                 .filterValues { it.isNotEmpty() }
         }
     }
 
-    // Under the adds lock, with the delete read again there: false once the
-    // data was wiped or the account changed since [generation] and [signIn]
-    // were read, when the delete was another account's and is not sent as
-    // this one's; true otherwise, sent or not.
-    private suspend fun sendHeld(semester: String, courseNo: String, generation: Int, signIn: Int): Boolean {
-        if (generation != dataCache.userDataGeneration || signIn != signInGeneration()) return false
-        // Only a delete still queued: one a re-add or a reset let go
-        // meanwhile must not go, as it would take the restored course off.
-        val queuedAt = waiting()[semester]?.get(courseNo) ?: return true
-        try {
-            // The request itself carries [signIn]: a sign-out after the
-            // check sends it without a token rather than with the next
-            // account's.
-            deleter.delete(PendingCourseAdds.forceKey(semester, courseNo), signIn)
-        } catch (e: CancellationException) {
-            throw e
-        } catch (e: Exception) {
-            Log.w(TAG, "course delete failed, kept for the next sync: ${e.logSummary()}")
-            return true
-        }
-        // The delete sent, and only that one: a removal asked during the
-        // request kept its own, newer stamp on disk and is sent again.
-        edit(generation) { it.without(semester, courseNo) { it == queuedAt } }
-        return true
-    }
+    // Under the adds lock, the delete read again there by the lane: false once [signIn] has ended,
+    // when the delete was another account's and is not sent as this one's; true otherwise, sent
+    // or not. One request at most ([CourseDeleteSends.one]).
+    private suspend fun sendHeld(semester: String, courseNo: String, signIn: SignIn): Boolean =
+        pendingCourseAdds.sendingOne(
+            block = {
+                if (!signIn.isCurrent) return@sendingOne false
+                sends.one { lane.drain(signIn, setOf(membershipField(semester, courseNo))) }
+                true
+            },
+        )
 
     private suspend fun waiting(): Map<String, Map<String, Long>> = load()
 
-    // False, and nothing written, once the data was wiped since [generation].
+    // Keeps the kind [chosen] for the delete of [courseNo] asked at [queuedAt], over any older one's.
+    private fun choose(semester: String, courseNo: String, queuedAt: Long, chosen: ChosenKind?) {
+        if (chosen == null) return
+        chosenKinds.merge(CourseTombstoneKeys.key(semester, courseNo), queuedAt to chosen) { old, new -> if (new.first >= old.first) new else old }
+    }
+
+    // False, and nothing written, once [signIn] has ended. Through the lane, under the file's lock;
+    // each moment keeps its clocks, and [asked], the delete asked now, takes its own.
     private suspend fun edit(
-        generation: Int,
+        signIn: SignIn,
+        asked: CourseDelete? = null,
         change: (Map<String, Map<String, Long>>) -> Map<String, Map<String, Long>>,
     ): Boolean = mutex.withLock {
-        val before = waiting()
-        noteStamps(before)
-        val after = change(before)
-        after == before || dataCache.savePendingCourseDeletes(after, generation)
+        lane.edit(signIn) { deletes ->
+            val before = deletesByTerm(deletes)
+            noteStamps(before)
+            val clocks = (deletes + listOfNotNull(asked)).associate { momentKey(it.semester, it.courseNo, it.queuedAt) to it.clocks }
+            deletesOf(change(before), clocks)
+        }
     }
 
     // Keeps the next stamp above every one [pending] holds.
@@ -264,9 +374,8 @@ class PendingCourseDeletes internal constructor(
         lastStamp.updateAndGet { last -> maxOf(last, largest) }
     }
 
-    // A delete asked again keeps the later moment: it is the newer removal. One
-    // asked before a course reset let go of the deletes is not kept at all;
-    // called under [mutex], by [edit].
+    // A delete asked again keeps the later moment: it is the newer removal. One asked before a
+    // course reset let go of the deletes is not kept at all; called under [mutex], by [edit].
     private fun Map<String, Map<String, Long>>.with(semester: String, courseNo: String, queuedAt: Long) =
         if (queuedAt < forgottenBefore) {
             this
@@ -274,19 +383,17 @@ class PendingCourseDeletes internal constructor(
             this + (semester to this[semester].orEmpty().let { it + (courseNo to maxOf(it[courseNo] ?: 0L, queuedAt)) })
         }
 
-    private fun Map<String, Map<String, Long>>.without(
-        semester: String,
-        courseNo: String,
-        asked: (queuedAt: Long) -> Boolean,
-    ): Map<String, Map<String, Long>> {
-        val entries = this[semester].orEmpty()
-        val queuedAt = entries[courseNo] ?: return this
-        if (!asked(queuedAt)) return this
-        val kept = entries - courseNo
-        return if (kept.isEmpty()) this - semester else this + (semester to kept)
-    }
-
     companion object {
-        private const val TAG = "PendingCourseDeletes"
+        // What a delete that returned answers, for a deleter that says nothing more.
+        private val ANSWERED = WriteAnswer(sent = true, serverClockUs = null, applied = null, values = emptyMap())
     }
+}
+
+/** The course deletes join the outbox. */
+@Module
+@InstallIn(SingletonComponent::class)
+object CourseDeletesChannelModule {
+    @Provides
+    @IntoSet
+    fun channel(deletes: PendingCourseDeletes): OutboxChannel = deletes
 }

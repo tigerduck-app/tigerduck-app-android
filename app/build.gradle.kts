@@ -54,14 +54,18 @@ fun localProp(key: String, default: String = ""): String =
 
 android {
     namespace = "org.ntust.app.tigerduck"
-    compileSdk = 37
+    compileSdk {
+        version = release(37) {
+            minorApiLevel = 1
+        }
+    }
 
     defaultConfig {
         applicationId = "org.ntust.app.tigerduck"
         minSdk = 29
         targetSdk = 36
-        versionCode = 30
-        versionName = "2.4.0"
+        versionCode = 31
+        versionName = "4.1.0"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
 
@@ -90,7 +94,7 @@ android {
             // resolver, which defaults to localhost). 10.0.2.2 is the Android
             // emulator's host-loopback (the Mac running the backend); physical
             // devices override `pushBaseUrl` in local.properties with the Mac's
-            // LAN IP. Cleartext to this host is permitted in network_security_config.
+            // LAN IP. Cleartext to this host is permitted by the debug network_security_config.
             buildConfigField(
                 "String",
                 "PUSH_BASE_URL",
@@ -148,12 +152,20 @@ android {
             // which java.base does not export. Without this, any test pinned
             // to API 36 fails before its first line runs.
             all { it.jvmArgs("--add-exports=java.base/jdk.internal.access=ALL-UNNAMED") }
-            // Every unit test runs in one JVM, and Gradle gives it 512 MB. The
-            // suite fills that: G1 runs out of room to copy into and stops for
-            // a full collection, which a 4-core CI runner takes long enough
-            // over for a Glance test's 10 s wait to run out (WidgetScaleTest).
-            // At 320 MB it runs out of memory; at 1 GB it never collects in full.
+            // Gradle gives each test JVM 512 MB. One JVM running the whole suite
+            // filled that: G1 ran out of room to copy into and stopped for a
+            // full collection, which a 4-core CI runner took long enough over
+            // for a Glance test's 10 s wait to run out (WidgetScaleTest). At
+            // 320 MB it ran out of memory; at 1 GB it never collects in full.
             all { it.maxHeapSize = "1g" }
+            // The test classes are dealt out to several JVMs at once: half the
+            // cores, and at most four. A CI runner's four cores are two, with two
+            // threads each, which one JVM nearly keeps busy: there two JVMs took
+            // the suite from 126-133 s to 105-114 s, and three were no faster
+            // for 1.5 GB more. Where there are more cores the JVMs gain more:
+            // four on sixteen took 52-65 s, against 103-123 s for one. Each JVM
+            // builds the Robolectric sandboxes its own classes need.
+            all { it.maxParallelForks = (Runtime.getRuntime().availableProcessors() / 2).coerceIn(1, 4) }
             // ReleaseLogRulesTest reads the R8 rules, which are no input of the
             // test task otherwise: a change to them alone would leave it UP-TO-DATE.
             all { it.inputs.file("proguard-rules.pro") }
@@ -176,6 +188,15 @@ android {
                 it.inputs.files(
                     fileTree("../wear/src/main") { include("**/*.kt", "AndroidManifest.xml", "res/xml/**") },
                     file("../wear/build.gradle.kts"),
+                ).withPathSensitivity(PathSensitivity.RELATIVE)
+            }
+            // AccountStateInventoryTest and AccountSwitchTest read the account state inventory
+            // and every source set's sources, the other flavor's and debug's included, which a
+            // test task of one variant does not compile.
+            all {
+                it.inputs.files(
+                    file("../docs/account-state.md"),
+                    fileTree("src") { include("main/java/**/*.kt", "play/java/**/*.kt", "fdroid/java/**/*.kt", "debug/java/**/*.kt") },
                 ).withPathSensitivity(PathSensitivity.RELATIVE)
             }
         }
@@ -330,7 +351,8 @@ if (providers.gradleProperty("exportLicenses").isPresent) {
             // GPL-2.0 with the Classpath Exception (whose SPDX text URL
             // doesn't exist). Also 0BSD's terms without the SPDX text's
             // sample copyright line, which names its author, not XZ for
-            // Java's; extra_licenses.json carries XZ's own.
+            // Java's; extra_licenses.json carries XZ's own. And RE2/J's Go
+            // licence (BSD-3-Clause), which its POM names only by a link.
             configPath.set(file("aboutlibraries"))
             // BOMs only pin versions; nothing from them ships.
             includePlatform.set(false)
@@ -598,6 +620,9 @@ dependencies {
     implementation(libs.gson)
     implementation(libs.jsoup)
 
+    // Find in page's regular expressions: linear time, so no pattern can hang a search.
+    implementation(libs.re2j)
+
     // School Mail — IMAP/SMTP. Used under its GPL-2.0 with Classpath
     // Exception option, which is what makes it compatible with AGPL-3.0.
     implementation(libs.angus.mail)
@@ -625,8 +650,6 @@ dependencies {
     "playImplementation"(libs.firebase.messaging)
     "playImplementation"(libs.firebase.analytics)
 
-    // In-app browser (Custom Tabs)
-    implementation(libs.androidx.browser)
     // The TigerDuck browser clears everything a WebView keeps (WebStorageCompat.deleteBrowsingData).
     implementation(libs.androidx.webkit)
     // The file viewer's video and sound.
@@ -661,6 +684,7 @@ dependencies {
     // KDoc. The real reference implementation shares the org.json.* package name
     // and shadows the stub on the unit-test classpath.
     testImplementation(libs.json)
+    testImplementation(testFixtures(project(":shared")))
     // Virtual time for NotificationSettingsSync's push queue, whose debounce
     // and retry backoffs are real delays (250 ms, 5 s, 30 s).
     testImplementation(libs.kotlinx.coroutines.test)

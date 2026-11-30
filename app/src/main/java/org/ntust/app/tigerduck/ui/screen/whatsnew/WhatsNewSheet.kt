@@ -1,13 +1,9 @@
 package org.ntust.app.tigerduck.ui.screen.whatsnew
 
-import android.content.Context
 import android.content.pm.PackageManager
 import android.os.Build
-import android.provider.Settings
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.animation.AnimatedContent
-import androidx.compose.animation.SizeTransform
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
@@ -15,11 +11,6 @@ import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.keyframes
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
-import androidx.compose.animation.slideInHorizontally
-import androidx.compose.animation.slideOutHorizontally
-import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
@@ -28,7 +19,6 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -44,184 +34,43 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.RadioButtonUnchecked
 import androidx.compose.material3.Button
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.platform.LocalLayoutDirection
-import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.semantics.clearAndSetSemantics
-import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.dismiss
 import androidx.compose.ui.semantics.heading
-import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
-import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
 import kotlin.math.min
 import kotlinx.coroutines.launch
-import org.ntust.app.tigerduck.R
 import org.ntust.app.tigerduck.data.model.WhatsNewSummary
 import org.ntust.app.tigerduck.data.model.WhatsNewSummaryItem
-import org.ntust.app.tigerduck.ui.component.DetentSheet
-import org.ntust.app.tigerduck.ui.component.rememberDetentSheetState
 import org.ntust.app.tigerduck.ui.theme.TigerDuckTheme
-
-/**
- * The paged What's New sheet: [WhatsNewFlow.pages] one at a time, then the
- * summary page. Swiping the sheet down, the system back gesture or a tap on
- * the scrim closes the whole flow from any page; [onDismiss] runs either way,
- * so the caller records the flow as seen in one place.
- */
-@Composable
-fun WhatsNewSheet(flow: WhatsNewFlow, onDismiss: () -> Unit) {
-    val sheetState = rememberDetentSheetState()
-    val scope = rememberCoroutineScope()
-    var finishing by remember { mutableStateOf(false) }
-    // Read here, in the activity's composition, from the same app-locale-aware
-    // configuration the summary was looked up with — so page copy and the
-    // summary always agree on the language.
-    val language = WhatsNewLanguage.of(LocalConfiguration.current.locales[0].toLanguageTag())
-    val close: () -> Unit = {
-        // Animate the sheet away before dropping it; guarded so a double
-        // tap on the last button can't dismiss twice.
-        if (!finishing) {
-            finishing = true
-            scope.launch {
-                try {
-                    sheetState.hide()
-                } finally {
-                    // Caught on its way down and pulled back up: the button closes it again.
-                    if (!sheetState.isClosed) finishing = false
-                }
-            }
-        }
-    }
-    // The app's own sheet: Material's threw this one past its top on an
-    // upward fling, lifting the page off the bottom of the screen.
-    DetentSheet(onDismissed = onDismiss, state = sheetState) {
-        CompositionLocalProvider(LocalWhatsNewLanguage provides language) {
-            WhatsNewFlowContent(
-                flow = flow,
-                onFinish = close,
-                // A fixed height so the sheet doesn't jump between short and
-                // tall pages.
-                modifier = Modifier.fillMaxHeight(0.92f),
-            )
-        }
-    }
-}
-
-@Composable
-private fun WhatsNewFlowContent(
-    flow: WhatsNewFlow,
-    onFinish: () -> Unit,
-    modifier: Modifier = Modifier,
-) {
-    val context = LocalContext.current
-    // A Binder call, so read once per sheet rather than per recomposition.
-    val animate = remember(context) { animationsEnabled(context) }
-    val rtl = LocalLayoutDirection.current == LayoutDirection.Rtl
-    val lastIndex = flow.stepCount - 1
-    var index by rememberSaveable { mutableIntStateOf(0) }
-    val current = index.coerceIn(0, lastIndex)
-    val advance: () -> Unit = { if (current >= lastIndex) onFinish() else index = current + 1 }
-
-    Column(modifier = modifier.fillMaxWidth()) {
-        Box(
-            modifier = Modifier
-                .fillMaxWidth()
-                .height(48.dp)
-                .padding(horizontal = 4.dp),
-        ) {
-            if (current > 0) {
-                IconButton(
-                    onClick = { index = current - 1 },
-                    modifier = Modifier.align(Alignment.CenterStart),
-                ) {
-                    Icon(
-                        Icons.AutoMirrored.Filled.ArrowBack,
-                        contentDescription = stringResource(R.string.action_back),
-                    )
-                }
-            }
-            if (flow.stepCount > 1) {
-                val language = LocalWhatsNewLanguage.current
-                PageDots(
-                    count = flow.stepCount,
-                    current = current,
-                    description = pagePositionDescription(
-                        step = current,
-                        count = flow.stepCount,
-                        title = stepTitle(flow, current, language),
-                        language = language,
-                    ),
-                    modifier = Modifier.align(Alignment.Center),
-                )
-            }
-        }
-
-        AnimatedContent(
-            targetState = current,
-            transitionSpec = {
-                val transform = if (!animate) {
-                    fadeIn(tween(150)) togetherWith fadeOut(tween(150))
-                } else {
-                    // Forward slides in from the trailing edge; flip for RTL.
-                    val forward = targetState > initialState
-                    val sign = (if (forward) 1 else -1) * (if (rtl) -1 else 1)
-                    (slideInHorizontally { width -> sign * width } + fadeIn()) togetherWith
-                        (slideOutHorizontally { width -> -sign * width } + fadeOut())
-                }
-                transform.using(SizeTransform(clip = false))
-            },
-            modifier = Modifier
-                .weight(1f)
-                .fillMaxWidth(),
-            label = "whatsNewStep",
-        ) { step ->
-            val isLast = step == lastIndex
-            if (step < flow.pages.size) {
-                PageStep(page = flow.pages[step], isLast = isLast, animate = animate, advance = advance)
-            } else {
-                flow.summary?.let { SummaryStep(summary = it, onContinue = advance) }
-            }
-        }
-    }
-}
 
 // --- Feature pages ---
 
 @Composable
-private fun PageStep(page: WhatsNewPage, isLast: Boolean, animate: Boolean, advance: () -> Unit) {
-    val primaryLabel = stringResource(if (isLast) R.string.whats_new_continue else R.string.action_next)
+internal fun PageStep(page: WhatsNewPage, primaryLabel: String, animate: Boolean, advance: () -> Unit) {
     Column(modifier = Modifier.fillMaxSize()) {
         when (page) {
             is WhatsNewPage.Feature -> {
@@ -330,12 +179,7 @@ private fun ColumnScope.PageBody(
             modifier = Modifier.semantics { heading() },
         )
         Spacer(Modifier.height(12.dp))
-        Text(
-            body.resolve(),
-            style = MaterialTheme.typography.bodyLarge,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-            textAlign = TextAlign.Center,
-        )
+        PageParagraphs(body.resolve())
         extra()
         Spacer(Modifier.height(16.dp))
     }
@@ -603,7 +447,7 @@ private fun PermissionButtons(page: WhatsNewPage.Permission, advance: () -> Unit
 // --- Summary page ---
 
 @Composable
-private fun SummaryStep(summary: WhatsNewSummary, onContinue: () -> Unit) {
+internal fun SummaryStep(summary: WhatsNewSummary, primaryLabel: String, advance: () -> Unit) {
     Column(modifier = Modifier.fillMaxSize()) {
         Column(
             modifier = Modifier
@@ -625,7 +469,7 @@ private fun SummaryStep(summary: WhatsNewSummary, onContinue: () -> Unit) {
                 Spacer(Modifier.height(20.dp))
             }
         }
-        PrimaryButton(stringResource(R.string.whats_new_continue), onContinue)
+        PrimaryButton(primaryLabel, advance)
     }
 }
 
@@ -685,40 +529,6 @@ private fun SummaryRow(item: WhatsNewSummaryItem) {
 
 // --- Shared pieces ---
 
-/**
- * The dots stand in for the page position with TalkBack: one node reading
- * [description] ("Page 2 of 4: <title>"). It stays put while pages slide
- * under it, so as a polite live region its description changing is what
- * announces each new page — focus otherwise stays on the Next button, which
- * sits in the same place on every page.
- */
-@Composable
-private fun PageDots(count: Int, current: Int, description: String, modifier: Modifier = Modifier) {
-    Row(
-        modifier = modifier.clearAndSetSemantics {
-            contentDescription = description
-            liveRegion = LiveRegionMode.Polite
-        },
-        horizontalArrangement = Arrangement.spacedBy(6.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        repeat(count) { i ->
-            Box(
-                Modifier
-                    .size(if (i == current) 8.dp else 6.dp)
-                    .clip(CircleShape)
-                    .background(
-                        if (i == current) {
-                            MaterialTheme.colorScheme.primary
-                        } else {
-                            MaterialTheme.colorScheme.onSurface.copy(alpha = 0.2f)
-                        },
-                    ),
-            )
-        }
-    }
-}
-
 @Composable
 private fun PrimaryButton(label: String, onClick: () -> Unit) {
     ButtonArea {
@@ -758,28 +568,3 @@ internal fun pagePositionDescription(
         WhatsNewLanguage.En -> "$position: $title"
     }
 }
-
-/** The heading of step [step]: a page's title, or the summary's. */
-private fun stepTitle(flow: WhatsNewFlow, step: Int, language: WhatsNewLanguage): String? {
-    val page = flow.pages.getOrNull(step) ?: return flow.summary?.title
-    val title = when (page) {
-        is WhatsNewPage.Feature -> page.title
-        is WhatsNewPage.OptIn -> page.instead()?.title ?: page.title
-        is WhatsNewPage.Permission -> page.title
-        is WhatsNewPage.Choice -> page.title
-        is WhatsNewPage.Toggle -> page.title
-        is WhatsNewPage.Custom -> null
-    }
-    return title?.resolve(language)
-}
-
-/**
- * False when the system "Remove animations" / animator duration scale is 0:
- * the icon effects stop and page changes fade instead of sliding.
- */
-private fun animationsEnabled(context: Context): Boolean =
-    Settings.Global.getFloat(
-        context.contentResolver,
-        Settings.Global.ANIMATOR_DURATION_SCALE,
-        1f,
-    ) != 0f

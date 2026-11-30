@@ -68,7 +68,7 @@ class WhatsNewDemosTest {
         listOf(
             Demo(
                 replayPage(),
-                WhatsNewText(en = "Demo: from More, Settings opens", zhHant = "示範：從「更多」打開設定"),
+                WhatsNewText(en = "Demo: from More, Settings opens, scrolls down to About", zhHant = "示範：從「更多」打開設定，往下滑到「關於」"),
                 listOf(string(R.string.settings_whats_new), string(R.string.settings_section_about)),
             ),
             Demo(
@@ -94,12 +94,12 @@ class WhatsNewDemosTest {
             ),
             Demo(
                 bottomBarEditorPage(),
-                WhatsNewText(en = "Demo: from Settings, Customization", zhHant = "示範：從設定的「自訂」"),
+                WhatsNewText(en = "Demo: from Settings, Appearance, Customize", zhHant = "示範：從設定的「外觀」進入「自訂底部功能列」"),
                 listOf(string(R.string.tab_editor_title), string(R.string.tab_editor_section_current_tabs)),
             ),
             Demo(
                 mailNotificationsPage(),
-                WhatsNewText(en = "Demo: from Settings, Notifications", zhHant = "示範：從設定的「通知」"),
+                WhatsNewText(en = "Demo: from Settings, Notifications, Notification switches", zhHant = "示範：從設定的「通知」進入「通知開關及設定」"),
                 listOf(string(R.string.school_mail_notification_settings_title), string(R.string.school_mail_filter_preset_bulletin)),
             ),
             Demo(
@@ -113,7 +113,7 @@ class WhatsNewDemosTest {
             ),
             Demo(
                 displaySizePage(),
-                WhatsNewText(en = "Demo: from Settings, Other settings", zhHant = "示範：從設定的「其他設定」"),
+                WhatsNewText(en = "Demo: from Settings, Appearance, Display", zhHant = "示範：從設定的「外觀」進入「顯示與文字大小」"),
                 listOf(string(R.string.settings_display_size_title), string(R.string.settings_display_size_ui)),
             ),
         )
@@ -130,15 +130,17 @@ class WhatsNewDemosTest {
         var language by mutableStateOf(WhatsNewLanguage.En)
         var animate by mutableStateOf(true)
         var index by mutableStateOf(0)
+        // Held before the first frame: an infinite animation started while the clock still runs by
+        // itself is cancelled, which left the first demo at its start.
+        composeRule.mainClock.autoAdvance = false
         composeRule.setContent {
             MaterialTheme {
                 CompositionLocalProvider(LocalWhatsNewLanguage provides language) {
-                    // As wide as the sheet's page on a small phone.
+                    // As wide as What's New's page on a small phone.
                     Box(Modifier.width(312.dp)) { demos[index].page.visual().content(animate) }
                 }
             }
         }
-        composeRule.mainClock.autoAdvance = false
         for (i in demos.indices) for (lang in WhatsNewLanguage.entries) for (moving in listOf(true, false)) {
             index = i
             language = lang
@@ -169,7 +171,7 @@ class WhatsNewDemosTest {
             apply = { bar = bar + AppFeature.SCHOOL_MAIL },
         )
         val library = libraryBottomBarPage(isSignedIn = { false }, tabs = { bar }, setTabs = { bar = it })
-        composeRule.setContent { WhatsNewSheet(WhatsNewFlow(listOf(fill, library), summary = null), onDismiss = {}) }
+        composeRule.setContent { WhatsNewScreen(WhatsNewFlow(listOf(fill, library), summary = null), onDismiss = {}) }
         composeRule.waitForIdle()
 
         composeRule.onNodeWithText("Fill it").performClick()
@@ -183,7 +185,7 @@ class WhatsNewDemosTest {
     fun `confirming the library question doesn't turn it into where library is`() {
         var bar = listOf(AppFeature.HOME, AppFeature.CLASS_TABLE, AppFeature.SCORE)
         val library = libraryBottomBarPage(isSignedIn = { false }, tabs = { bar }, setTabs = { bar = it })
-        composeRule.setContent { WhatsNewSheet(WhatsNewFlow(listOf(library), summary = null), onDismiss = {}) }
+        composeRule.setContent { WhatsNewScreen(WhatsNewFlow(listOf(library), summary = null), onDismiss = {}) }
         composeRule.waitForIdle()
 
         composeRule.onNodeWithText("Add Library").performClick()

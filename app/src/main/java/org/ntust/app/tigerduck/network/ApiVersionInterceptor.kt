@@ -3,6 +3,7 @@ package org.ntust.app.tigerduck.network
 import okhttp3.Interceptor
 import okhttp3.Response
 import org.ntust.app.tigerduck.data.preferences.AppPreferences
+import org.ntust.app.tigerduck.network.backend.BackendError
 
 /**
  * Reports every response from our own backend to [ApiVersionGate].
@@ -21,22 +22,31 @@ import org.ntust.app.tigerduck.data.preferences.AppPreferences
  * debug build can repoint the endpoint at runtime and the comparison has to
  * follow it.
  */
-class ApiVersionInterceptor(
-    private val prefs: AppPreferences,
+class ApiVersionInterceptor internal constructor(
+    // Our backend's base URL as the endpoint setting names it now; null when it cannot be read.
+    private val backend: () -> String?,
 ) : Interceptor {
 
+    constructor(prefs: AppPreferences) : this({
+        runCatching { resolveAnnouncementEndpoint(prefs).url.trimEnd('/') }.getOrNull()
+    })
+
     override fun intercept(chain: Interceptor.Chain): Response {
+        // Read before it goes: an answer that comes back after this build's version reached the
+        // backend may still judge the build before it (ApiVersionGate.holdsVersionRetirement).
+        val sentAt = System.nanoTime()
         val response = chain.proceed(chain.request())
+        // Only a 410 can retire the app, so only a 410's body is read for its code, and only a
+        // code that retires it latches (BackendError.retiresApp). Peeked, so the caller still
+        // reads the whole body.
         if (response.code == 410 && isOurBackend(chain.request().url.toString())) {
-            ApiVersionGate.note(response.code)
+            ApiVersionGate.note(BackendError.of(response), sentAt)
         }
         return response
     }
 
     private fun isOurBackend(requestUrl: String): Boolean {
-        val base = runCatching {
-            resolveAnnouncementEndpoint(prefs).url.trimEnd('/')
-        }.getOrNull() ?: return false
+        val base = backend() ?: return false
         return base.isNotEmpty() && requestUrl.startsWith(base)
     }
 }

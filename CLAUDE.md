@@ -122,6 +122,125 @@ default is silently dropped and the field is null at runtime.
 - **No `Co-Authored-By: Claude` trailer** on commits — per global user
   preference. Applies to every commit in this repo, every workflow.
 
+## Shared homes
+
+Each rule below lives in one place. A second copy fails
+`tools/guardrails/check_guardrails.py` (CI job `guardrails`); its
+`baseline.json` lists today's offenses and may only shrink. Run
+`python3 tools/guardrails/check_guardrails.py --update-baseline` after fixing
+some. The same check fails a new Kotlin file over 400 lines or function over 80.
+
+- `TaipeiClock` (`shared/.../time/TaipeiClock.kt`): the `"Asia/Taipei"`
+  zone and Taipei's day and clock. No other file writes the literal.
+- `AcademicTerm` (`shared/.../time/AcademicTerm.kt`): parsing and
+  ordering of term codes. No other file sorts by a semester or term string.
+- `ClassTimeline` (`shared/.../timeline/`): which class is ongoing or
+  next, with D2's end rule (`start <= now < end`), for every screen.
+- `AppPreferences` reads `BuildConfig` for the `"fdroid"` flavor; no other file
+  compares against the literal.
+- `PageScaffold` (`app/.../ui/component/PageScaffold.kt`): every page's shell, with
+  its defaults in `PageDefaults`. No file outside `ui/component` calls a `TopAppBar`.
+- Who the account is, and whether the app is in the demo (ratchets, count lines):
+  `account-counter` counts hand-kept generation and epoch numbers, and
+  `demo-check` counts `isDemo`-style reads outside the demo's own homes. The
+  sign-in type replaces the first, one session answer the second.
+  `sign-in-read` fails any `StartsAccountWork` opt-in outside the layers that
+  start account work; every other layer is handed the `SignIn`. A new home is
+  a decision to name in the PR body. `check_guardrails.py --introduce KIND`
+  lets a ratchet land with its counts; a function whose parameter types
+  changed keeps its baseline entry.
+- `AccountSessions.events`: every account's sign-ins and sign-outs, one stream in
+  order, which every reactor reads, so a fast sign-out and sign-in can't be missed.
+  `AccountSession.changes` is that for a page. App-level reactors subscribe with
+  `CoroutineScope.follow`, never on `AccountSession.launch`, whose cancellation is
+  the sign-out they follow. The `sign-out-reactor` check fails watching `authState`
+  or a stream of an account's own for a sign-in or a sign-out. It takes no baseline
+  entries.
+- `AuthTokenManager.requireAuthHeader(SignIn)`: the only way to a backend request's
+  header, so a request of account data does not compile without its sign-in. The
+  `bearer-home` check fails a `"Bearer ` literal anywhere but there, the guard that
+  reads it (`SessionHostGuard`) and the departing unregister's one line in
+  `PushApiClient`, the only request with no sign-in. It takes no baseline entries.
+- `AccountSession` and `SignIn` (`app/.../auth/session/AccountSession.kt`,
+  `shared/.../account/SignIn.kt`): one session per account (school, mail, library)
+  for the life of the process, and one `SignIn` per sign-in, which answers
+  `isCurrent` itself. A store write or a backend request of account data takes the
+  `SignIn` it was read for, so it does not compile without one, and the store drops
+  a stale one. `sign-in-read` holds who may read one. `AccountSession.isDemo` is the
+  one answer to whether the account is the demo, which `demo-check` holds;
+  `DemoStaysOnTheDeviceTest` pins the safety nets behind it: `DemoModeInterceptor`
+  on every OkHttp client but the two it names, and `MailRepository`'s check, which
+  keeps IMAP and SMTP shut.
+- `AccountKey` (`app/.../data/preferences/AccountKey.kt`, the school's in
+  `SchoolKeys.kt`): a school preference writes only with a `SignIn`. Its stored
+  property is private, so a write without one does not compile.
+- `SchoolStores` (`app/.../auth/session/SchoolStores.kt`): the school's stores,
+  `AccountScoped` at once and `LateAccountScoped` late, in the order its sign-out
+  clears them, built only at a sign-out so a store unused this process is cleared
+  too. `AccountStateInventoryTest` fails on an account store on no list, and on a
+  school row whose clearer nothing the school's sign-out reaches.
+- `SignOutPlans` (`app/.../auth/session/SignOutPlans.kt`): every sign-out,
+  `signOut(reason)`, each account's in the order it always ran, the reason on each
+  `SignedOut` it tells. It is the only caller of each account's end: the
+  `sign-out-start` check fails the token manager's logout, School Mail's or the
+  library's sign-out, or a drop of the school's or the library's credentials
+  anywhere else. It takes no baseline entries.
+- `SyncCategory` (`app/.../sync/SyncCategory.kt`): the four sync categories,
+  each with today's stored string and the backend's `sync_*` name. A `when` on it has
+  no `else`, so a new category does not compile until every rule answers for it.
+- `SyncPolicy` (`app/.../sync/SyncPolicy.kt`): whether a category keeps,
+  sends or applies, from the master switch, the flavor, the category switches and the
+  re-enable hold, read once through `SyncPolicies.current`. The backend settles every
+  field by its stamp (last writer wins), so an edit is kept whatever its switches say
+  and sent once they are on. The `sync-switch-read` ratchet counts lines naming a switch
+  or the hold anywhere but there and the files that store or send them.
+- `DeviceClocks` and `EditTime` (`app/.../sync/EditAge.kt`): every edit's time on this
+  phone and its `age_ms` at a send, which every write sends where `hlc` went (backend
+  4.3.0): the elapsed clock's within one boot (`Settings.Global.BOOT_COUNT`), else the
+  wall clock's, never below 0, read again at each send and retry. The backend stamps an
+  edit with its arrival less its age, so no code compares a device time with a server
+  time. The oldest value (`EditTime.OLDEST`, LWW D13) has no age: `DeviceClocks.stampOf`
+  makes it `EditStamp.Oldest`, the one place it turns into `hlc: 0`, which loses to every
+  stored stamp. `FieldAges` (`push/EditStamp.kt`) holds the per-key rule, as the iPhone's
+  (tigerduck-app#1008), around every write of a synced field, a lane's or a screen's: a
+  write's span runs from its first age reading, the token in hand, to its 2xx answer, under
+  its sign-in, and an edit ages from the latest end among the spans of its key that went out
+  at or before it was made, by its own time alone; one made before a span went out keeps its
+  own age. A key (`SyncField.spanKey`) is an assignment's, a holiday's, or a term's, which
+  every course write of the term and its reset share; its writes go one at a time. As a span
+  ends, every queued edit of its key made during it keeps that end as its floor, on disk
+  (`EditFloors`, `EditClocks.floor`, the holidays' times), parked or not, and only while the
+  span's sign-in stands; one kept a moment after takes it as it is kept, and a write reads
+  its edit's floor from its queue under the lock (`EditFloors.floorOf`). A queue that
+  orders its edits past the clock keeps that order apart from the time (`CourseMoment`): no
+  edit's time is ahead of the clock that read it. `EditAgeTest`, `OldestWritesTest`,
+  `WriteSpansTest` and `WriteSpanQueuesTest` pin them.
+- `ApiBase` and `BackendError` (`app/.../network/backend/`): which API a
+  base speaks (`BackendApi.of`), the one place `/v3` turns into `/v4`, and one
+  backend whatever its version segment says; and the backend's error code, read once
+  from either version. `api-version-literal` fails a `"v3"` or `"v4"` literal, or a
+  `/v3` or `/v4` path segment in one, outside `ApiBase.kt`, and takes no baseline
+  entries. `status-in-message` counts a status or error code searched for in a
+  message.
+- `Outbox` and `OutboxLane` (`app/.../sync/outbox/`): every unsent edit, one lane per
+  channel with one request in flight, each edit timed by `DeviceClocks` (its device clocks
+  kept beside its wall time, nullable) and, written by an older build with no time, by its
+  old-entry time (`OldEntryTime`), sent with its age, and each answer's clock kept as its
+  field's acknowledgment (`AckClock`). The six queues (`UnsentMarks`,
+  `PendingHolidayOverrides`, `PendingCourseOverrides`, `CourseIgnoreQueue`,
+  `PendingCourseAdds`, `PendingCourseDeletes`) keep their own files and register as
+  channels from them (`@IntoSet`); `OutboxTest` holds the drain order. The `sync-write`
+  ratchet counts calls of a backend sync write, and references to one
+  (`client::deleteCourse`), outside `push/`, `sync/` and the queues.
+- `Synchronizer`, with `FirstPullGate`, `SchoolUploads` and `RefreshOrder`
+  (`app/.../sync/`): one full sync for Home and the background worker, its reconcilers in
+  the order `Reconcilers` pins, each taking the snapshot field by field but what this phone
+  keeps (`SyncPass.holds`, `PullHolds`, LWW D12); nothing derived from school data goes up
+  before a process's first pull; a refresh applies the pull before the school's data, then
+  pushes. The `full-sync-fetch` ratchet counts calls of and references to `fetchFullSync`
+  outside `SyncApiClient` and the `Synchronizer`, and `SynchronizerOrderTest` and
+  `RefreshOrderTest` hold the orders.
+
 ## Greptile
 
 `.greptile/rules.md` carries project-specific review rules — both

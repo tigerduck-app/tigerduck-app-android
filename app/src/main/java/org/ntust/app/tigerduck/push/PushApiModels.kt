@@ -1,6 +1,7 @@
 package org.ntust.app.tigerduck.push
 
 import com.google.gson.annotations.SerializedName
+import org.ntust.app.tigerduck.sync.EditStamp
 
 // v3 device registration DTOs.
 // @SerializedName is load-bearing on every field: these classes have no R8
@@ -25,6 +26,8 @@ data class DeviceRegisterRequest(
      */
     @SerializedName("device_class") val deviceClass: String? = null,
     @SerializedName("app_version") val appVersion: String? = null,
+    /** The version code as text, e.g. "31", beside [appVersion]. */
+    @SerializedName("app_build") val appBuild: String? = null,
     @SerializedName("os_version") val osVersion: String? = null,
     /** Hardware model, for the portal — see [deviceModelName]. */
     @SerializedName("device_model") val deviceModel: String? = null,
@@ -36,6 +39,8 @@ data class DeviceRegisterRequest(
      * fact, not a preference.
      */
     @SerializedName("locale") val locale: String? = null,
+    /** The device secret ([PushIdentity.secret]), by which the backend links the anonymous registration. */
+    @SerializedName("device_secret") val deviceSecret: String? = null,
 )
 
 data class DeviceRegisterResponse(
@@ -67,6 +72,11 @@ data class AnonymousDeviceRequest(
      * kept receiving custom push.
      */
     @SerializedName("server_push_enabled") val serverPushEnabled: Boolean? = null,
+    /**
+     * The device secret ([PushIdentity.secret]): the backend changes a registration that holds one
+     * only with it. Null when a minted one could not be saved, and Gson leaves it out.
+     */
+    @SerializedName("device_secret") val deviceSecret: String? = null,
 )
 
 /**
@@ -77,7 +87,16 @@ data class AnonymousDeviceRequest(
  */
 data class HolidayOverrideRequest(
     @SerializedName("notify") val notify: Boolean,
-)
+    /** The choice's age at this send, in ms (`age_ms`), which the backend stamps it by; null for the oldest. */
+    @SerializedName("age_ms") val ageMs: Long? = null,
+    /** The oldest choice's stamp 0 (`hlc`), in place of an age; null for every other, which Gson leaves out. */
+    @SerializedName("hlc") val hlc: Long? = null,
+) {
+    companion object {
+        /** [notify] with [stamp]'s one field. */
+        fun of(notify: Boolean, stamp: EditStamp) = HolidayOverrideRequest(notify, stamp.ageMs, stamp.hlc)
+    }
+}
 
 data class UpdateDevicePreferencesRequest(
     @SerializedName("server_push_enabled") val serverPushEnabled: Boolean? = null,

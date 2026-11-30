@@ -9,7 +9,6 @@ import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.IntrinsicSize
-import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
@@ -24,27 +23,17 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.MenuBook
-import androidx.compose.material.icons.filled.Delete
-import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.ArrowDropDown
-import androidx.compose.material.icons.filled.QrCodeScanner
-import androidx.compose.material.icons.filled.Share
 import androidx.compose.material.icons.filled.UnfoldMore
 import androidx.compose.material.icons.filled.Lock
-import androidx.compose.material.icons.filled.MoreVert
-import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import org.ntust.app.tigerduck.ui.component.CurrentClassCardWidth
 import org.ntust.app.tigerduck.ui.component.CourseCardWidth
@@ -55,7 +44,6 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -66,14 +54,12 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.onGloballyPositioned
-import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
@@ -86,30 +72,32 @@ import org.ntust.app.tigerduck.R
 import org.ntust.app.tigerduck.data.sharing.ClassTableShare
 import org.ntust.app.tigerduck.data.sharing.ImportedClassTables
 import org.ntust.app.tigerduck.ui.component.DetentSheet
+import org.ntust.app.tigerduck.ui.component.PageHeaderPosition
+import org.ntust.app.tigerduck.ui.component.PageMenu
+import org.ntust.app.tigerduck.ui.component.PageScaffold
 import org.ntust.app.tigerduck.ui.component.rememberDetentSheetState
 import org.ntust.app.tigerduck.data.sharing.ImportedPerson
 import org.ntust.app.tigerduck.ui.screen.classtable.sharing.ClassTableSwitcherEntry
 import org.ntust.app.tigerduck.ui.screen.classtable.sharing.ClassTableSwitcherMenuItems
+import org.ntust.app.tigerduck.ui.screen.classtable.sharing.ImportedPersonDeleteDialog
+import org.ntust.app.tigerduck.ui.screen.classtable.sharing.ImportedPersonRenameDialog
 import org.ntust.app.tigerduck.shared.Course
 import org.ntust.app.tigerduck.ui.screen.classtable.sharing.ClassTableShareSheet
+import org.ntust.app.tigerduck.ui.screen.classtable.clubs.ClassTableClubSheetsHost
+import org.ntust.app.tigerduck.ui.screen.classtable.clubs.ClassTableClubsViewModel
+import org.ntust.app.tigerduck.ui.screen.classtable.clubs.ClubColorTarget
+import org.ntust.app.tigerduck.ui.screen.classtable.clubs.rememberClassTableClubSheets
 import org.ntust.app.tigerduck.shared.clock.AppClock
-import org.ntust.app.tigerduck.ui.component.ColorPickerSheet
-import org.ntust.app.tigerduck.ui.component.colorPickerOffersDarkPalette
 import org.ntust.app.tigerduck.ui.component.ConflictCoursePickerSheet
 import org.ntust.app.tigerduck.ui.component.TigerDuckDialog
 import org.ntust.app.tigerduck.ui.component.CourseCard
 import org.ntust.app.tigerduck.ui.component.CurrentClassCard
-import org.ntust.app.tigerduck.ui.component.PageHeader
 import org.ntust.app.tigerduck.ui.component.SectionHeader
 import org.ntust.app.tigerduck.ui.component.ServerKind
 import org.ntust.app.tigerduck.ui.component.SyncStatusDot
 import org.ntust.app.tigerduck.ui.component.TigerPullToRefresh
 import org.ntust.app.tigerduck.ui.component.PageLeftEffect
 import org.ntust.app.tigerduck.ui.theme.ContentAlpha
-import org.ntust.app.tigerduck.ui.theme.LocalVisualStylePolicy
-import org.ntust.app.tigerduck.ui.theme.TigerDuckTheme
-import org.ntust.app.tigerduck.ui.theme.courseColorPalette
-import org.ntust.app.tigerduck.ui.theme.courseColorPaletteDark
 import org.ntust.app.tigerduck.util.formatCredits
 
 private data class ConflictPickerTarget(
@@ -173,14 +161,14 @@ fun ClassTableScreen(
     val schoolDataSyncedAtMs by viewModel.schoolDataSyncedAtMs.collectAsStateWithLifecycle()
     val isLoggedIn by viewModel.isLoggedIn.collectAsStateWithLifecycle()
     val currentMinute by viewModel.currentMinute.collectAsStateWithLifecycle()
+    val thisWeek by viewModel.thisWeek.collectAsStateWithLifecycle()
     // Collected as snapshot state (rather than reading the ViewModel's raw
     // StateFlow.value) so the badge icons recompose when the assignments
     // fetch completes after the courses fetch — a raw read registers no
     // Compose dependency, leaving badges stale until the next courses update.
     val outstandingAssignments by viewModel.outstandingAssignments.collectAsStateWithLifecycle()
     val courseNosWithAssignments by viewModel.courseNosWithAssignments.collectAsStateWithLifecycle()
-    val courseNosIgnoringAssignments by
-        viewModel.courseNosIgnoringAssignments.collectAsStateWithLifecycle()
+    val courseNosIgnoringAssignments by viewModel.courseNosIgnoringAssignments.collectAsStateWithLifecycle()
     val canIgnoreAssignments by viewModel.canIgnoreAssignments.collectAsStateWithLifecycle()
     // Hoisted alongside the other top-level subscriptions: a second
     // collectAsStateWithLifecycle for the same flow inside a conditional
@@ -194,7 +182,9 @@ fun ClassTableScreen(
     val todayCourses = remember(courses, liveSemesterCourses, currentMinute) {
         viewModel.todayCourses
     }
-    val ongoingCourses = remember(courses, liveSemesterCourses, currentMinute) {
+    // Keyed too, so a new feed redraws the strip without waiting for the minute.
+    val courseChanges by viewModel.courseChanges.collectAsStateWithLifecycle()
+    val ongoingCourses = remember(courses, liveSemesterCourses, currentMinute, courseChanges) {
         viewModel.ongoingCourses
     }
     // Keyed on the preference too: it is read inside the getter, so a flip
@@ -205,16 +195,24 @@ fun ClassTableScreen(
         ClassTableCellLayout.activePeriods(shownCourses, showAllPeriods = alwaysShowAllPeriods)
     }
     val activeWeekdays = remember(shownCourses) { ClassTableCellLayout.activeWeekdays(shownCourses) }
+    // The subscribed clubs' week, only on the user's own table for the newest term, as on iOS; the
+    // export leaves them out and keeps the table's own rows.
+    val clubs: ClassTableClubsViewModel = hiltViewModel()
+    val clubWeek by clubs.week.collectAsStateWithLifecycle()
+    val clubSheets = rememberClassTableClubSheets()
+    val shownClubs = if (shownPerson == null && shown.semester == shown.semesters.firstOrNull()) clubWeek else emptyMap()
+    val gridPeriods = remember(activePeriods, shownClubs) { ClassTableClubLayout.activePeriods(activePeriods, shownClubs) }
+    val gridWeekdays = remember(activeWeekdays, shownClubs) { ClassTableClubLayout.activeWeekdays(activeWeekdays, shownClubs) }
+    // Someone else's class table is kept on the device, so no sign-in stands in front of it.
+    val showsTable = isLoggedIn || shownPerson != null
+    val hasGrid = showsTable && activePeriods.isNotEmpty() && activeWeekdays.isNotEmpty() &&
+        (shownCourses.isNotEmpty() || shownClubs.isNotEmpty())
     val showClassroomInClassTable by viewModel.showClassroomInClassTable.collectAsStateWithLifecycle()
     val pinTodayCoursesOnClassTable by viewModel.pinTodayCoursesOnClassTable.collectAsStateWithLifecycle()
     val outlineRequiredCourses by viewModel.outlineRequiredCourses.collectAsStateWithLifecycle()
-    // Someone else's class table is kept on the device, so no sign-in stands in front of it.
-    val showsTable = isLoggedIn || shownPerson != null
-    val hasGrid = showsTable && activePeriods.isNotEmpty() && activeWeekdays.isNotEmpty() && shownCourses.isNotEmpty()
     // Whose class table it is, for the credits label and the exported image: the student ID,
     // or the nickname of someone else's.
     val owner = shownPerson?.nickname ?: viewModel.studentId
-    var showMoreMenu by remember { mutableStateOf(false) }
     var showAddCourse by remember { mutableStateOf(false) }
     var showResetConfirm by remember { mutableStateOf(false) }
     // The term whose reset the backend could not take.
@@ -225,18 +223,13 @@ fun ClassTableScreen(
     var courseToRename by remember { mutableStateOf<Course?>(null) }
     var courseToRecolor by remember { mutableStateOf<Course?>(null) }
     var conflictPicker by remember { mutableStateOf<ConflictPickerTarget?>(null) }
-    var tripleConflictError by remember {
-        mutableStateOf<TripleConflictError?>(
-            null
-        )
-    }
+    var tripleConflictError by remember { mutableStateOf<TripleConflictError?>(null) }
     val scrollState = rememberScrollState()
     // Read as the grid is placed, not drawn from, so neither is snapshot state.
     val scrolledContent = remember { arrayOfNulls<LayoutCoordinates>(1) }
     val lastRowTops = remember { arrayOfNulls<ClassTableRowTops>(1) }
     val lastScroll = remember { intArrayOf(0) }
     var renamingPerson by remember { mutableStateOf<ImportedPerson?>(null) }
-    var nicknameDraft by remember { mutableStateOf("") }
     var deletingPerson by remember { mutableStateOf<ImportedPerson?>(null) }
     var importedTableProblem by remember { mutableStateOf<ImportedTableProblem?>(null) }
     val snackbarHostState = remember { SnackbarHostState() }
@@ -245,6 +238,19 @@ fun ClassTableScreen(
     val classTableTitle = stringResource(R.string.feature_class_table)
     val exportTitle = stringResource(R.string.class_table_export_screenshot)
     val exportFailedMessage = stringResource(R.string.class_table_export_failed)
+    val calendarExport: ClassTableCalendarExportViewModel = hiltViewModel()
+    val academicCalendar by calendarExport.calendar.collectAsStateWithLifecycle()
+    // Off while an export is in flight. The screenshot only while the grid below is drawn, as
+    // anything else would export a header over nothing; the ICS file only with a class to put in it.
+    fun exports(close: () -> Unit) = (exporting || calendarExport.isExporting).let { busy ->
+        ClassTableExports(
+            onScreenshot = { close(); exporting = true }.takeIf { hasGrid && !busy },
+            onCalendar = {
+                close()
+                calendarExport.shareOn(scope, context, shown, viewModel::displayLabel) { snackbarHostState.showSnackbar(exportFailedMessage) }
+            }.takeIf { !busy && ClassTableCalendarFile.canExport(shown, academicCalendar) },
+        )
+    }
     val errorNetworkUnavailable = stringResource(R.string.error_network_unavailable)
     val refreshingMessage = stringResource(R.string.refreshing_message)
     val weekdayShortLabels = listOf(
@@ -295,6 +301,7 @@ fun ClassTableScreen(
     LaunchedEffect(shownPerson?.id) {
         if (shownPerson == null) return@LaunchedEffect
         showAddCourse = false
+        clubSheets.close()
         showResetConfirm = false
         courseToRename = null
         courseToRecolor = null
@@ -302,12 +309,63 @@ fun ClassTableScreen(
         sharing = null
     }
 
-
-    Box(modifier = Modifier.fillMaxSize()) {
+    PageScaffold(
+        title = stringResource(R.string.feature_class_table),
+        headerPosition = PageHeaderPosition.InContent,
+        syncDot = {
+            SyncStatusDot(
+                servers = ServerKind.classTableSources,
+                isLoading = isLoading,
+                syncedAtMs = schoolDataSyncedAtMs,
+            )
+        },
+        // Everything that acts on the timetable, behind one ⋮ —
+        // the same shape as a mail message's actions. A third
+        // glyph would have made a row of unlabelled icons, and
+        // export is not something an icon alone can say.
+        menu = PageMenu(
+            label = stringResource(R.string.class_table_more_actions),
+            enabled = showsTable,
+            onOpen = { viewModel.refreshShareTerms() },
+        ) { close ->
+            if (shownPerson != null) {
+                // Someone else's class table is read-only: export and import
+                // as on the user's own, then what applies to the person.
+                PersonClassTableMenuItems(
+                    exports = exports(close),
+                    onImport = { close(); onRequestImport() },
+                    onRename = { close(); renamingPerson = shownPerson },
+                    onDelete = { close(); deletingPerson = shownPerson },
+                    close = close,
+                )
+            } else {
+                OwnClassTableMenuItems(
+                    onAddCourse = { close(); showAddCourse = true },
+                    onSubscribeClubs = { close(); clubSheets.subscribing = true },
+                    // Held off with an export, whose chooser would
+                    // open behind the sheet.
+                    shareEnabled = !exporting && shareTerms.isNotEmpty() &&
+                        ClassTableShare.canName(viewModel.studentId),
+                    onShare = {
+                        close()
+                        val id = viewModel.studentId
+                        if (id != null && shareTerms.isNotEmpty()) {
+                            sharing = ClassTableShare(id, shareTerms)
+                        }
+                    },
+                    onImport = { close(); onRequestImport() },
+                    exports = exports(close),
+                    onReset = { close(); showResetConfirm = true },
+                    close = close,
+                )
+            }
+        },
+        snackbarHost = { SnackbarHost(snackbarHostState) },
+    ) { padding ->
         TigerPullToRefresh(
             isRefreshing = if (shownPerson != null) isRefreshingShownPerson else isLoading,
-            onRefresh = { viewModel.refresh() },
-            modifier = Modifier.fillMaxSize(),
+            onRefresh = { viewModel.refresh(); clubs.refreshFeeds() },
+            modifier = Modifier.fillMaxSize().padding(padding),
             refreshingMessage = refreshingMessage,
         ) {
             Column(
@@ -317,109 +375,7 @@ fun ClassTableScreen(
                     // The scrolled content, which the grid's rows are measured in.
                     .onGloballyPositioned { scrolledContent[0] = it }
             ) {
-                PageHeader(title = stringResource(R.string.feature_class_table)) {
-                    SyncStatusDot(
-                        servers = listOf(
-                            ServerKind.MOODLE,
-                            ServerKind.COURSE_SELECTION,
-                            ServerKind.BACKEND,
-                        ),
-                        isLoading = isLoading,
-                        syncedAtMs = schoolDataSyncedAtMs,
-                    )
-                    // Everything that acts on the timetable, behind one ⋮ —
-                    // the same shape as a mail message's actions. A third
-                    // glyph would have made a row of unlabelled icons, and
-                    // export is not something an icon alone can say.
-                    Box {
-                        IconButton(
-                            onClick = {
-                                showMoreMenu = true
-                                viewModel.refreshShareTerms()
-                            },
-                            enabled = showsTable
-                        ) {
-                            Icon(
-                                Icons.Filled.MoreVert,
-                                contentDescription = stringResource(R.string.class_table_more_actions),
-                                tint = MaterialTheme.colorScheme.onSurface.copy(
-                                    alpha = if (showsTable) ContentAlpha.SECONDARY else ContentAlpha.DISABLED
-                                )
-                            )
-                        }
-                        DropdownMenu(
-                            expanded = showMoreMenu,
-                            onDismissRequest = { showMoreMenu = false },
-                            shape = RoundedCornerShape(12.dp)
-                        ) {
-                            if (shownPerson != null) {
-                                // Someone else's class table is read-only: export and import
-                                // as on the user's own, then what applies to the person.
-                                DropdownMenuItem(
-                                    text = { Text(stringResource(R.string.class_table_export_screenshot)) },
-                                    leadingIcon = { Icon(Icons.Filled.Share, contentDescription = null) },
-                                    onClick = { showMoreMenu = false; exporting = true },
-                                    enabled = hasGrid && !exporting,
-                                )
-                                HorizontalDivider()
-                                DropdownMenuItem(
-                                    text = { Text(stringResource(R.string.class_table_import)) },
-                                    leadingIcon = { Icon(Icons.Filled.QrCodeScanner, contentDescription = null) },
-                                    onClick = { showMoreMenu = false; onRequestImport() },
-                                )
-                                HorizontalDivider()
-                                DropdownMenuItem(
-                                    text = { Text(stringResource(R.string.class_table_rename_title)) },
-                                    leadingIcon = { Icon(Icons.Filled.Edit, contentDescription = null) },
-                                    onClick = {
-                                        showMoreMenu = false
-                                        nicknameDraft = shownPerson.nickname
-                                        renamingPerson = shownPerson
-                                    },
-                                )
-                                DropdownMenuItem(
-                                    text = {
-                                        Text(
-                                            stringResource(R.string.class_table_delete_user),
-                                            color = MaterialTheme.colorScheme.error,
-                                        )
-                                    },
-                                    leadingIcon = {
-                                        Icon(
-                                            Icons.Filled.Delete,
-                                            contentDescription = null,
-                                            tint = MaterialTheme.colorScheme.error,
-                                        )
-                                    },
-                                    onClick = { showMoreMenu = false; deletingPerson = shownPerson },
-                                )
-                                return@DropdownMenu
-                            }
-                            OwnClassTableMenuItems(
-                                onAddCourse = { showMoreMenu = false; showAddCourse = true },
-                                // Held off with an export, whose chooser would
-                                // open behind the sheet.
-                                shareEnabled = !exporting && shareTerms.isNotEmpty() &&
-                                    ClassTableShare.canName(viewModel.studentId),
-                                onShare = {
-                                    showMoreMenu = false
-                                    val id = viewModel.studentId
-                                    if (id != null && shareTerms.isNotEmpty()) {
-                                        sharing = ClassTableShare(id, shareTerms)
-                                    }
-                                },
-                                onImport = { showMoreMenu = false; onRequestImport() },
-                                // Only exportable while the grid below is
-                                // drawn; anything else would export a header
-                                // over nothing. Also off while one is in
-                                // flight.
-                                exportEnabled = hasGrid && !exporting,
-                                onExport = { showMoreMenu = false; exporting = true },
-                                onReset = { showMoreMenu = false; showResetConfirm = true },
-                            )
-                        }
-                    }
-                }
+                Header()
                 org.ntust.app.tigerduck.ui.screen.signin.AutoSignInFailedBanner(Modifier.padding(bottom = 8.dp))
 
                 if (!showsTable) {
@@ -502,19 +458,22 @@ fun ClassTableScreen(
                             if (ongoing != null) {
                                 CurrentClassCard(
                                     course = ongoing.course,
-                                    blockStartMinute = ongoing.startMinute,
-                                    blockEndMinute = ongoing.endMinute,
+                                    blockStartMinute = ongoing.start.hour * 60 + ongoing.start.minute,
+                                    blockEndMinute = ongoing.end.hour * 60 + ongoing.end.minute,
                                     currentMinute = currentMinute,
                                     hasAssignment = course.courseNo in courseNosWithAssignments,
                                     weekday = ongoing.weekday,
                                     periods = ongoing.periods,
+                                    change = ongoing.takeIf { it.changes.isNotEmpty() },
                                     onClick = {
                                         viewModel.selectCourse(
                                             ongoing.course,
                                             ongoing.weekday,
-                                            ongoing.firstPeriodId,
+                                            ongoing.periods.first(),
                                             fromLiveTerm = true,
                                             periods = ongoing.periods,
+                                            date = AppClock.localDateTime().toLocalDate(),
+                                            slot = ongoing,
                                         )
                                     },
                                     modifier = Modifier.fillMaxHeight()
@@ -524,11 +483,17 @@ fun ClassTableScreen(
                                 // or the last once the day's are over, so a
                                 // course meeting twice shows its afternoon
                                 // times and room after the morning block.
-                                val block = remember(course, dayIndex, currentMinute) {
-                                    ClassTableSelection.carouselBlock(course, dayIndex, currentMinute)
+                                val card = remember(course, dayIndex, currentMinute, courseChanges) {
+                                    viewModel.todayCard(course)
                                 }
-                                val timeRange = remember(block) {
-                                    if (!block.isNullOrEmpty()) {
+                                val block = card.periods
+                                val timeRange = remember(card) {
+                                    val meeting = card.meeting
+                                    if (meeting != null) {
+                                        "%02d:%02d-%02d:%02d".format(
+                                            meeting.start.hour, meeting.start.minute, meeting.end.hour, meeting.end.minute,
+                                        )
+                                    } else if (!block.isNullOrEmpty()) {
                                         val first = AppConstants.PeriodTimes.mapping[block.first()]
                                         val last = AppConstants.PeriodTimes.mapping[block.last()]
                                         if (first != null && last != null) "${first.first}-${last.second}" else null
@@ -538,9 +503,10 @@ fun ClassTableScreen(
                                     course = course,
                                     timeRange = timeRange,
                                     hasAssignment = course.courseNo in courseNosWithAssignments,
-                                    isFinished = viewModel.isCourseFinishedToday(course),
+                                    isFinished = card.isFinished,
                                     weekday = dayIndex,
                                     periods = block,
+                                    change = card.meeting,
                                     onClick = {
                                         viewModel.selectCourse(
                                             course,
@@ -548,6 +514,7 @@ fun ClassTableScreen(
                                             block?.first() ?: "",
                                             fromLiveTerm = true,
                                             periods = block,
+                                            date = AppClock.localDateTime().toLocalDate(),
                                         )
                                     },
                                     modifier = Modifier.fillMaxHeight()
@@ -593,7 +560,7 @@ fun ClassTableScreen(
                 }
 
                 // Under the picker, which stays to switch to a term that has courses.
-                if (shown.showsNoCourses(settled = hasSettled, isLoading = isLoading)) {
+                if (shown.showsNoCourses(settled = hasSettled, isLoading = isLoading) && shownClubs.isEmpty()) {
                     org.ntust.app.tigerduck.ui.component.EmptyStateView(
                         icon = Icons.AutoMirrored.Filled.MenuBook,
                         title = stringResource(R.string.home_time_slider_no_courses),
@@ -615,8 +582,11 @@ fun ClassTableScreen(
                     TimetableGrid(
                         courses = shownCourses,
                         showRoomHints = showClassroomInClassTable,
-                        weekdays = activeWeekdays,
-                        periods = activePeriods,
+                        weekdays = gridWeekdays,
+                        periods = gridPeriods,
+                        clubs = shownClubs,
+                        onClubTap = clubSheets::tap,
+                        onPickClubColor = { clubSheets.recolor = ClubColorTarget(it.clubId, it.clubName) },
                         // The user's assignments, so none on someone else's
                         // class table, even for a course both take.
                         courseNosWithAssignments = if (shownPerson == null) courseNosWithAssignments else emptySet(),
@@ -624,16 +594,18 @@ fun ClassTableScreen(
                             if (shownPerson == null) courseNosIgnoringAssignments else emptySet(),
                         outlineRequiredCourses = outlineRequiredCourses,
                         onSelect = { course, weekday, periodId ->
-                            viewModel.selectCourse(course, weekday, periodId)
+                            viewModel.selectCourse(course, weekday, periodId, date = thisWeek?.date(weekday))
                         },
                         editable = shownPerson == null,
+                        thisWeek = thisWeek,
+                        nowMinute = currentMinute,
                         onRowsPlaced = { rows, rowHeightPx ->
                             val content = scrolledContent[0]
                             if (content != null && content.isAttached && rows.isAttached) {
                                 val top = content.localPositionOf(rows, Offset.Zero).y
                                 val now = ClassTableRowTops(
                                     shown.switches,
-                                    activePeriods.withIndex().associate { (i, p) -> p.id to top + i * rowHeightPx },
+                                    gridPeriods.withIndex().associate { (i, p) -> p.id to top + i * rowHeightPx },
                                 )
                                 val before = lastRowTops[0]
                                 val scrollBefore = lastScroll[0]
@@ -673,82 +645,51 @@ fun ClassTableScreen(
             }
 
         }
-        SnackbarHost(snackbarHostState, modifier = Modifier.align(Alignment.BottomCenter))
+    }
 
-        if (exporting) {
-            val semesterLabel = viewModel.displayLabel(shown.semester)
-            // A nickname has no length limit, and a file name past 255 bytes cannot be written.
-            val studentId = owner?.take(40)
-            OffscreenCapture(
-                onCaptured = { bitmap ->
-                    val file = writeClassTableImage(
-                        context,
-                        bitmap,
-                        classTableExportFileName(classTableTitle, semesterLabel, studentId),
-                    )
-                    shareClassTableImage(context, file, exportTitle)
-                    exporting = false
-                },
-                onFailed = {
-                    exporting = false
-                    // In the screen's scope: the capture's own ends with the
-                    // export, and the snackbar outlives it.
-                    scope.launch { snackbarHostState.showSnackbar(exportFailedMessage) }
-                },
-            ) {
-                ClassTableExportCard(
-                    courses = shownCourses,
-                    semesterLabel = semesterLabel,
-                    studentId = studentId,
-                    showRoomHints = showClassroomInClassTable,
-                    weekdays = activeWeekdays,
-                    periods = activePeriods,
-                    outlineRequiredCourses = outlineRequiredCourses,
+    // Beside the page, not in it: it draws nothing on screen, into an image of its own.
+    if (exporting) {
+        val semesterLabel = viewModel.displayLabel(shown.semester)
+        // A nickname has no length limit, and a file name past 255 bytes cannot be written.
+        val studentId = owner?.take(40)
+        OffscreenCapture(
+            onCaptured = { bitmap ->
+                val file = writeClassTableImage(
+                    context,
+                    bitmap,
+                    classTableExportFileName(classTableTitle, semesterLabel, studentId),
                 )
-            }
+                shareClassTableExport(context, file, exportTitle)
+                exporting = false
+            },
+            onFailed = {
+                exporting = false
+                // In the screen's scope: the capture's own ends with the
+                // export, and the snackbar outlives it.
+                scope.launch { snackbarHostState.showSnackbar(exportFailedMessage) }
+            },
+        ) {
+            ClassTableExportCard(
+                courses = shownCourses,
+                semesterLabel = semesterLabel,
+                studentId = studentId,
+                showRoomHints = showClassroomInClassTable,
+                weekdays = activeWeekdays,
+                periods = activePeriods,
+                outlineRequiredCourses = outlineRequiredCourses,
+            )
         }
-    } // Box
+    }
 
     courseToRename?.let { course ->
         CourseRenameDialog(viewModel = viewModel, course = course, onDismiss = { courseToRename = null })
     }
 
     courseToRecolor?.let { course ->
-        val darkPalette = LocalVisualStylePolicy.current.colorPickerOffersDarkPalette(TigerDuckTheme.isDarkMode)
-        val displayPalette = if (darkPalette) courseColorPaletteDark else courseColorPalette
-        // Each course's color as the palette above has it.
-        val shown = if (darkPalette) TigerDuckTheme::courseColor else TigerDuckTheme::courseColorVibrant
-        val currentColor = shown(course.courseNo)
-        val usedByOthers = remember(courses, course.courseNo, darkPalette) {
-            courses
-                .asSequence()
-                .filter { it.courseNo != course.courseNo }
-                .map { shown(it.courseNo).toArgb() or 0xFF000000.toInt() }
-                .toSet()
-        }
-        ColorPickerSheet(
-            courseName = course.displayName,
-            currentColor = currentColor,
-            presetPalette = displayPalette,
-            usedByOthers = usedByOthers,
-            onApply = { picked ->
-                val pickedArgb = picked.toArgb() or 0xFF000000.toInt()
-                val displayIdx = displayPalette.indexOfFirst {
-                    (it.toArgb() or 0xFF000000.toInt()) == pickedArgb
-                }
-                // Preset picks are stored as the canonical (light) hex so
-                // switching theme later swaps automatically. Custom HSV picks
-                // keep the exact color in both modes.
-                val storedArgb = if (displayIdx >= 0) {
-                    courseColorPalette[displayIdx].toArgb()
-                } else {
-                    picked.toArgb()
-                }
-                val hex = "#" + String.format("%06X", storedArgb and 0xFFFFFF)
-                viewModel.updateCourseColor(course.courseNo, hex)
-                courseToRecolor = null
-            },
-            onDismiss = { courseToRecolor = null }
+        CourseRecolorSheet(
+            course, courses,
+            onApply = { hex -> viewModel.updateCourseColor(course.courseNo, hex); courseToRecolor = null },
+            onDismiss = { courseToRecolor = null },
         )
     }
 
@@ -759,7 +700,9 @@ fun ClassTableScreen(
             weekday = target.weekday,
             periodId = target.periodId,
             onPick = { picked ->
-                viewModel.selectCourse(picked, target.weekday, target.periodId)
+                viewModel.selectCourse(
+                    picked, target.weekday, target.periodId, date = viewModel.thisWeek.value?.date(target.weekday),
+                )
                 conflictPicker = null
             },
             onDismiss = { conflictPicker = null },
@@ -817,43 +760,11 @@ fun ClassTableScreen(
     }
 
     renamingPerson?.let { person ->
-        TigerDuckDialog(
-            onDismissRequest = { renamingPerson = null },
-            title = stringResource(R.string.class_table_rename_title),
-            confirmText = stringResource(R.string.action_save),
-            // The store keeps no blank nickname.
-            confirmEnabled = nicknameDraft.isNotBlank(),
-            onConfirm = {
-                viewModel.renamePerson(person.id, nicknameDraft)
-                renamingPerson = null
-            },
-            dismissText = stringResource(R.string.action_cancel),
-        ) {
-            OutlinedTextField(
-                value = nicknameDraft,
-                onValueChange = { nicknameDraft = it },
-                label = { Text(stringResource(R.string.class_table_nickname)) },
-                singleLine = true,
-                modifier = Modifier.fillMaxWidth(),
-            )
-        }
+        ImportedPersonRenameDialog(person, { viewModel.renamePerson(person.id, it); renamingPerson = null }) { renamingPerson = null }
     }
 
     deletingPerson?.let { person ->
-        TigerDuckDialog(
-            onDismissRequest = { deletingPerson = null },
-            title = stringResource(R.string.class_table_delete_user_confirm, person.nickname),
-            confirmText = stringResource(R.string.class_table_delete),
-            confirmColors = ButtonDefaults.buttonColors(
-                containerColor = MaterialTheme.colorScheme.error,
-                contentColor = MaterialTheme.colorScheme.onError,
-            ),
-            onConfirm = {
-                viewModel.deletePerson(person.id)
-                deletingPerson = null
-            },
-            dismissText = stringResource(R.string.action_cancel),
-        )
+        ImportedPersonDeleteDialog(person, { viewModel.deletePerson(person.id); deletingPerson = null }) { deletingPerson = null }
     }
 
     importedTableProblem?.let { problem ->
@@ -877,8 +788,9 @@ fun ClassTableScreen(
             onScan = onRequestImport,
         )
     }
-    // A sign-out closes the sheet: the code names the account that left.
-    LaunchedEffect(isLoggedIn) { if (!isLoggedIn) sharing = null }
+    ClassTableClubSheetsHost(clubSheets, clubs)
+    // A sign-out closes the sheets: the code names the account that left, and the clubs are its.
+    LaunchedEffect(isLoggedIn) { if (!isLoggedIn) { sharing = null; clubSheets.close() } }
 
     if (showAddCourse) {
         val addCourseSheetState = rememberDetentSheetState()
@@ -890,7 +802,7 @@ fun ClassTableScreen(
             val currentSemester by viewModel.currentSemester.collectAsStateWithLifecycle()
             AddCourseSheet(
                 semester = currentSemester,
-                existingCourseNos = viewModel.existingCourseNos,
+                tableCourses = viewModel.courses.collectAsStateWithLifecycle().value,
                 courseService = viewModel.courseService,
                 sheetState = addCourseSheetState,
                 onAdd = { viewModel.addCourse(it) },

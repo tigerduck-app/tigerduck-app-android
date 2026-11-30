@@ -3,8 +3,11 @@ package org.ntust.app.tigerduck.data
 import android.content.Context
 import android.util.Log
 import dagger.hilt.android.qualifiers.ApplicationContext
+import org.ntust.app.tigerduck.auth.session.AccountSessions
+import org.ntust.app.tigerduck.auth.session.StartsAccountWork
 import org.ntust.app.tigerduck.data.preferences.AppPreferences
 import org.ntust.app.tigerduck.data.preferences.CredentialManager
+import org.ntust.app.tigerduck.shared.account.SignIn
 import org.ntust.app.tigerduck.ui.screen.settings.REENABLE_CATEGORIES
 import org.ntust.app.tigerduck.util.logSummary
 import java.io.File
@@ -37,6 +40,17 @@ import javax.inject.Singleton
  * before the user first opens the app, so a cache-clearing step could delete
  * data a sync had just correctly rebuilt.
  *
+ * One call goes before it there, on purpose: a school sign-out the last process
+ * died in is finished first ([org.ntust.app.tigerduck.auth.session.SignOutPlans.finishOwedSignOut]),
+ * before anything acts on the account, these steps included. Its clearing
+ * touches no DataCache file; its wipe, which does, runs after [run]. So with a
+ * sign-out owed, a step finds the account's at-once stores (`SchoolStores.atOnce`,
+ * the credentials, the tokens) cleared already and the school's sign-in ended
+ * until that wipe is done. A step writes an account's data only under
+ * `sessions.school.current`, as [migrate3to4] does, which then writes nothing;
+ * one that moved such data to a new place without it would bring back what the
+ * sign-out cleared.
+ *
  * The outcome is cached, so the later call from `AppState` — which needs it to
  * decide whether to show the reset prompt — reuses this result rather than
  * re-running the steps. `performFullReset` clears its own UI flag and re-stamps
@@ -47,6 +61,7 @@ class DataMigration @Inject constructor(
     @param:ApplicationContext private val context: Context,
     private val prefs: AppPreferences,
     private val credentials: CredentialManager,
+    private val sessions: AccountSessions,
 ) {
     enum class Outcome {
         /** No migration needed, or all pending steps applied successfully. */
@@ -99,6 +114,7 @@ class DataMigration @Inject constructor(
                 2 -> migrate2to3()
                 3 -> migrate3to4()
                 4 -> migrate4to5()
+                5 -> migrate5to6()
             }
             current++
             prefs.dataSchemaVersion = current
@@ -172,14 +188,24 @@ class DataMigration @Inject constructor(
      * left pending would wait for whoever signs in next, so it is dropped;
      * signed in, its assignments check is (see [settleReenableCheck]).
      */
+    @OptIn(StartsAccountWork::class)
     private fun migrate3to4() {
-        settleReenableCheck(prefs, signedIn = credentials.ntustStudentId != null)
+        settleReenableCheck(prefs, signedIn = credentials.ntustStudentId != null, sessions.school.current)
     }
 
     /** See [dropStaleCoursesCheck]. */
+    @OptIn(StartsAccountWork::class)
     private fun migrate4to5() {
-        dropStaleCoursesCheck(prefs)
+        dropStaleCoursesCheck(prefs, sessions.school.current)
     }
+
+    /**
+     * Builds before `age_ms` kept TigerSync's clock in [LEGACY_SYNC_CLOCK_PREFS]: the last stamp
+     * issued and the backend's clock last heard. Every write now sends its age, which the backend
+     * stamps itself, so nothing reads them: the file goes, once. A device without it, a fresh
+     * install's, has nothing to delete.
+     */
+    private fun migrate5to6() = deleteLegacySyncClock(context)
 
     companion object {
         private const val TAG = "DataMigration"
@@ -227,18 +253,24 @@ class DataMigration @Inject constructor(
                 }
         }
 
+        /** [migrate5to6]'s work, here so a test can run it: deletes [LEGACY_SYNC_CLOCK_PREFS], if any. */
+        internal fun deleteLegacySyncClock(context: Context) {
+            runCatching { context.deleteSharedPreferences(LEGACY_SYNC_CLOCK_PREFS) }
+                .onFailure { Log.w(TAG, "Failed to delete the old sync clock: ${it.logSummary()}") }
+        }
+
         /**
          * Drops a courses re-enable check an older build left pending. Those
          * builds went on reconciling the course list while it waited, so the
          * server's courses were applied here long ago and there is no copy
          * of this phone's left for Use Local to keep. This build holds the
          * course list while the check waits
-         * (`CourseSyncReconciler.syncsCourseList`), which would freeze it
+         * (`SyncPolicy.applies`), which would freeze it
          * until the user next opened TigerSync.
          */
-        internal fun dropStaleCoursesCheck(prefs: AppPreferences) {
-            val pending = prefs.pendingConflictCategories
-            if ("courses" in pending) prefs.pendingConflictCategories = pending - "courses"
+        internal fun dropStaleCoursesCheck(prefs: AppPreferences, signIn: SignIn) {
+            val pending = prefs.school.pendingConflictCategories.get()
+            if ("courses" in pending) prefs.school.pendingConflictCategories.set(pending - "courses", signIn)
         }
 
         /**
@@ -254,12 +286,12 @@ class DataMigration @Inject constructor(
          * an assignment only one side has marked, where the check would have
          * asked.
          */
-        internal fun settleReenableCheck(prefs: AppPreferences, signedIn: Boolean) {
+        internal fun settleReenableCheck(prefs: AppPreferences, signedIn: Boolean, signIn: SignIn) {
             if (signedIn) {
-                prefs.syncedCategories = REENABLE_CATEGORIES
-                prefs.pendingConflictCategories = prefs.pendingConflictCategories - "assignments"
+                prefs.school.syncedCategories.set(REENABLE_CATEGORIES, signIn)
+                prefs.school.pendingConflictCategories.set(prefs.school.pendingConflictCategories.get() - "assignments", signIn)
             } else {
-                prefs.pendingConflictCategories = emptySet()
+                prefs.school.pendingConflictCategories.set(emptySet(), signIn)
             }
         }
 
@@ -280,8 +312,11 @@ class DataMigration @Inject constructor(
         // quote+colon pair, so they can't masquerade as un-obfuscated.
         private const val COURSE_NO_TOKEN = "\"courseNo\":"
 
+        // TigerSync's clock before `age_ms`, which [migrate5to6] deletes.
+        private const val LEGACY_SYNC_CLOCK_PREFS = "tigerduck_sync_clock"
+
         /** Highest schema this build writes. Bump when adding a new step. */
-        const val CURRENT_SCHEMA = 5
+        const val CURRENT_SCHEMA = 6
 
         /**
          * Lowest schema this build can migrate forward from. Anything below

@@ -9,7 +9,7 @@ import java.io.File
  * Where [ReviewPrompt] is told about the class table and where the ask is
  * launched (tigerduck-app-android#332). The two view models take some twenty
  * collaborators each and cannot be built in a JVM test, so what this pins is
- * that they, their pages and MainActivity still make the calls; read from
+ * that they, their pages and MainActivityHost still make the calls; read from
  * the source, as ClassTableWiringTest does.
  */
 class ReviewPromptWiringTest {
@@ -51,9 +51,10 @@ class ReviewPromptWiringTest {
 
     @Test
     fun `a fetch counts as a day of use once the class table's courses are saved`() {
-        // The class table's fetch saves each term's courses in fetchTermCourses.
-        assertCountsAfterSaving(classTable, "fetchTermCourses", "dataCache.saveCourses(merged, semester)")
-        assertCountsAfterSaving(home, "fetchData", "dataCache.saveCourses(courses)")
+        // The class table's fetch saves each term's courses in fetchTermCourses, under the courses' lock.
+        assertCountsAfterSaving(classTable, "fetchTermCourses", "dataCache.updateCourses(semester, signIn)")
+        // Home saves its fetch through commitFetchedTerm, under the adds lock.
+        assertCountsAfterSaving(home, "fetchData", "courses = pendingCourseAdds.uploading { commitFetchedTerm(")
     }
 
     /** A warm of the other terms runs on its own, and must not lift a failed load's hold. */
@@ -65,7 +66,7 @@ class ReviewPromptWiringTest {
         )
         assertTrue(
             "fetchData no longer asks its term fetch to count a day of use",
-            "fetchTermCourses(semester, orderedCourseNos, moodleByNo, countsAsUse = true)" in body(classTable, "fetchData"),
+            "fetchTermCourses(semester, source, moodleByNo, recorded, signIn, countsAsUse = true)" in body(classTable, "fetchData"),
         )
         assertFalse("warmTerm counts a day of use", "countsAsUse" in body(classTable, "warmTerm"))
     }
@@ -129,7 +130,7 @@ class ReviewPromptWiringTest {
     fun `the host launches only while the activity's window has the focus`() {
         val text = source(mainActivity).joinToString("\n")
         val start = text.indexOf("reviewPrompt.launchIfStillCalm(")
-        assertTrue("MainActivity no longer launches through launchIfStillCalm", start >= 0)
+        assertTrue("MainActivityHost no longer launches through launchIfStillCalm", start >= 0)
         val call = text.substring(start, text.indexOf("inAppReview.launch(", start))
         assertTrue("launchIfStillCalm no longer requires the window focus", "hasWindowFocus()" in call)
     }

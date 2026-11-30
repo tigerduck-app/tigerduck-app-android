@@ -1,12 +1,12 @@
-// Pure course-sync reconciliation, extracted from HomeViewModel.
+// Pure course-sync reconciliation, extracted from HomeViewModel: the school
+// data's own rules (a misfiled row, a roster's drops), how a term's reconcile
+// is committed, and which terms a pull reconciles. A term's membership is
+// CourseMembership's, from the snapshot's rows and tombstones (LWW D10).
 //
 // Deciding which courses the server has dropped is the part of sync that
 // can destroy user data, and it has done so before: manual courses were
 // once tombstoned merely for being absent from the server, which deleted
-// courses the user had typed in by hand. The rule that prevents it —
-// "server absence never tombstones a manual course" — is a single `if`
-// that is easy to lose in a refactor and impossible to notice until a
-// student's timetable is missing entries.
+// courses the user had typed in by hand.
 //
 // It has no reason to be inside a ViewModel. Here it is a function of its
 // inputs, and CourseSyncReconcilerTest holds the rules in place.
@@ -14,12 +14,12 @@
 package org.ntust.app.tigerduck.ui.screen.home
 
 import org.ntust.app.tigerduck.data.CourseTombstoneKeys
-import org.ntust.app.tigerduck.data.model.PendingCourseOverride
-import org.ntust.app.tigerduck.push.CourseOverrideResult
+import org.ntust.app.tigerduck.data.SelectionAnswer
+import org.ntust.app.tigerduck.data.TranscriptTerms
+import org.ntust.app.tigerduck.data.cache.DataCache
 import org.ntust.app.tigerduck.push.CourseTombstone
 import org.ntust.app.tigerduck.push.ServerCourse
 import org.ntust.app.tigerduck.shared.Course
-import org.ntust.app.tigerduck.ui.screen.classtable.CourseColorPick
 import java.time.Instant
 import java.time.LocalDateTime
 import java.time.OffsetDateTime
@@ -60,181 +60,35 @@ object CourseSyncReconciler {
     }
 
     /**
-     * One semester's reconcile against the backend snapshot.
+     * The courses of [rows] a roster upload dropped on the server, each by
+     * when, in epoch millis. A row without `enrollment_status`, from a
+     * backend before 3.10.1, counts as enrolled.
      *
-     * Mirrors iOS `AppState.reconcileCourses`, which runs this per term over
-     * the server's semesters plus the catalogue rather than guessing a
-     * "current" one. Doing it per term is what lets a retaken course number
-     * be hidden in one semester and visible in another.
-     *
-     * [serverRows] is this term's slice of `/sync/full`'s `courses`;
-     * [tombstoneNos] this term's `course_tombstones`. Returns the new
-     * tombstone set, the rows to merge locally, and — when the server has
-     * nothing for the term — the local courses still worth uploading.
-     *
-     * [selectionDroppedNos] is this term's entry from
-     * [DataCache.loadSelectionDroppedNos] — courses 選課 stopped listing.
-     * Their rows are dropped up front rather than merged, because an upload
-     * never prunes: the backend still carries a course the student dropped in
-     * 加退選 until someone deletes it explicitly, and merging it back would
-     * put it on the timetable as a manual course, where a later refresh is
-     * required to preserve it. Dropping the row before anything else also
-     * keeps it from counting as evidence of presence further down, which
-     * would otherwise un-hide it.
-     *
-     * [serverKnownNos] is every course number a snapshot of this term has
-     * ever carried, from [DataCache.loadServerKnownNos]. It is what lets a
-     * manual course lose its absence-immunity — see the loop below — and it
-     * comes back in [SemesterOutcome.serverKnownNos] for the caller to
-     * persist. It only ever grows; a number stays known after the course is
-     * deleted, which is the point.
-     *
-     * [graceCourseNos] are the courses deleted here whose backend DELETE has
-     * not landed, from `PendingCourseDeletes.waitingIn`. The server may still
-     * list them: they are neither un-hidden nor merged back until it does.
-     *
-     * [pendingAddNos] are the courses added here by hand whose upload has not
-     * landed, from `PendingCourseAdds.waitingIn`. Kept whatever the server
-     * says until it does, as the iPhone keeps them (tigerduck-app#727): one the
-     * server once listed, then deleted and added back here, is known by then,
-     * and a tombstone or the server's silence would hide it for good, its add
-     * then let go unsent. The add forces its key past the tombstone once it
-     * lands.
-     *
-     * [restoredNos] are the courses a course selection answer brought back
-     * from a deleted hand-added course's hide that no snapshot has listed
-     * since, from `DataCache.restoredCoursesIn`: the roster upload naming
-     * them may not have landed, so the server's silence is no delete
-     * elsewhere. A tombstone still hides them: the backend leaves the one
-     * this device's delete wrote out of its snapshot, so one there is
-     * another device's. [tombstones] holds none of their hides: see
-     * [withoutRestored].
+     * The time is the row's `updated_at`, which the drop sets. A later upload
+     * that lists the course moves it on too, which only makes the drop read
+     * newer, so an answer exempts less ([SelectionAnswer.listsSince]); the
+     * next roster from here settles it. A row without one, as no backend
+     * sends, counts from [fetchedAtMs], when the full sync that read it went
+     * out: the drop came no later than that, within the clock margin. Null,
+     * which no answer is newer than, when neither is known. As the iPhone's
+     * `droppedOnServer` (tigerduck-app#914).
      */
-    fun reconcileSemester(
-        semester: String,
-        localCourses: List<Course>,
-        serverRows: List<ServerCourse>,
-        tombstoneNos: Set<String>,
-        tombstones: Set<String>,
-        serverKnownNos: Set<String> = emptySet(),
-        graceCourseNos: Set<String> = emptySet(),
-        pendingAddNos: Set<String> = emptySet(),
-        selectionDroppedNos: Set<String> = emptySet(),
-        restoredNos: Set<String> = emptySet(),
-    ): SemesterOutcome {
-        // Misfiled rows are neither a roster nor evidence of presence, and
-        // neither is a course 選課 has dropped.
-        val rows = serverRows.filter {
-            isFiled(it.moodleId, it.courseNo, semester) &&
-                it.courseNo !in selectionDroppedNos
+    fun serverDropTimes(rows: List<ServerCourse>, fetchedAtMs: Long): Map<String, Long?> =
+        rows.filter { it.isDropped }.associate { row ->
+            row.courseNo to (backendInstant(row.updatedAt)?.toEpochMilli() ?: fetchedAtMs.takeIf { it > 0 })
         }
-        val serverNos = rows.map { it.courseNo }.toSet()
-
-        var updated = tombstones
-
-        // A hand-typed course no snapshot has carried is this device's alone
-        // to delete: the server has never seen it, so nothing the server
-        // says can be about it. A tombstone naming its number belongs to a
-        // course some other device once held — the same rule that keeps
-        // server absence from deleting it below. Nor can anything the server
-        // says be about a course whose add from here has not landed: the add
-        // is newer.
-        fun notOnServerYet(course: Course) = course.courseNo in pendingAddNos ||
-            (course.isManual && course.courseNo !in serverKnownNos)
-        val notOnServerYetNos = localCourses
-            .filter(::notOnServerYet)
-            .map { it.courseNo }
-            .toSet()
-
-        // Explicit tombstones from other devices, applied before anything
-        // reads this term's emptiness. A semester reset is exactly the case
-        // where the server has no rows for the term and a tombstone for
-        // every course it used to hold. Reading the silence first kept the
-        // pre-reset roster on this device and re-uploaded it on every
-        // refresh — the backend refuses that upload, silently — which is
-        // how a reset on one phone never reached the other.
-        for (courseNo in tombstoneNos) {
-            if (courseNo in serverNos || courseNo in notOnServerYetNos) continue
-            if (CourseTombstoneKeys.isHidden(courseNo, semester, updated)) continue
-            updated = CourseTombstoneKeys.hide(courseNo, semester, updated)
-        }
-
-        // Nothing uploaded for this term yet — first sync, or another device
-        // mid-reset. Push what we have instead of reading the silence as
-        // "every local course was deleted elsewhere". Only what the
-        // tombstones leave visible counts: after a reset the whole roster is
-        // tombstoned, and then there is nothing to push.
-        if (serverNos.isEmpty()) {
-            val hidden = CourseTombstoneKeys.hiddenIn(semester, updated)
-            return SemesterOutcome(
-                tombstones = updated,
-                merged = emptyList(),
-                toUpload = localCourses.filter { it.courseNo !in hidden },
-                serverKnownNos = serverKnownNos,
-            )
-        }
-
-        // A local course the server does not list was deleted on another
-        // device — unless it is manual and the server has never carried it,
-        // in which case the silence means our upload has not landed yet.
-        // That is the narrow rule; the blanket one ("manual is never
-        // tombstoned on absence") destroyed data in both directions.
-        //
-        // Dropping it entirely deletes hand-typed courses the server has
-        // not heard of, which is the incident this file's header describes.
-        // Keeping it made every row [toCourse] merges down from the cloud
-        // immortal, because those are stamped manual so a portal refresh
-        // cannot drop them: no roster could retire such a row, and this
-        // device re-uploaded it on every refresh, refilling a term another
-        // device had just reset. [serverKnownNos] is the difference — once
-        // a snapshot has carried the number, absence is a deletion.
-        for (course in localCourses) {
-            if (course.courseNo in serverNos) continue
-            if (notOnServerYet(course) || course.courseNo in restoredNos) continue
-            if (CourseTombstoneKeys.isHidden(course.courseNo, semester, updated)) continue
-            updated = CourseTombstoneKeys.hide(course.courseNo, semester, updated)
-        }
-        // Hidden here but back on the server → un-hide, unless our own delete
-        // is still in flight and the backend has not caught up yet.
-        for (courseNo in serverNos) {
-            if (CourseTombstoneKeys.isHidden(courseNo, semester, updated) &&
-                courseNo !in graceCourseNos
-            ) {
-                updated = CourseTombstoneKeys.unhide(courseNo, semester, updated)
-            }
-        }
-
-        val localNos = localCourses.map { it.courseNo }.toSet()
-        val hidden = CourseTombstoneKeys.hiddenIn(semester, updated)
-        // Nor a row whose delete from here has not landed: a course taken
-        // back out of Add course writes no tombstone, so only the grace keeps
-        // the server's stale row from coming back as a hand-added course
-        // while PendingCourseDeletes retries the DELETE. As the iPhone's
-        // `mergesListedCourse(... deleting)`.
-        val merged = rows
-            .filter { it.courseNo !in localNos && it.courseNo !in hidden && it.courseNo !in graceCourseNos }
-            .distinctBy { it.courseNo }
-            .map(::toCourse)
-
-        return SemesterOutcome(
-            tombstones = updated,
-            merged = merged,
-            serverKnownNos = serverKnownNos + serverNos,
-        )
-    }
 
     /**
-     * [tombstones], a sync's read of the hides, without those of
-     * [restoredNos], [semester]'s courses being brought back
-     * (`DataCache.restoredCoursesIn`), read after the term's courses: a
-     * course selection answer may have lifted them since the read, and the
-     * term's courses may hold them again. What the reconcile is handed, and
-     * what its commit (`DataCache.updateDeletedCourseNos`) is measured
-     * against, so such a course is neither pruned from the term by the older
-     * read nor written back as a removal over a delete of it made since.
+     * Whether [course] leaves its term with no hide, its row dropped: never a
+     * course added here. A merged copy and a course fetched here alike go
+     * when the drop list here ([droppedHere]) or a roster on the server
+     * ([droppedOnServer], but a course course selection here listed since)
+     * dropped it, as the iPhone's `readTerm` takes a dropped course out of the
+     * courses fetched there (tigerduck-app#914). A fetch that only gains
+     * leaves it out from then on (`DataCache.fetchDropsIn`).
      */
-    fun withoutRestored(semester: String, tombstones: Set<String>, restoredNos: Set<String>): Set<String> =
-        tombstones - restoredNos.mapTo(mutableSetOf()) { CourseTombstoneKeys.key(semester, it) }
+    private fun leaves(course: Course, droppedHere: Set<String>, droppedOnServer: Set<String>): Boolean =
+        !TranscriptTerms.isAddedHere(course) && (course.courseNo in droppedHere || course.courseNo in droppedOnServer)
 
     /**
      * The term's courses as a sync commits them: [current], the list as it
@@ -248,6 +102,22 @@ object CourseSyncReconciler {
      * [newlyHidden], the course numbers whose hide the sync's commit added
      * (`DataCache.commitSyncHides`), go as the pruned do, so the term holds
      * none that such an answer saved back into it since the read.
+     *
+     * [left], the dropped courses ([SemesterOutcome.left]), go with no hide,
+     * each only while it is still dropped as the term stands: on the drop
+     * list now ([droppedHere]) or dropped in the snapshot ([droppedOnServer],
+     * by when) and not listed since that drop by the term's latest course
+     * selection answer as the commit reads it ([answer],
+     * [SelectionAnswer.listsSince]), and not added back by hand since the
+     * read. A roster that listed it again since clears its drop, and the
+     * fetch keeps a merged copy's Moodle ID, so it would otherwise go
+     * regardless. An answer older than the drop keeps nothing: it held off a
+     * newer drop for good.
+     *
+     * Nor does a row of [merged] that [droppedHere] names come down, but one
+     * added by hand ([handAdded], [SemesterOutcome.handAddedNos]): the
+     * reconcile read the drop list before a past term's rebuild recorded its
+     * drops and saved the term, which took that course out.
      */
     fun committedCourses(
         current: List<Course>,
@@ -256,11 +126,23 @@ object CourseSyncReconciler {
         merged: List<Course>,
         hidden: Set<String>,
         newlyHidden: Set<String> = emptySet(),
+        left: Set<String> = emptySet(),
+        droppedHere: Set<String> = emptySet(),
+        droppedOnServer: Map<String, Long?> = emptyMap(),
+        handAdded: Set<String> = emptySet(),
+        answer: SelectionAnswer? = null,
     ): List<Course> {
         val pruned = read.mapTo(mutableSetOf()) { it.courseNo } - kept.mapTo(mutableSetOf()) { it.courseNo } + newlyHidden
-        val held = current.filter { it.courseNo !in pruned || it.courseNo !in hidden }
+        val serverDrops = droppedOnServer.filterNot { (courseNo, at) -> answer?.listsSince(courseNo, at) == true }.keys
+        val held = current.filter {
+            (it.courseNo !in pruned || it.courseNo !in hidden) &&
+                !(it.courseNo in left && leaves(it, droppedHere, serverDrops))
+        }
         val heldNos = held.mapTo(mutableSetOf()) { it.courseNo }
-        return held + merged.filter { it.courseNo !in heldNos && it.courseNo !in hidden }
+        return held + merged.filter {
+            it.courseNo !in heldNos && it.courseNo !in hidden &&
+                (it.courseNo !in droppedHere || it.courseNo in handAdded)
+        }
     }
 
     data class SemesterOutcome(
@@ -274,44 +156,39 @@ object CourseSyncReconciler {
         val toUpload: List<Course> = emptyList(),
         /** Course numbers a snapshot of this term has ever carried. */
         val serverKnownNos: Set<String> = emptySet(),
+        /**
+         * The dropped courses, to take out of the term with no hide (see
+         * [committedCourses]): those but the courses added here that course
+         * selection here or a roster on the server has dropped, merged copies
+         * and courses fetched here alike.
+         */
+        val left: Set<String> = emptySet(),
+        /**
+         * The snapshot's rows of the term a roster dropped, by when ([serverDropTimes]), for the
+         * commit, which reads the term's answer again, but those the drop list here named: the
+         * drop list as the commit finds it decides those, as a roster that took one off it since
+         * is newer than the snapshot.
+         */
+        val droppedOnServer: Map<String, Long?> = emptyMap(),
+        /** Every course of the term's rows a roster dropped on the server, by when, for `DataCache.recordServerDrops`. */
+        val serverDrops: Map<String, Long?> = emptyMap(),
+        /**
+         * The courses added by hand, which no drop takes: added here, or a
+         * `user_added` row from another device. For the commit, which checks
+         * [merged] against the drop list again (see [committedCourses]).
+         */
+        val handAddedNos: Set<String> = emptySet(),
     ) {
         val uploadLocal: Boolean get() = toUpload.isNotEmpty()
     }
 
     /**
-     * Marked `isManual` because from this device's point of view the row did
-     * not come from an NTUST enrolment fetch, and a later refresh must not
-     * wipe it.
-     */
-    private fun toCourse(it: ServerCourse) = Course(
-        courseNo = it.courseNo,
-        courseName = it.courseName,
-        instructor = it.instructors.joinToString(", "),
-        credits = it.credits,
-        classroom = it.classroom,
-        enrolledCount = it.enrolledCount,
-        maxCount = it.maxCount,
-        moodleIdNumber = it.moodleId,
-        isManual = true,
-        scheduleJson = it.scheduleJson,
-        classroomMapJson = it.classroomMapJson,
-    )
-
-    /**
-     * This term's tombstone course numbers, from the full-sync payload.
-     *
-     * A reset tombstone does not bind the device that wrote it — the same
-     * rule the backend applies to that device's next upload, which
-     * releases the tombstones for the keys it names. Between the reset's
-     * DELETE and that upload the server has an empty term and a tombstone
-     * per course, and a sync landing in the gap must not read them as
-     * "hide everything here": the refetch filters by the tombstone store,
-     * so it would then upload nothing and never release them. A single
-     * delete binds its author like everyone else.
+     * This term's tombstone course numbers, from the full-sync payload, whose marks the term's
+     * commit lets go of ([commitReconciledTerm]). Every one counts, whatever wrote it.
      */
     fun tombstoneNosFor(semester: String, tombstones: List<CourseTombstone>): Set<String> =
         tombstones
-            .filter { it.semester == semester && !(it.deletedByReset && it.deletedByThisDevice) }
+            .filter { it.semester == semester }
             .mapNotNull { it.courseNo }
             .toSet()
 
@@ -382,66 +259,6 @@ object CourseSyncReconciler {
     private const val RESET_STAMP_GRACE_MS = 60_000L
 
     /**
-     * Whether a full sync reconciles the course list: with its switch on
-     * ([switchOn]), and not from switching course sync back on until the
-     * re-enable check finds no difference or the user has answered it. A
-     * reconcile in that window would answer for the user — it un-hides a
-     * course deleted here while sync was off, because the server still lists
-     * it, and Use Local could then no longer keep it deleted. iOS holds the
-     * course list the same way.
-     */
-    fun syncsCourseList(switchOn: Boolean, pendingConflictCategories: Set<String>): Boolean =
-        switchOn && REENABLE_CATEGORY !in pendingConflictCategories
-
-    private const val REENABLE_CATEGORY = "courses"
-
-    /**
-     * Whether a full sync applies the server's course colours: with their
-     * switch on ([switchOn]), and not from switching colour sync back on
-     * until the re-enable check finds no difference or the user has answered
-     * it. Applied in that window, the server's colours would answer for the
-     * user, and Use Local could no longer keep this phone's. iOS holds the
-     * course overrides the same way.
-     */
-    fun syncsCourseColors(switchOn: Boolean, pendingConflictCategories: Set<String>): Boolean =
-        switchOn && "course_colors" !in pendingConflictCategories
-
-    /** [syncsCourseColors] for the custom names and their re-enable check. */
-    fun syncsCourseNames(switchOn: Boolean, pendingConflictCategories: Set<String>): Boolean =
-        switchOn && "course_names" !in pendingConflictCategories
-
-    /**
-     * What a full sync does with the server's `courses_reset_at`: whether to
-     * [apply][CourseReset.apply] it, and what to [remember][CourseReset.remember]
-     * for the next sync to compare. Both times are the server's, so a phone
-     * whose clock runs ahead or behind can neither miss a reset nor apply one
-     * twice.
-     *
-     * [lastSeen] is the value the last full sync remembered: null before the
-     * account's first sync here, which has nothing from before a reset to drop
-     * and so only remembers the server's, and empty once a sync found none, so
-     * that the first reset after it counts as new. As iOS's
-     * `AppState.coursesReset` (tigerduck-app/tigerduck-app#236).
-     * [legacyLastSyncMs] is an older build's stamp; see the first branch.
-     */
-    fun coursesReset(server: String?, lastSeen: String?, legacyLastSyncMs: Long = 0L): CourseReset {
-        val serverAt = backendInstant(server)
-        if (lastSeen == null) {
-            // The first sync since the update, on an install an older build
-            // synced: it kept this phone's clock at its last sync, the old
-            // rule, read this once so a reset made elsewhere just before the
-            // update is not remembered unapplied.
-            val applyLegacy = legacyLastSyncMs > 0 && serverAt != null && serverAt.toEpochMilli() > legacyLastSyncMs
-            return CourseReset(apply = applyLegacy, remember = server.takeIf { serverAt != null } ?: "")
-        }
-        if (serverAt == null) return CourseReset(apply = false, remember = lastSeen)
-        val seenAt = backendInstant(lastSeen)
-        return CourseReset(apply = seenAt == null || serverAt > seenAt, remember = server!!)
-    }
-
-    data class CourseReset(val apply: Boolean, val remember: String)
-
-    /**
      * The terms to reconcile: everything the server knows plus the picker's,
      * less [excluding] — see [termsResetAfter].
      */
@@ -466,105 +283,6 @@ object CourseSyncReconciler {
         val courses: List<Course>,
         val moved: Map<String, String>,
     )
-
-    /**
-     * Courses with server colours applied, or null when nothing changed —
-     * the caller uses null to skip a cache write and a widget reload.
-     *
-     * An override matches on courseNo first and Moodle id second, because
-     * manually-added courses may have no courseNo the server recognises.
-     *
-     * Applied in one pass, oldest pick first (`color_hex_updated_at`, with
-     * a row that has none counted as the oldest and ties broken by course
-     * number), each as a pick on the class table is ([CourseColorPick]): a
-     * course pinned to the colour moves to a colour of its own. So where the
-     * server holds two courses on one colour, as an older build left it, the
-     * latest pick keeps it, the same way on every device and every sync, and
-     * the course that moved is reported in [ColorOutcome.moved] for the
-     * caller to send, so the server stops holding the duplicate. Applied row
-     * by row, both kept the colour for good (tigerduck-app-android#295). The
-     * iPhone app applies them in the same order
-     * (`AppState.serverCourseColors`, tigerduck-app/tigerduck-app#252).
-     *
-     * [held] are the keys ([PendingCourseOverride.key]) of the colours this
-     * phone has waiting to go up, or sent after the snapshot was fetched
-     * (`PendingCourseOverrides.held`): the snapshot's value for them is the
-     * older one. Such a course's own colour counts as the latest pick in
-     * place of the server's, so a course the snapshot has on that colour
-     * moves off it here, as it will everywhere once the PATCH lands.
-     */
-    fun applyColorOverrides(
-        courses: List<Course>,
-        overrides: List<CourseOverrideResult>,
-        syncColors: Boolean,
-        held: Set<String> = emptySet(),
-    ): ColorOutcome? {
-        if (!syncColors || courses.isEmpty()) return null
-        val serverHex = mutableMapOf<String, String>()
-        val picks = courses.mapNotNull { course ->
-            // By the course's own Moodle id first: the snapshot carries every
-            // term's rows, and a course taken again keeps its number.
-            val override = course.moodleIdNumber?.let { id -> overrides.find { it.moodleCourseId == id } }
-                ?: overrides.find { it.courseNo == course.courseNo }
-            // By the row's id and by the course's own: a row made before the
-            // course had an idnumber is keyed by its term and number instead.
-            // A held course counts with no row of its own too: a row's colour
-            // on another course would move it off the one it has waiting.
-            val pending = override?.let { PendingCourseOverride.colorKey(it.moodleCourseId) in held } == true ||
-                course.moodleIdNumber?.let { PendingCourseOverride.colorKey(it) in held } == true
-            val hex = (if (pending) course.customColorHex else override?.colorHex) ?: return@mapNotNull null
-            serverHex[course.courseNo] = hex.uppercase()
-            val pickedAt = if (pending) Instant.MAX else backendInstant(override?.colorHexUpdatedAt) ?: Instant.MIN
-            Triple(course.courseNo, hex, pickedAt)
-        }.sortedWith(compareBy({ it.third }, { it.first }))
-
-        var updated = courses
-        val displaced = mutableSetOf<String>()
-        for ((courseNo, hex, _) in picks) {
-            val pick = CourseColorPick.assign(updated, courseNo, hex, CourseColorPick.shownColors(updated))
-            updated = pick.courses
-            displaced += pick.changed.keys - courseNo
-        }
-        val moved = updated
-            .filter { it.courseNo in displaced && it.customColorHex?.uppercase() != serverHex[it.courseNo] }
-            .mapNotNull { course -> course.customColorHex?.let { course.courseNo to it } }
-            .toMap()
-        return if (updated == courses && moved.isEmpty()) null else ColorOutcome(updated, moved)
-    }
-
-    /**
-     * Custom names merged per (courseNo, locale), or null when nothing
-     * changed. An empty name from the server means "cleared", so it removes
-     * that locale rather than storing a blank; a course left with no locales
-     * drops out of the map entirely instead of leaving an empty entry behind.
-     *
-     * [held] are the keys ([PendingCourseOverride.key]) of the names this
-     * phone has waiting to go up, or sent after the snapshot was fetched
-     * (`PendingCourseOverrides.held`): the snapshot's value for them is the
-     * older one, and is left out.
-     */
-    fun mergeCustomNames(
-        existing: Map<String, Map<String, String>>,
-        overrides: List<CourseOverrideResult>,
-        syncNames: Boolean,
-        held: Set<String> = emptySet(),
-    ): Map<String, Map<String, String>>? {
-        if (!syncNames) return null
-        val merged = existing.mapValues { it.value.toMutableMap() }.toMutableMap()
-        var changed = false
-        for (o in overrides) {
-            val no = o.courseNo ?: continue
-            val names = o.customNames.filterKeys { PendingCourseOverride.nameKey(o.moodleCourseId, it) !in held }
-            if (names.isEmpty()) continue
-            val entry = merged[no]?.toMutableMap() ?: mutableMapOf()
-            for ((locale, name) in names) {
-                if (name.isEmpty()) entry.remove(locale) else entry[locale] = name
-            }
-            if (entry.isEmpty()) merged.remove(no) else merged[no] = entry
-            changed = true
-        }
-        return if (changed) merged.mapValues { it.value.toMap() } else null
-    }
 }
 
 /**

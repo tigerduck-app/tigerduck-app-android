@@ -9,10 +9,20 @@ package org.ntust.app.tigerduck.ui.screen.classtable
 
 import org.ntust.app.tigerduck.AppConstants
 import org.ntust.app.tigerduck.academic.QuietDays
+import org.ntust.app.tigerduck.shared.timeline.ClassSlot
+import org.ntust.app.tigerduck.shared.timeline.ClassTimeline
+import org.ntust.app.tigerduck.shared.timeline.CourseChanges
+import org.ntust.app.tigerduck.shared.timeline.CourseMeetings
 import org.ntust.app.tigerduck.shared.Course
 import org.ntust.app.tigerduck.shared.contiguousPeriodRuns
+import org.ntust.app.tigerduck.shared.parseHm
+import org.ntust.app.tigerduck.shared.time.TaipeiClock
 import java.time.LocalDate
+import java.time.LocalTime
 import java.util.Calendar
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.map
+import org.ntust.app.tigerduck.shared.clock.AppClock
 
 object ClassTableSelection {
 
@@ -81,22 +91,42 @@ object ClassTableSelection {
     }
 
     /**
+     * [DayTime] now, and again at each minute boundary of the app's clock, or when the debug clock
+     * is set. Each time [restarts] emits it says the time at once and waits afresh: a phone's
+     * deep sleep is not counted by the wait, so the screen restarts it on coming back. The time
+     * is the tick's own, so a tick the system ran late still says the right minute.
+     */
+    fun dayTimes(
+        restarts: Flow<*>,
+        nowMillis: () -> Long = AppClock::nowMillis,
+        isFrozen: () -> Boolean = AppClock::isFrozen,
+    ): Flow<DayTime> = TaipeiClock.minuteTicksRestartedBy(restarts, nowMillis, isFrozen).map {
+        dayTimeFrom(Calendar.getInstance(TaipeiClock.timeZone).apply { timeInMillis = it.toInstant().toEpochMilli() })
+    }
+
+    /**
      * Today's courses in the order they are taught.
      *
      * Sorted by the chronological index of each course's *first* period today
      * rather than by period id, because period ids are not lexicographically
      * ordered — "10" sorts before "2", and the lunch and evening periods are
-     * lettered. A course with no resolvable period sinks to the end instead
-     * of throwing off the whole ordering.
+     * lettered. As iOS does, only the periods with a time count: a course
+     * meeting today only in periods the school gave no time (an id this build
+     * does not know) is no class today and is left out, and such a period in
+     * a course that also has a timed one does not move it.
      */
     fun coursesOn(courses: List<Course>, weekday: Int): List<Course> = courses
-        .filter { it.schedule.containsKey(weekday) }
-        .sortedBy { course ->
-            course.schedule[weekday]
-                ?.minByOrNull { AppConstants.Periods.chronologicalOrder.indexOf(it) }
-                ?.let { AppConstants.Periods.chronologicalOrder.indexOf(it) }
-                ?: Int.MAX_VALUE
+        .mapNotNull { course ->
+            timedPeriodsInOrder(course.schedule[weekday].orEmpty()).firstOrNull()
+                ?.let { course to AppConstants.Periods.chronologicalOrder.indexOf(it) }
         }
+        .sortedBy { it.second }
+        .map { it.first }
+
+    /** [periods] that have a time, in the order they are taught. */
+    private fun timedPeriodsInOrder(periods: List<String>): List<String> =
+        periods.filter { it in AppConstants.PeriodTimes.mapping }
+            .sortedBy { AppConstants.Periods.chronologicalOrder.indexOf(it) }
 
     /**
      * The today carousel's courses: [coursesOn] for [today], or none on a
@@ -109,18 +139,18 @@ object ClassTableSelection {
 
     /**
      * "09:10 - 12:00" for the tapped day, spanning the course's first to last
-     * period on it. Null when the course does not meet that day, or when a
-     * period has no time mapping — better a missing line than a wrong one.
+     * period on it that has a time, as iOS does: a period the school gave no
+     * time is left out of the range rather than hiding it. Null when the course
+     * does not meet that day, or meets only in periods with no time.
      */
     fun timeRange(course: Course, weekday: Int): String? =
         course.schedule[weekday]?.let(::timeRange)
 
-    /** "10:20 - 12:10" from the first of [periods] to the last, in the order they are taught. */
+    /** "10:20 - 12:10" from the first of [periods] to the last, in the order they are taught, those with a time. */
     fun timeRange(periods: List<String>): String? {
-        val sorted = periods.sortedBy { AppConstants.Periods.chronologicalOrder.indexOf(it) }
-        if (sorted.isEmpty()) return null
-        val first = AppConstants.PeriodTimes.mapping[sorted.first()] ?: return null
-        val last = AppConstants.PeriodTimes.mapping[sorted.last()] ?: return null
+        val timed = timedPeriodsInOrder(periods)
+        val first = AppConstants.PeriodTimes.mapping[timed.firstOrNull() ?: return null] ?: return null
+        val last = AppConstants.PeriodTimes.mapping[timed.last()] ?: return null
         return "${first.first} - ${last.second}"
     }
 
@@ -158,16 +188,69 @@ object ClassTableSelection {
 
     /**
      * The block of [course] on [weekday] a today-carousel card stands for at [minuteOfDay]: the
-     * first not yet over, or the last once all are. A course meeting twice a day shows the
+     * first not yet over (a class is over from its end minute), or the last once all are. A course meeting twice a day shows the
      * afternoon block's times and room once the morning one ends. Null when it does not meet.
+     *
+     * This keeps its own pass over the timetable rather than reading `ClassTimeline`: it has no
+     * date to ask with. A block whose period has no time is never over, so it shows only when the
+     * course has no timed block, and never ahead of one: the timeline drops it, as the card does on a
+     * changed day. [isFinishedAt] still never calls such a period finished.
      */
     fun carouselBlock(course: Course, weekday: Int, minuteOfDay: Int): List<String>? {
         val runs = contiguousPeriodRuns(course.schedule[weekday].orEmpty())
-        return runs.firstOrNull { run ->
-            val end = AppConstants.PeriodTimes.mapping[run.last()]?.second?.let(::minuteOfDay)
-            end == null || minuteOfDay <= end
-        } ?: runs.lastOrNull()
+        val timed = runs.mapNotNull { run ->
+            AppConstants.PeriodTimes.mapping[run.last()]?.second?.let(::parseHm)?.let { run to it }
+        }
+        // A block with no time is not over, but it must not hold the card in front of a timed class.
+        if (timed.isEmpty()) return runs.firstOrNull()
+        return (timed.firstOrNull { (_, end) -> minuteOfDay < end } ?: timed.last()).first
     }
+
+    /**
+     * The classes of [courses] running at [minuteOfDay] on [today] as the school changed them, at
+     * most one a course: a cancelled class is not running, and a moved one has its own room and
+     * times. A class is over from its end minute (start <= now < end), which `ClassTimeline`
+     * holds; [minuteOfDay] is Taipei's, within the day. As iOS `ongoingCourses(at:changes:)`.
+     */
+    fun ongoingClasses(courses: List<Course>, today: LocalDate, minuteOfDay: Int, changes: CourseChanges): List<ClassSlot> =
+        ClassTimeline.ongoing(courses, today.atStartOfDay(TaipeiClock.zone).plusMinutes(minuteOfDay.toLong()).toInstant(), changes)
+            .distinctBy { it.course.courseNo }
+
+    /**
+     * A today-strip card: the block of the course it stands for, the block as the school changed it
+     * when a change touches it, and whether the course's classes today are over.
+     */
+    data class TodayCard(val periods: List<String>?, val meeting: ClassSlot?, val isFinished: Boolean)
+
+    /**
+     * The today-strip card of [course] at [minuteOfDay] on [today]: [carouselBlock] and
+     * [isFinishedAt] by the changed times, so a class moved later is not over at its timetable end.
+     * The block is merged back whole, as the class table shows it, so a changed day reads
+     * `CourseMeetings.meeting` rather than `ClassTimeline`, whose classes are the pieces a
+     * cancelled or moved period splits a meeting into.
+     */
+    fun todayCard(course: Course, today: LocalDate, minuteOfDay: Int, changes: CourseChanges): TodayCard {
+        val weekday = today.dayOfWeek.value
+        if (changes.changes(course.courseNo, today).isEmpty()) {
+            return TodayCard(
+                carouselBlock(course, weekday, minuteOfDay),
+                null,
+                isFinishedAt(course, DayTime(weekday, minuteOfDay)),
+            )
+        }
+        // By their changed starts: a meeting moved to the evening comes after the afternoon's.
+        val meetings = contiguousPeriodRuns(course.schedule[weekday].orEmpty())
+            .mapNotNull { CourseMeetings.meeting(course, it, today, changes) }
+            .sortedBy { it.start }
+        val meeting = meetings.firstOrNull { minuteOfDay < minuteOf(it.end) } ?: meetings.lastOrNull()
+        return TodayCard(
+            meeting?.periods,
+            meeting?.takeIf { it.changes.isNotEmpty() },
+            meetings.maxOfOrNull { minuteOf(it.end) }?.let { minuteOfDay >= it } ?: false,
+        )
+    }
+
+    private fun minuteOf(time: LocalTime): Int = time.hour * 60 + time.minute
 
     /**
      * The room for the tapped slot, narrowing as far as the caller can say.
@@ -184,27 +267,20 @@ object ClassTableSelection {
     }
 
     /**
-     * True once the course's last period today has ended.
+     * True once the course's last period today has ended, from its end minute.
      *
      * False whenever that cannot be established — the course does not meet
-     * today, or a period is missing a time mapping. Used to grey out finished
+     * today, or none of its periods today has a time; a period with no time
+     * is not the last one. Used to grey out finished
      * classes, so guessing "finished" would hide a class that is still on.
+     * Timetable only, with no date to read `ClassTimeline` with, and it reads
+     * the last period, not the changed end; [todayCard] covers a changed day.
      */
     fun isFinishedAt(course: Course, dayTime: DayTime): Boolean {
-        val lastPeriodId = course.schedule[dayTime.weekday]
-            ?.sortedBy { AppConstants.Periods.chronologicalOrder.indexOf(it) }
-            ?.lastOrNull() ?: return false
-        val endMinutes = minuteOfDay(
+        val lastPeriodId = timedPeriodsInOrder(course.schedule[dayTime.weekday].orEmpty()).lastOrNull() ?: return false
+        val endMinutes = parseHm(
             AppConstants.PeriodTimes.mapping[lastPeriodId]?.second ?: return false
         ) ?: return false
-        return dayTime.minuteOfDay > endMinutes
-    }
-
-    /** "14:20" -> 860. Null on anything that is not HH:MM. */
-    private fun minuteOfDay(clockTime: String): Int? {
-        val parts = clockTime.split(":")
-        val hours = parts.getOrNull(0)?.toIntOrNull() ?: return null
-        val minutes = parts.getOrNull(1)?.toIntOrNull() ?: return null
-        return hours * 60 + minutes
+        return dayTime.minuteOfDay >= endMinutes
     }
 }

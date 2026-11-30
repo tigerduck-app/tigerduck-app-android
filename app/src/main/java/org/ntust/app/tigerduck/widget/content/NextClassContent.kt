@@ -3,6 +3,7 @@ package org.ntust.app.tigerduck.widget.content
 import android.content.Context
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.glance.GlanceModifier
@@ -15,6 +16,9 @@ import androidx.glance.background
 import androidx.glance.layout.Alignment
 import androidx.glance.layout.Box
 import androidx.glance.layout.Column
+import androidx.glance.semantics.semantics
+import androidx.glance.semantics.contentDescription
+import androidx.glance.layout.ColumnScope
 import androidx.glance.layout.Row
 import androidx.glance.layout.Spacer
 import androidx.glance.layout.fillMaxHeight
@@ -30,6 +34,7 @@ import androidx.glance.unit.ColorProvider
 import org.ntust.app.tigerduck.AppConstants
 import org.ntust.app.tigerduck.R
 import org.ntust.app.tigerduck.shared.Course
+import org.ntust.app.tigerduck.ui.screen.classtable.ClassTableThisWeek
 import org.ntust.app.tigerduck.ui.theme.VisualStylePolicy
 import org.ntust.app.tigerduck.ui.theme.VisualStylePolicy.CourseColorStyle
 import org.ntust.app.tigerduck.widget.CourseBlock
@@ -37,6 +42,7 @@ import org.ntust.app.tigerduck.widget.LocalWidgetScale
 import org.ntust.app.tigerduck.widget.WidgetColors
 import org.ntust.app.tigerduck.widget.WidgetState
 import org.ntust.app.tigerduck.widget.scaled
+import org.ntust.app.tigerduck.widget.widgetChangeInk
 import org.ntust.app.tigerduck.widget.widgetCourseColor
 
 /**
@@ -82,7 +88,7 @@ fun NextClassContent(state: WidgetState, colors: WidgetColors, style: VisualStyl
     val drawn = nextClassColors(nextClassShownCourse(state), colors, style, state.courseColors)
 
     if (compact) CompactLayout(state, drawn, tapAction)
-    else FullLayout(state, drawn, tapAction)
+    else FullLayout(state, drawn, style, tapAction)
 }
 
 @Composable
@@ -110,21 +116,17 @@ private fun CompactLayout(state: WidgetState, colors: WidgetColors, tapAction: A
 
             ongoing.isNotEmpty() -> {
                 val first = ongoing.first()
-                val endTime = first.endTime
                 Box(
                     modifier = GlanceModifier
-                        .background(ColorProvider(colors.highlight))
+                        .accentBackground(colors, WidgetAccentMark.Badge)
                         .cornerRadius(10.dp.scaled)
                         .padding(horizontal = 8.dp.scaled, vertical = 2.dp.scaled),
                 ) {
                     Text(
-                        text = if (ongoing.size > 1) {
-                            context.getString(R.string.widget_ongoing_count, ongoing.size)
-                        } else {
-                            context.getString(R.string.widget_ongoing)
-                        },
+                        text = if (ongoing.size > 1) context.getString(R.string.widget_ongoing_count, ongoing.size)
+                        else context.getString(R.string.widget_ongoing),
                         style = TextStyle(
-                            color = ColorProvider(colors.onHighlight),
+                            color = ColorProvider(colors.onAccentFill),
                             fontSize = 11.sp.scaled,
                             fontWeight = FontWeight.Bold
                         ),
@@ -132,8 +134,8 @@ private fun CompactLayout(state: WidgetState, colors: WidgetColors, tapAction: A
                 }
                 Spacer(GlanceModifier.width(8.dp.scaled))
                 Column(modifier = GlanceModifier.defaultWeight()) {
-                    Text(
-                        text = first.course.displayName,
+                    WidgetCourseName(
+                        text = first.course.displayName, isAssessment = first.isAssessment, isDark = colors.isDark,
                         style = TextStyle(
                             color = ColorProvider(colors.onSurface),
                             fontSize = 15.sp.scaled * state.courseNameScale,
@@ -141,28 +143,26 @@ private fun CompactLayout(state: WidgetState, colors: WidgetColors, tapAction: A
                         ),
                         maxLines = 1,
                     )
-                    val second = ongoing.getOrNull(1)?.course
-                    val firstRoom = first.classroom
-                    Text(
-                        text = if (second != null) second.displayName else buildString {
-                            if (endTime.isNotEmpty()) {
-                                append(context.getString(R.string.widget_until_time, endTime))
-                            }
-                            if (firstRoom.isNotEmpty()) {
-                                if (isNotEmpty()) append("  ")
-                                append(firstRoom)
-                            }
-                        },
-                        style = TextStyle(
-                            color = ColorProvider(if (second != null) colors.onSurface else colors.onSurfaceVariant),
-                            // Only the second-course branch is a course name; the
-                            // fallback string is "until …  room" metadata so it
-                            // stays at the fixed 12.sp regardless of the slider.
-                            fontSize = if (second != null) 14.sp.scaled * state.courseNameScale else 12.sp.scaled,
-                            fontWeight = if (second != null) FontWeight.Bold else FontWeight.Normal,
-                        ),
-                        maxLines = 1,
-                    )
+                    val second = ongoing.getOrNull(1)
+                    if (second != null) {
+                        WidgetCourseName(
+                            text = second.course.displayName, isAssessment = second.isAssessment, isDark = colors.isDark,
+                            style = TextStyle(
+                                color = ColorProvider(colors.onSurface),
+                                fontSize = 14.sp.scaled * state.courseNameScale,
+                                fontWeight = FontWeight.Bold,
+                            ),
+                            maxLines = 1,
+                        )
+                    } else {
+                        // The class's range and room, as the iPhone's small widget shows it, are
+                        // metadata, so they stay at the fixed 12.sp regardless of the slider.
+                        MetaLine(
+                            parts = listOf(MetaPart(timeRange(first), changed = first.timeChanged), roomPart(first)),
+                            colors = colors,
+                            fontSize = 12.sp.scaled,
+                        )
+                    }
                 }
             }
 
@@ -180,8 +180,8 @@ private fun CompactLayout(state: WidgetState, colors: WidgetColors, tapAction: A
                 )
                 Spacer(GlanceModifier.width(8.dp.scaled))
                 Column(modifier = GlanceModifier.defaultWeight()) {
-                    Text(
-                        text = course.displayName,
+                    WidgetCourseName(
+                        text = course.displayName, isAssessment = block.isAssessment, isDark = colors.isDark,
                         style = TextStyle(
                             color = ColorProvider(colors.onSurface),
                             fontSize = 15.sp.scaled * state.courseNameScale,
@@ -189,20 +189,10 @@ private fun CompactLayout(state: WidgetState, colors: WidgetColors, tapAction: A
                         ),
                         maxLines = 1,
                     )
-                    val room = block.classroom
-                    Text(
-                        text = buildString {
-                            if (startTime.isNotEmpty()) append(startTime)
-                            if (room.isNotEmpty()) {
-                                if (isNotEmpty()) append("  ")
-                                append(room)
-                            }
-                        },
-                        style = TextStyle(
-                            color = ColorProvider(colors.onSurfaceVariant),
-                            fontSize = 12.sp.scaled
-                        ),
-                        maxLines = 1,
+                    MetaLine(
+                        parts = listOf(MetaPart(timeRange(block), changed = block.timeChanged), roomPart(block)),
+                        colors = colors,
+                        fontSize = 12.sp.scaled,
                     )
                 }
             }
@@ -213,38 +203,38 @@ private fun CompactLayout(state: WidgetState, colors: WidgetColors, tapAction: A
                     state.courses.find { it.courseNo == no }
                 }
                 val tomorrowPeriodId = state.tomorrowFirstCoursePeriodId
-                val tomorrowStartTime = tomorrowPeriodId
-                    ?.let { AppConstants.PeriodTimes.mapping[it]?.first }
+                val tomorrowBlock = tomorrowFirstBlock(state)
+                // The class's own range, which the school may have moved; else its period's start.
+                val tomorrowTime = tomorrowBlock?.let(::timeRange)
+                    ?: tomorrowPeriodId?.let { AppConstants.PeriodTimes.mapping[it]?.first }
                 val tomorrowWeekday = state.tomorrowFirstCourseWeekday
                 Spacer(GlanceModifier.defaultWeight())
                 Column(horizontalAlignment = Alignment.Horizontal.CenterHorizontally) {
-                    Text(
-                        text = tomorrowCourse?.displayName
-                            ?: context.getString(R.string.widget_no_more_classes),
+                    WidgetCourseName(
+                        text = tomorrowCourse?.displayName ?: context.getString(R.string.widget_no_more_classes),
+                        isAssessment = tomorrowCourse != null && tomorrowBlock?.isAssessment == true, isDark = colors.isDark,
                         style = TextStyle(
                             color = ColorProvider(colors.onSurface),
                             // The fallback "no more classes" string is empty-state
                             // copy, not a course name — keep it at the baseline
                             // 15.sp so the slider doesn't blow it up.
-                            fontSize = if (tomorrowCourse != null) {
-                                15.sp.scaled * state.courseNameScale
-                            } else {
-                                15.sp.scaled
-                            },
+                            fontSize = if (tomorrowCourse != null) 15.sp.scaled * state.courseNameScale else 15.sp.scaled,
                             fontWeight = FontWeight.Bold
                         ),
                         maxLines = 1,
                     )
-                    if (tomorrowCourse != null && !tomorrowStartTime.isNullOrEmpty()) {
+                    if (tomorrowCourse != null && !tomorrowTime.isNullOrEmpty()) {
                         Text(
                             text = futureCourseTimeLabel(
                                 context = context,
                                 todayWeekday = state.currentWeekday,
                                 futureWeekday = tomorrowWeekday,
-                                startTime = tomorrowStartTime,
+                                time = tomorrowTime,
                             ),
                             style = TextStyle(
-                                color = ColorProvider(colors.onSurfaceVariant),
+                                color = ColorProvider(
+                                    if (tomorrowBlock?.timeChanged == true) widgetChangeInk(colors.isDark) else colors.onSurfaceVariant,
+                                ),
                                 fontSize = 12.sp.scaled
                             ),
                             maxLines = 1,
@@ -257,132 +247,140 @@ private fun CompactLayout(state: WidgetState, colors: WidgetColors, tapAction: A
     }
 }
 
+/**
+ * The Next Class widget at its full height, as the iPhone's medium one: the class in session, or
+ * the next with a countdown while it is later today, and below it, where the widget has room, the
+ * class after it ([WidgetState.upNextBlock]).
+ */
 @Composable
-private fun FullLayout(state: WidgetState, colors: WidgetColors, tapAction: Action) {
+private fun FullLayout(state: WidgetState, colors: WidgetColors, style: VisualStylePolicy, tapAction: Action) {
     val context = LocalContext.current
     val ongoing = state.ongoingBlocks
-    val heightDp = LocalSize.current.height.value
-    // Widget is resizable between 2-cell (~110dp) and 4-cell (~250dp) heights.
-    // A midpoint threshold picks the right variant regardless of whether the
-    // widget is at its narrow (2-cell wide) or wide (3-cell wide) size.
-    val tall = heightDp >= 180f * LocalWidgetScale.current.textBox
-
+    val size = LocalSize.current
+    val scale = LocalWidgetScale.current
+    // Widget is resizable between 2-cell (~110dp) and 4-cell (~250dp) heights. A midpoint threshold picks
+    // the right variant regardless of whether the widget is at its narrow (2-cell) or wide (3-cell) width.
+    val tall = size.height.value >= 180f * scale.textBox
+    // The class after it where it fits under the card, whose name then takes one line, as iOS's
+    // `ViewThatFits` gives it room.
+    val upNext = state.upNextBlock?.takeIf {
+        upNextFits(it, onlineRoomWord(), size, scale, context.resources.configuration.fontScale, state.courseNameScale)
+    }
     Column(
-        modifier = GlanceModifier
-            .fillMaxSize()
-            .background(ColorProvider(colors.background))
-            .padding(12.dp.scaled)
-            .clickable(tapAction),
+        modifier = GlanceModifier.fillMaxSize().background(ColorProvider(colors.background)).padding(12.dp.scaled).clickable(tapAction),
     ) {
         when {
-            !state.isLoggedIn -> {
-                Text(
-                    text = context.getString(R.string.widget_sign_in),
-                    style = TextStyle(
-                        color = ColorProvider(colors.onSurfaceVariant),
-                        fontSize = 15.sp.scaled
-                    ),
+            !state.isLoggedIn -> Text(
+                text = context.getString(R.string.widget_sign_in),
+                style = TextStyle(color = ColorProvider(colors.onSurfaceVariant), fontSize = 15.sp.scaled),
+            )
+            ongoing.size >= 2 -> TwoOngoing(ongoing, tall, state, colors)
+            ongoing.size == 1 -> WithUpNext(upNext, state, colors, style) { OngoingCard(ongoing[0], state, colors, nameLines = it) }
+            state.nextTodayBlock != null -> WithUpNext(upNext, state, colors, style) {
+                NextCard(
+                    block = state.nextTodayBlock,
+                    label = context.getString(R.string.widget_next_class),
+                    colors = colors,
+                    courseNameScale = state.courseNameScale,
+                    nameLines = it,
+                    countdown = minutesUntil(state.nextTodayBlock, state.currentMinuteOfDay)
+                        ?.let { countdownLabel(it, context.resources.configuration.locales[0]) },
                 )
             }
-
-            ongoing.size >= 2 && tall -> {
-                // Two stacked full-size ongoing cards, each owning half the
-                // widget height via defaultWeight so the progress bars
-                // naturally fall to the bottom of their halves.
-                Column(modifier = GlanceModifier.defaultWeight()) {
-                    OngoingCard(ongoing[0], state, colors)
-                }
-                Spacer(GlanceModifier.height(12.dp.scaled))
-                Column(modifier = GlanceModifier.defaultWeight()) {
-                    OngoingCard(ongoing[1], state, colors)
-                }
+            // Mirrors iOS `WidgetTimelineDerivation` `.tomorrowFirst` — the next
+            // card under the day's caption (e.g., "Mon") when the picked day isn't
+            // literally tomorrow. The room is that day's first block's.
+            state.tomorrowFirstCourseNo != null -> tomorrowFirstBlock(state)?.let { block ->
+                NextCard(
+                    block = block,
+                    label = futureDayLabel(context, state.currentWeekday, block.weekday),
+                    colors = colors,
+                    courseNameScale = state.courseNameScale,
+                )
             }
-
-            ongoing.size >= 2 -> {
-                // Default 2-cell height: compact mini cards, evenly
-                // distributed so the gap above, between, and below matches.
-                Spacer(GlanceModifier.defaultWeight())
-                OngoingMiniCard(ongoing[0], state, colors)
-                Spacer(GlanceModifier.defaultWeight())
-                OngoingMiniCard(ongoing[1], state, colors)
-                Spacer(GlanceModifier.defaultWeight())
-            }
-
-            ongoing.size == 1 -> OngoingCard(ongoing[0], state, colors)
-
-            state.nextTodayBlock != null -> NextCard(
-                block = state.nextTodayBlock,
-                label = context.getString(R.string.widget_next_class),
-                colors = colors,
-                courseNameScale = state.courseNameScale,
-            )
-
-            state.tomorrowFirstCourseNo != null -> {
-                // Mirrors iOS `WidgetTimelineDerivation` `.tomorrowFirst` —
-                // same card layout as next-today. `computeTomorrowFirst` scans
-                // up to 7 weekdays ahead, so the label switches to the
-                // weekday caption (e.g., "Mon") when the picked day isn't
-                // literally tomorrow (Fri → Mon after a weekend with no
-                // classes). The room is that day's first block's.
-                val block = tomorrowFirstBlock(state)
-                if (block != null) {
-                    NextCard(
-                        block = block,
-                        label = futureDayLabel(context, state.currentWeekday, block.weekday),
-                        colors = colors,
-                        courseNameScale = state.courseNameScale,
-                    )
-                }
-            }
-
             else -> NoMoreClassesCard(colors)
         }
     }
 }
 
+/**
+ * Two classes in session: on a tall widget a full card each, owning half its height so the
+ * progress bars fall to the bottom of their halves; else a mini card each, evenly spaced.
+ */
 @Composable
-private fun OngoingCard(block: CourseBlock, state: WidgetState, colors: WidgetColors) {
+private fun ColumnScope.TwoOngoing(ongoing: List<CourseBlock>, tall: Boolean, state: WidgetState, colors: WidgetColors) {
+    if (tall) {
+        Column(modifier = GlanceModifier.defaultWeight()) { OngoingCard(ongoing[0], state, colors) }
+        Spacer(GlanceModifier.height(12.dp.scaled))
+        Column(modifier = GlanceModifier.defaultWeight()) { OngoingCard(ongoing[1], state, colors) }
+    } else {
+        Spacer(GlanceModifier.defaultWeight())
+        OngoingMiniCard(ongoing[0], state, colors)
+        Spacer(GlanceModifier.defaultWeight())
+        OngoingMiniCard(ongoing[1], state, colors)
+        Spacer(GlanceModifier.defaultWeight())
+    }
+}
+
+/** [card], and under it [upNext] where there is one, the card's name held to one line then, as on the iPhone. */
+@Composable
+private fun ColumnScope.WithUpNext(
+    upNext: CourseBlock?,
+    state: WidgetState,
+    colors: WidgetColors,
+    style: VisualStylePolicy,
+    card: @Composable (nameLines: Int) -> Unit,
+) {
+    if (upNext == null) {
+        card(2)
+        return
+    }
+    Column(modifier = GlanceModifier.defaultWeight().fillMaxWidth()) { card(1) }
+    Spacer(GlanceModifier.height(6.dp.scaled))
+    UpNextRow(upNext, state, colors, style)
+}
+
+@Composable
+private fun OngoingCard(block: CourseBlock, state: WidgetState, colors: WidgetColors, nameLines: Int = 2) {
     val context = LocalContext.current
     val progress = block.progress(state.currentMinuteOfDay)
 
     Column(modifier = GlanceModifier.fillMaxSize()) {
         Box(
             modifier = GlanceModifier
-                .background(ColorProvider(colors.highlight))
+                .accentBackground(colors, WidgetAccentMark.Badge)
                 .cornerRadius(12.dp.scaled)
                 .padding(horizontal = 10.dp.scaled, vertical = 3.dp.scaled),
         ) {
             Text(
                 text = context.getString(R.string.widget_ongoing),
                 style = TextStyle(
-                    color = ColorProvider(colors.onHighlight),
+                    color = ColorProvider(colors.onAccentFill),
                     fontSize = 12.sp.scaled,
                     fontWeight = FontWeight.Bold
                 ),
             )
         }
         Spacer(GlanceModifier.height(6.dp.scaled))
-        Text(
-            text = block.course.displayName,
+        WidgetCourseName(
+            text = block.course.displayName, isAssessment = block.isAssessment, isDark = colors.isDark,
             style = TextStyle(
                 color = ColorProvider(colors.onSurface),
                 fontSize = 19.sp.scaled * state.courseNameScale,
                 fontWeight = FontWeight.Bold,
             ),
-            maxLines = 2,
+            maxLines = nameLines,
         )
         Spacer(GlanceModifier.height(3.dp.scaled))
         Text(
-            text = "${block.startTime}–${block.endTime}  ${block.periodRange}",
-            style = TextStyle(color = ColorProvider(colors.onSurfaceVariant), fontSize = 13.sp.scaled),
+            text = timeRange(block),
+            style = TextStyle(
+                color = ColorProvider(if (block.timeChanged) widgetChangeInk(colors.isDark) else colors.onSurfaceVariant),
+                fontSize = 13.sp.scaled,
+            ),
+            modifier = GlanceModifier.semantics { contentDescription = spokenRange(context, block) },
         )
-        val room = block.classroom
-        if (room.isNotEmpty()) {
-            Text(
-                text = room,
-                style = TextStyle(color = ColorProvider(colors.onSurfaceVariant), fontSize = 13.sp.scaled),
-            )
-        }
+        RoomLine(block, colors, 13.sp.scaled)
         // Weighted spacer pushes the progress bar to the bottom of whatever
         // vertical space the caller allocates (full widget for the single
         // -ongoing case, half for the tall two-ongoing case).
@@ -396,7 +394,7 @@ private fun OngoingCard(block: CourseBlock, state: WidgetState, colors: WidgetCo
         ) {
             Box(
                 modifier = GlanceModifier.width(filledWidth).fillMaxHeight()
-                    .background(ColorProvider(colors.highlight))
+                    .accentBackground(colors, WidgetAccentMark.Bar)
                     .cornerRadius(2.5.dp.scaled),
             ) {}
         }
@@ -413,22 +411,22 @@ private fun OngoingMiniCard(block: CourseBlock, state: WidgetState, colors: Widg
     Row(verticalAlignment = Alignment.Vertical.CenterVertically) {
         Box(
             modifier = GlanceModifier
-                .background(ColorProvider(colors.highlight))
+                .accentBackground(colors, WidgetAccentMark.Badge)
                 .cornerRadius(6.dp.scaled)
                 .padding(horizontal = 5.dp.scaled, vertical = 1.dp.scaled),
         ) {
             Text(
                 text = context.getString(R.string.widget_ongoing),
                 style = TextStyle(
-                    color = ColorProvider(colors.onHighlight),
+                    color = ColorProvider(colors.onAccentFill),
                     fontSize = 9.sp.scaled,
                     fontWeight = FontWeight.Bold
                 ),
             )
         }
         Spacer(GlanceModifier.width(5.dp.scaled))
-        Text(
-            text = block.course.displayName,
+        WidgetCourseName(
+            text = block.course.displayName, isAssessment = block.isAssessment, isDark = colors.isDark,
             style = TextStyle(
                 color = ColorProvider(colors.onSurface),
                 fontSize = 13.sp.scaled * state.courseNameScale,
@@ -437,17 +435,16 @@ private fun OngoingMiniCard(block: CourseBlock, state: WidgetState, colors: Widg
             maxLines = 1,
         )
     }
-    val room = block.classroom
-    Text(
-        text = buildString {
-            if (startTime.isNotEmpty() && endTime.isNotEmpty()) append("$startTime–$endTime")
-            if (room.isNotEmpty()) {
-                if (isNotEmpty()) append("  ")
-                append(room)
-            }
-        },
-        style = TextStyle(color = ColorProvider(colors.onSurfaceVariant), fontSize = 10.sp.scaled),
-        maxLines = 1,
+    MetaLine(
+        parts = listOf(
+            MetaPart(
+                if (startTime.isNotEmpty() && endTime.isNotEmpty()) "$startTime–$endTime" else "",
+                changed = block.timeChanged,
+            ),
+            roomPart(block),
+        ),
+        colors = colors,
+        fontSize = 10.sp.scaled,
     )
     Spacer(GlanceModifier.height(3.dp.scaled))
     val widgetWidth = LocalSize.current.width
@@ -459,7 +456,7 @@ private fun OngoingMiniCard(block: CourseBlock, state: WidgetState, colors: Widg
     ) {
         Box(
             modifier = GlanceModifier.width(filledWidth).fillMaxHeight()
-                .background(ColorProvider(colors.highlight))
+                .accentBackground(colors, WidgetAccentMark.Bar)
                 .cornerRadius(1.5.dp.scaled),
         ) {}
     }
@@ -469,8 +466,8 @@ private fun OngoingMiniCard(block: CourseBlock, state: WidgetState, colors: Widg
  * Renders the next-class card for both "next today" and "tomorrow" cases —
  * iOS pulls these through the same `nextBody`, so the layout is identical and
  * only the label string differs. [block] is the block the card is about, so
- * the start time and room are that block's, not the day's first period's or
- * every room of the day.
+ * its time range and room are that block's, not the day's. Today's carries a
+ * [countdown] to its start beside the label, as the iPhone's medium widget.
  */
 @Composable
 private fun NextCard(
@@ -478,111 +475,44 @@ private fun NextCard(
     label: String,
     colors: WidgetColors,
     courseNameScale: Float,
+    nameLines: Int = 2,
+    countdown: String? = null,
 ) {
-    val startTime = block.startTime
-
-    Text(
-        text = label,
-        style = TextStyle(
-            color = ColorProvider(colors.onSurfaceVariant),
-            fontSize = 13.sp.scaled,
-            fontWeight = FontWeight.Bold
-        ),
-    )
+    val context = LocalContext.current
+    Row(modifier = GlanceModifier.fillMaxWidth(), verticalAlignment = Alignment.Vertical.CenterVertically) {
+        Text(
+            text = label,
+            style = TextStyle(color = ColorProvider(colors.onSurfaceVariant), fontSize = 13.sp.scaled, fontWeight = FontWeight.Bold),
+            maxLines = 1,
+            modifier = GlanceModifier.defaultWeight(),
+        )
+        if (countdown != null) {
+            Text(
+                text = countdown,
+                style = TextStyle(color = ColorProvider(colors.onSurface), fontSize = 13.sp.scaled, fontWeight = FontWeight.Bold),
+                maxLines = 1,
+            )
+        }
+    }
     Spacer(GlanceModifier.height(5.dp.scaled))
-    Text(
-        text = block.course.displayName,
+    WidgetCourseName(
+        text = block.course.displayName, isAssessment = block.isAssessment, isDark = colors.isDark,
         style = TextStyle(
             color = ColorProvider(colors.onSurface),
             fontSize = 19.sp.scaled * courseNameScale,
             fontWeight = FontWeight.Bold,
         ),
-        maxLines = 2,
+        maxLines = nameLines,
     )
-    if (startTime.isNotEmpty()) {
+    if (block.startTime.isNotEmpty()) {
         Text(
-            text = startTime,
-            style = TextStyle(color = ColorProvider(colors.onSurfaceVariant), fontSize = 14.sp.scaled),
-        )
-    }
-    val room = block.classroom
-    if (room.isNotEmpty()) {
-        Text(
-            text = room,
-            style = TextStyle(color = ColorProvider(colors.onSurfaceVariant), fontSize = 13.sp.scaled),
-        )
-    }
-}
-
-/**
- * The first block of the next day with a class ([WidgetState.tomorrowFirstCourseNo]
- * on [WidgetState.tomorrowFirstCourseWeekday]), or null when there is none.
- */
-internal fun tomorrowFirstBlock(state: WidgetState): CourseBlock? {
-    val course = state.courses.find { it.courseNo == state.tomorrowFirstCourseNo } ?: return null
-    val weekday = state.tomorrowFirstCourseWeekday ?: return null
-    val periodId = state.tomorrowFirstCoursePeriodId ?: return null
-    return CourseBlock.containing(course, weekday, periodId)
-}
-
-/**
- * "Tomorrow" only when [futureWeekday] is literally the calendar day after
- * [todayWeekday]; otherwise the weekday's caption. `computeTomorrowFirst`
- * scans up to 7 weekdays ahead, so a Friday-afternoon viewer with no Sat/Sun
- * classes sees Monday's first class — labeling it "Tomorrow" would mislead.
- */
-internal fun futureDayLabel(context: Context, todayWeekday: Int, futureWeekday: Int): String {
-    val literalTomorrow = (todayWeekday % 7) + 1
-    return if (futureWeekday == literalTomorrow) {
-        context.getString(R.string.widget_tomorrow)
-    } else {
-        context.getString(weekdayCaptionRes(futureWeekday))
-    }
-}
-
-internal fun futureCourseTimeLabel(
-    context: Context,
-    todayWeekday: Int,
-    futureWeekday: Int?,
-    startTime: String,
-): String {
-    val literalTomorrow = (todayWeekday % 7) + 1
-    return if (futureWeekday == null || futureWeekday == literalTomorrow) {
-        context.getString(R.string.widget_tomorrow_time, startTime)
-    } else {
-        "${context.getString(weekdayCaptionRes(futureWeekday))} $startTime"
-    }
-}
-
-/**
- * Caption keys, not `weekday_*_short`: in zh-Hant a short name is the bare
- * numeral the Week grid heads its columns with, which alone does not read as
- * a day.
- */
-private fun weekdayCaptionRes(weekday: Int): Int = when (weekday) {
-    1 -> R.string.weekday_mon_caption
-    2 -> R.string.weekday_tue_caption
-    3 -> R.string.weekday_wed_caption
-    4 -> R.string.weekday_thu_caption
-    5 -> R.string.weekday_fri_caption
-    6 -> R.string.weekday_sat_caption
-    else -> R.string.weekday_sun_caption
-}
-
-@Composable
-private fun NoMoreClassesCard(colors: WidgetColors) {
-    val context = LocalContext.current
-    Box(
-        modifier = GlanceModifier.fillMaxSize(),
-        contentAlignment = Alignment.Center,
-    ) {
-        Text(
-            text = context.getString(R.string.widget_no_more_classes),
+            text = timeRange(block),
             style = TextStyle(
-                color = ColorProvider(colors.onSurface),
-                fontSize = 16.sp.scaled,
-                fontWeight = FontWeight.Bold,
+                color = ColorProvider(if (block.timeChanged) widgetChangeInk(colors.isDark) else colors.onSurfaceVariant),
+                fontSize = 14.sp.scaled,
             ),
+            modifier = GlanceModifier.semantics { contentDescription = spokenRange(context, block) },
         )
     }
+    RoomLine(block, colors, 13.sp.scaled)
 }

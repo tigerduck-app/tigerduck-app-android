@@ -12,6 +12,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import org.ntust.app.tigerduck.auth.session.AccountScoped
 import org.ntust.app.tigerduck.data.preferences.CredentialManager
 import org.ntust.app.tigerduck.network.MoodleWebserviceError
 import org.ntust.app.tigerduck.shared.StoredPasswordSchedule
@@ -32,7 +33,7 @@ import javax.inject.Singleton
  * too. It holds a count, a time and the school's message, never the password or anything made
  * from it.
  */
-interface StoredPasswordLatch {
+interface StoredPasswordLatch : AccountScoped {
     /**
      * The first of the refusals in a row, for the banner, which shows while it holds; null once
      * the school takes the password again.
@@ -83,8 +84,22 @@ interface StoredPasswordLatch {
      */
     fun markAccepted(generation: Int, studentId: String, password: String)
 
+    /**
+     * [markAccepted] for the retry of a refused password ([RetrySettlement]), which settles the
+     * count only after its Moodle token step too: nothing ends unless [changes] still reads
+     * [changesSeen], what it read as the school took the retry's post. A refusal counted since,
+     * another sign-in's say, stands, and so does an end of the count.
+     */
+    fun settle(generation: Int, changesSeen: Int, studentId: String, password: String)
+
     /** When a sign-in the user made stores the password the school took, and on sign-out. */
     fun clear()
+
+    /**
+     * At the school's sign-out: a refusal belongs to the password leaving with the account, and an
+     * automatic sign-in of that account still waiting for its answer latches nothing for the next.
+     */
+    override fun forgetAccount() = clear()
 
     /** Whether [studentId] and [password] are the stored account's. */
     fun isStoredAccount(studentId: String, password: String): Boolean
@@ -273,6 +288,14 @@ class PersistedStoredPasswordLatch internal constructor(
     override fun markAccepted(generation: Int, studentId: String, password: String) {
         synchronized(lock) {
             if (generation != currentGeneration) return
+            if (!isStoredAccount(studentId, password)) return
+            forget()
+        }
+    }
+
+    override fun settle(generation: Int, changesSeen: Int, studentId: String, password: String) {
+        synchronized(lock) {
+            if (generation != currentGeneration || _changes.value != changesSeen) return
             if (!isStoredAccount(studentId, password)) return
             forget()
         }

@@ -22,7 +22,9 @@ import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
+import org.ntust.app.tigerduck.shared.AccentGradient
 import org.ntust.app.tigerduck.shared.AccentGradientDirection
+import org.ntust.app.tigerduck.shared.AccentGradientStyle
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 import kotlin.math.max
@@ -86,7 +88,6 @@ class TigerDuckAppThemeTest {
         assertEquals(VisualPreset.TigerDuck, seen?.preset)
     }
 
-    @Config(sdk = [31])
     @Test
     fun `the wallpaper's colors leave the picked style in place`() {
         var seen: VisualStylePolicy? = null
@@ -104,7 +105,6 @@ class TigerDuckAppThemeTest {
         assertEquals(orange, scheme(darkTheme = false, useDynamicColor = false).primary)
     }
 
-    @Config(sdk = [31])
     @Test
     fun `the wallpaper's light colors take the accent's roles and leave TigerDuck's surfaces`() {
         val seen = scheme(darkTheme = false, useDynamicColor = true)
@@ -121,7 +121,6 @@ class TigerDuckAppThemeTest {
         assertEquals(LightColorScheme.background, seen.background)
     }
 
-    @Config(sdk = [31])
     @Test
     fun `in dark mode text on the wallpaper's primary takes its paired color, which reads`() {
         val seen = scheme(darkTheme = true, useDynamicColor = true)
@@ -139,7 +138,6 @@ class TigerDuckAppThemeTest {
         assertEquals(DarkColorScheme.background, seen.background)
     }
 
-    @Config(sdk = [31])
     @Test
     fun `a dark theme inside a light one, as the import page's, draws the wallpaper's dark colors`() {
         var inner: ColorScheme? = null
@@ -173,7 +171,6 @@ class TigerDuckAppThemeTest {
         assertEquals(orange, inner?.primary)
     }
 
-    @Config(sdk = [31])
     @Test
     fun `a switch's thumb on the wallpaper's dark primary takes its paired color`() {
         TigerDuckTheme.setDarkMode(true)
@@ -208,7 +205,10 @@ class TigerDuckAppThemeTest {
         assertEquals(Color.White, colors?.checkedThumbColor)
     }
 
-    private val purple = Color(0xFFAF52DE)
+    /** A gradient from [orange], as the theme is handed it: its colors as the mode draws them. */
+    private val drawnGradient = requireNotNull(
+        AccentGradient.of(listOf(0xE67E22, 0xAF52DE), AccentGradientStyle.Linear, AccentGradientDirection.BottomToTop),
+    )
 
     private fun brushAndScheme(
         accentGradient: AccentGradient? = null,
@@ -240,19 +240,16 @@ class TigerDuckAppThemeTest {
     }
 
     @Test
-    fun `a gradient fills from the accent to its end, and the accent slots keep its start`() {
-        val (brush, scheme) = brushAndScheme(
-            accentGradient = AccentGradient(purple, AccentGradientDirection.BottomToTop),
-        )
-        assertEquals(AccentGradientBrush(orange, purple, AccentGradientDirection.BottomToTop), brush)
+    fun `a gradient fills with every stop in its style, and the accent slots keep its first`() {
+        val (brush, scheme) = brushAndScheme(accentGradient = drawnGradient)
+        assertEquals(AccentGradientBrush(drawnGradient), brush)
         assertEquals(orange, scheme.primary)
     }
 
-    @Config(sdk = [31])
     @Test
     fun `the wallpaper's colors fill with their primary, a gradient picked or not`() {
         val (brush, _) = brushAndScheme(
-            accentGradient = AccentGradient(purple, AccentGradientDirection.BottomToTop),
+            accentGradient = drawnGradient,
             useDynamicColor = true,
         )
         assertEquals(SolidColor(dynamicLightColorScheme(composeRule.activity).primary), brush)

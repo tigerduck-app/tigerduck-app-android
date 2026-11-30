@@ -6,7 +6,6 @@ import android.content.Intent
 import android.content.pm.PackageManager
 import android.util.Log
 import android.webkit.MimeTypeMap
-import androidx.browser.customtabs.CustomTabsIntent
 import androidx.core.content.FileProvider
 import androidx.core.net.toUri
 import dagger.hilt.EntryPoint
@@ -27,6 +26,7 @@ import org.ntust.app.tigerduck.network.moodle.SHARED_NOT_VIEWED_EXTENSIONS
 import org.ntust.app.tigerduck.network.moodle.MoodleWebservice
 import org.ntust.app.tigerduck.ui.AppProcessing
 import org.ntust.app.tigerduck.ui.openLink
+import org.ntust.app.tigerduck.browser.BrowserAllowlistStore
 import org.ntust.app.tigerduck.ui.screen.browser.InAppBrowser
 import org.ntust.app.tigerduck.util.fileProviderAuthority
 import org.ntust.app.tigerduck.util.logSummary
@@ -37,7 +37,8 @@ import java.net.URLEncoder
 
 /**
  * A page on the Moodle site, opened as every "Open in Moodle" opens one: in the Moodle app where
- * it is installed, else in the browser, signed in. Paths are site-relative.
+ * it is installed and the Open Moodle in setting asks for it, else in the browser, signed in.
+ * Paths are site-relative.
  */
 object MoodlePage {
     fun course(courseId: Int) = "/course/view.php?id=$courseId"
@@ -77,21 +78,29 @@ object MoodlePage {
 }
 
 /**
- * Opens [path] in the Moodle app through its `moodlemobile://` link, or, when no app takes it, on
- * the website in the TigerDuck browser, signed in; see [MoodleWebPages.of]. A link the Moodle app
- * takes asks for no key.
+ * Opens [path] in the Moodle app through its `moodlemobile://` link while [inMoodleApp], the Open
+ * Moodle in setting, asks for the app, or else, and when no app takes the link, on the website in
+ * the TigerDuck browser, signed in; see [MoodleWebPages.of]. A link the Moodle app takes asks for
+ * no key.
  */
 fun openMoodlePage(
     context: Context,
     path: String,
+    inMoodleApp: () -> Boolean = { opensInMoodleApp(context) },
     pages: () -> MoodleWebPages = { MoodleWebPages.of(context) },
 ) {
-    val app = Intent(Intent.ACTION_VIEW, MoodlePage.deepLink(path).toUri()).apply {
-        addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_NEW_DOCUMENT)
+    if (inMoodleApp()) {
+        val app = Intent(Intent.ACTION_VIEW, MoodlePage.deepLink(path).toUri()).apply {
+            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_NEW_DOCUMENT)
+        }
+        if (runCatching { context.startActivity(app) }.isSuccess) return
     }
-    if (runCatching { context.startActivity(app) }.isSuccess) return
     openMoodleWebPage(context, MoodlePage.webUrl(path), pages = pages)
 }
+
+/** Whether the Open Moodle in setting asks for the Moodle app, as it does until set otherwise. */
+private fun opensInMoodleApp(context: Context): Boolean =
+    AppPreferences.storedMoodleOpenIn(context.applicationContext) != AppPreferences.MOODLE_OPEN_IN_BROWSER
 
 /**
  * Opens [url], a page on the Moodle site, in the TigerDuck browser, or where it does not open in
@@ -114,7 +123,7 @@ fun interface MoodleWebPages {
     companion object {
         /** The TigerDuck browser first ([InAppFirstMoodleWebPages]), else [fallback]. */
         fun inAppFirst(fallback: MoodleWebPages): MoodleWebPages =
-            InAppFirstMoodleWebPages({ c, url -> InAppBrowser.open(c, url) }, fallback)
+            InAppFirstMoodleWebPages({ c, url -> InAppBrowser.open(c, url, allowlist = BrowserAllowlistStore.of(c).allowlist.value) }, fallback)
 
         /**
          * The app's: a Moodle page in the TigerDuck browser, which keeps Moodle's session until
@@ -141,8 +150,8 @@ fun interface MoodleWebPages {
 
 /**
  * A page on the Moodle site in the TigerDuck browser ([openInApp]), whatever the Browser setting
- * says: its session there lasts until TigerDuck signs out, where a Custom Tab or another browser
- * keeps one the app can neither see nor clear. Where the browser declines (a WebView too old to
+ * says: its session there lasts until TigerDuck signs out, where another browser keeps one the app
+ * can neither see nor clear. Where the browser declines (a WebView too old to
  * clear, a clearing owed), and for any other site, [fallback] opens it as the setting asks.
  */
 internal class InAppFirstMoodleWebPages(
@@ -161,8 +170,8 @@ internal class InAppFirstMoodleWebPages(
 /**
  * Opens a page on the Moodle site signed in through [signIn] where a key comes in time, else as
  * a plain link. A signed-in link carries a one-time key, so it goes only to the default browser,
- * named in the intent, or a Custom Tab of it, never to whatever app claims the link; with no
- * browser to name, no key is asked for at all. The key is asked for in [scope], the app's, so
+ * named in the intent, never to whatever app claims the link, nor to the TigerDuck browser's links
+ * profile, which takes nothing of the app's; with no browser to name, no key is asked for at all. The key is asked for in [scope], the app's, so
  * leaving the screen meanwhile does not stop the page opening. While [signIn] says it waits on a
  * sign-in, [processing] shows the app-wide spinner.
  */
@@ -192,22 +201,16 @@ internal class SignedInMoodleWebPages(
             if (signedIn == null) {
                 openLink(context, url, preference)
             } else {
-                runCatching { context.startActivity(signedInPageIntent(context, signedIn, browser, inApp = preference == "inApp")) }
+                runCatching { context.startActivity(signedInPageIntent(signedIn, browser)) }
                     .onFailure { openLink(context, url, preference) }
             }
         }
     }
 }
 
-/** [url], signed in, for [browser] alone: a Custom Tab of it in the app, else the browser itself. */
-internal fun signedInPageIntent(context: Context, url: String, browser: String, inApp: Boolean): Intent {
-    val intent = if (inApp) CustomTabsIntent.Builder().build().intent else Intent(Intent.ACTION_VIEW)
-    intent.data = url.toUri()
-    intent.setPackage(browser)
-    intent.addCategory(Intent.CATEGORY_BROWSABLE)
-    if (!inApp || context !is android.app.Activity) intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-    return intent
-}
+/** [url], signed in, for [browser] alone, whatever "Open links with" says. */
+internal fun signedInPageIntent(url: String, browser: String): Intent =
+    Intent(Intent.ACTION_VIEW, url.toUri()).setPackage(browser).addCategory(Intent.CATEGORY_BROWSABLE).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
 
 /**
  * The browser that opens a web page by default, or the only browser there is; null with several

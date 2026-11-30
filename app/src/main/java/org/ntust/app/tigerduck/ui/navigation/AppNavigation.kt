@@ -53,7 +53,6 @@ import androidx.navigation.NavHostController
 import androidx.navigation.NavType
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.currentBackStackEntryAsState
-import androidx.navigation.compose.rememberNavController
 import androidx.navigation.navArgument
 import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.first
@@ -63,7 +62,6 @@ import org.ntust.app.tigerduck.BuildConfig
 import org.ntust.app.tigerduck.R
 import org.ntust.app.tigerduck.ui.screen.announcements.AnnouncementDetailScreen
 import org.ntust.app.tigerduck.ui.screen.announcements.AnnouncementsScreen
-import org.ntust.app.tigerduck.ui.screen.announcements.SubscriptionSettingsScreen
 import org.ntust.app.tigerduck.data.model.AppFeature
 import org.ntust.app.tigerduck.data.sharing.ClassTableShare
 import org.ntust.app.tigerduck.mail.ComposeMode
@@ -80,19 +78,17 @@ import org.ntust.app.tigerduck.ui.screen.classtable.ClassTableScreen
 import org.ntust.app.tigerduck.ui.screen.classtable.ClassTableViewModel
 import org.ntust.app.tigerduck.ui.screen.classtable.sharing.ClassTableImportHost
 import org.ntust.app.tigerduck.ui.screen.classtable.sharing.ScannerShareSheet
+import org.ntust.app.tigerduck.ui.screen.classtable.sharing.ClassTableListScreen
 import org.ntust.app.tigerduck.ui.screen.classtable.sharing.ClassTableSwitcherEntry
 import org.ntust.app.tigerduck.ui.screen.classtable.sharing.ClassTableSwitcherMenuItems
 import org.ntust.app.tigerduck.ui.screen.classtable.sharing.ClassTableImportViewModel
 import org.ntust.app.tigerduck.ui.screen.coursemoodle.MoodleAssignmentScreen
 import org.ntust.app.tigerduck.ui.screen.coursemoodle.MoodleRoutes
-import org.ntust.app.tigerduck.ui.screen.emptyclassroom.EmptyClassroomScreen
 import org.ntust.app.tigerduck.ui.screen.home.HomeScreen
 import org.ntust.app.tigerduck.ui.screen.home.HomeViewModel
 import org.ntust.app.tigerduck.ui.screen.library.LibraryScreen
 import org.ntust.app.tigerduck.ui.screen.more.MoreScreen
 import org.ntust.app.tigerduck.ui.screen.onboarding.OnboardingScreen
-import org.ntust.app.tigerduck.ui.screen.score.ScoreScreen
-import org.ntust.app.tigerduck.ui.screen.settings.AboutOthersScreen
 import org.ntust.app.tigerduck.ui.screen.settings.AccentColorScreen
 import org.ntust.app.tigerduck.ui.screen.settings.LanguagePickerScreen
 import org.ntust.app.tigerduck.ui.screen.settings.LicenseDetailScreen
@@ -101,13 +97,11 @@ import org.ntust.app.tigerduck.ui.screen.settings.ClassReminderSettingsScreen
 import org.ntust.app.tigerduck.ui.screen.settings.CourseNameSizeSettingsScreen
 import org.ntust.app.tigerduck.ui.screen.settings.DisplaySizeSettingsScreen
 import org.ntust.app.tigerduck.ui.screen.settings.StorageScreen
-import org.ntust.app.tigerduck.ui.screen.settings.LibrarySettingsScreen
 import org.ntust.app.tigerduck.ui.screen.settings.LiveActivitySettingsScreen
 import org.ntust.app.tigerduck.ui.screen.settings.NotificationPermissionSettingsScreen
 import org.ntust.app.tigerduck.ui.screen.settings.OpenSourceLicensesScreen
-import org.ntust.app.tigerduck.ui.screen.settings.OtherSettingsScreen
+import org.ntust.app.tigerduck.ui.screen.settings.AppIconScreen
 import org.ntust.app.tigerduck.ui.screen.settings.CloudSyncSettingsScreen
-import org.ntust.app.tigerduck.ui.screen.settings.SettingsScreen
 import org.ntust.app.tigerduck.ui.screen.settings.SyncContentScreen
 import org.ntust.app.tigerduck.ui.screen.settings.SourceCodePickerScreen
 import org.ntust.app.tigerduck.ui.screen.settings.TabEditorScreen
@@ -125,8 +119,6 @@ sealed class Screen(val route: String) {
         fun route(id: Int) = "announcements/detail/$id"
     }
 
-    object AnnouncementSubscriptions : Screen("announcements/subscriptions")
-
     /** An assignment's page, opened from Home, a reminder or the Live Update; see MoodleAssignmentScreen. */
     object Assignment : Screen("assignment/{assignmentId}") {
         fun route(assignmentId: String) = "assignment/$assignmentId"
@@ -137,10 +129,12 @@ sealed class Screen(val route: String) {
     }
     object Library : Screen("library")
     object Score : Screen("score")
+    object InformationSystem : Screen("informationSystem")
     object EmptyClassroom : Screen("emptyClassroom")
     object More : Screen("more")
     object Settings : Screen("settings")
     object TabEditor : Screen("tabEditor")
+    object ClassTableList : Screen("classTableList")
     object LanguagePicker : Screen("languagePicker")
     object AccentColor : Screen("accentColor")
     object LiveActivitySettings : Screen("liveActivitySettings")
@@ -149,15 +143,12 @@ sealed class Screen(val route: String) {
     object AssignmentReminderSettings : Screen("assignmentReminderSettings")
     object ClassReminderSettings : Screen("classReminderSettings")
     object SourceCodePicker : Screen("sourceCodePicker")
-    object OtherSettings : Screen("otherSettings")
+    object AppIcon : Screen("appIcon")
     object AboutOthers : Screen("aboutOthers")
     object OpenSourceLicenses : Screen("openSourceLicenses")
     object LicenseDetail : Screen("openSourceLicenses/{key}") {
         fun route(key: String) = "openSourceLicenses/$key"
     }
-    object LibrarySettings : Screen("librarySettings")
-    object SchoolMailSettings : Screen(MailRoutes.SETTINGS)
-    object SchoolMailGuide : Screen(MailRoutes.GUIDE)
     object SchoolMail : Screen(MailRoutes.LIST)
     object SchoolMailMessage : Screen(MailRoutes.MESSAGE) {
         fun route(folder: String, uid: Long) = MailRoutes.message(folder, uid)
@@ -193,12 +184,15 @@ fun AppNavigation(
     if (appState.showOnboarding) {
         OnboardingScreen()
     } else {
-        MainNavigation(
-            appState = appState,
-            analyticsLogger = analyticsLogger,
-            widgetStartRoute = widgetStartRoute,
-            onStartRouteConsumed = onStartRouteConsumed,
-        )
+        PageSettingsHost { navController ->
+            MainNavigation(
+                navController = navController,
+                appState = appState,
+                analyticsLogger = analyticsLogger,
+                widgetStartRoute = widgetStartRoute,
+                onStartRouteConsumed = onStartRouteConsumed,
+            )
+        }
         PermissionWarningDialogHost(appState.systemPermissions)
         NtustSignInSheetHost()
     }
@@ -222,7 +216,7 @@ fun AppNavigation(
  * Opens the screen a widget, a notification or a link asked for, on top of
  * the current one. Returns whether it opened.
  *
- * MainActivity only passes routes it accepts (`startRouteOf`), but a route
+ * MainActivityHost only passes routes it accepts (`startRouteOf`), but a route
  * the graph cannot take, or an argument it cannot read, must still leave the
  * app where it is: thrown here, it would end the effect that called this,
  * and the app with it, and come back with the intent from Recents.
@@ -242,12 +236,12 @@ internal fun NavHostController.navigateToStartRoute(route: String): Boolean =
 
 @Composable
 fun MainNavigation(
+    navController: NavHostController,
     appState: AppState,
     analyticsLogger: AnalyticsLogger,
     widgetStartRoute: String? = null,
     onStartRouteConsumed: () -> Unit = {},
 ) {
-    val navController = rememberNavController()
     FlipToLibraryEffect(
         navController = navController,
         appState = appState,
@@ -260,6 +254,8 @@ fun MainNavigation(
     val classTableViewModel: ClassTableViewModel = hiltViewModel()
     val calendarViewModel: CalendarViewModel = hiltViewModel()
     val classTableImportViewModel: ClassTableImportViewModel = hiltViewModel()
+    // The pages that need an account read it here, and so does the scanner's QR button.
+    val signedIn by classTableViewModel.isLoggedIn.collectAsStateWithLifecycle()
     ShowOwnClassTableFromWidget(widgetStartRoute) { classTableViewModel.showTable(null) }
     LaunchedEffect(Unit) {
         homeViewModel.load()
@@ -443,7 +439,7 @@ fun MainNavigation(
                                         contentDescription = stringResource(feature.displayNameRes)
                                     )
                                     if (isClassTable) {
-                                        // On the tab, above it: the user's own row ends nearest.
+                                        // On the tab, above it, in the iPhone's order.
                                         DropdownMenu(
                                             expanded = showClassTableSwitcher,
                                             onDismissRequest = { showClassTableSwitcher = false },
@@ -548,7 +544,10 @@ fun MainNavigation(
                     onOpenAssignment = { navController.navigate(Screen.Assignment.route(it.assignmentId)) },
                     onOpenCourseDetail = { picked ->
                         // The slider shows the live term, as the class table's today strip does.
-                        classTableViewModel.selectCourse(picked.course, picked.weekday, picked.periodId, fromLiveTerm = true)
+                        classTableViewModel.selectCourse(
+                            picked.course, picked.weekday, picked.periodId, fromLiveTerm = true, date = picked.date,
+                            periods = picked.slot?.periods, slot = picked.slot,
+                        )
                     },
                     // As a widget or notification opens a page: a feature the bar
                     // shows becomes that tab rather than a second copy over Home.
@@ -599,9 +598,7 @@ fun MainNavigation(
                     onOpenBulletin = { id ->
                         navController.navigate(Screen.AnnouncementDetail.route(id))
                     },
-                    onOpenSubscriptions = {
-                        navController.navigate(Screen.AnnouncementSubscriptions.route)
-                    },
+                    signedIn = signedIn,
                 )
             }
             page(
@@ -613,9 +610,6 @@ fun MainNavigation(
                     onBack = { navController.popBackStack() },
                 )
             }
-            page(Screen.AnnouncementSubscriptions.route) {
-                SubscriptionSettingsScreen(onBack = { navController.popBackStack() })
-            }
             page(Screen.Library.route) { LibraryScreen() }
             page(Screen.SchoolMail.route) {
                 org.ntust.app.tigerduck.ui.screen.mail.SchoolMailScreen(
@@ -623,7 +617,6 @@ fun MainNavigation(
                     onOpenMessage = { folder, uid -> navController.navigate(Screen.SchoolMailMessage.route(folder, uid)) },
                     onEditDraft = { folder, uid -> navController.navigate(Screen.SchoolMailCompose.route(ComposeMode.DRAFT, folder, uid)) },
                     onCompose = { navController.navigate(Screen.SchoolMailCompose.route(ComposeMode.NEW)) },
-                    onOpenGuide = { navController.navigate(Screen.SchoolMailGuide.route) },
                 )
             }
             page(
@@ -659,64 +652,9 @@ fun MainNavigation(
                     leaveGuard = leaveGuard,
                 )
             }
-            page(Screen.Score.route) {
-                ScoreScreen(onOpenSignInSettings = openSignInSettings)
-            }
-            page(Screen.EmptyClassroom.route) {
-                EmptyClassroomScreen(onOpenSignInSettings = openSignInSettings)
-            }
+            schoolAccountPages(browserPreference = { appState.browserPreference }, onOpenSignInSettings = openSignInSettings)
             page(Screen.More.route) { MoreScreen(navController) }
-            page(Screen.Settings.route) {
-                SettingsScreen(
-                    onNavigateToTabEditor = { navController.navigate(Screen.TabEditor.route) },
-                    onNavigateToLanguagePicker = { navController.navigate(Screen.LanguagePicker.route) },
-                    onNavigateToAccentColor = { navController.navigate(Screen.AccentColor.route) },
-                    onNavigateToLiveActivity = { navController.navigate(Screen.LiveActivitySettings.route) },
-                    onNavigateToSchoolMailNotificationSettings = {
-                        navController.navigate(Screen.SchoolMailNotificationSettings.route)
-                    },
-                    onNavigateToNotificationPermissionSettings = {
-                        navController.navigate(Screen.NotificationPermissionSettings.route)
-                    },
-                    onNavigateToClassReminders = { navController.navigate(Screen.ClassReminderSettings.route) },
-                    onNavigateToAssignmentReminders = { navController.navigate(Screen.AssignmentReminderSettings.route) },
-                    onNavigateToCloudSync = { navController.navigate(Screen.CloudSync.route) },
-                    onNavigateToLibrarySettings = { navController.navigate(Screen.LibrarySettings.route) },
-                    onNavigateToSchoolMailSettings = { navController.navigate(Screen.SchoolMailSettings.route) },
-                    onNavigateToOtherSettings = { navController.navigate(Screen.OtherSettings.route) },
-                    onNavigateToAboutOthers = { navController.navigate(Screen.AboutOthers.route) },
-                    // Debug-route navigation is no-op in release builds:
-                    // the composables themselves are registered only inside
-                    // the `if (BuildConfig.DEBUG)` block below, so an
-                    // unguarded call here would throw IllegalArgumentException
-                    // ('destination cannot be found') if the SettingsScreen
-                    // row gating ever drifts.
-                    onNavigateToDebug = {
-                        if (BuildConfig.DEBUG) navController.navigate(Screen.Debug.route)
-                    },
-                    onNavigateToNotificationDebug = {
-                        if (BuildConfig.DEBUG) navController.navigate(Screen.NotificationDebug.route)
-                    },
-                    onNavigateToTriggersDebug = {
-                        if (BuildConfig.DEBUG) navController.navigate(Screen.TriggersDebug.route)
-                    },
-                    onNavigateToServerFailureDebug = {
-                        if (BuildConfig.DEBUG) navController.navigate(Screen.ServerFailureDebug.route)
-                    },
-                    onNavigateToOutsideAppsDebug = {
-                        if (BuildConfig.DEBUG) navController.navigate(Screen.OutsideAppsDebug.route)
-                    },
-                    onNavigateToMailDevServerDebug = {
-                        if (BuildConfig.DEBUG) navController.navigate(Screen.MailDevServerDebug.route)
-                    },
-                    onNavigateToBrowserAllowlistDebug = {
-                        if (BuildConfig.DEBUG) navController.navigate(Screen.BrowserAllowlistDebug.route)
-                    },
-                    onNavigateToViewerSamplesDebug = {
-                        if (BuildConfig.DEBUG) navController.navigate(Screen.ViewerSamplesDebug.route)
-                    },
-                )
-            }
+            settingsPages(navController)
             if (BuildConfig.DEBUG) {
                 page(Screen.Debug.route) {
                     org.ntust.app.tigerduck.ui.screen.debug.DebugScreen(
@@ -771,26 +709,9 @@ fun MainNavigation(
                     onBack = { navController.popBackStack() },
                 )
             }
-            page(Screen.OtherSettings.route) {
-                OtherSettingsScreen(
-                    onBack = { navController.popBackStack() },
-                    onNavigateToApiEndpoint = {
-                        navController.navigate(Screen.ApiEndpointDebug.route)
-                    },
-                    onNavigateToVibration = { navController.navigate(Screen.VibrationSettings.route) },
-                    onNavigateToDisplaySize = { navController.navigate(Screen.DisplaySizeSettings.route) },
-                    onNavigateToStorage = { navController.navigate(Screen.Storage.route) },
-                )
-            }
+            page(Screen.AppIcon.route) { AppIconScreen(onBack = { navController.popBackStack() }) }
             page(Screen.Storage.route) {
                 StorageScreen(onBack = { navController.popBackStack() })
-            }
-            page(Screen.AboutOthers.route) {
-                AboutOthersScreen(
-                    onBack = { navController.popBackStack() },
-                    onNavigateToSourceCode = { navController.navigate(Screen.SourceCodePicker.route) },
-                    onNavigateToLicenses = { navController.navigate(Screen.OpenSourceLicenses.route) },
-                )
             }
             page(Screen.OpenSourceLicenses.route) {
                 OpenSourceLicensesScreen(
@@ -804,22 +725,6 @@ fun MainNavigation(
             ) { entry ->
                 LicenseDetailScreen(
                     key = entry.arguments?.getString("key").orEmpty(),
-                    onBack = { navController.popBackStack() },
-                )
-            }
-            page(Screen.LibrarySettings.route) {
-                LibrarySettingsScreen(onBack = { navController.popBackStack() })
-            }
-            page(Screen.SchoolMailSettings.route) {
-                org.ntust.app.tigerduck.ui.screen.mail.SchoolMailSettingsScreen(
-                    onBack = { navController.popBackStack() },
-                    onOpenGuide = { navController.navigate(Screen.SchoolMailGuide.route) },
-                    onOpenStorage = { navController.navigate(Screen.Storage.route) },
-                )
-            }
-            page(Screen.SchoolMailGuide.route) {
-                org.ntust.app.tigerduck.ui.screen.mail.SchoolMailGuideScreen(
-                    browserPreference = appState.browserPreference,
                     onBack = { navController.popBackStack() },
                 )
             }
@@ -838,9 +743,8 @@ fun MainNavigation(
             page(Screen.LanguagePicker.route) {
                 LanguagePickerScreen(onBack = { navController.popBackStack() })
             }
-            page(Screen.AccentColor.route) {
-                AccentColorScreen(onBack = { navController.popBackStack() })
-            }
+            page(Screen.AccentColor.route) { AccentColorScreen(onBack = { navController.popBackStack() }) }
+            page(Screen.ClassTableList.route) { ClassTableListScreen(switcherUserName, onBack = { navController.popBackStack() }) }
             page(Screen.TabEditor.route) {
                 TabEditorScreen(
                     appState = appState,
@@ -886,13 +790,12 @@ fun MainNavigation(
                 arguments = listOf(navArgument("feature") { type = NavType.StringType })
             ) { backStackEntry ->
                 val featureId = backStackEntry.arguments?.getString("feature") ?: ""
-                PlaceholderScreen(AppFeature.fromId(featureId))
+                PlaceholderScreen(AppFeature.fromId(featureId), onBack = { navController.popBackStack() })
             }
         }
     }
 
     // What the scanner's QR button shares, read again as the class table's courses load.
-    val signedIn by classTableViewModel.isLoggedIn.collectAsStateWithLifecycle()
     val shareTerms by classTableViewModel.shareTerms.collectAsStateWithLifecycle()
     val shownCourses by classTableViewModel.courses.collectAsStateWithLifecycle()
     val semesters by classTableViewModel.availableSemesters.collectAsStateWithLifecycle()
@@ -1016,6 +919,7 @@ fun AppFeature.toRoute(): String = when (this) {
     AppFeature.SCHOOL_MAIL -> Screen.SchoolMail.route
     AppFeature.LIBRARY -> Screen.Library.route
     AppFeature.SCORE -> Screen.Score.route
+    AppFeature.INFORMATION_SYSTEM -> Screen.InformationSystem.route
     AppFeature.EMPTY_CLASSROOM -> Screen.EmptyClassroom.route
     AppFeature.MORE -> Screen.More.route
     AppFeature.SETTINGS -> Screen.Settings.route

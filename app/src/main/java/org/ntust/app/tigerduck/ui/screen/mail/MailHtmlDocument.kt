@@ -1,5 +1,6 @@
 package org.ntust.app.tigerduck.ui.screen.mail
 
+import androidx.annotation.VisibleForTesting
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.toArgb
 import org.jsoup.Jsoup
@@ -113,12 +114,24 @@ object MailHtmlDocument {
      * `.invalid` is IANA/RFC 2606 reserved and never resolves; [MailWebView] answers a tap with the index
      * alone, never a URL, so no WebView/Chromium canonicalization quirk can match a tap to the wrong entry.
      */
-    fun rewriteLinks(html: String): LinkedHtml = rewritten(html).linked
+    fun rewriteLinks(html: String): LinkedHtml = rewritten(html, ::parsedAnchors).linked
+
+    /**
+     * [rewriteLinks] with [webViewAnchors] standing in for the anchors the WebView parses. Since
+     * jsoup 1.24 keeps a `<pre>`'s leading newline through a round trip, no mail the sanitizer passes
+     * is known to fall out of lockstep, so tests reach the strip path through this.
+     */
+    @VisibleForTesting
+    internal fun rewriteLinks(html: String, webViewAnchors: (String) -> Elements): LinkedHtml =
+        rewritten(html, webViewAnchors).linked
+
+    /** The anchors the WebView finds in [html], which it parses by the same HTML rules as jsoup. */
+    private fun parsedAnchors(html: String): Elements = Jsoup.parseBodyFragment(html).select("a[href]")
 
     /** [rewriteLinks]'s result, and whether it had to strip every href. */
     private class Rewritten(val linked: LinkedHtml, val stripped: Boolean)
 
-    private fun rewritten(html: String): Rewritten {
+    private fun rewritten(html: String, webViewAnchors: (String) -> Elements): Rewritten {
         val doc = Jsoup.parseBodyFragment(html)
         doc.outputSettings().prettyPrint(false)
         val anchors = doc.select("a[href]")
@@ -128,7 +141,7 @@ object MailHtmlDocument {
             }
         }
         val rewritten = doc.body().html()
-        if (hrefsAndTexts(Jsoup.parseBodyFragment(rewritten).select("a[href]")) == hrefsAndTexts(anchors)) {
+        if (hrefsAndTexts(webViewAnchors(rewritten)) == hrefsAndTexts(anchors)) {
             return Rewritten(LinkedHtml(rewritten, links), stripped = false)
         }
         anchors.removeAttr("href")
@@ -159,8 +172,24 @@ object MailHtmlDocument {
         images: Map<String, InlineImage>,
         allowRemoteImages: Boolean,
         theme: MailHtmlTheme,
+    ): LinkedHtml = page(readable, images, allowRemoteImages, theme, ::parsedAnchors)
+
+    /** [build] with [webViewAnchors] standing in for the WebView's parse, as [rewriteLinks]'s twin. */
+    @VisibleForTesting
+    internal fun build(
+        sanitizedHtml: String,
+        theme: MailHtmlTheme,
+        webViewAnchors: (String) -> Elements,
+    ): LinkedHtml = page(MailReadableHtml(sanitizedHtml), emptyMap(), allowRemoteImages = false, theme, webViewAnchors)
+
+    private fun page(
+        readable: MailReadableHtml,
+        images: Map<String, InlineImage>,
+        allowRemoteImages: Boolean,
+        theme: MailHtmlTheme,
+        webViewAnchors: (String) -> Elements,
     ): LinkedHtml {
-        val rewritten = rewritten(inlineCids(readable.on(theme), images))
+        val rewritten = rewritten(inlineCids(readable.on(theme), images), webViewAnchors)
         // Every href stripped (see rewriteLinks): the anchors were judged as links, drawn in the
         // link color, and are text now, drawn in the color around them -- which may not read on
         // a background of their own. So the page is judged again as it now is.
@@ -173,14 +202,42 @@ object MailHtmlDocument {
         return body.copy(
             html = "<!DOCTYPE html><html><head><meta charset=\"utf-8\">" +
                 "<meta http-equiv=\"Content-Security-Policy\" content=\"${csp(allowRemoteImages)}\">" +
-                "<meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">" +
+                "<meta name=\"viewport\" content=\"$VIEWPORT\">" +
                 "<style>:root{color-scheme:$scheme}" +
                 "html,body{margin:0;padding:0;background:${theme.background};color:${theme.foreground}}" +
-                "body{padding:12px;font-family:sans-serif;overflow-wrap:anywhere}a[href]{color:${theme.link}}" +
-                "img{max-width:100%;height:auto}table{max-width:100%}pre{white-space:pre-wrap}</style>" +
+                "body{${pageEdges(theme)}font-family:sans-serif;overflow-wrap:anywhere}a[href]{color:${theme.link}}" +
+                "img{max-width:100%;height:auto}table{max-width:100%}pre{white-space:pre-wrap}$FIRST_LINE_AT_TOP</style>" +
                 "</head><body>${body.html}</body></html>",
         )
     }
+
+    /**
+     * The page's width, which nothing scales: no pinch zoom, as on the iPhone (tigerduck-app#1047).
+     * The text size is the WebView's own ([MailWebView]), which reflows the text to this width.
+     */
+    internal const val VIEWPORT = "width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no"
+
+    /**
+     * The page runs from edge to edge of the screen, the text inset as the header's, by
+     * [SIDE_INSET_DP]: a CSS pixel of this page is a dp. White paper has the inset all round, and a
+     * plain shadow inside its top and bottom edges, where it meets the app around it.
+     */
+    internal fun pageEdges(theme: MailHtmlTheme): String =
+        if (theme.isDark) {
+            "padding:0 ${SIDE_INSET_DP}px;"
+        } else {
+            "padding:${SIDE_INSET_DP}px;box-shadow:inset 0 12px 12px -12px rgba(0,0,0,.5),inset 0 -12px 12px -12px rgba(0,0,0,.5);"
+        }
+
+    /** The screen's side margin, the header's, which the page's text inset repeats. */
+    const val SIDE_INSET_DP = 16
+
+    /**
+     * The mail's first line sits at the page's top: the elements that open it, each the first child
+     * of the one before, inside wrappers such as a `div` or `table`, drop their top margin, even one
+     * the sender set inline.
+     */
+    internal const val FIRST_LINE_AT_TOP = "body :first-child:not(body :not(:first-child) *){margin-top:0!important}"
 
     private fun MailReadableHtml.on(theme: MailHtmlTheme): String =
         adjust(pageBackgroundHex = theme.background, pageForegroundHex = theme.foreground, linkForegroundHex = theme.link)

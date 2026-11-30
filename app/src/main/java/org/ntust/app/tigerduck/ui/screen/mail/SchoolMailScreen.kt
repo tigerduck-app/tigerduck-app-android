@@ -2,25 +2,39 @@ package org.ntust.app.tigerduck.ui.screen.mail
 
 import android.widget.Toast
 import androidx.annotation.StringRes
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
 import androidx.compose.foundation.background
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.WindowInsetsSides
+import androidx.compose.foundation.layout.displayCutout
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.isImeVisible
 import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.systemBars
+import androidx.compose.foundation.layout.union
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
@@ -30,15 +44,13 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.text.input.TextObfuscationMode
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.HelpOutline
 import androidx.compose.material.icons.filled.AttachFile
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Edit
-import androidx.compose.material.icons.filled.FilterAlt
-import androidx.compose.material.icons.filled.FilterAltOff
 import androidx.compose.material.icons.filled.Mail
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -48,11 +60,11 @@ import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.FilterChip
+import androidx.compose.material3.FloatingActionButton
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -80,7 +92,6 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.CustomAccessibilityAction
 import androidx.compose.ui.semantics.Role
@@ -90,11 +101,8 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.input.KeyboardType
-import androidx.compose.ui.text.input.PasswordVisualTransformation
-import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.IntOffset
-import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.Lifecycle
@@ -109,19 +117,19 @@ import org.ntust.app.tigerduck.R
 import org.ntust.app.tigerduck.mail.MailDevServerSettings
 import org.ntust.app.tigerduck.mail.imap.FolderSelection
 import org.ntust.app.tigerduck.mail.imap.SpecialFolder
-import org.ntust.app.tigerduck.mail.index.MailIndexProgress
 import org.ntust.app.tigerduck.mail.model.MailRow
 import org.ntust.app.tigerduck.mail.model.MailSummary
 import org.ntust.app.tigerduck.mail.warning.MailWarnings
 import org.ntust.app.tigerduck.ui.component.EmptyStateView
 import org.ntust.app.tigerduck.ui.component.OutlinedAccountIdField
-import org.ntust.app.tigerduck.ui.component.PageHeader
+import org.ntust.app.tigerduck.ui.component.PageHeaderPosition
+import org.ntust.app.tigerduck.ui.component.PageScaffold
 import org.ntust.app.tigerduck.ui.component.PasswordTrailingIcons
 import org.ntust.app.tigerduck.ui.component.SearchDrawer
 import org.ntust.app.tigerduck.ui.component.SecureScreen
-import org.ntust.app.tigerduck.ui.component.ServerStatus
-import org.ntust.app.tigerduck.ui.component.SyncStatusDot
 import org.ntust.app.tigerduck.ui.component.TigerDuckDialog
+import org.ntust.app.tigerduck.ui.component.TigerDuckSecureTextField
+import org.ntust.app.tigerduck.ui.component.TigerDuckTextField
 import org.ntust.app.tigerduck.ui.component.TigerPullToRefresh
 import org.ntust.app.tigerduck.ui.component.listTopAnchor
 import org.ntust.app.tigerduck.ui.component.readToggleIcon
@@ -131,25 +139,23 @@ import org.ntust.app.tigerduck.ui.component.rememberSearchRevealState
 import org.ntust.app.tigerduck.ui.component.scrollbar
 import org.ntust.app.tigerduck.ui.component.SearchFieldIcon
 import org.ntust.app.tigerduck.ui.component.searchClearIcon
-import org.ntust.app.tigerduck.ui.component.statusText
 import org.ntust.app.tigerduck.ui.screen.settings.LoginSheet
 import org.ntust.app.tigerduck.ui.screen.settings.signInFieldValue
 import org.ntust.app.tigerduck.ui.theme.ContentAlpha
 import kotlin.math.abs
 import kotlin.math.roundToInt
-import java.text.NumberFormat
-import java.util.Locale
 
 /** Spec §6.2 — the Announcements list pattern, over the school inbox. */
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun SchoolMailScreen(
     browserPreference: String,
     onOpenMessage: (folder: String, uid: Long) -> Unit,
     onEditDraft: (folder: String, uid: Long) -> Unit,
     onCompose: () -> Unit,
-    onOpenGuide: () -> Unit,
     viewModel: SchoolMailListViewModel = hiltViewModel(),
     accountViewModel: MailAccountViewModel = hiltViewModel(),
+    settingsViewModel: SchoolMailSettingsViewModel = hiltViewModel(),
 ) {
     val signedIn by viewModel.signedIn.collectAsStateWithLifecycle()
     val authFailed by viewModel.authFailed.collectAsStateWithLifecycle()
@@ -206,32 +212,34 @@ fun SchoolMailScreen(
         }
     }
 
-    if (!signedIn) {
-        Column(
-            modifier = Modifier.fillMaxSize().verticalScroll(rememberScrollState()),
-            verticalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-            PageHeader(title = stringResource(R.string.feature_school_mail))
-            DevMailServerBanner(accountViewModel.devServer)
-            val addressSuffix = accountViewModel.signInAddressSuffix
-            val prefill = accountViewModel.signInPrefill
-            SchoolMailLoginCard(
-                // Both fields come from the one place the rules live, and every one of them
-                // matters: see MailAccountViewModel.signInPrefill. Nothing here submits --
-                // filling the fields and stopping is the condition the prefill exists under.
-                // Whatever lands stays ordinary editable text: a server that wants a bare
-                // username, or a mail password of its own, still works by typing over it.
-                initialUsername = prefill.username,
-                initialPassword = prefill.password,
-                isLoggingIn = signingIn,
-                error = signInError?.let { stringResource(it.messageRes()) },
-                browserPreference = browserPreference,
-                usernameLabel = addressSuffix?.let { "you$it" } ?: stringResource(R.string.sign_in_student_id),
-                uppercaseId = accountViewModel.devServer == null,
-                onSubmit = accountViewModel::signIn,
-            )
-            TextButton(onClick = onOpenGuide, modifier = Modifier.padding(horizontal = 16.dp)) {
-                Text(stringResource(R.string.school_mail_use_other_app))
+    if (!signedIn) { // School Mail's own sign-in, not the school's: no menu here (see schoolMailMenu).
+        PageScaffold(
+            title = stringResource(R.string.feature_school_mail),
+            headerPosition = PageHeaderPosition.InContent,
+        ) { padding ->
+            Column(
+                modifier = Modifier.fillMaxSize().padding(padding).verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                Header()
+                DevMailServerBanner(accountViewModel.devServer)
+                val addressSuffix = accountViewModel.signInAddressSuffix
+                val prefill = accountViewModel.signInPrefill
+                SchoolMailLoginCard(
+                    // Both fields come from the one place the rules live, and every one of them
+                    // matters: see MailAccountViewModel.signInPrefill. Nothing here submits --
+                    // filling the fields and stopping is the condition the prefill exists under.
+                    // Whatever lands stays ordinary editable text: a server that wants a bare
+                    // username, or a mail password of its own, still works by typing over it.
+                    initialUsername = prefill.username,
+                    initialPassword = prefill.password,
+                    isLoggingIn = signingIn,
+                    error = signInError?.let { stringResource(it.messageRes()) },
+                    browserPreference = browserPreference,
+                    usernameLabel = addressSuffix?.let { "you$it" } ?: stringResource(R.string.sign_in_student_id),
+                    uppercaseId = accountViewModel.devServer == null,
+                    onSubmit = accountViewModel::signIn,
+                )
             }
         }
         return
@@ -261,190 +269,172 @@ fun SchoolMailScreen(
     // a message -- and for a field that takes focus without a gesture having opened anything.
     searchReveal.pinned = searchFocused || state.searchText.isNotEmpty()
 
-    TigerPullToRefresh(
-        isRefreshing = isLoading,
-        onRefresh = viewModel::refresh,
-        modifier = Modifier.fillMaxSize(),
-        refreshingMessage = stringResource(R.string.refreshing_message),
-        appBar = appBar,
-        searchReveal = searchReveal,
-    ) {
-        // Clipped, because the chrome overlay hides by translating up past this
-        // box's top edge, and the root Scaffold has already padded that edge down
-        // to the bottom of the status bar. Unclipped, the band of chrome that
-        // lands behind the status bar stayed drawn there, under the clock.
-        Box(Modifier.fillMaxSize().clipToBounds()) {
-            LazyColumn(
-                state = listState,
-                // The thumb's track starts where the chrome overlay ends, or the bar would hide
-                // it whenever the list is near its top.
-                modifier = Modifier
-                    .fillMaxSize()
-                    .scrollbar(
-                        listState,
-                        topInsetPx = { appBar.heightPx + appBar.offsetPx },
-                        // A fast scroll moves the list without a nested-scroll delta, so a bar it
-                        // left hidden over the very top would uncover bare content padding.
-                        onFastScrollStopped = {
-                            if (!listState.canScrollBackward) chromeScope.launch { appBar.snapToRest() }
-                        },
-                    ),
-                // The chrome is a sibling overlay now rather than the first item, so the list
-                // keeps the room for it here instead. The overlay translates away on scroll
-                // while this padding stays put, which is what lets the rows travel up under it.
-                //
-                // Measured lazily (see [ChromeContentPadding]): the chrome's height changes on
-                // every frame the search drawer moves, and reading it in this composition body
-                // would recompose the whole screen for the length of the gesture.
-                contentPadding = chromePadding,
+    PageScaffold(
+        title = stringResource(R.string.feature_school_mail),
+        headerPosition = PageHeaderPosition.InContent,
+        syncDot = { SchoolMailSyncDot(state.loadState, authFailed, indexProgress, isLoading, state.fetchedAt) },
+        actions = { SchoolMailHeaderActions(state, viewModel) },
+        menu = schoolMailMenu(settingsViewModel),
+    ) { padding ->
+        // The compose button is the pull's sibling, not its content, so a pull does not carry it down.
+        Box(Modifier.fillMaxSize().padding(padding)) {
+            TigerPullToRefresh(
+                isRefreshing = isLoading,
+                onRefresh = viewModel::refresh,
+                modifier = Modifier.fillMaxSize(),
+                refreshingMessage = stringResource(R.string.refreshing_message),
+                appBar = appBar,
+                searchReveal = searchReveal,
             ) {
-                // The cached page paints first and the refresh lands newer mail ahead of it; this
-                // is what opens the list on that newer mail rather than on the cache's first row.
-                listTopAnchor()
-                val displayed = state.displayed
-                val failed = state.loadState as? SchoolMailListViewModel.LoadState.Failed
-                when {
-                    // A search under way with nothing found yet shows nothing, its field's spinner
-                    // aside: not the mail from before it, nor "no mail" before it has looked.
-                    displayed.isEmpty() && state.isSearching -> Unit
-                    displayed.isEmpty() && failed != null -> item(key = "failed") {
-                        Box(Modifier.fillParentMaxHeight(0.6f).fillMaxWidth(), contentAlignment = Alignment.Center) {
-                            EmptyStateView(
-                                icon = Icons.Filled.Mail,
-                                title = stringResource(R.string.school_mail_load_failed_title),
-                                message = stringResource(failed.error.messageRes()),
-                                actionLabel = stringResource(R.string.action_retry),
-                                onAction = viewModel::refresh,
-                            )
-                        }
-                    }
-                    displayed.isEmpty() && state.loadState is SchoolMailListViewModel.LoadState.Loaded -> item(key = "empty") {
-                        Box(Modifier.fillParentMaxHeight(0.6f).fillMaxWidth(), contentAlignment = Alignment.Center) {
-                            EmptyStateView(
-                                icon = Icons.Filled.Mail,
-                                title = stringResource(R.string.school_mail_empty_title),
-                                message = stringResource(R.string.school_mail_empty_message),
-                            )
-                        }
-                    }
-                    else -> {
-                        items(displayed, key = { it.key }) { row ->
-                            SwipeableMailCard(
-                                row = row,
-                                mailDomain = viewModel.mailDomain,
-                                writing = row.key in state.writing,
-                                // The row's own folder decides everything, never the selected chip:
-                                // opened from All mail, a Sent mail has to behave exactly as it
-                                // would had the user opened Sent itself.
-                                onClick = {
-                                    if (state.kindOf(row.folder) == SpecialFolder.DRAFTS) onEditDraft(row.folder, row.uid)
-                                    else onOpenMessage(row.folder, row.uid)
+                // Clipped, because the chrome overlay hides by translating up past this
+                // box's top edge, and the root Scaffold has already padded that edge down
+                // to the bottom of the status bar. Unclipped, the band of chrome that
+                // lands behind the status bar stayed drawn there, under the clock.
+                Box(Modifier.fillMaxSize().clipToBounds()) {
+                    LazyColumn(
+                        state = listState,
+                        // The thumb's track starts where the chrome overlay ends, or the bar would hide
+                        // it whenever the list is near its top.
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .scrollbar(
+                                listState,
+                                topInsetPx = { appBar.heightPx + appBar.offsetPx },
+                                // A fast scroll moves the list without a nested-scroll delta, so a bar it
+                                // left hidden over the very top would uncover bare content padding.
+                                onFastScrollStopped = {
+                                    if (!listState.canScrollBackward) chromeScope.launch { appBar.snapToRest() }
                                 },
-                                onToggleRead = { viewModel.toggleRead(row) },
-                                onMove = { viewModel.requestMove(row) },
-                                onDelete = { viewModel.delete(row) },
-                                modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 8.dp),
-                            )
-                        }
-                        if (state.isPaginating || state.isSearching) {
-                            item(key = "spinner") {
-                                Box(Modifier.fillMaxWidth().padding(vertical = 16.dp), contentAlignment = Alignment.Center) {
-                                    CircularProgressIndicator()
+                            ),
+                        // The chrome is a sibling overlay now rather than the first item, so the list
+                        // keeps the room for it here instead. The overlay translates away on scroll
+                        // while this padding stays put, which is what lets the rows travel up under it.
+                        //
+                        // Measured lazily (see [ChromeContentPadding]): the chrome's height changes on
+                        // every frame the search drawer moves, and reading it in this composition body
+                        // would recompose the whole screen for the length of the gesture.
+                        contentPadding = chromePadding,
+                    ) {
+                        // The cached page paints first and the refresh lands newer mail ahead of it; this
+                        // is what opens the list on that newer mail rather than on the cache's first row.
+                        listTopAnchor()
+                        val displayed = state.displayed
+                        val failed = state.loadState as? SchoolMailListViewModel.LoadState.Failed
+                        val loaded = state.loadState is SchoolMailListViewModel.LoadState.Loaded
+                        // The empty list's own state: not while it searches or loads, which spin elsewhere.
+                        val emptyState = displayed.isEmpty() && !state.isSearching && (failed != null || loaded)
+                        when {
+                            // A search under way with nothing found yet shows nothing, its field's spinner
+                            // aside: not the mail from before it, nor "no mail" before it has looked.
+                            displayed.isEmpty() && state.isSearching -> Unit
+                            displayed.isEmpty() && failed != null -> item(key = "failed") {
+                                Box(Modifier.fillParentMaxHeight(0.6f).fillMaxWidth(), contentAlignment = Alignment.Center) {
+                                    EmptyStateView(
+                                        icon = Icons.Filled.Mail,
+                                        title = stringResource(R.string.school_mail_load_failed_title),
+                                        message = stringResource(failed.error.messageRes()),
+                                        actionLabel = stringResource(R.string.action_retry),
+                                        onAction = viewModel::refresh,
+                                    )
+                                }
+                            }
+                            displayed.isEmpty() && loaded -> item(key = "empty") {
+                                Box(Modifier.fillParentMaxHeight(0.6f).fillMaxWidth(), contentAlignment = Alignment.Center) {
+                                    EmptyStateView(
+                                        icon = Icons.Filled.Mail,
+                                        title = stringResource(R.string.school_mail_empty_title),
+                                        message = stringResource(R.string.school_mail_empty_message),
+                                    )
+                                }
+                            }
+                            else -> {
+                                items(displayed, key = { it.key }) { row ->
+                                    SwipeableMailCard(
+                                        row = row,
+                                        mailDomain = viewModel.mailDomain,
+                                        writing = row.key in state.writing,
+                                        // The row's own folder decides everything, never the selected chip:
+                                        // opened from All mail, a Sent mail has to behave exactly as it
+                                        // would had the user opened Sent itself.
+                                        onClick = {
+                                            if (state.kindOf(row.folder) == SpecialFolder.DRAFTS) onEditDraft(row.folder, row.uid)
+                                            else onOpenMessage(row.folder, row.uid)
+                                        },
+                                        onToggleRead = { viewModel.toggleRead(row) },
+                                        onMove = { viewModel.requestMove(row) },
+                                        onDelete = { viewModel.delete(row) },
+                                        modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 8.dp),
+                                    )
                                 }
                             }
                         }
-                        item(key = "bottom-spacer") { Spacer(Modifier.height(8.dp)) }
+                        // The end of the rows or of the empty list's own state, never under one still
+                        // loading or searching, whose spinner is the one that shows (#752).
+                        if (displayed.isNotEmpty() || emptyState) item(key = "footer") {
+                            MailListFooter(viewModel.searchIndexProgress, state.searchIndexPartial, busy = state.isPaginating || state.isSearching)
+                        }
+                        // Room for the compose button too, so the last row scrolls clear of it.
+                        if (!emptyState && !(displayed.isEmpty() && state.isSearching)) {
+                            item(key = "bottom-spacer") { Spacer(Modifier.height(ComposeButtonClearance)) }
+                        }
                     }
-                }
-            }
 
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .onSizeChanged { appBar.heightPx = it.height.toFloat() }
-                    .graphicsLayer { translationY = appBar.offsetPx }
-                    .background(MaterialTheme.colorScheme.background),
-            ) {
-                PageHeader(title = stringResource(R.string.feature_school_mail)) {
-                    val failed = state.loadState as? SchoolMailListViewModel.LoadState.Failed
-                    val mailStatus = when {
-                        failed != null || authFailed -> ServerStatus.FAILED
-                        state.loadState is SchoolMailListViewModel.LoadState.Loaded -> ServerStatus.OK
-                        else -> ServerStatus.UNKNOWN
-                    }
-                    SyncStatusDot(
-                        status = mailStatus,
-                        label = stringResource(R.string.feature_school_mail),
-                        icon = Icons.Filled.Mail,
-                        // The state of the mail server, in the same words every other row of
-                        // this dot uses -- not the student ID, which is an identity and says
-                        // nothing about whether anything is reaching the server. The specific
-                        // failure still has a home: the list itself shows the error.
-                        //
-                        // While every mail downloads for search, which the first time takes a
-                        // while, the dot syncs and the row says how far it has come -- or that it
-                        // is syncing while it still counts, rather than an "OK" that says nothing
-                        // has started.
-                        text = indexProgress?.let { indexProgressText(it) ?: stringResource(R.string.sync_status_syncing) }
-                            ?: statusText(mailStatus),
-                        isLoading = isLoading || indexProgress != null,
-                        syncedAtMs = state.fetchedAt,
-                    )
-                    IconButton(onClick = { viewModel.setUnreadOnly(!state.unreadOnly) }) {
-                        Icon(
-                            if (state.unreadOnly) Icons.Filled.FilterAlt else Icons.Filled.FilterAltOff,
-                            contentDescription = stringResource(R.string.school_mail_unread_only),
-                        )
-                    }
-                    IconButton(onClick = onOpenGuide) {
-                        Icon(Icons.AutoMirrored.Filled.HelpOutline, contentDescription = stringResource(R.string.school_mail_use_other_app))
-                    }
-                    IconButton(onClick = onCompose) {
-                        Icon(Icons.Filled.Edit, contentDescription = stringResource(R.string.school_mail_compose))
-                    }
-                }
-                DevMailServerBanner(accountViewModel.devServer)
-                if (showAuthFailedBanner) {
-                    AuthFailedBanner(
-                        onSignInAgain = {
-                            accountViewModel.clearError()
-                            showReauthSheet = true
-                        },
-                        onClose = viewModel::dismissAuthFailedBanner,
-                    )
-                }
-                sentCopyNotice?.let { SentCopyNoticeBanner(it, onDismiss = viewModel::dismissSentCopyNotice) }
-                SearchDrawer(searchReveal) {
-                    OutlinedTextField(
-                        value = state.searchText,
-                        onValueChange = viewModel::setSearchText,
+                    Column(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(horizontal = 16.dp, vertical = 4.dp)
-                            .onFocusChanged { searchFocused = it.isFocused },
-                        leadingIcon = { SearchFieldIcon(searching = state.searchBusy) },
-                        trailingIcon = searchClearIcon(state.searchText) { viewModel.setSearchText("") },
-                        placeholder = { Text(stringResource(R.string.school_mail_search_prompt)) },
-                        singleLine = true,
-                        shape = RoundedCornerShape(12.dp),
-                        keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
-                        keyboardActions = KeyboardActions(onSearch = { viewModel.submitSearch() }),
-                    )
-                }
-                FolderChips(state = state, onSelect = viewModel::selectFolder)
-                searchNote(
-                    searched = state.searchResults != null,
-                    loadedOnly = state.searchLocalOnly,
-                    partial = state.searchIndexPartial,
-                )?.let { note ->
-                    Text(
-                        stringResource(note),
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.outline,
-                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
-                    )
+                            .onSizeChanged { appBar.heightPx = it.height.toFloat() }
+                            .graphicsLayer { translationY = appBar.offsetPx }
+                            .background(MaterialTheme.colorScheme.background),
+                    ) {
+                        Header()
+                        DevMailServerBanner(accountViewModel.devServer)
+                        if (showAuthFailedBanner) {
+                            AuthFailedBanner(
+                                onSignInAgain = {
+                                    accountViewModel.clearError()
+                                    showReauthSheet = true
+                                },
+                                onClose = viewModel::dismissAuthFailedBanner,
+                            )
+                        }
+                        sentCopyNotice?.let { SentCopyNoticeBanner(it, onDismiss = viewModel::dismissSentCopyNotice) }
+                        SearchDrawer(searchReveal) {
+                            TigerDuckTextField(
+                                value = state.searchText,
+                                onValueChange = viewModel::setSearchText,
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 16.dp, vertical = 4.dp)
+                                    .onFocusChanged { searchFocused = it.isFocused },
+                                leadingIcon = { SearchFieldIcon(searching = state.searchBusy) },
+                                trailingIcon = searchClearIcon(state.searchText) { viewModel.setSearchText("") },
+                                placeholder = { Text(stringResource(R.string.school_mail_search_prompt)) },
+                                singleLine = true,
+                                shape = org.ntust.app.tigerduck.ui.component.FieldShape,
+                                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+                                keyboardActions = KeyboardActions(onSearch = { viewModel.submitSearch() }),
+                            )
+                        }
+                        FolderChips(state = state, onSelect = viewModel::selectFolder)
+                        // The partial-index sentence is the footer's, after the results, as on the iPhone.
+                        searchNote(searched = state.searchResults != null, loadedOnly = state.searchLocalOnly)?.let { note ->
+                            Text(
+                                stringResource(note),
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.outline,
+                                modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
+                            )
+                        }
+                    }
                 }
             }
+            ComposeButton(
+                // Closing the keyboard leaves the field focused, so the keyboard, not the focus alone,
+                // is what brings the button back.
+                visible = !(searchFocused && WindowInsets.isImeVisible),
+                onClick = onCompose,
+                modifier = Modifier.align(Alignment.BottomEnd),
+            )
         }
     }
 
@@ -500,6 +490,41 @@ fun SchoolMailScreen(
                     Text(target.kind?.let { stringResource(it.labelRes()) } ?: target.folder)
                 }
             }
+        }
+    }
+}
+
+/** A floating button's 56dp and the 16dp below it, and 16dp more between it and the last row. */
+private val ComposeButtonClearance = 88.dp
+
+/**
+ * Compose, as a round floating button at the bottom end, as iOS floats it
+ * (tigerduck-app/tigerduck-app#864). The page ends at the top of the tab bar, so this sits just
+ * above it; the system bars' insets the page was not already given keep it clear of a navigation
+ * bar beside it. Hidden while [visible] is false: the search field holding the keyboard, where
+ * typing is searching rather than writing.
+ */
+@Composable
+private fun ComposeButton(visible: Boolean, onClick: () -> Unit, modifier: Modifier = Modifier) {
+    AnimatedVisibility(
+        visible = visible,
+        modifier = modifier
+            .windowInsetsPadding(
+                WindowInsets.systemBars.union(WindowInsets.displayCutout)
+                    .only(WindowInsetsSides.Bottom + WindowInsetsSides.End),
+            )
+            .padding(16.dp),
+        enter = scaleIn() + fadeIn(),
+        exit = scaleOut() + fadeOut(),
+    ) {
+        // The accent color, as Material's own components draw it; never the accent's gradient.
+        FloatingActionButton(
+            onClick = onClick,
+            shape = CircleShape,
+            containerColor = MaterialTheme.colorScheme.primary,
+            contentColor = MaterialTheme.colorScheme.onPrimary,
+        ) {
+            Icon(Icons.Filled.Edit, contentDescription = stringResource(R.string.school_mail_compose))
         }
     }
 }
@@ -561,7 +586,7 @@ fun SpecialFolder.labelRes(): Int = when (this) {
 }
 
 /**
- * Mirrors Announcements' BulletinCard: 12dp surfaceVariant card, 7dp unread dot, SemiBold when unread.
+ * Mirrors Announcements' BulletinCard: 12dp surfaceVariant card, unread dot, SemiBold when unread.
  *
  * [onLongClickLabel] is what TalkBack says a long press does, offered with [onLongClick].
  */
@@ -599,7 +624,7 @@ internal fun MailCard(
         Column(Modifier.padding(12.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 if (unread) {
-                    Box(Modifier.size(7.dp).clip(CircleShape).background(cs.primary))
+                    MailUnreadDot(MaterialTheme.typography.labelMedium.fontSize)
                     Spacer(Modifier.width(6.dp))
                 }
                 Row(Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically) {
@@ -680,12 +705,10 @@ internal fun SwipeableMailCard(
     // must not carry over to the other mail when the list re-merges.
     val offset = remember(row.key) { Animatable(0f) }
     val scope = rememberCoroutineScope()
-    val isRtl = LocalLayoutDirection.current == LayoutDirection.Rtl
-    // The drag handler below starts again whenever either changes -- the activity takes a change
-    // of language, and so of layout direction, without being recreated -- and a drag it was in the
+    // The drag handler below starts again whenever `writing` changes, and a drag it was in the
     // middle of ends without its onDragEnd or onDragCancel. So the card is put back at rest here,
     // which also stops a fling-out still running before it acts on a card that no longer offers it.
-    LaunchedEffect(writing, isRtl) { offset.snapTo(0f) }
+    LaunchedEffect(writing) { offset.snapTo(0f) }
     val isRead = message.flags.seen
     val readIcon = readToggleIcon(isRead = isRead)
     val readDescription = stringResource(if (isRead) R.string.school_mail_mark_unread else R.string.school_mail_mark_read)
@@ -733,7 +756,7 @@ internal fun SwipeableMailCard(
             Modifier
                 .fillMaxWidth()
                 .offset { IntOffset(offset.value.roundToInt(), 0) }
-                .pointerInput(row.key, writing, isRtl) {
+                .pointerInput(row.key, writing) {
                     if (writing) return@pointerInput
                     detectHorizontalDragGestures(
                         onDragEnd = {
@@ -750,8 +773,7 @@ internal fun SwipeableMailCard(
                         },
                         onDragCancel = { scope.launch { offset.animateTo(0f, spring()) } },
                         onHorizontalDrag = { _, delta ->
-                            val signed = if (isRtl) -delta else delta
-                            scope.launch { offset.snapTo(offset.value + signed * 0.6f) }
+                            scope.launch { offset.snapTo(offset.value + delta * 0.6f) }
                         },
                     )
                 },
@@ -914,12 +936,12 @@ private fun SchoolMailLoginCard(
                 autofillHint = android.view.View.AUTOFILL_HINT_USERNAME,
                 modifier = Modifier.fillMaxWidth(),
             )
-            OutlinedTextField(
+            TigerDuckSecureTextField(
                 value = password,
                 onValueChange = { typedPassword = it },
                 label = { Text(stringResource(R.string.sign_in_password)) },
-                singleLine = true,
-                visualTransformation = if (passwordVisible) VisualTransformation.None else PasswordVisualTransformation(),
+                shape = org.ntust.app.tigerduck.ui.component.FieldShape,
+                textObfuscationMode = if (passwordVisible) TextObfuscationMode.Visible else TextObfuscationMode.Hidden,
                 trailingIcon = if (!isLoggingIn) {
                     {
                         PasswordTrailingIcons(
@@ -951,25 +973,10 @@ private fun SchoolMailLoginCard(
 }
 
 /**
- * [progress] as the sync dot's popup shows it: mail downloaded for search, of how many it lacked, as
- * "120/3,456". Null while the download is still counting, which has no number to show yet.
- */
-internal fun indexProgressText(progress: MailIndexProgress, locale: Locale = Locale.getDefault()): String? {
-    val total = progress.total ?: return null
-    val number = NumberFormat.getIntegerInstance(locale)
-    return number.format(progress.done) + "/" + number.format(total)
-}
-
-/**
  * The line under the search field when a search may have missed mail: one that could read only
- * the loaded mail, or one [partial], run before every mail was downloaded. The search's own
- * answer, kept until it runs again: the download getting through since changes nothing on screen.
+ * the loaded mail. One run before every mail was downloaded says so at the end of its results
+ * instead ([MailListFooter]).
  */
 @StringRes
-internal fun searchNote(searched: Boolean, loadedOnly: Boolean, partial: Boolean): Int? = when {
-    !searched -> null
-    loadedOnly -> R.string.school_mail_search_local_only
-    partial -> R.string.school_mail_search_index_partial
-    else -> null
-}
-
+internal fun searchNote(searched: Boolean, loadedOnly: Boolean): Int? =
+    if (searched && loadedOnly) R.string.school_mail_search_local_only else null

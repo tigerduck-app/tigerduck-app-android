@@ -8,6 +8,7 @@ import org.ntust.app.tigerduck.R
 import org.ntust.app.tigerduck.data.model.CourseGrade
 import org.ntust.app.tigerduck.shared.Course
 import org.ntust.app.tigerduck.shared.periodOrder
+import org.ntust.app.tigerduck.shared.time.AcademicTerm
 import org.ntust.app.tigerduck.util.replaceIosArg
 
 internal object ScoreCourseRoster {
@@ -26,12 +27,6 @@ internal object ScoreCourseRoster {
         return roster.firstOrNull { it.courseNo.trim() == code }
     }
 
-    /** The class table's own code: three digits of year and a term digit, or H for summer. */
-    private val classTableCode = Regex("""\d{3}[0-9A-Z]""")
-
-    /** The same term with a 0 before the term digit, as the parser's fixtures spell it. */
-    private val fiveCharacterCode = Regex("""\d{3}0[12]""")
-
     /**
      * The semester code the class table keys its cache by for a score row's
      * [term], or null when the term is in no form the cache uses. The cache
@@ -45,32 +40,29 @@ internal object ScoreCourseRoster {
      * the year and the term digit. Anything else is left unmatched rather
      * than guessed at, so no wrong term's roster is ever shown.
      */
-    fun semesterCode(term: String): String? {
-        val code = term.trim().uppercase()
-        return when {
-            classTableCode.matches(code) -> code
-            fiveCharacterCode.matches(code) -> code.take(3) + code.last()
-            else -> null
-        }
-    }
+    fun semesterCode(term: String): String? = AcademicTerm.parse(term)?.takeIf { it.year >= 100 }?.code
 
     /**
-     * The class table's rows for [roster], label resource to value, leaving
-     * out what the cache has nothing for: a course the portal lists without
-     * a cap or a room shows no "0 / 0" and no blank row, as on iOS.
+     * A score row's detail rows, label resource to value, in the iPhone's
+     * order (#702): classroom, instructor, dimension, credit type, enrolment
+     * and schedule, the class table's from [roster] and the score page's own
+     * [dimension] and [creditType], with the class table preview's labels.
+     * Each is left out when it has nothing to say: a course the portal lists
+     * without a cap or a room shows no "0 / 0" and no blank row.
      */
-    fun rows(roster: Course): List<Pair<Int, String>> = buildList {
-        val instructor = roster.instructor.orEmptyField().trim()
-        if (instructor.isNotEmpty()) {
-            add(R.string.course_detail_instructor_label to instructor)
-        }
-        if (roster.maxCount > 0) {
-            add(R.string.score_course_detail_enrollment_label to "${roster.enrolledCount} / ${roster.maxCount}")
-        }
-        Course.dedupRooms(roster.classroom.orEmptyField()).trim().takeIf { it.isNotEmpty() }?.let {
+    fun rows(roster: Course?, dimension: String?, creditType: String?): List<Pair<Int, String>> = buildList {
+        roster?.let { Course.dedupRooms(it.classroom.orEmptyField()).trim() }?.takeIf { it.isNotEmpty() }?.let {
             add(R.string.course_detail_classroom_label to it)
         }
-        scheduleCode(roster.schedule).takeIf { it.isNotEmpty() }?.let {
+        roster?.instructor.orEmptyField().trim().takeIf { it.isNotEmpty() }?.let {
+            add(R.string.course_detail_instructor_label to it)
+        }
+        dimension?.takeIf { it.isNotBlank() }?.let { add(R.string.course_detail_dimension_label to it) }
+        creditType?.takeIf { it.isNotBlank() }?.let { add(R.string.score_info_credit_type to it) }
+        if (roster != null && roster.maxCount > 0) {
+            add(R.string.course_detail_enrollment_label to "${roster.enrolledCount} / ${roster.maxCount}")
+        }
+        roster?.let { scheduleCode(it.schedule) }?.takeIf { it.isNotEmpty() }?.let {
             add(R.string.score_course_detail_schedule_label to it)
         }
     }

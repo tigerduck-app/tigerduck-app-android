@@ -3,11 +3,13 @@ package org.ntust.app.tigerduck.ui.screen.home
 import android.os.SystemClock
 import android.util.Log
 import org.ntust.app.tigerduck.data.CourseRosterMerge
+import org.ntust.app.tigerduck.data.TranscriptTerms
 import org.ntust.app.tigerduck.BuildConfig
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
@@ -15,6 +17,7 @@ import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.channels.awaitClose
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.drop
+import kotlinx.coroutines.flow.filter
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -32,8 +35,13 @@ import kotlinx.coroutines.launch
 import org.ntust.app.tigerduck.academic.QuietDays
 import org.ntust.app.tigerduck.auth.AuthService
 import org.ntust.app.tigerduck.auth.AuthTokenManager
+import org.ntust.app.tigerduck.auth.session.StartsAccountWork
+import org.ntust.app.tigerduck.coursechanges.CourseChangeStore
+import org.ntust.app.tigerduck.shared.timeline.CourseChanges
 import org.ntust.app.tigerduck.data.preferences.AppLanguageManager
-import org.ntust.app.tigerduck.push.PushApiClient
+import org.ntust.app.tigerduck.sync.RefreshOrder
+import org.ntust.app.tigerduck.sync.SchoolUploads
+import org.ntust.app.tigerduck.sync.SyncPolicies
 import org.ntust.app.tigerduck.ui.component.ServerFailureSimulator
 import org.ntust.app.tigerduck.ui.component.ServerKind
 import org.ntust.app.tigerduck.ui.component.ServerStatus
@@ -44,10 +52,14 @@ import org.ntust.app.tigerduck.data.CourseColorStore
 import org.ntust.app.tigerduck.data.CourseIgnores
 import org.ntust.app.tigerduck.data.CourseTombstoneKeys
 import org.ntust.app.tigerduck.data.OutstandingAssignments
+import org.ntust.app.tigerduck.data.PendingCourseAdds
+import org.ntust.app.tigerduck.data.RecordedSelection
 import org.ntust.app.tigerduck.data.RefreshPolicy
 import org.ntust.app.tigerduck.data.RefreshTriggers
+import org.ntust.app.tigerduck.data.SelectionAnswer
 import org.ntust.app.tigerduck.data.UnsentMarks
 import org.ntust.app.tigerduck.data.cache.DataCache
+import org.ntust.app.tigerduck.shared.account.SignIn
 import org.ntust.app.tigerduck.data.model.AppFeature
 import org.ntust.app.tigerduck.data.model.Assignment
 import org.ntust.app.tigerduck.data.model.AssignmentFilter
@@ -62,6 +74,7 @@ import org.ntust.app.tigerduck.network.SemesterCatalog
 import org.ntust.app.tigerduck.notification.AssignmentNotificationScheduler
 import org.ntust.app.tigerduck.review.ReviewPrompt
 import org.ntust.app.tigerduck.shared.clock.AppClock
+import org.ntust.app.tigerduck.shared.time.TaipeiClock
 import org.ntust.app.tigerduck.ui.theme.TigerDuckTheme
 import org.ntust.app.tigerduck.util.SingleFlight
 import org.ntust.app.tigerduck.util.logSummary
@@ -97,7 +110,7 @@ class HomeViewModel @Inject constructor(
     private val liveActivityManager: LiveActivityManager,
     private val academicCalendar: org.ntust.app.tigerduck.academic.AcademicCalendarStore,
     private val widgetUpdater: org.ntust.app.tigerduck.widget.WidgetUpdater,
-    private val pushApiClient: PushApiClient,
+    private val schoolUploads: SchoolUploads,
     private val syncApiClient: SyncApiClient,
     private val authTokenManager: AuthTokenManager,
     private val backendSync: HomeBackendSync,
@@ -105,7 +118,12 @@ class HomeViewModel @Inject constructor(
     private val localEdits: LocalEdits,
     private val reenableCheck: org.ntust.app.tigerduck.ui.screen.settings.ReenableCheck,
     private val reviewPrompt: ReviewPrompt,
+    private val pendingCourseAdds: PendingCourseAdds,
+    private val courseChangeStore: CourseChangeStore,
 ) : ViewModel() {
+
+    /** The school's course changes, which the time slider's classes follow. */
+    val courseChanges: StateFlow<CourseChanges> get() = courseChangeStore.changes
 
 
     /**
@@ -122,6 +140,9 @@ class HomeViewModel @Inject constructor(
 
     /** The days the time slider leaves off; see [QuietDays]. */
     fun quietDays(): QuietDays = academicCalendar.quietDays()
+
+    /** Whether Home is being arranged; held here so leaving the page can end it (see [HomeEditing]). */
+    val editing = HomeEditing()
 
     private val _sections = MutableStateFlow(prefs.homeSections)
     val sections: StateFlow<List<HomeSection>> = _sections
@@ -157,10 +178,10 @@ class HomeViewModel @Inject constructor(
         CourseIgnores.assignmentIds(all, keys, courseService.currentSemesterCode())
     }.stateIn(viewModelScope, SharingStarted.Eagerly, emptySet())
 
-    // Everything the backend sync touches, bundled so HomeBackendSync can
-    // read and write it directly. Declared here rather than at the top of the
-    // class because Kotlin runs property initializers in declaration order —
-    // built any earlier, it would capture nulls for the flows above.
+    // Everything the backend sync touches, bundled so HomeBackendSync can read and write it
+    // directly. Declared here rather than at the top of the class because Kotlin runs property
+    // initializers in declaration order — built any earlier, it would capture nulls for the flows
+    // above.
     //
     // Handed over on every call instead of snapshotting values, so a sync in
     // flight sees pendingOverrides as the toggle handlers leave it rather
@@ -182,6 +203,9 @@ class HomeViewModel @Inject constructor(
     // when the poll and Home's own sync start together.
     private val backendPullsInFlight = AtomicInteger(0)
 
+    @OptIn(StartsAccountWork::class)
+    private fun signInNow() = authTokenManager.session.current
+
     /**
      * Answer the sync-conflict dialog.
      *
@@ -196,7 +220,7 @@ class HomeViewModel @Inject constructor(
         syncState.pendingResult = null
         syncState.conflicts.value = emptyList()
         viewModelScope.launch {
-            backendSync.applyResolution(syncState, result, conflicts, keepLocal)
+            backendSync.applyResolution(syncState, result, conflicts, keepLocal, signInNow())
         }
     }
 
@@ -212,26 +236,22 @@ class HomeViewModel @Inject constructor(
     )
     val ignoredTabPinned: StateFlow<Boolean> = _ignoredTabPinned
 
-    // Re-emits whenever AppClock.setOverride is called AND once per minute as
-    // wall-clock time advances, so the ALL-tab partitioning below
-    // (overdue-pinned-first vs. future vs. past) re-runs both when the debug
-    // clock toggles and as items naturally cross their dueDate. Without the
-    // periodic pulse, an assignment that came due while the app stayed open
-    // would never move into the overdue bucket.
-    private val appClockChanges: Flow<Long> = merge(
-        callbackFlow {
-            val listener: (Long) -> Unit = { trySend(it) }
-            AppClock.addOverrideListener(listener)
-            trySend(AppClock.version())
-            awaitClose { AppClock.removeOverrideListener(listener) }
-        },
-        kotlinx.coroutines.flow.flow {
-            while (true) {
-                kotlinx.coroutines.delay(60_000)
-                emit(AppClock.nowMillis())
-            }
-        },
-    )
+    /** The app's clock; a test ties it to its own scheduler. Read when the flows below are collected. */
+    internal var minuteClock: () -> Long = AppClock::nowMillis
+
+    // Each page resume restarts the minute ticks below: their wait does not count a phone's deep sleep.
+    private val clockRestarts = MutableStateFlow(0)
+
+    /** Says the time at once and waits afresh for the next minute. Fetches nothing. */
+    fun realignClock() = clockRestarts.update { it + 1 }
+
+    // Re-emits when AppClock.setOverride is called (minuteTicks starts over on it) AND once per
+    // minute, on the boundary, as wall-clock time advances, so the ALL-tab partitioning below
+    // (overdue-pinned-first vs. future vs. past) re-runs both when the debug clock toggles and as
+    // items naturally cross their dueDate. Without the periodic pulse, an assignment that came due
+    // while the app stayed open would never move into the overdue bucket.
+    private val appClockChanges: Flow<Long> =
+        TaipeiClock.minuteTicksRestartedBy(clockRestarts, { minuteClock() }).map { it.toInstant().toEpochMilli() }
 
     val upcomingAssignments: StateFlow<List<Assignment>> = combine(
         _allAssignments,
@@ -242,7 +262,7 @@ class HomeViewModel @Inject constructor(
     ) { all, (ignored, courseKeys), marked, filter, _ ->
         HomeAssignmentFilters.visible(
             all, ignoredIncludingCourses(all, ignored, courseKeys), marked, filter,
-            Date(AppClock.nowMillis()),
+            Date(minuteClock()),
         )
     }.stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
 
@@ -255,8 +275,10 @@ class HomeViewModel @Inject constructor(
         HomeAssignmentFilters.hasIgnored(all, ignoredIncludingCourses(all, ignored, courseKeys))
     }.stateIn(viewModelScope, SharingStarted.Eagerly, false)
 
-    private val saveIgnoredChannel = Channel<Set<String>>(Channel.CONFLATED)
-    private val saveMarkedCompletedChannel = Channel<Set<String>>(Channel.CONFLATED)
+    // Each tap's mark, with the sign-in it was made in, which the save holds on to: written in the
+    // order made, one assignment at a time onto the marks as stored, never as Home's whole sets, so
+    // a pull's mark of another assignment saved meanwhile stays.
+    private val markSaves = Channel<Triple<String, String, SignIn>>(Channel.UNLIMITED)
 
     // Swipes on Home, counted on the main thread; see reloadAdoptedMarks.
     private var markTaps = 0
@@ -324,37 +346,31 @@ class HomeViewModel @Inject constructor(
         //     }
         // }
         viewModelScope.launch {
-            for (ids in saveIgnoredChannel) {
-                dataCache.saveIgnoredAssignments(ids)
+            for ((id, status, signIn) in markSaves) {
+                dataCache.updateAssignmentMarks(signIn) { marks, _ -> AssignmentOverrideReconciler.withStatus(marks, id, status) }
             }
         }
         viewModelScope.launch {
-            for (ids in saveMarkedCompletedChannel) {
-                dataCache.saveMarkedCompletedAssignments(ids)
-            }
-        }
-        viewModelScope.launch {
-            // Pick up color changes triggered from Settings (e.g. "重設課表顏色").
+            // Pick up color changes triggered from Settings (e.g. "重設課表顏色"), as reloadCoursesFromCache reads.
             courseColorStore.changeEvent.collect {
+                val signIn = signInNow()
                 val fresh = dataCache.loadCourses()
-                if (fresh.isNotEmpty()) {
+                if (fresh.isNotEmpty() && authService.authState.value && signIn.isCurrent) {
                     TigerDuckTheme.buildCourseColorMap(fresh)
-                    updateCoursesAndAssignments(fresh, _allAssignments.value)
+                    updateCoursesAndAssignments(fresh, _allAssignments.value, signIn = signIn)
                 }
             }
         }
-        viewModelScope.launch {
-            // React to login/logout: clear immediately on sign-out, kick off a
-            // fresh data fetch on sign-in so the UI never lingers on a prior
-            // user's cached courses.
+        viewModelScope.launch(start = CoroutineStart.UNDISPATCHED) {
+            // React to login/logout: clear immediately on sign-out, kick off a fresh data fetch
+            // on sign-in so the UI never lingers on a prior user's cached courses.
             //
-            // A sign-in, not the value the StateFlow replays to a new
-            // collector: a user already signed in at launch is fetched for by
-            // load(), which MainNavigation calls straight after construction.
-            // Fetching here as well ran the whole school pipeline twice on
-            // every cold start.
+            // A sign-in, not the state a new collector starts from: a user already signed in at
+            // launch is fetched for by load(), which MainNavigation calls straight after
+            // construction. Fetching here as well ran the whole school pipeline twice on every
+            // cold start.
             var wasAuthed: Boolean? = null
-            authService.authState.collect { isAuthed ->
+            authTokenManager.session.changes.collect { isAuthed ->
                 val signedIn = isAuthed && wasAuthed == false
                 wasAuthed = isAuthed
                 if (!isAuthed) {
@@ -368,11 +384,6 @@ class HomeViewModel @Inject constructor(
                     _ignoredAssignmentIds.value = emptySet()
                     _markedCompletedIds.value = emptySet()
                     _ignoredCourseKeys.value = emptySet()
-                    // The watermark is the departing account's: the next
-                    // account's feed read after it would skip that account's
-                    // own earlier changes. From 0 the poll runs a full sync
-                    // until one lands for the account that signs in.
-                    syncState.lastKnownRevision = 0
                     hasLoaded = false
                     _initialLoadComplete.value = true
                 } else if (signedIn) {
@@ -394,37 +405,31 @@ class HomeViewModel @Inject constructor(
             }
         }
         viewModelScope.launch {
-            dataCache.backgroundSyncVersion.drop(1).collect {
-                if (!authService.authState.value) return@collect
-                val account = authService.storedStudentId
-                val courses = dataCache.loadCourses()
-                val assignments = dataCache.loadAssignments()
-                val ignored = dataCache.loadIgnoredAssignments()
-                val marked = dataCache.loadMarkedCompletedAssignments()
-                val courseKeys = dataCache.loadIgnoredCourses()
-                // Signed out, or in as someone else, while the files were
-                // read: what they held was the departing account's.
-                if (!authService.isStillSignedInAs(account)) return@collect
-                _ignoredAssignmentIds.value = ignored
-                _markedCompletedIds.value = marked
-                _ignoredCourseKeys.value = courseKeys
-                TigerDuckTheme.buildCourseColorMap(courses)
-                updateCoursesAndAssignments(courses, assignments)
-            }
+            dataCache.backgroundSyncVersion.drop(1).collect { reloadFromCache() }
+        }
+        viewModelScope.launch {
+            // A course the class table adds or edits is saved with no sync round after it, so
+            // the sync version above never moves for it. Home reads the courses again on every
+            // write of a term's courses, and only the courses: the marks are Home's own to write,
+            // and a read here could undo a swipe still on its way to disk.
+            val start = dataCache.coursesVersion.value
+            dataCache.coursesVersion.filter { it != start }.collect { reloadCoursesFromCache() }
         }
         viewModelScope.launch {
             // Marks a re-enable answer took (Use Server): read now, or the
             // next swipe writes the ones held here back over them.
             dataCache.marksAdoptedVersion.drop(1).collect {
                 if (!authService.authState.value) return@collect
-                val account = authService.storedStudentId
+                val signIn = signInNow()
                 reloadAdoptedMarks(
                     read = { dataCache.loadIgnoredAssignments() to dataCache.loadMarkedCompletedAssignments() },
                     tapsMade = { markTaps },
-                    stillSignedIn = { authService.isStillSignedInAs(account) },
+                    stillSignedIn = { signIn.isCurrent },
                 ) { ignored, completed ->
-                    _ignoredAssignmentIds.value = ignored
-                    _markedCompletedIds.value = completed
+                    signIn.ifCurrent {
+                        _ignoredAssignmentIds.value = ignored
+                        _markedCompletedIds.value = completed
+                    }
                 }
             }
         }
@@ -433,9 +438,9 @@ class HomeViewModel @Inject constructor(
             // and reading them back here could undo a newer swipe.
             dataCache.assignmentMarksVersion.drop(1).collect {
                 if (!authService.authState.value) return@collect
-                val account = authService.storedStudentId
+                val signIn = signInNow()
                 val courseKeys = dataCache.loadIgnoredCourses()
-                if (authService.isStillSignedInAs(account)) _ignoredCourseKeys.value = courseKeys
+                signIn.ifCurrent { _ignoredCourseKeys.value = courseKeys }
             }
         }
         viewModelScope.launch {
@@ -453,7 +458,7 @@ class HomeViewModel @Inject constructor(
                 )
                 if (relabeled != _allCourses.value) {
                     updateCoursesAndAssignments(relabeled, _allAssignments.value)
-                    dataCache.saveCourses(relabeled)
+                    dataCache.saveCourses(relabeled, signInNow())
                 }
             }
         }
@@ -498,7 +503,7 @@ class HomeViewModel @Inject constructor(
             _ignoredCourseKeys.value = dataCache.loadIgnoredCourses()
 
             // Load cached data immediately
-            val cachedCourses = dataCache.loadCourses()
+            val cachedCourses = courseColorStore.loadCourses()
             val cachedAssignments = dataCache.loadAssignments()
             if (cachedCourses.isNotEmpty() || cachedAssignments.isNotEmpty()) {
                 TigerDuckTheme.buildCourseColorMap(cachedCourses)
@@ -554,6 +559,7 @@ class HomeViewModel @Inject constructor(
      * launch, to whether it is still on screen and resumed.
      */
     fun onPageResumed(pageResumed: () -> Boolean) {
+        realignClock() // First, whatever the prompt decides.
         reviewPrompt.calmMoment(pageResumed)
     }
 
@@ -620,7 +626,7 @@ class HomeViewModel @Inject constructor(
     private val revisionPoller = RevisionPoller(
         scope = viewModelScope,
         poll = ::pollRevision,
-        relogin = authService::attemptRelogin,
+        relogin = { authService.attemptRelogin(signInNow()) },
         now = SystemClock::elapsedRealtime,
     )
 
@@ -642,35 +648,25 @@ class HomeViewModel @Inject constructor(
 
     fun stopRevisionPolling() = revisionPoller.stop()
 
-    // cloudSyncEnabled already reads false on fdroid at its source
-    // (AppPreferences.cloudSyncEnabled), so no separate flavor check is
-    // needed here.
+    // TigerSync as SyncPolicy reads it: off on fdroid whatever the switch says.
     private suspend fun pollRevision(): RevisionPollOutcome = pollRevisionOnce(
-        syncEnabled = { prefs.cloudSyncEnabled },
+        syncEnabled = { SyncPolicies(prefs).current.tigerSyncOn },
         online = networkChecker::isAvailable,
         signIn = authTokenManager::signInIfSignedOut,
         fetchRevision = syncApiClient::fetchRevision,
         fetchChanges = syncApiClient::fetchChanges,
-        lastKnownRevision = { syncState.lastKnownRevision },
-        setLastKnownRevision = { syncState.lastKnownRevision = it },
-        signInGeneration = { authTokenManager.signInGeneration },
+        lastKnownRevision = { syncState.lastKnownRevision.value },
+        setLastKnownRevision = syncState.lastKnownRevision::set,
+        currentSignIn = ::signInNow,
         fullSyncsInFlight = backendPullsInFlight::get,
         retryUnsent = backendSync::sendWhatWaits,
         fullSync = ::syncAndRepublish,
     ).also { outcome ->
-        // Reached the server with nothing new: a re-enable check that failed
-        // runs again here, as after a full sync (which a change starts).
-        if (outcome == RevisionPollOutcome.UNCHANGED) reenableCheck.runIfOwed()
+        // Reached the server with nothing new: a re-enable check, and a club document sync,
+        // that failed run again here, as after a full sync (which a change starts).
+        if (outcome == RevisionPollOutcome.UNCHANGED) { reenableCheck.runIfOwed(); backendSync.retryOwedSettings(signInNow()) }
     }
 
-    /**
-     * Pull from the backend, then re-publish whatever landed in the cache.
-     *
-     * The re-read is not redundant: the sync writes merged courses and
-     * deletions straight to disk, so the in-memory lists are stale by the
-     * time it returns. This is the "catch up quietly" path — no Moodle
-     * refresh, no spinner — used by the foreground sync and the poller.
-     */
     /**
      * Course numbers hidden in the term Home is showing.
      *
@@ -683,21 +679,29 @@ class HomeViewModel @Inject constructor(
         dataCache.loadDeletedCourseNos(),
     )
 
-    private suspend fun pullFromBackend() {
+    private suspend fun pullFromBackend(signIn: SignIn = signInNow()) {
         backendPullsInFlight.incrementAndGet()
         try {
-            backendSync.pull(syncState)
+            backendSync.pull(syncState, signIn)
         } finally {
             backendPullsInFlight.decrementAndGet()
         }
     }
 
+    /**
+     * Pull from the backend, then re-publish what landed in the cache: the foreground sync's and the
+     * poller's quiet catch-up, no Moodle refresh, no spinner (the sync writes merged courses and
+     * deletions straight to disk). Under the sign-in read before the pull: a sign-out while it is out
+     * leaves the departing account's files on disk until its late wipe, which nothing here shows or arms.
+     */
     private suspend fun syncAndRepublish() {
-        pullFromBackend()
+        val signIn = signInNow()
+        pullFromBackend(signIn)
         val courses = dataCache.loadCourses().filterNot { it.courseNo in hiddenNow() }
         val assignments = dataCache.loadAssignments()
+        if (!signIn.isCurrent) return
         TigerDuckTheme.buildCourseColorMap(courses)
-        updateCoursesAndAssignments(courses, assignments)
+        updateCoursesAndAssignments(courses, assignments, signIn = signIn)
         dataCache.notifyBackgroundSyncComplete()
     }
 
@@ -711,56 +715,58 @@ class HomeViewModel @Inject constructor(
             var assignments = dataCache.loadAssignments()
 
             if (forceRemote) {
-                // Moodle-direct for the assignment/course list (proven,
-                // correct semester filtering). Backend handles override
-                // sync only (done/ignored marks across devices).
-                pullFromBackend()
-                // Re-read after backend sync so server-merged courses and
-                // deletions are reflected even if the Moodle fetch below fails.
-                courses = dataCache.loadCourses().filterNot { it.courseNo in hiddenNow() }
+                // The backend's pull and the school's fetch together, the pull applied first (RefreshOrder):
+                // Moodle-direct for the course and assignment lists, the backend for the marks across devices.
+                // No outbox step of its own: the pass sends what waits first, so its snapshot has it.
+                RefreshOrder.run(pull = ::pullFromBackend, pushOutbox = {}) { afterPull ->
+                    val studentId = authService.storedStudentId
+                    val password = authService.storedPassword
+                    val fetched = if (studentId.isNullOrBlank() || password.isNullOrBlank()) null else fetchCoursesAndAssignments(studentId, password, afterPull)
+                    afterPull()
+                    // Re-read after the pull so server-merged courses and
+                    // deletions are reflected even if the Moodle fetch failed.
+                    courses = dataCache.loadCourses().filterNot { it.courseNo in hiddenNow() }
+                    val (remote, remoteAssignments) = fetched ?: return@run
 
-                val studentId = authService.storedStudentId
-                val password = authService.storedPassword
-                if (!studentId.isNullOrBlank() && !password.isNullOrBlank()) {
-                    val (remoteCourses, remoteAssignments) =
-                        fetchCoursesAndAssignments(studentId, password)
-
-                    if (!remoteCourses.isNullOrEmpty()) {
-                        // Re-read cache so a concurrent color change isn't erased,
-                        // and so manually-added courses survive the refresh.
-                        courses = HomeCourseMerge.mergeRemote(
-                            remote = remoteCourses,
-                            cached = dataCache.loadCourses(),
-                            names = dataCache.loadCourseCustomNames(),
-                            locale = AppLanguageManager.resolvedCourseApiLanguage(prefs.appLanguage),
-                            deletedNos = hiddenNow(),
-                        )
-                        dataCache.saveCourses(courses)
-                        // The class table loaded: a day of use towards the
-                        // Play rating ask (issue #332). A source that failed
-                        // is a status dot, which ReviewPrompt reads.
+                    if (remote != null && remote.courses.isNotEmpty()) {
+                        // Onto the term as it stands, so a concurrent color change isn't erased and manually-added
+                        // courses survive the refresh; under the lock a sync's upload of the term reads and sends under.
+                        val names = dataCache.loadCourseCustomNames()
+                        val locale = AppLanguageManager.resolvedCourseApiLanguage(prefs.appLanguage)
+                        courses = pendingCourseAdds.uploading { commitFetchedTerm(
+                            dataCache, remote.semester, remote.courses, remote.onlyGains, remote.answer, remote.signIn,
+                            waitingAdds = { pendingCourseAdds.waitingIn(remote.semester) },
+                        ) { fetched, current, hidden ->
+                            HomeCourseMerge.mergeRemote(
+                                remote = fetched,
+                                cached = current,
+                                names = names,
+                                locale = locale,
+                                deletedNos = hidden,
+                                onlyGains = remote.onlyGains,
+                            )
+                        } }
+                            // A newer course selection answer's fetch committed the term instead.
+                            ?: dataCache.loadCourses().filterNot { it.courseNo in hiddenNow() }
+                        // The class table loaded: a day of use towards the Play rating ask
+                        // (issue #332). A source that failed is a status dot, which ReviewPrompt reads.
                         reviewPrompt.classTableLoaded()
                         widgetUpdater.requestUpdate()
                     }
 
-                    // Null when Moodle failed or was not asked; an empty list
-                    // is its answer and replaces the cache like any other.
-                    // See CourseRosterMerge.assignmentsToStore. What is shown
-                    // and uploaded is the list as written, which the write
-                    // reconciles against newer answers; nothing when the write
-                    // was refused.
+                    // Null when Moodle failed or was not asked; an empty list is its answer and
+                    // replaces the cache like any other. See CourseRosterMerge.assignmentsToStore.
+                    // What is shown and uploaded is the list as written, which the write reconciles
+                    // against newer answers; nothing when the write was refused.
                     val written = remoteAssignments?.let {
                         moodleService.storeAssignments(it.assignments, it.answer)
                     }
                     if (written != null) {
                         assignments = written
-                        try {
-                            pushApiClient.uploadAssignments(written)
-                        } catch (e: CancellationException) {
-                            // A sign-out cancels this fetch: taken for a failed upload, the
-                            // fetch would go on to show the departing account's lists again.
-                            throw e
-                        } catch (e: Exception) {
+                        // After this process's first pull. A sign-out cancels this fetch, and the
+                        // cancellation goes on up: taken for a failed upload, the fetch would go on to
+                        // show the departing account's lists again.
+                        schoolUploads.assignments(written, remoteAssignments.answer.signIn) { e ->
                             prefs.setLastSyncSource(SyncSource.LOCAL)
                             Log.w("HomeViewModel", "uploadAssignments failed (non-fatal): ${e.logSummary()}")
                         }
@@ -785,31 +791,41 @@ class HomeViewModel @Inject constructor(
     private class AssignmentsToStore(val assignments: List<Assignment>, val answer: MoodleService.AssignmentsAnswer)
 
     /**
-     * One network round of the two enrolment sources (NTUST course-selection
-     * portal + Moodle enrolled-courses) run in parallel, then per-course
-     * detail lookups run in parallel while assignments are fetched alongside.
-     * Returns (null, null) for any piece that failed so the caller can fall
-     * back to cached data cleanly, and null assignments when there was no
-     * course to ask Moodle about.
+     * A fetch's courses of [semester], and whether the term only gains them; see
+     * [HomeCourseMerge.mergeRemote]. [answer] is the course selection answer they come from, as
+     * recorded, and [signIn] the sign-in the fetch began under; see [commitFetchedTerm].
+     */
+    private class RemoteCourses(val courses: List<Course>, val onlyGains: Boolean, val semester: String, val answer: SelectionAnswer?, val signIn: SignIn)
+
+    /**
+     * One network round of the two enrolment sources (NTUST course-selection portal + Moodle
+     * enrolled-courses) run in parallel, then per-course detail lookups run in parallel while
+     * assignments are fetched alongside. The term's courses are course selection's, else the
+     * transcript's on disk added to the cached ones (see [TranscriptTerms.termFrom]); Moodle gives
+     * their names and links, and the assignments' courses. Returns (null, null) for any piece that
+     * failed so the caller can fall back to cached data cleanly, null courses when no source named
+     * any or course selection's answer was refused ([RecordedSelection.Refused]), and null
+     * assignments when there was no course to ask Moodle about. Only the enrolments are fetched
+     * beside the pull: [afterPull] is awaited before anything reads or writes this phone's data.
      */
     private suspend fun fetchCoursesAndAssignments(
         studentId: String,
         password: String,
-    ): Pair<List<Course>?, AssignmentsToStore?> = coroutineScope {
-        // TTL-throttled, so this costs one request an hour however often Home
-        // refreshes. Resolved before the gate below, which depends on it.
+        afterPull: suspend () -> Unit,
+    ): Pair<RemoteCourses?, AssignmentsToStore?> = coroutineScope {
+        // Before the fetch: a sign-out while it runs drops what it brings.
+        val signIn = signInNow()
+        // TTL-throttled, one request an hour however often Home refreshes; before the gate below, which needs it.
         semesterCatalog.refreshIfStale()
         val semester = courseService.currentSemesterCode()
-        // 選課 serves exactly one term and its 選課清單 page carries no term
-        // marker, so its course numbers belong to whichever term the catalogue
-        // reports as open. While that runs ahead of the term in session —
-        // 選課 for the next term opens weeks before it starts — importing them
-        // here would file the *next* term's enrolments into this term's cache.
+        // 選課 serves exactly one term and its 選課清單 page carries no term marker, so its course
+        // numbers belong to whichever term the catalogue reports as open. While that runs ahead of
+        // the term in session — 選課 for the next term opens weeks before it starts — importing
+        // them here would file the *next* term's enrolments into this term's cache.
         val servesSelectionSemester = semester == semesterCatalog.selectionSemesterCode()
 
-        // Moodle webservice calls auth with a long-lived wstoken, so they
-        // don't need the NTUST SSO cookies that ensureAuthenticated refreshes.
-        // Let them run concurrently with the SSO + course-selection scrape.
+        // Moodle webservice calls auth with a long-lived wstoken, not the NTUST SSO cookies
+        // ensureAuthenticated refreshes: they run beside the SSO and course-selection scrape.
         val moodleEnrolledDef = async {
             try {
                 if (BuildConfig.DEBUG) ServerFailureSimulator.check(ServerKind.MOODLE)
@@ -822,6 +838,8 @@ class HomeViewModel @Inject constructor(
                 null
             }
         }
+        // When course selection answered, before any wait: the answer's age, recorded with it (finding 4, round 4).
+        var answeredAt = 0L
         val courseNosDef = async {
             if (!servesSelectionSemester) return@async emptyList()
             val authed = runCatching { authService.ensureAuthenticated() }.getOrDefault(false)
@@ -829,6 +847,7 @@ class HomeViewModel @Inject constructor(
             try {
                 if (BuildConfig.DEBUG) ServerFailureSimulator.check(ServerKind.COURSE_SELECTION)
                 val nos = courseService.fetchEnrolledCourseNos(studentId, password)
+                answeredAt = System.currentTimeMillis()
                 ServerStatusTracker.set(ServerStatus.OK, ServerKind.COURSE_SELECTION)
                 nos
             } catch (e: CancellationException) {
@@ -841,30 +860,41 @@ class HomeViewModel @Inject constructor(
         }
 
         val courseNos = courseNosDef.await()
-        // Before anything overwrites the cache: a course that was in the
-        // portal roster and is not in this answer was dropped in 加退選, and
-        // the backend will keep serving it until someone deletes it by hand.
-        courseNos?.let { dataCache.recordSelectionRoster(semester, it) }
         val moodleEnrolled = moodleEnrolledDef.await()
+        // What follows reads or writes this phone's data, the pull's writes in it, as on dev.
+        afterPull()
+        // Before anything overwrites the cache: a course that was in the portal roster and is not
+        // in this answer was dropped in 加退選, and the backend keeps serving it until deleted by hand.
+        val recorded = courseNos?.let { dataCache.recordSelectionRoster(semester, it, signIn, answeredAt) }
         val moodleForSemester = CourseRosterMerge.moodleCoursesFor(semester, moodleEnrolled)
         val moodleByNo = moodleForSemester.associateBy { it.courseNo }
-        val orderedCourseNos = CourseRosterMerge.rosterOrder(courseNos, moodleForSemester)
-        val rosterCourseNos = orderedCourseNos.toSet()
+        // Moodle adds no course to the term, but its courses' assignments are asked for when course selection gave nothing.
+        val rosterCourseNos = CourseRosterMerge.assignmentCourseNos(courseNos, moodleForSemester).toSet()
+        val cached = dataCache.loadCourses(semester)
+        // Course selection's answer, else the transcript's classes added to the term, else the term stays
+        // as it is (tigerduck-app#890). The transcript on disk: Home never signs in to the score system.
+        val term = TranscriptTerms.termFrom(courseNos, dataCache.loadScoreReport(studentId)?.report, semester, cached)
 
         val coursesDef = async {
-            if (courseNos == null && moodleEnrolled == null) return@async null
+            // A newer answer's fetch, or a wipe, has the term already: these rows are none to commit.
+            if (recorded == RecordedSelection.Refused) return@async null
+            term ?: return@async null
 
-            if (orderedCourseNos.isEmpty()) return@async emptyList()
-
-            // A course whose query fails keeps its row in the term, where
-            // Moodle's stand-in would take its times and room off this phone
-            // and, uploaded, off every other device (#417).
-            val cachedByNo = dataCache.loadCourses(semester).associateBy { it.courseNo }
-            orderedCourseNos.map { courseNo ->
+            // A course whose query fails, or brings no rows, keeps its row in the term, where Moodle's stand-in
+            // would take its times and room off this phone and, uploaded, off every other device (#417).
+            val cachedByNo = cached.associateBy { it.courseNo }
+            val looked = term.courseNos.map { courseNo ->
                 async {
                     courseService.lookupOrFallback(semester, courseNo, moodleByNo[courseNo], kept = cachedByNo[courseNo])
                 }
-            }.awaitAll().filterNotNull()
+            }.awaitAll().mapNotNull { it.course }
+            // A class the transcript adds joins with class times; course selection's all do.
+            RemoteCourses(
+                TranscriptTerms.drawnCourses(looked, fromSelection = term.roster != null, cached = cachedByNo.keys),
+                onlyGains = term.onlyGains,
+                semester = semester,
+                answer = recorded?.answer, signIn = signIn,
+            )
         }
 
         val assignmentsDef = async {
@@ -892,28 +922,64 @@ class HomeViewModel @Inject constructor(
         coursesDef.await() to assignmentsDef.await()
     }
 
-    private fun updateCoursesAndAssignments(courses: List<Course>, assignments: List<Assignment>) {
-        _allCourses.value = courses
-        _allAssignments.value = assignments.sortedBy { it.studentDueDate }
+    /** Reads the courses, assignments and marks off the cache and shows them, for a sync round that has ended. */
+    private suspend fun reloadFromCache() {
+        if (!authService.authState.value) return
+        val signIn = signInNow()
+        val courses = dataCache.loadCourses()
+        val assignments = dataCache.loadAssignments()
+        val ignored = dataCache.loadIgnoredAssignments()
+        val marked = dataCache.loadMarkedCompletedAssignments()
+        val courseKeys = dataCache.loadIgnoredCourses()
+        // Signed out while the files were read: what they held was the departing account's.
+        signIn.ifCurrent {
+            _ignoredAssignmentIds.value = ignored
+            _markedCompletedIds.value = marked
+            _ignoredCourseKeys.value = courseKeys
+        } ?: return
+        TigerDuckTheme.buildCourseColorMap(courses)
+        updateCoursesAndAssignments(courses, assignments, signIn = signIn)
+    }
 
-        if (prefs.notifyAssignments) {
-            rescheduleAssignmentNotifications(assignments)
+    /** Shows the cached courses with the assignments and marks Home already holds; see the `coursesVersion` collector. */
+    private suspend fun reloadCoursesFromCache() {
+        if (!authService.authState.value) return
+        val signIn = signInNow()
+        val courses = dataCache.loadCourses()
+        if (!signIn.isCurrent) return
+        TigerDuckTheme.buildCourseColorMap(courses)
+        updateCoursesAndAssignments(courses, _allAssignments.value, rearmReminders = false)
+    }
+
+    /**
+     * Shows [courses] and [assignments]. [rearmReminders] is false for a courses-only reload: the
+     * assignments did not change, and re-arming drops a reminder Android is late in delivering.
+     * With [signIn], the one they were read under, the reminders are armed only while it stands.
+     */
+    private fun updateCoursesAndAssignments(
+        courses: List<Course>,
+        assignments: List<Assignment>,
+        rearmReminders: Boolean = true,
+        signIn: SignIn? = null,
+    ) {
+        _allCourses.value = courses
+        _allAssignments.value = assignments
+
+        if (rearmReminders && prefs.notifyAssignments) {
+            rescheduleAssignmentNotifications(assignments, signIn)
         }
 
         // Refresh the Live Update (Android analogue of the iOS dynamic island)
         liveActivityManager.refresh()
     }
 
-    /** Re-arm every assignment alarm against the current ignored and marked-done sets. */
-    private fun rescheduleAssignmentNotifications(assignments: List<Assignment>) {
-        notificationScheduler.scheduleAll(
-            OutstandingAssignments.of(
-                assignments,
-                ignoredIds = ignoredIncludingCourses(assignments),
-                markedCompletedIds = _markedCompletedIds.value,
-            ),
-            prefs.notifyAssignmentOffsets,
+    /** Re-arm every assignment alarm against the current ignored and marked-done sets, while [signIn] stands. */
+    private fun rescheduleAssignmentNotifications(assignments: List<Assignment>, signIn: SignIn? = null) {
+        val outstanding = OutstandingAssignments.of(
+            assignments, ignoredIds = ignoredIncludingCourses(assignments), markedCompletedIds = _markedCompletedIds.value,
         )
+        // Asked under the scheduler's lock, which the sign-out's cancelling takes too.
+        notificationScheduler.scheduleAll(outstanding, prefs.notifyAssignmentOffsets) { signIn?.isCurrent != false }
     }
 
     /** The ignored ids of [all], counting those ignored with their course. */
@@ -960,18 +1026,14 @@ class HomeViewModel @Inject constructor(
     fun toggleIgnore(assignment: Assignment) = toggleOverride(
         assignment = assignment,
         primary = _ignoredAssignmentIds,
-        primaryChannel = saveIgnoredChannel,
         secondary = _markedCompletedIds,
-        secondaryChannel = saveMarkedCompletedChannel,
         statusWhenSet = AssignmentOverrideReconciler.STATUS_IGNORED,
     )
 
     fun toggleMarkCompleted(assignment: Assignment) = toggleOverride(
         assignment = assignment,
         primary = _markedCompletedIds,
-        primaryChannel = saveMarkedCompletedChannel,
         secondary = _ignoredAssignmentIds,
-        secondaryChannel = saveIgnoredChannel,
         statusWhenSet = AssignmentOverrideReconciler.STATUS_COMPLETED,
     )
 
@@ -988,30 +1050,26 @@ class HomeViewModel @Inject constructor(
     private fun toggleOverride(
         assignment: Assignment,
         primary: MutableStateFlow<Set<String>>,
-        primaryChannel: Channel<Set<String>>,
         secondary: MutableStateFlow<Set<String>>,
-        secondaryChannel: Channel<Set<String>>,
         statusWhenSet: String,
     ) {
+        val signIn = signInNow()
         val id = assignment.assignmentId
         markTaps++
         val wasSet = id in primary.value
         primary.update { if (wasSet) it - id else it + id }
-        if (!wasSet) {
-            secondary.update { it - id }
-            secondaryChannel.trySend(secondary.value)
-        }
-        primaryChannel.trySend(primary.value)
+        if (!wasSet) secondary.update { it - id }
+        val status = if (wasSet) AssignmentOverrideReconciler.STATUS_NONE else statusWhenSet
+        markSaves.trySend(Triple(id, status, signIn))
         if (prefs.notifyAssignments) {
             rescheduleAssignmentNotifications(_allAssignments.value)
         }
-        val status = if (wasSet) AssignmentOverrideReconciler.STATUS_NONE else statusWhenSet
         pendingOverrides.add(id)
         revisionPoller.noteActivity()
         viewModelScope.launch {
             try {
                 // Kept on disk until it lands; a failure is logged there.
-                unsentMarks.send(id, status)
+                unsentMarks.send(id, status, signIn)
             } finally {
                 // Always release the in-flight lock: from here on a PATCH
                 // that failed is protected by UnsentMarks, which lets the id
@@ -1039,12 +1097,11 @@ class HomeViewModel @Inject constructor(
     }
 
     fun moveSections(fromId: String, toId: String) {
-        val moved = HomeSectionLayout.move(_sections.value, fromId, toId)
-        // Identity, not equality: HomeSectionLayout.move hands back the very
-        // list it was given when the drag was a no-op, and a no-op must not
-        // write to preferences.
-        if (moved !== _sections.value) persistSections(moved)
+        persistSections(HomeSectionLayout.move(_sections.value, fromId, toId))
     }
+
+    /** A TalkBack move ([HomeSectionLayout.stepSection]) on the layout as it is now, saved at once. */
+    fun step(move: LayoutStep): HomeSectionLayout.Step? = move(_sections.value)?.also { persistSections(it.sections) }
 
     // companion object {
     //     private val SKIP_DATE_FMT = DateTimeFormatter.ISO_LOCAL_DATE
@@ -1075,21 +1132,22 @@ class HomeViewModel @Inject constructor(
             widgetId = java.util.UUID.randomUUID().toString(),
             quickWidgetsTitle = quickWidgetsTitle,
         )
-        if (added !== _sections.value) persistSections(added)
+        persistSections(added)
     }
 
     fun removeWidget(sectionId: String, widgetId: String) {
-        val removed = HomeSectionLayout.removeWidget(_sections.value, sectionId, widgetId)
-        if (removed !== _sections.value) persistSections(removed)
+        persistSections(HomeSectionLayout.removeWidget(_sections.value, sectionId, widgetId))
     }
 
-    /** One step of a shortcut drag; see [moveSections] for why a no-op must not write. */
+    /** One step of a shortcut drag. */
     fun moveWidget(sectionId: String, widgetId: String, toIndex: Int) {
-        val moved = HomeSectionLayout.moveWidget(_sections.value, sectionId, widgetId, toIndex)
-        if (moved !== _sections.value) persistSections(moved)
+        persistSections(HomeSectionLayout.moveWidget(_sections.value, sectionId, widgetId, toIndex))
     }
 
+    // Identity, not equality: HomeSectionLayout hands back the very list it was given when a
+    // change is a no-op, as most steps of a drag are, and a no-op must not write to preferences.
     private fun persistSections(sections: List<HomeSection>) {
+        if (sections === _sections.value) return
         _sections.value = sections
         prefs.homeSections = sections
     }

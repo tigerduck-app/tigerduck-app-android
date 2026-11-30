@@ -14,10 +14,8 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.ChevronRight
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
-import androidx.compose.material3.ListItem
 import androidx.compose.material3.ListItemDefaults
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -40,6 +38,9 @@ import org.ntust.app.tigerduck.data.model.AssignmentStatus
 import org.ntust.app.tigerduck.data.moodle.MoodleAssignmentEntry
 import org.ntust.app.tigerduck.data.moodle.MoodleAssignmentLists
 import org.ntust.app.tigerduck.shared.clock.AppClock
+import org.ntust.app.tigerduck.ui.component.NO_DUE_DATE
+import org.ntust.app.tigerduck.ui.component.SkippedByTalkBack
+import org.ntust.app.tigerduck.ui.component.TigerDuckListItem
 import org.ntust.app.tigerduck.ui.component.rememberAppClockVersion
 import org.ntust.app.tigerduck.ui.theme.ContentAlpha
 
@@ -65,15 +66,10 @@ fun MoodleAssignmentsScreen(
     val clockVersion by rememberAppClockVersion()
     val rows = remember(entries, clockVersion) { MoodleAssignmentLists.rows(entries, AppClock.nowMillis()) }
 
-    Scaffold(
-        topBar = {
-            MoodleTopBar(
-                title = stringResource(R.string.course_detail_assignments_label),
-                onBack = onBack,
-                moodlePath = current?.let { MoodlePage.assignments(it.courseId) },
-            )
-        },
-        containerColor = MaterialTheme.colorScheme.background,
+    MoodleListScaffold(
+        title = stringResource(R.string.course_detail_assignments_label),
+        onBack = onBack,
+        moodlePath = current?.let { MoodlePage.assignments(it.courseId) },
     ) { padding ->
         Box(
             Modifier
@@ -114,10 +110,10 @@ fun MoodleAssignmentsScreen(
 @Composable
 internal fun AssignmentListRow(row: MoodleAssignmentLists.Row, onClick: () -> Unit) {
     val entry: MoodleAssignmentEntry = row.entry
-    // The student's own date, an extension included, as the list is ordered by.
+    // The student's own date, an extension included, as the list is ordered by; a dash TalkBack skips without one.
     val due = entry.studentDueSeconds.takeIf { it > 0 }?.let(MoodleDates::minute)
     val status = row.status?.let { statusLabel(it) }
-    ListItem(
+    TigerDuckListItem(
         modifier = Modifier.clickable(role = Role.Button, onClick = onClick),
         colors = ListItemDefaults.colors(containerColor = MaterialTheme.colorScheme.surface),
         headlineContent = { Text(entry.record.name, maxLines = 2, overflow = TextOverflow.Ellipsis) },
@@ -127,9 +123,9 @@ internal fun AssignmentListRow(row: MoodleAssignmentLists.Row, onClick: () -> Un
                     status?.let { (label, color) ->
                         Text(text = label, style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold, color = color)
                     }
-                    due?.let {
+                    SkippedByTalkBack(hidden = due == null) {
                         Text(
-                            text = it,
+                            text = due ?: NO_DUE_DATE,
                             style = MaterialTheme.typography.labelMedium,
                             color = MaterialTheme.colorScheme.onSurface.copy(alpha = ContentAlpha.SECONDARY),
                         )

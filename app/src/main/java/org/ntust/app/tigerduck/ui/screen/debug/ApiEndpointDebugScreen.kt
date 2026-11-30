@@ -1,5 +1,6 @@
 package org.ntust.app.tigerduck.ui.screen.debug
 
+import androidx.annotation.StringRes
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -10,19 +11,13 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
-import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -49,8 +44,11 @@ import org.ntust.app.tigerduck.data.preferences.AppPreferences
 import org.ntust.app.tigerduck.network.EndpointHealthCheck
 import org.ntust.app.tigerduck.network.OverrideValidator
 import org.ntust.app.tigerduck.network.resolveAnnouncementEndpoint
-import org.ntust.app.tigerduck.ui.component.NoTopBarInsets
+import org.ntust.app.tigerduck.ui.component.FieldShape
+import org.ntust.app.tigerduck.ui.component.PageScaffold
 import org.ntust.app.tigerduck.ui.component.TigerDuckDialog
+import org.ntust.app.tigerduck.ui.component.TigerDuckTextField
+import org.ntust.app.tigerduck.ui.component.flashOnRequest
 import org.ntust.app.tigerduck.ui.screen.settings.SignOutLoss
 
 /**
@@ -110,18 +108,9 @@ fun ApiEndpointDebugScreen(onBack: () -> Unit) {
         )
     }
 
-    Scaffold(
-        topBar = {
-            TopAppBar(
-                windowInsets = NoTopBarInsets,
-                title = { Text(stringResource(R.string.settings_api_endpoint)) },
-                navigationIcon = {
-                    IconButton(onClick = onBack) {
-                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = null)
-                    }
-                },
-            )
-        },
+    PageScaffold(
+        title = stringResource(R.string.settings_api_endpoint),
+        onBack = onBack,
     ) { padding ->
         Column(
             modifier = Modifier
@@ -129,11 +118,7 @@ fun ApiEndpointDebugScreen(onBack: () -> Unit) {
                 .padding(16.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
-            Text(
-                stringResource(R.string.settings_api_endpoint_effective_title),
-                style = MaterialTheme.typography.labelMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
+            EndpointLabel(R.string.settings_api_endpoint_effective_title)
             Text(
                 resolved.url,
                 style = MaterialTheme.typography.bodyMedium.copy(fontFamily = FontFamily.Monospace),
@@ -154,11 +139,7 @@ fun ApiEndpointDebugScreen(onBack: () -> Unit) {
 
             Spacer(Modifier.height(4.dp))
 
-            Text(
-                stringResource(R.string.settings_api_endpoint_change_title),
-                style = MaterialTheme.typography.labelMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
+            EndpointLabel(R.string.settings_api_endpoint_change_title)
 
             // Only transient feedback goes under the field. Which endpoint
             // is in force is already answered by the section above, and the
@@ -182,13 +163,13 @@ fun ApiEndpointDebugScreen(onBack: () -> Unit) {
                 }
             }
 
-            OutlinedTextField(
+            TigerDuckTextField(
                 value = draft,
                 onValueChange = {
                     draft = it
                     if (error != null) error = null
                 },
-                singleLine = true,
+                singleLine = true, shape = FieldShape,
                 enabled = !isChecking,
                 placeholder = { Text(stringResource(R.string.settings_api_endpoint_placeholder)) },
                 keyboardOptions = KeyboardOptions(
@@ -285,6 +266,7 @@ fun ApiEndpointDebugScreen(onBack: () -> Unit) {
                         }
                     },
                     enabled = !isChecking && stored != null,
+                    modifier = Modifier.flashOnRequest(stringResource(R.string.settings_api_endpoint_reset_action), shape = ButtonDefaults.outlinedShape),
                     colors = ButtonDefaults.outlinedButtonColors(
                         contentColor = MaterialTheme.colorScheme.error,
                     ),
@@ -336,4 +318,16 @@ private interface ApiEndpointEntryPoint {
     fun appPreferences(): AppPreferences
     fun endpointChange(): EndpointChange
     fun endpointHealthCheck(): EndpointHealthCheck
+}
+
+/** A heading of the page, which a search result for it flashes. */
+@Composable
+private fun EndpointLabel(@StringRes title: Int) {
+    val text = stringResource(title)
+    Text(
+        text,
+        modifier = Modifier.fillMaxWidth().flashOnRequest(text),
+        style = MaterialTheme.typography.labelMedium,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+    )
 }

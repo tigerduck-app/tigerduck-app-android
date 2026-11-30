@@ -1,32 +1,31 @@
 package org.ntust.app.tigerduck.data.preferences
 
-import android.app.Application
 import android.content.Context
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
-import org.junit.runner.RunWith
-import org.robolectric.RobolectricTestRunner
-import org.robolectric.RuntimeEnvironment
-import org.robolectric.annotation.Config
+import org.ntust.app.tigerduck.data.DataMigration
+import org.ntust.app.tigerduck.library.FlipToLibraryDefaultOffMigration
+import org.ntust.app.tigerduck.liveactivity.LiveActivityPreferences
+import org.ntust.app.tigerduck.notification.ClassReminders
+import org.ntust.app.tigerduck.util.JvmContext
+import org.ntust.app.tigerduck.util.testSignIn
 
 /**
- * The class table's display switches in Settings > Display, as the iPhone app
+ * The class table's display switches on its page of Settings, as the iPhone app
  * has them (tigerduck-app-android#216, #161): classrooms shown by default,
  * today's courses pinned above the grid and required courses outlined only
  * once the user asks. Each is device-local and read through a flow by the
  * class table, which lives on another screen than its switch.
  */
-@RunWith(RobolectricTestRunner::class)
-@Config(application = Application::class)
 class ClassTableDisplayPreferencesTest {
 
     private lateinit var context: Context
 
     @Before
     fun setUp() {
-        context = RuntimeEnvironment.getApplication()
+        context = JvmContext()
         raw().edit().clear().commit()
     }
 
@@ -49,6 +48,34 @@ class ClassTableDisplayPreferencesTest {
 
         raw().edit().putBoolean("showClassroomInClassTable", true).commit()
         assertTrue(prefs().showClassroomInClassTable)
+    }
+
+    /**
+     * An update from 2.3.1, where the classrooms defaulted off and the switch
+     * was stored only once flipped, through every step this version's first
+     * launch takes on the preferences: an untouched switch gets the classrooms
+     * on, and one turned off keeps them off.
+     */
+    @Test
+    fun `an update from the off-by-default version keeps the classroom switch the user stored`() {
+        fun updatedFrom(stored: Boolean?): Boolean {
+            raw().edit().clear()
+                .putInt("dataSchemaVersion", 3)
+                .putBoolean("hasCompletedOnboarding", true)
+                .apply { if (stored != null) putBoolean("showClassroomInClassTable", stored) }
+                .commit()
+            val prefs = prefs()
+            DataMigration.settleReenableCheck(prefs, signedIn = true, testSignIn())
+            DataMigration.dropStaleCoursesCheck(prefs, testSignIn())
+            ClassReminders.migrateIfNeeded(prefs, LiveActivityPreferences(context))
+            LibraryTabKeepMigration.runIfNeeded(prefs)
+            FlipToLibraryDefaultOffMigration.runIfNeeded(prefs)
+            return prefs().showClassroomInClassTable
+        }
+
+        assertFalse(updatedFrom(stored = false))
+        assertTrue(updatedFrom(stored = true))
+        assertTrue(updatedFrom(stored = null))
     }
 
     @Test

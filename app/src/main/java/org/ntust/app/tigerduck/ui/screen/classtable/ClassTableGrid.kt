@@ -12,28 +12,21 @@ import androidx.compose.foundation.layout.absoluteOffset
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.key
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.AbsoluteAlignment
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.semantics.role
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.platform.LocalDensity
 import org.ntust.app.tigerduck.R
+import org.ntust.app.tigerduck.clubs.ClubOccurrence
 import org.ntust.app.tigerduck.shared.Course
 import org.ntust.app.tigerduck.ui.haptics.HapticScenario
 import org.ntust.app.tigerduck.ui.haptics.Haptics
@@ -73,6 +66,14 @@ internal fun TimetableGrid(
      * [periods] in order from its top. The page keeps the rows in place across a switch with it.
      */
     onRowsPlaced: ((rows: LayoutCoordinates, rowHeightPx: Float) -> Unit)? = null,
+    /** The week from today whose course changes the blocks show; null for a plain timetable. */
+    thisWeek: ClassTableWeek? = null,
+    /** The minute of the day the current-time line marks; null for none. */
+    nowMinute: Int? = null,
+    /** The subscribed clubs' activities by weekday, drawn where the courses leave room; none in an exported image. */
+    clubs: Map<Int, List<ClubOccurrence>> = emptyMap(),
+    onClubTap: (List<ClubOccurrence>) -> Unit = {},
+    onPickClubColor: (ClubOccurrence) -> Unit = {},
 ) {
     val context = androidx.compose.ui.platform.LocalContext.current
     // The app's own long-press vibration, through the Vibration setting; none without a menu.
@@ -114,7 +115,7 @@ internal fun TimetableGrid(
         val totalHeight = cellHeight * periods.size
 
         Column(modifier = Modifier.fillMaxWidth()) {
-            ClassTableWeekdayHeader(weekdays, dayLabels, periodColWidth, dayColWidth)
+            ClassTableWeekdayHeader(weekdays, dayLabels, periodColWidth, dayColWidth, thisWeek?.todayWeekday, thisWeek?.termWeek)
 
             // Grid body — use Box with absolute positioning so blocks can span rows.
             // Offsets from the top left in either direction: a Box aligns to the
@@ -131,16 +132,7 @@ internal fun TimetableGrid(
                     ),
                 contentAlignment = AbsoluteAlignment.TopLeft,
             ) {
-                // Period labels (left column)
-                periods.forEachIndexed { periodIndex, period ->
-                    ClassTablePeriodLabel(
-                        period = period,
-                        cellHeight = cellHeight,
-                        modifier = Modifier
-                            .width(periodColWidth)
-                            .absoluteOffset(x = 0.dp, y = cellHeight * periodIndex),
-                    )
-                }
+                ClassTablePeriodLabels(periods, periodColWidth, cellHeight)
 
                 // What each slot shows, worked out once for both passes below.
                 val roles = remember(courses, periods, weekdays) {
@@ -151,18 +143,7 @@ internal fun TimetableGrid(
 
                 // Empty slots first, drawn at once: a course fading out of a
                 // slot sits above them, and the grid itself never fades.
-                weekdays.forEachIndexed { dayIndex, _ ->
-                    periods.forEachIndexed { periodIndex, _ ->
-                        if (roles[dayIndex][periodIndex] is CellRole.Empty) {
-                            ClassTableEmptySlot(
-                                modifier = Modifier
-                                    .width(dayColWidth)
-                                    .height(cellHeight)
-                                    .absoluteOffset(x = periodColWidth + dayColWidth * dayIndex, y = cellHeight * periodIndex)
-                            )
-                        }
-                    }
-                }
+                ClassTableEmptySlots(roles, periodColWidth, dayColWidth, cellHeight)
 
                 // Then the courses, each slot keyed by its day and period so
                 // a switch fades only the slots whose courses change.
@@ -179,11 +160,13 @@ internal fun TimetableGrid(
                         } else {
                             null
                         }
+                        // A 衝堂 cluster keeps the weekly look but for its assessments, as on iOS.
+                        val marks = thisWeek?.marks(role, weekday, periods.drop(periodIndex).map { it.id }) ?: SlotMarks()
 
                         key(weekday, period.id) {
                             CourseSlotFade(
                                 target = SlotCourses(
-                                    role, roomHint, courseNosWithAssignments, courseNosIgnoringAssignments,
+                                    role, roomHint, courseNosWithAssignments, courseNosIgnoringAssignments, marks,
                                 ),
                                 key = { ClassTableCellLayout.contentKey(it.role, it.roomHint) },
                                 modifier = Modifier.absoluteOffset(x = x, y = y),
@@ -207,41 +190,32 @@ internal fun TimetableGrid(
                                     onToggleIgnoreAssignments = onToggleIgnoreAssignments,
                                     onDelete = onDelete,
                                     onPickConflict = onPickConflict,
+                                    marks = slot.marks,
+                                    showsRooms = showRoomHints,
                                 )
                             }
                         }
                     }
                 }
-            }
-        }
-    }
-}
 
-/**
- * The weekday labels over the grid's day columns, [dayLabels] indexed by weekday. Placed the way
- * the cells are, at absolute offsets from the left: a `Row` mirrors in a right-to-left language,
- * and put each label over another day's courses.
- */
-@Composable
-private fun ClassTableWeekdayHeader(
-    weekdays: List<Int>,
-    dayLabels: List<String>,
-    periodColWidth: Dp,
-    dayColWidth: Dp,
-) {
-    Box(modifier = Modifier.fillMaxWidth(), contentAlignment = AbsoluteAlignment.TopLeft) {
-        weekdays.forEachIndexed { dayIndex, day ->
-            Box(
-                modifier = Modifier
-                    .width(dayColWidth)
-                    .absoluteOffset(x = periodColWidth + dayColWidth * dayIndex),
-                contentAlignment = Alignment.Center
-            ) {
-                Text(
-                    text = dayLabels.getOrElse(day) { "$day" },
-                    style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
-                    color = MaterialTheme.colorScheme.primary
-                )
+                // The clubs' activities, in what room the courses and higher clubs leave them.
+                val clubActions = ClubBlockActions(onClubTap, onPickClubColor.takeIf { editable }, onLongPress)
+                weekdays.forEachIndexed { dayIndex, weekday ->
+                    clubs[weekday]?.let { day ->
+                        ClassTableClubColumn(day, courses, weekday, periods, periodColWidth + dayColWidth * dayIndex, dayColWidth, cellHeight, clubActions)
+                    }
+                }
+
+                val today = thisWeek?.todayWeekday?.let(weekdays::indexOf)?.takeIf { it >= 0 }
+                if (today != null && nowMinute != null) {
+                    ClassTableNowLine(
+                        minute = nowMinute,
+                        periods = periods,
+                        cellHeight = cellHeight,
+                        x = periodColWidth,
+                        width = dayColWidth * weekdays.size,
+                    )
+                }
             }
         }
     }
@@ -256,6 +230,8 @@ private data class SlotCourses(
     val roomHint: String?,
     val withAssignments: Set<String>,
     val ignoringAssignments: Set<String>,
+    /** A solo block as the school changed it on its column's date, or a cluster's assessed courses. */
+    val marks: SlotMarks = SlotMarks(),
 )
 
 /** The courses that start in one slot, drawn from the slot's own corner; the grid places it. */
@@ -280,6 +256,8 @@ private fun CourseSlot(
     onToggleIgnoreAssignments: ((Course) -> Unit)?,
     onDelete: (Course) -> Unit,
     onPickConflict: (Course, Course, Int, String) -> Unit,
+    marks: SlotMarks,
+    showsRooms: Boolean,
 ) {
     when (role) {
         is CellRole.SoloStart -> SoloCourseCell(
@@ -301,6 +279,8 @@ private fun CourseSlot(
             onPickColor = onPickColor,
             onToggleIgnoreAssignments = onToggleIgnoreAssignments,
             onDelete = onDelete,
+            change = marks.change,
+            showsRooms = showsRooms,
         )
 
         is CellRole.ConflictStart -> ConflictCourseCell(
@@ -311,10 +291,8 @@ private fun CourseSlot(
             y = 0.dp,
             weekday = weekday,
             periodId = periodId,
-            clusterPeriods = periods
-                .drop(periodIndex)
-                .take(role.combinedSpan)
-                .map { it.id },
+            clusterPeriods = periods.drop(periodIndex).take(role.combinedSpan).map { it.id },
+            assessed = marks.assessed,
             hasAssignmentA = role.courseA.courseNo in courseNosWithAssignments,
             hasAssignmentB = role.courseB.courseNo in courseNosWithAssignments,
             assignmentsIgnoredA = role.courseA.courseNo in courseNosIgnoringAssignments,
@@ -335,6 +313,7 @@ private fun CourseSlot(
             x = 0.dp,
             y = 0.dp,
             weekday = weekday,
+            assessed = marks.assessed,
             hasAssignment = { courseNo -> courseNo in courseNosWithAssignments },
             assignmentsIgnored = { courseNo -> courseNo in courseNosIgnoringAssignments },
             outlineRequired = outlineRequiredCourses,

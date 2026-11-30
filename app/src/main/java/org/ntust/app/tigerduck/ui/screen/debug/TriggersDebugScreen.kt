@@ -7,16 +7,11 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material3.Button
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
-import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
-import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -32,8 +27,8 @@ import dagger.hilt.android.EntryPointAccessors
 import dagger.hilt.components.SingletonComponent
 import org.ntust.app.tigerduck.data.preferences.AppPreferences
 import org.ntust.app.tigerduck.ui.AppState
-import org.ntust.app.tigerduck.ui.component.NoTopBarInsets
-import org.ntust.app.tigerduck.ui.screen.whatsnew.WhatsNewSheet
+import org.ntust.app.tigerduck.ui.component.PageScaffold
+import org.ntust.app.tigerduck.ui.screen.whatsnew.WhatsNewScreen
 import org.ntust.app.tigerduck.update.UpdateChecker
 
 /**
@@ -72,18 +67,9 @@ fun TriggersDebugScreen(
     // The prompt offers to turn the switch on, so it is replayed only while it is off.
     val canTriggerFlip = !appState.flipToLibraryEnabled
 
-    Scaffold(
-        topBar = {
-            TopAppBar(
-                windowInsets = NoTopBarInsets,
-                title = { Text("Triggers") },
-                navigationIcon = {
-                    IconButton(onClick = onBack) {
-                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = null)
-                    }
-                },
-            )
-        },
+    PageScaffold(
+        title = "Triggers",
+        onBack = onBack,
     ) { padding ->
         Column(
             modifier = Modifier
@@ -111,7 +97,7 @@ fun TriggersDebugScreen(
 
             TriggerSection(
                 header = "What's New sample",
-                footer = "Opens the paged sheet with one page of every kind — feature, " +
+                footer = "Opens the paged screen with one page of every kind — feature, " +
                     "custom demo, opt-in, permission, pick-between-looks, toggle and a " +
                     "custom page — then a sample summary. Answers change no setting and " +
                     "show up below, except the permission page: on Android 13+ it asks " +
@@ -185,7 +171,7 @@ fun TriggersDebugScreen(
     }
 
     if (showWhatsNewSample) {
-        WhatsNewSheet(flow = whatsNewSample, onDismiss = { showWhatsNewSample = false })
+        WhatsNewScreen(flow = whatsNewSample, onDismiss = { showWhatsNewSample = false })
     }
 }
 

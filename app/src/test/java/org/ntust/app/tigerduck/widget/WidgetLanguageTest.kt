@@ -36,6 +36,7 @@ import org.ntust.app.tigerduck.data.preferences.UiLanguageMonitor
 import org.ntust.app.tigerduck.shared.Course
 import org.ntust.app.tigerduck.shared.clock.AppClock
 import org.ntust.app.tigerduck.shared.clock.ClockOverride
+import org.ntust.app.tigerduck.util.testSignIn
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
 import org.robolectric.Shadows.shadowOf
@@ -45,10 +46,12 @@ import java.time.ZonedDateTime
 /**
  * The widgets in the app's own language: redrawn when it changes, and drawn
  * in it below API 33, where an in-app language reaches Activities only. The
- * phone here is set to Traditional Chinese and the app to English.
+ * phone here is set to Traditional Chinese and the app to English. Nothing
+ * here sets the app's locales, so the application's context is the phone's on
+ * the default SDK too, as below 33, and the monitor is told the level itself.
  */
 @RunWith(RobolectricTestRunner::class)
-@Config(application = Application::class, sdk = [Build.VERSION_CODES.R], qualifiers = "zh-rTW")
+@Config(application = Application::class, qualifiers = "zh-rTW")
 class WidgetLanguageTest {
 
     private val app: Application = RuntimeEnvironment.getApplication()
@@ -72,7 +75,7 @@ class WidgetLanguageTest {
     fun `a change of language redraws the widgets`() = runBlocking {
         val calendar = AcademicCalendarStore(app, OkHttpClient(), prefs)
         val cache = DataCache(app, calendar)
-        cache.saveCourses(listOf(Course.fromSchedule("CS1001301", "Calculus", schedule = mapOf(1 to listOf("3")))))
+        cache.saveCourses(listOf(Course.fromSchedule("CS1001301", "Calculus", schedule = mapOf(1 to listOf("3")))), testSignIn())
         val settingChanged = MutableSharedFlow<Unit>(extraBufferCapacity = 1)
         WidgetUpdater(
             context = app,
@@ -120,7 +123,7 @@ class WidgetLanguageTest {
             WidgetLayout.Today,
             SizeMode.Single,
             preferencesOf = { prefs },
-            loadState = {
+            loadState = { _, _ ->
                 WidgetState(
                     courses = emptyList(),
                     activeWeekdays = (1..5).toList(),

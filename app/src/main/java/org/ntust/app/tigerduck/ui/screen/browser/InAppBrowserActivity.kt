@@ -2,7 +2,6 @@ package org.ntust.app.tigerduck.ui.screen.browser
 
 import android.Manifest
 import android.annotation.SuppressLint
-import android.app.Activity
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
@@ -21,7 +20,11 @@ import android.os.Looper
 import android.os.Message
 import android.print.PrintManager
 import android.view.ContextThemeWrapper
+import android.view.KeyEvent
+import android.view.MotionEvent
+import android.view.ViewConfiguration
 import android.view.ViewGroup
+import android.view.accessibility.AccessibilityNodeProvider
 import android.webkit.CookieManager
 import android.webkit.GeolocationPermissions
 import android.webkit.JsPromptResult
@@ -58,6 +61,8 @@ import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.core.content.ContextCompat
 import androidx.core.content.FileProvider
+import androidx.core.view.ViewCompat
+import androidx.core.view.WindowInsetsCompat
 import androidx.lifecycle.lifecycleScope
 import androidx.webkit.WebViewCompat
 import androidx.webkit.WebViewFeature
@@ -65,8 +70,10 @@ import dagger.hilt.android.AndroidEntryPoint
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
+import org.ntust.app.tigerduck.BuildConfig
 import org.ntust.app.tigerduck.R
-import org.ntust.app.tigerduck.browser.BrowserAllowlistStore
+import org.ntust.app.tigerduck.browser.BrowserAllowlist
+import org.ntust.app.tigerduck.browser.sites.SchoolSiteCookies
 import org.ntust.app.tigerduck.browser.BrowserAppearance
 import org.ntust.app.tigerduck.browser.BrowserCleanup
 import org.ntust.app.tigerduck.browser.BrowserColors
@@ -74,20 +81,25 @@ import org.ntust.app.tigerduck.browser.BrowserDownload
 import org.ntust.app.tigerduck.browser.BrowserDownloadPlans
 import org.ntust.app.tigerduck.browser.BrowserDownloads
 import org.ntust.app.tigerduck.browser.BrowserPageScripts
+import org.ntust.app.tigerduck.browser.BrowserRiskAcceptance
 import org.ntust.app.tigerduck.browser.BrowserRouting
 import org.ntust.app.tigerduck.browser.BrowserSession
 import org.ntust.app.tigerduck.browser.BrowserSettings
 import org.ntust.app.tigerduck.browser.BrowserSignIn
 import org.ntust.app.tigerduck.browser.BrowserSignIns
+import org.ntust.app.tigerduck.browser.BrowserSiteSignIn
 import org.ntust.app.tigerduck.browser.BrowserUpload
 import org.ntust.app.tigerduck.browser.BrowserUserAgent
-import org.ntust.app.tigerduck.browser.BrowserZoom
+import org.ntust.app.tigerduck.util.PageZoom
+import org.ntust.app.tigerduck.browser.FindMode
 import org.ntust.app.tigerduck.browser.CertificateInfo
+import org.ntust.app.tigerduck.browser.CertificateRefusal
 import org.ntust.app.tigerduck.browser.DownloadPlan
 import org.ntust.app.tigerduck.browser.NavigationDecision
 import org.ntust.app.tigerduck.browser.PageSchemeFollow
 import org.ntust.app.tigerduck.browser.UploadSource
 import org.ntust.app.tigerduck.files.FileViewer
+import org.ntust.app.tigerduck.network.tls.PinManager
 import org.ntust.app.tigerduck.ui.AppProcessing
 import org.ntust.app.tigerduck.ui.AppScale
 import org.ntust.app.tigerduck.ui.AppState
@@ -104,49 +116,13 @@ import javax.inject.Inject
 import org.ntust.app.tigerduck.debug.PretendMissingApps
 
 /**
- * Opens pages in the TigerDuck browser, the app's own browser built on a
- * WebView, whatever "Open links with" says. Moodle's pages open in it where
- * the Moodle app does not take them (MoodleWebPages.of), the profile pencil
- * among them; another feature opens a page in it with one call to [open].
- * Sign-in is per site, through [BrowserSignIns].
- */
-object InAppBrowser {
-    const val EXTRA_URL = "org.ntust.app.tigerduck.browser.URL"
-
-    /**
-     * Whether this phone's WebView can delete everything a site keeps,
-     * service workers and Cache Storage included. The browser opens only
-     * where it can: on an older WebView one student's pages could outlive a
-     * sign-out. Set by tests.
-     */
-    @Volatile
-    internal var canClearEverything: () -> Boolean = {
-        runCatching { WebViewFeature.isFeatureSupported(WebViewFeature.DELETE_BROWSING_DATA) }.getOrDefault(false)
-    }
-
-    /**
-     * Opens [url], an https page, in the TigerDuck browser; false when it is
-     * not one, when this phone's WebView cannot be cleared ([canClearEverything]),
-     * while a deletion is unconfirmed or a clearing owed ([BrowserCleanup]),
-     * or when nothing could open, for the caller to open it another way.
-     */
-    fun open(context: Context, url: String): Boolean {
-        if (url.toHttpUrlOrNull()?.isHttps != true) return false
-        if (!canClearEverything() || !BrowserSession.usable || BrowserCleanup.of(context).isPending()) return false
-        val intent = Intent(context, InAppBrowserActivity::class.java).putExtra(EXTRA_URL, url)
-        if (context !is Activity) intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-        return runCatching { context.startActivity(intent) }.isSuccess
-    }
-}
-
-/**
  * The TigerDuck browser. It owns the WebView, so a recomposition never
  * remakes it, and keeps it across a rotation; the screen
  * ([InAppBrowserScreen]) draws around it.
  *
  * The page loads only what the allowlist lets in, checked at every
  * main-frame navigation and redirect, and again as a page starts (a form's
- * POST asks no one). A site's own sign-in page is replaced by the browser's
+ * POST asks no one). SSO's and Moodle's sign-in pages give way to the browser's
  * sign-in screen ([BrowserSignIn]). Everything the WebView keeps is the
  * browser's to clear at sign-out ([org.ntust.app.tigerduck.browser.BrowserDataCleaner]), which closes
  * this screen. Screenshots are allowed: there is no telling which field
@@ -156,12 +132,27 @@ object InAppBrowser {
 class InAppBrowserActivity : AppCompatActivity() {
 
     @Inject lateinit var appState: AppState
-    @Inject lateinit var allowlistStore: BrowserAllowlistStore
+
+    /** Opened by the developer page's "Open a page" ([InAppBrowser.openAnyPage]): every page loads, in a debug build. */
+    private var anyPage = false
+
+    /** The allowlist every navigation here is checked against. */
+    private val allowlist: BrowserAllowlist
+        get() = InAppBrowser.allowlistFor(intent)
     @Inject lateinit var settings: BrowserSettings
     @Inject lateinit var downloads: BrowserDownloads
-    @Inject lateinit var signIns: BrowserSignIns
+    @Inject lateinit var appSignIns: BrowserSignIns
+    /** The profile it loads in and what of the app's it may use: for a link the app was handed, nothing; see [BrowserOpening]. */
+    private val opening by lazy { BrowserOpening.of(intent) }
+    private val signIns: BrowserSignIns get() = opening.signIns(appSignIns)
+    @Inject lateinit var siteSignIn: BrowserSiteSignIn
+    @Inject lateinit var pinManager: PinManager
 
     private val state = BrowserPageState()
+
+    /** What the student accepted, in a browser opened at risk ([InAppBrowser.openAtRisk]); null in any other. */
+    private var risk: BrowserRiskAcceptance? = null
+    private var riskProfile: String? = null
 
     /** The spinner over the browser while the app signs it in itself; the app's own does not reach this screen. */
     private val processing = AppProcessing()
@@ -188,14 +179,27 @@ class InAppBrowserActivity : AppCompatActivity() {
 
     /** The scheme the page was last told; see [tellPage]. */
     private var toldDark: Boolean? = null
+
+    /** Whether the WebView darkens a page told dark that has no dark style of its own; see [BrowserColors.allowDarkening]. */
+    private var darkensPages = false
     private var schemePokePending = false
 
     private lateinit var loads: BrowserLoads
     private lateinit var signInFlow: BrowserSignInFlow
+    private val findFlow by lazy { BrowserFindFlow(state, lifecycleScope, run = { runInPage(web, it) }) }
+
+    /** Whether the page's scroll has put the bars away; see [BrowserChromeCollapse]. */
+    private lateinit var chrome: BrowserChromeCollapse
+
+    /** Whether the keyboard was up at the last layout. */
+    private var keyboardShown = false
     private var appliedHost: String? = null
 
     private var pendingUpload: UploadRequest? = null
     private var cameraFile: Uri? = null
+
+    /** The page's alert, confirm and prompt dialogs, one at a time; see [BrowserDialogs]. */
+    private val dialogs = BrowserDialogs(show = ::showDialog)
 
     private val pickImage = registerForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
         deliverPicks(listOfNotNull(uri))
@@ -234,8 +238,9 @@ class InAppBrowserActivity : AppCompatActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        val target = intent.getStringExtra(InAppBrowser.EXTRA_URL)?.takeIf { it.toHttpUrlOrNull()?.isHttps == true }
-        if (target == null) {
+        anyPage = BuildConfig.DEBUG && intent.getBooleanExtra(InAppBrowser.EXTRA_ANY_PAGE, false)
+        val target = InAppBrowser.startPage(intent.getStringExtra(InAppBrowser.EXTRA_URL), anyPage)
+        if (target == null || !takeOpening()) {
             finish()
             return
         }
@@ -246,6 +251,12 @@ class InAppBrowserActivity : AppCompatActivity() {
         pageTheme = ContextThemeWrapper(this, R.style.Theme_TigerDuck)
         tellPage(BrowserColors.pageToldDark(appearance, appIsDark(systemDark = isNight(resources.configuration))))
         loads = BrowserLoads(state, signIns)
+        val density = resources.displayMetrics.density
+        chrome = BrowserChromeCollapse(
+            jitterPx = (BrowserChromeCollapse.JITTER_DP * density).toInt(),
+            topZonePx = (BrowserChromeCollapse.TOP_ZONE_DP * density).toInt(),
+            growthPx = (BrowserChromeCollapse.GROWTH_DP * density).toInt(),
+        )
         signInFlow = BrowserSignInFlow(
             state, loads, signIns, lifecycleScope,
             load = ::load,
@@ -261,12 +272,20 @@ class InAppBrowserActivity : AppCompatActivity() {
         // frame, the bars are on screen from the start, over a light page area.
         afterFirstFrame(window.decorView) {
             if (isFinishing || isDestroyed) return@afterFirstFrame
-            webView = createWebView()
+            webView = createWebView() ?: return@afterFirstFrame finish()
             webReady = true
             startPage(target)
         }
 
         onBackPressedDispatcher.addCallback(this) { handleBack() }
+        // The keyboard's coming or going moves the page without a scroll; see BrowserChromeCollapse.
+        window.decorView.viewTreeObserver.addOnGlobalLayoutListener {
+            val keyboard = ViewCompat.getRootWindowInsets(window.decorView)?.isVisible(WindowInsetsCompat.Type.ime()) == true
+            if (keyboard != keyboardShown) {
+                keyboardShown = keyboard
+                chrome.keyboardMoved()
+            }
+        }
 
         setContent {
             val appDark = appIsDark(systemDark = isSystemInDarkTheme())
@@ -329,6 +348,19 @@ class InAppBrowserActivity : AppCompatActivity() {
         }
     }
 
+    /**
+     * A browser opened at risk takes what was accepted and the profile its opener made in this process:
+     * one from an earlier process opens nothing. Any other lets a pin prompt closed unanswered ask again.
+     */
+    private fun takeOpening(): Boolean {
+        val accepted = InAppBrowser.riskAcceptance(intent) ?: return true.also { pinManager.prompts.offerDismissedAgain() }
+        val profile = InAppBrowser.riskProfile(intent)
+        risk = accepted
+        riskProfile = profile
+        state.atRisk = true
+        return profile != null && InAppBrowser.riskProfiles.isMadeHere(profile)
+    }
+
     /** The system bars' icons and the window behind Compose, light or [dark] as the bars are. */
     private fun paintWindow(dark: Boolean) {
         val style = if (dark) SystemBarStyle.dark(Color.TRANSPARENT) else SystemBarStyle.light(Color.TRANSPARENT, Color.TRANSPARENT)
@@ -359,11 +391,13 @@ class InAppBrowserActivity : AppCompatActivity() {
         if (::signInFlow.isInitialized) signInFlow.cancel()
         pendingUpload?.deliver?.invoke(null)
         pendingUpload = null
-        state.dialog?.answer?.invoke(false, null)
+        dialogs.cancelAll()
         if (::webView.isInitialized) {
             (webView.parent as? ViewGroup)?.removeView(webView)
+            if (risk != null && isFinishing) webView.clearSslPreferences()
             webView.destroy()
         }
+        riskProfile?.takeIf { isFinishing }?.let { InAppBrowser.riskProfiles.clear(it) } // a later process deletes it
         super.onDestroy()
     }
 
@@ -408,8 +442,17 @@ class InAppBrowserActivity : AppCompatActivity() {
         webView.settings.textZoom = zoom
     }
 
+    /** Opened at risk or for a link, [web] goes in its own profile first, or is destroyed: never the app's. Those left at risk go first. */
+    private fun inOwnProfile(web: WebView): Boolean {
+        InAppBrowser.riskProfiles.sweep(BrowserCleanup.of(this))
+        val profile = opening.profile ?: return true
+        if (runCatching { WebViewCompat.setProfile(web, profile) }.isSuccess) return true
+        web.destroy()
+        return false
+    }
+
     @SuppressLint("SetJavaScriptEnabled")
-    private fun createWebView(): WebView = WebView(pageTheme).apply {
+    private fun createWebView(): WebView? = BrowserWebView(pageTheme).takeIf(::inOwnProfile)?.apply {
         layoutParams = ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
         setBackgroundColor(BrowserColors.webBackground(appearance, pageDark = null))
         settings.apply {
@@ -426,32 +469,43 @@ class InAppBrowserActivity : AppCompatActivity() {
             builtInZoomControls = true
             displayZoomControls = false
         }
+        darkensPages = runCatching { BrowserColors.allowDarkening(settings) }.getOrDefault(false)
         mobileUserAgent = settings.userAgentString
+        keepAutofillOutAtRisk(this, atRisk = riskProfile != null)
         val web = this
-        CookieManager.getInstance().apply {
+        opening.cookieManager(web).apply {
             setAcceptCookie(true)
             setAcceptThirdPartyCookies(web, false)
         }
         webViewClient = Client()
         webChromeClient = Chrome()
         setDownloadListener { url, _, contentDisposition, mimeType, _ -> onDownload(url, contentDisposition, mimeType) }
-        setFindListener { ordinal, count, done ->
-            state.find = state.find?.copy(ordinal = if (count == 0) 0 else ordinal + 1, count = count, done = done)
-        }
         setOnLongClickListener { onLongPress() }
+        setOnScrollChangeListener { _, _, scrollY, _, _ ->
+            chrome.scrolled(scrollY, leftBelow = scrollLeftBelow, contentWidth = contentWidth)
+            state.barsCollapsed = chrome.collapsed
+        }
         // Before the page's own scripts, in each of its frames. Every WebView the browser opens in has
         // this: deleting all browsing data (InAppBrowser.canClearEverything) came long after it.
         if (WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT)) {
-            runCatching { WebViewCompat.addDocumentStartJavaScript(this, BrowserPageScripts.TOUCH_PAN, BrowserPageScripts.TOUCH_PAN_ORIGINS) }
-            runCatching { WebViewCompat.addDocumentStartJavaScript(this, BrowserPageScripts.HIDE_LOGOUT, BrowserPageScripts.HIDE_LOGOUT_ORIGINS) }
-            runCatching { WebViewCompat.addDocumentStartJavaScript(this, BrowserPageScripts.TOUCH_FOCUS, BrowserPageScripts.TOUCH_FOCUS_ORIGINS) }
+            BrowserPageScripts.documentStart(hidesLogouts = allowlist.refusesLogouts).forEach { (script, origins) ->
+                runCatching { WebViewCompat.addDocumentStartJavaScript(this, script, origins) }
+            }
         }
     }
 
-    /** Opens [target]: signed in first where its site signs the browser in and no session is kept. */
-    private fun open(target: String) {
+    /** Opens [target]: signed in first where its site signs the browser in and no session is kept; in another profile, as it is. */
+    private fun open(target: String) = if (!opening.signsIn) load(target) else SchoolSiteCookies.prepare(target, sessionCleared = {
+        signIns.forUrl(target)?.sessionCleared(target)
+    }) {
+        if (isFinishing || isDestroyed || !BrowserSession.usable ||
+            loadedSession != BrowserSession.generation.value || BrowserCleanup.of(this).isPending()) return@prepare
+        openPrepared(target)
+    }
+
+    private fun openPrepared(target: String) {
         val provider = signIns.forUrl(target)
-        if (provider == null || provider.hasSession(CookieManager.getInstance().getCookie(target))) {
+        if (provider == null || !provider.signsInAhead(target) || provider.hasSession(target, CookieManager.getInstance().getCookie(target))) {
             load(target)
             return
         }
@@ -460,7 +514,7 @@ class InAppBrowserActivity : AppCompatActivity() {
 
     /** Loads [url], one the app chose, on the same terms as a page's own navigation. */
     private fun load(url: String) {
-        when (val decision = BrowserRouting.navigation(url, allowlistStore.allowlist.value)) {
+        when (val decision = BrowserRouting.navigation(url, allowlist)) {
             NavigationDecision.Load -> {
                 val web = web ?: return
                 state.error = null
@@ -473,14 +527,17 @@ class InAppBrowserActivity : AppCompatActivity() {
         }
     }
 
-    /** What a main-frame navigation to [url] does; true when the browser takes it over and the page does not go. */
-    private fun handleNavigation(url: String): Boolean {
-        val provider = signIns.forUrl(url)
+    /**
+     * What a main-frame navigation to [url] does, one the student [tapped] or a script's; true when the
+     * browser takes it over and the page does not go.
+     */
+    private fun handleNavigation(url: String, tapped: Boolean): Boolean {
+        val provider = signIns.forUrl(url)?.takeIf { risk == null }
         if (provider != null && provider.isSignInPage(url)) {
-            signInFlow.signInPageReached(provider, url)
+            signInFlow.signInPageReached(provider, url, from = state.url)
             return true
         }
-        return when (val decision = BrowserRouting.navigation(url, allowlistStore.allowlist.value)) {
+        return when (val decision = BrowserRouting.navigation(url, allowlist, tapped)) {
             NavigationDecision.Load -> {
                 loads.requested(url)
                 false
@@ -499,12 +556,12 @@ class InAppBrowserActivity : AppCompatActivity() {
 
     private fun onPageStart(url: String) {
         // A navigation shouldOverrideUrlLoading was not asked about (a form's POST): checked here, and stopped.
-        val provider = signIns.forUrl(url)
+        val provider = signIns.forUrl(url)?.takeIf { risk == null }
         if (provider != null && provider.isSignInPage(url)) {
-            signInFlow.signInPageReached(provider, url)
+            signInFlow.signInPageReached(provider, url, from = state.url)
             return
         }
-        val decision = BrowserRouting.navigation(url, allowlistStore.allowlist.value)
+        val decision = BrowserRouting.navigation(url, allowlist)
         if (decision != NavigationDecision.Load) {
             webView.stopLoading()
             if (decision is NavigationDecision.OpenOutside) state.outsideUrl = decision.url
@@ -516,6 +573,11 @@ class InAppBrowserActivity : AppCompatActivity() {
             pokeSettings()
         }
         loads.started(url)
+        dialogs.pageChanged()
+        findFlow.pageStarted()
+        // A new page starts at its top, with the bars shown.
+        chrome.reset()
+        state.barsCollapsed = false
         state.url = loads.address(url)
         state.loading = true
         state.certificate = null
@@ -530,9 +592,12 @@ class InAppBrowserActivity : AppCompatActivity() {
         state.url = loads.address(url)
         state.title = webView.title
         state.certificate = webView.certificate?.let(CertificateInfo::of)
-        state.signedIn = signIns.forUrl(url)?.hasSession(CookieManager.getInstance().getCookie(url)) == true
+        state.signedIn = risk == null && signIns.forUrl(url)?.hasSession(url, CookieManager.getInstance().getCookie(url)) == true
+        // At risk or for a link, nothing is filled: the student signs in by hand.
+        if (opening.signsIn) siteSignIn.pageFinished(webView, url, loadedSession, lifecycleScope)
         updateHistory()
         probeTone()
+        findFlow.pageLoaded()
     }
 
     private fun updateHistory() {
@@ -544,7 +609,7 @@ class InAppBrowserActivity : AppCompatActivity() {
     private fun probeTone() {
         val told = toldDark ?: false
         webView.evaluateJavascript(BrowserColors.TONE_PROBE) { result ->
-            runCatching { BrowserColors.pageTone(result, told) }.getOrNull()?.let { state.pageDark = it }
+            state.readTone(result, told, darkens = darkensPages)
         }
     }
 
@@ -553,8 +618,8 @@ class InAppBrowserActivity : AppCompatActivity() {
         val host = url.toHttpUrlOrNull()?.host ?: return
         if (host == appliedHost) return
         appliedHost = host
-        val zoom = settings.zoom(host)
-        val desktop = settings.desktopSite(host)
+        val zoom = if (risk == null) settings.zoom(host) else PageZoom.DEFAULT
+        val desktop = risk == null && settings.desktopSite(host)
         state.zoom = zoom
         webView.settings.textZoom = zoom
         if (desktop != state.desktopSite) {
@@ -593,15 +658,20 @@ class InAppBrowserActivity : AppCompatActivity() {
             url = url,
             contentDisposition = contentDisposition,
             mimeType = mimeType,
-            allowlist = allowlistStore.allowlist.value,
+            allowlist = allowlist,
             guessFileName = URLUtil::guessFileName,
             mimeOfExtension = { MimeTypeMap.getSingleton().getMimeTypeFromExtension(it) },
         )
         when (plan) {
-            // The page's own session: a page from before a clearing, not yet gone, starts nothing.
-            is DownloadPlan.Save -> if (downloads.start(plan, session = loadedSession ?: return) == null) return
+            // The page's own session: a page from before a clearing, not yet gone, starts nothing. Off the app's own profile, it waits for Save.
+            is DownloadPlan.Save -> loadedSession?.let { session -> dialogs.offerDownload(plan.copy(withCookies = risk == null, cookies = opening.downloadCookies(webView)), asks = opening.asksBeforeDownloads) { downloads.start(it, session) } }
             DownloadPlan.Refused -> Toast.makeText(this, R.string.browser_download_refused, Toast.LENGTH_SHORT).show()
         }
+    }
+
+    /** Puts [dialog] up, or the last one down; a screen on its way out shows none, and answers it as cancelled. */
+    private fun showDialog(dialog: PageDialog?) {
+        if (dialog != null && (isFinishing || isDestroyed)) dialogs.answer(dialog, confirmed = false, value = null) else state.dialog = dialog
     }
 
     // ── Uploads ───────────────────────────────────────────────────────────
@@ -725,18 +795,11 @@ class InAppBrowserActivity : AppCompatActivity() {
             web?.stopLoading()
             state.loading = false
         }
-        override fun startFind() { state.find = FindState() }
-        override fun find(query: String) {
-            state.find = (state.find ?: FindState()).copy(query = query, ordinal = 0, count = 0, done = query.isEmpty())
-            if (query.isEmpty()) web?.clearMatches() else web?.findAllAsync(query)
-        }
-        override fun findNext(forward: Boolean) {
-            if ((state.find?.count ?: 0) > 0) web?.findNext(forward)
-        }
-        override fun endFind() {
-            web?.clearMatches()
-            state.find = null
-        }
+        override fun startFind() = findFlow.start()
+        override fun find(query: String) = findFlow.type(query)
+        override fun setFindMode(mode: FindMode) = findFlow.setMode(mode)
+        override fun findNext(forward: Boolean) = findFlow.next(forward)
+        override fun endFind() = findFlow.end()
         override fun share(url: String) {
             val send = Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, url)
             state.title?.let { send.putExtra(Intent.EXTRA_SUBJECT, it) }
@@ -748,17 +811,19 @@ class InAppBrowserActivity : AppCompatActivity() {
             (loads.loadingUrl ?: state.url)?.let(::openOutside)
         }
         override fun open(url: String) {
-            if (!handleNavigation(url)) load(url)
+            if (!handleNavigation(url, tapped = true)) load(url)
         }
-        override fun zoomIn() = setZoom(BrowserZoom.zoomIn(state.zoom))
-        override fun zoomOut() = setZoom(BrowserZoom.zoomOut(state.zoom))
-        override fun zoomReset() = setZoom(BrowserZoom.DEFAULT)
+        override fun zoomIn() = setZoom(PageZoom.zoomIn(state.zoom))
+        override fun zoomOut() = setZoom(PageZoom.zoomOut(state.zoom))
+        override fun zoomReset() = setZoom(PageZoom.DEFAULT)
         private fun setZoom(percent: Int) {
+            if (risk != null) return
             state.zoom = percent
             web?.settings?.textZoom = percent
             state.host?.let { settings.setZoom(it, percent) }
         }
         override fun setDesktopSite(desktop: Boolean) {
+            if (risk != null) return
             state.desktopSite = desktop
             state.host?.let { settings.setDesktopSite(it, desktop) }
             if (web == null) return
@@ -795,26 +860,36 @@ class InAppBrowserActivity : AppCompatActivity() {
         }
         override fun leaveFor(url: String) {
             state.outsideUrl = null
-            openLink(this@InAppBrowserActivity, url, BrowserPreference.SYSTEM)
+            // As the student's setting opens a link: in app, that is the links browser, signed in to nothing.
+            openLink(this@InAppBrowserActivity, url, appState.browserPreference)
         }
         override fun stayHere() { state.outsideUrl = null }
         override fun closeLinkMenu() { state.linkMenuUrl = null }
-        override fun answerDialog(confirmed: Boolean, value: String?) {
-            val dialog = state.dialog ?: return
-            state.dialog = null
-            dialog.answer(confirmed, value)
+        override fun expandBars() {
+            chrome.expand()
+            state.barsCollapsed = false
         }
+        override fun answerDialog(dialog: PageDialog, confirmed: Boolean, value: String?) = dialogs.answer(dialog, confirmed, value)
         override fun pickUpload(source: UploadSource) = this@InAppBrowserActivity.pickUpload(source)
         override fun cancelUpload() = deliverUpload(null)
-        override fun signInAgain() = signInFlow.signInAgain()
-        override fun signInOnWeb() = signInFlow.signInOnWeb()
+        override fun retrySignIn() = signInFlow.retry()
+        override fun acceptRisk() {
+            val refusal = state.riskRefusal ?: return
+            if (InAppBrowser.openAtRisk(this@InAppBrowserActivity, intent, refusal, risk)) finish()
+        }
     }
 
     // ── WebView callbacks ─────────────────────────────────────────────────
 
     private inner class Client : WebViewClient() {
-        override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean =
-            request.isForMainFrame && handleNavigation(request.url.toString())
+        // A frame's navigation, its redirects included where the WebView asks about them, goes
+        // unless it is a logout, which would end the SSO session the browser holds. The main frame's
+        // gesture tells a mail link the student tapped from a script's, which opens nothing.
+        override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean = if (request.isForMainFrame) {
+            handleNavigation(request.url.toString(), tapped = request.hasGesture())
+        } else {
+            BrowserRouting.isRefusedLogout(request.url.toString(), allowlist)
+        }
 
         override fun shouldInterceptRequest(view: WebView, request: WebResourceRequest): WebResourceResponse? {
             // Off the main thread. A form's POST off the allowlist is stopped here, before it is
@@ -823,13 +898,13 @@ class InAppBrowserActivity : AppCompatActivity() {
             // choice, as any script on it can send anywhere too. The allowlist decides which pages
             // this browser shows, and onPageStart stops such a page as it starts.
             val url = request.url.toString()
-            if (!BrowserRouting.blocksRequest(url, request.isForMainFrame, allowlistStore.allowlist.value)) {
+            if (!BrowserRouting.blocksRequest(url, request.isForMainFrame, allowlist)) {
                 // So a certificate refused for it is known for the page's, before the page starts.
                 if (request.isForMainFrame) loads.mainFrameRequested(url)
                 return null
             }
             view.post {
-                when (val decision = BrowserRouting.navigation(url, allowlistStore.allowlist.value)) {
+                when (val decision = BrowserRouting.navigation(url, allowlist)) {
                     is NavigationDecision.OpenOutside -> state.outsideUrl = decision.url
                     else -> Unit
                 }
@@ -838,17 +913,13 @@ class InAppBrowserActivity : AppCompatActivity() {
             return WebResourceResponse("text/plain", "utf-8", 204, "No Content", emptyMap(), ByteArrayInputStream(ByteArray(0)))
         }
 
-        override fun onPageStarted(view: WebView, url: String?, favicon: Bitmap?) {
-            url?.let(::onPageStart)
-        }
+        override fun onPageStarted(view: WebView, url: String?, favicon: Bitmap?) { url?.let(::onPageStart) }
 
-        override fun onPageFinished(view: WebView, url: String?) {
-            url?.let(::onPageDone)
-        }
+        override fun onPageFinished(view: WebView, url: String?) { url?.let(::onPageDone) }
 
         override fun doUpdateVisitedHistory(view: WebView, url: String?, isReload: Boolean) {
             // A page that changes its address itself (history.pushState) lands here only.
-            if (url != null && BrowserRouting.navigation(url, allowlistStore.allowlist.value) == NavigationDecision.Load) state.url = loads.address(url)
+            if (url != null && BrowserRouting.navigation(url, allowlist) == NavigationDecision.Load) state.url = loads.address(url)
             updateHistory()
         }
 
@@ -859,14 +930,18 @@ class InAppBrowserActivity : AppCompatActivity() {
         }
 
         override fun onReceivedSslError(view: WebView, handler: SslErrorHandler, error: SslError) {
-            // Never past a bad certificate. This is asked about an image or a script too, and does not say
-            // which; the page's own is told by its address (BrowserLoads.certificateFailed). The one it
-            // cannot tell is a POST's 307/308 redirect, which no callback names before it starts (see
-            // shouldInterceptRequest): refused all the same, it is cancelled without the certificate page.
-            handler.cancel()
+            // Never past a bad certificate, but at risk, for the host and the leaf accepted. This is asked
+            // about an image or a script too, and does not say which; the page's own is told by its address
+            // (BrowserLoads.certificateFailed). The one it cannot tell is a POST's 307/308 redirect, which no
+            // callback names before it starts (see shouldInterceptRequest): refused all the same, it is
+            // cancelled without the certificate page.
             val url = error.url
+            val leaf = runCatching { error.certificate?.x509Certificate?.encoded }.getOrNull()?.let(CertificateRefusal::leafOf)
+            if (risk?.allows(url, leaf) == true) return handler.proceed()
+            handler.cancel()
             val refused = runCatching { error.certificate?.let(CertificateInfo::of) }.getOrNull()
-            if (loads.certificateFailed(url, url?.toHttpUrlOrNull()?.host ?: state.host, refused)) state.loading = false
+            val refusal = if (url != null && leaf != null && InAppBrowser.riskProfiles.supported()) CertificateRefusal(url, leaf) else null
+            if (loads.certificateFailed(url, url?.toHttpUrlOrNull()?.host ?: state.host, refused, refusal)) state.loading = false
         }
 
         override fun onRenderProcessGone(view: WebView, detail: android.webkit.RenderProcessGoneDetail): Boolean {
@@ -891,18 +966,17 @@ class InAppBrowserActivity : AppCompatActivity() {
         }
 
         override fun onJsAlert(view: WebView, url: String?, message: String?, result: JsResult): Boolean =
-            pageDialog(PageDialog.Kind.ALERT, url, message, null) { confirmed, _ -> if (confirmed) result.confirm() else result.cancel() }
+            pageDialog(view, PageDialog.Kind.ALERT, url, message, null) { confirmed, _ -> if (confirmed) result.confirm() else result.cancel() }
 
         override fun onJsConfirm(view: WebView, url: String?, message: String?, result: JsResult): Boolean =
-            pageDialog(PageDialog.Kind.CONFIRM, url, message, null) { confirmed, _ -> if (confirmed) result.confirm() else result.cancel() }
+            pageDialog(view, PageDialog.Kind.CONFIRM, url, message, null) { confirmed, _ -> if (confirmed) result.confirm() else result.cancel() }
 
         override fun onJsPrompt(view: WebView, url: String?, message: String?, defaultValue: String?, result: JsPromptResult): Boolean =
-            pageDialog(PageDialog.Kind.PROMPT, url, message, defaultValue) { confirmed, value -> if (confirmed) result.confirm(value.orEmpty()) else result.cancel() }
+            pageDialog(view, PageDialog.Kind.PROMPT, url, message, defaultValue) { confirmed, value -> if (confirmed) result.confirm(value.orEmpty()) else result.cancel() }
 
-        private fun pageDialog(kind: PageDialog.Kind, url: String?, message: String?, defaultValue: String?, answer: (Boolean, String?) -> Unit): Boolean {
-            // One at a time: one already up is answered as cancelled.
-            state.dialog?.answer?.invoke(false, null)
-            state.dialog = PageDialog(kind, url?.toHttpUrlOrNull()?.host, message.orEmpty(), defaultValue, answer)
+        /** [url] is the asking frame's; the title falls back on the page's host for a frame with none. */
+        private fun pageDialog(view: WebView, kind: PageDialog.Kind, url: String?, message: String?, defaultValue: String?, answer: (Boolean, String?) -> Unit): Boolean {
+            dialogs.ask(PageDialog(kind, BrowserDialogs.host(frame = url, page = view.url), message.orEmpty(), defaultValue, answer))
             return true
         }
 
@@ -913,6 +987,66 @@ class InAppBrowserActivity : AppCompatActivity() {
 
         override fun onGeolocationPermissionsShowPrompt(origin: String?, callback: GeolocationPermissions.Callback?) {
             callback?.invoke(origin, false, false)
+        }
+    }
+
+    /**
+     * The browser's WebView, which tells how far the page can still scroll down and how wide it is
+     * laid out, and tells the bars' collapse when it changes size (as the keyboard comes or goes,
+     * the page's offset moves without a scroll) and which way the student's finger moves the page.
+     */
+    private inner class BrowserWebView(context: Context) : WebView(context) {
+        val scrollLeftBelow: Int get() = computeVerticalScrollRange() - computeVerticalScrollExtent() - computeVerticalScrollOffset()
+        val contentWidth: Int get() = computeHorizontalScrollRange()
+
+        private val touches = BrowserTouches(
+            drags = BrowserDragTracker(
+                touchSlop = ViewConfiguration.get(context).scaledTouchSlop.toFloat(),
+                minFlingVelocity = ViewConfiguration.get(context).scaledMinimumFlingVelocity.toFloat(),
+                dragged = { down -> chrome.dragged(down) },
+            ),
+            cancelled = { chrome.dragCancelled() },
+        )
+
+        override fun onSizeChanged(w: Int, h: Int, ow: Int, oh: Int) {
+            super.onSizeChanged(w, h, ow, oh)
+            chrome.resized()
+        }
+
+        // Only watches the touch: the WebView handles it, its click included.
+        @SuppressLint("ClickableViewAccessibility")
+        override fun onTouchEvent(event: MotionEvent): Boolean {
+            touches.onTouch(event)
+            return super.onTouchEvent(event)
+        }
+
+        // Keys, a mouse wheel and accessibility scrolls move the page with no touch: each tells the
+        // bars its way first, so their scroll is the student's, not the page's own.
+        override fun dispatchKeyEvent(event: KeyEvent): Boolean {
+            if (event.action == KeyEvent.ACTION_DOWN) keyScrollsDown(event.keyCode, event.isShiftPressed)?.let(chrome::dragged)
+            return super.dispatchKeyEvent(event)
+        }
+
+        override fun onGenericMotionEvent(event: MotionEvent): Boolean {
+            if (event.actionMasked == MotionEvent.ACTION_SCROLL) {
+                wheelScrollsDown(event.getAxisValue(MotionEvent.AXIS_VSCROLL))?.let(chrome::dragged)
+            }
+            return super.onGenericMotionEvent(event)
+        }
+
+        override fun performAccessibilityAction(action: Int, arguments: Bundle?): Boolean {
+            accessibilityScrollsDown(action)?.let(chrome::dragged)
+            return super.performAccessibilityAction(action, arguments)
+        }
+
+        /** The WebView's provider, wrapped once: its virtual nodes are where TalkBack's scrolls go. */
+        private var scrollTelling: ScrollTellingProvider? = null
+
+        override fun getAccessibilityNodeProvider(): AccessibilityNodeProvider? {
+            val provider = super.getAccessibilityNodeProvider() ?: return null
+            scrollTelling?.takeIf { it.delegate === provider }?.let { return it }
+            return ScrollTellingProvider(provider, dragged = chrome::dragged, refused = chrome::dragCancelled)
+                .also { scrollTelling = it }
         }
     }
 

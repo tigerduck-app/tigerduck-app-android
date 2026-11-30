@@ -24,6 +24,7 @@ import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -37,6 +38,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.lerp
 import androidx.compose.ui.unit.sp
 import org.ntust.app.tigerduck.R
+import org.ntust.app.tigerduck.update.UpdateChecker
 
 /**
  * "Want to see the new features page again?" — the first of a release's
@@ -59,14 +61,27 @@ internal fun replayPage() = WhatsNewPage.Feature(
 )
 
 private val replayDemoDescription = WhatsNewText(
-    en = "Demo: from More, Settings opens, scrolls down to What’s new, and the new features show again.",
-    zhHant = "示範：從「更多」打開設定，往下滑到「新功能說明」，新功能說明就會再出現一次。",
+    en = "Demo: from More, Settings opens, scrolls down to About, What’s new is tapped, and the new features show again.",
+    zhHant = "示範：從「更多」打開設定，往下滑到「關於」，點「新功能說明」，新功能說明就會再出現一次。",
 )
 
 private const val REPLAY_LOOP_MILLIS = 3_500
 
+/**
+ * About's rows on the way, as this build lists them: Check for updates only where the app checks
+ * for its own updates, which an F-Droid build leaves to the F-Droid client.
+ */
+internal fun replayAboutRows(inAppUpdates: Boolean = UpdateChecker.IN_APP): List<Int> = listOfNotNull(
+    R.string.settings_version,
+    R.string.settings_check_for_updates.takeIf { inAppUpdates },
+    R.string.settings_whats_new,
+    R.string.settings_official_website,
+    R.string.settings_about_others,
+)
+
 @Composable
 private fun ReplayDemo(animate: Boolean) {
+    val aboutRows = remember { replayAboutRows() }
     PathDemo(
         description = replayDemoDescription.resolve(),
         animate = animate,
@@ -76,34 +91,29 @@ private fun ReplayDemo(animate: Boolean) {
             PathStop(
                 title = stringResource(R.string.feature_settings),
                 section = stringResource(R.string.settings_section_about),
-                rows = listOf(
-                    stringResource(R.string.settings_check_server_status),
-                    stringResource(R.string.settings_whats_new),
-                    stringResource(R.string.settings_official_website),
-                ),
-                tapped = 1,
+                rows = aboutRows.map { stringResource(it) },
+                tapped = aboutRows.indexOf(R.string.settings_whats_new),
             ),
         ),
-        // Still: the sheet up.
+        // Still: What's New up.
         featureStill = 0.6f,
     ) { t ->
-        // The sheet rises over Settings, and stays.
+        // What's New rises over the whole of Settings, and stays.
         Box(Modifier.fillMaxSize().graphicsLayer { alpha = span(t(), 0f, 0.05f) }.background(MaterialTheme.colorScheme.scrim.copy(alpha = 0.3f)))
-        WhatsNewSheetMock(
-            Modifier.offset { IntOffset(0, lerp(MockScreenHeight, 24.dp, span(t(), 0f, 0.3f)).roundToPx()) },
+        WhatsNewScreenMock(
+            Modifier.offset { IntOffset(0, lerp(MockScreenHeight, 0.dp, span(t(), 0f, 0.3f)).roundToPx()) },
         )
     }
 }
 
 /** What's New as it opens: page dots, its sparkles, a title and a button. */
 @Composable
-private fun WhatsNewSheetMock(modifier: Modifier) {
+private fun WhatsNewScreenMock(modifier: Modifier) {
     val colors = MaterialTheme.colorScheme
     Column(
         modifier
             .fillMaxWidth()
-            .height(MockScreenHeight - 24.dp)
-            .clip(RoundedCornerShape(topStart = 18.dp, topEnd = 18.dp))
+            .height(MockScreenHeight)
             .background(colors.surface)
             .padding(12.dp),
         horizontalAlignment = Alignment.CenterHorizontally,

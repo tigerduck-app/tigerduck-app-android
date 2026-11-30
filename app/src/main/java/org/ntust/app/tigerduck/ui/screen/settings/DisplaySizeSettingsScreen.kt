@@ -15,19 +15,15 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.outlined.ZoomIn
 import androidx.compose.material.icons.outlined.ZoomOut
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Slider
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
-import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.mutableStateMapOf
@@ -53,8 +49,11 @@ import org.ntust.app.tigerduck.R
 import org.ntust.app.tigerduck.data.preferences.DisplayScale
 import org.ntust.app.tigerduck.ui.AppScale
 import org.ntust.app.tigerduck.ui.component.ContentCard
-import org.ntust.app.tigerduck.ui.component.NoTopBarInsets
+import org.ntust.app.tigerduck.ui.component.PageScaffold
 import org.ntust.app.tigerduck.ui.component.SectionHeader
+import org.ntust.app.tigerduck.ui.component.flashOnRequest
+import org.ntust.app.tigerduck.ui.component.rememberFlashListState
+import org.ntust.app.tigerduck.ui.component.rememberHeldSliderState
 import org.ntust.app.tigerduck.ui.haptics.Haptics
 import org.ntust.app.tigerduck.ui.theme.ContentAlpha
 
@@ -114,28 +113,13 @@ internal fun DisplaySizeContent(
         onFinished = { onCommit(scale, current(scale)) },
     )
 
-    Scaffold(
-        topBar = {
-            TopAppBar(
-                windowInsets = NoTopBarInsets,
-                title = { Text(stringResource(R.string.settings_display_size_title)) },
-                navigationIcon = {
-                    IconButton(onClick = onBack) {
-                        Icon(
-                            Icons.AutoMirrored.Filled.ArrowBack,
-                            contentDescription = stringResource(R.string.action_back),
-                        )
-                    }
-                },
-                expandedHeight = SubSettingsBarHeight,
-            )
-        },
-        containerColor = MaterialTheme.colorScheme.background,
+    PageScaffold(
+        title = stringResource(R.string.settings_display_size_title),
+        onBack = onBack,
     ) { scaffoldPadding ->
         LazyColumn(
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(scaffoldPadding),
+            state = rememberFlashListState(),
+            modifier = Modifier.fillMaxSize().padding(scaffoldPadding),
             contentPadding = PaddingValues(top = 12.dp, bottom = 32.dp),
         ) {
             item { SectionHeader(stringResource(R.string.settings_font_size_preview_section)) }
@@ -196,7 +180,7 @@ internal fun DisplaySizeContent(
                 ContentCard {
                     Row(
                         modifier = Modifier
-                            .fillMaxWidth()
+                            .fillMaxWidth().flashOnRequest(stringResource(R.string.settings_font_size_reset_button))
                             .heightIn(min = SettingRowHeight)
                             .clickable(enabled = !allDefault) {
                                 DisplayScale.entries.forEach {
@@ -226,6 +210,13 @@ internal fun DisplaySizeContent(
  * above it, the smaller and larger ends at its sides. TalkBack reads the
  * percentage, not the step's position.
  */
+/** The section of the page the size's slider is in, which a search result for it names. */
+private val DisplayScale.section: Int
+    get() = when (this) {
+        DisplayScale.AppUi, DisplayScale.AppText -> R.string.settings_display_size_app_section
+        DisplayScale.WidgetUi, DisplayScale.WidgetText -> R.string.settings_display_size_widget_section
+    }
+
 @Composable
 private fun ScaleSlider(
     label: String,
@@ -236,7 +227,7 @@ private fun ScaleSlider(
 ) {
     val percent = percentLabel(value, LocalConfiguration.current.locales[0])
     val secondary = MaterialTheme.colorScheme.onSurface.copy(alpha = ContentAlpha.SECONDARY)
-    Column(modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp)) {
+    Column(modifier = Modifier.flashOnRequest(label, scale.section).padding(horizontal = 16.dp, vertical = 12.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text(label, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f))
             Text(percent, style = MaterialTheme.typography.bodySmall, color = secondary)
@@ -245,15 +236,13 @@ private fun ScaleSlider(
             Icon(Icons.Outlined.ZoomOut, contentDescription = null, tint = secondary, modifier = Modifier.size(18.dp))
             Spacer(Modifier.width(8.dp))
             Slider(
-                value = scale.stepIndex(value).toFloat(),
+                // The values between the two ends are the steps.
+                state = rememberHeldSliderState(scale.stepIndex(value).toFloat(), scale.steps.size - 2, 0f..scale.steps.lastIndex.toFloat()),
                 onValueChange = { position ->
                     val step = scale.steps[position.roundToInt().coerceIn(0, scale.steps.lastIndex)]
                     if (step != value) onChange(step)
                 },
                 onValueChangeFinished = onFinished,
-                valueRange = 0f..scale.steps.lastIndex.toFloat(),
-                // The values between the two ends.
-                steps = scale.steps.size - 2,
                 modifier = Modifier
                     .weight(1f)
                     .semantics {

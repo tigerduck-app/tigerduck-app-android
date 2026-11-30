@@ -19,6 +19,7 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
 import org.robolectric.annotation.Config
 import java.security.KeyPairGenerator
+import org.ntust.app.tigerduck.util.PageZoom
 
 /** Clearing everything the browser keeps about the student, and the certificate's fingerprint. */
 @OptIn(ExperimentalCoroutinesApi::class)
@@ -50,7 +51,7 @@ class BrowserDataCleanerTest {
 
         assertEquals(before + 2, BrowserSession.generation.value)
         assertTrue(downloads.items.value.isEmpty())
-        assertEquals(BrowserZoom.DEFAULT, settings.zoom("moodle2.ntust.edu.tw"))
+        assertEquals(PageZoom.DEFAULT, settings.zoom("moodle2.ntust.edu.tw"))
         assertEquals(BrowserAppearance.DARK, settings.appearance)
         assertEquals(1, storageCleared)
     }
@@ -242,6 +243,31 @@ class BrowserDataCleanerTest {
             AndroidWebViewStorage(context).clear()
 
             assertFalse(cookies.getCookie("https://moodle2.ntust.edu.tw/my/").orEmpty().contains("MoodleSession"))
+        } finally {
+            Dispatchers.resetMain()
+        }
+    }
+
+    @Test
+    fun `a sign-out's clearing and Settings' website data each clear the links browser's profile`() = runTest(UnconfinedTestDispatcher()) {
+        // The clearing hops to the main thread, which is this test's: run that hop here.
+        Dispatchers.setMain(UnconfinedTestDispatcher(testScheduler))
+        try {
+            val context = RuntimeEnvironment.getApplication()
+            val profiles = FakeWebViewProfiles()
+            val cleaner = BrowserDataCleaner(
+                storage = AndroidWebViewStorage(context, links = BrowserLinksProfile(profiles)),
+                settings = BrowserSettings(context),
+                downloads = BrowserDownloads(backgroundScope) { _, _ -> error("unused") },
+                cleanup = BrowserCleanup(context),
+                scope = backgroundScope,
+            )
+
+            cleaner.clear()
+            assertEquals("at the sign-out", listOf(BrowserLinksProfile.NAME), profiles.cleared)
+
+            cleaner.clearWebsiteData()
+            assertEquals("by Settings' website data", listOf(BrowserLinksProfile.NAME, BrowserLinksProfile.NAME), profiles.cleared)
         } finally {
             Dispatchers.resetMain()
         }
