@@ -568,18 +568,13 @@
   {
     "path": "app/src/main/java/org/ntust/app/tigerduck/ui/screen/browser/InAppBrowserActivity.kt",
     "kind": "long-file",
-    "count": 1067
+    "count": 1060
   },
   {
     "path": "app/src/main/java/org/ntust/app/tigerduck/ui/screen/browser/InAppBrowserActivity.kt",
     "kind": "long-function",
     "name": "InAppBrowserActivity.onCreate(Bundle?)",
     "lines": 89
-  },
-  {
-    "path": "app/src/main/java/org/ntust/app/tigerduck/ui/screen/browser/InAppBrowserScreen.kt",
-    "kind": "long-file",
-    "count": 421
   },
   {
     "path": "app/src/main/java/org/ntust/app/tigerduck/ui/screen/browser/InAppBrowserScreen.kt",

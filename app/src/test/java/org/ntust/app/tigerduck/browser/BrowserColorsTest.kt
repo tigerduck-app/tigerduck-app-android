@@ -95,6 +95,17 @@ class BrowserColorsTest {
     }
 
     @Test
+    fun `find knows a page the WebView itself darkens, whose highlights it does not`() {
+        assertTrue(BrowserColors.darkensPage(probe(body = "rgb(255, 255, 255)"), toldDark = true, darkened = true))
+        assertFalse("dark by its own colors", BrowserColors.darkensPage(probe(body = "rgb(32, 32, 32)"), toldDark = true, darkened = true))
+        assertFalse("told light", BrowserColors.darkensPage(probe(body = "rgb(255, 255, 255)"), toldDark = false, darkened = true))
+        assertFalse("a WebView that cannot", BrowserColors.darkensPage(probe(body = "rgb(255, 255, 255)"), toldDark = true, darkened = false))
+        assertFalse("its own dark style", BrowserColors.darkensPage(probe(body = "rgb(255, 255, 255)", prefersScheme = true), toldDark = true, darkened = true))
+        assertFalse("kept light", BrowserColors.darkensPage(probe(body = "rgb(255, 255, 255)", meta = "only light"), toldDark = true, darkened = true))
+        assertFalse("nothing read", BrowserColors.darkensPage(null, toldDark = true, darkened = true))
+    }
+
+    @Test
     fun `a page that keeps itself light is not darkened`() {
         assertFalse(BrowserColors.pageTone(probe(body = "rgb(255, 255, 255)", meta = "only light"), toldDark = true, darkened = true)!!)
         assertFalse(BrowserColors.pageTone(probe(body = "rgb(255, 255, 255)", scheme = "light only"), toldDark = true, darkened = true)!!)

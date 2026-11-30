@@ -35,6 +35,7 @@ import org.ntust.app.tigerduck.R
 import org.ntust.app.tigerduck.browser.BrowserAppearance
 import org.ntust.app.tigerduck.browser.BrowserDownload
 import org.ntust.app.tigerduck.browser.CertificateInfo
+import org.ntust.app.tigerduck.browser.FindMode
 import org.ntust.app.tigerduck.browser.UploadSource
 import org.ntust.app.tigerduck.util.replaceIosArg
 import org.robolectric.RobolectricTestRunner
@@ -77,6 +78,8 @@ class InAppBrowserScreenTest {
             calls += listOfNotNull("dialog", dialog.message, "$confirmed", value).joinToString(" ")
         }
         override fun openDownload(download: BrowserDownload) { calls += "open ${download.fileName}" }
+        override fun endFind() { calls += "endFind" }
+        override fun setFindMode(mode: FindMode) { calls += "findMode $mode" }
     }
 
     private fun string(id: Int) = composeRule.activity.getString(id)
@@ -360,6 +363,89 @@ class InAppBrowserScreenTest {
     fun `find in page counts the matches, and says when there are none`() {
         show(loaded().apply { find = FindState(query = "due", ordinal = 3, count = 7, done = true) })
         composeRule.onNodeWithText("3/7").assertExists()
+    }
+
+    @Test
+    fun `find is off before anything has loaded, in the bar and in the menu`() {
+        show(BrowserPageState())
+
+        composeRule.onNodeWithContentDescription(string(R.string.browser_find)).assertIsNotEnabled()
+        composeRule.onNodeWithContentDescription(string(R.string.browser_more)).performClick()
+        composeRule.onNodeWithText(string(R.string.browser_find)).assertIsNotEnabled()
+        composeRule.onNodeWithText(string(R.string.browser_print)).assertIsNotEnabled()
+    }
+
+    @Test
+    fun `find is off on an error page, in the bar and in the menu`() {
+        show(loaded().apply { error = BrowserError.Unreachable("moodle2.ntust.edu.tw") })
+
+        composeRule.onNodeWithContentDescription(string(R.string.browser_find)).assertIsNotEnabled()
+        composeRule.onNodeWithContentDescription(string(R.string.browser_more)).performClick()
+        composeRule.onNodeWithText(string(R.string.browser_find)).assertIsNotEnabled()
+    }
+
+    @Test
+    fun `an open find ends when the page shows an error`() {
+        val state = loaded().apply { find = FindState(query = "due", ordinal = 1, count = 2, done = true) }
+        show(state)
+
+        state.error = BrowserError.Unreachable("moodle2.ntust.edu.tw")
+        composeRule.waitForIdle()
+
+        assertEquals(listOf("endFind"), calls)
+    }
+
+    @Test
+    fun `find and print are off during a sign-in, in the bar and in the menu, though the bars name its page`() {
+        // A sign-in names the page on its way before any page has loaded (BrowserSignInFlow.signIn).
+        show(BrowserPageState().apply { url = page; signIn = SignInState("Moodle", page, working = true) })
+
+        composeRule.onNodeWithContentDescription(string(R.string.browser_find)).assertIsNotEnabled()
+        composeRule.onNodeWithContentDescription(string(R.string.browser_more)).performClick()
+        composeRule.onNodeWithText(string(R.string.browser_find)).assertIsNotEnabled()
+        composeRule.onNodeWithText(string(R.string.browser_print)).assertIsNotEnabled()
+    }
+
+    @Test
+    fun `an open find ends when the sign-in screen takes the page's place`() {
+        val state = loaded().apply { find = FindState(query = "due", ordinal = 1, count = 2, done = true) }
+        show(state)
+
+        state.signIn = SignInState("Moodle", page, working = true)
+        composeRule.waitForIdle()
+
+        assertEquals(listOf("endFind"), calls)
+    }
+
+    @Test
+    fun `an open find stays as the page scrolls the bars away, and holds them shown`() {
+        val state = loaded().apply { find = FindState(query = "due", ordinal = 1, count = 2, done = true) }
+        show(state)
+
+        state.barsCollapsed = true
+        composeRule.waitForIdle()
+
+        assertEquals(listOf("expandBars"), calls)
+        composeRule.onNodeWithText("1/2").assertExists()
+        composeRule.onNodeWithContentDescription(string(R.string.browser_back)).assertExists()
+    }
+
+    @Test
+    fun `the find field starts with its mode, plain text or a regular expression`() {
+        show(loaded().apply { find = FindState() })
+
+        composeRule.onNodeWithContentDescription(string(R.string.browser_find_plain)).performClick()
+        composeRule.onNodeWithText(string(R.string.browser_find_plain)).assertExists()
+        composeRule.onNodeWithText(string(R.string.browser_find_regex)).performClick()
+
+        assertEquals(listOf("findMode REGEX"), calls)
+    }
+
+    @Test
+    fun `in a regular expression the mode says so`() {
+        show(loaded().apply { find = FindState(mode = FindMode.REGEX) })
+
+        composeRule.onNodeWithContentDescription(string(R.string.browser_find_regex)).assertExists()
     }
 
     @Test
