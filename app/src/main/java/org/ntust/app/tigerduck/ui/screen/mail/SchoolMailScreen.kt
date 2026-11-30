@@ -44,6 +44,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.text.input.TextObfuscationMode
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.AttachFile
@@ -100,8 +101,6 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.input.KeyboardType
-import androidx.compose.ui.text.input.PasswordVisualTransformation
-import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
@@ -129,6 +128,7 @@ import org.ntust.app.tigerduck.ui.component.PasswordTrailingIcons
 import org.ntust.app.tigerduck.ui.component.SearchDrawer
 import org.ntust.app.tigerduck.ui.component.SecureScreen
 import org.ntust.app.tigerduck.ui.component.TigerDuckDialog
+import org.ntust.app.tigerduck.ui.component.TigerDuckSecureTextField
 import org.ntust.app.tigerduck.ui.component.TigerDuckTextField
 import org.ntust.app.tigerduck.ui.component.TigerPullToRefresh
 import org.ntust.app.tigerduck.ui.component.listTopAnchor
@@ -936,12 +936,12 @@ private fun SchoolMailLoginCard(
                 autofillHint = android.view.View.AUTOFILL_HINT_USERNAME,
                 modifier = Modifier.fillMaxWidth(),
             )
-            TigerDuckTextField(
+            TigerDuckSecureTextField(
                 value = password,
                 onValueChange = { typedPassword = it },
                 label = { Text(stringResource(R.string.sign_in_password)) },
-                singleLine = true, shape = org.ntust.app.tigerduck.ui.component.FieldShape,
-                visualTransformation = if (passwordVisible) VisualTransformation.None else PasswordVisualTransformation(),
+                shape = org.ntust.app.tigerduck.ui.component.FieldShape,
+                textObfuscationMode = if (passwordVisible) TextObfuscationMode.Visible else TextObfuscationMode.Hidden,
                 trailingIcon = if (!isLoggingIn) {
                     {
                         PasswordTrailingIcons(

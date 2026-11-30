@@ -1,0 +1,69 @@
+package org.ntust.app.tigerduck.ui.component
+
+import androidx.compose.foundation.text.input.InputTransformation
+import androidx.compose.foundation.text.input.TextFieldBuffer
+import androidx.compose.foundation.text.input.TextFieldState
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.remember
+import androidx.compose.ui.text.TextRange
+
+/**
+ * A field's [TextFieldState] kept to a value its screen holds, as Foundation's value-based field
+ * kept itself. Every edit the user makes (typing, pasting, autofill) reaches the screen's
+ * `onValueChange` as it is made, before a keyboard action or anything else reads the screen's
+ * value; and at every composition the field shows the screen's value, so a screen that clears the
+ * field, rewrites what was typed, turns an edit down, or restores a value after the activity was
+ * recreated, is what the field shows.
+ *
+ * It is the field's [InputTransformation], which every user edit runs through. One that does not
+ * (an undo) is caught at the next composition.
+ */
+internal class HeldText(initial: String) : InputTransformation {
+    /** The cursor starts at the start, as the value-based field's `TextFieldValue(text)` did. */
+    val state = TextFieldState(initial, TextRange.Zero)
+
+    /** What the screen was last handed or last showed: the field and the screen agree on it. */
+    private var agreed = initial
+    private var onValueChange: (String) -> Unit = {}
+
+    override fun TextFieldBuffer.transformInput() {
+        val typed = asCharSequence().toString()
+        if (typed != agreed) {
+            agreed = typed
+            onValueChange(typed)
+        }
+    }
+
+    /** After a composition that showed [shown] with the screen's [value]. */
+    fun follow(shown: String, value: String, onValueChange: (String) -> Unit) {
+        this.onValueChange = onValueChange
+        when {
+            // An edit that did not run through the transformation.
+            shown != agreed -> {
+                agreed = shown
+                onValueChange(shown)
+            }
+            // The screen's own change, or its answer to an edit, which the field takes as the
+            // value-based field did: the text replaced, the selection kept where it still fits.
+            shown != value -> {
+                val selection = state.selection
+                state.edit {
+                    replace(0, length, value)
+                    this.selection = TextRange(selection.start.coerceAtMost(value.length), selection.end.coerceAtMost(value.length))
+                }
+                agreed = value
+            }
+        }
+    }
+}
+
+/** A [HeldText] for a field showing [value], which hands every edit to [onValueChange]. */
+@Composable
+internal fun rememberHeldText(value: String, onValueChange: (String) -> Unit): HeldText {
+    val held = remember { HeldText(value) }
+    // Read here, so that every edit composes the field again and the screen's answer is followed.
+    val shown = held.state.text.toString()
+    SideEffect { held.follow(shown, value, onValueChange) }
+    return held
+}
