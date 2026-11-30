@@ -2,6 +2,9 @@ package org.ntust.app.tigerduck.push
 
 import android.app.Application
 import android.content.Context
+import androidx.work.Configuration
+import androidx.work.testing.SynchronousExecutor
+import androidx.work.testing.WorkManagerTestInitHelper
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.test.TestScope
@@ -54,6 +57,9 @@ class VersionReportRegistrationTest {
 
     private val registers = CopyOnWriteArrayList<Pair<String, String?>>()
 
+    // Every request's method and path, in the order the backend answered them.
+    private val answered = CopyOnWriteArrayList<String>()
+
     // When set, the next registration waits for it to complete with a status.
     @Volatile
     private var held: CompletableFuture<Int>? = null
@@ -64,6 +70,10 @@ class VersionReportRegistrationTest {
     fun setUp() {
         ApiVersionGate.resetForTesting()
         context = RuntimeEnvironment.getApplication()
+        WorkManagerTestInitHelper.initializeTestWorkManager(
+            context,
+            Configuration.Builder().setExecutor(SynchronousExecutor()).build(),
+        )
         prefs = AppPreferences(context)
         prefs.hasCompletedOnboarding = true
         tokens = V3TokenStore(context.getSharedPreferences("v3-tokens-version-test", Context.MODE_PRIVATE))
@@ -79,6 +89,7 @@ class VersionReportRegistrationTest {
         } else {
             200
         }
+        answered += request.method + " " + request.url.encodedPath
         val body = if (code in 200..299) """{"device_id":"device-1","push_token_id":null}""" else """{"detail":"refused"}"""
         return Response.Builder()
             .request(request)
@@ -102,7 +113,7 @@ class VersionReportRegistrationTest {
             uiLanguage = UiLanguageMonitor(prefs),
             scope = backgroundScope,
             departingUnregister = DepartingDeviceUnregister(
-                owed = OwedUnregister(NoOwedUnregister),
+                owed = OwedUnregister(owedStore),
                 deleteDevice = PushApiClient(client, prefs, auth)::deleteDevice,
                 refresh = auth::refreshDeparting,
                 sessionAt = { _ -> auth.isLoggedIn },
@@ -186,7 +197,7 @@ class VersionReportRegistrationTest {
 
     @Test
     fun `a report the backend refused is tried again at the next start`() = runTest {
-        held = CompletableFuture.completedFuture(503)
+        held = CompletableFuture.completedFuture(422)
         service().startVersionReport()
         awaitUntil { !holds() }
         held = null
@@ -197,9 +208,50 @@ class VersionReportRegistrationTest {
         assertEquals(2, registers.size)
     }
 
-    private object NoOwedUnregister : PendingUnregisterStore {
-        override fun load() = emptyList<PendingUnregister>()
-        override fun save(pending: PendingUnregister) = true
-        override fun clear(base: String?) = Unit
+    /** The unregister a sign-out owes, kept in memory. */
+    private val owedStore = object : PendingUnregisterStore {
+        private var entries = emptyList<PendingUnregister>()
+        override fun load() = entries.toList()
+        override fun save(pending: PendingUnregister): Boolean {
+            entries = listOf(pending)
+            return true
+        }
+        override fun clear(base: String?) {
+            entries = emptyList()
+        }
+    }
+
+    @Test
+    fun `a sign-out deletes the device only once the report on the wire is answered`() = runTest {
+        val answer = CompletableFuture<Int>().also { held = it }
+        val service = service()
+        service.startVersionReport()
+        awaitUntil { registers.isNotEmpty() }
+
+        // The sign-out ends the session, and owes the DELETE under the one it ended.
+        service.unregister(auth.logout())
+        withContext(Dispatchers.Default) { delay(300) }
+        val whileOut = answered.none { it.startsWith("DELETE ") }
+        answer.complete(200)
+        awaitUntil { answered.any { it.startsWith("DELETE ") } }
+
+        assertTrue("a DELETE before the report's upsert lands would see the row brought back", whileOut)
+        assertTrue(answered.indexOfFirst { it.endsWith("/devices/register") } < answered.indexOfFirst { it.startsWith("DELETE ") })
+    }
+
+    @Test
+    fun `a report a busy backend did not take is sent again at the next retirement`() = runTest {
+        held = CompletableFuture.completedFuture(503)
+        service().startVersionReport()
+        awaitUntil { answered.any { it.endsWith("/devices/register") } }
+        // The answer reaches the report's coroutine a moment after the backend gives it.
+        withContext(Dispatchers.Default) { delay(200) }
+        held = null
+
+        ApiVersionGate.note(BackendError(410, "app_version_retired"))
+        awaitUntil { !holds() }
+
+        assertFalse("a 503 says nothing about the version the backend holds", ApiVersionGate.isRetired.value)
+        assertEquals(2, registers.size)
     }
 }

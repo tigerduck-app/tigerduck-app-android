@@ -2,7 +2,10 @@ package org.ntust.app.tigerduck.push
 
 import android.content.SharedPreferences
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
+import org.ntust.app.tigerduck.sync.outbox.SendResult
 import java.util.concurrent.atomic.AtomicBoolean
 
 /**
@@ -35,14 +38,24 @@ internal class VersionReport(
         /** The backend has this build's version. */
         LANDED,
 
-        /** The backend answered, with a refusal. */
+        /** The backend answered with a refusal, not a busy or failing server. */
         REFUSED,
 
         /** Nothing to send it with: no account, no consent yet, the demo, or a sign-out under way. */
         UNSENT,
 
-        /** It did not reach the backend. */
+        /** It did not reach the backend, or found it busy or failing. */
         UNREACHED,
+        ;
+
+        companion object {
+            /**
+             * A report that failed with [failure], by the outbox's rule: no network, a session to
+             * renew or a busy or failing server says nothing of the version the backend holds.
+             */
+            fun after(failure: Exception): Outcome =
+                if (SendResult.afterFailure(failure) == SendResult.Refused) REFUSED else UNREACHED
+        }
     }
 
     // This process has had the backend's answer to a report, or had none to send: an
@@ -51,6 +64,10 @@ internal class VersionReport(
     private var settled = false
 
     private val sending = AtomicBoolean(false)
+
+    // The report on its way, if any.
+    @Volatile
+    private var job: Job? = null
 
     private val isDue: Boolean get() = prefs.getLong(KEY_BUILD, NONE) != build
 
@@ -75,9 +92,18 @@ internal class VersionReport(
         return true
     }
 
+    /**
+     * Waits until the report on its way, if any, is answered. A sign-out's DELETE goes after it:
+     * one that reached the backend first would see the report's upsert bring the row back.
+     */
+    suspend fun awaitAnswered() {
+        job?.join()
+    }
+
     private fun start() {
         if (!sending.compareAndSet(false, true)) return
-        scope.launch {
+        // Set before it runs, so a sign-out that finds it sending also finds the job to wait for.
+        val report = scope.launch(start = CoroutineStart.LAZY) {
             try {
                 when (send()) {
                     Outcome.LANDED -> {
@@ -91,6 +117,8 @@ internal class VersionReport(
                 sending.set(false)
             }
         }
+        job = report
+        report.start()
     }
 
     private companion object {

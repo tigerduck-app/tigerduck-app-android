@@ -27,7 +27,6 @@ import org.ntust.app.tigerduck.data.preferences.AppPreferences
 import org.ntust.app.tigerduck.data.preferences.UiLanguageMonitor
 import org.ntust.app.tigerduck.di.ApplicationScope
 import org.ntust.app.tigerduck.network.ApiVersionGate
-import org.ntust.app.tigerduck.network.backend.backendError
 import org.ntust.app.tigerduck.shared.account.SignIn
 import org.ntust.app.tigerduck.util.logSummary
 import javax.inject.Inject
@@ -173,9 +172,8 @@ class PushRegistrationService @Inject constructor(
     }
 
     /**
-     * The version report's registration, as the account signed in now. Not sent before consent,
-     * with no backend session (the demo has none), or while a sign-out deletes the row; nor does it
-     * touch the diagnostic, which tells of the token registration.
+     * The version report's registration, as the account signed in now; none before consent, with no
+     * backend session (the demo has none) or during an unregister. The diagnostic is the token's.
      */
     private suspend fun sendVersion(): VersionReport.Outcome {
         val signIn = signInNow()
@@ -188,7 +186,7 @@ class PushRegistrationService @Inject constructor(
             throw e
         } catch (e: Exception) {
             Log.w(TAG, "version report failed: ${e.logSummary()}")
-            if (e.backendError() != null) VersionReport.Outcome.REFUSED else VersionReport.Outcome.UNREACHED
+            VersionReport.Outcome.after(e)
         }
     }
 
@@ -333,6 +331,7 @@ class PushRegistrationService @Inject constructor(
                 registrationAskedWhileRunning = false
             }
             try {
+                versionReport.awaitAnswered()
                 if (departing != null) {
                     departingUnregister.owe(deviceId, departing)
                     // Queued before the first try, so a process ended during
