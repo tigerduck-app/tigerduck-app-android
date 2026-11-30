@@ -1,5 +1,6 @@
 package org.ntust.app.tigerduck.ui.screen.whatsnew
 
+import android.content.Context
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
@@ -35,11 +36,11 @@ import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import org.ntust.app.tigerduck.R
+import org.ntust.app.tigerduck.data.preferences.AppLanguageManager
 import org.ntust.app.tigerduck.ui.component.FlashHighlight
 import org.ntust.app.tigerduck.ui.screen.settings.SettingsPlace
 import org.ntust.app.tigerduck.ui.screen.settings.SettingsRow
@@ -98,9 +99,27 @@ private const val PAGE_IN = 0.84f
 /** When the finger comes down on the row the search found, once its flash is over. */
 internal const val SETTINGS_SEARCH_ROW_PRESS = ROW_TAP - 0.03f
 
-/** What the demo's search lists for [query]: the real search's results, read as the app reads them. */
+/** What the demo's search lists for [query]: the real search's results, its titles read through [label]. */
 internal fun settingsSearchDemoResults(query: String, label: (Int) -> String): List<String> =
     SettingsSearch.results(query, SettingsState(), label).map { it.text }
+
+/**
+ * The app's strings as the demo's Settings reads them: in the What's New [language], the one its
+ * query is typed in, not the app's. The app's own words for Display and text size hold neither
+ * query's in most of the languages it ships (Japanese reads 表示サイズと文字サイズ), so its own Settings
+ * would find nothing to tap; read in the page's language, it finds the row its copy names.
+ */
+internal fun settingsSearchDemoLabels(context: Context, language: WhatsNewLanguage): (Int) -> String =
+    AppLanguageManager.localizedContext(context, language.appLanguage)::getString
+
+/** [settingsSearchDemoLabels] in the flow's language, made again only when it or the configuration changes. */
+@Composable
+private fun rememberSettingsSearchDemoLabels(): (Int) -> String {
+    val context = LocalContext.current
+    val configuration = LocalConfiguration.current
+    val language = LocalWhatsNewLanguage.current
+    return remember(context, configuration, language) { settingsSearchDemoLabels(context, language) }
+}
 
 /** How lit the found row's flash is at [t]: the app's two pulses, from the scroll's end. */
 internal fun settingsSearchDemoFlash(t: Float): Float =
@@ -135,6 +154,7 @@ private fun SettingsSearchDemo(animate: Boolean) {
 @Composable
 private fun SettingsSearchScene(t: () -> Float) {
     val query = settingsSearchDemoQuery.resolve()
+    val label = rememberSettingsSearchDemoLabels()
     // Typed a character at a time, and cleared by the result's tap.
     val typed by remember(t, query) {
         derivedStateOf {
@@ -143,6 +163,7 @@ private fun SettingsSearchScene(t: () -> Float) {
     }
     Box(Modifier.fillMaxSize()) {
         SettingsRoot(
+            label = label,
             drawer = { span(t(), PULL_FROM, PULL_TO, LinearEasing) },
             typed = { typed },
             focused = { span(t(), FIELD_TAP, FIELD_TAP + 0.02f) * (1f - span(t(), RESULT_TAP, RESULT_TAP + 0.01f)) },
@@ -151,7 +172,7 @@ private fun SettingsSearchScene(t: () -> Float) {
             rowLit = { window(t(), ROW_TAP - 0.02f, PAGE_IN + 0.02f) },
             rowFlash = { settingsSearchDemoFlash(t()) },
         )
-        SettingsSearchDemoDisplaySize(Modifier.graphicsLayer { translationX = (1f - span(t(), PAGE_IN - 0.04f, PAGE_IN)) * size.width })
+        SettingsSearchDemoDisplaySize(label, Modifier.graphicsLayer { translationX = (1f - span(t(), PAGE_IN - 0.04f, PAGE_IN)) * size.width })
         // Where the pull's finger is: it goes down with the field it pulls out.
         Box(Modifier.padding(start = 110.dp, top = 90.dp).graphicsLayer { translationY = span(t(), PULL_FROM, PULL_TO, LinearEasing) * 44.dp.toPx() }) {
             Box(Modifier.size(1.dp).tapTarget("pull"))
@@ -165,12 +186,13 @@ private fun SettingsSearchScene(t: () -> Float) {
 }
 
 /**
- * Settings' root: its title, the search drawer opened by [drawer], then the sections while nothing
- * is [typed], or what the search finds; scrolled by [scroll] to Appearance, whose Display and text
- * size row [rowFlash] flashes and [rowLit] lights.
+ * Settings' root, each string read through [label]: its title, the search drawer opened by
+ * [drawer], then the sections while nothing is [typed], or what the search finds; scrolled by
+ * [scroll] to Appearance, whose Display and text size row [rowFlash] flashes and [rowLit] lights.
  */
 @Composable
 private fun SettingsRoot(
+    label: (Int) -> String,
     drawer: () -> Float,
     typed: () -> String,
     focused: () -> Float,
@@ -188,7 +210,7 @@ private fun SettingsRoot(
                 .graphicsLayer { translationY = -scroll() * ToAppearance.toPx() },
         ) {
             Box(Modifier.height(TitleHeight), contentAlignment = Alignment.CenterStart) {
-                MockText(stringResource(R.string.feature_settings), size = 15.sp, weight = FontWeight.Bold)
+                MockText(label(R.string.feature_settings), size = 15.sp, weight = FontWeight.Bold)
             }
             // As the app's drawer: as tall as it is open, the field sliding out from under the title.
             Box(
@@ -201,9 +223,9 @@ private fun SettingsRoot(
                         layout(placeable.width, height) { placeable.place(0, height - placeable.height) }
                     },
             ) {
-                SearchField(typed, focused)
+                SearchField(label, typed, focused)
             }
-            if (searching) FoundRows(resultLit) else Sections(rowLit, rowFlash)
+            if (searching) FoundRows(label, resultLit) else Sections(label, rowLit, rowFlash)
         }
     }
 }
@@ -213,11 +235,9 @@ private fun SettingsRoot(
  * tapped, then the Text size on its page.
  */
 @Composable
-private fun FoundRows(lit: () -> Float) {
-    val context = LocalContext.current
-    val configuration = LocalConfiguration.current
+private fun FoundRows(label: (Int) -> String, lit: () -> Float) {
     val query = settingsSearchDemoQuery.resolve()
-    val texts = remember(context, configuration, query) { settingsSearchDemoResults(query, context::getString) }
+    val texts = remember(label, query) { settingsSearchDemoResults(query, label) }
     val accent = MaterialTheme.colorScheme.primary
     Card {
         texts.forEachIndexed { index, text ->
@@ -241,23 +261,23 @@ private fun FoundRows(lit: () -> Float) {
  * flashed by [flash] and lit by [lit].
  */
 @Composable
-private fun Sections(lit: () -> Float, flash: () -> Float) {
+private fun Sections(label: (Int) -> String, lit: () -> Float, flash: () -> Float) {
     Column {
-        Section(SettingsSection.ACCOUNT)
+        Section(label, SettingsSection.ACCOUNT)
         Spacer(Modifier.height(SectionGap))
-        Section(SettingsSection.APPEARANCE, lit, flash)
+        Section(label, SettingsSection.APPEARANCE, lit, flash)
         Spacer(Modifier.height(SectionGap))
-        Section(SettingsSection.NOTIFICATIONS)
+        Section(label, SettingsSection.NOTIFICATIONS)
     }
 }
 
 /** [section]'s title over its card of rows, as the catalog lists them. */
 @Composable
-private fun Section(section: SettingsSection, lit: () -> Float = { 0f }, flash: () -> Float = { 0f }) {
+private fun Section(label: (Int) -> String, section: SettingsSection, lit: () -> Float = { 0f }, flash: () -> Float = { 0f }) {
     val colors = MaterialTheme.colorScheme
     val accent = colors.primary
     Box(Modifier.height(SectionTitleHeight), contentAlignment = Alignment.BottomStart) {
-        MockText(stringResource(section.title), size = 12.sp, weight = FontWeight.SemiBold)
+        MockText(label(section.title), size = 12.sp, weight = FontWeight.SemiBold)
     }
     Spacer(Modifier.height(CardGap))
     Card {
@@ -271,7 +291,7 @@ private fun Section(section: SettingsSection, lit: () -> Float = { 0f }, flash: 
                     .padding(horizontal = 10.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                MockText(stringResource(row.title), Modifier.weight(1f), size = 10.sp, weight = FontWeight.Normal)
+                MockText(label(row.title), Modifier.weight(1f), size = 10.sp, weight = FontWeight.Normal)
                 Icon(Icons.Filled.ChevronRight, contentDescription = null, tint = colors.onSurfaceVariant, modifier = Modifier.size(12.dp))
             }
         }
@@ -291,7 +311,7 @@ private fun Card(content: @Composable ColumnScope.() -> Unit) {
 
 /** Settings' search field, [SearchDrawerHeight] tall with its margin: its prompt or what's [typed], and Clear once there is some. */
 @Composable
-private fun SearchField(typed: () -> String, focused: () -> Float) {
+private fun SearchField(label: (Int) -> String, typed: () -> String, focused: () -> Float) {
     val colors = MaterialTheme.colorScheme
     val text = typed()
     Row(
@@ -309,7 +329,7 @@ private fun SearchField(typed: () -> String, focused: () -> Float) {
         val caret = Modifier.padding(horizontal = 1.dp).width(1.dp).height(12.dp).graphicsLayer { alpha = focused() }.background(colors.primary)
         if (text.isEmpty()) {
             Box(caret)
-            MockText(stringResource(R.string.action_search), Modifier.weight(1f), size = 10.sp, weight = FontWeight.Normal, color = colors.onSurfaceVariant)
+            MockText(label(R.string.action_search), Modifier.weight(1f), size = 10.sp, weight = FontWeight.Normal, color = colors.onSurfaceVariant)
         } else {
             MockText(text, size = 10.sp, weight = FontWeight.Normal)
             Box(caret)

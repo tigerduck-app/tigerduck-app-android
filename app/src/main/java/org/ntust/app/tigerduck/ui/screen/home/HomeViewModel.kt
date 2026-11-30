@@ -351,12 +351,13 @@ class HomeViewModel @Inject constructor(
             }
         }
         viewModelScope.launch {
-            // Pick up color changes triggered from Settings (e.g. "重設課表顏色").
+            // Pick up color changes triggered from Settings (e.g. "重設課表顏色"), as reloadCoursesFromCache reads.
             courseColorStore.changeEvent.collect {
+                val signIn = signInNow()
                 val fresh = dataCache.loadCourses()
-                if (fresh.isNotEmpty()) {
+                if (fresh.isNotEmpty() && authService.authState.value && signIn.isCurrent) {
                     TigerDuckTheme.buildCourseColorMap(fresh)
-                    updateCoursesAndAssignments(fresh, _allAssignments.value)
+                    updateCoursesAndAssignments(fresh, _allAssignments.value, signIn = signIn)
                 }
             }
         }
@@ -667,14 +668,6 @@ class HomeViewModel @Inject constructor(
     }
 
     /**
-     * Pull from the backend, then re-publish whatever landed in the cache.
-     *
-     * The re-read is not redundant: the sync writes merged courses and
-     * deletions straight to disk, so the in-memory lists are stale by the
-     * time it returns. This is the "catch up quietly" path — no Moodle
-     * refresh, no spinner — used by the foreground sync and the poller.
-     */
-    /**
      * Course numbers hidden in the term Home is showing.
      *
      * The deleted-course store is keyed by semester now, so a bare
@@ -686,21 +679,29 @@ class HomeViewModel @Inject constructor(
         dataCache.loadDeletedCourseNos(),
     )
 
-    private suspend fun pullFromBackend() {
+    private suspend fun pullFromBackend(signIn: SignIn = signInNow()) {
         backendPullsInFlight.incrementAndGet()
         try {
-            backendSync.pull(syncState, signInNow())
+            backendSync.pull(syncState, signIn)
         } finally {
             backendPullsInFlight.decrementAndGet()
         }
     }
 
+    /**
+     * Pull from the backend, then re-publish what landed in the cache: the foreground sync's and the
+     * poller's quiet catch-up, no Moodle refresh, no spinner (the sync writes merged courses and
+     * deletions straight to disk). Under the sign-in read before the pull: a sign-out while it is out
+     * leaves the departing account's files on disk until its late wipe, which nothing here shows or arms.
+     */
     private suspend fun syncAndRepublish() {
-        pullFromBackend()
+        val signIn = signInNow()
+        pullFromBackend(signIn)
         val courses = dataCache.loadCourses().filterNot { it.courseNo in hiddenNow() }
         val assignments = dataCache.loadAssignments()
+        if (!signIn.isCurrent) return
         TigerDuckTheme.buildCourseColorMap(courses)
-        updateCoursesAndAssignments(courses, assignments)
+        updateCoursesAndAssignments(courses, assignments, signIn = signIn)
         dataCache.notifyBackgroundSyncComplete()
     }
 
@@ -937,7 +938,7 @@ class HomeViewModel @Inject constructor(
             _ignoredCourseKeys.value = courseKeys
         } ?: return
         TigerDuckTheme.buildCourseColorMap(courses)
-        updateCoursesAndAssignments(courses, assignments)
+        updateCoursesAndAssignments(courses, assignments, signIn = signIn)
     }
 
     /** Shows the cached courses with the assignments and marks Home already holds; see the `coursesVersion` collector. */
@@ -953,33 +954,32 @@ class HomeViewModel @Inject constructor(
     /**
      * Shows [courses] and [assignments]. [rearmReminders] is false for a courses-only reload: the
      * assignments did not change, and re-arming drops a reminder Android is late in delivering.
+     * With [signIn], the one they were read under, the reminders are armed only while it stands.
      */
     private fun updateCoursesAndAssignments(
         courses: List<Course>,
         assignments: List<Assignment>,
         rearmReminders: Boolean = true,
+        signIn: SignIn? = null,
     ) {
         _allCourses.value = courses
         _allAssignments.value = assignments
 
         if (rearmReminders && prefs.notifyAssignments) {
-            rescheduleAssignmentNotifications(assignments)
+            rescheduleAssignmentNotifications(assignments, signIn)
         }
 
         // Refresh the Live Update (Android analogue of the iOS dynamic island)
         liveActivityManager.refresh()
     }
 
-    /** Re-arm every assignment alarm against the current ignored and marked-done sets. */
-    private fun rescheduleAssignmentNotifications(assignments: List<Assignment>) {
-        notificationScheduler.scheduleAll(
-            OutstandingAssignments.of(
-                assignments,
-                ignoredIds = ignoredIncludingCourses(assignments),
-                markedCompletedIds = _markedCompletedIds.value,
-            ),
-            prefs.notifyAssignmentOffsets,
+    /** Re-arm every assignment alarm against the current ignored and marked-done sets, while [signIn] stands. */
+    private fun rescheduleAssignmentNotifications(assignments: List<Assignment>, signIn: SignIn? = null) {
+        val outstanding = OutstandingAssignments.of(
+            assignments, ignoredIds = ignoredIncludingCourses(assignments), markedCompletedIds = _markedCompletedIds.value,
         )
+        // Asked under the scheduler's lock, which the sign-out's cancelling takes too.
+        notificationScheduler.scheduleAll(outstanding, prefs.notifyAssignmentOffsets) { signIn?.isCurrent != false }
     }
 
     /** The ignored ids of [all], counting those ignored with their course. */

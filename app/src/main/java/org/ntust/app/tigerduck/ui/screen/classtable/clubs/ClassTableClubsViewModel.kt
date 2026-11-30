@@ -3,11 +3,14 @@ package org.ntust.app.tigerduck.ui.screen.classtable.clubs
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import dagger.hilt.android.lifecycle.HiltViewModel
+import kotlinx.coroutines.async
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.emitAll
+import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.onStart
 import kotlinx.coroutines.flow.stateIn
@@ -17,11 +20,13 @@ import org.ntust.app.tigerduck.auth.session.StartsAccountWork
 import org.ntust.app.tigerduck.clubs.ClubActivities
 import org.ntust.app.tigerduck.clubs.ClubActivity
 import org.ntust.app.tigerduck.clubs.ClubCard
+import org.ntust.app.tigerduck.clubs.ClubColors
 import org.ntust.app.tigerduck.clubs.ClubDirectory
 import org.ntust.app.tigerduck.clubs.ClubDirectoryState
 import org.ntust.app.tigerduck.clubs.ClubEdits
 import org.ntust.app.tigerduck.clubs.ClubFeeds
 import org.ntust.app.tigerduck.clubs.ClubOccurrence
+import org.ntust.app.tigerduck.clubs.ClubStores
 import org.ntust.app.tigerduck.clubs.ClubSubscriptions
 import org.ntust.app.tigerduck.clubs.ClubSubscriptionsDocument
 import org.ntust.app.tigerduck.clubs.SubscribedClub
@@ -35,37 +40,52 @@ import javax.inject.Inject
  * The class table's clubs: the subscribed clubs' activities in the week from today, by the weekday
  * whose column stands for their date, and the subscribe screen's list and edits. Each edit is made
  * under the sign-in as it is when the user makes it.
+ *
+ * The page opens on the main thread, so the stores are built off it as it opens ([ClubStores]), and
+ * no club shows until they are in. What the page asks of a club it shows, its name or color, came
+ * from them, so they are in by then.
  */
 @HiltViewModel
 class ClassTableClubsViewModel @Inject constructor(
-    private val subscriptions: ClubSubscriptions,
-    private val directory: ClubDirectory,
-    activities: ClubActivities,
+    private val stores: ClubStores,
     private val edits: ClubEdits,
     private val feeds: ClubFeeds,
     private val sessions: AccountSessions,
     uiLanguage: UiLanguageMonitor,
 ) : ViewModel() {
 
+    private class Stores(val subscriptions: ClubSubscriptions, val directory: ClubDirectory, val activities: ClubActivities)
+
+    @Volatile
+    private var ready: Stores? = null
+    private val built = viewModelScope.async {
+        Stores(stores.subscriptions(), stores.directory(), stores.activities()).also { ready = it }
+    }
+
     private val today = TaipeiClock.minuteTicks().map { it.toLocalDate() }.distinctUntilChanged()
 
     /** The activities by weekday, 1 = Monday … 7 = Sunday, for the dates the columns stand for. */
-    val week: StateFlow<Map<Int, List<ClubOccurrence>>> =
-        week(activities.activities, subscriptions.document, directory.state, today, uiLanguage.changes, subscriptions::subscribed, directory::displayName)
-            .stateIn(viewModelScope, SharingStarted.Eagerly, emptyMap())
+    val week: StateFlow<Map<Int, List<ClubOccurrence>>> = flow {
+        with(built.await()) {
+            val names = directory::displayName
+            emitAll(week(activities.activities, subscriptions.document, directory.state, today, uiLanguage.changes, subscriptions::subscribed, names))
+        }
+    }.stateIn(viewModelScope, SharingStarted.Eagerly, emptyMap())
 
-    val document: StateFlow<ClubSubscriptionsDocument> = subscriptions.document
+    val document: StateFlow<ClubSubscriptionsDocument> =
+        flow { emitAll(built.await().subscriptions.document) }.stateIn(viewModelScope, SharingStarted.Eagerly, ClubSubscriptionsDocument())
 
-    val directoryState: StateFlow<ClubDirectoryState> = directory.state
+    val directoryState: StateFlow<ClubDirectoryState> =
+        flow { emitAll(built.await().directory.state) }.stateIn(viewModelScope, SharingStarted.Eagerly, ClubDirectoryState())
 
-    fun displayName(club: ClubCard): String = directory.displayName(club)
+    fun displayName(club: ClubCard): String = ready?.directory?.displayName(club) ?: club.name
 
-    fun search(query: String) = directory.search(query)
+    fun search(query: String) = ClubDirectory.matching(query, directoryState.value.clubs)
 
-    fun color(id: Int): Int = subscriptions.color(id)
+    fun color(id: Int): Int = ready?.subscriptions?.color(id) ?: ClubColors.defaultColor(id)
 
     /** The directory, at the subscribe screen's opening: fetched only once its `max-age` is over. */
-    suspend fun refreshDirectory() = directory.refresh()
+    suspend fun refreshDirectory() = stores.directory().refresh()
 
     /** The feeds, as the class table's own refresh fetches them, while the account has subscriptions. */
     @OptIn(StartsAccountWork::class)

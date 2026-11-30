@@ -33,10 +33,21 @@ import org.ntust.app.tigerduck.util.logSummary
  * disabled as the manifest declares it, and only Default's, the one the manifest enables, is ever
  * set disabled: the window closes only at a pick away from the default made in a window the
  * launcher opened through Default's alias. The app keeps running, and opens again where it starts.
+ *
+ * Default's alias has the name the app's page had before the icons, so what an earlier build left
+ * naming it opens nothing while another icon is shown. The launcher moves its home screen icon
+ * itself, and this build gives the shortcut and the widgets MainActivityHost again before a pick
+ * can be made (the shortcut at each start of the page, the widgets at the update's redraw); the
+ * notifications left in the shade [beforeDefaultOff] takes down ([EarlierNotifications]) as a pick
+ * turns Default's alias off.
  */
-class LauncherIcons(private val packageManager: PackageManager, private val packageName: String) {
+class LauncherIcons(
+    private val packageManager: PackageManager,
+    private val packageName: String,
+    private val beforeDefaultOff: () -> Unit = {},
+) {
 
-    constructor(context: Context) : this(context.packageManager, context.packageName)
+    constructor(context: Context) : this(context.packageManager, context.packageName, { EarlierNotifications.cancel(context) })
 
     /** The icon on the launcher, by the alias enabled: [AppIcon.DEFAULT] for the build's own. */
     fun shown(): AppIcon =
@@ -48,7 +59,8 @@ class LauncherIcons(private val packageManager: PackageManager, private val pack
      * other icon has its alias enabled, Default's disabled and the rest back to the manifest's
      * state. Only an alias whose state differs is written, the one that turns on first, so the app
      * never leaves the launcher. One show at a time, so Settings' and [showKeptIcon]'s never mix
-     * their changes. Returns whether anything changed.
+     * their changes. A show that turns Default's alias off runs [beforeDefaultOff] first. Returns
+     * whether anything changed.
      */
     fun show(icon: AppIcon): Boolean = synchronized(SHOWING) {
         val changes = AppIcon.entries
@@ -56,6 +68,7 @@ class LauncherIcons(private val packageManager: PackageManager, private val pack
             .filter { (alias, state) -> state(alias) != state }
             .sortedByDescending { (alias, state) -> isOnLauncher(alias, state) }
         if (changes.isEmpty()) return false
+        if ((AppIcon.DEFAULT to COMPONENT_ENABLED_STATE_DISABLED) in changes) beforeDefaultOff()
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
             setAll(changes)
         } else {

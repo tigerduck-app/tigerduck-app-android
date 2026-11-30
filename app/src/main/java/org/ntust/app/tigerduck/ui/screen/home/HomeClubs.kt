@@ -5,16 +5,22 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.remember
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.ViewModel
+import androidx.lifecycle.viewModelScope
 import dagger.hilt.android.lifecycle.HiltViewModel
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.async
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.emitAll
 import kotlinx.coroutines.flow.emptyFlow
+import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.onStart
 import org.ntust.app.tigerduck.auth.session.AccountSessions
 import org.ntust.app.tigerduck.clubs.ClubActivities
 import org.ntust.app.tigerduck.clubs.ClubDirectory
 import org.ntust.app.tigerduck.clubs.ClubOccurrence
+import org.ntust.app.tigerduck.clubs.ClubStores
 import org.ntust.app.tigerduck.clubs.ClubSubscriptions
 import org.ntust.app.tigerduck.data.preferences.UiLanguageMonitor
 import org.ntust.app.tigerduck.shared.time.TaipeiClock
@@ -77,16 +83,38 @@ class FeedHomeClubs(
     ) { _, _, _, _ -> }
 }
 
+/**
+ * The clubs [build] makes on [scope], once, as this is made, and none until then: [build] waits for
+ * the stores. [changes] emits once they are in, as at the start of every collection, so the time
+ * machine draws them then.
+ */
+internal class LateHomeClubs(scope: CoroutineScope, build: suspend () -> HomeClubs) : HomeClubs {
+    @Volatile
+    private var built: HomeClubs? = null
+    private val ready = scope.async { build().also { built = it } }
+
+    override fun occurrences(days: Set<String>): List<ClubOccurrence> = built?.occurrences(days).orEmpty()
+
+    override val changes: Flow<Unit> = flow { emitAll(ready.await().changes) }
+
+    override val accountChanges: Flow<Unit> = flow { emitAll(ready.await().accountChanges) }
+}
+
+/**
+ * Home's clubs from [stores], which are built off the thread that makes them ([ClubStores]): Home
+ * opens on the main thread, and its first frame waits for none of them.
+ */
+internal fun storeHomeClubs(scope: CoroutineScope, stores: ClubStores, language: Flow<Unit>, account: Flow<Boolean>): HomeClubs =
+    LateHomeClubs(scope) { FeedHomeClubs(stores.activities(), stores.subscriptions(), stores.directory(), language, account) }
+
 /** Holds [clubs] across the Activity a language switch recreates. */
 @HiltViewModel
 class HomeClubsViewModel @Inject constructor(
-    activities: ClubActivities,
-    subscriptions: ClubSubscriptions,
-    directory: ClubDirectory,
+    stores: ClubStores,
     uiLanguage: UiLanguageMonitor,
     sessions: AccountSessions,
 ) : ViewModel() {
-    val clubs: HomeClubs = FeedHomeClubs(activities, subscriptions, directory, uiLanguage.changes, sessions.school.changes)
+    val clubs: HomeClubs = storeHomeClubs(viewModelScope, stores, uiLanguage.changes, sessions.school.changes)
 }
 
 /**

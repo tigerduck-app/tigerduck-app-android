@@ -64,7 +64,7 @@ import java.text.Collator
 import java.util.Locale
 
 
-private fun supportedLanguageTagsFromLocaleConfig(context: Context): List<String> {
+internal fun supportedLanguageTagsFromLocaleConfig(context: Context): List<String> {
     val parser = context.resources.getXml(R.xml.locales_config)
     val tags = mutableListOf<String>()
     parser.use {

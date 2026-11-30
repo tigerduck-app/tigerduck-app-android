@@ -31,6 +31,7 @@ import org.ntust.app.tigerduck.ui.screen.informationsystem.PortalSearch
 import org.ntust.app.tigerduck.ui.screen.settings.SettingsRow
 import org.ntust.app.tigerduck.ui.screen.settings.SettingsSearch
 import org.ntust.app.tigerduck.ui.screen.settings.SettingsState
+import org.ntust.app.tigerduck.ui.screen.settings.supportedLanguageTagsFromLocaleConfig
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 import java.util.Locale
@@ -54,6 +55,12 @@ class Release410InfoSettingsDemosTest {
     /** An app string: the same in both of the demo's languages, which follow the app's locale for these. */
     private fun string(id: Int) = composeRule.activity.getString(id).let { WhatsNewText(en = it, zhHant = it) }
 
+    /** An app string as the Settings demo reads it: in each of the demo's languages. */
+    private fun settingsString(id: Int) = WhatsNewText(
+        en = settingsSearchDemoLabels(composeRule.activity, WhatsNewLanguage.En)(id),
+        zhHant = settingsSearchDemoLabels(composeRule.activity, WhatsNewLanguage.ZhHant)(id),
+    )
+
     private val demos: List<Demo> by lazy {
         listOf(
             Demo(
@@ -70,8 +77,8 @@ class Release410InfoSettingsDemosTest {
                 settingsSearchPage(),
                 WhatsNewText(en = "Demo: from More, Settings opens", zhHant = "示範：從「更多」打開設定"),
                 listOf(
-                    string(R.string.settings_display_size_title),
-                    string(R.string.settings_section_appearance),
+                    settingsString(R.string.settings_display_size_title),
+                    settingsString(R.string.settings_section_appearance),
                     WhatsNewText(en = "Pull down to search", zhHant = "往下拉就能搜尋"),
                 ),
             ),
@@ -177,6 +184,22 @@ class Release410InfoSettingsDemosTest {
             assertEquals("$locale", SettingsSearch.results(query, SettingsState(), context::getString).map { it.text }, shown)
             assertEquals("$locale", SettingsSearch.path(SettingsRow.DISPLAY_SIZE, context::getString).joinToString(" › "), shown.first())
         }
+    }
+
+    @Test
+    fun `the Settings demo finds Display and text size first in every language the app ships`() {
+        val tags = supportedLanguageTagsFromLocaleConfig(ApplicationProvider.getApplicationContext())
+        // Among them, languages whose own words for it hold neither query's.
+        assertTrue("$tags", listOf("ja", "ko", "de", "fr", "it", "vi").all { it in tags })
+        // The languages whose demo lists something else first, or nothing.
+        val missed = tags.filter { tag ->
+            // As What's New picks the language from the app's.
+            val language = WhatsNewLanguage.of(tag)
+            val label = settingsSearchDemoLabels(localized(Locale.forLanguageTag(tag)), language)
+            val shown = settingsSearchDemoResults(settingsSearchDemoQuery.resolve(language), label)
+            shown.firstOrNull() != SettingsSearch.path(SettingsRow.DISPLAY_SIZE, label).joinToString(" › ")
+        }
+        assertEquals(emptyList<String>(), missed)
     }
 
     @Test

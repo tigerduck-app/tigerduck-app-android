@@ -6,12 +6,13 @@ import androidx.core.os.ConfigurationCompat
 import dagger.hilt.android.qualifiers.ApplicationContext
 import org.ntust.app.tigerduck.auth.session.AccountSessions
 import org.ntust.app.tigerduck.auth.session.StartsAccountWork
-import org.ntust.app.tigerduck.clubs.ClubActivities
 import org.ntust.app.tigerduck.clubs.ClubDirectory
-import org.ntust.app.tigerduck.clubs.ClubSubscriptions
+import org.ntust.app.tigerduck.clubs.ClubStores
 import org.ntust.app.tigerduck.coursechanges.CourseChangeStore
 import org.ntust.app.tigerduck.data.cache.BulletinCache
 import org.ntust.app.tigerduck.data.cache.DataCache
+import org.ntust.app.tigerduck.data.cache.PortalLinksCache
+import org.ntust.app.tigerduck.data.cache.PortalLinksSnapshot
 import org.ntust.app.tigerduck.data.preferences.AppLanguageManager
 import org.ntust.app.tigerduck.data.preferences.AppPreferences
 import org.ntust.app.tigerduck.data.sharing.ClassTableShareCode
@@ -20,10 +21,12 @@ import org.ntust.app.tigerduck.debug.DebugFixtureStore
 import org.ntust.app.tigerduck.network.CourseService
 import org.ntust.app.tigerduck.network.MoodleCourseIds
 import org.ntust.app.tigerduck.network.moodle.MoodleCourseApi
+import org.ntust.app.tigerduck.shared.Course
 import org.ntust.app.tigerduck.shared.account.SignIn
 import org.ntust.app.tigerduck.shared.clock.AppClock
 import org.ntust.app.tigerduck.shared.time.TaipeiClock
 import org.ntust.app.tigerduck.ui.component.ServerStatusTracker
+import org.ntust.app.tigerduck.ui.screen.classtable.CourseNameOverrides
 import org.ntust.app.tigerduck.util.logSummary
 import java.time.Instant
 import java.time.temporal.ChronoUnit
@@ -49,8 +52,9 @@ import javax.inject.Singleton
  * demo ([org.ntust.app.tigerduck.auth.session.AccountSession.isDemo]): this
  * class moves it, and the stored flag it starts from at the next process.
  *
- * The file's dates follow today ([DemoDates]). Its course changes, transcript and clubs go where the
- * real ones do, the club directory and activities in memory alone, since those caches are public.
+ * The file's dates follow today ([DemoDates]). Its course changes, transcript, Information System
+ * services and clubs go where the real ones do, the club directory and activities in memory alone,
+ * since those caches are public.
  */
 @Singleton
 class DemoAccount @Inject constructor(
@@ -63,9 +67,11 @@ class DemoAccount @Inject constructor(
     private val sessions: AccountSessions,
     // Lazy, as in SchoolStores: built when the demo writes or leaves, not with the sign-in at the app's start.
     private val courseChanges: dagger.Lazy<CourseChangeStore>,
+    // Its exit, a synchronous step of the sign-out, shows the stored directory again.
     private val clubDirectory: dagger.Lazy<ClubDirectory>,
-    private val clubActivities: dagger.Lazy<ClubActivities>,
-    private val clubSubscriptions: dagger.Lazy<ClubSubscriptions>,
+    // Its writes, on each start, take the club stores built off the main thread.
+    private val clubStores: ClubStores,
+    private val portalLinks: PortalLinksCache,
 ) {
     private val isActive: Boolean get() = sessions.school.isDemo
 
@@ -182,7 +188,7 @@ class DemoAccount @Inject constructor(
     }
 
     private suspend fun write(fixture: DemoFixture, signIn: SignIn) {
-        fixture.courses?.let { dataCache.saveCourses(it, signIn) }
+        fixture.courses?.let { saveCourses(it, signIn) }
         val term = dataCache.currentSemesterCode()
         // The ids the course detail finds the demo courses' Moodle content under. A course has
         // no idnumber of its own, so it is looked up as `<term><courseNo>`, as one added by hand.
@@ -204,8 +210,20 @@ class DemoAccount @Inject constructor(
     }
 
     /**
-     * The course changes, each on its coming weekday, the transcript under the demo's student ID,
-     * and the clubs, shown in memory alone: again on each start, which nothing else writes.
+     * The file's [courses], with the names the student gave them in the language the courses show
+     * in, as every write of the cached courses has them: the class table reads the names file, but
+     * the widgets and the watch read the names off the cached courses, so a rename would go from
+     * them at each start.
+     */
+    private suspend fun saveCourses(courses: List<Course>, signIn: SignIn) {
+        val locale = AppLanguageManager.resolvedCourseApiLanguage(appPreferences.appLanguage)
+        dataCache.saveCourses(CourseNameOverrides.resolve(courses, dataCache.loadCourseCustomNames(), locale), signIn)
+    }
+
+    /**
+     * The course changes, each on its coming weekday, the transcript and the Information System's
+     * services under the demo's student ID, and the clubs, shown in memory alone: again on each
+     * start, which nothing else writes.
      */
     private suspend fun writeFeatures(fixture: DemoFixture, term: String, signIn: SignIn) {
         val today = TaipeiClock.today()
@@ -218,9 +236,14 @@ class DemoAccount @Inject constructor(
         val enrolled = fixture.courses.orEmpty().sumOf { it.credits.toDouble() }.toFloat()
         val report = fixture.scores?.let { DemoFeatures.scoreReport(it, term, enrolled) }
         if (studentId != null && report != null) dataCache.saveScoreReport(report, studentId, signIn)
+        // Each page of the portal where its scrape keeps it, which the page shows while the demo
+        // refuses the scrape. A service opens as any school page does in the demo: signed in to nothing.
+        if (studentId != null) {
+            fixture.informationSystem?.forEach { (lang, links) -> portalLinks.save(PortalLinksSnapshot(links, null, studentId), lang, signIn) }
+        }
         fixture.clubs?.let { clubs ->
             val activities = clubs.flatMap { DemoFeatures.activities(it, today) }
-            val (directory, feed) = clubDirectory.get() to clubActivities.get()
+            val (directory, feed) = clubStores.directory() to clubStores.activities()
             signIn.ifCurrent {
                 directory.show(clubs.map(DemoFeatures::card))
                 feed.show(activities)
@@ -238,7 +261,7 @@ class DemoAccount @Inject constructor(
      */
     suspend fun signedIn(signIn: SignIn) {
         val fixture = load(currentLang()) ?: return
-        fixture.clubs.orEmpty().filter { it.subscribed }.forEach { clubSubscriptions.get().subscribe(it.id, signIn) }
+        fixture.clubs.orEmpty().filter { it.subscribed }.forEach { clubStores.subscriptions().subscribe(it.id, signIn) }
         val classmates = fixture.classmates ?: return
         importDemoClassmates(
             importedClassTables, dataCache.currentSemesterCode(), classmates,

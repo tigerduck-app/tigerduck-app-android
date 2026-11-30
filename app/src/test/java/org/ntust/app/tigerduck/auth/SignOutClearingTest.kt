@@ -124,6 +124,23 @@ class SignOutClearingTest {
         assertEquals(at.sorted(), at)
     }
 
+    /**
+     * Why the start may finish an owed sign-out before the migration (upgrade-safe-persistence,
+     * section 6): the migration runs before anything reads or writes DataCache, and the sign-out's
+     * clearing touches none of its files, which its wipe takes after the migration. Nothing else
+     * onCreate runs before the migration reaches the cache either.
+     */
+    @Test
+    fun `the start's sign-out clears no cache file before the migration, and nothing else reaches the cache first`() {
+        val cache = Regex("""\b(dataCache|DataCache|wearBridge)\b""")
+        val clearing = SignOutSource.expanded(clearing())
+        assertFalse(clearing, cache.containsMatchIn(clearing))
+        val app = File(appDir(), "src/main/java/org/ntust/app/tigerduck/TigerDuckApp.kt").readText()
+        val beforeMigration = app.substringAfter("override fun onCreate() {").substringBefore("dataMigration.run()")
+            .lines().map { it.substringBefore("//") }.joinToString("\n")
+        assertFalse(beforeMigration, cache.containsMatchIn(beforeMigration))
+    }
+
     @Test
     fun `the next sign-in opens only from the wipe's last pass, never from logout`() {
         val wipe = File(appDir(), "src/main/java/org/ntust/app/tigerduck/auth/session/SignOutWipe.kt").readText()

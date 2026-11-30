@@ -11,8 +11,11 @@ import org.ntust.app.tigerduck.data.preferences.AppLanguageManager
  * rest. Page copy deliberately stays out of `app-translation` — release copy
  * is written once in these two languages, not machine-spread to every locale.
  */
-enum class WhatsNewLanguage {
-    ZhHant, En;
+enum class WhatsNewLanguage(
+    /** The app language its copy is written in, as [AppLanguageManager.localizedContext] takes one. */
+    val appLanguage: String,
+) {
+    ZhHant("zh-Hant"), En("en");
 
     companion object {
         /**

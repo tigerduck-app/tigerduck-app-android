@@ -5,6 +5,7 @@ import com.google.gson.JsonParser
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.asCoroutineDispatcher
 import kotlinx.coroutines.job
 import kotlinx.coroutines.joinAll
 import kotlinx.coroutines.runBlocking
@@ -23,6 +24,8 @@ import org.ntust.app.tigerduck.shared.account.SignInSeries
 import org.ntust.app.tigerduck.sync.SyncOutcome
 import org.ntust.app.tigerduck.util.JvmContext
 import org.ntust.app.tigerduck.util.testSignIn
+import java.util.Collections
+import java.util.concurrent.Executors
 
 /** The club document's sync step and its runner, as iOS's ClubSubscriptionsSyncTests. */
 class ClubSubscriptionsSyncTest {
@@ -142,7 +145,7 @@ class ClubSubscriptionsSyncTest {
     private val signedIn = mutableListOf<SignIn>()
     private val syncer = ClubSubscriptionsSyncer(
         documents = { signIn -> signedIn += signIn; server },
-        subscriptions = subscriptions,
+        subscriptions = { subscriptions },
         tigerSyncOn = { syncOn },
         scope = scope,
     )
@@ -225,12 +228,43 @@ class ClubSubscriptionsSyncTest {
         val ending = object : SettingsDocumentTransport by server {
             override suspend fun read() = server.read().also { series.end() }
         }
-        val syncer = ClubSubscriptionsSyncer({ ending }, subscriptions, { true }, scope)
+        val syncer = ClubSubscriptionsSyncer({ ending }, { subscriptions }, { true }, scope)
 
         assertEquals(SyncOutcome.SKIPPED, syncer.sync(signIn))
         assertEquals(before, subscriptions.document.value)
         assertEquals(emptyList<Pair<JsonObject, Long?>>(), server.writes)
         assertEquals(SyncOutcome.SKIPPED, syncer.sync(signIn))
         assertEquals(1, server.reads)
+    }
+
+    /**
+     * Home builds the syncer on the main thread, with its sync, and calls its checks there; the
+     * store reads and decodes its stored copy as it is built, so the syncer asks for it on its own
+     * scope alone ([org.ntust.app.tigerduck.clubs.ClubStores]).
+     */
+    @Test
+    fun `the syncer builds no store, and its checks read the store on its scope`() = runBlocking {
+        val own = Executors.newSingleThreadExecutor { Thread(it, "syncer-scope") }.asCoroutineDispatcher()
+        val scope = CoroutineScope(SupervisorJob() + own)
+        val reads = Collections.synchronizedList(mutableListOf<String>())
+        try {
+            val syncer = ClubSubscriptionsSyncer(
+                { server },
+                { reads += Thread.currentThread().name.substringBefore(" @coroutine"); subscriptions },
+                { true },
+                scope,
+            )
+            assertEquals(emptyList<String>(), reads.toList())
+
+            val signIn = testSignIn()
+            subscriptions.subscribe(93, signIn)
+            syncer.retryIfOwed(signIn)
+            syncer.afterFullSync(signIn, revision = 1)
+            scope.coroutineContext.job.children.toList().joinAll()
+
+            assertTrue(reads.toList().toString(), reads.isNotEmpty() && reads.all { it == "syncer-scope" })
+        } finally {
+            own.close()
+        }
     }
 }
