@@ -689,6 +689,25 @@ class InAppBrowserScreenTest {
     }
 
     @Test
+    fun `a download a page starts asks with the file's name and where it comes from, and Save or Cancel answers it`() {
+        val state = loaded().apply { dialog = PageDialog(PageDialog.Kind.DOWNLOAD, "files.example.com", "invoice.pdf.apk") { _, _ -> } }
+        show(state)
+
+        composeRule.onNodeWithText(string(R.string.browser_download_ask_title)).assertExists()
+        composeRule.onNodeWithText("invoice.pdf.apk").assertExists()
+        composeRule.onNodeWithText(string(R.string.browser_download_ask_message).replaceIosArg(1, "files.example.com")).assertExists()
+        // Not a page's own dialog: no "files.example.com says", no OK.
+        composeRule.onNodeWithText(string(R.string.browser_dialog_title).replaceIosArg(1, "files.example.com")).assertDoesNotExist()
+        composeRule.onNodeWithText(string(R.string.browser_dialog_ok)).assertDoesNotExist()
+        composeRule.onNodeWithText(string(R.string.action_save)).performClick()
+        state.dialog = PageDialog(PageDialog.Kind.DOWNLOAD, "files.example.com", "notes.pdf") { _, _ -> }
+        composeRule.waitForIdle()
+        composeRule.onNodeWithText(string(R.string.action_cancel)).performClick()
+
+        assertEquals(listOf("dialog invoice.pdf.apk true", "dialog notes.pdf false"), calls)
+    }
+
+    @Test
     fun `a finished download's card opens its file`() {
         val done = BrowserDownload(1, "week3.pdf", "application/pdf", bytes = 2048, total = 2048, state = BrowserDownload.State.DONE)
         show(loaded(), downloads = listOf(done))

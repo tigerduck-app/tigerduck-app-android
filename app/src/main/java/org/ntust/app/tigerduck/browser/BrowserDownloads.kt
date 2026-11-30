@@ -71,9 +71,17 @@ object BrowserDownloadPlans {
     private const val GENERIC_TYPE = "application/octet-stream"
 
     /**
+     * Unicode's direction marks and overrides: in a name, `invoice` + U+202E + `fdp.apk` reads
+     * `invoicekpa.pdf`.
+     */
+    private val DIRECTION_MARKS = setOf('\u061C', '\u200E', '\u200F', '\u202A', '\u202B', '\u202C', '\u202D', '\u202E', '\u2066', '\u2067', '\u2068', '\u2069')
+
+    /**
      * The plan for a download of [url]: only an https file on a site the
      * allowlist lets in is saved, under the name [guessFileName] makes of it
-     * (`URLUtil.guessFileName`) and the type the server gave, or the name's.
+     * (`URLUtil.guessFileName`), with no direction marks, so it reads as it
+     * is where the browser asks and in Downloads, and the type the server
+     * gave, or the name's.
      */
     fun plan(
         url: String,
@@ -85,7 +93,7 @@ object BrowserDownloadPlans {
     ): DownloadPlan {
         if (!allowlist.allows(url)) return DownloadPlan.Refused
         val given = mimeType?.substringBefore(';')?.trim()?.lowercase()?.takeIf { it.isNotEmpty() && it != GENERIC_TYPE }
-        val name = guessFileName(url, contentDisposition, given).trim().ifEmpty { "download" }
+        val name = guessFileName(url, contentDisposition, given).filterNot { it in DIRECTION_MARKS }.trim().ifEmpty { "download" }
         val type = given ?: name.substringAfterLast('.', "").takeIf { it.isNotEmpty() }?.let { mimeOfExtension(it.lowercase()) } ?: GENERIC_TYPE
         return DownloadPlan.Save(url, name, type, anyPage = allowlist.anyPage, restriction = allowlist)
     }

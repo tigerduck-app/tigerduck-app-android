@@ -237,7 +237,7 @@ fun InAppBrowserScreen(
     state.upload?.let { BrowserUploadSheet(it, actions) }
     state.linkMenuUrl?.let { BrowserLinkSheet(it, actions) }
     state.outsideUrl?.let { BrowserOutsideDialog(it, actions) }
-    state.dialog?.let { BrowserPageDialog(it, actions) }
+    state.dialog?.let { if (it.kind == PageDialog.Kind.DOWNLOAD) BrowserDownloadDialog(it, actions) else BrowserPageDialog(it, actions) }
 }
 
 /** The pages of the browser's own sheet. */

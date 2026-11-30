@@ -130,7 +130,10 @@ data class FindState(
     val mode: FindMode = FindMode.PLAIN,
 )
 
-/** A page's `alert`, `confirm` or `prompt`, answered once through [answer]. */
+/**
+ * A page's `alert`, `confirm` or `prompt`, answered once through [answer]; or a file it started to
+ * [Kind.DOWNLOAD], whose [message] is the file's name and [host] the one it comes from, saved if confirmed.
+ */
 data class PageDialog(
     val kind: Kind,
     val host: String?,
@@ -138,7 +141,7 @@ data class PageDialog(
     val defaultValue: String? = null,
     val answer: (confirmed: Boolean, value: String?) -> Unit,
 ) {
-    enum class Kind { ALERT, CONFIRM, PROMPT }
+    enum class Kind { ALERT, CONFIRM, PROMPT, DOWNLOAD }
 }
 
 /** A page's file field asking for a file, answered once through [deliver]. */

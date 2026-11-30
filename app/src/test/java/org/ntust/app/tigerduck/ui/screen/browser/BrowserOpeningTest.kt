@@ -150,6 +150,22 @@ class BrowserOpeningTest {
     }
 
     @Test
+    fun `off the app's own profile a download a page starts waits for the student's Save`() {
+        InAppBrowser.riskProfiles = BrowserRiskProfiles(FakeWebViewProfiles())
+        val links = linksLaunch()
+        openInformationSystemLink(context, "https://i.ntust.edu.tw/student") { error("opened elsewhere") }
+        val school = started()
+        assertTrue(InAppBrowser.openAtRisk(context, links, CertificateRefusal("https://example.com/", "d".repeat(64)), null))
+        val linksAtRisk = started()
+        assertTrue(InAppBrowser.openAtRisk(context, school, CertificateRefusal("https://i.ntust.edu.tw/student", "d".repeat(64)), null))
+        val schoolAtRisk = started()
+
+        assertTrue("any https page loads here", BrowserOpening.of(links).asksBeforeDownloads)
+        assertTrue(BrowserOpening.of(linksAtRisk).asksBeforeDownloads)
+        assertTrue("a school page past its certificate error may be anyone's", BrowserOpening.of(schoolAtRisk).asksBeforeDownloads)
+    }
+
+    @Test
     fun `only an https link opens the links browser`() {
         listOf("http://example.com/", "javascript:alert(1)", "file:///sdcard/a", "intent://x#Intent;end", "mailto:a@b.example").forEach {
             assertFalse(it, InAppBrowser.openLink(context, it))
@@ -191,6 +207,7 @@ class BrowserOpeningTest {
             assertSame(CookieManager.getInstance(), opening.cookieManager(WebView(context)) { asked = true; CookieManager.getInstance() })
             assertFalse(asked)
             assertNull("the app's own cookies, as the transfer reads them", opening.downloadCookies(WebView(context)) { error("not its profile's") })
+            assertFalse("the school's own sites' files save at once", opening.asksBeforeDownloads)
         }
         listOf(informationSystem, moodle, profileEditor).forEach {
             assertTrue("the app's own sessions are kept", InAppBrowser.allowlistFor(it).refusesLogouts)

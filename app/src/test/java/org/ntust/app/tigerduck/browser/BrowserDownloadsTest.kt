@@ -67,6 +67,17 @@ class BrowserDownloadsTest {
     }
 
     @Test
+    fun `a name loses its direction marks, so the name asked about and saved reads as it is`() {
+        // With its right-to-left override, "invoice\u202Efdp.apk" reads "invoicekpa.pdf".
+        val marks = listOf('\u061C', '\u200E', '\u200F', '\u202A', '\u202B', '\u202C', '\u202D', '\u202E', '\u2066', '\u2067', '\u2068', '\u2069')
+        assertEquals("invoicefdp.apk", (plan("https://moodle2.ntust.edu.tw/x", cd = "attachment; filename=\"invoice\u202Efdp.apk\"") as DownloadPlan.Save).fileName)
+        assertEquals("a.pdf", (plan("https://moodle2.ntust.edu.tw/x", cd = "attachment; filename=\"a${marks.joinToString("")}.pdf\"") as DownloadPlan.Save).fileName)
+        assertEquals("download", (plan("https://moodle2.ntust.edu.tw/x", cd = "attachment; filename=\" \u202E \"") as DownloadPlan.Save).fileName)
+        // Not a direction mark: a joiner some scripts need stays.
+        assertEquals("\u0915\u094D\u200D.pdf", (plan("https://moodle2.ntust.edu.tw/x", cd = "attachment; filename=\"\u0915\u094D\u200D.pdf\"") as DownloadPlan.Save).fileName)
+    }
+
+    @Test
     fun `a file off the allowlist, or not over https, is not saved`() {
         listOf("https://example.com/a.pdf", "http://moodle2.ntust.edu.tw/a.pdf", "blob:https://moodle2.ntust.edu.tw/1", "data:application/pdf;base64,AA==")
             .forEach { assertEquals(it, DownloadPlan.Refused, plan(it)) }
