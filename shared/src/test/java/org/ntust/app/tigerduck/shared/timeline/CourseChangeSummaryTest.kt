@@ -120,6 +120,32 @@ class CourseChangeSummaryTest {
     }
 
     @Test
+    fun `the changes list gives a cancelled day's note after the cancellation, once for its meetings`() {
+        val recorded = mapOf("note_zh" to "錄影授課", "note_en" to "Recorded lecture")
+        val changes = changes(
+            row(1, "cancelled", days = listOf("2026-11-12"), values = recorded),
+            row(2, "cancelled", periods = listOf("7", "8"), days = listOf("2026-11-19")),
+        )
+        val days = CourseMeetings.upcomingChanges(course(), thursday, changes)
+
+        assertEquals(listOf("停課 · Recorded lecture", "停課"), rows(days, shown = null).map { it.summary })
+        assertEquals(listOf("停課 · 錄影授課", "停課"), rows(days, shown = null, locale = Locale.TRADITIONAL_CHINESE).map { it.summary })
+    }
+
+    @Test
+    fun `the changes list gives an inner meeting's cancelled note with its cancellation`() {
+        val split = course(periods = listOf("4", "6"))
+        val changes = changes(
+            row(1, "end", periods = listOf("4"), values = mapOf("end" to "11:45")),
+            row(2, "cancelled", periods = listOf("4"), values = mapOf("note_zh" to "錄影授課", "note_en" to "Recorded lecture")),
+        )
+        val days = CourseMeetings.upcomingChanges(split, thursday, changes)
+        val block = CourseChangeSummary.shownMeeting(split, null, listOf("4", "6"), thursday, changes)!!
+
+        assertEquals(listOf("停課 · Recorded lecture"), rows(days, shown = block).map { it.summary })
+    }
+
+    @Test
     fun `the cancelled word is the caller's`() {
         val days = CourseMeetings.upcomingChanges(course(), thursday, changes(row(1, "cancelled", periods = listOf("7", "8"))))
 

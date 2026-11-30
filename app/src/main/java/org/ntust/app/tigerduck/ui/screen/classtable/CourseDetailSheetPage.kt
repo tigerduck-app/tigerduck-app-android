@@ -239,7 +239,7 @@ internal fun CourseDetailContent(
     val movedRoom = meeting?.takeIf { it.hasChangedRoom }?.room(stringResource(R.string.course_change_online))
     val changedTime = when {
         meeting == null -> null
-        meeting.isCancelled -> cancelledLabel
+        meeting.isCancelled -> meeting.cancelledText(cancelledLabel, LocalConfiguration.current.locales[0])
         meeting.hasChangedTime -> "${hourMinute(meeting.start)} - ${hourMinute(meeting.end)}"
         else -> null
     }

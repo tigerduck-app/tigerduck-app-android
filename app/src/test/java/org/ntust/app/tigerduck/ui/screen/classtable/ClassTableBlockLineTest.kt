@@ -8,6 +8,7 @@ import org.ntust.app.tigerduck.shared.timeline.CourseChangeFixture
 import org.ntust.app.tigerduck.shared.timeline.CourseChangeFixture.row
 import org.ntust.app.tigerduck.shared.timeline.CourseMeetings
 import org.ntust.app.tigerduck.shared.Course
+import java.util.Locale
 
 /** A class table block's time and bottom lines under the school's changes, as on iOS. */
 class ClassTableBlockLineTest {
@@ -22,21 +23,41 @@ class ClassTableBlockLineTest {
     @Test
     fun `a moved room shows where rooms show, though the timetable named none`() {
         val moved = meeting(roomless, row(1, "room", values = mapOf("room" to "TR-214")))
-        assertEquals(BlockLine("TR-214", moved = true, cancelled = false), blockBottomLine(moved, null, true, "Cancelled", "Online"))
-        assertNull(blockBottomLine(moved, null, false, "Cancelled", "Online"))
+        assertEquals(BlockLine("TR-214", moved = true, cancelled = false), blockBottomLine(moved, null, true, "Cancelled", "Online", Locale.ENGLISH))
+        assertNull(blockBottomLine(moved, null, false, "Cancelled", "Online", Locale.ENGLISH))
     }
 
     @Test
     fun `a cancelled class says so whether or not rooms show`() {
         val cancelled = meeting(CourseChangeFixture.course(listOf("2", "3", "4")), row(1, "cancelled"))
-        assertEquals(BlockLine("Cancelled", moved = false, cancelled = true), blockBottomLine(cancelled, null, false, "Cancelled", "Online"))
-        assertEquals(BlockLine("Cancelled", moved = false, cancelled = true), blockBottomLine(cancelled, "T4-501", true, "Cancelled", "Online"))
+        assertEquals(BlockLine("Cancelled", moved = false, cancelled = true), blockBottomLine(cancelled, null, false, "Cancelled", "Online", Locale.ENGLISH))
+        assertEquals(BlockLine("Cancelled", moved = false, cancelled = true), blockBottomLine(cancelled, "T4-501", true, "Cancelled", "Online", Locale.ENGLISH))
+    }
+
+    @Test
+    fun `a cancelled class's note follows its cancellation, in the app's language`() {
+        val recorded = mapOf("note_zh" to "錄影授課", "note_en" to "Recorded lecture")
+        val cancelled = meeting(CourseChangeFixture.course(listOf("2", "3", "4")), row(1, "cancelled", values = recorded))
+
+        assertEquals(
+            BlockLine("Cancelled · Recorded lecture", moved = false, cancelled = true),
+            blockBottomLine(cancelled, "T4-501", true, "Cancelled", "Online", Locale.ENGLISH),
+        )
+        assertEquals(BlockLine("停課 · 錄影授課", moved = false, cancelled = true), blockBottomLine(cancelled, null, false, "停課", "線上", Locale.TAIWAN))
+        assertEquals(". Cancelled. Recorded lecture", spokenChanges(cancelled, "Cancelled", Locale.ENGLISH))
+    }
+
+    @Test
+    fun `a cancellation without a note is read as before`() {
+        val cancelled = meeting(CourseChangeFixture.course(listOf("2", "3", "4")), row(1, "cancelled", values = mapOf("note_zh" to " ")))
+
+        assertEquals(". Cancelled", spokenChanges(cancelled, "Cancelled", Locale.ENGLISH))
     }
 
     @Test
     fun `an unchanged block keeps its room hint`() {
-        assertEquals(BlockLine("T4-501", moved = false, cancelled = false), blockBottomLine(null, "T4-501", true, "Cancelled", "Online"))
-        assertNull(blockBottomLine(null, null, false, "Cancelled", "Online"))
+        assertEquals(BlockLine("T4-501", moved = false, cancelled = false), blockBottomLine(null, "T4-501", true, "Cancelled", "Online", Locale.ENGLISH))
+        assertNull(blockBottomLine(null, null, false, "Cancelled", "Online", Locale.ENGLISH))
     }
 
     @Test

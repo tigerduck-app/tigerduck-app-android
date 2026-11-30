@@ -1,9 +1,16 @@
 package org.ntust.app.tigerduck.ui.component
 
+import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import org.ntust.app.tigerduck.R
+import org.ntust.app.tigerduck.shared.timeline.ClassSlot
 import org.ntust.app.tigerduck.shared.timeline.CourseChangeWords
 import org.ntust.app.tigerduck.ui.theme.TigerDuckTheme
 
@@ -21,3 +28,21 @@ fun courseChangeWords(): CourseChangeWords = CourseChangeWords(
     assessment = stringResource(R.string.course_change_assessment),
     online = stringResource(R.string.course_change_online),
 )
+
+/**
+ * A cancelled class's line on a card, in place of its room: 停課 (`course_card_cancelled`) in
+ * semibold, and after it the note the school gave the cancellation, as `停課 · 錄影授課`, cut to
+ * one line.
+ */
+@Composable
+fun CancelledLine(meeting: ClassSlot, style: TextStyle, color: Color, modifier: Modifier = Modifier) {
+    Text(
+        text = meeting.cancelledText(stringResource(R.string.course_card_cancelled), LocalConfiguration.current.locales[0]),
+        style = style,
+        color = color,
+        fontWeight = FontWeight.SemiBold,
+        maxLines = 1,
+        overflow = TextOverflow.Ellipsis,
+        modifier = modifier,
+    )
+}

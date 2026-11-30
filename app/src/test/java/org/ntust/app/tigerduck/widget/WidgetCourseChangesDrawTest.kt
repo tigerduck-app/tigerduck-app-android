@@ -119,6 +119,22 @@ class WidgetCourseChangesDrawTest {
         textsIn(views)
     }
 
+    /** Every content description the widget sets, as TalkBack reads them. */
+    @OptIn(ExperimentalGlanceApi::class)
+    private fun descriptions(widget: GlanceAppWidget, size: DpSize = DpSize(300.dp, 300.dp)): List<String> = runBlocking {
+        val views: RemoteViews = withTimeout(10_000) {
+            widget.runComposition(app, sizes = listOf(size))
+                .first { textsIn(it).isNotEmpty() }
+        }
+        val out = mutableListOf<String>()
+        fun walk(view: View) {
+            view.contentDescription?.let { out += it.toString() }
+            if (view is ViewGroup) for (i in 0 until view.childCount) walk(view.getChildAt(i))
+        }
+        walk(views.apply(app, FrameLayout(app)))
+        out
+    }
+
     private fun textsIn(views: RemoteViews): List<TextView> {
         val out = mutableListOf<TextView>()
         fun walk(view: View) {
@@ -158,6 +174,43 @@ class WidgetCourseChangesDrawTest {
         assertTrue(texts.none { it.text.toString() == "Cancelled" })
         assertEquals("Gone, Cancelled", texts.named("Gone").contentDescription?.toString())
         assertEquals(null, texts.named("Moved").contentDescription)
+    }
+
+    /** [feed] with the cancellation of "Gone" a recorded lecture (backend 4.7.1). */
+    private val recordedFeed = changes(
+        row(1, "cancelled", values = mapOf("note_zh" to "錄影授課", "note_en" to "Recorded lecture"), courseNo = "CC901"),
+        row(2, "room", values = mapOf("room" to "T9-909"), courseNo = "CC902"),
+        row(3, "start", values = mapOf("start" to "13:40"), courseNo = "CC902"),
+    )
+
+    @Test
+    fun `the Today widget gives a cancelled class's note after its cancellation`() {
+        val texts = texts(widget(WidgetLayout.Today, state("08:00", recordedFeed)))
+
+        assertTrue(texts.named("Gone").isStruckThrough())
+        texts.named("Cancelled · Recorded lecture")
+        assertTrue(texts.none { it.text.toString() == "Cancelled" })
+    }
+
+    @Test
+    fun `the medium Today widget reads a cancelled class's note, still showing the cancellation only by the stroke`() {
+        val texts = texts(widget(WidgetLayout.Today, state("08:00", recordedFeed)), DpSize(320.dp, 150.dp))
+
+        assertTrue(texts.named("Gone").isStruckThrough())
+        assertTrue(texts.none { "Cancelled" in it.text || "Recorded lecture" in it.text })
+        assertEquals("Gone, Cancelled, Recorded lecture", texts.named("Gone").contentDescription?.toString())
+    }
+
+    @Test
+    fun `the Week widget gives a cancelled block's note after its cancellation, and reads it`() {
+        val texts = texts(widget(WidgetLayout.Week, state("08:00", recordedFeed)))
+        assertTrue(texts.named("Gone").isStruckThrough())
+        texts.named("Cancelled · Recorded lecture")
+
+        val spoken = descriptions(widget(WidgetLayout.Week, state("08:00", recordedFeed))).single { it.startsWith("Gone") }
+        assertTrue(spoken, spoken.endsWith(", Cancelled, Recorded lecture"))
+        val plain = descriptions(widget(WidgetLayout.Week, state("08:00"))).single { it.startsWith("Gone") }
+        assertTrue(plain, plain.endsWith(", Cancelled"))
     }
 
     @Test

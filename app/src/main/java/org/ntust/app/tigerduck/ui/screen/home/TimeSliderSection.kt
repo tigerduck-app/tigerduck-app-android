@@ -84,6 +84,7 @@ import org.ntust.app.tigerduck.academic.QuietDays
 import org.ntust.app.tigerduck.shared.timeline.CourseChanges
 import org.ntust.app.tigerduck.shared.Course
 import org.ntust.app.tigerduck.shared.clock.AppClock
+import org.ntust.app.tigerduck.ui.component.CancelledLine
 import org.ntust.app.tigerduck.ui.component.CourseName
 import org.ntust.app.tigerduck.ui.component.JumpToNowChip
 import org.ntust.app.tigerduck.ui.component.courseChangeInk
@@ -349,13 +350,7 @@ internal fun SlotCard(
                 overflow = TextOverflow.Ellipsis
             )
             if (slot.isCancelled) {
-                Text(
-                    stringResource(R.string.course_card_cancelled),
-                    style = metaStyle,
-                    color = ink.meta,
-                    fontWeight = FontWeight.SemiBold,
-                    maxLines = 1,
-                )
+                CancelledLine(slot.classSlot, metaStyle, ink.meta)
             } else {
                 InlineOrStackText(
                     primary = slot.classroom(stringResource(R.string.course_change_online))

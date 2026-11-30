@@ -415,7 +415,7 @@ private fun SoloCell(
         change = change,
         room = room,
         length = length,
-        cancelledLabel = LocalContext.current.getString(R.string.course_card_cancelled),
+        cancelledLabel = cancelledWords(change),
         online = onlineRoomWord(),
         ink = weekChangeInk(false, colors, style),
         stepBack = colors.onSurfaceVariant,

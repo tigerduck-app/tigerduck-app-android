@@ -89,6 +89,17 @@ class TimeSliderChangedCardTest {
     }
 
     @Test
+    fun `a cancelled class gives the school's note after the cancellation`() {
+        val cancelled = composeRule.activity.getString(R.string.course_card_cancelled)
+        feed = changes(row(1, "cancelled", values = mapOf("note_zh" to "錄影授課", "note_en" to "Recorded lecture")))
+        composeRule.waitForIdle()
+
+        assertTrue(shows("$cancelled · Recorded lecture"))
+        assertTrue(!shows(cancelled))
+        assertEquals(TextDecoration.LineThrough, decorationOf("Compilers"))
+    }
+
+    @Test
     fun `a moved class shows its new time and room`() {
         feed = changes(
             row(1, "start", periods = listOf("2", "3", "4"), values = mapOf("start" to "09:40")),

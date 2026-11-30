@@ -46,7 +46,8 @@ object CourseChangeSummary {
      * cards show ([shown]) is left to the cards; its notes stay, as the cards have no place for them,
      * and so does the time of each meeting [shown] spans with others, as the cards show only its ends.
      * Each held meeting's assessments and online classes follow, then the notes, as `評量 · 期中考`
-     * and `線上 · <description>`. [locale] picks each note, name and description's language.
+     * and `線上 · <description>`; a cancellation is followed by its own note, as `停課 · 錄影授課`.
+     * [locale] picks each note, name and description's language.
      */
     fun rows(days: List<ChangedDay>, shown: ClassSlot?, words: CourseChangeWords, locale: Locale): List<CourseChangeRow> =
         days.asSequence()
@@ -71,7 +72,7 @@ object CourseChangeSummary {
                 // this meeting's own cancellation, else its own time, says which part changed.
                 if (shown.periods.any { it !in meeting.periods }) {
                     if (meeting.isCancelled) {
-                        parts += words.cancelled
+                        parts += cancellation(meeting, words, locale)
                     } else if (meeting.hasChangedTime) {
                         parts += "${hm(meeting.start)} - ${hm(meeting.end)}"
                     }
@@ -79,7 +80,7 @@ object CourseChangeSummary {
                 continue
             }
             if (meeting.isCancelled) {
-                parts += words.cancelled
+                parts += cancellation(meeting, words, locale)
                 continue
             }
             // An online class is listed with its description below, not as a room.
@@ -93,6 +94,13 @@ object CourseChangeSummary {
             .mapNotNull { listed(it, words, locale) }
         return parts.distinct().joinToString(" · ")
     }
+
+    /**
+     * A cancelled [meeting]'s parts: 停課, then the note the school gave it, as [ClassSlot.cancelledText]
+     * writes them once joined. Apart, so a day's meetings cancelled alike read 停課 · 錄影授課 once.
+     */
+    private fun cancellation(meeting: ClassSlot, words: CourseChangeWords, locale: Locale): List<String> =
+        listOfNotNull(words.cancelled, meeting.cancelledNote(locale))
 
     /** How [change] reads in the list: a note's text, `評量 · <name>`, or `線上` and its description. As iOS `listedText`. */
     private fun listed(change: CourseChange, words: CourseChangeWords, locale: Locale): String? {

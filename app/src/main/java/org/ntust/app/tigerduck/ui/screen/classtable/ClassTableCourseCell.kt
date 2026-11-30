@@ -117,7 +117,7 @@ internal fun SoloCourseCell(
         course, weekday, periodId, hasAssignment, assignmentsIgnored,
         room = change?.takeIf { it.hasChangedRoom }?.room(online), isAssessment = isAssessment,
     ).let { label -> change?.let { label + spokenChanges(it, cancelledLabel, locale) } ?: label }
-    val bottomLine = blockBottomLine(change, roomHint, showsRooms, cancelledLabel, online)
+    val bottomLine = blockBottomLine(change, roomHint, showsRooms, cancelledLabel, online, locale)
     val timeLine = change?.takeIf { !cancelled }?.let(::changedTimeText)
     // A notch under the course name, so the name keeps the visual weight:
     // the room is a reminder, not a second title.
@@ -293,12 +293,12 @@ internal fun SoloCourseCell(
 internal data class BlockLine(val text: String, val moved: Boolean, val cancelled: Boolean)
 
 /**
- * The cancellation whether or not rooms show, else a moved room, or [online] for a class held
- * online, where they do, though the timetable named none; else the room hint.
+ * The cancellation and its note in [locale]'s language whether or not rooms show, else a moved room,
+ * or [online] for a class held online, where they do, though the timetable named none; else the room hint.
  */
-internal fun blockBottomLine(change: ClassSlot?, roomHint: String?, showsRooms: Boolean, cancelled: String, online: String): BlockLine? =
+internal fun blockBottomLine(change: ClassSlot?, roomHint: String?, showsRooms: Boolean, cancelled: String, online: String, locale: java.util.Locale): BlockLine? =
     when {
-        change?.isCancelled == true -> BlockLine(cancelled, moved = false, cancelled = true)
+        change?.isCancelled == true -> BlockLine(change.cancelledText(cancelled, locale), moved = false, cancelled = true)
         change?.hasChangedRoom == true && showsRooms -> BlockLine(change.room(online), moved = true, cancelled = false)
         else -> roomHint?.let { BlockLine(it, moved = false, cancelled = false) }
     }
@@ -317,11 +317,11 @@ internal fun changedTimeText(meeting: ClassSlot): String? = when {
 
 /**
  * What TalkBack adds for a changed block, after the label that already names a moved room: the
- * cancellation or the new time, then the notes.
+ * cancellation and its note, or the new time, then the notes.
  */
 internal fun spokenChanges(meeting: ClassSlot, cancelled: String, locale: java.util.Locale): String {
     val time = "${hm(meeting.start)} - ${hm(meeting.end)}".takeIf { meeting.hasChangedTime }
-    val parts = if (meeting.isCancelled) listOf(cancelled) else listOfNotNull(time)
+    val parts = if (meeting.isCancelled) listOfNotNull(cancelled, meeting.cancelledNote(locale)) else listOfNotNull(time)
     return (parts + meeting.notes.mapNotNull { it.note(locale) }).joinToString("") { ". $it" }
 }
 
