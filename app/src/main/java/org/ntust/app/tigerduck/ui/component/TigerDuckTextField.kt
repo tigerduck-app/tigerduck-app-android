@@ -84,7 +84,7 @@ fun TigerDuckTextField(
             inputTransformation = held,
             textStyle = field.style,
             keyboardOptions = keyboardOptions,
-            onKeyboardAction = keyboardActions.handlerFor(keyboardOptions.imeAction),
+            onKeyboardAction = keyboardActions.handlerFor(keyboardOptions.imeAction, held),
             lineLimits = lineLimits,
             interactionSource = field.interactions,
             cursorBrush = SolidColor(colors.cursorColor(isError)),
@@ -132,7 +132,7 @@ fun TigerDuckSecureTextField(
             inputTransformation = held,
             textStyle = field.style,
             keyboardOptions = keyboardOptions,
-            onKeyboardAction = keyboardActions.handlerFor(keyboardOptions.imeAction),
+            onKeyboardAction = keyboardActions.handlerFor(keyboardOptions.imeAction, held),
             interactionSource = field.interactions,
             cursorBrush = SolidColor(colors.cursorColor(isError)),
             decorator = field.decorator(

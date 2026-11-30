@@ -115,7 +115,12 @@ class TextFieldHolderTest {
     private fun showHeld(accept: (String) -> Boolean) {
         composeRule.setContent {
             held = rememberHeldText(text) { typed -> handed += typed; if (accept(typed)) text = typed }
-            BasicTextField(held.state, inputTransformation = held)
+            BasicTextField(
+                held.state,
+                inputTransformation = held,
+                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Go),
+                onKeyboardAction = KeyboardActions(onGo = { submitted = text }).handlerFor(ImeAction.Go, held),
+            )
         }
     }
 
@@ -139,6 +144,24 @@ class TextFieldHolderTest {
             assertEquals(held.state.text.toString(), text)
             assertTrue("undone: $text", text.length < "abcd e".length)
         }
+    }
+
+    /** A keyboard action right after Ctrl+Z, before a frame is drawn, reads the undone text. */
+    @Test
+    fun `the keyboard's action reads an undo made just before it`() {
+        showHeld { true }
+        field().performTextInput("abcd")
+        field().performTextInput(" e")
+        val node = field().fetchSemanticsNode()
+
+        val undone = composeRule.runOnUiThread {
+            held.state.undoState.undo()
+            node.config[SemanticsActions.OnImeAction].action!!.invoke()
+            held.state.text.toString()
+        }
+
+        assertTrue("undone: $undone", undone.length < "abcd e".length)
+        assertEquals(undone, submitted)
     }
 
     /** Nor does Ctrl+Z bring back text the screen turned down, however often it is pressed. */

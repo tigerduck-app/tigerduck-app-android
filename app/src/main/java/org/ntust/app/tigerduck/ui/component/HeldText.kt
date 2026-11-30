@@ -43,15 +43,24 @@ internal class HeldText(initial: String) : InputTransformation {
         }
     }
 
+    /**
+     * Hands the screen an edit no transformation saw (an undo) at once, rather than at the next
+     * composition, for a keyboard action that reads the screen's value straight after it.
+     */
+    fun handOver() {
+        val shown = state.text.toString()
+        if (shown != agreed) {
+            agreed = shown
+            onValueChange(shown)
+        }
+    }
+
     /** After a composition that showed [shown], with [lastAgreed] agreed on, and the screen's [value]. */
     fun follow(shown: String, lastAgreed: String, value: String, onValueChange: (String) -> Unit) {
         this.onValueChange = onValueChange
         when {
             // An edit that did not run through the transformation.
-            shown != lastAgreed -> {
-                agreed = shown
-                onValueChange(shown)
-            }
+            shown != lastAgreed -> handOver()
             // The screen's own change, or its answer to an edit, which the field takes as the
             // value-based field did: the text replaced, the selection kept where it still fits.
             // Not undone, nor what came before it: an undo would bring back text the screen turned
