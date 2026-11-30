@@ -114,6 +114,25 @@ class WearCourseChangesTest {
         assertEquals(listOf("2 09:10-10:00 TR-313", "3 10:20-11:10 TR-411", "7 14:20-15:10 TR-313"), shown(sent, "2026-11-19"))
     }
 
+    /**
+     * The watch leaves a cancelled class out (as the iPhone's watch does), so a cancellation's note
+     * (tigerduck-app-android#819) has nowhere to show there: the payload stays byte for byte what
+     * it was, for an old watch and a new one alike.
+     */
+    @Test
+    fun `a cancelled class's note leaves what the watch is sent as it was`() {
+        fun sent(note: String) = wearCourseChanges(
+            listOf(course),
+            feed("""{"id":1,"course_no":"CC900","kind":"cancelled","periods":["7"],$note"class_days":["2026-11-05"]}"""),
+            ONLINE,
+        )
+
+        val noted = sent(""""note_zh":"錄影授課","note_en":"Recorded lecture",""")
+        assertEquals(sent(""), noted)
+        assertEquals("""{"CC900":{"2026-11-05":[{"periods":["7"],"cancelled":true}]}}""", noted)
+        assertEquals(listOf("2-3 09:10-11:10 TR-313"), shown(noted, "2026-11-05"))
+    }
+
     @Test
     fun `days already past are sent as well as the ones ahead`() {
         val sent = wearCourseChanges(
