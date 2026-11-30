@@ -20,10 +20,12 @@ import org.ntust.app.tigerduck.debug.DebugFixtureStore
 import org.ntust.app.tigerduck.network.CourseService
 import org.ntust.app.tigerduck.network.MoodleCourseIds
 import org.ntust.app.tigerduck.network.moodle.MoodleCourseApi
+import org.ntust.app.tigerduck.shared.Course
 import org.ntust.app.tigerduck.shared.account.SignIn
 import org.ntust.app.tigerduck.shared.clock.AppClock
 import org.ntust.app.tigerduck.shared.time.TaipeiClock
 import org.ntust.app.tigerduck.ui.component.ServerStatusTracker
+import org.ntust.app.tigerduck.ui.screen.classtable.CourseNameOverrides
 import org.ntust.app.tigerduck.util.logSummary
 import java.time.Instant
 import java.time.temporal.ChronoUnit
@@ -182,7 +184,7 @@ class DemoAccount @Inject constructor(
     }
 
     private suspend fun write(fixture: DemoFixture, signIn: SignIn) {
-        fixture.courses?.let { dataCache.saveCourses(it, signIn) }
+        fixture.courses?.let { saveCourses(it, signIn) }
         val term = dataCache.currentSemesterCode()
         // The ids the course detail finds the demo courses' Moodle content under. A course has
         // no idnumber of its own, so it is looked up as `<term><courseNo>`, as one added by hand.
@@ -201,6 +203,17 @@ class DemoAccount @Inject constructor(
         fixture.bulletins?.let { bulletins -> bulletinCache.saveIf(bulletins, fetchedAt = null) { signIn.isCurrent } }
         fixture.calendar?.let { dataCache.saveCalendarEvents(it, signIn) }
         writeFeatures(fixture, term, signIn)
+    }
+
+    /**
+     * The file's [courses], with the names the student gave them in the language the courses show
+     * in, as every write of the cached courses has them: the class table reads the names file, but
+     * the widgets and the watch read the names off the cached courses, so a rename would go from
+     * them at each start.
+     */
+    private suspend fun saveCourses(courses: List<Course>, signIn: SignIn) {
+        val locale = AppLanguageManager.resolvedCourseApiLanguage(appPreferences.appLanguage)
+        dataCache.saveCourses(CourseNameOverrides.resolve(courses, dataCache.loadCourseCustomNames(), locale), signIn)
     }
 
     /**
