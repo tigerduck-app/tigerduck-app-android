@@ -111,12 +111,23 @@ running against caches written by a prior version.
 
 ### 6. Are you relying on `DataMigration` to make a read safe?
 
-Since `6ea41f62`, `DataMigration.run()` is the first call in
+Since `6ea41f62`, `DataMigration.run()` runs at the top of
 `TigerDuckApp.onCreate`, ahead of the `DataCache` listener, the
 safety-net `wearBridge.publish()`, `BootReceiver` and
 `BackgroundSyncWorker`, so on the phone every pending step has run
-before anything reads the cache. That still does not make migration
-enough on its own:
+before anything reads the cache.
+
+One call comes before it, on purpose (`342c8dc1`, `003775b3`):
+`SignOutPlans.finishOwedSignOut()`, which finishes a school sign-out the
+last process died in before anything acts on the account. Its clearing
+touches no `DataCache` file, and its wipe, which does, runs after the
+migration; `SignOutClearingTest` pins both. So a step may find the
+account's at-once stores, credentials and tokens cleared and the school's
+sign-in ended. Write account data only under `sessions.school.current`,
+as `migrate3to4` does: a step that moves it to a new place without that
+brings back what the sign-out cleared.
+
+That still does not make migration enough on its own:
 
 - A step only fixes what it was written to fix. A new field with no
   step behind it reaches every reader as null.

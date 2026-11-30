@@ -40,6 +40,17 @@ import javax.inject.Singleton
  * before the user first opens the app, so a cache-clearing step could delete
  * data a sync had just correctly rebuilt.
  *
+ * One call goes before it there, on purpose: a school sign-out the last process
+ * died in is finished first ([org.ntust.app.tigerduck.auth.session.SignOutPlans.finishOwedSignOut]),
+ * before anything acts on the account, these steps included. Its clearing
+ * touches no DataCache file; its wipe, which does, runs after [run]. So with a
+ * sign-out owed, a step finds the account's at-once stores (`SchoolStores.atOnce`,
+ * the credentials, the tokens) cleared already and the school's sign-in ended
+ * until that wipe is done. A step writes an account's data only under
+ * `sessions.school.current`, as [migrate3to4] does, which then writes nothing;
+ * one that moved such data to a new place without it would bring back what the
+ * sign-out cleared.
+ *
  * The outcome is cached, so the later call from `AppState` — which needs it to
  * decide whether to show the reset prompt — reuses this result rather than
  * re-running the steps. `performFullReset` clears its own UI flag and re-stamps
