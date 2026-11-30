@@ -157,4 +157,28 @@ class VersionReportTest {
         assertFalse(report.holdsRetirement(sentAt = now + 1))
         assertEquals(0, sent)
     }
+
+    @Test
+    fun `a build reported in an earlier process sets no cutoff, whatever registers later`() {
+        report(31).recordLanded()
+        val report = report(31, Outcome.LANDED)
+        val sentBefore = now
+        now += 50
+
+        report.recordLanded()
+
+        assertFalse("the backend has had this build since before", report.holdsRetirement(sentAt = sentBefore))
+    }
+
+    @Test
+    fun `later registrations keep the first landing time`() {
+        val report = report(31, Outcome.LANDED)
+        report.recordLanded()
+        val sentAfterFirst = now + 10
+        now += 50
+
+        report.recordLanded()
+
+        assertFalse("judged by this build, which had landed", report.holdsRetirement(sentAt = sentAfterFirst))
+    }
 }

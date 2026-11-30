@@ -81,10 +81,15 @@ internal class VersionReport(
         if (isDue) start()
     }
 
-    /** A registration of this device that carried this build's version has landed. */
+    /**
+     * A registration of this device that carried this build's version has landed. The first one
+     * of a build not reported before sets when it did, the cutoff [holdsRetirement] reads; a build
+     * the backend had before this process has none, and a later one moves nothing.
+     */
+    @Synchronized
     fun recordLanded() {
         // Before the record, so a thread that finds the record finds the time too.
-        landedAt = clock()
+        if (isDue) landedAt = clock()
         prefs.edit().putLong(KEY_BUILD, build).apply()
     }
 
