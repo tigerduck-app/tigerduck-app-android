@@ -22,6 +22,6 @@ import javax.inject.Singleton
 class FcmBootstrap @Inject constructor() {
     fun start() = Unit
 
-    /** No FCM token here, so there is never a registration to retry. */
+    /** No FCM token here, so there is never a token registration to retry. */
     fun retryRegistrationIfDue() = Unit
 }
