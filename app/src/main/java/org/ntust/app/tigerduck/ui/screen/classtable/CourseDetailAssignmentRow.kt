@@ -5,7 +5,6 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.ChevronRight
 import androidx.compose.material.icons.outlined.Description
 import androidx.compose.material3.Icon
-import androidx.compose.material3.ListItem
 import androidx.compose.material3.ListItemDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -20,6 +19,7 @@ import org.ntust.app.tigerduck.R
 import org.ntust.app.tigerduck.data.model.Assignment
 import org.ntust.app.tigerduck.ui.component.NO_DUE_DATE
 import org.ntust.app.tigerduck.ui.component.SkippedByTalkBack
+import org.ntust.app.tigerduck.ui.component.TigerDuckListItem
 import org.ntust.app.tigerduck.ui.theme.ContentAlpha
 import java.text.SimpleDateFormat
 import java.util.Locale
@@ -31,7 +31,7 @@ internal fun CourseDetailAssignmentRow(assignment: Assignment, onClick: () -> Un
     val due = remember(dueDate) {
         dueDate?.let { SimpleDateFormat("M/d HH:mm", Locale.getDefault()).apply { timeZone = AppConstants.TAIPEI_TZ }.format(it) }
     }
-    ListItem(
+    TigerDuckListItem(
         modifier = Modifier.clickable(role = Role.Button, onClick = onClick),
         colors = ListItemDefaults.colors(containerColor = MaterialTheme.colorScheme.surface),
         leadingContent = {

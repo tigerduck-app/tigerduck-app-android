@@ -21,6 +21,7 @@ import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.intl.LocaleList as TextLocales
 import androidx.compose.ui.text.style.BaselineShift
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.LayoutDirection
@@ -264,7 +265,8 @@ internal fun interface CjkMeasuring {
 }
 
 private val onDevice = CjkMeasuring { base, density, locales, fonts ->
-    val measurer = TextMeasurer(fonts, density, LayoutDirection.Ltr, cacheSize = 0)
+    // In the languages the corrections are kept for, which the glyphs are drawn in too.
+    val measurer = TextMeasurer(fonts, TextLocales(locales.toLanguageTags()), density, LayoutDirection.Ltr, cacheSize = 0)
     CjkCentering.corrections(base, MeasuredLines(measurer), PaintGlyphs(density, locales, fonts))
 }
 

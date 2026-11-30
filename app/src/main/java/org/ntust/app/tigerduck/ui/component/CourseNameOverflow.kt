@@ -1,7 +1,7 @@
 package org.ntust.app.tigerduck.ui.component
 
 import androidx.compose.runtime.Composable
-import androidx.compose.ui.text.intl.Locale
+import androidx.compose.ui.platform.LocalLocale
 
 @Composable
 fun courseNameForDisplay(text: String, maxChars: Int): String {
@@ -21,6 +21,7 @@ fun middleEllipsize(text: String, maxChars: Int): String {
     }
 }
 
+/** Whether the screen's own locale, the one its strings come in, is English. */
 @Composable
 fun isEnglishUiLanguage(): Boolean =
-    Locale.current.language.equals("en", ignoreCase = true)
+    LocalLocale.current.language.equals("en", ignoreCase = true)

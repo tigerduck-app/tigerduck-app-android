@@ -370,7 +370,7 @@ internal fun DetentSheet(
     // Up from the start and never moved: it only holds the window.
     val window = remember {
         SheetState(
-            skipPartiallyExpanded = true,
+            enabledValues = setOf(SheetValue.Expanded, SheetValue.Hidden),
             positionalThreshold = { 0f },
             velocityThreshold = { 0f },
             initialValue = SheetValue.Expanded,

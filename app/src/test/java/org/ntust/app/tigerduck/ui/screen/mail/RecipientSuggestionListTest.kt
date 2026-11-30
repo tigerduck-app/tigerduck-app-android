@@ -59,7 +59,8 @@ class RecipientSuggestionListTest {
 
         composeRule.onNodeWithTag("to").performTextInput("a@x.tw,")
 
-        assertEquals(listOf("a@x.tw"), field.entries)
+        // Handed over once the edit is applied, the keyboard's composition known.
+        assertEquals(listOf("a@x.tw"), composeRule.runOnIdle { field.entries })
     }
 
     @Test
