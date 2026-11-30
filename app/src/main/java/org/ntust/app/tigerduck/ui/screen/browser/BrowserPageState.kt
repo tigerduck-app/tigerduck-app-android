@@ -8,8 +8,10 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import org.ntust.app.tigerduck.util.PageZoom
+import org.ntust.app.tigerduck.browser.BrowserColors
 import org.ntust.app.tigerduck.browser.CertificateInfo
 import org.ntust.app.tigerduck.browser.CertificateRefusal
+import org.ntust.app.tigerduck.browser.FindMode
 import org.ntust.app.tigerduck.browser.UploadSource
 
 /** What the TigerDuck browser shows over or in place of the page. */
@@ -30,6 +32,9 @@ class BrowserPageState {
 
     /** Whether the page is dark, as last read from it; null until known. */
     var pageDark by mutableStateOf<Boolean?>(null)
+
+    /** Whether the WebView itself darkens the page, as last read from it: find's highlights follow. */
+    var darkened by mutableStateOf(false)
 
     var error by mutableStateOf<BrowserError?>(null)
     var find by mutableStateOf<FindState?>(null)
@@ -62,8 +67,25 @@ class BrowserPageState {
      */
     var atRisk by mutableStateOf(false)
 
+    /**
+     * Reads how dark the page is ([pageDark]), and whether the WebView darkens it ([darkened]), from
+     * [result], what [BrowserColors.TONE_PROBE] gave back, as the page was told ([toldDark]), where
+     * the WebView [darkens] pages.
+     */
+    fun readTone(result: String?, toldDark: Boolean, darkens: Boolean) {
+        runCatching { BrowserColors.pageTone(result, toldDark, darkened = darkens) }.getOrNull()?.let { pageDark = it }
+        darkened = runCatching { BrowserColors.darkensPage(result, toldDark, darkens) }.getOrDefault(false)
+    }
+
     val host: String? get() = url?.toHttpUrlOrNull()?.host
     val isHttps: Boolean get() = url?.toHttpUrlOrNull()?.isHttps == true
+
+    /**
+     * Whether find and print have a page to work on: one is on screen, and neither an error page
+     * nor the sign-in screen stands in its place. A sign-in names the page on its way before it
+     * loads, with its screen up.
+     */
+    val canUsePage: Boolean get() = url != null && error == null && signIn == null
 
     /** Whether the page's certificate was refused: then nothing calls its connection secure. */
     val certificateRefused: Boolean get() = error is BrowserError.BadCertificate
@@ -96,8 +118,17 @@ sealed interface BrowserError {
     ) : BrowserError
 }
 
-/** Find in page: what is looked for, which match is on screen (from 1) and how many there are. */
-data class FindState(val query: String = "", val ordinal: Int = 0, val count: Int = 0, val done: Boolean = true)
+/**
+ * Find in page: what is looked for and how ([mode]), which match is on screen (from 1) and how
+ * many there are, once the search is [done].
+ */
+data class FindState(
+    val query: String = "",
+    val ordinal: Int = 0,
+    val count: Int = 0,
+    val done: Boolean = true,
+    val mode: FindMode = FindMode.PLAIN,
+)
 
 /** A page's `alert`, `confirm` or `prompt`, answered once through [answer]. */
 data class PageDialog(

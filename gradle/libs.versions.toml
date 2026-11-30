@@ -25,6 +25,7 @@ xz = "1.12"
 appcompat = "1.8.0"
 work = "2.12.0"
 jsoup = "1.24.1"
+re2j = "1.8"
 angusMail = "2.0.5"
 greenmail = "2.1.15"
 hiltWork = "1.4.0"
@@ -90,6 +91,7 @@ androidx-hilt-work = { group = "androidx.hilt", name = "hilt-work", version.ref 
 androidx-hilt-compiler = { group = "androidx.hilt", name = "hilt-compiler", version.ref = "hiltWork" }
 glance-appwidget = { group = "androidx.glance", name = "glance-appwidget", version.ref = "glance" }
 jsoup = { group = "org.jsoup", name = "jsoup", version.ref = "jsoup" }
+re2j = { group = "com.google.re2j", name = "re2j", version.ref = "re2j" }
 angus-mail = { group = "org.eclipse.angus", name = "angus-mail", version.ref = "angusMail" }
 greenmail = { group = "com.icegreen", name = "greenmail", version.ref = "greenmail" }
 firebase-bom = { group = "com.google.firebase", name = "firebase-bom", version.ref = "firebaseBom" }

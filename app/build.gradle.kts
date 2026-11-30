@@ -347,7 +347,8 @@ if (providers.gradleProperty("exportLicenses").isPresent) {
             // GPL-2.0 with the Classpath Exception (whose SPDX text URL
             // doesn't exist). Also 0BSD's terms without the SPDX text's
             // sample copyright line, which names its author, not XZ for
-            // Java's; extra_licenses.json carries XZ's own.
+            // Java's; extra_licenses.json carries XZ's own. And RE2/J's Go
+            // licence (BSD-3-Clause), which its POM names only by a link.
             configPath.set(file("aboutlibraries"))
             // BOMs only pin versions; nothing from them ships.
             includePlatform.set(false)
@@ -614,6 +615,9 @@ dependencies {
     implementation(libs.retrofit)
     implementation(libs.gson)
     implementation(libs.jsoup)
+
+    // Find in page's regular expressions: linear time, so no pattern can hang a search.
+    implementation(libs.re2j)
 
     // School Mail — IMAP/SMTP. Used under its GPL-2.0 with Classpath
     // Exception option, which is what makes it compatible with AGPL-3.0.
