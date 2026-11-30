@@ -21,6 +21,16 @@ class BrowserFindPatternTest {
         assertNull(of("((a{1000}){1000}){1000}"))
     }
 
+    @Test(timeout = 10_000)
+    fun `a letter whose case mapping does not come back round is found, not looped on`() {
+        // U+1C80, a Cyrillic letter newer than RE2/J's tables, maps to в one way only. Folding
+        // every pattern's case, RE2/J 1.8 followed the mapping round for ever.
+        for (mode in FindMode.entries) {
+            assertNotNull(mode.name, BrowserFindPattern.of("ᲀ", mode))
+            assertEquals(mode.name, listOf(listOf(0, 1, 2)), BrowserFind.ranges("ᲀ", mode, listOf("aᲀb")))
+        }
+    }
+
     @Test
     fun `the counts along any nesting multiply, through alternations too`() {
         assertNull(of("(a{1000}){2}"))
