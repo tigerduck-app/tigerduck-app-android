@@ -53,6 +53,7 @@ import org.ntust.app.tigerduck.ui.component.PageScaffold
 import org.ntust.app.tigerduck.ui.component.SectionHeader
 import org.ntust.app.tigerduck.ui.component.flashOnRequest
 import org.ntust.app.tigerduck.ui.component.rememberFlashListState
+import org.ntust.app.tigerduck.ui.component.rememberHeldSliderState
 import org.ntust.app.tigerduck.ui.haptics.Haptics
 import org.ntust.app.tigerduck.ui.theme.ContentAlpha
 
@@ -235,15 +236,13 @@ private fun ScaleSlider(
             Icon(Icons.Outlined.ZoomOut, contentDescription = null, tint = secondary, modifier = Modifier.size(18.dp))
             Spacer(Modifier.width(8.dp))
             Slider(
-                value = scale.stepIndex(value).toFloat(),
+                // The values between the two ends are the steps.
+                state = rememberHeldSliderState(scale.stepIndex(value).toFloat(), scale.steps.size - 2, 0f..scale.steps.lastIndex.toFloat()),
                 onValueChange = { position ->
                     val step = scale.steps[position.roundToInt().coerceIn(0, scale.steps.lastIndex)]
                     if (step != value) onChange(step)
                 },
                 onValueChangeFinished = onFinished,
-                valueRange = 0f..scale.steps.lastIndex.toFloat(),
-                // The values between the two ends.
-                steps = scale.steps.size - 2,
                 modifier = Modifier
                     .weight(1f)
                     .semantics {

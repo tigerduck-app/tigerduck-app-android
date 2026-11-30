@@ -45,6 +45,7 @@ import org.ntust.app.tigerduck.ui.component.PageScaffold
 import org.ntust.app.tigerduck.ui.component.SectionHeader
 import org.ntust.app.tigerduck.ui.component.flashOnRequest
 import org.ntust.app.tigerduck.ui.component.rememberFlashListState
+import org.ntust.app.tigerduck.ui.component.rememberHeldSliderState
 import org.ntust.app.tigerduck.ui.haptics.Haptics
 import org.ntust.app.tigerduck.ui.theme.ContentAlpha
 import org.ntust.app.tigerduck.ui.theme.TigerDuckTheme
@@ -137,7 +138,7 @@ internal fun CourseNameSizeContent(
                             )
                             Spacer(Modifier.width(8.dp))
                             Slider(
-                                value = scale,
+                                state = rememberHeldSliderState(scale, stepCount, CourseNameScale.MIN..CourseNameScale.MAX),
                                 onValueChange = {
                                     dragScale = it
                                     val step = CourseNameScale.normalize(it)
@@ -153,8 +154,6 @@ internal fun CourseNameSizeContent(
                                     // re-normalises and dedups internally.
                                     onCommit(dragScale)
                                 },
-                                valueRange = CourseNameScale.MIN..CourseNameScale.MAX,
-                                steps = stepCount,
                                 modifier = Modifier.weight(1f),
                             )
                             Spacer(Modifier.width(8.dp))

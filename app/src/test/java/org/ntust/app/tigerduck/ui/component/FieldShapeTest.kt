@@ -48,6 +48,18 @@ class FieldShapeTest {
                 }
                 end++
             }
+            // A decorator's call goes on into the decoration it draws around its field.
+            if (match.groupValues[1] == "decorator" && text.startsWith(").Decoration {", end - 1)) {
+                depth = 1
+                end += ".Decoration {".length
+                while (depth > 0) {
+                    when (text[end]) {
+                        '{' -> depth++
+                        '}' -> depth--
+                    }
+                    end++
+                }
+            }
             val line = text.substring(0, match.range.first).count { it == '\n' } + 1
             val fnStart = text.lastIndexOf("fun ", match.range.first).coerceAtLeast(0)
             Field("${file.name}:$line", match.groupValues[1], text.substring(match.range.last + 1, end), text.substring(fnStart, match.range.first))
@@ -71,7 +83,7 @@ class FieldShapeTest {
             val shapes = if (field.kind == "BasicTextField" && !SHAPE.containsMatchIn(field.args)) field.before else field.args
             val exception = EXCEPTIONS.firstOrNull { it.file == field.where.substringBefore(':') && it.marker in field.args }
             if (exception != null) excepted += exception
-            shapeProblem(field.args, shapes, exception != null)?.let { fail("${field.where}: $it") }
+            shapeProblem(field.args, shapes, exception != null, oneLine = field.kind in ONE_LINE)?.let { fail("${field.where}: $it") }
         }
         assertEquals("every exception names a field", EXCEPTIONS.toSet(), excepted)
     }
@@ -82,6 +94,9 @@ class FieldShapeTest {
         assertEquals(null, shapeProblem("singleLine = true, shape = FieldShape"))
         assertEquals(null, shapeProblem("singleLine = true, maxLines = 1, shape = FieldShape"))
         assertEquals(null, shapeProblem("maxLines = 1, shape = FieldShape"))
+        assertEquals(null, shapeProblem("lineLimits = TextFieldLineLimits.SingleLine, shape = FieldShape"))
+        // A password field is one line, whatever its arguments.
+        assertEquals(null, shapeProblem("shape = FieldShape", oneLine = true))
         // Anything else can grow, the default included, so it is the rounded box.
         for (grows in listOf("singleLine = false, shape = FieldShape", "value = v, shape = FieldShape", "maxLines = 3, shape = FieldShape")) {
             assertTrue(grows, shapeProblem(grows)?.contains("MultilineFieldShape") == true)
@@ -97,16 +112,19 @@ class FieldShapeTest {
     /**
      * What is wrong with a field's shape, from its [args] ([shapes] where the shape is named): none
      * named, or not the one for how many lines it keeps to; null for none. A field keeps to one line
-     * where `singleLine = true`, or `maxLines = 1` with no more `minLines`; one that leaves both to
-     * the default grows, as Material's and the app's fields do.
+     * where `singleLine = true` or its line limits are `TextFieldLineLimits.SingleLine`, or
+     * `maxLines = 1` with no more `minLines`, or where it is [oneLine] whatever its arguments, as a
+     * password field is; one that leaves them to the default grows, as Material's and the app's
+     * fields do.
      */
-    private fun shapeProblem(args: String, shapes: String = args, excepted: Boolean = false): String? {
+    private fun shapeProblem(args: String, shapes: String = args, excepted: Boolean = false, oneLine: Boolean = false): String? {
         if (!SHAPE.containsMatchIn(shapes)) return "a field without FieldShape or MultilineFieldShape"
         val maxLines = Regex("""\bmaxLines\s*=\s*(\d+)""").find(args)?.groupValues?.get(1)?.toInt()
         val minLines = Regex("""\bminLines\s*=\s*(\d+)""").find(args)?.groupValues?.get(1)?.toInt() ?: 1
-        val oneLine = Regex("""\bsingleLine\s*=\s*true\b""").containsMatchIn(args) || (maxLines == 1 && minLines <= 1)
+        val keepsToOneLine = oneLine || Regex("""\bsingleLine\s*=\s*true\b|\blineLimits\s*=\s*TextFieldLineLimits\.SingleLine\b""").containsMatchIn(args) ||
+            (maxLines == 1 && minLines <= 1)
         return when {
-            !oneLine || excepted -> if ("MultilineFieldShape" in shapes) null else "can grow past a line, or is excepted, so MultilineFieldShape"
+            !keepsToOneLine || excepted -> if ("MultilineFieldShape" in shapes) null else "can grow past a line, or is excepted, so MultilineFieldShape"
             Regex("""(?<!Multiline)FieldShape\b""").containsMatchIn(shapes) -> null
             else -> "keeps to one line, so a pill, FieldShape"
         }
@@ -157,7 +175,7 @@ class FieldShapeTest {
                 "${field.where}: an OutlinedTextField, whose label's gap falls on a pill's curve; use TigerDuckTextField",
                 field.kind != "OutlinedTextField",
             )
-            if (field.kind == "DecorationBox" && Regex("""(?<!Multiline)FieldShape\b""").containsMatchIn(field.args)) {
+            if (field.kind in DECORATIONS && Regex("""(?<!Multiline)FieldShape\b""").containsMatchIn(field.args)) {
                 assertTrue("${field.where}: a pill without FieldDefaults.contentPadding", "FieldDefaults.contentPadding" in field.args)
             }
         }
@@ -181,7 +199,15 @@ class FieldShapeTest {
             Excepted("MailRecipientTokenField.kt", "RecipientBubble", "its bubbles wrap onto more lines as recipients are added"),
             Excepted("SchoolMailComposeScreen.kt", "R.string.school_mail_subject", "consistency within the page: one box shape for the compose page"),
         )
-        val FIELD = Regex("""\b(OutlinedTextField|TextField|BasicTextField|OutlinedSecureTextField|SecureTextField|DecorationBox|TigerDuckTextField)\s*\(""")
+        val FIELD = Regex(
+            """\b(OutlinedTextField|TextField|BasicTextField|OutlinedSecureTextField|SecureTextField|DecorationBox|decorator|TigerDuckTextField|TigerDuckSecureTextField)\s*\(""",
+        )
+
+        /** The field kinds that are one line whatever their arguments say. */
+        val ONE_LINE = setOf("SecureTextField", "OutlinedSecureTextField", "TigerDuckSecureTextField")
+
+        /** A field's outline and label drawn around a text field of its own. */
+        val DECORATIONS = setOf("DecorationBox", "decorator")
         val SHAPE = Regex("""\b(Multiline)?FieldShape\b""")
     }
 }

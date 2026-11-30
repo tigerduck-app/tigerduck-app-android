@@ -31,7 +31,6 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
-import androidx.compose.material3.ListItem
 import androidx.compose.material3.ListItemDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -75,6 +74,7 @@ import org.ntust.app.tigerduck.files.Archives
 import org.ntust.app.tigerduck.files.FileOpening
 import org.ntust.app.tigerduck.files.FileViewer
 import org.ntust.app.tigerduck.files.FileViewing
+import org.ntust.app.tigerduck.ui.component.TigerDuckListItem
 import org.ntust.app.tigerduck.ui.screen.coursemoodle.MoodleDates
 import org.ntust.app.tigerduck.util.fileProviderAuthority
 import java.io.File
@@ -233,7 +233,7 @@ private fun FolderBar(path: String, onUp: () -> Unit) {
 
 @Composable
 private fun FolderRow(folder: ArchiveNode.Folder, onClick: () -> Unit) {
-    ListItem(
+    TigerDuckListItem(
         headlineContent = { Text(folder.name, maxLines = 2, overflow = TextOverflow.Ellipsis) },
         leadingContent = { Icon(Icons.Outlined.Folder, contentDescription = stringResource(R.string.file_viewer_archive_folder)) },
         colors = rowColors(),
@@ -251,7 +251,7 @@ private fun FileRow(node: ArchiveNode.File, enabled: Boolean, onClick: () -> Uni
         fileName = node.name,
     )
     val reason = item.problem?.reason()?.let { stringResource(it) }
-    ListItem(
+    TigerDuckListItem(
         headlineContent = { Text(node.name, maxLines = 2, overflow = TextOverflow.Ellipsis) },
         supportingContent = if (details.isEmpty()) null else ({ Text(details) }),
         leadingContent = {

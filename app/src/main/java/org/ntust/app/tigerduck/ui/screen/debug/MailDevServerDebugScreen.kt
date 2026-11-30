@@ -36,7 +36,6 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.input.KeyboardType
-import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import dagger.hilt.EntryPoint
 import dagger.hilt.InstallIn
@@ -55,6 +54,7 @@ import org.ntust.app.tigerduck.mail.MailSite
 import org.ntust.app.tigerduck.mail.MailTransportSecurity
 import org.ntust.app.tigerduck.ui.component.FieldShape
 import org.ntust.app.tigerduck.ui.component.PageScaffold
+import org.ntust.app.tigerduck.ui.component.TigerDuckSecureTextField
 import org.ntust.app.tigerduck.ui.component.TigerDuckTextField
 
 /**
@@ -234,12 +234,11 @@ fun MailDevServerDebugScreen(onBack: () -> Unit) {
                 ),
                 modifier = Modifier.fillMaxWidth(),
             )
-            TigerDuckTextField(
+            TigerDuckSecureTextField(
                 value = testPassword,
                 onValueChange = { testPassword = it },
                 label = { Text("Password for the test") },
-                singleLine = true, shape = FieldShape,
-                visualTransformation = PasswordVisualTransformation(),
+                shape = FieldShape,
                 keyboardOptions = KeyboardOptions(
                     keyboardType = KeyboardType.Password,
                     imeAction = ImeAction.Done,

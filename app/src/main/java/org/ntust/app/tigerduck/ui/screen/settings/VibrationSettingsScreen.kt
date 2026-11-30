@@ -41,6 +41,7 @@ import org.ntust.app.tigerduck.ui.component.FlashScope
 import org.ntust.app.tigerduck.ui.component.PageScaffold
 import org.ntust.app.tigerduck.ui.component.flashOnRequest
 import org.ntust.app.tigerduck.ui.component.rememberFlashListState
+import org.ntust.app.tigerduck.ui.component.rememberHeldSliderState
 import org.ntust.app.tigerduck.ui.haptics.HapticScenario
 import org.ntust.app.tigerduck.ui.haptics.Haptics
 
@@ -240,11 +241,9 @@ private fun SliderSection(
         }
 
         Slider(
-            value = value.toFloat(),
+            state = rememberHeldSliderState(value.toFloat(), steps, valueRange),
             onValueChange = { onValueChange(it.toInt()) },
             onValueChangeFinished = onValueChangeFinished,
-            valueRange = valueRange,
-            steps = steps,
         )
     }
 }

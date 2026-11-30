@@ -27,7 +27,6 @@ import androidx.compose.material3.Badge
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
-import androidx.compose.material3.ListItem
 import androidx.compose.material3.ListItemDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
@@ -55,6 +54,7 @@ import org.ntust.app.tigerduck.R
 import org.ntust.app.tigerduck.data.moodle.MoodleCourseStore
 import org.ntust.app.tigerduck.data.moodle.MoodleSectionRow
 import org.ntust.app.tigerduck.network.model.moodle.MoodleCourseSummary
+import org.ntust.app.tigerduck.ui.component.TigerDuckListItem
 import org.ntust.app.tigerduck.ui.theme.ContentAlpha
 import java.text.NumberFormat
 
@@ -160,7 +160,7 @@ internal fun MoodleCountRow(
 ) {
     val countText = remember(count) { NumberFormat.getIntegerInstance().format(count) }
     val unreadLabel = stringResource(R.string.bulletin_unread_dot_label)
-    ListItem(
+    TigerDuckListItem(
         modifier = Modifier
             .clickable(role = Role.Button, onClick = onClick)
             .clearAndSetSemantics {

@@ -54,7 +54,11 @@ fun localProp(key: String, default: String = ""): String =
 
 android {
     namespace = "org.ntust.app.tigerduck"
-    compileSdk = 37
+    compileSdk {
+        version = release(37) {
+            minorApiLevel = 1
+        }
+    }
 
     defaultConfig {
         applicationId = "org.ntust.app.tigerduck"

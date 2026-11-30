@@ -23,6 +23,7 @@ import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.text.TextMeasurer
+import androidx.compose.ui.text.intl.LocaleList
 import androidx.compose.ui.text.style.Hyphens
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.Dp
@@ -90,7 +91,7 @@ class FeatureGridTest {
         val labels = labels()
         val layout = labels.getValue("Announcements").layout
         val input = layout.layoutInput
-        val oneLine = TextMeasurer(input.fontFamilyResolver, input.density, input.layoutDirection)
+        val oneLine = TextMeasurer(input.fontFamilyResolver, LocaleList("en"), input.density, input.layoutDirection)
             .measure(input.text, input.style.copy(fontSize = 24.sp))
         assertTrue("fits its line anyway", oneLine.size.width > input.constraints.maxWidth)
         assertSameSize(labels)

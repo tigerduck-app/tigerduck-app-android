@@ -15,10 +15,10 @@ import androidx.compose.ui.res.stringResource
 import org.ntust.app.tigerduck.R
 
 /**
- * Trailing icons cluster for a password `OutlinedTextField`: a clear button
- * (only when the field has content) plus a visibility toggle that swaps the
- * field's `visualTransformation` between `PasswordVisualTransformation` and
- * `VisualTransformation.None`.
+ * Trailing icons cluster for a password [TigerDuckSecureTextField]: a clear
+ * button (only when the field has content) plus a visibility toggle that
+ * switches the field's `textObfuscationMode` between
+ * `TextObfuscationMode.Hidden` and `TextObfuscationMode.Visible`.
  *
  * The eye `IconButton` carries a state-aware `contentDescription` ("Show
  * password" / "Hide password") so TalkBack announces what the toggle will do

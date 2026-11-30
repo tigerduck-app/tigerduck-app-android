@@ -5,9 +5,14 @@ import androidx.compose.foundation.interaction.collectIsFocusedAsState
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.text.BasicSecureTextField
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.text.input.TextFieldDecorator
+import androidx.compose.foundation.text.input.TextFieldLineLimits
+import androidx.compose.foundation.text.input.TextFieldState
+import androidx.compose.foundation.text.input.TextObfuscationMode
 import androidx.compose.foundation.text.selection.LocalTextSelectionColors
 import androidx.compose.material3.LocalTextStyle
 import androidx.compose.material3.MaterialTheme
@@ -21,7 +26,6 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.composed
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.takeOrElse
@@ -31,7 +35,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.error
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
-import androidx.compose.ui.text.input.VisualTransformation
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.isSpecified
@@ -42,6 +46,8 @@ import androidx.compose.ui.unit.isSpecified
  * text set in from a pill's round ends ([FieldDefaults.contentPadding]). Material's own takes no
  * padding with a plain String value, so its label, floated into the outline, cut the gap for
  * itself on the curve of a pill's end.
+ *
+ * It shows [value] and hands each edit to [onValueChange] as it is made ([rememberHeldText]).
  */
 @Composable
 fun TigerDuckTextField(
@@ -57,7 +63,6 @@ fun TigerDuckTextField(
     trailingIcon: @Composable (() -> Unit)? = null,
     supportingText: @Composable (() -> Unit)? = null,
     isError: Boolean = false,
-    visualTransformation: VisualTransformation = VisualTransformation.None,
     keyboardOptions: KeyboardOptions = KeyboardOptions.Default,
     keyboardActions: KeyboardActions = KeyboardActions.Default,
     singleLine: Boolean = false,
@@ -67,67 +72,143 @@ fun TigerDuckTextField(
     shape: Shape = FieldShape,
     colors: TextFieldColors = OutlinedTextFieldDefaults.colors(),
 ) {
-    val interactions = interactionSource ?: remember { MutableInteractionSource() }
-    val focused by interactions.collectIsFocusedAsState()
-    val style = textStyle.merge(TextStyle(color = textStyle.color.takeOrElse { colors.textColor(enabled, isError, focused) }))
-    val density = LocalDensity.current
-    // Material's room above a labeled field, for the label floated across its top edge.
-    val labelHalfHeight = with(density) { MaterialTheme.typography.bodySmall.lineHeight.toDp() / 2 }
-    val height = rememberFieldHeight(style)
-    val errorMessage = stringResource(androidx.compose.ui.R.string.default_error_message)
+    val held = rememberHeldText(value, onValueChange)
+    val lineLimits = if (singleLine) TextFieldLineLimits.SingleLine else TextFieldLineLimits.MultiLine(minLines, maxLines)
+    val field = rememberFieldLook(interactionSource, textStyle, enabled, isError, colors)
     CompositionLocalProvider(LocalTextSelectionColors provides colors.textSelectionColors) {
         BasicTextField(
-            value = value,
-            onValueChange = onValueChange,
-            modifier = modifier
-                .then(if (label != null) Modifier.semantics(mergeDescendants = true) {}.padding(top = labelHalfHeight) else Modifier)
-                .then(if (isError) Modifier.semantics { error(errorMessage) } else Modifier)
-                .defaultMinSize(minWidth = OutlinedTextFieldDefaults.MinWidth, minHeight = OutlinedTextFieldDefaults.MinHeight),
+            state = held.state,
+            modifier = modifier.then(fieldFrame(label != null, isError)),
             enabled = enabled,
             readOnly = readOnly,
-            textStyle = style,
-            cursorBrush = SolidColor(if (isError) colors.errorCursorColor else colors.cursorColor),
-            visualTransformation = visualTransformation,
+            inputTransformation = held,
+            textStyle = field.style,
             keyboardOptions = keyboardOptions,
-            keyboardActions = keyboardActions,
-            interactionSource = interactions,
-            singleLine = singleLine,
-            maxLines = maxLines,
-            minLines = minLines,
-            decorationBox = { innerTextField ->
-                OutlinedTextFieldDefaults.DecorationBox(
-                    value = value,
-                    innerTextField = innerTextField,
-                    enabled = enabled,
-                    singleLine = singleLine,
-                    visualTransformation = visualTransformation,
-                    interactionSource = interactions,
-                    isError = isError,
-                    label = label,
-                    placeholder = placeholder,
-                    leadingIcon = leadingIcon,
-                    trailingIcon = trailingIcon,
-                    // Under a pill, set in as its text is.
-                    supportingText = supportingText?.let { text ->
-                        { Box(Modifier.padding(start = FieldDefaults.supportingInset(shape, leadingIcon != null, height.value))) { text() } }
-                    },
-                    colors = colors,
-                    contentPadding = FieldDefaults.contentPadding(shape, leadingIcon != null, trailingIcon != null, height.value),
-                    container = {
-                        OutlinedTextFieldDefaults.Container(enabled, isError, interactions, Modifier.measuring(height), colors, shape)
-                    },
-                )
-            },
+            onKeyboardAction = keyboardActions.handlerFor(keyboardOptions.imeAction, held),
+            lineLimits = lineLimits,
+            interactionSource = field.interactions,
+            cursorBrush = SolidColor(colors.cursorColor(isError)),
+            decorator = field.decorator(
+                held.state, enabled, lineLimits, label, placeholder, leadingIcon, trailingIcon, supportingText, isError, shape, colors,
+            ),
         )
     }
 }
 
-/** As Material's own field: the text's color for the field's state. */
-private fun TextFieldColors.textColor(enabled: Boolean, isError: Boolean, focused: Boolean): Color = when {
-    !enabled -> disabledTextColor
-    isError -> errorTextColor
-    focused -> focusedTextColor
-    else -> unfocusedTextColor
+/**
+ * [TigerDuckTextField] for a password: the same pill, label, colors and insets, on Foundation's
+ * secure field, which never lets its text be copied or cut, revealed or not. [textObfuscationMode]
+ * is [TextObfuscationMode.Hidden], every character a dot, the one just typed too, as the value-based
+ * field's `PasswordVisualTransformation` drew it; a field with a show-password button passes
+ * [TextObfuscationMode.Visible] while it is on. One line, always.
+ */
+@Composable
+fun TigerDuckSecureTextField(
+    value: String,
+    onValueChange: (String) -> Unit,
+    modifier: Modifier = Modifier,
+    enabled: Boolean = true,
+    textStyle: TextStyle = LocalTextStyle.current,
+    label: @Composable (() -> Unit)? = null,
+    placeholder: @Composable (() -> Unit)? = null,
+    leadingIcon: @Composable (() -> Unit)? = null,
+    trailingIcon: @Composable (() -> Unit)? = null,
+    supportingText: @Composable (() -> Unit)? = null,
+    isError: Boolean = false,
+    textObfuscationMode: TextObfuscationMode = TextObfuscationMode.Hidden,
+    keyboardOptions: KeyboardOptions = KeyboardOptions(autoCorrectEnabled = false, keyboardType = KeyboardType.Password),
+    keyboardActions: KeyboardActions = KeyboardActions.Default,
+    interactionSource: MutableInteractionSource? = null,
+    shape: Shape = FieldShape,
+    colors: TextFieldColors = OutlinedTextFieldDefaults.colors(),
+) {
+    val held = rememberHeldText(value, onValueChange)
+    val field = rememberFieldLook(interactionSource, textStyle, enabled, isError, colors)
+    CompositionLocalProvider(LocalTextSelectionColors provides colors.textSelectionColors) {
+        BasicSecureTextField(
+            state = held.state,
+            modifier = modifier.then(fieldFrame(label != null, isError)),
+            enabled = enabled,
+            inputTransformation = held,
+            textStyle = field.style,
+            keyboardOptions = keyboardOptions,
+            onKeyboardAction = keyboardActions.handlerFor(keyboardOptions.imeAction, held),
+            interactionSource = field.interactions,
+            cursorBrush = SolidColor(colors.cursorColor(isError)),
+            decorator = field.decorator(
+                held.state, enabled, TextFieldLineLimits.SingleLine, label, placeholder, leadingIcon, trailingIcon, supportingText,
+                isError, shape, colors,
+            ),
+            textObfuscationMode = textObfuscationMode,
+        )
+    }
+}
+
+/** What both fields share: their interactions, their text's style and how tall their outline is. */
+internal class FieldLook(val interactions: MutableInteractionSource, val style: TextStyle, private val height: FieldHeight) {
+    /** The outline, label and icons around the text, set in for a pill's round ends. */
+    @Composable
+    fun decorator(
+        state: TextFieldState,
+        enabled: Boolean,
+        lineLimits: TextFieldLineLimits,
+        label: @Composable (() -> Unit)?,
+        placeholder: @Composable (() -> Unit)?,
+        leadingIcon: @Composable (() -> Unit)?,
+        trailingIcon: @Composable (() -> Unit)?,
+        supportingText: @Composable (() -> Unit)?,
+        isError: Boolean,
+        shape: Shape,
+        colors: TextFieldColors,
+    ): TextFieldDecorator = OutlinedTextFieldDefaults.decorator(
+        state = state,
+        enabled = enabled,
+        lineLimits = lineLimits,
+        outputTransformation = null,
+        interactionSource = interactions,
+        label = label?.let { text -> { text() } },
+        placeholder = placeholder,
+        leadingIcon = leadingIcon,
+        trailingIcon = trailingIcon,
+        // Under a pill, set in as its text is.
+        supportingText = supportingText?.let { text ->
+            { Box(Modifier.padding(start = FieldDefaults.supportingInset(shape, leadingIcon != null, height.value))) { text() } }
+        },
+        isError = isError,
+        colors = colors,
+        contentPadding = FieldDefaults.contentPadding(shape, leadingIcon != null, trailingIcon != null, height.value),
+        container = {
+            OutlinedTextFieldDefaults.Container(enabled, isError, interactions, Modifier.measuring(height), colors, shape)
+        },
+    )
+}
+
+@Composable
+private fun rememberFieldLook(
+    interactionSource: MutableInteractionSource?,
+    textStyle: TextStyle,
+    enabled: Boolean,
+    isError: Boolean,
+    colors: TextFieldColors,
+): FieldLook {
+    val interactions = interactionSource ?: remember { MutableInteractionSource() }
+    val focused by interactions.collectIsFocusedAsState()
+    val style = textStyle.merge(TextStyle(color = textStyle.color.takeOrElse { colors.textColor(enabled, isError, focused) }))
+    return FieldLook(interactions, style, rememberFieldHeight(style))
+}
+
+/**
+ * As Material's outlined field: the room above it for the label floated across its top edge, read
+ * with the field, and its error and least size.
+ */
+@Composable
+private fun fieldFrame(labeled: Boolean, isError: Boolean): Modifier {
+    val labelHalfHeight = with(LocalDensity.current) { MaterialTheme.typography.bodySmall.lineHeight.toDp() / 2 }
+    val errorMessage = stringResource(androidx.compose.ui.R.string.default_error_message)
+    return Modifier
+        .then(if (labeled) Modifier.semantics(mergeDescendants = true) {}.padding(top = labelHalfHeight) else Modifier)
+        .then(if (isError) Modifier.semantics { error(errorMessage) } else Modifier)
+        .defaultMinSize(minWidth = OutlinedTextFieldDefaults.MinWidth, minHeight = OutlinedTextFieldDefaults.MinHeight)
 }
 
 /**

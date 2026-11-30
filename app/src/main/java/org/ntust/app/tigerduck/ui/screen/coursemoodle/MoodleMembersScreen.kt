@@ -24,7 +24,6 @@ import androidx.compose.material.icons.filled.SearchOff
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
-import androidx.compose.material3.ListItem
 import androidx.compose.material3.ListItemDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
@@ -67,6 +66,7 @@ import org.ntust.app.tigerduck.data.moodle.studentId
 import org.ntust.app.tigerduck.network.model.moodle.MoodleMember
 import org.ntust.app.tigerduck.ui.component.EmptyStateView
 import org.ntust.app.tigerduck.ui.component.SearchFieldIcon
+import org.ntust.app.tigerduck.ui.component.TigerDuckListItem
 import org.ntust.app.tigerduck.ui.component.TigerDuckTextField
 import org.ntust.app.tigerduck.ui.component.searchClearIcon
 import org.ntust.app.tigerduck.ui.theme.ContentAlpha
@@ -385,7 +385,7 @@ private fun MemberRow(member: MoodleMember, picture: androidx.compose.ui.graphic
     val department = member.departmentKey?.let { departmentNameRes(it, short = true) }?.let { stringResource(it) }
     val subline = listOfNotNull(member.studentId, department).joinToString(" · ")
     val me = stringResource(R.string.course_member_me)
-    ListItem(
+    TigerDuckListItem(
         modifier = Modifier
             .clickable(role = Role.Button, onClick = onClick)
             .clearAndSetSemantics {

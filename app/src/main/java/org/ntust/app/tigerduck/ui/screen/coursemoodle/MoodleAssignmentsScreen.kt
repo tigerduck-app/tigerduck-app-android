@@ -14,7 +14,6 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.ChevronRight
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
-import androidx.compose.material3.ListItem
 import androidx.compose.material3.ListItemDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
@@ -41,6 +40,7 @@ import org.ntust.app.tigerduck.data.moodle.MoodleAssignmentLists
 import org.ntust.app.tigerduck.shared.clock.AppClock
 import org.ntust.app.tigerduck.ui.component.NO_DUE_DATE
 import org.ntust.app.tigerduck.ui.component.SkippedByTalkBack
+import org.ntust.app.tigerduck.ui.component.TigerDuckListItem
 import org.ntust.app.tigerduck.ui.component.rememberAppClockVersion
 import org.ntust.app.tigerduck.ui.theme.ContentAlpha
 
@@ -113,7 +113,7 @@ internal fun AssignmentListRow(row: MoodleAssignmentLists.Row, onClick: () -> Un
     // The student's own date, an extension included, as the list is ordered by; a dash TalkBack skips without one.
     val due = entry.studentDueSeconds.takeIf { it > 0 }?.let(MoodleDates::minute)
     val status = row.status?.let { statusLabel(it) }
-    ListItem(
+    TigerDuckListItem(
         modifier = Modifier.clickable(role = Role.Button, onClick = onClick),
         colors = ListItemDefaults.colors(containerColor = MaterialTheme.colorScheme.surface),
         headlineContent = { Text(entry.record.name, maxLines = 2, overflow = TextOverflow.Ellipsis) },
