@@ -269,4 +269,30 @@ class MailCacheTest {
         assertTrue(fresh.exists())
         assertArrayEquals(byteArrayOf(2), saved!!.readBytes())
     }
+
+    @Test
+    fun `a download that starts while Storage clears the attachments keeps its folder`() {
+        val cache = MailCache(File(tmp.root, "mail"))
+        val opened = File(cache.attachmentsDir, "0b5e").apply { mkdirs() }
+        val staging = File(cache.attachmentsDir, "${MailCache.OUTGOING_PREFIX}9d2e").apply { mkdirs() }
+        val listing = CountDownLatch(1)
+        var started: File? = null
+        var download: Thread? = null
+
+        cache.withSettledAttachments { folders ->
+            assertEquals(listOf(opened), folders)
+            // A download asks for its folder while the clearing has its list.
+            download = thread { listing.countDown(); started = cache.newAttachmentSlot() }
+            assertTrue(listing.await(5, TimeUnit.SECONDS))
+            download!!.join(200)
+            assertTrue("waits for the clearing", download!!.isAlive)
+            folders.forEach { it.deleteRecursively() }
+        }
+        download!!.join(5_000)
+
+        assertTrue(started!!.exists())
+        assertTrue(staging.exists())
+        assertFalse(opened.exists())
+        cache.withSettledAttachments { assertEquals(emptyList<File>(), it) }
+    }
 }

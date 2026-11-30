@@ -51,8 +51,7 @@ class AppStorageTest {
     private fun storage(scope: kotlinx.coroutines.CoroutineScope, websiteData: AppStorage.Store? = null) = AppStorage(
         moodle = MoodleFileDownloads(root = { moodleRoot }, scope = scope, io = Dispatchers.Unconfined),
         moodleData = AppStorage.moodleDataStore({ moodleRecords }, { moodleRoot }, Dispatchers.Unconfined),
-        mailAttachments = { mailCache.attachmentsDir },
-        attachmentsInUse = mailCache::attachmentSlotsInUse,
+        mailAttachments = mailCache::withSettledAttachments,
         classTableImages = { imagesRoot },
         cachedMail = AppStorage.cachedMailStore(mailCache, Dispatchers.Unconfined),
         downloadedMail = AppStorage.downloadedMailStore(

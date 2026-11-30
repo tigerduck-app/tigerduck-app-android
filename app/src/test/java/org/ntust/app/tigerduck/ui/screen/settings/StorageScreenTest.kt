@@ -92,8 +92,7 @@ class StorageScreenTest {
         val storage = AppStorage(
             moodle = MoodleFileDownloads(root = { File(temp.root, "files/moodle_files") }, scope = scope, io = Dispatchers.Unconfined),
             moodleData = moodleData.store,
-            mailAttachments = { MailCache(File(temp.root, "cache/mail")).attachmentsDir },
-            attachmentsInUse = { emptySet() },
+            mailAttachments = MailCache(File(temp.root, "cache/mail"))::withSettledAttachments,
             classTableImages = { File(temp.root, "cache/class_table_export") },
             cachedMail = cachedMailStore,
             downloadedMail = downloadedMail.store,

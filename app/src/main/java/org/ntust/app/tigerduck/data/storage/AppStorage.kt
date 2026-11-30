@@ -50,9 +50,8 @@ import javax.inject.Singleton
 class AppStorage internal constructor(
     private val moodle: MoodleFileDownloads,
     private val moodleData: Store,
-    private val mailAttachments: () -> File,
-    /** The attachment folders a download is still writing into, by name ([MailCache.newAttachmentSlot]). */
-    private val attachmentsInUse: () -> Set<String>,
+    /** Runs its block on the mail attachments' folders, under the mail cache's lock ([MailCache.withSettledAttachments]). */
+    private val mailAttachments: ((List<File>) -> Unit) -> Unit,
     private val classTableImages: () -> File,
     private val cachedMail: Store,
     private val downloadedMail: Store,
@@ -70,8 +69,7 @@ class AppStorage internal constructor(
     ) : this(
         moodle = moodle,
         moodleData = moodleDataStore({ dataCache.moodleDir }, dataCache::moodleDownloadsRoot, Dispatchers.IO),
-        mailAttachments = { mailCache.attachmentsDir },
-        attachmentsInUse = mailCache::attachmentSlotsInUse,
+        mailAttachments = mailCache::withSettledAttachments,
         classTableImages = { File(context.cacheDir, CLASS_TABLE_EXPORT_DIR) },
         cachedMail = cachedMailStore(mailCache, Dispatchers.IO),
         downloadedMail = downloadedMailStore(mailCache, mail::searchIndexBytes, mail::deleteSearchIndex, Dispatchers.IO),
@@ -126,7 +124,7 @@ class AppStorage internal constructor(
         val files = withContext(io) {
             mapOf(
                 Kind.MOODLE_FILES to moodleBytes,
-                Kind.MAIL_ATTACHMENTS to attachments().sumOf(::bytes),
+                Kind.MAIL_ATTACHMENTS to attachmentsBytes(),
                 Kind.CLASS_TABLE_IMAGES to entries(classTableImages()).sumOf(::bytes),
             )
         }
@@ -164,7 +162,7 @@ class AppStorage internal constructor(
         when (kind) {
             Kind.MOODLE_FILES -> moodle.clearFiles()
             Kind.MOODLE_DATA -> moodleData.clear()
-            Kind.MAIL_ATTACHMENTS -> withContext(io) { attachments().forEach(::delete) }
+            Kind.MAIL_ATTACHMENTS -> withContext(io) { mailAttachments { it.forEach(::delete) } }
             Kind.CLASS_TABLE_IMAGES -> withContext(io) { entries(classTableImages()).forEach(::delete) }
             Kind.CACHED_MAIL -> cachedMail.clear()
             Kind.DOWNLOADED_MAIL -> downloadedMail.clear()
@@ -173,12 +171,13 @@ class AppStorage internal constructor(
     }
 
     /**
-     * The attachments' folders, but not one a download is still writing into, however long it has
-     * waited, nor one a send is staging, which it still has to read.
+     * What the attachments' folders take, but not one a download is still writing into, however
+     * long it has waited, nor one a send is staging, which it still has to read.
      */
-    private fun attachments(): List<File> {
-        val inUse = attachmentsInUse()
-        return entries(mailAttachments()).filterNot { it.name in inUse || it.name.startsWith(MailCache.OUTGOING_PREFIX) }
+    private fun attachmentsBytes(): Long {
+        var total = 0L
+        mailAttachments { folders -> total = folders.sumOf(::bytes) }
+        return total
     }
 
     companion object {

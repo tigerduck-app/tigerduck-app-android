@@ -193,6 +193,17 @@ class MailCache(
     @Synchronized
     fun attachmentSlotsInUse(): Set<String> = slotsInUse.toSet()
 
+    /**
+     * Runs [block] on the [attachmentsDir] folders Settings' Storage counts and clears: not one a
+     * download is still writing into, nor one a send is staging. Under the lock [newAttachmentSlot]
+     * takes, so a download that starts meanwhile makes its folder after [block] is done, and no
+     * folder is listed before it is marked in use.
+     */
+    @Synchronized
+    fun withSettledAttachments(block: (List<File>) -> Unit) {
+        block(attachmentsDir.listFiles().orEmpty().filterNot { it.name in slotsInUse || it.name.startsWith(OUTGOING_PREFIX) })
+    }
+
     /** Deletes each [attachmentsDir] folder over a day old that no download is still writing into. */
     @Synchronized
     fun pruneAttachments() {
