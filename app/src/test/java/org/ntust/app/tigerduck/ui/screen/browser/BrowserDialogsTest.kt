@@ -1,11 +1,20 @@
 package org.ntust.app.tigerduck.ui.screen.browser
 
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.awaitCancellation
+import kotlinx.coroutines.test.TestScope
+import kotlinx.coroutines.test.runCurrent
+import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertSame
+import org.junit.Assert.assertTrue
 import org.junit.Test
+import org.ntust.app.tigerduck.browser.BrowserDownloads
+import org.ntust.app.tigerduck.browser.DownloadPlan
 
-/** A page's dialogs, one at a time and each answered once, as iOS's `BrowserDialogsTests`. */
+/** A page's dialogs, one at a time and each answered once, as iOS's `BrowserDialogsTests`; and the downloads it starts. */
+@OptIn(ExperimentalCoroutinesApi::class)
 class BrowserDialogsTest {
 
     private var clock = 0L
@@ -146,5 +155,105 @@ class BrowserDialogsTest {
         }
         assertNull(BrowserDialogs.host(frame = "about:srcdoc", page = "about:blank"))
         assertNull(BrowserDialogs.host(frame = null, page = null))
+    }
+
+    // ── A download a page starts ──────────────────────────────────────────
+
+    private val file = DownloadPlan.Save("https://files.example.com/f/1", "invoice.pdf.apk", "application/vnd.android.package-archive")
+
+    /** The browser's downloads, each file's fetch recorded in [fetched] and never ending. */
+    private fun TestScope.downloads(fetched: MutableList<DownloadPlan.Save>) = BrowserDownloads(backgroundScope) { plan, _ ->
+        fetched += plan
+        awaitCancellation()
+    }
+
+    @Test
+    fun `a download a page starts where the browser asks is saved only once the student says Save`() = runTest {
+        val fetched = mutableListOf<DownloadPlan.Save>()
+        val downloads = downloads(fetched)
+
+        dialogs.offerDownload(file, asks = true) { downloads.start(it) }
+        runCurrent()
+
+        assertEquals("nothing fetched or listed while it waits", emptyList<DownloadPlan.Save>(), fetched)
+        assertTrue(downloads.items.value.isEmpty())
+        val ask = shown.single()!!
+        assertEquals(PageDialog.Kind.DOWNLOAD, ask.kind)
+        assertEquals("files.example.com", ask.host)
+        assertEquals("invoice.pdf.apk", ask.message)
+
+        dialogs.answer(ask, confirmed = true, value = null)
+        runCurrent()
+
+        assertEquals(listOf(file), fetched)
+        assertEquals(listOf("invoice.pdf.apk"), downloads.items.value.map { it.fileName })
+        assertNull(shown.last())
+    }
+
+    @Test
+    fun `a download the student cancels, or leaves unanswered as the screen goes, is not saved`() = runTest {
+        val fetched = mutableListOf<DownloadPlan.Save>()
+        val downloads = downloads(fetched)
+
+        dialogs.offerDownload(file, asks = true) { downloads.start(it) }
+        dialogs.answer(shown.single()!!, confirmed = false, value = null)
+        clock += BrowserDialogs.IN_A_ROW_GAP_MS
+        dialogs.offerDownload(file.copy(fileName = "notes.pdf"), asks = true) { downloads.start(it) }
+        dialogs.cancelAll()
+        runCurrent()
+
+        assertEquals(listOf("invoice.pdf.apk", "notes.pdf"), shown.filterNotNull().map { it.message })
+        assertEquals(emptyList<DownloadPlan.Save>(), fetched)
+        assertTrue(downloads.items.value.isEmpty())
+        assertNull(shown.last())
+    }
+
+    @Test
+    fun `where the browser does not ask, a download starts at once`() = runTest {
+        val fetched = mutableListOf<DownloadPlan.Save>()
+        val downloads = downloads(fetched)
+
+        dialogs.offerDownload(file, asks = false) { downloads.start(it) }
+        runCurrent()
+
+        assertEquals(listOf(file), fetched)
+        assertTrue(shown.isEmpty())
+    }
+
+    @Test
+    fun `while a download waits on the student, another the page starts is dropped, neither queued nor put in its place`() = runTest {
+        val fetched = mutableListOf<DownloadPlan.Save>()
+        val downloads = downloads(fetched)
+        val notes = file.copy(fileName = "notes.pdf")
+
+        dialogs.offerDownload(notes, asks = true) { downloads.start(it) }
+        dialogs.offerDownload(file, asks = true) { downloads.start(it) }
+        assertEquals("the file asked about stays the one on screen", listOf("notes.pdf"), shown.map { it?.message })
+
+        dialogs.answer(shown.single()!!, confirmed = true, value = null)
+        runCurrent()
+
+        assertEquals(listOf(notes), fetched)
+        assertEquals(listOf("notes.pdf", null), shown.map { it?.message })
+    }
+
+    @Test
+    fun `a page that starts a download again each time one is cancelled is muted, as for its dialogs, till its next page`() = runTest {
+        val fetched = mutableListOf<DownloadPlan.Save>()
+        val downloads = downloads(fetched)
+
+        repeat(limit + 2) {
+            dialogs.offerDownload(file, asks = true) { downloads.start(it) }
+            dialogs.shown?.let { dialogs.answer(it, confirmed = false, value = null) }
+        }
+        assertEquals(limit, shown.filterNotNull().size)
+
+        dialogs.pageChanged()
+        dialogs.offerDownload(file, asks = true) { downloads.start(it) }
+        dialogs.answer(dialogs.shown!!, confirmed = true, value = null)
+        runCurrent()
+
+        assertEquals(limit + 1, shown.filterNotNull().size)
+        assertEquals(listOf(file), fetched)
     }
 }

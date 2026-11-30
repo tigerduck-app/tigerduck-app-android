@@ -24,6 +24,13 @@ internal class BrowserOpening(private val riskProfile: String?, val links: Boole
     /** Whether the app signs the browser in, fills the school sites' forms and readies their cookies: in its own profile alone. */
     val signsIn: Boolean get() = profile == null
 
+    /**
+     * Whether a download a page starts waits for the student's Save ([BrowserDialogs.offerDownload]): in
+     * a named profile, whose pages may be anyone's, a link's or one past a certificate error. The app's
+     * own loads only the school's sites, whose files save at once.
+     */
+    val asksBeforeDownloads: Boolean get() = profile != null
+
     /** The sign-ins the browser runs: [app]'s in the app's own profile, none in any other. */
     fun signIns(app: BrowserSignIns): BrowserSignIns = if (signsIn) app else BrowserSignIns.NONE
 

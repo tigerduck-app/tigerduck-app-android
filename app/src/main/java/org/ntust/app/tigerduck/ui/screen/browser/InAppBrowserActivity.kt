@@ -663,8 +663,8 @@ class InAppBrowserActivity : AppCompatActivity() {
             mimeOfExtension = { MimeTypeMap.getSingleton().getMimeTypeFromExtension(it) },
         )
         when (plan) {
-            // The page's own session: a page from before a clearing, not yet gone, starts nothing.
-            is DownloadPlan.Save -> if (downloads.start(plan.copy(withCookies = risk == null, cookies = opening.downloadCookies(webView)), session = loadedSession ?: return) == null) return
+            // The page's own session: a page from before a clearing, not yet gone, starts nothing. Off the app's own profile, it waits for Save.
+            is DownloadPlan.Save -> loadedSession?.let { session -> dialogs.offerDownload(plan.copy(withCookies = risk == null, cookies = opening.downloadCookies(webView)), asks = opening.asksBeforeDownloads) { downloads.start(it, session) } }
             DownloadPlan.Refused -> Toast.makeText(this, R.string.browser_download_refused, Toast.LENGTH_SHORT).show()
         }
     }
