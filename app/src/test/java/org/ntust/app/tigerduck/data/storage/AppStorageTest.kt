@@ -1,9 +1,12 @@
 package org.ntust.app.tigerduck.data.storage
 
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -15,12 +18,10 @@ import org.ntust.app.tigerduck.mail.store.MailCache
 import java.io.File
 import java.nio.file.Files
 import java.nio.file.LinkOption
-import java.nio.file.attribute.BasicFileAttributeView
-import java.nio.file.attribute.FileTime
 
 /**
- * Settings' "Downloaded files": what each kind of file the app downloaded takes, and deleting a
- * kind, or all of them, without touching anything else the app or the user keeps.
+ * Settings' Storage page: what each kind takes, as far as clearing it frees it, and clearing a
+ * kind, or every downloaded one, without touching anything else the app or the user keeps.
  */
 class AppStorageTest {
 
@@ -30,157 +31,173 @@ class AppStorageTest {
     private val files get() = File(temp.root, "files")
     private val cache get() = File(temp.root, "cache")
     private val moodleRoot get() = File(files, "moodle_files")
+    private val moodleRecords get() = File(cache, "TigerDuckCache/moodle")
     private val mailRoot get() = File(cache, "mail")
     private val imagesRoot get() = File(cache, AppStorage.CLASS_TABLE_EXPORT_DIR)
 
-    private val now = 1_800_000_000_000L
-
-    /**
-     * [bytes] at [file], it and its folders last written [ago] ms before [now]: an hour, unless a
-     * test says otherwise.
-     */
-    private fun write(file: File, bytes: Int, ago: Long = 60 * 60 * 1000L): File {
+    private fun write(file: File, bytes: Int): File {
         file.parentFile!!.mkdirs()
         file.writeBytes(ByteArray(bytes))
-        var touched: File? = file
-        while (touched != null && touched != temp.root) {
-            touched.setLastModified(now - ago)
-            touched = touched.parentFile
-        }
         return file
     }
 
     private val mailCache by lazy { MailCache(mailRoot) }
 
-    /** A store that counts its clearings, for the mail downloaded for search and the sites' data. */
-    private class FakeStore(var bytes: Long) {
-        var clears = 0
-        val store = AppStorage.Store(bytes = { bytes }, clear = { clears++; bytes = 0 })
-    }
-
-    private val downloadedMail = FakeStore(7_000)
+    /** The search index, measured and deleted by School Mail. */
+    private var indexBytes = 7_000L
+    private var indexClears = 0
     private var websiteClears = 0
 
-    private fun downloaded(scope: kotlinx.coroutines.CoroutineScope) = AppStorage(
+    private fun storage(scope: kotlinx.coroutines.CoroutineScope, websiteData: AppStorage.Store? = null) = AppStorage(
         moodle = MoodleFileDownloads(root = { moodleRoot }, scope = scope, io = Dispatchers.Unconfined),
-        mailAttachments = { mailCache.attachmentsDir },
-        attachmentsInUse = mailCache::attachmentSlotsInUse,
+        moodleData = AppStorage.moodleDataStore({ moodleRecords }, { moodleRoot }, Dispatchers.Unconfined),
+        mailAttachments = mailCache::withSettledAttachments,
         classTableImages = { imagesRoot },
         cachedMail = AppStorage.cachedMailStore(mailCache, Dispatchers.Unconfined),
-        downloadedMail = downloadedMail.store,
-        websiteData = AppStorage.websiteDataStore(File(temp.root, "data"), cache, Dispatchers.Unconfined) { websiteClears++ },
-        now = { now },
+        downloadedMail = AppStorage.downloadedMailStore(
+            mailCache,
+            indexBytes = { indexBytes },
+            deleteIndex = { indexClears++; indexBytes = 0 },
+            io = Dispatchers.Unconfined,
+        ),
+        websiteData = websiteData
+            ?: AppStorage.websiteDataStore(File(temp.root, "data"), cache, Dispatchers.Unconfined) { websiteClears++ },
         io = Dispatchers.Unconfined,
     )
 
-    /** Only the three kinds the app downloaded. */
+    /** Only the kinds the app downloaded. */
     private fun Map<Kind, Long>.downloads() = filterKeys { it.downloaded }
 
-    /** One of each kind, and the files around them that are not downloads. */
+    // A member's picture opened in another app, beside the account's courses.
+    private val openedPicture get() = File(moodleRoot, "a1b2/pictures/77-1")
+
+    /** One of each downloaded kind, and the files around them that are not downloads. */
     private fun fill() {
         write(File(moodleRoot, "a1b2/1234/m/slot/0/Week 1.pdf"), 1_000)
-        write(File(moodleRoot, "a1b2/pictures/77-1"), 200)
+        write(openedPicture, 200)
+        write(File(moodleRecords, "B11/courses/1234/contents.json"), 300)
         write(File(mailRoot, "attachments/0b5e/Syllabus.pdf"), 3_000)
         write(File(imagesRoot, "4f1c/class table.png"), 500)
     }
 
     // A send stages a reply's attachments here while it goes out.
     private val staged get() = File(mailRoot, "attachments/outgoing-9d2e/1-Report.pdf")
-    private val cachedMail get() = File(mailRoot, "folders/inbox.json")
+    private val folderPage get() = File(mailRoot, "folders/inbox.json")
     private val browserDownload get() = File(temp.root, "Download/Handout.pdf")
     private val heldSend get() = File(temp.root, "no_backup/mail_held_sends/held.json")
+
+    private fun saveBody() = mailCache.saveBody("INBOX", 1, 1, MailBody(null, "x".repeat(2_000), emptyList(), emptyMap()))
 
     @Test
     fun `each kind is measured on its own`() = runTest {
         fill()
 
-        val sizes = downloaded(backgroundScope).measure()
+        val sizes = storage(backgroundScope).measure()
 
-        assertEquals(mapOf(Kind.MOODLE_FILES to 1_200L, Kind.MAIL_ATTACHMENTS to 3_000L, Kind.CLASS_TABLE_IMAGES to 500L), sizes.downloads())
+        assertEquals(
+            mapOf(Kind.MOODLE_FILES to 1_000L, Kind.MOODLE_DATA to 500L, Kind.MAIL_ATTACHMENTS to 3_000L, Kind.CLASS_TABLE_IMAGES to 500L),
+            sizes.downloads(),
+        )
     }
 
     @Test
     fun `deleting one kind leaves the others`() = runTest {
         fill()
-        val downloaded = downloaded(backgroundScope)
+        val storage = storage(backgroundScope)
 
-        downloaded.clear(Kind.MOODLE_FILES)
+        storage.clear(Kind.MOODLE_FILES)
 
-        assertEquals(mapOf(Kind.MOODLE_FILES to 0L, Kind.MAIL_ATTACHMENTS to 3_000L, Kind.CLASS_TABLE_IMAGES to 500L), downloaded.measure().downloads())
+        assertEquals(
+            mapOf(Kind.MOODLE_FILES to 0L, Kind.MOODLE_DATA to 500L, Kind.MAIL_ATTACHMENTS to 3_000L, Kind.CLASS_TABLE_IMAGES to 500L),
+            storage.measure().downloads(),
+        )
+        assertTrue("a member's picture is Moodle's data", openedPicture.exists())
+    }
+
+    @Test
+    fun `Moodle's data is its records and member pictures, not the downloaded files`() = runTest {
+        fill()
+        val storage = storage(backgroundScope)
+
+        storage.clear(Kind.MOODLE_DATA)
+
+        assertEquals(0L, storage.measure()[Kind.MOODLE_DATA])
+        assertFalse(openedPicture.exists())
+        assertFalse(moodleRecords.exists())
+        assertEquals(1_000L, storage.measure()[Kind.MOODLE_FILES])
     }
 
     @Test
     fun `mail attachments go, the cached mail and a send's staged files stay`() = runTest {
         fill()
         write(staged, 4_000)
-        write(cachedMail, 50)
-        val downloaded = downloaded(backgroundScope)
-        assertEquals(3_000L, downloaded.measure()[Kind.MAIL_ATTACHMENTS])
+        write(folderPage, 50)
+        val storage = storage(backgroundScope)
+        assertEquals(3_000L, storage.measure()[Kind.MAIL_ATTACHMENTS])
 
-        downloaded.clear(Kind.MAIL_ATTACHMENTS)
+        storage.clear(Kind.MAIL_ATTACHMENTS)
 
-        assertEquals(0L, downloaded.measure()[Kind.MAIL_ATTACHMENTS])
+        assertEquals(0L, storage.measure()[Kind.MAIL_ATTACHMENTS])
         assertTrue(staged.exists())
-        assertTrue(cachedMail.exists())
+        assertTrue(folderPage.exists())
     }
 
     @Test
     fun `deleting every downloaded file takes those and nothing else`() = runTest {
         fill()
         write(staged, 4_000)
-        write(cachedMail, 50)
+        write(folderPage, 50)
         write(browserDownload, 700)
         write(heldSend, 60)
-        val downloaded = downloaded(backgroundScope)
+        val storage = storage(backgroundScope)
 
-        downloaded.clearDownloaded()
+        storage.clearDownloaded()
 
-        assertEquals(Kind.entries.filter { it.downloaded }.associateWith { 0L }, downloaded.measure().downloads())
+        assertEquals(Kind.entries.filter { it.downloaded }.associateWith { 0L }, storage.measure().downloads())
         assertTrue(staged.exists())
-        assertTrue(cachedMail.exists())
+        assertTrue(folderPage.exists())
         assertTrue(browserDownload.exists())
         assertTrue(heldSend.exists())
     }
 
     @Test
-    fun `an attachment opened in the last few minutes stays, and isn't counted yet`() = runTest {
-        // Another app may still be reading it, or it may still be downloading.
-        val opened = write(File(mailRoot, "attachments/77aa/Slides.pdf"), 2_000, ago = 60_000)
-        write(File(mailRoot, "attachments/0b5e/Syllabus.pdf"), 3_000)
-        val downloaded = downloaded(backgroundScope)
-        assertEquals(3_000L, downloaded.measure()[Kind.MAIL_ATTACHMENTS])
+    fun `an attachment opened a moment ago is counted, and goes`() = runTest {
+        // As iOS's: what the row shows is what its delete frees.
+        val opened = write(File(mailRoot, "attachments/77aa/Slides.pdf"), 2_000)
+        val storage = storage(backgroundScope)
+        assertEquals(2_000L, storage.measure()[Kind.MAIL_ATTACHMENTS])
 
-        downloaded.clear(Kind.MAIL_ATTACHMENTS)
+        storage.clear(Kind.MAIL_ATTACHMENTS)
 
-        assertTrue(opened.exists())
-        assertFalse(File(mailRoot, "attachments/0b5e").exists())
+        assertFalse(opened.exists())
+        assertEquals(0L, storage.measure()[Kind.MAIL_ATTACHMENTS])
     }
 
     @Test
     fun `an attachment still waiting to download stays, however long it waits`() = runTest {
         // Its file is open from the start, and the download may wait its turn for the mail session.
         val slot = mailCache.newAttachmentSlot()
-        val waiting = write(File(slot, "Big.zip"), 10, ago = 60 * 60 * 1000L)
-        val downloaded = downloaded(backgroundScope)
+        val waiting = write(File(slot, "Big.zip"), 10)
+        val storage = storage(backgroundScope)
 
-        downloaded.clear(Kind.MAIL_ATTACHMENTS)
+        storage.clear(Kind.MAIL_ATTACHMENTS)
 
         assertTrue(waiting.exists())
         mailCache.releaseAttachmentSlot(slot)
-        downloaded.clear(Kind.MAIL_ATTACHMENTS)
+        storage.clear(Kind.MAIL_ATTACHMENTS)
         assertFalse(waiting.exists())
     }
 
     @Test
-    fun `a class table image shared in the last few minutes stays`() = runTest {
-        val shared = write(File(imagesRoot, "9e2b/class table.png"), 800, ago = 60_000)
-        write(File(imagesRoot, "4f1c/class table.png"), 500)
-        val downloaded = downloaded(backgroundScope)
+    fun `a class table image shared a moment ago is counted, and goes`() = runTest {
+        val shared = write(File(imagesRoot, "9e2b/class table.png"), 800)
+        val storage = storage(backgroundScope)
+        assertEquals(800L, storage.measure()[Kind.CLASS_TABLE_IMAGES])
 
-        downloaded.clear(Kind.CLASS_TABLE_IMAGES)
+        storage.clear(Kind.CLASS_TABLE_IMAGES)
 
-        assertTrue(shared.exists())
-        assertEquals(0L, downloaded.measure()[Kind.CLASS_TABLE_IMAGES])
+        assertFalse(shared.exists())
+        assertEquals(0L, storage.measure()[Kind.CLASS_TABLE_IMAGES])
     }
 
     @Test
@@ -189,14 +206,10 @@ class AppStorageTest {
         imagesRoot.mkdirs()
         val link = File(imagesRoot, "4f1c")
         Files.createSymbolicLink(link.toPath(), heldSend.parentFile!!.toPath())
-        // The link's own time, an hour before, so it is settled whatever the real clock says.
-        val anHourBefore = FileTime.fromMillis(now - 60 * 60 * 1000L)
-        Files.getFileAttributeView(link.toPath(), BasicFileAttributeView::class.java, LinkOption.NOFOLLOW_LINKS)
-            .setTimes(anHourBefore, null, null)
-        val downloaded = downloaded(backgroundScope)
-        assertEquals(0L, downloaded.measure()[Kind.CLASS_TABLE_IMAGES])
+        val storage = storage(backgroundScope)
+        assertEquals(0L, storage.measure()[Kind.CLASS_TABLE_IMAGES])
 
-        downloaded.clear(Kind.CLASS_TABLE_IMAGES)
+        storage.clear(Kind.CLASS_TABLE_IMAGES)
 
         assertFalse(Files.exists(link.toPath(), LinkOption.NOFOLLOW_LINKS))
         assertTrue(heldSend.exists())
@@ -205,62 +218,95 @@ class AppStorageTest {
     @Test
     fun `deleting every downloaded file leaves the mail and the sites' data`() = runTest {
         fill()
-        mailCache.saveBody("INBOX", 1, 1, MailBody(null, "x".repeat(2_000), emptyList(), emptyMap()))
-        val downloaded = downloaded(backgroundScope)
+        write(folderPage, 50)
+        saveBody()
+        val storage = storage(backgroundScope)
 
-        downloaded.clearDownloaded()
+        storage.clearDownloaded()
 
-        assertTrue(downloaded.measure()[Kind.CACHED_MAIL]!! > 0)
-        assertEquals(0, downloadedMail.clears)
+        assertEquals(50L, storage.measure()[Kind.CACHED_MAIL])
+        assertTrue(storage.measure()[Kind.DOWNLOADED_MAIL]!! > 7_000)
+        assertEquals(0, indexClears)
         assertEquals(0, websiteClears)
     }
 
     @Test
-    fun `cached mail goes, its attachments and a send's staged files stay`() = runTest {
+    fun `the cache is the folder lists alone, and clearing it leaves the mails`() = runTest {
         fill()
         write(staged, 4_000)
-        mailCache.saveBody("INBOX", 1, 1, MailBody(null, "x".repeat(2_000), emptyList(), emptyMap()))
-        mailCache.saveSource("INBOX", 1, 1, "From: a@b\r\n\r\nHello")
-        val downloaded = downloaded(backgroundScope)
-        val cached = downloaded.measure()[Kind.CACHED_MAIL]!!
-        assertTrue("the body is counted", cached >= 2_000)
-        assertEquals("not the attachments", mailCache.sizeBytes() - 3_000 - 4_000, cached)
+        write(folderPage, 50)
+        saveBody()
+        val storage = storage(backgroundScope)
+        assertEquals(50L, storage.measure()[Kind.CACHED_MAIL])
 
-        downloaded.clear(Kind.CACHED_MAIL)
+        storage.clear(Kind.CACHED_MAIL)
 
-        assertEquals(0L, downloaded.measure()[Kind.CACHED_MAIL])
-        assertEquals(null, mailCache.loadBody("INBOX", 1, 1))
-        assertEquals(null, mailCache.loadSource("INBOX", 1, 1))
-        assertEquals(3_000L, downloaded.measure()[Kind.MAIL_ATTACHMENTS])
+        assertEquals(0L, storage.measure()[Kind.CACHED_MAIL])
+        assertFalse(folderPage.exists())
+        assertTrue("a mail's body is the downloaded mail", mailCache.loadBody("INBOX", 1, 1) != null)
+        assertEquals(3_000L, storage.measure()[Kind.MAIL_ATTACHMENTS])
         assertTrue(staged.exists())
     }
 
     @Test
-    fun `the mail downloaded for search is measured and cleared by its owner`() = runTest {
-        val downloaded = downloaded(backgroundScope)
-        assertEquals(7_000L, downloaded.measure()[Kind.DOWNLOADED_MAIL])
+    fun `the downloaded mail is the bodies and the search index, and both go`() = runTest {
+        fill()
+        write(folderPage, 50)
+        saveBody()
+        mailCache.saveSource("INBOX", 1, 1, "From: a@b\r\n\r\nHello")
+        val storage = storage(backgroundScope)
+        val downloaded = storage.measure()[Kind.DOWNLOADED_MAIL]!!
+        assertTrue("the body is counted with the index", downloaded >= 7_000 + 2_000)
+        assertEquals("not the lists or the attachments", mailCache.sizeBytes() - 50 - 3_000, downloaded - 7_000)
 
-        downloaded.clear(Kind.DOWNLOADED_MAIL)
+        storage.clear(Kind.DOWNLOADED_MAIL)
 
-        assertEquals(1, downloadedMail.clears)
-        assertEquals(0L, downloaded.measure()[Kind.DOWNLOADED_MAIL])
+        assertEquals(0L, storage.measure()[Kind.DOWNLOADED_MAIL])
+        assertEquals(1, indexClears)
+        assertNull(mailCache.loadBody("INBOX", 1, 1))
+        assertNull(mailCache.loadSource("INBOX", 1, 1))
+        assertTrue(folderPage.exists())
+        assertEquals(3_000L, storage.measure()[Kind.MAIL_ATTACHMENTS])
     }
 
     @Test
-    fun `website data is what the browser's folders take, and the browser clears it`() = runTest {
+    fun `website data is what the browser's clearing empties, and the browser clears it`() = runTest {
         write(File(temp.root, "data/app_webview/Default/Cookies"), 300)
+        write(File(temp.root, "data/app_webview/Default/Local Storage/leveldb/000003.log"), 1_000)
         write(File(cache, "WebView/Default/HTTP Cache/data_1"), 5_000)
+        write(File(cache, "browser_uploads/photo.jpg"), 400)
+        // The links browser's profile.
+        write(File(temp.root, "data/app_webview/Profiles/links/Cookies"), 200)
+        // What no clearing of a site's data empties.
+        write(File(temp.root, "data/app_webview/Default/GPUCache/data_0"), 800)
+        write(File(temp.root, "data/app_webview/variations_seed"), 100)
         write(File(temp.root, "data/shared_prefs/tigerduck_prefs.xml"), 900)
-        val downloaded = downloaded(backgroundScope)
-        assertEquals(5_300L, downloaded.measure()[Kind.WEBSITE_DATA])
+        val storage = storage(backgroundScope)
+        assertEquals(6_900L, storage.measure()[Kind.WEBSITE_DATA])
 
-        downloaded.clear(Kind.WEBSITE_DATA)
+        storage.clear(Kind.WEBSITE_DATA)
 
         assertEquals(1, websiteClears)
     }
 
     @Test
+    fun `a clearing is counted from when it is asked for until it is measured`() = runTest {
+        val gate = CompletableDeferred<Unit>()
+        val storage = storage(backgroundScope, websiteData = AppStorage.Store(bytes = { 0L }, clear = { gate.await() }))
+        assertEquals(0, storage.clearings.value)
+
+        val clearing = backgroundScope.launch { storage.clear(Kind.WEBSITE_DATA) }
+        testScheduler.runCurrent()
+        assertEquals(1, storage.clearings.value)
+
+        gate.complete(Unit)
+        clearing.join()
+        assertEquals(0, storage.clearings.value)
+        assertEquals(0L, storage.sizes.value?.get(Kind.WEBSITE_DATA))
+    }
+
+    @Test
     fun `nothing downloaded yet measures as nothing`() = runTest {
-        assertEquals(Kind.entries.filter { it.downloaded }.associateWith { 0L }, downloaded(backgroundScope).measure().downloads())
+        assertEquals(Kind.entries.filter { it.downloaded }.associateWith { 0L }, storage(backgroundScope).measure().downloads())
     }
 }

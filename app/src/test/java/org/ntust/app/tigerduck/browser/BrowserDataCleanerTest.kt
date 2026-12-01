@@ -4,6 +4,7 @@ import android.app.Application
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.resetMain
@@ -81,6 +82,43 @@ class BrowserDataCleanerTest {
         assertEquals(150, settings.zoom("moodle2.ntust.edu.tw"))
         assertFalse(BrowserCleanup(context).isPending())
         never.cancel()
+    }
+
+    @Test
+    fun `clearing website data waits for deletions that report late, so Storage measures after them`() = runTest {
+        val context = RuntimeEnvironment.getApplication()
+        val late = CompletableDeferred<Unit>()
+        val cleaner = BrowserDataCleaner(
+            storage = { StorageClearing(inTime = false) { late.await(); true } },
+            settings = BrowserSettings(context),
+            downloads = BrowserDownloads(this) { _, _ -> error("unused") },
+            cleanup = BrowserCleanup(context),
+            scope = backgroundScope,
+        )
+
+        val clearing = backgroundScope.launch { cleaner.clearWebsiteData() }
+        testScheduler.runCurrent()
+        assertFalse("still waiting for the late deletion", clearing.isCompleted)
+        assertTrue(BrowserSession.clearing.value)
+
+        late.complete(Unit)
+        clearing.join()
+        assertFalse(BrowserSession.clearing.value)
+    }
+
+    @Test
+    fun `clearing website data stops waiting for a deletion that never reports`() = runTest {
+        val context = RuntimeEnvironment.getApplication()
+
+        BrowserDataCleaner(
+            storage = { StorageClearing(inTime = false) { CompletableDeferred<Boolean>().await() } },
+            settings = BrowserSettings(context),
+            downloads = BrowserDownloads(this) { _, _ -> error("unused") },
+            cleanup = BrowserCleanup(context),
+            scope = backgroundScope,
+        ).clearWebsiteData()
+
+        assertFalse(BrowserSession.clearing.value)
     }
 
     @Test

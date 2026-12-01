@@ -157,7 +157,7 @@ class MoodleCourseRepository internal constructor(
             scope = scope,
             picturesDir = picturesDir(account),
             // Beside the course folders, which the downloads index by number, so none lists it.
-            openedPicturesDir = accountDownloads?.let { File(it, "pictures") },
+            openedPicturesDir = accountDownloads?.let { File(it, MoodleFileDownloads.PICTURES_DIR) },
             downloads = downloads,
             filesDir = filesDir,
             decodePicture = decode,
