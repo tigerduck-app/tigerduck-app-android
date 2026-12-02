@@ -12,6 +12,12 @@ import java.util.Date
 internal const val PROGRESS_TICK_MS = 2 * 60_000L
 
 /**
+ * Minimum delay enforced by [boundaryTriggerAt] and [reminderWakeAt] so a
+ * near-instant boundary does not wake the phone in a tight loop.
+ */
+internal const val BOUNDARY_FLOOR_MS = 30_000L
+
+/**
  * Grace window past a Live Update countdown's end before Android's
  * NotificationManagerService drops it on its own. Normally the boundary alarm
  * at `target + 1s` transitions or cancels first; this only fires when an OEM
@@ -28,10 +34,14 @@ internal const val LIVE_UPDATE_RETRY_DELAY_MS = 60_000L
  * counting down to [targetMs], or null when no timeout should be set (target
  * already passed, or the debug clock is frozen so real wall time should not
  * dismiss a held preview).
+ *
+ * Floored past [BOUNDARY_FLOOR_MS] so a post made less than 30s before a
+ * scenario transition does not expire before [boundaryTriggerAt]'s floored
+ * refresh alarm fires.
  */
 internal fun liveUpdateTimeoutMs(targetMs: Long, nowMs: Long, frozen: Boolean): Long? {
     if (frozen || targetMs <= nowMs) return null
-    return (targetMs - nowMs) + LIVE_UPDATE_TIMEOUT_GRACE_MS
+    return maxOf(targetMs - nowMs, BOUNDARY_FLOOR_MS) + LIVE_UPDATE_TIMEOUT_GRACE_MS
 }
 
 /**
@@ -71,7 +81,7 @@ internal fun boundaryCandidates(
  * for none.
  */
 internal fun reminderWakeAt(nowMs: Long, remindersWakeMs: Long?): Long? =
-    remindersWakeMs?.takeIf { it > nowMs }?.let { (it + 1_000L).coerceAtLeast(nowMs + 30_000L) }
+    remindersWakeMs?.takeIf { it > nowMs }?.let { (it + 1_000L).coerceAtLeast(nowMs + BOUNDARY_FLOOR_MS) }
 
 /**
  * When the boundary alarm fires: the earliest of [candidates] still ahead of
@@ -88,7 +98,7 @@ internal fun boundaryTriggerAt(nowMs: Long, candidates: List<Long>, termFlips: L
     // widgets' (WidgetBoundaryScheduler.chooseTriggerMillis): taken as a
     // candidate, one months away would stand in for the watchdog.
     val nextFlip = termFlips.filter { it > nowMs }.minOrNull()?.plus(1_000L) ?: nextBoundary
-    return minOf(nextBoundary, nextFlip).coerceAtLeast(nowMs + 30_000L)
+    return minOf(nextBoundary, nextFlip).coerceAtLeast(nowMs + BOUNDARY_FLOOR_MS)
 }
 
 /**

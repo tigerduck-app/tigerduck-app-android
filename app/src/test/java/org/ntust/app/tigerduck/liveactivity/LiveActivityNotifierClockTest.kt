@@ -94,7 +94,30 @@ class LiveActivityNotifierClockTest {
         )
 
         val posted = shadowOf(manager).getNotification(LiveActivityNotifier.NOTIFICATION_ID)
-        assertEquals((HOUR_MS + 10_000L).toDouble(), posted.timeoutAfter.toDouble(), 2_000.0)
+        assertEquals((HOUR_MS + LIVE_UPDATE_TIMEOUT_GRACE_MS).toDouble(), posted.timeoutAfter.toDouble(), 2_000.0)
+    }
+
+    @Test
+    fun `a countdown posted seconds before transition keeps timeoutAfter past the 30s boundary floor`() {
+        val appNow = System.currentTimeMillis()
+        AppClock.setOverride(ClockOverride(appNow, frozen = false, savedAtRealMillis = appNow))
+
+        notifier.apply(
+            LiveActivitySnapshot(
+                scenario = LiveActivityScenario.CLASS_PREPARING,
+                title = "Operating Systems",
+                subtitle = "10:20–12:10",
+                locationText = "TR-614",
+                instructor = null,
+                countdownTarget = Date(appNow + 5_000L),
+                progress = null,
+                accentHex = 0,
+                sourceId = "class-os",
+            ),
+        )
+
+        val posted = shadowOf(manager).getNotification(LiveActivityNotifier.NOTIFICATION_ID)
+        assertEquals(BOUNDARY_FLOOR_MS + LIVE_UPDATE_TIMEOUT_GRACE_MS, posted.timeoutAfter)
     }
 
     @Test

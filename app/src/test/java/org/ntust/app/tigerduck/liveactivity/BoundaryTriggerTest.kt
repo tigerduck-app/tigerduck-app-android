@@ -49,6 +49,14 @@ class BoundaryTriggerTest {
     }
 
     @Test
+    fun `live update timeout stays past the 30s boundary floor when posted seconds before a transition`() {
+        assertEquals(
+            BOUNDARY_FLOOR_MS + LIVE_UPDATE_TIMEOUT_GRACE_MS,
+            liveUpdateTimeoutMs(now + sec(5), now, frozen = false),
+        )
+    }
+
+    @Test
     fun `live update timeout is omitted when the clock is frozen or the target has passed`() {
         assertNull(liveUpdateTimeoutMs(now + sec(40), now, frozen = true))
         assertNull(liveUpdateTimeoutMs(now, now, frozen = false))
