@@ -64,6 +64,7 @@ class LiveActivityManager internal constructor(
     /** The school session, which a refresh runs on. The default is one of its own, for tests not about it. */
     private val session: AccountSession = AccountSession(SignInSeries(), appScope),
     private val accentChanges: Flow<Unit> = LiveUpdateSegments.accentChanges,
+    private val wakeMonitor: LiveUpdateWakeObserver = LiveUpdateWakeObserver.NO_OP,
 ) {
     // The real entry point, which Hilt calls. The primary constructor takes
     // the sign-in state and the class reminder alarms as plain types, so
@@ -82,6 +83,7 @@ class LiveActivityManager internal constructor(
         @ApplicationScope appScope: CoroutineScope,
         courseChangeStore: CourseChangeStore,
         sessions: AccountSessions,
+        wakeMonitor: LiveUpdateWakeMonitor,
     ) : this(
         preferences = preferences,
         notifier = notifier,
@@ -99,6 +101,7 @@ class LiveActivityManager internal constructor(
         courseChangesUpdated = flow { emitAll(courseChangeStore.changes) },
         storedStudentId = { authService.storedStudentId },
         session = sessions.school,
+        wakeMonitor = wakeMonitor,
     )
 
     private val resolver = LiveActivityResolver()
@@ -162,10 +165,21 @@ class LiveActivityManager internal constructor(
      * Update back. A refresh still running takes down what it armed as it ends.
      */
     fun stop() {
+        wakeMonitor.setActive(false)
         boundaryScheduler.cancel()
         notifier.cancel()
         classPreparingScheduler.cancelAllTracked()
         refresh()
+    }
+
+    /**
+     * Re-arms a fallback wake-up alarm after a boundary refresh fails or times
+     * out, so one transient error does not leave the alarm chain dead.
+     */
+    internal fun scheduleRetryAfterFailure() {
+        val active = preferences.isEnabled || appPrefs.classReminderEnabled
+        if (!active || !isSignedIn() || !session.current.isCurrent) return
+        boundaryScheduler.scheduleAt(AppClock.nowMillis() + LIVE_UPDATE_RETRY_DELAY_MS)
     }
 
     private suspend fun refreshInternal(quiet: Boolean = false) = refreshLock.withLock {
@@ -176,6 +190,7 @@ class LiveActivityManager internal constructor(
         } finally {
             // What it armed past the sign-out's stop. The next sign-in's refresh waits for this lock.
             if (!signIn.isCurrent) {
+                wakeMonitor.setActive(false)
                 boundaryScheduler.cancel()
                 classPreparingScheduler.cancelAllTracked()
             }
@@ -221,6 +236,7 @@ class LiveActivityManager internal constructor(
             // just as completely as the feature toggle, and neither says so
             // anywhere.
             if (BuildConfig.DEBUG) Log.d(TAG, "no live update: enabled=${preferences.isEnabled} signedIn=$signedIn")
+            wakeMonitor.setActive(false)
             notifier.cancel()
             // With no Live Update to follow, the boundary alarm is kept only
             // for the class reminders: to clear a reminder's banner when its
@@ -325,74 +341,33 @@ class LiveActivityManager internal constructor(
         spelledOut: Boolean,
         termFlips: List<Long>,
     ) {
-        val candidates = mutableListOf<Long>()
-        snapshot?.countdownTarget?.time?.let { candidates += it }
-
-        // A progress bar is not self-animating — it holds whatever fraction
-        // the notifier last posted — so while one is on screen this alarm
-        // doubles as its tick. Only a snapshot that actually has progress
-        // asks for it, and the min() below still collapses to the real
-        // boundary once the class has less than a tick left to run.
-        if (snapshot?.progress != null) candidates += now.time + PROGRESS_TICK_MS
-
         // Some islands show the countdown as text they never redraw — see
         // LiveActivityNotifier.showsStaticCountdown — so there each change of
         // the displayed minute needs a post of its own. Other chips tick alone.
         // A frozen debug clock never reaches the next minute: every post
         // would arm the same few seconds ahead again, in a loop.
         val target = snapshot?.countdownTarget?.time
-        val clockRuns = AppClock.currentOverride()?.frozen != true
+        val watchStaticClock = spelledOut && !AppClock.isFrozen()
+        wakeMonitor.setActive(watchStaticClock) { refresh(quiet = true) }
         boundaryScheduler.scheduleMinuteChangeAt(
-            target?.takeIf { spelledOut && clockRuns && it > now.time }
+            target?.takeIf { watchStaticClock && it > now.time }
                 ?.let { minuteChangeTriggerAt(it, now.time) }
         )
 
-        val classPrepLead = preferences.classPreparingLeadTimeSec * 1000
-        val assignmentLead = preferences.assignmentLeadTimeSec * 1000
-
-        // Cover the CLASS_PREPARING → IN_CLASS → (idle) progression for the
-        // upcoming class even if it isn't currently the snapshot scenario,
-        // so the boundary fires once a class enters the lead-time window.
-        nextClassBoundaries(courses, skippedDates, changes, now, classPrepLead).forEach { candidates += it }
-
-        assignments.asSequence()
-            .mapNotNull { a -> a.studentDueDate?.takeIf { !a.isCompleted && it.after(now) } }
-            .minOrNull()?.let { due ->
-                candidates += due.time - assignmentLead
-                candidates += due.time
-            }
-
+        val candidates = boundaryCandidates(
+            snapshot = snapshot,
+            firstSlot = resolver.todaySlotsAfter(courses, now, skippedDates, changes).firstOrNull(),
+            assignments = assignments,
+            now = now,
+            classPrepLeadMs = preferences.classPreparingLeadTimeSec * 1000,
+            assignmentLeadMs = preferences.assignmentLeadTimeSec * 1000,
+        )
         // And 開學 and 結業, which change what today shows and which term the
         // class reminders are armed from, with nothing to announce them.
         boundaryScheduler.scheduleAt(boundaryTriggerAt(now.time, candidates, termFlips))
     }
 
-    private fun nextClassBoundaries(
-        courses: List<org.ntust.app.tigerduck.shared.Course>,
-        skippedDates: Map<String, List<String>>,
-        changes: CourseChanges,
-        now: Date,
-        classPrepLeadMs: Long,
-    ): List<Long> {
-        val slots = resolver.todaySlotsAfter(courses, now, skippedDates, changes)
-        val first = slots.firstOrNull() ?: return emptyList()
-        return listOfNotNull(
-            (first.start.time - classPrepLeadMs).takeIf { it > now.time },
-            first.start.time.takeIf { it > now.time },
-            first.end.time.takeIf { it > now.time },
-        )
-    }
-
     private companion object {
         private const val TAG = "LiveActivity"
-
-        /**
-         * How often to redraw a live progress bar. Two minutes puts a 50-minute
-         * period in 4% steps, which reads as movement without spending an exact
-         * alarm a minute on a bar nobody is watching that closely — the exact
-         * remaining time is already on screen as a free system-drawn
-         * chronometer. Doze may stretch this; the bar simply lags a little.
-         */
-        const val PROGRESS_TICK_MS = 2 * 60_000L
     }
 }

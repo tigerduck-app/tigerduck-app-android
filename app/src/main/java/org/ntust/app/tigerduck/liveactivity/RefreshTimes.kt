@@ -1,5 +1,69 @@
 package org.ntust.app.tigerduck.liveactivity
 
+import org.ntust.app.tigerduck.data.model.Assignment
+import java.util.Date
+
+/**
+ * How often to redraw a live progress bar. Two minutes puts a 50-minute
+ * period in 4% steps, which reads as movement without spending an exact
+ * alarm a minute on a bar nobody is watching that closely — the exact
+ * remaining time is already on screen as a free system-drawn chronometer.
+ */
+internal const val PROGRESS_TICK_MS = 2 * 60_000L
+
+/**
+ * Grace window past a Live Update countdown's end before Android's
+ * NotificationManagerService drops it on its own. Normally the boundary alarm
+ * at `target + 1s` transitions or cancels first; this only fires when an OEM
+ * process freezer defers the alarm, preventing an ongoing chronometer from
+ * counting into negative hours indefinitely.
+ */
+internal const val LIVE_UPDATE_TIMEOUT_GRACE_MS = 10_000L
+
+/** Fallback alarm delay when a boundary refresh fails or times out. */
+internal const val LIVE_UPDATE_RETRY_DELAY_MS = 60_000L
+
+/**
+ * Value for `NotificationCompat.Builder.setTimeoutAfter` on a Live Update
+ * counting down to [targetMs], or null when no timeout should be set (target
+ * already passed, or the debug clock is frozen so real wall time should not
+ * dismiss a held preview).
+ */
+internal fun liveUpdateTimeoutMs(targetMs: Long, nowMs: Long, frozen: Boolean): Long? {
+    if (frozen || targetMs <= nowMs) return null
+    return (targetMs - nowMs) + LIVE_UPDATE_TIMEOUT_GRACE_MS
+}
+
+/**
+ * Collects the upcoming timestamps the Live Update boundary alarm needs to
+ * wake for: the current countdown's end, the next progress-bar tick, the next
+ * class's lead-in / start / end, and the next assignment's lead-in / deadline.
+ */
+internal fun boundaryCandidates(
+    snapshot: LiveActivitySnapshot?,
+    firstSlot: LiveActivityResolver.Slot?,
+    assignments: List<Assignment>,
+    now: Date,
+    classPrepLeadMs: Long,
+    assignmentLeadMs: Long,
+): List<Long> {
+    val candidates = mutableListOf<Long>()
+    snapshot?.countdownTarget?.time?.let { candidates += it }
+    if (snapshot?.progress != null) candidates += now.time + PROGRESS_TICK_MS
+    if (firstSlot != null) {
+        (firstSlot.start.time - classPrepLeadMs).takeIf { it > now.time }?.let { candidates += it }
+        firstSlot.start.time.takeIf { it > now.time }?.let { candidates += it }
+        firstSlot.end.time.takeIf { it > now.time }?.let { candidates += it }
+    }
+    assignments.asSequence()
+        .mapNotNull { a -> a.studentDueDate?.takeIf { !a.isCompleted && it.after(now) } }
+        .minOrNull()?.let { due ->
+            candidates += due.time - assignmentLeadMs
+            candidates += due.time
+        }
+    return candidates
+}
+
 /**
  * When the boundary alarm fires with no Live Update to follow: just after the
  * class reminders next need a refresh ([remindersWakeMs], see

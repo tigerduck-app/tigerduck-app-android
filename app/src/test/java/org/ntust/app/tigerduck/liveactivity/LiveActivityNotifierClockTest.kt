@@ -70,6 +70,54 @@ class LiveActivityNotifierClockTest {
 
         val posted = shadowOf(manager).getNotification(LiveActivityNotifier.NOTIFICATION_ID)
         assertEquals((System.currentTimeMillis() + HOUR_MS).toDouble(), posted.`when`.toDouble(), 5_000.0)
+        // Frozen clock holds the preview still; real wall time must not dismiss it.
+        assertEquals(0L, posted.timeoutAfter)
+    }
+
+    @Test
+    fun `a live countdown sets timeoutAfter just past its end so a frozen process cannot leave a negative timer`() {
+        val appNow = System.currentTimeMillis()
+        AppClock.setOverride(ClockOverride(appNow, frozen = false, savedAtRealMillis = appNow))
+
+        notifier.apply(
+            LiveActivitySnapshot(
+                scenario = LiveActivityScenario.IN_CLASS,
+                title = "Operating Systems",
+                subtitle = "10:20–12:10",
+                locationText = "TR-614",
+                instructor = null,
+                countdownTarget = Date(appNow + HOUR_MS),
+                progress = 0.5,
+                accentHex = 0,
+                sourceId = "class-os",
+            ),
+        )
+
+        val posted = shadowOf(manager).getNotification(LiveActivityNotifier.NOTIFICATION_ID)
+        assertEquals((HOUR_MS + 10_000L).toDouble(), posted.timeoutAfter.toDouble(), 2_000.0)
+    }
+
+    @Test
+    fun `a notification without a future countdown target sets no timeoutAfter`() {
+        val appNow = System.currentTimeMillis()
+        AppClock.setOverride(ClockOverride(appNow, frozen = false, savedAtRealMillis = appNow))
+
+        notifier.apply(
+            LiveActivitySnapshot(
+                scenario = LiveActivityScenario.IN_CLASS,
+                title = "Operating Systems",
+                subtitle = "10:20–12:10",
+                locationText = "TR-614",
+                instructor = null,
+                countdownTarget = null,
+                progress = 0.5,
+                accentHex = 0,
+                sourceId = "class-os",
+            ),
+        )
+
+        val posted = shadowOf(manager).getNotification(LiveActivityNotifier.NOTIFICATION_ID)
+        assertEquals(0L, posted.timeoutAfter)
     }
 
     private companion object {

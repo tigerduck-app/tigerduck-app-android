@@ -1,0 +1,231 @@
+@file:OptIn(ExperimentalCoroutinesApi::class)
+
+package org.ntust.app.tigerduck.liveactivity
+
+import android.Manifest
+import android.app.AlarmManager
+import android.app.Application
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.test.StandardTestDispatcher
+import okhttp3.OkHttpClient
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Before
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.ntust.app.tigerduck.academic.AcademicCalendar
+import org.ntust.app.tigerduck.academic.AcademicCalendarStore
+import org.ntust.app.tigerduck.auth.session.AccountSession
+import org.ntust.app.tigerduck.data.cache.DataCache
+import org.ntust.app.tigerduck.data.preferences.AppPreferences
+import org.ntust.app.tigerduck.notification.ClassReminderAlarms
+import org.ntust.app.tigerduck.notification.NotificationChannelRegistrar
+import org.ntust.app.tigerduck.shared.Course
+import org.ntust.app.tigerduck.shared.account.SignInSeries
+import org.ntust.app.tigerduck.shared.clock.AppClock
+import org.ntust.app.tigerduck.shared.clock.ClockOverride
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.RuntimeEnvironment
+import org.robolectric.Shadows.shadowOf
+import org.robolectric.annotation.Config
+
+/**
+ * Pins self-healing boundary refresh recovery when a receiver tick throws or
+ * times out, and confirms [LiveUpdateWakeObserver] is torn down whenever the
+ * Live Update stops.
+ */
+@RunWith(RobolectricTestRunner::class)
+@Config(application = Application::class)
+class LiveUpdateRecoveryTest {
+
+    private class FakeWakeObserver : LiveUpdateWakeObserver {
+        val states = mutableListOf<Boolean>()
+        override fun setActive(active: Boolean, onWake: () -> Unit) {
+            states += active
+        }
+    }
+
+    private class NoOpClassReminderAlarms : ClassReminderAlarms {
+        override fun scheduleAll(
+            coursesByTerm: Map<String, List<Course>>,
+            skippedDates: Map<String, List<String>>,
+            leadTimeSec: Long,
+            calendar: AcademicCalendar,
+            optedInHolidayIds: Set<Int>,
+            startedFor: String?,
+        ): Long? = null
+
+        override fun cancelAllTracked() = Unit
+    }
+
+    private val context: Application = RuntimeEnvironment.getApplication()
+    private val appPrefs = AppPreferences(context)
+    private val livePrefs = LiveActivityPreferences(context)
+    private val calendar = AcademicCalendarStore(context, OkHttpClient(), appPrefs)
+    private val dataCache = DataCache(context, calendar)
+    private val scope = CoroutineScope(SupervisorJob() + StandardTestDispatcher())
+    private val wakeObserver = FakeWakeObserver()
+    private var signedIn = true
+
+    private fun manager(series: SignInSeries = SignInSeries(demo = true)) = LiveActivityManager(
+        preferences = livePrefs,
+        notifier = LiveActivityNotifier(context, livePrefs, appPrefs, NotificationChannelRegistrar(context, appPrefs)),
+        dataCache = dataCache,
+        isSignedIn = { signedIn },
+        appPrefs = appPrefs,
+        classPreparingScheduler = NoOpClassReminderAlarms(),
+        academicCalendar = calendar,
+        boundaryScheduler = LiveActivityBoundaryScheduler(context),
+        appScope = scope,
+        session = AccountSession(series, scope),
+        wakeMonitor = wakeObserver,
+    )
+
+    private fun refreshWakes(): List<Long> =
+        shadowOf(context.getSystemService(AlarmManager::class.java)).scheduledAlarms
+            .filter {
+                @Suppress("DEPRECATION")
+                val operation = it.operation
+                it.getType() == AlarmManager.RTC_WAKEUP &&
+                    shadowOf(operation).savedIntent.action == LiveActivityBoundaryScheduler.ACTION_BOUNDARY
+            }
+            .map { it.triggerAtMs - AppClock.realTimeFor(0L) }
+
+    @Before
+    fun setUp() {
+        shadowOf(context).grantPermissions(Manifest.permission.POST_NOTIFICATIONS)
+        val now = 1_800_000_000_000L
+        AppClock.setOverride(ClockOverride(now, frozen = false, savedAtRealMillis = System.currentTimeMillis()))
+    }
+
+    @After
+    fun tearDown() {
+        scope.cancel()
+        AppClock.setOverride(null)
+    }
+
+    @Test
+    fun `a throwing boundary refresh triggers the failure retry hook`() = runBlocking {
+        val manager = manager()
+        livePrefs.isEnabled = true
+
+        LiveActivityBoundaryReceiver.runBoundaryRefresh(
+            refresh = { error("transient cache read error") },
+            onFailure = manager::scheduleRetryAfterFailure,
+        )
+
+        val wake = refreshWakes().single()
+        val expected = AppClock.nowMillis() + LIVE_UPDATE_RETRY_DELAY_MS
+        assertTrue("retry at $wake, expected near $expected", kotlin.math.abs(wake - expected) < 5_000L)
+    }
+
+    @Test
+    fun `a timed-out boundary refresh triggers the failure retry hook`() = runBlocking {
+        val manager = manager()
+        livePrefs.isEnabled = true
+
+        LiveActivityBoundaryReceiver.runBoundaryRefresh(
+            timeoutMs = 20L,
+            refresh = { delay(5_000L) },
+            onFailure = manager::scheduleRetryAfterFailure,
+        )
+
+        assertEquals(1, refreshWakes().size)
+    }
+
+    @Test
+    fun `a succeeding boundary refresh does not trigger failure recovery`() = runBlocking {
+        var failed = false
+
+        LiveActivityBoundaryReceiver.runBoundaryRefresh(
+            refresh = {},
+            onFailure = { failed = true },
+        )
+
+        assertFalse(failed)
+    }
+
+    @Test
+    fun `retry alarm is skipped when both live updates and class reminders are off`() {
+        val manager = manager()
+        livePrefs.isEnabled = false
+        appPrefs.classReminderEnabled = false
+
+        manager.scheduleRetryAfterFailure()
+
+        assertEquals(emptyList<Long>(), refreshWakes())
+    }
+
+    @Test
+    fun `retry alarm still schedules when only class reminders are on`() {
+        val manager = manager()
+        livePrefs.isEnabled = false
+        appPrefs.classReminderEnabled = true
+
+        manager.scheduleRetryAfterFailure()
+
+        assertEquals(1, refreshWakes().size)
+    }
+
+    @Test
+    fun `retry alarm is skipped when signed out or the session has ended`() {
+        val series = SignInSeries(demo = true)
+        val manager = manager(series)
+        livePrefs.isEnabled = true
+
+        signedIn = false
+        manager.scheduleRetryAfterFailure()
+        assertEquals(emptyList<Long>(), refreshWakes())
+
+        signedIn = true
+        series.end()
+        manager.scheduleRetryAfterFailure()
+        assertEquals(emptyList<Long>(), refreshWakes())
+    }
+
+    @Test
+    fun `stop and disabled refresh both deactivate the wake observer`() = runBlocking {
+        val manager = manager()
+        livePrefs.isEnabled = false
+
+        manager.refreshAndWait()
+        manager.stop()
+
+        assertTrue(wakeObserver.states.isNotEmpty())
+        assertTrue(wakeObserver.states.all { !it })
+    }
+
+    @Test
+    fun `a sign-out racing with a refresh deactivates the wake observer in finally`() = runBlocking {
+        val series = SignInSeries(demo = true)
+        val manager = LiveActivityManager(
+            preferences = livePrefs,
+            notifier = LiveActivityNotifier(context, livePrefs, appPrefs, NotificationChannelRegistrar(context, appPrefs)),
+            dataCache = dataCache,
+            isSignedIn = { signedIn },
+            appPrefs = appPrefs,
+            classPreparingScheduler = NoOpClassReminderAlarms(),
+            academicCalendar = calendar,
+            boundaryScheduler = LiveActivityBoundaryScheduler(context),
+            appScope = scope,
+            courseChanges = {
+                series.end()
+                org.ntust.app.tigerduck.shared.timeline.CourseChanges.EMPTY
+            },
+            session = AccountSession(series, scope),
+            wakeMonitor = wakeObserver,
+        )
+        livePrefs.isEnabled = true
+
+        manager.refreshAndWait()
+
+        assertEquals(listOf(false), wakeObserver.states)
+    }
+}

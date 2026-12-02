@@ -202,6 +202,7 @@ class LiveActivityNotifier @Inject constructor(
             // drops a post whose `when` is weeks old: the target's real time,
             // which is the target itself unless the developer menu's clock is set.
             builder.setWhen(AppClock.realTimeFor(target))
+            liveUpdateTimeoutMs(target, now, AppClock.isFrozen())?.let(builder::setTimeoutAfter)
             if (spelledOut) {
                 builder.setShortCriticalText(
                     StaticCountdown.format(
@@ -217,9 +218,7 @@ class LiveActivityNotifier @Inject constructor(
         // The bar does not animate itself; it holds whatever fraction we last
         // posted. LiveActivityManager re-fires us periodically while a class
         // is running so it actually advances — see PROGRESS_TICK_MS there.
-        val filled = snapshot.progress?.let { fraction ->
-            (fraction * PROGRESS_MAX).roundToInt().coerceIn(0, PROGRESS_MAX)
-        }
+        val filled = snapshot.progress?.let { (it * PROGRESS_MAX).roundToInt().coerceIn(0, PROGRESS_MAX) }
         filled?.let { builder.setProgress(PROGRESS_MAX, it, false) }
 
         if (showsColorOsCard(promoted)) {
