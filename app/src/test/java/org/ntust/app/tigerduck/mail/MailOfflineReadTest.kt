@@ -27,6 +27,9 @@ import org.ntust.app.tigerduck.mail.model.MailSummary
 import org.ntust.app.tigerduck.mail.smtp.MailSender
 import org.ntust.app.tigerduck.mail.smtp.MailTransport
 import org.ntust.app.tigerduck.mail.store.MailCache
+import org.ntust.app.tigerduck.mail.sync.CheckOutcome
+import org.ntust.app.tigerduck.mail.sync.CheckSource
+import org.ntust.app.tigerduck.mail.sync.MailChecker
 import java.util.Collections
 
 /**
@@ -358,5 +361,65 @@ class MailOfflineReadTest {
             setOf(PendingSeen(me, "INBOX", validity, listed, true), PendingSeen(me, "INBOX", validity, notified, true)),
             queued().toSet(),
         )
+    }
+
+    /** The background check, on a connection of its own, which is online whatever [offline] says; [beforeFetch] runs as it reads the inbox. */
+    private fun Phone.checker(notifier: RecordingNotifier, beforeFetch: () -> Unit = {}) = MailChecker(
+        account, state,
+        MailSessionFactory { creds ->
+            val session = server.factory().open(creds)
+            object : MailSession by session {
+                override fun fetchSince(folder: String, fromUid: Long): List<MailSummary> {
+                    beforeFetch()
+                    return session.fetchSince(folder, fromUid)
+                }
+            }
+        },
+        notifier, cache,
+    ) { 1_000_000L }
+
+    @Test
+    fun `the background check sends what is queued first, and does not notify a mail read offline`() = runTest {
+        val phone = Phone()
+        val repo = phone.signedIn()
+        val notifier = RecordingNotifier()
+        // The sign-in set what the check has seen: the inbox as it was then.
+        val checker = phone.checker(notifier)
+        // New mail, on the list's page but past what the check last saw; read on the phone offline.
+        val uid = server.deliver("new")
+        val validity = repo.loadPage("INBOX", null).uidValidity
+        offline = true
+        repo.setSeen(phone.account.signInNow, "INBOX", validity, listOf(uid), seen = true)
+        repo.lastMarkSent()
+
+        val outcome = checker.check(CheckSource.WORKER)
+
+        assertEquals(CheckOutcome.NewMail(0), outcome)
+        assertTrue(notifier.posted.isEmpty())
+        assertTrue(seenOnServer(uid))
+        assertTrue(queued().isEmpty())
+    }
+
+    @Test
+    fun `a mail read on the phone while the check reads the inbox is not notified`() = runTest {
+        val phone = Phone()
+        val repo = phone.signedIn()
+        val notifier = RecordingNotifier()
+        val uid = server.deliver("new")
+        val validity = repo.loadPage("INBOX", null).uidValidity
+        val checker = phone.checker(notifier) {
+            // Read with the phone offline, after the check sent the queue: the server still has it unread.
+            runBlocking { repo.setSeen(phone.account.signInNow, "INBOX", validity, listOf(uid), seen = true) }
+        }
+        state.inboxUidValidity = validity
+        state.inboxSeenUidNext = uid
+        offline = true
+
+        val outcome = checker.check(CheckSource.WORKER)
+
+        assertEquals(CheckOutcome.NewMail(0), outcome)
+        assertTrue(notifier.posted.isEmpty())
+        assertFalse(seenOnServer(uid))
+        assertEquals(1, queued().size)
     }
 }
