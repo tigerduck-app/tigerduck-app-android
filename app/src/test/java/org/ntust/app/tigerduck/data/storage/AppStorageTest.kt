@@ -275,14 +275,19 @@ class AppStorageTest {
         write(File(temp.root, "data/app_webview/Default/Local Storage/leveldb/000003.log"), 1_000)
         write(File(cache, "WebView/Default/HTTP Cache/data_1"), 5_000)
         write(File(cache, "browser_uploads/photo.jpg"), 400)
-        // The links browser's profile.
-        write(File(temp.root, "data/app_webview/Profiles/links/Cookies"), 200)
+        // Named profiles sit beside Default, as Chromium names them ("Profile <n>"): the links
+        // browser's, and one a page opened at risk loaded in.
+        write(File(temp.root, "data/app_webview/Profile 1/Cookies"), 200)
+        write(File(cache, "WebView/Profile 1/HTTP Cache/Cache_Data/data_1"), 600)
+        write(File(temp.root, "data/app_webview/Profile 2/Local Storage/leveldb/000003.log"), 150)
         // What no clearing of a site's data empties.
         write(File(temp.root, "data/app_webview/Default/GPUCache/data_0"), 800)
+        write(File(temp.root, "data/app_webview/Profile 1/shared_proto_db/000003.log"), 50)
         write(File(temp.root, "data/app_webview/variations_seed"), 100)
+        write(File(cache, "WebView/Crashpad/metadata"), 700)
         write(File(temp.root, "data/shared_prefs/tigerduck_prefs.xml"), 900)
         val storage = storage(backgroundScope)
-        assertEquals(6_900L, storage.measure()[Kind.WEBSITE_DATA])
+        assertEquals(7_650L, storage.measure()[Kind.WEBSITE_DATA])
 
         storage.clear(Kind.WEBSITE_DATA)
 

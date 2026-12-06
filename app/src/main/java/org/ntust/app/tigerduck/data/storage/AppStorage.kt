@@ -223,11 +223,12 @@ class AppStorage internal constructor(
 
         /**
          * What the app's WebViews keep of the sites, which [clear], the browser's own
-         * ([BrowserDataCleaner.clearWebsiteData]), empties: under their profile in [dataDir] and their
-         * cache in [cacheDir], at the top or in the Default profile, the folders and files of
-         * [SITE_DATA], and the photos taken for a page's upload field. Not the rest of the WebView's
-         * folders (its GPU cache, crash reports, settings), which no clearing of a site's data
-         * empties: a clearing that is done leaves only the few bytes of the empty stores.
+         * ([BrowserDataCleaner.clearWebsiteData]), empties: under their profiles in [dataDir] and
+         * their cache in [cacheDir], at the top or in a profile (Default, or one made by name), the
+         * folders and files of [SITE_DATA], and the photos taken for a page's upload field. Not the
+         * rest of the WebView's folders (its GPU cache, crash reports, settings), which no clearing
+         * of a site's data empties: a clearing that is done leaves only the few bytes of the empty
+         * stores.
          */
         internal fun websiteDataStore(dataDir: File, cacheDir: File, io: CoroutineDispatcher, clear: suspend () -> Unit): Store = Store(
             bytes = { withContext(io) { siteData(dataDir, cacheDir).sumOf(::bytes) } },
@@ -241,17 +242,25 @@ class AppStorage internal constructor(
          */
         private fun siteData(dataDir: File, cacheDir: File): List<File> =
             listOf(File(dataDir, WEBVIEW_PROFILE_DIR), File(cacheDir, WEBVIEW_CACHE_DIR))
-                .flatMap { listOf(it, File(it, WEBVIEW_DEFAULT_PROFILE)) + entries(File(it, WEBVIEW_NAMED_PROFILES)) }
+                .flatMap { listOf(it) + profiles(it) }
                 .flatMap { dir -> SITE_DATA.map { File(dir, it) } } +
                 File(cacheDir, AndroidWebViewStorage.UPLOADS_DIR)
 
-        /** Where a WebView keeps its profile under the app's data folder, and its cache under the cache folder. */
+        /** The profiles' folders right under [webView]: the Default profile's, and each made by name. */
+        private fun profiles(webView: File): List<File> =
+            entries(webView).filter { it.name == WEBVIEW_DEFAULT_PROFILE || WEBVIEW_NAMED_PROFILE.matches(it.name) }
+
+        /** Where a WebView keeps its profiles under the app's data folder, and their cache under the cache folder. */
         private const val WEBVIEW_PROFILE_DIR = "app_webview"
         private const val WEBVIEW_CACHE_DIR = "WebView"
         private const val WEBVIEW_DEFAULT_PROFILE = "Default"
 
-        /** Where the WebView keeps the profiles made by name ([androidx.webkit.ProfileStore]). */
-        private const val WEBVIEW_NAMED_PROFILES = "Profiles"
+        /**
+         * The folder of a profile made by name ([androidx.webkit.ProfileStore]), beside Default's in
+         * both: Chromium numbers them as it makes them, "Profile 1", "Profile 2" and on
+         * (android_webview's AwBrowserContextStore), whatever the profile's name.
+         */
+        private val WEBVIEW_NAMED_PROFILE = Regex("Profile [0-9]+")
 
         /**
          * The names Chromium gives what a site keeps, which the WebView's clearing deletes: cookies,
