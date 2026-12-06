@@ -59,6 +59,13 @@ internal class MailSeenSync(
 
     private val queue = PendingSeenQueue(state)
 
+    /** Every mark's place among the marks of its mail, taken as it is made. */
+    private val marks = IssuedMarks()
+
+    /** How many mails [marks] holds, which a test reads to know it lets them go. */
+    @VisibleForTesting
+    internal val marksHeld: Int get() = marks.size
+
     /** The send the last mark started, which a test waits out. */
     @VisibleForTesting
     @Volatile
@@ -79,37 +86,55 @@ internal class MailSeenSync(
      * a folder recreated since: nothing changes, the folder's list is told to read it again, and
      * [MailError.FolderChanged] is thrown. A mark the queue cannot hold -- no version known, or the
      * queue not stored -- goes to the server at once instead ([storeNow]).
+     *
+     * Each mark takes its revision as it is made, before anything waits ([IssuedMarks]): marks of
+     * one mail land in the order they were made, whichever gets through first.
      */
     suspend fun mark(signIn: SignIn, folder: String, uidValidity: Long?, uids: List<Long>, seen: Boolean) {
-        val direct = withContext(Dispatchers.IO + NonCancellable) {
-            // [signIn]'s own account, read with it off the caller's thread: never a later student's.
-            val owner = account.snapshot()?.takeIf { it.signIn == signIn } ?: throw MailError.Abandoned()
-            val page = host.cachedPage(folder)
-            // Found once, and taken on whichever way the mark goes: the queue, or the server at once.
-            val validity = uidValidity ?: versionOf(owner, folder, uids, page) ?: return@withContext Direct(null, queue.newestRevision())
-            when (queue.add(owner.owner, owner.clears, folder, validity, uids, seen, newestKnown = page?.uidValidity)) {
-                PendingSeenQueue.Added.QUEUED -> onThePhone(signIn, folder, validity, uids, seen)
-                PendingSeenQueue.Added.STALE -> {
-                    host.changed(MailChange.Changed(folder, signIn))
-                    throw MailError.FolderChanged()
+        var made: String? = null
+        try {
+            val direct = withContext(Dispatchers.IO + NonCancellable) {
+                // [signIn]'s own account, read with it off the caller's thread: never a later student's.
+                val owner = account.snapshot()?.takeIf { it.signIn == signIn } ?: throw MailError.Abandoned()
+                val page = host.cachedPage(folder)
+                // Found once, and taken on whichever way the mark goes: the queue, or the server at once.
+                val validity = uidValidity ?: versionOf(owner, folder, uids, page)
+                val revision = queue.nextRevision()
+                marks.issue(owner.owner, folder, validity, uids, seen, revision)
+                made = owner.owner
+                if (validity == null) return@withContext Direct(null, revision)
+                val outranked = { uid: Long -> marks.newerThan(owner.owner, folder, validity, uid, revision) != null }
+                when (queue.add(owner.owner, owner.clears, folder, validity, uids, seen, page?.uidValidity, revision, outranked)) {
+                    PendingSeenQueue.Added.QUEUED -> onThePhone(owner.owner, signIn, folder, validity, uids, seen)
+                    PendingSeenQueue.Added.STALE -> {
+                        host.changed(MailChange.Changed(folder, signIn))
+                        throw MailError.FolderChanged()
+                    }
+                    PendingSeenQueue.Added.LEFT -> throw MailError.Abandoned()
+                    PendingSeenQueue.Added.NOT_STORED -> return@withContext Direct(validity, revision)
                 }
-                PendingSeenQueue.Added.LEFT -> throw MailError.Abandoned()
-                PendingSeenQueue.Added.NOT_STORED -> return@withContext Direct(validity, queue.newestRevision())
+                sending = scope.launch(Dispatchers.IO) { sendInBackground() }
+                null
             }
-            sending = scope.launch(Dispatchers.IO) { sendInBackground() }
-            null
+            direct?.let { storeNow(signIn, folder, it.uidValidity, uids, seen, it.revision) }
+        } finally {
+            made?.let { owner -> withContext(Dispatchers.IO + NonCancellable) { marks.done(owner, folder, uids, queue.mailsQueued()) } }
         }
-        direct?.let { storeNow(signIn, folder, it.uidValidity, uids, seen, it.supersedes) }
     }
 
-    /** A mark that goes to the server at once ([storeNow]), under [uidValidity], outranking every change queued up to [supersedes]. */
-    private class Direct(val uidValidity: Long?, val supersedes: Long)
+    /** A mark that goes to the server at once ([storeNow]), under [uidValidity], made at [revision]. */
+    private class Direct(val uidValidity: Long?, val revision: Long)
 
-    /** A queued mark into the cache, the index and the lists. */
-    private suspend fun onThePhone(signIn: SignIn, folder: String, uidValidity: Long, uids: List<Long>, seen: Boolean) {
-        host.updateCached(folder, uidValidity, { signIn.isCurrent }) { s -> if (s.uid in uids) s.copy(flags = s.flags.copy(seen = seen)) else s }
-        markInIndex(signIn, folder, uids, seen, uidValidity)
-        uids.forEach { host.changed(MailChange.Seen(folder, it, seen, signIn)) }
+    /**
+     * A queued mark into the cache, the index and the lists, each mail as the newest mark of it made
+     * it: two marks of one mail made together land in any order, and the one to land last shows the
+     * newer, not its own.
+     */
+    private suspend fun onThePhone(owner: String, signIn: SignIn, folder: String, uidValidity: Long, uids: List<Long>, seen: Boolean) {
+        val shown = uids.associateWith { marks.newerThan(owner, folder, uidValidity, it, 0L) ?: seen }
+        host.updateCached(folder, uidValidity, { signIn.isCurrent }) { s -> shown[s.uid]?.let { now -> s.copy(flags = s.flags.copy(seen = now)) } ?: s }
+        shown.entries.groupBy({ it.value }, { it.key }).forEach { (now, part) -> markInIndex(signIn, folder, part, now, uidValidity) }
+        uids.forEach { host.changed(MailChange.Seen(folder, it, shown.getValue(it), signIn)) }
     }
 
     /**
@@ -128,28 +153,31 @@ internal class MailSeenSync(
     /**
      * A mark as it was made before #840, for one the queue cannot hold: one `UID STORE` per part,
      * sent at once, and the phone and the lists told of each part only once it has landed, so a
-     * failure, thrown, leaves the phone as it was. Each part that lands takes off the queue what was
-     * queued for its mail up to [supersedes] ([PendingSeenQueue.storeDirect]). A STORE refused or cut
-     * off once out, or whose caller was cancelled, has its mail's flags read back ([reconcile]) under
-     * the same [uidValidity]; a folder recreated is read again.
+     * failure, thrown, leaves the phone as it was. A mail a newer mark was made of since it was
+     * made at [revision] is left out of the STORE ([PendingSeenQueue.storeDirect]): that one stands,
+     * on the phone already, and is told again for a screen that waits on this one. A STORE refused
+     * or cut off once out, or whose caller was cancelled, has its mail's flags read back
+     * ([reconcile]) under the same [uidValidity]; a folder recreated is read again.
      */
-    private suspend fun storeNow(signIn: SignIn, folder: String, uidValidity: Long?, uids: List<Long>, seen: Boolean, supersedes: Long) {
+    private suspend fun storeNow(signIn: SignIn, folder: String, uidValidity: Long?, uids: List<Long>, seen: Boolean, revision: Long) {
         val owner = withContext(Dispatchers.IO) { account.snapshot() }?.takeIf { it.signIn == signIn } ?: throw MailError.Abandoned()
+        val newer = { uid: Long -> marks.newerThan(owner.owner, folder, uidValidity, uid, revision) }
         for (part in uids.chunked(MailRepository.SEEN_STORE_UIDS)) {
             var asked = false
+            var sent = emptyList<Long>()
             try {
                 host.withSession(owner) { session ->
                     asked = true
-                    queue.storeDirect(session, owner.owner, owner.clears, folder, uidValidity, part, seen, supersedes)
-                    markInIndex(signIn, folder, part, seen, uidValidity)
+                    sent = queue.storeDirect(session, owner.owner, owner.clears, folder, uidValidity, part, seen, revision) { newer(it) != null }
+                    markInIndex(signIn, folder, sent, seen, uidValidity)
                 }
             } catch (e: Exception) {
                 if (e is MailError.FolderChanged) host.changed(MailChange.Changed(folder, signIn))
                 else if (asked) reconcile(owner, folder, uidValidity, part)
                 throw e
             }
-            host.updateCached(folder, uidValidity, { signIn.isCurrent }) { s -> if (s.uid in part) s.copy(flags = s.flags.copy(seen = seen)) else s }
-            part.forEach { host.changed(MailChange.Seen(folder, it, seen, signIn)) }
+            host.updateCached(folder, uidValidity, { signIn.isCurrent }) { s -> if (s.uid in sent) s.copy(flags = s.flags.copy(seen = seen)) else s }
+            part.forEach { uid -> host.changed(MailChange.Seen(folder, uid, if (uid in sent) seen else newer(uid) ?: seen, signIn)) }
         }
     }
 

@@ -68,19 +68,35 @@ class PendingSeenQueueTest {
         assertEquals("never stored", 1, queue.of(me).size)
     }
 
-    /** A mark sent at once outranks what was queued before it, never what was queued after. */
+    /**
+     * A mark sent at once outranks what was queued before it, and is outranked by what was made
+     * after it: queued still, or [outranked] -- gone out already -- which it leaves out of its STORE.
+     */
     @Test
-    fun `a mark sent at once takes off what was queued before it for its mail, and leaves what came after`() {
+    fun `a mark sent at once takes off what was queued before it, and leaves out what was made after`() {
         val a = server.deliver("a")
         val b = server.deliver("b")
+        val c = server.deliver("c")
         queue.add(me, state.clears, "INBOX", server.uidValidity, listOf(a, b), seen = true)
-        val sentAt = queue.newestRevision()
+        val made = queue.nextRevision()
         queue.add(me, state.clears, "INBOX", server.uidValidity, listOf(b), seen = false)
 
-        queue.storeDirect(session(), me, state.clears, "INBOX", server.uidValidity, listOf(a, b), seen = false, supersedes = sentAt)
+        val sent = queue.storeDirect(session(), me, state.clears, "INBOX", server.uidValidity, listOf(a, b, c), seen = true, revision = made) { it == c }
 
+        assertEquals(listOf(a), sent)
         assertEquals(listOf(PendingSeen(me, "INBOX", server.uidValidity, b, false)), queue.of(me))
-        assertEquals(listOf(FakeMailServer.SeenStore("B10000001", "INBOX", listOf(a, b), false)), server.seenStores.toList())
+        assertEquals(listOf(FakeMailServer.SeenStore("B10000001", "INBOX", listOf(a), true)), server.seenStores.toList())
+    }
+
+    @Test
+    fun `a change queued late does not replace one made after it`() {
+        val older = queue.nextRevision()
+        queue.add(me, state.clears, "INBOX", 1, listOf(1L), seen = false)
+
+        queue.add(me, state.clears, "INBOX", 1, listOf(1L, 2L), seen = true, revision = older)
+        queue.add(me, state.clears, "INBOX", 1, listOf(3L), seen = true, revision = older) { it == 3L }
+
+        assertEquals(setOf(PendingSeen(me, "INBOX", 1, 1, false), PendingSeen(me, "INBOX", 1, 2, true)), queue.of(me).toSet())
     }
 
     @Test

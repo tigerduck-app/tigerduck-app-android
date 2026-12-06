@@ -97,29 +97,45 @@ class PendingSeenQueue(private val state: MailStateStore) {
     /** [owner]'s queued changes. */
     fun of(owner: String): List<PendingSeen> = entries(owner).map { it.change }
 
+    /** A revision for a mark made now: past every one handed out in this process and every one stored. */
+    fun nextRevision(): Long {
+        val stored = state.pendingSeen().mapNotNull(PendingSeenCodec::decode).maxOfOrNull { it.revision } ?: 0L
+        return revisions.updateAndGet { maxOf(it, stored) + 1 }
+    }
+
+    /** Every mail with a change queued, by address, folder and UID. */
+    fun mailsQueued(): Set<Triple<String, String, Long>> =
+        state.pendingSeen().mapNotNull(PendingSeenCodec::decode).mapTo(HashSet()) { Triple(it.change.owner, it.change.folder, it.change.uid) }
+
     /**
      * Queues [uids] of [folder] under [uidValidity] as [seen] for [owner], whose state stood at
-     * [clears] when read, each in place of what was queued for that mail under that version.
+     * [clears] when read, made at [revision], each in place of what was queued for that mail under
+     * that version. Not in place of a change made after it, queued or [outranked] -- made since and
+     * sent at once, say -- which stands.
      *
      * A newer version than any queued for the folder drops what was queued under the older ones,
      * whose UIDs name other mail now. One older than the newest known -- of those queued, or
      * [newestKnown], the caller's -- is [Added.STALE], and replaces nothing.
      */
-    fun add(owner: String, clears: Int, folder: String, uidValidity: Long, uids: Collection<Long>, seen: Boolean, newestKnown: Long? = null): Added {
+    fun add(
+        owner: String, clears: Int, folder: String, uidValidity: Long, uids: Collection<Long>, seen: Boolean,
+        newestKnown: Long? = null, revision: Long = nextRevision(), outranked: (Long) -> Boolean = { false },
+    ): Added {
         require(uidValidity > 0) { "a change is queued under the folder version it was read in" }
         val marked = uids.toSet()
         var stale = false
         val write = state.updatePendingSeenIf(clears) { stored ->
             val decoded = stored.mapNotNull(PendingSeenCodec::decode)
-            val newest = decoded.filter { it.change.owner == owner && it.change.folder == folder }.maxOfOrNull { it.change.uidValidity }
-            if (uidValidity < maxOf(newest ?: 0L, newestKnown ?: 0L)) {
+            val ofFolder = decoded.filter { it.change.owner == owner && it.change.folder == folder }
+            if (uidValidity < maxOf(ofFolder.maxOfOrNull { it.change.uidValidity } ?: 0L, newestKnown ?: 0L)) {
                 stale = true
                 return@updatePendingSeenIf stored
             }
-            val revision = nextRevision(decoded)
+            val newer = ofFolder.filter { (c, r) -> c.uidValidity == uidValidity && r > revision }.mapTo(HashSet()) { it.change.uid }
+            val mine = marked.filterTo(HashSet()) { it !in newer && !outranked(it) }
             // What no build of this one could read goes too: it would never leave.
-            decoded.filterNot { (c, _) -> c.owner == owner && c.folder == folder && (c.uidValidity < uidValidity || c.uid in marked) }
-                .plus(marked.map { Queued(PendingSeen(owner, folder, uidValidity, it, seen), revision) })
+            decoded.filterNot { (c, _) -> c.owner == owner && c.folder == folder && (c.uidValidity < uidValidity || c.uid in mine) }
+                .plus(mine.map { Queued(PendingSeen(owner, folder, uidValidity, it, seen), revision) })
                 .mapTo(HashSet(), PendingSeenCodec::encode)
         }
         return when {
@@ -177,30 +193,31 @@ class PendingSeenQueue(private val state: MailStateStore) {
             }
         }
 
-    /** The newest revision any change has been queued at, here or stored: what a change made now outranks. */
-    fun newestRevision(): Long = maxOf(revisions.get(), state.pendingSeen().mapNotNull(PendingSeenCodec::decode).maxOfOrNull { it.revision } ?: 0L)
-
     /**
      * A mark sent at once rather than queued -- the queue could not store it, or no folder version
-     * was known: one `UID STORE` of [uids] on [session], under the lock every send of the queue
-     * takes, and once it has landed, every change queued for those mail at or before [supersedes]
-     * gone, under [uidValidity] or under any where none was known. Those are older than the mark
-     * that went out, and must neither show over it nor go out after it; one queued since stays.
-     * Gone for this process even where the disk does not take it, as [remove]'s.
+     * was known -- made at [revision]: one `UID STORE` on [session], under the lock every send of
+     * the queue takes, of those of [uids] no newer mark was made of since, queued still or
+     * [outranked]: gone out already, say, in this very hold. Those stand, and this one would only
+     * undo them. Then every change queued for [uids] before [revision] goes, under [uidValidity] or
+     * under any where none was known: older than this one, it must neither show over it nor go out
+     * after it. Gone for this process even where the disk does not take it, as [remove]'s. Says
+     * which mail the STORE named.
      */
     fun storeDirect(
-        session: MailSession, owner: String, clears: Int, folder: String, uidValidity: Long?, uids: List<Long>, seen: Boolean, supersedes: Long,
-    ) = FLUSH.withLock {
-        session.setSeen(folder, uids, seen, uidValidity)
+        session: MailSession, owner: String, clears: Int, folder: String, uidValidity: Long?, uids: List<Long>, seen: Boolean, revision: Long,
+        outranked: (Long) -> Boolean = { false },
+    ): List<Long> = FLUSH.withLock {
+        fun sameMail(c: PendingSeen) = c.owner == owner && c.folder == folder && (uidValidity == null || c.uidValidity == uidValidity)
+        val newerQueued = entries(owner).filter { (c, r) -> sameMail(c) && r > revision }.mapTo(HashSet()) { it.change.uid }
+        val current = uids.filter { it !in newerQueued && !outranked(it) }
+        if (current.isNotEmpty()) session.setSeen(folder, current, seen, uidValidity)
         val marked = uids.toSet()
         state.updatePendingSeenIf(clears, keepIfNotStored = true) { stored ->
             stored.filterNotTo(HashSet()) { entry ->
-                PendingSeenCodec.decode(entry)?.let { (c, revision) ->
-                    c.owner == owner && c.folder == folder && c.uid in marked && revision <= supersedes &&
-                        (uidValidity == null || c.uidValidity == uidValidity)
-                } == true
+                PendingSeenCodec.decode(entry)?.let { (c, r) -> sameMail(c) && c.uid in marked && r < revision } == true
             }
         }
+        current
     }
 
     /**
@@ -267,8 +284,5 @@ class PendingSeenQueue(private val state: MailStateStore) {
 
         /** The newest revision handed out in this process, which a new one goes past along with every stored one. */
         val revisions = AtomicLong()
-
-        fun nextRevision(stored: List<Queued>): Long =
-            revisions.updateAndGet { maxOf(it, stored.maxOfOrNull { e -> e.revision } ?: 0L) + 1 }
     }
 }

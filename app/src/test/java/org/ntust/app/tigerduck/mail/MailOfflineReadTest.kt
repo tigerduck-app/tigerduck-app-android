@@ -3,7 +3,9 @@
 package org.ntust.app.tigerduck.mail
 
 import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.async
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.test.TestScope
@@ -31,6 +33,8 @@ import org.ntust.app.tigerduck.mail.sync.CheckOutcome
 import org.ntust.app.tigerduck.mail.sync.CheckSource
 import org.ntust.app.tigerduck.mail.sync.MailChecker
 import java.util.Collections
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
 
 /**
  * Read and unread with no network (#840), as Thunderbird for Android marks them: on the phone at
@@ -651,5 +655,52 @@ class MailOfflineReadTest {
         assertTrue(page.getValue(uids.last()).flags.seen)
         assertTrue(seenOnServer(uids.last()))
         assertTrue(queued().isEmpty())
+    }
+
+    /**
+     * Each mark takes its place the moment it is made, before any wait. A "read" the queue could not
+     * store waits for the connection to go at once; meanwhile the queue works again and "unread" is
+     * queued. When the older one gets the connection, the newer one goes out first, in its hold, and
+     * the older one must then not go out over it.
+     */
+    @Test
+    fun `a mark sent at once that waited for the connection does not go out over a newer one`() = runTest {
+        val uid = server.deliver("a")
+        val phone = Phone()
+        val repo = phone.signedIn()
+        val validity = repo.loadPage("INBOX", null).uidValidity
+        val signIn = phone.account.signInNow
+        // A page held on the connection.
+        val holding = CountDownLatch(1)
+        val release = CountDownLatch(1)
+        server.onFetchPage = {
+            server.onFetchPage = null
+            holding.countDown()
+            release.await(10, TimeUnit.SECONDS)
+        }
+        val page = async(Dispatchers.IO) { repo.loadPage("INBOX", null) }
+        assertTrue(holding.await(10, TimeUnit.SECONDS))
+        // "Read", which the queue cannot store, waits for the connection to go at once.
+        val waiting = CountDownLatch(1)
+        repo.holder.onWait = { waiting.countDown() }
+        state.failPendingWrites = true
+        val read = async(Dispatchers.IO) { runCatching { repo.setSeen(signIn, "INBOX", validity, listOf(uid), seen = true) } }
+        assertTrue(waiting.await(10, TimeUnit.SECONDS))
+        repo.holder.onWait = null
+        // The queue works again, and "unread" is made after it.
+        state.failPendingWrites = false
+        repo.setSeen(signIn, "INBOX", validity, listOf(uid), seen = false)
+
+        release.countDown()
+        page.await()
+        assertTrue(read.await().isSuccess)
+        repo.lastMarkSent()
+
+        assertFalse(seenOnServer(uid))
+        assertFalse(repo.cachedPage("INBOX")!!.messages.single().flags.seen)
+        assertTrue(queued().isEmpty())
+        assertEquals(listOf(false), server.seenStores.map { it.seen })
+        // Both marks through and nothing queued: nothing of them is held.
+        assertEquals(0, repo.seenSync.marksHeld)
     }
 }
