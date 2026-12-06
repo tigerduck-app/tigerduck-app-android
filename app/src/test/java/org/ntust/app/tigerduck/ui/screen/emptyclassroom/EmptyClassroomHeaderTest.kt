@@ -80,7 +80,7 @@ class EmptyClassroomHeaderTest {
         composeRule.title(text(R.string.feature_empty_classroom)).assertIsDisplayed()
         composeRule.assertHeaderAtTop(text(R.string.feature_empty_classroom), density)
         assertEquals(0, dots())
-        // Only the labelled Sign in button is clickable; the decorative lock icon is not.
+        // Only the labeled Sign in button is clickable; the decorative lock icon is not.
         assertEquals(1, composeRule.onAllNodes(hasClickAction()).fetchSemanticsNodes().size)
     }
 }

@@ -18,7 +18,7 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 
 /**
- * Signed-out Information System screen (#719): shows a labelled Sign in button
+ * Signed-out Information System screen (#719): shows a labeled Sign in button
  * under the sign-in message and no unnamed clickable lock icon.
  */
 @RunWith(RobolectricTestRunner::class)
