@@ -95,6 +95,11 @@ class MailCache(
         return dto.toModel()
     }
 
+    /** The UIDVALIDITY [folder]'s mail [uid] has its body kept under: the version it was read in. Null with none kept. */
+    @Synchronized
+    fun bodyValidity(folder: String, uid: Long): Long? =
+        read(File(bodiesDir, key(bodyKey(folder, uid))), BodyCacheDto::class.java)?.takeIf { it.version == VERSION && it.uid == uid }?.uidValidity
+
     @Synchronized
     fun saveBody(folder: String, uid: Long, uidValidity: Long, body: MailBody) {
         saveBounded(File(bodiesDir, key(bodyKey(folder, uid))), body.toDto(uidValidity, uid))

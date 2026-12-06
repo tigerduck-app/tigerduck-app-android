@@ -96,7 +96,7 @@ class PendingSeenQueue(private val state: MailStateStore) {
      * Sends [owner]'s queued changes on [session], [owner]'s own, whose state stood at [clears]: as
      * Thunderbird runs its pending commands before a sync reads the server's flags, so nothing read
      * after them undoes them. One `UID STORE` per folder, version and flag, of at most
-     * [MailRepository.SEEN_STORE_UIDS] mail; [sent] is told each once it has landed and left the queue.
+     * [MailRepository.SEEN_STORE_UIDS] mail; [sent] is told each once it has landed, and must not throw.
      *
      * A change the server cannot take is dropped, as Thunderbird drops a command that failed for
      * good, and told to [drops]: under a UIDVALIDITY the folder no longer has, where nothing was
@@ -108,10 +108,8 @@ class PendingSeenQueue(private val state: MailStateStore) {
         for ((at, changes) in of(owner).groupBy { it.folder to it.uidValidity }) {
             val (folder, validity) = at
             try {
-                for ((seen, marked) in changes.groupBy { it.seen }) {
-                    for (part in marked.sortedBy { it.uid }.chunked(MailRepository.SEEN_STORE_UIDS)) {
-                        storeOne(session, clears, part, seen, drops)?.let(sent)
-                    }
+                for (marked in changes.groupBy { it.seen }.values) {
+                    marked.sortedBy { it.uid }.chunked(MailRepository.SEEN_STORE_UIDS).forEach { storeOne(session, clears, it, drops, sent) }
                 }
             } catch (e: MailError.FolderChanged) {
                 dropFolder(owner, clears, folder, validity)
@@ -120,20 +118,23 @@ class PendingSeenQueue(private val state: MailStateStore) {
         }
     }
 
-    /** One STORE of [part]; the part once it has landed, null once it was refused. Throws [MailError.FolderChanged] for the caller. */
-    private fun storeOne(session: MailSession, clears: Int, part: List<PendingSeen>, seen: Boolean, drops: PendingSeenDrops): List<PendingSeen>? {
+    /**
+     * One STORE of [part], [sent] told once it has landed and before it leaves the queue, so the
+     * change is never in neither. Throws [MailError.FolderChanged] for the caller.
+     */
+    private fun storeOne(session: MailSession, clears: Int, part: List<PendingSeen>, drops: PendingSeenDrops, sent: (List<PendingSeen>) -> Unit) {
         val first = part.first()
         try {
-            session.setSeen(first.folder, part.map { it.uid }, seen, first.uidValidity.takeIf { it != 0L })
+            session.setSeen(first.folder, part.map { it.uid }, first.seen, first.uidValidity.takeIf { it != 0L })
         } catch (e: Exception) {
             val error = MailErrors.classify(e)
             if (error !is MailError.Protocol) throw error
             remove(clears, part)
             drops.refused += part
-            return null
+            return
         }
+        sent(part)
         remove(clears, part)
-        return part
     }
 
     /**

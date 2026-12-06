@@ -1,0 +1,362 @@
+@file:OptIn(ExperimentalCoroutinesApi::class)
+
+package org.ntust.app.tigerduck.mail
+
+import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.test.TestScope
+import kotlinx.coroutines.test.runCurrent
+import kotlinx.coroutines.test.runTest
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Rule
+import org.junit.Test
+import org.junit.rules.TemporaryFolder
+import org.ntust.app.tigerduck.auth.session.SignOutReason
+import org.ntust.app.tigerduck.mail.compose.MessageBuilder
+import org.ntust.app.tigerduck.mail.imap.MailSession
+import org.ntust.app.tigerduck.mail.imap.MailSessionFactory
+import org.ntust.app.tigerduck.mail.index.InMemoryMailSearchIndex
+import org.ntust.app.tigerduck.mail.index.RecordingIndexScheduler
+import org.ntust.app.tigerduck.mail.model.MailFlags
+import org.ntust.app.tigerduck.mail.model.MailSummary
+import org.ntust.app.tigerduck.mail.smtp.MailSender
+import org.ntust.app.tigerduck.mail.smtp.MailTransport
+import org.ntust.app.tigerduck.mail.store.MailCache
+import java.util.Collections
+
+/**
+ * Read and unread with no network (#840), as Thunderbird for Android marks them: on the phone at
+ * once, kept in a queue that outlives the app, sent before anything reads the server's flags, and
+ * dropped where the server can no longer take it or the student has left.
+ */
+class MailOfflineReadTest {
+    @get:Rule val tmp = TemporaryFolder()
+
+    private val appScope = testApplicationScope()
+
+    @After
+    fun stopTheAppScope() = appScope.cancelAndJoinBlocking()
+
+    private val server = FakeMailServer().apply { passwords["B10000002"] = "pw" }
+    private val state = InMemoryMailStateStore()
+    private val credentials = InMemoryCredentialStore()
+    private val searchIndex = InMemoryMailSearchIndex()
+    private val seenScheduler = RecordingSeenScheduler()
+    private val me = "b10000001@mail.ntust.edu.tw"
+
+    /** No network while true: a new connection fails, and so does the probe of one held already. */
+    @Volatile private var offline = false
+
+    private val sessions = MailSessionFactory { creds ->
+        if (offline) throw MailError.Network()
+        val session = server.factory().open(creds)
+        object : MailSession by session {
+            override fun noop() {
+                if (offline) throw MailError.Network()
+                session.noop()
+            }
+        }
+    }
+
+    /** One run of the app: its account and repository, over the phone's state, cache and index, which outlive it. */
+    private inner class Phone {
+        val cache = MailCache(tmp.root)
+        val account = MailAccount(
+            credentials, state, server.factory(), cache, FakeDemoGate(), schoolMailSite(), RecordingScheduler(), RecordingNotifier(), appScope,
+        )
+        val repo = MailRepository(
+            account, sessions, cache, state, MailSender(MessageBuilder(), MailTransport { _, _ -> }, pause = {}),
+            MessageBuilder(), FakeDemoGate(), searchIndex, RecordingIndexScheduler(), appScope, seenScheduler,
+        )
+
+        suspend fun signedIn(studentId: String = "b10000001"): MailRepository {
+            account.signIn(studentId, "pw")
+            return repo
+        }
+
+        fun indexed(uid: Long, folder: String = "INBOX"): MailSummary? =
+            searchIndex.summaries(account.ownAddress!!.lowercase(), folder, server.uidValidity, listOf(uid))[uid]
+    }
+
+    private fun queued(owner: String = me) = PendingSeenQueue(state).of(owner)
+
+    private fun seenOnServer(uid: Long, folder: String = "INBOX") = server.folders.getValue(folder).single { it.summary.uid == uid }.summary.flags.seen
+
+    private fun TestScope.changesOf(repo: MailRepository): List<MailChange> {
+        val changes = Collections.synchronizedList(mutableListOf<MailChange>())
+        backgroundScope.launch(start = CoroutineStart.UNDISPATCHED) { repo.changes.collect { changes += it } }
+        return changes
+    }
+
+    @Test
+    fun `offline, a mark-read changes the phone's copy and the lists at once, and is queued`() = runTest {
+        val uid = server.deliver("a")
+        val phone = Phone()
+        val repo = phone.signedIn()
+        repo.updateSearchIndex()
+        val page = repo.loadPage("INBOX", null)
+        val changes = changesOf(repo)
+        offline = true
+
+        repo.setSeen(phone.account.signInNow, "INBOX", page.uidValidity, listOf(uid), seen = true)
+        runCurrent()
+
+        assertTrue(repo.cachedPage("INBOX")!!.messages.single().flags.seen)
+        assertTrue(phone.indexed(uid)!!.flags.seen)
+        assertEquals(listOf(MailChange.Seen("INBOX", uid, true, phone.account.signInNow)), changes.toList())
+        assertFalse(seenOnServer(uid))
+        assertEquals(listOf(PendingSeen(me, "INBOX", page.uidValidity, uid, true)), queued())
+        // Its send tried at once, and asked to go again once the network is back.
+        repo.lastMarkSent()
+        assertEquals(1, seenScheduler.requests)
+    }
+
+    @Test
+    fun `once the server is back the queue goes out, and the server has the mail read`() = runTest {
+        val uid = server.deliver("a")
+        val repo = Phone().signedIn()
+        repo.loadPage("INBOX", null)
+        offline = true
+        repo.setSeen("INBOX", uid, true)
+        repo.lastMarkSent()
+
+        offline = false
+        assertFalse("nothing left to try again", repo.sendPendingSeen())
+
+        assertTrue(seenOnServer(uid))
+        assertEquals(listOf(FakeMailServer.SeenStore("B10000001", "INBOX", listOf(uid), true)), server.seenStores.toList())
+        assertTrue(queued().isEmpty())
+    }
+
+    @Test
+    fun `a refresh sends what is queued before it reads the server's flags`() = runTest {
+        val uid = server.deliver("a")
+        val repo = Phone().signedIn()
+        repo.loadPage("INBOX", null)
+        offline = true
+        repo.setSeen("INBOX", uid, true)
+        repo.lastMarkSent()
+        offline = false
+        val fetchesBefore = server.pageFetches.size
+        var fetchesAtStore = -1
+        server.onSetSeen = { fetchesAtStore = server.pageFetches.size }
+
+        val page = repo.loadPage("INBOX", null)
+
+        assertEquals("the STORE went before the page was read", fetchesBefore, fetchesAtStore)
+        assertTrue(page.messages.single().flags.seen)
+        assertTrue(seenOnServer(uid))
+        assertTrue(queued().isEmpty())
+    }
+
+    @Test
+    fun `a page read from the server while a change is still queued shows the change`() = runTest {
+        val uid = server.deliver("a")
+        val phone = Phone()
+        val repo = phone.signedIn()
+        val validity = repo.loadPage("INBOX", null).uidValidity
+        // Marked read while the page is out, after what was queued before it went.
+        server.onFetchPage = {
+            server.onFetchPage = null
+            runBlocking { repo.setSeen(phone.account.signInNow, "INBOX", validity, listOf(uid), seen = true) }
+        }
+
+        val page = repo.loadPage("INBOX", null)
+
+        assertTrue(page.messages.single().flags.seen)
+        assertTrue(repo.cachedPage("INBOX")!!.messages.single().flags.seen)
+        repo.lastMarkSent()
+        assertTrue(seenOnServer(uid))
+    }
+
+    @Test
+    fun `older mail paged from the phone shows a change queued, whatever a download wrote over it`() = runTest {
+        val uids = (1..60).map { server.deliver("m$it") }
+        val phone = Phone()
+        val repo = phone.signedIn()
+        repo.updateSearchIndex()
+        val newest = repo.loadPage("INBOX", null)
+        offline = true
+        repo.setSeen(phone.account.signInNow, "INBOX", newest.uidValidity, listOf(uids.first()), seen = true)
+        // A download that read the server's flags before the change was made files them after it.
+        searchIndex.updateFlags(me, "INBOX", newest.uidValidity, mapOf(uids.first() to MailFlags.NONE)) { true }
+
+        val older = repo.loadPage("INBOX", newest.nextBeforeSeq)
+
+        assertTrue(older.messages.single { it.uid == uids.first() }.flags.seen)
+    }
+
+    @Test
+    fun `marked read and then unread offline, one change goes out`() = runTest {
+        val uid = server.deliver("a")
+        val phone = Phone()
+        val repo = phone.signedIn()
+        val validity = repo.loadPage("INBOX", null).uidValidity
+        val changes = changesOf(repo)
+        offline = true
+
+        repo.setSeen(phone.account.signInNow, "INBOX", validity, listOf(uid), seen = true)
+        repo.setSeen(phone.account.signInNow, "INBOX", validity, listOf(uid), seen = false)
+        repo.lastMarkSent()
+        offline = false
+        repo.sendPendingSeen()
+        runCurrent()
+
+        assertEquals(listOf(FakeMailServer.SeenStore("B10000001", "INBOX", listOf(uid), false)), server.seenStores.toList())
+        assertFalse(seenOnServer(uid))
+        assertFalse(repo.cachedPage("INBOX")!!.messages.single().flags.seen)
+        val signIn = phone.account.signInNow
+        assertEquals(listOf(MailChange.Seen("INBOX", uid, true, signIn), MailChange.Seen("INBOX", uid, false, signIn)), changes.toList())
+    }
+
+    @Test
+    fun `a change queued for a folder recreated since is dropped, and its list told to read it again`() = runTest {
+        val uid = server.deliver("舊信")
+        val phone = Phone()
+        val repo = phone.signedIn()
+        val validity = repo.loadPage("INBOX", null).uidValidity
+        offline = true
+        repo.setSeen(phone.account.signInNow, "INBOX", validity, listOf(uid), seen = true)
+        repo.lastMarkSent()
+        // Recreated meanwhile: the same UID names another mail now.
+        server.folders.getValue("INBOX").clear()
+        server.uidValidity = validity + 1
+        server.nextUid = uid
+        server.deliver("新信")
+        val changes = changesOf(repo)
+        offline = false
+
+        assertFalse(repo.sendPendingSeen())
+        runCurrent()
+
+        assertTrue(server.seenStores.isEmpty())
+        assertFalse(seenOnServer(uid))
+        assertTrue(queued().isEmpty())
+        assertEquals(MailChange.Changed("INBOX", phone.account.signInNow), changes.last())
+    }
+
+    @Test
+    fun `a sign-out drops the queue, and the same student signing in again sends none of it`() = runTest {
+        val uid = server.deliver("a")
+        val phone = Phone()
+        val repo = phone.signedIn()
+        repo.loadPage("INBOX", null)
+        offline = true
+        repo.setSeen("INBOX", uid, true)
+        repo.lastMarkSent()
+
+        phone.account.signOut(SignOutReason.MAIL)
+        assertTrue(queued().isEmpty())
+        offline = false
+        phone.signedIn()
+        repo.sendPendingSeen()
+        repo.loadPage("INBOX", null)
+
+        assertTrue(server.seenStores.isEmpty())
+        assertFalse(seenOnServer(uid))
+    }
+
+    @Test
+    fun `another student signing in over this one drops the queue, and nothing goes out as them`() = runTest {
+        val uid = server.deliver("a")
+        val phone = Phone()
+        val repo = phone.signedIn()
+        repo.loadPage("INBOX", null)
+        offline = true
+        repo.setSeen("INBOX", uid, true)
+        repo.lastMarkSent()
+        offline = false
+
+        phone.signedIn("b10000002")
+        assertTrue(queued().isEmpty())
+        repo.sendPendingSeen()
+        repo.loadPage("INBOX", null)
+
+        assertTrue(server.seenStores.isEmpty())
+        assertFalse(seenOnServer(uid))
+    }
+
+    @Test
+    fun `the same student typing the password again keeps the queue, which goes out as them`() = runTest {
+        val uid = server.deliver("a")
+        val phone = Phone()
+        val repo = phone.signedIn()
+        repo.loadPage("INBOX", null)
+        offline = true
+        repo.setSeen("INBOX", uid, true)
+        repo.lastMarkSent()
+        offline = false
+
+        phone.signedIn()
+        assertEquals(1, queued().size)
+        repo.sendPendingSeen()
+
+        assertEquals(listOf(FakeMailServer.SeenStore("B10000001", "INBOX", listOf(uid), true)), server.seenStores.toList())
+    }
+
+    @Test
+    fun `a rejected password keeps the queue, sends nothing and asks for no retry until the student signs in again`() = runTest {
+        val uid = server.deliver("a")
+        val phone = Phone()
+        val repo = phone.signedIn()
+        repo.loadPage("INBOX", null)
+        offline = true
+        repo.setSeen("INBOX", uid, true)
+        repo.lastMarkSent()
+        offline = false
+        phone.account.onAuthFailure()
+
+        assertFalse(repo.sendPendingSeen())
+        assertTrue(server.seenStores.isEmpty())
+        assertEquals(1, queued().size)
+
+        phone.signedIn()
+        repo.sendPendingSeen()
+        assertTrue(seenOnServer(uid))
+    }
+
+    @Test
+    fun `the queue outlives the app, and the next run shows it and sends it`() = runTest {
+        val uid = server.deliver("a")
+        val first = Phone()
+        val validity = first.signedIn().loadPage("INBOX", null).uidValidity
+        offline = true
+        first.repo.setSeen(first.account.signInNow, "INBOX", validity, listOf(uid), seen = true)
+        first.repo.lastMarkSent()
+
+        // The app is gone, and opens again with the network back.
+        val next = Phone()
+        assertTrue(next.repo.cachedPage("INBOX")!!.messages.single().flags.seen)
+        offline = false
+        next.repo.sendPendingSeen()
+
+        assertTrue(seenOnServer(uid))
+        assertTrue(queued().isEmpty())
+    }
+
+    @Test
+    fun `the message screen's own mark-read needs no server, and names the version the mail was read under`() = runTest {
+        val listed = server.deliver("listed")
+        val phone = Phone()
+        val repo = phone.signedIn()
+        val validity = repo.loadPage("INBOX", null).uidValidity
+        // A mail opened from a notification: its body on the phone, its row not.
+        val notified = server.deliver("notified")
+        repo.body("INBOX", notified)
+        offline = true
+
+        repo.setSeen("INBOX", listed, true)
+        repo.setSeen("INBOX", notified, true)
+
+        assertTrue(repo.cachedPage("INBOX")!!.messages.single { it.uid == listed }.flags.seen)
+        assertEquals(
+            setOf(PendingSeen(me, "INBOX", validity, listed, true), PendingSeen(me, "INBOX", validity, notified, true)),
+            queued().toSet(),
+        )
+    }
+}

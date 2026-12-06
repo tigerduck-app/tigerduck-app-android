@@ -16,6 +16,7 @@ import org.ntust.app.tigerduck.mail.model.MailSummary
 import org.ntust.app.tigerduck.mail.notify.MailNotifier
 import org.ntust.app.tigerduck.mail.store.MailCredentialStore
 import org.ntust.app.tigerduck.mail.sync.MailBackgroundScheduler
+import org.ntust.app.tigerduck.mail.sync.PendingSeenScheduler
 import org.ntust.app.tigerduck.shared.account.SignIn
 import org.ntust.app.tigerduck.shared.account.SignInSeries
 import java.util.Collections
@@ -49,6 +50,15 @@ fun CoroutineScope.cancelAndJoinBlocking() {
 /** The sign-in a test acts under, read as the layers that start account work read it. */
 @OptIn(StartsAccountWork::class)
 val MailAccount.signInNow: SignIn get() = currentSignIn
+
+/**
+ * Waits for the send the repository's last mark-read started in the background, its read-back or
+ * its folder told to read again included: a mark changes the phone at once and goes to the server
+ * on its own (#840).
+ */
+suspend fun MailRepository.lastMarkSent() {
+    seenSync.sending?.join()
+}
 
 /** An open sign-in of no account's, for a store test that is not about whose it is. */
 fun openSignIn(): SignIn = SignInSeries().current
@@ -103,6 +113,17 @@ class RecordingScheduler : MailBackgroundScheduler {
         onCancel?.invoke()
         cancelled++
         events += "cancel"
+    }
+}
+
+/** Counts the runs asked for to send the queued read changes once the network is back. */
+class RecordingSeenScheduler : PendingSeenScheduler {
+    @Volatile var requests = 0
+        private set
+
+    @Synchronized
+    override fun request() {
+        requests++
     }
 }
 

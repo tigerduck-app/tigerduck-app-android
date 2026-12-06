@@ -1,0 +1,72 @@
+package org.ntust.app.tigerduck.mail.sync
+
+import android.app.Application
+import android.content.Context
+import androidx.work.Configuration
+import androidx.work.ListenableWorker
+import androidx.work.NetworkType
+import androidx.work.WorkInfo
+import androidx.work.WorkManager
+import androidx.work.WorkerFactory
+import androidx.work.WorkerParameters
+import androidx.work.testing.SynchronousExecutor
+import androidx.work.testing.TestListenableWorkerBuilder
+import androidx.work.testing.WorkManagerTestInitHelper
+import kotlinx.coroutines.runBlocking
+import org.junit.Assert.assertEquals
+import org.junit.Before
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.ntust.app.tigerduck.mail.FakeSchoolMailRepository
+import org.ntust.app.tigerduck.mail.SchoolMailRepository
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.RuntimeEnvironment
+import org.robolectric.annotation.Config
+
+/** The run that sends the read changes queued on the phone once the network is back (#840). */
+@RunWith(RobolectricTestRunner::class)
+// A plain Application: the real one is a Hilt app these tests do not need.
+@Config(application = Application::class)
+class PendingSeenWorkTest {
+    private lateinit var context: Application
+    private lateinit var workManager: WorkManager
+
+    @Before
+    fun setUp() {
+        context = RuntimeEnvironment.getApplication()
+        WorkManagerTestInitHelper.initializeTestWorkManager(context, Configuration.Builder().setExecutor(SynchronousExecutor()).build())
+        workManager = WorkManager.getInstance(context)
+    }
+
+    private fun runs(): List<WorkInfo> = workManager.getWorkInfosForUniqueWork(WorkManagerPendingSeenScheduler.NAME).get()
+
+    @Test
+    fun `a run waits for the network, and marks made offline queue one at most`() {
+        val scheduler = WorkManagerPendingSeenScheduler(context)
+
+        repeat(3) { scheduler.request() }
+
+        // Each in place of the one before: none waits behind another to find the queue empty.
+        val live = runs().filter { it.state != WorkInfo.State.CANCELLED }
+        assertEquals(listOf(WorkInfo.State.ENQUEUED), live.map { it.state })
+        assertEquals(NetworkType.CONNECTED, live.single().constraints.requiredNetworkType)
+    }
+
+    /** [left]: what the repository says of the queue after its try. */
+    private fun worker(left: Boolean) = TestListenableWorkerBuilder<PendingSeenWorker>(context)
+        .setWorkerFactory(object : WorkerFactory() {
+            override fun createWorker(appContext: Context, workerClassName: String, workerParameters: WorkerParameters): ListenableWorker {
+                val repository = object : SchoolMailRepository by FakeSchoolMailRepository() {
+                    override suspend fun sendPendingSeen() = left
+                }
+                return PendingSeenWorker(appContext, workerParameters, repository)
+            }
+        })
+        .build()
+
+    @Test
+    fun `a run that left changes for a later try tries again, and one that did not ends`() = runBlocking {
+        assertEquals(ListenableWorker.Result.retry(), worker(left = true).doWork())
+        assertEquals(ListenableWorker.Result.success(), worker(left = false).doWork())
+    }
+}

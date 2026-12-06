@@ -2372,6 +2372,8 @@ class MailRepositoryTest {
             runBlocking { setup.account.signIn("b10000002", "pw") }
         }
         repo.setSeen("INBOX", uid, true)
+        // The STORE goes in the background once the mark is on the phone (#840).
+        repo.lastMarkSent()
         runCurrent()
         assertTrue(first != setup.account.signInNow)
         assertEquals(listOf(MailChange.Seen("INBOX", uid, true, first)), changes)
@@ -2432,6 +2434,7 @@ class MailRepositoryTest {
         }
 
         repo.setSeen("INBOX", uid, true)
+        repo.lastMarkSent()
         runCurrent()
 
         val theirs = setup.searchIndex.summaries(other!!, "INBOX", server.uidValidity, listOf(uid)).getValue(uid)
@@ -2521,6 +2524,8 @@ class MailRepositoryTest {
 
         recreated.armed.set(true)
         repo.setSeen("INBOX", uid, true)
+        // With no version known, the index is marked in the hold of the STORE, in the background (#840).
+        repo.lastMarkSent()
 
         val theirs = recreated.downloaded()!!
         assertEquals("新信", theirs.subject)

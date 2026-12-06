@@ -5,6 +5,7 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -43,6 +44,7 @@ import org.ntust.app.tigerduck.mail.smtp.SentCopy
 import org.ntust.app.tigerduck.mail.store.MailCache
 import org.ntust.app.tigerduck.mail.store.MailStateStore
 import org.ntust.app.tigerduck.mail.store.toModel
+import org.ntust.app.tigerduck.mail.sync.PendingSeenScheduler
 import org.ntust.app.tigerduck.shared.account.SignIn
 import java.io.ByteArrayOutputStream
 import java.io.OutputStream
@@ -65,6 +67,7 @@ class MailRepository @Inject constructor(
     private val searchIndex: MailSearchIndex,
     private val indexScheduler: MailIndexScheduler,
     @ApplicationScope private val scope: CoroutineScope,
+    seenScheduler: PendingSeenScheduler = PendingSeenScheduler.NONE,
 ) : SchoolMailRepository {
     @VisibleForTesting
     internal val holder = SessionHolder(sessions, scope)
@@ -77,9 +80,10 @@ class MailRepository @Inject constructor(
         owner = ::indexOwnerNow,
         stillOwner = ::stillIndexOwner,
     )
-    private val seenSync = MailSeenSync(account, searchIndex, object : MailSeenSync.Host {
-        override suspend fun <T> withSession(stillWanted: () -> Boolean, owner: MailAccount.Snapshot, block: (MailSession) -> T) =
-            this@MailRepository.withSession(stillWanted, owner, block)
+    @VisibleForTesting internal val seenSync = MailSeenSync(account, state, cache, searchIndex, seenScheduler, scope, object : MailSeenSync.Host {
+        override suspend fun <T> withSession(owner: MailAccount.Snapshot, block: (MailSession) -> T) =
+            this@MailRepository.withSession({ owner.signIn.isCurrent }, owner, block)
+        override suspend fun cachedPage(folder: String) = this@MailRepository.cachedPage(folder)
         override suspend fun updateCached(folder: String, uidValidity: Long?, stillWanted: () -> Boolean, transform: (MailSummary) -> MailSummary) =
             this@MailRepository.updateCached(folder, uidValidity, stillWanted, transform)
         override suspend fun changed(change: MailChange) = this@MailRepository.changed(change)
@@ -202,7 +206,7 @@ class MailRepository @Inject constructor(
         MailPage(
             uidValidity = numbering.uidValidity,
             totalMessages = numbering.uids.size,
-            messages = stored.values.sortedByDescending { it.uid },
+            messages = seenSync.overlay(folder, numbering.uidValidity, stored.values.sortedByDescending { it.uid }),
             nextBeforeSeq = if (start > 1) start else null,
             windowUids = window.first()..window.last(),
         )
@@ -245,10 +249,10 @@ class MailRepository @Inject constructor(
     }
 
     /**
-     * [stillWanted] is asked with the session held, right before [block] sends anything (see
-     * [SchoolMailRepository.loadPage]). The credentials were read just before the wait for the
-     * session; the answer being yes says no account came or went since the caller read what it
-     * asks about, so they are that account's too.
+     * [stillWanted] is asked with the session held, right before anything is sent (see
+     * [SchoolMailRepository.loadPage]): the read changes queued on the phone, then [block]. The
+     * credentials were read just before the wait for the session; the answer being yes says no
+     * account came or went since the caller read what it asks about, so they are that account's too.
      */
     private suspend fun <T> withSession(
         stillWanted: () -> Boolean = { true },
@@ -260,16 +264,24 @@ class MailRepository @Inject constructor(
         refuseWhileAuthFailed()
         // The account [owner] names, or the one signed in now, read with its sign-in.
         val signedIn = owner ?: account.snapshot() ?: throw MailError.Protocol("not signed in")
-        holder.use(
-            signedIn.credentials,
-            // Asked again under the connection's lock: a request that waited out a login the
-            // server rejected must not send one of its own.
-            stillWanted = { refuseWhileAuthFailed(); stillWanted() },
-            // Told to the account before that lock is let go, for the sign-in these credentials
-            // are: the refusal of one that has left since must not stop the next.
-            onRefused = { account.onAuthFailure(signedIn.signIn) },
-            block = block,
-        )
+        // The read changes queued on the phone go first, as Thunderbird's pending commands do (#840).
+        val dropped = PendingSeenDrops()
+        try {
+            holder.use(
+                signedIn.credentials,
+                // Asked again under the connection's lock: a request that waited out a login the
+                // server rejected must not send one of its own.
+                stillWanted = { refuseWhileAuthFailed(); stillWanted() },
+                // Told to the account before that lock is let go, for the sign-in these credentials
+                // are: the refusal of one that has left since must not stop the next.
+                onRefused = { account.onAuthFailure(signedIn.signIn) },
+            ) { session ->
+                seenSync.sendOn(session, signedIn, dropped)
+                block(session)
+            }
+        } finally {
+            if (!dropped.isEmpty) withContext(NonCancellable) { seenSync.settle(signedIn, dropped) }
+        }
     }
 
     // --- demo -------------------------------------------------------------------
@@ -323,7 +335,7 @@ class MailRepository @Inject constructor(
     override suspend fun cachedPage(folder: String): MailPage? = withContext(Dispatchers.IO) {
         if (account.isDemo) return@withContext demoPage(folder)
         val dto = cache.loadFolder(folder) ?: return@withContext null
-        MailPage(dto.uidValidity, dto.totalMessages, dto.messages.orEmpty().map { it.toModel() }, dto.nextBeforeSeq.takeIf { it > 0 })
+        seenSync.overlay(folder, MailPage(dto.uidValidity, dto.totalMessages, dto.messages.orEmpty().map { it.toModel() }, dto.nextBeforeSeq.takeIf { it > 0 }))
     }
 
     /** A disk delete under the cache's own lock, as [runExpunging] drops the page it found stale. */
@@ -352,7 +364,7 @@ class MailRepository @Inject constructor(
         // An older page whose mail the phone holds comes from there, without the network.
         if (beforeSeq != null) localOlderPage(folder, beforeSeq, limit)?.let { return it }
         val page = withSession(stillWanted) { session ->
-            session.fetchPage(folder, beforeSeq, limit).also { page ->
+            seenSync.overlay(folder, session.fetchPage(folder, beforeSeq, limit)).also { page ->
                 // The newest page numbers the folder for the older ones: one SEARCH, which reads
                 // no mail.
                 if (beforeSeq == null) {
@@ -387,7 +399,7 @@ class MailRepository @Inject constructor(
 
     override suspend fun refreshFlags(folder: String, uids: List<Long>): Map<Long, MailFlags> {
         if (account.isDemo) return demoList(folder).filter { it.summary.uid in uids }.associate { it.summary.uid to it.summary.flags }
-        val flags = withSession { it.refreshFlags(folder, uids) }
+        val flags = withSession { seenSync.overlayFlags(folder, null, it.refreshFlags(folder, uids)) }
         updateCached(folder) { s -> flags[s.uid]?.let { s.copy(flags = it) } ?: s }
         return flags
     }
@@ -397,7 +409,7 @@ class MailRepository @Inject constructor(
     override suspend fun summary(folder: String, uid: Long): MailSummary? {
         cachedPage(folder)?.messages?.firstOrNull { it.uid == uid }?.let { return it }
         if (account.isDemo) return null
-        return withSession { it.fetchByUids(folder, listOf(uid)).firstOrNull() }
+        return withSession { seenSync.overlay(folder, null, it.fetchByUids(folder, listOf(uid))).firstOrNull() }
     }
 
     override suspend fun body(folder: String, uid: Long): MailBody {
@@ -423,16 +435,17 @@ class MailRepository @Inject constructor(
     override suspend fun setSeen(folder: String, uid: Long, seen: Boolean) =
         setSeen(account.currentSignIn, folder, null, listOf(uid), seen)
 
-    override suspend fun setSeen(signIn: SignIn, folder: String, uidValidity: Long?, uids: List<Long>, seen: Boolean) =
-        uids.distinct().chunked(SEEN_STORE_UIDS).forEach { storeSeen(signIn, folder, uidValidity, it, seen) }
-
-    /** One `UID STORE` of [setSeen]'s; the demo mailbox, which has no server, only on the phone. */
-    private suspend fun storeSeen(signIn: SignIn, folder: String, uidValidity: Long?, uids: List<Long>, seen: Boolean) {
-        if (!account.isDemo) return seenSync.store(signIn, folder, uidValidity, uids, seen)
+    /** On the phone at once, and queued for the server ([MailSeenSync]); the demo mailbox, which has no server, only on the phone. */
+    override suspend fun setSeen(signIn: SignIn, folder: String, uidValidity: Long?, uids: List<Long>, seen: Boolean) {
+        if (!account.isDemo) return seenSync.mark(signIn, folder, uidValidity, uids.distinct(), seen)
         if (!signIn.isCurrent) throw MailError.Abandoned()
-        uids.forEach { uid -> demoUpdate(folder, uid) { it.copy(flags = it.flags.copy(seen = seen)) } }
-        uids.forEach { changed(MailChange.Seen(folder, it, seen, signIn)) }
+        uids.distinct().forEach { uid ->
+            demoUpdate(folder, uid) { it.copy(flags = it.flags.copy(seen = seen)) }
+            changed(MailChange.Seen(folder, uid, seen, signIn))
+        }
     }
+
+    override suspend fun sendPendingSeen(): Boolean = seenSync.send()
 
     override suspend fun move(folder: String, uid: Long, target: String, uidValidity: Long?, stillWanted: () -> Boolean) {
         val signIn = account.currentSignIn
@@ -531,7 +544,7 @@ class MailRepository @Inject constructor(
             recreated = !current
             val found = if (current) matches else emptyList()
             val newest = found.take(PAGE_SIZE)
-            SearchOutcome.Server(session.fetchByUids(folder, newest), found.drop(newest.size), validity, complete = whole && current)
+            SearchOutcome.Server(seenSync.overlay(folder, validity, session.fetchByUids(folder, newest)), found.drop(newest.size), validity, complete = whole && current)
         }.also {
             // A gap, as mail missing is, whatever the catch-up said: a download since it may have
             // brought the old folder whole.
@@ -692,7 +705,9 @@ class MailRepository @Inject constructor(
     override suspend fun searchPage(folder: String, uids: List<Long>, stillWanted: () -> Boolean): SearchPage {
         // The demo search answers from the loaded mail, which leaves nothing to fetch later.
         if (account.isDemo) return SearchPage(null, emptyList())
-        return withSession(stillWanted) { session -> SearchPage(session.uidValidity(folder), session.fetchByUids(folder, uids)) }
+        return withSession(stillWanted) { session ->
+            session.uidValidity(folder).let { validity -> SearchPage(validity, seenSync.overlay(folder, validity, session.fetchByUids(folder, uids))) }
+        }
     }
 
     /**

@@ -46,6 +46,9 @@ class FakeMailServer {
     /** Every page a session fetched, by folder and cursor: a page answered on the phone adds nothing. */
     val pageFetches = mutableListOf<Pair<String, Int?>>()
 
+    /** Fires inside a page fetch, before it reads the folder: a test acts while a page is out. */
+    var onFetchPage: (() -> Unit)? = null
+
     /** How many times a session listed a folder's UIDs, which the search index does before it fetches. */
     var undeletedUidsCalls = 0
 
@@ -161,6 +164,7 @@ class FakeMailServer {
 
         override fun fetchPage(folder: String, beforeSeq: Int?, pageSize: Int) = call {
             pageFetches += folder to beforeSeq
+            onFetchPage?.invoke()
             val l = list(folder).sortedBy { it.summary.uid }
             val end = (beforeSeq ?: (l.size + 1)) - 1
             if (end < 1) MailPage(uidValidity, l.size, emptyList(), null) else {
