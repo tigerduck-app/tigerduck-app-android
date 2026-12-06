@@ -611,6 +611,9 @@ dependencies {
     // Hilt DI
     implementation(libs.hilt.android)
     ksp(libs.hilt.compiler)
+    // Hilt 2.60.1 bundles kotlin-metadata-jvm 2.4, which refuses Kotlin 2.5 class metadata
+    // ("maximum supported version is 2.4.0"); the processor takes the one matching Kotlin instead.
+    ksp(libs.kotlin.metadata.jvm)
     implementation(libs.hilt.navigation.compose)
 
     // Network
