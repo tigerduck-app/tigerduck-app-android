@@ -43,9 +43,9 @@ data class LiveActivitySnapshot(
     /** The class has an assessment, which marks its title; see [liveUpdateTitle]. As iOS's `assessment`. */
     val assessment: Boolean = false,
     /**
-     * The latest of the day's scenario boundaries at or before the moment this was resolved; see
-     * [LiveActivityResolver.resolve]. What this shows began then or earlier, which
-     * [changedLongAgo] reads. Null when none is known to have passed.
+     * When the scenario this shows began: the latest of the day's turning points at which
+     * [LiveActivityResolver.resolve]'s pick changed to it, which [changedLongAgo] reads. Null
+     * when none is found, which counts as just now.
      */
-    val lastBoundary: Date? = null,
+    val began: Date? = null,
 )

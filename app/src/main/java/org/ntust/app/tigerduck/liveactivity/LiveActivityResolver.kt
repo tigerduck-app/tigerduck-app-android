@@ -11,6 +11,14 @@ import org.ntust.app.tigerduck.shared.Course
 import java.util.Date
 
 /**
+ * The first moment [targetMs] is within [leadSec] of the clock as [LiveActivityResolver]
+ * counts it: whole seconds left, rounded down, at most the lead, which holds from
+ * `target - (lead + 1)s + 1ms` on. The resolver decides by it and lists it as a turning
+ * point, so the two cannot drift apart.
+ */
+internal fun leadOpensAt(targetMs: Long, leadSec: Long): Long = targetMs - (leadSec + 1) * 1000 + 1
+
+/**
  * Picks the single scenario that should drive the Live Update right now, or
  * null if nothing qualifies under current preferences.
  *
@@ -43,9 +51,31 @@ class LiveActivityResolver {
         /** `course_change_online` in the app's language, the room of a class held online. */
         online: String,
     ): LiveActivitySnapshot? {
+        val snapshot = pick(courses, assignments, skippedDates, preferences, accentHex, now, changes, online) ?: return null
+        // When it began (LiveActivitySnapshot.began): the latest turning point the pick itself
+        // changes at, asked a millisecond either side, so the two cannot disagree.
+        val scenarioAt = { ms: Long ->
+            pick(courses, assignments, skippedDates, preferences, accentHex, Date(ms), changes, online)?.scenario
+        }
+        val began = turningPoints(courses, assignments, skippedDates, preferences, now, changes)
+            .filter { it <= now.time }
+            .sortedDescending()
+            .firstOrNull { scenarioAt(it - 1) != scenarioAt(it) }
+        return snapshot.copy(began = began?.let(::Date))
+    }
+
+    /** What the Live Update shows at [now], by the priority above; [resolve] adds when it began. */
+    private fun pick(
+        courses: List<Course>,
+        assignments: List<Assignment>,
+        skippedDates: Map<String, List<String>>,
+        preferences: LiveActivityPreferences,
+        accentHex: Int,
+        now: Date,
+        changes: CourseChanges,
+        online: String,
+    ): LiveActivitySnapshot? {
         if (!preferences.isEnabled) return null
-        // What is picked below began then or earlier; see LiveActivitySnapshot.lastBoundary.
-        val since = lastBoundary(courses, assignments, skippedDates, preferences, now, changes)
 
         val meeting = unskippedToday(courses, now, skippedDates)
         // Whether or not the in-class scenario is on: a deadline shown now
@@ -58,26 +88,20 @@ class LiveActivityResolver {
                 .asSequence()
                 .filter { !it.isCompleted }
                 .mapNotNull { a -> a.studentDueDate?.takeIf { it.after(now) }?.let { a to it } }
-                .filter { (_, due) -> (due.time - now.time) / 1000 <= preferences.assignmentLeadTimeSec }
+                .filter { (_, due) -> now.time >= leadOpensAt(due.time, preferences.assignmentLeadTimeSec) }
                 .minByOrNull { (_, due) -> due }
-            if (urgent != null) {
-                return assignmentSnapshot(urgent.first, urgent.second, accentHex, duringClass = current != null)
-                    .copy(lastBoundary = since)
-            }
+            if (urgent != null) return assignmentSnapshot(urgent.first, urgent.second, accentHex, duringClass = current != null)
         }
 
         if (preferences.showInClass && current != null) {
-            return inClassSnapshot(current, now, accentHex, online).copy(lastBoundary = since)
+            return inClassSnapshot(current, now, accentHex, online)
         }
 
         if (preferences.showClassPreparing) {
             // Today alone: a class tomorrow is not one to get ready for.
             val upcoming = ClassTimeline.next(meeting, now.toInstant(), changes, daysAhead = 0)?.let(::Slot)
-            if (upcoming != null) {
-                val secUntil = (upcoming.start.time - now.time) / 1000
-                if (secUntil <= preferences.classPreparingLeadTimeSec) {
-                    return classPreparingSnapshot(upcoming, accentHex, online).copy(lastBoundary = since)
-                }
+            if (upcoming != null && now.time >= leadOpensAt(upcoming.start.time, preferences.classPreparingLeadTimeSec)) {
+                return classPreparingSnapshot(upcoming, accentHex, online)
             }
         }
 
@@ -85,28 +109,27 @@ class LiveActivityResolver {
     }
 
     /**
-     * The latest of today's scenario boundaries at or before [now], whichever
-     * scenarios are switched on: a class's preparing window opening, its start
-     * or its end, and an outstanding deadline's lead time or the deadline
-     * itself. Nothing else moves [resolve]'s pick with time, so what it picks
-     * began then or earlier; a progress bar's tick is no boundary.
+     * Every moment today [pick] can change at, whether or not it does: midnight, which
+     * starts today's classes; each class's preparing window opening, its start and its end;
+     * and each deadline's lead window opening and the deadline itself, each opening where
+     * [pick] decides it ([leadOpensAt]). A progress bar's tick is none of them.
      */
-    private fun lastBoundary(
+    private fun turningPoints(
         courses: List<Course>,
         assignments: List<Assignment>,
         skippedDates: Map<String, List<String>>,
         preferences: LiveActivityPreferences,
         now: Date,
         changes: CourseChanges,
-    ): Date? {
-        val prepLeadMs = preferences.classPreparingLeadTimeSec * 1000L
-        val classes = classesToday(courses, now, skippedDates, changes)
-            .flatMap { listOf(it.start.time - prepLeadMs, it.start.time, it.end.time) }
-        val dueLeadMs = preferences.assignmentLeadTimeSec * 1000L
-        val deadlines = assignments.filter { !it.isCompleted }
-            .mapNotNull { it.studentDueDate?.time }
-            .flatMap { listOf(it - dueLeadMs, it) }
-        return (classes + deadlines).filter { it <= now.time }.maxOrNull()?.let(::Date)
+    ): List<Long> {
+        val today = now.toInstant().atZone(AppConstants.TAIPEI_ZONE).toLocalDate()
+        val midnight = today.atStartOfDay(AppConstants.TAIPEI_ZONE).toInstant().toEpochMilli()
+        val classes = classesToday(courses, now, skippedDates, changes).flatMap {
+            listOf(leadOpensAt(it.start.time, preferences.classPreparingLeadTimeSec), it.start.time, it.end.time)
+        }
+        val deadlines = assignments.mapNotNull { it.studentDueDate?.time }
+            .flatMap { listOf(leadOpensAt(it, preferences.assignmentLeadTimeSec), it) }
+        return listOf(midnight) + classes + deadlines
     }
 
     /**

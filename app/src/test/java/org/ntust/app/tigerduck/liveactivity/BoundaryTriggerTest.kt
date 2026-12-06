@@ -79,17 +79,16 @@ class BoundaryTriggerTest {
 
     @Test
     fun `a change is long past only once what it shows began over a minute ago`() {
-        val began = Date(now)
         val shown = LiveActivitySnapshot(
             scenario = LiveActivityScenario.IN_CLASS, title = "Compilers", subtitle = "", locationText = null,
             instructor = null, countdownTarget = null, progress = null, accentHex = 0, sourceId = "class",
-            lastBoundary = began,
+            began = Date(now),
         )
         assertFalse("just crossed", changedLongAgo(shown, Date(now + sec(5))))
         assertFalse("a minute in", changedLongAgo(shown, Date(now + MISSED_CHANGE_MS)))
         assertTrue("began while the phone slept", changedLongAgo(shown, Date(now + MISSED_CHANGE_MS + 1)))
         // Not known: it sounds rather than going by unheard.
-        assertFalse("no boundary known", changedLongAgo(shown.copy(lastBoundary = null), Date(now + sec(60 * 60))))
+        assertFalse("start not known", changedLongAgo(shown.copy(began = null), Date(now + sec(60 * 60))))
         assertFalse("nothing shown", changedLongAgo(null, Date(now + sec(60 * 60))))
     }
 

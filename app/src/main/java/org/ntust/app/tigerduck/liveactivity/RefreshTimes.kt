@@ -39,7 +39,7 @@ internal const val MISSED_CHANGE_MS = 60_000L
 
 /**
  * Whether what [snapshot] shows began more than [MISSED_CHANGE_MS] before
- * [now], going by its [LiveActivitySnapshot.lastBoundary]: a change of scenario
+ * [now], going by its [LiveActivitySnapshot.began]: a change of scenario
  * a redraw finds then happened while the phone slept, and a chime for it would
  * announce nothing. One only just crossed is not: Android 14 and newer hold a
  * screen-on for a cached process, and it can land seconds after a class started
@@ -47,7 +47,7 @@ internal const val MISSED_CHANGE_MS = 60_000L
  * still sounds rather than going by unheard.
  */
 internal fun changedLongAgo(snapshot: LiveActivitySnapshot?, now: Date): Boolean {
-    val since = snapshot?.lastBoundary ?: return false
+    val since = snapshot?.began ?: return false
     return now.time - since.time > MISSED_CHANGE_MS
 }
 
