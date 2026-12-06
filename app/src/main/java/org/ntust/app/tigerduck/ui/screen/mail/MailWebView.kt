@@ -106,35 +106,12 @@ fun MailWebView(
                 modifier = Modifier.fillMaxWidth(),
                 factory = { context ->
                     lockedDownWebView(context, backgroundColor, createWebView) { latestOnImage(it) }?.apply {
-                        webViewClient = object : WebViewClient() {
-                            override fun onPageCommitVisible(view: WebView, url: String?) {
-                                drawnDocument = view.tag
-                            }
-
-                            // Should the page never say it was drawn, it has at least loaded.
-                            override fun onPageFinished(view: WebView, url: String?) {
-                                drawnDocument = view.tag
-                            }
-
-                            override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean {
-                                parseLinkIndex(request.url.toString(), currentLinkCount)?.let(latestOnLink)
-                                return true
-                            }
-
-                            override fun shouldInterceptRequest(view: WebView, request: WebResourceRequest): WebResourceResponse? {
-                                // loadDataWithBaseURL(null, document, ...) below DOES reach here as a
-                                // main-frame `data:` request (Chromium's own
-                                // testLoadDataWithBaseUrlTriggersShouldInterceptRequest confirms this) --
-                                // the mail renders only because of the `data:` exemption right below, not
-                                // because the main frame is skipped. Removing that exemption would blank
-                                // every mail. A later main-frame navigation away from the loaded document
-                                // is stopped one layer up, by shouldOverrideUrlLoading, before it would
-                                // ever reach here as a followable request.
-                                if (request.url.scheme == "data") return null
-                                if (SchoolMailMessageViewModel.normalizedHref(request.url.toString()) in allowed) return null
-                                return WebResourceResponse("text/plain", "utf-8", 403, "Blocked", emptyMap(), ByteArrayInputStream(ByteArray(0)))
-                            }
-                        }
+                        webViewClient = mailWebViewClient(
+                            onDrawn = { drawnDocument = it },
+                            linkCount = { currentLinkCount },
+                            onLink = { latestOnLink(it) },
+                            allowed = { allowed },
+                        )
                     } ?: View(context).also { unavailable = true }
                 },
                 update = { view ->
@@ -151,6 +128,45 @@ fun MailWebView(
             )
         }
         if (drawnDocument != document) CircularProgressIndicator(Modifier.align(Alignment.Center).padding(24.dp))
+    }
+}
+
+/**
+ * The mail page's client: [onDrawn] with the document a page drew, the synthetic links to [onLink]
+ * by index, and no request through but the `data:` document and the [allowed] images ([MailWebView]).
+ */
+private fun mailWebViewClient(
+    onDrawn: (Any?) -> Unit,
+    linkCount: () -> Int,
+    onLink: (Int) -> Unit,
+    allowed: () -> Set<String>,
+): WebViewClient = object : WebViewClient() {
+    override fun onPageCommitVisible(view: WebView, url: String?) {
+        onDrawn(view.tag)
+    }
+
+    // Should the page never say it was drawn, it has at least loaded.
+    override fun onPageFinished(view: WebView, url: String?) {
+        onDrawn(view.tag)
+    }
+
+    override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean {
+        parseLinkIndex(request.url.toString(), linkCount())?.let(onLink)
+        return true
+    }
+
+    override fun shouldInterceptRequest(view: WebView, request: WebResourceRequest): WebResourceResponse? {
+        // MailWebView's loadDataWithBaseURL(null, document, ...) DOES reach here as a
+        // main-frame `data:` request (Chromium's own
+        // testLoadDataWithBaseUrlTriggersShouldInterceptRequest confirms this) --
+        // the mail renders only because of the `data:` exemption right below, not
+        // because the main frame is skipped. Removing that exemption would blank
+        // every mail. A later main-frame navigation away from the loaded document
+        // is stopped one layer up, by shouldOverrideUrlLoading, before it would
+        // ever reach here as a followable request.
+        if (request.url.scheme == "data") return null
+        if (SchoolMailMessageViewModel.normalizedHref(request.url.toString()) in allowed()) return null
+        return WebResourceResponse("text/plain", "utf-8", 403, "Blocked", emptyMap(), ByteArrayInputStream(ByteArray(0)))
     }
 }
 
