@@ -244,30 +244,55 @@ class LiveUpdateRecoveryTest {
         assertNotEquals("silent for a class that began with the screen on", NotificationCompat.GROUP_KEY_SILENT, inClass.group)
     }
 
-    /** The Thursday class starts at 09:10, and the Live Update shows it coming from 08:55, with its sound on. */
-    private fun showClassComing(at: String) {
-        runBlocking { dataCache.saveCourses(listOf(CourseChangeFixture.course()), testSignIn()) }
+    @Test
+    fun `an overdue progress tick does not silence the next class coming as this one ends`() {
+        // Compilers runs 09:10–10:00, Networks 10:20–11:10, and Networks is shown coming 25
+        // minutes ahead, so from 10:00 as Compilers ends. In class at 09:51, the progress bar's
+        // tick is armed for 09:53:01; the phone sleeps holding it, and the screen comes on at
+        // 10:00:05, five seconds into the new scenario, with the tick seven minutes overdue.
+        showClassComing(
+            at = "09:51",
+            leadMinutes = 25,
+            courses = listOf(
+                CourseChangeFixture.course(listOf("2")),
+                CourseChangeFixture.course(listOf("3")).copy(courseNo = "CC901", courseName = "Networks"),
+            ),
+        )
+
+        val preparing = wakeAt("10:00:05", R.string.live_activity_status_class_preparing)
+
+        assertNotEquals("silent for a class coming as the last one ended", NotificationCompat.GROUP_KEY_SILENT, preparing.group)
+    }
+
+    /**
+     * Posts the Live Update at [at] over [courses], by default the Thursday class at 09:10, shown
+     * coming [leadMinutes] ahead, with every scenario's sound on and class reminders off.
+     */
+    private fun showClassComing(at: String, leadMinutes: Long = 15, courses: List<Course> = listOf(CourseChangeFixture.course())) {
+        runBlocking { dataCache.saveCourses(courses, testSignIn()) }
         livePrefs.isEnabled = true
         livePrefs.showClassPreparing = true
-        livePrefs.classPreparingLeadTimeSec = 15 * 60
+        livePrefs.classPreparingLeadTimeSec = leadMinutes * 60
         livePrefs.soundInClass = true
+        livePrefs.soundClassPreparing = true
+        appPrefs.classReminderEnabled = false
         setClock(at)
         val manager = manager().also { dispatcher.scheduler.advanceUntilIdle() }
         runBlocking { manager.refreshAndWait() }
     }
 
-    /** Runs what the manager asked to run as the screen comes on, at [time], and returns the class it posts. */
-    private fun wakeAt(time: String): Notification {
-        val preparing = requireNotNull(posted())
+    /** Runs what the manager asked to run as the screen comes on, at [time], and returns what it posts, which shows [status]. */
+    private fun wakeAt(time: String, status: Int = R.string.live_activity_status_in_class): Notification {
+        val before = requireNotNull(posted())
         setClock(time)
         wakeObserver.onWake()
-        awaitUntil { posted() !== preparing }
+        awaitUntil { posted() !== before }
 
-        val inClass = requireNotNull(posted())
-        val status = notifier.localizedContext().getString(R.string.live_activity_status_in_class)
-        val text = inClass.extras.getCharSequence(Notification.EXTRA_TEXT).toString()
-        assertTrue("in class: $text", text.startsWith(status))
-        return inClass
+        val after = requireNotNull(posted())
+        val expected = notifier.localizedContext().getString(status)
+        val text = after.extras.getCharSequence(Notification.EXTRA_TEXT).toString()
+        assertTrue("expected $expected: $text", text.startsWith(expected))
+        return after
     }
 
     private fun setClock(time: String) = AppClock.setOverride(

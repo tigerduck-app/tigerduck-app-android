@@ -192,7 +192,7 @@ class SyncWiringTest {
     /** The notifier cannot be held open here: one step with the sign-in's end, by reading it. */
     @Test
     fun `the Live Update's post lands in one step with the sign-in's end`() {
-        assertCalls("liveactivity/LiveActivityManager.kt", "refreshLocked", "signIn.ifCurrent { notifier.apply(snapshot, quiet, late) }")
+        assertCalls("liveactivity/LiveActivityManager.kt", "refreshLocked", "signIn.ifCurrent { notifier.apply(snapshot, quiet, afterWake && changedLongAgo(snapshot, now)) }")
     }
 
     /** What a push it queues would do takes a running queue: nothing starts for a login that landed nothing. */

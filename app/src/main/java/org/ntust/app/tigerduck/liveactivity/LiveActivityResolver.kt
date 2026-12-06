@@ -44,6 +44,8 @@ class LiveActivityResolver {
         online: String,
     ): LiveActivitySnapshot? {
         if (!preferences.isEnabled) return null
+        // What is picked below began then or earlier; see LiveActivitySnapshot.lastBoundary.
+        val since = lastBoundary(courses, assignments, skippedDates, preferences, now, changes)
 
         val meeting = unskippedToday(courses, now, skippedDates)
         // Whether or not the in-class scenario is on: a deadline shown now
@@ -58,11 +60,14 @@ class LiveActivityResolver {
                 .mapNotNull { a -> a.studentDueDate?.takeIf { it.after(now) }?.let { a to it } }
                 .filter { (_, due) -> (due.time - now.time) / 1000 <= preferences.assignmentLeadTimeSec }
                 .minByOrNull { (_, due) -> due }
-            if (urgent != null) return assignmentSnapshot(urgent.first, urgent.second, accentHex, duringClass = current != null)
+            if (urgent != null) {
+                return assignmentSnapshot(urgent.first, urgent.second, accentHex, duringClass = current != null)
+                    .copy(lastBoundary = since)
+            }
         }
 
         if (preferences.showInClass && current != null) {
-            return inClassSnapshot(current, now, accentHex, online)
+            return inClassSnapshot(current, now, accentHex, online).copy(lastBoundary = since)
         }
 
         if (preferences.showClassPreparing) {
@@ -71,12 +76,37 @@ class LiveActivityResolver {
             if (upcoming != null) {
                 val secUntil = (upcoming.start.time - now.time) / 1000
                 if (secUntil <= preferences.classPreparingLeadTimeSec) {
-                    return classPreparingSnapshot(upcoming, accentHex, online)
+                    return classPreparingSnapshot(upcoming, accentHex, online).copy(lastBoundary = since)
                 }
             }
         }
 
         return null
+    }
+
+    /**
+     * The latest of today's scenario boundaries at or before [now], whichever
+     * scenarios are switched on: a class's preparing window opening, its start
+     * or its end, and an outstanding deadline's lead time or the deadline
+     * itself. Nothing else moves [resolve]'s pick with time, so what it picks
+     * began then or earlier; a progress bar's tick is no boundary.
+     */
+    private fun lastBoundary(
+        courses: List<Course>,
+        assignments: List<Assignment>,
+        skippedDates: Map<String, List<String>>,
+        preferences: LiveActivityPreferences,
+        now: Date,
+        changes: CourseChanges,
+    ): Date? {
+        val prepLeadMs = preferences.classPreparingLeadTimeSec * 1000L
+        val classes = classesToday(courses, now, skippedDates, changes)
+            .flatMap { listOf(it.start.time - prepLeadMs, it.start.time, it.end.time) }
+        val dueLeadMs = preferences.assignmentLeadTimeSec * 1000L
+        val deadlines = assignments.filter { !it.isCompleted }
+            .mapNotNull { it.studentDueDate?.time }
+            .flatMap { listOf(it - dueLeadMs, it) }
+        return (classes + deadlines).filter { it <= now.time }.maxOrNull()?.let(::Date)
     }
 
     /**

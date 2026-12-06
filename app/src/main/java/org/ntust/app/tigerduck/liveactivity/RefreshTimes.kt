@@ -32,22 +32,24 @@ internal const val LIVE_UPDATE_TIMEOUT_GRACE_MS = 10_000L
 internal const val LIVE_UPDATE_RETRY_DELAY_MS = 60_000L
 
 /**
- * How far past due the boundary alarm has to be for a redraw as the screen
- * comes on to post the change it finds without a chime; see [missedBoundary].
+ * How long before a redraw as the screen comes on what it shows has to have
+ * begun for it to post that without a chime; see [changedLongAgo].
  */
-internal const val MISSED_BOUNDARY_MS = 60_000L
+internal const val MISSED_CHANGE_MS = 60_000L
 
 /**
- * Whether the boundary alarm last armed for [dueMs] is more than
- * [MISSED_BOUNDARY_MS] overdue at [nowMs], held back while the phone slept.
- * Scenarios change only at the boundaries that alarm is armed for, so a change
- * a redraw finds now happened at least that long ago, and a chime for it would
- * announce nothing. One only just crossed is not missed: Android 14 and newer
- * hold a screen-on for a cached process, and it can land seconds after a class
- * started with the screen on. False with no alarm armed.
+ * Whether what [snapshot] shows began more than [MISSED_CHANGE_MS] before
+ * [now], going by its [LiveActivitySnapshot.lastBoundary]: a change of scenario
+ * a redraw finds then happened while the phone slept, and a chime for it would
+ * announce nothing. One only just crossed is not: Android 14 and newer hold a
+ * screen-on for a cached process, and it can land seconds after a class started
+ * with the screen on. False when that is not known, so a change of unknown age
+ * still sounds rather than going by unheard.
  */
-internal fun missedBoundary(nowMs: Long, dueMs: Long?): Boolean =
-    dueMs != null && nowMs - dueMs > MISSED_BOUNDARY_MS
+internal fun changedLongAgo(snapshot: LiveActivitySnapshot?, now: Date): Boolean {
+    val since = snapshot?.lastBoundary ?: return false
+    return now.time - since.time > MISSED_CHANGE_MS
+}
 
 /**
  * Value for `NotificationCompat.Builder.setTimeoutAfter` on a Live Update

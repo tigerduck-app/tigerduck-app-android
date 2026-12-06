@@ -289,6 +289,27 @@ class LiveActivityResolverTest {
     }
 
     @Test
+    fun `a snapshot knows when what it shows began at the latest, progress ticks aside`() {
+        // 09:10–12:10 and 14:20–16:20, each shown coming 15 minutes ahead.
+        assertEquals(thursdayAt("08:55"), resolveThursday("09:00", CourseChanges.EMPTY)?.lastBoundary)
+        assertEquals("twenty minutes into the class", thursdayAt("09:10"), resolveThursday("09:30", CourseChanges.EMPTY)?.lastBoundary)
+        assertEquals(thursdayAt("14:05"), resolveThursday("14:10", CourseChanges.EMPTY)?.lastBoundary)
+
+        // A deadline passing is a boundary too, whatever shows: the latest one counts.
+        val inClass = LiveActivityResolver().resolve(
+            courses = listOf(CourseChangeFixture.course()),
+            assignments = listOf(dueAt("passed", thursdayAt("09:20"))),
+            skippedDates = emptyMap(),
+            preferences = preferences,
+            accentHex = 0,
+            now = thursdayAt("09:30"),
+            online = "Online",
+        )
+        assertEquals(LiveActivityScenario.IN_CLASS, inClass?.scenario)
+        assertEquals(thursdayAt("09:20"), inClass?.lastBoundary)
+    }
+
+    @Test
     fun `a class is over once the cancelled later piece of its meeting begins`() {
         val changes = changes(row(1, "cancelled", periods = listOf("4")))
 
