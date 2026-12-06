@@ -1,6 +1,7 @@
 package org.ntust.app.tigerduck.apphome
 
 import org.ntust.app.tigerduck.data.preferences.AppPreferences
+import org.ntust.app.tigerduck.data.preferences.finishedCurrentOnboarding
 import javax.inject.Inject
 
 /**
@@ -8,8 +9,9 @@ import javax.inject.Inject
  * scene activation (MOCK-SPEC 3.4-3.5, cadence agreed with iOS 4.1.2, tigerduck-app#1082): the
  * answer revalidated ([AppHomeStore.refresh]), then a fresh one's icon order handed to the Default
  * icon ([follow], [org.ntust.app.tigerduck.data.preferences.AppIconPreference.follow]), offline
- * too while the answer is fresh. Nothing before onboarding ends, as on the iPhone: a new icon can
- * close the window the launcher opened, which onboarding should not see.
+ * too while the answer is fresh. Nothing until the wizard this build ships is finished, as on the
+ * iPhone, an older one shown again included ([finishedCurrentOnboarding]): a new icon can close the
+ * window the launcher opened, the wizard with it.
  */
 class AppHomeRefresh internal constructor(
     private val store: AppHomeStore,
@@ -18,7 +20,7 @@ class AppHomeRefresh internal constructor(
 ) {
     @Inject constructor(store: AppHomeStore, prefs: AppPreferences) : this(
         store,
-        { prefs.hasCompletedOnboarding },
+        { prefs.finishedCurrentOnboarding },
         { order -> prefs.appIcon.follow(order) },
     )
 

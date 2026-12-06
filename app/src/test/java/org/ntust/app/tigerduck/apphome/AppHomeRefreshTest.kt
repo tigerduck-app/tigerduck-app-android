@@ -7,7 +7,9 @@ import okhttp3.Protocol
 import okhttp3.Response
 import okhttp3.ResponseBody.Companion.toResponseBody
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
 import org.junit.Test
+import org.ntust.app.tigerduck.data.preferences.AppPreferences
 import org.ntust.app.tigerduck.util.JvmContext
 import java.io.IOException
 
@@ -18,7 +20,8 @@ import java.io.IOException
  */
 class AppHomeRefreshTest {
 
-    private val prefs = JvmContext().getSharedPreferences("app_home_refresh_test", 0)
+    private val context = JvmContext()
+    private val prefs = context.getSharedPreferences("app_home_refresh_test", 0)
     private var now = 1_796_169_600_000L
     private var onboarded = true
     private var calls = 0
@@ -77,6 +80,28 @@ class AppHomeRefreshTest {
         refresh().run()
 
         assertEquals(listOf(listOf("TigerDuckChristmas"), listOf("TigerDuckChristmas")), followed)
+    }
+
+    /**
+     * The gate the app runs with: an install that finished an older wizard is shown it again
+     * (AppState.needsOnboardingRerun), and a new icon then could close it before it ends.
+     */
+    @Test
+    fun `nothing is fetched or switched while the wizard of this build is still to be finished`() = runTest {
+        val app = AppPreferences(context)
+        val refresh = AppHomeRefresh(store, app)
+
+        refresh.run()
+        app.hasCompletedOnboarding = true
+        app.onboardingVersion = AppPreferences.ONBOARDING_VERSION - 1
+        refresh.run()
+        assertEquals("the wizard again for an older revision", 0, calls)
+        assertNull(app.appIcon.appliedOrder.value)
+
+        app.onboardingVersion = AppPreferences.ONBOARDING_VERSION
+        refresh.run()
+        assertEquals(1, calls)
+        assertEquals(listOf("TigerDuckChristmas"), app.appIcon.appliedOrder.value)
     }
 
     private companion object {
