@@ -71,6 +71,7 @@ class MailOfflineReadTest {
         val cache = MailCache(tmp.root)
         val account = MailAccount(
             credentials, state, server.factory(), cache, FakeDemoGate(), schoolMailSite(), RecordingScheduler(), RecordingNotifier(), appScope,
+            seenScheduler = seenScheduler,
         )
         val repo = MailRepository(
             account, sessions, cache, state, MailSender(MessageBuilder(), MailTransport { _, _ -> }, pause = {}),
@@ -372,6 +373,8 @@ class MailOfflineReadTest {
 
         phone.account.signOut(SignOutReason.MAIL)
         assertTrue(queued().isEmpty())
+        // And the run that would have sent it once the network was back.
+        assertEquals(1, seenScheduler.cancels)
         offline = false
         phone.signedIn()
         repo.sendPendingSeen()

@@ -28,6 +28,7 @@ import org.ntust.app.tigerduck.mail.store.MailCache
 import org.ntust.app.tigerduck.mail.store.MailCredentialStore
 import org.ntust.app.tigerduck.mail.store.MailStateStore
 import org.ntust.app.tigerduck.mail.sync.MailBackgroundScheduler
+import org.ntust.app.tigerduck.mail.sync.PendingSeenScheduler
 import org.ntust.app.tigerduck.shared.account.SignIn
 import org.ntust.app.tigerduck.shared.account.SignInSeries
 import java.util.Collections
@@ -71,6 +72,8 @@ class MailAccount @Inject constructor(
      */
     @param:MailAccountSession private val session: AccountSession =
         AccountSession(SignInSeries(), scope, account = Account.MAIL),
+    /** The run that sends the read changes queued on the phone, which a sign-out cancels with the queue (#840). */
+    private val seenScheduler: PendingSeenScheduler = PendingSeenScheduler.NONE,
 ) {
     private val signedInState = SignedInState(credentialsOrNull() != null)
     val signedIn: StateFlow<Boolean> = signedInState.signedIn.also(session::signedInFrom)
@@ -276,6 +279,7 @@ class MailAccount @Inject constructor(
      */
     fun signOut(reason: SignOutReason) {
         scheduler.cancel()
+        seenScheduler.cancel()
         // Together, so a snapshot holds the departing account with its own sign-in or nothing.
         onLockWait?.invoke()
         val (departing, ended) = synchronized(accountLock) {

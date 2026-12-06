@@ -52,6 +52,16 @@ class PendingSeenWorkTest {
         assertEquals(NetworkType.CONNECTED, live.single().constraints.requiredNetworkType)
     }
 
+    @Test
+    fun `a sign-out's cancel leaves no run waiting`() {
+        val scheduler = WorkManagerPendingSeenScheduler(context)
+        scheduler.request()
+
+        scheduler.cancel()
+
+        assertEquals(emptyList<WorkInfo.State>(), runs().map { it.state }.filter { it != WorkInfo.State.CANCELLED })
+    }
+
     /** [left]: what the repository says of the queue after its try. */
     private fun worker(left: Boolean) = TestListenableWorkerBuilder<PendingSeenWorker>(context)
         .setWorkerFactory(object : WorkerFactory() {

@@ -116,14 +116,22 @@ class RecordingScheduler : MailBackgroundScheduler {
     }
 }
 
-/** Counts the runs asked for to send the queued read changes once the network is back. */
+/** Counts the runs asked for to send the queued read changes once the network is back, and their cancels. */
 class RecordingSeenScheduler : PendingSeenScheduler {
     @Volatile var requests = 0
+        private set
+
+    @Volatile var cancels = 0
         private set
 
     @Synchronized
     override fun request() {
         requests++
+    }
+
+    @Synchronized
+    override fun cancel() {
+        cancels++
     }
 }
 

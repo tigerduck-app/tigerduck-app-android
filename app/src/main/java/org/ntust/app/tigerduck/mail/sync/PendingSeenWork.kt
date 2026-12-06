@@ -26,10 +26,15 @@ interface PendingSeenScheduler {
     /** A run once the phone is online, in place of one waiting. Blocks on WorkManager: not for the main thread. */
     fun request()
 
+    /** No run any more, for a sign-out: the queue it would send went with it. */
+    fun cancel()
+
     companion object {
-        /** Asks for nothing, for a repository in a test that is not about it. */
+        /** Asks for nothing, for a repository or an account in a test that is not about it. */
         val NONE: PendingSeenScheduler = object : PendingSeenScheduler {
             override fun request() = Unit
+
+            override fun cancel() = Unit
         }
     }
 }
@@ -45,6 +50,10 @@ class WorkManagerPendingSeenScheduler @Inject constructor(
         // REPLACE: one run at most, which reads the queue as it starts. Each mark made offline asks
         // again, and a run cut short by this one leaves its changes queued for it.
         WorkManager.getInstance(context).enqueueUniqueWork(NAME, ExistingWorkPolicy.REPLACE, run)
+    }
+
+    override fun cancel() {
+        WorkManager.getInstance(context).cancelUniqueWork(NAME)
     }
 
     internal companion object {
