@@ -72,7 +72,11 @@ class LiveUpdateRecoveryTest {
         fun wake() = onWake()
     }
 
+    /** Class reminder alarms that arm nothing, and fail to while [failing], as a store that throws. */
     private class NoOpClassReminderAlarms : ClassReminderAlarms {
+        var failing = false
+        var armed = 0
+
         override fun scheduleAll(
             coursesByTerm: Map<String, List<Course>>,
             skippedDates: Map<String, List<String>>,
@@ -80,7 +84,11 @@ class LiveUpdateRecoveryTest {
             calendar: AcademicCalendar,
             optedInHolidayIds: Set<Int>,
             startedFor: String?,
-        ): Long? = null
+        ): Long? {
+            if (failing) error("alarm store unavailable")
+            armed++
+            return null
+        }
 
         override fun cancelAllTracked() = Unit
     }
@@ -96,13 +104,18 @@ class LiveUpdateRecoveryTest {
     private val notifier = LiveActivityNotifier(context, livePrefs, appPrefs, NotificationChannelRegistrar(context, appPrefs))
     private var signedIn = true
 
-    private fun manager(series: SignInSeries = SignInSeries(demo = true)) = LiveActivityManager(
+    private fun manager(
+        series: SignInSeries = SignInSeries(demo = true),
+        reminders: ClassReminderAlarms = NoOpClassReminderAlarms(),
+        studentId: () -> String? = { null },
+    ) = LiveActivityManager(
         preferences = livePrefs,
         notifier = notifier,
         dataCache = dataCache,
         isSignedIn = { signedIn },
         appPrefs = appPrefs,
-        classPreparingScheduler = NoOpClassReminderAlarms(),
+        classPreparingScheduler = reminders,
+        storedStudentId = studentId,
         academicCalendar = calendar,
         boundaryScheduler = LiveActivityBoundaryScheduler(context),
         appScope = scope,
@@ -268,6 +281,66 @@ class LiveUpdateRecoveryTest {
             CourseChangeFixture.at("09:10:01").toEpochMilli(),
             wakes[LiveActivityBoundaryScheduler.REQUEST_CODE],
         )
+    }
+
+    /**
+     * A 09:10 class with its reminder 20 minutes ahead and the Live Update's 15, so the next
+     * boundary after 08:40 is 08:55, past the 08:50 reminder; at [at], with the reminders'
+     * store failing and the account read by [account].
+     */
+    private fun remindersOwed(at: String, account: () -> String?): Pair<LiveActivityManager, NoOpClassReminderAlarms> {
+        runBlocking { dataCache.saveCourses(listOf(CourseChangeFixture.course()), testSignIn()) }
+        livePrefs.classPreparingLeadTimeSec = 15 * 60
+        appPrefs.classReminderEnabled = true
+        appPrefs.classReminderLeadMinutes = 20
+        setClock(at)
+        val reminders = NoOpClassReminderAlarms().apply { failing = true }
+        return manager(reminders = reminders, studentId = account) to reminders
+    }
+
+    private val retryArmed: Boolean
+        get() = LiveActivityBoundaryScheduler.RETRY_REQUEST_CODE in refreshWakesByCode()
+
+    @Test
+    fun `a refresh that cannot arm the class reminders keeps the retry, and only a whole one takes it down`() {
+        livePrefs.isEnabled = true
+        var account: () -> String? = { "B00015999" }
+        val (manager, reminders) = remindersOwed(at = "08:40") { account() }
+
+        // 08:40: arming the reminders fails, and the boundary receiver leaves a retry.
+        runBlocking {
+            LiveActivityBoundaryReceiver.runBoundaryRefresh(
+                refresh = manager::refreshAndWait,
+                onFailure = manager::scheduleRetryAfterFailure,
+            )
+        }
+        assertTrue("retry armed", retryArmed)
+
+        // 08:40:30: the store is back, but the account cannot be read, so the reminders are
+        // skipped while the Live Update's part goes through. The 08:50 reminder is still owed.
+        reminders.failing = false
+        account = { error("keystore unavailable") }
+        setClock("08:40:30")
+        runBlocking { manager.refreshAndWait() }
+        assertTrue("retry taken down with the reminders unarmed", retryArmed)
+
+        // 08:41: everything goes through, the reminders with it.
+        account = { "B00015999" }
+        setClock("08:41")
+        runBlocking { manager.refreshAndWait() }
+        assertEquals(1, reminders.armed)
+        assertFalse("retry still armed after a whole refresh", retryArmed)
+    }
+
+    @Test
+    fun `with the Live Update off, a refresh that cannot read the account keeps a retry for the reminders`() {
+        livePrefs.isEnabled = false
+        val (manager, reminders) = remindersOwed(at = "08:40") { error("keystore unavailable") }
+        reminders.failing = false
+
+        runBlocking { manager.refreshAndWait() }
+
+        assertTrue("no retry for the reminders", retryArmed)
     }
 
     @Test

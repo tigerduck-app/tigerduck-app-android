@@ -387,9 +387,11 @@ class LiveActivityManagerTest {
 
         runBlocking { overTwoTerms(day = 12, hour = 20, month = 10).refreshAndWait() }
 
-        // The Live Update's own wake-up is still set, as in the refresh above.
+        // The Live Update's own wake-up is still set, as in the refresh above, and the reminders,
+        // owed, get a retry a minute on.
         val at = ZonedDateTime.of(2026, 10, 12, 20, 0, 0, 0, AppConstants.TAIPEI_ZONE).toInstant().toEpochMilli()
-        val wake = refreshWakes().single()
+        val (retry, wake) = refreshWakes().sorted().also { assertEquals("$it", 2, it.size) }
+        assertTrue("retried at ${retry - at} ms", retry in at + 60_000L..at + 65_000L)
         assertTrue("woke at ${wake - at} ms", wake in at + 30 * 60_000L..at + 31 * 60_000L)
         // Neither armed nor cancelled: what is armed stays.
         assertNull(alarms.armedLeadSec)

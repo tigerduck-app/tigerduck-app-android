@@ -193,7 +193,10 @@ class LiveActivityManager internal constructor(
         // Before the state: a sign-out in between ends what this refresh would post.
         val signIn = session.current
         try {
-            refreshLocked(signIn, quiet, afterWake)
+            // A retry left by an earlier failure goes only once all it would restore is back: the Live
+            // Update, its boundary and the class reminders. A refresh that skipped the reminders keeps
+            // one, as a failure does.
+            if (refreshLocked(signIn, quiet, afterWake)) boundaryScheduler.cancelRetry() else scheduleRetryAfterFailure()
         } finally {
             // What it armed past the sign-out's stop. The next sign-in's refresh waits for this lock.
             if (!signIn.isCurrent) {
@@ -204,7 +207,8 @@ class LiveActivityManager internal constructor(
         }
     }
 
-    private suspend fun refreshLocked(signIn: SignIn, quiet: Boolean, afterWake: Boolean) {
+    /** Whether everything a retry would restore is in place; see [armClassReminders]. */
+    private suspend fun refreshLocked(signIn: SignIn, quiet: Boolean, afterWake: Boolean): Boolean {
         // authState, not a session-liveness check: everything below reads local JSON and the
         // academic calendar, so what matters is whether a user is signed in at all. The cookie
         // jar is in-memory: gating on it stopped the Live Update after every reboot or kill.
@@ -213,8 +217,6 @@ class LiveActivityManager internal constructor(
         // sign-in state: logout clears the stored ID a moment before it lowers authState, and a
         // refresh in that gap sees both "signed in" and no ID.
         val account = runCatching { storedStudentId() }
-        val startedFor = account.getOrNull()
-        val leaving = account.isSuccess && signedIn && startedFor == null && !session.isDemo
         // Classes do not meet on a school holiday, nor before 開學 — 選課 fills the timetable
         // weeks ahead of the term, so having courses is not evidence that classes have started.
         // Neither the chip nor the class-preparing alarm should surface one on such a day. Read
@@ -228,10 +230,7 @@ class LiveActivityManager internal constructor(
 
         // Before the Live Update's own gate: class reminders have a switch of
         // their own and no longer stop with the Live Update.
-        // An account that cannot be read stops only the class reminders: what is armed stays, and the
-        // rest of the refresh is the Live Update's own.
-        val remindersWake =
-            if (account.isSuccess) armClassReminders(signedIn, leaving, skipped, calendar, optedIn, startedFor) else null
+        val reminders = armClassReminders(signedIn, account, skipped, calendar, optedIn)
         // And whatever the Live Update shows: with a due-soon assignment
         // shown first, the switch to "in class" that cleared these may never
         // come. The boundary alarm at class start brings a refresh here,
@@ -250,8 +249,8 @@ class LiveActivityManager internal constructor(
             // class begins, as the banner's own timeout is a hint that can
             // come late, and to arm them again when a term begins or ends.
             boundaryScheduler.cancel()
-            reminderWakeAt(AppClock.nowMillis(), remindersWake)?.let(boundaryScheduler::scheduleAt)
-            return
+            reminderWakeAt(AppClock.nowMillis(), reminders.wake)?.let(boundaryScheduler::scheduleAt)
+            return reminders.inPlace
         }
         val now = Date(AppClock.nowMillis())
         val today = AppClock.localDateTime().toLocalDate()
@@ -280,9 +279,10 @@ class LiveActivityManager internal constructor(
             Log.d(TAG, "no live update at $now: courses=${courses.size} assignments=${assignments.size} quietToday=$quietToday")
         }
         // In one step with the sign-in's end: nothing goes up after it, or the sign-out's stop follows.
-        val spelledOut = signIn.ifCurrent { notifier.apply(snapshot, quiet, afterWake && changedLongAgo(snapshot, now)) } ?: return
+        val spelledOut = signIn.ifCurrent { notifier.apply(snapshot, quiet, afterWake && changedLongAgo(snapshot, now)) } ?: return false
 
         scheduleBoundaryRefresh(snapshot, courses, assignments, skipped, changes, now, spelledOut, calendar.termFlipMillis())
+        return reminders.inPlace
     }
 
     /**
@@ -290,26 +290,29 @@ class LiveActivityManager internal constructor(
      * class reminder's own switch and lead time ([ClassReminders]), so a
      * reminder fires even while the app is closed. Signing out cancels them.
      *
-     * Returns when they next need a refresh, or null when none are armed:
-     * the start of the next class they cover (see
+     * [Reminders.wake] is when they next need a refresh, or null when none are
+     * armed: the start of the next class they cover (see
      * [ClassReminderAlarms.scheduleAll]), or the next 開學 or 結業 if that
      * comes first.
      */
     private suspend fun armClassReminders(
         signedIn: Boolean,
-        leaving: Boolean,
+        account: Result<String?>,
         skipped: Map<String, List<String>>,
         calendar: org.ntust.app.tigerduck.academic.AcademicCalendar,
         optedIn: Set<Int>,
-        startedFor: String?,
-    ): Long? {
+    ): Reminders {
         val settings = ClassReminderSettings(appPrefs.classReminderEnabled, appPrefs.classReminderLeadMinutes)
         val leadSec = ClassReminders.leadSecondsToArm(settings, signedIn)
+        // An account that cannot be read stops only the class reminders: what is armed stays, and
+        // the rest of the refresh is the Live Update's own. Wanted, they are owed a retry.
+        val startedFor = account.getOrElse { return Reminders(wake = null, inPlace = leadSec == null) }
         // Signed in with no student ID, and not the demo account: a sign-out under way. Alarms
         // armed now would carry no student, and the receiver could not tell whose they are.
+        val leaving = signedIn && startedFor == null && !session.isDemo
         if (leadSec == null || leaving) {
             classPreparingScheduler.cancelAllTracked()
-            return null
+            return Reminders(wake = null, inPlace = true)
         }
         // Every term the days ahead fall in, not just the one loadCourses()
         // shows: in the last days of a break that is still the old term, and
@@ -331,8 +334,15 @@ class LiveActivityManager internal constructor(
         // from whatever that term had cached by now; see
         // AcademicCalendar.termFlipMillis.
         val nextTermFlip = calendar.termFlipMillis().filter { it > AppClock.nowMillis() }.minOrNull()
-        return listOfNotNull(nextClassStart, nextTermFlip).minOrNull()
+        return Reminders(wake = listOfNotNull(nextClassStart, nextTermFlip).minOrNull(), inPlace = true)
     }
+
+    /**
+     * What [armClassReminders] left: when the reminders next need a refresh, and whether they are
+     * as the settings want them, armed or not needed. False only when they are wanted and could not
+     * be armed, which keeps a retry.
+     */
+    private class Reminders(val wake: Long?, val inPlace: Boolean)
 
     /**
      * [spelledOut] is [LiveActivityNotifier.apply]'s answer: a countdown is
@@ -374,10 +384,6 @@ class LiveActivityManager internal constructor(
         // And 開學 and 結業, which change what today shows and which term the
         // class reminders are armed from, with nothing to announce them.
         boundaryScheduler.scheduleAt(boundaryTriggerAt(now.time, candidates, termFlips))
-        // This refresh got through and armed what comes next: a retry left by an
-        // earlier failure would only wake the phone to do it again. Without a Live
-        // Update, the cancel above takes it down with the rest; so do stop and sign-out.
-        boundaryScheduler.cancelRetry()
     }
 
     private companion object {
