@@ -5,6 +5,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.plus
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.runCurrent
@@ -17,9 +18,14 @@ import org.junit.Test
 import org.ntust.app.tigerduck.data.preferences.AppIconPreference
 import org.ntust.app.tigerduck.ui.screen.settings.AppIconViewModel
 import org.ntust.app.tigerduck.util.JvmContext
+import java.util.Collections
+import java.util.concurrent.Callable
 import java.util.concurrent.CompletableFuture
 import java.util.concurrent.CountDownLatch
+import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicInteger
+import java.util.concurrent.atomic.AtomicReference
 
 /**
  * The Default icon following the order the portal sets (`icon_order` of `GET /v4/app-home`,
@@ -170,6 +176,64 @@ class DefaultIconTest {
             released.countDown()
             scope.cancel()
         }
+    }
+
+    /**
+     * Picks and new orders racing from several threads, the follower among them: the shortcut is
+     * published one at a time, and the last publication is on the launcher entry enabled at the
+     * end, which the shortcut rides on. The fake service records how many publications ran at
+     * once and the entry each one found, as the system attaches a pushed shortcut to the entry
+     * enabled then.
+     */
+    @Test
+    fun `publications never overlap, and the last one is on the entry enabled at the end`() {
+        val icon = preference()
+        val enabled = AtomicReference(AppIcon.DEFAULT)
+        val running = AtomicInteger()
+        val mostAtOnce = AtomicInteger()
+        val entries = Collections.synchronizedList(mutableListOf<AppIcon>())
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+        val shortcut = ShortcutRepublisher(scope + Dispatchers.IO) {
+            mostAtOnce.accumulateAndGet(running.incrementAndGet(), ::maxOf)
+            Thread.sleep(2)
+            entries += enabled.get()
+            running.decrementAndGet()
+        }
+        // The launcher: Naihu is the build's own, on Default's entry.
+        val show = { shown: AppIcon ->
+            val entry = if (shown == AppIcon.NAIHU) AppIcon.DEFAULT else shown
+            enabled.getAndSet(entry) != entry
+        }
+        scope.showKeptIcon(icon, shortcut = shortcut, show = show)
+        val pool = Executors.newFixedThreadPool(4)
+        try {
+            val picks = listOf(AppIcon.TIGER_DUCK, AppIcon.TIGER_DUCK_CHRISTMAS, AppIcon.DEFAULT, AppIcon.NAIHU)
+            val orders = listOf(listOf("TigerDuckChristmas"), listOf("TigerDuck"), listOf("Naihu"), emptyList())
+            val race = (0 until 80).map { i ->
+                Callable { if (i % 2 == 0) icon.choose(picks[i / 2 % 4], shortcut, show) else icon.follow(orders[i / 2 % 4]) }
+            }
+            pool.invokeAll(race).forEach { it.get() }
+            assertTrue("the publications settle", settled { entries.size to enabled.get() })
+
+            assertTrue("published at all", entries.isNotEmpty())
+            assertEquals("publications at once", 1, mostAtOnce.get())
+            assertEquals("the entry the last publication found", enabled.get(), entries.last())
+        } finally {
+            pool.shutdownNow()
+            scope.cancel()
+        }
+    }
+
+    /** Whether [state] stops changing within ten seconds: the follower and the publisher are idle. */
+    private fun settled(state: () -> Any): Boolean {
+        var last = state()
+        repeat(100) {
+            Thread.sleep(100)
+            val now = state()
+            if (now == last) return true
+            last = now
+        }
+        return false
     }
 
     @Test
