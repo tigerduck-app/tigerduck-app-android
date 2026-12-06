@@ -1478,7 +1478,7 @@ class DataCache @Inject constructor(
     /** Where files of [account]'s Moodle data that are not JSON, such as member pictures, go. */
     fun moodleFilesDir(account: String): File = File(moodleDir, moodleAccountFolder(account))
 
-    private val moodleDir: File get() = File(cacheDir, MOODLE_DIR)
+    val moodleDir: File get() = File(cacheDir, MOODLE_DIR) // Every account's records and pictures.
 
     private val folderNames = OpaqueFolderNames(context)
 
