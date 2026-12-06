@@ -54,9 +54,6 @@ import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import org.ntust.app.tigerduck.R
 import org.ntust.app.tigerduck.appicon.AppIcon
-import org.ntust.app.tigerduck.appicon.LauncherIcons
-import org.ntust.app.tigerduck.appicon.choose
-import org.ntust.app.tigerduck.library.LibraryQrShortcut
 import org.ntust.app.tigerduck.ui.component.ContentCard
 import org.ntust.app.tigerduck.ui.component.PageScaffold
 import org.ntust.app.tigerduck.ui.component.flashOnRequest
@@ -69,20 +66,16 @@ private val RingGap = 4.dp
 /**
  * App icon, under Other settings: each icon [AppIcon] offers, drawn as the launcher draws it, three
  * to a row, as on the iPhone (tigerduck-app#1026), Default as the icon the portal's order makes it.
- * A tap puts the icon on the launcher at once and keeps the pick ([choose]), the library QR shortcut
- * moved onto the new launcher entry with it.
+ * A tap puts the icon on the launcher at once and keeps the pick ([AppIconViewModel.choose]), the
+ * library QR shortcut moved onto the new launcher entry with it, off the main thread.
  */
 @Composable
-fun AppIconScreen(onBack: () -> Unit, viewModel: SettingsViewModel = hiltViewModel()) {
-    val choice = viewModel.prefs.appIcon
-    val chosen by choice.flow.collectAsStateWithLifecycle()
-    val order by choice.appliedOrder.collectAsStateWithLifecycle()
-    val context = LocalContext.current
+fun AppIconScreen(onBack: () -> Unit, viewModel: AppIconViewModel = hiltViewModel()) {
+    val chosen by viewModel.choice.flow.collectAsStateWithLifecycle()
+    val order by viewModel.choice.appliedOrder.collectAsStateWithLifecycle()
     PageScaffold(title = stringResource(R.string.settings_app_icon), onBack = onBack) { padding ->
         AppIconChoices(chosen, Modifier.padding(padding), defaultShows = AppIcon.defaultFor(order)) { icon ->
-            choice.choose(icon, afterChange = { LibraryQrShortcut.publish(context) }) {
-                LauncherIcons(context).show(it)
-            }
+            viewModel.choose(icon)
         }
     }
 }

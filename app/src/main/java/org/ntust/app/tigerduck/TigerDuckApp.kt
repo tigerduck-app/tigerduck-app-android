@@ -16,6 +16,7 @@ import kotlinx.coroutines.withContext
 import org.ntust.app.tigerduck.academic.AcademicCalendarStore
 import org.ntust.app.tigerduck.apphome.AppHomeRefresh
 import org.ntust.app.tigerduck.appicon.LauncherIcons
+import org.ntust.app.tigerduck.appicon.ShortcutRepublisher
 import org.ntust.app.tigerduck.appicon.showKeptIcon
 import org.ntust.app.tigerduck.auth.AccountSessionEffects
 import org.ntust.app.tigerduck.auth.AuthService
@@ -36,7 +37,6 @@ import org.ntust.app.tigerduck.ui.component.ServerStatusTracker
 import org.ntust.app.tigerduck.debug.DebugClockController
 import org.ntust.app.tigerduck.di.ApplicationScope
 import org.ntust.app.tigerduck.liveactivity.LiveActivityManager
-import org.ntust.app.tigerduck.library.LibraryQrShortcut
 import org.ntust.app.tigerduck.liveactivity.LiveActivityPreferences
 import org.ntust.app.tigerduck.notification.ClassReminders
 import org.ntust.app.tigerduck.notification.NotificationChannelRegistrar
@@ -104,6 +104,9 @@ class TigerDuckApp : Application(), Configuration.Provider {
 
     @Inject
     lateinit var appHome: AppHomeRefresh
+
+    @Inject
+    lateinit var shortcutRepublisher: ShortcutRepublisher
 
     @Inject
     lateinit var analyticsLogger: AnalyticsLogger
@@ -304,15 +307,10 @@ class TigerDuckApp : Application(), Configuration.Provider {
      */
     private fun startAppIcon() {
         val launcher = LauncherIcons(this)
-        appScope.showKeptIcon(appPreferences.appIcon, afterChange = ::publishLibraryShortcut, show = launcher::show)
+        appScope.showKeptIcon(appPreferences.appIcon, shortcut = shortcutRepublisher, show = launcher::show)
         appScope.launch(Dispatchers.Main) {
             ProcessLifecycleOwner.get().lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) { appHome.run() }
         }
-    }
-
-    /** The library QR shortcut, labelled in the app's language, on the launcher's new entry. */
-    private fun publishLibraryShortcut() {
-        LibraryQrShortcut.publish(AppLanguageManager.localizedContext(this, appPreferences.appLanguage))
     }
 
     override fun onConfigurationChanged(newConfig: android.content.res.Configuration) {

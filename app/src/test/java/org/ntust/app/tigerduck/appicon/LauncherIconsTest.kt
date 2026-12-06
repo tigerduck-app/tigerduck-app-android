@@ -10,6 +10,7 @@ import android.content.pm.PackageManager
 import androidx.core.content.pm.ShortcutManagerCompat
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
+import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -243,16 +244,18 @@ open class LauncherIconsTest {
 
     /** The system drops a dynamic shortcut whose launcher entry leaves the launcher. */
     @Test
-    fun `a change of entry puts the library QR shortcut on the new one, and no change leaves it`() {
+    fun `a change of entry puts the library QR shortcut on the new one, and no change leaves it`() = runTest(UnconfinedTestDispatcher()) {
         val launcher = LauncherIcons(context)
-        val publish = { LibraryQrShortcut.publish(context) }
+        val shortcut = ShortcutRepublisher(backgroundScope) { LibraryQrShortcut.publish(context) }
         ShortcutManagerCompat.removeAllDynamicShortcuts(context)
 
-        assertTrue(prefs.appIcon.choose(AppIcon.TIGER_DUCK, afterChange = publish, show = launcher::show))
+        assertTrue(prefs.appIcon.choose(AppIcon.TIGER_DUCK, shortcut, launcher::show))
+        runCurrent()
         assertEquals(listOf(LibraryQrShortcut.ID), ShortcutManagerCompat.getDynamicShortcuts(context).map { it.id })
 
         ShortcutManagerCompat.removeAllDynamicShortcuts(context)
-        assertTrue(prefs.appIcon.choose(AppIcon.TIGER_DUCK, afterChange = publish, show = launcher::show))
+        assertTrue(prefs.appIcon.choose(AppIcon.TIGER_DUCK, shortcut, launcher::show))
+        runCurrent()
         assertEquals(emptyList<String>(), ShortcutManagerCompat.getDynamicShortcuts(context).map { it.id })
     }
 

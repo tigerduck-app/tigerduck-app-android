@@ -120,19 +120,18 @@ private const val TAG = "LauncherIcons"
  * Settings' pick: [show] puts [icon] on the launcher first ([LauncherIcons.show], which answers
  * whether the entry changed), Default as the portal's order makes it, and only then is it kept
  * ([AppIconPreference.pick]), so Settings never marks an icon the launcher does not have, as on the
- * iPhone. When the entry changed, [afterChange] runs once the pick's lock is let go: the library QR
- * shortcut published again ([LibraryQrShortcut.publish]), so it rides on the new entry, as the
- * system drops a dynamic shortcut whose entry leaves the launcher. A later publication supersedes
- * an earlier one. Returns whether the pick was kept.
+ * iPhone. When the entry changed, [shortcut] is asked to publish the library QR shortcut again once
+ * the pick's lock is let go ([ShortcutRepublisher]), so it rides on the new entry. Returns whether
+ * the pick was kept.
  */
-fun AppIconPreference.choose(icon: AppIcon, afterChange: () -> Unit = {}, show: (AppIcon) -> Boolean): Boolean {
+fun AppIconPreference.choose(icon: AppIcon, shortcut: ShortcutRepublisher? = null, show: (AppIcon) -> Boolean): Boolean {
     val changed = try {
         pick(icon, show)
     } catch (e: RuntimeException) {
         Log.w(TAG, "Could not show the app icon: ${e.logSummary()}")
         return false
     }
-    if (changed) afterChange()
+    if (changed) shortcut?.request()
     return true
 }
 
@@ -156,12 +155,12 @@ fun CoroutineScope.showKeptIcon(kept: Flow<AppIcon>, show: (AppIcon) -> Unit): J
  * [showKeptIcon] for [kept]: at each change of its launcher icon, what it shows then
  * ([AppIconPreference.showCurrent]), read again under the lock Settings' pick takes, so a Default
  * change worked out before a pick never lands over it; [show] answers whether the entry changed,
- * and [afterChange] runs when it did, once the lock is let go, as in [choose]. [beforeApply] runs
- * between the change and the switch, for a test to hold the follower there.
+ * and when it did [shortcut] is asked to publish again, once the lock is let go, as in [choose].
+ * [beforeApply] runs between the change and the switch, for a test to hold the follower there.
  */
 fun CoroutineScope.showKeptIcon(
     kept: AppIconPreference,
     beforeApply: suspend (AppIcon) -> Unit = {},
-    afterChange: () -> Unit = {},
+    shortcut: ShortcutRepublisher? = null,
     show: (AppIcon) -> Boolean,
-): Job = showKeptIcon(kept.launcherIcon.onEach(beforeApply)) { if (kept.showCurrent(show)) afterChange() }
+): Job = showKeptIcon(kept.launcherIcon.onEach(beforeApply)) { if (kept.showCurrent(show)) shortcut?.request() }

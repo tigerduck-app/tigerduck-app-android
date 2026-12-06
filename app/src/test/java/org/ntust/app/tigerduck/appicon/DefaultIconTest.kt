@@ -3,6 +3,8 @@ package org.ntust.app.tigerduck.appicon
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.runCurrent
@@ -13,6 +15,7 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.ntust.app.tigerduck.data.preferences.AppIconPreference
+import org.ntust.app.tigerduck.ui.screen.settings.AppIconViewModel
 import org.ntust.app.tigerduck.util.JvmContext
 import java.util.concurrent.CompletableFuture
 import java.util.concurrent.CountDownLatch
@@ -132,30 +135,40 @@ class DefaultIconTest {
     }
 
     /**
-     * The follower switched the launcher to the order's icon and is publishing the library QR
-     * shortcut, which the system can take its time over: a pick in Settings meanwhile, on the main
-     * thread, does not wait for it.
+     * The shortcut service holds a lock of its own through a push. The follower switched the
+     * launcher to the order's icon and its publication of the library QR shortcut is stalled there:
+     * a tap in Settings meanwhile, through the page's own pick and its own publication, returns at
+     * once, as no publication runs on the tap's thread. Its publication follows the stalled one.
      */
     @Test
-    fun `a slow shortcut publication keeps no pick waiting`() {
+    fun `a tap never waits on a shortcut publication, the follower's or its own`() {
         val icon = preference()
-        val publishing = CountDownLatch(1)
-        val published = CountDownLatch(1)
-        val follower = CoroutineScope(Dispatchers.Default).showKeptIcon(
-            icon,
-            afterChange = { publishing.countDown(); published.await() },
-        ) { it != AppIcon.DEFAULT }
+        val service = Any()
+        val stalled = CountDownLatch(1)
+        val released = CountDownLatch(1)
+        val publications = CountDownLatch(2)
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+        val shortcut = ShortcutRepublisher(scope) {
+            synchronized(service) {
+                stalled.countDown()
+                released.await()
+                publications.countDown()
+            }
+        }
+        scope.showKeptIcon(icon, shortcut = shortcut) { it != AppIcon.DEFAULT }
         try {
             icon.follow(listOf("TigerDuckChristmas"))
-            assertTrue("the follower is publishing", publishing.await(10, TimeUnit.SECONDS))
+            assertTrue("the follower is publishing", stalled.await(10, TimeUnit.SECONDS))
 
-            val pick = CompletableFuture.supplyAsync { icon.choose(AppIcon.NAIHU) { true } }
+            val tap = CompletableFuture.supplyAsync { AppIconViewModel(icon, shortcut) { true }.choose(AppIcon.NAIHU) }
 
-            assertTrue("the pick is kept while the publication runs", pick.get(5, TimeUnit.SECONDS))
+            assertTrue("the tap returns while the publication is stalled", tap.get(5, TimeUnit.SECONDS))
             assertEquals(AppIcon.NAIHU, icon.value)
+            released.countDown()
+            assertTrue("the tap's publication follows", publications.await(10, TimeUnit.SECONDS))
         } finally {
-            published.countDown()
-            follower.cancel()
+            released.countDown()
+            scope.cancel()
         }
     }
 
