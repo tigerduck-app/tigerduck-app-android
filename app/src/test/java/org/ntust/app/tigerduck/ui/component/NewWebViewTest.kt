@@ -28,6 +28,12 @@ class NewWebViewTest {
     }
 
     @Test
+    fun `a provider that fails to link gives null`() {
+        assertNull(newWebViewOrNull(context) { throw NoClassDefFoundError("org/chromium/android_webview/AwContents") })
+        assertNull(newWebViewOrNull(context) { throw ExceptionInInitializerError("WebViewChromiumFactoryProvider") })
+    }
+
+    @Test
     fun `a provider that loads gives the WebView`() {
         assertNotNull(newWebViewOrNull(context) { WebView(it) })
     }

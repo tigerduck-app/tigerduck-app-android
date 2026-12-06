@@ -12,14 +12,23 @@ import org.ntust.app.tigerduck.util.logSummary
  * throws from the constructor: while the WebView package is updated or replaced under the running
  * app, for one, as `AndroidRuntimeException` around "failed to redirect ResourcesImpl". Thrown from
  * a Compose `AndroidView` factory, that takes the whole app down; the caller shows its own failure
- * instead, and may try again, as the next attempt usually finds the provider in place.
+ * instead, and may try again, as the next attempt usually finds the provider in place. A provider
+ * the platform cannot link (`NoClassDefFoundError`, `ExceptionInInitializerError`) counts too; no
+ * other `Error` is caught.
  */
 internal fun newWebViewOrNull(context: Context, create: (Context) -> WebView = { WebView(it) }): WebView? =
     try {
         create(context)
     } catch (e: RuntimeException) {
-        Log.w(TAG, "WebView unavailable: ${e.logSummary()}")
-        null
+        unavailable(e)
+    } catch (e: LinkageError) {
+        // A provider the platform cannot link: a missing class or a static initializer that threw.
+        unavailable(e)
     }
+
+private fun unavailable(e: Throwable): WebView? {
+    Log.w(TAG, "WebView unavailable: ${e.logSummary()}")
+    return null
+}
 
 private const val TAG = "NewWebView"
