@@ -308,7 +308,7 @@ object MoodlePersonName {
 }
 
 val MoodleMember.name: String get() = MoodlePersonName.displayName(fullName)
-val MoodleMember.studentId: String? get() = idNumber ?: MoodlePersonName.studentId(fullName)
+val MoodleMember.studentId: String? get() = (idNumber?.trim()?.ifEmpty { null } ?: MoodlePersonName.studentId(fullName))?.uppercase(Locale.ROOT)
 
 /** Where a member is listed. A role the app does not know goes after the assistants, under Moodle's name for it. */
 sealed class MoodleMemberPlacement : Comparable<MoodleMemberPlacement> {
