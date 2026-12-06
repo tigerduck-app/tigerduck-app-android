@@ -156,7 +156,7 @@
   {
     "path": "app/src/main/java/org/ntust/app/tigerduck/mail/MailRepository.kt",
     "kind": "long-file",
-    "count": 1257
+    "count": 1222
   },
   {
     "path": "app/src/main/java/org/ntust/app/tigerduck/mail/imap/AngusMailSession.kt",
@@ -182,7 +182,7 @@
     "path": "app/src/main/java/org/ntust/app/tigerduck/mail/sync/MailChecker.kt",
     "kind": "long-function",
     "name": "MailChecker.run(CheckSource)",
-    "lines": 90
+    "lines": 89
   },
   {
     "path": "app/src/main/java/org/ntust/app/tigerduck/mail/sync/MailScheduling.kt",
