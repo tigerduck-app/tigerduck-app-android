@@ -2,6 +2,7 @@ package org.ntust.app.tigerduck.mail.sync
 
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.withContext
 import org.ntust.app.tigerduck.auth.session.StartsAccountWork
@@ -221,8 +222,12 @@ class MailChecker @Inject constructor(
      */
     private suspend fun sendPending(session: MailSession, signedIn: MailAccount.Snapshot) {
         val drops = PendingSeenDrops()
-        pending.sendOn(session, signedIn.credentials.address.lowercase(), signedIn.clears, drops)
-        if (!drops.isEmpty) repository?.get()?.settlePendingSeen(signedIn, drops)
+        try {
+            pending.sendOn(session, signedIn.credentials.address.lowercase(), signedIn.clears, drops)
+        } finally {
+            // What was dropped before a later part failed too, as the repository's sends do.
+            if (!drops.isEmpty) withContext(NonCancellable) { repository?.get()?.settlePendingSeen(signedIn, drops) }
+        }
     }
 
     /**
