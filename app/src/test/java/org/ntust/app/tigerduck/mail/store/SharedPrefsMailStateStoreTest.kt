@@ -1,6 +1,8 @@
 package org.ntust.app.tigerduck.mail.store
 
 import android.content.Context
+import android.content.ContextWrapper
+import android.content.SharedPreferences
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -40,8 +42,8 @@ class SharedPrefsMailStateStoreTest {
     @Test
     fun `the queued read changes outlive the process, stay for the same student and go at sign-out`() {
         val store = SharedPrefsMailStateStore(context)
-        assertTrue(store.updatePendingSeenIf(store.clears) { it + "a" + "b" })
-        assertTrue(store.updatePendingSeenIf(store.clears) { it - "a" })
+        assertEquals(PendingSeenWrite.WRITTEN, store.updatePendingSeenIf(store.clears) { it + "a" + "b" })
+        assertEquals(PendingSeenWrite.WRITTEN, store.updatePendingSeenIf(store.clears) { it - "a" })
         assertEquals(setOf("b"), SharedPrefsMailStateStore(context).pendingSeen())
 
         SharedPrefsMailStateStore(context).clearSignIn()
@@ -51,8 +53,38 @@ class SharedPrefsMailStateStoreTest {
         store.clear()
         assertEquals(emptySet<String>(), SharedPrefsMailStateStore(context).pendingSeen())
         // A change read for the student before the clear lands in nobody's queue.
-        assertFalse(store.updatePendingSeenIf(clears) { it + "c" })
+        assertEquals(PendingSeenWrite.CLEARED, store.updatePendingSeenIf(clears) { it + "c" })
         assertEquals(emptySet<String>(), store.pendingSeen())
+    }
+
+    /**
+     * A commit that fails to reach the disk has changed the preferences in memory already, as
+     * Android's do: the queue is put back as it was, and the write says it was not stored, so the
+     * change is sent at once instead and nothing is kept that would go out later unasked.
+     */
+    @Test
+    fun `a queue whose commit fails is put back as it was and says it was not stored`() {
+        val failing = object : ContextWrapper(context) {
+            override fun getSharedPreferences(name: String, mode: Int): SharedPreferences =
+                CommitFails(context.getSharedPreferences(name, mode))
+        }
+        val store = SharedPrefsMailStateStore(failing)
+
+        assertEquals(PendingSeenWrite.NOT_STORED, store.updatePendingSeenIf(store.clears) { it + "a" })
+        assertEquals(emptySet<String>(), store.pendingSeen())
+    }
+
+    /** Preferences whose every commit changes the memory, as Android's do first, and then fails. */
+    private class CommitFails(private val prefs: SharedPreferences) : SharedPreferences by prefs {
+        override fun edit(): SharedPreferences.Editor {
+            val editor = prefs.edit()
+            return object : SharedPreferences.Editor by editor {
+                override fun commit(): Boolean {
+                    editor.apply()
+                    return false
+                }
+            }
+        }
     }
 
     @Test

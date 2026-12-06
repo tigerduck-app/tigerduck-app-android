@@ -2,6 +2,7 @@ package org.ntust.app.tigerduck.mail
 
 import org.ntust.app.tigerduck.mail.notify.MailMuteSettings
 import org.ntust.app.tigerduck.mail.store.MailStateStore
+import org.ntust.app.tigerduck.mail.store.PendingSeenWrite
 
 class InMemoryMailStateStore : MailStateStore {
     override var displayName: String? = null
@@ -65,11 +66,16 @@ class InMemoryMailStateStore : MailStateStore {
 
     override fun pendingSeen(): Set<String> = pending
 
+    /** Set, every write of the queue fails to reach the disk, and leaves it as it was. */
+    @Volatile var failPendingWrites = false
+
     @Synchronized
-    override fun updatePendingSeenIf(clearsSince: Int, transform: (Set<String>) -> Set<String>): Boolean {
-        if (clears != clearsSince) return false
-        pending = transform(pending).toSet()
-        return true
+    override fun updatePendingSeenIf(clearsSince: Int, transform: (Set<String>) -> Set<String>): PendingSeenWrite {
+        if (clears != clearsSince) return PendingSeenWrite.CLEARED
+        val next = transform(pending).toSet()
+        if (failPendingWrites && next != pending) return PendingSeenWrite.NOT_STORED
+        pending = next
+        return PendingSeenWrite.WRITTEN
     }
 
     @Synchronized

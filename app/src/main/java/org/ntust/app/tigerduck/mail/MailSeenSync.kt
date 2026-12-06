@@ -74,25 +74,73 @@ internal class MailSeenSync(
      * whoever came next. Run to its end whatever becomes of the caller, so its parts agree.
      *
      * [uidValidity] is the version the caller read the mail under; where it did not say, the one
-     * the phone read it under, its row's cached page's or its body's. Not the index's, which a
-     * download can have moved to a folder recreated since. With none known the index waits for the
-     * send, which marks it in its hold ([sendOn]), and the STORE goes with no version to check.
+     * the phone knows it by ([versionOf]). One older than the folder's newest known is the mail of
+     * a folder recreated since: nothing changes, the folder's list is told to read it again, and
+     * [MailError.FolderChanged] is thrown. A mark the queue cannot hold -- no version known, or the
+     * queue not stored -- goes to the server at once instead ([storeNow]).
      */
-    suspend fun mark(signIn: SignIn, folder: String, uidValidity: Long?, uids: List<Long>, seen: Boolean) =
-        withContext(Dispatchers.IO + NonCancellable) {
+    suspend fun mark(signIn: SignIn, folder: String, uidValidity: Long?, uids: List<Long>, seen: Boolean) {
+        val queued = withContext(Dispatchers.IO + NonCancellable) {
             // [signIn]'s own account, read with it off the caller's thread: never a later student's.
             val owner = account.snapshot()?.takeIf { it.signIn == signIn } ?: throw MailError.Abandoned()
-            val validity = uidValidity ?: knownValidity(folder, uids)
-            if (!queue.add(owner.owner, owner.clears, folder, validity ?: 0L, uids, seen)) throw MailError.Abandoned()
-            host.updateCached(folder, validity, { signIn.isCurrent }) { s -> if (s.uid in uids) s.copy(flags = s.flags.copy(seen = seen)) else s }
-            if (validity != null) markInIndex(signIn, folder, uids, seen, validity)
-            uids.forEach { host.changed(MailChange.Seen(folder, it, seen, signIn)) }
+            val page = host.cachedPage(folder)
+            val validity = uidValidity ?: versionOf(folder, uids, page) ?: return@withContext false
+            when (queue.add(owner.owner, owner.clears, folder, validity, uids, seen, newestKnown = page?.uidValidity)) {
+                PendingSeenQueue.Added.QUEUED -> onThePhone(signIn, folder, validity, uids, seen)
+                PendingSeenQueue.Added.STALE -> {
+                    host.changed(MailChange.Changed(folder, signIn))
+                    throw MailError.FolderChanged()
+                }
+                PendingSeenQueue.Added.LEFT -> throw MailError.Abandoned()
+                PendingSeenQueue.Added.NOT_STORED -> return@withContext false
+            }
             sending = scope.launch(Dispatchers.IO) { sendInBackground() }
+            true
         }
+        if (!queued) storeNow(signIn, folder, uidValidity, uids, seen)
+    }
 
-    private suspend fun knownValidity(folder: String, uids: List<Long>): Long? =
-        host.cachedPage(folder)?.takeIf { page -> page.messages.any { it.uid in uids } }?.uidValidity
+    /** A queued mark into the cache, the index and the lists. */
+    private suspend fun onThePhone(signIn: SignIn, folder: String, uidValidity: Long, uids: List<Long>, seen: Boolean) {
+        host.updateCached(folder, uidValidity, { signIn.isCurrent }) { s -> if (s.uid in uids) s.copy(flags = s.flags.copy(seen = seen)) else s }
+        markInIndex(signIn, folder, uids, seen, uidValidity)
+        uids.forEach { host.changed(MailChange.Seen(folder, it, seen, signIn)) }
+    }
+
+    /**
+     * The version of [folder] that [uids] were read under, for a caller who did not say: their
+     * row's cached page's, else their body's, each kept with the version it was read in.
+     */
+    private fun versionOf(folder: String, uids: List<Long>, page: MailPage?): Long? =
+        page?.takeIf { p -> p.messages.any { it.uid in uids } }?.uidValidity
             ?: uids.firstNotNullOfOrNull { cache.bodyValidity(folder, it) }
+
+    /**
+     * A mark as it was made before #840, for one the queue cannot hold: one `UID STORE` per part,
+     * sent at once, and the phone and the lists told of each part only once it has landed, so a
+     * failure, thrown, leaves the phone as it was. A STORE refused or cut off once out, or whose
+     * caller was cancelled, has its mail's flags read back ([reconcile]); a folder recreated is read
+     * again.
+     */
+    private suspend fun storeNow(signIn: SignIn, folder: String, uidValidity: Long?, uids: List<Long>, seen: Boolean) {
+        val owner = withContext(Dispatchers.IO) { account.snapshot() }?.takeIf { it.signIn == signIn } ?: throw MailError.Abandoned()
+        for (part in uids.chunked(MailRepository.SEEN_STORE_UIDS)) {
+            var asked = false
+            try {
+                host.withSession(owner) { session ->
+                    asked = true
+                    session.setSeen(folder, part, seen, uidValidity)
+                    markInIndex(signIn, folder, part, seen, uidValidity)
+                }
+            } catch (e: Exception) {
+                if (e is MailError.FolderChanged) host.changed(MailChange.Changed(folder, signIn))
+                else if (asked) reconcile(owner, folder, uidValidity, part)
+                throw e
+            }
+            host.updateCached(folder, uidValidity, { signIn.isCurrent }) { s -> if (s.uid in part) s.copy(flags = s.flags.copy(seen = seen)) else s }
+            part.forEach { host.changed(MailChange.Seen(folder, it, seen, signIn)) }
+        }
+    }
 
     /** [send], and a run once the network is back when it is left for a later try. Never throws. */
     private suspend fun sendInBackground() {
@@ -134,7 +182,7 @@ internal class MailSeenSync(
     fun sendOn(session: MailSession, owner: MailAccount.Snapshot, drops: PendingSeenDrops) =
         queue.sendOn(session, owner.owner, owner.clears, drops) { part ->
             val first = part.first()
-            markInIndex(owner.signIn, first.folder, part.map { it.uid }, first.seen, first.uidValidity.takeIf { it != 0L })
+            markInIndex(owner.signIn, first.folder, part.map { it.uid }, first.seen, first.uidValidity)
         }
 
     /**
@@ -143,7 +191,7 @@ internal class MailSeenSync(
      */
     suspend fun settle(owner: MailAccount.Snapshot, drops: PendingSeenDrops) {
         drops.recreated.forEach { host.changed(MailChange.Changed(it, owner.signIn)) }
-        drops.refused.forEach { part -> reconcile(owner, part.first().folder, part.first().uidValidity.takeIf { it != 0L }, part.map { it.uid }) }
+        drops.refused.forEach { part -> reconcile(owner, part.first().folder, part.first().uidValidity, part.map { it.uid }) }
     }
 
     /** Whose queue is shown: the signed-in account's. A read of the encrypted store, asked only when something is queued. */
@@ -153,12 +201,14 @@ internal class MailSeenSync(
     fun overlay(folder: String, page: MailPage): MailPage =
         overlay(folder, page.uidValidity, page.messages).let { if (it === page.messages) page else page.copy(messages = it) }
 
-    /** [summaries] of [folder] read under [uidValidity] (any when null), as [overlay]. */
-    fun overlay(folder: String, uidValidity: Long?, summaries: List<MailSummary>): List<MailSummary> =
+    /** [summaries] of [folder] read under [uidValidity], as [overlay]: asked only when something of the folder is queued. */
+    fun overlay(folder: String, uidValidity: () -> Long, summaries: List<MailSummary>): List<MailSummary> =
         queue.overlay(::shownOwner, folder, uidValidity, summaries)
 
+    fun overlay(folder: String, uidValidity: Long, summaries: List<MailSummary>): List<MailSummary> = overlay(folder, { uidValidity }, summaries)
+
     /** [flags] read by UID, as [overlay]. */
-    fun overlayFlags(folder: String, uidValidity: Long?, flags: Map<Long, MailFlags>): Map<Long, MailFlags> =
+    fun overlayFlags(folder: String, uidValidity: () -> Long, flags: Map<Long, MailFlags>): Map<Long, MailFlags> =
         queue.overlayFlags(::shownOwner, folder, uidValidity, flags)
 
     /** [write] to [signIn]'s index of [folder], at its version, while that is the one [uidValidity] names. */
@@ -194,9 +244,10 @@ internal class MailSeenSync(
             val flags = try {
                 withTimeoutOrNull(SEEN_READ_BACK_MS) {
                     host.withSession(owner) { session ->
-                        if (uidValidity != null && session.uidValidity(folder) != uidValidity) throw MailError.FolderChanged()
-                        overlayFlags(folder, uidValidity, session.refreshFlags(folder, uids)).also { read ->
-                            inIndex(signIn, folder, uidValidity) { w, v -> searchIndex.updateFlags(w.address, folder, v, read) { host.stillIndexOwner(w) } }
+                        val current = session.uidValidity(folder)
+                        if (uidValidity != null && current != uidValidity) throw MailError.FolderChanged()
+                        overlayFlags(folder, { current }, session.refreshFlags(folder, uids)).also { read ->
+                            inIndex(signIn, folder, current) { w, v -> searchIndex.updateFlags(w.address, folder, v, read) { host.stillIndexOwner(w) } }
                         }
                     }
                 }

@@ -399,7 +399,7 @@ class MailRepository @Inject constructor(
 
     override suspend fun refreshFlags(folder: String, uids: List<Long>): Map<Long, MailFlags> {
         if (account.isDemo) return demoList(folder).filter { it.summary.uid in uids }.associate { it.summary.uid to it.summary.flags }
-        val flags = withSession { seenSync.overlayFlags(folder, null, it.refreshFlags(folder, uids)) }
+        val flags = withSession { s -> seenSync.overlayFlags(folder, { s.uidValidity(folder) }, s.refreshFlags(folder, uids)) }
         updateCached(folder) { s -> flags[s.uid]?.let { s.copy(flags = it) } ?: s }
         return flags
     }
@@ -409,7 +409,7 @@ class MailRepository @Inject constructor(
     override suspend fun summary(folder: String, uid: Long): MailSummary? {
         cachedPage(folder)?.messages?.firstOrNull { it.uid == uid }?.let { return it }
         if (account.isDemo) return null
-        return withSession { seenSync.overlay(folder, null, it.fetchByUids(folder, listOf(uid))).firstOrNull() }
+        return withSession { s -> seenSync.overlay(folder, { s.uidValidity(folder) }, s.fetchByUids(folder, listOf(uid))).firstOrNull() }
     }
 
     override suspend fun body(folder: String, uid: Long): MailBody {

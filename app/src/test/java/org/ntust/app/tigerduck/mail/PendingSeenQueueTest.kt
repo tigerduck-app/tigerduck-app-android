@@ -7,11 +7,13 @@ import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.ntust.app.tigerduck.mail.model.MailFlags
+import org.ntust.app.tigerduck.mail.store.PendingSeenWrite
+import kotlin.concurrent.thread
 
 /**
  * The read and unread changes made on the phone that the server has yet to take (#840), as
- * Thunderbird keeps its pending set-flag commands: one per mail, the latest winning, the student's
- * own, and sent before anything reads the server's flags.
+ * Thunderbird keeps its pending set-flag commands: one per mail and folder version, the latest
+ * winning, the student's own, sent one flush at a time and before anything reads the server's flags.
  */
 class PendingSeenQueueTest {
     private val state = InMemoryMailStateStore()
@@ -24,17 +26,26 @@ class PendingSeenQueueTest {
 
     @Test
     fun `a change round trips through its stored form, a folder name with the separator included`() {
-        val change = PendingSeen(me, "A${'\u001f'}B 課程", 42, 7, seen = true)
+        val change = PendingSeenQueue.Queued(PendingSeen(me, "A${'\u001f'}B 課程", 42, 7, seen = true), revision = 3)
         assertEquals(change, PendingSeenCodec.decode(PendingSeenCodec.encode(change)))
-        assertEquals(change.copy(seen = false), PendingSeenCodec.decode(PendingSeenCodec.encode(change.copy(seen = false))))
         assertNull(PendingSeenCodec.decode("garbage"))
+    }
+
+    /** No change goes out without the folder version its UID was read under: one stored without is dropped. */
+    @Test
+    fun `a change stored with no folder version is dropped as it is read`() {
+        val versionless = PendingSeenCodec.encode(PendingSeenQueue.Queued(PendingSeen(me, "INBOX", 0, 7, seen = true), revision = 1))
+        state.updatePendingSeenIf(state.clears) { it + versionless }
+
+        assertTrue(queue.of(me).isEmpty())
+        assertEquals(listOf(false), queue.overlay({ me }, "INBOX", 1, listOf(mailSummary(7))).map { it.flags.seen })
     }
 
     @Test
     fun `one change per mail, the latest winning, and each student's own`() {
-        assertTrue(queue.add(me, state.clears, "INBOX", 1, listOf(1L, 2L), seen = true))
-        assertTrue(queue.add(me, state.clears, "INBOX", 1, listOf(2L), seen = false))
-        assertTrue(queue.add(them, state.clears, "INBOX", 1, listOf(1L), seen = false))
+        assertEquals(PendingSeenQueue.Added.QUEUED, queue.add(me, state.clears, "INBOX", 1, listOf(1L, 2L), seen = true))
+        assertEquals(PendingSeenQueue.Added.QUEUED, queue.add(me, state.clears, "INBOX", 1, listOf(2L), seen = false))
+        assertEquals(PendingSeenQueue.Added.QUEUED, queue.add(them, state.clears, "INBOX", 1, listOf(1L), seen = false))
 
         assertEquals(
             setOf(PendingSeen(me, "INBOX", 1, 1, true), PendingSeen(me, "INBOX", 1, 2, false)),
@@ -44,26 +55,52 @@ class PendingSeenQueueTest {
     }
 
     @Test
+    fun `a change for a newer version of a folder drops what was queued for the older one`() {
+        queue.add(me, state.clears, "INBOX", 1, listOf(1L, 5L), seen = true)
+        queue.add(me, state.clears, "Sent", 1, listOf(1L), seen = true)
+
+        assertEquals(PendingSeenQueue.Added.QUEUED, queue.add(me, state.clears, "INBOX", 2, listOf(5L), seen = false))
+
+        assertEquals(setOf(PendingSeen(me, "INBOX", 2, 5, false), PendingSeen(me, "Sent", 1, 1, true)), queue.of(me).toSet())
+    }
+
+    @Test
+    fun `a change under an older version than the folder's newest known replaces nothing`() {
+        queue.add(me, state.clears, "INBOX", 2, listOf(5L), seen = true)
+
+        assertEquals(PendingSeenQueue.Added.STALE, queue.add(me, state.clears, "INBOX", 1, listOf(5L), seen = false))
+        // Nor on an empty queue, once the caller knows a newer version of the folder.
+        assertEquals(PendingSeenQueue.Added.STALE, queue.add(me, state.clears, "Sent", 1, listOf(1L), seen = true, newestKnown = 2))
+
+        assertEquals(listOf(PendingSeen(me, "INBOX", 2, 5, true)), queue.of(me))
+    }
+
+    @Test
     fun `nothing is queued once the state has been cleared for whoever came next`() {
         val clears = state.clears
         state.clear()
 
-        assertFalse(queue.add(me, clears, "INBOX", 1, listOf(1L), seen = true))
+        assertEquals(PendingSeenQueue.Added.LEFT, queue.add(me, clears, "INBOX", 1, listOf(1L), seen = true))
+        assertTrue(queue.of(me).isEmpty())
+    }
+
+    @Test
+    fun `a queue that could not be stored says so, and holds nothing of the change`() {
+        state.failPendingWrites = true
+
+        assertEquals(PendingSeenQueue.Added.NOT_STORED, queue.add(me, state.clears, "INBOX", 1, listOf(1L), seen = true))
         assertTrue(queue.of(me).isEmpty())
     }
 
     @Test
     fun `a page read from the server shows what is queued for its mail, under its own version only`() {
         queue.add(me, state.clears, "INBOX", 1, listOf(1L), seen = true)
-        queue.add(me, state.clears, "INBOX", 0, listOf(2L), seen = true)
         queue.add(me, state.clears, "INBOX", 1, listOf(3L), seen = false)
         val page = listOf(mailSummary(1), mailSummary(2), mailSummary(3, seen = true), mailSummary(4))
 
-        val shown = queue.overlay({ me }, "INBOX", 1, page)
-        assertEquals(listOf(true, true, false, false), shown.map { it.flags.seen })
-
-        // Under another version the UIDs name other mail, but one queued with none known still counts.
-        assertEquals(listOf(false, true, true, false), queue.overlay({ me }, "INBOX", 2, page).map { it.flags.seen })
+        assertEquals(listOf(true, false, false, false), queue.overlay({ me }, "INBOX", 1, page).map { it.flags.seen })
+        // Under another version the UIDs name other mail.
+        assertSame(page, queue.overlay({ me }, "INBOX", 2, page))
         // Another student's page shows none of it, and nothing queued reads nobody's address.
         assertSame(page, queue.overlay({ them }, "INBOX", 1, page))
         assertSame(page, PendingSeenQueue(InMemoryMailStateStore()).overlay({ error("no address read") }, "INBOX", 1, page))
@@ -74,7 +111,8 @@ class PendingSeenQueueTest {
         queue.add(me, state.clears, "INBOX", 1, listOf(1L), seen = true)
         val flags = mapOf(1L to MailFlags.NONE, 2L to MailFlags.NONE)
 
-        assertEquals(mapOf(1L to MailFlags.NONE.copy(seen = true), 2L to MailFlags.NONE), queue.overlayFlags({ me }, "INBOX", null, flags))
+        assertEquals(mapOf(1L to MailFlags.NONE.copy(seen = true), 2L to MailFlags.NONE), queue.overlayFlags({ me }, "INBOX", 1, flags))
+        assertEquals(flags, queue.overlayFlags({ me }, "INBOX", 2, flags))
     }
 
     @Test
@@ -110,6 +148,51 @@ class PendingSeenQueueTest {
         queue.sendOn(session(), me, state.clears, PendingSeenDrops())
 
         assertEquals(listOf(PendingSeen(me, "INBOX", server.uidValidity, a, false)), queue.of(me))
+    }
+
+    /** By its revision, not by what it says: one made again the same while out is a change of its own. */
+    @Test
+    fun `a change made away and back while its STORE was out stays too`() {
+        val a = server.deliver("a")
+        queue.add(me, state.clears, "INBOX", server.uidValidity, listOf(a), seen = true)
+        server.onSetSeen = {
+            server.onSetSeen = null
+            queue.add(me, state.clears, "INBOX", server.uidValidity, listOf(a), seen = false)
+            queue.add(me, state.clears, "INBOX", server.uidValidity, listOf(a), seen = true)
+        }
+
+        queue.sendOn(session(), me, state.clears, PendingSeenDrops())
+
+        assertEquals(listOf(PendingSeen(me, "INBOX", server.uidValidity, a, true)), queue.of(me))
+    }
+
+    /**
+     * Two senders on connections of their own -- the background check's and the mail screens' --
+     * one at a time: one that read the queue before a newer change can never send its older one
+     * after the newer one went out.
+     */
+    @Test
+    fun `two senders racing leave the server with the latest change, or the queue still holding it`() {
+        val a = server.deliver("a")
+        queue.add(me, state.clears, "INBOX", server.uidValidity, listOf(a), seen = true)
+        var second: Thread? = null
+        server.onSetSeen = {
+            server.onSetSeen = null
+            // While the first sender's "read" is out: marked unread, and a second sender starts.
+            queue.add(me, state.clears, "INBOX", server.uidValidity, listOf(a), seen = false)
+            second = thread { PendingSeenQueue(state).sendOn(session(), me, state.clears, PendingSeenDrops()) }
+            // Time for a second sender that does not wait for the first to send everything.
+            second!!.join(500)
+        }
+
+        queue.sendOn(session(), me, state.clears, PendingSeenDrops())
+        second!!.join(10_000)
+
+        val serverSeen = server.folders.getValue("INBOX").single().summary.flags.seen
+        val left = queue.of(me)
+        assertTrue("the server or the queue has the latest change", !serverSeen || left == listOf(PendingSeen(me, "INBOX", server.uidValidity, a, false)))
+        assertFalse(serverSeen)
+        assertTrue(left.isEmpty())
     }
 
     @Test
@@ -174,5 +257,15 @@ class PendingSeenQueueTest {
 
         assertTrue(server.seenStores.isEmpty())
         assertEquals(1, queue.of(them).size)
+    }
+
+    @Test
+    fun `the state's write says when it was refused or not stored`() {
+        val clears = state.clears
+        assertEquals(PendingSeenWrite.WRITTEN, state.updatePendingSeenIf(clears) { it + "x" })
+        state.failPendingWrites = true
+        assertEquals(PendingSeenWrite.NOT_STORED, state.updatePendingSeenIf(clears) { it + "y" })
+        state.clear()
+        assertEquals(PendingSeenWrite.CLEARED, state.updatePendingSeenIf(clears) { it + "z" })
     }
 }

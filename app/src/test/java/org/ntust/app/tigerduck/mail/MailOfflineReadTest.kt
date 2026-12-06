@@ -244,6 +244,65 @@ class MailOfflineReadTest {
     }
 
     @Test
+    fun `a mark under an older version than the folder's page is dropped, and its list told to read it again`() = runTest {
+        val uid = server.deliver("a")
+        val phone = Phone()
+        val repo = phone.signedIn()
+        // A row the list read before the folder was recreated, and the page read since.
+        val readUnder = repo.loadPage("INBOX", null).uidValidity
+        server.uidValidity = readUnder + 1
+        repo.loadPage("INBOX", null)
+        val changes = changesOf(repo)
+        offline = true
+
+        val thrown = runCatching { repo.setSeen(phone.account.signInNow, "INBOX", readUnder, listOf(uid), seen = true) }.exceptionOrNull()
+        runCurrent()
+
+        assertTrue(thrown is MailError.FolderChanged)
+        assertTrue(queued().isEmpty())
+        assertFalse(repo.cachedPage("INBOX")!!.messages.single().flags.seen)
+        assertEquals(listOf(MailChange.Changed("INBOX", phone.account.signInNow)), changes.toList())
+    }
+
+    @Test
+    fun `a mark the phone cannot store goes to the server at once, and changes the phone only once it is there`() = runTest {
+        val uid = server.deliver("a")
+        val phone = Phone()
+        val repo = phone.signedIn()
+        val validity = repo.loadPage("INBOX", null).uidValidity
+        val changes = changesOf(repo)
+        state.failPendingWrites = true
+
+        repo.setSeen(phone.account.signInNow, "INBOX", validity, listOf(uid), seen = true)
+        runCurrent()
+
+        assertTrue(seenOnServer(uid))
+        assertTrue(queued().isEmpty())
+        assertTrue(repo.cachedPage("INBOX")!!.messages.single().flags.seen)
+        assertEquals(listOf(MailChange.Seen("INBOX", uid, true, phone.account.signInNow)), changes.toList())
+    }
+
+    @Test
+    fun `a mark the phone cannot store and the server cannot take fails, and changes nothing`() = runTest {
+        val uid = server.deliver("a")
+        val phone = Phone()
+        val repo = phone.signedIn()
+        val validity = repo.loadPage("INBOX", null).uidValidity
+        val changes = changesOf(repo)
+        state.failPendingWrites = true
+        offline = true
+
+        val thrown = runCatching { repo.setSeen(phone.account.signInNow, "INBOX", validity, listOf(uid), seen = true) }.exceptionOrNull()
+        runCurrent()
+
+        assertTrue(thrown is MailError.Network)
+        assertTrue(queued().isEmpty())
+        assertFalse(repo.cachedPage("INBOX")!!.messages.single().flags.seen)
+        assertTrue(changes.isEmpty())
+        assertFalse(seenOnServer(uid))
+    }
+
+    @Test
     fun `a sign-out drops the queue, and the same student signing in again sends none of it`() = runTest {
         val uid = server.deliver("a")
         val phone = Phone()

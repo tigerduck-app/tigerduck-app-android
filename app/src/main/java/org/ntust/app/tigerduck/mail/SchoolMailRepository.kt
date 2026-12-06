@@ -148,12 +148,16 @@ interface SchoolMailRepository {
      * read the mail under, as Thunderbird for Android marks them (#840): on the phone at once --
      * the cache, the search index and the lists ([changes]) -- with no network, and queued for the
      * server, which takes it in `UID STORE`s of at most [MailRepository.SEEN_STORE_UIDS] mail
-     * whenever a connection is there ([sendPendingSeen]). Nothing the server says fails it: a
-     * change it cannot take is dropped, and the lists read the folder again. Once another student
-     * has signed in, nothing changes and [MailError.Abandoned] is thrown, since the folder and UIDs
-     * would name mail of theirs; nor does a queued change ever go out as anyone but its own
-     * student. [uidValidity] as on [move]: once the folder has another, the change is dropped
-     * unsent and the folder's list is told to read it again.
+     * whenever a connection is there ([sendPendingSeen]). Nothing the server says later fails it:
+     * a change it cannot take is dropped, and the lists read its mail's flags or the folder again.
+     * Once another student has signed in, nothing changes and [MailError.Abandoned] is thrown,
+     * since the folder and UIDs would name mail of theirs; nor does a queued change ever go out as
+     * anyone but its own student. [uidValidity] as on [move]: once the server's folder has another,
+     * the queued change is dropped unsent and the folder's list is told to read it again; one
+     * older than the newest the phone knows changes nothing, tells the list so, and throws
+     * [MailError.FolderChanged]. A change the queue cannot hold -- the folder version unknown, or
+     * the queue not stored -- goes to the server at once, as before, and changes the phone only
+     * once it has landed: it throws whatever stopped it.
      */
     suspend fun setSeen(signIn: SignIn, folder: String, uidValidity: Long?, uids: List<Long>, seen: Boolean)
 
