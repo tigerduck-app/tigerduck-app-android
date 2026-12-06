@@ -661,8 +661,8 @@ class SchoolMailMessageViewModel @Inject constructor(
     // --- actions ------------------------------------------------------------------------
 
     /**
-     * Mark read / Mark unread, whichever the mail is not: the flag changes on the server and on
-     * screen, and the mail stays open, as on the iPhone. The list behind this screen hears of it
+     * Mark read / Mark unread, whichever the mail is not: on screen at once and on the server once
+     * it can be reached (#840), and the mail stays open, as on the iPhone. The list behind hears of it
      * from the repository ([SchoolMailRepository.changes]) and shows it on the way back.
      */
     fun toggleSeen() {

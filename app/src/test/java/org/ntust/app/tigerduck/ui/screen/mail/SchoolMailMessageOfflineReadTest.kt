@@ -1,0 +1,115 @@
+package org.ntust.app.tigerduck.ui.screen.mail
+
+import androidx.lifecycle.SavedStateHandle
+import kotlinx.coroutines.runBlocking
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Rule
+import org.junit.Test
+import org.junit.rules.TemporaryFolder
+import org.ntust.app.tigerduck.data.preferences.AppPreferences
+import org.ntust.app.tigerduck.mail.FakeDemoGate
+import org.ntust.app.tigerduck.mail.FakeMailServer
+import org.ntust.app.tigerduck.mail.InMemoryCredentialStore
+import org.ntust.app.tigerduck.mail.InMemoryMailStateStore
+import org.ntust.app.tigerduck.mail.MailAccount
+import org.ntust.app.tigerduck.mail.MailBodyImages
+import org.ntust.app.tigerduck.mail.MailError
+import org.ntust.app.tigerduck.mail.MailRepository
+import org.ntust.app.tigerduck.mail.MainDispatcherRule
+import org.ntust.app.tigerduck.mail.PendingSeen
+import org.ntust.app.tigerduck.mail.PendingSeenQueue
+import org.ntust.app.tigerduck.mail.RecordingNotifier
+import org.ntust.app.tigerduck.mail.RecordingScheduler
+import org.ntust.app.tigerduck.mail.SentCopyNotices
+import org.ntust.app.tigerduck.mail.cancelAndJoinBlocking
+import org.ntust.app.tigerduck.mail.compose.MessageBuilder
+import org.ntust.app.tigerduck.mail.imap.MailSession
+import org.ntust.app.tigerduck.mail.imap.MailSessionFactory
+import org.ntust.app.tigerduck.mail.index.InMemoryMailSearchIndex
+import org.ntust.app.tigerduck.mail.index.RecordingIndexScheduler
+import org.ntust.app.tigerduck.mail.schoolMailSite
+import org.ntust.app.tigerduck.mail.smtp.MailSender
+import org.ntust.app.tigerduck.mail.smtp.MailTransport
+import org.ntust.app.tigerduck.mail.store.MailCache
+import org.ntust.app.tigerduck.mail.testApplicationScope
+import org.ntust.app.tigerduck.ui.screen.mail.SchoolMailMessageViewModel.Content
+import org.ntust.app.tigerduck.util.JvmContext
+
+/**
+ * The message screen with the real repository and no network (#840): opening an unread mail reads
+ * it at once, on screen and on the phone, and queues it for the server.
+ */
+class SchoolMailMessageOfflineReadTest {
+    @get:Rule val main = MainDispatcherRule()
+    @get:Rule val tmp = TemporaryFolder()
+
+    private val appScope = testApplicationScope()
+
+    @After
+    fun stopTheAppScope() = appScope.cancelAndJoinBlocking()
+
+    private val server = FakeMailServer()
+    private val state = InMemoryMailStateStore()
+
+    /** No network while true: a new connection fails, and so does the probe of one held already. */
+    @Volatile private var offline = false
+
+    private val sessions = MailSessionFactory { creds ->
+        if (offline) throw MailError.Network()
+        val session = server.factory().open(creds)
+        object : MailSession by session {
+            override fun noop() {
+                if (offline) throw MailError.Network()
+                session.noop()
+            }
+        }
+    }
+
+    /** Runs the main dispatcher until [done], which the repository's own threads bring about; fails after ten seconds. */
+    private fun waitFor(done: () -> Boolean) {
+        val deadline = System.currentTimeMillis() + 10_000
+        while (!done()) {
+            check(System.currentTimeMillis() < deadline) { "never happened" }
+            main.dispatcher.scheduler.advanceUntilIdle()
+            Thread.sleep(10)
+        }
+    }
+
+    @Test
+    fun `an unread mail opened with no network reads as read on screen and on the phone, and is queued`() {
+        val cache = MailCache(tmp.newFolder("cache"))
+        val notifier = RecordingNotifier()
+        val account = MailAccount(InMemoryCredentialStore(), state, server.factory(), cache, FakeDemoGate(), schoolMailSite(),
+            RecordingScheduler(), notifier, appScope)
+        val repo = MailRepository(account, sessions, cache, state, MailSender(MessageBuilder(), MailTransport { _, _ -> }, pause = {}),
+            MessageBuilder(), FakeDemoGate(), InMemoryMailSearchIndex(), RecordingIndexScheduler(), appScope)
+        val uid = server.deliver("a")
+        // The list was open with the network there: the folders, the page and the mail's body on the phone.
+        val validity = runBlocking {
+            account.signIn("b10000001", "pw")
+            repo.folders()
+            repo.body("INBOX", uid)
+            repo.loadPage("INBOX", null).uidValidity
+        }
+        offline = true
+        val vm = SchoolMailMessageViewModel(
+            SavedStateHandle(mapOf("folder" to "INBOX", "uid" to uid)), repo, account, notifier, cache, schoolMailSite(),
+            SentCopyNotices(account, appScope), main.dispatcher, MailBodyImages({ error("no fetch here") }, cache, main.dispatcher),
+            AppPreferences(JvmContext()).mailTextSize,
+        )
+
+        vm.load()
+        waitFor { (vm.state.value.content as? Content.Ready)?.summary?.flags?.seen == true }
+
+        assertNull(vm.state.value.actionError)
+        assertTrue(runBlocking { repo.cachedPage("INBOX") }!!.messages.single().flags.seen)
+        assertEquals(listOf(PendingSeen("b10000001@mail.ntust.edu.tw", "INBOX", validity, uid, true)), PendingSeenQueue(state).of("b10000001@mail.ntust.edu.tw"))
+        assertFalse(server.folders.getValue("INBOX").single().summary.flags.seen)
+        // Its notification goes as it did.
+        assertEquals(listOf(uid), notifier.cancelledUids)
+    }
+}
