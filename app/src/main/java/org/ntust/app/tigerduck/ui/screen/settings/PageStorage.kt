@@ -29,7 +29,7 @@ internal val PageSettings.storageKinds: List<Kind>
         PageSettings.CLASS_TABLE -> listOf(Kind.CLASS_TABLE_IMAGES)
         PageSettings.MAIL -> listOf(Kind.MAIL_ATTACHMENTS, Kind.CACHED_MAIL, Kind.DOWNLOADED_MAIL)
         PageSettings.BROWSER -> listOf(Kind.WEBSITE_DATA)
-        PageSettings.MOODLE -> listOf(Kind.MOODLE_FILES)
+        PageSettings.MOODLE -> listOf(Kind.MOODLE_FILES, Kind.MOODLE_DATA)
         PageSettings.HOME, PageSettings.BULLETINS, PageSettings.LIBRARY -> emptyList()
     }
 
@@ -52,6 +52,7 @@ private val PageSettings.storageFootnote: Int?
 @Composable
 internal fun PageStorageSection(page: PageSettings, viewModel: StorageViewModel = hiltViewModel()) {
     val sizes by viewModel.sizes.collectAsStateWithLifecycle()
+    val idle = viewModel.clearings.collectAsStateWithLifecycle().value == 0
     LifecycleResumeEffect(viewModel) {
         viewModel.measure()
         onPauseOrDispose { }
@@ -64,7 +65,7 @@ internal fun PageStorageSection(page: PageSettings, viewModel: StorageViewModel 
         Column(Modifier.flashOnRequest(title)) {
             page.storageKinds.forEachIndexed { index, kind ->
                 if (index > 0) HorizontalDivider()
-                KindRow(kind, sizes?.get(kind)) { kind.question?.let { asking = it } ?: viewModel.clear(kind) }
+                KindRow(kind, sizes?.get(kind), idle) { kind.question?.let { asking = it } ?: viewModel.clear(kind) }
             }
         }
     }
