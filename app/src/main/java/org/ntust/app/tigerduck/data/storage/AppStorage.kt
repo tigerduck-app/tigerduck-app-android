@@ -227,8 +227,8 @@ class AppStorage internal constructor(
          * their cache in [cacheDir], at the top or in a profile (Default, or one made by name), the
          * folders and files of [SITE_DATA], and the photos taken for a page's upload field. Not the
          * rest of the WebView's folders (its GPU cache, crash reports, settings), which no clearing
-         * of a site's data empties: a clearing that is done leaves only the few bytes of the empty
-         * stores.
+         * of a site's data empties: a clearing that is done leaves the empty stores the WebView makes
+         * again, some tens of kilobytes for each profile used (its empty cookie database, for one).
          */
         internal fun websiteDataStore(dataDir: File, cacheDir: File, io: CoroutineDispatcher, clear: suspend () -> Unit): Store = Store(
             bytes = { withContext(io) { siteData(dataDir, cacheDir).sumOf(::bytes) } },
