@@ -108,6 +108,7 @@ Scopes:
 | Store | Name | Scope | Cleared in |
 |---|---|---|---|
 | prefs | `academic_calendar` | keys | |
+| prefs | `app_home` | keys | |
 | prefs | `bulletin_read_state` | school | `BulletinReadStateStore.kt` `clear` |
 | prefs | `cjk_centering` | keys | |
 | prefs | `club_activities` | school | `ClubActivities.kt` `clear` |
@@ -318,6 +319,10 @@ into `library_password_refusals` when it opens.
 |---|---|---|---|
 | academic_calendar | `etag` | device | |
 | academic_calendar | `payload` | device | |
+| app_home | `endpoint` | device | |
+| app_home | `etag` | device | |
+| app_home | `fetchedAt` | device | |
+| app_home | `payload` | device | |
 | cjk_centering | `corrections` | device | |
 | cjk_centering | `key` | device | |
 | club_directory | `max_age` | device | |

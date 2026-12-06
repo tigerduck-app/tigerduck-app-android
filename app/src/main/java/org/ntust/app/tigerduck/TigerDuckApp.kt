@@ -14,6 +14,7 @@ import kotlinx.coroutines.flow.merge
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.ntust.app.tigerduck.academic.AcademicCalendarStore
+import org.ntust.app.tigerduck.apphome.AppHomeRefresh
 import org.ntust.app.tigerduck.appicon.AppIcon
 import org.ntust.app.tigerduck.appicon.LauncherIcons
 import org.ntust.app.tigerduck.appicon.show
@@ -101,6 +102,9 @@ class TigerDuckApp : Application(), Configuration.Provider {
 
     @Inject
     lateinit var clubFeeds: org.ntust.app.tigerduck.clubs.ClubFeeds
+
+    @Inject
+    lateinit var appHome: AppHomeRefresh
 
     @Inject
     lateinit var analyticsLogger: AnalyticsLogger
@@ -230,8 +234,8 @@ class TigerDuckApp : Application(), Configuration.Provider {
         debugClockController.bootstrap()
         AppLanguageManager.apply(appPreferences.appLanguage)
         notificationChannels.register()
-        // The launcher's icon follows the pick, Default the order applied, and a full reset.
-        appScope.showKeptIcon(appPreferences.appIcon.launcherIcon, ::showAppIcon)
+        // The launcher's icon follows the pick, Default the portal's order, and a full reset.
+        startAppIcon()
         uiLanguage.onLocales(resources.configuration.locales.toLanguageTags())
         fcmBootstrap.start()
         // After an update, the backend learns this build's version, on fdroid too.
@@ -291,6 +295,19 @@ class TigerDuckApp : Application(), Configuration.Provider {
         appScope.launch { appPreferences.disableScreenCaptureProtectionChanged.collect { wearBridge.publish() } }
         appScope.launch { wearBridge.publish() }  // safety-net publish at launch
         appScope.launch { wearBridge.publishLibraryCredentials() }
+    }
+
+    /**
+     * The launcher's icon: the pick in Settings, or for Default the first icon of the portal's order
+     * this build ships ([org.ntust.app.tigerduck.data.preferences.AppIconPreference.launcherIcon]).
+     * The order (`GET /v4/app-home`) is revalidated at launch and at every return to the foreground,
+     * as the iPhone's scene activation does it, and applied once per change (MOCK-SPEC 3.5).
+     */
+    private fun startAppIcon() {
+        appScope.showKeptIcon(appPreferences.appIcon.launcherIcon, ::showAppIcon)
+        appScope.launch(Dispatchers.Main) {
+            ProcessLifecycleOwner.get().lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) { appHome.run() }
+        }
     }
 
     /** [icon] on the launcher, the library QR shortcut, labelled in the app's language, with it. */
