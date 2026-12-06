@@ -4,6 +4,7 @@ import android.annotation.SuppressLint
 import android.content.Context
 import android.view.GestureDetector
 import android.view.MotionEvent
+import android.view.View
 import android.view.ViewGroup
 import android.webkit.WebResourceRequest
 import android.webkit.WebResourceResponse
@@ -13,17 +14,25 @@ import android.webkit.WebViewClient
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Mail
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
+import org.ntust.app.tigerduck.R
+import org.ntust.app.tigerduck.ui.component.EmptyStateView
+import org.ntust.app.tigerduck.ui.component.newWebViewOrNull
 import org.ntust.app.tigerduck.util.PageZoom
 import java.io.ByteArrayInputStream
 
@@ -61,6 +70,8 @@ fun MailWebView(
     textZoom: Int = PageZoom.DEFAULT,
     /** A tapped image outside any link, by the address the page has for it ([tappedImage]). */
     onImage: (source: String) -> Unit = {},
+    /** Makes the WebView; a test hands in one that throws as a WebView that cannot load does. */
+    createWebView: (Context) -> WebView = { WebView(it) },
 ) {
     val latestOnLink by rememberUpdatedState(onLink)
     val latestOnImage by rememberUpdatedState(onImage)
@@ -71,53 +82,74 @@ fun MailWebView(
     // document last drawn, not a flag, so each later load (remote images let in, the mail's theme
     // changed) shows progress too.
     var drawnDocument by remember { mutableStateOf<Any?>(null) }
-    Box(modifier) {
-        AndroidView(
-            modifier = Modifier.fillMaxWidth(),
-            factory = { context ->
-                lockedDownWebView(context, backgroundColor) { latestOnImage(it) }.apply {
-                    webViewClient = object : WebViewClient() {
-                        override fun onPageCommitVisible(view: WebView, url: String?) {
-                            drawnDocument = view.tag
-                        }
-
-                        // Should the page never say it was drawn, it has at least loaded.
-                        override fun onPageFinished(view: WebView, url: String?) {
-                            drawnDocument = view.tag
-                        }
-
-                        override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean {
-                            parseLinkIndex(request.url.toString(), currentLinkCount)?.let(latestOnLink)
-                            return true
-                        }
-
-                        override fun shouldInterceptRequest(view: WebView, request: WebResourceRequest): WebResourceResponse? {
-                            // loadDataWithBaseURL(null, document, ...) below DOES reach here as a
-                            // main-frame `data:` request (Chromium's own
-                            // testLoadDataWithBaseUrlTriggersShouldInterceptRequest confirms this) --
-                            // the mail renders only because of the `data:` exemption right below, not
-                            // because the main frame is skipped. Removing that exemption would blank
-                            // every mail. A later main-frame navigation away from the loaded document
-                            // is stopped one layer up, by shouldOverrideUrlLoading, before it would
-                            // ever reach here as a followable request.
-                            if (request.url.scheme == "data") return null
-                            if (SchoolMailMessageViewModel.normalizedHref(request.url.toString()) in allowed) return null
-                            return WebResourceResponse("text/plain", "utf-8", 403, "Blocked", emptyMap(), ByteArrayInputStream(ByteArray(0)))
-                        }
-                    }
-                }
+    // The system's WebView would not load (#834): the mail's load failure with Retry, which makes
+    // a new one, rather than the crash a throwing factory would be.
+    var unavailable by remember { mutableStateOf(false) }
+    var attempt by remember { mutableIntStateOf(0) }
+    if (unavailable) {
+        EmptyStateView(
+            icon = Icons.Filled.Mail,
+            title = stringResource(R.string.school_mail_load_failed_title),
+            message = null,
+            modifier = modifier,
+            actionLabel = stringResource(R.string.action_retry),
+            onAction = {
+                unavailable = false
+                attempt++
             },
-            update = { view ->
-                view.settings.blockNetworkLoads = allowed.isEmpty()
-                view.settings.textZoom = textZoom
-                view.setBackgroundColor(backgroundColor)
-                if (view.tag != document) {
-                    view.tag = document
-                    view.loadDataWithBaseURL(null, document, "text/html", "utf-8", null)
-                }
-            },
-            onRelease = { it.destroy() },
         )
+        return
+    }
+    Box(modifier) {
+        key(attempt) {
+            AndroidView(
+                modifier = Modifier.fillMaxWidth(),
+                factory = { context ->
+                    lockedDownWebView(context, backgroundColor, createWebView) { latestOnImage(it) }?.apply {
+                        webViewClient = object : WebViewClient() {
+                            override fun onPageCommitVisible(view: WebView, url: String?) {
+                                drawnDocument = view.tag
+                            }
+
+                            // Should the page never say it was drawn, it has at least loaded.
+                            override fun onPageFinished(view: WebView, url: String?) {
+                                drawnDocument = view.tag
+                            }
+
+                            override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean {
+                                parseLinkIndex(request.url.toString(), currentLinkCount)?.let(latestOnLink)
+                                return true
+                            }
+
+                            override fun shouldInterceptRequest(view: WebView, request: WebResourceRequest): WebResourceResponse? {
+                                // loadDataWithBaseURL(null, document, ...) below DOES reach here as a
+                                // main-frame `data:` request (Chromium's own
+                                // testLoadDataWithBaseUrlTriggersShouldInterceptRequest confirms this) --
+                                // the mail renders only because of the `data:` exemption right below, not
+                                // because the main frame is skipped. Removing that exemption would blank
+                                // every mail. A later main-frame navigation away from the loaded document
+                                // is stopped one layer up, by shouldOverrideUrlLoading, before it would
+                                // ever reach here as a followable request.
+                                if (request.url.scheme == "data") return null
+                                if (SchoolMailMessageViewModel.normalizedHref(request.url.toString()) in allowed) return null
+                                return WebResourceResponse("text/plain", "utf-8", 403, "Blocked", emptyMap(), ByteArrayInputStream(ByteArray(0)))
+                            }
+                        }
+                    } ?: View(context).also { unavailable = true }
+                },
+                update = { view ->
+                    if (view !is WebView) return@AndroidView
+                    view.settings.blockNetworkLoads = allowed.isEmpty()
+                    view.settings.textZoom = textZoom
+                    view.setBackgroundColor(backgroundColor)
+                    if (view.tag != document) {
+                        view.tag = document
+                        view.loadDataWithBaseURL(null, document, "text/html", "utf-8", null)
+                    }
+                },
+                onRelease = { (it as? WebView)?.destroy() },
+            )
+        }
         if (drawnDocument != document) CircularProgressIndicator(Modifier.align(Alignment.Center).padding(24.dp))
     }
 }
@@ -125,9 +157,14 @@ fun MailWebView(
 /**
  * A WebView with JavaScript, storage, file and content access off, as [MailWebView]'s doc says,
  * and no zoom of its own: the text size is [MailWebView]'s `textZoom`. A tap on an image goes to
- * [onImage] ([reportImageTaps]).
+ * [onImage] ([reportImageTaps]). Null when the system's WebView cannot load ([newWebViewOrNull]).
  */
-private fun lockedDownWebView(context: Context, backgroundColor: Int, onImage: (String) -> Unit): WebView = WebView(context).apply {
+private fun lockedDownWebView(
+    context: Context,
+    backgroundColor: Int,
+    create: (Context) -> WebView,
+    onImage: (String) -> Unit,
+): WebView? = newWebViewOrNull(context, create)?.apply {
     layoutParams = ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
     setBackgroundColor(backgroundColor)
     isVerticalScrollBarEnabled = false
