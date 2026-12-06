@@ -5,7 +5,6 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
-import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -14,7 +13,6 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
-import kotlinx.coroutines.withTimeoutOrNull
 import org.ntust.app.tigerduck.auth.session.AccountEvent
 import org.ntust.app.tigerduck.auth.session.StartsAccountWork
 import org.ntust.app.tigerduck.auth.session.follow
@@ -79,6 +77,16 @@ class MailRepository @Inject constructor(
         owner = ::indexOwnerNow,
         stillOwner = ::stillIndexOwner,
     )
+    private val seenSync = MailSeenSync(account, searchIndex, object : MailSeenSync.Host {
+        override suspend fun <T> withSession(stillWanted: () -> Boolean, owner: MailAccount.Snapshot, block: (MailSession) -> T) =
+            this@MailRepository.withSession(stillWanted, owner, block)
+        override suspend fun updateCached(folder: String, uidValidity: Long?, stillWanted: () -> Boolean, transform: (MailSummary) -> MailSummary) =
+            this@MailRepository.updateCached(folder, uidValidity, stillWanted, transform)
+        override suspend fun changed(change: MailChange) = this@MailRepository.changed(change)
+        override fun writerOfIndex(signIn: SignIn) = this@MailRepository.writerOfIndex(signIn)
+        override fun stillIndexOwner(owner: MailIndexer.Owner) = this@MailRepository.stillIndexOwner(owner)
+    })
+
     /** The server's folders as resolved for one account: [signIn] is the one that asked, and the list is nobody else's. */
     private class Resolved(val signIn: SignIn, val folders: ResolvedFolders)
 
@@ -166,18 +174,6 @@ class MailRepository @Inject constructor(
      * an old UID, nor does an answer read before the write undo it.
      */
     private fun writerOfIndex(signIn: SignIn): MailIndexer.Owner? = indexOwnerNow()?.takeIf { it.signIn == signIn }
-
-    /** [write] to [signIn]'s index of [folder], at its version, while that is the one [uidValidity] names. */
-    private fun inIndex(signIn: SignIn, folder: String, uidValidity: Long?, write: (MailIndexer.Owner, Long) -> Unit) {
-        val owner = writerOfIndex(signIn) ?: return
-        searchIndex.uidValidity(owner.address, folder)?.takeIf { uidValidity == null || it == uidValidity }?.let { write(owner, it) }
-    }
-
-    private fun markSeenInIndex(signIn: SignIn, folder: String, uids: List<Long>, seen: Boolean, uidValidity: Long?) =
-        inIndex(signIn, folder, uidValidity) { owner, validity ->
-            val flags = searchIndex.summaries(owner.address, folder, validity, uids).mapValues { (_, s) -> s.flags.copy(seen = seen) }
-            if (flags.isNotEmpty()) searchIndex.updateFlags(owner.address, folder, validity, flags) { stillIndexOwner(owner) }
-        }
 
     /**
      * Every UID of a folder, ascending, as it was when its newest page was last fetched, so an
@@ -430,56 +426,13 @@ class MailRepository @Inject constructor(
     override suspend fun setSeen(signIn: SignIn, folder: String, uidValidity: Long?, uids: List<Long>, seen: Boolean) =
         uids.distinct().chunked(SEEN_STORE_UIDS).forEach { storeSeen(signIn, folder, uidValidity, it, seen) }
 
-    /** One `UID STORE` of [setSeen]'s, told to the lists as it lands, before the next part goes. */
+    /** One `UID STORE` of [setSeen]'s; the demo mailbox, which has no server, only on the phone. */
     private suspend fun storeSeen(signIn: SignIn, folder: String, uidValidity: Long?, uids: List<Long>, seen: Boolean) {
-        if (account.isDemo) {
-            if (!signIn.isCurrent) throw MailError.Abandoned()
-            uids.forEach { uid -> demoUpdate(folder, uid) { it.copy(flags = it.flags.copy(seen = seen)) } }
-        } else {
-            // [signIn]'s own credentials, read with it off the caller's thread: never a later student's.
-            val owner = withContext(Dispatchers.IO) { account.snapshot() }?.takeIf { it.signIn == signIn } ?: throw MailError.Abandoned()
-            var asked = false
-            try {
-                withSession({ signIn.isCurrent }, owner) { session ->
-                    asked = true
-                    session.setSeen(folder, uids, seen, uidValidity)
-                    markSeenInIndex(signIn, folder, uids, seen, uidValidity)
-                }
-            } catch (e: Exception) {
-                // A folder recreated is read again; a STORE refused or cut off once out, or its caller cancelled, its mail's flags.
-                if (e is MailError.FolderChanged) changed(MailChange.Changed(folder, signIn))
-                else if (asked) reconcileSeen(signIn, owner, folder, uidValidity, uids)
-                throw e
-            }
-            updateCached(folder, uidValidity, { signIn.isCurrent }) { s -> if (s.uid in uids) s.copy(flags = s.flags.copy(seen = seen)) else s }
-        }
+        if (!account.isDemo) return seenSync.store(signIn, folder, uidValidity, uids, seen)
+        if (!signIn.isCurrent) throw MailError.Abandoned()
+        uids.forEach { uid -> demoUpdate(folder, uid) { it.copy(flags = it.flags.copy(seen = seen)) } }
         uids.forEach { changed(MailChange.Seen(folder, it, seen, signIn)) }
     }
-
-    /**
-     * [uids]' flags as the server holds them, after a STORE that may have marked only some: read back as [signIn]'s
-     * account under [uidValidity], into the index, cache and lists; if that fails, out of the index, so pages ask the server.
-     * Run to its end whatever becomes of the caller, whose list the student may have left; a read-back past [SEEN_READ_BACK_MS] failed.
-     */
-    private suspend fun reconcileSeen(signIn: SignIn, owner: MailAccount.Snapshot, folder: String, uidValidity: Long?, uids: List<Long>) =
-        withContext(Dispatchers.IO + NonCancellable) {
-            val flags = try {
-                withTimeoutOrNull(SEEN_READ_BACK_MS) {
-                    withSession({ signIn.isCurrent }, owner) { session ->
-                        if (uidValidity != null && session.uidValidity(folder) != uidValidity) throw MailError.FolderChanged()
-                        session.refreshFlags(folder, uids).also { read ->
-                            inIndex(signIn, folder, uidValidity) { w, v -> searchIndex.updateFlags(w.address, folder, v, read) { stillIndexOwner(w) } }
-                        }
-                    }
-                }
-            } catch (_: MailError) { null }
-            if (flags == null) {
-                inIndex(signIn, folder, uidValidity) { w, v -> searchIndex.remove(w.address, folder, v, uids) { stillIndexOwner(w) } }
-                return@withContext changed(MailChange.Changed(folder, signIn))
-            }
-            updateCached(folder, uidValidity, { signIn.isCurrent }) { s -> flags[s.uid]?.let { s.copy(flags = it) } ?: s }
-            flags.forEach { (uid, now) -> changed(MailChange.Seen(folder, uid, now.seen, signIn)) }
-        }
 
     override suspend fun move(folder: String, uid: Long, target: String, uidValidity: Long?, stillWanted: () -> Boolean) {
         val signIn = account.currentSignIn
@@ -1238,9 +1191,6 @@ class MailRepository @Inject constructor(
 
         /** The most UIDs one `UID STORE` names, which keeps its line well under a server's limit. */
         const val SEEN_STORE_UIDS = 500
-
-        /** The longest a STORE's read-back waits for and holds the connection: twice a read's socket timeout ([MailProperties.imap]). */
-        private const val SEEN_READ_BACK_MS = 60_000L
 
         /**
          * The newest mail a search adds to the index before it looks, of what came in since the
