@@ -351,7 +351,9 @@ class LiveActivityManager internal constructor(
         // LiveActivityNotifier.showsStaticCountdown — so there each change of
         // the displayed minute needs a post of its own. Other chips tick alone.
         // A frozen debug clock never reaches the next minute: every post
-        // would arm the same few seconds ahead again, in a loop.
+        // would arm the same few seconds ahead again, in a loop. The screen
+        // coming on can redraw the text sooner, when the process is up to hear
+        // it; LiveUpdateWakeMonitor has when it is not.
         val target = snapshot?.countdownTarget?.time
         val watchStaticClock = spelledOut && !AppClock.isFrozen()
         wakeMonitor.setActive(watchStaticClock) { refresh(afterWake = true) }

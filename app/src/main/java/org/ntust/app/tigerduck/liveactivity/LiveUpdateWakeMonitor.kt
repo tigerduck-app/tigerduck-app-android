@@ -12,8 +12,8 @@ import javax.inject.Singleton
 
 /**
  * Watches for screen-on and unlock events while a static-countdown Live Update
- * is showing, so the island's text catches up even when Doze or an OEM
- * scheduler deferred the non-wakeup minute alarm.
+ * is showing, so the island's text can catch up sooner than the non-wakeup
+ * minute alarm brings it; [LiveUpdateWakeMonitor] says when it cannot.
  */
 internal interface LiveUpdateWakeObserver {
     fun setActive(active: Boolean, onWake: () -> Unit = {})
@@ -25,6 +25,24 @@ internal interface LiveUpdateWakeObserver {
     }
 }
 
+/**
+ * Best effort, and only while the process runs to hear it. Neither broadcast
+ * reaches a receiver in the manifest — `ACTION_SCREEN_ON` never does, and
+ * `ACTION_USER_PRESENT` is an implicit broadcast Android 8 keeps from them —
+ * so this one is registered at run time, and lives and dies with the process.
+ *
+ * Android 14 and newer hold a broadcast for a receiver registered at run time
+ * while its process is cached, and deliver it, possibly merged with repeats,
+ * only once the process leaves the cache. A Live Update is a notification,
+ * not a service, so in the background the process is usually cached: waking or
+ * unlocking straight into another app may run nothing until something else
+ * starts it up, such as the minute alarm (a non-wakeup alarm that came due in
+ * sleep fires as the phone wakes) or the app being opened, and the held wake
+ * then arrives late, as one more silent redraw. An OEM freezer holding the
+ * process stops it the same way. Only a foreground service would keep it
+ * listening, and the Live Update deliberately runs without one, so the alarms
+ * stay what moves it on; this only shortens the wait when the process is up.
+ */
 @Singleton
 class LiveUpdateWakeMonitor internal constructor(
     private val context: Context,
