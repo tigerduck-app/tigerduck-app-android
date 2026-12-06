@@ -141,12 +141,16 @@ class LiveActivityManager internal constructor(
      * [quiet] is for a redraw nobody should hear, such as a change of
      * language; see [LiveActivityNotifier.apply].
      *
+     * [afterWake] is for the redraw as the screen comes on ([LiveUpdateWakeMonitor]),
+     * which never chimes: a change of scenario it finds happened while the screen
+     * was off, and quiet alone still sounds for a change this process saw coming.
+     *
      * On the session, so the sign-in's end stops it. Nothing shows while the session is closed
      * and [stop] has taken it all down, so a refresh then has nothing to do and does not run.
      */
-    fun refresh(quiet: Boolean = false) {
+    fun refresh(quiet: Boolean = false, afterWake: Boolean = false) {
         refreshJob?.cancel()
-        refreshJob = session.launch { refreshInternal(quiet) }
+        refreshJob = session.launch { refreshInternal(quiet, afterWake) }
     }
 
     /**
@@ -184,11 +188,11 @@ class LiveActivityManager internal constructor(
         boundaryScheduler.scheduleRetryAt(AppClock.nowMillis() + LIVE_UPDATE_RETRY_DELAY_MS)
     }
 
-    private suspend fun refreshInternal(quiet: Boolean = false) = refreshLock.withLock {
+    private suspend fun refreshInternal(quiet: Boolean = false, afterWake: Boolean = false) = refreshLock.withLock {
         // Before the state: a sign-out in between ends what this refresh would post.
         val signIn = session.current
         try {
-            refreshLocked(signIn, quiet)
+            refreshLocked(signIn, quiet, afterWake)
         } finally {
             // What it armed past the sign-out's stop. The next sign-in's refresh waits for this lock.
             if (!signIn.isCurrent) {
@@ -199,7 +203,7 @@ class LiveActivityManager internal constructor(
         }
     }
 
-    private suspend fun refreshLocked(signIn: SignIn, quiet: Boolean) {
+    private suspend fun refreshLocked(signIn: SignIn, quiet: Boolean, afterWake: Boolean) {
         // authState, not a session-liveness check: everything below reads local JSON and the
         // academic calendar, so what matters is whether a user is signed in at all. The cookie
         // jar is in-memory: gating on it stopped the Live Update after every reboot or kill.
@@ -275,7 +279,7 @@ class LiveActivityManager internal constructor(
             Log.d(TAG, "no live update at $now: courses=${courses.size} assignments=${assignments.size} quietToday=$quietToday")
         }
         // In one step with the sign-in's end: nothing goes up after it, or the sign-out's stop follows.
-        val spelledOut = signIn.ifCurrent { notifier.apply(snapshot, quiet) } ?: return
+        val spelledOut = signIn.ifCurrent { notifier.apply(snapshot, quiet, afterWake) } ?: return
 
         scheduleBoundaryRefresh(snapshot, courses, assignments, skipped, changes, now, spelledOut, calendar.termFlipMillis())
     }
@@ -350,7 +354,7 @@ class LiveActivityManager internal constructor(
         // would arm the same few seconds ahead again, in a loop.
         val target = snapshot?.countdownTarget?.time
         val watchStaticClock = spelledOut && !AppClock.isFrozen()
-        wakeMonitor.setActive(watchStaticClock) { refresh(quiet = true) }
+        wakeMonitor.setActive(watchStaticClock) { refresh(afterWake = true) }
         boundaryScheduler.scheduleMinuteChangeAt(
             target?.takeIf { watchStaticClock && it > now.time }
                 ?.let { minuteChangeTriggerAt(it, now.time) }

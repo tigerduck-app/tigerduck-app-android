@@ -99,7 +99,8 @@ class LiveActivityNotifier @Inject constructor(
      * Update left by an earlier process may well be showing, and with nothing
      * to compare it against every post looks like a new scenario — cancelled,
      * re-posted and chimed. A quiet one takes it for the scenario already
-     * showing instead. A real transition seen in this process still alerts.
+     * showing instead. A real transition seen in this process still alerts,
+     * except in an [afterWake] redraw: what changed did so with the screen off.
      *
      * Returns whether a Live Update that spells its countdown out is now
      * showing — see [showsStaticCountdown] — so the caller knows to post again
@@ -107,7 +108,7 @@ class LiveActivityNotifier @Inject constructor(
      * was posted to a channel the user has turned off: no minute of that
      * needs a post of its own.
      */
-    fun apply(snapshot: LiveActivitySnapshot?, quiet: Boolean = false): Boolean {
+    fun apply(snapshot: LiveActivitySnapshot?, quiet: Boolean = false, afterWake: Boolean = false): Boolean {
         if (snapshot == null) {
             manager.cancel(NOTIFICATION_ID)
             lastScenario = null
@@ -149,7 +150,7 @@ class LiveActivityNotifier @Inject constructor(
         val swappedInClass = lastDuringClass && snapshot.duringClass &&
             setOf(lastScenario, snapshot.scenario) ==
             setOf(LiveActivityScenario.IN_CLASS, LiveActivityScenario.ASSIGNMENT_URGENT)
-        val alerting = scenarioChanged && !(quiet && lastScenario == null) && !swappedInClass
+        val alerting = scenarioChanged && !afterWake && !(quiet && lastScenario == null) && !swappedInClass
         val soundWanted = alerting && wantsSoundFor(snapshot.scenario)
 
         // For sound to play on a scenario transition we need to (a) drop the

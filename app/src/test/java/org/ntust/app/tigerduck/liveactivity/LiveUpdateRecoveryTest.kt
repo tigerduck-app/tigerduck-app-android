@@ -5,6 +5,9 @@ package org.ntust.app.tigerduck.liveactivity
 import android.Manifest
 import android.app.AlarmManager
 import android.app.Application
+import android.app.Notification
+import android.app.NotificationManager
+import androidx.core.app.NotificationCompat
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.SupervisorJob
@@ -20,6 +23,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
+import org.ntust.app.tigerduck.R
 import org.ntust.app.tigerduck.academic.AcademicCalendar
 import org.ntust.app.tigerduck.academic.AcademicCalendarStore
 import org.ntust.app.tigerduck.auth.session.AccountSession
@@ -31,6 +35,8 @@ import org.ntust.app.tigerduck.shared.Course
 import org.ntust.app.tigerduck.shared.account.SignInSeries
 import org.ntust.app.tigerduck.shared.clock.AppClock
 import org.ntust.app.tigerduck.shared.clock.ClockOverride
+import org.ntust.app.tigerduck.shared.timeline.CourseChangeFixture
+import org.ntust.app.tigerduck.util.testSignIn
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
 import org.robolectric.Shadows.shadowOf
@@ -38,8 +44,9 @@ import org.robolectric.annotation.Config
 
 /**
  * Pins self-healing boundary refresh recovery when a receiver tick throws or
- * times out, and confirms [LiveUpdateWakeObserver] is torn down whenever the
- * Live Update stops.
+ * times out, without moving a boundary due sooner; that the redraw as the
+ * screen comes on never chimes; and that [LiveUpdateWakeObserver] is torn down
+ * whenever the Live Update stops.
  */
 @RunWith(RobolectricTestRunner::class)
 @Config(application = Application::class)
@@ -47,8 +54,13 @@ class LiveUpdateRecoveryTest {
 
     private class FakeWakeObserver : LiveUpdateWakeObserver {
         val states = mutableListOf<Boolean>()
+
+        /** What the manager last asked to run as the screen comes on. */
+        var onWake: () -> Unit = {}
+
         override fun setActive(active: Boolean, onWake: () -> Unit) {
             states += active
+            this.onWake = onWake
         }
     }
 
@@ -70,13 +82,15 @@ class LiveUpdateRecoveryTest {
     private val livePrefs = LiveActivityPreferences(context)
     private val calendar = AcademicCalendarStore(context, OkHttpClient(), appPrefs)
     private val dataCache = DataCache(context, calendar)
-    private val scope = CoroutineScope(SupervisorJob() + StandardTestDispatcher())
+    private val dispatcher = StandardTestDispatcher()
+    private val scope = CoroutineScope(SupervisorJob() + dispatcher)
     private val wakeObserver = FakeWakeObserver()
+    private val notifier = LiveActivityNotifier(context, livePrefs, appPrefs, NotificationChannelRegistrar(context, appPrefs))
     private var signedIn = true
 
     private fun manager(series: SignInSeries = SignInSeries(demo = true)) = LiveActivityManager(
         preferences = livePrefs,
-        notifier = LiveActivityNotifier(context, livePrefs, appPrefs, NotificationChannelRegistrar(context, appPrefs)),
+        notifier = notifier,
         dataCache = dataCache,
         isSignedIn = { signedIn },
         appPrefs = appPrefs,
@@ -206,6 +220,48 @@ class LiveUpdateRecoveryTest {
         assertEquals(classStart, wakes.first())
         val retry = AppClock.nowMillis() + LIVE_UPDATE_RETRY_DELAY_MS
         assertTrue("retry at ${wakes.last()}, expected near $retry", kotlin.math.abs(wakes.last() - retry) < 5_000L)
+    }
+
+    @Test
+    fun `waking to a class that began while the screen was off redraws it without a chime`() {
+        // The Thursday class starts at 09:10, and the Live Update shows it coming from 08:55.
+        runBlocking { dataCache.saveCourses(listOf(CourseChangeFixture.course()), testSignIn()) }
+        livePrefs.isEnabled = true
+        livePrefs.showClassPreparing = true
+        livePrefs.classPreparingLeadTimeSec = 15 * 60
+        livePrefs.soundInClass = true
+        setClock("09:00")
+        val manager = manager().also { dispatcher.scheduler.advanceUntilIdle() }
+        runBlocking { manager.refreshAndWait() }
+        val preparing = requireNotNull(posted())
+
+        // The boundary alarm at 09:10:01 held back while the phone slept; the screen comes on at 09:30.
+        setClock("09:30")
+        wakeObserver.onWake()
+        awaitUntil { posted() !== preparing }
+
+        val inClass = requireNotNull(posted())
+        val status = notifier.localizedContext().getString(R.string.live_activity_status_in_class)
+        assertTrue("in class: ${inClass.extras.getCharSequence(Notification.EXTRA_TEXT)}",
+            inClass.extras.getCharSequence(Notification.EXTRA_TEXT).toString().startsWith(status))
+        assertEquals("chimed for a class that began while the screen was off", NotificationCompat.GROUP_KEY_SILENT, inClass.group)
+    }
+
+    private fun setClock(time: String) = AppClock.setOverride(
+        ClockOverride(CourseChangeFixture.at(time).toEpochMilli(), frozen = false, savedAtRealMillis = System.currentTimeMillis())
+    )
+
+    private fun posted(): Notification? =
+        shadowOf(context.getSystemService(NotificationManager::class.java)).getNotification(LiveActivityNotifier.NOTIFICATION_ID)
+
+    /** Runs [scope] until [condition] holds; a refresh's reads on the IO dispatcher come back to it. */
+    private fun awaitUntil(condition: () -> Boolean) {
+        val deadline = System.currentTimeMillis() + 5_000
+        while (true) {
+            dispatcher.scheduler.advanceUntilIdle()
+            if (condition() || System.currentTimeMillis() >= deadline) return
+            Thread.sleep(20)
+        }
     }
 
     @Test
