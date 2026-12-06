@@ -169,6 +169,7 @@ the display sizes `DisplayScale` names and the device ID `PushIdentity` keeps th
 | tigerduck_prefs | `analyticsEnabled` | device | |
 | tigerduck_prefs | `announcementApiBaseUrlOverride` | device | |
 | tigerduck_prefs | `appIcon` | device | |
+| tigerduck_prefs | `appIconOrder` | device | |
 | tigerduck_prefs | `appLanguage` | device | |
 | tigerduck_prefs | `appTextScale` | device | |
 | tigerduck_prefs | `appUiScale` | device | |

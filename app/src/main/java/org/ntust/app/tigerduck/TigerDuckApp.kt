@@ -230,8 +230,8 @@ class TigerDuckApp : Application(), Configuration.Provider {
         debugClockController.bootstrap()
         AppLanguageManager.apply(appPreferences.appLanguage)
         notificationChannels.register()
-        // The launcher's icon follows the pick in Settings, and a full reset's forgetting it.
-        appScope.showKeptIcon(appPreferences.appIcon.flow, ::showAppIcon)
+        // The launcher's icon follows the pick, Default the order applied, and a full reset.
+        appScope.showKeptIcon(appPreferences.appIcon.launcherIcon, ::showAppIcon)
         uiLanguage.onLocales(resources.configuration.locales.toLanguageTags())
         fcmBootstrap.start()
         // After an update, the backend learns this build's version, on fdroid too.

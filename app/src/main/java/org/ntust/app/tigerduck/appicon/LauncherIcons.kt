@@ -11,7 +11,7 @@ import android.util.Log
 import androidx.annotation.RequiresApi
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
-import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.launch
 import org.ntust.app.tigerduck.data.preferences.AppIconPreference
 import org.ntust.app.tigerduck.library.LibraryQrShortcut
@@ -124,13 +124,13 @@ fun LauncherIcons.show(icon: AppIcon, shortcutLabels: Context): Boolean =
     show(icon).also { changed -> if (changed) LibraryQrShortcut.publish(shortcutLabels) }
 
 /**
- * Settings' pick: [show] puts [icon] on the launcher first ([LauncherIcons.show]), and only then
- * is it kept, so Settings never marks an icon the launcher does not have, as on the iPhone.
- * Returns whether it was kept.
+ * Settings' pick: [show] puts [icon] on the launcher first ([LauncherIcons.show]), Default as the
+ * portal's order makes it ([AppIconPreference.shown]), and only then is it kept, so Settings never
+ * marks an icon the launcher does not have, as on the iPhone. Returns whether it was kept.
  */
 fun AppIconPreference.choose(icon: AppIcon, show: (AppIcon) -> Unit): Boolean {
     try {
-        show(icon)
+        show(shown(icon))
     } catch (e: RuntimeException) {
         Log.w(TAG, "Could not show the app icon: ${e.logSummary()}")
         return false
@@ -140,11 +140,12 @@ fun AppIconPreference.choose(icon: AppIcon, show: (AppIcon) -> Unit): Boolean {
 }
 
 /**
- * Keeps the launcher on the [kept] pick with [show]: at the app's start, which mends a change a
- * process death cut short, and when a full reset forgets the pick, which puts the build's own icon
- * back. One that fails waits for the next pick, or the next start.
+ * Keeps the launcher on the [kept] icon with [show] ([AppIconPreference.launcherIcon]): at the app's
+ * start, which mends a change a process death cut short, at a pick, at a new order Default follows,
+ * and when a full reset forgets the pick, which puts the build's own icon back. One that fails waits
+ * for the next change, or the next start.
  */
-fun CoroutineScope.showKeptIcon(kept: StateFlow<AppIcon>, show: (AppIcon) -> Unit): Job = launch {
+fun CoroutineScope.showKeptIcon(kept: Flow<AppIcon>, show: (AppIcon) -> Unit): Job = launch {
     kept.collect { icon ->
         try {
             show(icon)

@@ -295,6 +295,24 @@ open class LauncherIconsTest {
         assertEquals(listOf(AppIcon.DEFAULT.alias), launcherEntries())
     }
 
+    /** MOCK-SPEC 3.5: Default shows the first icon of the portal's order this build ships. */
+    @Test
+    fun `on Default the launcher follows the order applied, and a pick stays as it is`() = runTest(UnconfinedTestDispatcher()) {
+        backgroundScope.showKeptIcon(prefs.appIcon.launcherIcon, LauncherIcons(context)::show)
+        assertEquals(listOf(AppIcon.DEFAULT.alias), launcherEntries())
+
+        prefs.appIcon.follow(listOf("NotInThisBuild", "TigerDuckChristmas"))
+        assertEquals(listOf(AppIcon.TIGER_DUCK_CHRISTMAS.alias), launcherEntries())
+        assertEquals(AppIcon.DEFAULT, prefs.appIcon.value)
+
+        prefs.appIcon.choose(AppIcon.TIGER_DUCK, LauncherIcons(context)::show)
+        prefs.appIcon.follow(listOf("Naihu"))
+        assertEquals(listOf(AppIcon.TIGER_DUCK.alias), launcherEntries())
+
+        assertTrue(prefs.appIcon.choose(AppIcon.DEFAULT, LauncherIcons(context)::show))
+        assertEquals("Naihu is the build's own", listOf(AppIcon.DEFAULT.alias), launcherEntries())
+    }
+
     @Test
     fun `a pick the launcher refuses leaves the follower for the next one`() = runTest(UnconfinedTestDispatcher()) {
         val kept = MutableStateFlow(AppIcon.TIGER_DUCK)
