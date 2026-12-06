@@ -170,6 +170,9 @@ class SchoolMailMessageViewModel @Inject constructor(
     private val _state = MutableStateFlow(UiState(folder = folder, viewInLight = viewInLight == true))
     val state: StateFlow<UiState> = _state.asStateFlow()
 
+    /** The read state shown, as each mark settles: one the server refuses later is read back. */
+    private val openSeen = OpenMailSeen(viewModelScope, repository, folder, uid, account.currentSignIn, ::showSeen)
+
     /** Whether a confirmed `mailto:` link can open this app's own compose, which sends as the school account. */
     val signedIn: StateFlow<Boolean> = account.signedIn
 
@@ -362,9 +365,8 @@ class SchoolMailMessageViewModel @Inject constructor(
         if (_state.value.folderKind == SpecialFolder.INBOX) notifier.cancelMessage(uid)
         if (!summary.flags.seen) {
             try {
-                repository.setSeen(folder, uid, true)
-                // So the menu offers Mark unread for the mail it now is.
-                showSeen(true)
+                // Shown, so the menu offers Mark unread for the mail it now is.
+                openSeen.mark(true) { repository.setSeen(folder, uid, true) }
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
@@ -668,10 +670,7 @@ class SchoolMailMessageViewModel @Inject constructor(
     fun toggleSeen() {
         val ready = _state.value.content as? Content.Ready ?: return
         val seen = !ready.summary.flags.seen
-        act {
-            repository.setSeen(folder, uid, seen)
-            showSeen(seen)
-        }
+        act { openSeen.mark(seen) { repository.setSeen(folder, uid, seen) } }
     }
 
     private fun showSeen(seen: Boolean) = update { st ->

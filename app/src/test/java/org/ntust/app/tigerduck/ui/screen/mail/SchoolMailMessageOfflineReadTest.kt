@@ -40,8 +40,9 @@ import org.ntust.app.tigerduck.ui.screen.mail.SchoolMailMessageViewModel.Content
 import org.ntust.app.tigerduck.util.JvmContext
 
 /**
- * The message screen with the real repository and no network (#840): opening an unread mail reads
- * it at once, on screen and on the phone, and queues it for the server.
+ * The message screen with the real repository (#840): opening an unread mail with no network reads
+ * it at once, on screen and on the phone, and queues it for the server; a change the server refuses
+ * later shows on the open mail as the server has it.
  */
 class SchoolMailMessageOfflineReadTest {
     @get:Rule val main = MainDispatcherRule()
@@ -111,5 +112,38 @@ class SchoolMailMessageOfflineReadTest {
         assertFalse(server.folders.getValue("INBOX").single().summary.flags.seen)
         // Its notification goes as it did.
         assertEquals(listOf(uid), notifier.cancelledUids)
+    }
+
+    @Test
+    fun `a mark the server refuses later shows on the open mail as the server has it, and the mail stays open`() {
+        val cache = MailCache(tmp.newFolder("cache"))
+        val notifier = RecordingNotifier()
+        val account = MailAccount(InMemoryCredentialStore(), state, server.factory(), cache, FakeDemoGate(), schoolMailSite(),
+            RecordingScheduler(), notifier, appScope)
+        val repo = MailRepository(account, sessions, cache, state, MailSender(MessageBuilder(), MailTransport { _, _ -> }, pause = {}),
+            MessageBuilder(), FakeDemoGate(), InMemoryMailSearchIndex(), RecordingIndexScheduler(), appScope)
+        val uid = server.deliver("a", seen = true)
+        runBlocking {
+            account.signIn("b10000001", "pw")
+            repo.folders()
+            repo.loadPage("INBOX", null)
+        }
+        val vm = SchoolMailMessageViewModel(
+            SavedStateHandle(mapOf("folder" to "INBOX", "uid" to uid)), repo, account, notifier, cache, schoolMailSite(),
+            SentCopyNotices(account, appScope), main.dispatcher, MailBodyImages({ error("no fetch here") }, cache, main.dispatcher),
+            AppPreferences(JvmContext()).mailTextSize,
+        )
+        vm.load()
+        waitFor { vm.state.value.content is Content.Ready }
+        server.refuseSeenAfter = 0
+
+        vm.toggleSeen()
+        waitFor { repo.seenSync.sending?.isCompleted == true }
+        main.dispatcher.scheduler.advanceUntilIdle()
+
+        assertTrue("read, as the server still has it", (vm.state.value.content as Content.Ready).summary.flags.seen)
+        assertTrue(server.folders.getValue("INBOX").single().summary.flags.seen)
+        assertFalse(vm.state.value.closed)
+        assertNull(vm.state.value.actionError)
     }
 }
