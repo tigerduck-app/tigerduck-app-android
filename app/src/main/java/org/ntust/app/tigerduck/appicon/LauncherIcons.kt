@@ -117,25 +117,22 @@ class LauncherIcons(
 private const val TAG = "LauncherIcons"
 
 /**
- * [LauncherIcons.show], and when the launcher's entry changed, the library QR shortcut published
- * again, labelled in [shortcutLabels]' language, so it rides on the new entry: the system drops a
- * dynamic shortcut whose entry leaves the launcher.
+ * Settings' pick: [show] puts [icon] on the launcher first ([LauncherIcons.show], which answers
+ * whether the entry changed), Default as the portal's order makes it, and only then is it kept
+ * ([AppIconPreference.pick]), so Settings never marks an icon the launcher does not have, as on the
+ * iPhone. When the entry changed, [afterChange] runs once the pick's lock is let go: the library QR
+ * shortcut published again ([LibraryQrShortcut.publish]), so it rides on the new entry, as the
+ * system drops a dynamic shortcut whose entry leaves the launcher. A later publication supersedes
+ * an earlier one. Returns whether the pick was kept.
  */
-fun LauncherIcons.show(icon: AppIcon, shortcutLabels: Context): Boolean =
-    show(icon).also { changed -> if (changed) LibraryQrShortcut.publish(shortcutLabels) }
-
-/**
- * Settings' pick: [show] puts [icon] on the launcher first ([LauncherIcons.show]), Default as the
- * portal's order makes it, and only then is it kept ([AppIconPreference.pick]), so Settings never
- * marks an icon the launcher does not have, as on the iPhone. Returns whether it was kept.
- */
-fun AppIconPreference.choose(icon: AppIcon, show: (AppIcon) -> Unit): Boolean {
-    try {
+fun AppIconPreference.choose(icon: AppIcon, afterChange: () -> Unit = {}, show: (AppIcon) -> Boolean): Boolean {
+    val changed = try {
         pick(icon, show)
     } catch (e: RuntimeException) {
         Log.w(TAG, "Could not show the app icon: ${e.logSummary()}")
         return false
     }
+    if (changed) afterChange()
     return true
 }
 
@@ -158,11 +155,13 @@ fun CoroutineScope.showKeptIcon(kept: Flow<AppIcon>, show: (AppIcon) -> Unit): J
 /**
  * [showKeptIcon] for [kept]: at each change of its launcher icon, what it shows then
  * ([AppIconPreference.showCurrent]), read again under the lock Settings' pick takes, so a Default
- * change worked out before a pick never lands over it. [beforeApply] runs between the two, for a
- * test to hold the follower there.
+ * change worked out before a pick never lands over it; [show] answers whether the entry changed,
+ * and [afterChange] runs when it did, once the lock is let go, as in [choose]. [beforeApply] runs
+ * between the change and the switch, for a test to hold the follower there.
  */
 fun CoroutineScope.showKeptIcon(
     kept: AppIconPreference,
     beforeApply: suspend (AppIcon) -> Unit = {},
-    show: (AppIcon) -> Unit,
-): Job = showKeptIcon(kept.launcherIcon.onEach(beforeApply)) { kept.showCurrent(show) }
+    afterChange: () -> Unit = {},
+    show: (AppIcon) -> Boolean,
+): Job = showKeptIcon(kept.launcherIcon.onEach(beforeApply)) { if (kept.showCurrent(show)) afterChange() }

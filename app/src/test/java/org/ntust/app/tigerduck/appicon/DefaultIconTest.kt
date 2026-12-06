@@ -1,6 +1,8 @@
 package org.ntust.app.tigerduck.appicon
 
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.runCurrent
@@ -12,6 +14,9 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.ntust.app.tigerduck.data.preferences.AppIconPreference
 import org.ntust.app.tigerduck.util.JvmContext
+import java.util.concurrent.CompletableFuture
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
 
 /**
  * The Default icon following the order the portal sets (`icon_order` of `GET /v4/app-home`,
@@ -72,7 +77,7 @@ class DefaultIconTest {
     fun `the launcher is told only when what Default shows changes`() = runTest(UnconfinedTestDispatcher()) {
         val icon = preference()
         val shown = mutableListOf<AppIcon>()
-        backgroundScope.showKeptIcon(icon) { shown += it }
+        backgroundScope.showKeptIcon(icon) { shown += it; true }
 
         icon.follow(listOf("TigerDuckChristmas", "TigerDuck"))
         icon.follow(listOf("TigerDuckChristmas", "TigerDuck"))
@@ -95,7 +100,7 @@ class DefaultIconTest {
             assertEquals("still kept for Default", listOf("TigerDuckChristmas"), icon.appliedOrder.value)
 
             val shown = mutableListOf<AppIcon>()
-            assertTrue(icon.choose(AppIcon.DEFAULT) { shown += it })
+            assertTrue(icon.choose(AppIcon.DEFAULT) { shown += it; true })
             assertEquals(listOf(AppIcon.TIGER_DUCK_CHRISTMAS), shown)
             assertEquals(AppIcon.DEFAULT, icon.value)
             assertEquals(AppIcon.TIGER_DUCK_CHRISTMAS, icon.onLauncher())
@@ -113,16 +118,45 @@ class DefaultIconTest {
         val gate = CompletableDeferred<Unit>()
         backgroundScope.showKeptIcon(icon, beforeApply = { if (it == AppIcon.TIGER_DUCK_CHRISTMAS) gate.await() }) {
             shown += it
+            true
         }
 
         icon.follow(listOf("TigerDuckChristmas"))
-        assertTrue(icon.choose(AppIcon.NAIHU) { shown += it })
+        assertTrue(icon.choose(AppIcon.NAIHU) { shown += it; true })
         gate.complete(Unit)
         runCurrent()
 
         assertFalse("the order's icon shown over the pick: $shown", AppIcon.TIGER_DUCK_CHRISTMAS in shown)
         assertEquals(AppIcon.NAIHU, shown.last())
         assertEquals(AppIcon.NAIHU, icon.value)
+    }
+
+    /**
+     * The follower switched the launcher to the order's icon and is publishing the library QR
+     * shortcut, which the system can take its time over: a pick in Settings meanwhile, on the main
+     * thread, does not wait for it.
+     */
+    @Test
+    fun `a slow shortcut publication keeps no pick waiting`() {
+        val icon = preference()
+        val publishing = CountDownLatch(1)
+        val published = CountDownLatch(1)
+        val follower = CoroutineScope(Dispatchers.Default).showKeptIcon(
+            icon,
+            afterChange = { publishing.countDown(); published.await() },
+        ) { it != AppIcon.DEFAULT }
+        try {
+            icon.follow(listOf("TigerDuckChristmas"))
+            assertTrue("the follower is publishing", publishing.await(10, TimeUnit.SECONDS))
+
+            val pick = CompletableFuture.supplyAsync { icon.choose(AppIcon.NAIHU) { true } }
+
+            assertTrue("the pick is kept while the publication runs", pick.get(5, TimeUnit.SECONDS))
+            assertEquals(AppIcon.NAIHU, icon.value)
+        } finally {
+            published.countDown()
+            follower.cancel()
+        }
     }
 
     @Test

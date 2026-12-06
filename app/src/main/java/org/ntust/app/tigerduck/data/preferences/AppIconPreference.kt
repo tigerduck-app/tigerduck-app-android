@@ -68,20 +68,22 @@ class AppIconPreference internal constructor(private val prefs: SharedPreference
     }
 
     /**
-     * Settings' pick of [icon]: [show] puts it on the launcher, Default as the order makes it now,
-     * and only then is it kept, one step under the lock [showCurrent] takes, so a change of the
-     * order's worked out before it never lands after it. Throws what [show] throws, keeping nothing.
+     * Settings' pick of [icon]: [show] switches the launcher to it, Default as the order makes it
+     * now, and only then is it kept, one step under the lock [showCurrent] takes, so a change of
+     * the order's worked out before it never lands after it. Returns what [show] returns; throws
+     * what it throws, keeping nothing. Only the switch belongs in [show]: what may take long, as
+     * the shortcut's publication, goes after, outside the lock, which Settings' thread waits on.
      */
-    fun pick(icon: AppIcon, show: (AppIcon) -> Unit) = synchronized(switching) {
-        show(shown(icon, order.value))
-        value = icon
+    fun <T> pick(icon: AppIcon, show: (AppIcon) -> T): T = synchronized(switching) {
+        show(shown(icon, order.value)).also { value = icon }
     }
 
     /**
-     * Shows with [show] what the launcher shows now ([launcherIcon]), the pick and the order read
-     * under the lock [pick] takes: never an icon worked out before a pick that came since.
+     * Switches the launcher with [show] to what it shows now ([launcherIcon]), the pick and the
+     * order read under the lock [pick] takes: never an icon worked out before a pick that came
+     * since. Returns what [show] returns; only the switch belongs in it, as in [pick].
      */
-    fun showCurrent(show: (AppIcon) -> Unit) = synchronized(switching) { show(shown(state.value, order.value)) }
+    fun <T> showCurrent(show: (AppIcon) -> T): T = synchronized(switching) { show(shown(state.value, order.value)) }
 
     /** Reads the file again, once [AppPreferences.clearAllPrefs] has emptied it. */
     internal fun reload() = synchronized(switching) {

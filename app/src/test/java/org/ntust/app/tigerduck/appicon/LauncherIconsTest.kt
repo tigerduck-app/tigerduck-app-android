@@ -245,13 +245,14 @@ open class LauncherIconsTest {
     @Test
     fun `a change of entry puts the library QR shortcut on the new one, and no change leaves it`() {
         val launcher = LauncherIcons(context)
+        val publish = { LibraryQrShortcut.publish(context) }
         ShortcutManagerCompat.removeAllDynamicShortcuts(context)
 
-        assertTrue(launcher.show(AppIcon.TIGER_DUCK, shortcutLabels = context))
+        assertTrue(prefs.appIcon.choose(AppIcon.TIGER_DUCK, afterChange = publish, show = launcher::show))
         assertEquals(listOf(LibraryQrShortcut.ID), ShortcutManagerCompat.getDynamicShortcuts(context).map { it.id })
 
         ShortcutManagerCompat.removeAllDynamicShortcuts(context)
-        assertFalse(launcher.show(AppIcon.TIGER_DUCK, shortcutLabels = context))
+        assertTrue(prefs.appIcon.choose(AppIcon.TIGER_DUCK, afterChange = publish, show = launcher::show))
         assertEquals(emptyList<String>(), ShortcutManagerCompat.getDynamicShortcuts(context).map { it.id })
     }
 
@@ -266,7 +267,7 @@ open class LauncherIconsTest {
 
     @Test
     fun `a pick is kept once the launcher shows it`() {
-        assertTrue(prefs.appIcon.choose(AppIcon.TIGER_DUCK, LauncherIcons(context)::show))
+        assertTrue(prefs.appIcon.choose(AppIcon.TIGER_DUCK, show = LauncherIcons(context)::show))
 
         assertEquals(listOf(AppIcon.TIGER_DUCK.alias), launcherEntries())
         assertEquals(AppIcon.TIGER_DUCK, prefs.appIcon.value)
@@ -305,11 +306,11 @@ open class LauncherIconsTest {
         assertEquals(listOf(AppIcon.TIGER_DUCK_CHRISTMAS.alias), launcherEntries())
         assertEquals(AppIcon.DEFAULT, prefs.appIcon.value)
 
-        prefs.appIcon.choose(AppIcon.TIGER_DUCK, LauncherIcons(context)::show)
+        prefs.appIcon.choose(AppIcon.TIGER_DUCK, show = LauncherIcons(context)::show)
         prefs.appIcon.follow(listOf("Naihu"))
         assertEquals(listOf(AppIcon.TIGER_DUCK.alias), launcherEntries())
 
-        assertTrue(prefs.appIcon.choose(AppIcon.DEFAULT, LauncherIcons(context)::show))
+        assertTrue(prefs.appIcon.choose(AppIcon.DEFAULT, show = LauncherIcons(context)::show))
         assertEquals("Naihu is the build's own", listOf(AppIcon.DEFAULT.alias), launcherEntries())
     }
 

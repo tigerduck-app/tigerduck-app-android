@@ -15,9 +15,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.ntust.app.tigerduck.academic.AcademicCalendarStore
 import org.ntust.app.tigerduck.apphome.AppHomeRefresh
-import org.ntust.app.tigerduck.appicon.AppIcon
 import org.ntust.app.tigerduck.appicon.LauncherIcons
-import org.ntust.app.tigerduck.appicon.show
 import org.ntust.app.tigerduck.appicon.showKeptIcon
 import org.ntust.app.tigerduck.auth.AccountSessionEffects
 import org.ntust.app.tigerduck.auth.AuthService
@@ -38,6 +36,7 @@ import org.ntust.app.tigerduck.ui.component.ServerStatusTracker
 import org.ntust.app.tigerduck.debug.DebugClockController
 import org.ntust.app.tigerduck.di.ApplicationScope
 import org.ntust.app.tigerduck.liveactivity.LiveActivityManager
+import org.ntust.app.tigerduck.library.LibraryQrShortcut
 import org.ntust.app.tigerduck.liveactivity.LiveActivityPreferences
 import org.ntust.app.tigerduck.notification.ClassReminders
 import org.ntust.app.tigerduck.notification.NotificationChannelRegistrar
@@ -304,15 +303,16 @@ class TigerDuckApp : Application(), Configuration.Provider {
      * as the iPhone's scene activation does it, and applied once per change (MOCK-SPEC 3.5).
      */
     private fun startAppIcon() {
-        appScope.showKeptIcon(appPreferences.appIcon, show = ::showAppIcon)
+        val launcher = LauncherIcons(this)
+        appScope.showKeptIcon(appPreferences.appIcon, afterChange = ::publishLibraryShortcut, show = launcher::show)
         appScope.launch(Dispatchers.Main) {
             ProcessLifecycleOwner.get().lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) { appHome.run() }
         }
     }
 
-    /** [icon] on the launcher, the library QR shortcut, labelled in the app's language, with it. */
-    private fun showAppIcon(icon: AppIcon) {
-        LauncherIcons(this).show(icon, AppLanguageManager.localizedContext(this, appPreferences.appLanguage))
+    /** The library QR shortcut, labelled in the app's language, on the launcher's new entry. */
+    private fun publishLibraryShortcut() {
+        LibraryQrShortcut.publish(AppLanguageManager.localizedContext(this, appPreferences.appLanguage))
     }
 
     override fun onConfigurationChanged(newConfig: android.content.res.Configuration) {

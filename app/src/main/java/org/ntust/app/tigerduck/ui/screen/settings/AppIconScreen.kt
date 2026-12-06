@@ -56,7 +56,7 @@ import org.ntust.app.tigerduck.R
 import org.ntust.app.tigerduck.appicon.AppIcon
 import org.ntust.app.tigerduck.appicon.LauncherIcons
 import org.ntust.app.tigerduck.appicon.choose
-import org.ntust.app.tigerduck.appicon.show
+import org.ntust.app.tigerduck.library.LibraryQrShortcut
 import org.ntust.app.tigerduck.ui.component.ContentCard
 import org.ntust.app.tigerduck.ui.component.PageScaffold
 import org.ntust.app.tigerduck.ui.component.flashOnRequest
@@ -80,7 +80,9 @@ fun AppIconScreen(onBack: () -> Unit, viewModel: SettingsViewModel = hiltViewMod
     val context = LocalContext.current
     PageScaffold(title = stringResource(R.string.settings_app_icon), onBack = onBack) { padding ->
         AppIconChoices(chosen, Modifier.padding(padding), defaultShows = AppIcon.defaultFor(order)) { icon ->
-            choice.choose(icon) { LauncherIcons(context).show(it, shortcutLabels = context) }
+            choice.choose(icon, afterChange = { LibraryQrShortcut.publish(context) }) {
+                LauncherIcons(context).show(it)
+            }
         }
     }
 }
