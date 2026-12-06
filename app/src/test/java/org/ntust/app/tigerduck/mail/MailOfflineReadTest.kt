@@ -492,7 +492,7 @@ class MailOfflineReadTest {
                 }
             }
         },
-        notifier, cache,
+        notifier, cache, { repo },
     ) { 1_000_000L }
 
     @Test
@@ -538,5 +538,28 @@ class MailOfflineReadTest {
         assertTrue(notifier.posted.isEmpty())
         assertFalse(seenOnServer(uid))
         assertEquals(1, queued().size)
+    }
+
+    /** The check sends on a connection of its own; what the server refuses there is read back as the mail screens' is. */
+    @Test
+    fun `a change the server refuses during the mail check is read back into the phone and the lists`() = runTest {
+        val uid = server.deliver("a")
+        val phone = Phone()
+        val repo = phone.signedIn()
+        val validity = repo.loadPage("INBOX", null).uidValidity
+        offline = true
+        repo.setSeen(phone.account.signInNow, "INBOX", validity, listOf(uid), seen = true)
+        repo.lastMarkSent()
+        offline = false
+        val changes = changesOf(repo)
+        server.refuseSeenAfter = 0
+
+        phone.checker(RecordingNotifier()).check(CheckSource.WORKER)
+        runCurrent()
+
+        assertTrue(queued().isEmpty())
+        assertFalse(seenOnServer(uid))
+        assertFalse(repo.cachedPage("INBOX")!!.messages.single().flags.seen)
+        assertEquals(MailChange.Seen("INBOX", uid, false, phone.account.signInNow), changes.last())
     }
 }

@@ -170,6 +170,13 @@ interface SchoolMailRepository {
     suspend fun sendPendingSeen(): Boolean = false
 
     /**
+     * What a send of the queue on a connection of its own -- the background check's -- found the
+     * server could not take ([drops]), for [owner]'s account: told to the lists, and a refused
+     * STORE's mail read back into the phone's copy, as for a send of the repository's own.
+     */
+    suspend fun settlePendingSeen(owner: MailAccount.Snapshot, drops: PendingSeenDrops) = Unit
+
+    /**
      * [stillWanted] as on [loadPage], for the COPY and STORE the move sends: a move confirmed for
      * one student that waited for the session while another signed in over them would otherwise
      * move a mail of theirs with the same UID.

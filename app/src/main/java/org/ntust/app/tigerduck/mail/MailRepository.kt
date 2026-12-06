@@ -5,7 +5,6 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
-import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -264,9 +263,7 @@ class MailRepository @Inject constructor(
         refuseWhileAuthFailed()
         // The account [owner] names, or the one signed in now, read with its sign-in.
         val signedIn = owner ?: account.snapshot() ?: throw MailError.Protocol("not signed in")
-        // The read changes queued on the phone go first, as Thunderbird's pending commands do (#840).
-        val dropped = PendingSeenDrops()
-        try {
+        seenSync.sendingFirst(signedIn) { sendQueue ->
             holder.use(
                 signedIn.credentials,
                 // Asked again under the connection's lock: a request that waited out a login the
@@ -276,11 +273,9 @@ class MailRepository @Inject constructor(
                 // are: the refusal of one that has left since must not stop the next.
                 onRefused = { account.onAuthFailure(signedIn.signIn) },
             ) { session ->
-                seenSync.sendOn(session, signedIn, dropped)
+                sendQueue(session)
                 block(session)
             }
-        } finally {
-            if (!dropped.isEmpty) withContext(NonCancellable) { seenSync.settle(signedIn, dropped) }
         }
     }
 
@@ -446,6 +441,8 @@ class MailRepository @Inject constructor(
     }
 
     override suspend fun sendPendingSeen(): Boolean = seenSync.send()
+
+    override suspend fun settlePendingSeen(owner: MailAccount.Snapshot, drops: PendingSeenDrops) = seenSync.settle(owner, drops)
 
     override suspend fun move(folder: String, uid: Long, target: String, uidValidity: Long?, stillWanted: () -> Boolean) {
         val signIn = account.currentSignIn

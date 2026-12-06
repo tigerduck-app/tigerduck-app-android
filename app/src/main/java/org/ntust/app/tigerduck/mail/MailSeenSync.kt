@@ -178,6 +178,20 @@ internal class MailSeenSync(
     }
 
     /**
+     * Runs [request], a hold of the connection as [owner], to send the queue first in it with the
+     * function it is handed ([sendOn]); what the server could not take is settled once the hold is
+     * over ([settle]), whatever became of the request.
+     */
+    suspend fun <T> sendingFirst(owner: MailAccount.Snapshot, request: suspend (sendQueue: (MailSession) -> Unit) -> T): T {
+        val drops = PendingSeenDrops()
+        try {
+            return request { session -> sendOn(session, owner, drops) }
+        } finally {
+            if (!drops.isEmpty) withContext(NonCancellable) { settle(owner, drops) }
+        }
+    }
+
+    /**
      * Sends [owner]'s queue on [session], in a hold of the connection before its own command; what
      * the server could not take goes to [drops], for [settle] once the hold is over. Each part that
      * lands goes into the index in the same hold, as a download's batch is filed in the hold that
@@ -192,8 +206,9 @@ internal class MailSeenSync(
         }
 
     /**
-     * What [sendOn] dropped, told once its hold is over: a list of a folder recreated reads it
-     * again, and the mail of a STORE refused, maybe once some of it was marked, is read back.
+     * What a send dropped, told once its hold is over: a list of a folder recreated reads it again,
+     * and the mail of a STORE refused, maybe once some of it was marked, is read back. The one place
+     * for every sender's, the background check's on its own connection included.
      */
     suspend fun settle(owner: MailAccount.Snapshot, drops: PendingSeenDrops) {
         drops.recreated.forEach { host.changed(MailChange.Changed(it, owner.signIn)) }

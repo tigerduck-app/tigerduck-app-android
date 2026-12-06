@@ -10,6 +10,7 @@ import org.ntust.app.tigerduck.mail.MailError
 import org.ntust.app.tigerduck.mail.MailErrors
 import org.ntust.app.tigerduck.mail.PendingSeenDrops
 import org.ntust.app.tigerduck.mail.PendingSeenQueue
+import org.ntust.app.tigerduck.mail.SchoolMailRepository
 import org.ntust.app.tigerduck.mail.imap.MailSession
 import org.ntust.app.tigerduck.mail.imap.MailSessionFactory
 import org.ntust.app.tigerduck.mail.model.FolderStatus
@@ -53,6 +54,8 @@ class MailChecker @Inject constructor(
     private val sessions: MailSessionFactory,
     private val notifier: MailNotifier,
     private val cache: MailCache,
+    /** Where what the server refuses of the queue is read back; none in a test that is not about it. */
+    private val repository: dagger.Lazy<SchoolMailRepository>? = null,
     private val clock: MailClock,
 ) {
     private val mutex = Mutex()
@@ -142,9 +145,8 @@ class MailChecker @Inject constructor(
         val stillSignedIn = { signIn.isCurrent }
         try {
             sessions.open(credentials).use { session ->
-                // Sent first, as Thunderbird runs its pending commands before it reads the server's
-                // flags: a mail read on the phone offline is read on the server by the time it is fetched.
-                pending.sendOn(session, owner, signedIn.clears, PendingSeenDrops())
+                // First: a mail read on the phone offline is read on the server by the time it is fetched.
+                sendPending(session, signedIn)
                 val status = session.status(INBOX)
                 val marker = synchronized(markerLock) {
                     if (!stillSignedIn()) return@withContext CheckOutcome.NotSignedIn
@@ -210,6 +212,17 @@ class MailChecker @Inject constructor(
             }
             CheckOutcome.Failed(error)
         }
+    }
+
+    /**
+     * The read changes queued on the phone, sent on the check's own connection before it reads the
+     * inbox, as Thunderbird runs its pending commands before a sync (#840); what the server could
+     * not take is read back by the repository, as its own sends' is.
+     */
+    private suspend fun sendPending(session: MailSession, signedIn: MailAccount.Snapshot) {
+        val drops = PendingSeenDrops()
+        pending.sendOn(session, signedIn.credentials.address.lowercase(), signedIn.clears, drops)
+        if (!drops.isEmpty) repository?.get()?.settlePendingSeen(signedIn, drops)
     }
 
     /**
