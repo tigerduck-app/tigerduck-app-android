@@ -259,6 +259,29 @@ open class LauncherIconsTest {
         assertEquals(emptyList<String>(), ShortcutManagerCompat.getDynamicShortcuts(context).map { it.id })
     }
 
+    /**
+     * A process that died after the launcher took a pick but before the shortcut's publication it
+     * owed ran: the next start publishes it, whatever starts it, though no entry changes then.
+     */
+    @Test
+    fun `each start publishes the shortcut once, the one a process that died owed among them`() = runTest(UnconfinedTestDispatcher()) {
+        prefs.appIcon.value = AppIcon.TIGER_DUCK
+        LauncherIcons(context).show(AppIcon.TIGER_DUCK)
+        ShortcutManagerCompat.removeAllDynamicShortcuts(context)
+        var publications = 0
+        val shortcut = ShortcutRepublisher(backgroundScope) {
+            publications++
+            LibraryQrShortcut.publish(context)
+        }
+
+        backgroundScope.startLauncherIcon(prefs.appIcon, shortcut, LauncherIcons(context)::show)
+        runCurrent()
+
+        assertEquals(listOf(AppIcon.TIGER_DUCK.alias), launcherEntries())
+        assertEquals(listOf(LibraryQrShortcut.ID), ShortcutManagerCompat.getDynamicShortcuts(context).map { it.id })
+        assertEquals(1, publications)
+    }
+
     @Test
     fun `an icon already shown changes nothing`() {
         val launcher = LauncherIcons(context)

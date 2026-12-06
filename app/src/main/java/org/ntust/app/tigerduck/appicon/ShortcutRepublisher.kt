@@ -18,9 +18,11 @@ import javax.inject.Singleton
 
 /**
  * The library QR shortcut published again once the launcher's entry changed ([LauncherIcons]), as
- * the system drops a dynamic shortcut whose entry leaves the launcher, labelled in the app's
- * language. Never on the thread that asks: the shortcut service pushes under a lock of its own, so
- * a tap that published itself could wait there behind a stalled push, on the main thread.
+ * the system drops a dynamic shortcut whose entry leaves the launcher, at each start of the app
+ * ([startLauncherIcon]) and at each change of its language, labelled in the language current when
+ * it runs. The one way the app publishes it (ShortcutPublishHomeTest). Never on the thread that
+ * asks: the shortcut service pushes under a lock of its own, so a publication on the main thread
+ * could wait there behind a stalled push.
  *
  * Published on [scope], the app's, off the main thread, so leaving Settings cuts none short; one
  * at a time, and never under the pick's lock ([choose] and [showKeptIcon] ask once it is let go).

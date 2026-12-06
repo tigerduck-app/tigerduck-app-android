@@ -31,8 +31,11 @@ internal object LibraryQrShortcut {
             .build()
 
     /**
-     * Puts [shortcut] on the app's icon, again at each start of the app's page, so its labels
-     * follow the app's language. A launcher that takes no shortcuts leaves the app as it was.
+     * Puts [shortcut] on the app's icon, labelled in [context]'s language. A launcher that takes no
+     * shortcuts leaves the app as it was. Called by
+     * [org.ntust.app.tigerduck.appicon.ShortcutRepublisher] alone, off the main thread and one at a
+     * time, at each start of the app, each change of its language and each change of the
+     * launcher's entry.
      */
     fun publish(context: Context) {
         try {

@@ -38,7 +38,7 @@ import org.ntust.app.tigerduck.util.logSummary
  * Default's alias has the name the app's page had before the icons, so what an earlier build left
  * naming it opens nothing while another icon is shown. The launcher moves its home screen icon
  * itself, and this build gives the shortcut and the widgets MainActivityHost again before a pick
- * can be made (the shortcut at each start of the page, the widgets at the update's redraw); the
+ * can be made (the shortcut at each start of the app, the widgets at the update's redraw); the
  * notifications left in the shade [beforeDefaultOff] takes down ([EarlierNotifications]) as a pick
  * turns Default's alias off.
  */
@@ -164,3 +164,19 @@ fun CoroutineScope.showKeptIcon(
     shortcut: ShortcutRepublisher? = null,
     show: (AppIcon) -> Boolean,
 ): Job = showKeptIcon(kept.launcherIcon.onEach(beforeApply)) { if (kept.showCurrent(show)) shortcut?.request() }
+
+/**
+ * At the app's start, whatever starts it: the launcher kept on [kept] ([showKeptIcon]), and the
+ * shortcut published once, whether or not the entry changes. A process that died after the
+ * launcher took a change but before the publication it owed ran leaves the entry as it should be,
+ * which no later switch changes; this publication is the one it owed. Idempotent, and serialized
+ * with every other by [shortcut].
+ */
+fun CoroutineScope.startLauncherIcon(
+    kept: AppIconPreference,
+    shortcut: ShortcutRepublisher,
+    show: (AppIcon) -> Boolean,
+): Job {
+    shortcut.request()
+    return showKeptIcon(kept, shortcut = shortcut, show = show)
+}

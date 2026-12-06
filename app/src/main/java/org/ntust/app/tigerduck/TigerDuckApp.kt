@@ -17,7 +17,7 @@ import org.ntust.app.tigerduck.academic.AcademicCalendarStore
 import org.ntust.app.tigerduck.apphome.AppHomeRefresh
 import org.ntust.app.tigerduck.appicon.LauncherIcons
 import org.ntust.app.tigerduck.appicon.ShortcutRepublisher
-import org.ntust.app.tigerduck.appicon.showKeptIcon
+import org.ntust.app.tigerduck.appicon.startLauncherIcon
 import org.ntust.app.tigerduck.auth.AccountSessionEffects
 import org.ntust.app.tigerduck.auth.AuthService
 import org.ntust.app.tigerduck.auth.StoredPasswordRetry
@@ -307,7 +307,7 @@ class TigerDuckApp : Application(), Configuration.Provider {
      */
     private fun startAppIcon() {
         val launcher = LauncherIcons(this)
-        appScope.showKeptIcon(appPreferences.appIcon, shortcut = shortcutRepublisher, show = launcher::show)
+        appScope.startLauncherIcon(appPreferences.appIcon, shortcutRepublisher, launcher::show)
         appScope.launch(Dispatchers.Main) {
             ProcessLifecycleOwner.get().lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) { appHome.run() }
         }
@@ -357,6 +357,7 @@ class TigerDuckApp : Application(), Configuration.Provider {
     private fun relocalizeSystemSurfaces() {
         notificationChannels.register()
         liveActivityManager.refresh(quiet = true)
+        shortcutRepublisher.request()
     }
 
     private fun warnIfPinsNearExpiry() {
