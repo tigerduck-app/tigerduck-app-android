@@ -5,7 +5,9 @@ import java.time.LocalDate
 import java.time.ZonedDateTime
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.ntust.app.tigerduck.AppConstants
@@ -44,7 +46,7 @@ class ClassReminderNextStartTest {
         AppClock.setOverride(ClockOverride(nowMs, frozen = true, savedAtRealMillis = System.currentTimeMillis()))
         // With no calendar every day falls in the one term.
         val term = SemesterCodes.termOn(AcademicCalendar.EMPTY, LocalDate.now())
-        return scheduler.scheduleAll(mapOf(term to courses), emptyMap(), leadMinutes * 60, AcademicCalendar.EMPTY, emptySet())
+        return scheduler.scheduleAll(mapOf(term to courses), emptyMap(), leadMinutes * 60, AcademicCalendar.EMPTY, emptySet()).nextClassStart
     }
 
     @After
@@ -70,5 +72,28 @@ class ClassReminderNextStartTest {
     @Test
     fun `no courses, no class`() {
         assertNull(armAt(taipei(9, 0), courses = emptyList()))
+    }
+
+    // Whether the reminders are as asked, which decides whether LiveActivityManager keeps a retry.
+
+    private fun armedAt(nowMs: Long, scheduler: ClassPreparingNotificationScheduler, courses: List<Course> = listOf(course), startedFor: String? = null): ClassReminderAlarms.Armed {
+        AppClock.setOverride(ClockOverride(nowMs, frozen = true, savedAtRealMillis = System.currentTimeMillis()))
+        val term = SemesterCodes.termOn(AcademicCalendar.EMPTY, LocalDate.now())
+        return scheduler.scheduleAll(mapOf(term to courses), emptyMap(), 10 * 60, AcademicCalendar.EMPTY, emptySet(), startedFor)
+    }
+
+    @Test
+    fun `armed, or with no class left to remind of, the reminders are in place`() {
+        assertTrue(armedAt(taipei(9, 0), scheduler).inPlace)
+        assertTrue(armedAt(taipei(9, 0), scheduler, courses = emptyList()).inPlace)
+    }
+
+    @Test
+    fun `an account the scheduler cannot read, or not the one the refresh began for, leaves them not in place`() {
+        val unreadable = ClassPreparingNotificationScheduler(RuntimeEnvironment.getApplication(), storedStudentId = { error("keystore unavailable") })
+        assertEquals(ClassReminderAlarms.Armed(null, inPlace = false), armedAt(taipei(9, 0), unreadable))
+
+        val switched = ClassPreparingNotificationScheduler(RuntimeEnvironment.getApplication(), storedStudentId = { "B00015999" })
+        assertFalse(armedAt(taipei(9, 0), switched, startedFor = "B00010001").inPlace)
     }
 }

@@ -74,7 +74,7 @@ class ClassReminderTimelineTest {
             leadTimeSec = leadMinutes * 60,
             calendar = calendar,
             optedInHolidayIds = optedInHolidayIds,
-        )
+        ).nextClassStart
         val rows = shadowOf(context.getSystemService(AlarmManager::class.java)).scheduledAlarms
             .map { alarm ->
                 val intent: Intent = shadowOf(alarm.operation).savedIntent

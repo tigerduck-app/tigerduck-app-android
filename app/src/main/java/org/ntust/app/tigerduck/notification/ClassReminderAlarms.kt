@@ -21,9 +21,7 @@ interface ClassReminderAlarms {
      * and they are not the one the courses belong to. Null stands for nobody
      * signed in, as the demo account is.
      *
-     * Returns the start of the next class these reminders cover, epoch ms in
-     * AppClock time, or null for none. A class whose reminder has already
-     * gone off counts until it begins, as its banner is still up then.
+     * Returns what is armed now; see [Armed].
      */
     fun scheduleAll(
         coursesByTerm: Map<String, List<Course>>,
@@ -32,8 +30,22 @@ interface ClassReminderAlarms {
         calendar: AcademicCalendar,
         optedInHolidayIds: Set<Int>,
         startedFor: String? = null,
-    ): Long?
+    ): Armed
 
     /** Cancels every reminder armed. */
     fun cancelAllTracked()
+
+    /**
+     * What [scheduleAll] left.
+     *
+     * [nextClassStart] is the start of the next class these reminders cover,
+     * epoch ms in AppClock time, or null for none. A class whose reminder has
+     * already gone off counts until it begins, as its banner is still up then.
+     *
+     * [inPlace] is whether the reminders are as asked: armed, or none needed
+     * with no class left to remind of. False when nothing was armed because
+     * the student stored now could not be read or is not [startedFor]'s; the
+     * caller keeps a retry for them.
+     */
+    data class Armed(val nextClassStart: Long?, val inPlace: Boolean = true)
 }
