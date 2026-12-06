@@ -130,15 +130,18 @@ class PendingSeenQueue(private val state: MailStateStore) {
         }
     }
 
-    /** Takes [sent] off the queue, each only while it is still the one queued, at its revision: one made since stays. */
+    /**
+     * Takes [sent] off the queue, each only while it is still the one queued, at its revision: one
+     * made since stays. Gone for this process even where the disk does not take it: it went out.
+     */
     private fun remove(clears: Int, sent: Collection<Queued>) {
         val gone = sent.mapTo(HashSet(), PendingSeenCodec::encode)
-        state.updatePendingSeenIf(clears) { it - gone }
+        state.updatePendingSeenIf(clears, keepIfNotStored = true) { it - gone }
     }
 
     /** Drops [owner]'s changes to [folder] under [uidValidity], whose UIDs name other mail since it was recreated. */
     private fun dropFolder(owner: String, clears: Int, folder: String, uidValidity: Long) {
-        state.updatePendingSeenIf(clears) { stored ->
+        state.updatePendingSeenIf(clears, keepIfNotStored = true) { stored ->
             stored.filterNotTo(HashSet()) { entry ->
                 PendingSeenCodec.decode(entry)?.change?.let { it.owner == owner && it.folder == folder && it.uidValidity == uidValidity } == true
             }
@@ -173,6 +176,32 @@ class PendingSeenQueue(private val state: MailStateStore) {
                 }
             }
         }
+
+    /** The newest revision any change has been queued at, here or stored: what a change made now outranks. */
+    fun newestRevision(): Long = maxOf(revisions.get(), state.pendingSeen().mapNotNull(PendingSeenCodec::decode).maxOfOrNull { it.revision } ?: 0L)
+
+    /**
+     * A mark sent at once rather than queued -- the queue could not store it, or no folder version
+     * was known: one `UID STORE` of [uids] on [session], under the lock every send of the queue
+     * takes, and once it has landed, every change queued for those mail at or before [supersedes]
+     * gone, under [uidValidity] or under any where none was known. Those are older than the mark
+     * that went out, and must neither show over it nor go out after it; one queued since stays.
+     * Gone for this process even where the disk does not take it, as [remove]'s.
+     */
+    fun storeDirect(
+        session: MailSession, owner: String, clears: Int, folder: String, uidValidity: Long?, uids: List<Long>, seen: Boolean, supersedes: Long,
+    ) = FLUSH.withLock {
+        session.setSeen(folder, uids, seen, uidValidity)
+        val marked = uids.toSet()
+        state.updatePendingSeenIf(clears, keepIfNotStored = true) { stored ->
+            stored.filterNotTo(HashSet()) { entry ->
+                PendingSeenCodec.decode(entry)?.let { (c, revision) ->
+                    c.owner == owner && c.folder == folder && c.uid in marked && revision <= supersedes &&
+                        (uidValidity == null || c.uidValidity == uidValidity)
+                } == true
+            }
+        }
+    }
 
     /**
      * One STORE of [part], [sent] told once it has landed and before it leaves the queue, so the

@@ -42,6 +42,48 @@ class PendingSeenQueueTest {
     }
 
     @Test
+    fun `what the queue cannot read is dropped as it is read and with the next change, never thrown`() {
+        val legacy = listOf(me, "INBOX", "1", "7", "1").joinToString("\u001f")
+        state.updatePendingSeenIf(state.clears) { it + "garbage" + legacy + "" }
+
+        assertTrue(queue.of(me).isEmpty())
+        queue.sendOn(session(), me, state.clears, PendingSeenDrops())
+        assertTrue(server.seenStores.isEmpty())
+        queue.add(me, state.clears, "INBOX", 1, listOf(8L), seen = true)
+        assertEquals(1, state.pendingSeen().size)
+    }
+
+    /** A removal not stored is kept for the process: a change that went out never comes back. */
+    @Test
+    fun `a change sent while the queue cannot store stays gone from it, and a restart finds what was stored`() {
+        val a = server.deliver("a")
+        queue.add(me, state.clears, "INBOX", server.uidValidity, listOf(a), seen = true)
+        state.failPendingWrites = true
+
+        queue.sendOn(session(), me, state.clears, PendingSeenDrops())
+
+        assertTrue(queue.of(me).isEmpty())
+        assertTrue(queue.overlay({ me }, "INBOX", server.uidValidity, listOf(mailSummary(a))).none { it.flags.seen })
+        state.restart()
+        assertEquals("never stored", 1, queue.of(me).size)
+    }
+
+    /** A mark sent at once outranks what was queued before it, never what was queued after. */
+    @Test
+    fun `a mark sent at once takes off what was queued before it for its mail, and leaves what came after`() {
+        val a = server.deliver("a")
+        val b = server.deliver("b")
+        queue.add(me, state.clears, "INBOX", server.uidValidity, listOf(a, b), seen = true)
+        val sentAt = queue.newestRevision()
+        queue.add(me, state.clears, "INBOX", server.uidValidity, listOf(b), seen = false)
+
+        queue.storeDirect(session(), me, state.clears, "INBOX", server.uidValidity, listOf(a, b), seen = false, supersedes = sentAt)
+
+        assertEquals(listOf(PendingSeen(me, "INBOX", server.uidValidity, b, false)), queue.of(me))
+        assertEquals(listOf(FakeMailServer.SeenStore("B10000001", "INBOX", listOf(a, b), false)), server.seenStores.toList())
+    }
+
+    @Test
     fun `one change per mail, the latest winning, and each student's own`() {
         assertEquals(PendingSeenQueue.Added.QUEUED, queue.add(me, state.clears, "INBOX", 1, listOf(1L, 2L), seen = true))
         assertEquals(PendingSeenQueue.Added.QUEUED, queue.add(me, state.clears, "INBOX", 1, listOf(2L), seen = false))

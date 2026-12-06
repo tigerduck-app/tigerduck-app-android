@@ -62,10 +62,13 @@ interface MailStateStore {
     /**
      * Replaces [pendingSeen] with [transform] of it while [clears] still stands at [clearsSince],
      * read and written under the lock [clear] takes, and says what came of it: a change read for
-     * one student never lands in the queue of whoever signed in after them, and one that could not
-     * be stored is not kept at all.
+     * one student never lands in the queue of whoever signed in after them.
+     *
+     * One that could not be stored is not kept at all, unless [keepIfNotStored]: a removal of what
+     * went out already. That stays for the rest of the process, so a change that went out never
+     * comes back, and goes to the disk with the next write of the state's file.
      */
-    fun updatePendingSeenIf(clearsSince: Int, transform: (Set<String>) -> Set<String>): PendingSeenWrite
+    fun updatePendingSeenIf(clearsSince: Int, keepIfNotStored: Boolean = false, transform: (Set<String>) -> Set<String>): PendingSeenWrite
     fun clear()
 
     /**
@@ -183,16 +186,17 @@ class SharedPrefsMailStateStore(context: Context) : MailStateStore {
     override fun pendingSeen(): Set<String> = prefs.getStringSet(K_PENDING_SEEN, emptySet()).orEmpty().toSet()
 
     @Synchronized
-    override fun updatePendingSeenIf(clearsSince: Int, transform: (Set<String>) -> Set<String>): PendingSeenWrite {
+    override fun updatePendingSeenIf(clearsSince: Int, keepIfNotStored: Boolean, transform: (Set<String>) -> Set<String>): PendingSeenWrite {
         if (clearCount != clearsSince) return PendingSeenWrite.CLEARED
         val before = pendingSeen()
         val next = transform(before)
         if (next == before) return PendingSeenWrite.WRITTEN
         // Committed, not applied: a change the student made must outlive the process that queued it.
         if (commitPendingSeen(next)) return PendingSeenWrite.WRITTEN
-        // A failed commit has changed the preferences in memory already: put back what is on disk,
+        // A failed commit has changed the preferences in memory already, and Android writes the
+        // whole file with the next write of any of it. A removal stays so; anything else is put back,
         // so what was not stored never goes out later unasked.
-        commitPendingSeen(before)
+        if (!keepIfNotStored) commitPendingSeen(before)
         return PendingSeenWrite.NOT_STORED
     }
 

@@ -565,4 +565,62 @@ class MailOfflineReadTest {
         assertFalse(repo.cachedPage("INBOX")!!.messages.single().flags.seen)
         assertEquals(MailChange.Seen("INBOX", uid, false, phone.account.signInNow), changes.last())
     }
+
+    /** Resolved once, the version goes with the mark on every path: the server at once included. */
+    @Test
+    fun `a mark sent at once because the queue could not store it keeps the version it found`() = runTest {
+        val uid = server.deliver("舊信")
+        val phone = Phone()
+        val repo = phone.signedIn()
+        repo.loadPage("INBOX", null)
+        state.failPendingWrites = true
+        // Recreated on the server since the page was read: the same UID names another mail now.
+        server.folders.getValue("INBOX").clear()
+        server.uidValidity++
+        server.nextUid = uid
+        server.deliver("新信")
+
+        val thrown = runCatching { repo.setSeen("INBOX", uid, true) }.exceptionOrNull()
+
+        assertTrue(thrown is MailError.FolderChanged)
+        assertTrue(server.seenStores.isEmpty())
+        assertFalse(seenOnServer(uid))
+    }
+
+    /**
+     * Read queued offline; then the queue stops storing, and unread goes to the server at once. The
+     * older "read" goes out first, in the hold, and its removal is not stored either: it must not
+     * stay to show over, or go out again after, the newer change that already went out.
+     */
+    @Test
+    fun `a mark sent at once outranks the older one queued, whatever the queue could store`() = runTest {
+        val uid = server.deliver("a")
+        val phone = Phone()
+        val repo = phone.signedIn()
+        val validity = repo.loadPage("INBOX", null).uidValidity
+        offline = true
+        repo.setSeen(phone.account.signInNow, "INBOX", validity, listOf(uid), seen = true)
+        repo.lastMarkSent()
+        state.failPendingWrites = true
+        offline = false
+
+        repo.setSeen(phone.account.signInNow, "INBOX", validity, listOf(uid), seen = false)
+
+        assertFalse(seenOnServer(uid))
+        assertTrue(queued().isEmpty())
+        assertFalse(repo.cachedPage("INBOX")!!.messages.single().flags.seen)
+        repo.sendPendingSeen()
+        assertFalse(seenOnServer(uid))
+        assertEquals(listOf(true, false), server.seenStores.map { it.seen })
+
+        // Once the state file takes a write again, it holds what the memory does: a restart finds
+        // no older "read" to send over the "unread" that went out.
+        state.failPendingWrites = false
+        val other = server.deliver("b")
+        offline = true
+        repo.setSeen(phone.account.signInNow, "INBOX", validity, listOf(other), seen = true)
+        repo.lastMarkSent()
+        state.restart()
+        assertEquals(listOf(PendingSeen(me, "INBOX", validity, other, true)), queued())
+    }
 }

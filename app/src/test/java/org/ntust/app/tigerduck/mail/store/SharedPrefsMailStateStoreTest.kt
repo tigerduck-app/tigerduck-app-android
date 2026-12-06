@@ -74,6 +74,20 @@ class SharedPrefsMailStateStoreTest {
         assertEquals(emptySet<String>(), store.pendingSeen())
     }
 
+    /** A removal of what went out stays for the process, which the next write of the file stores. */
+    @Test
+    fun `a removal whose commit fails stays in memory`() {
+        SharedPrefsMailStateStore(context).apply { updatePendingSeenIf(clears) { it + "a" + "b" } }
+        val failing = object : ContextWrapper(context) {
+            override fun getSharedPreferences(name: String, mode: Int): SharedPreferences =
+                CommitFails(context.getSharedPreferences(name, mode))
+        }
+        val store = SharedPrefsMailStateStore(failing)
+
+        assertEquals(PendingSeenWrite.NOT_STORED, store.updatePendingSeenIf(store.clears, keepIfNotStored = true) { it - "a" })
+        assertEquals(setOf("b"), store.pendingSeen())
+    }
+
     /** Preferences whose every commit changes the memory, as Android's do first, and then fails. */
     private class CommitFails(private val prefs: SharedPreferences) : SharedPreferences by prefs {
         override fun edit(): SharedPreferences.Editor {

@@ -81,11 +81,12 @@ internal class MailSeenSync(
      * queue not stored -- goes to the server at once instead ([storeNow]).
      */
     suspend fun mark(signIn: SignIn, folder: String, uidValidity: Long?, uids: List<Long>, seen: Boolean) {
-        val queued = withContext(Dispatchers.IO + NonCancellable) {
+        val direct = withContext(Dispatchers.IO + NonCancellable) {
             // [signIn]'s own account, read with it off the caller's thread: never a later student's.
             val owner = account.snapshot()?.takeIf { it.signIn == signIn } ?: throw MailError.Abandoned()
             val page = host.cachedPage(folder)
-            val validity = uidValidity ?: versionOf(owner, folder, uids, page) ?: return@withContext false
+            // Found once, and taken on whichever way the mark goes: the queue, or the server at once.
+            val validity = uidValidity ?: versionOf(owner, folder, uids, page) ?: return@withContext Direct(null, queue.newestRevision())
             when (queue.add(owner.owner, owner.clears, folder, validity, uids, seen, newestKnown = page?.uidValidity)) {
                 PendingSeenQueue.Added.QUEUED -> onThePhone(signIn, folder, validity, uids, seen)
                 PendingSeenQueue.Added.STALE -> {
@@ -93,13 +94,16 @@ internal class MailSeenSync(
                     throw MailError.FolderChanged()
                 }
                 PendingSeenQueue.Added.LEFT -> throw MailError.Abandoned()
-                PendingSeenQueue.Added.NOT_STORED -> return@withContext false
+                PendingSeenQueue.Added.NOT_STORED -> return@withContext Direct(validity, queue.newestRevision())
             }
             sending = scope.launch(Dispatchers.IO) { sendInBackground() }
-            true
+            null
         }
-        if (!queued) storeNow(signIn, folder, uidValidity, uids, seen)
+        direct?.let { storeNow(signIn, folder, it.uidValidity, uids, seen, it.supersedes) }
     }
+
+    /** A mark that goes to the server at once ([storeNow]), under [uidValidity], outranking every change queued up to [supersedes]. */
+    private class Direct(val uidValidity: Long?, val supersedes: Long)
 
     /** A queued mark into the cache, the index and the lists. */
     private suspend fun onThePhone(signIn: SignIn, folder: String, uidValidity: Long, uids: List<Long>, seen: Boolean) {
@@ -124,18 +128,19 @@ internal class MailSeenSync(
     /**
      * A mark as it was made before #840, for one the queue cannot hold: one `UID STORE` per part,
      * sent at once, and the phone and the lists told of each part only once it has landed, so a
-     * failure, thrown, leaves the phone as it was. A STORE refused or cut off once out, or whose
-     * caller was cancelled, has its mail's flags read back ([reconcile]); a folder recreated is read
-     * again.
+     * failure, thrown, leaves the phone as it was. Each part that lands takes off the queue what was
+     * queued for its mail up to [supersedes] ([PendingSeenQueue.storeDirect]). A STORE refused or cut
+     * off once out, or whose caller was cancelled, has its mail's flags read back ([reconcile]) under
+     * the same [uidValidity]; a folder recreated is read again.
      */
-    private suspend fun storeNow(signIn: SignIn, folder: String, uidValidity: Long?, uids: List<Long>, seen: Boolean) {
+    private suspend fun storeNow(signIn: SignIn, folder: String, uidValidity: Long?, uids: List<Long>, seen: Boolean, supersedes: Long) {
         val owner = withContext(Dispatchers.IO) { account.snapshot() }?.takeIf { it.signIn == signIn } ?: throw MailError.Abandoned()
         for (part in uids.chunked(MailRepository.SEEN_STORE_UIDS)) {
             var asked = false
             try {
                 host.withSession(owner) { session ->
                     asked = true
-                    session.setSeen(folder, part, seen, uidValidity)
+                    queue.storeDirect(session, owner.owner, owner.clears, folder, uidValidity, part, seen, supersedes)
                     markInIndex(signIn, folder, part, seen, uidValidity)
                 }
             } catch (e: Exception) {
