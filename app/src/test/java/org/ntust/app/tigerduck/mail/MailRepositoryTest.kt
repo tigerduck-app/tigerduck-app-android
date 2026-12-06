@@ -2522,9 +2522,11 @@ class MailRepositoryTest {
         repo.clock = { recreated.now.get() }
         repo.updateSearchIndex()
 
+        // Opened first, as the message screen does: its body is kept with the version it was read in,
+        // which the mark is made under (#840), whatever the index has found by then.
+        repo.body("INBOX", uid)
         recreated.armed.set(true)
         repo.setSeen("INBOX", uid, true)
-        // With no version known, the index is marked in the hold of the STORE, in the background (#840).
         repo.lastMarkSent()
 
         val theirs = recreated.downloaded()!!

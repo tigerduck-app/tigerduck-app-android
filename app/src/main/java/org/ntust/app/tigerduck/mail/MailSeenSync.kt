@@ -10,6 +10,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import org.ntust.app.tigerduck.mail.imap.MailSession
+import org.ntust.app.tigerduck.mail.imap.SpecialFolder
 import org.ntust.app.tigerduck.mail.index.MailIndexer
 import org.ntust.app.tigerduck.mail.index.MailSearchIndex
 import org.ntust.app.tigerduck.mail.model.MailFlags
@@ -31,7 +32,7 @@ import org.ntust.app.tigerduck.shared.account.SignIn
  */
 internal class MailSeenSync(
     private val account: MailAccount,
-    state: MailStateStore,
+    private val state: MailStateStore,
     private val cache: MailCache,
     private val searchIndex: MailSearchIndex,
     private val scheduler: PendingSeenScheduler,
@@ -84,7 +85,7 @@ internal class MailSeenSync(
             // [signIn]'s own account, read with it off the caller's thread: never a later student's.
             val owner = account.snapshot()?.takeIf { it.signIn == signIn } ?: throw MailError.Abandoned()
             val page = host.cachedPage(folder)
-            val validity = uidValidity ?: versionOf(folder, uids, page) ?: return@withContext false
+            val validity = uidValidity ?: versionOf(owner, folder, uids, page) ?: return@withContext false
             when (queue.add(owner.owner, owner.clears, folder, validity, uids, seen, newestKnown = page?.uidValidity)) {
                 PendingSeenQueue.Added.QUEUED -> onThePhone(signIn, folder, validity, uids, seen)
                 PendingSeenQueue.Added.STALE -> {
@@ -109,11 +110,16 @@ internal class MailSeenSync(
 
     /**
      * The version of [folder] that [uids] were read under, for a caller who did not say: their
-     * row's cached page's, else their body's, each kept with the version it was read in.
+     * row's cached page's or their body's, each kept with the version it was read in; else what the
+     * phone knows of the folder now -- its cached page's, its downloaded mail's, or for the inbox
+     * the last STATUS the account read. Null when it knows none.
      */
-    private fun versionOf(folder: String, uids: List<Long>, page: MailPage?): Long? =
+    private fun versionOf(owner: MailAccount.Snapshot, folder: String, uids: List<Long>, page: MailPage?): Long? =
         page?.takeIf { p -> p.messages.any { it.uid in uids } }?.uidValidity
             ?: uids.firstNotNullOfOrNull { cache.bodyValidity(folder, it) }
+            ?: page?.uidValidity
+            ?: searchIndex.uidValidity(owner.owner, folder)
+            ?: state.inboxUidValidity.takeIf { it > 0 && folder.equals(SpecialFolder.INBOX.imapName, ignoreCase = true) }
 
     /**
      * A mark as it was made before #840, for one the queue cannot hold: one `UID STORE` per part,

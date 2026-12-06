@@ -243,6 +243,64 @@ class MailOfflineReadTest {
         assertEquals(MailChange.Changed("INBOX", phone.account.signInNow), changes.last())
     }
 
+    /**
+     * A mail opened from outside the cached page, its body not kept: the version comes from what
+     * the phone knows of the folder now, its cached page's, its downloaded mail's or the inbox's last
+     * STATUS, so the mark still needs no server.
+     */
+    @Test
+    fun `a mark with no version of its own takes the one the phone knows the folder by`() = runTest {
+        val uids = (1..60).map { server.deliver("m$it") }
+        val sent = server.deliver("sent", folder = "寄件備份匣")
+        val phone = Phone()
+        val repo = phone.signedIn()
+        val validity = repo.loadPage("INBOX", null).uidValidity
+        repo.updateSearchIndex()
+        offline = true
+
+        repo.setSeen("INBOX", uids.first(), true)
+        repo.setSeen("寄件備份匣", sent, true)
+
+        assertEquals(
+            setOf(PendingSeen(me, "INBOX", validity, uids.first(), true), PendingSeen(me, "寄件備份匣", validity, sent, true)),
+            queued().toSet(),
+        )
+        assertTrue(phone.indexed(sent, "寄件備份匣")!!.flags.seen)
+    }
+
+    @Test
+    fun `an inbox mark with nothing on the phone but the inbox's last STATUS is queued under it`() = runTest {
+        val uid = server.deliver("a")
+        val phone = Phone()
+        val repo = phone.signedIn()
+        offline = true
+
+        repo.setSeen("INBOX", uid, true)
+
+        assertEquals(listOf(PendingSeen(me, "INBOX", server.uidValidity, uid, true)), queued())
+    }
+
+    @Test
+    fun `a mark of a folder the phone knows nothing of goes to the server at once, and fails with no network`() = runTest {
+        val uid = server.deliver("a", folder = "寄件備份匣")
+        val phone = Phone()
+        val repo = phone.signedIn()
+        val changes = changesOf(repo)
+        offline = true
+
+        val thrown = runCatching { repo.setSeen("寄件備份匣", uid, true) }.exceptionOrNull()
+        runCurrent()
+
+        assertTrue(thrown is MailError.Network)
+        assertTrue(queued().isEmpty())
+        assertTrue(changes.isEmpty())
+
+        offline = false
+        repo.setSeen("寄件備份匣", uid, true)
+        assertTrue(seenOnServer(uid, "寄件備份匣"))
+        assertTrue(queued().isEmpty())
+    }
+
     @Test
     fun `a mark under an older version than the folder's page is dropped, and its list told to read it again`() = runTest {
         val uid = server.deliver("a")
