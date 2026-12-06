@@ -5,8 +5,10 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.plus
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
@@ -180,12 +182,13 @@ class DefaultIconTest {
 
     /**
      * The first publication is held, as a push stalled in the shortcut service, after it has read the
-     * entry it lands on. Meanwhile picks and new orders race from several threads, the follower
-     * among them, and a last pick switches the entry once more. Once the first publication goes on,
-     * another must follow on the entry enabled at the end, and no two ever run at once: a publisher
-     * that dropped what was asked while it was busy would leave the shortcut on the first entry.
-     * The fake service records, as each publication starts, the entry it finds, which the system
-     * attaches a pushed shortcut to, and how many publications run at once.
+     * entry it lands on. Meanwhile picks and new orders race from several threads with the follower,
+     * which is then stopped and joined, so every publication it asked for has been asked; a last
+     * pick switches the entry once more, to one the held publication did not find. Only then does
+     * the held publication go on, and exactly one more must follow, on the final entry, with never
+     * two at once: a publisher that dropped what was asked while it was busy would leave the
+     * shortcut on the first entry. The fake service records, as each publication starts, the entry
+     * it finds, which the system attaches a pushed shortcut to, and how many run at once.
      */
     @Test
     fun `a switch during a publication is followed by one on the final entry, and none overlap`() {
@@ -197,28 +200,29 @@ class DefaultIconTest {
         val entries = Collections.synchronizedList(mutableListOf<AppIcon>())
         val firstHeld = CountDownLatch(1)
         val firstReleased = CountDownLatch(1)
+        val secondDone = CountDownLatch(1)
         val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
         val shortcut = ShortcutRepublisher(scope + Dispatchers.IO) {
             mostAtOnce.accumulateAndGet(running.incrementAndGet(), ::maxOf)
             entries += enabled.get()
-            if (started.incrementAndGet() == 1) {
+            val nth = started.incrementAndGet()
+            if (nth == 1) {
                 firstHeld.countDown()
                 firstReleased.await()
-            } else {
-                Thread.sleep(2)
             }
             running.decrementAndGet()
+            if (nth == 2) secondDone.countDown()
         }
         // The launcher: Naihu is the build's own, on Default's entry.
         val show = { shown: AppIcon ->
             val entry = if (shown == AppIcon.NAIHU) AppIcon.DEFAULT else shown
             enabled.getAndSet(entry) != entry
         }
-        scope.showKeptIcon(icon, shortcut = shortcut, show = show)
+        val follower = scope.showKeptIcon(icon, shortcut = shortcut, show = show)
         val pool = Executors.newFixedThreadPool(4)
         try {
             assertTrue(icon.choose(AppIcon.TIGER_DUCK, shortcut, show))
-            assertTrue("the first publication is held", firstHeld.await(10, TimeUnit.SECONDS))
+            assertTrue("the first publication is held", firstHeld.await(5, TimeUnit.SECONDS))
             assertEquals(listOf(AppIcon.TIGER_DUCK), entries.toList())
 
             val picks = listOf(AppIcon.TIGER_DUCK, AppIcon.TIGER_DUCK_CHRISTMAS, AppIcon.DEFAULT, AppIcon.NAIHU)
@@ -227,34 +231,25 @@ class DefaultIconTest {
                 Callable { if (i % 2 == 0) icon.choose(picks[i / 2 % 4], shortcut, show) else icon.follow(orders[i / 2 % 4]) }
             }
             pool.invokeAll(race).forEach { it.get() }
-            // A last switch while the first publication is still held, to an entry it did not find.
+            // The follower's switch and its request run with no suspension between them, so once it
+            // is joined every request it made has been made.
+            runBlocking { follower.cancelAndJoin() }
+            // A last switch while the first publication is still held, asked for at once by the pick.
             icon.choose(AppIcon.NAIHU, shortcut, show)
             assertTrue(icon.choose(AppIcon.TIGER_DUCK_CHRISTMAS, shortcut, show))
-            assertEquals(1, started.get())
+            assertEquals(AppIcon.TIGER_DUCK_CHRISTMAS, enabled.get())
+            assertEquals("still only the held publication", 1, started.get())
+
             firstReleased.countDown()
 
-            assertTrue("the publications settle", settled { entries.size to enabled.get() })
-            assertEquals(AppIcon.TIGER_DUCK_CHRISTMAS, enabled.get())
-            assertTrue("a publication follows the held one: $entries", entries.size >= 2)
-            assertEquals("the entry the last publication found", AppIcon.TIGER_DUCK_CHRISTMAS, entries.last())
+            assertTrue("a publication follows the held one: $entries", secondDone.await(5, TimeUnit.SECONDS))
+            assertEquals(listOf(AppIcon.TIGER_DUCK, AppIcon.TIGER_DUCK_CHRISTMAS), entries.toList())
             assertEquals("publications at once", 1, mostAtOnce.get())
         } finally {
             firstReleased.countDown()
             pool.shutdownNow()
             scope.cancel()
         }
-    }
-
-    /** Whether [state] stops changing within ten seconds: the follower and the publisher are idle. */
-    private fun settled(state: () -> Any): Boolean {
-        var last = state()
-        repeat(100) {
-            Thread.sleep(100)
-            val now = state()
-            if (now == last) return true
-            last = now
-        }
-        return false
     }
 
     @Test
