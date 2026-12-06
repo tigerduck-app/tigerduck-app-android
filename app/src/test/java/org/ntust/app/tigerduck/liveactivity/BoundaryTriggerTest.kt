@@ -7,6 +7,7 @@
 package org.ntust.app.tigerduck.liveactivity
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
 import org.junit.Test
 
 class BoundaryTriggerTest {
@@ -40,5 +41,25 @@ class BoundaryTriggerTest {
     fun `nothing ahead still gets the watchdog refresh`() {
         assertEquals(now + 30 * 60_000L, boundaryTriggerAt(now, emptyList()))
         assertEquals(now + 30 * 60_000L, boundaryTriggerAt(now, listOf(now - sec(5))))
+    }
+
+    @Test
+    fun `live update timeout adds grace past the countdown end`() {
+        assertEquals(sec(40) + LIVE_UPDATE_TIMEOUT_GRACE_MS, liveUpdateTimeoutMs(now + sec(40), now, frozen = false))
+    }
+
+    @Test
+    fun `live update timeout stays past the 30s boundary floor when posted seconds before a transition`() {
+        assertEquals(
+            BOUNDARY_FLOOR_MS + LIVE_UPDATE_TIMEOUT_GRACE_MS,
+            liveUpdateTimeoutMs(now + sec(5), now, frozen = false),
+        )
+    }
+
+    @Test
+    fun `live update timeout is omitted when the clock is frozen or the target has passed`() {
+        assertNull(liveUpdateTimeoutMs(now + sec(40), now, frozen = true))
+        assertNull(liveUpdateTimeoutMs(now, now, frozen = false))
+        assertNull(liveUpdateTimeoutMs(now - sec(1), now, frozen = false))
     }
 }
