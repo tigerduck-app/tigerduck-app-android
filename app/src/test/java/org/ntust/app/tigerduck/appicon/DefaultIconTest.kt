@@ -179,24 +179,34 @@ class DefaultIconTest {
     }
 
     /**
-     * Picks and new orders racing from several threads, the follower among them: the shortcut is
-     * published one at a time, and the last publication is on the launcher entry enabled at the
-     * end, which the shortcut rides on. The fake service records how many publications ran at
-     * once and the entry each one found, as the system attaches a pushed shortcut to the entry
-     * enabled then.
+     * The first publication is held, as a push stalled in the shortcut service, after it has read the
+     * entry it lands on. Meanwhile picks and new orders race from several threads, the follower
+     * among them, and a last pick switches the entry once more. Once the first publication goes on,
+     * another must follow on the entry enabled at the end, and no two ever run at once: a publisher
+     * that dropped what was asked while it was busy would leave the shortcut on the first entry.
+     * The fake service records, as each publication starts, the entry it finds, which the system
+     * attaches a pushed shortcut to, and how many publications run at once.
      */
     @Test
-    fun `publications never overlap, and the last one is on the entry enabled at the end`() {
+    fun `a switch during a publication is followed by one on the final entry, and none overlap`() {
         val icon = preference()
         val enabled = AtomicReference(AppIcon.DEFAULT)
         val running = AtomicInteger()
         val mostAtOnce = AtomicInteger()
+        val started = AtomicInteger()
         val entries = Collections.synchronizedList(mutableListOf<AppIcon>())
+        val firstHeld = CountDownLatch(1)
+        val firstReleased = CountDownLatch(1)
         val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
         val shortcut = ShortcutRepublisher(scope + Dispatchers.IO) {
             mostAtOnce.accumulateAndGet(running.incrementAndGet(), ::maxOf)
-            Thread.sleep(2)
             entries += enabled.get()
+            if (started.incrementAndGet() == 1) {
+                firstHeld.countDown()
+                firstReleased.await()
+            } else {
+                Thread.sleep(2)
+            }
             running.decrementAndGet()
         }
         // The launcher: Naihu is the build's own, on Default's entry.
@@ -207,18 +217,29 @@ class DefaultIconTest {
         scope.showKeptIcon(icon, shortcut = shortcut, show = show)
         val pool = Executors.newFixedThreadPool(4)
         try {
+            assertTrue(icon.choose(AppIcon.TIGER_DUCK, shortcut, show))
+            assertTrue("the first publication is held", firstHeld.await(10, TimeUnit.SECONDS))
+            assertEquals(listOf(AppIcon.TIGER_DUCK), entries.toList())
+
             val picks = listOf(AppIcon.TIGER_DUCK, AppIcon.TIGER_DUCK_CHRISTMAS, AppIcon.DEFAULT, AppIcon.NAIHU)
             val orders = listOf(listOf("TigerDuckChristmas"), listOf("TigerDuck"), listOf("Naihu"), emptyList())
             val race = (0 until 80).map { i ->
                 Callable { if (i % 2 == 0) icon.choose(picks[i / 2 % 4], shortcut, show) else icon.follow(orders[i / 2 % 4]) }
             }
             pool.invokeAll(race).forEach { it.get() }
-            assertTrue("the publications settle", settled { entries.size to enabled.get() })
+            // A last switch while the first publication is still held, to an entry it did not find.
+            icon.choose(AppIcon.NAIHU, shortcut, show)
+            assertTrue(icon.choose(AppIcon.TIGER_DUCK_CHRISTMAS, shortcut, show))
+            assertEquals(1, started.get())
+            firstReleased.countDown()
 
-            assertTrue("published at all", entries.isNotEmpty())
+            assertTrue("the publications settle", settled { entries.size to enabled.get() })
+            assertEquals(AppIcon.TIGER_DUCK_CHRISTMAS, enabled.get())
+            assertTrue("a publication follows the held one: $entries", entries.size >= 2)
+            assertEquals("the entry the last publication found", AppIcon.TIGER_DUCK_CHRISTMAS, entries.last())
             assertEquals("publications at once", 1, mostAtOnce.get())
-            assertEquals("the entry the last publication found", enabled.get(), entries.last())
         } finally {
+            firstReleased.countDown()
             pool.shutdownNow()
             scope.cancel()
         }
