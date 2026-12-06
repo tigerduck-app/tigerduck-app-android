@@ -24,6 +24,10 @@ class AppIconPreference internal constructor(private val prefs: SharedPreference
     private val state = MutableStateFlow(read())
     private val order = MutableStateFlow(readOrder())
 
+    // Held by every change of the launcher made for the pick and the order ([pick], [showCurrent])
+    // and every change of the order ([follow], [reload]), each reading both once it has it.
+    private val switching = Any()
+
     /** The pick: [AppIcon.DEFAULT], or an icon picked by name. */
     val flow: StateFlow<AppIcon> = state.asStateFlow()
 
@@ -33,7 +37,11 @@ class AppIconPreference internal constructor(private val prefs: SharedPreference
     /** What Default shows: the first icon of [appliedOrder] this build ships, else the build's own. */
     val defaultIcon: AppIcon get() = AppIcon.defaultFor(order.value)
 
-    /** The icon the launcher shows: the pick, or for Default what the applied order makes it. */
+    /**
+     * The icon the launcher shows: the pick, or for Default what the applied order makes it. A
+     * change here only says the launcher may need one: [showCurrent] reads what it shows again, as
+     * a pick may have come since this was worked out.
+     */
     val launcherIcon: Flow<AppIcon> =
         combine(state, order) { pick, applied -> shown(pick, applied) }.distinctUntilChanged()
 
@@ -45,9 +53,6 @@ class AppIconPreference internal constructor(private val prefs: SharedPreference
             state.value = icon
         }
 
-    /** What the launcher shows for [pick]: [defaultIcon] for Default, else the pick itself. */
-    fun shown(pick: AppIcon): AppIcon = shown(pick, order.value)
-
     /**
      * Takes the portal's icon [order] from a fresh `app-home` answer. An order other than the one
      * applied is kept as applied, and Default follows it on the launcher ([launcherIcon]); the same
@@ -55,15 +60,31 @@ class AppIconPreference internal constructor(private val prefs: SharedPreference
      * order is kept for the next time Default is chosen, as on the iPhone. Returns whether the
      * order applied changed.
      */
-    fun follow(order: List<String>): Boolean = synchronized(this) {
+    fun follow(order: List<String>): Boolean = synchronized(switching) {
         if (order == this.order.value) return false
         prefs.edit().putString(APP_ICON_ORDER_KEY, JSONArray(order).toString()).apply()
         this.order.value = order
         true
     }
 
+    /**
+     * Settings' pick of [icon]: [show] puts it on the launcher, Default as the order makes it now,
+     * and only then is it kept, one step under the lock [showCurrent] takes, so a change of the
+     * order's worked out before it never lands after it. Throws what [show] throws, keeping nothing.
+     */
+    fun pick(icon: AppIcon, show: (AppIcon) -> Unit) = synchronized(switching) {
+        show(shown(icon, order.value))
+        value = icon
+    }
+
+    /**
+     * Shows with [show] what the launcher shows now ([launcherIcon]), the pick and the order read
+     * under the lock [pick] takes: never an icon worked out before a pick that came since.
+     */
+    fun showCurrent(show: (AppIcon) -> Unit) = synchronized(switching) { show(shown(state.value, order.value)) }
+
     /** Reads the file again, once [AppPreferences.clearAllPrefs] has emptied it. */
-    internal fun reload() {
+    internal fun reload() = synchronized(switching) {
         state.value = read()
         order.value = readOrder()
     }

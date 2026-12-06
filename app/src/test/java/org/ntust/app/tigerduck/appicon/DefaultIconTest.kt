@@ -1,7 +1,9 @@
 package org.ntust.app.tigerduck.appicon
 
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
+import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -70,7 +72,7 @@ class DefaultIconTest {
     fun `the launcher is told only when what Default shows changes`() = runTest(UnconfinedTestDispatcher()) {
         val icon = preference()
         val shown = mutableListOf<AppIcon>()
-        backgroundScope.showKeptIcon(icon.launcherIcon) { shown += it }
+        backgroundScope.showKeptIcon(icon) { shown += it }
 
         icon.follow(listOf("TigerDuckChristmas", "TigerDuck"))
         icon.follow(listOf("TigerDuckChristmas", "TigerDuck"))
@@ -98,6 +100,30 @@ class DefaultIconTest {
             assertEquals(AppIcon.DEFAULT, icon.value)
             assertEquals(AppIcon.TIGER_DUCK_CHRISTMAS, icon.onLauncher())
         }
+
+    /**
+     * The follower has worked out the order's icon for Default and is about to show it when the
+     * student picks Naihu in Settings: the pick stands, and the follower shows what is current once
+     * it gets there, never the icon it worked out before the pick.
+     */
+    @Test
+    fun `a Default change worked out before a pick never lands over it`() = runTest(UnconfinedTestDispatcher()) {
+        val icon = preference()
+        val shown = mutableListOf<AppIcon>()
+        val gate = CompletableDeferred<Unit>()
+        backgroundScope.showKeptIcon(icon, beforeApply = { if (it == AppIcon.TIGER_DUCK_CHRISTMAS) gate.await() }) {
+            shown += it
+        }
+
+        icon.follow(listOf("TigerDuckChristmas"))
+        assertTrue(icon.choose(AppIcon.NAIHU) { shown += it })
+        gate.complete(Unit)
+        runCurrent()
+
+        assertFalse("the order's icon shown over the pick: $shown", AppIcon.TIGER_DUCK_CHRISTMAS in shown)
+        assertEquals(AppIcon.NAIHU, shown.last())
+        assertEquals(AppIcon.NAIHU, icon.value)
+    }
 
     @Test
     fun `an order with no icon this build ships returns Default to the build's own`() = runTest(UnconfinedTestDispatcher()) {

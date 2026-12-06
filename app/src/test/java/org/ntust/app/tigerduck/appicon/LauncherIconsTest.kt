@@ -284,7 +284,7 @@ open class LauncherIconsTest {
     @Test
     fun `the launcher follows the kept pick, and goes back to the build's own when a full reset forgets it`() = runTest(UnconfinedTestDispatcher()) {
         prefs.appIcon.value = AppIcon.TIGER_DUCK_CHRISTMAS
-        backgroundScope.showKeptIcon(prefs.appIcon.flow, LauncherIcons(context)::show)
+        backgroundScope.showKeptIcon(prefs.appIcon, show = LauncherIcons(context)::show)
         assertEquals(listOf(AppIcon.TIGER_DUCK_CHRISTMAS.alias), launcherEntries())
 
         prefs.appIcon.value = AppIcon.TIGER_DUCK
@@ -298,7 +298,7 @@ open class LauncherIconsTest {
     /** MOCK-SPEC 3.5: Default shows the first icon of the portal's order this build ships. */
     @Test
     fun `on Default the launcher follows the order applied, and a pick stays as it is`() = runTest(UnconfinedTestDispatcher()) {
-        backgroundScope.showKeptIcon(prefs.appIcon.launcherIcon, LauncherIcons(context)::show)
+        backgroundScope.showKeptIcon(prefs.appIcon, show = LauncherIcons(context)::show)
         assertEquals(listOf(AppIcon.DEFAULT.alias), launcherEntries())
 
         prefs.appIcon.follow(listOf("NotInThisBuild", "TigerDuckChristmas"))

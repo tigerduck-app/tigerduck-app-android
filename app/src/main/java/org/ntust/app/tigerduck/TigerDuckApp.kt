@@ -304,7 +304,7 @@ class TigerDuckApp : Application(), Configuration.Provider {
      * as the iPhone's scene activation does it, and applied once per change (MOCK-SPEC 3.5).
      */
     private fun startAppIcon() {
-        appScope.showKeptIcon(appPreferences.appIcon.launcherIcon, ::showAppIcon)
+        appScope.showKeptIcon(appPreferences.appIcon, show = ::showAppIcon)
         appScope.launch(Dispatchers.Main) {
             ProcessLifecycleOwner.get().lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) { appHome.run() }
         }

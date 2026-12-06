@@ -12,6 +12,7 @@ import androidx.annotation.RequiresApi
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.launch
 import org.ntust.app.tigerduck.data.preferences.AppIconPreference
 import org.ntust.app.tigerduck.library.LibraryQrShortcut
@@ -125,17 +126,16 @@ fun LauncherIcons.show(icon: AppIcon, shortcutLabels: Context): Boolean =
 
 /**
  * Settings' pick: [show] puts [icon] on the launcher first ([LauncherIcons.show]), Default as the
- * portal's order makes it ([AppIconPreference.shown]), and only then is it kept, so Settings never
+ * portal's order makes it, and only then is it kept ([AppIconPreference.pick]), so Settings never
  * marks an icon the launcher does not have, as on the iPhone. Returns whether it was kept.
  */
 fun AppIconPreference.choose(icon: AppIcon, show: (AppIcon) -> Unit): Boolean {
     try {
-        show(shown(icon))
+        pick(icon, show)
     } catch (e: RuntimeException) {
         Log.w(TAG, "Could not show the app icon: ${e.logSummary()}")
         return false
     }
-    value = icon
     return true
 }
 
@@ -154,3 +154,15 @@ fun CoroutineScope.showKeptIcon(kept: Flow<AppIcon>, show: (AppIcon) -> Unit): J
         }
     }
 }
+
+/**
+ * [showKeptIcon] for [kept]: at each change of its launcher icon, what it shows then
+ * ([AppIconPreference.showCurrent]), read again under the lock Settings' pick takes, so a Default
+ * change worked out before a pick never lands over it. [beforeApply] runs between the two, for a
+ * test to hold the follower there.
+ */
+fun CoroutineScope.showKeptIcon(
+    kept: AppIconPreference,
+    beforeApply: suspend (AppIcon) -> Unit = {},
+    show: (AppIcon) -> Unit,
+): Job = showKeptIcon(kept.launcherIcon.onEach(beforeApply)) { kept.showCurrent(show) }
