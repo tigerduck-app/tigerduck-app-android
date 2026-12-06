@@ -118,7 +118,7 @@ class ClassBannerClearingTest {
                 calendar: AcademicCalendar,
                 optedInHolidayIds: Set<Int>,
                 startedFor: String?,
-            ): Long? = nextClassStart
+            ): ClassReminderAlarms.Armed = ClassReminderAlarms.Armed(nextClassStart)
             override fun cancelAllTracked() = Unit
         },
         academicCalendar = calendarStore,

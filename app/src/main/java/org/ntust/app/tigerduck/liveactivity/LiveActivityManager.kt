@@ -321,7 +321,7 @@ class LiveActivityManager internal constructor(
         // does its own per-day check, so handing it today's emptiness would
         // cancel next week's reminders too.
         val today = AppClock.localDateTime().toLocalDate()
-        val nextClassStart = classPreparingScheduler.scheduleAll(
+        val armed = classPreparingScheduler.scheduleAll(
             coursesByTerm = ClassPreparingNotificationScheduler.termsAhead(calendar, today)
                 .associateWith { dataCache.loadCourses(it) },
             skippedDates = skipped,
@@ -334,13 +334,14 @@ class LiveActivityManager internal constructor(
         // from whatever that term had cached by now; see
         // AcademicCalendar.termFlipMillis.
         val nextTermFlip = calendar.termFlipMillis().filter { it > AppClock.nowMillis() }.minOrNull()
-        return Reminders(wake = listOfNotNull(nextClassStart, nextTermFlip).minOrNull(), inPlace = true)
+        return Reminders(wake = listOfNotNull(armed.nextClassStart, nextTermFlip).minOrNull(), inPlace = armed.inPlace)
     }
 
     /**
      * What [armClassReminders] left: when the reminders next need a refresh, and whether they are
-     * as the settings want them, armed or not needed. False only when they are wanted and could not
-     * be armed, which keeps a retry.
+     * as the settings want them, armed or not needed. False when they are wanted and the account
+     * could not be read, here or by the scheduler ([ClassReminderAlarms.Armed.inPlace]), which keeps
+     * a retry.
      */
     private class Reminders(val wake: Long?, val inPlace: Boolean)
 

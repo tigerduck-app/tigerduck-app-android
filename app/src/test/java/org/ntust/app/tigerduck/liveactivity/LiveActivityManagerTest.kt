@@ -82,11 +82,11 @@ class LiveActivityManagerTest {
             calendar: AcademicCalendar,
             optedInHolidayIds: Set<Int>,
             startedFor: String?,
-        ): Long? {
+        ): ClassReminderAlarms.Armed {
             onScheduleAll()
             armedLeadSec = leadTimeSec
             armedCoursesByTerm = coursesByTerm
-            return nextClassStart
+            return ClassReminderAlarms.Armed(nextClassStart)
         }
 
         override fun cancelAllTracked() {

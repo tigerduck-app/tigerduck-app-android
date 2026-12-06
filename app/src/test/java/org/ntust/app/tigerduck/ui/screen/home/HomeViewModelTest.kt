@@ -146,7 +146,7 @@ class HomeViewModelTest {
                     calendar: AcademicCalendar,
                     optedInHolidayIds: Set<Int>,
                     startedFor: String?,
-                ): Long? = null
+                ): ClassReminderAlarms.Armed = ClassReminderAlarms.Armed(null)
                 override fun cancelAllTracked() = Unit
             },
             academicCalendar = calendar,
