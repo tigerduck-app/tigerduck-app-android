@@ -19,7 +19,8 @@ import javax.inject.Singleton
  * even after the boundary has passed.
  *
  * A second alarm, [scheduleMinuteChangeAt], re-posts a countdown spelled out
- * as text when its minute changes. That one does not wake the phone.
+ * as text when its minute changes. That one does not wake the phone. A third,
+ * [scheduleRetryAt], tries again after a refresh failed.
  */
 @Singleton
 class LiveActivityBoundaryScheduler @Inject constructor(
@@ -46,9 +47,20 @@ class LiveActivityBoundaryScheduler @Inject constructor(
         else schedule(MINUTE_REQUEST_CODE, AlarmManager.RTC, triggerAtMillis)
     }
 
+    /**
+     * Arms a wake-up alarm at [triggerAtMillis] to refresh again after a
+     * refresh failed. An alarm of its own, not [scheduleAt]'s moved: the
+     * failed refresh may have been the minute alarm's, with the boundary
+     * alarm still set for a class starting sooner than the retry, and moving
+     * it would start that class late.
+     */
+    fun scheduleRetryAt(triggerAtMillis: Long) =
+        schedule(RETRY_REQUEST_CODE, AlarmManager.RTC_WAKEUP, triggerAtMillis)
+
     fun cancel() {
         cancel(REQUEST_CODE)
         cancel(MINUTE_REQUEST_CODE)
+        cancel(RETRY_REQUEST_CODE)
     }
 
     private fun schedule(requestCode: Int, type: Int, triggerAtMillis: Long) {
@@ -110,5 +122,6 @@ class LiveActivityBoundaryScheduler @Inject constructor(
         internal const val ACTION_BOUNDARY = "org.ntust.app.tigerduck.LIVE_ACTIVITY_BOUNDARY"
         internal const val REQUEST_CODE = 9101
         internal const val MINUTE_REQUEST_CODE = 9102
+        internal const val RETRY_REQUEST_CODE = 9103
     }
 }

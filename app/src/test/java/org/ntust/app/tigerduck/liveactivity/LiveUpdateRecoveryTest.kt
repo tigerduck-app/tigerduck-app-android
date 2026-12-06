@@ -191,6 +191,24 @@ class LiveUpdateRecoveryTest {
     }
 
     @Test
+    fun `a retry never postpones a boundary alarm that comes sooner`() {
+        // A minute-change refresh fails at 10:19:55 with the class's start armed for 10:20:01:
+        // a retry that took the boundary alarm's place would start the class a minute late.
+        val manager = manager()
+        livePrefs.isEnabled = true
+        val classStart = AppClock.nowMillis() + 6_000L
+        LiveActivityBoundaryScheduler(context).scheduleAt(classStart)
+
+        manager.scheduleRetryAfterFailure()
+
+        val wakes = refreshWakes().sorted()
+        assertEquals("both alarms armed: $wakes", 2, wakes.size)
+        assertEquals(classStart, wakes.first())
+        val retry = AppClock.nowMillis() + LIVE_UPDATE_RETRY_DELAY_MS
+        assertTrue("retry at ${wakes.last()}, expected near $retry", kotlin.math.abs(wakes.last() - retry) < 5_000L)
+    }
+
+    @Test
     fun `stop and disabled refresh both deactivate the wake observer`() = runBlocking {
         val manager = manager()
         livePrefs.isEnabled = false

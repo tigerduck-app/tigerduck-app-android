@@ -174,12 +174,14 @@ class LiveActivityManager internal constructor(
 
     /**
      * Re-arms a fallback wake-up alarm after a boundary refresh fails or times
-     * out, so one transient error does not leave the alarm chain dead.
+     * out, so one transient error does not leave the alarm chain dead. An
+     * alarm of its own, so a boundary armed sooner still fires on time; see
+     * [LiveActivityBoundaryScheduler.scheduleRetryAt].
      */
     internal fun scheduleRetryAfterFailure() {
         val active = preferences.isEnabled || appPrefs.classReminderEnabled
         if (!active || !isSignedIn() || !session.current.isCurrent) return
-        boundaryScheduler.scheduleAt(AppClock.nowMillis() + LIVE_UPDATE_RETRY_DELAY_MS)
+        boundaryScheduler.scheduleRetryAt(AppClock.nowMillis() + LIVE_UPDATE_RETRY_DELAY_MS)
     }
 
     private suspend fun refreshInternal(quiet: Boolean = false) = refreshLock.withLock {
