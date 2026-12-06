@@ -8,6 +8,7 @@ package org.ntust.app.tigerduck.liveactivity
 
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class BoundaryTriggerTest {
@@ -54,6 +55,24 @@ class BoundaryTriggerTest {
             BOUNDARY_FLOOR_MS + LIVE_UPDATE_TIMEOUT_GRACE_MS,
             liveUpdateTimeoutMs(now + sec(5), now, frozen = false),
         )
+    }
+
+    @Test
+    fun `a live update expires 10s to 40s past its end, and always after the refresh that replaces it`() {
+        // Posted with this much of the countdown left.
+        for (left in listOf(1L, sec(5), sec(29), sec(30), sec(31), sec(59), sec(60 * 60))) {
+            val target = now + left
+            val expiresAt = now + requireNotNull(liveUpdateTimeoutMs(target, now, frozen = false))
+            val overrun = expiresAt - target
+            assertTrue("$left left: expires $overrun past the end", overrun in sec(10)..sec(40))
+            // Sooner, and the island would go blank until that refresh put the next scenario up.
+            val replacedAt = boundaryTriggerAt(now, listOf(target))
+            assertTrue("$left left: expires ${replacedAt - expiresAt} before its refresh", expiresAt > replacedAt)
+        }
+        // Five seconds before the class starts, the countdown is left up 35s past it.
+        assertEquals(sec(35), liveUpdateTimeoutMs(now + sec(5), now, frozen = false)!! - sec(5))
+        // A minute or more ahead, just the 10s.
+        assertEquals(sec(10), liveUpdateTimeoutMs(now + sec(60), now, frozen = false)!! - sec(60))
     }
 
     @Test
