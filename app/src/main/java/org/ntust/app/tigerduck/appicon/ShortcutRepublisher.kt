@@ -19,10 +19,10 @@ import javax.inject.Singleton
 /**
  * The library QR shortcut published again once the launcher's entry changed ([LauncherIcons]), as
  * the system drops a dynamic shortcut whose entry leaves the launcher, at each start of the app
- * ([startLauncherIcon]) and at each change of its language, labelled in the language current when
- * it runs. The one way the app publishes it (ShortcutPublishHomeTest). Never on the thread that
- * asks: the shortcut service pushes under a lock of its own, so a publication on the main thread
- * could wait there behind a stalled push.
+ * ([startLauncherIcon]) and at each change of its language, labelled in the language the app's
+ * screens show when it runs ([publishing]). The one way the app publishes it
+ * (ShortcutPublishHomeTest). Never on the thread that asks: the shortcut service pushes under a
+ * lock of its own, so a publication on the main thread could wait there behind a stalled push.
  *
  * Published on [scope], the app's, off the main thread, so leaving Settings cuts none short; one
  * at a time, and never under the pick's lock ([choose] and [showKeptIcon] ask once it is let go).
@@ -35,10 +35,7 @@ class ShortcutRepublisher internal constructor(scope: CoroutineScope, private va
         @ApplicationContext context: Context,
         prefs: AppPreferences,
         @ApplicationScope scope: CoroutineScope,
-    ) : this(
-        scope + Dispatchers.IO,
-        { LibraryQrShortcut.publish(AppLanguageManager.localizedContext(context, prefs.appLanguage)) },
-    )
+    ) : this(scope + Dispatchers.IO, publishing(context, prefs))
 
     private val requests = Channel<Unit>(Channel.CONFLATED)
 
@@ -59,7 +56,15 @@ class ShortcutRepublisher internal constructor(scope: CoroutineScope, private va
         requests.trySend(Unit)
     }
 
-    private companion object {
-        const val TAG = "ShortcutRepublisher"
+    companion object {
+        private const val TAG = "ShortcutRepublisher"
+
+        /**
+         * The publication the app runs: labelled in the language the app's screens show as it runs
+         * ([AppLanguageManager.uiContext]), the per-app language on Android 13+ included, which the
+         * app's own setting may not name.
+         */
+        internal fun publishing(context: Context, prefs: AppPreferences): () -> Unit =
+            { LibraryQrShortcut.publish(AppLanguageManager.uiContext(context, prefs.appLanguage)) }
     }
 }
