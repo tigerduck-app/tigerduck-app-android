@@ -57,6 +57,12 @@ class LiveActivityBoundaryScheduler @Inject constructor(
     fun scheduleRetryAt(triggerAtMillis: Long) =
         schedule(RETRY_REQUEST_CODE, AlarmManager.RTC_WAKEUP, triggerAtMillis)
 
+    /**
+     * Takes down a retry still waiting, and nothing else: a refresh that
+     * succeeded and armed the next boundary has done what it would.
+     */
+    fun cancelRetry() = cancel(RETRY_REQUEST_CODE)
+
     fun cancel() {
         cancel(REQUEST_CODE)
         cancel(MINUTE_REQUEST_CODE)

@@ -374,6 +374,10 @@ class LiveActivityManager internal constructor(
         // And 開學 and 結業, which change what today shows and which term the
         // class reminders are armed from, with nothing to announce them.
         boundaryScheduler.scheduleAt(boundaryTriggerAt(now.time, candidates, termFlips))
+        // This refresh got through and armed what comes next: a retry left by an
+        // earlier failure would only wake the phone to do it again. Without a Live
+        // Update, the cancel above takes it down with the rest; so do stop and sign-out.
+        boundaryScheduler.cancelRetry()
     }
 
     private companion object {

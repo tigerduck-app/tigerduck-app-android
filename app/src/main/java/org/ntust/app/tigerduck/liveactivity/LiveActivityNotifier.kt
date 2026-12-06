@@ -82,8 +82,9 @@ class LiveActivityNotifier @Inject constructor(
     // LiveActivitySnapshot.duringClass.
     private var lastDuringClass = false
 
-    /** Fixed for the life of the process; see [samsungNowBarExtras]. */
-    private val deviceSkin = DeviceSkin.current()
+    /** The phone, fixed for the life of the process (see [samsungNowBarExtras]); with [canPromote], a test's to stand in. */
+    internal var deviceSkin = DeviceSkin.current()
+    internal var canPromote: () -> Boolean = { NotificationManagerCompat.from(context).canPostPromotedNotifications() }
 
     // Kept between posts, which come every minute or two through a class: a
     // configuration context is a new Resources. Keyed by the setting alone:
@@ -303,13 +304,11 @@ class LiveActivityNotifier @Inject constructor(
         deviceSkin.cardHidesTextBehindClock && promoted.value
 
     /**
-     * `canPostPromotedNotifications()`, asked at most once however many of
-     * the checks above need it, and not at all when none do: it is a call
+     * `canPostPromotedNotifications()` ([canPromote]), asked at most once however
+     * many of the checks above need it, and not at all when none do: it is a call
      * into the system server, made on every post.
      */
-    private fun promotion(): Lazy<Boolean> = lazy(LazyThreadSafetyMode.NONE) {
-        NotificationManagerCompat.from(context).canPostPromotedNotifications()
-    }
+    private fun promotion(): Lazy<Boolean> = lazy(LazyThreadSafetyMode.NONE, canPromote)
 
     /**
      * The vendor code for One UI; the static countdown above is the rest.
