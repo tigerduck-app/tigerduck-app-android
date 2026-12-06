@@ -51,12 +51,27 @@ interface MailStateStore {
      * Nothing persisted changes; the count lives and dies with the writes it guards.
      */
     fun setOwnedDeletedIf(folder: String, uidValidity: Long, uids: Set<Long>, clearsSince: Int): Boolean
+
+    /**
+     * The read and unread changes made on the phone that the server has yet to take, one string
+     * each ([org.ntust.app.tigerduck.mail.PendingSeenCodec]): see
+     * [org.ntust.app.tigerduck.mail.PendingSeenQueue]. The student's own, as the owned set is.
+     */
+    fun pendingSeen(): Set<String>
+
+    /**
+     * Replaces [pendingSeen] with [transform] of it while [clears] still stands at [clearsSince],
+     * read and written under the lock [clear] takes, and says whether it wrote: a change read for
+     * one student never lands in the queue of whoever signed in after them.
+     */
+    fun updatePendingSeenIf(clearsSince: Int, transform: (Set<String>) -> Set<String>): Boolean
     fun clear()
 
     /**
      * [clear], but for the same student signing in again: what is theirs rather than the
      * sign-in's stays -- the display name, whether new mail notifies and which mail it mutes,
-     * and the mail this app flagged `\Deleted` and has still to expunge.
+     * the mail this app flagged `\Deleted` and has still to expunge, and the read changes the
+     * server has yet to take.
      */
     fun clearSignIn()
 }
@@ -153,7 +168,18 @@ class SharedPrefsMailStateStore(context: Context) : MailStateStore {
         return true
     }
 
-    // Under the lock [setFetchedAtIf] and [setOwnedDeletedIf] ask their question under; see there.
+    override fun pendingSeen(): Set<String> = prefs.getStringSet(K_PENDING_SEEN, emptySet()).orEmpty().toSet()
+
+    @Synchronized
+    override fun updatePendingSeenIf(clearsSince: Int, transform: (Set<String>) -> Set<String>): Boolean {
+        if (clearCount != clearsSince) return false
+        val next = transform(pendingSeen())
+        // Committed, not applied: a change the student made must outlive the process that queued it.
+        prefs.edit().apply { if (next.isEmpty()) remove(K_PENDING_SEEN) else putStringSet(K_PENDING_SEEN, next) }.commit()
+        return true
+    }
+
+    // Under the lock [setFetchedAtIf], [setOwnedDeletedIf] and [updatePendingSeenIf] ask their question under; see there.
     @Synchronized
     override fun clear() {
         clearCount++
@@ -166,11 +192,13 @@ class SharedPrefsMailStateStore(context: Context) : MailStateStore {
         val notify = prefs.getBoolean(K_NOTIFY, true)
         val mute = prefs.getString(K_MUTE, null)
         val owned = prefs.getStringSet(K_OWNED, emptySet()).orEmpty().toSet()
+        val pending = pendingSeen()
         prefs.edit().clear().apply {
             name?.let { putString(K_NAME, it) }
             putBoolean(K_NOTIFY, notify)
             mute?.let { putString(K_MUTE, it) }
             if (owned.isNotEmpty()) putStringSet(K_OWNED, owned)
+            if (pending.isNotEmpty()) putStringSet(K_PENDING_SEEN, pending)
         }.apply()
     }
 
@@ -186,5 +214,6 @@ class SharedPrefsMailStateStore(context: Context) : MailStateStore {
         const val K_FETCHED = "inbox_fetched_at"
         const val K_FETCHED_PREFIX = "fetched_at:"
         const val K_OWNED = "owned_deleted"
+        const val K_PENDING_SEEN = "pending_seen"
     }
 }

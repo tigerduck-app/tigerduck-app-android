@@ -36,6 +36,25 @@ class SharedPrefsMailStateStoreTest {
         assertEquals(MailMuteSettings(), SharedPrefsMailStateStore(context).muteSettings)
     }
 
+    /** The read changes the server has yet to take are the student's, as the owned set is (#840). */
+    @Test
+    fun `the queued read changes outlive the process, stay for the same student and go at sign-out`() {
+        val store = SharedPrefsMailStateStore(context)
+        assertTrue(store.updatePendingSeenIf(store.clears) { it + "a" + "b" })
+        assertTrue(store.updatePendingSeenIf(store.clears) { it - "a" })
+        assertEquals(setOf("b"), SharedPrefsMailStateStore(context).pendingSeen())
+
+        SharedPrefsMailStateStore(context).clearSignIn()
+        assertEquals(setOf("b"), SharedPrefsMailStateStore(context).pendingSeen())
+
+        val clears = store.clears
+        store.clear()
+        assertEquals(emptySet<String>(), SharedPrefsMailStateStore(context).pendingSeen())
+        // A change read for the student before the clear lands in nobody's queue.
+        assertFalse(store.updatePendingSeenIf(clears) { it + "c" })
+        assertEquals(emptySet<String>(), store.pendingSeen())
+    }
+
     @Test
     fun `each folder's date outlives the process and goes with the rest at sign-out`() {
         SharedPrefsMailStateStore(context).apply {

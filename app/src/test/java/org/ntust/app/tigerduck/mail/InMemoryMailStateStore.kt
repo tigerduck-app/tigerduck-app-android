@@ -23,6 +23,7 @@ class InMemoryMailStateStore : MailStateStore {
     override var muteSettings: MailMuteSettings = MailMuteSettings()
     private val fetchedAt = mutableMapOf<String, Long>()
     private val owned = mutableMapOf<Pair<String, Long>, Set<Long>>()
+    @Volatile private var pending: Set<String> = emptySet()
 
     override fun fetchedAt(folder: String): Long = fetchedAt[folder] ?: 0L
 
@@ -62,6 +63,15 @@ class InMemoryMailStateStore : MailStateStore {
         return true
     }
 
+    override fun pendingSeen(): Set<String> = pending
+
+    @Synchronized
+    override fun updatePendingSeenIf(clearsSince: Int, transform: (Set<String>) -> Set<String>): Boolean {
+        if (clears != clearsSince) return false
+        pending = transform(pending).toSet()
+        return true
+    }
+
     @Synchronized
     override fun clear() {
         clears++
@@ -75,6 +85,7 @@ class InMemoryMailStateStore : MailStateStore {
         muteSettings = MailMuteSettings()
         fetchedAt.clear()
         owned.clear()
+        pending = emptySet()
     }
 
     @Synchronized
@@ -83,10 +94,12 @@ class InMemoryMailStateStore : MailStateStore {
         val notify = notificationsEnabled
         val mute = muteSettings
         val kept = owned.toMap()
+        val queued = pending
         reset()
         displayName = name
         notificationsEnabled = notify
         muteSettings = mute
         owned.putAll(kept)
+        pending = queued
     }
 }
