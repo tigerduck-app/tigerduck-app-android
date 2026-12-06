@@ -155,9 +155,9 @@ interface SchoolMailRepository {
      * anyone but its own student. [uidValidity] as on [move]: once the server's folder has another,
      * the queued change is dropped unsent and the folder's list is told to read it again; one
      * older than the newest the phone knows changes nothing, tells the list so, and throws
-     * [MailError.FolderChanged]. A change the queue cannot hold -- the folder version unknown, or
-     * the queue not stored -- goes to the server at once, as before, and changes the phone only
-     * once it has landed: it throws whatever stopped it.
+     * [MailError.FolderChanged]. A change of a folder the phone knows no version of cannot be
+     * queued: it goes to the server at once, as before, and changes the phone only once it has
+     * landed, throwing whatever stopped it. Marks land on the phone in the order they were made.
      */
     suspend fun setSeen(signIn: SignIn, folder: String, uidValidity: Long?, uids: List<Long>, seen: Boolean)
 

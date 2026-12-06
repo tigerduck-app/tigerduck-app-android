@@ -68,37 +68,6 @@ class PendingSeenQueueTest {
         assertEquals("never stored", 1, queue.of(me).size)
     }
 
-    /**
-     * A mark sent at once outranks what was queued before it, and is outranked by what was made
-     * after it: queued still, or [outranked] -- gone out already -- which it leaves out of its STORE.
-     */
-    @Test
-    fun `a mark sent at once takes off what was queued before it, and leaves out what was made after`() {
-        val a = server.deliver("a")
-        val b = server.deliver("b")
-        val c = server.deliver("c")
-        queue.add(me, state.clears, "INBOX", server.uidValidity, listOf(a, b), seen = true)
-        val made = queue.nextRevision()
-        queue.add(me, state.clears, "INBOX", server.uidValidity, listOf(b), seen = false)
-
-        val sent = queue.storeDirect(session(), me, state.clears, "INBOX", server.uidValidity, listOf(a, b, c), seen = true, revision = made) { it == c }
-
-        assertEquals(listOf(a), sent)
-        assertEquals(listOf(PendingSeen(me, "INBOX", server.uidValidity, b, false)), queue.of(me))
-        assertEquals(listOf(FakeMailServer.SeenStore("B10000001", "INBOX", listOf(a), true)), server.seenStores.toList())
-    }
-
-    @Test
-    fun `a change queued late does not replace one made after it`() {
-        val older = queue.nextRevision()
-        queue.add(me, state.clears, "INBOX", 1, listOf(1L), seen = false)
-
-        queue.add(me, state.clears, "INBOX", 1, listOf(1L, 2L), seen = true, revision = older)
-        queue.add(me, state.clears, "INBOX", 1, listOf(3L), seen = true, revision = older) { it == 3L }
-
-        assertEquals(setOf(PendingSeen(me, "INBOX", 1, 1, false), PendingSeen(me, "INBOX", 1, 2, true)), queue.of(me).toSet())
-    }
-
     @Test
     fun `one change per mail, the latest winning, and each student's own`() {
         assertEquals(PendingSeenQueue.Added.QUEUED, queue.add(me, state.clears, "INBOX", 1, listOf(1L, 2L), seen = true))
@@ -142,11 +111,14 @@ class PendingSeenQueueTest {
         assertTrue(queue.of(me).isEmpty())
     }
 
+    /** The queue in memory is the one the process sends: one the state file refused is kept there, and a restart has lost it. */
     @Test
-    fun `a queue that could not be stored says so, and holds nothing of the change`() {
+    fun `a change the state file could not store is queued in memory, which a restart has lost`() {
         state.failPendingWrites = true
 
-        assertEquals(PendingSeenQueue.Added.NOT_STORED, queue.add(me, state.clears, "INBOX", 1, listOf(1L), seen = true))
+        assertEquals(PendingSeenQueue.Added.QUEUED, queue.add(me, state.clears, "INBOX", 1, listOf(1L), seen = true))
+        assertEquals(listOf(PendingSeen(me, "INBOX", 1, 1, true)), queue.of(me))
+        state.restart()
         assertTrue(queue.of(me).isEmpty())
     }
 
@@ -180,16 +152,14 @@ class PendingSeenQueueTest {
         val c = server.deliver("c", seen = true)
         queue.add(me, state.clears, "INBOX", server.uidValidity, listOf(a, b), seen = true)
         queue.add(me, state.clears, "INBOX", server.uidValidity, listOf(c), seen = false)
-        val sent = mutableListOf<List<PendingSeen>>()
 
         val drops = PendingSeenDrops()
-        queue.sendOn(session(), me, state.clears, drops) { sent += it }
+        queue.sendOn(session(), me, state.clears, drops)
 
         assertEquals(
             setOf(FakeMailServer.SeenStore("B10000001", "INBOX", listOf(a, b), true), FakeMailServer.SeenStore("B10000001", "INBOX", listOf(c), false)),
             server.seenStores.toSet(),
         )
-        assertEquals(setOf(listOf(a, b), listOf(c)), sent.map { part -> part.map { it.uid } }.toSet())
         assertTrue(queue.of(me).isEmpty())
         assertTrue(drops.isEmpty)
     }

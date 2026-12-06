@@ -23,6 +23,7 @@ import org.ntust.app.tigerduck.mail.compose.MessageBuilder
 import org.ntust.app.tigerduck.mail.imap.MailSession
 import org.ntust.app.tigerduck.mail.imap.MailSessionFactory
 import org.ntust.app.tigerduck.mail.index.InMemoryMailSearchIndex
+import org.ntust.app.tigerduck.mail.index.MailSearchIndex
 import org.ntust.app.tigerduck.mail.index.RecordingIndexScheduler
 import org.ntust.app.tigerduck.mail.model.MailFlags
 import org.ntust.app.tigerduck.mail.model.MailSummary
@@ -35,6 +36,7 @@ import org.ntust.app.tigerduck.mail.sync.MailChecker
 import java.util.Collections
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
+import kotlin.concurrent.thread
 
 /**
  * Read and unread with no network (#840), as Thunderbird for Android marks them: on the phone at
@@ -59,6 +61,9 @@ class MailOfflineReadTest {
     /** No network while true: a new connection fails, and so does the probe of one held already. */
     @Volatile private var offline = false
 
+    /** Fires inside the repository's flag read, once the server has answered: a test acts during a read-back. */
+    @Volatile private var onRefreshFlags: (() -> Unit)? = null
+
     private val sessions = MailSessionFactory { creds ->
         if (offline) throw MailError.Network()
         val session = server.factory().open(creds)
@@ -67,6 +72,19 @@ class MailOfflineReadTest {
                 if (offline) throw MailError.Network()
                 session.noop()
             }
+
+            override fun refreshFlags(folder: String, uids: List<Long>): Map<Long, MailFlags> =
+                session.refreshFlags(folder, uids).also { onRefreshFlags?.invoke() }
+        }
+    }
+
+    /** Fires as the index's flags are written, with what is written, before it is: a test acts between a write's steps. */
+    @Volatile private var onIndexFlags: ((Map<Long, MailFlags>) -> Unit)? = null
+
+    private val index = object : MailSearchIndex by searchIndex {
+        override fun updateFlags(owner: String, folder: String, uidValidity: Long, flags: Map<Long, MailFlags>, stillCurrent: () -> Boolean) {
+            onIndexFlags?.invoke(flags)
+            searchIndex.updateFlags(owner, folder, uidValidity, flags, stillCurrent)
         }
     }
 
@@ -79,7 +97,7 @@ class MailOfflineReadTest {
         )
         val repo = MailRepository(
             account, sessions, cache, state, MailSender(MessageBuilder(), MailTransport { _, _ -> }, pause = {}),
-            MessageBuilder(), FakeDemoGate(), searchIndex, RecordingIndexScheduler(), appScope, seenScheduler,
+            MessageBuilder(), FakeDemoGate(), index, RecordingIndexScheduler(), appScope, seenScheduler,
         )
 
         suspend fun signedIn(studentId: String = "b10000001"): MailRepository {
@@ -328,44 +346,6 @@ class MailOfflineReadTest {
     }
 
     @Test
-    fun `a mark the phone cannot store goes to the server at once, and changes the phone only once it is there`() = runTest {
-        val uid = server.deliver("a")
-        val phone = Phone()
-        val repo = phone.signedIn()
-        val validity = repo.loadPage("INBOX", null).uidValidity
-        val changes = changesOf(repo)
-        state.failPendingWrites = true
-
-        repo.setSeen(phone.account.signInNow, "INBOX", validity, listOf(uid), seen = true)
-        runCurrent()
-
-        assertTrue(seenOnServer(uid))
-        assertTrue(queued().isEmpty())
-        assertTrue(repo.cachedPage("INBOX")!!.messages.single().flags.seen)
-        assertEquals(listOf(MailChange.Seen("INBOX", uid, true, phone.account.signInNow)), changes.toList())
-    }
-
-    @Test
-    fun `a mark the phone cannot store and the server cannot take fails, and changes nothing`() = runTest {
-        val uid = server.deliver("a")
-        val phone = Phone()
-        val repo = phone.signedIn()
-        val validity = repo.loadPage("INBOX", null).uidValidity
-        val changes = changesOf(repo)
-        state.failPendingWrites = true
-        offline = true
-
-        val thrown = runCatching { repo.setSeen(phone.account.signInNow, "INBOX", validity, listOf(uid), seen = true) }.exceptionOrNull()
-        runCurrent()
-
-        assertTrue(thrown is MailError.Network)
-        assertTrue(queued().isEmpty())
-        assertFalse(repo.cachedPage("INBOX")!!.messages.single().flags.seen)
-        assertTrue(changes.isEmpty())
-        assertFalse(seenOnServer(uid))
-    }
-
-    @Test
     fun `a sign-out drops the queue, and the same student signing in again sends none of it`() = runTest {
         val uid = server.deliver("a")
         val phone = Phone()
@@ -570,64 +550,6 @@ class MailOfflineReadTest {
         assertEquals(MailChange.Seen("INBOX", uid, false, phone.account.signInNow), changes.last())
     }
 
-    /** Resolved once, the version goes with the mark on every path: the server at once included. */
-    @Test
-    fun `a mark sent at once because the queue could not store it keeps the version it found`() = runTest {
-        val uid = server.deliver("舊信")
-        val phone = Phone()
-        val repo = phone.signedIn()
-        repo.loadPage("INBOX", null)
-        state.failPendingWrites = true
-        // Recreated on the server since the page was read: the same UID names another mail now.
-        server.folders.getValue("INBOX").clear()
-        server.uidValidity++
-        server.nextUid = uid
-        server.deliver("新信")
-
-        val thrown = runCatching { repo.setSeen("INBOX", uid, true) }.exceptionOrNull()
-
-        assertTrue(thrown is MailError.FolderChanged)
-        assertTrue(server.seenStores.isEmpty())
-        assertFalse(seenOnServer(uid))
-    }
-
-    /**
-     * Read queued offline; then the queue stops storing, and unread goes to the server at once. The
-     * older "read" goes out first, in the hold, and its removal is not stored either: it must not
-     * stay to show over, or go out again after, the newer change that already went out.
-     */
-    @Test
-    fun `a mark sent at once outranks the older one queued, whatever the queue could store`() = runTest {
-        val uid = server.deliver("a")
-        val phone = Phone()
-        val repo = phone.signedIn()
-        val validity = repo.loadPage("INBOX", null).uidValidity
-        offline = true
-        repo.setSeen(phone.account.signInNow, "INBOX", validity, listOf(uid), seen = true)
-        repo.lastMarkSent()
-        state.failPendingWrites = true
-        offline = false
-
-        repo.setSeen(phone.account.signInNow, "INBOX", validity, listOf(uid), seen = false)
-
-        assertFalse(seenOnServer(uid))
-        assertTrue(queued().isEmpty())
-        assertFalse(repo.cachedPage("INBOX")!!.messages.single().flags.seen)
-        repo.sendPendingSeen()
-        assertFalse(seenOnServer(uid))
-        assertEquals(listOf(true, false), server.seenStores.map { it.seen })
-
-        // Once the state file takes a write again, it holds what the memory does: a restart finds
-        // no older "read" to send over the "unread" that went out.
-        state.failPendingWrites = false
-        val other = server.deliver("b")
-        offline = true
-        repo.setSeen(phone.account.signInNow, "INBOX", validity, listOf(other), seen = true)
-        repo.lastMarkSent()
-        state.restart()
-        assertEquals(listOf(PendingSeen(me, "INBOX", validity, other, true)), queued())
-    }
-
     /** As the mail screens' sends do, the check reads back what was refused before a later part failed. */
     @Test
     fun `a check whose later part fails still reads back the part the server refused before it`() = runTest {
@@ -657,50 +579,153 @@ class MailOfflineReadTest {
         assertTrue(queued().isEmpty())
     }
 
+
     /**
-     * Each mark takes its place the moment it is made, before any wait. A "read" the queue could not
-     * store waits for the connection to go at once; meanwhile the queue works again and "unread" is
-     * queued. When the older one gets the connection, the newer one goes out first, in its hold, and
-     * the older one must then not go out over it.
+     * The state file refusing to store the queue loses nothing the process can still send: the
+     * queue in memory is the one it sends (#840). Only a process gone before the send loses it.
      */
     @Test
-    fun `a mark sent at once that waited for the connection does not go out over a newer one`() = runTest {
+    fun `a mark the state file cannot store still shows on the phone, and goes out from memory`() = runTest {
         val uid = server.deliver("a")
         val phone = Phone()
         val repo = phone.signedIn()
         val validity = repo.loadPage("INBOX", null).uidValidity
-        val signIn = phone.account.signInNow
-        // A page held on the connection.
-        val holding = CountDownLatch(1)
-        val release = CountDownLatch(1)
-        server.onFetchPage = {
-            server.onFetchPage = null
-            holding.countDown()
-            release.await(10, TimeUnit.SECONDS)
-        }
-        val page = async(Dispatchers.IO) { repo.loadPage("INBOX", null) }
-        assertTrue(holding.await(10, TimeUnit.SECONDS))
-        // "Read", which the queue cannot store, waits for the connection to go at once.
-        val waiting = CountDownLatch(1)
-        repo.holder.onWait = { waiting.countDown() }
         state.failPendingWrites = true
-        val read = async(Dispatchers.IO) { runCatching { repo.setSeen(signIn, "INBOX", validity, listOf(uid), seen = true) } }
-        assertTrue(waiting.await(10, TimeUnit.SECONDS))
-        repo.holder.onWait = null
-        // The queue works again, and "unread" is made after it.
-        state.failPendingWrites = false
-        repo.setSeen(signIn, "INBOX", validity, listOf(uid), seen = false)
+        offline = true
 
-        release.countDown()
-        page.await()
-        assertTrue(read.await().isSuccess)
+        repo.setSeen(phone.account.signInNow, "INBOX", validity, listOf(uid), seen = true)
         repo.lastMarkSent()
+
+        assertTrue(repo.cachedPage("INBOX")!!.messages.single().flags.seen)
+        assertEquals(listOf(PendingSeen(me, "INBOX", validity, uid, true)), queued())
+        offline = false
+        repo.sendPendingSeen()
+        assertTrue(seenOnServer(uid))
+        assertTrue(queued().isEmpty())
+    }
+
+    @Test
+    fun `a mark kept in memory only is dropped like any other once its folder is recreated`() = runTest {
+        val uid = server.deliver("舊信")
+        val phone = Phone()
+        val repo = phone.signedIn()
+        repo.loadPage("INBOX", null)
+        state.failPendingWrites = true
+        offline = true
+        repo.setSeen("INBOX", uid, true)
+        repo.lastMarkSent()
+        server.folders.getValue("INBOX").clear()
+        server.uidValidity++
+        server.nextUid = uid
+        server.deliver("新信")
+        offline = false
+
+        repo.sendPendingSeen()
+
+        assertTrue(server.seenStores.isEmpty())
+        assertFalse(seenOnServer(uid))
+        assertTrue(queued().isEmpty())
+    }
+
+    /**
+     * Two marks of one mail, the first stopped between its writes to the phone while the second is
+     * made: the phone ends as the second left it, and so does the server.
+     */
+    @Test
+    fun `two marks of one mail end in the order they were made, on the phone and on the server`() = runTest {
+        val uid = server.deliver("a")
+        val phone = Phone()
+        val repo = phone.signedIn()
+        repo.updateSearchIndex()
+        val validity = repo.loadPage("INBOX", null).uidValidity
+        val signIn = phone.account.signInNow
+        val changes = changesOf(repo)
+        var second: Thread? = null
+        onIndexFlags = {
+            onIndexFlags = null
+            // The first mark, "read", is on the phone's cache and on its way to the index.
+            second = thread { runBlocking { repo.setSeen(signIn, "INBOX", validity, listOf(uid), seen = false) } }
+            second!!.join(500)
+        }
+
+        repo.setSeen(signIn, "INBOX", validity, listOf(uid), seen = true)
+        second!!.join(10_000)
+        repo.lastMarkSent()
+        repo.sendPendingSeen()
+        runCurrent()
 
         assertFalse(seenOnServer(uid))
         assertFalse(repo.cachedPage("INBOX")!!.messages.single().flags.seen)
+        assertFalse(phone.indexed(uid)!!.flags.seen)
+        assertEquals(MailChange.Seen("INBOX", uid, false, signIn), changes.last { it is MailChange.Seen })
         assertTrue(queued().isEmpty())
-        assertEquals(listOf(false), server.seenStores.map { it.seen })
-        // Both marks through and nothing queued: nothing of them is held.
-        assertEquals(0, repo.seenSync.marksHeld)
+    }
+
+    /** A read-back of a refused STORE writes the server's flags over nothing marked since: the newer mark stands. */
+    @Test
+    fun `a read-back does not write over a mark made while it was being written`() = runTest {
+        val uid = server.deliver("a")
+        val phone = Phone()
+        val repo = phone.signedIn()
+        repo.updateSearchIndex()
+        val validity = repo.loadPage("INBOX", null).uidValidity
+        val signIn = phone.account.signInNow
+        offline = true
+        repo.setSeen(signIn, "INBOX", validity, listOf(uid), seen = true)
+        repo.lastMarkSent()
+        offline = false
+        val changes = changesOf(repo)
+        // The STORE is refused, and its read-back says unread; as that is written, read again.
+        server.refuseSeenAfter = 0
+        var newer: Thread? = null
+        onIndexFlags = { flags ->
+            if (flags[uid]?.seen == false) {
+                onIndexFlags = null
+                server.refuseSeenAfter = null
+                newer = thread { runBlocking { repo.setSeen(signIn, "INBOX", validity, listOf(uid), seen = true) } }
+                newer!!.join(500)
+            }
+        }
+
+        repo.sendPendingSeen()
+        newer!!.join(10_000)
+        repo.lastMarkSent()
+        repo.sendPendingSeen()
+        runCurrent()
+
+        assertTrue(seenOnServer(uid))
+        assertTrue(repo.cachedPage("INBOX")!!.messages.single().flags.seen)
+        assertTrue(phone.indexed(uid)!!.flags.seen)
+        assertEquals(MailChange.Seen("INBOX", uid, true, signIn), changes.last { it is MailChange.Seen })
+        assertTrue(queued().isEmpty())
+    }
+
+    /** One made after the server answered the read-back and before it is written: the read-back leaves that mail be. */
+    @Test
+    fun `a read-back leaves alone a mail marked after the server answered it`() = runTest {
+        val uid = server.deliver("a")
+        val phone = Phone()
+        val repo = phone.signedIn()
+        repo.updateSearchIndex()
+        val validity = repo.loadPage("INBOX", null).uidValidity
+        val signIn = phone.account.signInNow
+        offline = true
+        repo.setSeen(signIn, "INBOX", validity, listOf(uid), seen = true)
+        repo.lastMarkSent()
+        offline = false
+        server.refuseSeenAfter = 0
+        onRefreshFlags = {
+            onRefreshFlags = null
+            server.refuseSeenAfter = null
+            thread { runBlocking { repo.setSeen(signIn, "INBOX", validity, listOf(uid), seen = true) } }.join(10_000)
+        }
+
+        repo.sendPendingSeen()
+        repo.lastMarkSent()
+        repo.sendPendingSeen()
+
+        assertTrue(seenOnServer(uid))
+        assertTrue(repo.cachedPage("INBOX")!!.messages.single().flags.seen)
+        assertTrue(phone.indexed(uid)!!.flags.seen)
     }
 }

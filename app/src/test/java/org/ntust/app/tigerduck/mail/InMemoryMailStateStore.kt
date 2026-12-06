@@ -68,15 +68,16 @@ class InMemoryMailStateStore : MailStateStore {
 
     override fun pendingSeen(): Set<String> = pending
 
-    /** Set, every write of the queue fails to reach the disk, and leaves it as it was. */
+    /** Set, every write of the queue fails to reach the disk, which keeps what it had; memory takes it. */
     @Volatile var failPendingWrites = false
 
     @Synchronized
-    override fun updatePendingSeenIf(clearsSince: Int, keepIfNotStored: Boolean, transform: (Set<String>) -> Set<String>): PendingSeenWrite {
+    override fun updatePendingSeenIf(clearsSince: Int, transform: (Set<String>) -> Set<String>): PendingSeenWrite {
         if (clears != clearsSince) return PendingSeenWrite.CLEARED
         val next = transform(pending).toSet()
         if (failPendingWrites && next != pending) {
-            if (keepIfNotStored) pending = next
+            // In memory all the same, as Android's preferences keep a commit that failed.
+            pending = next
             return PendingSeenWrite.NOT_STORED
         }
         pending = next

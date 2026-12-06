@@ -59,32 +59,21 @@ class SharedPrefsMailStateStoreTest {
 
     /**
      * A commit that fails to reach the disk has changed the preferences in memory already, as
-     * Android's do: the queue is put back as it was, and the write says it was not stored, so the
-     * change is sent at once instead and nothing is kept that would go out later unasked.
+     * Android's do: the queue stays so, the one the process sends, and the write says it was not
+     * stored. Android writes the whole file with the next write of any of it.
      */
     @Test
-    fun `a queue whose commit fails is put back as it was and says it was not stored`() {
+    fun `a queue whose commit fails is kept in memory and says it was not stored`() {
+        SharedPrefsMailStateStore(context).apply { updatePendingSeenIf(clears) { it + "a" } }
         val failing = object : ContextWrapper(context) {
             override fun getSharedPreferences(name: String, mode: Int): SharedPreferences =
                 CommitFails(context.getSharedPreferences(name, mode))
         }
         val store = SharedPrefsMailStateStore(failing)
 
-        assertEquals(PendingSeenWrite.NOT_STORED, store.updatePendingSeenIf(store.clears) { it + "a" })
-        assertEquals(emptySet<String>(), store.pendingSeen())
-    }
-
-    /** A removal of what went out stays for the process, which the next write of the file stores. */
-    @Test
-    fun `a removal whose commit fails stays in memory`() {
-        SharedPrefsMailStateStore(context).apply { updatePendingSeenIf(clears) { it + "a" + "b" } }
-        val failing = object : ContextWrapper(context) {
-            override fun getSharedPreferences(name: String, mode: Int): SharedPreferences =
-                CommitFails(context.getSharedPreferences(name, mode))
-        }
-        val store = SharedPrefsMailStateStore(failing)
-
-        assertEquals(PendingSeenWrite.NOT_STORED, store.updatePendingSeenIf(store.clears, keepIfNotStored = true) { it - "a" })
+        assertEquals(PendingSeenWrite.NOT_STORED, store.updatePendingSeenIf(store.clears) { it + "b" })
+        assertEquals(setOf("a", "b"), store.pendingSeen())
+        assertEquals(PendingSeenWrite.NOT_STORED, store.updatePendingSeenIf(store.clears) { it - "a" })
         assertEquals(setOf("b"), store.pendingSeen())
     }
 
