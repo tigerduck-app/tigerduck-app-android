@@ -11,6 +11,7 @@ import android.app.Application
 import android.app.PendingIntent
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
@@ -138,6 +139,8 @@ class LiveActivityBoundarySchedulerTest {
         scheduler.scheduleAt(STATE_AT + 60_000L)
         alarmFor(RETRY_AT)
         assertEquals(2, scheduled().size)
+        // Only the state alarm says when the next boundary is due.
+        assertEquals(STATE_AT + 60_000L, scheduler.boundaryDueAt)
     }
 
     @Test
@@ -150,6 +153,7 @@ class LiveActivityBoundarySchedulerTest {
         scheduler.cancel()
 
         assertEquals(emptyList<ScheduledAlarm>(), scheduled())
+        assertNull("a boundary still due", scheduler.boundaryDueAt)
     }
 
     /**

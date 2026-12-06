@@ -19,6 +19,7 @@ import okhttp3.OkHttpClient
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
@@ -45,7 +46,7 @@ import org.robolectric.annotation.Config
 /**
  * Pins self-healing boundary refresh recovery when a receiver tick throws or
  * times out, without moving a boundary due sooner; that the redraw as the
- * screen comes on never chimes; and that [LiveUpdateWakeObserver] is torn down
+ * screen comes on chimes only for a change just crossed; and that [LiveUpdateWakeObserver] is torn down
  * whenever the Live Update stops.
  */
 @RunWith(RobolectricTestRunner::class)
@@ -224,27 +225,49 @@ class LiveUpdateRecoveryTest {
 
     @Test
     fun `waking to a class that began while the screen was off redraws it without a chime`() {
-        // The Thursday class starts at 09:10, and the Live Update shows it coming from 08:55.
+        showClassComing(at = "09:00")
+
+        // The boundary alarm at 09:10:01 held back while the phone slept; the screen comes on at 09:30.
+        val inClass = wakeAt("09:30")
+
+        assertEquals("chimed for a class that began while the screen was off", NotificationCompat.GROUP_KEY_SILENT, inClass.group)
+    }
+
+    @Test
+    fun `a wake held back until just after the class starts still chimes for it`() {
+        // Android 14 holds a screen-on for a cached process: the screen came on at 09:09, and the
+        // broadcast lands at 09:10:05, as other work starts the process just after the class began.
+        showClassComing(at = "09:09")
+
+        val inClass = wakeAt("09:10:05")
+
+        assertNotEquals("silent for a class that began with the screen on", NotificationCompat.GROUP_KEY_SILENT, inClass.group)
+    }
+
+    /** The Thursday class starts at 09:10, and the Live Update shows it coming from 08:55, with its sound on. */
+    private fun showClassComing(at: String) {
         runBlocking { dataCache.saveCourses(listOf(CourseChangeFixture.course()), testSignIn()) }
         livePrefs.isEnabled = true
         livePrefs.showClassPreparing = true
         livePrefs.classPreparingLeadTimeSec = 15 * 60
         livePrefs.soundInClass = true
-        setClock("09:00")
+        setClock(at)
         val manager = manager().also { dispatcher.scheduler.advanceUntilIdle() }
         runBlocking { manager.refreshAndWait() }
-        val preparing = requireNotNull(posted())
+    }
 
-        // The boundary alarm at 09:10:01 held back while the phone slept; the screen comes on at 09:30.
-        setClock("09:30")
+    /** Runs what the manager asked to run as the screen comes on, at [time], and returns the class it posts. */
+    private fun wakeAt(time: String): Notification {
+        val preparing = requireNotNull(posted())
+        setClock(time)
         wakeObserver.onWake()
         awaitUntil { posted() !== preparing }
 
         val inClass = requireNotNull(posted())
         val status = notifier.localizedContext().getString(R.string.live_activity_status_in_class)
-        assertTrue("in class: ${inClass.extras.getCharSequence(Notification.EXTRA_TEXT)}",
-            inClass.extras.getCharSequence(Notification.EXTRA_TEXT).toString().startsWith(status))
-        assertEquals("chimed for a class that began while the screen was off", NotificationCompat.GROUP_KEY_SILENT, inClass.group)
+        val text = inClass.extras.getCharSequence(Notification.EXTRA_TEXT).toString()
+        assertTrue("in class: $text", text.startsWith(status))
+        return inClass
     }
 
     private fun setClock(time: String) = AppClock.setOverride(

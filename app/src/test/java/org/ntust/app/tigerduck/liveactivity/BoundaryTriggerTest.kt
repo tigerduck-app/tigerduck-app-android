@@ -7,6 +7,7 @@
 package org.ntust.app.tigerduck.liveactivity
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -73,6 +74,16 @@ class BoundaryTriggerTest {
         assertEquals(sec(35), liveUpdateTimeoutMs(now + sec(5), now, frozen = false)!! - sec(5))
         // A minute or more ahead, just the 10s.
         assertEquals(sec(10), liveUpdateTimeoutMs(now + sec(60), now, frozen = false)!! - sec(60))
+    }
+
+    @Test
+    fun `a boundary alarm is missed only once over a minute overdue`() {
+        val due = now + sec(1)
+        assertFalse("not yet due", missedBoundary(now, due))
+        assertFalse("just crossed", missedBoundary(due + sec(5), due))
+        assertFalse("a minute late", missedBoundary(due + MISSED_BOUNDARY_MS, due))
+        assertTrue("held back while the phone slept", missedBoundary(due + MISSED_BOUNDARY_MS + 1, due))
+        assertFalse("none armed", missedBoundary(now + sec(60 * 60), null))
     }
 
     @Test

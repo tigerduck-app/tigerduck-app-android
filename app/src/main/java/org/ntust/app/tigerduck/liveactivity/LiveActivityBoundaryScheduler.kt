@@ -28,8 +28,19 @@ class LiveActivityBoundaryScheduler @Inject constructor(
 ) {
     private val alarmManager = context.getSystemService(AlarmManager::class.java)
 
-    fun scheduleAt(triggerAtMillis: Long) =
+    /**
+     * When [scheduleAt] last armed the boundary alarm for, in AppClock time,
+     * or null once cancelled; see [missedBoundary]. Kept in memory only: the
+     * redraw that reads it runs in the process that armed it.
+     */
+    @Volatile
+    var boundaryDueAt: Long? = null
+        private set
+
+    fun scheduleAt(triggerAtMillis: Long) {
+        boundaryDueAt = triggerAtMillis
         schedule(REQUEST_CODE, AlarmManager.RTC_WAKEUP, triggerAtMillis)
+    }
 
     /**
      * Arms the next change of the countdown's minute, or clears it when
@@ -58,6 +69,7 @@ class LiveActivityBoundaryScheduler @Inject constructor(
         schedule(RETRY_REQUEST_CODE, AlarmManager.RTC_WAKEUP, triggerAtMillis)
 
     fun cancel() {
+        boundaryDueAt = null
         cancel(REQUEST_CODE)
         cancel(MINUTE_REQUEST_CODE)
         cancel(RETRY_REQUEST_CODE)

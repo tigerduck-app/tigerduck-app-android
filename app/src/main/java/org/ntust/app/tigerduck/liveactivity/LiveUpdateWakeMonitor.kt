@@ -38,7 +38,7 @@ internal interface LiveUpdateWakeObserver {
  * unlocking straight into another app may run nothing until something else
  * starts it up, such as the minute alarm (a non-wakeup alarm that came due in
  * sleep fires as the phone wakes) or the app being opened, and the held wake
- * then arrives late, as one more silent redraw. An OEM freezer holding the
+ * then arrives late, as one more redraw. An OEM freezer holding the
  * process stops it the same way. Only a foreground service would keep it
  * listening, and the Live Update deliberately runs without one, so the alarms
  * stay what moves it on; this only shortens the wait when the process is up.

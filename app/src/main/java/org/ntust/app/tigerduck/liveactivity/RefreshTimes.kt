@@ -32,6 +32,24 @@ internal const val LIVE_UPDATE_TIMEOUT_GRACE_MS = 10_000L
 internal const val LIVE_UPDATE_RETRY_DELAY_MS = 60_000L
 
 /**
+ * How far past due the boundary alarm has to be for a redraw as the screen
+ * comes on to post the change it finds without a chime; see [missedBoundary].
+ */
+internal const val MISSED_BOUNDARY_MS = 60_000L
+
+/**
+ * Whether the boundary alarm last armed for [dueMs] is more than
+ * [MISSED_BOUNDARY_MS] overdue at [nowMs], held back while the phone slept.
+ * Scenarios change only at the boundaries that alarm is armed for, so a change
+ * a redraw finds now happened at least that long ago, and a chime for it would
+ * announce nothing. One only just crossed is not missed: Android 14 and newer
+ * hold a screen-on for a cached process, and it can land seconds after a class
+ * started with the screen on. False with no alarm armed.
+ */
+internal fun missedBoundary(nowMs: Long, dueMs: Long?): Boolean =
+    dueMs != null && nowMs - dueMs > MISSED_BOUNDARY_MS
+
+/**
  * Value for `NotificationCompat.Builder.setTimeoutAfter` on a Live Update
  * counting down to [targetMs], or null when no timeout should be set (target
  * already passed, or the debug clock is frozen so real wall time should not
