@@ -118,6 +118,9 @@ internal class MailSeenSync(
                 host.updateCached(folder, validity, { signIn.isCurrent }) { s -> if (s.uid in uids) s.copy(flags = s.flags.copy(seen = seen)) else s }
                 uids.forEach { host.changed(MailChange.Seen(folder, it, seen, signIn)) }
             }
+            // The run once the network is back, asked for before any send: a process gone while one
+            // waits leaves the queue with a run to send it.
+            requestRun()
             sending = scope.launch(Dispatchers.IO) { sendInBackground() }
             true
         }
@@ -167,7 +170,7 @@ internal class MailSeenSync(
     /** [send], and a run once the network is back when it is left for a later try. Never throws. */
     private suspend fun sendInBackground() {
         try {
-            if (send()) scheduler.request()
+            if (send()) requestRun()
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
@@ -175,18 +178,27 @@ internal class MailSeenSync(
         }
     }
 
+    /** [PendingSeenScheduler.request], which never fails a mark: the next mark or send asks again. */
+    private fun requestRun() {
+        try {
+            scheduler.request()
+        } catch (e: Exception) {
+            // See above.
+        }
+    }
 
     /**
      * Sends what is queued for whoever is signed in now, in a hold of its own; says whether some is
-     * left for a later try: the network or the server out of reach, or the sign-in moved meanwhile.
-     * A rejected password or certificate, or the demo, leaves it queued with no try asked for, as
-     * Thunderbird keeps its commands through an authentication failure: the next sign-in sends it.
+     * left for a later try: the network or the server out of reach, the sign-in moved meanwhile, or
+     * a mark made as it went. A rejected password or certificate, or the demo, leaves it queued with
+     * no try asked for, as Thunderbird keeps its commands through an authentication failure: the
+     * next sign-in sends it.
      */
     suspend fun send(): Boolean {
         val owner = withContext(Dispatchers.IO) { account.snapshot()?.takeIf { queue.of(it.owner).isNotEmpty() } } ?: return false
         return try {
             host.withSession(owner) { }
-            false
+            withContext(Dispatchers.IO) { queue.of(owner.owner).isNotEmpty() }
         } catch (e: CancellationException) {
             throw e
         } catch (e: MailError) {

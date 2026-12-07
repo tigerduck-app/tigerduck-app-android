@@ -78,6 +78,18 @@ class MailAccount @Inject constructor(
     private val signedInState = SignedInState(credentialsOrNull() != null)
     val signedIn: StateFlow<Boolean> = signedInState.signedIn.also(session::signedInFrom)
 
+    init {
+        // A queue of read changes a process that ended left on the phone: a run to send it, should
+        // the one its marks asked for be gone (#840). Off the main thread: a read of the state's file.
+        scope.launch(Dispatchers.IO) {
+            try {
+                if (state.pendingSeen().isNotEmpty()) seenScheduler.request()
+            } catch (e: Exception) {
+                // The next mark asks again.
+            }
+        }
+    }
+
     /**
      * This account's [AccountEvent]s, for cleanup that must run on every sign-out, and every time
      * [signIn] puts another student in place of the signed-in one without a [signOut] in between,

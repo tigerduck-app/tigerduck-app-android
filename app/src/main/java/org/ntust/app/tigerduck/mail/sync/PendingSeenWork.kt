@@ -23,7 +23,7 @@ import javax.inject.Inject
  * asks for it, and the run sends whatever is queued by the time it starts.
  */
 interface PendingSeenScheduler {
-    /** A run once the phone is online, in place of one waiting. Blocks on WorkManager: not for the main thread. */
+    /** A run once the phone is online, unless one is waiting or under way. Not for the main thread. */
     fun request()
 
     /** No run any more, for a sign-out: the queue it would send went with it. */
@@ -47,9 +47,9 @@ class WorkManagerPendingSeenScheduler @Inject constructor(
             .setConstraints(Constraints.Builder().setRequiredNetworkType(NetworkType.CONNECTED).build())
             .setBackoffCriteria(BackoffPolicy.EXPONENTIAL, 1, TimeUnit.MINUTES)
             .build()
-        // REPLACE: one run at most, which reads the queue as it starts. Each mark made offline asks
-        // again, and a run cut short by this one leaves its changes queued for it.
-        WorkManager.getInstance(context).enqueueUniqueWork(NAME, ExistingWorkPolicy.REPLACE, run)
+        // KEEP: one run at most, which reads the queue as it starts. Every mark asks, before any
+        // send of it; a run that finds a mark made as it went tries again ([PendingSeenWorker]).
+        WorkManager.getInstance(context).enqueueUniqueWork(NAME, ExistingWorkPolicy.KEEP, run)
     }
 
     override fun cancel() {
@@ -61,7 +61,10 @@ class WorkManagerPendingSeenScheduler @Inject constructor(
     }
 }
 
-/** One try at the queue, [SchoolMailRepository.sendPendingSeen]; again later while the server is out of reach. */
+/**
+ * One try at the queue, [SchoolMailRepository.sendPendingSeen]; again later while the server is out
+ * of reach, or a mark made as it went is left. Over at once when nothing is queued.
+ */
 @HiltWorker
 class PendingSeenWorker @AssistedInject constructor(
     @Assisted context: Context,

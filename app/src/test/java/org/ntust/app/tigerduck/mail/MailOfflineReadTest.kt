@@ -143,9 +143,9 @@ class MailOfflineReadTest {
         assertEquals(listOf(MailChange.Seen("INBOX", uid, true, phone.account.signInNow)), changes.toList())
         assertFalse(seenOnServer(uid))
         assertEquals(listOf(PendingSeen(me, "INBOX", page.uidValidity, uid, true)), queued())
-        // Its send tried at once, and asked to go again once the network is back.
+        // The run once the network is back asked for with the mark, and again as its send failed.
         repo.lastMarkSent()
-        assertEquals(1, seenScheduler.requests)
+        assertEquals(2, seenScheduler.requests)
     }
 
     @Test
@@ -838,5 +838,41 @@ class MailOfflineReadTest {
 
         assertEquals(CheckOutcome.NewMail(0), outcome)
         assertTrue(notifier.posted.isEmpty())
+    }
+
+    /** The run that sends the queue once the network is back is asked for with the mark, before any send of it ends. */
+    @Test
+    fun `a mark asks for the run that sends it before its own send has ended`() = runTest {
+        val uid = server.deliver("a")
+        val phone = Phone()
+        val repo = phone.signedIn()
+        val validity = repo.loadPage("INBOX", null).uidValidity
+        val holding = CountDownLatch(1)
+        val release = CountDownLatch(1)
+        server.onFetchPage = {
+            server.onFetchPage = null
+            holding.countDown()
+            release.await(10, TimeUnit.SECONDS)
+        }
+        val page = async(Dispatchers.IO) { repo.loadPage("INBOX", null) }
+        assertTrue(holding.await(10, TimeUnit.SECONDS))
+
+        repo.setSeen(phone.account.signInNow, "INBOX", validity, listOf(uid), seen = true)
+
+        assertEquals("asked for while its send still waits for the connection", 1, seenScheduler.requests)
+        release.countDown()
+        page.await()
+        repo.lastMarkSent()
+    }
+
+    @Test
+    fun `an app that starts with a queue on the phone asks for the run that sends it`() = runTest {
+        PendingSeenQueue(state).add(me, state.clears, "INBOX", 1, listOf(1L), seen = true)
+
+        Phone()
+
+        val deadline = System.currentTimeMillis() + 10_000
+        while (seenScheduler.requests == 0 && System.currentTimeMillis() < deadline) Thread.sleep(10)
+        assertEquals(1, seenScheduler.requests)
     }
 }
