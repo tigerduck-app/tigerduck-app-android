@@ -25,8 +25,12 @@ class AppIconPreference internal constructor(private val prefs: SharedPreference
     private val order = MutableStateFlow(readOrder())
 
     // Held by every change of the launcher made for the pick and the order ([pick], [showCurrent])
-    // and every change of the order ([follow], [reload]), each reading both once it has it.
+    // and every change of the order ([follow], [reload], a full reset's [forgetting]), each reading
+    // both once it has it.
     private val switching = Any()
+
+    // The full resets this process has run ([forgetting]); guarded by [switching].
+    private var resets = 0
 
     /** The pick: [AppIcon.DEFAULT], or an icon picked by name. */
     val flow: StateFlow<AppIcon> = state.asStateFlow()
@@ -60,7 +64,17 @@ class AppIconPreference internal constructor(private val prefs: SharedPreference
      * order is kept for the next time Default is chosen, as on the iPhone. Returns whether the
      * order applied changed.
      */
-    fun follow(order: List<String>): Boolean = synchronized(switching) {
+    fun follow(order: List<String>): Boolean = follow(order, since = null) { true }
+
+    /**
+     * [follow], for an order fetched while [since] full resets had run ([resetCount]) and only
+     * while [stillDue], read under the lock a full reset clears the file under ([forgetting]). An
+     * order fetched before a reset is not applied after it, the wizard finished again or not, and
+     * none lands between the reset's clearing and its reading the file again.
+     */
+    fun follow(order: List<String>, since: Int?, stillDue: () -> Boolean): Boolean = synchronized(switching) {
+        if (since != null && since != resets) return false
+        if (!stillDue()) return false
         if (order == this.order.value) return false
         prefs.edit().putString(APP_ICON_ORDER_KEY, JSONArray(order).toString()).apply()
         this.order.value = order
@@ -84,6 +98,20 @@ class AppIconPreference internal constructor(private val prefs: SharedPreference
      * since. Returns what [show] returns; only the switch belongs in it, as in [pick].
      */
     fun <T> showCurrent(show: (AppIcon) -> T): T = synchronized(switching) { show(shown(state.value, order.value)) }
+
+    /** The full resets run so far, for a refresh to hand back to [follow] with what it fetched. */
+    val resetCount: Int get() = synchronized(switching) { resets }
+
+    /**
+     * A full reset's [wipe] of the preferences ([AppPreferences.clearAllPrefs], which forgets the
+     * pick and the order and sends the student back to the wizard), counted and run under the lock
+     * every [follow] and every switch of the launcher take: an order fetched before it is not
+     * applied after it ([AppHomeRefresh][org.ntust.app.tigerduck.apphome.AppHomeRefresh]).
+     */
+    fun <T> forgetting(wipe: () -> T): T = synchronized(switching) {
+        resets++
+        wipe()
+    }
 
     /** Reads the file again, once [AppPreferences.clearAllPrefs] has emptied it. */
     internal fun reload() = synchronized(switching) {
