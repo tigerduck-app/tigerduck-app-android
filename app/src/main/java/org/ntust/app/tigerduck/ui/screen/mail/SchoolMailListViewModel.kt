@@ -707,8 +707,8 @@ class SchoolMailListViewModel @Inject constructor(
     }
 
     /**
-     * A mark-read of [folders] that failed, said once but never to the next student ([dropped]). A STORE
-     * refused or cut off once out may have marked some of it, so the folders on screen are read again.
+     * A mark-read of [folders] that failed on the phone, said once but never to the next student ([dropped]);
+     * one the server refuses later is read back by the repository (#840). The folders on screen are read again.
      */
     private fun seenFailed(e: MailError, signIn: SignIn, folders: Collection<String>) {
         if (dropped(e, signIn)) return

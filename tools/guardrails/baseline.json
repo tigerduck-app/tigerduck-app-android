@@ -156,7 +156,7 @@
   {
     "path": "app/src/main/java/org/ntust/app/tigerduck/mail/MailRepository.kt",
     "kind": "long-file",
-    "count": 1257
+    "count": 1215
   },
   {
     "path": "app/src/main/java/org/ntust/app/tigerduck/mail/imap/AngusMailSession.kt",
@@ -182,7 +182,7 @@
     "path": "app/src/main/java/org/ntust/app/tigerduck/mail/sync/MailChecker.kt",
     "kind": "long-function",
     "name": "MailChecker.run(CheckSource)",
-    "lines": 90
+    "lines": 88
   },
   {
     "path": "app/src/main/java/org/ntust/app/tigerduck/mail/sync/MailScheduling.kt",
@@ -1036,7 +1036,7 @@
   {
     "path": "app/src/main/java/org/ntust/app/tigerduck/ui/screen/mail/SchoolMailMessageViewModel.kt",
     "kind": "long-file",
-    "count": 913
+    "count": 912
   },
   {
     "path": "app/src/main/java/org/ntust/app/tigerduck/ui/screen/mail/SchoolMailScreen.kt",

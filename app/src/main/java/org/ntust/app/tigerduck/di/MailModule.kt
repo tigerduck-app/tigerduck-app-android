@@ -49,6 +49,8 @@ import org.ntust.app.tigerduck.mail.sync.ExactAlarmAccess
 import org.ntust.app.tigerduck.mail.sync.MailAlarmScheduler
 import org.ntust.app.tigerduck.mail.sync.MailBackgroundScheduler
 import org.ntust.app.tigerduck.mail.sync.MailClock
+import org.ntust.app.tigerduck.mail.sync.PendingSeenScheduler
+import org.ntust.app.tigerduck.mail.sync.WorkManagerPendingSeenScheduler
 import org.ntust.app.tigerduck.shared.tls.PinnedTls
 import org.ntust.app.tigerduck.ui.screen.mail.ContentResolverAttachmentReader
 import org.ntust.app.tigerduck.ui.screen.mail.NtustAccountSource
@@ -183,6 +185,9 @@ abstract class MailBindings {
 
     @Binds
     abstract fun indexScheduler(impl: WorkManagerMailIndexScheduler): MailIndexScheduler
+
+    @Binds
+    abstract fun seenScheduler(impl: WorkManagerPendingSeenScheduler): PendingSeenScheduler
 
     @Binds
     abstract fun exactAlarms(impl: MailAlarmScheduler): ExactAlarmAccess

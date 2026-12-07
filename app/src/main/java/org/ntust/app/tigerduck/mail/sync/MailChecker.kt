@@ -2,12 +2,17 @@ package org.ntust.app.tigerduck.mail.sync
 
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.withContext
 import org.ntust.app.tigerduck.auth.session.StartsAccountWork
 import org.ntust.app.tigerduck.mail.MailAccount
 import org.ntust.app.tigerduck.mail.MailError
 import org.ntust.app.tigerduck.mail.MailErrors
+import org.ntust.app.tigerduck.mail.MarkLedger
+import org.ntust.app.tigerduck.mail.PendingSeenDrops
+import org.ntust.app.tigerduck.mail.PendingSeenQueue
+import org.ntust.app.tigerduck.mail.SchoolMailRepository
 import org.ntust.app.tigerduck.mail.imap.MailSession
 import org.ntust.app.tigerduck.mail.imap.MailSessionFactory
 import org.ntust.app.tigerduck.mail.model.FolderStatus
@@ -51,6 +56,8 @@ class MailChecker @Inject constructor(
     private val sessions: MailSessionFactory,
     private val notifier: MailNotifier,
     private val cache: MailCache,
+    /** Where what the server refuses of the queue is read back; none in a test that is not about it. */
+    private val repository: dagger.Lazy<SchoolMailRepository>? = null,
     private val clock: MailClock,
 ) {
     private val mutex = Mutex()
@@ -61,13 +68,23 @@ class MailChecker @Inject constructor(
     // The demo has no server: nothing here may open a socket, or date or mark anything of its.
     private val demo: Boolean get() = account.isDemo
 
+    /** The read changes made on the phone that the server has yet to take (#840). */
+    private val pending = PendingSeenQueue(state)
+
+    // When the check under way began, before it asked the server anything: a mail read on the phone
+    // since stands over what the server said of it ([MarkLedger]). One check runs at a time ([mutex]).
+    @Volatile private var readSince = 0L
+
     suspend fun check(source: CheckSource): CheckOutcome {
         val signIn = account.currentSignIn
         val outcome = if (!mutex.tryLock()) {
             CheckOutcome.Busy
         } else {
             try {
-                run(source)
+                MarkLedger.reading { since ->
+                    readSince = since
+                    run(source)
+                }
             } finally {
                 mutex.unlock()
             }
@@ -123,6 +140,7 @@ class MailChecker @Inject constructor(
         val signedIn = account.snapshot() ?: return@withContext CheckOutcome.NotSignedIn
         val signIn = signedIn.signIn
         val credentials = signedIn.credentials
+        val owner = credentials.address.lowercase()
         if (state.authFailed || !state.notificationsEnabled) return@withContext CheckOutcome.Disabled
         if (source == CheckSource.FOREGROUND) {
             val now = clock.now()
@@ -136,6 +154,8 @@ class MailChecker @Inject constructor(
         val stillSignedIn = { signIn.isCurrent }
         try {
             sessions.open(credentials).use { session ->
+                // First: a mail read on the phone offline is read on the server by the time it is fetched.
+                sendPending(session, signedIn)
                 val status = session.status(INBOX)
                 val marker = synchronized(markerLock) {
                     if (!stillSignedIn()) return@withContext CheckOutcome.NotSignedIn
@@ -154,13 +174,8 @@ class MailChecker @Inject constructor(
                 val advanced = fresh.maxOfOrNull { it.uid + 1 } ?: status.uidNext
                 // Muted mail (quiet hours, mute rules) is passed over like a notified one: the
                 // marker below moves past it, so it never notifies later, and the summary
-                // notification leaves it out of its count. Judged by when it arrived, or by now
-                // where the server gave no INTERNALDATE.
-                val mute = state.muteSettings
-                val checkedAt = Instant.ofEpochMilli(clock.now())
-                val toNotify = fresh.filter {
-                    !it.flags.seen && !it.flags.deleted && !mute.mutes(it, it.receivedAt ?: checkedAt)
-                }
+                // notification leaves it out of its count.
+                val toNotify = notifiable(fresh, owner, status.uidValidity)
                 // Posted after the sign-out, the departing student's sender and subject would
                 // stay on the lock screen.
                 if (!stillSignedIn()) return@withContext CheckOutcome.NotSignedIn
@@ -205,6 +220,35 @@ class MailChecker @Inject constructor(
                 notifier.postAuthFailure()
             }
             CheckOutcome.Failed(error)
+        }
+    }
+
+    /**
+     * The read changes queued on the phone, sent on the check's own connection before it reads the
+     * inbox, as Thunderbird runs its pending commands before a sync (#840); what the server could
+     * not take is read back by the repository, as its own sends' is.
+     */
+    private suspend fun sendPending(session: MailSession, signedIn: MailAccount.Snapshot) {
+        val drops = PendingSeenDrops()
+        try {
+            pending.sendOn(session, signedIn.credentials.address.lowercase(), signedIn.clears, drops)
+        } finally {
+            // What was dropped before a later part failed too, as the repository's sends do.
+            if (!drops.isEmpty) withContext(NonCancellable) { repository?.get()?.settlePendingSeen(signedIn, drops) }
+        }
+    }
+
+    /**
+     * Of [fresh], what notifies: unread -- as the phone has it, where a change made there has not
+     * gone out yet, or went out since the check began -- not flagged `\Deleted`, and not muted, judged by when it arrived, or by now
+     * where the server gave no INTERNALDATE.
+     */
+    private fun notifiable(fresh: List<MailSummary>, owner: String, uidValidity: Long): List<MailSummary> {
+        val mute = state.muteSettings
+        val checkedAt = Instant.ofEpochMilli(clock.now())
+        val asOnThePhone = MarkLedger.overlay(readSince, owner, INBOX, uidValidity, pending.overlay({ owner }, INBOX, uidValidity, fresh))
+        return asOnThePhone.filter {
+            !it.flags.seen && !it.flags.deleted && !mute.mutes(it, it.receivedAt ?: checkedAt)
         }
     }
 
