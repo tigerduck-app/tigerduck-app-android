@@ -1018,4 +1018,45 @@ class MailOfflineReadTest {
         assertTrue(seenOnServer(uids.first()))
         assertTrue(page.messages.single().flags.seen)
     }
+
+    /**
+     * A page that began before a mark, saved after the mark was refused and read back, keeps the
+     * server's flag: the refused mark does not come back from the ledger over the read-back's.
+     */
+    @Test
+    fun `a page saved after a refused mark was read back keeps the server's flag`() = runTest {
+        val uid = server.deliver("a")
+        val phone = Phone()
+        val repo = phone.signedIn()
+        val validity = repo.loadPage("INBOX", null).uidValidity
+        val signIn = phone.account.signInNow
+        val sendWaiting = CountDownLatch(1)
+        val letSendGo = CountDownLatch(1)
+        onAllUids = {
+            onAllUids = null
+            // The mark's own send waits for this page's hold; it is held back until the page is saved.
+            repo.holder.onWait = {
+                repo.holder.onWait = null
+                sendWaiting.countDown()
+                letSendGo.await(10, TimeUnit.SECONDS)
+            }
+            runBlocking { repo.setSeen(signIn, "INBOX", validity, listOf(uid), seen = true) }
+        }
+        repo.seenSync.onSettling = {
+            repo.seenSync.onSettling = null
+            assertTrue(sendWaiting.await(10, TimeUnit.SECONDS))
+            // Refused, and read back, after the page was read and before it is saved.
+            server.refuseSeenAfter = 0
+            runBlocking { repo.sendPendingSeen() }
+        }
+
+        val page = repo.loadPage("INBOX", null)
+        letSendGo.countDown()
+        repo.lastMarkSent()
+
+        assertFalse(seenOnServer(uid))
+        assertTrue(queued().isEmpty())
+        assertFalse(page.messages.single().flags.seen)
+        assertFalse(repo.cachedPage("INBOX")!!.messages.single().flags.seen)
+    }
 }

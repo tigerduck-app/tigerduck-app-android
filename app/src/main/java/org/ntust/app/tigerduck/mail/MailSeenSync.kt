@@ -331,8 +331,9 @@ internal class MailSeenSync(
      * [uids]' flags as the server holds them, after a STORE refused once it may have marked some:
      * read back as [owner]'s account in a hold of its own, under [uidValidity] where known; then,
      * under [markLock], into the index, cache and lists for every one of them with no change queued
-     * by then and none marked since the read began ([MarkLedger]). One marked since stands as it
-     * was marked, gone out already or not. If the read-back fails, they leave the
+     * by then and none marked since the read began ([MarkLedger]), and into the ledger, so a read
+     * begun before the refused mark takes the server's flag, not the mark. One marked since stands
+     * as it was marked, gone out already or not. If the read-back fails, they leave the
      * index, but for those, so pages ask the server, and the folder is read again. Run to its end
      * whatever becomes of the caller; a read-back past [SEEN_READ_BACK_MS] failed.
      */
@@ -361,6 +362,9 @@ internal class MailSeenSync(
             }
             val (current, flags) = read
             val settled = flags.filterKeys { it !in marked }
+            // Kept for a read begun before the refused mark too, in its place: the mark is the newest
+            // made of each of these (none since this began), and must not come back over the server's.
+            settled.entries.groupBy({ it.value.seen }, { it.key }).forEach { (seen, part) -> MarkLedger.record(owner.owner, folder, current, part, seen) }
             inIndex(signIn, folder, current) { w, v -> searchIndex.updateFlags(w.address, folder, v, settled) { host.stillIndexOwner(w) } }
             host.updateCached(folder, current, { signIn.isCurrent }) { s -> settled[s.uid]?.let { s.copy(flags = it) } ?: s }
             settled.forEach { (uid, now) -> host.changed(MailChange.Seen(folder, uid, now.seen, signIn)) }
