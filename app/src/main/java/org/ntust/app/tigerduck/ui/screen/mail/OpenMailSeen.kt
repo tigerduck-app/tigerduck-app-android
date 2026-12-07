@@ -5,7 +5,7 @@ import kotlinx.coroutines.launch
 import org.ntust.app.tigerduck.mail.MailChange
 import org.ntust.app.tigerduck.mail.SchoolMailRepository
 import org.ntust.app.tigerduck.shared.account.SignIn
-import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicLong
 
 /**
  * The open mail's read state, as the repository settles it (#840). A mark made on the message
@@ -26,14 +26,15 @@ internal class OpenMailSeen(
     private val signIn: SignIn,
     private val show: (Boolean) -> Unit,
 ) {
-    // Whether a change of this mail's reached the screen since the mark under way began.
-    private val told = AtomicBoolean()
+    // Each mark begun here, numbered; and the newest of them a change of the mail was told during.
+    private val marks = AtomicLong()
+    @Volatile private var toldDuring = 0L
 
     init {
         scope.launch {
             repository.changes.collect { change ->
                 if (change is MailChange.Seen && change.signIn == signIn && change.folder == folder && change.uid == uid) {
-                    told.set(true)
+                    toldDuring = marks.get()
                     show(change.seen)
                 }
             }
@@ -41,13 +42,14 @@ internal class OpenMailSeen(
     }
 
     /**
-     * Runs [write], a mark of the open mail as [seen], and shows [seen] once it returns, unless the
-     * repository has told the screen of the mail since it began: then what it told, a read-back
-     * included, stands, and is not put back by a mark that returned after it.
+     * Runs [write], a mark of the open mail as [seen], and shows [seen] once it returns, when it is
+     * still the newest mark begun here and the repository has told the screen nothing of the mail
+     * since it began. Otherwise what was told stands, a read-back included, and so does a newer
+     * mark's: one that returns after a newer one never puts its own state back.
      */
     suspend fun mark(seen: Boolean, write: suspend () -> Unit) {
-        told.set(false)
+        val mark = marks.incrementAndGet()
         write()
-        if (!told.getAndSet(false)) show(seen)
+        if (marks.get() == mark && toldDuring < mark) show(seen)
     }
 }
