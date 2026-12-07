@@ -133,8 +133,6 @@ class RecordingSeenScheduler : PendingSeenScheduler {
     override fun cancel() {
         cancels++
     }
-
-    override fun runStarted() = Unit
 }
 
 class RecordingNotifier : MailNotifier {

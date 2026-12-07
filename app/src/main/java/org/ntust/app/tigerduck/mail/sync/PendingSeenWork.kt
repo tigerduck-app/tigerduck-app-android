@@ -1,6 +1,7 @@
 package org.ntust.app.tigerduck.mail.sync
 
 import android.content.Context
+import android.util.Log
 import androidx.hilt.work.HiltWorker
 import androidx.work.BackoffPolicy
 import androidx.work.Constraints
@@ -8,14 +9,16 @@ import androidx.work.CoroutineWorker
 import androidx.work.ExistingWorkPolicy
 import androidx.work.NetworkType
 import androidx.work.OneTimeWorkRequestBuilder
+import androidx.work.WorkInfo
 import androidx.work.WorkManager
 import androidx.work.WorkerParameters
 import dagger.assisted.Assisted
 import dagger.assisted.AssistedInject
 import dagger.hilt.android.qualifiers.ApplicationContext
+import kotlinx.coroutines.CancellationException
 import org.ntust.app.tigerduck.mail.SchoolMailRepository
+import org.ntust.app.tigerduck.mail.store.MailStateStore
 import java.util.concurrent.TimeUnit
-import java.util.concurrent.atomic.AtomicBoolean
 import javax.inject.Inject
 import javax.inject.Singleton
 
@@ -31,9 +34,6 @@ interface PendingSeenScheduler {
      */
     fun request()
 
-    /** A run has started: what it reads of the queue is what any request before now asked for. */
-    fun runStarted()
-
     /** No run any more, for a sign-out: the queue it would send went with it. */
     fun cancel()
 
@@ -41,8 +41,6 @@ interface PendingSeenScheduler {
         /** Asks for nothing, for a repository or an account in a test that is not about it. */
         val NONE: PendingSeenScheduler = object : PendingSeenScheduler {
             override fun request() = Unit
-
-            override fun runStarted() = Unit
 
             override fun cancel() = Unit
         }
@@ -54,33 +52,27 @@ class WorkManagerPendingSeenScheduler @Inject constructor(
     @param:ApplicationContext private val context: Context,
 ) : PendingSeenScheduler {
     /**
-     * Whether a run that reads the queue after the last request is queued already: one waiting to
-     * start, or one appended after the run under way. Cleared as each run starts ([runStarted]), so
-     * the requests made while it runs append one run after it, not one each.
+     * Decided from WorkManager's own record of the run, read and acted on in one hold here, so two
+     * marks of this process never both append: a run waiting to start reads the queue as it starts,
+     * and is enough; one under way may be past its look at the queue, so one run goes after it, which
+     * the next request finds waiting; with none waiting or under way, a run of its own. So there is
+     * at most one run under way and one waiting. A request from another process that comes between
+     * the read and the enqueue costs one run more at most, which finds the queue empty and ends.
      */
-    private val asked = AtomicBoolean(false)
-
+    @Synchronized
     override fun request() {
-        if (!asked.compareAndSet(false, true)) return
+        val workManager = WorkManager.getInstance(context)
+        val states = workManager.getWorkInfosForUniqueWork(NAME).get().map { it.state }
+        if (states.any { it == WorkInfo.State.ENQUEUED || it == WorkInfo.State.BLOCKED }) return
+        val policy = if (WorkInfo.State.RUNNING in states) ExistingWorkPolicy.APPEND_OR_REPLACE else ExistingWorkPolicy.REPLACE
         val run = OneTimeWorkRequestBuilder<PendingSeenWorker>()
             .setConstraints(Constraints.Builder().setRequiredNetworkType(NetworkType.CONNECTED).build())
             .setBackoffCriteria(BackoffPolicy.EXPONENTIAL, 1, TimeUnit.MINUTES)
             .build()
-        // APPEND_OR_REPLACE: after a run under way, which may be past its look at the queue and end
-        // with a mark made meanwhile left in it; in place of one that failed or was cancelled; a new
-        // run otherwise.
-        try {
-            WorkManager.getInstance(context).enqueueUniqueWork(NAME, ExistingWorkPolicy.APPEND_OR_REPLACE, run)
-        } catch (e: RuntimeException) {
-            asked.set(false)
-            throw e
-        }
+        workManager.enqueueUniqueWork(NAME, policy, run)
     }
 
-    override fun runStarted() = asked.set(false)
-
     override fun cancel() {
-        asked.set(false)
         WorkManager.getInstance(context).cancelUniqueWork(NAME)
     }
 
@@ -98,14 +90,28 @@ class PendingSeenWorker @AssistedInject constructor(
     @Assisted context: Context,
     @Assisted params: WorkerParameters,
     private val repository: SchoolMailRepository,
-    private val scheduler: PendingSeenScheduler,
+    private val state: MailStateStore,
 ) : CoroutineWorker(context, params) {
     /**
-     * A request from here on appends a run after this one. The send's last step is its look at the
-     * queue: left with anything in it, the run tries again.
+     * Never FAILED, which would leave the queue with no run to send it, nor stop a run appended
+     * after this one: a send that throws, whatever it throws, tries again while anything is queued.
+     * The send's last step is its own look at the queue: left with anything in it, the run tries
+     * again too. Over when nothing is queued.
      */
     override suspend fun doWork(): Result {
-        scheduler.runStarted()
-        return if (repository.sendPendingSeen()) Result.retry() else Result.success()
+        val left = try {
+            repository.sendPendingSeen()
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            // Only the class: a message here can carry account detail.
+            Log.w(TAG, "send failed: ${e.javaClass.simpleName}")
+            state.pendingSeen().isNotEmpty()
+        }
+        return if (left) Result.retry() else Result.success()
+    }
+
+    private companion object {
+        const val TAG = "PendingSeenWorker"
     }
 }
