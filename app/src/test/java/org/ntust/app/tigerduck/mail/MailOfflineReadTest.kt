@@ -977,4 +977,45 @@ class MailOfflineReadTest {
             assertEquals(0, MarkLedger.size)
         }
     }
+
+    /** The index's download of a mail it lacks, as its flag refresh: a mark made while the batch is out stands. */
+    @Test
+    fun `an index download read before a mark that has gone out since files the mark`() = runTest {
+        val phone = Phone()
+        val repo = phone.signedIn()
+        val validity = repo.loadPage("INBOX", null).uidValidity
+        val uid = server.deliver("a")
+        val signIn = phone.account.signInNow
+        onFetchByUids = {
+            onFetchByUids = null
+            repo.readAndFlushElsewhere(signIn, validity, uid)
+        }
+
+        repo.updateSearchIndex()
+
+        assertTrue(seenOnServer(uid))
+        assertTrue(phone.indexed(uid)!!.flags.seen)
+    }
+
+    /** A further page of a search's results, as its first: a mark made while it is out stands. */
+    @Test
+    fun `a page of search results read before a mark that has gone out since shows the mark`() = runTest {
+        val uids = (1..MailRepository.PAGE_SIZE + 1).map { server.deliver("hello $it") }
+        val phone = Phone()
+        val repo = phone.signedIn()
+        repo.updateSearchIndex()
+        val signIn = phone.account.signInNow
+        val first = repo.search("INBOX", "hello") as SearchOutcome.Server
+        val rest = first.remaining
+        assertEquals(listOf(uids.first()), rest)
+        onFetchByUids = {
+            onFetchByUids = null
+            repo.readAndFlushElsewhere(signIn, server.uidValidity, uids.first())
+        }
+
+        val page = repo.searchPage("INBOX", rest)
+
+        assertTrue(seenOnServer(uids.first()))
+        assertTrue(page.messages.single().flags.seen)
+    }
 }

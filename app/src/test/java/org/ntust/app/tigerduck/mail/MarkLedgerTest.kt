@@ -77,6 +77,44 @@ class MarkLedgerTest {
         assertFalse("the clear and the mark waited for the read's write", waited)
     }
 
+    @Test
+    fun `a read that throws or is cancelled lets go all the same, and later marks are not kept`() {
+        runCatching { MarkLedger.reading { throw IllegalStateException("the read failed") } }
+        assertEquals(0, MarkLedger.readsUnderWay)
+
+        runBlocking {
+            val started = CountDownLatch(1)
+            val read = launch(Dispatchers.Default) { MarkLedger.reading { started.countDown(); delay(10_000) } }
+            started.await(10, TimeUnit.SECONDS)
+            assertEquals(1, MarkLedger.readsUnderWay)
+            read.cancelAndJoin()
+        }
+        assertEquals(0, MarkLedger.readsUnderWay)
+
+        MarkLedger.record(me, "INBOX", 7, listOf(1L), seen = true)
+        assertEquals(0, MarkLedger.size)
+    }
+
+    @Test
+    fun `another student's mark never stands over this one's mail`() {
+        MarkLedger.reading { since ->
+            MarkLedger.record("b10000002@mail.ntust.edu.tw", "INBOX", 7, listOf(1L), seen = true)
+
+            assertEquals(emptyMap<Long, Boolean>(), MarkLedger.markedSince(since, me, "INBOX", 7))
+            assertFalse(MarkLedger.overlay(since, me, "INBOX", 7, listOf(mailSummary(1))).single().flags.seen)
+        }
+    }
+
+    @Test
+    fun `marks of one mail made one after another end on the latest`() {
+        MarkLedger.reading { since ->
+            MarkLedger.record(me, "INBOX", 7, listOf(1L), seen = true)
+            MarkLedger.record(me, "INBOX", 7, listOf(1L), seen = false)
+
+            assertEquals(mapOf(1L to false), MarkLedger.markedSince(since, me, "INBOX", 7))
+        }
+    }
+
     /**
      * A mark recorded after a read's look, whose own write lands before the read's: the read's
      * write would leave the older flag, so it writes the mark's value again.
