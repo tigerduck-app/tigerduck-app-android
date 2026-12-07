@@ -1,7 +1,9 @@
 package org.ntust.app.tigerduck.data.preferences
 
+import android.app.LocaleManager
 import android.content.Context
 import android.content.res.Resources
+import android.os.Build
 import androidx.appcompat.app.AppCompatDelegate
 import androidx.core.os.LocaleListCompat
 import org.ntust.app.tigerduck.data.preferences.AppLanguageManager.resolvedSystemLanguage
@@ -142,6 +144,26 @@ object AppLanguageManager {
     @android.annotation.SuppressLint("AppBundleLocaleChanges")
     fun localizedContext(base: Context, language: String): Context {
         val locale = resolveExplicitLocale(language) ?: return base
+        return inLocale(base, locale)
+    }
+
+    /**
+     * A [Context] in the language the app's screens show now, for a surface outside them that has
+     * to agree with them, as the launcher shortcut's labels. On API 33+ that is the language picked
+     * for the app (the per-app locale), whether picked in the app ([apply]) or in the phone's own
+     * Settings, which the app does not copy into its [language] setting; with none picked, the
+     * phone's, which [base] has. Below API 33, where no per-app locale exists and AppCompat applies
+     * the app's own setting to the Activities alone, it is that setting ([localizedContext]).
+     */
+    fun uiContext(base: Context, language: String): Context {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) return localizedContext(base, language)
+        val picked = base.getSystemService(LocaleManager::class.java)?.applicationLocales
+        val locale = picked?.takeUnless { it.isEmpty }?.get(0) ?: return base
+        return inLocale(base, locale)
+    }
+
+    @android.annotation.SuppressLint("AppBundleLocaleChanges")
+    private fun inLocale(base: Context, locale: Locale): Context {
         val config = android.content.res.Configuration(base.resources.configuration)
         config.setLocale(locale)
         return base.createConfigurationContext(config)

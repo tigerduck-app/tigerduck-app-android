@@ -11,7 +11,8 @@ import android.util.Log
 import androidx.annotation.RequiresApi
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
-import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.launch
 import org.ntust.app.tigerduck.data.preferences.AppIconPreference
 import org.ntust.app.tigerduck.library.LibraryQrShortcut
@@ -37,7 +38,7 @@ import org.ntust.app.tigerduck.util.logSummary
  * Default's alias has the name the app's page had before the icons, so what an earlier build left
  * naming it opens nothing while another icon is shown. The launcher moves its home screen icon
  * itself, and this build gives the shortcut and the widgets MainActivityHost again before a pick
- * can be made (the shortcut at each start of the page, the widgets at the update's redraw); the
+ * can be made (the shortcut at each start of the app, the widgets at the update's redraw); the
  * notifications left in the shade [beforeDefaultOff] takes down ([EarlierNotifications]) as a pick
  * turns Default's alias off.
  */
@@ -116,35 +117,31 @@ class LauncherIcons(
 private const val TAG = "LauncherIcons"
 
 /**
- * [LauncherIcons.show], and when the launcher's entry changed, the library QR shortcut published
- * again, labelled in [shortcutLabels]' language, so it rides on the new entry: the system drops a
- * dynamic shortcut whose entry leaves the launcher.
+ * Settings' pick: [show] puts [icon] on the launcher first ([LauncherIcons.show], which answers
+ * whether the entry changed), Default as the portal's order makes it, and only then is it kept
+ * ([AppIconPreference.pick]), so Settings never marks an icon the launcher does not have, as on the
+ * iPhone. When the entry changed, [shortcut] is asked to publish the library QR shortcut again once
+ * the pick's lock is let go ([ShortcutRepublisher]), so it rides on the new entry. Returns whether
+ * the pick was kept.
  */
-fun LauncherIcons.show(icon: AppIcon, shortcutLabels: Context): Boolean =
-    show(icon).also { changed -> if (changed) LibraryQrShortcut.publish(shortcutLabels) }
-
-/**
- * Settings' pick: [show] puts [icon] on the launcher first ([LauncherIcons.show]), and only then
- * is it kept, so Settings never marks an icon the launcher does not have, as on the iPhone.
- * Returns whether it was kept.
- */
-fun AppIconPreference.choose(icon: AppIcon, show: (AppIcon) -> Unit): Boolean {
-    try {
-        show(icon)
+fun AppIconPreference.choose(icon: AppIcon, shortcut: ShortcutRepublisher? = null, show: (AppIcon) -> Boolean): Boolean {
+    val changed = try {
+        pick(icon, show)
     } catch (e: RuntimeException) {
         Log.w(TAG, "Could not show the app icon: ${e.logSummary()}")
         return false
     }
-    value = icon
+    if (changed) shortcut?.request()
     return true
 }
 
 /**
- * Keeps the launcher on the [kept] pick with [show]: at the app's start, which mends a change a
- * process death cut short, and when a full reset forgets the pick, which puts the build's own icon
- * back. One that fails waits for the next pick, or the next start.
+ * Keeps the launcher on the [kept] icon with [show] ([AppIconPreference.launcherIcon]): at the app's
+ * start, which mends a change a process death cut short, at a pick, at a new order Default follows,
+ * and when a full reset forgets the pick, which puts the build's own icon back. One that fails waits
+ * for the next change, or the next start.
  */
-fun CoroutineScope.showKeptIcon(kept: StateFlow<AppIcon>, show: (AppIcon) -> Unit): Job = launch {
+fun CoroutineScope.showKeptIcon(kept: Flow<AppIcon>, show: (AppIcon) -> Unit): Job = launch {
     kept.collect { icon ->
         try {
             show(icon)
@@ -152,4 +149,34 @@ fun CoroutineScope.showKeptIcon(kept: StateFlow<AppIcon>, show: (AppIcon) -> Uni
             Log.w(TAG, "Could not show the app icon: ${e.logSummary()}")
         }
     }
+}
+
+/**
+ * [showKeptIcon] for [kept]: at each change of its launcher icon, what it shows then
+ * ([AppIconPreference.showCurrent]), read again under the lock Settings' pick takes, so a Default
+ * change worked out before a pick never lands over it; [show] answers whether the entry changed,
+ * and when it did [shortcut] is asked to publish again, once the lock is let go, as in [choose].
+ * [beforeApply] runs between the change and the switch, for a test to hold the follower there.
+ */
+fun CoroutineScope.showKeptIcon(
+    kept: AppIconPreference,
+    beforeApply: suspend (AppIcon) -> Unit = {},
+    shortcut: ShortcutRepublisher? = null,
+    show: (AppIcon) -> Boolean,
+): Job = showKeptIcon(kept.launcherIcon.onEach(beforeApply)) { if (kept.showCurrent(show)) shortcut?.request() }
+
+/**
+ * At the app's start, whatever starts it: the launcher kept on [kept] ([showKeptIcon]), and the
+ * shortcut published once, whether or not the entry changes. A process that died after the
+ * launcher took a change but before the publication it owed ran leaves the entry as it should be,
+ * which no later switch changes; this publication is the one it owed. Idempotent, and serialized
+ * with every other by [shortcut].
+ */
+fun CoroutineScope.startLauncherIcon(
+    kept: AppIconPreference,
+    shortcut: ShortcutRepublisher,
+    show: (AppIcon) -> Boolean,
+): Job {
+    shortcut.request()
+    return showKeptIcon(kept, shortcut = shortcut, show = show)
 }

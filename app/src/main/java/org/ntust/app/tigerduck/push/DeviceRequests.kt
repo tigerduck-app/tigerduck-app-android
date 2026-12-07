@@ -6,6 +6,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import org.json.JSONObject
 import org.ntust.app.tigerduck.BuildConfig
+import org.ntust.app.tigerduck.appicon.AppIcon
 import org.ntust.app.tigerduck.network.backend.backendError
 import org.ntust.app.tigerduck.util.logSummary
 
@@ -101,7 +102,8 @@ internal class DeviceRequests(
     /**
      * The account's registration of this device's version and facts alone, in the app's language
      * [locale], as [VersionReport] sends it. No token, secret or switch: the backend leaves what it
-     * is not sent as it is, so this changes nothing a registration with them decides.
+     * is not sent as it is, so this changes nothing a registration with them decides. The icons the
+     * build ships go with the version, as the iPhone sends them with every registration.
      */
     fun versionRequest(locale: String?) = DeviceRegisterRequest(
         clientDeviceId = identity.uuid(),
@@ -111,6 +113,7 @@ internal class DeviceRequests(
         osVersion = osVersion(),
         deviceModel = currentDeviceModel(),
         locale = locale,
+        appIcons = AppIcon.shippedNames,
     )
 
     private companion object {

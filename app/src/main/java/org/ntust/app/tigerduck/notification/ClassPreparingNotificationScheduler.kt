@@ -16,6 +16,7 @@ import org.ntust.app.tigerduck.shared.timeline.CourseMeetings
 import org.ntust.app.tigerduck.data.preferences.AppLanguageManager
 import org.ntust.app.tigerduck.data.preferences.AppPreferences
 import org.ntust.app.tigerduck.data.preferences.CredentialManager
+import org.ntust.app.tigerduck.notification.ClassReminderAlarms.Armed
 import org.ntust.app.tigerduck.network.SemesterCodes
 import org.ntust.app.tigerduck.shared.Course
 import org.ntust.app.tigerduck.shared.clock.AppClock
@@ -79,23 +80,23 @@ class ClassPreparingNotificationScheduler internal constructor(
         calendar: AcademicCalendar,
         optedInHolidayIds: Set<Int>,
         startedFor: String?,
-    ): Long? = synchronized(schedulerLock) {
+    ): Armed = synchronized(schedulerLock) {
         // Load the persisted slotId→requestCode map BEFORE cancelling so cancel
         // looks up the same code each alarm was originally registered with.
         // Previously we hashed slotId into the requestCode, which could collide
         // across two different slots and silently overwrite the earlier alarm.
         // Before the cancel: if the account cannot be read, the reminders already armed stay.
-        val armedFor = runCatching { storedStudentId() }.getOrElse { return@synchronized null }
+        val armedFor = runCatching { storedStudentId() }.getOrElse { return@synchronized Armed(null, inPlace = false) }
         val codeMap = loadCodeMap()
         cancelAllTrackedLocked(codeMap)
         // The courses are from the student the refresh began under; if another account is stored
         // now, they would be armed for someone else, or tagged with the wrong student.
-        if (armedFor != startedFor) return@synchronized null
-        if (leadTimeSec <= 0) return@synchronized null
+        if (armedFor != startedFor) return@synchronized Armed(null, inPlace = false)
+        if (leadTimeSec <= 0) return@synchronized Armed(null)
         if (coursesByTerm.values.all { it.isEmpty() }) {
             // No class is left to remind of, so a reminder still up for one goes as its alarm did.
             refreshShownLocked(emptyMap(), leadTimeSec * 1000L, AppClock.nowMillis())
-            return@synchronized null
+            return@synchronized Armed(null)
         }
 
         val now = AppClock.nowMillis()
@@ -185,7 +186,7 @@ class ClassPreparingNotificationScheduler internal constructor(
             .putInt(KEY_NEXT_CODE, nextCode)
             .apply()
         refreshShownLocked(ahead, leadTimeSec * 1000L, now)
-        nextClassStart
+        Armed(nextClassStart)
     }
 
     /**

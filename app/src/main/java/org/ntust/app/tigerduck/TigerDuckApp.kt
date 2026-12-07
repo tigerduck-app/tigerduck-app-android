@@ -14,10 +14,10 @@ import kotlinx.coroutines.flow.merge
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.ntust.app.tigerduck.academic.AcademicCalendarStore
-import org.ntust.app.tigerduck.appicon.AppIcon
+import org.ntust.app.tigerduck.apphome.AppHomeRefresh
 import org.ntust.app.tigerduck.appicon.LauncherIcons
-import org.ntust.app.tigerduck.appicon.show
-import org.ntust.app.tigerduck.appicon.showKeptIcon
+import org.ntust.app.tigerduck.appicon.ShortcutRepublisher
+import org.ntust.app.tigerduck.appicon.startLauncherIcon
 import org.ntust.app.tigerduck.auth.AccountSessionEffects
 import org.ntust.app.tigerduck.auth.AuthService
 import org.ntust.app.tigerduck.auth.StoredPasswordRetry
@@ -101,6 +101,12 @@ class TigerDuckApp : Application(), Configuration.Provider {
 
     @Inject
     lateinit var clubFeeds: org.ntust.app.tigerduck.clubs.ClubFeeds
+
+    @Inject
+    lateinit var appHome: AppHomeRefresh
+
+    @Inject
+    lateinit var shortcutRepublisher: ShortcutRepublisher
 
     @Inject
     lateinit var analyticsLogger: AnalyticsLogger
@@ -230,8 +236,8 @@ class TigerDuckApp : Application(), Configuration.Provider {
         debugClockController.bootstrap()
         AppLanguageManager.apply(appPreferences.appLanguage)
         notificationChannels.register()
-        // The launcher's icon follows the pick in Settings, and a full reset's forgetting it.
-        appScope.showKeptIcon(appPreferences.appIcon.flow, ::showAppIcon)
+        // The launcher's icon follows the pick, Default the portal's order, and a full reset.
+        startAppIcon()
         uiLanguage.onLocales(resources.configuration.locales.toLanguageTags())
         fcmBootstrap.start()
         // After an update, the backend learns this build's version, on fdroid too.
@@ -293,9 +299,18 @@ class TigerDuckApp : Application(), Configuration.Provider {
         appScope.launch { wearBridge.publishLibraryCredentials() }
     }
 
-    /** [icon] on the launcher, the library QR shortcut, labelled in the app's language, with it. */
-    private fun showAppIcon(icon: AppIcon) {
-        LauncherIcons(this).show(icon, AppLanguageManager.localizedContext(this, appPreferences.appLanguage))
+    /**
+     * The launcher's icon: the pick in Settings, or for Default the first icon of the portal's order
+     * this build ships ([org.ntust.app.tigerduck.data.preferences.AppIconPreference.launcherIcon]).
+     * The order (`GET /v4/app-home`) is revalidated at launch and at every return to the foreground,
+     * as the iPhone's scene activation does it, and applied once per change (MOCK-SPEC 3.5).
+     */
+    private fun startAppIcon() {
+        val launcher = LauncherIcons(this)
+        appScope.startLauncherIcon(appPreferences.appIcon, shortcutRepublisher, launcher::show)
+        appScope.launch(Dispatchers.Main) {
+            ProcessLifecycleOwner.get().lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) { appHome.run() }
+        }
     }
 
     override fun onConfigurationChanged(newConfig: android.content.res.Configuration) {
@@ -342,6 +357,7 @@ class TigerDuckApp : Application(), Configuration.Provider {
     private fun relocalizeSystemSurfaces() {
         notificationChannels.register()
         liveActivityManager.refresh(quiet = true)
+        shortcutRepublisher.request()
     }
 
     private fun warnIfPinsNearExpiry() {

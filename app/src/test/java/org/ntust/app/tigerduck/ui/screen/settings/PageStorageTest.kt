@@ -65,6 +65,7 @@ class PageStorageTest {
         val store = AppStorage.Store(bytes = { bytes }, clear = { clears++; bytes = 0 })
     }
 
+    private val moodleData = FakeStore(30_000)
     private val cachedMail = FakeStore(20_000)
     private val downloadedMail = FakeStore(7_000_000)
     private val websiteData = FakeStore(400_000)
@@ -90,13 +91,12 @@ class PageStorageTest {
         write(image, 50_000)
         val storage = AppStorage(
             moodle = MoodleFileDownloads(root = { File(temp.root, "files/moodle_files") }, scope = scope, io = Dispatchers.Unconfined),
-            mailAttachments = { MailCache(File(temp.root, "cache/mail")).attachmentsDir },
-            attachmentsInUse = { emptySet() },
+            moodleData = moodleData.store,
+            mailAttachments = MailCache(File(temp.root, "cache/mail"))::withSettledAttachments,
             classTableImages = { File(temp.root, "cache/class_table_export") },
             cachedMail = cachedMail.store,
             downloadedMail = downloadedMail.store,
             websiteData = websiteData.store,
-            now = { System.currentTimeMillis() + 60 * 60 * 1000L },
             io = Dispatchers.Unconfined,
         )
         val viewModel = StorageViewModel(storage, scope)
@@ -113,7 +113,7 @@ class PageStorageTest {
                 PageSettings.CLASS_TABLE to listOf(Kind.CLASS_TABLE_IMAGES),
                 PageSettings.MAIL to listOf(Kind.MAIL_ATTACHMENTS, Kind.CACHED_MAIL, Kind.DOWNLOADED_MAIL),
                 PageSettings.BROWSER to listOf(Kind.WEBSITE_DATA),
-                PageSettings.MOODLE to listOf(Kind.MOODLE_FILES),
+                PageSettings.MOODLE to listOf(Kind.MOODLE_FILES, Kind.MOODLE_DATA),
             ),
             PageSettings.entries.associateWith { it.storageKinds }.filterValues { it.isNotEmpty() },
         )
@@ -192,6 +192,7 @@ class PageStorageTest {
         composeRule.onNodeWithContentDescription(description(R.string.settings_downloaded_files_moodle)).performClick()
         composeRule.waitUntil { !moodleFile.exists() }
         assertTrue(attachment.exists() && image.exists())
+        assertEquals(0, moodleData.clears)
     }
 
     @Test

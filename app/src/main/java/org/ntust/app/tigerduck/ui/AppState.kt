@@ -206,7 +206,7 @@ class AppState @Inject constructor(
      */
     val needsOnboardingRerun: Boolean
         get() = hasCompletedOnboardingState && !demoMode &&
-            onboardingVersionState < AppPreferences.ONBOARDING_VERSION
+            !org.ntust.app.tigerduck.data.preferences.isCurrentOnboarding(onboardingVersionState)
 
     /** Whether the wizard owns the screen: never seen, or seen too long ago. */
     val showOnboarding: Boolean

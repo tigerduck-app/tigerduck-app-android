@@ -152,19 +152,26 @@ class MailCache(
         root.deleteRecursively()
     }
 
-    /** The cached folder pages, bodies and sources: what [clearMessages] deletes. */
+    /** The cached folder pages: what [clearLists] deletes. As iOS's `MailCache.Part.lists`. */
     @Synchronized
-    fun messagesBytes(): Long =
-        listOf(foldersDir, bodiesDir).sumOf { dir -> dir.walkTopDown().filter { it.isFile }.sumOf { it.length() } }
+    fun listsBytes(): Long = foldersDir.walkTopDown().filter { it.isFile }.sumOf { it.length() }
+
+    /** Deletes the cached folder pages, which fetch again as a folder opens. Nothing else goes. */
+    @Synchronized
+    fun clearLists() {
+        foldersDir.deleteRecursively()
+    }
 
     /**
-     * Deletes the cached folder pages, bodies and sources, as Settings' Storage page does: each
-     * downloads again when it's next read. The attachments stay, which Storage counts on their own,
-     * and so do the files a send is staging.
+     * The mails' bodies and sources: with the search index, what Settings' Storage page calls the
+     * downloaded mail, as iOS's `MailCache.Part.messages`. [clearBodies] deletes them.
      */
     @Synchronized
-    fun clearMessages() {
-        foldersDir.deleteRecursively()
+    fun bodiesBytes(): Long = bodiesDir.walkTopDown().filter { it.isFile }.sumOf { it.length() }
+
+    /** Deletes the bodies and sources; the attachments and the files a send is staging stay. */
+    @Synchronized
+    fun clearBodies() {
         bodiesDir.deleteRecursively()
     }
 
@@ -190,6 +197,17 @@ class MailCache(
 
     @Synchronized
     fun attachmentSlotsInUse(): Set<String> = slotsInUse.toSet()
+
+    /**
+     * Runs [block] on the [attachmentsDir] folders Settings' Storage counts and clears: not one a
+     * download is still writing into, nor one a send is staging. Under the lock [newAttachmentSlot]
+     * takes, so a download that starts meanwhile makes its folder after [block] is done, and no
+     * folder is listed before it is marked in use.
+     */
+    @Synchronized
+    fun withSettledAttachments(block: (List<File>) -> Unit) {
+        block(attachmentsDir.listFiles().orEmpty().filterNot { it.name in slotsInUse || it.name.startsWith(OUTGOING_PREFIX) })
+    }
 
     /** Deletes each [attachmentsDir] folder over a day old that no download is still writing into. */
     @Synchronized

@@ -11,6 +11,7 @@ import org.junit.Assert.fail
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.ntust.app.tigerduck.BuildConfig
+import org.ntust.app.tigerduck.appicon.AppIcon
 import org.ntust.app.tigerduck.data.preferences.AppPreferences
 import org.ntust.app.tigerduck.data.preferences.DeviceSecretPrefs
 import org.ntust.app.tigerduck.network.backend.BackendError
@@ -97,6 +98,25 @@ class DeviceRequestsTest {
         for (key in listOf("push_token", "device_secret", "cloud_sync_enabled", "server_push_enabled", "bulletin_push_enabled")) {
             assertFalse("$key is not the report's to send", json.has(key))
         }
+    }
+
+    /**
+     * The icons the build ships (`app_icons`, MOCK-SPEC 3.5), which the portal's Default icon list
+     * chooses among: by the iPhone's names, the last part of each alias's, so one order serves both
+     * apps; within the backend's limit of 32 names of `A-Z a-z 0-9 _ . -`.
+     */
+    @Test
+    fun `a registration reports the icons the build ships, by name`() {
+        val requests = DeviceRequests(identity) {}
+        val json = Gson().toJsonTree(requests.versionRequest(null)).asJsonObject
+
+        val sent = json.getAsJsonArray("app_icons").map { it.asString }
+        assertEquals(listOf("TigerDuck", "Naihu", "TigerDuckChristmas"), sent)
+        assertTrue(sent.size <= 32)
+        sent.forEach { assertTrue(it, Regex("[A-Za-z0-9_.-]{1,64}").matches(it)) }
+        val aliases = AppIcon.entries.filter { it != AppIcon.DEFAULT }.map { it.alias.substringAfterLast('.') }
+        assertEquals(aliases, sent)
+        assertEquals(sent, requests.registerRequest("fcm-1", locale = null).appIcons)
     }
 
     @Test

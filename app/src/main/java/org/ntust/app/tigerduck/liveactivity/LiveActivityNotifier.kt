@@ -82,8 +82,9 @@ class LiveActivityNotifier @Inject constructor(
     // LiveActivitySnapshot.duringClass.
     private var lastDuringClass = false
 
-    /** Fixed for the life of the process; see [samsungNowBarExtras]. */
-    private val deviceSkin = DeviceSkin.current()
+    /** The phone, fixed for the life of the process (see [samsungNowBarExtras]); with [canPromote], a test's to stand in. */
+    internal var deviceSkin = DeviceSkin.current()
+    internal var canPromote: () -> Boolean = { NotificationManagerCompat.from(context).canPostPromotedNotifications() }
 
     // Kept between posts, which come every minute or two through a class: a
     // configuration context is a new Resources. Keyed by the setting alone:
@@ -99,7 +100,8 @@ class LiveActivityNotifier @Inject constructor(
      * Update left by an earlier process may well be showing, and with nothing
      * to compare it against every post looks like a new scenario — cancelled,
      * re-posted and chimed. A quiet one takes it for the scenario already
-     * showing instead. A real transition seen in this process still alerts.
+     * showing instead. A real transition seen in this process still alerts,
+     * except in a [late] redraw, which comes well after the change it shows.
      *
      * Returns whether a Live Update that spells its countdown out is now
      * showing — see [showsStaticCountdown] — so the caller knows to post again
@@ -107,7 +109,7 @@ class LiveActivityNotifier @Inject constructor(
      * was posted to a channel the user has turned off: no minute of that
      * needs a post of its own.
      */
-    fun apply(snapshot: LiveActivitySnapshot?, quiet: Boolean = false): Boolean {
+    fun apply(snapshot: LiveActivitySnapshot?, quiet: Boolean = false, late: Boolean = false): Boolean {
         if (snapshot == null) {
             manager.cancel(NOTIFICATION_ID)
             lastScenario = null
@@ -149,7 +151,7 @@ class LiveActivityNotifier @Inject constructor(
         val swappedInClass = lastDuringClass && snapshot.duringClass &&
             setOf(lastScenario, snapshot.scenario) ==
             setOf(LiveActivityScenario.IN_CLASS, LiveActivityScenario.ASSIGNMENT_URGENT)
-        val alerting = scenarioChanged && !(quiet && lastScenario == null) && !swappedInClass
+        val alerting = scenarioChanged && !late && !(quiet && lastScenario == null) && !swappedInClass
         val soundWanted = alerting && wantsSoundFor(snapshot.scenario)
 
         // For sound to play on a scenario transition we need to (a) drop the
@@ -202,6 +204,7 @@ class LiveActivityNotifier @Inject constructor(
             // drops a post whose `when` is weeks old: the target's real time,
             // which is the target itself unless the developer menu's clock is set.
             builder.setWhen(AppClock.realTimeFor(target))
+            liveUpdateTimeoutMs(target, now, AppClock.isFrozen())?.let(builder::setTimeoutAfter)
             if (spelledOut) {
                 builder.setShortCriticalText(
                     StaticCountdown.format(
@@ -217,9 +220,7 @@ class LiveActivityNotifier @Inject constructor(
         // The bar does not animate itself; it holds whatever fraction we last
         // posted. LiveActivityManager re-fires us periodically while a class
         // is running so it actually advances — see PROGRESS_TICK_MS there.
-        val filled = snapshot.progress?.let { fraction ->
-            (fraction * PROGRESS_MAX).roundToInt().coerceIn(0, PROGRESS_MAX)
-        }
+        val filled = snapshot.progress?.let { (it * PROGRESS_MAX).roundToInt().coerceIn(0, PROGRESS_MAX) }
         filled?.let { builder.setProgress(PROGRESS_MAX, it, false) }
 
         if (showsColorOsCard(promoted)) {
@@ -303,13 +304,11 @@ class LiveActivityNotifier @Inject constructor(
         deviceSkin.cardHidesTextBehindClock && promoted.value
 
     /**
-     * `canPostPromotedNotifications()`, asked at most once however many of
-     * the checks above need it, and not at all when none do: it is a call
+     * `canPostPromotedNotifications()` ([canPromote]), asked at most once however
+     * many of the checks above need it, and not at all when none do: it is a call
      * into the system server, made on every post.
      */
-    private fun promotion(): Lazy<Boolean> = lazy(LazyThreadSafetyMode.NONE) {
-        NotificationManagerCompat.from(context).canPostPromotedNotifications()
-    }
+    private fun promotion(): Lazy<Boolean> = lazy(LazyThreadSafetyMode.NONE, canPromote)
 
     /**
      * The vendor code for One UI; the static countdown above is the rest.
