@@ -9,6 +9,7 @@ import org.ntust.app.tigerduck.auth.session.StartsAccountWork
 import org.ntust.app.tigerduck.mail.MailAccount
 import org.ntust.app.tigerduck.mail.MailError
 import org.ntust.app.tigerduck.mail.MailErrors
+import org.ntust.app.tigerduck.mail.MarkLedger
 import org.ntust.app.tigerduck.mail.PendingSeenDrops
 import org.ntust.app.tigerduck.mail.PendingSeenQueue
 import org.ntust.app.tigerduck.mail.SchoolMailRepository
@@ -70,13 +71,20 @@ class MailChecker @Inject constructor(
     /** The read changes made on the phone that the server has yet to take (#840). */
     private val pending = PendingSeenQueue(state)
 
+    // When the check under way began, before it asked the server anything: a mail read on the phone
+    // since stands over what the server said of it ([MarkLedger]). One check runs at a time ([mutex]).
+    @Volatile private var readSince = 0L
+
     suspend fun check(source: CheckSource): CheckOutcome {
         val signIn = account.currentSignIn
         val outcome = if (!mutex.tryLock()) {
             CheckOutcome.Busy
         } else {
             try {
-                run(source)
+                MarkLedger.reading { since ->
+                    readSince = since
+                    run(source)
+                }
             } finally {
                 mutex.unlock()
             }
@@ -232,13 +240,14 @@ class MailChecker @Inject constructor(
 
     /**
      * Of [fresh], what notifies: unread -- as the phone has it, where a change made there has not
-     * gone out yet -- not flagged `\Deleted`, and not muted, judged by when it arrived, or by now
+     * gone out yet, or went out since the check began -- not flagged `\Deleted`, and not muted, judged by when it arrived, or by now
      * where the server gave no INTERNALDATE.
      */
     private fun notifiable(fresh: List<MailSummary>, owner: String, uidValidity: Long): List<MailSummary> {
         val mute = state.muteSettings
         val checkedAt = Instant.ofEpochMilli(clock.now())
-        return pending.overlay({ owner }, INBOX, uidValidity, fresh).filter {
+        val asOnThePhone = MarkLedger.overlay(readSince, owner, INBOX, uidValidity, pending.overlay({ owner }, INBOX, uidValidity, fresh))
+        return asOnThePhone.filter {
             !it.flags.seen && !it.flags.deleted && !mute.mutes(it, it.receivedAt ?: checkedAt)
         }
     }

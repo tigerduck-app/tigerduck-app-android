@@ -33,6 +33,7 @@ import org.ntust.app.tigerduck.mail.store.MailCache
 import org.ntust.app.tigerduck.mail.sync.CheckOutcome
 import org.ntust.app.tigerduck.mail.sync.CheckSource
 import org.ntust.app.tigerduck.mail.sync.MailChecker
+import org.ntust.app.tigerduck.shared.account.SignIn
 import java.util.Collections
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
@@ -75,8 +76,13 @@ class MailOfflineReadTest {
 
             override fun refreshFlags(folder: String, uids: List<Long>): Map<Long, MailFlags> =
                 session.refreshFlags(folder, uids).also { onRefreshFlags?.invoke() }
+
+            override fun allUids(folder: String): List<Long> = session.allUids(folder).also { onAllUids?.invoke() }
         }
     }
+
+    /** Fires inside the repository's UID listing of a folder, once the server has answered: a test acts while a page is out. */
+    @Volatile private var onAllUids: (() -> Unit)? = null
 
     /** Fires as the index's flags are written, with what is written, before it is: a test acts between a write's steps. */
     @Volatile private var onIndexFlags: ((Map<Long, MailFlags>) -> Unit)? = null
@@ -468,14 +474,14 @@ class MailOfflineReadTest {
     }
 
     /** The background check, on a connection of its own, which is online whatever [offline] says; [beforeFetch] runs as it reads the inbox. */
-    private fun Phone.checker(notifier: RecordingNotifier, beforeFetch: () -> Unit = {}) = MailChecker(
+    private fun Phone.checker(notifier: RecordingNotifier, afterFetch: () -> Unit = {}, beforeFetch: () -> Unit = {}) = MailChecker(
         account, state,
         MailSessionFactory { creds ->
             val session = server.factory().open(creds)
             object : MailSession by session {
                 override fun fetchSince(folder: String, fromUid: Long): List<MailSummary> {
                     beforeFetch()
-                    return session.fetchSince(folder, fromUid)
+                    return session.fetchSince(folder, fromUid).also { afterFetch() }
                 }
             }
         },
@@ -727,5 +733,110 @@ class MailOfflineReadTest {
         assertTrue(seenOnServer(uid))
         assertTrue(repo.cachedPage("INBOX")!!.messages.single().flags.seen)
         assertTrue(phone.indexed(uid)!!.flags.seen)
+    }
+
+    /**
+     * Sends what is queued on a connection of the server's own, as the background check would on
+     * its: the queue empties while a read of the repository's is still out.
+     */
+    private fun flushElsewhere() {
+        PendingSeenQueue(state).sendOn(server.factory().open(MailCredentials("B10000001", "pw")), me, state.clears, PendingSeenDrops())
+    }
+
+    /** Marks [uid] read on the phone and has it flushed elsewhere, from inside a server read of the repository's. */
+    private fun MailRepository.readAndFlushElsewhere(signIn: SignIn, validity: Long, uid: Long) {
+        runBlocking { setSeen(signIn, "INBOX", validity, listOf(uid), seen = true) }
+        flushElsewhere()
+        assertTrue("flushed before the read writes", queued().isEmpty())
+    }
+
+    /** Read-your-writes, 1 of 4: the search index's flag refresh. */
+    @Test
+    fun `an index flag refresh read before a mark that has gone out since does not write over it`() = runTest {
+        val uid = server.deliver("a")
+        val phone = Phone()
+        val repo = phone.signedIn()
+        var now = 1_000_000L
+        repo.clock = { now }
+        repo.updateSearchIndex()
+        val validity = repo.loadPage("INBOX", null).uidValidity
+        val signIn = phone.account.signInNow
+        now += MailRepository.INDEX_RESYNC_MS
+        onRefreshFlags = {
+            onRefreshFlags = null
+            repo.readAndFlushElsewhere(signIn, validity, uid)
+        }
+
+        repo.updateSearchIndex()
+
+        assertTrue(seenOnServer(uid))
+        assertTrue(phone.indexed(uid)!!.flags.seen)
+    }
+
+    /** Read-your-writes, 2 of 4: a page, whose UID listing goes out after the page was read. */
+    @Test
+    fun `a page read before a mark that has gone out since does not write over it`() = runTest {
+        val uid = server.deliver("a")
+        val phone = Phone()
+        val repo = phone.signedIn()
+        val validity = repo.loadPage("INBOX", null).uidValidity
+        val signIn = phone.account.signInNow
+        onAllUids = {
+            onAllUids = null
+            repo.readAndFlushElsewhere(signIn, validity, uid)
+        }
+
+        val page = repo.loadPage("INBOX", null)
+
+        assertTrue(seenOnServer(uid))
+        assertTrue(page.messages.single().flags.seen)
+        assertTrue(repo.cachedPage("INBOX")!!.messages.single().flags.seen)
+    }
+
+    /** Read-your-writes, 3 of 4: a refused STORE's read-back. */
+    @Test
+    fun `a read-back read before a mark that has gone out since does not write over it`() = runTest {
+        val uid = server.deliver("a")
+        val phone = Phone()
+        val repo = phone.signedIn()
+        repo.updateSearchIndex()
+        val validity = repo.loadPage("INBOX", null).uidValidity
+        val signIn = phone.account.signInNow
+        offline = true
+        repo.setSeen(signIn, "INBOX", validity, listOf(uid), seen = false)
+        repo.lastMarkSent()
+        offline = false
+        server.refuseSeenAfter = 0
+        val changes = changesOf(repo)
+        onRefreshFlags = {
+            onRefreshFlags = null
+            server.refuseSeenAfter = null
+            repo.readAndFlushElsewhere(signIn, validity, uid)
+        }
+
+        repo.sendPendingSeen()
+        runCurrent()
+
+        assertTrue(seenOnServer(uid))
+        assertTrue(repo.cachedPage("INBOX")!!.messages.single().flags.seen)
+        assertTrue(phone.indexed(uid)!!.flags.seen)
+        assertEquals(MailChange.Seen("INBOX", uid, true, signIn), changes.last { it is MailChange.Seen })
+    }
+
+    /** Read-your-writes, 4 of 4: the background check, which would notify a mail read since it fetched it. */
+    @Test
+    fun `the background check does not notify a mail read and flushed after it fetched it`() = runTest {
+        val phone = Phone()
+        val repo = phone.signedIn()
+        val notifier = RecordingNotifier()
+        val uid = server.deliver("new")
+        val validity = repo.loadPage("INBOX", null).uidValidity
+        val signIn = phone.account.signInNow
+        val checker = phone.checker(notifier, afterFetch = { repo.readAndFlushElsewhere(signIn, validity, uid) })
+
+        val outcome = checker.check(CheckSource.WORKER)
+
+        assertEquals(CheckOutcome.NewMail(0), outcome)
+        assertTrue(notifier.posted.isEmpty())
     }
 }

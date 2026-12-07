@@ -272,10 +272,7 @@ class MailRepository @Inject constructor(
                 // Told to the account before that lock is let go, for the sign-in these credentials
                 // are: the refusal of one that has left since must not stop the next.
                 onRefused = { account.onAuthFailure(signedIn.signIn) },
-            ) { session ->
-                sendQueue(session)
-                block(session)
-            }
+            ) { session -> block(session.also(sendQueue)) }
         }
     }
 
@@ -358,20 +355,19 @@ class MailRepository @Inject constructor(
         val signIn = account.currentSignIn
         // An older page whose mail the phone holds comes from there, without the network.
         if (beforeSeq != null) localOlderPage(folder, beforeSeq, limit)?.let { return it }
-        val page = withSession(stillWanted) { session ->
-            seenSync.overlay(folder, session.fetchPage(folder, beforeSeq, limit)).also { page ->
-                // The newest page numbers the folder for the older ones: one SEARCH, which reads
-                // no mail.
-                if (beforeSeq == null) {
-                    val uids = session.allUids(folder).sorted().toLongArray()
-                    numberings[folder] = Numbering(signIn, page.uidValidity, uids)
+        // Begun before the page is asked for: a mark made since stands over it (#840).
+        return MarkLedger.reading { since ->
+            val page = withSession(stillWanted) { session ->
+                session.fetchPage(folder, beforeSeq, limit).also { page ->
+                    // The newest page numbers the folder for the older ones: one SEARCH, which reads
+                    // no mail.
+                    if (beforeSeq == null) numberings[folder] = Numbering(signIn, page.uidValidity, session.allUids(folder).sorted().toLongArray())
                 }
             }
+            seenSync.settledPage(folder, since, page) { settled ->
+                if (beforeSeq == null && !(background && wouldShortenCache(folder, settled))) cache.saveFolderIf(folder, settled) { signIn.isCurrent }
+            }
         }
-        if (beforeSeq == null && !(background && wouldShortenCache(folder, page))) {
-            withContext(Dispatchers.IO) { cache.saveFolderIf(folder, page) { signIn.isCurrent } }
-        }
-        return page
     }
 
     /** True when [page] holds less of the same mailbox than the cache already does. */

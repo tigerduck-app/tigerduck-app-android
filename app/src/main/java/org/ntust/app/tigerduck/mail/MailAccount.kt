@@ -280,6 +280,7 @@ class MailAccount @Inject constructor(
     fun signOut(reason: SignOutReason) {
         scheduler.cancel()
         seenScheduler.cancel()
+        MarkLedger.clear()
         // Together, so a snapshot holds the departing account with its own sign-in or nothing.
         onLockWait?.invoke()
         val (departing, ended) = synchronized(accountLock) {
