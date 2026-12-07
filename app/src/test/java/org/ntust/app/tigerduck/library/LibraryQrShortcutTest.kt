@@ -57,20 +57,6 @@ class LibraryQrShortcutTest {
         assertEquals(chinese.getString(R.string.library_virtual_pass_title), label.toString())
     }
 
-    /**
-     * A language change reaches MainActivityHost as a configuration change, as the manifest handles
-     * `locale`, not as a new onCreate: the shortcut is relabelled there too.
-     */
-    @Test
-    fun `the app's page publishes the shortcut again when the language changes`() {
-        val source = File(appDir(), "src/main/java/org/ntust/app/tigerduck/MainActivity.kt").readText()
-        val start = source.indexOf("override fun onConfigurationChanged(")
-        assertTrue("MainActivityHost has no onConfigurationChanged", start >= 0)
-        val body = source.substring(start, source.indexOf("\n    }\n", start))
-
-        assertTrue(body.contains("LibraryQrShortcut.publish(this)"))
-    }
-
     @Test
     fun `the Quick Settings tile is declared for the system to bind`() {
         val manifest = File(appDir(), "src/main/AndroidManifest.xml").readText()

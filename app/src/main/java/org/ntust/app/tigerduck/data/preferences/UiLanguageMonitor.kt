@@ -12,7 +12,8 @@ import javax.inject.Singleton
 /**
  * Fires when the language the app's screens render in has changed, for what
  * keeps the language it was last given until told: the notification channel
- * names, the Live Update, the server's push copy, the calendar's built rows.
+ * names, the Live Update, the server's push copy, the calendar's built rows,
+ * the library QR shortcut's labels.
  *
  * Two sources, because neither covers every case:
  * - [onLocales], from `Application.onConfigurationChanged`: a change of phone

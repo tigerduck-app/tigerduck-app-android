@@ -41,6 +41,11 @@ data class DeviceRegisterRequest(
     @SerializedName("locale") val locale: String? = null,
     /** The device secret ([PushIdentity.secret]), by which the backend links the anonymous registration. */
     @SerializedName("device_secret") val deviceSecret: String? = null,
+    /**
+     * The icons the build ships, by name ([org.ntust.app.tigerduck.appicon.AppIcon.shippedNames]),
+     * which the portal's Default icon order chooses among (MOCK-SPEC 3.5).
+     */
+    @SerializedName("app_icons") val appIcons: List<String>? = null,
 )
 
 data class DeviceRegisterResponse(

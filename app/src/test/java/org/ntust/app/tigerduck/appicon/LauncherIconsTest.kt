@@ -10,6 +10,7 @@ import android.content.pm.PackageManager
 import androidx.core.content.pm.ShortcutManagerCompat
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
+import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -243,16 +244,42 @@ open class LauncherIconsTest {
 
     /** The system drops a dynamic shortcut whose launcher entry leaves the launcher. */
     @Test
-    fun `a change of entry puts the library QR shortcut on the new one, and no change leaves it`() {
+    fun `a change of entry puts the library QR shortcut on the new one, and no change leaves it`() = runTest(UnconfinedTestDispatcher()) {
         val launcher = LauncherIcons(context)
+        val shortcut = ShortcutRepublisher(backgroundScope) { LibraryQrShortcut.publish(context) }
         ShortcutManagerCompat.removeAllDynamicShortcuts(context)
 
-        assertTrue(launcher.show(AppIcon.TIGER_DUCK, shortcutLabels = context))
+        assertTrue(prefs.appIcon.choose(AppIcon.TIGER_DUCK, shortcut, launcher::show))
+        runCurrent()
         assertEquals(listOf(LibraryQrShortcut.ID), ShortcutManagerCompat.getDynamicShortcuts(context).map { it.id })
 
         ShortcutManagerCompat.removeAllDynamicShortcuts(context)
-        assertFalse(launcher.show(AppIcon.TIGER_DUCK, shortcutLabels = context))
+        assertTrue(prefs.appIcon.choose(AppIcon.TIGER_DUCK, shortcut, launcher::show))
+        runCurrent()
         assertEquals(emptyList<String>(), ShortcutManagerCompat.getDynamicShortcuts(context).map { it.id })
+    }
+
+    /**
+     * A process that died after the launcher took a pick but before the shortcut's publication it
+     * owed ran: the next start publishes it, whatever starts it, though no entry changes then.
+     */
+    @Test
+    fun `each start publishes the shortcut once, the one a process that died owed among them`() = runTest(UnconfinedTestDispatcher()) {
+        prefs.appIcon.value = AppIcon.TIGER_DUCK
+        LauncherIcons(context).show(AppIcon.TIGER_DUCK)
+        ShortcutManagerCompat.removeAllDynamicShortcuts(context)
+        var publications = 0
+        val shortcut = ShortcutRepublisher(backgroundScope) {
+            publications++
+            LibraryQrShortcut.publish(context)
+        }
+
+        backgroundScope.startLauncherIcon(prefs.appIcon, shortcut, LauncherIcons(context)::show)
+        runCurrent()
+
+        assertEquals(listOf(AppIcon.TIGER_DUCK.alias), launcherEntries())
+        assertEquals(listOf(LibraryQrShortcut.ID), ShortcutManagerCompat.getDynamicShortcuts(context).map { it.id })
+        assertEquals(1, publications)
     }
 
     @Test
@@ -266,7 +293,7 @@ open class LauncherIconsTest {
 
     @Test
     fun `a pick is kept once the launcher shows it`() {
-        assertTrue(prefs.appIcon.choose(AppIcon.TIGER_DUCK, LauncherIcons(context)::show))
+        assertTrue(prefs.appIcon.choose(AppIcon.TIGER_DUCK, show = LauncherIcons(context)::show))
 
         assertEquals(listOf(AppIcon.TIGER_DUCK.alias), launcherEntries())
         assertEquals(AppIcon.TIGER_DUCK, prefs.appIcon.value)
@@ -284,7 +311,7 @@ open class LauncherIconsTest {
     @Test
     fun `the launcher follows the kept pick, and goes back to the build's own when a full reset forgets it`() = runTest(UnconfinedTestDispatcher()) {
         prefs.appIcon.value = AppIcon.TIGER_DUCK_CHRISTMAS
-        backgroundScope.showKeptIcon(prefs.appIcon.flow, LauncherIcons(context)::show)
+        backgroundScope.showKeptIcon(prefs.appIcon, show = LauncherIcons(context)::show)
         assertEquals(listOf(AppIcon.TIGER_DUCK_CHRISTMAS.alias), launcherEntries())
 
         prefs.appIcon.value = AppIcon.TIGER_DUCK
@@ -293,6 +320,24 @@ open class LauncherIconsTest {
         prefs.clearAllPrefs()
         assertEquals(AppIcon.DEFAULT, prefs.appIcon.value)
         assertEquals(listOf(AppIcon.DEFAULT.alias), launcherEntries())
+    }
+
+    /** MOCK-SPEC 3.5: Default shows the first icon of the portal's order this build ships. */
+    @Test
+    fun `on Default the launcher follows the order applied, and a pick stays as it is`() = runTest(UnconfinedTestDispatcher()) {
+        backgroundScope.showKeptIcon(prefs.appIcon, show = LauncherIcons(context)::show)
+        assertEquals(listOf(AppIcon.DEFAULT.alias), launcherEntries())
+
+        prefs.appIcon.follow(listOf("NotInThisBuild", "TigerDuckChristmas"))
+        assertEquals(listOf(AppIcon.TIGER_DUCK_CHRISTMAS.alias), launcherEntries())
+        assertEquals(AppIcon.DEFAULT, prefs.appIcon.value)
+
+        prefs.appIcon.choose(AppIcon.TIGER_DUCK, show = LauncherIcons(context)::show)
+        prefs.appIcon.follow(listOf("Naihu"))
+        assertEquals(listOf(AppIcon.TIGER_DUCK.alias), launcherEntries())
+
+        assertTrue(prefs.appIcon.choose(AppIcon.DEFAULT, show = LauncherIcons(context)::show))
+        assertEquals("Naihu is the build's own", listOf(AppIcon.DEFAULT.alias), launcherEntries())
     }
 
     @Test
