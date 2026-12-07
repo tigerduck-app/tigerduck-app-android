@@ -262,15 +262,39 @@ internal class MailSeenSync(
     fun overlay(folder: String, page: MailPage): MailPage =
         overlay(folder, page.uidValidity, page.messages).let { if (it === page.messages) page else page.copy(messages = it) }
 
-    /** [summaries] of [folder] read under [uidValidity], as [overlay]: asked only when something of the folder is queued. */
-    fun overlay(folder: String, uidValidity: () -> Long, summaries: List<MailSummary>): List<MailSummary> =
+    /** [summaries] of [folder] read under [uidValidity], as [overlay]. */
+    fun overlay(folder: String, uidValidity: Long, summaries: List<MailSummary>): List<MailSummary> =
         queue.overlay(::shownOwner, folder, uidValidity, summaries)
 
-    fun overlay(folder: String, uidValidity: Long, summaries: List<MailSummary>): List<MailSummary> = overlay(folder, { uidValidity }, summaries)
+    /**
+     * [summaries] of [folder] that a read begun at [since] ([MarkLedger.reading]) got from the
+     * server under [uidValidity], as the phone has them, for the screen it goes back to: what is
+     * queued, and what was marked since the read began, over what the server said. [uidValidity],
+     * a round trip where the session does not hold the folder open, is asked only when something
+     * of the folder is queued or marked.
+     */
+    fun asOnThePhone(folder: String, since: Long, uidValidity: () -> Long, summaries: List<MailSummary>): List<MailSummary> {
+        val version = lazy(LazyThreadSafetyMode.NONE, uidValidity)
+        return MarkLedger.overlay(since, ::shownOwner, folder, { version.value }, queue.overlay(::shownOwner, folder, { version.value }, summaries))
+    }
 
-    /** [flags] read by UID, as [overlay]. */
-    fun overlayFlags(folder: String, uidValidity: () -> Long, flags: Map<Long, MailFlags>): Map<Long, MailFlags> =
-        queue.overlayFlags(::shownOwner, folder, uidValidity, flags)
+    /**
+     * [MailRepository.refreshFlags]: [uids]' flags as the server holds them, read now in a hold of
+     * the signed-in account's, and as the phone has them -- what is queued, and what was marked
+     * since the read began, over them -- into the cache under [markLock]. With nobody signed in, as
+     * any request, [MailError.Protocol].
+     */
+    suspend fun refreshFlags(folder: String, uids: List<Long>): Map<Long, MailFlags> = MarkLedger.reading { since ->
+        val owner = withContext(Dispatchers.IO) { account.snapshot() } ?: throw MailError.Protocol("not signed in")
+        val (version, read) = host.withSession(owner) { s -> s.refreshFlags(folder, uids).let { s.uidValidity(folder) to it } }
+        withContext(Dispatchers.IO + NonCancellable) {
+            markLock.withLock {
+                val flags = MarkLedger.overlayFlags(since, owner.owner, folder, version, queue.overlayFlags({ owner.owner }, folder, version, read))
+                host.updateCached(folder, version, { owner.signIn.isCurrent }) { s -> flags[s.uid]?.let { s.copy(flags = it) } ?: s }
+                flags
+            }
+        }
+    }
 
     /** [write] to [signIn]'s index of [folder], at its version, while that is the one [uidValidity] names. */
     private fun inIndex(signIn: SignIn, folder: String, uidValidity: Long?, write: (MailIndexer.Owner, Long) -> Unit) {

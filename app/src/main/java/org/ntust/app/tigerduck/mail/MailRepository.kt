@@ -390,9 +390,7 @@ class MailRepository @Inject constructor(
 
     override suspend fun refreshFlags(folder: String, uids: List<Long>): Map<Long, MailFlags> {
         if (account.isDemo) return demoList(folder).filter { it.summary.uid in uids }.associate { it.summary.uid to it.summary.flags }
-        val flags = withSession { s -> seenSync.overlayFlags(folder, { s.uidValidity(folder) }, s.refreshFlags(folder, uids)) }
-        updateCached(folder) { s -> flags[s.uid]?.let { s.copy(flags = it) } ?: s }
-        return flags
+        return seenSync.refreshFlags(folder, uids)
     }
 
     override suspend fun <T> ahead(block: suspend () -> T): T = holder.ahead(block)
@@ -400,7 +398,8 @@ class MailRepository @Inject constructor(
     override suspend fun summary(folder: String, uid: Long): MailSummary? {
         cachedPage(folder)?.messages?.firstOrNull { it.uid == uid }?.let { return it }
         if (account.isDemo) return null
-        return withSession { s -> seenSync.overlay(folder, { s.uidValidity(folder) }, s.fetchByUids(folder, listOf(uid))).firstOrNull() }
+        // Begun before it asks: a mark made since stands over the server's answer (#840).
+        return MarkLedger.reading { since -> withSession { s -> seenSync.asOnThePhone(folder, since, { s.uidValidity(folder) }, s.fetchByUids(folder, listOf(uid))) } }.firstOrNull()
     }
 
     override suspend fun body(folder: String, uid: Long): MailBody {
@@ -529,7 +528,8 @@ class MailRepository @Inject constructor(
         // Newest first, so the first page is the newest matches and the rest page back. One hold
         // of the connection, so the page and the UIDVALIDITY are the server's at the same time.
         var recreated = false
-        return withSession(stillWanted) { session ->
+        // Begun before it asks: a mark made since stands over the server's answer (#840).
+        return MarkLedger.reading { since -> withSession(stillWanted) { session ->
             val validity = session.uidValidity(folder)
             // The folder recreated since the index answered: the matches' UIDs name other mail,
             // and nothing of the new folder's was searched.
@@ -537,8 +537,8 @@ class MailRepository @Inject constructor(
             recreated = !current
             val found = if (current) matches else emptyList()
             val newest = found.take(PAGE_SIZE)
-            SearchOutcome.Server(seenSync.overlay(folder, validity, session.fetchByUids(folder, newest)), found.drop(newest.size), validity, complete = whole && current)
-        }.also {
+            SearchOutcome.Server(seenSync.asOnThePhone(folder, since, { validity }, session.fetchByUids(folder, newest)), found.drop(newest.size), validity, complete = whole && current)
+        } }.also {
             // A gap, as mail missing is, whatever the catch-up said: a download since it may have
             // brought the old folder whole.
             if (recreated) withContext(Dispatchers.IO) { askForTheRest(asked, signIn, folder, whole = false) }
@@ -698,8 +698,8 @@ class MailRepository @Inject constructor(
     override suspend fun searchPage(folder: String, uids: List<Long>, stillWanted: () -> Boolean): SearchPage {
         // The demo search answers from the loaded mail, which leaves nothing to fetch later.
         if (account.isDemo) return SearchPage(null, emptyList())
-        return withSession(stillWanted) { session ->
-            session.uidValidity(folder).let { validity -> SearchPage(validity, seenSync.overlay(folder, validity, session.fetchByUids(folder, uids))) }
+        return MarkLedger.reading { since ->
+            withSession(stillWanted) { s -> s.uidValidity(folder).let { v -> SearchPage(v, seenSync.asOnThePhone(folder, since, { v }, s.fetchByUids(folder, uids))) } }
         }
     }
 

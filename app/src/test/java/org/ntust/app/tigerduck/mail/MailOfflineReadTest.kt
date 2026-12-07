@@ -78,8 +78,14 @@ class MailOfflineReadTest {
                 session.refreshFlags(folder, uids).also { onRefreshFlags?.invoke() }
 
             override fun allUids(folder: String): List<Long> = session.allUids(folder).also { onAllUids?.invoke() }
+
+            override fun fetchByUids(folder: String, uids: List<Long>): List<MailSummary> =
+                session.fetchByUids(folder, uids).also { onFetchByUids?.invoke() }
         }
     }
+
+    /** Fires inside the repository's fetch of mail by UID, once the server has answered: a test acts while it is out. */
+    @Volatile private var onFetchByUids: (() -> Unit)? = null
 
     /** Fires inside the repository's UID listing of a folder, once the server has answered: a test acts while a page is out. */
     @Volatile private var onAllUids: (() -> Unit)? = null
@@ -874,5 +880,62 @@ class MailOfflineReadTest {
         val deadline = System.currentTimeMillis() + 10_000
         while (seenScheduler.requests == 0 && System.currentTimeMillis() < deadline) Thread.sleep(10)
         assertEquals(1, seenScheduler.requests)
+    }
+
+    /** Read-your-writes for what goes back to the screen that asked: a mail's summary, for the message screen. */
+    @Test
+    fun `a summary read before a mark that has gone out since shows the mark`() = runTest {
+        val uid = server.deliver("a")
+        val phone = Phone()
+        val repo = phone.signedIn()
+        val signIn = phone.account.signInNow
+        onFetchByUids = {
+            onFetchByUids = null
+            repo.readAndFlushElsewhere(signIn, server.uidValidity, uid)
+        }
+
+        val summary = repo.summary("INBOX", uid)!!
+
+        assertTrue(seenOnServer(uid))
+        assertTrue(summary.flags.seen)
+    }
+
+    /** As the summary's, for a search's results; a page of them more ([MailRepository.searchPage]) shares the same step. */
+    @Test
+    fun `search results read before a mark that has gone out since show the mark`() = runTest {
+        val uid = server.deliver("hello")
+        val phone = Phone()
+        val repo = phone.signedIn()
+        repo.updateSearchIndex()
+        val signIn = phone.account.signInNow
+        onFetchByUids = {
+            onFetchByUids = null
+            repo.readAndFlushElsewhere(signIn, server.uidValidity, uid)
+        }
+
+        val found = repo.search("INBOX", "hello").messages.single()
+
+        assertTrue(seenOnServer(uid))
+        assertTrue(found.flags.seen)
+    }
+
+    /** And the repository's flag refresh, which files what it read into the cache too. */
+    @Test
+    fun `a flag refresh read before a mark that has gone out since does not write over it`() = runTest {
+        val uid = server.deliver("a")
+        val phone = Phone()
+        val repo = phone.signedIn()
+        val validity = repo.loadPage("INBOX", null).uidValidity
+        val signIn = phone.account.signInNow
+        onRefreshFlags = {
+            onRefreshFlags = null
+            repo.readAndFlushElsewhere(signIn, validity, uid)
+        }
+
+        val flags = repo.refreshFlags("INBOX", listOf(uid))
+
+        assertTrue(seenOnServer(uid))
+        assertTrue(flags.getValue(uid).seen)
+        assertTrue(repo.cachedPage("INBOX")!!.messages.single().flags.seen)
     }
 }

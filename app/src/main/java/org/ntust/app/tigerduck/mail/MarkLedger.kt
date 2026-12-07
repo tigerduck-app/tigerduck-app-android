@@ -1,5 +1,6 @@
 package org.ntust.app.tigerduck.mail
 
+import org.ntust.app.tigerduck.mail.model.MailFlags
 import org.ntust.app.tigerduck.mail.model.MailSummary
 
 /**
@@ -65,6 +66,25 @@ internal object MarkLedger {
     fun markedSince(since: Long, owner: String, folder: String, uidValidity: Long): Map<Long, Boolean> =
         marks.entries.filter { (k, m) -> m.epoch > since && k.owner == owner && k.folder == folder && k.uidValidity == uidValidity }
             .associate { (k, m) -> k.uid to m.seen }
+
+    /**
+     * As [overlay], asking [owner] and [uidValidity] -- the account's address, a round trip -- only
+     * when a mark of [folder] was made since [since] at all.
+     */
+    fun overlay(since: Long, owner: () -> String?, folder: String, uidValidity: () -> Long, summaries: List<MailSummary>): List<MailSummary> {
+        if (!markedAnySince(since, folder)) return summaries
+        val who = owner() ?: return summaries
+        return overlay(since, who, folder, uidValidity(), summaries)
+    }
+
+    /** As [overlay], for flags read by UID. */
+    fun overlayFlags(since: Long, owner: String, folder: String, uidValidity: Long, flags: Map<Long, MailFlags>): Map<Long, MailFlags> {
+        val marked = markedSince(since, owner, folder, uidValidity).ifEmpty { return flags }
+        return flags.mapValues { (uid, now) -> marked[uid]?.let { now.copy(seen = it) } ?: now }
+    }
+
+    @Synchronized
+    private fun markedAnySince(since: Long, folder: String): Boolean = marks.any { (k, m) -> m.epoch > since && k.folder == folder }
 
     /** [summaries] read under [uidValidity] by a read begun at [since], each marked since as it was marked. */
     fun overlay(since: Long, owner: String, folder: String, uidValidity: Long, summaries: List<MailSummary>): List<MailSummary> {
