@@ -3159,7 +3159,7 @@
         },
         {
             "uniqueId": "com.google.dagger:dagger",
-            "artifactVersion": "2.60.1",
+            "artifactVersion": "2.61",
             "name": "Dagger",
             "description": "A fast dependency injector for Android and Java.",
             "website": "https://github.com/google/dagger",
@@ -3186,7 +3186,7 @@
         },
         {
             "uniqueId": "com.google.dagger:dagger-lint-aar",
-            "artifactVersion": "2.60.1",
+            "artifactVersion": "2.61",
             "name": "Dagger Lint Rules AAR Distribution",
             "description": "A fast dependency injector for Android and Java.",
             "website": "https://github.com/google/dagger",
@@ -3213,7 +3213,7 @@
         },
         {
             "uniqueId": "com.google.dagger:hilt-android",
-            "artifactVersion": "2.60.1",
+            "artifactVersion": "2.61",
             "name": "Hilt Android",
             "description": "A fast dependency injector for Android and Java.",
             "website": "https://github.com/google/dagger",
@@ -3240,7 +3240,7 @@
         },
         {
             "uniqueId": "com.google.dagger:hilt-core",
-            "artifactVersion": "2.60.1",
+            "artifactVersion": "2.61",
             "name": "Hilt Core",
             "description": "A fast dependency injector for Android and Java.",
             "website": "https://github.com/google/dagger",
