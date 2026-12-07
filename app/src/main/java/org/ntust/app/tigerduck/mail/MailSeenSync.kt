@@ -31,6 +31,13 @@ import org.ntust.app.tigerduck.shared.account.SignIn
  * commands before a sync reads the server's flags. A mark also sends it at once, in the background,
  * and asks for a run once the network is back ([PendingSeenScheduler]) when that fails. Until a
  * change has gone out, whatever is read from the server shows it ([overlay]).
+ *
+ * Thunderbird for Android, as checked: `setFlag` / `setFlagSynchronous`, `queueSetFlag`,
+ * `processPendingCommand` and `syncFolder` in legacy/core/.../controller/MessagingController.kt,
+ * and `NegativeImapResponseException` (a permanent failure). Stricter here: the queue is keyed by
+ * UIDVALIDITY, and a server read that began before a mark, or while it is still queued, cannot
+ * undo it ([MarkLedger], [overlay]); Thunderbird's sync can. A read begun after the mark went
+ * out shows the server's flag, which another mail client may since have changed.
  */
 internal class MailSeenSync(
     private val account: MailAccount,
