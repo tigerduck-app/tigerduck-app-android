@@ -256,6 +256,7 @@ class MailAccount @Inject constructor(
      */
     private fun leaveStudent() {
         synchronized(accountLock) { studentLeaves() }
+        MarkLedger.clear()
         session.emit(AccountEvent.StudentChanged(Account.MAIL, ownAddress))
         notifier.cancelAll()
     }

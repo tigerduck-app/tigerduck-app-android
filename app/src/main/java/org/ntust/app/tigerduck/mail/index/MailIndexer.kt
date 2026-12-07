@@ -116,7 +116,11 @@ internal class MailIndexer(
                     if (s.uidValidity(plan.folder) != plan.uidValidity) return@run false
                     val texts = s.fetchSearchTexts(plan.folder, batch)
                     val summaries = s.fetchByUids(plan.folder, batch)
-                    MarkLedger.withMarked(since, plan.owner.address, plan.folder, plan.uidValidity) { marked ->
+                    val rewrite = { newer: Map<Long, Boolean> ->
+                        val flags = summaries.filter { it.uid in newer }.associate { it.uid to it.flags.copy(seen = newer.getValue(it.uid)) }
+                        index.updateFlags(plan.owner.address, plan.folder, plan.uidValidity, flags, current)
+                    }
+                    MarkLedger.withMarked(since, plan.owner.address, plan.folder, plan.uidValidity, rewrite) { marked ->
                         val entries = summaries.map {
                             val seen = marked[it.uid] ?: it.flags.seen
                             MailSearchIndex.Entry(it.uid, senderOf(it), it.subject, texts[it.uid].orEmpty(), it.copy(flags = it.flags.copy(seen = seen)))
@@ -149,7 +153,11 @@ internal class MailIndexer(
                 sessions.run(current) { s ->
                     if (s.uidValidity(plan.folder) != plan.uidValidity) return@run false
                     val read = s.refreshFlags(plan.folder, chunk)
-                    MarkLedger.withMarked(since, plan.owner.address, plan.folder, plan.uidValidity) { marked ->
+                    val rewrite = { newer: Map<Long, Boolean> ->
+                        val flags = read.filterKeys { it in newer }.mapValues { (uid, now) -> now.copy(seen = newer.getValue(uid)) }
+                        index.updateFlags(plan.owner.address, plan.folder, plan.uidValidity, flags, current)
+                    }
+                    MarkLedger.withMarked(since, plan.owner.address, plan.folder, plan.uidValidity, rewrite) { marked ->
                         val flags = read.mapValues { (uid, now) -> marked[uid]?.let { now.copy(seen = it) } ?: now }
                         index.updateFlags(plan.owner.address, plan.folder, plan.uidValidity, flags, current)
                     }

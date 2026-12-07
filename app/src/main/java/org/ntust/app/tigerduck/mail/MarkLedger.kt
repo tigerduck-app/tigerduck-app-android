@@ -10,8 +10,9 @@ import org.ntust.app.tigerduck.mail.model.MailSummary
  * on after. A page, the search index's flag refresh, a read-back of a refused STORE and the
  * background check each say when they began ([reading]), before they ask the server anything, and
  * take every mark made since over what the server said ([overlay], [withMarked]). A mark is
- * recorded ([record]) before its own writes, and a read's write takes what is recorded in the same
- * hold, or under the repository's mark lock: the read's write comes after the mark's, or takes it.
+ * recorded ([record]) before its own writes, and a read's write takes what is recorded by then,
+ * under the repository's mark lock or, for the index, with a look again once it is written: the
+ * mark's value is the last written either way. Nothing here is held through IO.
  *
  * Process-wide, and in memory only. A mark is kept only while a read that began before it is under
  * way: once every such read has ended no read can need it, so it goes ([end]). With no read under
@@ -94,14 +95,39 @@ internal object MarkLedger {
 
     /**
      * [write], of what a read begun at [since] read of [folder] under [uidValidity], handed what was
-     * marked since by UID to take over it: in the hold [record] takes, so no mark is recorded between
-     * the look and the write.
+     * marked since by UID to take over it. The write is the caller's IO -- the search index's, which
+     * can wait long on the index's own lock -- so nothing of the ledger is held through it: a
+     * sign-out's [clear] on the main thread, and a mark's [record], never wait for it.
+     *
+     * A mark recorded after the look, whose own write lands before [write]'s, would be undone. So
+     * once [write] is done, the marks recorded since the look are handed to [rewrite], their values
+     * alone, and again for any recorded during that, until a look finds none newer: the last word on
+     * each mail is its newest mark's. A mark whose own write lands after [write]'s needs none of it.
      */
-    @Synchronized
-    fun <T> withMarked(since: Long, owner: String, folder: String, uidValidity: Long, write: (marked: Map<Long, Boolean>) -> T): T =
-        write(markedSince(since, owner, folder, uidValidity))
+    fun <T> withMarked(
+        since: Long, owner: String, folder: String, uidValidity: Long,
+        rewrite: (newer: Map<Long, Boolean>) -> Unit, write: (marked: Map<Long, Boolean>) -> T,
+    ): T {
+        var (looked, marked) = look(since, owner, folder, uidValidity)
+        val written = write(marked)
+        while (true) {
+            val (now, newer) = look(looked, owner, folder, uidValidity)
+            if (newer.isEmpty()) return written
+            rewrite(newer)
+            looked = now
+        }
+    }
 
-    /** A sign-out: no mark of the student who left stands over anything any more. */
+    /** The epoch now, with what was marked since [since], read together. */
+    @Synchronized
+    private fun look(since: Long, owner: String, folder: String, uidValidity: Long): Pair<Long, Map<Long, Boolean>> =
+        epoch to markedSince(since, owner, folder, uidValidity)
+
+    /** How many reads are under way: a test's way of knowing one that ended, however, let go. */
+    val readsUnderWay: Int
+        @Synchronized get() = reads.size
+
+    /** A sign-out, or another student signing in: no mark of the one who left stands over anything any more. Quick, for the main thread. */
     @Synchronized
     fun clear() = marks.clear()
 

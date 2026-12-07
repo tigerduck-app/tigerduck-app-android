@@ -75,6 +75,11 @@ internal class MailSeenSync(
      */
     private val markLock = Mutex()
 
+    /** Runs as a page read from the server is about to be settled and saved: a test acts between the two. Null in the app. */
+    @VisibleForTesting
+    @Volatile
+    internal var onSettling: (() -> Unit)? = null
+
     /** The send the last mark started, which a test waits out. */
     @VisibleForTesting
     @Volatile
@@ -155,7 +160,11 @@ internal class MailSeenSync(
                 host.withSession(owner) { session ->
                     asked = true
                     session.setSeen(folder, part, seen)
-                    markInIndex(signIn, folder, part, seen, null)
+                    // Kept for a read begun before it ([MarkLedger]), under the version the STORE
+                    // went to, which the session holds open now.
+                    val version = session.uidValidity(folder)
+                    MarkLedger.record(owner.owner, folder, version, part, seen)
+                    markInIndex(signIn, folder, part, seen, version)
                 }
             } catch (e: Exception) {
                 if (e is MailError.FolderChanged) host.changed(MailChange.Changed(folder, signIn))
@@ -246,6 +255,7 @@ internal class MailSeenSync(
      */
     suspend fun settledPage(folder: String, since: Long, page: MailPage, save: suspend (MailPage) -> Unit): MailPage =
         withContext(Dispatchers.IO + NonCancellable) {
+            onSettling?.invoke()
             markLock.withLock {
                 val queued = overlay(folder, page)
                 val owner = shownOwner()

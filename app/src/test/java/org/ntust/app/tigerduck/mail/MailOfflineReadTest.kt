@@ -938,4 +938,43 @@ class MailOfflineReadTest {
         assertTrue(flags.getValue(uid).seen)
         assertTrue(repo.cachedPage("INBOX")!!.messages.single().flags.seen)
     }
+
+    /**
+     * A mark of a folder the phone knows no version of goes to the server at once; one sent while a
+     * page of the folder is on its way, after the page was read and before it is saved, stands over
+     * it as a queued mark does.
+     */
+    @Test
+    fun `a mark sent at once between a page's read and its save stands over the page`() = runTest {
+        val uid = server.deliver("sent", folder = "寄件備份匣")
+        val phone = Phone()
+        val repo = phone.signedIn()
+        repo.seenSync.onSettling = {
+            repo.seenSync.onSettling = null
+            runBlocking { repo.setSeen("寄件備份匣", uid, true) }
+        }
+
+        val page = repo.loadPage("寄件備份匣", null)
+
+        assertTrue(seenOnServer(uid, "寄件備份匣"))
+        assertTrue(page.messages.single().flags.seen)
+        assertTrue(repo.cachedPage("寄件備份匣")!!.messages.single().flags.seen)
+    }
+
+    /** Another student signing in over this one, with no sign-out, forgets the marks as a sign-out does. */
+    @Test
+    fun `another student signing in over this one forgets the marks kept for reads`() = runTest {
+        val uid = server.deliver("a")
+        val phone = Phone()
+        val repo = phone.signedIn()
+        val validity = repo.loadPage("INBOX", null).uidValidity
+        MarkLedger.reading {
+            repo.setSeen(phone.account.signInNow, "INBOX", validity, listOf(uid), seen = true)
+            assertEquals(1, MarkLedger.size)
+
+            phone.signedIn("b10000002")
+
+            assertEquals(0, MarkLedger.size)
+        }
+    }
 }
