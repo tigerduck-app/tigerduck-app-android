@@ -23,9 +23,10 @@ import javax.inject.Inject
 import javax.inject.Singleton
 
 /**
- * Sends the read and unread changes queued on the phone once the network is back (#840), as
- * Thunderbird retries its pending commands when connectivity returns: a mark made with no network
- * asks for it, and the run sends whatever is queued by the time it starts.
+ * Sends the read and unread changes queued on the phone once the network is back (#840). Thunderbird
+ * sends its pending commands at the next sync or action, and on a connectivity change only through
+ * its push reconnect (PushController). This run does it for every account: a mark made with no
+ * network asks for it, and the run sends whatever is queued by the time it starts.
  */
 interface PendingSeenScheduler {
     /**
