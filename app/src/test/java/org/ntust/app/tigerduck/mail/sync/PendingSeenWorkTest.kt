@@ -46,7 +46,7 @@ class PendingSeenWorkTest {
 
         repeat(3) { scheduler.request() }
 
-        // Each in place of the one before: none waits behind another to find the queue empty.
+        // One run asked for, and none after it until it starts: no chain of runs that find the queue empty.
         val live = runs().filter { it.state != WorkInfo.State.CANCELLED }
         assertEquals(listOf(WorkInfo.State.ENQUEUED), live.map { it.state })
         assertEquals(NetworkType.CONNECTED, live.single().constraints.requiredNetworkType)
@@ -69,7 +69,7 @@ class PendingSeenWorkTest {
                 val repository = object : SchoolMailRepository by FakeSchoolMailRepository() {
                     override suspend fun sendPendingSeen() = left
                 }
-                return PendingSeenWorker(appContext, workerParameters, repository)
+                return PendingSeenWorker(appContext, workerParameters, repository, PendingSeenScheduler.NONE)
             }
         })
         .build()
