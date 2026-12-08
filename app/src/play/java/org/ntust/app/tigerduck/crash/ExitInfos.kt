@@ -41,9 +41,11 @@ internal class PastExit(val kind: Kind, val timestampMs: Long, val summary: Byte
 
 /**
  * Native crashes and ANRs from the exit infos Android 11 and later keep (MOCK-SPEC 3.2), each read
- * once: the newest exit read is kept ([KEY_SEEN_UNTIL]) and only later ones are read the next time.
- * The first read reads none of what is there, only marks where the next starts, so crashes from
- * before this build, which no report was promised for, are never sent.
+ * once: the exits in the history at a read are kept ([KEY_SEEN]), by their times, and the next read
+ * reads only the others. Kept as a set, not as the newest time, so an exit after the phone's clock
+ * went back is read too. Crashes from before this build, which no report was promised for, are
+ * never sent: their processes kept no build (see below). One of this build before the first read,
+ * as a crash early in the first launch with crash reports, is read at the first.
  *
  * A native crash's frames come from its tombstone (Android 12 and later; Android 11 hands over
  * none, and its native crashes go unreported), an ANR's from the main thread of its trace. A Java
@@ -56,19 +58,19 @@ internal class ExitInfos(
     private val facts: DeviceFacts,
     private val newId: () -> String = { UUID.randomUUID().toString() },
 ) {
-    /** The reports among [exits] since the last read, oldest first. */
+    /** The reports among [exits] not read before, oldest first. */
     fun reportsSince(exits: List<PastExit>): List<CrashReport> {
-        val seenUntil = prefs.getLong(KEY_SEEN_UNTIL, NONE)
-        val newest = exits.maxOfOrNull { it.timestampMs }
+        val seen = prefs.getStringSet(KEY_SEEN, null).orEmpty()
         // Kept before any trace is read: one that brought the reader down is not read again. The
         // cost: a death, or a write to the reports that fails, between this and the caller's
-        // keeping of them loses the reports read here, which no later launch reads again.
-        if (newest != null && newest > seenUntil || seenUntil == NONE) {
-            prefs.edit().putLong(KEY_SEEN_UNTIL, maxOf(newest ?: 0L, seenUntil, 0L)).commit()
-        }
-        if (seenUntil == NONE) return emptyList()
-        return exits.filter { it.timestampMs > seenUntil }.sortedBy { it.timestampMs }.mapNotNull(::report)
+        // keeping of them loses the reports read here, which no later launch reads again. The
+        // history Android keeps is short, so the set is too, and an exit gone from it is gone.
+        prefs.edit().putStringSet(KEY_SEEN, exits.mapTo(HashSet(), ::key)).commit()
+        return exits.filterNot { key(it) in seen }.sortedBy { it.timestampMs }.mapNotNull(::report)
     }
+
+    /** An exit's mark among those read: its time, which no two exits of the app's one process share. */
+    private fun key(exit: PastExit) = exit.timestampMs.toString()
 
     private fun report(exit: PastExit): CrashReport? {
         // The build that crashed, which an update since may have replaced: unknown, no report, as
@@ -102,10 +104,9 @@ internal class ExitInfos(
         /** The file this keeps its mark in, beside nothing else. */
         const val PREFS_NAME = "crash_reports"
 
-        /** The time of the newest exit read; absent before the first read. */
-        const val KEY_SEEN_UNTIL = "exit_info_seen_until"
+        /** The times of the exits in the history at the last read; absent before the first read. */
+        const val KEY_SEEN = "exit_info_seen"
 
-        private const val NONE = -1L
         private const val ANR = "ANR"
     }
 }

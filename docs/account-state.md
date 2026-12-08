@@ -345,7 +345,7 @@ into `library_password_refusals` when it opens.
 | course_changes | `etag` | device | |
 | course_changes | `kinds` | device | |
 | course_changes | `payload` | device | |
-| crash_reports | `exit_info_seen_until` | device | |
+| crash_reports | `exit_info_seen` | device | |
 | class_preparing_tracker | `slot_request_codes` | device | |
 | debug_clock | `frozen` | device | |
 | debug_clock | `instant_millis` | device | |
@@ -418,9 +418,9 @@ count; the latch takes it up into `stored_password_refusals` when it opens. A si
 zoom and desktop choice go with the in-app browser's clearing (`BrowserDataCleaner.clear()`),
 which `AccountSessionEffects` runs after each sign-out and sign-in.
 
-`crash_reports` keeps, on the Play build alone, the time of the newest exit `ExitInfos` has read
-(`exit_info_seen_until`), so a native crash or an ANR is reported once. It names no account, and
-stays at a sign-out so no exit before it is read again; the reports themselves are in
+`crash_reports` keeps, on the Play build alone, the times of the exits `ExitInfos` read last
+(`exit_info_seen`), so a native crash or an ANR is reported once. It names no account, and stays
+at a sign-out so no exit before it is read again; the reports themselves are in
 `noBackupFilesDir/crash_reports/`, which the sign-out clears.
 
 `wear_watch_seen` remembers that a Wear OS watch has been connected to this phone (`WatchSeen`),

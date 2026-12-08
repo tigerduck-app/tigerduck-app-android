@@ -9,7 +9,7 @@ import java.io.InputStream
 
 /**
  * Native crashes and ANRs from the exit infos Android 11 and later keep (MOCK-SPEC 3.2): each read
- * once, after a mark kept on disk, with the account the crashed process kept. A Java crash's exit
+ * once, the exits read kept on disk, with the account the crashed process kept. A Java crash's exit
  * is the uncaught handler's report already, and never a second one.
  */
 class ExitInfosTest {
@@ -31,12 +31,33 @@ class ExitInfosTest {
     private fun native(at: Long): PastExit = PastExit(PastExit.Kind.NATIVE_CRASH, at, kept()) { null }
 
     @Test
-    fun `the first read reads none of the history, and marks where the next starts`() {
-        val history = listOf(exit(PastExit.Kind.ANR, 100), exit(PastExit.Kind.ANR, 200))
+    fun `the first read reports none of the builds before, whose processes kept no build, and marks them read`() {
+        val history = listOf(exit(PastExit.Kind.ANR, 100, summary = null), exit(PastExit.Kind.ANR, 200, summary = null))
 
         assertTrue(exits().reportsSince(history).isEmpty())
         assertTrue("read again", exits().reportsSince(history).isEmpty())
         assertEquals(1, exits().reportsSince(history + exit(PastExit.Kind.ANR, 300)).size)
+    }
+
+    @Test
+    fun `a crash before the first read, in a process of this build, is read at the first`() {
+        // The first launch with crash reports died before it read the exits: its crash is the next's.
+        val history = listOf(exit(PastExit.Kind.ANR, 100, summary = null), exit(PastExit.Kind.ANR, 200))
+
+        assertEquals(listOf(200L), exits().reportsSince(history).map { it.occurredAtMs })
+        assertTrue("read once", exits().reportsSince(history).isEmpty())
+    }
+
+    @Test
+    fun `an exit after the phone's clock went back is still read, once`() {
+        exits().reportsSince(emptyList())
+        // An exit while the date was set ahead, then one after it was put right.
+        val ahead = exit(PastExit.Kind.ANR, 2_000_000)
+        assertEquals(1, exits().reportsSince(listOf(ahead)).size)
+
+        val after = exit(PastExit.Kind.ANR, 1_000_000)
+        assertEquals(listOf(1_000_000L), exits().reportsSince(listOf(ahead, after)).map { it.occurredAtMs })
+        assertTrue("read once", exits().reportsSince(listOf(ahead, after)).isEmpty())
     }
 
     @Test
@@ -87,11 +108,12 @@ class ExitInfosTest {
     }
 
     @Test
-    fun `a Java crash's exit, and any other exit, is no report but moves the mark`() {
+    fun `a Java crash's exit, and any other exit, is no report`() {
         exits().reportsSince(emptyList())
+        val history = listOf(exit(PastExit.Kind.JAVA_CRASH, 10), exit(PastExit.Kind.OTHER, 20))
 
-        assertTrue(exits().reportsSince(listOf(exit(PastExit.Kind.JAVA_CRASH, 10), exit(PastExit.Kind.OTHER, 20))).isEmpty())
-        assertTrue(exits().reportsSince(listOf(exit(PastExit.Kind.ANR, 15))).isEmpty())
+        assertTrue(exits().reportsSince(history).isEmpty())
+        assertTrue(exits().reportsSince(history + exit(PastExit.Kind.ANR, 15)).single().occurredAtMs == 15L)
     }
 
     @Test
