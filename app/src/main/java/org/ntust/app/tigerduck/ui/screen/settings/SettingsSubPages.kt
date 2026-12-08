@@ -72,8 +72,8 @@ private fun GradientUsageRows(appState: AppState, state: SettingsState) {
 
 /**
  * A row for each notification, leading where its page's own row leads: Live Updates, the
- * assignment and class reminders, the bulletins' page, whose settings are their push rules, and
- * School Mail's notifications. The bulletins' and the mail's are dimmed signed out, as on their
+ * assignment reminders, the bulletins' page, whose settings are their push rules, and School
+ * Mail's notifications. The bulletins' and the mail's are dimmed signed out, as on their
  * pages, and say what they need.
  */
 @Composable
@@ -81,7 +81,6 @@ internal fun NotificationSwitchRows(state: SettingsState, open: (SettingsLink) -
     val rows = listOf<Pair<SettingsRow, () -> Unit>>(
         SettingsRow.NOTIFICATION_LIVE_ACTIVITY to { open(SettingsLink.LIVE_ACTIVITY) },
         SettingsRow.NOTIFICATION_ASSIGNMENT_REMINDERS to { open(SettingsLink.ASSIGNMENT_REMINDERS) },
-        SettingsRow.NOTIFICATION_CLASS_REMINDERS to { open(SettingsLink.CLASS_REMINDERS) },
         SettingsRow.NOTIFICATION_BULLETINS to { openPage(PageSettings.BULLETINS) },
         SettingsRow.NOTIFICATION_MAIL to { open(SettingsLink.MAIL_NOTIFICATIONS) },
     )

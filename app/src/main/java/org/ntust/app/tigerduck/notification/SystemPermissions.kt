@@ -30,8 +30,8 @@ import javax.inject.Singleton
  * - [NOTIFICATIONS]:  POST_NOTIFICATIONS runtime permission (API 33+). Required
  *   for any notification to show at all.
  * - [EXACT_ALARM]:    User-revocable special access (API 31+). Without it, the
- *   assignment and 即將上課 schedulers fall back to inexact alarms that may be
- *   delayed by Doze up to ~15 min.
+ *   assignment reminders and the Live Update's boundaries fall back to inexact
+ *   alarms that may be delayed by Doze up to ~15 min.
  * - [BATTERY_OPTIMIZATION]: If the app is still under battery optimization, the
  *   OS may defer alarms and background work — especially on aggressive OEM
  *   skins (Xiaomi/Oppo/Huawei etc.).

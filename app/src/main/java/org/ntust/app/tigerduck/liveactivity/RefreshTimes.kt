@@ -12,8 +12,8 @@ import java.util.Date
 internal const val PROGRESS_TICK_MS = 2 * 60_000L
 
 /**
- * Minimum delay enforced by [boundaryTriggerAt] and [reminderWakeAt] so a
- * near-instant boundary does not wake the phone in a tight loop.
+ * Minimum delay enforced by [boundaryTriggerAt] so a near-instant boundary
+ * does not wake the phone in a tight loop.
  */
 internal const val BOUNDARY_FLOOR_MS = 30_000L
 
@@ -97,15 +97,6 @@ internal fun boundaryCandidates(
         }
     return candidates
 }
-
-/**
- * When the boundary alarm fires with no Live Update to follow: just after the
- * class reminders next need a refresh ([remindersWakeMs], see
- * armClassReminders), padded and floored as [boundaryTriggerAt] does, or null
- * for none.
- */
-internal fun reminderWakeAt(nowMs: Long, remindersWakeMs: Long?): Long? =
-    remindersWakeMs?.takeIf { it > nowMs }?.let { (it + 1_000L).coerceAtLeast(nowMs + BOUNDARY_FLOOR_MS) }
 
 /**
  * When the boundary alarm fires: the earliest of [candidates] still ahead of

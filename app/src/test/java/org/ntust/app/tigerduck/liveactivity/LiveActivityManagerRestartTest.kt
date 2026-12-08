@@ -20,7 +20,6 @@ import org.ntust.app.tigerduck.auth.session.AccountSession
 import org.ntust.app.tigerduck.data.cache.DataCache
 import org.ntust.app.tigerduck.data.model.Assignment
 import org.ntust.app.tigerduck.data.preferences.AppPreferences
-import org.ntust.app.tigerduck.notification.ClassPreparingNotificationScheduler
 import org.ntust.app.tigerduck.notification.NotificationChannelRegistrar
 import org.ntust.app.tigerduck.shared.account.SignInSeries
 import org.ntust.app.tigerduck.shared.clock.AppClock
@@ -86,7 +85,6 @@ class LiveActivityManagerRestartTest {
             dataCache = dataCache,
             isSignedIn = { signedIn },
             appPrefs = prefs,
-            classPreparingScheduler = ClassPreparingNotificationScheduler(context),
             academicCalendar = calendar,
             boundaryScheduler = LiveActivityBoundaryScheduler(context),
             appScope = scope,
