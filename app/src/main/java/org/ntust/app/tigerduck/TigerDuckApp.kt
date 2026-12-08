@@ -29,7 +29,7 @@ import org.ntust.app.tigerduck.coursechanges.CourseChangeStore
 import org.ntust.app.tigerduck.crash.CrashReports
 import org.ntust.app.tigerduck.data.DataMigration
 import org.ntust.app.tigerduck.data.cache.DataCache
-import org.ntust.app.tigerduck.data.preferences.AppLanguageManager
+import org.ntust.app.tigerduck.data.preferences.AppLanguageSync
 import org.ntust.app.tigerduck.data.preferences.AppPreferences
 import org.ntust.app.tigerduck.data.preferences.UiLanguageMonitor
 import org.ntust.app.tigerduck.network.tls.PinManager
@@ -63,6 +63,9 @@ class TigerDuckApp : Application(), Configuration.Provider {
 
     @Inject
     lateinit var pushRegistration: PushRegistrationService
+
+    @Inject
+    lateinit var permissionReport: org.ntust.app.tigerduck.push.NotificationPermissionReport
 
     @Inject
     lateinit var dataMigration: DataMigration
@@ -124,6 +127,9 @@ class TigerDuckApp : Application(), Configuration.Provider {
     lateinit var uiLanguage: UiLanguageMonitor
 
     @Inject
+    lateinit var appLanguageSync: AppLanguageSync
+
+    @Inject
     lateinit var notificationChannels: NotificationChannelRegistrar
 
     @Inject
@@ -172,6 +178,21 @@ class TigerDuckApp : Application(), Configuration.Provider {
         appScope.launch {
             pinManager.accepted.collect {
                 withContext(Dispatchers.IO) { BackgroundSyncWorker.requestSync(this@TigerDuckApp) }
+            }
+        }
+    }
+
+    /**
+     * What the backend learns of this device by itself, on fdroid too: this build's version after an
+     * update, and the notification permission at the first start and every return to the foreground
+     * when it changed, as the iPhone's scene activation reports it (`NotificationPermissionReport`).
+     */
+    @OptIn(StartsAccountWork::class)
+    private fun startDeviceReports() {
+        pushRegistration.startVersionReport()
+        appScope.launch(Dispatchers.Main) {
+            ProcessLifecycleOwner.get().lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
+                permissionReport.sendIfChanged(sessions.school.current)
             }
         }
     }
@@ -248,14 +269,14 @@ class TigerDuckApp : Application(), Configuration.Provider {
         ServerStatusTracker.setCloudSyncEnabled(org.ntust.app.tigerduck.sync.SyncPolicies(appPreferences).current.tigerSyncOn)
         analyticsLogger.setUserProperty("app_version", BuildConfig.VERSION_NAME)
         debugClockController.bootstrap()
-        AppLanguageManager.apply(appPreferences.appLanguage)
+        appLanguageSync.atLaunch()
         notificationChannels.register()
         // The launcher's icon follows the pick, Default the portal's order, and a full reset.
         startAppIcon()
         uiLanguage.onLocales(resources.configuration.locales.toLanguageTags())
         fcmBootstrap.start()
-        // After an update, the backend learns this build's version, on fdroid too.
-        pushRegistration.startVersionReport()
+        // After an update, the backend learns this build's version, and at each return a changed notification permission.
+        startDeviceReports()
         warnIfPinsNearExpiry()
         // What browsers opened at risk left, which only a later process can delete.
         BrowserRiskProfiles.shared.sweepAtStart(this)
@@ -326,6 +347,8 @@ class TigerDuckApp : Application(), Configuration.Provider {
 
     override fun onConfigurationChanged(newConfig: android.content.res.Configuration) {
         super.onConfigurationChanged(newConfig)
+        // A language picked in the phone's own Settings arrives here, and is the setting first.
+        appLanguageSync.onConfigurationChanged()
         // What a change of locales here stands for is in UiLanguageMonitor.
         uiLanguage.onLocales(newConfig.locales.toLanguageTags())
     }

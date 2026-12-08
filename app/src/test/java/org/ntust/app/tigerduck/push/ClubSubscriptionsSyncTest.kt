@@ -200,6 +200,20 @@ class ClubSubscriptionsSyncTest {
         assertEquals(setOf(41, 93), subscriptions.subscribedIds.toSet())
     }
 
+    /** A full sync's apply report waits for its club run and reads [ClubSubscriptionsSyncer.owesRun] after it. */
+    @Test
+    fun `the run after a full sync can be waited for, and says whether it is owed once done`() = runBlocking {
+        val signIn = testSignIn()
+        server.failReads = 1
+
+        syncer.afterFullSync(signIn, revision = 9).join()
+        assertTrue(syncer.owesRun)
+
+        syncer.afterFullSync(signIn, revision = 9).join()
+        assertFalse(syncer.owesRun)
+        assertEquals(2, server.reads)
+    }
+
     @Test
     fun `a full sync at a revision the last run already read asks nothing`() = runBlocking {
         val signIn = testSignIn()

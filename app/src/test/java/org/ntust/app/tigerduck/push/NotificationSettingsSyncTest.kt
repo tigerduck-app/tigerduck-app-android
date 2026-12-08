@@ -1226,6 +1226,40 @@ class NotificationSettingsSyncTest {
         assertEquals(2, device.server("B").reads)
     }
 
+    /**
+     * A full sync's apply report says `settings` while a pull owes the document (iOS's
+     * `owesReconcile`): from a read that failed until one reads it, and never for the next account.
+     */
+    @Test
+    fun `a pull whose read failed owes the document until one reads it, for its sign-in alone`() = runTest {
+        val device = Device(backgroundScope)
+        device.signIn("A")
+        device.sync.pullNow(knownRevision = 7)
+        assertFalse("a read that found no document owes nothing", device.sync.owesPull)
+
+        device.server("A").offline = true
+        device.sync.pullNow(knownRevision = 8)
+        assertTrue(device.sync.owesPull)
+
+        device.server("A").offline = false
+        device.sync.pullNow(knownRevision = 8)
+        assertFalse(device.sync.owesPull)
+
+        device.server("A").offline = true
+        device.sync.pullNow(knownRevision = 9)
+        device.logOut()
+        assertFalse("the departing account's failure is not the next one's", device.sync.owesPull)
+        device.signIn("B")
+        assertFalse(device.sync.owesPull)
+
+        // With both sections' sync off nothing is read, and nothing is owed.
+        device.syncLiveActivity = false
+        device.syncAssignmentReminders = false
+        device.server("B").offline = true
+        device.sync.pullNow()
+        assertFalse(device.sync.owesPull)
+    }
+
     @Test
     fun `a relogin that fires inside a pull does not stop that pull from applying`() = runTest {
         val device = Device(backgroundScope)

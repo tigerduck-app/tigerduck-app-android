@@ -112,6 +112,8 @@ class Synchronizer internal constructor(
     /** A category's first sync (LWW D13); none takes nothing. */
     private val firstSync: Reconciler = NO_FIRST_SYNC,
     private val ack: AckClock = AckClock(),
+    /** What the backend hears of each snapshot (`POST /sync/applied`); none in a test that leaves it out. */
+    private val report: SyncApplyReport? = null,
 ) {
     @Inject constructor(
         prefs: AppPreferences,
@@ -136,6 +138,7 @@ class Synchronizer internal constructor(
         ack: AckClock = AckClock(),
         firstSync: FirstSyncReconciler? = null,
         clubs: ClubSubscriptionsSyncer? = null,
+        report: SyncApplyReport? = null,
     ) : this(
         drain = outbox::drain,
         ForegroundSteps(
@@ -144,9 +147,9 @@ class Synchronizer internal constructor(
         ),
         BackgroundSteps(
             prefs, syncPolicies, dataCache, authTokenManager, syncApiClient::fetchFullSync, authService::attemptRelogin,
-            pendingCourseAdds, firstPullGate, clubs,
+            pendingCourseAdds, firstPullGate, clubs, notificationSettingsSync::owesPull,
         ),
-        marks, ignores, overrides, holidays, roster, firstSync ?: NO_FIRST_SYNC, ack,
+        marks, ignores, overrides, holidays, roster, firstSync ?: NO_FIRST_SYNC, ack, report,
     )
 
     private val inOrder = Reconcilers.inOrder(firstSync, marks, ignores, overrides, holidays, roster)
@@ -302,6 +305,7 @@ class Synchronizer internal constructor(
         if (!steps.mayRun()) return SyncOutcome.SKIPPED.also { land(shared, it) }
         // Before anything it sends or fetches, until it is done: see DataCache.beginCourseSync.
         val courseSync = steps.beginCourseSync()
+        var read = false
         try {
             if (mode == SyncMode.FOREGROUND && BuildConfig.DEBUG) ServerFailureSimulator.check(ServerKind.BACKEND)
             // What waits to go up goes first, so the snapshot has it.
@@ -310,7 +314,7 @@ class Synchronizer internal constructor(
             // above, as the deletes' clock has always moved here (PendingCourseDeletes.stamp).
             val beforeFetch = steps.stampDeletes()
             // Marks the course window's fetch, each attempt's: see PassSteps.fetch.
-            val result = steps.fetch(signIn, courseSync)
+            val result = steps.fetch(signIn, courseSync).also { read = true }
             steps.listed(result, signIn)
             val pass = SyncPass(result, signIn, mode, steps.policy(), state, courseSync, beforeFetch, steps.syncedBefore(), ack)
             val took = inOrder.associateWith { it.reconcile(pass) }
@@ -320,8 +324,9 @@ class Synchronizer internal constructor(
             steps.synced()
             // Landed: who waited on it goes on to its own steps after it, and a sync asked for from here is a pass of its own.
             land(shared, SyncOutcome.SYNCED, pass)
-            steps.afterSync(pass)
+            val settingsTaken = steps.afterSync(pass)
             afterSync(pass)
+            report?.afterSettings(signIn, settingsTaken)
             return SyncOutcome.SYNCED
         } catch (e: CancellationException) {
             throw e
@@ -329,6 +334,7 @@ class Synchronizer internal constructor(
             // A run past its sign-out says nothing of the backend: the status is the next account's.
             if (!signIn.isCurrent) return SyncOutcome.SKIPPED.also { land(shared, it) }
             steps.failed()
+            report?.failed(e, afterRead = read, signIn)
             // Before the failure step, whose relogin runs the sync again as a pass of its own.
             land(shared, SyncOutcome.FAILED)
             afterFailure(e)
@@ -386,6 +392,8 @@ internal interface PassSteps {
     fun noteRevision(pass: SyncPass)
     fun notePull(pass: SyncPass)
     fun synced()
-    fun afterSync(pass: SyncPass)
+
+    /** Starts the steps after a landed pass; what it gives waits for the settings among them, and says whether they were taken. */
+    fun afterSync(pass: SyncPass): suspend () -> Boolean
     fun failed()
 }

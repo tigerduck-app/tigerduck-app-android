@@ -400,7 +400,10 @@ class AppState @Inject constructor(
 
     private var appLanguageState by mutableStateOf(prefs.appLanguage)
 
-    /** One of "system", "zh-Hant", "en". */
+    // A pick in the phone's own Settings reaches the setting too (AppLanguageSync), and the row follows it.
+    init { scope.launch { prefs.appLanguageChanged.collect { appLanguageState = prefs.appLanguage } } }
+
+    /** "system", or a tag the language picker offers. */
     var appLanguage: String
         get() = appLanguageState
         set(value) {
@@ -637,9 +640,8 @@ class AppState @Inject constructor(
      */
     fun performFullReset() {
         fullReset.start(scope) {
-            // The mutableState caches above were seeded from prefs at init
-            // time. Re-read so the UI shows defaults instead of ghost values
-            // from the wiped store.
+            // The mutableState caches above were seeded from prefs at init time. Re-read so the
+            // UI shows defaults instead of ghost values from the wiped store.
             hasCompletedOnboardingState = prefs.hasCompletedOnboarding
             onboardingVersionState = prefs.onboardingVersion
             accentSetting.reload()
@@ -657,9 +659,7 @@ class AppState @Inject constructor(
             themeModeState = prefs.themeMode
             appLanguageState = prefs.appLanguage
             invertSliderDirectionState = prefs.invertSliderDirection
-            courseNameScaleState = prefs.courseNameScale.also {
-                TigerDuckTheme.setCourseNameScale(it)
-            }
+            courseNameScaleState = prefs.courseNameScale.also { TigerDuckTheme.setCourseNameScale(it) }
             rotationModeState = prefs.rotationMode
             displayScaleSetting.reload()
             assignmentReminderSettings.reload()

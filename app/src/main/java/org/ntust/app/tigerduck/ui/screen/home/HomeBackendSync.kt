@@ -25,6 +25,7 @@ import org.ntust.app.tigerduck.push.NotificationSettingsSync
 import org.ntust.app.tigerduck.push.PushApiClient
 import org.ntust.app.tigerduck.shared.Course
 import org.ntust.app.tigerduck.shared.account.SignIn
+import org.ntust.app.tigerduck.sync.SyncApplyReport
 import org.ntust.app.tigerduck.sync.SyncMode
 import org.ntust.app.tigerduck.sync.Synchronizer
 import org.ntust.app.tigerduck.util.logSummary
@@ -74,6 +75,8 @@ class HomeBackendSync @Inject constructor(
     private val pushApiClient: PushApiClient,
     private val notificationSettingsSync: NotificationSettingsSync,
     private val clubSubscriptionsSync: ClubSubscriptionsSyncer? = null,
+    /** What the backend hears of each change feed the revision poll applies; none in a test that leaves it out. */
+    val applyReport: SyncApplyReport? = null,
 ) {
 
     /**

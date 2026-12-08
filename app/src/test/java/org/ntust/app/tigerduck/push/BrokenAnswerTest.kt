@@ -84,6 +84,16 @@ class BrokenAnswerTest {
         assertEquals(401, (failure as? PushApiException)?.statusCode)
     }
 
+    /** A body cut off on the wire is a lost connection, which the next sync retries: no `decode` report. */
+    @Test
+    fun `a snapshot whose body breaks off is a transport failure, not an answer that could not be read`() = runTest {
+        val client = SyncApiClient(tokenManager, prefs, backend)
+
+        val failure = runCatching { client.fetchFullSync(testSignIn()) }.exceptionOrNull()
+
+        assertTrue("$failure", failure is IOException)
+    }
+
     @Test
     fun `an upload that landed counts, though its answer can't be read`() = runTest {
         // TigerSync is off for good on F-Droid, where no upload goes out at all.

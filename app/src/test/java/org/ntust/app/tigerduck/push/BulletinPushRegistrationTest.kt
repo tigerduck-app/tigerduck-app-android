@@ -135,6 +135,10 @@ class BulletinPushRegistrationTest {
                 now = System::currentTimeMillis,
                 endpoint = { resolveAnnouncementEndpoint(prefs).url },
             ),
+            // The notification permission, which these tests do not read.
+            permissionReport = NotificationPermissionReport(
+                { null }, { "device-1" }, PushApiClient(client, prefs, auth), { auth.isLoggedIn }, { prefs.hasCompletedOnboarding },
+            ),
         )
     }
 

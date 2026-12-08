@@ -93,6 +93,7 @@ class PushDeviceSecretTest {
                 now = System::currentTimeMillis,
                 endpoint = { resolveAnnouncementEndpoint(prefs).url },
             ),
+            permissionReport = NotificationPermissionReport({ null }, { "device-1" }, api, { auth.isLoggedIn }, { true }),
         )
         return Launch(identity, service)
     }

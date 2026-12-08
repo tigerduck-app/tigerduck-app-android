@@ -129,8 +129,15 @@ class PushRegistrationServiceTest {
                 now = System::currentTimeMillis,
                 endpoint = { resolveAnnouncementEndpoint(prefs).url },
             ),
+            permissionReport = NotificationPermissionReport(
+                { permission }, { "device-1" }, PushApiClient(backend.client, prefs, auth), { auth.isLoggedIn }, { prefs.hasCompletedOnboarding },
+            ).also { permissionReport = it },
         )
     }
+
+    /** The notification permission as the system reports it to the last [service]; none asked for by default. */
+    private var permission: String? = null
+    private lateinit var permissionReport: NotificationPermissionReport
 
     /** The unregister a sign-out owes, kept in memory. */
     private val owed = object : PendingUnregisterStore {
@@ -152,6 +159,24 @@ class PushRegistrationServiceTest {
         update("fcm-1")
         awaitRegistrations()
         assertNotNull("the registration failed", diagnostic.value.lastError)
+    }
+
+    /**
+     * A registration carries the notification permission (#851), as iOS's register does, and once it
+     * lands the permission counts as sent: a return to the app after it reports nothing.
+     */
+    @OptIn(org.ntust.app.tigerduck.auth.session.StartsAccountWork::class)
+    @Test
+    fun `a registration carries the notification permission, and a return after it reports none`() = runTest {
+        permission = "allowed"
+        val service = service()
+
+        service.update("fcm-1")
+        service.awaitRegistrations()
+        permissionReport.sendIfChanged(auth.session.current)
+
+        assertEquals("allowed", JSONObject(backend.received(REGISTER).single().body).getString("notification_permission"))
+        assertEquals(emptyList<Any>(), backend.received(PREFERENCES))
     }
 
     // Which sign-in a request goes under

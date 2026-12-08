@@ -661,9 +661,9 @@ class HomeViewModel @Inject constructor(
         fullSyncsInFlight = backendPullsInFlight::get,
         retryUnsent = backendSync::sendWhatWaits,
         fullSync = ::syncAndRepublish,
+        report = backendSync.applyReport,
     ).also { outcome ->
-        // Reached the server with nothing new: a re-enable check, and a club document sync,
-        // that failed run again here, as after a full sync (which a change starts).
+        // Reached the server with nothing new: a failed re-enable check and club document sync run again, as after a full sync.
         if (outcome == RevisionPollOutcome.UNCHANGED) { reenableCheck.runIfOwed(); backendSync.retryOwedSettings(signInNow()) }
     }
 
