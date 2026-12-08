@@ -188,11 +188,10 @@ private fun AssignmentTrailing(
             }
         }
 
-        val useAbsolute = showAbsoluteTime || ((assignment.isCompleted || markedCompleted || isIgnored) && pastDue)
         // The student's own date, an extension included, as everything here judges by; a dash without one.
         val timeText = when {
             due == null -> NO_DUE_DATE
-            useAbsolute -> formatAbsolute(due)
+            usesAbsoluteDueTime(showAbsoluteTime, due, now) -> formatAbsolute(due)
             else -> formatRelative(due, now)
         }
         val timeColor = if (isOverdue || ((isIgnored || markedCompleted) && pastDue)) BadgeRed
@@ -315,6 +314,15 @@ internal fun SkippedByTalkBack(hidden: Boolean, content: @Composable () -> Unit)
     Box(if (hidden) Modifier.clearAndSetSemantics {} else Modifier) { content() }
 }
 
+/**
+ * Whether a row's due time reads as the date and time rather than how long until it: when asked
+ * to, and for any due time already past, submitted or not, as iOS `SDAssignment.dueLabel`
+ * (`absolute || dueDate < now`). The overdue badge above it already says it is late. Past only
+ * once the due time is, as [AssignmentStatus] has it: at the due time itself it still counts down.
+ */
+internal fun usesAbsoluteDueTime(showAbsoluteTime: Boolean, due: Date, now: Date): Boolean =
+    showAbsoluteTime || due.before(now)
+
 internal fun formatAbsolute(date: Date): String {
     val seconds = Calendar.getInstance(AppConstants.TAIPEI_TZ).apply { time = date }.get(Calendar.SECOND)
     val pattern = if (seconds == 0) "M/d HH:mm" else "M/d HH:mm:ss"
@@ -362,8 +370,9 @@ internal fun resolveRelativeTime(date: Date, now: Date): RelativeTime {
 
 /**
  * Port of iOS `Date.relativeTimeString(from:)`. Steps units naturally so the
- * reader can see how overdue (or how soon) something is at a glance, instead
- * of a flat overdue string.
+ * reader can see how soon something is due at a glance. The row hands it only
+ * due times still to come: a past one reads as the date and time
+ * ([usesAbsoluteDueTime]), so its "ago" wording is kept only as the port's.
  */
 @Composable
 private fun formatRelative(date: Date, now: Date): String {
