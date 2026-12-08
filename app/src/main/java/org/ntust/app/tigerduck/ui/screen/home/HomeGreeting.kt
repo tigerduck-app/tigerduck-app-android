@@ -6,6 +6,7 @@ package org.ntust.app.tigerduck.ui.screen.home
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.res.stringResource
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -15,8 +16,6 @@ import org.ntust.app.tigerduck.R
 import org.ntust.app.tigerduck.apphome.AppHome
 import org.ntust.app.tigerduck.apphome.AppHomeStore
 import org.ntust.app.tigerduck.apphome.Greeting
-import org.ntust.app.tigerduck.data.preferences.AppLanguageManager
-import org.ntust.app.tigerduck.data.preferences.AppPreferences
 import org.ntust.app.tigerduck.push.PushIdentity
 import org.ntust.app.tigerduck.shared.clock.AppClock
 import org.ntust.app.tigerduck.shared.time.TaipeiClock
@@ -25,8 +24,8 @@ import javax.inject.Inject
 
 /**
  * What Home's greeting reads: the portal's answer while fresh ([AppHomeStore.fresh]), this
- * device's id ([PushIdentity], which seeds the draw as the iPhone's backend identity does), the
- * language the app shows and the app's clock.
+ * device's id ([PushIdentity], which seeds the draw as the iPhone's backend identity does) and the
+ * app's clock. The language is the UI's, which [homeGreeting] hands in.
  */
 @HiltViewModel
 class HomeGreetingViewModel internal constructor(
@@ -34,22 +33,20 @@ class HomeGreetingViewModel internal constructor(
     /** Moves as an answer comes in, so Home shows it without waiting for the next minute. */
     val revision: StateFlow<Long>,
     private val device: () -> String,
-    private val languageTag: () -> String,
     private val now: () -> Instant,
 ) : ViewModel() {
     // The device id was read as the backend's token manager was built, before Home, so asking it
     // again here costs no disk read.
-    @Inject constructor(store: AppHomeStore, identity: PushIdentity, prefs: AppPreferences) : this(
+    @Inject constructor(store: AppHomeStore, identity: PushIdentity) : this(
         fresh = store::fresh,
         revision = store.revision,
         device = identity::uuid,
-        languageTag = { AppLanguageManager.uiLanguageTag(prefs.appLanguage) },
         now = AppClock::instant,
     )
 
-    /** The portal's greeting now; null for the built-in one. */
-    fun portalGreeting(): String? =
-        Greeting.text(Greeting.Moment.at(now()), fresh(), device(), Greeting.language(languageTag()))
+    /** The portal's greeting now in the language of [languageTag]; null for the built-in one. */
+    fun portalGreeting(languageTag: String): String? =
+        Greeting.text(Greeting.Moment.at(now()), fresh(), device(), Greeting.language(languageTag))
 
     /** Taipei's hour now, which the built-in greeting goes by. */
     fun hour(): Int = now().atZone(TaipeiClock.zone).hour
@@ -57,12 +54,18 @@ class HomeGreetingViewModel internal constructor(
 
 /**
  * The greeting Home shows, read again at each of Home's minute ticks ([clockVersion]), so a window
- * that starts or ends while Home is open changes it, and as an answer comes in.
+ * that starts or ends while Home is open changes it, as an answer comes in, and as the UI's
+ * language changes. The language is the one the UI shows ([LocalConfiguration]), not the app's
+ * stored choice, which reads "Follow system" while Android's own per-app language setting has the
+ * app in another, so the text matches the strings around it.
  */
 @Composable
 internal fun homeGreeting(clockVersion: Long, viewModel: HomeGreetingViewModel): String {
     val revision by viewModel.revision.collectAsStateWithLifecycle()
-    val (portal, hour) = remember(clockVersion, revision) { viewModel.portalGreeting() to viewModel.hour() }
+    val languageTag = LocalConfiguration.current.locales[0].toLanguageTag()
+    val (portal, hour) = remember(clockVersion, revision, languageTag) {
+        viewModel.portalGreeting(languageTag) to viewModel.hour()
+    }
     return portal ?: builtInGreeting(hour)
 }
 
