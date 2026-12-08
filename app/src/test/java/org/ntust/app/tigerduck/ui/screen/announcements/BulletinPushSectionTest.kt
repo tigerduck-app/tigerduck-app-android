@@ -1,0 +1,189 @@
+package org.ntust.app.tigerduck.ui.screen.announcements
+
+import android.Manifest
+import android.app.Application
+import android.content.Context
+import androidx.activity.ComponentActivity
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.ui.test.assertIsOff
+import androidx.compose.ui.test.assertIsOn
+import androidx.compose.ui.test.isToggleable
+import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
+import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
+import okhttp3.MediaType.Companion.toMediaType
+import okhttp3.OkHttpClient
+import okhttp3.Protocol
+import okhttp3.Request
+import okhttp3.Response
+import okhttp3.ResponseBody.Companion.toResponseBody
+import okio.Buffer
+import org.json.JSONObject
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Assume.assumeFalse
+import org.junit.Assume.assumeTrue
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.ntust.app.tigerduck.BuildConfig
+import org.ntust.app.tigerduck.R
+import org.ntust.app.tigerduck.auth.AuthTokenManager
+import org.ntust.app.tigerduck.data.BulletinRepository
+import org.ntust.app.tigerduck.data.preferences.AppPreferences
+import org.ntust.app.tigerduck.data.preferences.V3TokenStore
+import org.ntust.app.tigerduck.network.BulletinApiClient
+import org.ntust.app.tigerduck.network.resolveAnnouncementEndpoint
+import org.ntust.app.tigerduck.notification.SystemPermissions
+import org.ntust.app.tigerduck.push.BulletinPushSwitch
+import org.ntust.app.tigerduck.push.PushApiClient
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.RuntimeEnvironment
+import org.robolectric.Shadows.shadowOf
+import org.robolectric.annotation.Config
+import java.util.concurrent.ConcurrentLinkedQueue
+import java.util.concurrent.CopyOnWriteArrayList
+
+/**
+ * The device's bulletin push switch on top of the bulletin notifications page, as iOS's
+ * `BulletinPushSection` (`Features/Bulletins/BulletinNotificationSettingsView.swift`): turning it on
+ * asks for the notification permission first, a change the backend did not take leaves the switch
+ * as it was and says so, and the rules show only while it is on. F-Droid has no push and shows its
+ * notice instead.
+ */
+@RunWith(RobolectricTestRunner::class)
+@Config(application = Application::class)
+class BulletinPushSectionTest {
+
+    @get:Rule val composeRule = createAndroidComposeRule<ComponentActivity>()
+
+    private val context = RuntimeEnvironment.getApplication()
+    private val prefs = AppPreferences(context).apply { announcementApiBaseUrlOverride = "http://127.0.0.1:9/v4" }
+    private val fdroid = BuildConfig.FLAVOR.equals("fdroid", ignoreCase = true)
+
+    /** The PATCHes of the device's preferences, each body as sent. */
+    private val patches = CopyOnWriteArrayList<JSONObject>()
+
+    /** The answers to the next PATCHes, in order; a refusal when none is left. */
+    private val answers = ConcurrentLinkedQueue<String>()
+
+    private val client = OkHttpClient.Builder().addInterceptor { chain -> answer(chain.request()) }.build()
+
+    private fun answer(request: Request): Response {
+        val preferences = request.url.encodedPath.endsWith("/preferences")
+        if (preferences) patches += JSONObject(Buffer().also { request.body!!.writeTo(it) }.readUtf8())
+        val reply = if (preferences) answers.poll() else null
+        // Everything else, the rules among them, finds the backend busy: the rules' header still shows.
+        return Response.Builder()
+            .request(request)
+            .protocol(Protocol.HTTP_1_1)
+            .code(if (reply != null) 200 else 503)
+            .message("")
+            .body((reply ?: "{}").toResponseBody("application/json".toMediaType()))
+            .build()
+    }
+
+    private fun page(pushOn: Boolean = true) {
+        // Never the real backend, even past the answering one.
+        assertTrue(resolveAnnouncementEndpoint(prefs).overrideApplied)
+        val tokens = V3TokenStore(context.getSharedPreferences("v3-tokens-push-section", Context.MODE_PRIVATE))
+        tokens.save("access-1", "refresh-1", Long.MAX_VALUE)
+        val auth = AuthTokenManager(tokens, client, prefs, "device-1")
+        context.getSharedPreferences("push_diagnostics", Context.MODE_PRIVATE).edit()
+            .putBoolean("bulletin_push_enabled", pushOn).commit()
+        val push = BulletinPushSwitch(context, { "device-1" }, PushApiClient(client, prefs, auth))
+        val sessions = testSessions(context)
+        val vm = SubscriptionSettingsViewModel(
+            BulletinApiClient(client, prefs, auth), BulletinRepository(), SystemPermissions(context), sessions.school, push,
+        )
+        composeRule.setContent { MaterialTheme { SubscriptionSettingsScreen(signedIn = true, onBack = {}, viewModel = vm) } }
+        composeRule.waitForIdle()
+    }
+
+    private fun text(id: Int) = context.getString(id)
+
+    private fun shows(id: Int) = composeRule.onAllNodesWithText(text(id)).fetchSemanticsNodes().isNotEmpty()
+
+    private fun switch() = composeRule.onNode(isToggleable())
+
+    private fun awaitShown(id: Int, shown: Boolean = true) = composeRule.waitUntil(5_000) { shows(id) == shown }
+
+    @Test
+    fun `the switch is on, and the rules show below it`() {
+        assumeFalse(fdroid)
+        page()
+
+        switch().assertIsOn()
+        composeRule.onNodeWithText(text(R.string.bulletin_push_status_label)).assertExists()
+        assertTrue(shows(R.string.bulletin_push_footer))
+        assertTrue(shows(R.string.bulletin_rules_header))
+    }
+
+    @Test
+    fun `turning it off tells the backend, and hides the rules`() {
+        assumeFalse(fdroid)
+        answers += """{"bulletin_push_enabled":false}"""
+        page()
+
+        switch().performClick()
+        awaitShown(R.string.bulletin_rules_header, shown = false)
+
+        switch().assertIsOff()
+        assertEquals(listOf(false), patches.map { it.getBoolean("bulletin_push_enabled") })
+        assertEquals(setOf("bulletin_push_enabled"), patches.single().keys().asSequence().toSet())
+    }
+
+    @Test
+    fun `a change the backend did not take leaves the switch on, and says so`() {
+        assumeFalse(fdroid)
+        answers += """{"device_id":"device-1"}"""
+        page()
+
+        switch().performClick()
+        awaitShown(R.string.settings_server_push_update_failed)
+
+        switch().assertIsOn()
+        assertTrue(shows(R.string.bulletin_rules_header))
+        assertEquals(1, patches.size)
+    }
+
+    @Test
+    fun `turning it on with notifications allowed tells the backend, and shows the rules`() {
+        assumeFalse(fdroid)
+        shadowOf(context).grantPermissions(Manifest.permission.POST_NOTIFICATIONS)
+        answers += """{"bulletin_push_enabled":true}"""
+        page(pushOn = false)
+        assertTrue("the rules hide while it is off", !shows(R.string.bulletin_rules_header))
+
+        switch().performClick()
+        awaitShown(R.string.bulletin_rules_header)
+
+        switch().assertIsOn()
+        assertEquals(listOf(true), patches.map { it.getBoolean("bulletin_push_enabled") })
+    }
+
+    /** Notifications not allowed yet: the permission is asked for first, and nothing goes until it is given. */
+    @Test
+    fun `turning it on without the notification permission asks for it first, and sends nothing`() {
+        assumeFalse(fdroid)
+        page(pushOn = false)
+
+        switch().performClick()
+        composeRule.waitForIdle()
+
+        val asked = shadowOf(composeRule.activity).lastRequestedPermission
+        assertTrue(asked?.requestedPermissions.orEmpty().contains(Manifest.permission.POST_NOTIFICATIONS))
+        switch().assertIsOff()
+        assertTrue(patches.isEmpty())
+    }
+
+    @Test
+    fun `on F-Droid the page keeps its notice and has no switch`() {
+        assumeTrue(fdroid)
+        page()
+
+        assertTrue(shows(R.string.bulletin_fdroid_no_push_title))
+        assertTrue(composeRule.onAllNodes(isToggleable()).fetchSemanticsNodes().isEmpty())
+    }
+}

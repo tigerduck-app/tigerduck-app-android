@@ -11,9 +11,12 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.drop
+import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import org.ntust.app.tigerduck.auth.session.AccountSession
@@ -23,6 +26,7 @@ import org.ntust.app.tigerduck.network.BulletinApiClient
 import org.ntust.app.tigerduck.network.model.SubscriptionRule
 import org.ntust.app.tigerduck.network.model.TaxonomyResponse
 import org.ntust.app.tigerduck.notification.SystemPermissions
+import org.ntust.app.tigerduck.push.BulletinPushSwitch
 import org.ntust.app.tigerduck.shared.account.SignIn
 import java.util.concurrent.atomic.AtomicInteger
 import javax.inject.Inject
@@ -38,9 +42,9 @@ import javax.inject.Inject
  *  - The "default seed" path applies a starter rule from the taxonomy's
  *    `default_tags` when the rule list is empty and the user explicitly opts
  *    in. iOS uses the same `seedDefault(from:)` shape.
- *  - Push diagnostics (FCM token present, server registration timestamp,
- *    last error) are exposed verbatim so the screen can render the same
- *    green-tick / orange-warning status rows that iOS shows.
+ *  - The device's bulletin push switch ([push], [setBulletinPush]) sits on
+ *    top, as iOS's `BulletinPushSection`; the screen shows the rules only
+ *    while it is on.
  */
 @HiltViewModel
 class SubscriptionSettingsViewModel @Inject constructor(
@@ -48,6 +52,8 @@ class SubscriptionSettingsViewModel @Inject constructor(
     private val repository: BulletinRepository,
     val systemPermissions: SystemPermissions,
     private val session: AccountSession,
+    /** The device's bulletin push switch, on top of the page; see [setBulletinPush]. */
+    private val bulletinPush: BulletinPushSwitch,
     /**
      * The app's saves of the list, which outlive the page. The default is one of its own, for
      * tests that are not about it.
@@ -81,6 +87,19 @@ class SubscriptionSettingsViewModel @Inject constructor(
 
     private val _state = MutableStateFlow(State())
     val state: StateFlow<State> = _state.asStateFlow()
+
+    /**
+     * The device's bulletin push switch as the page shows it: [on] as the backend last took it,
+     * [busy] while a change is out, and [failed] after one the backend did not take, as iOS's
+     * `pushUpdateFailed`, until the next one it takes.
+     */
+    data class PushSwitch(val on: Boolean, val busy: Boolean = false, val failed: Boolean = false)
+
+    private val pushBusy = MutableStateFlow(false)
+    private val pushFailed = MutableStateFlow(false)
+
+    val push: StateFlow<PushSwitch> = combine(bulletinPush.enabled, pushBusy, pushFailed, ::PushSwitch)
+        .stateIn(viewModelScope, SharingStarted.Eagerly, PushSwitch(bulletinPush.enabled.value))
 
     /**
      * The sign-in whose rules the page shows: the one its last load was read under, null until one
@@ -243,6 +262,29 @@ class SubscriptionSettingsViewModel @Inject constructor(
         val s = _state.value
         if (s.rules.isNotEmpty()) return
         upsertRule(s.taxonomy?.defaultRule() ?: return, replacingIndex = null)
+    }
+
+    /**
+     * Turns the device's bulletin push [on] or off, as iOS's `enablePush` and `disablePush`; the
+     * screen asks for the notification permission first where turning it on needs it. Under the
+     * sign-in that stands, the backend's preferences PATCH; one change at a time.
+     */
+    fun setBulletinPush(on: Boolean) {
+        if (pushBusy.value || bulletinPush.enabled.value == on) return
+        val signIn = signInNow()
+        pushBusy.value = true
+        viewModelScope.launch {
+            try {
+                bulletinPush.set(on, signIn)
+                pushFailed.value = false
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                pushFailed.value = true
+            } finally {
+                pushBusy.value = false
+            }
+        }
     }
 
     fun clearSaveState() {
