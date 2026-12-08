@@ -59,7 +59,9 @@ internal class ExitInfos(
     fun reportsSince(exits: List<PastExit>): List<CrashReport> {
         val seenUntil = prefs.getLong(KEY_SEEN_UNTIL, NONE)
         val newest = exits.maxOfOrNull { it.timestampMs }
-        // Kept before any trace is read: one that brought the reader down is not read again.
+        // Kept before any trace is read: one that brought the reader down is not read again. The
+        // cost: a death, or a write to the reports that fails, between this and the caller's
+        // keeping of them loses the reports read here, which no later launch reads again.
         if (newest != null && newest > seenUntil || seenUntil == NONE) {
             prefs.edit().putLong(KEY_SEEN_UNTIL, maxOf(newest ?: 0L, seenUntil, 0L)).commit()
         }

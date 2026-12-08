@@ -84,6 +84,21 @@ class CrashReportsTest {
     }
 
     @Test
+    fun `a second install adds no second handler, so a crash is recorded once`() {
+        val before = Thread.UncaughtExceptionHandler { _, _ -> }
+        Thread.setDefaultUncaughtExceptionHandler(before)
+
+        reports.install()
+        reports.install()
+
+        val installed = Thread.getDefaultUncaughtExceptionHandler() as UncaughtCrashHandler
+        assertSame(before, installed.previous)
+        installed.uncaughtException(Thread.currentThread(), RuntimeException())
+        store.takeUpUncaught()
+        assertEquals(1, store.pending().size)
+    }
+
+    @Test
     fun `the account is the stored token's from install on, and follows each change`() {
         tokens.save(token(USER), "refresh", 0L)
 

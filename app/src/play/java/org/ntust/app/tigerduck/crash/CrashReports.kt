@@ -94,9 +94,10 @@ class CrashReports internal constructor(
     /**
      * Installs the uncaught handler in front of the one there was, and has the account follow the
      * backend's token from the one stored now. First thing at launch, so a crash from then on is
-     * recorded.
+     * recorded. A second call adds no second handler, which would write each crash twice.
      */
     fun install() {
+        if (Thread.getDefaultUncaughtExceptionHandler() is UncaughtCrashHandler) return
         tokens.onAccessToken = account::note
         account.note(runCatching { tokens.accessToken }.getOrNull())
         val previous = Thread.getDefaultUncaughtExceptionHandler()
