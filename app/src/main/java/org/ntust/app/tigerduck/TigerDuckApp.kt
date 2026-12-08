@@ -26,6 +26,7 @@ import org.ntust.app.tigerduck.auth.session.StartsAccountWork
 import org.ntust.app.tigerduck.auth.session.follow
 import org.ntust.app.tigerduck.browser.BrowserRiskProfiles
 import org.ntust.app.tigerduck.coursechanges.CourseChangeStore
+import org.ntust.app.tigerduck.crash.CrashReports
 import org.ntust.app.tigerduck.data.DataMigration
 import org.ntust.app.tigerduck.data.cache.DataCache
 import org.ntust.app.tigerduck.data.preferences.AppLanguageManager
@@ -109,6 +110,9 @@ class TigerDuckApp : Application(), Configuration.Provider {
 
     @Inject
     lateinit var analyticsLogger: AnalyticsLogger
+
+    @Inject
+    lateinit var crashReports: CrashReports
 
     @Inject
     lateinit var debugClockController: DebugClockController
@@ -201,10 +205,27 @@ class TigerDuckApp : Application(), Configuration.Provider {
         appScope.launch {
             merge(appPreferences.visualPresetChanged, moodleColorStore.colorsChanged).collect { wearBridge.publish() }
         }
+        // Mirror language changes to the watch so its UI follows the phone.
+        appScope.launch {
+            appPreferences.appLanguageChanged.collect { wearBridge.publish() }
+        }
+    }
+
+    // Crash reports, Play only (CrashReports): sent at launch, at every return to the app as the iPhone's
+    // scene activation sends them, and after the wizard (AppState); none before it is done.
+    @OptIn(StartsAccountWork::class)
+    private fun startCrashReports() {
+        crashReports.start(appScope, sessions.school.current)
+        appScope.launch(Dispatchers.Main) {
+            ProcessLifecycleOwner.get().lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
+                crashReports.send(sessions.school.current)
+            }
+        }
     }
 
     override fun onCreate() {
         super.onCreate()
+        crashReports.install() // first: a crash from here on is recorded, on Play
         val signOutCutShort = signOutPlans.finishOwedSignOut() // before anything acts on the account, the migration too
         // The theme reads it on its first frame: start loading it from disk now.
         preloadKeptCjkCorrections(this)
@@ -240,6 +261,7 @@ class TigerDuckApp : Application(), Configuration.Provider {
         BrowserRiskProfiles.shared.sweepAtStart(this)
         startTlsPins()
         startClubFeeds()
+        startCrashReports()
         startWearBridge()
         // The background sync, reminders, notifications and Live Update follow the sign-in from every page.
         accountSessionEffects.start(appScope, signOutCutShort)
@@ -258,10 +280,6 @@ class TigerDuckApp : Application(), Configuration.Provider {
                     wearBridge::publishLibraryCredentials,
                 )
             }
-        }
-        // Mirror language changes to the watch so its UI follows the phone.
-        appScope.launch {
-            appPreferences.appLanguageChanged.collect { wearBridge.publish() }
         }
         // The watch hides classes on the quiet days it was last sent, so a new
         // calendar or a flipped "Still have class?" switch needs a publish.

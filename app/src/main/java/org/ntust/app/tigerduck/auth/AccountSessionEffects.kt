@@ -13,6 +13,7 @@ import org.ntust.app.tigerduck.auth.session.SignOutPlans
 import org.ntust.app.tigerduck.auth.session.follow
 import org.ntust.app.tigerduck.browser.BrowserCleanup
 import org.ntust.app.tigerduck.browser.BrowserDataCleaner
+import org.ntust.app.tigerduck.crash.CrashReports
 import org.ntust.app.tigerduck.data.MoodleColorStore
 import org.ntust.app.tigerduck.liveactivity.LiveActivityManager
 import org.ntust.app.tigerduck.notification.AccountNotifications
@@ -47,6 +48,8 @@ class AccountSessionEffects internal constructor(
     private val browserClearingOwed: () -> Boolean,
     /** Forgets which courses take Moodle's color: the next student's courses are new to the app. */
     private val forgetMoodleColors: suspend () -> Unit = {},
+    /** Drops the crash reports not sent yet, on Play only: the departing student's launches made them. */
+    private val forgetCrashReports: suspend () -> Unit = {},
 ) {
     @Inject
     constructor(
@@ -58,6 +61,7 @@ class AccountSessionEffects internal constructor(
         browserData: BrowserDataCleaner,
         browserCleanup: BrowserCleanup,
         moodleColors: MoodleColorStore,
+        crashReports: CrashReports,
     ) : this(
         context = context,
         events = sessions.events,
@@ -68,6 +72,7 @@ class AccountSessionEffects internal constructor(
         clearBrowser = browserData::clear,
         browserClearingOwed = browserCleanup::isPending,
         forgetMoodleColors = moodleColors::forgetAccount,
+        forgetCrashReports = crashReports::forgetAccount,
     )
 
     /**
@@ -114,6 +119,7 @@ class AccountSessionEffects internal constructor(
         // Moodle's session cookie, the pages and downloads list are the departing student's.
         clearBrowserSoon(scope)
         scope.launch { forgetMoodleColors() }
+        scope.launch { forgetCrashReports() }
     }
 
     /**

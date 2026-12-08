@@ -1,0 +1,105 @@
+package org.ntust.app.tigerduck.crash
+
+import android.app.ActivityManager
+import android.app.ApplicationExitInfo
+import android.content.Context
+import android.content.SharedPreferences
+import android.os.Build
+import androidx.annotation.RequiresApi
+import java.io.InputStream
+import java.util.UUID
+
+/**
+ * One past exit of this app's process, as `ApplicationExitInfo` tells it: why, when, what the
+ * process kept with itself ([CrashAccount]), and its trace, opened only when read.
+ */
+internal class PastExit(val kind: Kind, val timestampMs: Long, val summary: ByteArray?, val trace: () -> InputStream?) {
+    enum class Kind { NATIVE_CRASH, ANR, JAVA_CRASH, OTHER }
+
+    companion object {
+        /** This app's past exits, newest first, on Android 11 and later; none before it. */
+        fun of(context: Context): List<PastExit> {
+            if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) return emptyList()
+            val manager = context.getSystemService(ActivityManager::class.java) ?: return emptyList()
+            return manager.getHistoricalProcessExitReasons(context.packageName, 0, 0).map { of(it) }
+        }
+
+        @RequiresApi(Build.VERSION_CODES.R)
+        private fun of(info: ApplicationExitInfo) = PastExit(
+            kind = when (info.reason) {
+                ApplicationExitInfo.REASON_CRASH_NATIVE -> Kind.NATIVE_CRASH
+                ApplicationExitInfo.REASON_ANR -> Kind.ANR
+                ApplicationExitInfo.REASON_CRASH -> Kind.JAVA_CRASH
+                else -> Kind.OTHER
+            },
+            timestampMs = info.timestamp,
+            summary = info.processStateSummary,
+            trace = { info.traceInputStream },
+        )
+    }
+}
+
+/**
+ * Native crashes and ANRs from the exit infos Android 11 and later keep (MOCK-SPEC 3.2), each read
+ * once: the newest exit read is kept ([KEY_SEEN_UNTIL]) and only later ones are read the next time.
+ * The first read reads none of what is there, only marks where the next starts, so crashes from
+ * before this build, which no report was promised for, are never sent.
+ *
+ * A native crash's frames come from its tombstone (Android 12 and later; Android 11 hands over
+ * none, and its native crashes go unreported), an ANR's from the main thread of its trace. A Java
+ * crash's exit (`REASON_CRASH`) has no Java trace and the uncaught handler reported it already, so
+ * it is never a second report. Each names the account its process kept, or none.
+ */
+internal class ExitInfos(
+    private val prefs: SharedPreferences,
+    private val facts: DeviceFacts,
+    private val newId: () -> String = { UUID.randomUUID().toString() },
+) {
+    /** The reports among [exits] since the last read, oldest first. */
+    fun reportsSince(exits: List<PastExit>): List<CrashReport> {
+        val seenUntil = prefs.getLong(KEY_SEEN_UNTIL, NONE)
+        val newest = exits.maxOfOrNull { it.timestampMs }
+        // Kept before any trace is read: one that brought the reader down is not read again.
+        if (newest != null && newest > seenUntil || seenUntil == NONE) {
+            prefs.edit().putLong(KEY_SEEN_UNTIL, maxOf(newest ?: 0L, seenUntil, 0L)).commit()
+        }
+        if (seenUntil == NONE) return emptyList()
+        return exits.filter { it.timestampMs > seenUntil }.sortedBy { it.timestampMs }.mapNotNull(::report)
+    }
+
+    private fun report(exit: PastExit): CrashReport? {
+        val (type, frames) = when (exit.kind) {
+            PastExit.Kind.NATIVE_CRASH -> read(exit) { Tombstones.read(it) }?.let { it.exceptionType to it.frames }
+            PastExit.Kind.ANR -> read(exit) { AnrTraces.mainThreadFrames(it) }?.let { ANR to it }
+            PastExit.Kind.JAVA_CRASH, PastExit.Kind.OTHER -> null
+        } ?: return null
+        return CrashReport.of(
+            id = newId(),
+            userId = CrashAccount.userIdOfSummary(exit.summary),
+            source = CrashReport.Source.EXIT_INFO,
+            facts = facts,
+            exceptionType = type,
+            occurredAtMs = exit.timestampMs,
+            frames = frames,
+        )
+    }
+
+    /** [parse] of [exit]'s trace; null with none, or one that cannot be read. */
+    private fun <T> read(exit: PastExit, parse: (InputStream) -> T?): T? =
+        try {
+            exit.trace()?.use(parse)
+        } catch (_: java.io.IOException) {
+            null
+        }
+
+    companion object {
+        /** The file this keeps its mark in, beside nothing else. */
+        const val PREFS_NAME = "crash_reports"
+
+        /** The time of the newest exit read; absent before the first read. */
+        const val KEY_SEEN_UNTIL = "exit_info_seen_until"
+
+        private const val NONE = -1L
+        private const val ANR = "ANR"
+    }
+}
