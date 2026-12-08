@@ -14,6 +14,7 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.conflate
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.transform
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
@@ -27,6 +28,7 @@ import org.ntust.app.tigerduck.mail.MailError
 import org.ntust.app.tigerduck.mail.MailErrors
 import org.ntust.app.tigerduck.mail.MailRepository
 import org.ntust.app.tigerduck.mail.MailSite
+import org.ntust.app.tigerduck.mail.MarkFlag
 import org.ntust.app.tigerduck.mail.SchoolMailRepository
 import org.ntust.app.tigerduck.mail.SearchOutcome
 import org.ntust.app.tigerduck.mail.SentCopyNotice
@@ -134,6 +136,8 @@ class SchoolMailListViewModel @Inject constructor(
          * see [MailChecker.fetchedAt].
          */
         val fetchedAt: Long = 0L,
+        /** The folders whose rows offer Flag and Unflag: those known to keep `\Flagged` (#860, [MailFlagFolders]). */
+        val flagFolders: Set<String> = emptySet(),
         /** A delete waiting on its confirmation; [confirmDelete] answers it. */
         val pendingDelete: PendingDelete? = null,
         /** A mail waiting on the folder it is moved to; [moveTo] picks it, [dismissMove] drops it. */
@@ -249,7 +253,7 @@ class SchoolMailListViewModel @Inject constructor(
      * Where [paginate] collects the changes that arrive while its older page is out; null when
      * none is. A first page is fetched again after such a change ([refetchIfChangedSince]); an
      * older page is not, since that fetch replaces the whole list and the user's place in it,
-     * so the change is applied to the page's rows instead ([pageWith]) -- only the changes from
+     * so the change is applied to the page's rows instead ([withArrived]) -- only the changes from
      * when that folder's own request started until the batch lands, so there is nothing to cap.
      */
     private var olderPageChanges: MutableList<MailChange>? = null
@@ -475,7 +479,7 @@ class SchoolMailListViewModel @Inject constructor(
         changedAt[change.folder] = changeSeq
         if (change !is MailChange.Changed) olderPageChanges?.add(change)
         when (change) {
-            is MailChange.Seen -> updateMessage(MailRow.key(change.folder, change.uid)) { it.copy(flags = it.flags.copy(seen = change.seen)) }
+            is MailChange.Marked -> updateMessage(MailRow.key(change.folder, change.uid), change::applyTo)
             is MailChange.Removed -> removeMessage(MailRow.key(change.folder, change.uid))
             is MailChange.Changed -> staleFolders[change.folder] = changeSeq
         }
@@ -693,18 +697,26 @@ class SchoolMailListViewModel @Inject constructor(
      * out of the folder, and a STORE behind that write would find it gone. As the account and under
      * the UIDVALIDITY the row was read under ([SchoolMailRepository.setSeen]), or nothing is sent.
      */
-    fun toggleRead(row: MailRow) {
+    fun toggleRead(row: MailRow) = toggle(row, MarkFlag.SEEN)
+
+    /** [toggleRead] for any [flag]: Flag / Unflag goes the same way (#860), offered where [UiState.flagFolders] says. */
+    fun toggle(row: MailRow, flag: MarkFlag) {
         if (row.key in _state.value.writing) return
-        val seen = !row.summary.flags.seen
+        val on = !flag.of(row.summary.flags)
         val signIn = account.currentSignIn
         viewModelScope.launch {
             try {
-                repository.setSeen(signIn, row.folder, row.uidValidity, listOf(row.uid), seen)
+                repository.mark(signIn, row.folder, row.uidValidity, listOf(row.uid), flag, on)
             } catch (e: MailError) {
                 seenFailed(e, signIn, listOf(row.folder))
             }
         }
     }
+
+    // Asks which folders of the rows keep `\Flagged`, into [UiState.flagFolders].
+    private val flagFolders = MailFlagFolders(viewModelScope, repository, { account.currentSignIn }, _state.map { st ->
+        st.displayed.mapTo(HashSet()) { it.folder } to st.fetchedAt
+    }) { keeping -> _state.update { it.copy(flagFolders = keeping) } }
 
     /**
      * A mark-read of [folders] that failed on the phone, said once but never to the next student ([dropped]);
@@ -1174,7 +1186,7 @@ class SchoolMailListViewModel @Inject constructor(
                 // Each folder's page is read during its own request, so the changes that count for
                 // it are those from when that request started: one for it from before went into the
                 // page, which may since have had a newer flag from another client that no change
-                // tells of, and would only be written over (see [pageWith]).
+                // tells of, and would only be written over (see [withArrived]).
                 val windows = mutableMapOf<String, Int>()
                 val read = readFolderPages(cursors.keys.sorted(), { dropped(it, signIn) }, ::endsServerSearch) { folder ->
                     windows[folder] = arrived.size
@@ -1194,7 +1206,7 @@ class SchoolMailListViewModel @Inject constructor(
                 }
                 _state.update { st ->
                     val merged = pages.fold(st.messages) { rows, (folder, page) ->
-                        mergeOlderPage(rows, folder, pageWith(folder, page, arrived.drop(windows.getValue(folder))))
+                        mergeOlderPage(rows, folder, page.withArrived(folder, arrived.drop(windows.getValue(folder))))
                     }
                     st.copy(
                         messages = if (selection is FolderSelection.AllMail) merged.sortedWith(NewestFirst) else merged.sortedByDescending { it.uid },
@@ -1214,27 +1226,6 @@ class SchoolMailListViewModel @Inject constructor(
             olderPageChanges = null
             _state.update { it.copy(isPaginating = false) }
         }
-    }
-
-    /**
-     * [page], an older page of [folder], with those of [arrived] that are the folder's applied to
-     * its rows: a read flag as a write set it, or a row a move or delete took away. [arrived] is
-     * what came from the folder's own request on -- read by the server no earlier than the page,
-     * and after it where the batch went on to other folders -- and the rest of the list had them
-     * in place as they came ([apply]). Nothing from before the request: the page has that, and
-     * perhaps a newer flag besides.
-     */
-    private fun pageWith(folder: String, page: MailPage, arrived: List<MailChange>): MailPage {
-        var messages = page.messages
-        for (change in arrived) {
-            if (change.folder != folder) continue
-            messages = when (change) {
-                is MailChange.Seen -> messages.map { if (it.uid == change.uid) it.copy(flags = it.flags.copy(seen = change.seen)) else it }
-                is MailChange.Removed -> messages.filterNot { it.uid == change.uid }
-                is MailChange.Changed -> messages
-            }
-        }
-        return if (messages === page.messages) page else page.copy(messages = messages)
     }
 
     /**

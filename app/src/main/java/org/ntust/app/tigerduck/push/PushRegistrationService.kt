@@ -529,7 +529,7 @@ class PushRegistrationService @Inject constructor(
         val cloudSyncEnabled = appPreferences.cloudSyncEnabled
         return runCatching {
             val request = requests.registerRequest(token, currentLocaleTag())
-            permissionReport.registering(request.copy(cloudSyncEnabled = cloudSyncEnabled), signIn, api::register)
+            permissionReport.registering(request.copy(cloudSyncEnabled = cloudSyncEnabled), signIn) { r, s -> bulletinPushWrites.withLock { api.register(r.copy(bulletinPushEnabled = prefs.bulletinPushEnabled()), s) } }
         }.fold(
             onSuccess = {
                 versionReport.recordLanded() // It carried this build's version.

@@ -57,14 +57,14 @@ class SettingsSubPagesTest {
         }
 
         val titles = listOf(
-            R.string.live_activity_channel_name, R.string.settings_assignment_due_reminder, R.string.settings_class_reminder,
+            R.string.live_activity_channel_name, R.string.settings_assignment_due_reminder,
             R.string.bulletin_notifications_title, R.string.school_mail_settings_notifications,
         )
         assertTrue(titles.zipWithNext().all { (a, b) -> top(a) < top(b) })
         titles.forEach(::tap)
 
         assertEquals(
-            listOf(SettingsLink.LIVE_ACTIVITY, SettingsLink.ASSIGNMENT_REMINDERS, SettingsLink.CLASS_REMINDERS, SettingsLink.MAIL_NOTIFICATIONS),
+            listOf(SettingsLink.LIVE_ACTIVITY, SettingsLink.ASSIGNMENT_REMINDERS, SettingsLink.MAIL_NOTIFICATIONS),
             links,
         )
         assertEquals(listOf(PageSettings.BULLETINS), pages)
@@ -82,8 +82,8 @@ class SettingsSubPagesTest {
         assertTrue(links.isEmpty() && pages.isEmpty())
 
         // The reminders and Live Updates need no sign-in.
-        tap(R.string.settings_class_reminder)
-        assertEquals(listOf(SettingsLink.CLASS_REMINDERS), links)
+        tap(R.string.settings_assignment_due_reminder)
+        assertEquals(listOf(SettingsLink.ASSIGNMENT_REMINDERS), links)
 
         composeRule.runOnIdle { state = SettingsState(schoolSignedIn = true) }
         tap(R.string.bulletin_notifications_title)

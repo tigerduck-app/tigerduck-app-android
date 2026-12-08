@@ -33,6 +33,8 @@ data class DeviceRegisterRequest(
     @SerializedName("device_model") val deviceModel: String? = null,
     @SerializedName("push_token") val pushToken: PushTokenIn? = null,
     @SerializedName("cloud_sync_enabled") val cloudSyncEnabled: Boolean? = null,
+    /** The device's bulletin push switch ([BulletinPushSwitch]), which every registration with a token sends. */
+    @SerializedName("bulletin_push_enabled") val bulletinPushEnabled: Boolean? = null,
     /**
      * BCP-47 tag for the language the app is actually rendering, so the
      * server can compose push copy in it. Sent unconditionally — a device
@@ -141,6 +143,8 @@ data class UpdateDevicePreferencesRequest(
      * a previously-set value alone.
      */
     @SerializedName("locale") val locale: String? = null,
+    /** The device's bulletin push switch, as [BulletinPushSwitch] turns it. */
+    @SerializedName("bulletin_push_enabled") val bulletinPushEnabled: Boolean? = null,
 )
 
 data class DevicePreferencesResponse(
@@ -153,4 +157,6 @@ data class DevicePreferencesResponse(
     @SerializedName("sync_assignment_reminders") val syncAssignmentReminders: Boolean = true,
     @SerializedName("sync_live_activity") val syncLiveActivity: Boolean = true,
     @SerializedName("cloud_sync_enabled") val cloudSyncEnabled: Boolean = true,
+    /** Null from a backend that predates the field: a switch it was sent is not taken ([BulletinPushSwitch]). */
+    @SerializedName("bulletin_push_enabled") val bulletinPushEnabled: Boolean? = null,
 )

@@ -174,6 +174,7 @@ class PushApiClient @Inject constructor(
         cloudSyncEnabled: Boolean? = null,
         notificationPermission: String? = null,
         locale: String? = null,
+        bulletinPushEnabled: Boolean? = null,
     ): DevicePreferencesResponse = withContext(Dispatchers.IO) {
         val payload = UpdateDevicePreferencesRequest(
             serverPushEnabled = serverPushEnabled,
@@ -186,6 +187,7 @@ class PushApiClient @Inject constructor(
             cloudSyncEnabled = cloudSyncEnabled,
             notificationPermission = notificationPermission,
             locale = locale,
+            bulletinPushEnabled = bulletinPushEnabled,
         )
         // Guards updateCloudSyncEnabled and updateSyncPreferences, which
         // have no fdroid check of their own — see preferencesPatchBlockedOnFdroid.
@@ -375,7 +377,8 @@ internal fun preferencesPatchBlockedOnFdroid(
         request.syncCourseNames != null ||
         request.syncAssignments != null ||
         request.syncAssignmentReminders != null ||
-        request.syncLiveActivity != null
+        request.syncLiveActivity != null ||
+        request.bulletinPushEnabled != null
     return changesAPreference && flavor.equals("fdroid", ignoreCase = true)
 }
 

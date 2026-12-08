@@ -113,6 +113,63 @@ class MailAccountTest {
         assertEquals(0, scheduler.scheduled)
     }
 
+    /**
+     * iOS ADR 0017: the sign-in never offers the password the server last rejected, since
+     * repeated rejected logins lock the school account and its Wi-Fi. Only a credentials
+     * rejection is remembered, and only an accepted sign-in forgets it.
+     */
+    @Test
+    fun `a rejected password is remembered until a sign-in is accepted`() = runTest {
+        val account = account()
+        assertTrue(account.signIn("b10000001", "wrong") is MailError.AuthFailed)
+        assertTrue(account.isLastRejectedPassword("wrong"))
+        assertFalse(account.isLastRejectedPassword("pw"))
+
+        assertNull(account.signIn("b10000001", "pw"))
+
+        assertFalse(account.isLastRejectedPassword("wrong"))
+    }
+
+    @Test
+    fun `only a credentials rejection counts, and other failures keep the last one`() = runTest {
+        val account = account()
+        account.signIn("b10000001", "wrong")
+
+        server.openError = MailError.Network()
+        assertTrue(account.signIn("b10000001", "offline") is MailError.Network)
+        server.openError = MailError.ServerBusy()
+        assertTrue(account.signIn("b10000001", "busy") is MailError.ServerBusy)
+
+        assertFalse(account.isLastRejectedPassword("offline"))
+        assertFalse(account.isLastRejectedPassword("busy"))
+        assertTrue(account.isLastRejectedPassword("wrong"))
+    }
+
+    @Test
+    fun `a demo mailbox sign-in is accepted too and forgets the rejection`() = runTest {
+        val account = account()
+        account.signIn("b10000001", "wrong")
+
+        assertNull(account.signIn("B10000099", "demo"))
+
+        assertFalse(account.isLastRejectedPassword("wrong"))
+    }
+
+    /** The app-wide demo turns a real sign-in away on the phone; the server never saw the password. */
+    @Test
+    fun `the app demo's refusal is no server rejection`() = runTest {
+        school.signIns.startDemo()
+        val account = account()
+        assertTrue(account.signIn("b10000001", "pw") is MailError.AuthFailed)
+        assertFalse(account.isLastRejectedPassword("pw"))
+    }
+
+    @Test
+    fun `a rejected password is kept in memory only`() = runTest {
+        account().signIn("b10000001", "wrong")
+        assertFalse("a new process over the same stores knows nothing of it", account().isLastRejectedPassword("wrong"))
+    }
+
     @Test
     fun `demo credentials never open a socket`() = runTest {
         val account = account()

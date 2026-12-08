@@ -838,14 +838,6 @@ class NotificationSettingsSyncTest {
         override var hasUnconfirmedEdit: Boolean = false
     }
 
-    /** In-memory [ClassReminderSyncStore], in the place AppPreferences has in production. */
-    private class FakeClassReminderSyncStore : ClassReminderSyncStore {
-        override var enabled: Boolean = true
-        override var leadMinutes: Int = 10
-        override var hasPickedLead: Boolean = false
-        override var hasUnconfirmedEdit: Boolean = false
-    }
-
     /** In-memory [LastSyncedSections], in the place AppPreferences has in production. */
     private class FakeLastSyncedSections : LastSyncedSections {
         /**
@@ -868,11 +860,6 @@ class NotificationSettingsSyncTest {
             }
         override var assignments: String? = null
             get() = field.also { afterNextRead.remove("assignments")?.invoke() }
-            set(value) {
-                recording(value)
-                field = value
-            }
-        override var courses: String? = null
             set(value) {
                 recording(value)
                 field = value
@@ -920,7 +907,6 @@ class NotificationSettingsSyncTest {
         val prefs = LiveActivityPreferences(FakeLiveActivitySharedPreferences())
         val assignments = FakeAssignmentReminderSyncStore()
         val alarms = FakeAssignmentReminderAlarms()
-        val classReminders = FakeClassReminderSyncStore()
         val lastSynced = FakeLastSyncedSections()
         val seed = FakeLastSyncedSeed()
         var cloudSync = true
@@ -986,7 +972,6 @@ class NotificationSettingsSyncTest {
             liveActivityPreferences = prefs,
             assignmentStore = assignments,
             assignmentAlarms = alarms,
-            classReminderStore = classReminders,
             lastSynced = lastSynced,
             lastSyncedSeed = seed,
             cloudSyncEnabled = {
@@ -2572,267 +2557,6 @@ class NotificationSettingsSyncTest {
         assertEquals(localAssignments, resolved)
     }
 
-    // ── Courses section: class reminders ───────────────────────────────────
-    //
-    // `courses.enabled` and `courses.reminder_offsets_minutes`, which iOS's
-    // Class reminders screen writes and the backend reads
-    // (`server/push/course_reminders.py`, `_course_prefs`). Gated on cloud
-    // sync and the session only, as on iOS.
-
-    private val classReminder = ClassReminderSyncValues(enabled = false, leadMinutes = 30, hasPickedLead = true)
-
-    private fun coursesOf(document: JsonObject): JsonObject = document.getAsJsonObject("courses")
-
-    @Test
-    fun `class reminder values map onto the courses keys`() = runBlocking {
-        val transport = RecordingTransport(existing = null)
-
-        val written = pushClassReminderSettings(
-            local = classReminder,
-            transport = transport,
-            cloudSyncEnabled = true,
-            isLoggedIn = true,
-        )
-
-        assertTrue(written)
-        val document = transport.writtenDocuments.single()
-        assertEquals(setOf("courses"), document.keySet())
-        val section = coursesOf(document)
-        assertEquals(false, section.get("enabled").asBoolean)
-        assertEquals(listOf(30), section.getAsJsonArray("reminder_offsets_minutes").map { it.asInt })
-    }
-
-    @Test
-    fun `a courses push leaves every other section, and unknown keys inside courses, untouched`() = runBlocking {
-        val server = json(serverDocumentJson).apply {
-            getAsJsonObject("courses").addProperty("future_field", "kept")
-        }
-        val transport = RecordingTransport(existing = SettingsDocumentEnvelope(document = server, revision = 3L))
-
-        pushClassReminderSettings(classReminder, transport, cloudSyncEnabled = true, isLoggedIn = true)
-
-        val document = transport.writtenDocuments.single()
-        assertEquals(3L, transport.baseRevisions.single())
-        assertEquals(server.keySet(), document.keySet())
-        assertEquals(server.getAsJsonObject("assignments"), document.getAsJsonObject("assignments"))
-        assertEquals(server.getAsJsonObject("live_activity"), document.getAsJsonObject("live_activity"))
-        assertEquals(server.getAsJsonObject("some_future_section"), document.getAsJsonObject("some_future_section"))
-        assertEquals("kept", coursesOf(document).get("future_field").asString)
-    }
-
-    @Test
-    fun `a lead time not picked here leaves the server's list alone`() {
-        val existing = json("""{"courses": {"enabled": true, "reminder_offsets_minutes": [10, 45]}}""")
-
-        val section = coursesOf(classReminder.copy(hasPickedLead = false).documentUpdates(existing))
-
-        assertEquals(false, section.get("enabled").asBoolean)
-        assertFalse("the merge keeps the server's list", section.has("reminder_offsets_minutes"))
-    }
-
-    @Test
-    fun `with no list on the server, the lead time goes up even unpicked`() {
-        val section = coursesOf(classReminder.copy(hasPickedLead = false).documentUpdates(JsonObject()))
-
-        assertEquals(listOf(30), section.getAsJsonArray("reminder_offsets_minutes").map { it.asInt })
-    }
-
-    @Test
-    fun `a lead time carried over from the Live Update never goes up`() {
-        val carriedOver = ClassReminderSyncValues(enabled = true, leadMinutes = 20, hasPickedLead = false)
-
-        val section = coursesOf(carriedOver.documentUpdates(JsonObject()))
-
-        assertFalse(section.has("reminder_offsets_minutes"))
-        assertEquals(true, section.get("enabled").asBoolean)
-    }
-
-    @Test
-    fun `a courses push conflict adopts the server document and retries once`() = runBlocking {
-        val winner = json("""{"courses": {"enabled": true, "reminder_offsets_minutes": [5]}, "x": 1}""")
-        val transport = RecordingTransport(
-            existing = null,
-            outcomes = listOf(
-                SettingsWriteResult.Conflict(SettingsDocumentEnvelope(document = winner, revision = 9L)),
-                SettingsWriteResult.Written(10L),
-            ),
-        )
-
-        assertTrue(pushClassReminderSettings(classReminder, transport, cloudSyncEnabled = true, isLoggedIn = true))
-
-        assertEquals(listOf(null, 9L), transport.baseRevisions)
-        val rebased = transport.writtenDocuments.last()
-        assertEquals(1, rebased.get("x").asInt)
-        assertEquals(listOf(30), coursesOf(rebased).getAsJsonArray("reminder_offsets_minutes").map { it.asInt })
-    }
-
-    @Test
-    fun `cloud sync off or signed out sends no courses request at all`() = runBlocking {
-        val transport = RecordingTransport(existing = null)
-
-        assertFalse(pushClassReminderSettings(classReminder, transport, cloudSyncEnabled = false, isLoggedIn = true))
-        assertFalse(pushClassReminderSettings(classReminder, transport, cloudSyncEnabled = true, isLoggedIn = false))
-        assertNull(pullClassReminderSettings(classReminder, transport, cloudSyncEnabled = false, isLoggedIn = true))
-        assertNull(pullClassReminderSettings(classReminder, transport, cloudSyncEnabled = true, isLoggedIn = false))
-
-        assertEquals(0, transport.readCount)
-        assertTrue(transport.writtenDocuments.isEmpty())
-    }
-
-    @Test
-    fun `the document's smallest lead time is adopted when it is a choice, and the pick is cleared`() {
-        assertEquals(15 to false, resolveClassReminderLead(listOf(30, 15), currentMinutes = 10, currentPicked = true))
-    }
-
-    @Test
-    fun `a document lead time with no choice keeps the current one`() {
-        assertEquals(20 to false, resolveClassReminderLead(listOf(45), currentMinutes = 20, currentPicked = true))
-        assertEquals(10 to false, resolveClassReminderLead(emptyList(), currentMinutes = 10, currentPicked = true))
-    }
-
-    @Test
-    fun `no list in the document changes nothing`() {
-        assertEquals(10 to true, resolveClassReminderLead(null, currentMinutes = 10, currentPicked = true))
-    }
-
-    @Test
-    fun `pull adopts an iPhone's class reminder settings`() = runBlocking {
-        val transport = RecordingTransport(
-            existing = SettingsDocumentEnvelope(
-                document = json("""{"courses": {"enabled": false, "reminder_offsets_minutes": [60]}}"""),
-                revision = 1L,
-            ),
-        )
-
-        val pulled = pullClassReminderSettings(
-            ClassReminderSyncValues(enabled = true, leadMinutes = 10, hasPickedLead = true),
-            transport,
-            cloudSyncEnabled = true,
-            isLoggedIn = true,
-        )
-
-        assertEquals(ClassReminderSyncValues(enabled = false, leadMinutes = 60, hasPickedLead = false), pulled)
-    }
-
-    @Test
-    fun `pull keeps the switch when enabled is missing or not a boolean`() = runBlocking {
-        val current = ClassReminderSyncValues(enabled = true, leadMinutes = 10, hasPickedLead = false)
-        for (section in listOf("""{}""", """{"enabled": "false"}""", """{"enabled": 0}""", """{"enabled": null}""")) {
-            val transport = RecordingTransport(
-                existing = SettingsDocumentEnvelope(document = json("""{"courses": $section}"""), revision = 1L),
-            )
-
-            val pulled = pullClassReminderSettings(current, transport, cloudSyncEnabled = true, isLoggedIn = true)
-
-            assertEquals(section, true, pulled?.enabled)
-        }
-    }
-
-    @Test
-    fun `pull applies nothing when the document has no courses section`() = runBlocking {
-        val transport = RecordingTransport(
-            existing = SettingsDocumentEnvelope(document = json("""{"courses": null, "assignments": {}}"""), revision = 1L),
-        )
-
-        assertNull(pullClassReminderSettings(classReminder, transport, cloudSyncEnabled = true, isLoggedIn = true))
-    }
-
-    @Test
-    fun `an iPhone's class reminder choice reaches this phone on the next pull`() = runTest {
-        val device = Device(backgroundScope)
-        device.signIn("A")
-        device.server("A").document = json("""{"courses": {"enabled": false, "reminder_offsets_minutes": [30]}}""")
-
-        device.sync.pullNow()
-
-        assertFalse(device.classReminders.enabled)
-        assertEquals(30, device.classReminders.leadMinutes)
-        runQueue()
-        assertTrue("a pull pushes nothing back", device.server("A").writes.isEmpty())
-    }
-
-    @Test
-    fun `a class reminder edit pushes through the queue and confirms`() = runTest {
-        val device = Device(backgroundScope)
-        device.signIn("A")
-        device.classReminders.enabled = false
-        device.classReminders.leadMinutes = 15
-        device.classReminders.hasPickedLead = true
-
-        device.sync.markClassReminderUnconfirmedAndPush()
-        runQueue()
-
-        val write = device.server("A").writes.single()
-        assertEquals("only the dirty section goes up", setOf("courses"), write.keySet())
-        assertEquals(false, coursesOf(write).get("enabled").asBoolean)
-        assertEquals(listOf(15), coursesOf(write).getAsJsonArray("reminder_offsets_minutes").map { it.asInt })
-        assertFalse(device.classReminders.hasUnconfirmedEdit)
-    }
-
-    @Test
-    fun `a class reminder edit made with cloud sync off waits for it`() = runTest {
-        val device = Device(backgroundScope)
-        device.cloudSync = false
-        device.signIn("A")
-        device.classReminders.enabled = false
-
-        device.sync.markClassReminderUnconfirmedAndPush()
-        runQueue()
-
-        assertTrue(device.server("A").writes.isEmpty())
-        assertTrue(device.classReminders.hasUnconfirmedEdit)
-    }
-
-    @Test
-    fun `pull does not overwrite a class reminder edit not yet confirmed`() = runTest {
-        val device = Device(backgroundScope)
-        device.signIn("A")
-        device.server("A").document = json("""{"courses": {"enabled": true, "reminder_offsets_minutes": [10]}}""")
-        device.server("A").beforeRead = {
-            device.server("A").beforeRead = {}
-            device.classReminders.enabled = false
-            device.sync.markClassReminderUnconfirmedAndPush()
-        }
-
-        device.sync.pullNow()
-
-        assertFalse("the tap survives the pull that was reading when it landed", device.classReminders.enabled)
-        runQueue()
-        assertEquals(false, coursesOf(device.server("A").writes.last()).get("enabled").asBoolean)
-    }
-
-    @Test
-    fun `an unconfirmed class reminder edit at logout is not pushed into the next account's document`() = runTest {
-        val device = Device(backgroundScope)
-        device.signIn("A")
-        device.server("A").offline = true
-        device.classReminders.enabled = false
-        device.sync.markClassReminderUnconfirmedAndPush()
-        runQueue()
-        assertTrue(device.classReminders.hasUnconfirmedEdit)
-
-        device.logOut()
-        device.signIn("B")
-        runQueue()
-
-        assertFalse(device.classReminders.hasUnconfirmedEdit)
-        assertTrue(device.server("B").writes.isEmpty())
-    }
-
-    @Test
-    fun `signing in delivers a class reminder edit made while signed out`() = runTest {
-        val device = Device(backgroundScope)
-        device.classReminders.enabled = false
-        device.sync.markClassReminderUnconfirmedAndPush()
-        runQueue()
-
-        device.signIn("A")
-        runQueue()
-
-        assertEquals(false, coursesOf(device.server("A").writes.single()).get("enabled").asBoolean)
-        assertFalse(device.classReminders.hasUnconfirmedEdit)
-    }
-
     // ── 8. The document merges field by field ──────────────────────────────
     //
     // A push writes only what this phone changed since it last synced with
@@ -2884,6 +2608,33 @@ class NotificationSettingsSyncTest {
         assertEquals(1_800L, device.prefs.classPreparingLeadTimeSec)
     }
 
+    /**
+     * Class reminders are gone (tigerduck-app-android#854), as on iOS: the `courses` section an
+     * older build of either app wrote is never read, written or deleted. The merge carries it
+     * back as it stands, a field this build never knew among it.
+     */
+    @Test
+    fun `a courses section another device wrote survives a pull and both sections' pushes as it stands`() = runTest {
+        val device = Device(backgroundScope)
+        device.signIn("A")
+        val courses = json("""{"enabled": false, "reminder_offsets_minutes": [30], "future_field": "kept"}""")
+        device.server("A").document = json(sharedLiveActivity).apply { add("courses", courses.deepCopy()) }
+        device.sync.pullNow()
+
+        device.prefs.classPreparingLeadTimeSec = 1_800
+        device.sync.markUnconfirmedAndPush()
+        runQueue()
+        device.assignments.enabled = false
+        device.sync.markAssignmentUnconfirmedAndPush()
+        runQueue()
+
+        val writes = device.server("A").writes
+        assertEquals(2, writes.size)
+        writes.forEach { assertEquals(courses, it.getAsJsonObject("courses")) }
+        assertEquals(1_800, device.server("A").section("live_activity").get("class_preparing_lead_seconds").asInt)
+        assertEquals(false, device.server("A").section("assignments").get("enabled").asBoolean)
+    }
+
     @Test
     fun `a pending assignments push does not revert another device's change to another field`() = runTest {
         val device = Device(backgroundScope)
@@ -2914,24 +2665,6 @@ class NotificationSettingsSyncTest {
             section.getAsJsonArray("reminder_offsets_minutes").map { it.asInt },
         )
         assertFalse(device.assignments.hasUnconfirmedEdit)
-    }
-
-    @Test
-    fun `another device's class reminder switch stands beside this phone's lead time`() = runTest {
-        val device = Device(backgroundScope)
-        device.signIn("A")
-        device.server("A").document = json("""{"courses": {"enabled": true, "reminder_offsets_minutes": [10]}}""")
-        device.sync.pullNow()
-
-        device.server("A").anotherDeviceWrites("courses") { addProperty("enabled", false) }
-        device.classReminders.leadMinutes = 30
-        device.classReminders.hasPickedLead = true
-        device.sync.markClassReminderUnconfirmedAndPush()
-        runQueue()
-
-        val section = device.server("A").section("courses")
-        assertEquals("the iPhone's switch-off stands", false, section.get("enabled").asBoolean)
-        assertEquals("and so does this phone's lead time", listOf(30), section.getAsJsonArray("reminder_offsets_minutes").map { it.asInt })
     }
 
     @Test
@@ -3091,8 +2824,7 @@ class NotificationSettingsSyncTest {
         checkNotNull(
             when (section) {
                 "live_activity" -> lastSynced.liveActivity
-                "assignments" -> lastSynced.assignments
-                else -> lastSynced.courses
+                else -> lastSynced.assignments
             }
         ) { "nothing recorded for $section" }
     )
@@ -3336,12 +3068,6 @@ class NotificationSettingsSyncTest {
             mark = { sync.markAssignmentUnconfirmedAndPush() },
             held = { get("enabled").asString },
         ),
-        SectionEdit(
-            "courses",
-            set = { classReminders.enabled = !it },
-            mark = { sync.markClassReminderUnconfirmedAndPush() },
-            held = { get("enabled").asString },
-        ),
     )
 
     /**
@@ -3505,13 +3231,11 @@ class NotificationSettingsSyncTest {
         device.sync.pullNow()
         assertTrue(device.lastSynced.liveActivity != null)
         assertTrue(device.lastSynced.assignments != null)
-        assertTrue(device.lastSynced.courses != null)
 
         device.logOut()
 
         assertNull(device.lastSynced.liveActivity)
         assertNull(device.lastSynced.assignments)
-        assertNull(device.lastSynced.courses)
     }
 
     @Test
@@ -3680,34 +3404,6 @@ class NotificationSettingsSyncTest {
         assertEquals(listOf(48, 24, 8, 2, 1), retried.getAsJsonArray("reminder_offsets_hours").map { it.asInt })
     }
 
-    @Test
-    fun `a courses conflict retry keeps the field the winning device changed, and sends this phone's`() = runBlocking {
-        val synced = ClassReminderSyncValues(enabled = true, leadMinutes = 10, hasPickedLead = true)
-        val shared = synced.documentUpdates(JsonObject())
-        // The iPhone's write won the race: it turned class reminders off.
-        val winner = shared.deepCopy().apply { getAsJsonObject("courses").addProperty("enabled", false) }
-        val transport = RecordingTransport(
-            existing = SettingsDocumentEnvelope(document = shared, revision = 7L),
-            outcomes = listOf(
-                SettingsWriteResult.Conflict(SettingsDocumentEnvelope(document = winner, revision = 9L)),
-                SettingsWriteResult.Written(10L),
-            ),
-        )
-
-        pushClassReminderSettings(
-            local = synced.copy(leadMinutes = 30),
-            transport = transport,
-            cloudSyncEnabled = true,
-            isLoggedIn = true,
-            lastSynced = synced.syncedSection(),
-        )
-
-        assertEquals(listOf(7L, 9L), transport.baseRevisions)
-        val retried = coursesOf(transport.writtenDocuments[1])
-        assertEquals("the winner's change stands", false, retried.get("enabled").asBoolean)
-        assertEquals("and this phone's goes up", listOf(30), retried.getAsJsonArray("reminder_offsets_minutes").map { it.asInt })
-    }
-
     /** One edit to each section, each queuing its push. */
     private val oneEditPerSection = mapOf<String, Device.() -> Unit>(
         "live_activity" to {
@@ -3717,10 +3413,6 @@ class NotificationSettingsSyncTest {
         "assignments" to {
             assignments.enabled = false
             sync.markAssignmentUnconfirmedAndPush()
-        },
-        "courses" to {
-            classReminders.enabled = false
-            sync.markClassReminderUnconfirmedAndPush()
         },
     )
 
@@ -3763,7 +3455,6 @@ class NotificationSettingsSyncTest {
             assertEquals(section, setOf(section), device.server("A").writes.single().keySet())
             assertNull("$section: nothing recorded for the account that left", device.lastSynced.liveActivity)
             assertNull(section, device.lastSynced.assignments)
-            assertNull(section, device.lastSynced.courses)
         }
     }
 
@@ -3786,7 +3477,6 @@ class NotificationSettingsSyncTest {
             assertEquals(section, setOf(section), device.server("A").writes.single().keySet())
             assertNull("$section: nothing recorded for the account that left", device.lastSynced.liveActivity)
             assertNull(section, device.lastSynced.assignments)
-            assertNull(section, device.lastSynced.courses)
         }
     }
 
@@ -3805,7 +3495,6 @@ class NotificationSettingsSyncTest {
         assertFalse("the sign-out finished", signedOut.isAlive)
         assertNull("nothing recorded for the account that left", device.lastSynced.liveActivity)
         assertNull(device.lastSynced.assignments)
-        assertNull(device.lastSynced.courses)
     }
 
     @Test
@@ -3975,34 +3664,6 @@ class NotificationSettingsSyncTest {
         val section = device.server("A").section("live_activity")
         assertEquals("the edit goes up", 1_800, section.get("class_preparing_lead_seconds").asInt)
         assertEquals("alone", false, section.get("show_assignment").asBoolean)
-    }
-
-    @Test
-    fun `picking the lead time already shown sends it over a list this phone did not pick`() = runTest {
-        // A list with a value this build has no choice for, and one of several values.
-        for (list in listOf("[7]", "[10, 30]")) {
-            val device = Device(backgroundScope)
-            device.signIn("A")
-            device.server("A").document = json("""{"courses": {"enabled": true, "reminder_offsets_minutes": $list}}""")
-            device.sync.pullNow()
-            assertEquals(list, 10, device.classReminders.leadMinutes)
-            assertFalse(list, device.classReminders.hasPickedLead)
-
-            // Two picks before the push goes, the second back to the lead
-            // time shown: picked here now, which the iPhone sends too.
-            device.classReminders.leadMinutes = 15
-            device.classReminders.hasPickedLead = true
-            device.sync.markClassReminderUnconfirmedAndPush()
-            device.classReminders.leadMinutes = 10
-            device.sync.markClassReminderUnconfirmedAndPush()
-            runQueue()
-
-            assertEquals(
-                list,
-                listOf(10),
-                device.server("A").section("courses").getAsJsonArray("reminder_offsets_minutes").map { it.asInt },
-            )
-        }
     }
 
     @Test

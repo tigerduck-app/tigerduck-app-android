@@ -47,7 +47,6 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.text.input.TextObfuscationMode
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.AttachFile
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Edit
@@ -61,7 +60,6 @@ import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FloatingActionButton
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -115,6 +113,7 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import org.ntust.app.tigerduck.R
 import org.ntust.app.tigerduck.mail.MailDevServerSettings
+import org.ntust.app.tigerduck.mail.MarkFlag
 import org.ntust.app.tigerduck.mail.imap.FolderSelection
 import org.ntust.app.tigerduck.mail.imap.SpecialFolder
 import org.ntust.app.tigerduck.mail.model.MailRow
@@ -353,14 +352,14 @@ fun SchoolMailScreen(
                                         row = row,
                                         mailDomain = viewModel.mailDomain,
                                         writing = row.key in state.writing,
-                                        // The row's own folder decides everything, never the selected chip:
-                                        // opened from All mail, a Sent mail has to behave exactly as it
-                                        // would had the user opened Sent itself.
+                                        // The row's own folder decides everything, never the selected chip: opened from All mail, a
+                                        // Sent mail has to behave exactly as it would had the user opened Sent itself.
                                         onClick = {
                                             if (state.kindOf(row.folder) == SpecialFolder.DRAFTS) onEditDraft(row.folder, row.uid)
                                             else onOpenMessage(row.folder, row.uid)
                                         },
                                         onToggleRead = { viewModel.toggleRead(row) },
+                                        onToggleFlag = { viewModel.toggle(row, MarkFlag.FLAGGED) }.takeIf { row.folder in state.flagFolders },
                                         onMove = { viewModel.requestMove(row) },
                                         onDelete = { viewModel.delete(row) },
                                         modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 8.dp),
@@ -639,26 +638,17 @@ internal fun MailCard(
                     )
                     if (MailWarnings.isExternalSender(message.from, message.returnPath, mailDomain)) {
                         Spacer(Modifier.width(6.dp))
-                        Surface(shape = RoundedCornerShape(50), color = Color(0xFFFF9500).copy(alpha = 0.18f)) {
+                        Surface(shape = RoundedCornerShape(50), color = MailOrange.copy(alpha = 0.18f)) {
                             Text(
                                 stringResource(R.string.school_mail_external_badge),
                                 style = MaterialTheme.typography.labelSmall,
-                                color = Color(0xFFFF9500),
+                                color = MailOrange,
                                 modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
                             )
                         }
                     }
                 }
-                if (message.hasAttachments) {
-                    // Labelled: nothing else on the card says the mail has attachments.
-                    Icon(
-                        Icons.Filled.AttachFile,
-                        contentDescription = stringResource(R.string.school_mail_attachments),
-                        tint = cs.outline,
-                        modifier = Modifier.size(14.dp),
-                    )
-                    Spacer(Modifier.width(4.dp))
-                }
+                MailCardMarks(message)
                 Text(MailDateFormat.short(message.sentAt ?: message.receivedAt), style = MaterialTheme.typography.labelSmall, color = cs.onSurfaceVariant)
             }
             Spacer(Modifier.height(6.dp))
@@ -695,11 +685,14 @@ internal fun SwipeableMailCard(
     onMove: () -> Unit,
     onDelete: () -> Unit,
     modifier: Modifier = Modifier,
+    /** Flag or Unflag, whichever the mail is not; null where its folder keeps no `\Flagged` (#860), offering neither. */
+    onToggleFlag: (() -> Unit)? = null,
 ) {
     val message = row.summary
     val latestToggle by rememberUpdatedState(onToggleRead)
     val latestDelete by rememberUpdatedState(onDelete)
     val latestMove by rememberUpdatedState(onMove)
+    val latestFlag by rememberUpdatedState(onToggleFlag)
     val thresholdPx = with(LocalDensity.current) { 100.dp.toPx() }
     // Keyed on (folder, uid): two folders can hand out the same UID, and a swipe in progress
     // must not carry over to the other mail when the list re-merges.
@@ -713,13 +706,15 @@ internal fun SwipeableMailCard(
     val readIcon = readToggleIcon(isRead = isRead)
     val readDescription = stringResource(if (isRead) R.string.school_mail_mark_unread else R.string.school_mail_mark_read)
     val deleteDescription = stringResource(R.string.school_mail_delete)
+    val flagDescription = stringResource(if (message.flags.flagged) R.string.school_mail_unflag else R.string.school_mail_flag).takeIf { onToggleFlag != null }
 
-    val accessibilityActions = remember(readDescription, deleteDescription, writing) {
+    val accessibilityActions = remember(readDescription, flagDescription, deleteDescription, writing) {
         if (writing) {
             emptyList()
         } else {
-            listOf(
+            listOfNotNull(
                 CustomAccessibilityAction(readDescription) { latestToggle(); true },
+                flagDescription?.let { CustomAccessibilityAction(it) { latestFlag?.invoke(); true } },
                 CustomAccessibilityAction(deleteDescription) { latestDelete(); true },
             )
         }
@@ -788,39 +783,16 @@ internal fun SwipeableMailCard(
                 enabled = !writing,
                 modifier = Modifier.semantics { customActions = accessibilityActions },
             )
-            DropdownMenu(
+            MailRowMenu(
                 expanded = menuOpen && !writing,
-                onDismissRequest = { menuOpen = false },
-                shape = RoundedCornerShape(12.dp),
-            ) {
-                DropdownMenuItem(
-                    text = { Text(stringResource(if (isRead) R.string.school_mail_mark_unread else R.string.school_mail_mark_read)) },
-                    onClick = {
-                        menuOpen = false
-                        latestToggle()
-                    },
-                )
-                DropdownMenuItem(
-                    text = { Text(stringResource(R.string.school_mail_move_to)) },
-                    onClick = {
-                        menuOpen = false
-                        latestMove()
-                    },
-                )
-                HorizontalDivider()
-                DropdownMenuItem(
-                    text = {
-                        Text(
-                            stringResource(R.string.school_mail_delete),
-                            color = MaterialTheme.colorScheme.error,
-                        )
-                    },
-                    onClick = {
-                        menuOpen = false
-                        latestDelete()
-                    },
-                )
-            }
+                onDismiss = { menuOpen = false },
+                readLabel = readDescription,
+                onToggleRead = { latestToggle() },
+                flagLabel = flagDescription,
+                onToggleFlag = { latestFlag?.invoke() },
+                onMove = { latestMove() },
+                onDelete = { latestDelete() },
+            )
         }
     }
 }
@@ -888,7 +860,7 @@ private fun DevMailServerBanner(settings: MailDevServerSettings?) {
 
 /** Library's LoginPromptCard, for the school mail account (spec §7.1). */
 @Composable
-private fun SchoolMailLoginCard(
+internal fun SchoolMailLoginCard(
     initialUsername: String,
     /** What the password field starts from; never submitted, and never laid over an edit. */
     initialPassword: String,
