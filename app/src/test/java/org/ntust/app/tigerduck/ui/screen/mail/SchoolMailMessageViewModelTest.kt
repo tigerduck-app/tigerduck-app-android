@@ -22,6 +22,7 @@ import org.ntust.app.tigerduck.mail.MailAccount
 import org.ntust.app.tigerduck.mail.MailBodyImages
 import org.ntust.app.tigerduck.mail.MailError
 import org.ntust.app.tigerduck.mail.MailLimits
+import org.ntust.app.tigerduck.mail.MarkFlag
 import org.ntust.app.tigerduck.mail.SentCopyNotice
 import org.ntust.app.tigerduck.mail.SentCopyNotices
 import org.ntust.app.tigerduck.mail.SentCopyOrigin
@@ -931,15 +932,46 @@ class SchoolMailMessageViewModelTest {
         // Opening it read it, and the menu has to know that to offer Mark unread.
         assertTrue(ready(vm).summary.flags.seen)
 
-        vm.toggleSeen()
+        vm.toggle(MarkFlag.SEEN)
         assertEquals(Triple("INBOX", 5L, false), repo.seenCalls.last())
         assertFalse(ready(vm).summary.flags.seen)
         assertFalse(vm.state.value.closed)
 
-        vm.toggleSeen()
+        vm.toggle(MarkFlag.SEEN)
         assertEquals(Triple("INBOX", 5L, true), repo.seenCalls.last())
         assertTrue(ready(vm).summary.flags.seen)
         assertFalse(vm.state.value.closed)
+    }
+
+    /** #860: Flag and Unflag go the way read does, and the mail stays open; only where its folder keeps `\Flagged`. */
+    @Test
+    fun `Flag and Unflag keep the mail open, and leave it read`() {
+        repo.add("INBOX", mailSummary(5))
+        repo.bodies[5] = MailBody(null, "hello", emptyList(), emptyMap())
+        val vm = vm()
+        vm.load()
+        assertTrue(vm.canFlag.value)
+
+        vm.toggle(MarkFlag.FLAGGED)
+        assertEquals(Triple("INBOX", 5L, true), repo.flagCalls.last())
+        assertTrue(ready(vm).summary.flags.flagged)
+        assertTrue(ready(vm).summary.flags.seen)
+        assertFalse(vm.state.value.closed)
+
+        vm.toggle(MarkFlag.FLAGGED)
+        assertEquals(Triple("INBOX", 5L, false), repo.flagCalls.last())
+        assertFalse(ready(vm).summary.flags.flagged)
+    }
+
+    @Test
+    fun `a mail in a folder that keeps no Flagged is offered no flag`() {
+        repo.foldersWithoutFlagged += "INBOX"
+        repo.add("INBOX", mailSummary(5))
+        repo.bodies[5] = MailBody(null, "hello", emptyList(), emptyMap())
+        val vm = vm()
+        vm.load()
+
+        assertFalse(vm.canFlag.value)
     }
 
     @Test
@@ -949,7 +981,7 @@ class SchoolMailMessageViewModelTest {
         val vm = vm()
         vm.load()
         repo.seenError = MailError.ServerBusy()
-        vm.toggleSeen()
+        vm.toggle(MarkFlag.SEEN)
         assertTrue(ready(vm).summary.flags.seen)
         assertTrue(vm.state.value.actionError is MailError.ServerBusy)
     }

@@ -156,9 +156,8 @@ class MailRepository @Inject constructor(
     }
 
     /**
-     * Tells the list of [change], which the phone's copy of the mail has by then: [setSeen] and
-     * [runExpunging] change it in the hold of the connection their write went out in. A removal
-     * also moves the sequence numbers after it.
+     * Tells the list of [change], which the phone's copy of the mail has by then ([mark] and [runExpunging]
+     * change it in the hold their write went out in). A removal also moves the sequence numbers after it.
      */
     private suspend fun changed(change: MailChange) {
         if (change is MailChange.Removed) numberings.remove(change.folder)
@@ -422,18 +421,19 @@ class MailRepository @Inject constructor(
 
     // --- actions -----------------------------------------------------------------------
 
-    override suspend fun setSeen(folder: String, uid: Long, seen: Boolean) =
-        setSeen(account.currentSignIn, folder, null, listOf(uid), seen)
+    override suspend fun mark(folder: String, uid: Long, flag: MarkFlag, on: Boolean) = mark(account.currentSignIn, folder, null, listOf(uid), flag, on)
 
     /** On the phone at once, and queued for the server ([MailSeenSync]); the demo mailbox, which has no server, only on the phone. */
-    override suspend fun setSeen(signIn: SignIn, folder: String, uidValidity: Long?, uids: List<Long>, seen: Boolean) {
-        if (!account.isDemo) return seenSync.mark(signIn, folder, uidValidity, uids.distinct(), seen)
+    override suspend fun mark(signIn: SignIn, folder: String, uidValidity: Long?, uids: List<Long>, flag: MarkFlag, on: Boolean) {
+        if (!account.isDemo) return seenSync.mark(signIn, folder, uidValidity, uids.distinct(), on, flag)
         if (!signIn.isCurrent) throw MailError.Abandoned()
         uids.distinct().forEach { uid ->
-            demoUpdate(folder, uid) { it.copy(flags = it.flags.copy(seen = seen)) }
-            changed(MailChange.Seen(folder, uid, seen, signIn))
+            demoUpdate(folder, uid) { flag.set(it, on) }
+            changed(flag.change(folder, uid, on, signIn))
         }
     }
+
+    override suspend fun storesFlagged(folder: String): Boolean = seenSync.storesFlagged(account.currentSignIn, folder)
 
     override suspend fun sendPendingSeen(): Boolean = seenSync.send()
 

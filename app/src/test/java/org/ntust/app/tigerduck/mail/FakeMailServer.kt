@@ -85,6 +85,18 @@ class FakeMailServer {
     /** Every STORE of the seen flag that landed, in order; one refused under a moved UIDVALIDITY adds nothing. */
     val seenStores = java.util.Collections.synchronizedList(mutableListOf<SeenStore>())
 
+    /** Fires inside a STORE of `\Flagged`, before it takes: a test acts while a flag is on the server. */
+    var onSetFlagged: (() -> Unit)? = null
+
+    /** Every STORE of `\Flagged` that landed, in order, its value as [SeenStore.seen]. */
+    val flagStores = java.util.Collections.synchronizedList(mutableListOf<SeenStore>())
+
+    /** Folders whose PERMANENTFLAGS leave `\Flagged` out; every other folder keeps it. */
+    val foldersWithoutFlagged = mutableSetOf<String>()
+
+    /** How many times a session was asked whether a folder keeps `\Flagged`: a cached answer adds nothing. */
+    var storesFlaggedChecks = 0
+
     /** How many times a session was actually asked for a mail's raw source -- a cache hit adds nothing here. */
     var rawSourceFetches = 0
         private set
@@ -205,6 +217,18 @@ class FakeMailServer {
             list(folder).filter { it.summary.uid in landed }.forEach { it.summary = it.summary.copy(flags = it.summary.flags.copy(seen = seen)) }
             if (landed.size < uids.size) throw MailError.Protocol("NO STORE refused partway")
             seenStores += SeenStore(login, folder, uids, seen)
+        }
+
+        override fun setFlagged(folder: String, uids: List<Long>, flagged: Boolean, uidValidity: Long?) = call {
+            refuseUnder(uidValidity)
+            onSetFlagged?.invoke()
+            list(folder).filter { it.summary.uid in uids }.forEach { it.summary = it.summary.copy(flags = it.summary.flags.copy(flagged = flagged)) }
+            flagStores += SeenStore(login, folder, uids, flagged)
+        }
+
+        override fun storesFlagged(folder: String): Boolean = call {
+            storesFlaggedChecks++
+            folder !in foldersWithoutFlagged
         }
 
         override fun setAnswered(folder: String, uid: Long) = call {

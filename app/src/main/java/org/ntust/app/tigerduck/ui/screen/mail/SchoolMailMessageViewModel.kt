@@ -24,6 +24,7 @@ import org.ntust.app.tigerduck.mail.MailError
 import org.ntust.app.tigerduck.mail.MailErrors
 import org.ntust.app.tigerduck.mail.MailFileNames
 import org.ntust.app.tigerduck.mail.MailSite
+import org.ntust.app.tigerduck.mail.MarkFlag
 import org.ntust.app.tigerduck.mail.SchoolMailRepository
 import org.ntust.app.tigerduck.mail.SentCopyNotice
 import org.ntust.app.tigerduck.mail.SentCopyNotices
@@ -170,8 +171,11 @@ class SchoolMailMessageViewModel @Inject constructor(
     private val _state = MutableStateFlow(UiState(folder = folder, viewInLight = viewInLight == true))
     val state: StateFlow<UiState> = _state.asStateFlow()
 
-    /** The read state shown, as each mark settles: one the server refuses later is read back. */
+    /** The read state and flag shown, as each mark settles (one the server refuses later is read back), and [canFlag]. */
     private val openSeen = OpenMailSeen(viewModelScope, repository, folder, uid, account.currentSignIn, ::showSeen)
+
+    /** The mail's folder keeps `\Flagged`: the menu offers Flag or Unflag (#860). */
+    val canFlag: StateFlow<Boolean> get() = openSeen.canFlag
 
     /** Whether a confirmed `mailto:` link can open this app's own compose, which sends as the school account. */
     val signedIn: StateFlow<Boolean> = account.signedIn
@@ -663,20 +667,16 @@ class SchoolMailMessageViewModel @Inject constructor(
     // --- actions ------------------------------------------------------------------------
 
     /**
-     * Mark read / Mark unread, whichever the mail is not: on screen at once and on the server once
-     * it can be reached (#840), and the mail stays open, as on the iPhone. The list behind hears of it
-     * from the repository ([SchoolMailRepository.changes]) and shows it on the way back.
+     * Mark read / Mark unread, or Flag / Unflag (#860, only where [canFlag]), whichever the mail is not: on screen at
+     * once and on the server once it can be reached (#840), and the mail stays open, as on the iPhone. The list
+     * behind hears of it from the repository ([SchoolMailRepository.changes]) and shows it on the way back.
      */
-    fun toggleSeen() {
+    fun toggle(flag: MarkFlag) {
         val ready = _state.value.content as? Content.Ready ?: return
-        val seen = !ready.summary.flags.seen
-        act { openSeen.mark(seen) { repository.setSeen(folder, uid, seen) } }
+        val on = !flag.of(ready.summary.flags)
+        act { openSeen.mark(on, flag) { repository.mark(folder, uid, flag, on) } }
     }
-
-    private fun showSeen(seen: Boolean) = update { st ->
-        val ready = st.content as? Content.Ready ?: return@update st
-        st.copy(content = ready.copy(summary = ready.summary.copy(flags = ready.summary.flags.copy(seen = seen))))
-    }
+    private fun showSeen(flag: MarkFlag, on: Boolean) = update { st -> (st.content as? Content.Ready)?.let { st.copy(content = it.copy(summary = flag.set(it.summary, on))) } ?: st }
 
     fun moveTargets(): List<String> {
         val folders = _state.value.folders ?: return emptyList()

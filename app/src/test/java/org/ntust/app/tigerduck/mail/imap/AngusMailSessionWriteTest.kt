@@ -18,6 +18,7 @@ import org.junit.Test
 import org.eclipse.angus.mail.imap.IMAPStore
 import org.ntust.app.tigerduck.mail.MailError
 import org.ntust.app.tigerduck.mail.MailProperties
+import org.ntust.app.tigerduck.mail.MarkFlag
 import org.ntust.app.tigerduck.mail.MailTestServer
 import java.io.ByteArrayOutputStream
 import java.io.FilterInputStream
@@ -139,6 +140,35 @@ class AngusMailSessionWriteTest {
             s.setSeen("INBOX", named, true, uidValidity = page.uidValidity)
             assertEquals(named.toSet(), s.refreshFlags("INBOX", uids).filterValues { it.seen }.keys)
         }
+    }
+
+    /** #860: one `UID STORE` of `\Flagged` flags the mail it names and no other, touches no other flag, and goes nowhere under another UIDVALIDITY. */
+    @Test
+    fun `one STORE flags or unflags every mail it names and no other, and a moved UIDVALIDITY flags none`() {
+        repeat(3) { server.deliver("m$it") }
+        session().use { s ->
+            val page = s.fetchPage("INBOX", null, 10)
+            val uids = page.messages.map { it.uid }.sorted()
+            try {
+                s.setFlagged("INBOX", uids, true, uidValidity = page.uidValidity + 1)
+                fail("a STORE went out under another UIDVALIDITY")
+            } catch (e: MailError.FolderChanged) {
+                // Nothing was sent.
+            }
+            assertTrue(s.refreshFlags("INBOX", uids).values.none { it.flagged })
+
+            s.setFlagged("INBOX", listOf(uids[0], uids[2]), true, uidValidity = page.uidValidity)
+            assertEquals(setOf(uids[0], uids[2]), s.refreshFlags("INBOX", uids).filterValues { it.flagged }.keys)
+            assertTrue("the read flag is another flag", s.refreshFlags("INBOX", uids).values.none { it.seen })
+
+            s.setFlag(MarkFlag.FLAGGED, "INBOX", listOf(uids[0]), false, page.uidValidity)
+            assertEquals(setOf(uids[2]), s.refreshFlags("INBOX", uids).filterValues { it.flagged }.keys)
+        }
+    }
+
+    @Test
+    fun `a folder whose PERMANENTFLAGS name Flagged keeps it`() {
+        session().use { s -> assertTrue(s.storesFlagged("INBOX")) }
     }
 
     @Test
