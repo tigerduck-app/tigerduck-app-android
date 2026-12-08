@@ -285,8 +285,9 @@ internal sealed interface ChangeFeedPlan {
  * full sync has set the watermark the feed cannot show what this phone lacks,
  * so the full sync runs instead. A full sync already under way takes the change
  * rather than fetch it a second time, as on a return, when the poll and Home's
- * own sync start together, and so does one, or a sign-out, that overtakes the
- * feed's read. One that did not move the watermark failed, and backs off like
+ * own sync start together, and so does one, a sign-out, or sync turned off
+ * (iOS's `mayAdvanceRevision`), that overtakes the feed's read or the send of
+ * what waits. One that did not move the watermark failed, and backs off like
  * any other failure instead of being retried every 10 seconds. A 401 that
  * outlives the poll's sign-in was the last student's: it starts no relogin and
  * stops no polling for the one here now. A feed that moves the watermark is
@@ -320,7 +321,7 @@ internal suspend fun pollRevisionOnce(
         if (since > 0) {
             // Read on the poll's own thread, with nothing suspending between the
             // check and the move, as a full sync sets the watermark.
-            fun overtaken() = lastKnownRevision() != since || !startedIn.isCurrent || fullSyncsInFlight() > 0
+            fun overtaken() = lastKnownRevision() != since || !startedIn.isCurrent || fullSyncsInFlight() > 0 || !syncEnabled()
             val page = try {
                 fetchChanges(since, startedIn)
             } catch (e: CancellationException) {

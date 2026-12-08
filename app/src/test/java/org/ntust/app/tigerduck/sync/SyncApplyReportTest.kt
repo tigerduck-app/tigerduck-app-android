@@ -29,9 +29,16 @@ class SyncApplyReportTest {
     private val posted = mutableListOf<Pair<String?, SignIn>>()
     private var postFails: Exception? = null
 
+    /** When set, the next POST goes out (it is in [posted]) and lands only once this completes. */
+    private var stall: CompletableDeferred<Unit>? = null
+
     private val report = SyncApplyReport(
         post = { code, signIn ->
             posted += code to signIn
+            stall?.let {
+                stall = null
+                it.await()
+            }
             postFails?.let { throw it }
         },
         // Runs each report at once, up to its first suspension.
@@ -140,5 +147,59 @@ class SyncApplyReportTest {
 
         report.afterSettings(school.current) { true }
         assertEquals(listOf("settings", null), codes)
+    }
+
+    /**
+     * One POST at a time, in the order the reports were made: a `decode` whose POST stalls, then a
+     * full sync that recovered, reach the backend in that order, as nothing on the wire orders them.
+     */
+    @Test
+    fun `a report waits for the one ahead of it, so a stale failure never lands after a recovery`() {
+        val landed = CompletableDeferred<Unit>()
+        stall = landed
+        report.failed(UnreadableSyncAnswerException(JSONException("made up")), afterRead = false, school.current)
+        report.applied(school.current)
+        assertEquals("the applied report waits for the stalled one", listOf<String?>("decode"), codes)
+
+        landed.complete(Unit)
+        assertEquals(listOf("decode", null), codes)
+    }
+
+    @Test
+    fun `a report still waiting is dropped for a newer one of the same sign-in`() {
+        val landed = CompletableDeferred<Unit>()
+        stall = landed
+        report.applied(school.current)
+        clock += SyncApplyReport.REPEAT_AFTER_MS
+        report.failed(UnreadableSyncAnswerException(JSONException("made up")), afterRead = false, school.current)
+        report.failed(IllegalStateException("made up"), afterRead = true, school.current)
+
+        landed.complete(Unit)
+        assertEquals("the backend hears the first, then the latest", listOf(null, "apply"), codes)
+    }
+
+    @Test
+    fun `a report of a sign-in that ended while it waited is not sent, and the next one goes`() {
+        val landed = CompletableDeferred<Unit>()
+        stall = landed
+        report.applied(school.current)
+        report.failed(IllegalStateException("made up"), afterRead = true, school.current)
+        school.end()
+        school.open()
+        report.failed(IllegalStateException("made up"), afterRead = true, school.current)
+
+        landed.complete(Unit)
+        assertEquals(listOf(null, "apply"), codes)
+        assertEquals("the second went under the next sign-in", school.current, posted.last().second)
+    }
+
+    @Test
+    fun `a failed POST does not stop the ones after it`() {
+        postFails = PushApiException("too_many_sync_reports", 429)
+        report.applied(school.current)
+        postFails = null
+        report.failed(IllegalStateException("made up"), afterRead = true, school.current)
+
+        assertEquals(listOf(null, "apply"), codes)
     }
 }

@@ -35,6 +35,9 @@ class SynchronizerApplyReportTest {
     private var mayRun = true
     private var fetchThrows: Exception? = null
     private var stepThrows: Exception? = null
+
+    /** Runs inside the fetch, as its answer comes back: a sign-out mid-pass. */
+    private var duringFetch: () -> Unit = {}
     private var settingsTaken = true
     private val log = mutableListOf<String>()
 
@@ -53,6 +56,7 @@ class SynchronizerApplyReportTest {
         override fun endCourseSync(courseSync: DataCache.CourseSync) = Unit
         override suspend fun stampDeletes() = 0L
         override suspend fun fetch(signIn: SignIn, courseSync: DataCache.CourseSync): BackendSyncResult {
+            duringFetch()
             fetchThrows?.let { throw it }
             return result
         }
@@ -173,6 +177,34 @@ class SynchronizerApplyReportTest {
         school.open()
         stepThrows = CancellationException("left Home")
         runCatching { sync() }
+
+        assertEquals(emptyList<String?>(), posted)
+    }
+
+    /**
+     * A sign-out while the pass runs, its sign-in current when the pass began: whatever the pass
+     * came to says nothing of the next account's device, so nothing is reported, in either mode.
+     */
+    @Test
+    fun `a sign-out mid-pass reports nothing, whether the pass then fails or lands`() {
+        duringFetch = { school.end() }
+        for (mode in SyncMode.entries) {
+            school.open()
+            // Read, then not applied: apply, but for the sign-in that left.
+            stepThrows = IllegalStateException("made up")
+            assertEquals(SyncOutcome.SKIPPED, sync(mode))
+
+            // Not read: decode, but for the sign-in that left.
+            school.open()
+            stepThrows = null
+            fetchThrows = UnreadableSyncAnswerException(JSONException("made up"))
+            assertEquals(SyncOutcome.SKIPPED, sync(mode))
+
+            // Landed: applied, but its sign-in has left by the time its settings settle.
+            school.open()
+            fetchThrows = null
+            sync(mode)
+        }
 
         assertEquals(emptyList<String?>(), posted)
     }

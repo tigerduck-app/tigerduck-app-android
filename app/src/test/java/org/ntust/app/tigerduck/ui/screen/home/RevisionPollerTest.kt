@@ -620,6 +620,31 @@ class PollRevisionOnceTest {
         assertEquals(emptyList<Pair<String?, SignIn>>(), reported)
     }
 
+    /**
+     * TigerSync turned off while the poll runs, as iOS's `mayAdvanceRevision` reads it at the move:
+     * the watermark stays, and no answer is reported applied, whether it went off during the feed's
+     * read or while what waits was being sent.
+     */
+    @Test
+    fun `sync turned off mid-poll moves no watermark and reports nothing`() = kotlinx.coroutines.test.runTest {
+        serverRevision = { 7L }
+        changes = {
+            syncOn = false
+            page(7L to "assignment")
+        }
+        assertEquals(CHANGED, poll())
+        assertEquals(0, retries)
+
+        syncOn = true
+        changes = { page(7L to "assignment") }
+        onRetry = { syncOn = false }
+        assertEquals(CHANGED, poll())
+
+        assertEquals(5L, lastKnown)
+        assertEquals(0, syncs)
+        assertEquals(emptyList<Pair<String?, SignIn>>(), reported)
+    }
+
     @Test
     fun `a feed page that could not be read reports decode, then takes the full sync`() = kotlinx.coroutines.test.runTest {
         serverRevision = { 7L }

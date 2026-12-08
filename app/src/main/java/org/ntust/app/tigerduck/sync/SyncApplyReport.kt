@@ -23,11 +23,14 @@ import javax.inject.Singleton
  * were not taken. A failure before an answer was read, or a lost connection, sends nothing: the
  * next sync retries it.
  *
- * Nothing waits on it: each report goes on [scope], and one refused (400 `device_id_required`,
- * 429 `too_many_sync_reports`) or lost is dropped, never sent again. The same result again within
- * [REPEAT_AFTER_MS] of the last one sent under the sign-in is not sent, as the backend takes 30
- * reports a device an hour. Only under a sign-in that stands, and so never for the demo, which
- * never has a session with the backend to sync or report with.
+ * Nothing waits on it: the reports go on [scope], one POST at a time in the order they were made,
+ * as nothing on the wire orders them: a `decode` whose POST stalls, and the full sync that then
+ * recovered, reach the backend in that order. One still waiting when a newer one of its sign-in is
+ * made is dropped for it, and one whose sign-in has ended is not sent. One refused (400
+ * `device_id_required`, 429 `too_many_sync_reports`) or lost is dropped, never sent again. The
+ * same result again within [REPEAT_AFTER_MS] of the last one made under the sign-in is not sent,
+ * as the backend takes 30 reports a device an hour. Only under a sign-in that stands, and so never
+ * for the demo, which never has a session with the backend to sync or report with.
  */
 @Singleton
 class SyncApplyReport internal constructor(
@@ -42,8 +45,14 @@ class SyncApplyReport internal constructor(
 
     private class Sent(val code: String?, val at: Long)
 
+    private class Report(val code: String?, val signIn: SignIn)
+
     private val lock = Any()
     private val lastSent = SignInBound<Sent?>(null)
+
+    // Under [lock]: the reports made and not yet sent, oldest first, and whether a sender runs.
+    private val waiting = ArrayDeque<Report>()
+    private var sending = false
 
     /** The answer was applied: a feed whose watermark moved, or a snapshot whose settings were taken. */
     fun applied(signIn: SignIn) = send(null, signIn)
@@ -64,18 +73,43 @@ class SyncApplyReport internal constructor(
 
     private fun send(code: String?, signIn: SignIn) {
         val at = now()
-        synchronized(lock) {
+        val startsSender = synchronized(lock) {
             if (!signIn.isCurrent || repeats(lastSent.value, code, at)) return
             lastSent.set(Sent(code, at), signIn)
+            waiting.removeAll { it.signIn === signIn }
+            waiting.addLast(Report(code, signIn))
+            !sending.also { sending = true }
         }
-        scope.launch {
-            try {
-                post(code, signIn)
-            } catch (e: CancellationException) {
-                throw e
-            } catch (e: Exception) {
-                Log.i(TAG, "[sync] apply report not sent: ${e.logSummary()}")
+        if (startsSender) scope.launch { sendWaiting() }
+    }
+
+    /** The one sender: the waiting reports, one POST at a time, until none waits. */
+    private suspend fun sendWaiting() {
+        var drained = false
+        try {
+            while (true) {
+                val next = synchronized(lock) {
+                    waiting.removeFirstOrNull().also { if (it == null) sending = false }
+                }
+                if (next == null) {
+                    drained = true
+                    return
+                }
+                if (next.signIn.isCurrent) postOne(next)
             }
+        } finally {
+            // Cancelled: the next report starts a sender of its own.
+            if (!drained) synchronized(lock) { sending = false }
+        }
+    }
+
+    private suspend fun postOne(report: Report) {
+        try {
+            post(report.code, report.signIn)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Log.i(TAG, "[sync] apply report not sent: ${e.logSummary()}")
         }
     }
 
