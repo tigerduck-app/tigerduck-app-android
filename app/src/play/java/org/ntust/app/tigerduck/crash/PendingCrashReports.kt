@@ -22,7 +22,9 @@ import java.util.concurrent.atomic.AtomicInteger
  * under way stay within [KEPT]; once that many wait, a new Java crash is not recorded. Every
  * write of the list leaves room for the handler's files on disk, the oldest dropped first. Only
  * two writes racing, a crash on one thread as the list is written on another, can leave one over
- * [KEPT] on disk, until the next write of the list or the next launch's take-up.
+ * [KEPT] on disk, until the next write of the list or the next launch's take-up. A process death
+ * between the list's two writes can leave the count ahead of the list, which would hold the handler
+ * back with room to spare; the next launch's take-up counts the list again.
  */
 internal class PendingCrashReports(private val dir: File, private val clock: () -> Long) {
 
@@ -65,7 +67,7 @@ internal class PendingCrashReports(private val dir: File, private val clock: () 
         val written = files.filter { it.name.startsWith(UNCAUGHT) && it.name.endsWith(JSON) }
         val reports = written.mapNotNull(::read).filter(keeps).sortedWith(compareBy({ it.occurredAtMs }, { it.id }))
         // Room for what the handler writes meanwhile, as the files taken up are deleted.
-        if (reports.isNotEmpty()) write(kept(load() + reports, KEPT - (uncaughtOnDisk() - written.size)))
+        if (reports.isNotEmpty()) write(kept(load() + reports, KEPT - (uncaughtOnDisk() - written.size))) else recount()
         written.forEach(File::delete)
         // What a write a process death cut short left: the list's own, written under the lock, at
         // once, and a crash's once no thread can still be writing it.
@@ -113,6 +115,13 @@ internal class PendingCrashReports(private val dir: File, private val clock: () 
 
     /** The list's size as its last write left it, read without the lock; none with no list. */
     private fun listedCount(): Int = runCatching { countFile.readText().trim().toInt() }.getOrDefault(0)
+
+    /** Sets the count beside the list to the list's own size, where a write cut short left it ahead. */
+    private fun recount() {
+        val listed = load().size
+        if (listedCount() == listed) return
+        if (listed == 0) countFile.delete() else replace(countFile, listed.toString())
+    }
 
     private fun uncaughtOnDisk(): Int = dir.list()?.count { it.startsWith(UNCAUGHT) && it.endsWith(JSON) } ?: 0
 

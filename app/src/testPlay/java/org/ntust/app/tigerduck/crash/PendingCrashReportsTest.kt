@@ -148,6 +148,24 @@ class PendingCrashReportsTest {
         assertEquals("none past 20, waiting or written", 0, uncaughtOnDisk())
     }
 
+    @Test
+    fun `a count left ahead of its list by a process death is set right at the next launch`() {
+        // The list grew to 3, and the process died between counting a larger list and writing it.
+        store().add((1..3).map(::report))
+        File(dir, "pending.count").writeText("20")
+        store().takeUpUncaught()
+        store().writeUncaught(report(100))
+        assertEquals("the handler is not held back by the stale count", 1, uncaughtOnDisk())
+
+        // The same with no list written at all.
+        store().clear()
+        dir.mkdirs()
+        File(dir, "pending.count").writeText("20")
+        store().takeUpUncaught()
+        store().writeUncaught(report(101))
+        assertEquals(1, uncaughtOnDisk())
+    }
+
     private fun uncaughtOnDisk() = dir.list()!!.count { it.startsWith("uncaught-") && it.endsWith(".json") }
 
     @Test
