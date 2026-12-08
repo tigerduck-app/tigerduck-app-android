@@ -348,6 +348,7 @@ into `library_password_refusals` when it opens.
 | moodle_files | `folder_salt` | device | |
 | push_diagnostics | `has_token` | device | |
 | push_diagnostics | `last_error` | device | |
+| push_diagnostics | `notification_permission_reported` | device | |
 | push_diagnostics | `registered` | device | |
 | push_diagnostics | `server_push_user_opt_out` | device | |
 | school_mail_dev_server | `domain` | device | |

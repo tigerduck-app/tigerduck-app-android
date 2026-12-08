@@ -65,6 +65,9 @@ class TigerDuckApp : Application(), Configuration.Provider {
     lateinit var pushRegistration: PushRegistrationService
 
     @Inject
+    lateinit var permissionReport: org.ntust.app.tigerduck.push.NotificationPermissionReport
+
+    @Inject
     lateinit var dataMigration: DataMigration
 
     // Injected so it exists from launch: built, it records this build's first run, before anything
@@ -177,6 +180,21 @@ class TigerDuckApp : Application(), Configuration.Provider {
     }
 
     /**
+     * What the backend learns of this device by itself, on fdroid too: this build's version after an
+     * update, and the notification permission at the first start and every return to the foreground
+     * when it changed, as the iPhone's scene activation reports it (`NotificationPermissionReport`).
+     */
+    @OptIn(StartsAccountWork::class)
+    private fun startDeviceReports() {
+        pushRegistration.startVersionReport()
+        appScope.launch(Dispatchers.Main) {
+            ProcessLifecycleOwner.get().lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
+                permissionReport.sendIfChanged(sessions.school.current)
+            }
+        }
+    }
+
+    /**
      * The subscribed clubs' activities and the club list, on the first load and on every return to
      * the foreground, as the iPhone's scene activation fetches them: nothing while the account has
      * no subscription ([ClubFeeds]).
@@ -240,8 +258,8 @@ class TigerDuckApp : Application(), Configuration.Provider {
         startAppIcon()
         uiLanguage.onLocales(resources.configuration.locales.toLanguageTags())
         fcmBootstrap.start()
-        // After an update, the backend learns this build's version, on fdroid too.
-        pushRegistration.startVersionReport()
+        // After an update, the backend learns this build's version, and at each return a changed notification permission.
+        startDeviceReports()
         warnIfPinsNearExpiry()
         // What browsers opened at risk left, which only a later process can delete.
         BrowserRiskProfiles.shared.sweepAtStart(this)

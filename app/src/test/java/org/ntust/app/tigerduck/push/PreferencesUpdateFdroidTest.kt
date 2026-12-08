@@ -72,6 +72,20 @@ class PreferencesUpdateFdroidTest {
         )
     }
 
+    /**
+     * F-Droid has no push, but the app posts its own notifications, and the portal reads the
+     * permission of every device: reporting it is no push preference.
+     */
+    @Test
+    fun `fdroid still reports the notification permission`() {
+        assertFalse(
+            preferencesPatchBlockedOnFdroid(
+                UpdateDevicePreferencesRequest(notificationPermission = "denied"),
+                flavor = "fdroid",
+            ),
+        )
+    }
+
     @Test
     fun `play never refuses a preference change`() {
         assertFalse(

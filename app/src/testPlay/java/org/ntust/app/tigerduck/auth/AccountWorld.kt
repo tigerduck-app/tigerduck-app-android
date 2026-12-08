@@ -65,6 +65,7 @@ import org.ntust.app.tigerduck.push.DepartingDeviceUnregister
 import org.ntust.app.tigerduck.push.NotificationSettingsSync
 import org.ntust.app.tigerduck.push.OwedUnregister
 import org.ntust.app.tigerduck.push.PushApiClient
+import org.ntust.app.tigerduck.push.NotificationPermissionReport
 import org.ntust.app.tigerduck.push.PushIdentity
 import org.ntust.app.tigerduck.push.PushRegistrationService
 import org.ntust.app.tigerduck.push.SettingsDocumentApiClient
@@ -202,6 +203,8 @@ internal fun accountWorld(
     val pushRegistration = PushRegistrationService(
         context, PushIdentity(appPrefs, context, credentials), pushApi, tokens, appPrefs, uiLanguage, idleScope,
         DepartingDeviceUnregister(OwedUnregister(credentials), pushApi, tokens, appPrefs),
+        // The notification permission, which no account flow here reads.
+        NotificationPermissionReport(context, { null }, { "device-1" }, pushApi, { tokens.isLoggedIn }),
     )
     lateinit var plans: SignOutPlans
     val auth = AuthService(

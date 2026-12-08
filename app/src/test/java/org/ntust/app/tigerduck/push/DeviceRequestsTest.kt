@@ -32,13 +32,16 @@ class DeviceRequestsTest {
     private val store = DeviceSecretPrefs(context.getSharedPreferences("credentials-requests-test", Context.MODE_PRIVATE))
     private val identity = PushIdentity(AppPreferences(context), context, store) { false }
 
+    // The notification permission as the system reports it to the requests now.
+    private var permission: String? = null
+
     private fun refusal() = BackendException(BackendError(403, "device_secret_invalid"), "anonymous register failed: HTTP 403")
 
     /** Requests whose first one is answered only after [during] went out and was answered. */
     private fun requests(during: suspend (DeviceRequests) -> Unit): DeviceRequests {
         var first = true
         lateinit var requests: DeviceRequests
-        requests = DeviceRequests(identity) {
+        requests = DeviceRequests(identity, { permission }) {
             if (first) {
                 first = false
                 during(requests)
@@ -88,7 +91,7 @@ class DeviceRequestsTest {
      */
     @Test
     fun `a version report carries the device's version and nothing it could change`() {
-        val json = Gson().toJsonTree(DeviceRequests(identity) {}.versionRequest("zh-Hant-TW")).asJsonObject
+        val json = Gson().toJsonTree(DeviceRequests(identity, { permission }) {}.versionRequest("zh-Hant-TW")).asJsonObject
 
         assertEquals(identity.uuid(), json.get("client_device_id").asString)
         assertEquals(BuildConfig.VERSION_NAME, json.get("app_version").asString)
@@ -107,7 +110,7 @@ class DeviceRequestsTest {
      */
     @Test
     fun `a registration reports the icons the build ships, by name`() {
-        val requests = DeviceRequests(identity) {}
+        val requests = DeviceRequests(identity, { permission }) {}
         val json = Gson().toJsonTree(requests.versionRequest(null)).asJsonObject
 
         val sent = json.getAsJsonArray("app_icons").map { it.asString }
@@ -119,9 +122,28 @@ class DeviceRequestsTest {
         assertEquals(sent, requests.registerRequest("fcm-1", locale = null).appIcons)
     }
 
+    /**
+     * The notification permission goes with the version, so the version report and every
+     * registration carry it, as it stands as each is made; none before the app has asked, which the
+     * backend reads as no change.
+     */
+    @Test
+    fun `a registration carries the notification permission as it stands, and none before the app asked`() {
+        val requests = DeviceRequests(identity, { permission }) {}
+        val notAsked = Gson().toJsonTree(requests.versionRequest(null)).asJsonObject
+
+        permission = "denied"
+        val refused = requests.registerRequest("fcm-1", locale = null)
+        permission = "allowed"
+
+        assertFalse(notAsked.has("notification_permission"))
+        assertEquals("denied", refused.notificationPermission)
+        assertEquals("allowed", requests.versionRequest(null).notificationPermission)
+    }
+
     @Test
     fun `the account's registration carries the build too`() {
-        val request = DeviceRequests(identity) {}.registerRequest("fcm-1", locale = null)
+        val request = DeviceRequests(identity, { permission }) {}.registerRequest("fcm-1", locale = null)
 
         assertEquals(BuildConfig.VERSION_CODE.toString(), request.appBuild)
         assertEquals("fcm-1", request.pushToken?.tokenValue)

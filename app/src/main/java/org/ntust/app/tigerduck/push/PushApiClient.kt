@@ -172,6 +172,7 @@ class PushApiClient @Inject constructor(
         syncAssignmentReminders: Boolean? = null,
         syncLiveActivity: Boolean? = null,
         cloudSyncEnabled: Boolean? = null,
+        notificationPermission: String? = null,
         locale: String? = null,
     ): DevicePreferencesResponse = withContext(Dispatchers.IO) {
         val payload = UpdateDevicePreferencesRequest(
@@ -183,11 +184,13 @@ class PushApiClient @Inject constructor(
             syncAssignmentReminders = syncAssignmentReminders,
             syncLiveActivity = syncLiveActivity,
             cloudSyncEnabled = cloudSyncEnabled,
+            notificationPermission = notificationPermission,
             locale = locale,
         )
         // Guards updateCloudSyncEnabled and updateSyncPreferences, which
         // have no fdroid check of their own — see preferencesPatchBlockedOnFdroid.
-        // Never trips for the locale-only call (syncLocalePreference) or for
+        // Never trips for the locale-only call (syncLocalePreference), the notification
+        // permission's (NotificationPermissionReport), on every flavor, or for
         // updateServerPushOptOut's PATCH, which already refuses itself
         // before ever reaching here.
         if (preferencesPatchBlockedOnFdroid(payload)) {

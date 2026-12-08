@@ -99,6 +99,7 @@ class PushApiModelsTest {
                 "syncLiveActivity" to "sync_live_activity",
                 "cloudSyncEnabled" to "cloud_sync_enabled",
                 "locale" to "locale",
+                "notificationPermission" to "notification_permission",
             ),
             DevicePreferencesResponse::class to mapOf(
                 "deviceId" to "device_id",
@@ -212,6 +213,19 @@ class PushApiModelsTest {
         assertEquals(secret, jsonOf(DeviceRegisterRequest("device-1", deviceSecret = secret)).get("device_secret").asString)
         assertFalse(jsonOf(AnonymousDeviceRequest("device-1", deviceClass = "android")).has("device_secret"))
         assertFalse(jsonOf(DeviceRegisterRequest("device-1")).has("device_secret"))
+    }
+
+    /**
+     * The notification permission goes as `notification_permission` on the registration and the
+     * preferences PATCH (backend 4.10.0), and not at all when unset: the backend keeps its value for
+     * a null, so no other PATCH changes it, nor a registration made before the app has asked.
+     */
+    @Test
+    fun `the notification permission goes as notification_permission, and not at all when unset`() {
+        assertEquals("denied", jsonOf(DeviceRegisterRequest("device-1", notificationPermission = "denied")).get("notification_permission").asString)
+        assertEquals(setOf("notification_permission"), jsonOf(UpdateDevicePreferencesRequest(notificationPermission = "allowed")).keySet())
+        assertFalse(jsonOf(DeviceRegisterRequest("device-1")).has("notification_permission"))
+        assertFalse(jsonOf(UpdateDevicePreferencesRequest(locale = "zh-TW")).has("notification_permission"))
     }
 
     /** The build number goes as `app_build`, the text of the version code, and not at all when unset. */
