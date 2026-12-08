@@ -1,10 +1,12 @@
 package org.ntust.app.tigerduck.ui.screen.mail
 
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.emptyFlow
 import kotlinx.coroutines.flow.filter
@@ -30,7 +32,7 @@ import java.util.concurrent.atomic.AtomicLong
  */
 internal class OpenMailSeen(
     scope: CoroutineScope,
-    repository: SchoolMailRepository,
+    private val repository: SchoolMailRepository,
     private val folder: String,
     private val uid: Long,
     private val signIn: SignIn,
@@ -50,24 +52,18 @@ internal class OpenMailSeen(
 
     /**
      * Whether the open mail's folder keeps `\Flagged` ([SchoolMailRepository.storesFlagged]), which
-     * Flag and Unflag are offered for (#860): false until known, and while it cannot be asked --
-     * offline, it is asked again once the mail loads.
+     * Flag and Unflag are offered for (#860): false until known, and while it cannot be asked
+     * ([askCanFlag]).
      */
     val canFlag: StateFlow<Boolean> = _canFlag.asStateFlow()
 
-    // Main thread: set by the one collector below.
+    // Main thread: set by the one collector below, [askCanFlag].
     private var flagKnown = false
 
     init {
         scope.launch {
-            screen.map { it.content is SchoolMailMessageViewModel.Content.Ready }.distinctUntilChanged().filter { it }.collect {
-                if (flagKnown) return@collect
-                try {
-                    _canFlag.value = repository.storesFlagged(folder)
-                    flagKnown = true
-                } catch (e: MailError) {
-                    // Not known: asked again the next time the mail loads.
-                }
+            screen.map { it.content is SchoolMailMessageViewModel.Content.Ready }.distinctUntilChanged().filter { it }.collectLatest {
+                askCanFlag()
             }
         }
         scope.launch {
@@ -76,6 +72,26 @@ internal class OpenMailSeen(
                     marks.getValue(change.flag).let { it.toldDuring = it.begun.get() }
                     show(change.flag, change.on)
                 }
+            }
+        }
+    }
+
+    /**
+     * Asks whether the folder keeps `\Flagged` until it is known: again and again, each wait twice
+     * the last up to [FLAG_CHECK_MAX_WAIT_MS], while the server is out of reach or busy, as for a
+     * mail the phone has opened offline. Another failure -- a rejected password or certificate, the
+     * student gone -- is not tried again until the mail loads again.
+     */
+    private suspend fun askCanFlag() {
+        var wait = FLAG_CHECK_FIRST_WAIT_MS
+        while (!flagKnown) {
+            try {
+                _canFlag.value = repository.storesFlagged(folder)
+                flagKnown = true
+            } catch (e: MailError) {
+                if (e !is MailError.Network && e !is MailError.ServerBusy) return
+                delay(wait)
+                wait = (wait * 2).coerceAtMost(FLAG_CHECK_MAX_WAIT_MS)
             }
         }
     }
@@ -91,5 +107,10 @@ internal class OpenMailSeen(
         val mark = of.begun.incrementAndGet()
         write()
         if (of.begun.get() == mark && of.toldDuring < mark) show(flag, on)
+    }
+
+    private companion object {
+        const val FLAG_CHECK_FIRST_WAIT_MS = 15_000L
+        const val FLAG_CHECK_MAX_WAIT_MS = 2 * 60_000L
     }
 }

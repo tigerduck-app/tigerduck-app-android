@@ -982,6 +982,28 @@ class SchoolMailMessageViewModelTest {
         assertTrue(vm.canFlag.value)
     }
 
+    /**
+     * Codex round 2 on #860: a mail the phone has, opened offline, loads with the folder's check
+     * failed. Nothing loads again, so the check tries again on its own while the server is out of
+     * reach, and Flag shows once it answers.
+     */
+    @Test
+    fun `a flag check that failed on a loaded mail tries again while the server is out of reach`() {
+        repo.add("INBOX", mailSummary(5))
+        repo.bodies[5] = MailBody(null, "hello", emptyList(), emptyMap())
+        repo.storesFlaggedError = MailError.Network()
+        val vm = vm()
+        vm.load()
+        assertTrue(vm.state.value.content is SchoolMailMessageViewModel.Content.Ready)
+        assertFalse(vm.canFlag.value)
+
+        repo.storesFlaggedError = null
+        main.dispatcher.scheduler.advanceTimeBy(5 * 60_000L)
+        main.dispatcher.scheduler.runCurrent()
+
+        assertTrue(vm.canFlag.value)
+    }
+
     @Test
     fun `a mail in a folder that keeps no Flagged is offered no flag`() {
         repo.foldersWithoutFlagged += "INBOX"
