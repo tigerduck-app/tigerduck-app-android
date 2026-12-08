@@ -48,7 +48,8 @@ object ClassRemindersRemoval {
             .forEach { shown.cancel(it.tag, it.id) }
         val channels = context.getSystemService(NotificationManager::class.java)
         if (channels.getNotificationChannel(CHANNEL_ID) != null) channels.deleteNotificationChannel(CHANNEL_ID)
-        context.deleteSharedPreferences(TRACKER_PREFS)
+        // False when the file is still there; an absent one counts as deleted.
+        check(context.deleteSharedPreferences(TRACKER_PREFS)) { "Could not delete the class reminder tracker" }
     }
 
     /** The request codes in the tracker's `slot=code;…` map; an entry that does not parse is skipped. */

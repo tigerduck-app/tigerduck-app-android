@@ -7,6 +7,7 @@ import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
 import android.content.Context
+import android.content.ContextWrapper
 import android.content.Intent
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -104,6 +105,19 @@ class ClassRemindersRemovalTest {
 
         assertEquals(2, remindersArmed())
         assertNotNull(notifications.getNotificationChannel(CHANNEL))
+    }
+
+    @Test
+    fun `a tracker that could not be deleted leaves the step to the next start`() {
+        leftByAnOlderBuild()
+        val prefs = AppPreferences(context)
+        val stuck = object : ContextWrapper(context) {
+            override fun deleteSharedPreferences(name: String): Boolean = false
+        }
+
+        ClassRemindersRemoval.runOnce(stuck, prefs)
+
+        assertFalse(prefs.classRemindersRemoved)
     }
 
     @Test
