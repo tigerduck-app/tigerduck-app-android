@@ -72,9 +72,9 @@ private fun GradientUsageRows(appState: AppState, state: SettingsState) {
 
 /**
  * A row for each notification, leading where its page's own row leads: Live Updates, the
- * assignment reminders, the bulletins' page, whose settings are their push rules, and School
- * Mail's notifications. The bulletins' and the mail's are dimmed signed out, as on their
- * pages, and say what they need.
+ * assignment reminders, the bulletins' page, whose settings are their push rules, School Mail's
+ * notifications and Moodle's own. The bulletins', the mail's and Moodle's are dimmed signed out,
+ * as on their pages, and say what they need.
  */
 @Composable
 internal fun NotificationSwitchRows(state: SettingsState, open: (SettingsLink) -> Unit, openPage: (PageSettings) -> Unit) {
@@ -83,7 +83,8 @@ internal fun NotificationSwitchRows(state: SettingsState, open: (SettingsLink) -
         SettingsRow.NOTIFICATION_ASSIGNMENT_REMINDERS to { open(SettingsLink.ASSIGNMENT_REMINDERS) },
         SettingsRow.NOTIFICATION_BULLETINS to { openPage(PageSettings.BULLETINS) },
         SettingsRow.NOTIFICATION_MAIL to { open(SettingsLink.MAIL_NOTIFICATIONS) },
-    )
+        SettingsRow.NOTIFICATION_MOODLE to { open(SettingsLink.MOODLE_NOTIFICATIONS) },
+    ).filter { (row, _) -> row.isShown(state) }
     ContentCard {
         Column {
             rows.forEachIndexed { index, (row, onClick) ->
