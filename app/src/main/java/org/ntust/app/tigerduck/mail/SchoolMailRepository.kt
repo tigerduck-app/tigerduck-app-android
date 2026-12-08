@@ -66,8 +66,26 @@ sealed interface MailChange {
      */
     val signIn: SignIn
 
+    /** [flag] of the mail [uid] is now [on], which [applyTo] puts on a row of it. */
+    sealed interface Marked : MailChange {
+        val uid: Long
+        val flag: MarkFlag
+        val on: Boolean
+
+        fun applyTo(summary: MailSummary): MailSummary = flag.set(summary, on)
+    }
+
     /** The mail's read flag is now [seen]. */
-    data class Seen(override val folder: String, val uid: Long, val seen: Boolean, override val signIn: SignIn) : MailChange
+    data class Seen(override val folder: String, override val uid: Long, val seen: Boolean, override val signIn: SignIn) : Marked {
+        override val flag get() = MarkFlag.SEEN
+        override val on get() = seen
+    }
+
+    /** The mail's `\Flagged` is now [flagged] (#860). */
+    data class Flagged(override val folder: String, override val uid: Long, val flagged: Boolean, override val signIn: SignIn) : Marked {
+        override val flag get() = MarkFlag.FLAGGED
+        override val on get() = flagged
+    }
 
     /** The mail left [folder]: moved elsewhere, deleted, or a draft discarded. */
     data class Removed(override val folder: String, val uid: Long, override val signIn: SignIn) : MailChange
@@ -141,7 +159,10 @@ interface SchoolMailRepository {
     suspend fun body(folder: String, uid: Long): MailBody
 
     /** [uid] alone, for the student signed in now, by [setSeen]'s batch, under the version the phone read it in. */
-    suspend fun setSeen(folder: String, uid: Long, seen: Boolean)
+    suspend fun setSeen(folder: String, uid: Long, seen: Boolean) = mark(folder, uid, MarkFlag.SEEN, seen)
+
+    /** [setSeen] of one mail for any [flag]: [mark] for the student signed in now. */
+    suspend fun mark(folder: String, uid: Long, flag: MarkFlag, on: Boolean)
 
     /**
      * Marks [uids] of [folder] read or unread for the student of [signIn], the sign-in the caller
@@ -159,7 +180,24 @@ interface SchoolMailRepository {
      * queued: it goes to the server at once, as before, and changes the phone only once it has
      * landed, throwing whatever stopped it. Marks land on the phone in the order they were made.
      */
-    suspend fun setSeen(signIn: SignIn, folder: String, uidValidity: Long?, uids: List<Long>, seen: Boolean)
+    suspend fun setSeen(signIn: SignIn, folder: String, uidValidity: Long?, uids: List<Long>, seen: Boolean) =
+        mark(signIn, folder, uidValidity, uids, MarkFlag.SEEN, seen)
+
+    /**
+     * [setSeen] for any [flag]: `\Flagged` goes the same way as read and unread (#860), on the phone
+     * at once and through the same queue to the server, each flag of a mail queued apart.
+     */
+    suspend fun mark(signIn: SignIn, folder: String, uidValidity: Long?, uids: List<Long>, flag: MarkFlag, on: Boolean)
+
+    /** Flags or unflags one mail for the student signed in now ([mark]). */
+    suspend fun setFlagged(folder: String, uid: Long, flagged: Boolean) = mark(folder, uid, MarkFlag.FLAGGED, flagged)
+
+    /**
+     * Whether [folder] keeps `\Flagged` (its PERMANENTFLAGS name it, or `\*`), which Flag and
+     * Unflag are offered only for, as on the iPhone. Asked of the server once per folder and
+     * sign-in; the demo mailbox keeps every flag. Throws whatever stopped the question.
+     */
+    suspend fun storesFlagged(folder: String): Boolean
 
     /**
      * Sends the read changes queued on the phone ([setSeen]) for the student signed in now, and
