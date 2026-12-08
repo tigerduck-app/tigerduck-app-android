@@ -15,11 +15,10 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
-import kotlinx.coroutines.awaitCancellation
-import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.joinAll
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.job
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -263,29 +262,27 @@ class MediaStoreDownloadTransfer(
     /**
      * One request: a redirect to follow, or the file saved. The call is stopped with the
      * download however far it got, its body's read included, which blocks until the call is.
+     * The stop cancels it itself, in the thread that stops the download: [stop], a job with
+     * nothing to run, ends the moment its parent is cancelled, so no other coroutine has to
+     * get a worker first, or start at all.
      */
-    private suspend fun hop(call: Call, plan: DownloadPlan.Save, progress: (Long, Long?) -> Unit): Hop = coroutineScope {
-        val stopper = launch {
-            try {
-                awaitCancellation()
-            } finally {
-                call.cancel()
-            }
-        }
+    private suspend fun hop(call: Call, plan: DownloadPlan.Save, progress: (Long, Long?) -> Unit): Hop {
+        val stop = Job(currentCoroutineContext().job)
+        stop.invokeOnCompletion { cause -> if (cause != null) call.cancel() }
         try {
             call.await().use { response ->
                 if (response.isRedirect) {
                     val next = response.header("Location")?.let { response.request.url.resolve(it)?.toString() }
                         ?: throw IOException("redirect without a location")
-                    return@coroutineScope Hop.Redirect(next, response.headers("Set-Cookie"))
+                    return Hop.Redirect(next, response.headers("Set-Cookie"))
                 }
                 if (!response.isSuccessful) throw IOException("HTTP ${response.code}")
                 val body = response.body
                 val total = body.contentLength().takeIf { it >= 0 }
-                Hop.Saved((save ?: ::saveToDownloads)(plan, total, body.byteStream(), progress))
+                return Hop.Saved((save ?: ::saveToDownloads)(plan, total, body.byteStream(), progress))
             }
         } finally {
-            stopper.cancel()
+            stop.complete()
         }
     }
 
