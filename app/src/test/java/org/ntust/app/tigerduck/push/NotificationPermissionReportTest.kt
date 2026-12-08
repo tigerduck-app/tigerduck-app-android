@@ -206,9 +206,12 @@ class NotificationPermissionReportTest {
     @Test
     fun `a landed registration with no permission leaves it to the next return`() = runTest {
         val report = report()
+        val signIn = testSignIn()
+        permission = null
 
-        report.registering(DeviceRegisterRequest("device-1"), testSignIn()) { _, _ -> }
-        report.sendIfChanged(testSignIn())
+        report.registering(DeviceRegisterRequest("device-1"), signIn) { _, _ -> }
+        permission = "allowed"
+        report.sendIfChanged(signIn)
 
         assertEquals(listOf("allowed"), sentPermissions())
     }
@@ -216,9 +219,10 @@ class NotificationPermissionReportTest {
     @Test
     fun `a registration that did not land counts as nothing sent`() = runTest {
         val report = report()
+        val signIn = testSignIn()
 
-        runCatching { report.registering(DeviceRegisterRequest("device-1", notificationPermission = "allowed"), testSignIn()) { _, _ -> error("refused") } }
-        report.sendIfChanged(testSignIn())
+        runCatching { report.registering(DeviceRegisterRequest("device-1", notificationPermission = "allowed"), signIn) { _, _ -> error("refused") } }
+        report.sendIfChanged(signIn)
 
         assertEquals(listOf("allowed"), sentPermissions())
     }
