@@ -10,6 +10,7 @@ import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertIsOff
 import androidx.compose.ui.test.assertIsOn
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
+import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import org.junit.Assert.assertEquals
@@ -74,6 +75,15 @@ class MoodleNotificationListTest {
         composeRule.onNodeWithText("Subscribed forum posts").assertIsOff().performClick()
         composeRule.onNodeWithText("Custom report builder schedules").assertIsOn().assertIsNotEnabled()
         assertEquals(listOf("message_provider_mod_forum_posts" to true), switched)
+    }
+
+    @Test
+    fun `a component or a row the server sends twice is shown twice, not a crash`() {
+        val twice = matrix.copy(components = matrix.components + matrix.components)
+
+        composeRule.setContent { MoodleNotificationList(MoodleNotificationPage(matrix = twice), twice, {}, { _, _ -> }) }
+
+        assertEquals(2, composeRule.onAllNodesWithText("Forum").fetchSemanticsNodes().size)
     }
 
     @Test

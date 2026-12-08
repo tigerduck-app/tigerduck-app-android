@@ -132,7 +132,8 @@ internal fun MoodleNotificationList(
 ) {
     LazyColumn(modifier = modifier, contentPadding = PaddingValues(top = 12.dp, bottom = 32.dp)) {
         item { MethodPicker(matrix.methods, page.method, onMethod) }
-        items(matrix.components, key = { it.preferences.first().key }) { component ->
+        // By position: a key the server sends twice would crash a keyed list.
+        items(matrix.components) { component ->
             Column {
                 SectionHeader(component.name, Modifier.padding(top = 16.dp))
                 ContentCard {
