@@ -18,8 +18,6 @@ object NotificationChannels {
     const val SYSTEM = "system"
     /** New mail in the school inbox. Default importance: a banner, not an alarm. */
     const val SCHOOL_MAIL = "school_mail"
-    /** The alarm-driven "即將上課" banner a few minutes before each class. */
-    const val CLASS_PREPARING = "class_preparing"
     /** The single ongoing Live Update; see LiveActivityNotifier. */
     const val LIVE_ACTIVITY = "live_activity_v3"
 
@@ -110,15 +108,6 @@ object NotificationChannels {
                 ).apply {
                     description =
                         ctx.getString(R.string.notification_school_mail_channel_description)
-                },
-                NotificationChannel(
-                    CLASS_PREPARING,
-                    ctx.getString(R.string.notification_class_preparing_channel_name),
-                    NotificationManager.IMPORTANCE_HIGH,
-                ).apply {
-                    description =
-                        ctx.getString(R.string.notification_class_preparing_channel_description)
-                    setShowBadge(false)
                 },
                 NotificationChannel(
                     LIVE_ACTIVITY,

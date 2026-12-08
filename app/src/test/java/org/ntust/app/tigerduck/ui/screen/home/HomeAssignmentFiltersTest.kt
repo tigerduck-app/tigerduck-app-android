@@ -59,16 +59,32 @@ class HomeAssignmentFiltersTest {
     }
 
     @Test
-    fun `全部 deliberately keeps ignored and completed items`() {
+    fun `全部 leaves out ignored work Moodle has not seen submitted, as iOS allCandidates() does`() {
+        // iOS Array+Assignments.swift allCandidates(): !isArchived || isCompleted. An
+        // ignored item shows only under 已忽略 until Moodle reports it submitted; marking
+        // one done locally keeps it in 全部.
         val all = listOf(
-            assignment("ignored", at(1)),
-            assignment("done", at(2), completed = true),
+            assignment("ignored-open", at(1)),
+            assignment("ignored-submitted", at(2), completed = true),
+            assignment("marked", at(3)),
+            assignment("submitted", at(4), completed = true),
+            assignment("open", at(5)),
         )
         val visible = HomeAssignmentFilters.visible(
-            all, ignoredIds = setOf("ignored"), markedCompletedIds = emptySet(),
+            all, ignoredIds = setOf("ignored-open", "ignored-submitted"),
+            markedCompletedIds = setOf("marked"),
             filter = AssignmentFilter.ALL, now = now,
         )
-        assertEquals(listOf("ignored", "done"), ids(visible))
+        assertEquals(listOf("ignored-submitted", "marked", "submitted", "open"), ids(visible))
+    }
+
+    @Test
+    fun `全部 leaves out an ignored course's unsubmitted work too`() {
+        val all = listOf(inCourse("kept", "C1"), inCourse("course-open", "C2"), inCourse("course-done", "C2", completed = true))
+        val visible = HomeAssignmentFilters.visible(
+            all, ignoredWithCourses(all), emptySet(), AssignmentFilter.ALL, now,
+        )
+        assertEquals(setOf("kept", "course-done"), ids(visible).toSet())
     }
 
     @Test

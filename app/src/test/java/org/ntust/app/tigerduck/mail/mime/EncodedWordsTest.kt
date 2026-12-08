@@ -26,6 +26,13 @@ class EncodedWordsTest {
     }
 
     @Test
+    fun `a us-ascii word carrying UTF-8 decodes as UTF-8`() {
+        // "中文" in UTF-8, labeled us-ascii the way Mail2000 does.
+        assertEquals("中文", EncodedWords.decode("=?us-ascii?B?5Lit5paH?="))
+        assertEquals("中文", EncodedWords.decode("=?US-ASCII?Q?=E4=B8=AD=E6=96=87?="))
+    }
+
+    @Test
     fun `a broken word is left as written`() {
         assertEquals("=?UTF-8?B?@@@?=", EncodedWords.decode("=?UTF-8?B?@@@?="))
     }
