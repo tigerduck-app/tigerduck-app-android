@@ -5,6 +5,8 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import java.io.IOException
+import java.io.InputStream
 
 /**
  * An ANR's frames, from the main thread of the trace its exit info holds: the Java and Kotlin
@@ -76,6 +78,32 @@ class AnrTraceTest {
     fun `a trace with no main thread has no frames`() {
         assertTrue(AnrTraces.mainThreadFrames("\"Signal Catcher\" daemon\n  at a.B.c(B.java:1)\n".byteInputStream()).isEmpty())
         assertTrue(AnrTraces.mainThreadFrames("".byteInputStream()).isEmpty())
+    }
+
+    @Test
+    fun `a line past the cap is skipped, not kept, and the frames after it are read`() {
+        val long = "\"main\" prio=5 tid=1 Runnable\n  at a.B.c(" + "x".repeat(100_000) + ")\n  at a.B.d(B.java:2)\n"
+
+        assertEquals(listOf(CrashFrame("a.B", "d", location = "B.java:2")), AnrTraces.mainThreadFrames(long.byteInputStream()))
+    }
+
+    @Test
+    fun `a trace is read no further than its cap, a line with no end included`() {
+        var read = 0L
+        // Endless, as a broken trace could be; reading 64 MB of it is reading too far.
+        val endless = object : InputStream() {
+            override fun read(): Int = read(ByteArray(1), 0, 1).let { if (it < 0) it else 'x'.code }
+
+            override fun read(b: ByteArray, off: Int, len: Int): Int {
+                if (read > 64L shl 20) throw IOException("read too far")
+                b.fill('x'.code.toByte(), off, off + len)
+                read += len
+                return len
+            }
+        }
+
+        assertTrue(AnrTraces.mainThreadFrames(endless).isEmpty())
+        assertTrue("read $read bytes", read <= AnrTraces.MAX_BYTES + 64 * 1024)
     }
 
     @Test
