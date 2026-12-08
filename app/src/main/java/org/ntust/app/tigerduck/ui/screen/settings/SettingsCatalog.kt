@@ -35,6 +35,11 @@ internal data class SettingsState(
     val hasImportedClassTables: Boolean = false,
     /** School Mail's quiet hours are on, so their start, end and days are on its notification page. */
     val mailQuietHoursOn: Boolean = false,
+    /**
+     * Moodle's notification preferences can be edited here: for every school account but the demo,
+     * which has no Moodle site behind it, and signed out, where the rows are dimmed.
+     */
+    val hasMoodleNotifications: Boolean = false,
 )
 
 /** The root's sections, in order, around the list of pages. */
@@ -121,6 +126,7 @@ internal enum class SettingsRow(@StringRes val title: Int) {
     NOTIFICATION_CLASS_REMINDERS(R.string.settings_class_reminder),
     NOTIFICATION_BULLETINS(R.string.bulletin_notifications_title),
     NOTIFICATION_MAIL(R.string.school_mail_settings_notifications),
+    NOTIFICATION_MOODLE(R.string.moodle_notification_settings_title),
     TIGERSYNC(R.string.cloud_sync_title),
     LANGUAGE(R.string.settings_language),
     APP_ICON(R.string.settings_app_icon),
@@ -161,6 +167,7 @@ internal enum class SettingsRow(@StringRes val title: Int) {
     WEBSITE_DATA(R.string.settings_storage_title),
     MOODLE_OPEN_IN(R.string.settings_moodle_open_in),
     PIN_MYSELF(R.string.course_members_pin_myself),
+    MOODLE_NOTIFICATIONS(R.string.moodle_notification_settings_title),
     MOODLE_STORAGE(R.string.settings_storage_title);
 
     val place: SettingsPlace
@@ -172,7 +179,7 @@ internal enum class SettingsRow(@StringRes val title: Int) {
                 SettingsPlace.SubPage(SettingsSubPage.GRADIENT_USAGE)
             NOTIFICATION_PERMISSIONS, NOTIFICATION_SWITCHES -> SettingsPlace.Section(SettingsSection.NOTIFICATIONS)
             NOTIFICATION_LIVE_ACTIVITY, NOTIFICATION_ASSIGNMENT_REMINDERS, NOTIFICATION_CLASS_REMINDERS, NOTIFICATION_BULLETINS,
-            NOTIFICATION_MAIL -> SettingsPlace.SubPage(SettingsSubPage.NOTIFICATION_SWITCHES)
+            NOTIFICATION_MAIL, NOTIFICATION_MOODLE -> SettingsPlace.SubPage(SettingsSubPage.NOTIFICATION_SWITCHES)
             TIGERSYNC -> SettingsPlace.Section(SettingsSection.TIGERSYNC)
             LANGUAGE -> SettingsPlace.Section(SettingsSection.LANGUAGE)
             APP_ICON, STORAGE, OTHER_SETTINGS -> SettingsPlace.Section(SettingsSection.OTHER)
@@ -187,16 +194,16 @@ internal enum class SettingsRow(@StringRes val title: Int) {
             MAIL_NOTIFICATIONS, MAIL_DISPLAY_NAME, MAIL_STORAGE -> SettingsPlace.Page(PageSettings.MAIL)
             FLIP_TO_LIBRARY -> SettingsPlace.Page(PageSettings.LIBRARY)
             LINK_OPENING_METHOD, WEBSITE_DATA -> SettingsPlace.Page(PageSettings.BROWSER)
-            MOODLE_OPEN_IN, PIN_MYSELF, MOODLE_STORAGE -> SettingsPlace.Page(PageSettings.MOODLE)
+            MOODLE_OPEN_IN, PIN_MYSELF, MOODLE_NOTIFICATIONS, MOODLE_STORAGE -> SettingsPlace.Page(PageSettings.MOODLE)
         }
 
     /**
      * What the row needs before it takes input. iOS also gates the reminders and Live Updates on
-     * TigerSync, and Moodle's notifications, which Android has not, on the school sign-in.
+     * TigerSync.
      */
     val gate: SettingsGate?
         get() = when (this) {
-            BULLETIN_PUSH, NOTIFICATION_BULLETINS -> SettingsGate.SCHOOL_SIGN_IN
+            BULLETIN_PUSH, NOTIFICATION_BULLETINS, MOODLE_NOTIFICATIONS, NOTIFICATION_MOODLE -> SettingsGate.SCHOOL_SIGN_IN
             MAIL_NOTIFICATIONS, MAIL_DISPLAY_NAME, NOTIFICATION_MAIL -> SettingsGate.MAIL_SIGN_IN
             FLIP_TO_LIBRARY -> SettingsGate.LIBRARY_SIGN_IN
             else -> null
@@ -213,6 +220,7 @@ internal enum class SettingsRow(@StringRes val title: Int) {
         FLIP_TO_LIBRARY -> state.hasFlipToLibrary
         MOODLE_OPEN_IN -> state.hasMoodleApp
         CLASS_TABLE_LIST -> state.hasImportedClassTables
+        MOODLE_NOTIFICATIONS, NOTIFICATION_MOODLE -> state.hasMoodleNotifications
         else -> true
     }
 
