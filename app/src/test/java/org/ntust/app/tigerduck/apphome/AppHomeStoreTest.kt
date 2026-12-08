@@ -100,6 +100,26 @@ class AppHomeStoreTest {
     }
 
     @Test
+    fun `a kept answer and a 304 each move the revision Home reads the greeting again on, and nothing else does`() = runTest {
+        val store = store()
+        val start = store.revision.value
+
+        store.refresh()
+        assertEquals(start + 1, store.revision.value)
+        assertEquals("the greeting rules read", listOf(1L), store.fresh()?.greetings?.map { it.id })
+
+        answer = Triple(304, "", null)
+        store.refresh()
+        assertEquals(start + 2, store.revision.value)
+
+        answer = Triple(503, "", null)
+        store.refresh()
+        answer = null
+        store.refresh()
+        assertEquals(start + 2, store.revision.value)
+    }
+
+    @Test
     fun `an answer not fetched for seven days is not used`() = runTest {
         val store = store()
         store.refresh()
