@@ -24,6 +24,10 @@ class AppLanguageSyncTest {
     /** The per-app locale's tags, as `LocaleManager.applicationLocales` gives them; null when unread. */
     private var picked: String? = ""
     private val applied = mutableListOf<String>()
+
+    /** What the sync told the framework itself, with no Activity (`LocaleManager.setApplicationLocales`). */
+    private val told = mutableListOf<String>()
+    private var mayTell = true
     private var changes = 0
     private val listening = CoroutineScope(Dispatchers.Unconfined)
 
@@ -38,6 +42,14 @@ class AppLanguageSyncTest {
             applied += language
             // As the framework does: the in-app setting becomes the per-app locale.
             picked = AppLanguageManager.resolveExplicitLocale(language)?.toLanguageTag().orEmpty()
+        },
+        tell = { tags ->
+            mayTell.also {
+                if (it) {
+                    told += tags
+                    picked = tags
+                }
+            }
         },
     )
 
@@ -98,6 +110,86 @@ class AppLanguageSyncTest {
         assertEquals(0, changes)
     }
 
+    /**
+     * An explicit pick made below API 33 lived in the setting alone: AppCompat applied it to the
+     * Activities, and the app keeps no AppCompat locale store. After an upgrade to 13 the per-app
+     * locale starts empty, which must not read as "System default" picked in the phone's Settings.
+     */
+    @Test
+    fun `the first launch on API 33 keeps an explicit setting the system never got, and tells the system`() {
+        prefs.appLanguage = "zh-Hant"
+        changes = 0
+        val sync = sync(sdkInt = 33)
+
+        sync.atLaunch()
+
+        assertEquals("zh-Hant", prefs.appLanguage)
+        assertEquals(listOf("zh-Hant-TW"), told)
+        assertEquals(0, changes)
+        assertEquals(true, prefs.perAppLocale.adopted)
+        assertEquals("nothing through AppCompat, which needs an Activity", emptyList<String>(), applied)
+
+        // The configuration change that telling makes, and a rotation after it: no loop.
+        sync.onConfigurationChanged()
+        sync.onConfigurationChanged()
+        assertEquals(listOf("zh-Hant-TW"), told)
+        assertEquals("zh-Hant", prefs.appLanguage)
+        assertEquals(0, changes)
+    }
+
+    @Test
+    fun `once the per-app locale is the source, none picked in the phone's Settings is follow system`() {
+        prefs.appLanguage = "ja"
+        val sync = sync(sdkInt = 33)
+        sync.atLaunch()
+        changes = 0
+
+        // "System default" in the phone's Settings, while the app runs, and at a later launch.
+        picked = ""
+        sync.onConfigurationChanged()
+        assertEquals(AppLanguageManager.SYSTEM, prefs.appLanguage)
+
+        prefs.appLanguage = "ja"
+        sync(sdkInt = 33).atLaunch()
+        assertEquals(AppLanguageManager.SYSTEM, prefs.appLanguage)
+        assertEquals(listOf("ja"), told)
+    }
+
+    @Test
+    fun `a first launch on API 33 that cannot tell the system keeps the setting, and tries again`() {
+        prefs.appLanguage = "ja"
+        mayTell = false
+        sync(sdkInt = 33).atLaunch()
+        assertEquals("ja", prefs.appLanguage)
+        assertEquals(false, prefs.perAppLocale.adopted)
+
+        mayTell = true
+        sync(sdkInt = 33).atLaunch()
+        assertEquals("ja", prefs.appLanguage)
+        assertEquals(listOf("ja"), told)
+        assertEquals(true, prefs.perAppLocale.adopted)
+    }
+
+    @Test
+    fun `a first launch with none to keep, or with a pick of the phone's, tells the system nothing`() {
+        sync(sdkInt = 33).atLaunch()
+        assertEquals(true, prefs.perAppLocale.adopted)
+
+        prefs.perAppLocale.adopted = false
+        prefs.appLanguage = "en"
+        picked = "ja-JP"
+        sync(sdkInt = 33).atLaunch()
+        assertEquals("ja", prefs.appLanguage)
+        assertEquals(emptyList<String>(), told)
+    }
+
+    @Test
+    fun `below API 33 nothing is marked, so the first launch on 33 still keeps the setting`() {
+        prefs.appLanguage = "ja"
+        sync(sdkInt = 32).atLaunch()
+        assertEquals(false, prefs.perAppLocale.adopted)
+    }
+
     @Test
     fun `an unread per-app locale changes nothing`() {
         prefs.appLanguage = "en"
@@ -111,6 +203,8 @@ class AppLanguageSyncTest {
 
         assertEquals("en", prefs.appLanguage)
         assertEquals(0, changes)
+        assertEquals(emptyList<String>(), told)
+        assertEquals(false, prefs.perAppLocale.adopted)
     }
 
     @Test

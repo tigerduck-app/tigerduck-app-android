@@ -48,6 +48,13 @@ class AppLanguageSyncWiringTest {
         assertInOrder(changed, "appLanguageSync.onConfigurationChanged()", "uiLanguage.onLocales(")
     }
 
+    /** AppCompat's own call needs an Activity's delegate on API 33+, and there is none at launch. */
+    @Test
+    fun `the system is told of a setting it never got through the framework, with no Activity`() {
+        val sync = source("data/preferences/AppLanguageSync.kt")
+        assertTrue("AppLanguageSync no longer tells the framework", "manager.setApplicationLocales(LocaleList.forLanguageTags(tags))" in sync)
+    }
+
     @Test
     fun `the language row follows the setting, whoever changed it`() {
         assertTrue(

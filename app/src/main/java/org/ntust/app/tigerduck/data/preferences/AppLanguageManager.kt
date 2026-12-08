@@ -254,7 +254,7 @@ object AppLanguageManager {
         explicitTag(language)?.let(LocaleListCompat::forLanguageTags) ?: LocaleListCompat.getEmptyLocaleList()
 
     /** The one tag [apply] picks for [language]; null for "Follow system". */
-    private fun explicitTag(language: String): String? {
+    internal fun explicitTag(language: String): String? {
         return when (val normalized = normalize(language)) {
             // SYSTEM: empty list lets Android track the device locale live.
             // Pinning a tag here would persist across a system-locale change

@@ -457,6 +457,7 @@ class AppPreferences @Inject constructor(@ApplicationContext context: Context) :
     val pinMyselfInCourseMembers = PinMyselfPreference(prefs)
     val appIcon = AppIconPreference(prefs)
     val mailTextSize = MailTextSizePreference(prefs)
+    val perAppLocale = PerAppLocaleMarker(prefs)
 
     /** One of "system", "dark", "light". */
     var themeMode: String
@@ -466,8 +467,7 @@ class AppPreferences @Inject constructor(@ApplicationContext context: Context) :
     /** One of "system", "zh-Hant", "en". */
     var appLanguage: String
         get() {
-            // Default fresh installs to "system" so the device locale wins
-            // until the user makes an explicit pick in Settings.
+            // Fresh installs follow the system until the user makes an explicit pick.
             val stored = prefs.getString("appLanguage", null)
                 ?: AppLanguageManager.SYSTEM
             return AppLanguageManager.normalize(stored)

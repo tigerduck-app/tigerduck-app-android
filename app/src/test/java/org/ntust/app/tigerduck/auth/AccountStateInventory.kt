@@ -293,8 +293,8 @@ internal class AccountStateInventory(
     /**
      * Sources handed a file another source opens, under no constant of their own: the token stores,
      * the owed unregister and the device secret share the credential store CredentialManager opens,
-     * and the school's keys, the accent's upgrade step, the members list's pin, the app icon and
-     * School Mail's text size the preferences AppPreferences opens.
+     * and the school's keys, the accent's upgrade step, the members list's pin, the app icon,
+     * School Mail's text size and the per-app locale's marker the preferences AppPreferences opens.
      */
     private val sharedFiles = mapOf(
         "V3TokenStore.kt" to "tigerduck_credentials",
@@ -305,6 +305,7 @@ internal class AccountStateInventory(
         "PinMyselfPreference.kt" to "tigerduck_prefs",
         "AppIconPreference.kt" to "tigerduck_prefs",
         "MailTextSizePreference.kt" to "tigerduck_prefs",
+        "PerAppLocaleMarker.kt" to "tigerduck_prefs",
     )
 
     /**
