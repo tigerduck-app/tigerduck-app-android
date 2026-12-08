@@ -22,10 +22,12 @@ import org.ntust.app.tigerduck.mail.imap.MailSession
 import org.ntust.app.tigerduck.mail.imap.MailSessionFactory
 import org.ntust.app.tigerduck.mail.index.InMemoryMailSearchIndex
 import org.ntust.app.tigerduck.mail.index.RecordingIndexScheduler
+import org.ntust.app.tigerduck.mail.model.MailFlags
 import org.ntust.app.tigerduck.mail.smtp.MailSender
 import org.ntust.app.tigerduck.mail.smtp.MailTransport
 import org.ntust.app.tigerduck.mail.store.MailCache
 import java.util.Collections
+import kotlin.concurrent.thread
 
 /**
  * Flag and Unflag (#860), the way read and unread go since #840: on the phone at once, queued for
@@ -57,8 +59,16 @@ class MailFlagTest {
                 if (offline) throw MailError.Network()
                 session.noop()
             }
+
+            override fun refreshFlags(folder: String, uids: List<Long>): Map<Long, MailFlags> =
+                session.refreshFlags(folder, uids).also { onRefreshFlags?.invoke() }
         }
     }
+
+    /** Fires inside the repository's flag read, once the server has answered: a test acts during a read-back. */
+    @Volatile private var onRefreshFlags: (() -> Unit)? = null
+
+    private val searchIndex = InMemoryMailSearchIndex()
 
     private val cache by lazy { MailCache(tmp.root) }
     private val account by lazy {
@@ -67,11 +77,15 @@ class MailFlagTest {
     private val repo by lazy {
         MailRepository(
             account, sessions, cache, state, MailSender(MessageBuilder(), MailTransport { _, _ -> }, pause = {}),
-            MessageBuilder(), FakeDemoGate(), InMemoryMailSearchIndex(), RecordingIndexScheduler(), appScope, RecordingSeenScheduler(),
+            MessageBuilder(), FakeDemoGate(), searchIndex, RecordingIndexScheduler(), appScope, RecordingSeenScheduler(),
         )
     }
 
     private fun queued() = PendingSeenQueue(state).of(me)
+
+    private fun onServer(uid: Long, folder: String = "INBOX") = server.folders.getValue(folder).single { it.summary.uid == uid }.summary.flags
+
+    private fun indexed(uid: Long, folder: String = "INBOX") = searchIndex.summaries(me, folder, server.uidValidity, listOf(uid))[uid]?.flags
 
     private fun flaggedOnServer(uid: Long, folder: String = "INBOX") = server.folders.getValue(folder).single { it.summary.uid == uid }.summary.flags.flagged
 
@@ -186,5 +200,85 @@ class MailFlagTest {
         assertTrue(repo.loadPage("INBOX", null).messages.first { it.uid == uid }.flags.flagged)
         assertEquals(listOf(MailChange.Flagged("INBOX", uid, true, account.signInNow)), changes.toList())
         assertEquals(0, server.opens)
+    }
+
+    /**
+     * Greptile on #868: a refused flag is read back alone. The server's `\Flagged` comes back into
+     * the cache, the index and the lists; a read mark made while the read-back was out stands.
+     */
+    @Test
+    fun `a refused flag is read back, and a read mark made since stands`() = runTest {
+        val uid = server.deliver("a")
+        account.signIn("b10000001", "pw")
+        repo.updateSearchIndex()
+        val validity = repo.loadPage("INBOX", null).uidValidity
+        val signIn = account.signInNow
+        offline = true
+        repo.mark(signIn, "INBOX", validity, listOf(uid), MarkFlag.FLAGGED, on = true)
+        repo.lastMarkSent()
+        offline = false
+        val changes = changesOf(repo)
+        server.refuseFlaggedAfter = 0
+        onRefreshFlags = {
+            onRefreshFlags = null
+            server.refuseFlaggedAfter = null
+            thread { runBlocking { repo.setSeen(signIn, "INBOX", validity, listOf(uid), seen = true) } }.join(10_000)
+        }
+
+        repo.sendPendingSeen()
+        repo.lastMarkSent()
+        repo.sendPendingSeen()
+        runCurrent()
+
+        assertEquals("the refused flag never landed", false to true, onServer(uid).flagged to onServer(uid).seen)
+        val cached = repo.cachedPage("INBOX")!!.messages.single().flags
+        assertEquals(false to true, cached.flagged to cached.seen)
+        assertEquals(false to true, indexed(uid)!!.flagged to indexed(uid)!!.seen)
+        assertEquals(MailChange.Flagged("INBOX", uid, false, signIn), changes.last { it is MailChange.Flagged })
+        assertEquals(MailChange.Seen("INBOX", uid, true, signIn), changes.last { it is MailChange.Seen })
+        assertTrue(queued().isEmpty())
+    }
+
+    /**
+     * Greptile on #868, the other way round: a refused read mark is read back alone, and a flag
+     * queued while the read-back was out stands over the server's older `\Flagged`.
+     */
+    @Test
+    fun `a refused read mark is read back, and a flag queued since stands`() = runTest {
+        val uid = server.deliver("a")
+        account.signIn("b10000001", "pw")
+        repo.updateSearchIndex()
+        val validity = repo.loadPage("INBOX", null).uidValidity
+        val signIn = account.signInNow
+        offline = true
+        repo.setSeen(signIn, "INBOX", validity, listOf(uid), seen = true)
+        repo.lastMarkSent()
+        offline = false
+        val changes = changesOf(repo)
+        server.refuseSeenAfter = 0
+        onRefreshFlags = {
+            onRefreshFlags = null
+            server.refuseSeenAfter = null
+            thread { runBlocking { repo.mark(signIn, "INBOX", validity, listOf(uid), MarkFlag.FLAGGED, on = true) } }.join(10_000)
+        }
+
+        repo.sendPendingSeen()
+        runCurrent()
+
+        // Read back, before the flag goes out: the server's unread, with the queued flag over its unflagged.
+        val readBack = repo.cachedPage("INBOX")!!.messages.single().flags
+        assertEquals(false to true, readBack.seen to readBack.flagged)
+        assertEquals(false to true, indexed(uid)!!.seen to indexed(uid)!!.flagged)
+        assertEquals(MailChange.Seen("INBOX", uid, false, signIn), changes.last { it is MailChange.Seen })
+        assertEquals(MailChange.Flagged("INBOX", uid, true, signIn), changes.last { it is MailChange.Flagged })
+
+        repo.lastMarkSent()
+        repo.sendPendingSeen()
+
+        assertEquals("the refused read mark never landed", false to true, onServer(uid).seen to onServer(uid).flagged)
+        val cached = repo.cachedPage("INBOX")!!.messages.single().flags
+        assertEquals(false to true, cached.seen to cached.flagged)
+        assertEquals(false to true, indexed(uid)!!.seen to indexed(uid)!!.flagged)
+        assertTrue(queued().isEmpty())
     }
 }

@@ -88,6 +88,9 @@ class FakeMailServer {
     /** Fires inside a STORE of `\Flagged`, before it takes: a test acts while a flag is on the server. */
     var onSetFlagged: (() -> Unit)? = null
 
+    /** Set, a STORE of `\Flagged` flags this many of the mail it names, then is refused, as [refuseSeenAfter] does for read. */
+    var refuseFlaggedAfter: Int? = null
+
     /** Every STORE of `\Flagged` that landed, in order, its value as [SeenStore.seen]. */
     val flagStores = java.util.Collections.synchronizedList(mutableListOf<SeenStore>())
 
@@ -222,7 +225,9 @@ class FakeMailServer {
         override fun setFlagged(folder: String, uids: List<Long>, flagged: Boolean, uidValidity: Long?) = call {
             refuseUnder(uidValidity)
             onSetFlagged?.invoke()
-            list(folder).filter { it.summary.uid in uids }.forEach { it.summary = it.summary.copy(flags = it.summary.flags.copy(flagged = flagged)) }
+            val landed = refuseFlaggedAfter?.let { uids.take(it) } ?: uids
+            list(folder).filter { it.summary.uid in landed }.forEach { it.summary = it.summary.copy(flags = it.summary.flags.copy(flagged = flagged)) }
+            if (landed.size < uids.size) throw MailError.Protocol("NO STORE refused partway")
             flagStores += SeenStore(login, folder, uids, flagged)
         }
 
