@@ -78,7 +78,7 @@ class PendingCrashReportsTest {
         store().takeUpUncaught()
 
         assertEquals(listOf(1, 2, 3).map { report(it).id }, store().pending().map { it.id })
-        assertEquals(listOf("pending.json"), dir.list()!!.toList())
+        assertEquals(listOf("pending.count", "pending.json"), dir.list()!!.sorted())
     }
 
     @Test
@@ -105,7 +105,7 @@ class PendingCrashReportsTest {
         store().takeUpUncaught()
 
         assertEquals(listOf(report(1)), store().pending())
-        assertEquals(listOf("pending.json"), dir.list()!!.toList())
+        assertEquals(listOf("pending.count", "pending.json"), dir.list()!!.sorted())
     }
 
     @Test
@@ -126,6 +126,29 @@ class PendingCrashReportsTest {
         store().takeUpUncaught()
         assertEquals(listOf(report(1), report(2)), store().pending())
     }
+
+    @Test
+    fun `the list and the handler's crashes together are never more than 20 on disk`() {
+        store().add((1..15).map(::report))
+
+        repeat(10) { store().writeUncaught(report(100 + it)) }
+        assertEquals("room for 5 beside the 15 waiting", 5, uncaughtOnDisk())
+
+        // A launch's exit infos while those 5 wait for the take-up: the list keeps room for them.
+        store().add((200..203).map(::report))
+        assertEquals(15, store().pending().size)
+        assertEquals(20, store().pending().size + uncaughtOnDisk())
+
+        store().takeUpUncaught()
+        assertEquals(20, store().pending().size)
+        assertEquals(0, uncaughtOnDisk())
+        assertEquals("the newest are kept", report(203).id, store().pending().last { it.id.startsWith("report-02") }.id)
+
+        store().writeUncaught(report(300))
+        assertEquals("none past 20, waiting or written", 0, uncaughtOnDisk())
+    }
+
+    private fun uncaughtOnDisk() = dir.list()!!.count { it.startsWith("uncaught-") && it.endsWith(".json") }
 
     @Test
     fun `nothing on disk is nothing waiting`() {
