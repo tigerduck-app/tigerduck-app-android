@@ -5,6 +5,12 @@ import android.app.Application
 import android.content.Context
 import androidx.activity.ComponentActivity
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.test.assertIsEnabled
+import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertIsOff
 import androidx.compose.ui.test.assertIsOn
 import androidx.compose.ui.test.isToggleable
@@ -13,6 +19,14 @@ import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.ViewModelProvider
+import androidx.lifecycle.ViewModelStore
+import java.util.concurrent.ConcurrentLinkedQueue
+import java.util.concurrent.CopyOnWriteArrayList
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicInteger
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
 import okhttp3.Protocol
@@ -21,7 +35,9 @@ import okhttp3.Response
 import okhttp3.ResponseBody.Companion.toResponseBody
 import okio.Buffer
 import org.json.JSONObject
+import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Assume.assumeFalse
 import org.junit.Assume.assumeTrue
@@ -44,8 +60,6 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
-import java.util.concurrent.ConcurrentLinkedQueue
-import java.util.concurrent.CopyOnWriteArrayList
 
 /**
  * The device's bulletin push switch on top of the bulletin notifications page, as iOS's
@@ -72,10 +86,27 @@ class BulletinPushSectionTest {
 
     private val client = OkHttpClient.Builder().addInterceptor { chain -> answer(chain.request()) }.build()
 
+    /** The PATCHes the backend has answered. */
+    private val patchesAnswered = AtomicInteger()
+
+    /** When set, the next PATCH waits at the backend, once it is recorded, until this counts down. */
+    @Volatile private var heldPatch: CountDownLatch? = null
+
+    private fun holdNextPatch(): CountDownLatch = CountDownLatch(1).also { heldPatch = it; holds += it }
+
+    // Every hold, let go after the test: one a failed test left would keep the switch's process-wide
+    // lock (bulletinPushWrites) from the tests after it.
+    private val holds = CopyOnWriteArrayList<CountDownLatch>()
+
+    @After
+    fun releaseHolds() = holds.forEach(CountDownLatch::countDown)
+
     private fun answer(request: Request): Response {
         val preferences = request.url.encodedPath.endsWith("/preferences")
         if (preferences) patches += JSONObject(Buffer().also { request.body!!.writeTo(it) }.readUtf8())
+        if (preferences) heldPatch?.also { heldPatch = null }?.await(10, TimeUnit.SECONDS)
         val reply = if (preferences) answers.poll() else null
+        if (preferences) patchesAnswered.incrementAndGet()
         // Everything else, the rules among them, finds the backend busy: the rules' header still shows.
         return Response.Builder()
             .request(request)
@@ -86,6 +117,12 @@ class BulletinPushSectionTest {
             .build()
     }
 
+    // The page on screen, each a view model of its own back stack entry ([store]), as the app builds one.
+    private var shown by mutableStateOf<SubscriptionSettingsViewModel?>(null)
+    private var store: ViewModelStore? = null
+    private lateinit var factory: ViewModelProvider.Factory
+
+    /** Opens the page, with the switch as [pushOn] left it, the app's one switch behind every page opened after. */
     private fun page(pushOn: Boolean = true) {
         // Never the real backend, even past the answering one.
         assertTrue(resolveAnnouncementEndpoint(prefs).overrideApplied)
@@ -96,10 +133,28 @@ class BulletinPushSectionTest {
             .putBoolean("bulletin_push_enabled", pushOn).commit()
         val push = BulletinPushSwitch(context, { "device-1" }, PushApiClient(client, prefs, auth))
         val sessions = testSessions(context)
-        val vm = SubscriptionSettingsViewModel(
-            BulletinApiClient(client, prefs, auth), BulletinRepository(), SystemPermissions(context), sessions.school, push,
-        )
-        composeRule.setContent { MaterialTheme { SubscriptionSettingsScreen(signedIn = true, onBack = {}, viewModel = vm) } }
+        factory = object : ViewModelProvider.Factory {
+            @Suppress("UNCHECKED_CAST")
+            override fun <T : ViewModel> create(modelClass: Class<T>): T = SubscriptionSettingsViewModel(
+                BulletinApiClient(client, prefs, auth), BulletinRepository(), SystemPermissions(context), sessions.school, push,
+            ) as T
+        }
+        shown = nextPage()
+        composeRule.setContent {
+            MaterialTheme { shown?.let { vm -> key(vm) { SubscriptionSettingsScreen(signedIn = true, onBack = {}, viewModel = vm) } } }
+        }
+        composeRule.waitForIdle()
+    }
+
+    // Clears the page before, as leaving it does, and builds the next.
+    private fun nextPage(): SubscriptionSettingsViewModel {
+        store?.clear()
+        return ViewModelProvider(ViewModelStore().also { store = it }, factory)[SubscriptionSettingsViewModel::class.java]
+    }
+
+    /** The student leaves the page and opens it again. */
+    private fun reopen() {
+        composeRule.runOnIdle { shown = nextPage() }
         composeRule.waitForIdle()
     }
 
@@ -148,6 +203,54 @@ class BulletinPushSectionTest {
         switch().assertIsOn()
         assertTrue(shows(R.string.bulletin_rules_header))
         assertEquals(1, patches.size)
+    }
+
+    /**
+     * The change outlives the page: one reopened while it is out shows it under way, and shows the
+     * refusal that follows; leaving the page that showed it counts as seen.
+     */
+    @Test
+    fun `a page reopened while a change is out shows it, and the refusal that follows`() {
+        assumeFalse(fdroid)
+        val held = holdNextPatch()
+        answers += """{"device_id":"device-1"}"""
+        page()
+
+        switch().performClick()
+        composeRule.waitUntil(5_000) { patches.isNotEmpty() }
+        reopen()
+        switch().assertIsNotEnabled()
+        held.countDown()
+        awaitShown(R.string.settings_server_push_update_failed)
+
+        switch().assertIsOn()
+        switch().assertIsEnabled()
+        reopen()
+        assertFalse("a refusal shown is not shown again", shows(R.string.settings_server_push_update_failed))
+    }
+
+    /** A refusal that lands after the page closed shows on the page opened next. */
+    @Test
+    fun `a refusal that lands with the page closed shows when it opens again`() {
+        assumeFalse(fdroid)
+        val held = holdNextPatch()
+        answers += """{"device_id":"device-1"}"""
+        page()
+
+        switch().performClick()
+        composeRule.waitUntil(5_000) { patches.isNotEmpty() }
+        composeRule.runOnIdle {
+            store?.clear()
+            shown = null
+        }
+        held.countDown()
+        composeRule.waitUntil(5_000) { patchesAnswered.get() == 1 }
+        // Time for the answer to reach the switch, with no page open.
+        Thread.sleep(300)
+        composeRule.runOnIdle { shown = nextPage() }
+
+        awaitShown(R.string.settings_server_push_update_failed)
+        switch().assertIsOn()
     }
 
     @Test

@@ -32,7 +32,7 @@ class BulletinPushSwitchTest {
 
     @Test
     fun `the switch is on until it is turned off`() {
-        assertTrue(switch().enabled.value)
+        assertTrue(switch().state.value.on)
     }
 
     @Test
@@ -46,8 +46,8 @@ class BulletinPushSwitchTest {
         val body = sentBodies().single()
         assertEquals(setOf("bulletin_push_enabled"), body.keySet())
         assertFalse(body.get("bulletin_push_enabled").asBoolean)
-        assertFalse(switch.enabled.value)
-        assertFalse("the next launch reads it", switch().enabled.value)
+        assertFalse(switch.state.value.on)
+        assertFalse("the next launch reads it", switch().state.value.on)
     }
 
     @Test
@@ -59,8 +59,8 @@ class BulletinPushSwitchTest {
         val thrown = runCatching { switch.set(false, testSignIn()) }.exceptionOrNull()
 
         assertTrue("got $thrown", thrown is PushApiException)
-        assertTrue(switch.enabled.value)
-        assertTrue(switch().enabled.value)
+        assertTrue(switch.state.value.on)
+        assertTrue(switch().state.value.on)
     }
 
     @Test
@@ -72,7 +72,31 @@ class BulletinPushSwitchTest {
         val thrown = runCatching { switch.set(false, testSignIn()) }.exceptionOrNull()
 
         assertTrue("got $thrown", thrown is PushApiException)
-        assertTrue(switch.enabled.value)
+        assertTrue(switch.state.value.on)
+    }
+
+    /**
+     * A refusal stays on the switch, for whichever page is open, until a later change is taken or a
+     * page that showed it closes; no change is out once each has ended.
+     */
+    @Test
+    fun `a refusal is kept until a later change is taken, or until it is seen`() = runTest {
+        assumeFalse(fdroid)
+        backend.answer(preferences, 200, """{"device_id":"device-1"}""")
+        backend.answer(preferences, 200, """{"bulletin_push_enabled":false}""")
+        backend.answer(preferences, 200, """{"device_id":"device-1"}""")
+        val switch = switch()
+
+        runCatching { switch.set(false, testSignIn()) }
+        val refused = switch.state.value
+        switch.set(false, testSignIn())
+        val taken = switch.state.value
+        runCatching { switch.set(true, testSignIn()) }
+        switch.failureSeen()
+
+        assertEquals(BulletinPushSwitch.State(on = true, busy = false, failed = true), refused)
+        assertEquals(BulletinPushSwitch.State(on = false, busy = false, failed = false), taken)
+        assertEquals(BulletinPushSwitch.State(on = false, busy = false, failed = false), switch.state.value)
     }
 
     @Test
@@ -86,7 +110,7 @@ class BulletinPushSwitchTest {
         switch.set(true, testSignIn())
 
         assertEquals(listOf(false, true), sentBodies().map { it.get("bulletin_push_enabled").asBoolean })
-        assertTrue(switch.enabled.value)
+        assertTrue(switch.state.value.on)
     }
 
     /** The registration reads the switch from the file the switch keeps it in ([bulletinPushEnabled]). */
@@ -112,6 +136,6 @@ class BulletinPushSwitchTest {
 
         assertTrue("got $thrown", thrown is PushApiException)
         assertTrue(backend.sent.isEmpty())
-        assertTrue(switch.enabled.value)
+        assertTrue(switch.state.value.on)
     }
 }

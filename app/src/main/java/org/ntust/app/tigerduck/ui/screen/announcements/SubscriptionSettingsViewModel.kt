@@ -11,12 +11,9 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
-import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.drop
-import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import org.ntust.app.tigerduck.auth.session.AccountSession
@@ -89,17 +86,15 @@ class SubscriptionSettingsViewModel @Inject constructor(
     val state: StateFlow<State> = _state.asStateFlow()
 
     /**
-     * The device's bulletin push switch as the page shows it: [on] as the backend last took it,
-     * [busy] while a change is out, and [failed] after one the backend did not take, as iOS's
-     * `pushUpdateFailed`, until the next one it takes.
+     * The device's bulletin push switch as the page shows it: the switch's own state, which a change
+     * outlives the page with, so a page opened while one is out shows it under way, and the
+     * refusal that follows ([BulletinPushSwitch.State]).
      */
-    data class PushSwitch(val on: Boolean, val busy: Boolean = false, val failed: Boolean = false)
+    val push: StateFlow<BulletinPushSwitch.State> = bulletinPush.state
 
-    private val pushBusy = MutableStateFlow(false)
-    private val pushFailed = MutableStateFlow(false)
-
-    val push: StateFlow<PushSwitch> = combine(bulletinPush.enabled, pushBusy, pushFailed, ::PushSwitch)
-        .stateIn(viewModelScope, SharingStarted.Eagerly, PushSwitch(bulletinPush.enabled.value))
+    // Whether this page showed a change the backend did not take: leaving it then counts as having
+    // seen it ([BulletinPushSwitch.failureSeen]). One that lands after the page closed shows on the next.
+    private var showedFailure = false
 
     /**
      * The sign-in whose rules the page shows: the one its last load was read under, null until one
@@ -130,7 +125,12 @@ class SubscriptionSettingsViewModel @Inject constructor(
         viewModelScope.launch { listSaves.ledger.collect(::mirror) }
         // Past the state it starts from: each sign-out and sign-in, which the page read nothing under.
         viewModelScope.launch { session.changes.drop(1).collect { startOver() } }
+        viewModelScope.launch { bulletinPush.state.collect { if (it.failed) showedFailure = true } }
         load()
+    }
+
+    override fun onCleared() {
+        if (showedFailure) bulletinPush.failureSeen()
     }
 
     private suspend fun fetchTaxonomy() {
@@ -270,19 +270,16 @@ class SubscriptionSettingsViewModel @Inject constructor(
      * sign-in that stands, the backend's preferences PATCH; one change at a time.
      */
     fun setBulletinPush(on: Boolean) {
-        if (pushBusy.value || bulletinPush.enabled.value == on) return
+        val now = bulletinPush.state.value
+        if (now.busy || now.on == on) return
         val signIn = signInNow()
-        pushBusy.value = true
         viewModelScope.launch {
             try {
                 bulletinPush.set(on, signIn)
-                pushFailed.value = false
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
-                pushFailed.value = true
-            } finally {
-                pushBusy.value = false
+                // Kept by the switch ([BulletinPushSwitch.State.failed]), for this page and the next.
             }
         }
     }
