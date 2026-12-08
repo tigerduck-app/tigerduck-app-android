@@ -149,9 +149,12 @@ A file listed with an account's scope is cleared whole, and its keys have no row
 The club subscriptions (`club_subscriptions`: the `club_subscriptions` settings document as this
 phone holds it, and whether a change of it has yet to reach the backend) and the club activity
 feed fetched for them (`club_activities`, with its ETag) are the school account's, and its sign-out
-drops both, as one of `SchoolStores.atOnce`. The club directory (`club_directory`, with when it
-was fetched and its `max-age`) is the school's public list of clubs, the same for every student,
-so it is the device's, as on iOS.
+drops both, as one of `SchoolStores.atOnce`. So are the activities the student ignores
+(`club_activities`' `ignoredClubActivities`, the iPhone's key and shape: a JSON object of each
+activity's id to its `yyyy-MM-dd` day), kept on this phone alone for now; an ignore whose day has
+passed stops applying and leaves the file at the class table's next opening. The club directory
+(`club_directory`, with when it was fetched and its `max-age`) is the school's public list of
+clubs, the same for every student, so it is the device's, as on iOS.
 
 ## Keys of `tigerduck_prefs`
 
@@ -353,6 +356,7 @@ into `library_password_refusals` when it opens.
 | debug_fixture | `student_id` | device | |
 | debug_outside_apps | `missing` | device | |
 | moodle_files | `folder_salt` | device | |
+| push_diagnostics | `bulletin_push_enabled` | device | |
 | push_diagnostics | `has_token` | device | |
 | push_diagnostics | `last_error` | device | |
 | push_diagnostics | `registered` | device | |

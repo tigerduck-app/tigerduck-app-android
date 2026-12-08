@@ -28,6 +28,7 @@ import org.ntust.app.tigerduck.mail.InMemoryCredentialStore
 import org.ntust.app.tigerduck.mail.InMemoryMailStateStore
 import org.ntust.app.tigerduck.mail.MailAccount
 import org.ntust.app.tigerduck.mail.MailError
+import org.ntust.app.tigerduck.mail.MarkFlag
 import org.ntust.app.tigerduck.mail.SentCopyNotice
 import org.ntust.app.tigerduck.mail.SentCopyOrigin
 import org.ntust.app.tigerduck.mail.SentCopyNotices
@@ -1343,6 +1344,39 @@ class SchoolMailListViewModelTest {
         vm.toggleRead(vm.state.value.displayed.single())
         assertEquals(listOf(Triple("INBOX", 1L, true)), repo.seenCalls)
         assertTrue(vm.state.value.displayed.single().summary.flags.seen)
+    }
+
+    /** #860: Flag goes the way read does, and is offered only on rows of a folder that keeps `\Flagged`. */
+    @Test
+    fun `a flag toggles on the server and in the list, offered only where the folder keeps Flagged`() {
+        repo.foldersWithoutFlagged += "寄件備份匣"
+        repo.add("INBOX", mailSummary(1))
+        repo.add("寄件備份匣", mailSummary(2))
+        vm.load()
+        assertEquals(setOf("INBOX"), vm.state.value.flagFolders)
+
+        vm.toggle(vm.state.value.displayed.single { it.folder == "INBOX" }, MarkFlag.FLAGGED)
+        assertEquals(listOf(Triple("INBOX", 1L, true)), repo.flagCalls)
+        assertTrue(vm.state.value.displayed.single { it.folder == "INBOX" }.summary.flags.flagged)
+        assertTrue("the read state is another flag", repo.seenCalls.isEmpty())
+
+        vm.toggle(vm.state.value.displayed.single { it.folder == "INBOX" }, MarkFlag.FLAGGED)
+        assertEquals(Triple("INBOX", 1L, false), repo.flagCalls.last())
+        assertFalse(vm.state.value.displayed.single { it.folder == "INBOX" }.summary.flags.flagged)
+    }
+
+    @Test
+    fun `a folder that could not be asked offers no flag until the list has fetched again`() {
+        now = 5_000
+        repo.storesFlaggedError = MailError.Network()
+        repo.add("INBOX", mailSummary(1))
+        vm.load()
+        assertEquals(emptySet<String>(), vm.state.value.flagFolders)
+
+        repo.storesFlaggedError = null
+        now = 9_000
+        vm.refresh()
+        assertTrue("INBOX" in vm.state.value.flagFolders)
     }
 
     @Test

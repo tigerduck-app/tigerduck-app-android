@@ -4,20 +4,23 @@ import org.json.JSONObject
 
 /**
  * An answer of `GET /v4/app-home` (docs/api-v4.md), as this build reads it: [iconOrder], the order
- * the Default icon follows, first choice first (MOCK-SPEC 3.5). [body] is the answer whole, its
- * greeting rules too, kept for the Home greeting (MOCK-SPEC 3.4), which reads them later.
- * [fetchedAtMs] is this device's clock at the answer's last fetch, a 304 included.
+ * the Default icon follows, first choice first (MOCK-SPEC 3.5), and [greetings], the portal's
+ * greeting rules for Home (MOCK-SPEC 3.4). [body] is the answer whole, as stored. [fetchedAtMs] is
+ * this device's clock at the answer's last fetch, a 304 included.
  */
-class AppHome(val iconOrder: List<String>, val body: String, val fetchedAtMs: Long) {
+class AppHome(val iconOrder: List<String>, val greetings: List<GreetingRule>, val body: String, val fetchedAtMs: Long) {
     companion object {
         /**
          * [body] read: an object with an `icon_order` list, of which only the names are kept. Throws
-         * on anything else, which is no answer of the backend's.
+         * on anything else, which is no answer of the backend's. The greetings are read as far as
+         * they can be: without a list there are none, and a rule this build cannot read is left
+         * out ([GreetingRule.list]), so neither costs the icon order.
          */
         fun decode(body: String, fetchedAtMs: Long): AppHome {
-            val order = JSONObject(body).getJSONArray("icon_order")
+            val answer = JSONObject(body)
+            val order = answer.getJSONArray("icon_order")
             val names = (0 until order.length()).mapNotNull { order.opt(it) as? String }
-            return AppHome(names, body, fetchedAtMs)
+            return AppHome(names, GreetingRule.list(answer.optJSONArray("greetings")), body, fetchedAtMs)
         }
     }
 }

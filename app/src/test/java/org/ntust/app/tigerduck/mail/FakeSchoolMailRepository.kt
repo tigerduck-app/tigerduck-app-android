@@ -433,6 +433,39 @@ class FakeSchoolMailRepository : SchoolMailRepository {
         batch.uids.forEach { uid -> _changes.emit(MailChange.Seen(batch.folder, uid, batch.seen, batch.signIn)) }
     }
 
+    /** Every flag or unflag asked for (#860), read changes apart ([seenCalls]): folder, UID, flagged. */
+    val flagCalls = mutableListOf<Triple<String, Long, Boolean>>()
+
+    /** Thrown by a flag or unflag before it records anything. */
+    var flagError: MailError? = null
+
+    /** Folders whose PERMANENTFLAGS leave `\Flagged` out ([storesFlagged]); every other folder keeps it. */
+    val foldersWithoutFlagged = mutableSetOf<String>()
+
+    /** Thrown by [storesFlagged], as a check that could not reach the server. */
+    var storesFlaggedError: MailError? = null
+
+    override suspend fun mark(folder: String, uid: Long, flag: MarkFlag, on: Boolean) =
+        if (flag == MarkFlag.SEEN) setSeen(folder, uid, on) else mark(signIn(), folder, null, listOf(uid), flag, on)
+
+    /** A read change goes as [setSeen]; a flag lands at once, as the real repository marks the phone. */
+    override suspend fun mark(signIn: SignIn, folder: String, uidValidity: Long?, uids: List<Long>, flag: MarkFlag, on: Boolean) {
+        if (flag == MarkFlag.SEEN) return setSeen(signIn, folder, uidValidity, uids, on)
+        flagError?.let { throw it }
+        if (!signIn.isCurrent) throw MailError.Abandoned()
+        refuseUnder(uidValidity)
+        uids.forEach { uid ->
+            flagCalls += Triple(folder, uid, on)
+            update(folder, uid) { flag.set(it, on) }
+        }
+        uids.forEach { uid -> _changes.emit(MailChange.Flagged(folder, uid, on, signIn)) }
+    }
+
+    override suspend fun storesFlagged(folder: String): Boolean {
+        storesFlaggedError?.let { throw it }
+        return folder !in foldersWithoutFlagged
+    }
+
     override suspend fun move(folder: String, uid: Long, target: String, uidValidity: Long?, stillWanted: () -> Boolean) {
         val signIn = signIn()
         writeQueueGate?.await()

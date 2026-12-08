@@ -2,6 +2,7 @@ package org.ntust.app.tigerduck.mail.index
 
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import org.ntust.app.tigerduck.mail.FlagMarks
 import org.ntust.app.tigerduck.mail.MarkLedger
 import org.ntust.app.tigerduck.mail.imap.MailSession
 import org.ntust.app.tigerduck.mail.model.MailSummary
@@ -116,14 +117,13 @@ internal class MailIndexer(
                     if (s.uidValidity(plan.folder) != plan.uidValidity) return@run false
                     val texts = s.fetchSearchTexts(plan.folder, batch)
                     val summaries = s.fetchByUids(plan.folder, batch)
-                    val rewrite = { newer: Map<Long, Boolean> ->
-                        val flags = summaries.filter { it.uid in newer }.associate { it.uid to it.flags.copy(seen = newer.getValue(it.uid)) }
+                    val rewrite = { newer: Map<Long, FlagMarks> ->
+                        val flags = summaries.filter { it.uid in newer }.associate { it.uid to newer.getValue(it.uid).applyTo(it.flags) }
                         index.updateFlags(plan.owner.address, plan.folder, plan.uidValidity, flags, current)
                     }
                     MarkLedger.withMarked(since, plan.owner.address, plan.folder, plan.uidValidity, rewrite) { marked ->
                         val entries = summaries.map {
-                            val seen = marked[it.uid] ?: it.flags.seen
-                            MailSearchIndex.Entry(it.uid, senderOf(it), it.subject, texts[it.uid].orEmpty(), it.copy(flags = it.flags.copy(seen = seen)))
+                            MailSearchIndex.Entry(it.uid, senderOf(it), it.subject, texts[it.uid].orEmpty(), marked[it.uid]?.applyTo(it) ?: it)
                         }
                         index.add(plan.owner.address, plan.folder, plan.uidValidity, entries, current)
                     }
@@ -153,12 +153,12 @@ internal class MailIndexer(
                 sessions.run(current) { s ->
                     if (s.uidValidity(plan.folder) != plan.uidValidity) return@run false
                     val read = s.refreshFlags(plan.folder, chunk)
-                    val rewrite = { newer: Map<Long, Boolean> ->
-                        val flags = read.filterKeys { it in newer }.mapValues { (uid, now) -> now.copy(seen = newer.getValue(uid)) }
+                    val rewrite = { newer: Map<Long, FlagMarks> ->
+                        val flags = read.filterKeys { it in newer }.mapValues { (uid, now) -> newer.getValue(uid).applyTo(now) }
                         index.updateFlags(plan.owner.address, plan.folder, plan.uidValidity, flags, current)
                     }
                     MarkLedger.withMarked(since, plan.owner.address, plan.folder, plan.uidValidity, rewrite) { marked ->
-                        val flags = read.mapValues { (uid, now) -> marked[uid]?.let { now.copy(seen = it) } ?: now }
+                        val flags = read.mapValues { (uid, now) -> marked[uid]?.applyTo(now) ?: now }
                         index.updateFlags(plan.owner.address, plan.folder, plan.uidValidity, flags, current)
                     }
                     true
