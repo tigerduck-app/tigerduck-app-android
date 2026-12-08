@@ -125,7 +125,6 @@ class ClassRemindersTest {
 
         assertTrue(prefs.classReminderEnabled)
         assertEquals(45, prefs.classReminderLeadMinutes)
-        assertFalse("a carried-over lead time is not a pick", prefs.hasPickedClassReminderLead)
     }
 
     @Test

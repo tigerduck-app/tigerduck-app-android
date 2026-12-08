@@ -90,7 +90,7 @@ Scopes:
 | The WebView profile the links the app was handed load in (`BrowserLinksProfile`, `tigerduck-links`), one for all of them, which the app signs in to nothing but where the student may sign in by hand | Everything it keeps, in `BrowserDataCleaner.clear()` (`AndroidWebViewStorage`) after each sign-out and sign-in, and by Settings' website data (`BrowserDataCleaner.clearWebsiteData()`); a clearing that does not report keeps the browser's clearing owed (`BrowserCleanup`). The profile itself stays, under its one name |
 | Delivered notifications of the school account | `AccountNotifications.cancelAll()` in `AccountSessionEffects.onSignedOut` |
 | Assignment reminders' alarms | `AssignmentNotificationScheduler.cancelAllTracked()` in `AccountSessionEffects.onSignedOut` |
-| Class-preparing alarms and the Live Update | `LiveActivityManager.stop()` in `AccountSessionEffects.onSignedOut` |
+| The Live Update and its alarms | `LiveActivityManager.stop()` in `AccountSessionEffects.onSignedOut` |
 | Background sync work, WorkManager's `homework_refresh_periodic` and `sync_trigger` | `BackgroundSyncWorker.cancel()` in `AccountSessionEffects.onSignedOut` |
 | The backend's device registration | `PushRegistrationService.unregister()` in `SignOutPlans`' school `clearAccount`, sent with the departing session until it lands: WorkManager's `departing_device_unregister` and the `owed` rows below |
 | Widgets, and the imported class table a Today or Week widget was set to show (`WidgetClassTable.PersonKey`, the person's id in the widget's Glance state) | `WidgetUpdater.updateAll()`, the last step of the wipe the school's sign-out starts, after the imported class tables are cleared, so a widget set to someone draws the user's own again. The id stays, naming no one, until the widget is removed, when Glance deletes its state |
@@ -203,7 +203,7 @@ the display sizes `DisplayScale` names and the device ID `PushIdentity` keeps th
 | tigerduck_prefs | `hasCompletedOnboarding` | device | |
 | tigerduck_prefs | `hasPickedClassReminderLead` | device | |
 | tigerduck_prefs | `hasUnconfirmedAssignmentSyncEdit` | school | `NotificationSettingsSync.kt` `cancelPendingPushes` via `assignmentStore.hasUnconfirmedEdit = false` |
-| tigerduck_prefs | `hasUnconfirmedClassReminderSyncEdit` | school | `NotificationSettingsSync.kt` `cancelPendingPushes` via `classReminderStore.hasUnconfirmedEdit = false` |
+| tigerduck_prefs | `hasUnconfirmedClassReminderSyncEdit` | school | `AppPreferences.kt` `forgetClassReminders` |
 | tigerduck_prefs | `holidayNotifyOverrides` | school | `AppPreferences.kt` `forgetHolidayOverrides` |
 | tigerduck_prefs | `holidayOverrideEditTimes` | school | `AppPreferences.kt` `forgetHolidayOverrides` |
 | tigerduck_prefs | `holidayOverridesAwaitingUpload` | school | `AppPreferences.kt` `forgetHolidayOverrides` |
@@ -213,7 +213,7 @@ the display sizes `DisplayScale` names and the device ID `PushIdentity` keeps th
 | tigerduck_prefs | `lastSeenCoursesResetAt` | school | `AppPreferences.kt` `clearSyncStamps` |
 | tigerduck_prefs | `lastSeenWhatsNewVersionCode` | device | |
 | tigerduck_prefs | `lastSyncedAssignmentReminderSettings` | school | `NotificationSettingsSync.kt` `cancelPendingPushes` via `lastSynced.assignments = null` |
-| tigerduck_prefs | `lastSyncedClassReminderSettings` | school | `NotificationSettingsSync.kt` `cancelPendingPushes` via `lastSynced.courses = null` |
+| tigerduck_prefs | `lastSyncedClassReminderSettings` | school | `AppPreferences.kt` `forgetClassReminders` |
 | tigerduck_prefs | `lastSyncedLiveActivitySettings` | school | `NotificationSettingsSync.kt` `cancelPendingPushes` via `lastSynced.liveActivity = null` |
 | tigerduck_prefs | `lastSyncedSettingsSeedDone` | device | |
 | tigerduck_prefs | `lastUpdatePromptEpoch` | device | |
@@ -265,6 +265,9 @@ the display sizes `DisplayScale` names and the device ID `PushIdentity` keeps th
 
 `rememberAnnouncementFilter`, `savedAnnouncementOrgs` and `libraryFeatureEnabled` are retired:
 `AppPreferences` removes the first two when it starts, and `LibraryTabKeepMigration` the third.
+The class reminders' keys are retired too (#854): `AppPreferences` removes them when it starts
+(`forgetClassReminders`). Two were the school account's, a copy of its document's `courses`
+section and an edit of it not yet sent, which nothing writes again.
 The semester catalog is the school's own list of terms.
 
 ## Keys of `tigerduck_credentials`
@@ -333,8 +336,8 @@ into `library_password_refusals` when it opens.
 | course_changes | `kinds` | device | |
 | course_changes | `payload` | device | |
 | class_preparing_tracker | `next_request_code` | device | |
-| class_preparing_tracker | `scheduled_ids` | school | `ClassPreparingNotificationScheduler.kt` `cancelAllTrackedLocked` |
-| class_preparing_tracker | `slot_request_codes` | school | `ClassPreparingNotificationScheduler.kt` `cancelAllTrackedLocked` |
+| class_preparing_tracker | `scheduled_ids` | device | |
+| class_preparing_tracker | `slot_request_codes` | device | |
 | debug_clock | `frozen` | device | |
 | debug_clock | `instant_millis` | device | |
 | debug_clock | `saved_at_real_millis` | device | |
@@ -398,8 +401,8 @@ into `library_password_refusals` when it opens.
 | wear_watch_seen | `watch_seen` | device | |
 
 `moodle_files` holds the salt that names the downloaded files' folders, which the sign-out
-deletes with DataCache's. `class_preparing_tracker`'s `next_request_code` stays so that no code an
-alarm may still hold is handed out again. `stored_password_rejected` is the refusal flag of builds
+deletes with DataCache's. `class_preparing_tracker` is what class reminders' alarms kept, by
+class: nothing arms them any more (#854), and a sign-out no longer touches it. `stored_password_rejected` is the refusal flag of builds
 before the count; the latch takes it up into `stored_password_refusals` when it opens. A site's
 zoom and desktop choice go with the in-app browser's clearing (`BrowserDataCleaner.clear()`),
 which `AccountSessionEffects` runs after each sign-out and sign-in.

@@ -117,6 +117,22 @@ class AppPreferences @Inject constructor(@ApplicationContext context: Context) :
             .apply()
         // The watch drew the gradient picked in the release before with no switch: it goes on.
         keepWatchGradientFromBefore(prefs)
+        forgetClassReminders()
+    }
+
+    /**
+     * Class reminders are gone (tigerduck-app-android#854), and nothing reads what they kept: an
+     * install that had them is rid of it as the preferences open, as of the bulletin filters above.
+     * Two of the keys were the account's, a copy of its document's `courses` section and an edit
+     * of it not yet sent, which a sign-out cleared; nothing writes them again. Once gone, these
+     * removals change nothing and skip the disk write.
+     */
+    private fun forgetClassReminders() {
+        prefs.edit()
+            .remove("hasPickedClassReminderLead")
+            .remove("hasUnconfirmedClassReminderSyncEdit")
+            .remove("lastSyncedClassReminderSettings")
+            .apply()
     }
 
     // Where builds before the server-time course-reset check kept this
@@ -828,26 +844,8 @@ class AppPreferences @Inject constructor(@ApplicationContext context: Context) :
         }
 
     /**
-     * The user picked [classReminderLeadMinutes] on this device since the
-     * document's `courses.reminder_offsets_minutes` was last adopted. Until
-     * then a push leaves those offsets alone: they may hold a value this
-     * build offers no choice for. iOS's `hasPickedClassReminderLead`.
-     */
-    var hasPickedClassReminderLead: Boolean
-        get() = prefs.getBoolean("hasPickedClassReminderLead", false)
-        set(value) = prefs.edit().putBoolean("hasPickedClassReminderLead", value).apply()
-
-    /**
-     * The `courses` section's mirror of [hasUnconfirmedAssignmentSyncEdit]:
-     * a class reminder edit not yet confirmed to have reached the server.
-     */
-    var hasUnconfirmedClassReminderSyncEdit: Boolean
-        get() = prefs.getBoolean("hasUnconfirmedClassReminderSyncEdit", false)
-        set(value) = prefs.edit().putBoolean("hasUnconfirmedClassReminderSyncEdit", value).apply()
-
-    /**
-     * The `notification` document's `live_activity`, `assignments` and
-     * `courses` sections as this phone last synced them, the base of the
+     * The `notification` document's `live_activity` and `assignments`
+     * sections as this phone last synced them, the base of the
      * field-by-field merge; see `NotificationSettingsSync`'s
      * `LastSyncedSections`. Cleared at sign-out with the unconfirmed-edit
      * flags. JSON text the sync parses itself, not a class Gson fills in, so
@@ -862,13 +860,9 @@ class AppPreferences @Inject constructor(@ApplicationContext context: Context) :
         get() = prefs.getString("lastSyncedAssignmentReminderSettings", null)
         set(value) = prefs.edit().putString("lastSyncedAssignmentReminderSettings", value).apply()
 
-    var lastSyncedClassReminderSettings: String?
-        get() = prefs.getString("lastSyncedClassReminderSettings", null)
-        set(value) = prefs.edit().putString("lastSyncedClassReminderSettings", value).apply()
-
     /**
      * Set once this device has run the step for the first launch of the build
-     * that brought the three keys above, signed in or not; see
+     * that brought the keys above, signed in or not; see
      * `NotificationSettingsSync`'s `LastSyncedSeed`. It belongs to the device,
      * so a sign-out keeps it, and the step runs only once. [clearAllPrefs]
      * drops it with everything else, and the full reset sets it again

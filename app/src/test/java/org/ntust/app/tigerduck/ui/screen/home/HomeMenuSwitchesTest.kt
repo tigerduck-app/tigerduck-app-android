@@ -29,7 +29,6 @@ import org.ntust.app.tigerduck.notification.NotificationChannelRegistrar
 import org.ntust.app.tigerduck.notification.SystemPermissions
 import org.ntust.app.tigerduck.push.AssignmentReminderAlarms
 import org.ntust.app.tigerduck.push.AssignmentReminderSyncStore
-import org.ntust.app.tigerduck.push.ClassReminderSyncStore
 import org.ntust.app.tigerduck.push.LastSyncedSections
 import org.ntust.app.tigerduck.push.LastSyncedSeed
 import org.ntust.app.tigerduck.push.NotificationSettingsSync
@@ -78,16 +77,9 @@ class HomeMenuSwitchesTest {
             override fun cancelAll() = Unit
             override suspend fun rescheduleFromCache() = Unit
         },
-        classReminderStore = object : ClassReminderSyncStore {
-            override var enabled = true
-            override var leadMinutes = 10
-            override var hasPickedLead = false
-            override var hasUnconfirmedEdit = false
-        },
         lastSynced = object : LastSyncedSections {
             override var liveActivity: String? = null
             override var assignments: String? = null
-            override var courses: String? = null
         },
         lastSyncedSeed = object : LastSyncedSeed {
             override var done = false
