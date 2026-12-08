@@ -3,14 +3,19 @@ package org.ntust.app.tigerduck.browser
 import android.app.Application
 import android.net.Uri
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.asExecutor
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.withContext
+import okhttp3.Call
 import okhttp3.HttpUrl.Companion.toHttpUrl
 import okhttp3.Interceptor
 import okhttp3.MediaType.Companion.toMediaType
@@ -31,6 +36,9 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
 import org.robolectric.annotation.Config
 import java.io.IOException
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
+import kotlin.coroutines.CoroutineContext
 
 /** Which files are saved, the list of downloads, and how a download fetches. */
 @OptIn(ExperimentalCoroutinesApi::class)
@@ -478,6 +486,85 @@ class BrowserDownloadsTest {
 
         assertTrue(call!!.isCanceled())
         assertTrue("cleared in time", System.nanoTime() - started < 5_000_000_000L)
+    }
+
+    /** A pool that is busy when the test says so: what it is handed meanwhile waits, unrun, until [release]. */
+    private class BusyPool : CoroutineDispatcher() {
+        private val workers = Dispatchers.IO.asExecutor()
+        private val waiting = mutableListOf<Runnable>()
+        private var busy = false
+
+        override fun dispatch(context: CoroutineContext, block: Runnable) {
+            val held = synchronized(waiting) { busy.also { if (it) waiting += block } }
+            if (!held) workers.execute(block)
+        }
+
+        fun busy(now: Boolean) = synchronized(waiting) { busy = now }
+
+        /** Runs what waited, and from now on whatever comes. */
+        fun release() = synchronized(waiting) { busy = false; waiting.toList().also { waiting.clear() } }.forEach(workers::execute)
+    }
+
+    @Test
+    fun `a download stopped while its pool has no worker free still cancels the call at once`() = runTest {
+        val pool = BusyPool()
+        val reading = CountDownLatch(1)
+        var call: Call? = null
+        val client = OkHttpClient.Builder()
+            .followRedirects(false)
+            .addInterceptor(Interceptor { chain ->
+                call = chain.call()
+                // A worker frees up for the answer...
+                pool.busy(false)
+                val stalled = object : okio.Source {
+                    override fun read(sink: okio.Buffer, byteCount: Long): Long {
+                        // ...and is the last: none is free while the body is read.
+                        pool.busy(true)
+                        reading.countDown()
+                        // A server that sends nothing more, until the call is cancelled.
+                        while (!chain.call().isCanceled()) Thread.sleep(5)
+                        throw IOException("Canceled")
+                    }
+                    override fun timeout() = okio.Timeout.NONE
+                    override fun close() {}
+                }
+                Response.Builder().request(chain.request()).protocol(Protocol.HTTP_1_1).code(200).message("OK")
+                    .body(stalled.buffer().asResponseBody("application/pdf".toMediaType(), -1))
+                    .build()
+            })
+            .build()
+        val transfer = MediaStoreDownloadTransfer(
+            context = RuntimeEnvironment.getApplication(),
+            allowlist = { BrowserAllowlist.DEFAULT },
+            cookieFor = { null },
+            keepCookie = { _, _ -> },
+            // Every worker is busy as the request goes out: nothing handed to the pool then starts before the answer.
+            userAgent = {
+                pool.busy(true)
+                null
+            },
+            client = client,
+            save = { _, _, input, _ ->
+                input.readBytes()
+                Uri.parse("content://downloads/1")
+            },
+            io = pool,
+        )
+        val downloads = BrowserDownloads(CoroutineScope(Dispatchers.IO), transfer)
+        val id = downloads.start(save)!!
+        try {
+            assertTrue(reading.await(5, TimeUnit.SECONDS))
+
+            downloads.cancel(id)
+
+            assertTrue("cancelled by the stop itself", call!!.isCanceled())
+            downloads.clear()
+            assertTrue(downloads.items.value.isEmpty())
+        } finally {
+            // Frees the read and the pool when the stop did not, so a failure ends here rather than hangs.
+            call?.cancel()
+            pool.release()
+        }
     }
 
     @Test

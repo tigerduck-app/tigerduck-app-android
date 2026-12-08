@@ -6,6 +6,7 @@ import android.net.Uri
 import android.os.Environment
 import android.provider.MediaStore
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
@@ -217,9 +218,11 @@ class MediaStoreDownloadTransfer(
     private val client: OkHttpClient,
     /** Where the body goes; MediaStore's Downloads, a stand-in in tests. */
     private val save: (suspend (DownloadPlan.Save, Long?, java.io.InputStream, (Long, Long?) -> Unit) -> Uri)? = null,
+    /** Where the fetch runs; Dispatchers.IO, a test's own. */
+    private val io: CoroutineDispatcher = Dispatchers.IO,
 ) : DownloadTransfer {
 
-    override suspend fun download(plan: DownloadPlan.Save, progress: (Long, Long?) -> Unit): Uri = withContext(Dispatchers.IO) {
+    override suspend fun download(plan: DownloadPlan.Save, progress: (Long, Long?) -> Unit): Uri = withContext(io) {
         val session = BrowserSession.generation.value
         val cookieOf = plan.cookies?.let { it::cookieFor } ?: cookieFor
         val keep = plan.cookies?.let { it::keep } ?: keepCookie
