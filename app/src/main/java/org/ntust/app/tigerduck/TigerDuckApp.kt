@@ -225,8 +225,8 @@ class TigerDuckApp : Application(), Configuration.Provider {
 
     override fun onCreate() {
         super.onCreate()
-        crashReports.install() // first: a crash from here on is recorded, on Play
         val signOutCutShort = signOutPlans.finishOwedSignOut() // before anything acts on the account, the migration too
+        crashReports.install() // next, as it reads the account: a crash from here on is recorded, on Play
         // The theme reads it on its first frame: start loading it from disk now.
         preloadKeptCjkCorrections(this)
         // Debug builds: the developer settings' "pretend an app is missing" switches.
