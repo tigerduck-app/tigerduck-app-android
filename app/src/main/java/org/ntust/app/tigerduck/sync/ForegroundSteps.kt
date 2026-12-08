@@ -4,6 +4,7 @@ import android.util.Log
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 import org.ntust.app.tigerduck.auth.AuthTokenManager
 import org.ntust.app.tigerduck.data.PendingCourseAdds
@@ -108,7 +109,11 @@ internal class ForegroundSteps(
         widgetUpdater.requestUpdate()
     }
 
-    override fun afterSync(pass: SyncPass) {
+    /**
+     * The snapshot's settings count as taken once the settings pull and the club document's run
+     * are done, neither owing a read it failed (iOS's `SyncApplyReport.afterSettings`).
+     */
+    override fun afterSync(pass: SyncPass): suspend () -> Boolean {
         // A re-enable check that failed runs again here rather than at
         // the next Settings visit, so what it holds is not held for days.
         reenableCheck.runIfOwed()
@@ -120,9 +125,14 @@ internal class ForegroundSteps(
         // dirty, or every sync would push this phone's values over the
         // other devices'. iOS re-sends at every full sync too.
         notificationSettingsSync.pushIfUnconfirmed()
-        pullSettings(pass.result.currentRevision)
+        val pull = pullSettings(pass.result.currentRevision)
         // The club document sends and takes in one step, launched like the pull above.
-        clubs?.afterFullSync(pass.signIn, pass.result.currentRevision)
+        val clubRun = clubs?.afterFullSync(pass.signIn, pass.result.currentRevision)
+        return {
+            pull.join()
+            clubRun?.join()
+            !notificationSettingsSync.owesPull && clubs?.owesRun != true
+        }
     }
 
     /**
@@ -134,7 +144,8 @@ internal class ForegroundSteps(
      * changes. It already catches its own transport failures; the guard is so nothing else it
      * throws can turn this successful sync into a failed one.
      *
-     * Launched, never awaited: the sync this refresh is showing has already succeeded by here, and
+     * Launched, never awaited by the sync (only the apply report, on the application scope, waits
+     * for its job): the sync this refresh is showing has already succeeded by here, and
      * pullNow() waits for the document lock — which a queued push can hold for a whole
      * read-modify-write — and then reads the document. On a degrading connection that is up to a
      * minute of spinner (10 s connect / 20 s read, twice) for work Home is not showing. Nothing
@@ -147,7 +158,7 @@ internal class ForegroundSteps(
      * Dispatchers.Main because pullNow()'s check-and-apply requires it — the application scope's
      * own dispatcher is Default.
      */
-    private fun pullSettings(knownRevision: Long) {
+    private fun pullSettings(knownRevision: Long): Job =
         appScope.launch(Dispatchers.Main) {
             runCatching { notificationSettingsSync.pullNow(knownRevision = knownRevision) }
                 .onFailure { e ->
@@ -155,7 +166,6 @@ internal class ForegroundSteps(
                     Log.w(TAG, "[Sync] notification settings pull failed: ${e.logSummary()}")
                 }
         }
-    }
 
     override fun failed() {
         ServerStatusTracker.set(ServerStatus.FAILED, ServerKind.BACKEND)

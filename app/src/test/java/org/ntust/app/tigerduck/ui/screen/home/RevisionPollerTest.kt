@@ -387,6 +387,14 @@ class PollRevisionOnceTest {
     /** Runs as the poll makes sure of a session. */
     private var onSignIn: () -> Unit = {}
 
+    /** Each report of a sync answer the poll sent (`POST /v4/sync/applied`), as its code: null for applied. */
+    private val reported = mutableListOf<Pair<String?, SignIn>>()
+    private val report = org.ntust.app.tigerduck.sync.SyncApplyReport(
+        post = { code, signIn -> reported += code to signIn },
+        scope = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Dispatchers.Unconfined),
+        now = { 0L },
+    )
+
     private fun signOutAndBackIn() {
         series.end()
         series.open()
@@ -422,6 +430,7 @@ class PollRevisionOnceTest {
             syncs++
             if (syncLands) lastKnown = 7
         },
+        report = report,
     )
 
     private fun page(vararg changes: Pair<Long, String>) =
@@ -582,6 +591,61 @@ class PollRevisionOnceTest {
         poll()
 
         assertEquals(listOf(began, began), requestsUnder)
+    }
+
+    @Test
+    fun `a feed that moves the watermark reports its answer applied, under the poll's sign-in`() = kotlinx.coroutines.test.runTest {
+        serverRevision = { 7L }
+        changes = { page(6L to "assignment", 7L to "bulletin_state") }
+
+        assertEquals(CHANGED, poll())
+        assertEquals(listOf<Pair<String?, SignIn>>(null to series.current), reported)
+    }
+
+    @Test
+    fun `a feed overtaken before the watermark moves reports nothing`() = kotlinx.coroutines.test.runTest {
+        serverRevision = { 7L }
+        changes = { page(7L to "assignment") }
+        onRetry = { signOutAndBackIn() }
+        assertEquals(CHANGED, poll())
+
+        lastKnown = 5
+        onRetry = {}
+        changes = {
+            lastKnown = 7
+            page(7L to "assignment")
+        }
+        assertEquals(CHANGED, poll())
+
+        assertEquals(emptyList<Pair<String?, SignIn>>(), reported)
+    }
+
+    @Test
+    fun `a feed page that could not be read reports decode, then takes the full sync`() = kotlinx.coroutines.test.runTest {
+        serverRevision = { 7L }
+        changes = { throw org.ntust.app.tigerduck.push.UnreadableSyncAnswerException(org.json.JSONException("made up")) }
+
+        assertEquals(CHANGED, poll())
+        assertEquals(listOf<String?>("decode"), reported.map { it.first })
+        assertEquals(1, syncs)
+    }
+
+    @Test
+    fun `a feed lost on the wire, gone, or taking the full sync reports nothing itself`() = kotlinx.coroutines.test.runTest {
+        serverRevision = { 7L }
+        changes = { throw java.io.IOException("reset") }
+        assertEquals(CHANGED, poll())
+
+        lastKnown = 5
+        changes = { null }
+        assertEquals(CHANGED, poll())
+
+        lastKnown = 5
+        changes = { page(7L to "course_override") }
+        assertEquals(CHANGED, poll())
+
+        assertEquals(3, syncs)
+        assertEquals("the full sync reports its own answer", emptyList<Pair<String?, SignIn>>(), reported)
     }
 
     @Test

@@ -3,6 +3,7 @@ package org.ntust.app.tigerduck.push
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import okhttp3.OkHttpClient
+import org.json.JSONException
 import org.json.JSONObject
 import org.ntust.app.tigerduck.auth.AuthTokenManager
 import org.ntust.app.tigerduck.auth.guardedBy
@@ -16,6 +17,20 @@ import javax.inject.Singleton
 
 // The change feed's answer when the changes after the asked revision are gone.
 private const val HTTP_CONFLICT = 409
+
+/**
+ * A `sync` or `sync/full` answer whose body could not be read as one: the `decode` the backend's
+ * diagnostics hear of ([org.ntust.app.tigerduck.sync.SyncApplyReport]), as iOS's
+ * `PushAPIError.decodingFailed`. A body cut off on the wire stays the [java.io.IOException] it is.
+ */
+class UnreadableSyncAnswerException(cause: JSONException) : Exception("sync answer unreadable", cause)
+
+/** [parse] of an answer's body, its JSON errors as [UnreadableSyncAnswerException]. */
+private inline fun <T> readingAnswer(parse: () -> T): T = try {
+    parse()
+} catch (e: JSONException) {
+    throw UnreadableSyncAnswerException(e)
+}
 
 /** One entry of the change feed: only what a poll's plan reads (`ChangeFeedPlan`). */
 data class SyncChange(val revision: Long, val entityType: String)
@@ -93,7 +108,8 @@ class SyncApiClient @Inject constructor(
                 }
                 throw PushApiException("sync changes failed: HTTP ${response.code}", response.code)
             }
-            parseChangesPage(JSONObject(response.body.string()))
+            val body = response.body.string()
+            readingAnswer { parseChangesPage(JSONObject(body)) }
         }
     }
 
@@ -105,9 +121,27 @@ class SyncApiClient @Inject constructor(
             if (!response.isSuccessful) {
                 throw PushApiException("sync/full failed: HTTP ${response.code}", response.code)
             }
-            val json = JSONObject(response.body.string())
-            parseFullSync(json)
-                .copy(fetchedAtMs = fetchedAtMs, rosterRequests = parseRosterRequests(json))
+            val body = response.body.string()
+            readingAnswer {
+                val json = JSONObject(body)
+                parseFullSync(json).copy(fetchedAtMs = fetchedAtMs, rosterRequests = parseRosterRequests(json))
+            }
+        }
+    }
+
+    /**
+     * Tells the backend whether this device applied a sync answer it read: [code] null for
+     * applied, else why not (`POST /sync/applied`). 204; a 400 `device_id_required` or a 429
+     * `too_many_sync_reports` throws with its status, for [org.ntust.app.tigerduck.sync.SyncApplyReport]
+     * to drop.
+     */
+    suspend fun reportApplied(code: String?, signIn: SignIn) = withContext(Dispatchers.IO) {
+        val authHeader = authTokenManager.requireAuthHeader(signIn)
+        val report = if (code == null) mapOf("result" to "applied") else mapOf("result" to "failed", "code" to code)
+        api.at(baseUrl).applied(authHeader, report).execute().use { response ->
+            if (!response.isSuccessful) {
+                throw PushApiException("sync/applied failed: HTTP ${response.code}", response.code)
+            }
         }
     }
 }

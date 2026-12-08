@@ -29,6 +29,7 @@ import kotlinx.coroutines.launch
 import org.ntust.app.tigerduck.push.PushApiException
 import org.ntust.app.tigerduck.push.SyncChangesPage
 import org.ntust.app.tigerduck.shared.account.SignIn
+import org.ntust.app.tigerduck.sync.SyncApplyReport
 import org.ntust.app.tigerduck.util.logSummary
 import kotlin.math.max
 import kotlin.math.min
@@ -288,7 +289,9 @@ internal sealed interface ChangeFeedPlan {
  * feed's read. One that did not move the watermark failed, and backs off like
  * any other failure instead of being retried every 10 seconds. A 401 that
  * outlives the poll's sign-in was the last student's: it starts no relogin and
- * stops no polling for the one here now.
+ * stops no polling for the one here now. A feed that moves the watermark is
+ * reported applied, and one that could not be read `decode` ([report]), as
+ * iOS's `ChangeFeedPull`; a feed that takes the full sync leaves the report to it.
  */
 internal suspend fun pollRevisionOnce(
     syncEnabled: () -> Boolean,
@@ -302,6 +305,7 @@ internal suspend fun pollRevisionOnce(
     fullSyncsInFlight: () -> Int,
     retryUnsent: suspend (SignIn) -> Unit,
     fullSync: suspend () -> Unit,
+    report: SyncApplyReport?,
 ): RevisionPollOutcome {
     if (!syncEnabled()) return RevisionPollOutcome.UNCHANGED
     if (!online()) return RevisionPollOutcome.OFFLINE
@@ -323,6 +327,7 @@ internal suspend fun pollRevisionOnce(
                 throw e
             } catch (e: Exception) {
                 Log.i(TAG, "[feed] read failed: ${e.logSummary()}")
+                report?.failed(e, afterRead = false, startedIn)
                 null
             }
             if (overtaken()) return RevisionPollOutcome.CHANGED
@@ -330,7 +335,10 @@ internal suspend fun pollRevisionOnce(
             Log.i(TAG, "[feed] since=$since plan=$plan")
             if (plan is ChangeFeedPlan.Advance) {
                 retryUnsent(startedIn)
-                if (!overtaken()) setLastKnownRevision(plan.to, startedIn)
+                if (!overtaken()) {
+                    setLastKnownRevision(plan.to, startedIn)
+                    report?.applied(startedIn)
+                }
                 return RevisionPollOutcome.CHANGED
             }
         }

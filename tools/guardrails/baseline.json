@@ -266,12 +266,6 @@
   },
   {
     "path": "app/src/main/java/org/ntust/app/tigerduck/push/NotificationSettingsSync.kt",
-    "kind": "long-function",
-    "name": "NotificationSettingsSync.pullNow(Long?)",
-    "lines": 83
-  },
-  {
-    "path": "app/src/main/java/org/ntust/app/tigerduck/push/NotificationSettingsSync.kt",
     "kind": "sync-switch-read",
     "count": 20
   },
