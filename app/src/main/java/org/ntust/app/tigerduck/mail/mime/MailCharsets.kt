@@ -22,10 +22,19 @@ object MailCharsets {
         }
     }
 
-    /** Unlabelled or unknown: strict UTF-8, then Big5-HKSCS, then ISO-8859-1 (which never loses bytes). */
+    /**
+     * The labeled charset strictly, then strict UTF-8, then the labeled charset leniently,
+     * then strict Big5-HKSCS, then ISO-8859-1 (which never loses a byte).
+     *
+     * Strict UTF-8 runs before the lenient labeled decode because Mail2000 often labels a
+     * UTF-8 part `us-ascii`; a lenient US-ASCII decode would turn every non-ASCII byte into
+     * U+FFFD. Same order as iOS `Mail/Rules/MailCharset.swift:20-29`.
+     */
     fun decode(bytes: ByteArray, label: String?): String {
-        resolve(label)?.let { return String(bytes, it) }
-        return strict(bytes, Charsets.UTF_8)
+        val labeled = resolve(label)
+        return labeled?.let { strict(bytes, it) }
+            ?: strict(bytes, Charsets.UTF_8)
+            ?: labeled?.let { String(bytes, it) }
             ?: strict(bytes, BIG5_HKSCS)
             ?: String(bytes, Charsets.ISO_8859_1)
     }

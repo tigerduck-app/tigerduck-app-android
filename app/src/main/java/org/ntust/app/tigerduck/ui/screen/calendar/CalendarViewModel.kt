@@ -163,7 +163,7 @@ class CalendarViewModel @Inject constructor(
     fun setNotifyOnHoliday(holidayId: Int, notify: Boolean) {
         if (!academicCalendar.setNotifyOnHoliday(holidayId, notify)) return
         _holidayOverrides.value = academicCalendar.optedInHolidayIds
-        // The widgets, the Live Update and the class reminders go quiet on a holiday the user has
+        // The widgets and the Live Update go quiet on a holiday the user has
         // not opted back into. Without these they keep the old answer until their next class
         // boundary or 30-minute refresh.
         widgetUpdater.requestUpdate()

@@ -34,7 +34,7 @@ import javax.inject.Singleton
  * other backend call. The calendar carries no user, no device id and no
  * account — it is the school's published dates — so it is fetched over an
  * unauthenticated GET that signed-out users, sync-off users and the fdroid
- * build all make. Suppressing class reminders on a public holiday should not
+ * build all make. Keeping the Live Update quiet on a public holiday should not
  * depend on whether someone opted into syncing their timetable.
  *
  * The payload is cached verbatim so the notification scheduler, which runs
@@ -149,7 +149,7 @@ class AcademicCalendarStore @Inject constructor(
     }
 
     /**
-     * Record whether the user wants class reminders on [holidayId].
+     * Record whether the user wants their classes shown on [holidayId].
      *
      * Writes the local set unconditionally — the guard has to work with
      * cloud sync off — and returns whether the value changed, so the caller
