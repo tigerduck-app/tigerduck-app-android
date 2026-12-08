@@ -873,7 +873,7 @@ class MailOfflineReadTest {
 
     @Test
     fun `an app that starts with a queue on the phone asks for the run that sends it`() = runTest {
-        PendingSeenQueue(state).add(me, state.clears, "INBOX", 1, listOf(1L), seen = true)
+        PendingSeenQueue(state).add(me, state.clears, "INBOX", 1, listOf(1L), on = true)
 
         Phone()
 

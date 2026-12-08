@@ -19,9 +19,11 @@ import org.ntust.app.tigerduck.mail.model.MailSummary
  * way a mark is not kept at all. A sign-out forgets every one ([clear]).
  */
 internal object MarkLedger {
-    private data class Key(val owner: String, val folder: String, val uidValidity: Long, val uid: Long)
+    // Each flag of a mail apart (#860): a flag marked since a read began stands over the server's,
+    // and the read's answer for the mail's other flag still lands.
+    private data class Key(val owner: String, val folder: String, val uidValidity: Long, val uid: Long, val flag: MarkFlag)
 
-    private class Mark(val epoch: Long, val seen: Boolean)
+    private class Mark(val epoch: Long, val on: Boolean)
 
     /** A read under way, begun at [since]: what it takes over the server's answer is every mark made after. */
     class Read internal constructor(val since: Long)
@@ -52,21 +54,22 @@ internal object MarkLedger {
     }
 
     /**
-     * A mark of [uids] made now, [seen], kept for the reads under way. Before the mark's own writes:
-     * a read's write that comes after takes it ([withMarked]), and one that came before is written
-     * over by the mark's.
+     * A mark of [uids] made now, [flag] [on], kept for the reads under way. Before the mark's own
+     * writes: a read's write that comes after takes it ([withMarked]), and one that came before is
+     * written over by the mark's.
      */
     @Synchronized
-    fun record(owner: String, folder: String, uidValidity: Long, uids: Collection<Long>, seen: Boolean) {
+    fun record(owner: String, folder: String, uidValidity: Long, uids: Collection<Long>, on: Boolean, flag: MarkFlag = MarkFlag.SEEN) {
         epoch++
-        if (reads.isNotEmpty()) uids.forEach { marks[Key(owner, folder, uidValidity, it)] = Mark(epoch, seen) }
+        if (reads.isNotEmpty()) uids.forEach { marks[Key(owner, folder, uidValidity, it, flag)] = Mark(epoch, on) }
     }
 
-    /** What each of [folder]'s mail marked since [since] was marked, by UID. */
+    /** What each of [folder]'s mail marked since [since] was marked, by UID, each flag marked as it was. */
     @Synchronized
-    fun markedSince(since: Long, owner: String, folder: String, uidValidity: Long): Map<Long, Boolean> =
+    fun markedSince(since: Long, owner: String, folder: String, uidValidity: Long): Map<Long, FlagMarks> =
         marks.entries.filter { (k, m) -> m.epoch > since && k.owner == owner && k.folder == folder && k.uidValidity == uidValidity }
-            .associate { (k, m) -> k.uid to m.seen }
+            .groupBy({ it.key.uid }) { it }
+            .mapValues { (_, entries) -> entries.fold(FlagMarks()) { marked, (k, m) -> marked.with(k.flag, m.on) } }
 
     /**
      * As [overlay], asking [owner] and [uidValidity] -- the account's address, a round trip -- only
@@ -81,7 +84,7 @@ internal object MarkLedger {
     /** As [overlay], for flags read by UID. */
     fun overlayFlags(since: Long, owner: String, folder: String, uidValidity: Long, flags: Map<Long, MailFlags>): Map<Long, MailFlags> {
         val marked = markedSince(since, owner, folder, uidValidity).ifEmpty { return flags }
-        return flags.mapValues { (uid, now) -> marked[uid]?.let { now.copy(seen = it) } ?: now }
+        return flags.mapValues { (uid, now) -> marked[uid]?.applyTo(now) ?: now }
     }
 
     @Synchronized
@@ -90,7 +93,7 @@ internal object MarkLedger {
     /** [summaries] read under [uidValidity] by a read begun at [since], each marked since as it was marked. */
     fun overlay(since: Long, owner: String, folder: String, uidValidity: Long, summaries: List<MailSummary>): List<MailSummary> {
         val marked = markedSince(since, owner, folder, uidValidity).ifEmpty { return summaries }
-        return summaries.map { s -> marked[s.uid]?.takeIf { it != s.flags.seen }?.let { s.copy(flags = s.flags.copy(seen = it)) } ?: s }
+        return summaries.map { s -> marked[s.uid]?.applyTo(s) ?: s }
     }
 
     /**
@@ -100,27 +103,29 @@ internal object MarkLedger {
      * sign-out's [clear] on the main thread, and a mark's [record], never wait for it.
      *
      * A mark recorded after the look, whose own write lands before [write]'s, would be undone. So
-     * once [write] is done, the marks recorded since the look are handed to [rewrite], their values
-     * alone, and again for any recorded during that, until a look finds none newer: the last word on
-     * each mail is its newest mark's. A mark whose own write lands after [write]'s needs none of it.
+     * once [write] is done, the mail marked since the look are handed to [rewrite] with every mark of
+     * theirs since [since], and again for any recorded during that, until a look finds none newer: the
+     * last word on each mail is its newest marks'. A mark whose own write lands after [write]'s needs none of it.
      */
     fun <T> withMarked(
         since: Long, owner: String, folder: String, uidValidity: Long,
-        rewrite: (newer: Map<Long, Boolean>) -> Unit, write: (marked: Map<Long, Boolean>) -> T,
+        rewrite: (newer: Map<Long, FlagMarks>) -> Unit, write: (marked: Map<Long, FlagMarks>) -> T,
     ): T {
         var (looked, marked) = look(since, owner, folder, uidValidity)
         val written = write(marked)
         while (true) {
             val (now, newer) = look(looked, owner, folder, uidValidity)
             if (newer.isEmpty()) return written
-            rewrite(newer)
+            // Each of these with every mark made since [since], not the newer ones alone: written
+            // again over the server's answer, a flag marked before the look must not go (#860).
+            rewrite(markedSince(since, owner, folder, uidValidity).filterKeys { it in newer })
             looked = now
         }
     }
 
     /** The epoch now, with what was marked since [since], read together. */
     @Synchronized
-    private fun look(since: Long, owner: String, folder: String, uidValidity: Long): Pair<Long, Map<Long, Boolean>> =
+    private fun look(since: Long, owner: String, folder: String, uidValidity: Long): Pair<Long, Map<Long, FlagMarks>> =
         epoch to markedSince(since, owner, folder, uidValidity)
 
     /** How many reads are under way: a test's way of knowing one that ended, however, let go. */

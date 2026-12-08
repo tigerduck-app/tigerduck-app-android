@@ -30,7 +30,7 @@ class OpenMailSeenTest {
     @Test
     fun `an older mark that ends after a newer one does not put its state back`() = runTest(UnconfinedTestDispatcher()) {
         val shown = mutableListOf<Boolean>()
-        val open = OpenMailSeen(backgroundScope, repository, "INBOX", 5, signIn) { shown += it }
+        val open = OpenMailSeen(backgroundScope, repository, "INBOX", 5, signIn) { _, on -> shown += on }
         val readHeld = CompletableDeferred<Unit>()
 
         val read = launch {

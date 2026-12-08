@@ -167,7 +167,7 @@ private fun LibraryLoginSheet(viewModel: SettingsViewModel, onDismiss: () -> Uni
 }
 
 @Composable
-private fun MailLoginSheet(mail: MailAccountViewModel, browserPreference: String, onDismiss: () -> Unit) {
+internal fun MailLoginSheet(mail: MailAccountViewModel, browserPreference: String, onDismiss: () -> Unit) {
     val isSigningIn by mail.signingIn.collectAsStateWithLifecycle()
     val error by mail.error.collectAsStateWithLifecycle()
     // Under the debug mail-server override the server wants a whole address, not the

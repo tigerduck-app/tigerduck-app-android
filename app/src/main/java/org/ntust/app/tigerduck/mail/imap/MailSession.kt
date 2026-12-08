@@ -1,6 +1,7 @@
 package org.ntust.app.tigerduck.mail.imap
 
 import org.ntust.app.tigerduck.mail.MailCredentials
+import org.ntust.app.tigerduck.mail.MarkFlag
 import org.ntust.app.tigerduck.mail.index.MailSearchText
 import org.ntust.app.tigerduck.mail.model.FolderStatus
 import org.ntust.app.tigerduck.mail.model.MailBody
@@ -49,6 +50,18 @@ interface MailSession : Closeable {
      * since is skipped by the server. [uidValidity] as on [move]: under another, nothing is sent.
      */
     fun setSeen(folder: String, uids: List<Long>, seen: Boolean, uidValidity: Long? = null)
+
+    /** [setSeen] for `\Flagged` (#860): `+FLAGS (\Flagged)` or `-FLAGS (\Flagged)`. */
+    fun setFlagged(folder: String, uids: List<Long>, flagged: Boolean, uidValidity: Long? = null)
+
+    /** [setSeen] or [setFlagged], whichever [flag] names. */
+    fun setFlag(flag: MarkFlag, folder: String, uids: List<Long>, on: Boolean, uidValidity: Long? = null) = when (flag) {
+        MarkFlag.SEEN -> setSeen(folder, uids, on, uidValidity)
+        MarkFlag.FLAGGED -> setFlagged(folder, uids, on, uidValidity)
+    }
+
+    /** Whether [folder] keeps `\Flagged`: its PERMANENTFLAGS name it, or `\*`, any flag (RFC 3501 §7.1). */
+    fun storesFlagged(folder: String): Boolean
     fun setAnswered(folder: String, uid: Long)
 
     /**
