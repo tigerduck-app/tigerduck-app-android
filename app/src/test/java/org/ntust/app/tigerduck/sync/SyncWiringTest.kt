@@ -281,6 +281,22 @@ class SyncWiringTest {
         )
     }
 
+    /**
+     * Each sync answer's report (`POST /v4/sync/applied`): a full sync's says `settings` when the
+     * notification settings pull or the club document's run after it failed, Home's and the
+     * worker's, and Home's poll reports the feed it applied. SynchronizerApplyReportTest and
+     * PollRevisionOnceTest hold what each reports.
+     */
+    @Test
+    fun `a full sync and the poll report their answers, and the settings after a snapshot count`() {
+        assertCalls("sync/ForegroundSteps.kt", "afterSync", "pull.join()", "clubRun?.join()", "!notificationSettingsSync.owesPull", "clubs?.owesRun != true")
+        assertCalls("sync/BackgroundSteps.kt", "afterSync", "clubRun?.join()", "!notificationsOwed()", "clubs?.owesRun != true")
+        val synchronizer = source("sync/Synchronizer.kt").joinToString("\n")
+        assertTrue("the worker's steps no longer hear the settings pull", "pendingCourseAdds, firstPullGate, clubs, notificationSettingsSync::owesPull," in synchronizer)
+        assertTrue("the synchronizer no longer reports", "firstSync ?: NO_FIRST_SYNC, ack, report," in synchronizer)
+        assertCalls("ui/screen/home/HomeViewModel.kt", "pollRevision", "report = backendSync.applyReport,")
+    }
+
     @Test
     fun `a hand-added course's upload is kept until it lands, and every full sync sends what waits first`() {
         assertCalls("ui/screen/classtable/ClassTableViewModel.kt", "addCourse", "pendingCourseAdds.send(")

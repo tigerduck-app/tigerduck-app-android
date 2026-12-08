@@ -1337,13 +1337,16 @@ class NotificationSettingsSync internal constructor(
     private var consecutiveFailures = 0
 
     /**
-     * The sign-in ([generation]) under which [pullNow] left a section to an
-     * unconfirmed edit's push, and so runs again once a push lands with
-     * nothing left to send ([takeOwedPull]); null when no pull is owed.
-     * Dropped at sign-out.
+     * The sign-in ([generation]) under which [pullNow] left a section to an unconfirmed edit's push,
+     * and so runs again once a push lands with nothing left to send ([takeOwedPull]); null when no
+     * pull is owed. Dropped at sign-out.
      */
     @Volatile
     private var owedPull: Int? = null
+
+    /** Whether this sign-in's last [pullNow] failed to read the document, as iOS's `owesReconcile`. */
+    val owesPull: Boolean get() = pullFailed.value
+    private val pullFailed = org.ntust.app.tigerduck.shared.account.SignInBound(false)
 
     init {
         startRecordsOnUpdate()
@@ -1661,7 +1664,7 @@ class NotificationSettingsSync internal constructor(
      * (offline, a non-2xx/404 status) is caught and logged rather than
      * thrown for either — see [pullLiveActivitySettingsCatching] /
      * [pullAssignmentSettingsCatching] — so this can never be the thing that
-     * crashes the caller.
+     * crashes the caller; it sets [owesPull] until a pull reads the document.
      *
      * Runs under [documentLock], so a queued push cannot land between a read
      * here and the apply that follows it: a push that comes due while this
@@ -1732,31 +1735,28 @@ class NotificationSettingsSync internal constructor(
         requireMainThread()
         var assignmentsChanged = false
         val attempted = documentLock.withLock {
-            // The account this pull belongs to, captured alongside the local
-            // snapshot below and re-checked once each read comes back. A
-            // logout bumps it, so a response that arrives after one is
-            // abandoned instead of applied — see pullLiveActivitySettings.
+            // The account this pull belongs to, captured alongside the local snapshot below and
+            // re-checked once each read comes back. A logout bumps it, so a response that arrives
+            // after one is abandoned instead of applied — see pullLiveActivitySettings.
             val pulledGeneration = generation.get()
             val isCurrentGeneration = { pulledGeneration == generation.get() }
-            // A section with an edit this must not overwrite is left to that
-            // edit's push, and this pull runs again once it lands.
+            // A section with an edit this must not overwrite is left to its push; this pull runs again once that lands.
             val deferToPush = {
                 owedPull = pulledGeneration
                 pushIfUnconfirmed()
             }
             recordCleanSectionsAsSynced()
-            // One GET for both sections; see SingleReadTransport. None at a
-            // revision a pull already found no document at: any device's write
-            // of one moves the revision (missingAt).
+            // One GET for both sections; see SingleReadTransport. None at a revision a pull
+            // already found no document at: any device's write of one moves the revision (missingAt).
             val missingHere = knownRevision?.let { pulledGeneration to it }
+            val signIn = currentSignIn()
             val pullTransport = SingleReadTransport(
-                documents(currentSignIn()),
+                documents(signIn),
                 knownMissing = missingHere != null && missingHere == missingAt,
                 onMissing = { if (missingHere != null && isCurrentGeneration()) missingAt = missingHere },
             )
-            // Snapshotted before any read goes out, not between the two: what
-            // it is for is catching an edit that lands while one is on the
-            // wire, and a snapshot taken after the read already contains it.
+            // Snapshotted before any read goes out, not between the two: what it is for is catching
+            // an edit that lands while one is on the wire, and a snapshot after the read contains it.
             val expected = assignmentValues()
 
             val liveActivityAttempted = pullLiveActivitySettingsCatching(
@@ -1795,13 +1795,13 @@ class NotificationSettingsSync internal constructor(
                 assignmentsChanged = true
             }
 
-            // A response the account guard abandoned is not an applied read,
-            // whatever the gates said when it went out — and the alarm work
-            // below hangs off assignmentsChanged, which that abandon leaves
-            // false, so a logout's cancelled reminders stay cancelled.
+            // A response the account guard abandoned is not an applied read, whatever the gates said
+            // when it went out — and the alarm work below hangs off assignmentsChanged, which that
+            // abandon leaves false, so a logout's cancelled reminders stay cancelled.
             val assignmentsAttempted =
                 cloudSync && assignmentsSynced && loggedIn && !assignmentReadFailed && isCurrentGeneration()
             if (isCurrentGeneration()) recordCleanSectionsAsSynced()
+            pullFailed.set(pullTransport.failed, signIn)
             liveActivityAttempted || assignmentsAttempted
         }
 

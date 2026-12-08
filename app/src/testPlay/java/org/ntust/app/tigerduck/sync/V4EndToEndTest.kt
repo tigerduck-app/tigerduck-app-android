@@ -216,6 +216,8 @@ class V4EndToEndTest {
         fullSyncsInFlight = { 0 },
         retryUnsent = rig.home.sync::sendWhatWaits,
         fullSync = { rig.home.sync.pull(state, signIn) },
+        // The answers' reports are SyncApplyReportTest's and PollRevisionOnceTest's; none here.
+        report = null,
     )
 
     @Test

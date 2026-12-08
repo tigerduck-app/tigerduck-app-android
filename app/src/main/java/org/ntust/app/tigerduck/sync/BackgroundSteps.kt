@@ -31,6 +31,8 @@ internal class BackgroundSteps(
     private val firstPullGate: FirstPullGate,
     /** The club subscriptions' document, which syncs after each full sync; none in a test that leaves it out. */
     private val clubs: ClubSubscriptionsSyncer? = null,
+    /** Whether the last notification settings pull failed to read: `NotificationSettingsSync.owesPull`. */
+    private val notificationsOwed: () -> Boolean = { false },
 ) : PassSteps {
 
     override suspend fun mayRun(): Boolean {
@@ -84,10 +86,14 @@ internal class BackgroundSteps(
 
     /**
      * The club document's sync, as after Home's pass; the worker's settings pull and reminders are
-     * its own, which it hands the pass.
+     * its own, which it hands the pass, and which have run by the time what this gives is asked.
      */
-    override fun afterSync(pass: SyncPass) {
-        clubs?.afterFullSync(pass.signIn, pass.result.currentRevision)
+    override fun afterSync(pass: SyncPass): suspend () -> Boolean {
+        val clubRun = clubs?.afterFullSync(pass.signIn, pass.result.currentRevision)
+        return {
+            clubRun?.join()
+            !notificationsOwed() && clubs?.owesRun != true
+        }
     }
 
     override fun failed() = prefs.setLastSyncSource(SyncSource.LOCAL)

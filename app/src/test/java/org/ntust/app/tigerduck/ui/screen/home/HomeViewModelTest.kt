@@ -366,7 +366,7 @@ class HomeViewModelTest {
             override fun noteRevision(pass: SyncPass) = error("not reached")
             override fun notePull(pass: SyncPass) = error("not reached")
             override fun synced() = error("not reached")
-            override fun afterSync(pass: SyncPass) = error("not reached")
+            override fun afterSync(pass: SyncPass): suspend () -> Boolean = error("not reached")
             override fun failed() = error("not reached")
         }
 
