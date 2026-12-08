@@ -91,6 +91,35 @@ class WhatsNewRepositoryTest {
     }
 
     @Test
+    fun `a row that needs Google Play shows only on the Google Play build`() {
+        val playJson = """
+            {
+              "32": {
+                "en": {
+                  "title": "What's new in 4.1.1",
+                  "items": [
+                    { "icon": "notification", "title": "Moodle", "body": "In the app." },
+                    { "icon": "bug", "title": "Crash reports", "body": "Sent to us.", "needs": "google_play" }
+                  ]
+                }
+              }
+            }
+        """.trimIndent()
+        assertEquals(
+            listOf("Moodle", "Crash reports"),
+            WhatsNewRepository.parse(playJson, 32, "en-US", onGooglePlay = true)?.items?.map { it.title },
+        )
+        assertEquals(
+            listOf("Moodle"),
+            WhatsNewRepository.parse(playJson, 32, "en-US", onGooglePlay = false)?.items?.map { it.title },
+        )
+        assertEquals(
+            listOf("Moodle"),
+            WhatsNewRepository.parseAll(playJson, "en-US", onGooglePlay = false)[32]?.items?.map { it.title },
+        )
+    }
+
+    @Test
     fun `the shipped 4_1_0 summary names the watch only in rows that need it`() {
         val shipped = File("src/main/assets/whatsnew.json").readText()
         for (tag in listOf("en-US", "zh-Hant-TW")) {

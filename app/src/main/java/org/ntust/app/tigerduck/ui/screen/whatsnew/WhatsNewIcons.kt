@@ -3,6 +3,7 @@ package org.ntust.app.tigerduck.ui.screen.whatsnew
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.Book
+import androidx.compose.material.icons.filled.BugReport
 import androidx.compose.material.icons.filled.Business
 import androidx.compose.material.icons.filled.CalendarMonth
 import androidx.compose.material.icons.filled.Campaign
@@ -10,6 +11,7 @@ import androidx.compose.material.icons.filled.CloudSync
 import androidx.compose.material.icons.filled.Dashboard
 import androidx.compose.material.icons.filled.Email
 import androidx.compose.material.icons.filled.FormatSize
+import androidx.compose.material.icons.filled.Home
 import androidx.compose.material.icons.filled.Language
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.Notifications
@@ -35,10 +37,12 @@ import androidx.compose.ui.graphics.vector.ImageVector
 object WhatsNewIcons {
     private val byName: Map<String, ImageVector> = mapOf(
         "announcement" to Icons.Filled.Campaign,
+        "bug" to Icons.Filled.BugReport,
         "calendar" to Icons.Filled.CalendarMonth,
         "classroom" to Icons.Filled.Business,
         "classtable" to Icons.Filled.TableChart,
         "grades" to Icons.Filled.School,
+        "home" to Icons.Filled.Home,
         "language" to Icons.Filled.Language,
         "layout" to Icons.Filled.Dashboard,
         "library" to Icons.Filled.Book,
