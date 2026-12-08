@@ -37,7 +37,8 @@ class FeedHomeClubsTest {
     private val directory = ClubDirectory(
         context.getSharedPreferences("club_directory", 0), server.api, { chinese }, language, CoroutineScope(Dispatchers.Unconfined),
     ) { Instant.parse("2026-11-05T04:00:00Z") }
-    private val clubs = FeedHomeClubs(activities, subscriptions, directory, language)
+    private val days = kotlinx.coroutines.flow.MutableStateFlow(today)
+    private val clubs = FeedHomeClubs(activities, subscriptions, directory, language, days = days)
     private val signIn = testSignIn()
 
     private val day = setOf("2026-11-05")
@@ -133,5 +134,22 @@ class FeedHomeClubsTest {
     @Test
     fun `an ignore closes the open activity`() = runBlocking {
         assertTrue(!openAfter { activities.setIgnored(true, clubs.occurrences(day).single(), signIn) })
+    }
+
+    @Test
+    fun `a new day is a change, so the time machine redraws an activity whose ignore has ended`() = runBlocking {
+        fetch()
+        subscriptions.subscribe(9001, signIn)
+        activities.setIgnored(true, clubs.occurrences(day).single(), signIn)
+        var changes = 0
+        val job = launch(Dispatchers.Unconfined) { clubs.changes.collect { changes++ } }
+        val before = changes
+
+        today = today.plusDays(1)
+        days.value = today
+
+        assertTrue("a new day is a change", changes > before)
+        assertEquals(listOf(1), clubs.occurrences(day).map { it.id })
+        job.cancel()
     }
 }
