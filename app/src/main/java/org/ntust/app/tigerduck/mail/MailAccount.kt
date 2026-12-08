@@ -204,6 +204,18 @@ class MailAccount @Inject constructor(
         return if (id.isNullOrBlank() || password.isNullOrEmpty()) null else MailCredentials(id, password, site.domain())
     }
 
+    /**
+     * The password the server last rejected as wrong ([MailError.AuthFailed]), so the sign-in
+     * never offers it again: repeated rejected logins lock the school account and its campus
+     * Wi-Fi (iOS ADR 0017, `MailAccountManager.lastRejectedPassword`). Only such a rejection
+     * sets it and only an accepted sign-in clears it. In memory only, never saved.
+     */
+    @Volatile
+    private var lastRejectedPassword: String? = null
+
+    /** Whether [password] is the one the server last rejected; the password itself stays here. */
+    fun isLastRejectedPassword(password: String): Boolean = lastRejectedPassword == password
+
     /** Returns null on success, or the error to show. */
     suspend fun signIn(studentId: String, password: String): MailError? = withContext(Dispatchers.IO) {
         val creds = MailCredentials(studentId.trim(), password, site.domain())
@@ -241,7 +253,9 @@ class MailAccount @Inject constructor(
                 fresh
             }
         } catch (e: Exception) {
-            return@withContext MailErrors.classify(e)
+            val error = MailErrors.classify(e)
+            if (error is MailError.AuthFailed) lastRejectedPassword = password
+            return@withContext error
         }
         save(creds, sameStudent, fill = fill)
         notifier.cancelAuthFailure()
@@ -361,6 +375,7 @@ class MailAccount @Inject constructor(
             credentials.mailPassword = creds.password
         }
         session.cancelWork()
+        lastRejectedPassword = null
         state.authFailed = false
         _authFailed.value = false
         signedInState.set(true) { changed ->

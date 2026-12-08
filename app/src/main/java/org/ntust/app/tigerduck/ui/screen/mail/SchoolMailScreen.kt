@@ -888,7 +888,7 @@ private fun DevMailServerBanner(settings: MailDevServerSettings?) {
 
 /** Library's LoginPromptCard, for the school mail account (spec §7.1). */
 @Composable
-private fun SchoolMailLoginCard(
+internal fun SchoolMailLoginCard(
     initialUsername: String,
     /** What the password field starts from; never submitted, and never laid over an edit. */
     initialPassword: String,
