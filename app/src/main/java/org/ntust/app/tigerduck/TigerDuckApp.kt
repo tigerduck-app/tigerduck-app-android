@@ -28,7 +28,7 @@ import org.ntust.app.tigerduck.browser.BrowserRiskProfiles
 import org.ntust.app.tigerduck.coursechanges.CourseChangeStore
 import org.ntust.app.tigerduck.data.DataMigration
 import org.ntust.app.tigerduck.data.cache.DataCache
-import org.ntust.app.tigerduck.data.preferences.AppLanguageManager
+import org.ntust.app.tigerduck.data.preferences.AppLanguageSync
 import org.ntust.app.tigerduck.data.preferences.AppPreferences
 import org.ntust.app.tigerduck.data.preferences.UiLanguageMonitor
 import org.ntust.app.tigerduck.network.tls.PinManager
@@ -118,6 +118,9 @@ class TigerDuckApp : Application(), Configuration.Provider {
 
     @Inject
     lateinit var uiLanguage: UiLanguageMonitor
+
+    @Inject
+    lateinit var appLanguageSync: AppLanguageSync
 
     @Inject
     lateinit var notificationChannels: NotificationChannelRegistrar
@@ -227,7 +230,7 @@ class TigerDuckApp : Application(), Configuration.Provider {
         ServerStatusTracker.setCloudSyncEnabled(org.ntust.app.tigerduck.sync.SyncPolicies(appPreferences).current.tigerSyncOn)
         analyticsLogger.setUserProperty("app_version", BuildConfig.VERSION_NAME)
         debugClockController.bootstrap()
-        AppLanguageManager.apply(appPreferences.appLanguage)
+        appLanguageSync.atLaunch()
         notificationChannels.register()
         // The launcher's icon follows the pick, Default the portal's order, and a full reset.
         startAppIcon()
@@ -308,6 +311,8 @@ class TigerDuckApp : Application(), Configuration.Provider {
 
     override fun onConfigurationChanged(newConfig: android.content.res.Configuration) {
         super.onConfigurationChanged(newConfig)
+        // A language picked in the phone's own Settings arrives here, and is the setting first.
+        appLanguageSync.onConfigurationChanged()
         // What a change of locales here stands for is in UiLanguageMonitor.
         uiLanguage.onLocales(newConfig.locales.toLanguageTags())
     }
