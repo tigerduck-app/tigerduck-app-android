@@ -103,9 +103,9 @@ internal object MarkLedger {
      * sign-out's [clear] on the main thread, and a mark's [record], never wait for it.
      *
      * A mark recorded after the look, whose own write lands before [write]'s, would be undone. So
-     * once [write] is done, the marks recorded since the look are handed to [rewrite], their values
-     * alone, and again for any recorded during that, until a look finds none newer: the last word on
-     * each mail is its newest mark's. A mark whose own write lands after [write]'s needs none of it.
+     * once [write] is done, the mail marked since the look are handed to [rewrite] with every mark of
+     * theirs since [since], and again for any recorded during that, until a look finds none newer: the
+     * last word on each mail is its newest marks'. A mark whose own write lands after [write]'s needs none of it.
      */
     fun <T> withMarked(
         since: Long, owner: String, folder: String, uidValidity: Long,
@@ -116,7 +116,9 @@ internal object MarkLedger {
         while (true) {
             val (now, newer) = look(looked, owner, folder, uidValidity)
             if (newer.isEmpty()) return written
-            rewrite(newer)
+            // Each of these with every mark made since [since], not the newer ones alone: written
+            // again over the server's answer, a flag marked before the look must not go (#860).
+            rewrite(markedSince(since, owner, folder, uidValidity).filterKeys { it in newer })
             looked = now
         }
     }

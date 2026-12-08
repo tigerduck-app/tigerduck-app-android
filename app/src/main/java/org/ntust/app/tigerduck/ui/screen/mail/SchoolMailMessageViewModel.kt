@@ -172,7 +172,7 @@ class SchoolMailMessageViewModel @Inject constructor(
     val state: StateFlow<UiState> = _state.asStateFlow()
 
     /** The read state and flag shown, as each mark settles (one the server refuses later is read back), and [canFlag]. */
-    private val openSeen = OpenMailSeen(viewModelScope, repository, folder, uid, account.currentSignIn, ::showSeen)
+    private val openSeen = OpenMailSeen(viewModelScope, repository, folder, uid, account.currentSignIn, _state, ::showSeen)
 
     /** The mail's folder keeps `\Flagged`: the menu offers Flag or Unflag (#860). */
     val canFlag: StateFlow<Boolean> get() = openSeen.canFlag

@@ -963,6 +963,25 @@ class SchoolMailMessageViewModelTest {
         assertFalse(ready(vm).summary.flags.flagged)
     }
 
+    /** Codex round 1 on #860: opened offline, the folder's check failed; once the mail loads, it is asked again. */
+    @Test
+    fun `a flag check that failed is asked again once the mail loads`() {
+        repo.add("INBOX", mailSummary(5))
+        repo.bodies[5] = MailBody(null, "hello", emptyList(), emptyMap())
+        repo.bodyError = MailError.Network()
+        repo.storesFlaggedError = MailError.Network()
+        val vm = vm()
+        vm.load()
+        assertTrue(vm.state.value.content is SchoolMailMessageViewModel.Content.Failed)
+        assertFalse(vm.canFlag.value)
+
+        repo.bodyError = null
+        repo.storesFlaggedError = null
+        vm.load()
+
+        assertTrue(vm.canFlag.value)
+    }
+
     @Test
     fun `a mail in a folder that keeps no Flagged is offered no flag`() {
         repo.foldersWithoutFlagged += "INBOX"

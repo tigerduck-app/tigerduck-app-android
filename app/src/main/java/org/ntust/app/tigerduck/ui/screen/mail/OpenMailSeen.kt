@@ -1,9 +1,14 @@
 package org.ntust.app.tigerduck.ui.screen.mail
 
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.emptyFlow
+import kotlinx.coroutines.flow.filter
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import org.ntust.app.tigerduck.mail.MailChange
 import org.ntust.app.tigerduck.mail.MailError
@@ -29,6 +34,8 @@ internal class OpenMailSeen(
     private val folder: String,
     private val uid: Long,
     private val signIn: SignIn,
+    /** The message screen's state: each time the mail has loaded, a folder check that failed is asked again. */
+    screen: Flow<SchoolMailMessageViewModel.UiState> = emptyFlow(),
     private val show: (flag: MarkFlag, on: Boolean) -> Unit,
 ) {
     // Per flag: each mark begun here, numbered; and the newest of them a change of the mail was told during.
@@ -43,16 +50,24 @@ internal class OpenMailSeen(
 
     /**
      * Whether the open mail's folder keeps `\Flagged` ([SchoolMailRepository.storesFlagged]), which
-     * Flag and Unflag are offered for (#860): false until known, and where it cannot be asked.
+     * Flag and Unflag are offered for (#860): false until known, and while it cannot be asked --
+     * offline, it is asked again once the mail loads.
      */
     val canFlag: StateFlow<Boolean> = _canFlag.asStateFlow()
 
+    // Main thread: set by the one collector below.
+    private var flagKnown = false
+
     init {
         scope.launch {
-            _canFlag.value = try {
-                repository.storesFlagged(folder)
-            } catch (e: MailError) {
-                false
+            screen.map { it.content is SchoolMailMessageViewModel.Content.Ready }.distinctUntilChanged().filter { it }.collect {
+                if (flagKnown) return@collect
+                try {
+                    _canFlag.value = repository.storesFlagged(folder)
+                    flagKnown = true
+                } catch (e: MailError) {
+                    // Not known: asked again the next time the mail loads.
+                }
             }
         }
         scope.launch {

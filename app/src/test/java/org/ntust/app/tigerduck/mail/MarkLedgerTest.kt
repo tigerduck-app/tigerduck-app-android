@@ -151,4 +151,23 @@ class MarkLedgerTest {
             assertEquals(listOf(false to true, true to true), shown.map { it.flags.seen to it.flags.flagged })
         }
     }
+
+    /**
+     * Codex round 1 on #860: a read's write took a flag mark made before its look, and a read mark
+     * made during the write is written again after it. That second write is of the server's answer
+     * with marks over it, so it has to carry the flag mark too, or it puts the server's older flag back.
+     */
+    @Test
+    fun `a write again after a read's write keeps the other flag's mark made before it`() {
+        val index = HashMap<Long, FlagMarks>()
+        MarkLedger.reading { since ->
+            MarkLedger.record(me, "INBOX", 7, listOf(1L), on = true, flag = MarkFlag.FLAGGED)
+            MarkLedger.withMarked(since, me, "INBOX", 7, rewrite = { newer -> index.putAll(newer) }) { marked ->
+                MarkLedger.record(me, "INBOX", 7, listOf(1L), on = true)
+                index.putAll(marked)
+            }
+        }
+
+        assertEquals(FlagMarks(seen = true, flagged = true), index.getValue(1L))
+    }
 }
