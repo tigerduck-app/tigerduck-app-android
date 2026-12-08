@@ -26,14 +26,10 @@ import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.ntust.app.tigerduck.R
-import org.ntust.app.tigerduck.academic.AcademicCalendar
 import org.ntust.app.tigerduck.academic.AcademicCalendarStore
 import org.ntust.app.tigerduck.auth.session.AccountSession
 import org.ntust.app.tigerduck.data.cache.DataCache
 import org.ntust.app.tigerduck.data.preferences.AppPreferences
-import org.ntust.app.tigerduck.notification.ClassPreparingNotificationReceiver
-import org.ntust.app.tigerduck.notification.ClassPreparingNotificationScheduler
-import org.ntust.app.tigerduck.notification.ClassReminderAlarms
 import org.ntust.app.tigerduck.notification.DeviceSkin
 import org.ntust.app.tigerduck.notification.NotificationChannelRegistrar
 import org.ntust.app.tigerduck.shared.Course
@@ -74,27 +70,6 @@ class LiveUpdateRecoveryTest {
         fun wake() = onWake()
     }
 
-    /** Class reminder alarms that arm nothing, and fail to while [failing], as a store that throws. */
-    private class NoOpClassReminderAlarms : ClassReminderAlarms {
-        var failing = false
-        var armed = 0
-
-        override fun scheduleAll(
-            coursesByTerm: Map<String, List<Course>>,
-            skippedDates: Map<String, List<String>>,
-            leadTimeSec: Long,
-            calendar: AcademicCalendar,
-            optedInHolidayIds: Set<Int>,
-            startedFor: String?,
-        ): ClassReminderAlarms.Armed {
-            if (failing) error("alarm store unavailable")
-            armed++
-            return ClassReminderAlarms.Armed(null)
-        }
-
-        override fun cancelAllTracked() = Unit
-    }
-
     private val context: Application = RuntimeEnvironment.getApplication()
     private val appPrefs = AppPreferences(context)
     private val livePrefs = LiveActivityPreferences(context)
@@ -106,18 +81,12 @@ class LiveUpdateRecoveryTest {
     private val notifier = LiveActivityNotifier(context, livePrefs, appPrefs, NotificationChannelRegistrar(context, appPrefs))
     private var signedIn = true
 
-    private fun manager(
-        series: SignInSeries = SignInSeries(demo = true),
-        reminders: ClassReminderAlarms = NoOpClassReminderAlarms(),
-        studentId: () -> String? = { null },
-    ) = LiveActivityManager(
+    private fun manager(series: SignInSeries = SignInSeries(demo = true)) = LiveActivityManager(
         preferences = livePrefs,
         notifier = notifier,
         dataCache = dataCache,
         isSignedIn = { signedIn },
         appPrefs = appPrefs,
-        classPreparingScheduler = reminders,
-        storedStudentId = studentId,
         academicCalendar = calendar,
         boundaryScheduler = LiveActivityBoundaryScheduler(context),
         appScope = scope,
@@ -205,25 +174,14 @@ class LiveUpdateRecoveryTest {
     }
 
     @Test
-    fun `retry alarm is skipped when both live updates and class reminders are off`() {
-        val manager = manager()
-        livePrefs.isEnabled = false
-        appPrefs.classReminderEnabled = false
-
-        manager.scheduleRetryAfterFailure()
-
-        assertEquals(emptyList<Long>(), refreshWakes())
-    }
-
-    @Test
-    fun `retry alarm still schedules when only class reminders are on`() {
+    fun `retry alarm is skipped with the Live Update off, class reminders on or not`() {
         val manager = manager()
         livePrefs.isEnabled = false
         appPrefs.classReminderEnabled = true
 
         manager.scheduleRetryAfterFailure()
 
-        assertEquals(1, refreshWakes().size)
+        assertEquals(emptyList<Long>(), refreshWakes())
     }
 
     @Test
@@ -285,94 +243,17 @@ class LiveUpdateRecoveryTest {
         )
     }
 
-    /**
-     * A 09:10 class with its reminder 20 minutes ahead and the Live Update's 15, so the next
-     * boundary after 08:40 is 08:55, past the 08:50 reminder; at [at], with the account read by
-     * [account] and the reminders armed by [reminders].
-     */
-    private fun remindersOwed(at: String, reminders: ClassReminderAlarms, account: () -> String?): LiveActivityManager {
-        runBlocking { dataCache.saveCourses(listOf(CourseChangeFixture.course()), testSignIn()) }
-        livePrefs.classPreparingLeadTimeSec = 15 * 60
-        appPrefs.classReminderEnabled = true
-        appPrefs.classReminderLeadMinutes = 20
-        setClock(at)
-        return manager(reminders = reminders, studentId = account)
-    }
-
-    /** The class reminders armed, by their class's start. */
-    private fun reminderAlarms(): List<Long> =
-        shadowOf(context.getSystemService(AlarmManager::class.java)).scheduledAlarms.mapNotNull {
-            @Suppress("DEPRECATION")
-            val operation = it.operation
-            shadowOf(operation).savedIntent.getLongExtra(ClassPreparingNotificationReceiver.EXTRA_START_MS, 0L).takeIf { start -> start > 0L }
-        }
-
-    private val retryArmed: Boolean
-        get() = LiveActivityBoundaryScheduler.RETRY_REQUEST_CODE in refreshWakesByCode()
-
     @Test
-    fun `a refresh that cannot arm the class reminders keeps the retry, and only a whole one takes it down`() {
+    fun `with the Live Update turned off, a refresh takes down a retry an earlier failure left`() {
+        val manager = manager()
         livePrefs.isEnabled = true
-        var account: () -> String? = { "B00015999" }
-        val reminders = NoOpClassReminderAlarms().apply { failing = true }
-        val manager = remindersOwed(at = "08:40", reminders) { account() }
-
-        // 08:40: arming the reminders fails, and the boundary receiver leaves a retry.
-        runBlocking {
-            LiveActivityBoundaryReceiver.runBoundaryRefresh(
-                refresh = manager::refreshAndWait,
-                onFailure = manager::scheduleRetryAfterFailure,
-            )
-        }
-        assertTrue("retry armed", retryArmed)
-
-        // 08:40:30: the store is back, but the account cannot be read, so the reminders are
-        // skipped while the Live Update's part goes through. The 08:50 reminder is still owed.
-        reminders.failing = false
-        account = { error("keystore unavailable") }
-        setClock("08:40:30")
-        runBlocking { manager.refreshAndWait() }
-        assertTrue("retry taken down with the reminders unarmed", retryArmed)
-
-        // 08:41: everything goes through, the reminders with it.
-        account = { "B00015999" }
-        setClock("08:41")
-        runBlocking { manager.refreshAndWait() }
-        assertEquals(1, reminders.armed)
-        assertFalse("retry still armed after a whole refresh", retryArmed)
-    }
-
-    @Test
-    fun `with the Live Update off, a refresh that cannot read the account keeps a retry for the reminders`() {
-        livePrefs.isEnabled = false
-        val manager = remindersOwed(at = "08:40", NoOpClassReminderAlarms()) { error("keystore unavailable") }
-
-        runBlocking { manager.refreshAndWait() }
-
-        assertTrue("no retry for the reminders", retryArmed)
-    }
-
-    @Test
-    fun `reminders the scheduler skips for an account it cannot read keep the retry`() {
-        // The real scheduler reads the student again as it arms. Here the manager's read works
-        // and the scheduler's fails, so nothing is armed and the 08:50 reminder is still owed.
-        livePrefs.isEnabled = true
-        var schedulerRead: () -> String? = { error("keystore unavailable") }
-        val scheduler = ClassPreparingNotificationScheduler(context, storedStudentId = { schedulerRead() })
-        val manager = remindersOwed(at = "08:40", scheduler) { "B00015999" }
-        // An earlier arming failed and left a retry.
         manager.scheduleRetryAfterFailure()
+        assertTrue("retry armed", LiveActivityBoundaryScheduler.RETRY_REQUEST_CODE in refreshWakesByCode())
 
-        setClock("08:40:30")
+        livePrefs.isEnabled = false
         runBlocking { manager.refreshAndWait() }
-        assertEquals("armed with the account unreadable", emptyList<Long>(), reminderAlarms())
-        assertTrue("retry taken down with no reminder armed", retryArmed)
 
-        schedulerRead = { "B00015999" }
-        setClock("08:41")
-        runBlocking { manager.refreshAndWait() }
-        assertTrue("the 09:10 class's reminder", CourseChangeFixture.at("09:10").toEpochMilli() in reminderAlarms())
-        assertFalse("retry still armed after a whole refresh", retryArmed)
+        assertEquals(emptyMap<Int, Long>(), refreshWakesByCode())
     }
 
     @Test
@@ -432,7 +313,7 @@ class LiveUpdateRecoveryTest {
 
     /**
      * Posts the Live Update at [at] over [courses], by default the Thursday class at 09:10, shown
-     * coming [leadMinutes] ahead, with every scenario's sound on and class reminders off. With
+     * coming [leadMinutes] ahead, with every scenario's sound on. With
      * [staticCountdown], on a phone whose island shows the countdown as text (a vivo on Android
      * 16, promotion granted), for which the manager turns the wake observer on.
      */
@@ -452,7 +333,6 @@ class LiveUpdateRecoveryTest {
         livePrefs.classPreparingLeadTimeSec = leadMinutes * 60
         livePrefs.soundInClass = true
         livePrefs.soundClassPreparing = true
-        appPrefs.classReminderEnabled = false
         setClock(at)
         val manager = manager().also { dispatcher.scheduler.advanceUntilIdle() }
         runBlocking { manager.refreshAndWait() }
@@ -512,7 +392,6 @@ class LiveUpdateRecoveryTest {
             dataCache = dataCache,
             isSignedIn = { signedIn },
             appPrefs = appPrefs,
-            classPreparingScheduler = NoOpClassReminderAlarms(),
             academicCalendar = calendar,
             boundaryScheduler = LiveActivityBoundaryScheduler(context),
             appScope = scope,

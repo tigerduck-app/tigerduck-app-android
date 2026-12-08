@@ -81,7 +81,6 @@ internal fun backgroundSyncWorker(
         dataCache = w.dataCache,
         isSignedIn = { w.auth.authState.value },
         appPrefs = w.appPrefs,
-        classPreparingScheduler = ClassPreparingNotificationScheduler(context),
         academicCalendar = w.academicCalendar,
         boundaryScheduler = LiveActivityBoundaryScheduler(context),
         appScope = idleScope,

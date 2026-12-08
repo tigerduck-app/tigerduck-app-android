@@ -58,13 +58,11 @@ class BootReceiver : BroadcastReceiver() {
                     // imported class tables placed widgets show count too.
                     widgetUpdater.armBoundaries()
 
-                    // Same story for the class reminders and the Live
-                    // Activity ongoing notification: the refresh re-arms the
-                    // reminders from their own settings, and the Live
-                    // Update's boundary alarm so the CLASS_PREPARING →
-                    // IN_CLASS transition still fires when the device boots
-                    // before the user reopens the app. Unconditional, as the
-                    // reminders no longer depend on the Live Update.
+                    // Same story for the Live Activity ongoing notification:
+                    // the refresh re-arms the Live Update's boundary alarm so
+                    // the CLASS_PREPARING → IN_CLASS transition still fires
+                    // when the device boots before the user reopens the app.
+                    // With the Live Update off it only takes it all down.
                     liveActivityManager.refreshAndWait()
                 }
             } catch (e: Exception) {

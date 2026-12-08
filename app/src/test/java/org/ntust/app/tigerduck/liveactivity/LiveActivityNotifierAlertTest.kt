@@ -65,8 +65,9 @@ class LiveActivityNotifierAlertTest {
     private val Notification.isSilent: Boolean get() = group == NotificationCompat.GROUP_KEY_SILENT
 
     @Test
-    fun `class preparing keeps its own sound while class reminders are off`() {
-        appPreferences.classReminderEnabled = false
+    fun `class preparing sounds by its own switch, with class reminders on as they were by default`() {
+        // The Live Update is the one announcement of a class coming now: nothing else sounds for it.
+        appPreferences.classReminderEnabled = true
 
         notifier.apply(snapshot(LiveActivityScenario.CLASS_PREPARING))
 
@@ -74,24 +75,12 @@ class LiveActivityNotifierAlertTest {
     }
 
     @Test
-    fun `class preparing is silent while class reminders are on, which sound for the class themselves`() {
-        appPreferences.classReminderEnabled = true
+    fun `class preparing is silent with its own sound off`() {
+        preferences.soundClassPreparing = false
 
         notifier.apply(snapshot(LiveActivityScenario.CLASS_PREPARING))
 
         assertTrue(posted().isSilent)
-    }
-
-    @Test
-    fun `the other scenarios keep their sound with class reminders on`() {
-        appPreferences.classReminderEnabled = true
-
-        notifier.apply(snapshot(LiveActivityScenario.IN_CLASS))
-        assertFalse(posted().isSilent)
-
-        notifier.cancel()
-        notifier.apply(snapshot(LiveActivityScenario.ASSIGNMENT_URGENT))
-        assertFalse(posted().isSilent)
     }
 
     @Test
