@@ -213,6 +213,23 @@ class MoodleNotificationSettingsTest {
     }
 
     @Test
+    fun `a row that does not list the method shown cannot change, as Moodle's own page draws no switch for it`() = runTest {
+        val webOnly = Preference("message_provider_mod_forum_digests", "digests", listOf("popup"), setOf("popup"), emptySet())
+        val none = Preference("message_provider_moodle_insights", "insights", emptyList(), emptySet(), emptySet())
+        val site = Site(matrix(listOf(forum, webOnly, none)))
+        val settings = loaded(site)
+
+        assertTrue(settings.page.value.canChange(webOnly))
+        assertFalse(settings.page.value.canChange(none))
+        assertNull(settings.set(true, none.key))
+        settings.choose("email")
+        assertFalse(settings.page.value.canChange(webOnly))
+        assertNull(settings.set(true, webOnly.key))
+        assertTrue(settings.page.value.canChange(forum))
+        assertTrue(site.saves.isEmpty())
+    }
+
+    @Test
     fun `a method the matrix no longer has reads as its first`() = runTest {
         val settings = loaded(Site(matrix(listOf(forum))))
 

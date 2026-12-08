@@ -13,6 +13,7 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import org.ntust.app.tigerduck.network.moodle.MoodleNotificationMatrix
+import org.ntust.app.tigerduck.network.moodle.MoodleNotificationPreferences
 import org.ntust.app.tigerduck.shared.account.SignIn
 
 /** The read and the write the page makes: Moodle's, in the language the page opened in; a stand-in in tests. */
@@ -45,11 +46,16 @@ internal data class MoodleNotificationPage(
 
     fun isOn(preference: MoodleNotificationMatrix.Preference): Boolean = method in preference.enabled
 
-    /** Locked by the site, under Moodle's "Disable notifications", or while a read or write runs, a switch stays. */
+    /**
+     * Locked by the site, not listed for the row, under Moodle's "Disable notifications", or while a
+     * read or write runs, a switch stays. Moodle's own page draws no switch for a method its row does
+     * not list, and the write sends only the listed ones ([MoodleNotificationPreferences.enabledValue]),
+     * so a change there would be lost.
+     */
     fun canChange(preference: MoodleNotificationMatrix.Preference): Boolean {
         val shown = matrix ?: return false
         val method = method ?: return false
-        return !isBusy && !shown.disablesAll && method !in preference.locked
+        return !isBusy && !shown.disablesAll && method in preference.processors && method !in preference.locked
     }
 }
 

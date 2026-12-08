@@ -87,6 +87,17 @@ class MoodleNotificationListTest {
     }
 
     @Test
+    fun `a row that does not list the method picked shows its switch off and dimmed`() {
+        val webOnly = Preference("message_provider_mod_forum_digests", "Subscribed forum digests", listOf("popup"), setOf("popup"), emptySet())
+        val shown = matrix.copy(components = listOf(MoodleNotificationMatrix.Component("Forum", listOf(webOnly))))
+        composeRule.setContent {
+            MoodleNotificationList(MoodleNotificationPage(matrix = shown, chosenMethod = "email"), shown, {}, { _, _ -> })
+        }
+
+        composeRule.onNodeWithText("Subscribed forum digests").assertIsOff().assertIsNotEnabled()
+    }
+
+    @Test
     fun `while a write runs, no switch changes`() {
         composeRule.setContent { MoodleNotificationList(MoodleNotificationPage(matrix = matrix, isBusy = true), matrix, {}, { _, _ -> }) }
 
