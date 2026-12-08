@@ -228,6 +228,9 @@ internal fun moodleErrorText(resources: Resources, error: Throwable): String {
         is MoodleWebserviceError.AccessDenied,
         is MoodleWebserviceError.WebserviceDisabled -> resources.getString(R.string.error_moodle_webservice_disabled)
         is MoodleWebserviceError.HttpStatus -> resources.getString(R.string.error_moodle_http_status_format, error.code)
+        // Moodle's own words for a write it would not store; without them, its code, as a reply the app cannot read.
+        is MoodleWebserviceError.Declined -> error.reason?.trim()?.takeIf { it.isNotEmpty() }
+            ?: resources.getString(R.string.error_moodle_malformed_response_format).replaceIosArg(1, error.code ?: "warning")
         // The part this app wrote: what follows a colon quotes the server -- a sign-in page's
         // address and the start of its HTML, a parser's message -- and stays in the log.
         is MoodleWebserviceError.MalformedResponse ->

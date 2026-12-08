@@ -155,13 +155,32 @@ class MoodleNotificationPreferencesTest {
     }
 
     @Test
-    fun `an answer with a warning is a failed write`() = runTest {
-        val answer = """{"warnings": [{"item": "user", "warningcode": "nopermission", "message": "No"}]}"""
+    fun `an answer with a warning is a failed write, with Moodle's own words for it`() = runTest {
+        val answer = """{"warnings": [{"item": "user", "warningcode": "nopermission", "message": "Sorry, you may not change this."}]}"""
         val row = preference("mod_forum_posts", enabled = emptySet())
 
         val failure = runCatching { service(answer).save(row, chinese = false, signIn = SignInSeries().current) }.exceptionOrNull()
 
-        assertEquals(MoodleWebserviceError.MalformedResponse("nopermission"), failure)
+        assertTrue("$failure", failure is MoodleWebserviceError.Declined)
+        failure as MoodleWebserviceError.Declined
+        assertEquals("nopermission", failure.code)
+        assertEquals("Sorry, you may not change this.", failure.reason)
+        // Moodle's words stay out of the exception's message, which logs read.
+        assertFalse(failure.message.orEmpty().contains("Sorry"))
+    }
+
+    @Test
+    fun `a warning without words or a code is still a failed write`() = runTest {
+        val row = preference("mod_forum_posts", enabled = emptySet())
+
+        val failure = runCatching {
+            service("""{"warnings": [{"item": "user"}]}""").save(row, chinese = false, signIn = SignInSeries().current)
+        }.exceptionOrNull()
+
+        assertTrue("$failure", failure is MoodleWebserviceError.Declined)
+        failure as MoodleWebserviceError.Declined
+        assertEquals(null, failure.code)
+        assertEquals(null, failure.reason)
     }
 
     @Test

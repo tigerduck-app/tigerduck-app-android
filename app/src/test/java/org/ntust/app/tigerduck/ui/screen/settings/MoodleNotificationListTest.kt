@@ -17,6 +17,7 @@ import org.junit.Assert.assertEquals
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
+import org.ntust.app.tigerduck.network.MoodleWebserviceError
 import org.ntust.app.tigerduck.network.moodle.MoodleNotificationMatrix
 import org.ntust.app.tigerduck.network.moodle.MoodleNotificationMatrix.Preference
 import org.robolectric.RobolectricTestRunner
@@ -95,6 +96,20 @@ class MoodleNotificationListTest {
         }
 
         composeRule.onNodeWithText("Subscribed forum digests").assertIsOff().assertIsNotEnabled()
+    }
+
+    @Test
+    fun `a save Moodle declined says so in Moodle's own words`() {
+        composeRule.setContent { MoodleSaveFailureDialog(MoodleWebserviceError.Declined("nopermission", "Sorry, you may not change this.")) {} }
+
+        composeRule.onNodeWithText("Sorry, you may not change this.").assertExists()
+    }
+
+    @Test
+    fun `a save Moodle declined without words names its code`() {
+        composeRule.setContent { MoodleSaveFailureDialog(MoodleWebserviceError.Declined("nopermission", " ")) {} }
+
+        composeRule.onNodeWithText("nopermission", substring = true).assertExists()
     }
 
     @Test

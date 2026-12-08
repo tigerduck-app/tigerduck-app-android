@@ -112,13 +112,17 @@ fun MoodleNotificationSettingsScreen(onBack: () -> Unit, viewModel: MoodleNotifi
             )
         }
     }
-    page.saveFailure?.let { failure ->
-        TigerDuckDialog(
-            onDismissRequest = viewModel.settings::dismissSaveFailure,
-            message = moodleErrorMessage(failure),
-            confirmText = stringResource(R.string.action_got_it),
-        )
-    }
+    page.saveFailure?.let { MoodleSaveFailureDialog(it, viewModel.settings::dismissSaveFailure) }
+}
+
+/** Why a switch went back: Moodle's own words where it gave them, as for any Moodle failure ([moodleErrorMessage]). */
+@Composable
+internal fun MoodleSaveFailureDialog(failure: Throwable, onDismiss: () -> Unit) {
+    TigerDuckDialog(
+        onDismissRequest = onDismiss,
+        message = moodleErrorMessage(failure),
+        confirmText = stringResource(R.string.action_got_it),
+    )
 }
 
 /** The method picker, then each component's switches for the method it shows. */

@@ -26,7 +26,8 @@ class MoodleNotificationPreferences @Inject constructor(private val webservice: 
      * Stores [preference]'s switches: the whole processor list of its row, as Moodle's own page
      * sends it. Throws [CancellationException], sending nothing, once [signIn] has ended by the
      * time the token is in hand: the next account's token would store it as theirs. Moodle 4.5
-     * answers `null`; an answer with a warning did not store it.
+     * answers `null`; an answer with a warning did not store it, and throws
+     * [MoodleWebserviceError.Declined] with Moodle's own words for why.
      */
     suspend fun save(preference: MoodleNotificationMatrix.Preference, chinese: Boolean, signIn: SignIn) {
         val answer = webservice.withToken { token ->
@@ -42,7 +43,8 @@ class MoodleNotificationPreferences @Inject constructor(private val webservice: 
             )
         }
         val warning = answer.objOrNull()?.get("warnings")?.takeIf { it.isJsonArray }?.asJsonArray?.firstOrNull() ?: return
-        throw MoodleWebserviceError.MalformedResponse(warning.objOrNull()?.str("warningcode") ?: WRITE_FUNCTION)
+        val said = warning.objOrNull()
+        throw MoodleWebserviceError.Declined(code = said?.str("warningcode"), reason = said?.str("message"))
     }
 
     companion object {
