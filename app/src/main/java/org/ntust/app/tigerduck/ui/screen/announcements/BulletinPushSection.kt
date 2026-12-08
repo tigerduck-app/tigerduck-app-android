@@ -14,6 +14,8 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -65,7 +67,8 @@ internal fun LazyListScope.bulletinPushSection(
  * The switch itself. Turning it on needs the notification permission first, as iOS's `enablePush`
  * asks for it: allowed already, or below Android 13, it turns at once; otherwise the shared
  * "allow notifications" action asks, or opens the settings page once the system will not ask
- * again, and the switch turns only once the permission is given. Turning it off needs nothing.
+ * again, and the switch turns only once the permission is given: at the prompt's answer, or at
+ * the return from the settings page, once, whatever was done there. Turning it off needs nothing.
  * While it is off and the system will not ask, a line says the settings page is where to allow
  * them, as iOS's footer does.
  */
@@ -75,14 +78,22 @@ private fun BulletinPushCard(
     systemPermissions: SystemPermissions,
     onTurn: (Boolean) -> Unit,
 ) {
+    val turn by rememberUpdatedState(onTurn)
     var blocked by remember { mutableStateOf(systemPermissions.notificationsOnlyInSettings()) }
+    // A turn on that went to ask for the permission, taken up at the return to the page.
+    var askedToTurnOn by rememberSaveable { mutableStateOf(false) }
     LifecycleResumeEffect(Unit) {
         blocked = systemPermissions.notificationsOnlyInSettings()
+        if (askedToTurnOn) {
+            askedToTurnOn = false
+            if (systemPermissions.isGranted(AppPermission.NOTIFICATIONS)) turn(true)
+        }
         onPauseOrDispose { }
     }
     val allowNotifications = rememberAllowNotificationsAction(systemPermissions) {
+        askedToTurnOn = false
         blocked = systemPermissions.notificationsOnlyInSettings()
-        if (systemPermissions.isGranted(AppPermission.NOTIFICATIONS)) onTurn(true)
+        if (systemPermissions.isGranted(AppPermission.NOTIFICATIONS)) turn(true)
     }
     ContentCard(applyOuterPadding = false) {
         Row(
@@ -114,7 +125,10 @@ private fun BulletinPushCard(
                     when {
                         !on -> onTurn(false)
                         systemPermissions.isGranted(AppPermission.NOTIFICATIONS) -> onTurn(true)
-                        else -> allowNotifications()
+                        else -> {
+                            askedToTurnOn = true
+                            allowNotifications()
+                        }
                     }
                 },
             )

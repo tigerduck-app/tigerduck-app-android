@@ -12,6 +12,7 @@ import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.lifecycle.Lifecycle
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
 import okhttp3.Protocol
@@ -35,6 +36,7 @@ import org.ntust.app.tigerduck.data.preferences.AppPreferences
 import org.ntust.app.tigerduck.data.preferences.V3TokenStore
 import org.ntust.app.tigerduck.network.BulletinApiClient
 import org.ntust.app.tigerduck.network.resolveAnnouncementEndpoint
+import org.ntust.app.tigerduck.notification.AppPermission
 import org.ntust.app.tigerduck.notification.SystemPermissions
 import org.ntust.app.tigerduck.push.BulletinPushSwitch
 import org.ntust.app.tigerduck.push.PushApiClient
@@ -174,6 +176,53 @@ class BulletinPushSectionTest {
 
         val asked = shadowOf(composeRule.activity).lastRequestedPermission
         assertTrue(asked?.requestedPermissions.orEmpty().contains(Manifest.permission.POST_NOTIFICATIONS))
+        switch().assertIsOff()
+        assertTrue(patches.isEmpty())
+    }
+
+    /** Leaves the page for another screen, as the settings page opens over it, and comes back. */
+    private fun leaveAndReturn() {
+        composeRule.activityRule.scenario.moveToState(Lifecycle.State.STARTED)
+        composeRule.activityRule.scenario.moveToState(Lifecycle.State.RESUMED)
+        composeRule.waitForIdle()
+    }
+
+    /**
+     * Notifications turned down before, so the system no longer asks: the tap opens the settings
+     * page, and the switch turns once they are allowed there and the student comes back.
+     */
+    @Test
+    fun `allowed on the settings page the switch opened, it turns on at the return`() {
+        assumeFalse(fdroid)
+        SystemPermissions(context).recordDeclined(AppPermission.NOTIFICATIONS)
+        answers += """{"bulletin_push_enabled":true}"""
+        page(pushOn = false)
+
+        switch().performClick()
+        composeRule.waitForIdle()
+        val sentBeforeAllowed = patches.size
+        shadowOf(context).grantPermissions(Manifest.permission.POST_NOTIFICATIONS)
+        leaveAndReturn()
+        awaitShown(R.string.bulletin_rules_header)
+
+        assertEquals(0, sentBeforeAllowed)
+        switch().assertIsOn()
+        assertEquals(listOf(true), patches.map { it.getBoolean("bulletin_push_enabled") })
+    }
+
+    /** Back from the settings page without allowing them: nothing goes, and a later return turns nothing on. */
+    @Test
+    fun `back from the settings page without allowing them, the switch stays off`() {
+        assumeFalse(fdroid)
+        SystemPermissions(context).recordDeclined(AppPermission.NOTIFICATIONS)
+        page(pushOn = false)
+
+        switch().performClick()
+        composeRule.waitForIdle()
+        leaveAndReturn()
+        shadowOf(context).grantPermissions(Manifest.permission.POST_NOTIFICATIONS)
+        leaveAndReturn()
+
         switch().assertIsOff()
         assertTrue(patches.isEmpty())
     }

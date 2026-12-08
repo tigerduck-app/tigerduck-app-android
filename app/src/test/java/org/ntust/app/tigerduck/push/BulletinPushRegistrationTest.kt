@@ -5,8 +5,13 @@ import android.content.Context
 import androidx.work.Configuration
 import androidx.work.testing.SynchronousExecutor
 import androidx.work.testing.WorkManagerTestInitHelper
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.runTest
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeout
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
 import okhttp3.Protocol
@@ -33,7 +38,9 @@ import org.ntust.app.tigerduck.util.testSignIn
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
 import org.robolectric.annotation.Config
+import java.util.concurrent.CompletableFuture
 import java.util.concurrent.CopyOnWriteArrayList
+import java.util.concurrent.TimeUnit
 
 /**
  * Every registration with a token carries the device's bulletin push switch, as iOS's
@@ -70,14 +77,29 @@ class BulletinPushRegistrationTest {
         auth = AuthTokenManager(tokens, client, prefs, deviceUuid = "device-1")
     }
 
+    /** Each registration's and preferences PATCH's arrival (`> register`) and answer (`< register`), in order. */
+    private val events = CopyOnWriteArrayList<String>()
+
+    // When set, the next registration or PATCH waits at the backend until it completes.
+    @Volatile private var heldRegister: CompletableFuture<Unit>? = null
+    @Volatile private var heldPatch: CompletableFuture<Unit>? = null
+
     private fun answer(request: Request): Response {
         val path = request.url.encodedPath
         val body = when {
             path.endsWith("/devices/register") -> {
                 registers += JSONObject(Buffer().also { request.body!!.writeTo(it) }.readUtf8())
+                events += "> register"
+                heldRegister?.also { heldRegister = null }?.get(10, TimeUnit.SECONDS)
+                events += "< register"
                 """{"device_id":"device-1","push_token_id":1}"""
             }
-            path.endsWith("/preferences") -> """{"bulletin_push_enabled":false}"""
+            path.endsWith("/preferences") -> {
+                events += "> patch"
+                heldPatch?.also { heldPatch = null }?.get(10, TimeUnit.SECONDS)
+                events += "< patch"
+                """{"bulletin_push_enabled":false}"""
+            }
             else -> "{}"
         }
         return Response.Builder()
@@ -128,11 +150,59 @@ class BulletinPushRegistrationTest {
         assertEquals(true, registers.single().getBoolean("bulletin_push_enabled"))
     }
 
+    private suspend fun awaitUntil(condition: () -> Boolean) = withContext(Dispatchers.Default) {
+        withTimeout(5_000) { while (!condition()) delay(10) }
+    }
+
+    private fun switch() = BulletinPushSwitch(context, { "device-1" }, PushApiClient(client, prefs, auth))
+
+    /**
+     * A registration that read the switch on, still out as the switch goes off: the change waits for
+     * its answer, or the registration could reach the backend after the change and turn it on again.
+     */
+    @Test
+    fun `a change waits for a registration on the wire, which it would undo otherwise`() = runTest {
+        assumeFalse(BuildConfig.FLAVOR.equals("fdroid", ignoreCase = true))
+        val register = CompletableFuture<Unit>().also { heldRegister = it }
+        val service = service()
+        service.update("fcm-1")
+        awaitUntil { events.contains("> register") }
+
+        val change = async(Dispatchers.Default) { switch().set(false, testSignIn()) }
+        withContext(Dispatchers.Default) { delay(300) }
+        val sentWhileOut = events.contains("> patch")
+        register.complete(Unit)
+        change.await()
+        service.awaitRegistrations()
+
+        assertFalse("the change went while the registration was out", sentWhileOut)
+        assertEquals(listOf("> register", "< register", "> patch", "< patch"), events)
+    }
+
+    /** A registration asked for while a change is out goes once it is answered, with the switch as it left it. */
+    @Test
+    fun `a registration waits for a change on the wire, and carries what it left`() = runTest {
+        assumeFalse(BuildConfig.FLAVOR.equals("fdroid", ignoreCase = true))
+        val patch = CompletableFuture<Unit>().also { heldPatch = it }
+        val change = async(Dispatchers.Default) { switch().set(false, testSignIn()) }
+        awaitUntil { events.contains("> patch") }
+
+        val service = service()
+        service.update("fcm-1")
+        withContext(Dispatchers.Default) { delay(300) }
+        patch.complete(Unit)
+        change.await()
+        service.awaitRegistrations()
+
+        assertEquals(listOf("> patch", "< patch", "> register", "< register"), events)
+        assertFalse(registers.single().getBoolean("bulletin_push_enabled"))
+    }
+
     @Test
     fun `a registration after the switch went off carries it off`() = runTest {
         // F-Droid has no push, and its client refuses the switch's change.
         assumeFalse(BuildConfig.FLAVOR.equals("fdroid", ignoreCase = true))
-        BulletinPushSwitch(context, { "device-1" }, PushApiClient(client, prefs, auth)).set(false, testSignIn())
+        switch().set(false, testSignIn())
 
         service().registerWith("fcm-1")
 
