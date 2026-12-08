@@ -241,11 +241,6 @@ internal fun moodleErrorText(resources: Resources, error: Throwable): String {
     }
 }
 
-private fun ssoRejectedText(resources: Resources, reason: String?): String =
-    reason?.takeIf { it.isNotBlank() }
-        ?.let { resources.getString(R.string.error_moodle_sso_rejected_with_reason).replaceIosArg(1, it) }
-        ?: resources.getString(R.string.error_moodle_sso_rejected)
-
 /**
  * Keeps a screen's data fresh while it shows and the app is in the foreground: a refresh as soon
  * as the data is older than [ttlMs], then another each time it ages past it again. A failed
