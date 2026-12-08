@@ -99,4 +99,32 @@ class ClassTableClubsStoresTest {
             clubs.viewModelScope.cancel()
         }
     }
+
+    @Test
+    fun `a block's ignore marks the activity, its unsubscribe drops the club, and the page's opening trims passed ignores`() = runBlocking {
+        val today = TaipeiClock.today()
+        ClubSubscriptions(context.getSharedPreferences("club_subscriptions", 0)).subscribe(9001, testSignIn())
+        val prefs = context.getSharedPreferences("club_activities", 0)
+        prefs.edit()
+            .putString("payload", envelope(activity(1, 9001, today.toString(), "19:00", "21:00")))
+            .putString("ignoredClubActivities", """{"7": "2020-01-06", "8": "${today.plusDays(1)}"}""")
+            .commit()
+
+        val clubs = clubs()
+        try {
+            withTimeout(10_000) { while (clubs.week.value.isEmpty()) delay(5) }
+            assertEquals("""{"8":"${today.plusDays(1)}"}""", prefs.getString("ignoredClubActivities", null))
+
+            clubs.setIgnored(true, clubs.week.value.values.flatten().single())
+            withTimeout(10_000) { while (clubs.week.value.values.flatten().none { it.isIgnored }) delay(5) }
+
+            clubs.setIgnored(false, clubs.week.value.values.flatten().single())
+            withTimeout(10_000) { while (clubs.week.value.values.flatten().any { it.isIgnored }) delay(5) }
+
+            clubs.unsubscribe(9001)
+            assertEquals(emptyList<Int>(), counted.subscriptions.get().subscribedIds)
+        } finally {
+            clubs.viewModelScope.cancel()
+        }
+    }
 }

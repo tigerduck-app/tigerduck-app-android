@@ -73,7 +73,7 @@ internal fun TimetableGrid(
     /** The subscribed clubs' activities by weekday, drawn where the courses leave room; none in an exported image. */
     clubs: Map<Int, List<ClubOccurrence>> = emptyMap(),
     onClubTap: (List<ClubOccurrence>) -> Unit = {},
-    onPickClubColor: (ClubOccurrence) -> Unit = {},
+    clubMenu: ClubBlockMenu? = null,
 ) {
     val context = androidx.compose.ui.platform.LocalContext.current
     // The app's own long-press vibration, through the Vibration setting; none without a menu.
@@ -199,7 +199,7 @@ internal fun TimetableGrid(
                 }
 
                 // The clubs' activities, in what room the courses and higher clubs leave them.
-                val clubActions = ClubBlockActions(onClubTap, onPickClubColor.takeIf { editable }, onLongPress)
+                val clubActions = ClubBlockActions(onClubTap, clubMenu.takeIf { editable }, onLongPress)
                 weekdays.forEachIndexed { dayIndex, weekday ->
                     clubs[weekday]?.let { day ->
                         ClassTableClubColumn(day, courses, weekday, periods, periodColWidth + dayColWidth * dayIndex, dayColWidth, cellHeight, clubActions)

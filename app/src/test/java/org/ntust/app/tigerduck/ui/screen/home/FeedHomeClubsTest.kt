@@ -29,7 +29,8 @@ class FeedHomeClubsTest {
     private var chinese = true
     private var minute = 0L
 
-    private val activities = ClubActivities(context.getSharedPreferences("club_activities", 0), server.api)
+    private var today = java.time.LocalDate.of(2026, 11, 5)
+    private val activities = ClubActivities(context.getSharedPreferences("club_activities", 0), server.api) { today }
     private val subscriptions = ClubSubscriptions(context.getSharedPreferences("club_subscriptions", 0)) {
         Instant.ofEpochSecond(1_793_620_800L + 60 * ++minute)
     }
@@ -85,6 +86,7 @@ class FeedHomeClubsTest {
         moved("a color") { subscriptions.setColor(0x445566, 9001, signIn) }
         moved("the language") { chinese = false; language.tryEmit(Unit) }
         assertEquals(listOf("Test Hiking Club", "Test Chess Club"), clubs.occurrences(day).map { it.clubName })
+        moved("an ignore") { activities.setIgnored(true, clubs.occurrences(day).first(), signIn) }
         job.cancel()
     }
 
@@ -110,5 +112,26 @@ class FeedHomeClubsTest {
             server.enqueue("activities", Answer(body = envelope(activity(2, 9002, "2026-11-05", "18:00", "19:00"))))
             runBlocking { activities.refresh(signIn) }
         })
+    }
+
+    @Test
+    fun `an ignored activity leaves Home's timeline until its day has passed`() {
+        fetch()
+        subscriptions.subscribe(9001, signIn)
+        subscriptions.subscribe(9002, signIn)
+        val chess = clubs.occurrences(day).single { it.id == 1 }
+
+        activities.setIgnored(true, chess, signIn)
+
+        assertEquals(listOf(2), clubs.occurrences(day).map { it.id })
+        assertTrue(clubs.occurrences(day).none { it.isIgnored })
+        // Scrolled back to a day gone by, the time machine shows it again, as the iPhone does.
+        today = today.plusDays(1)
+        assertEquals(listOf(2, 1), clubs.occurrences(day).map { it.id })
+    }
+
+    @Test
+    fun `an ignore closes the open activity`() = runBlocking {
+        assertTrue(!openAfter { activities.setIgnored(true, clubs.occurrences(day).single(), signIn) })
     }
 }

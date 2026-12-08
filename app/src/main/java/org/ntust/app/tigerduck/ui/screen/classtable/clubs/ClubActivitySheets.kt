@@ -61,6 +61,13 @@ internal fun clubTimeRange(start: Int, end: Int): String = "%02d:%02d - %02d:%02
 internal val ClubOccurrence.details: List<String>
     get() = listOf(name, clubTimeRange(start, end), location).filter { it.isNotEmpty() }
 
+/**
+ * What TalkBack reads for an activity, its block's and its row in 選擇社團: the club's name, then
+ * [ignored] ("Ignored") for an ignored one, as iOS `ClubOccurrence.spokenDetails`, then [details].
+ */
+internal fun ClubOccurrence.spoken(ignored: String): String =
+    (listOf(clubName) + listOfNotNull(ignored.takeIf { isIgnored }) + details).joinToString(", ")
+
 /** [rgb] as the club's color shows: the palette's dark variant where the class table draws one. */
 @Composable
 internal fun clubDisplayColor(rgb: Int): Color {
@@ -85,7 +92,7 @@ internal fun ClubPickerSheet(clubs: List<ClubOccurrence>, onPick: (ClubOccurrenc
             Spacer(Modifier.height(4.dp))
             clubs.forEachIndexed { index, club ->
                 if (index > 0) HorizontalDivider(modifier = Modifier.padding(horizontal = 16.dp))
-                val spoken = (listOf(club.clubName) + club.details).joinToString(", ")
+                val spoken = club.spoken(stringResource(R.string.a11y_class_table_club_ignored))
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
