@@ -39,15 +39,23 @@ internal class PendingCrashReports(private val dir: File, private val clock: () 
         if (!temporary.renameTo(File(dir, name))) temporary.delete()
     }
 
-    /** Takes the crashes the handler wrote into the list, oldest first, and deletes their files. */
+    /**
+     * Takes the crashes the handler wrote into the list, oldest first, and deletes their files.
+     * A handler's temporary file is deleted only once it is [STALE_MS] old: a crash on another
+     * thread may be writing it now, as in a crash loop at launch, and takes no lock to wait on.
+     */
     fun takeUpUncaught() = synchronized(lock) {
         val files = dir.listFiles().orEmpty()
         val written = files.filter { it.name.startsWith(UNCAUGHT) && it.name.endsWith(JSON) }
         val reports = written.mapNotNull(::read).sortedWith(compareBy({ it.occurredAtMs }, { it.id }))
         if (reports.isNotEmpty()) write(kept(load() + reports))
         written.forEach(File::delete)
-        // What a write a process death cut short left.
-        files.filter { it.name.endsWith(TEMPORARY) }.forEach(File::delete)
+        // What a write a process death cut short left: the list's own, written under the lock, at
+        // once, and a crash's once no thread can still be writing it.
+        File(dir, "$LIST$TEMPORARY").delete()
+        val stale = clock() - STALE_MS
+        files.filter { it.name.startsWith(UNCAUGHT) && it.name.endsWith(TEMPORARY) && it.lastModified() < stale }
+            .forEach(File::delete)
     }
 
     /** Keeps [reports] after those waiting; one already waiting is kept once. */
@@ -103,6 +111,9 @@ internal class PendingCrashReports(private val dir: File, private val clock: () 
     companion object {
         /** One upload's worth, as iOS keeps; past it the oldest go. */
         const val KEPT = 20
+
+        /** How old a crash's temporary file is before no write of it can still be under way. */
+        private const val STALE_MS = 60_000L
 
         /** The backend drops a report older than a year, so it is not sent. */
         private const val MAX_AGE_MS = 365L * 24 * 60 * 60 * 1000

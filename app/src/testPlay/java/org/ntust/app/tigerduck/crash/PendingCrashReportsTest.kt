@@ -98,13 +98,33 @@ class PendingCrashReportsTest {
         dir.mkdirs()
         File(dir, "pending.json").writeText("[{\"client_report_id\":\"x\"}, 3, \"no\"]")
         File(dir, "uncaught-broken.json").writeText("{")
-        File(dir, "uncaught-cut.json.tmp").writeText("{\"client")
+        File(dir, "uncaught-cut.json.tmp").apply { writeText("{\"client") }.setLastModified(now - 10 * 60_000)
+        File(dir, "pending.json.tmp").writeText("[")
         store().writeUncaught(report(1))
 
         store().takeUpUncaught()
 
         assertEquals(listOf(report(1)), store().pending())
         assertEquals(listOf("pending.json"), dir.list()!!.toList())
+    }
+
+    @Test
+    fun `a crash another thread is still writing is left alone, and taken up once it is written`() {
+        // A crash loop: another thread's crash is being written as the launch takes up the others.
+        dir.mkdirs()
+        val writing = File(dir, "uncaught-${report(2).id}.json.tmp")
+        writing.writeText(report(2).toJson().toString())
+        writing.setLastModified(now - 5_000)
+        store().writeUncaught(report(1))
+
+        store().takeUpUncaught()
+
+        assertTrue("the write under way is not cut", writing.exists())
+        assertEquals(listOf(report(1)), store().pending())
+        // Its writer renames it once synced.
+        writing.renameTo(File(dir, "uncaught-${report(2).id}.json"))
+        store().takeUpUncaught()
+        assertEquals(listOf(report(1), report(2)), store().pending())
     }
 
     @Test
