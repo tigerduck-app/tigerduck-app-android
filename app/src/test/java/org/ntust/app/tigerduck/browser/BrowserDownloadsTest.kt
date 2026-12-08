@@ -15,6 +15,7 @@ import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 import okhttp3.Call
 import okhttp3.HttpUrl.Companion.toHttpUrl
 import okhttp3.Interceptor
@@ -38,6 +39,8 @@ import org.robolectric.annotation.Config
 import java.io.IOException
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicReference
 import kotlin.coroutines.CoroutineContext
 
 /** Which files are saved, the list of downloads, and how a download fetches. */
@@ -509,11 +512,13 @@ class BrowserDownloadsTest {
     fun `a download stopped while its pool has no worker free still cancels the call at once`() = runTest {
         val pool = BusyPool()
         val reading = CountDownLatch(1)
-        var call: Call? = null
+        val call = AtomicReference<Call?>()
+        // Set when the test ends, so the read below ends too, even for a call the stop never reached.
+        val ended = AtomicBoolean(false)
         val client = OkHttpClient.Builder()
             .followRedirects(false)
             .addInterceptor(Interceptor { chain ->
-                call = chain.call()
+                call.set(chain.call())
                 // A worker frees up for the answer...
                 pool.busy(false)
                 val stalled = object : okio.Source {
@@ -522,7 +527,7 @@ class BrowserDownloadsTest {
                         pool.busy(true)
                         reading.countDown()
                         // A server that sends nothing more, until the call is cancelled.
-                        while (!chain.call().isCanceled()) Thread.sleep(5)
+                        while (!chain.call().isCanceled() && !ended.get()) Thread.sleep(5)
                         throw IOException("Canceled")
                     }
                     override fun timeout() = okio.Timeout.NONE
@@ -557,13 +562,16 @@ class BrowserDownloadsTest {
 
             downloads.cancel(id)
 
-            assertTrue("cancelled by the stop itself", call!!.isCanceled())
+            assertTrue("cancelled by the stop itself", call.get()!!.isCanceled())
             downloads.clear()
             assertTrue(downloads.items.value.isEmpty())
         } finally {
-            // Frees the read and the pool when the stop did not, so a failure ends here rather than hangs.
-            call?.cancel()
+            // A failed test must not leave the download running: end the read (made yet or not), free the
+            // pool, then stop the download and wait for it, in real time, without hiding the failure.
+            ended.set(true)
+            call.get()?.cancel()
             pool.release()
+            withContext(Dispatchers.IO) { withTimeoutOrNull(5_000) { downloads.clear() } }
         }
     }
 
