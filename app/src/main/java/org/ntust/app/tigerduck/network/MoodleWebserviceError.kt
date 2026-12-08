@@ -41,6 +41,13 @@ sealed class MoodleWebserviceError(message: String) : Exception(message) {
 
     data class HttpStatus(val code: Int) : MoodleWebserviceError("Moodle HTTP status $code")
 
+    /**
+     * Moodle answered a write with a warning and did not store it. [reason] is Moodle's own
+     * message, in the language the request asked for, which the page shows; [code] is its
+     * `warningcode`. Neither goes in the exception's message, which logs read.
+     */
+    class Declined(val code: String?, val reason: String?) : MoodleWebserviceError("Moodle declined a write")
+
     companion object {
         private val gson = Gson()
 

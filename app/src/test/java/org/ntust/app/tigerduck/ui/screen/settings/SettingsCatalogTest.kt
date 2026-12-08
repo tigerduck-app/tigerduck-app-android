@@ -40,7 +40,7 @@ class SettingsCatalogTest {
 
     @Test
     fun `each page shows its rows, gated by the sign-ins and never by TigerSync`() {
-        val phone = SettingsState(hasFlipToLibrary = true, hasMoodleApp = true)
+        val phone = SettingsState(hasFlipToLibrary = true, hasMoodleApp = true, hasMoodleNotifications = true)
         for (school in listOf(false, true)) for (mail in listOf(false, true))
         for (library in listOf(false, true)) for (tigerSync in listOf(false, true)) {
             val state = phone.copy(schoolSignedIn = school, mailSignedIn = mail, librarySignedIn = library, tigerSyncOn = tigerSync)
@@ -83,7 +83,10 @@ class SettingsCatalogTest {
             )
             assertEquals(
                 case,
-                mapOf(SettingsRow.MOODLE_OPEN_IN to null, SettingsRow.PIN_MYSELF to null, SettingsRow.MOODLE_STORAGE to null),
+                mapOf(
+                    SettingsRow.MOODLE_OPEN_IN to null, SettingsRow.PIN_MYSELF to null, SettingsRow.MOODLE_NOTIFICATIONS to schoolGate,
+                    SettingsRow.MOODLE_STORAGE to null,
+                ),
                 page(PageSettings.MOODLE, state),
             )
             assertEquals(
@@ -91,7 +94,7 @@ class SettingsCatalogTest {
                 listOf(
                     SettingsRow.NOTIFICATION_LIVE_ACTIVITY to null, SettingsRow.NOTIFICATION_ASSIGNMENT_REMINDERS to null,
                     SettingsRow.NOTIFICATION_BULLETINS to schoolGate,
-                    SettingsRow.NOTIFICATION_MAIL to mailGate,
+                    SettingsRow.NOTIFICATION_MAIL to mailGate, SettingsRow.NOTIFICATION_MOODLE to schoolGate,
                 ),
                 subPage(SettingsSubPage.NOTIFICATION_SWITCHES).map { it to it.closedReason(state) },
             )
@@ -123,7 +126,7 @@ class SettingsCatalogTest {
 
     @Test
     fun `a row its gate closes is still shown, and says why`() {
-        val closed = SettingsState(hasFlipToLibrary = true)
+        val closed = SettingsState(hasFlipToLibrary = true, hasMoodleNotifications = true)
         for (row in SettingsRow.entries.filter { it.gate != null }) {
             assertTrue("$row", row.isShown(closed))
             assertEquals("$row", row.gate?.reason, row.closedReason(closed))
@@ -138,7 +141,7 @@ class SettingsCatalogTest {
             SettingsRow.FLIP_TO_LIBRARY, SettingsRow.WHATS_NEW, SettingsRow.MOODLE_OPEN_IN,
             SettingsRow.CHECK_FOR_UPDATES, SettingsRow.ACCENT_GRADIENT_ON_WATCH, SettingsRow.ACCENT_GRADIENT_ON_LIVE_ACTIVITIES,
             SettingsRow.ENGLISH_COURSE_NAMES, SettingsRow.ENGLISH_CLASSROOM_NAMES, SettingsRow.MANDARIN_CLASSROOM_NAMES,
-            SettingsRow.CLASS_TABLE_LIST,
+            SettingsRow.CLASS_TABLE_LIST, SettingsRow.MOODLE_NOTIFICATIONS, SettingsRow.NOTIFICATION_MOODLE,
         ).forEach { assertFalse("$it", it.isShown(bare)) }
         // The class tables' list, first on the class table's page, while anyone is imported.
         assertEquals(SettingsRow.CLASS_TABLE_LIST, PageSettings.CLASS_TABLE.rows.first { it.isShown(SettingsState(hasImportedClassTables = true)) })
@@ -151,6 +154,23 @@ class SettingsCatalogTest {
         assertFalse(SettingsRow.MANDARIN_CLASSROOM_NAMES.isShown(english))
         assertTrue(SettingsRow.MANDARIN_CLASSROOM_NAMES.isShown(english.copy(usesEnglishClassroomNames = true)))
         assertFalse(SettingsRow.MANDARIN_CLASSROOM_NAMES.isShown(SettingsState(usesEnglishClassroomNames = true)))
+    }
+
+    @Test
+    fun `Moodle's notifications are on Moodle's page and the notification switches, gated on the school sign-in and not the demo's`() {
+        val rows = listOf(SettingsRow.MOODLE_NOTIFICATIONS, SettingsRow.NOTIFICATION_MOODLE)
+        assertEquals(
+            listOf(SettingsPlace.Page(PageSettings.MOODLE), SettingsPlace.SubPage(SettingsSubPage.NOTIFICATION_SWITCHES)),
+            rows.map { it.place },
+        )
+        for (row in rows) {
+            assertEquals("$row", R.string.moodle_notification_settings_title, row.title)
+            assertEquals("$row", SettingsGate.SCHOOL_SIGN_IN, row.gate)
+            // The demo account's: no Moodle site behind it, so no row, signed in or not.
+            assertFalse("$row", row.isShown(SettingsState(schoolSignedIn = true)))
+            assertTrue("$row", row.isShown(SettingsState(hasMoodleNotifications = true)))
+            assertNull("$row", row.closedReason(SettingsState(schoolSignedIn = true, hasMoodleNotifications = true)))
+        }
     }
 
     @Test
@@ -226,7 +246,7 @@ class SettingsCatalogTest {
         assertEquals(
             listOf(
                 SettingsRow.NOTIFICATION_LIVE_ACTIVITY, SettingsRow.NOTIFICATION_ASSIGNMENT_REMINDERS,
-                SettingsRow.NOTIFICATION_BULLETINS, SettingsRow.NOTIFICATION_MAIL,
+                SettingsRow.NOTIFICATION_BULLETINS, SettingsRow.NOTIFICATION_MAIL, SettingsRow.NOTIFICATION_MOODLE,
             ),
             subPage(SettingsSubPage.NOTIFICATION_SWITCHES),
         )
