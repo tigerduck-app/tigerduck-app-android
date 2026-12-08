@@ -201,7 +201,6 @@ class SignOutRecoveryTest {
         // record of what was last synced.
         assertNull(row, w.appPrefs.lastSyncedLiveActivitySettings)
         assertNull(row, w.appPrefs.lastSyncedAssignmentReminderSettings)
-        assertNull(row, w.appPrefs.lastSyncedClassReminderSettings)
         assertTrue(row, w.appPrefs.holidayOverridesAwaitingUpload.isEmpty())
         assertTrue(row, w.appPrefs.holidayNotifyOverrides.isEmpty())
         assertFalse(row, owed.owed)
@@ -242,7 +241,6 @@ class SignOutRecoveryTest {
         prefsFile.edit()
             .remove("lastSyncedLiveActivitySettings")
             .remove("lastSyncedAssignmentReminderSettings")
-            .remove("lastSyncedClassReminderSettings")
             .putBoolean("lastSyncedSettingsSeedDone", false)
             .commit()
         owed.mark(FIRST)
@@ -253,9 +251,7 @@ class SignOutRecoveryTest {
         assertTrue(w.plans.finishOwedSignOut())
         assertNull(w.appPrefs.lastSyncedLiveActivitySettings)
         assertNull(w.appPrefs.lastSyncedAssignmentReminderSettings)
-        assertNull(w.appPrefs.lastSyncedClassReminderSettings)
         assertFalse(w.appPrefs.hasUnconfirmedAssignmentSyncEdit)
-        assertFalse(w.appPrefs.hasUnconfirmedClassReminderSyncEdit)
     }
 
     @Test

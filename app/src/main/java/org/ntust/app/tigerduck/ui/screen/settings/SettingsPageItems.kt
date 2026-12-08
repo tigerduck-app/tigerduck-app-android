@@ -51,7 +51,6 @@ internal val SettingsRow.itemsOn: SettingsDestination?
         SettingsRow.NOTIFICATION_LIVE_ACTIVITY, SettingsRow.LIVE_ACTIVITY -> SettingsDestination.Link(SettingsLink.LIVE_ACTIVITY)
         SettingsRow.NOTIFICATION_ASSIGNMENT_REMINDERS, SettingsRow.ASSIGNMENT_REMINDERS ->
             SettingsDestination.Link(SettingsLink.ASSIGNMENT_REMINDERS)
-        SettingsRow.NOTIFICATION_CLASS_REMINDERS, SettingsRow.CLASS_REMINDERS -> SettingsDestination.Link(SettingsLink.CLASS_REMINDERS)
         SettingsRow.NOTIFICATION_MAIL, SettingsRow.MAIL_NOTIFICATIONS -> SettingsDestination.Link(SettingsLink.MAIL_NOTIFICATIONS)
         SettingsRow.TIGERSYNC -> SettingsDestination.Link(SettingsLink.CLOUD_SYNC)
         SettingsRow.LANGUAGE -> SettingsDestination.Link(SettingsLink.LANGUAGE)
@@ -129,7 +128,6 @@ private fun SettingsLink.titles(state: SettingsState): List<Int> = when (this) {
         listOf(R.string.live_activity_settings_section_system_permissions) + AppPermission.entries.map(SystemPermissions::displayNameResId)
     SettingsLink.ASSIGNMENT_REMINDERS ->
         listOf(R.string.live_activity_settings_assignment_notification_header) + AssignmentReminderOffset.entries.map { it.labelRes }
-    SettingsLink.CLASS_REMINDERS -> listOf(R.string.settings_class_reminder_lead_time)
     SettingsLink.CLOUD_SYNC -> tigerSyncItems(state)
     SettingsLink.LANGUAGE -> listOf(R.string.settings_language_follow_system)
     SettingsLink.APP_ICON -> AppIcon.entries.map { it.title }

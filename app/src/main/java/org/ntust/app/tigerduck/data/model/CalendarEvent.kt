@@ -58,7 +58,7 @@ enum class EventSource(val raw: String) {
      * A school holiday, from the published academic calendar. Distinct from
      * [SCHOOL] because these are the only events the user can act on —
      * tapping one offers the "still remind me" toggle — and because they are
-     * the ones that silence class reminders.
+     * the ones that quiet the Live Update and the next-class widgets.
      */
     HOLIDAY("holiday"),
 

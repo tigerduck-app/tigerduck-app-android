@@ -77,11 +77,10 @@ private fun MailNotificationsDemo(animate: Boolean) {
                 rows = listOf(
                     stringResource(R.string.live_activity_channel_name),
                     stringResource(R.string.settings_assignment_due_reminder),
-                    stringResource(R.string.settings_class_reminder),
                     stringResource(R.string.bulletin_notifications_title),
                     stringResource(R.string.school_mail_settings_notifications),
                 ),
-                tapped = 4,
+                tapped = 3,
                 scrolled = false,
             ),
         ),

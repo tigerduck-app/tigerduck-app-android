@@ -59,7 +59,6 @@ import org.ntust.app.tigerduck.network.SemesterCatalog
 import org.ntust.app.tigerduck.network.SsoLoginService
 import org.ntust.app.tigerduck.network.moodle.MoodleWebservice
 import org.ntust.app.tigerduck.notification.AssignmentNotificationScheduler
-import org.ntust.app.tigerduck.notification.ClassPreparingNotificationScheduler
 import org.ntust.app.tigerduck.notification.NotificationChannelRegistrar
 import org.ntust.app.tigerduck.push.DepartingDeviceUnregister
 import org.ntust.app.tigerduck.push.NotificationSettingsSync
@@ -260,7 +259,6 @@ internal fun accountWorld(
         dataCache = dataCache,
         isSignedIn = { auth.authState.value },
         appPrefs = appPrefs,
-        classPreparingScheduler = ClassPreparingNotificationScheduler(context),
         academicCalendar = academicCalendar,
         boundaryScheduler = LiveActivityBoundaryScheduler(context),
         appScope = idleScope,
