@@ -10,6 +10,8 @@ import org.ntust.app.tigerduck.auth.InMemoryStoredPasswordLatch
 import org.ntust.app.tigerduck.clubs.ClubActivities
 import org.ntust.app.tigerduck.clubs.ClubApiClient
 import org.ntust.app.tigerduck.clubs.ClubSubscriptions
+import org.ntust.app.tigerduck.crash.CrashReports
+import org.ntust.app.tigerduck.crash.testCrashReports
 import org.ntust.app.tigerduck.data.BulletinReadStateStore
 import org.ntust.app.tigerduck.data.cache.DataCache
 import org.ntust.app.tigerduck.data.preferences.AppPreferences
@@ -42,6 +44,7 @@ class SchoolStoresTest {
         counted("imported") { ImportedClassTableStore({ File(context.filesDir, "imported.json") }, { null }, Dispatchers.Unconfined) },
         counted("outbox") { Outbox(emptySet()) },
         counted("cache") { DataCache(context, AcademicCalendarStore(context, OkHttpClient(), prefs)) },
+        counted("crash reports") { testCrashReports(context) },
     )
 
     @Test
@@ -50,9 +53,9 @@ class SchoolStoresTest {
         assertEquals(emptyList<String>(), built)
 
         stores.atOnce
-        assertEquals(listOf("read state", "preferences", "latch", "clubs", "club feed"), built)
+        assertEquals(listOf("read state", "preferences", "latch", "clubs", "club feed", "crash reports"), built)
         stores.late
-        assertEquals(listOf("read state", "preferences", "latch", "clubs", "club feed", "imported", "outbox", "cache"), built)
+        assertEquals(listOf("read state", "preferences", "latch", "clubs", "club feed", "crash reports", "imported", "outbox", "cache"), built)
     }
 
     @Test
@@ -60,7 +63,7 @@ class SchoolStoresTest {
         assertEquals(
             listOf(
                 BulletinReadStateStore::class, AppPreferences::class, InMemoryStoredPasswordLatch::class,
-                ClubSubscriptions::class, ClubActivities::class,
+                ClubSubscriptions::class, ClubActivities::class, CrashReports::class,
             ),
             stores().atOnce.map { it::class },
         )

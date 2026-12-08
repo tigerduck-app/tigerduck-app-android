@@ -32,6 +32,13 @@ import org.ntust.app.tigerduck.debug.DebugFixtureStore
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
 import org.robolectric.annotation.Config
+import org.ntust.app.tigerduck.crash.CrashFrame
+import org.ntust.app.tigerduck.crash.CrashReport
+import org.ntust.app.tigerduck.crash.DeviceFacts
+import org.ntust.app.tigerduck.crash.PendingCrashReports
+import org.ntust.app.tigerduck.crash.RecordingCrashSender
+import org.ntust.app.tigerduck.crash.crashReportsFolder
+import org.ntust.app.tigerduck.util.testSignIn
 import java.io.File
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
@@ -150,7 +157,25 @@ class SignOutRecoveryTest {
             .putString("ntust_password", "first-password")
             .commit()
         account.fillDataCache()
+        // A crash of the student's launch waiting to be sent, and one the handler wrote for the next launch.
+        PendingCrashReports(crashReportsFolder(context), System::currentTimeMillis).apply {
+            add(listOf(crashOfTheFirst("0f8fad5b-d9cb-469f-a165-70867728950e")))
+            writeUncaught(crashOfTheFirst("6fa459ea-ee8a-3ca4-894e-db77e160355e"))
+        }
     }
+
+    /** A crash of a launch with no backend session: one a signed-out upload would send. */
+    private fun crashOfTheFirst(id: String) = CrashReport.of(
+        id = id,
+        userId = null,
+        source = CrashReport.Source.UNCAUGHT_HANDLER,
+        facts = DeviceFacts(appVersion = "4.1.1", appBuild = "32", osVersion = "14", model = "Google Pixel 8"),
+        exceptionType = "java.lang.IllegalStateException",
+        occurredAtMs = System.currentTimeMillis(),
+        frames = listOf(CrashFrame("a.B", "c")),
+    )!!
+
+    private fun crashFilesLeft() = crashReportsFolder(context).list()?.sorted().orEmpty()
 
     /**
      * The process that signs out, cut short after [writes] writes. Its wipe never runs, whatever
@@ -193,6 +218,7 @@ class SignOutRecoveryTest {
         assertEquals(row, emptySet<Pair<String, String>>(), firstLeft.filter { (at, value) -> prefs(at.first).all[at.second] == value }.keys)
         assertEquals(row, emptyList<String>(), listOf("cache", "data").flatMap { account.filesUnder(account.cacheRoots.getValue(it)) })
         assertEquals(row, emptyList<String>(), account.filesUnder(w.dataCache.moodleDownloadsRoot()))
+        assertEquals(row, emptyList<String>(), crashFilesLeft())
         assertNull(row, w.credentials.ntustStudentId)
         assertNull(row, w.credentials.v3Tokens.accessToken)
         assertFalse(row, w.tokens.isLoggedIn)
@@ -231,6 +257,24 @@ class SignOutRecoveryTest {
                 assertNothingOfTheFirstLeft(w, firstLeft, row)
             }
         }
+    }
+
+    @Test
+    fun `crash reports a sign-out cut short left are dropped at the next start, before any is sent`() = runBlocking {
+        firstStudentOnTheDevice()
+        // Died right after the sign-out's first write, its marker: nothing of the account cleared yet.
+        assertTrue(owed.mark(FIRST))
+        assertTrue(crashFilesLeft().isNotEmpty())
+        val sent = RecordingCrashSender()
+
+        val w = accountWorld(context, credentialPrefs, appScope, idleScope, crashSender = sent, crashSecret = FAKE_SECRET)
+        assertTrue(w.plans.finishOwedSignOut())
+        assertEquals("cleared by the owed sign-out, the start's first step", emptyList<String>(), crashFilesLeft())
+        w.plans.finishOwedWipe()
+        // Then the crash reports start, which would send what was left with the device's secret.
+        w.crashReports.start(appScope, testSignIn()).join()
+
+        assertEquals(emptyList<List<CrashReport>>(), sent.sent)
     }
 
     @Test
@@ -534,5 +578,8 @@ class SignOutRecoveryTest {
         const val FIRST = "B00015998"
         const val SECOND = "B00015999"
         const val SEMESTER = "1141"
+
+        /** Not a secret: the shape the backend takes, 43 base64url characters, and nothing more. */
+        const val FAKE_SECRET = "FAKE-device-secret-for-tests-only-xxxxxxxxx"
     }
 }

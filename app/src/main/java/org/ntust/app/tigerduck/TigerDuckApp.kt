@@ -26,6 +26,7 @@ import org.ntust.app.tigerduck.auth.session.StartsAccountWork
 import org.ntust.app.tigerduck.auth.session.follow
 import org.ntust.app.tigerduck.browser.BrowserRiskProfiles
 import org.ntust.app.tigerduck.coursechanges.CourseChangeStore
+import org.ntust.app.tigerduck.crash.CrashReports
 import org.ntust.app.tigerduck.data.DataMigration
 import org.ntust.app.tigerduck.data.cache.DataCache
 import org.ntust.app.tigerduck.data.preferences.AppLanguageSync
@@ -112,6 +113,9 @@ class TigerDuckApp : Application(), Configuration.Provider {
 
     @Inject
     lateinit var analyticsLogger: AnalyticsLogger
+
+    @Inject
+    lateinit var crashReports: CrashReports
 
     @Inject
     lateinit var debugClockController: DebugClockController
@@ -222,11 +226,28 @@ class TigerDuckApp : Application(), Configuration.Provider {
         appScope.launch {
             merge(appPreferences.visualPresetChanged, moodleColorStore.colorsChanged).collect { wearBridge.publish() }
         }
+        // Mirror language changes to the watch so its UI follows the phone.
+        appScope.launch {
+            appPreferences.appLanguageChanged.collect { wearBridge.publish() }
+        }
+    }
+
+    // Crash reports, Play only (CrashReports): sent at launch, at every return to the app as the iPhone's
+    // scene activation sends them, and after the wizard (AppState); none before it is done.
+    @OptIn(StartsAccountWork::class)
+    private fun startCrashReports() {
+        crashReports.start(appScope, sessions.school.current)
+        appScope.launch(Dispatchers.Main) {
+            ProcessLifecycleOwner.get().lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
+                crashReports.send(sessions.school.current)
+            }
+        }
     }
 
     override fun onCreate() {
         super.onCreate()
         val signOutCutShort = signOutPlans.finishOwedSignOut() // before anything acts on the account, the migration too
+        crashReports.install() // next, as it reads the account: a crash from here on is recorded, on Play
         // The theme reads it on its first frame: start loading it from disk now.
         preloadKeptCjkCorrections(this)
         // Debug builds: the developer settings' "pretend an app is missing" switches.
@@ -261,6 +282,7 @@ class TigerDuckApp : Application(), Configuration.Provider {
         BrowserRiskProfiles.shared.sweepAtStart(this)
         startTlsPins()
         startClubFeeds()
+        startCrashReports()
         startWearBridge()
         // The background sync, reminders, notifications and Live Update follow the sign-in from every page.
         accountSessionEffects.start(appScope, signOutCutShort)
@@ -279,10 +301,6 @@ class TigerDuckApp : Application(), Configuration.Provider {
                     wearBridge::publishLibraryCredentials,
                 )
             }
-        }
-        // Mirror language changes to the watch so its UI follows the phone.
-        appScope.launch {
-            appPreferences.appLanguageChanged.collect { wearBridge.publish() }
         }
         // The watch hides classes on the quiet days it was last sent, so a new
         // calendar or a flipped "Still have class?" switch needs a publish.
@@ -375,23 +393,4 @@ class TigerDuckApp : Application(), Configuration.Provider {
         liveActivityManager.refresh(quiet = true)
         shortcutRepublisher.request()
     }
-
-    private fun warnIfPinsNearExpiry() {
-        val daysUntilExpiry =
-            (BuildConfig.PIN_EXPIRY_EPOCH - System.currentTimeMillis()) /
-                    (24L * 60 * 60 * 1000)
-        if (daysUntilExpiry in 0..30) {
-            android.util.Log.w(
-                "TigerDuckApp",
-                "Built-in cert pins expire in $daysUntilExpiry day(s); rotate before lapse — " +
-                        "past it a set falls back to system CA trust unless a TigerSync document extends it",
-            )
-        } else if (daysUntilExpiry < 0) {
-            android.util.Log.e(
-                "TigerDuckApp",
-                "Built-in cert pins EXPIRED ${-daysUntilExpiry} day(s) ago — rotation overdue",
-            )
-        }
-    }
-
 }

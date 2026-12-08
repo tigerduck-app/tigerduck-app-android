@@ -51,6 +51,8 @@ jobs:
             apk: app/build/outputs/apk/play/release/app-play-release.apk
             aab: app/build/outputs/bundle/playRelease/app-play-release.aab
             name: TigerDuck
+            # Only the Play build sends crash reports, whose frames R8 renamed.
+            mapping: app/build/outputs/mapping/playRelease/mapping.txt
           - leg: phone (fdroid)
             tasks: ":app:bundleFdroidRelease :app:assembleFdroidRelease"
             apk: app/build/outputs/apk/fdroid/release/app-fdroid-release.apk
@@ -156,6 +158,35 @@ jobs:
           # As long as GitHub lets a run's failed jobs be re-run, so a publish
           # that failed can be retried from these files without a rebuild.
           retention-days: 30
+
+      # The Play build's R8 mapping, named by its version and build, so the
+      # frames its crash reports send can be read back later (MOCK-SPEC 3.2 on
+      # tigerduck-backend). Checked on every run, kept only for a release. The
+      # F-Droid build sends no crash reports, and the watch's are out of scope.
+      - name: Name the R8 mapping
+        id: mapping
+        if: matrix.mapping
+        env:
+          MAPPING: ${{ matrix.mapping }}
+        run: |
+          set -euo pipefail
+          if [ ! -s "$MAPPING" ]; then
+            echo "::error::$MAPPING is missing or empty." >&2
+            exit 1
+          fi
+          version=$(grep -E '^[[:space:]]*versionName[[:space:]]*=' app/build.gradle.kts | head -n1 | sed -E 's/.*=[[:space:]]*"([^"]+)".*/\1/')
+          build=$(grep -E '^[[:space:]]*versionCode[[:space:]]*=' app/build.gradle.kts | head -n1 | sed -E 's/.*=[[:space:]]*([0-9]+).*/\1/')
+          echo "name=r8-mapping-${version}-${build}" >> "$GITHUB_OUTPUT"
+
+      # The longest a public repository keeps an artifact.
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: inputs.upload && matrix.mapping
+        with:
+          name: ${{ steps.mapping.outputs.name }}
+          path: ${{ matrix.mapping }}
+          if-no-files-found: error
+          overwrite: true
+          retention-days: 90
 
       - name: Clean up secrets
         if: always()
