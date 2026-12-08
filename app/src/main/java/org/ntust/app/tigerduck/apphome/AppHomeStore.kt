@@ -6,6 +6,10 @@ import android.util.Log
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
@@ -24,10 +28,11 @@ import javax.inject.Singleton
  *
  * Public, as the academic calendar is, so fetched without an account, whatever the sync setting
  * and the flavor. Revalidated with the stored ETag at launch and at each return ([AppHomeRefresh]);
- * a 304 counts as a fetch. The answer is kept whole, the greetings too for the Home greeting to
- * come, with the endpoint it came from, and used for [SHOWN_FOR_MS] from its last fetch ([fresh]);
- * a failure, an error or an answer this build cannot read keeps it. Another endpoint's answer is
- * not used, nor its ETag sent. Unlike the calendar's, this GET tells the server status nothing.
+ * a 304 counts as a fetch. The answer is kept whole, the greetings too for Home's greeting
+ * ([Greeting]), with the endpoint it came from, and used for [SHOWN_FOR_MS] from its last fetch
+ * ([fresh]); a failure, an error or an answer this build cannot read keeps it. Another endpoint's
+ * answer is not used, nor its ETag sent. Unlike the calendar's, this GET tells the server status
+ * nothing.
  */
 @Singleton
 class AppHomeStore internal constructor(
@@ -81,6 +86,14 @@ class AppHomeStore internal constructor(
         }
     }
 
+    private val _revision = MutableStateFlow(0L)
+
+    /**
+     * Moves each time an answer is kept or fetched again, after [fresh] answers with it: Home reads
+     * its greeting again then, so the first answer, or one an endpoint change brought, shows at once.
+     */
+    val revision: StateFlow<Long> = _revision.asStateFlow()
+
     /** The stored answer, when it is this endpoint's and was fetched less than [SHOWN_FOR_MS] ago; else null. */
     fun fresh(): AppHome? = synchronized(lock) {
         stored(endpoint())?.takeIf { now() - it.fetchedAtMs < SHOWN_FOR_MS }
@@ -90,6 +103,7 @@ class AppHomeStore internal constructor(
     private fun fetchedAgain(base: String, etag: String) = synchronized(lock) {
         if (endpoint() != base || stored(base) == null || prefs.getString(KEY_ETAG, null) != etag) return@synchronized
         prefs.edit().putLong(KEY_FETCHED_AT, now()).apply()
+        _revision.update { it + 1 }
     }
 
     // A 200 from [base]: kept in place of the stored answer, unless the endpoint moved meanwhile.
@@ -105,6 +119,7 @@ class AppHomeStore internal constructor(
                 .putString(KEY_ENDPOINT, base)
                 .putLong(KEY_FETCHED_AT, fetchedAt)
                 .apply()
+            _revision.update { it + 1 }
             true
         }
     }
