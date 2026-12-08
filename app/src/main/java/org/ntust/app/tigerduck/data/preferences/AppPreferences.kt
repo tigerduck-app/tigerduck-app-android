@@ -23,7 +23,6 @@ import org.ntust.app.tigerduck.data.model.AssignmentFilter
 import org.ntust.app.tigerduck.data.model.HomeSection
 import org.ntust.app.tigerduck.data.preferences.AppPreferences.Companion.themeColorsDark
 import org.ntust.app.tigerduck.notification.AssignmentReminderOffset
-import org.ntust.app.tigerduck.notification.ClassReminders
 import org.ntust.app.tigerduck.push.PushIdentity
 import org.ntust.app.tigerduck.shared.AccentGradient
 import org.ntust.app.tigerduck.ui.haptics.HapticScenario
@@ -122,13 +121,17 @@ class AppPreferences @Inject constructor(@ApplicationContext context: Context) :
 
     /**
      * Class reminders are gone (tigerduck-app-android#854), and nothing reads what they kept: an
-     * install that had them is rid of it as the preferences open, as of the bulletin filters above.
+     * install that had them is rid of it as the preferences open, as it is of the bulletin filters.
      * Two of the keys were the account's, a copy of its document's `courses` section and an edit
      * of it not yet sent, which a sign-out cleared; nothing writes them again. Once gone, these
-     * removals change nothing and skip the disk write.
+     * removals change nothing and skip the disk write. Their alarms, banners and channel go once,
+     * in [org.ntust.app.tigerduck.notification.ClassRemindersRemoval].
      */
     private fun forgetClassReminders() {
         prefs.edit()
+            .remove("classReminderEnabled")
+            .remove("classReminderLeadMinutes")
+            .remove("classReminderSettingsMigrated")
             .remove("hasPickedClassReminderLead")
             .remove("hasUnconfirmedClassReminderSyncEdit")
             .remove("lastSyncedClassReminderSettings")
@@ -805,44 +808,6 @@ class AppPreferences @Inject constructor(@ApplicationContext context: Context) :
         get() = prefs.getBoolean("hasUnconfirmedAssignmentSyncEdit", false)
         set(value) = prefs.edit().putBoolean("hasUnconfirmedAssignmentSyncEdit", value).apply()
 
-    // Emitted on an actual change to the class reminder's switch or lead
-    // time, whoever made it — the settings screen or a pull of the shared
-    // `notification` document — so LiveActivityManager re-arms the alarms.
-    private val _classReminderSettingsChanged = MutableSharedFlow<Unit>(
-        extraBufferCapacity = 1,
-        onBufferOverflow = BufferOverflow.DROP_OLDEST,
-    )
-    val classReminderSettingsChanged: SharedFlow<Unit> = _classReminderSettingsChanged.asSharedFlow()
-
-    /**
-     * Class reminders on or off; see [ClassReminders]. The default is a new
-     * install's: an existing one is given its value once, from the Live
-     * Update settings it used to follow, by [ClassReminders.migrateIfNeeded].
-     */
-    var classReminderEnabled: Boolean
-        get() = prefs.getBoolean("classReminderEnabled", true)
-        set(value) {
-            val previous = classReminderEnabled
-            prefs.edit().putBoolean("classReminderEnabled", value).apply()
-            if (value != previous) _classReminderSettingsChanged.tryEmit(Unit)
-        }
-
-    /**
-     * Minutes before each class the reminder fires. One of
-     * [ClassReminders.LEAD_CHOICES_MINUTES], or a lead time carried over from
-     * the Live Update's slider, held to its range.
-     */
-    var classReminderLeadMinutes: Int
-        get() = ClassReminders.clampLead(
-            prefs.getInt("classReminderLeadMinutes", ClassReminders.DEFAULT_LEAD_MINUTES)
-        )
-        set(value) {
-            val previous = classReminderLeadMinutes
-            val clamped = ClassReminders.clampLead(value)
-            prefs.edit().putInt("classReminderLeadMinutes", clamped).apply()
-            if (clamped != previous) _classReminderSettingsChanged.tryEmit(Unit)
-        }
-
     /**
      * The `notification` document's `live_activity` and `assignments`
      * sections as this phone last synced them, the base of the
@@ -872,11 +837,6 @@ class AppPreferences @Inject constructor(@ApplicationContext context: Context) :
     var lastSyncedSettingsSeedDone: Boolean
         get() = prefs.getBoolean("lastSyncedSettingsSeedDone", false)
         set(value) = prefs.edit().putBoolean("lastSyncedSettingsSeedDone", value).apply()
-
-    /** Set once [ClassReminders.migrateIfNeeded] has given this install its class reminder settings. */
-    var classReminderSettingsMigrated: Boolean
-        get() = prefs.getBoolean("classReminderSettingsMigrated", false)
-        set(value) = prefs.edit().putBoolean("classReminderSettingsMigrated", value).apply()
 
     var homeSections: List<HomeSection>
         get() = restoreHomeSections(prefs.getString("homeSections", null), gson)
@@ -1071,6 +1031,16 @@ class AppPreferences @Inject constructor(@ApplicationContext context: Context) :
         set(value) = prefs.edit().putBoolean("legacyNotificationChannelsDeleted", value).apply()
 
     /**
+     * Set once [org.ntust.app.tigerduck.notification.ClassRemindersRemoval] has taken down what
+     * class reminders left on this install. A flag, as [legacyNotificationChannelsDeleted] is,
+     * rather than a [dataSchemaVersion] step: a downgrade would show the reset prompt over a few
+     * alarms that would deliver nothing.
+     */
+    var classRemindersRemoved: Boolean
+        get() = prefs.getBoolean("classRemindersRemoved", false)
+        set(value) = prefs.edit().putBoolean("classRemindersRemoved", value).apply()
+
+    /**
      * Monotonic version for on-device user-data layout. Bumped whenever the
      * app ships a change that needs a one-shot migration (see DataMigration).
      * 0 covers every pre-migration-system build (fresh install or upgrade).
@@ -1124,7 +1094,7 @@ class AppPreferences @Inject constructor(@ApplicationContext context: Context) :
     }
 
     /**
-     * Holidays the user asked to keep receiving class reminders on.
+     * Holidays the user asked to keep their classes shown on.
      *
      * Written whether or not cloud sync is on — the holiday guard itself is
      * not a sync feature — and additionally uploaded when sync is enabled so

@@ -8,7 +8,7 @@
     "path": "app/src/main/java/org/ntust/app/tigerduck/TigerDuckApp.kt",
     "kind": "long-function",
     "name": "TigerDuckApp.onCreate()",
-    "lines": 91
+    "lines": 88
   },
   {
     "path": "app/src/main/java/org/ntust/app/tigerduck/auth/AuthService.kt",
@@ -79,7 +79,7 @@
   {
     "path": "app/src/main/java/org/ntust/app/tigerduck/data/preferences/AppPreferences.kt",
     "kind": "long-file",
-    "count": 1357
+    "count": 1321
   },
   {
     "path": "app/src/main/java/org/ntust/app/tigerduck/data/preferences/CredentialManager.kt",
@@ -123,20 +123,15 @@
     "count": 1
   },
   {
-    "path": "app/src/main/java/org/ntust/app/tigerduck/liveactivity/LiveActivityManager.kt",
-    "kind": "demo-check",
-    "count": 1
-  },
-  {
     "path": "app/src/main/java/org/ntust/app/tigerduck/liveactivity/LiveActivityNotifier.kt",
     "kind": "long-file",
-    "count": 445
+    "count": 405
   },
   {
     "path": "app/src/main/java/org/ntust/app/tigerduck/liveactivity/LiveActivityNotifier.kt",
     "kind": "long-function",
-    "name": "LiveActivityNotifier.apply(LiveActivitySnapshot?, Boolean)",
-    "lines": 159
+    "name": "LiveActivityNotifier.apply(LiveActivitySnapshot?, Boolean, Boolean)",
+    "lines": 150
   },
   {
     "path": "app/src/main/java/org/ntust/app/tigerduck/mail/MailAccount.kt",
@@ -249,18 +244,6 @@
     "count": 5
   },
   {
-    "path": "app/src/main/java/org/ntust/app/tigerduck/notification/ClassPreparingNotificationScheduler.kt",
-    "kind": "long-function",
-    "name": "ClassPreparingNotificationScheduler.scheduleAll(Map<String,List<Course>>, Map<String,List<String>>, Long, AcademicCalendar, Set<Int>, String?)",
-    "lines": 115
-  },
-  {
-    "path": "app/src/main/java/org/ntust/app/tigerduck/notification/NotificationChannels.kt",
-    "kind": "long-function",
-    "name": "NotificationChannels.registerAll(Context, String)",
-    "lines": 83
-  },
-  {
     "path": "app/src/main/java/org/ntust/app/tigerduck/notification/SystemPermissions.kt",
     "kind": "long-file",
     "count": 462
@@ -279,24 +262,18 @@
   {
     "path": "app/src/main/java/org/ntust/app/tigerduck/push/NotificationSettingsSync.kt",
     "kind": "long-file",
-    "count": 2374
+    "count": 2030
   },
   {
     "path": "app/src/main/java/org/ntust/app/tigerduck/push/NotificationSettingsSync.kt",
     "kind": "long-function",
     "name": "NotificationSettingsSync.pullNow(Long?)",
-    "lines": 111
-  },
-  {
-    "path": "app/src/main/java/org/ntust/app/tigerduck/push/NotificationSettingsSync.kt",
-    "kind": "long-function",
-    "name": "NotificationSettingsSync.pushNow(Int, SettingsDocumentTransport)",
-    "lines": 87
+    "lines": 83
   },
   {
     "path": "app/src/main/java/org/ntust/app/tigerduck/push/NotificationSettingsSync.kt",
     "kind": "sync-switch-read",
-    "count": 28
+    "count": 20
   },
   {
     "path": "app/src/main/java/org/ntust/app/tigerduck/push/PushApiClient.kt",
@@ -468,13 +445,13 @@
   {
     "path": "app/src/main/java/org/ntust/app/tigerduck/ui/navigation/AppNavigation.kt",
     "kind": "long-file",
-    "count": 927
+    "count": 922
   },
   {
     "path": "app/src/main/java/org/ntust/app/tigerduck/ui/navigation/AppNavigation.kt",
     "kind": "long-function",
     "name": "MainNavigation(NavHostController, AppState, AnalyticsLogger, String?, ()->Unit)",
-    "lines": 597
+    "lines": 594
   },
   {
     "path": "app/src/main/java/org/ntust/app/tigerduck/ui/navigation/CoursePages.kt",
@@ -811,7 +788,7 @@
     "path": "app/src/main/java/org/ntust/app/tigerduck/ui/screen/debug/NotificationDebugScreen.kt",
     "kind": "long-function",
     "name": "NotificationDebugScreen(()->Unit)",
-    "lines": 140
+    "lines": 121
   },
   {
     "path": "app/src/main/java/org/ntust/app/tigerduck/ui/screen/debug/TriggersDebugScreen.kt",

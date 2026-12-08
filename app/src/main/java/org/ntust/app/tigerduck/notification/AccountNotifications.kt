@@ -8,8 +8,8 @@ import org.ntust.app.tigerduck.util.logSummary
 
 /**
  * The signed-in student's notifications, which a sign-out takes down so the next student on the
- * phone does not see them: class and assignment reminders, and the bulletins, portal pushes and
- * sign-in notices stacked under [NotificationGroup.OTHER], each with its stack's summary.
+ * phone does not see them: assignment reminders, and the bulletins, portal pushes and sign-in
+ * notices stacked under [NotificationGroup.OTHER], each with its stack's summary.
  *
  * Not school mail: the mail account is separate from the school sign-in, and its own sign-out
  * takes its notifications down ([org.ntust.app.tigerduck.mail.MailAccount.signOut]). Not the
@@ -17,14 +17,13 @@ import org.ntust.app.tigerduck.util.logSummary
  */
 object AccountNotifications {
 
-    private val groups = setOf(NotificationGroup.CLASS, NotificationGroup.ASSIGNMENT, NotificationGroup.OTHER)
+    private val groups = setOf(NotificationGroup.ASSIGNMENT, NotificationGroup.OTHER)
         .map { it.key }
         .toSet()
 
     // A reminder or bulletin from before the stacks has no group. System is left out: the mail
     // sign-in failure is posted there, also without one.
     private val channels = setOf(
-        NotificationChannels.CLASS_PREPARING,
         NotificationChannels.ASSIGNMENT_DUE,
         NotificationChannels.BULLETINS,
         NotificationChannels.BULLETINS_SOUND,

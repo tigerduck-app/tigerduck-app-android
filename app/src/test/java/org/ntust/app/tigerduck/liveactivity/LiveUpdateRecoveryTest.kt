@@ -174,10 +174,9 @@ class LiveUpdateRecoveryTest {
     }
 
     @Test
-    fun `retry alarm is skipped with the Live Update off, class reminders on or not`() {
+    fun `retry alarm is skipped with the Live Update off`() {
         val manager = manager()
         livePrefs.isEnabled = false
-        appPrefs.classReminderEnabled = true
 
         manager.scheduleRetryAfterFailure()
 

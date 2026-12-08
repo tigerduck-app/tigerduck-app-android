@@ -184,6 +184,7 @@ the display sizes `DisplayScale` names and the device ID `PushIdentity` keeps th
 | tigerduck_prefs | `classReminderEnabled` | device | |
 | tigerduck_prefs | `classReminderLeadMinutes` | device | |
 | tigerduck_prefs | `classReminderSettingsMigrated` | device | |
+| tigerduck_prefs | `classRemindersRemoved` | device | |
 | tigerduck_prefs | `classTableSelectedSemester` | school | `AppPreferences.kt` `forgetSchoolChoices` |
 | tigerduck_prefs | `classroomMandarinDisplay` | device | |
 | tigerduck_prefs | `cloudSyncEnabled` | device | |
@@ -267,7 +268,8 @@ the display sizes `DisplayScale` names and the device ID `PushIdentity` keeps th
 `AppPreferences` removes the first two when it starts, and `LibraryTabKeepMigration` the third.
 The class reminders' keys are retired too (#854): `AppPreferences` removes them when it starts
 (`forgetClassReminders`). Two were the school account's, a copy of its document's `courses`
-section and an edit of it not yet sent, which nothing writes again.
+section and an edit of it not yet sent, which nothing writes again. `classRemindersRemoved` records
+that `ClassRemindersRemoval` has taken down their alarms, banners and channel, once.
 The semester catalog is the school's own list of terms.
 
 ## Keys of `tigerduck_credentials`
@@ -335,8 +337,6 @@ into `library_password_refusals` when it opens.
 | course_changes | `etag` | device | |
 | course_changes | `kinds` | device | |
 | course_changes | `payload` | device | |
-| class_preparing_tracker | `next_request_code` | device | |
-| class_preparing_tracker | `scheduled_ids` | device | |
 | class_preparing_tracker | `slot_request_codes` | device | |
 | debug_clock | `frozen` | device | |
 | debug_clock | `instant_millis` | device | |
@@ -401,9 +401,10 @@ into `library_password_refusals` when it opens.
 | wear_watch_seen | `watch_seen` | device | |
 
 `moodle_files` holds the salt that names the downloaded files' folders, which the sign-out
-deletes with DataCache's. `class_preparing_tracker` is what class reminders' alarms kept, by
-class: nothing arms them any more (#854), and a sign-out no longer touches it. `stored_password_rejected` is the refusal flag of builds
-before the count; the latch takes it up into `stored_password_refusals` when it opens. A site's
+deletes with DataCache's. `class_preparing_tracker` is where class reminders kept their alarms'
+request codes: `ClassRemindersRemoval` reads them once, to cancel the alarms an older build left,
+and deletes the file (#854). `stored_password_rejected` is the refusal flag of builds before the
+count; the latch takes it up into `stored_password_refusals` when it opens. A site's
 zoom and desktop choice go with the in-app browser's clearing (`BrowserDataCleaner.clear()`),
 which `AccountSessionEffects` runs after each sign-out and sign-in.
 

@@ -37,8 +37,7 @@ import org.ntust.app.tigerduck.ui.component.ServerStatusTracker
 import org.ntust.app.tigerduck.debug.DebugClockController
 import org.ntust.app.tigerduck.di.ApplicationScope
 import org.ntust.app.tigerduck.liveactivity.LiveActivityManager
-import org.ntust.app.tigerduck.liveactivity.LiveActivityPreferences
-import org.ntust.app.tigerduck.notification.ClassReminders
+import org.ntust.app.tigerduck.notification.ClassRemindersRemoval
 import org.ntust.app.tigerduck.notification.NotificationChannelRegistrar
 import org.ntust.app.tigerduck.analytics.AnalyticsLogger
 import org.ntust.app.tigerduck.push.FcmBootstrap
@@ -116,9 +115,6 @@ class TigerDuckApp : Application(), Configuration.Provider {
 
     @Inject
     lateinit var liveActivityManager: LiveActivityManager
-
-    @Inject
-    lateinit var liveActivityPreferences: LiveActivityPreferences
 
     @Inject
     lateinit var uiLanguage: UiLanguageMonitor
@@ -222,11 +218,8 @@ class TigerDuckApp : Application(), Configuration.Provider {
         dataMigration.run()
         // Then its wipe, after which the school session opens (SignOutWipe).
         if (signOutCutShort) signOutPlans.finishOwedWipe()
-        // Next, while the Live Update settings are still as the previous
-        // build left them: the class reminder takes its settings from them
-        // once, before anything can arm a reminder or pull the settings
-        // document.
-        ClassReminders.migrateIfNeeded(appPreferences, liveActivityPreferences)
+        // What class reminders left, once (#854): their alarms, banners and channel.
+        appScope.launch(Dispatchers.IO) { ClassRemindersRemoval.runOnce(this@TigerDuckApp, appPreferences) }
         analyticsLogger.setEnabled(appPreferences.analyticsEnabled)
         // Seeded here so a cold launch with cloud sync off does not show the
         // status dot's backend row as "unknown" until the first sync guard

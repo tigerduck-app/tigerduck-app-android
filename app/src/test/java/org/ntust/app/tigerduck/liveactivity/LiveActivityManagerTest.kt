@@ -133,9 +133,8 @@ class LiveActivityManagerTest {
             .map { it.triggerAtMs - AppClock.realTimeFor(0L) }
 
     @Test
-    fun `with the Live Update off, a refresh arms no wake-up, class reminders on or not`() {
+    fun `with the Live Update off, a refresh arms no wake-up`() {
         liveUpdate.isEnabled = false
-        appPrefs.classReminderEnabled = true
 
         runBlocking { overTwoTerms(day = 12, hour = 7).refreshAndWait() }
 
