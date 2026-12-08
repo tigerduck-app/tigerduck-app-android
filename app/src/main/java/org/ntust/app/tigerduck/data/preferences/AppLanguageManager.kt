@@ -6,7 +6,9 @@ import android.content.res.Resources
 import android.os.Build
 import androidx.appcompat.app.AppCompatDelegate
 import androidx.core.os.LocaleListCompat
+import org.ntust.app.tigerduck.R
 import org.ntust.app.tigerduck.data.preferences.AppLanguageManager.resolvedSystemLanguage
+import org.xmlpull.v1.XmlPullParser
 import java.util.Locale
 
 object AppLanguageManager {
@@ -106,6 +108,63 @@ object AppLanguageManager {
     }
 
     /**
+     * The setting that stands for [picked], the language picked for the app (the per-app locale's
+     * tags, as `LocaleManager.applicationLocales` gives them, empty for none), or null when
+     * [setting] already does (#843). It does when [apply] makes [picked] from it, so an in-app pick
+     * read back is never written again, or when the picker shows the pick as the setting's row.
+     *
+     * Otherwise a pick is the row the app's own picker would select for it among [offered], its
+     * tags (`locales_config`), read only then: the phone's Settings hands over its own locale, with a
+     * script, a region or extensions the row has not (`zh-Hant-TW` for the picker's `zh-TW`). None
+     * picked is "Follow system", and so is a language with no row, as a dropped one reads
+     * ([normalize]). With no rows to read, nothing changes.
+     */
+    fun settingForPick(picked: String, setting: String, offered: () -> List<String>): String? {
+        val current = normalize(setting)
+        val first = picked.split(',').map(String::trim).firstOrNull(String::isNotEmpty)
+            ?: return SYSTEM.takeUnless { current == SYSTEM }
+        if (explicitTag(current)?.let { Locale.forLanguageTag(it) == Locale.forLanguageTag(first) } == true) return null
+        val rows = offered().ifEmpty { return null }
+        val row = offeredRowFor(Locale.forLanguageTag(first), rows) ?: SYSTEM
+        return row.takeUnless { it == current }
+    }
+
+    /**
+     * The row of [rows] the picker would select for [pick]: its own region's (in its script, for
+     * Chinese), else for Chinese the region [apply] gives its script, else its language's with no
+     * region, else its language's only row.
+     */
+    private fun offeredRowFor(pick: Locale, rows: List<String>): String? {
+        val language = isoLanguage(pick.language)
+        val same = rows.map { it to Locale.forLanguageTag(it) }.filter { isoLanguage(it.second.language) == language }
+        val script = scriptOf(pick)
+        same.firstOrNull { (_, row) -> pick.country.isNotEmpty() && row.country == pick.country && scriptOf(row) == script }
+            ?.let { return it.first }
+        if (language == "zh") {
+            val region = if (script == "Hant") "TW" else "CN"
+            same.firstOrNull { it.second.country == region }?.let { return it.first }
+        }
+        return (same.firstOrNull { it.second.country.isEmpty() } ?: same.singleOrNull())?.first
+    }
+
+    // Java's legacy codes ("in", "iw", "ji"), which some JDKs read a tag's language as, and the picker lists ("in").
+    private fun isoLanguage(code: String): String = when (val lower = code.lowercase(Locale.ROOT)) {
+        "in" -> "id"
+        "iw" -> "he"
+        "ji" -> "yi"
+        else -> lower
+    }
+
+    // A tag's script, or for Chinese the one its region implies: Traditional in Taiwan, Hong Kong and Macau.
+    private fun scriptOf(locale: Locale): String = locale.script.ifEmpty {
+        when (isoLanguage(locale.language)) {
+            "zh" -> if (locale.country in setOf("TW", "HK", "MO")) "Hant" else "Hans"
+            "yue" -> "Hant"
+            else -> ""
+        }
+    }
+
+    /**
      * Resolve the user's chosen language to a concrete [Locale] for one-shot
      * use (e.g. notification-channel name lookup before
      * [AppCompatDelegate.setApplicationLocales] takes effect on first launch).
@@ -130,9 +189,9 @@ object AppLanguageManager {
      * English screen.
      *
      * Returns [base] unchanged for "Follow system", where the platform default
-     * is already the right answer — including a language picked for this app
-     * in the phone's own Settings on API 33+, which reaches [base] and nothing
-     * else. On API 33+ that answer lags a switch to "Follow system" until it
+     * is already the right answer. A language picked for this app in the
+     * phone's own Settings on API 33+ is the setting too ([AppLanguageSync]).
+     * On API 33+ that answer lags a switch to "Follow system" until it
      * reaches the process as a configuration change, which is why anything
      * that must follow a switch listens to [UiLanguageMonitor] rather than to
      * the setting itself.
@@ -151,9 +210,11 @@ object AppLanguageManager {
      * A [Context] in the language the app's screens show now, for a surface outside them that has
      * to agree with them, as the launcher shortcut's labels. On API 33+ that is the language picked
      * for the app (the per-app locale), whether picked in the app ([apply]) or in the phone's own
-     * Settings, which the app does not copy into its [language] setting; with none picked, the
-     * phone's, which [base] has. Below API 33, where no per-app locale exists and AppCompat applies
-     * the app's own setting to the Activities alone, it is that setting ([localizedContext]).
+     * Settings, read here at once rather than from the [language] setting, which takes a pick made
+     * in the phone's Settings at the next configuration change ([AppLanguageSync]); with none
+     * picked, the phone's, which [base] has. Below API 33, where no per-app locale exists and
+     * AppCompat applies the app's own setting to the Activities alone, it is that setting
+     * ([localizedContext]).
      */
     fun uiContext(base: Context, language: String): Context {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) return localizedContext(base, language)
@@ -189,17 +250,43 @@ object AppLanguageManager {
         deviceLocale: Locale = Resources.getSystem().configuration.locales[0] ?: Locale.getDefault(),
     ): String = (resolveExplicitLocale(language) ?: deviceLocale).toLanguageTag()
 
-    private fun toLocaleList(language: String): LocaleListCompat {
+    private fun toLocaleList(language: String): LocaleListCompat =
+        explicitTag(language)?.let(LocaleListCompat::forLanguageTags) ?: LocaleListCompat.getEmptyLocaleList()
+
+    /** The one tag [apply] picks for [language]; null for "Follow system". */
+    internal fun explicitTag(language: String): String? {
         return when (val normalized = normalize(language)) {
             // SYSTEM: empty list lets Android track the device locale live.
             // Pinning a tag here would persist across a system-locale change
             // and make "Follow system" stop following.
-            SYSTEM -> LocaleListCompat.getEmptyLocaleList()
+            SYSTEM -> null
             // Prefer region defaults so Android can match the generated
             // resource qualifiers (values-zh-rTW / values-zh-rCN).
-            TRADITIONAL_CHINESE -> LocaleListCompat.forLanguageTags("zh-Hant-TW")
-            SIMPLIFIED_CHINESE -> LocaleListCompat.forLanguageTags("zh-Hans-CN")
-            else -> LocaleListCompat.forLanguageTags(normalized)
+            TRADITIONAL_CHINESE -> "zh-Hant-TW"
+            SIMPLIFIED_CHINESE -> "zh-Hans-CN"
+            else -> normalized
+        }
+    }
+
+    /** The language tags the app's picker offers: `locales_config`, which the phone's Settings offers too. */
+    fun offeredLanguageTags(context: Context): List<String> {
+        val parser = context.resources.getXml(R.xml.locales_config)
+        val tags = mutableListOf<String>()
+        parser.use {
+            while (true) {
+                when (parser.next()) {
+                    XmlPullParser.END_DOCUMENT -> return tags
+                    XmlPullParser.START_TAG -> {
+                        if (parser.name == "locale") {
+                            val tag = parser.getAttributeValue(
+                                "http://schemas.android.com/apk/res/android",
+                                "name",
+                            )
+                            if (!tag.isNullOrBlank()) tags.add(tag)
+                        }
+                    }
+                }
+            }
         }
     }
 }
