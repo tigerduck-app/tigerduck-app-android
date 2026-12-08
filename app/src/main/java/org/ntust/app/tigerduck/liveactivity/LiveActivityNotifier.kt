@@ -1,7 +1,6 @@
 package org.ntust.app.tigerduck.liveactivity
 
 import android.Manifest
-import android.app.Notification
 import android.app.NotificationManager
 import android.content.Context
 import android.content.pm.PackageManager
@@ -16,11 +15,9 @@ import org.ntust.app.tigerduck.BuildConfig
 import org.ntust.app.tigerduck.R
 import org.ntust.app.tigerduck.data.preferences.AppLanguageManager
 import org.ntust.app.tigerduck.data.preferences.AppPreferences
-import org.ntust.app.tigerduck.notification.ClassPreparingNotificationReceiver
 import org.ntust.app.tigerduck.notification.DeviceSkin
 import org.ntust.app.tigerduck.notification.NotificationChannelRegistrar
 import org.ntust.app.tigerduck.notification.NotificationChannels
-import org.ntust.app.tigerduck.notification.NotificationGroup
 import org.ntust.app.tigerduck.notification.brandedNotification
 import org.ntust.app.tigerduck.openAppPendingIntent
 import org.ntust.app.tigerduck.pendingIntent
@@ -253,14 +250,6 @@ class LiveActivityNotifier @Inject constructor(
         notificationChannels.ensureRegistered()
         manager.notify(NOTIFICATION_ID, builder.build())
 
-        // Once the class is actually ongoing, the alarm-driven "即將上課" banner
-        // is redundant; see clearStartedClassBanners, which LiveActivityManager
-        // also runs on every refresh. Here, on the switch to "in class", it
-        // clears a banner from an older build that carries no start too.
-        if (scenarioChanged && snapshot.scenario == LiveActivityScenario.IN_CLASS) {
-            clearStartedClassBanners(AppClock.nowMillis(), includeUndated = true)
-        }
-
         lastScenario = snapshot.scenario
         lastDuringClass = snapshot.duringClass
 
@@ -358,31 +347,6 @@ class LiveActivityNotifier @Inject constructor(
         }
     }
 
-    /**
-     * Clears the "class starting soon" banners whose class has begun by
-     * [nowMs]; a banner for a class still to come stays. Each banner carries
-     * its class's start ([ClassPreparingNotificationReceiver.EXTRA_CLASS_START_MS]).
-     * One posted by a build before that extra counts as begun only when
-     * [includeUndated], which the switch to "in class" passes, as it used to
-     * clear every banner.
-     *
-     * The banner's own setTimeoutAfter is a best-effort hint that can lag past
-     * class start; LiveActivityManager calls this on every refresh, the one at
-     * class start included, whatever scenario is showing.
-     */
-    fun clearStartedClassBanners(nowMs: Long, includeUndated: Boolean = false) {
-        val active = runCatching { manager.activeNotifications }.getOrNull() ?: return
-        for (sbn in active) {
-            val banner = sbn.notification
-            if (banner.channelId != ClassPreparingNotificationReceiver.CHANNEL_ID) continue
-            if (banner.flags and Notification.FLAG_GROUP_SUMMARY != 0) continue
-            val startMs = banner.extras.getLong(ClassPreparingNotificationReceiver.EXTRA_CLASS_START_MS, 0L)
-            val begun = if (startMs > 0L) startMs <= nowMs else includeUndated
-            // Through the stack, so its summary goes with the last banner.
-            if (begun) NotificationGroup.CLASS.cancel(context, sbn.id, sbn.tag)
-        }
-    }
-
     fun cancel() {
         manager.cancel(NOTIFICATION_ID)
         lastScenario = null
@@ -391,12 +355,9 @@ class LiveActivityNotifier @Inject constructor(
 
     private fun wantsSoundFor(scenario: LiveActivityScenario): Boolean = when (scenario) {
         LiveActivityScenario.IN_CLASS -> preferences.soundInClass
-        // The class reminder already sounds for the coming class, so with
-        // class reminders on, the Live Update turning to the same class stays
-        // quiet rather than alerting a second time. Its own sound is for
-        // those who have class reminders off.
-        LiveActivityScenario.CLASS_PREPARING ->
-            preferences.soundClassPreparing && !appPreferences.classReminderEnabled
+        // The one announcement of a class coming, as on iOS: there is no
+        // class reminder beside it any more (tigerduck-app-android#854).
+        LiveActivityScenario.CLASS_PREPARING -> preferences.soundClassPreparing
         LiveActivityScenario.ASSIGNMENT_URGENT -> preferences.soundAssignment
     }
 

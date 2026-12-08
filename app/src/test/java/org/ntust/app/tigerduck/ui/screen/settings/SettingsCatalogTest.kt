@@ -60,7 +60,7 @@ class SettingsCatalogTest {
                 case,
                 listOf(
                     SettingsRow.PIN_TODAY_COURSES, SettingsRow.SHOW_CLASSROOM, SettingsRow.OUTLINE_REQUIRED_COURSES,
-                    SettingsRow.SHOW_ALL_PERIODS, SettingsRow.COURSE_NAME_SIZE, SettingsRow.CLASS_REMINDERS,
+                    SettingsRow.SHOW_ALL_PERIODS, SettingsRow.COURSE_NAME_SIZE,
                     SettingsRow.REASSIGN_COURSE_COLORS, SettingsRow.CLASS_TABLE_STORAGE,
                 ).associateWith { null },
                 page(PageSettings.CLASS_TABLE, state),
@@ -93,7 +93,7 @@ class SettingsCatalogTest {
                 case,
                 listOf(
                     SettingsRow.NOTIFICATION_LIVE_ACTIVITY to null, SettingsRow.NOTIFICATION_ASSIGNMENT_REMINDERS to null,
-                    SettingsRow.NOTIFICATION_CLASS_REMINDERS to null, SettingsRow.NOTIFICATION_BULLETINS to schoolGate,
+                    SettingsRow.NOTIFICATION_BULLETINS to schoolGate,
                     SettingsRow.NOTIFICATION_MAIL to mailGate, SettingsRow.NOTIFICATION_MOODLE to schoolGate,
                 ),
                 subPage(SettingsSubPage.NOTIFICATION_SWITCHES).map { it to it.closedReason(state) },
@@ -104,9 +104,8 @@ class SettingsCatalogTest {
     @Test
     fun `the reminders and Live Updates take input with TigerSync off and nobody signed in`() {
         for (row in listOf(
-            SettingsRow.CLASS_REMINDERS, SettingsRow.ASSIGNMENT_REMINDERS, SettingsRow.LIVE_ACTIVITY,
-            SettingsRow.NOTIFICATION_CLASS_REMINDERS, SettingsRow.NOTIFICATION_ASSIGNMENT_REMINDERS,
-            SettingsRow.NOTIFICATION_LIVE_ACTIVITY,
+            SettingsRow.ASSIGNMENT_REMINDERS, SettingsRow.LIVE_ACTIVITY,
+            SettingsRow.NOTIFICATION_ASSIGNMENT_REMINDERS, SettingsRow.NOTIFICATION_LIVE_ACTIVITY,
         )) {
             assertNull("$row", row.gate)
             assertNull("$row", row.closedReason(SettingsState()))
@@ -247,8 +246,7 @@ class SettingsCatalogTest {
         assertEquals(
             listOf(
                 SettingsRow.NOTIFICATION_LIVE_ACTIVITY, SettingsRow.NOTIFICATION_ASSIGNMENT_REMINDERS,
-                SettingsRow.NOTIFICATION_CLASS_REMINDERS, SettingsRow.NOTIFICATION_BULLETINS, SettingsRow.NOTIFICATION_MAIL,
-                SettingsRow.NOTIFICATION_MOODLE,
+                SettingsRow.NOTIFICATION_BULLETINS, SettingsRow.NOTIFICATION_MAIL, SettingsRow.NOTIFICATION_MOODLE,
             ),
             subPage(SettingsSubPage.NOTIFICATION_SWITCHES),
         )

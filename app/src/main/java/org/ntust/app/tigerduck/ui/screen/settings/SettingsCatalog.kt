@@ -123,7 +123,6 @@ internal enum class SettingsRow(@StringRes val title: Int) {
     NOTIFICATION_SWITCHES(R.string.settings_notification_switches),
     NOTIFICATION_LIVE_ACTIVITY(R.string.live_activity_channel_name),
     NOTIFICATION_ASSIGNMENT_REMINDERS(R.string.settings_assignment_due_reminder),
-    NOTIFICATION_CLASS_REMINDERS(R.string.settings_class_reminder),
     NOTIFICATION_BULLETINS(R.string.bulletin_notifications_title),
     NOTIFICATION_MAIL(R.string.school_mail_settings_notifications),
     NOTIFICATION_MOODLE(R.string.moodle_notification_settings_title),
@@ -152,7 +151,6 @@ internal enum class SettingsRow(@StringRes val title: Int) {
     OUTLINE_REQUIRED_COURSES(R.string.settings_class_table_outline_required),
     SHOW_ALL_PERIODS(R.string.settings_class_table_all_periods),
     COURSE_NAME_SIZE(R.string.settings_font_size_title),
-    CLASS_REMINDERS(R.string.settings_class_reminder),
     ENGLISH_COURSE_NAMES(R.string.settings_use_english_course_abbreviation),
     ENGLISH_CLASSROOM_NAMES(R.string.settings_use_english_classroom_abbreviation),
     MANDARIN_CLASSROOM_NAMES(R.string.settings_classroom_mandarin_display),
@@ -178,7 +176,7 @@ internal enum class SettingsRow(@StringRes val title: Int) {
             ACCENT_GRADIENT_ON_WIDGETS, ACCENT_GRADIENT_ON_WATCH, ACCENT_GRADIENT_ON_LIVE_ACTIVITIES ->
                 SettingsPlace.SubPage(SettingsSubPage.GRADIENT_USAGE)
             NOTIFICATION_PERMISSIONS, NOTIFICATION_SWITCHES -> SettingsPlace.Section(SettingsSection.NOTIFICATIONS)
-            NOTIFICATION_LIVE_ACTIVITY, NOTIFICATION_ASSIGNMENT_REMINDERS, NOTIFICATION_CLASS_REMINDERS, NOTIFICATION_BULLETINS,
+            NOTIFICATION_LIVE_ACTIVITY, NOTIFICATION_ASSIGNMENT_REMINDERS, NOTIFICATION_BULLETINS,
             NOTIFICATION_MAIL, NOTIFICATION_MOODLE -> SettingsPlace.SubPage(SettingsSubPage.NOTIFICATION_SWITCHES)
             TIGERSYNC -> SettingsPlace.Section(SettingsSection.TIGERSYNC)
             LANGUAGE -> SettingsPlace.Section(SettingsSection.LANGUAGE)
@@ -188,7 +186,7 @@ internal enum class SettingsRow(@StringRes val title: Int) {
             SERVER_STATUS -> SettingsPlace.SubPage(SettingsSubPage.ABOUT_OTHERS)
             SHOW_FULL_DUE_DATE, INVERT_SLIDER, ASSIGNMENT_REMINDERS, LIVE_ACTIVITY -> SettingsPlace.Page(PageSettings.HOME)
             CLASS_TABLE_LIST, PIN_TODAY_COURSES, SHOW_CLASSROOM, OUTLINE_REQUIRED_COURSES, SHOW_ALL_PERIODS, COURSE_NAME_SIZE,
-            CLASS_REMINDERS, ENGLISH_COURSE_NAMES, ENGLISH_CLASSROOM_NAMES, MANDARIN_CLASSROOM_NAMES,
+            ENGLISH_COURSE_NAMES, ENGLISH_CLASSROOM_NAMES, MANDARIN_CLASSROOM_NAMES,
             REASSIGN_COURSE_COLORS, CLASS_TABLE_STORAGE -> SettingsPlace.Page(PageSettings.CLASS_TABLE)
             BULLETIN_PUSH -> SettingsPlace.Page(PageSettings.BULLETINS)
             MAIL_NOTIFICATIONS, MAIL_DISPLAY_NAME, MAIL_STORAGE -> SettingsPlace.Page(PageSettings.MAIL)

@@ -47,7 +47,6 @@ internal val SettingsLink.route: String
         SettingsLink.ASSIGNMENT_REMINDERS -> Screen.AssignmentReminderSettings.route
         SettingsLink.LIVE_ACTIVITY -> Screen.LiveActivitySettings.route
         SettingsLink.COURSE_NAME_SIZE -> Screen.CourseNameSizeSettings.route
-        SettingsLink.CLASS_REMINDERS -> Screen.ClassReminderSettings.route
         SettingsLink.MAIL_NOTIFICATIONS -> Screen.SchoolMailNotificationSettings.route
         SettingsLink.MOODLE_NOTIFICATIONS -> MOODLE_NOTIFICATIONS_ROUTE
         SettingsLink.CLASS_TABLE_LIST -> Screen.ClassTableList.route

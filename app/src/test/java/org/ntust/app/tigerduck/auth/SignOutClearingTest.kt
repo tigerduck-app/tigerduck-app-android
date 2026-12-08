@@ -118,7 +118,6 @@ class SignOutClearingTest {
         val at = listOf(
             "dataMigration.run()",
             "if (signOutCutShort) signOutPlans.finishOwedWipe()",
-            "ClassReminders.migrateIfNeeded",
             "accountSessionEffects.start(appScope, signOutCutShort)",
         ).map { step -> onCreate.indexOf(step).also { assertTrue("onCreate calls $step", it >= 0) } }
         assertEquals(at.sorted(), at)

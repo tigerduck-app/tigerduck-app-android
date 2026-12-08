@@ -40,6 +40,16 @@ class SettingsSearchTest {
     }
 
     @Test
+    fun `class reminders are found nowhere, by their name or their lead time`() {
+        // The Live Update is the one class notice now, as on iOS (tigerduck-app-android#854).
+        val name = label(R.string.settings_class_reminder)
+        for (query in listOf(name, label(R.string.settings_class_reminder_lead_time))) {
+            val shown = search(query).map { it.text }
+            assertTrue("$query: $shown", shown.none { name in it })
+        }
+    }
+
+    @Test
     fun `a hidden row is not found, a closed one is`() {
         val bare = SettingsState()
         listOf(SettingsRow.FLIP_TO_LIBRARY, SettingsRow.ACCENT_GRADIENT_ON_WATCH, SettingsRow.WHATS_NEW, SettingsRow.MOODLE_OPEN_IN)

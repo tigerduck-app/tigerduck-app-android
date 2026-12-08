@@ -28,7 +28,6 @@ class NotificationSettingsDocumentTest {
             "reminder_offsets_hours": [24, 2],
             "reminder_offsets_minutes": [1440, 120, 30]
           },
-          "courses":     { "enabled": true, "reminder_offsets_minutes": [10] },
           "live_activity": {
             "show_class_preparing": true,
             "show_in_class": true,
@@ -53,8 +52,6 @@ class NotificationSettingsDocumentTest {
         assertEquals(true, decoded.assignments?.enabled)
         assertEquals(listOf(24, 2), decoded.assignments?.reminderOffsetsHours)
         assertEquals(listOf(1440, 120, 30), decoded.assignments?.reminderOffsetsMinutes)
-        assertEquals(true, decoded.courses?.enabled)
-        assertEquals(listOf(10), decoded.courses?.reminderOffsetsMinutes)
         assertEquals(true, decoded.liveActivity?.showClassPreparing)
         assertEquals(true, decoded.liveActivity?.showInClass)
         assertEquals(true, decoded.liveActivity?.showAssignment)
@@ -65,7 +62,8 @@ class NotificationSettingsDocumentTest {
     /**
      * 2. A document written before v2.1.0 has no `live_activity` key at all
      * — every existing user's document is in this shape. It must still
-     * decode instead of throwing, with `liveActivity == null`.
+     * decode instead of throwing, with `liveActivity == null`. Its `courses`,
+     * which class reminders kept (#854), is a key this model no longer has.
      */
     @Test
     fun `documents written before live_activity existed still decode`() {
@@ -82,7 +80,6 @@ class NotificationSettingsDocumentTest {
             "a client older than reminder_offsets_minutes never wrote it -- must decode as absent, not crash",
             decoded.assignments?.reminderOffsetsMinutes,
         )
-        assertNotNull(decoded.courses)
     }
 
     /**
@@ -93,18 +90,15 @@ class NotificationSettingsDocumentTest {
     @Test
     fun `every field carries the exact SerializedName from the spec`() {
         val expected: Map<KClass<*>, Map<String, String>> = mapOf(
+            // No `courses`: class reminders are gone (#854). A section another device wrote is
+            // kept by the JSON merge, never read or written here.
             NotificationSettingsDocument::class to mapOf(
                 "assignments" to "assignments",
-                "courses" to "courses",
                 "liveActivity" to "live_activity",
             ),
             AssignmentsSection::class to mapOf(
                 "enabled" to "enabled",
                 "reminderOffsetsHours" to "reminder_offsets_hours",
-                "reminderOffsetsMinutes" to "reminder_offsets_minutes",
-            ),
-            CoursesSection::class to mapOf(
-                "enabled" to "enabled",
                 "reminderOffsetsMinutes" to "reminder_offsets_minutes",
             ),
             LiveActivitySection::class to mapOf(
