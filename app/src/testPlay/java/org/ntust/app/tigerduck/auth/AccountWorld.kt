@@ -3,6 +3,10 @@ package org.ntust.app.tigerduck.auth
 import android.content.Context
 import android.content.SharedPreferences
 import kotlinx.coroutines.CoroutineScope
+import org.ntust.app.tigerduck.crash.CrashReports
+import org.ntust.app.tigerduck.crash.CrashSender
+import org.ntust.app.tigerduck.crash.RecordingCrashSender
+import org.ntust.app.tigerduck.crash.testCrashReports
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.emptyFlow
@@ -100,6 +104,8 @@ internal class AccountWorld(
     val plans: SignOutPlans,
     /** Where the demo's course changes and clubs show, as one instance each, the way Hilt hands them out. */
     val demoShows: DemoShows,
+    /** The Play build's crash reports, kept under [android.content.Context.getNoBackupFilesDir] as the app keeps them. */
+    val crashReports: CrashReports,
 )
 
 internal class DemoShows(
@@ -126,7 +132,10 @@ internal fun accountWorld(
     backendLogin: OkHttpClient? = null,
     /** The outbox the school's sign-out clears; one with no channel, as the app's is today. */
     outbox: Outbox = Outbox(emptySet()),
-    /** Runs as the school takes a password, before its answer comes back. */
+    /** Where the crash reports go, and the made-up device secret a signed-out upload proves the device with. */
+    crashSender: CrashSender = RecordingCrashSender(),
+    crashSecret: String? = null,
+    /** Runs as the school takes a password, before its answer comes back; last, for a trailing lambda. */
     schoolAnswering: () -> Unit = {},
 ): AccountWorld {
     val prefs = { file: String -> context.getSharedPreferences(file, Context.MODE_PRIVATE) }
@@ -146,6 +155,7 @@ internal fun accountWorld(
     val bulletinCache = BulletinCache(context)
     val portalLinksCache = PortalLinksCache(context)
     val imported = ImportedClassTableStore({ ImportedClassTableStore.fileIn(context) }, { credentials.ntustStudentId }, Dispatchers.Unconfined)
+    val crashReports = testCrashReports(context, crashSender, credentials.v3Tokens, secret = crashSecret)
     val demoShows = DemoShows(
         CourseChangeStore(prefs("course_changes"), refusing, { "https://api.example.test/v3" }, { true }),
         ClubDirectory(prefs("club_directory"), ClubApiClient(refusing), { true }, emptyFlow(), idleScope),
@@ -239,7 +249,7 @@ internal fun accountWorld(
             sessionManager = sessionManager,
             stores = SchoolStores(
                 { BulletinReadStateStore(context) }, { appPrefs }, { latch }, { demoShows.clubSubscriptions },
-                { demoShows.clubActivities }, { imported }, { outbox }, { dataCache },
+                { demoShows.clubActivities }, { imported }, { outbox }, { dataCache }, { crashReports },
             ),
             pushRegistration = pushRegistration,
             demoAccount = demoAccount,
@@ -290,7 +300,7 @@ internal fun accountWorld(
     return AccountWorld(
         appPrefs, credentials, dataCache, bulletinCache, portalLinksCache, imported, tokens, auth, browserClearings, sessions, effects,
         pushApi, notificationSettingsSync, courseService, SemesterCatalog(sessionManager, appPrefs, credentials), widgetUpdater,
-        academicCalendar, demoAccount, fixtures, plans, demoShows,
+        academicCalendar, demoAccount, fixtures, plans, demoShows, crashReports,
     )
 }
 

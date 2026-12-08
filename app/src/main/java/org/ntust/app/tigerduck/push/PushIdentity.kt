@@ -96,6 +96,18 @@ class PushIdentity internal constructor(
         return (secrets.load() ?: mintDeviceSecret().takeIf(secrets::save)).also { heldSecret = it }
     }
 
+    /**
+     * The secret as stored, minting none: what a signed-out crash upload proves the device with, as
+     * iOS's `identity.secret`. Null while none was ever minted, so no registration can have bound
+     * one, and once the backend refused it. Throws when the store cannot be read.
+     */
+    @Synchronized
+    fun storedSecret(): String? {
+        uuid()
+        if (secrets.refused) return null
+        return heldSecret ?: secrets.load()?.also { heldSecret = it }
+    }
+
     /** How many requests have bound the secret in this process, taken as a request goes out. */
     @Synchronized
     fun bindings(): Int = bound

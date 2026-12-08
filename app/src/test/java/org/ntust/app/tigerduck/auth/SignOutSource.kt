@@ -27,6 +27,9 @@ internal object SignOutSource {
 
     private val main: File get() = File(appDir, "src/main/java/org/ntust/app/tigerduck")
 
+    /** The Play build's own sources, where a store each flavor declares for itself clears something. */
+    private val play: File get() = File(appDir, "src/play/java/org/ntust/app/tigerduck")
+
     /** The source at [path] under the app's package. */
     fun source(path: String): String = File(main, path).readText()
 
@@ -75,10 +78,12 @@ internal object SignOutSource {
             .also { assertTrue("SchoolStores lists nothing as $list", it.isNotEmpty()) }
     }
 
-    /** The source that declares [type]. */
-    private fun declaring(type: String): String = main.walkTopDown().filter { it.isFile && it.extension == "kt" }
-        .map { it.readText() }
-        .single { Regex("""\b(?:class|interface)\s+$type\b""").containsMatchIn(it) }
+    /** The source that declares [type]: in main, or for a store each flavor declares, the Play build's. */
+    private fun declaring(type: String): String = listOf(main, play).firstNotNullOf { root ->
+        root.walkTopDown().filter { it.isFile && it.extension == "kt" }
+            .map { it.readText() }
+            .singleOrNull { Regex("""\b(?:class|interface)\s+$type\b""").containsMatchIn(it) }
+    }
 
     /**
      * What each store of [list] forgets, in order: the functions of its own its `forgetAccount`
