@@ -121,7 +121,7 @@ class VersionReportRegistrationTest {
                 endpoint = { resolveAnnouncementEndpoint(prefs).url },
             ),
             permissionReport = NotificationPermissionReport(
-                { permission }, { "device-1" }, PushApiClient(client, prefs, auth), { auth.isLoggedIn },
+                { permission }, { "device-1" }, PushApiClient(client, prefs, auth), { auth.isLoggedIn }, { prefs.hasCompletedOnboarding },
             ).also { permissionReport = it },
         )
     }

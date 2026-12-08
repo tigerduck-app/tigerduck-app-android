@@ -8,6 +8,7 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import org.ntust.app.tigerduck.auth.AuthTokenManager
+import org.ntust.app.tigerduck.data.preferences.AppPreferences
 import org.ntust.app.tigerduck.notification.AppPermission
 import org.ntust.app.tigerduck.notification.SystemPermissions
 import org.ntust.app.tigerduck.shared.account.SignIn
@@ -48,6 +49,8 @@ class NotificationPermissionReport internal constructor(
     private val api: PushApiClient,
     /** Whether a backend session is stored: none signed out, nor in the demo, which has none. */
     private val hasSession: () -> Boolean,
+    /** Whether the student has been through onboarding and its privacy page, as every registration waits for. */
+    private val consented: () -> Boolean,
 ) {
     @Inject
     constructor(
@@ -56,6 +59,7 @@ class NotificationPermissionReport internal constructor(
         identity: PushIdentity,
         api: PushApiClient,
         auth: AuthTokenManager,
+        prefs: AppPreferences,
     ) : this(
         {
             notificationPermission(
@@ -68,6 +72,7 @@ class NotificationPermissionReport internal constructor(
         identity::uuid,
         api,
         { auth.isLoggedIn },
+        { prefs.hasCompletedOnboarding },
     )
 
     // One send at a time, a report or a registration, so the backend takes them in the order what
@@ -87,30 +92,33 @@ class NotificationPermissionReport internal constructor(
     fun current(): String? = read()
 
     /**
-     * Sends [request], a registration of the account, under [signIn] by [send], and keeps the
-     * permission it carried as sent once it landed, as iOS's `register` does: the backend holds it
-     * now, or, for none, still waits for the first one known. Kept only while [signIn] stands: a
-     * departed account's row is not the one the next report goes to. Sent when no report is on the
-     * wire, whose answer would otherwise be kept over what the backend took last.
+     * Sends [request], a registration of the account, under [signIn] by [send], with the permission
+     * as it stands when it goes, and keeps that as sent once it landed, as iOS's `register` does: the
+     * backend holds it now, or, for none, still waits for the first one known. Kept only while
+     * [signIn] stands: a departed account's row is not the one the next report goes to. Sent when no
+     * report is on the wire, and read again then: one built before a report changed the permission
+     * would otherwise put the older one on the backend after it, and keep it over the report's.
      */
     suspend fun <T> registering(
         request: DeviceRegisterRequest,
         signIn: SignIn,
         send: suspend (DeviceRegisterRequest, SignIn) -> T,
     ): T = sending.withLock {
-        send(request, signIn).also { keep(request.notificationPermission ?: NOT_ASKED, signIn) }
+        val sent = request.copy(notificationPermission = read())
+        send(sent, signIn).also { keep(sent.notificationPermission ?: NOT_ASKED, signIn) }
     }
 
     /**
      * At a return to the app, as iOS's `sendIfChanged`: sends the permission under [signIn] when it
-     * is known and differs from the one last sent, with a session only. A failure is logged and left
+     * is known and differs from the one last sent, with a session only, and once the student has
+     * been through onboarding, as the version report waits for. A failure is logged and left
      * for the next return; one report at a time. Unlike iOS, also when no registration has landed
      * yet: F-Droid registers with its version report alone, which goes only after an update. A
      * PATCH the backend has no row for yet fails, and the next return sends it again.
      */
     suspend fun sendIfChanged(signIn: SignIn) = sending.withLock {
         val permission = read() ?: return@withLock
-        if (permission == reportedUnder(signIn) || !hasSession()) return@withLock
+        if (permission == reportedUnder(signIn) || !hasSession() || !consented()) return@withLock
         try {
             api.updateDevicePreferences(deviceId(), signIn, notificationPermission = permission)
             keep(permission, signIn)

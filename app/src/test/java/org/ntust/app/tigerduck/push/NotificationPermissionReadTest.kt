@@ -37,7 +37,7 @@ class NotificationPermissionReadTest {
         val client = OkHttpClient()
         val auth = AuthTokenManager(V3TokenStore(context.getSharedPreferences("v3-tokens-read", Context.MODE_PRIVATE)), client, prefs, "device-1")
         val identity = PushIdentity(prefs, context, CredentialManager(context.getSharedPreferences("credentials-read", Context.MODE_PRIVATE)))
-        return NotificationPermissionReport(context, SystemPermissions(context), identity, PushApiClient(client, prefs, auth), auth)
+        return NotificationPermissionReport(context, SystemPermissions(context), identity, PushApiClient(client, prefs, auth), auth, prefs)
     }
 
     private fun appNotificationsOff() = shadowOf(context.getSystemService(NotificationManager::class.java)).setNotificationsEnabled(false)

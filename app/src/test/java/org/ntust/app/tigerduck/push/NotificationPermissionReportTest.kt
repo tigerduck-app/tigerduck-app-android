@@ -27,9 +27,10 @@ class NotificationPermissionReportTest {
     /** The permission as the system reports it now. */
     private var permission: String? = "allowed"
     private var hasSession = true
+    private var consented = true
 
     private fun report() = NotificationPermissionReport(
-        { permission }, { "device-1" }, pushApiClientAt("http://127.0.0.1:9/v4", backend.client), { hasSession },
+        { permission }, { "device-1" }, pushApiClientAt("http://127.0.0.1:9/v4", backend.client), { hasSession }, { consented },
     )
 
     private fun patches() = backend.sent.filter { it.method == "PATCH" }.map { JsonParser.parseString(it.body).asJsonObject }
@@ -82,12 +83,12 @@ class NotificationPermissionReportTest {
     }
 
     /**
-     * A registration made while a report is on the wire goes once it is answered, so the backend
-     * takes them in the order they were kept: one that read the permission before it changed, sent
-     * after the report, leaves the stale one there, and the next return corrects it.
+     * A registration made while a report is on the wire goes once it is answered, and carries the
+     * permission as it stands then: one built before the permission changed would otherwise put the
+     * stale one on the backend after the report, and keep it over the report's.
      */
     @Test
-    fun `a registration waits for a report on the wire, and what it carried is what counts`() = runTest {
+    fun `a registration waits for a report on the wire, and carries the permission as it stands then`() = runTest {
         val held = backend.holdNext()
         val report = report()
         val signIn = testSignIn()
@@ -95,9 +96,12 @@ class NotificationPermissionReportTest {
         held.out.await()
 
         var sentWhileOut: Boolean? = null
+        var registered: String? = null
         val registering = async(Dispatchers.Default) {
-            report.registering(DeviceRegisterRequest("device-1", notificationPermission = "denied"), signIn) { _, _ ->
+            // Built before the student allowed notifications.
+            report.registering(DeviceRegisterRequest("device-1", notificationPermission = "denied"), signIn) { request, _ ->
                 sentWhileOut = !reporting.isCompleted
+                registered = request.notificationPermission
             }
         }
         // Time for the registration to go, were it not waiting for the report.
@@ -108,7 +112,38 @@ class NotificationPermissionReportTest {
         report.sendIfChanged(signIn)
 
         assertEquals(false, sentWhileOut)
-        assertEquals(listOf("allowed", "allowed"), sentPermissions())
+        assertEquals("allowed", registered)
+        assertEquals(listOf("allowed"), sentPermissions())
+    }
+
+    /** What a registration sends and keeps is the permission when it goes, not when it was built. */
+    @Test
+    fun `a registration carries the permission as it stands when it goes`() = runTest {
+        val report = report()
+        val signIn = testSignIn()
+        var registered: String? = "unsent"
+
+        report.registering(DeviceRegisterRequest("device-1", notificationPermission = "allowed"), signIn) { request, _ ->
+            registered = request.notificationPermission
+        }
+        permission = "denied"
+        report.registering(DeviceRegisterRequest("device-1", notificationPermission = "allowed"), signIn) { request, _ ->
+            registered = request.notificationPermission
+        }
+        report.sendIfChanged(signIn)
+
+        assertEquals("denied", registered)
+        assertTrue("the registration's permission counts as sent", patches().isEmpty())
+    }
+
+    /** Nothing identifying leaves the device before onboarding's consent, as the version report holds too. */
+    @Test
+    fun `before onboarding's consent nothing is reported`() = runTest {
+        consented = false
+
+        report().sendIfChanged(testSignIn())
+
+        assertTrue(backend.sent.isEmpty())
     }
 
     @Test
