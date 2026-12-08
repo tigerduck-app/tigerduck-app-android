@@ -23,6 +23,8 @@ import org.ntust.app.tigerduck.ui.theme.TigerDuckAppTheme
 import org.ntust.app.tigerduck.util.testSession
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
+import org.ntust.app.tigerduck.ui.component.SYNC_STATUS_DOT_TAG
+import androidx.compose.ui.test.onNodeWithTag
 
 /**
  * The scrolling columns' header, which the class table and the library share: the column's first
@@ -70,7 +72,8 @@ class ScoreHeaderTest {
     fun `the title and sync dot show at the top of the page`() {
         show()
         composeRule.title(text(R.string.feature_score)).assertIsDisplayed()
-        val dot = composeRule.onNodeWithContentDescription(text(R.string.sync_status_ok)).assertIsDisplayed()
+        // All well, the dot's slot is empty but keeps its place (#882).
+        val dot = composeRule.onNodeWithTag(SYNC_STATUS_DOT_TAG).assertIsDisplayed()
         composeRule.assertHeaderAtTop(text(R.string.feature_score), density)
         composeRule.assertRowEndsWith(dot, density)
     }
