@@ -5,9 +5,15 @@ import android.content.ClipData
 import android.content.ClipboardManager
 import android.view.accessibility.AccessibilityManager
 import androidx.activity.ComponentActivity
+import androidx.compose.foundation.ScrollState
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Text
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.Modifier
@@ -26,11 +32,13 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.test.swipeUp
 import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
 import dagger.hilt.internal.GeneratedComponent
 import dagger.hilt.internal.GeneratedComponentManager
+import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
@@ -89,11 +97,17 @@ class LocationCardTest {
     private val long = "International Building IB-301, Research Building RB-105 and TR-313"
     private val course = Course(courseNo = "CS3001301", courseName = "Operating Systems", instructor = "Ada Lovelace")
 
+    /** Presses of the sheet's button below the cards. */
+    private var buttonPresses = 0
+    private lateinit var sheetScroll: ScrollState
+
+    /** As CourseDetailSheetPage frames it: the host on the sheet's outer node, then its scroll. */
     private fun show(classroom: String, instructor: String = course.instructor, fontScale: Float = 1f) {
         composeRule.setContent {
+            sheetScroll = rememberScrollState()
             CompositionLocalProvider(LocalDensity provides Density(LocalDensity.current.density, fontScale)) {
                 LocationCardHost { host ->
-                    Column(host.fillMaxSize().padding(16.dp)) {
+                    Column(host.fillMaxSize().testTag("sheet").verticalScroll(sheetScroll).padding(16.dp)) {
                         CourseDetailContent(
                             course = course.copy(instructor = instructor),
                             title = "Operating Systems",
@@ -104,6 +118,9 @@ class LocationCardTest {
                             onOpenInMoodle = null,
                         )
                         Text("Elsewhere", Modifier.testTag("elsewhere").padding(24.dp))
+                        Text("Button", Modifier.testTag("button").clickable { buttonPresses++ }.padding(24.dp))
+                        // Taller than the window, so the sheet scrolls.
+                        Spacer(Modifier.height(2000.dp))
                     }
                 }
             }
@@ -171,6 +188,35 @@ class LocationCardTest {
         composeRule.onNodeWithTag("elsewhere").performClick()
 
         assertEquals(closed, bounds(card(long)))
+    }
+
+    @Test
+    fun `a tap on a button off the open card closes the card and presses the button, once`() {
+        show(long)
+        val closed = bounds(card(long))
+        card(long).performClick()
+        assertTrue("the card did not open", bounds(card(long)).right >= timeCard().right)
+
+        composeRule.onNodeWithTag("button").performClick()
+
+        assertEquals(closed, bounds(card(long)))
+        assertEquals(1, buttonPresses)
+    }
+
+    @Test
+    fun `a scroll of the sheet leaves the open card open`() {
+        show(long)
+        card(long).performClick()
+        val open = bounds(card(long))
+        assertTrue("the card did not open", open.right >= timeCard().right)
+
+        composeRule.onNodeWithTag("sheet").performTouchInput { swipeUp() }
+        assertTrue("the sheet did not scroll", sheetScroll.value > 0)
+        // Back to the top, with no touch, so the card is in view to be measured.
+        composeRule.runOnIdle { runBlocking { sheetScroll.scrollTo(0) } }
+
+        assertEquals("the scroll closed the card", open, bounds(card(long)))
+        assertTrue("the scroll closed the card", lines(long).lineCount > 1)
     }
 
     @Test
