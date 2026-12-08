@@ -20,9 +20,12 @@ import kotlinx.coroutines.withContext
 import okhttp3.OkHttpClient
 import org.ntust.app.tigerduck.data.preferences.AppPreferences
 import org.ntust.app.tigerduck.network.BackendServices
+import org.ntust.app.tigerduck.network.backend.BackendError
+import org.ntust.app.tigerduck.network.backend.BackendException
 import org.ntust.app.tigerduck.network.model.AcademicCalendarDto
 import org.ntust.app.tigerduck.network.resolveAnnouncementEndpoint
 import org.ntust.app.tigerduck.ui.component.ServerStatusTracker
+import org.ntust.app.tigerduck.ui.component.retryingTransient
 import org.ntust.app.tigerduck.util.logSummary
 import javax.inject.Inject
 import javax.inject.Singleton
@@ -104,46 +107,56 @@ class AcademicCalendarStore @Inject constructor(
      * dates.
      */
     suspend fun refresh(): Boolean = refreshMutex.withLock {
-        withContext(Dispatchers.IO) {
-            val base = resolveAnnouncementEndpoint(appPreferences).url
-            val call = api.at(base).semesters("application/json", prefs.getString(KEY_ETAG, null))
+        runCatching {
+            // A server error or a dropped connection is asked again after 1 s, 3 s and 5 s, and
+            // the backend reported unreachable only after the last attempt (#882). TigerSync's
+            // dot spins meanwhile where this GET is what reports for it, with sync off.
+            retryingTransient(ServerStatusTracker.reachabilitySource()) {
+                withContext(Dispatchers.IO) { fetchCalendar() }
+            }
+        }.getOrElse { e ->
+            if (e is CancellationException) throw e
+            ServerStatusTracker.noteBackendReachable(false)
+            Log.w(TAG, "academic calendar refresh failed: ${e.logSummary()}")
+            false
+        }
+    }
 
-            runCatching {
-                call.execute().use { response ->
-                    // This GET carries no account and runs on every app open
-                    // whatever the sync setting is, which makes it the one
-                    // signal that can tell the status dot whether the backend
-                    // is alive for a device that does not sync. 304 counts as
-                    // reachable — it is a served answer, just an empty one.
-                    ServerStatusTracker.noteBackendReachable(
-                        response.isSuccessful || response.code == HTTP_NOT_MODIFIED
+    /** One conditional GET of the calendar, kept when it changed. A 5xx throws, to be asked again. */
+    private fun fetchCalendar(): Boolean {
+        val base = resolveAnnouncementEndpoint(appPreferences).url
+        val call = api.at(base).semesters("application/json", prefs.getString(KEY_ETAG, null))
+        return call.execute().use { response ->
+            if (response.code in SERVER_ERRORS) {
+                throw BackendException(BackendError.of(response), "academic calendar: HTTP ${response.code}")
+            }
+            // This GET carries no account and runs on every app open
+            // whatever the sync setting is, which makes it the one
+            // signal that can tell the status dot whether the backend
+            // is alive for a device that does not sync. 304 counts as
+            // reachable — it is a served answer, just an empty one.
+            ServerStatusTracker.noteBackendReachable(
+                response.isSuccessful || response.code == HTTP_NOT_MODIFIED
+            )
+            when {
+                response.code == HTTP_NOT_MODIFIED -> true
+                response.isSuccessful -> {
+                    val body = response.body.string()
+                    val parsed = AcademicCalendar.from(
+                        gson.fromJson(body, AcademicCalendarDto::class.java)
                     )
-                    when {
-                        response.code == HTTP_NOT_MODIFIED -> true
-                        response.isSuccessful -> {
-                            val body = response.body.string()
-                            val parsed = AcademicCalendar.from(
-                                gson.fromJson(body, AcademicCalendarDto::class.java)
-                            )
-                            // Read before the write below: a first read loads
-                            // the payload from disk and would see the new one.
-                            val previous = _calendar.value
-                            prefs.edit()
-                                .putString(KEY_PAYLOAD, body)
-                                .putString(KEY_ETAG, response.header("ETag"))
-                                .apply()
-                            _calendar.value = parsed
-                            if (parsed != previous) _changes.tryEmit(Unit)
-                            true
-                        }
-                        else -> false
-                    }
+                    // Read before the write below: a first read loads
+                    // the payload from disk and would see the new one.
+                    val previous = _calendar.value
+                    prefs.edit()
+                        .putString(KEY_PAYLOAD, body)
+                        .putString(KEY_ETAG, response.header("ETag"))
+                        .apply()
+                    _calendar.value = parsed
+                    if (parsed != previous) _changes.tryEmit(Unit)
+                    true
                 }
-            }.getOrElse { e ->
-                if (e is CancellationException) throw e
-                ServerStatusTracker.noteBackendReachable(false)
-                Log.w(TAG, "academic calendar refresh failed: ${e.logSummary()}")
-                false
+                else -> false
             }
         }
     }
@@ -191,5 +204,6 @@ class AcademicCalendarStore @Inject constructor(
         private const val KEY_PAYLOAD = "payload"
         private const val KEY_ETAG = "etag"
         private const val HTTP_NOT_MODIFIED = 304
+        private val SERVER_ERRORS = 500..599
     }
 }

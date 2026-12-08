@@ -482,9 +482,9 @@ class MoodleTokenService internal constructor(
     private fun <T> execute(call: () -> T): T = try {
         call()
     } catch (e: SocketTimeoutException) {
-        throw MoodleWebserviceError.TransientNetwork("timeout: ${e.message}")
+        throw MoodleWebserviceError.TransientNetwork("timeout: ${e.message}").apply { initCause(e) }
     } catch (e: java.io.IOException) {
-        throw MoodleWebserviceError.TransientNetwork(e.message ?: "io error")
+        throw MoodleWebserviceError.TransientNetwork(e.message ?: "io error").apply { initCause(e) } // A refused pin is no drop (#882).
     }
 
     private fun readBody(response: Response): Pair<String, HttpUrl> {

@@ -4,7 +4,6 @@ import android.os.SystemClock
 import android.util.Log
 import org.ntust.app.tigerduck.data.CourseRosterMerge
 import org.ntust.app.tigerduck.data.TranscriptTerms
-import org.ntust.app.tigerduck.BuildConfig
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import dagger.hilt.android.lifecycle.HiltViewModel
@@ -42,10 +41,11 @@ import org.ntust.app.tigerduck.data.preferences.AppLanguageManager
 import org.ntust.app.tigerduck.sync.RefreshOrder
 import org.ntust.app.tigerduck.sync.SchoolUploads
 import org.ntust.app.tigerduck.sync.SyncPolicies
-import org.ntust.app.tigerduck.ui.component.ServerFailureSimulator
+import org.ntust.app.tigerduck.ui.component.NetworkWait
 import org.ntust.app.tigerduck.ui.component.ServerKind
 import org.ntust.app.tigerduck.ui.component.ServerStatus
 import org.ntust.app.tigerduck.ui.component.ServerStatusTracker
+import org.ntust.app.tigerduck.ui.component.retryingTransient
 import org.ntust.app.tigerduck.notification.SyncSource
 import org.ntust.app.tigerduck.push.SyncApiClient
 import org.ntust.app.tigerduck.data.CourseColorStore
@@ -285,6 +285,9 @@ class HomeViewModel @Inject constructor(
 
     private val _isLoading = MutableStateFlow(false)
     val isLoading: StateFlow<Boolean> = _isLoading
+
+    /** The no-network check before a refresh, looked at again after the retries' waits (#882). */
+    private val networkWait = NetworkWait(networkChecker::isAvailable)
 
     // Every remote fetch goes through this, so launch, a sign-in and a pull
     // that land together run the pipeline once. Above `init`, whose
@@ -582,7 +585,10 @@ class HomeViewModel @Inject constructor(
 
     private fun requestRefresh(rerun: Boolean) {
         viewModelScope.launch {
-            if (!networkChecker.isAvailable()) {
+            // What the fetch asks spins while it waits; null: a check already waits, and goes on.
+            val online = networkWait.online(listOf(ServerKind.MOODLE, ServerKind.COURSE_SELECTION, ServerKind.BACKEND))
+                ?: return@launch
+            if (!online) {
                 _noNetworkEvent.tryEmit(Unit)
                 // The user just saw an error, not a moment to ask for a rating.
                 reviewPrompt.loadFailed()
@@ -826,37 +832,15 @@ class HomeViewModel @Inject constructor(
 
         // Moodle webservice calls auth with a long-lived wstoken, not the NTUST SSO cookies
         // ensureAuthenticated refreshes: they run beside the SSO and course-selection scrape.
-        val moodleEnrolledDef = async {
-            try {
-                if (BuildConfig.DEBUG) ServerFailureSimulator.check(ServerKind.MOODLE)
-                moodleService.fetchEnrolledCourses()
-            } catch (e: CancellationException) {
-                throw e
-            } catch (e: Exception) {
-                ServerStatusTracker.moodleFailed(e)
-                Log.e("HomeViewModel", "Failed to fetch Moodle enrolled courses: ${e.logSummary()}")
-                null
-            }
-        }
+        // Each asked again while it fails for a moment, its status recorded once after (#882).
+        val moodleEnrolledDef = async { enrolledMoodleCourses(moodleService) }
         // When course selection answered, before any wait: the answer's age, recorded with it (finding 4, round 4).
         var answeredAt = 0L
         val courseNosDef = async {
             if (!servesSelectionSemester) return@async emptyList()
             val authed = runCatching { authService.ensureAuthenticated() }.getOrDefault(false)
             if (!authed) return@async null
-            try {
-                if (BuildConfig.DEBUG) ServerFailureSimulator.check(ServerKind.COURSE_SELECTION)
-                val nos = courseService.fetchEnrolledCourseNos(studentId, password)
-                answeredAt = System.currentTimeMillis()
-                ServerStatusTracker.set(ServerStatus.OK, ServerKind.COURSE_SELECTION)
-                nos
-            } catch (e: CancellationException) {
-                throw e
-            } catch (e: Exception) {
-                ServerStatusTracker.set(ServerStatus.FAILED, ServerKind.COURSE_SELECTION)
-                Log.e("HomeViewModel", "Failed to fetch enrolled course numbers: ${e.logSummary()}")
-                null
-            }
+            enrolledCourseNos(courseService, studentId, password)?.also { answeredAt = System.currentTimeMillis() }
         }
 
         val courseNos = courseNosDef.await()
@@ -900,10 +884,12 @@ class HomeViewModel @Inject constructor(
         val assignmentsDef = async {
             if (moodleEnrolled == null) return@async null
             try {
-                val answer = moodleService.fetchAssignments(
-                    enrolledCourses = moodleEnrolled,
-                    rosterCourseNos = rosterCourseNos
-                )
+                val answer = retryingTransient(ServerKind.MOODLE) {
+                    moodleService.fetchAssignments(
+                        enrolledCourses = moodleEnrolled,
+                        rosterCourseNos = rosterCourseNos
+                    )
+                }
                 val cached = dataCache.loadAssignments()
                 ServerStatusTracker.set(ServerStatus.OK, ServerKind.MOODLE)
                 answer?.let { AssignmentsToStore(CourseRosterMerge.assignmentsToStore(it.assignments, cached).orEmpty(), it) }

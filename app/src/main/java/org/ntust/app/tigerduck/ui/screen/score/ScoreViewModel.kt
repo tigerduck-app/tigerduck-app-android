@@ -37,10 +37,12 @@ import org.ntust.app.tigerduck.network.NtustScoreService
 import org.ntust.app.tigerduck.notification.SyncSource
 import org.ntust.app.tigerduck.shared.Course
 import org.ntust.app.tigerduck.shared.time.AcademicTerm
+import org.ntust.app.tigerduck.ui.component.NetworkWait
 import org.ntust.app.tigerduck.ui.component.ServerFailureSimulator
 import org.ntust.app.tigerduck.ui.component.ServerKind
 import org.ntust.app.tigerduck.ui.component.ServerStatus
 import org.ntust.app.tigerduck.ui.component.ServerStatusTracker
+import org.ntust.app.tigerduck.ui.component.retryingTransient
 import javax.inject.Inject
 
 @HiltViewModel
@@ -86,6 +88,9 @@ class ScoreViewModel internal constructor(
         strings = context::getString,
         rosterCourses = { term -> dataCache.loadCourses(term) },
     )
+
+    /** The no-network check before a refresh, looked at again after the retries' waits (#882). */
+    private val networkWait = NetworkWait(isOnline)
 
     /** A refresh found no network; the page says so, as the other tabs do. */
     private val _noNetworkEvent = MutableSharedFlow<Unit>(extraBufferCapacity = 1)
@@ -229,18 +234,23 @@ class ScoreViewModel internal constructor(
         }
         // Another student's page from here on; load() empties it first.
         if (studentId != reportStudentId) return
-        if (!isOnline()) {
-            _noNetworkEvent.tryEmit(Unit)
-            return
-        }
-        // The demo account has no scores and no server to ask for them: the
-        // empty state, not the refusal reported as a load failure.
-        if (session.isDemo) return
 
+        // Refreshing from here, the waits for the network and between retries included, so a
+        // pull meanwhile starts no second request beside this one (#882).
         _isRefreshing.value = true
-        _errorMessage.value = null
         try {
-            val fresh = syncedAt.afterRefresh(studentId) { fetchReport(studentId, password, force) }
+            if (networkWait.online() != true) {
+                _noNetworkEvent.tryEmit(Unit)
+                return
+            }
+            // The demo account has no scores and no server to ask for them: the
+            // empty state, not the refusal reported as a load failure.
+            if (session.isDemo) return
+
+            _errorMessage.value = null
+            val fresh = syncedAt.afterRefresh(studentId) {
+                retryingTransient(ServerKind.SCORE_SYSTEM) { fetchReport(studentId, password, force) }
+            }
             // The student signed out while the school answered; cancelled with
             // the account's work, unless the fetch could not be stopped.
             if (studentId != reportStudentId) return

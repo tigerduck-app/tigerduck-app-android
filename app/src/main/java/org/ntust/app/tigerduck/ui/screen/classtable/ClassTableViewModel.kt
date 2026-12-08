@@ -67,6 +67,7 @@ import org.ntust.app.tigerduck.network.model.MoodleEnrolledCourse
 import org.ntust.app.tigerduck.review.ReviewPrompt
 import org.ntust.app.tigerduck.shared.clock.AppClock
 import org.ntust.app.tigerduck.shared.time.AcademicTerm
+import org.ntust.app.tigerduck.ui.component.NetworkWait
 import org.ntust.app.tigerduck.ui.component.ServerFailureSimulator
 import org.ntust.app.tigerduck.ui.component.ServerKind
 import org.ntust.app.tigerduck.ui.component.ServerStatusTracker
@@ -1606,11 +1607,10 @@ class ClassTableViewModel @Inject constructor(
     private fun requestRefresh(rerun: Boolean) {
         viewModelScope.launch {
             _isLoading.value = true
-            if (!networkChecker.isAvailable()) {
+            if (NetworkWait(networkChecker::isAvailable).online() != true) { // After the retries' waits, spinning (#882).
                 _noNetworkEvent.tryEmit(Unit)
                 // The user just saw an error, not a moment to ask for a rating.
                 reviewPrompt.loadFailed()
-                kotlinx.coroutines.yield()
                 _isLoading.value = false
                 return@launch
             }
