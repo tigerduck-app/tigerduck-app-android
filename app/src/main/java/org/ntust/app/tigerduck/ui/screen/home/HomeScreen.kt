@@ -59,7 +59,6 @@ import org.ntust.app.tigerduck.ui.component.PageLeftEffect
 import org.ntust.app.tigerduck.ui.screen.signin.AutoSignInFailedBanner
 import org.ntust.app.tigerduck.ui.screen.signin.NtustSignInViewModel
 import org.ntust.app.tigerduck.ui.screen.signin.bannerRejection
-import java.util.Calendar
 import java.util.Date
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -180,7 +179,7 @@ fun HomeScreen(
     }
 
     HomeShell(
-        greeting = greetingText(),
+        greeting = homeGreeting(termClockVersion, hiltViewModel()),
         isEditing = isEditing,
         isLoading = isLoading,
         syncedAtMs = schoolDataSyncedAtMs,
@@ -439,15 +438,4 @@ private object KeepPullDown : NestedScrollConnection {
 
     override suspend fun onPostFling(consumed: Velocity, available: Velocity): Velocity =
         Velocity(0f, available.y.coerceAtLeast(0f))
-}
-
-@Composable
-private fun greetingText(): String {
-    val hour = AppClock.calendar().get(Calendar.HOUR_OF_DAY)
-    return when {
-        hour < 6 -> stringResource(R.string.greeting_very_early)
-        hour < 12 -> stringResource(R.string.greeting_morning)
-        hour < 18 -> stringResource(R.string.greeting_afternoon)
-        else -> stringResource(R.string.greeting_evening)
-    }
 }
