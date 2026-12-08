@@ -100,7 +100,7 @@ class PendingSeenWorkTest {
     @Test
     fun `a run whose send throws tries again while anything is queued, and ends when nothing is`() = runBlocking {
         val queued = InMemoryMailStateStore()
-        PendingSeenQueue(queued).add("b10000001@mail.ntust.edu.tw", queued.clears, "INBOX", 1, listOf(1L), seen = true)
+        PendingSeenQueue(queued).add("b10000001@mail.ntust.edu.tw", queued.clears, "INBOX", 1, listOf(1L), on = true)
 
         assertEquals(ListenableWorker.Result.retry(), runCatching { throwingWorker(queued).doWork() }.getOrNull())
         assertEquals(ListenableWorker.Result.success(), runCatching { throwingWorker(InMemoryMailStateStore()).doWork() }.getOrNull())

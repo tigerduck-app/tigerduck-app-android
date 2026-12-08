@@ -353,6 +353,7 @@ into `library_password_refusals` when it opens.
 | debug_fixture | `student_id` | device | |
 | debug_outside_apps | `missing` | device | |
 | moodle_files | `folder_salt` | device | |
+| push_diagnostics | `bulletin_push_enabled` | device | |
 | push_diagnostics | `has_token` | device | |
 | push_diagnostics | `last_error` | device | |
 | push_diagnostics | `registered` | device | |
