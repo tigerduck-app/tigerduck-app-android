@@ -74,7 +74,6 @@ class AccountSessionEffectsTest {
     private val browserClears = mutableListOf<Boolean>()
     private var clearingOwed = false
     private var moodleColorsForgotten = 0
-    private var crashReportsForgotten = 0
 
     /** Holds each browser clearing until it is completed: a slow one, as a real deletion can be. */
     private var clearingGate: kotlinx.coroutines.CompletableDeferred<Unit>? = null
@@ -109,7 +108,6 @@ class AccountSessionEffectsTest {
             },
             browserClearingOwed = { clearingOwed },
             forgetMoodleColors = { moodleColorsForgotten++ },
-            forgetCrashReports = { crashReportsForgotten++ },
         ).also { it.start(scope, signOutCutShort) }
     }
 
@@ -136,24 +134,6 @@ class AccountSessionEffectsTest {
         signedIn.value = false
 
         assertEquals(1, moodleColorsForgotten)
-    }
-
-    @Test
-    fun `a sign-out drops the crash reports not sent yet, and a sign-in does not`() {
-        effects(startSignedIn = false)
-        signedIn.value = true
-        assertEquals(0, crashReportsForgotten)
-
-        signedIn.value = false
-
-        assertEquals(1, crashReportsForgotten)
-    }
-
-    @Test
-    fun `a sign-out cut short by a process death drops them at the next start`() {
-        effects(startSignedIn = false, signOutCutShort = true)
-
-        assertEquals(1, crashReportsForgotten)
     }
 
     @Test

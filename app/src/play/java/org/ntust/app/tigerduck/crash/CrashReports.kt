@@ -11,10 +11,10 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
 import okhttp3.OkHttpClient
 import org.ntust.app.tigerduck.auth.AuthTokenManager
 import org.ntust.app.tigerduck.auth.guardedBy
+import org.ntust.app.tigerduck.auth.session.AccountScoped
 import org.ntust.app.tigerduck.data.preferences.AppPreferences
 import org.ntust.app.tigerduck.data.preferences.CredentialManager
 import org.ntust.app.tigerduck.data.preferences.V3TokenStore
@@ -39,7 +39,9 @@ import javax.inject.Singleton
  *   a send.
  * - [send], at launch, on every return to the app and after the wizard; nothing goes before the
  *   wizard, the privacy page in it, is done ([CrashUploads]).
- * - [forgetAccount], at every school sign-out: what waits is dropped.
+ * - [forgetAccount], at every school sign-out, one of `SchoolStores.atOnce`: what waits is
+ *   dropped, and the next start's owed sign-out drops it again for one a process death cut short,
+ *   before [install] and [start].
  *
  * No switch of its own, as on iOS: the wizard's privacy page is the consent. Never the exception's
  * message, the termination reason, the screen or the app's data: a report holds its type, its
@@ -55,7 +57,7 @@ class CrashReports internal constructor(
     private val facts: DeviceFacts,
     private val pastExits: () -> List<PastExit>,
     private val clock: () -> Long,
-) {
+) : AccountScoped {
     @Inject
     constructor(
         @ApplicationContext context: Context,
@@ -79,7 +81,7 @@ class CrashReports internal constructor(
         identity: PushIdentity,
     ) : this(
         tokens = tokens,
-        account = CrashAccount { summary -> keepWithProcess(context, summary) },
+        account = CrashAccount(DeviceFacts.current()) { summary -> keepWithProcess(context, summary) },
         store = store,
         exits = ExitInfos(context.getSharedPreferences(ExitInfos.PREFS_NAME, Context.MODE_PRIVATE), DeviceFacts.current()),
         uploads = CrashUploads(store, sender, onboarded, signedIn, identity::uuid, identity::storedSecret),
@@ -88,7 +90,7 @@ class CrashReports internal constructor(
         clock = System::currentTimeMillis,
     )
 
-    // Done once start has taken up what the last launches left: a send or a sign-out waits for it.
+    // Done once start has taken up what the last launches left: a send waits for it.
     private val takenUp = CompletableDeferred<Unit>()
 
     /**
@@ -106,12 +108,17 @@ class CrashReports internal constructor(
 
     /**
      * Takes up what the last launches left, the handler's crashes before the exit infos', and then
-     * sends it with [signIn]'s session, as the launch's send.
+     * sends it with [signIn]'s session, as the launch's send. A report naming an account that is
+     * not the one signed in now is dropped: that account signed out since, and its sign-out drops
+     * its reports, which a past launch's exit info would otherwise bring back after it.
      */
     fun start(scope: CoroutineScope, signIn: SignIn): Job = scope.launch(Dispatchers.IO) {
+        // Asked under the store's lock, which a sign-out's clearing takes: one landing first has
+        // dropped the account the reports name, and one landing after drops them.
+        val ownedNow = { report: CrashReport -> report.userId == null || report.userId == account.userId }
         try {
-            store.takeUpUncaught()
-            store.add(exits.reportsSince(pastExits()))
+            store.takeUpUncaught(ownedNow)
+            store.add(exits.reportsSince(pastExits()), ownedNow)
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
@@ -129,13 +136,11 @@ class CrashReports internal constructor(
     }
 
     /**
-     * Drops every report not sent yet, at a school sign-out: the launches that made them were the
-     * departing account's. After the start's taking up, which would otherwise bring them back.
+     * Drops every report not sent yet, at a school sign-out, one of `SchoolStores.atOnce`: the
+     * launches that made them were the departing account's. A sign-out a process death cut short
+     * runs it again at the next start, before anything here starts.
      */
-    suspend fun forgetAccount() {
-        takenUp.await()
-        withContext(Dispatchers.IO) { store.clear() }
-    }
+    override fun forgetAccount() = store.clear()
 
     private companion object {
         const val TAG = "CrashReports"

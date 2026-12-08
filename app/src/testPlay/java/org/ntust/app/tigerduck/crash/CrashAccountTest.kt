@@ -1,8 +1,8 @@
 package org.ntust.app.tigerduck.crash
 
-import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.util.Base64
 
@@ -14,7 +14,8 @@ import java.util.Base64
 class CrashAccountTest {
 
     private val kept = mutableListOf<ByteArray?>()
-    private val account = CrashAccount { kept += it }
+    private val facts = DeviceFacts(appVersion = "4.1.1", appBuild = "32", osVersion = "14", model = "Google Pixel 8")
+    private val account = CrashAccount(facts) { kept += it }
 
     /** A made-up token of the backend's shape: header, claims and a signature nothing checks here. */
     private fun token(claims: String): String {
@@ -24,12 +25,19 @@ class CrashAccountTest {
     }
 
     @Test
-    fun `the account is the token's subject, kept with the process`() {
+    fun `the account is the token's subject, kept with the process beside the build that runs`() {
         account.note(token("""{"sub":"$USER","sid":"x","exp":1}"""))
 
         assertEquals(USER, account.userId)
-        assertArrayEquals(USER.toByteArray(), kept.single())
-        assertEquals(USER, CrashAccount.userIdOfSummary(kept.single()))
+        assertEquals(CrashAccount.PastProcess("4.1.1", "32", "14", USER), CrashAccount.pastProcessOf(kept.single()))
+        assertTrue("within the system's 128 bytes", kept.single()!!.size <= 128)
+    }
+
+    @Test
+    fun `with no account the process still keeps its build`() {
+        account.note(null)
+
+        assertEquals(CrashAccount.PastProcess("4.1.1", "32", "14", null), CrashAccount.pastProcessOf(kept.single()))
     }
 
     @Test
@@ -38,20 +46,23 @@ class CrashAccountTest {
         listOf(null, "", "abc", "a.b.c", token("""{"sub":"B11000000"}"""), token("""{"sid":"x"}"""), token("[1]")).forEach {
             account.note(it)
             assertNull(it, account.userId)
-            assertNull(it, kept.last())
+            assertNull(it, CrashAccount.pastProcessOf(kept.last())!!.userId)
         }
     }
 
     @Test
-    fun `a summary that is no account names none`() {
-        assertNull(CrashAccount.userIdOfSummary(null))
-        assertNull(CrashAccount.userIdOfSummary(ByteArray(0)))
-        assertNull(CrashAccount.userIdOfSummary("B11000000".toByteArray()))
+    fun `a summary this build did not write is none`() {
+        assertNull(CrashAccount.pastProcessOf(null))
+        assertNull(CrashAccount.pastProcessOf(ByteArray(0)))
+        assertNull("an account alone, with no build", CrashAccount.pastProcessOf(USER.toByteArray()))
+        assertNull(CrashAccount.pastProcessOf("1\n4.1.1\n32\n14\nB11000000".toByteArray()))
+        assertNull(CrashAccount.pastProcessOf("2\n4.1.1\n32\n14\n".toByteArray()))
+        assertNull(CrashAccount.pastProcessOf("1\n\n32\n14\n".toByteArray()))
     }
 
     @Test
     fun `a failure to keep it with the process still notes it`() {
-        val failing = CrashAccount { error("no ActivityManager here") }
+        val failing = CrashAccount(facts) { error("no ActivityManager here") }
 
         failing.note(token("""{"sub":"$USER"}"""))
 

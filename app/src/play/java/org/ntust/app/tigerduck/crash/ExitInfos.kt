@@ -48,7 +48,8 @@ internal class PastExit(val kind: Kind, val timestampMs: Long, val summary: Byte
  * A native crash's frames come from its tombstone (Android 12 and later; Android 11 hands over
  * none, and its native crashes go unreported), an ANR's from the main thread of its trace. A Java
  * crash's exit (`REASON_CRASH`) has no Java trace and the uncaught handler reported it already, so
- * it is never a second report. Each names the account its process kept, or none.
+ * it is never a second report. Each names the account and the build its process kept, the model
+ * alone being this phone's; one whose process kept no build, as a build before this one, is none.
  */
 internal class ExitInfos(
     private val prefs: SharedPreferences,
@@ -70,6 +71,9 @@ internal class ExitInfos(
     }
 
     private fun report(exit: PastExit): CrashReport? {
+        // The build that crashed, which an update since may have replaced: unknown, no report, as
+        // its frames could be read back with no mapping and its version would blame another.
+        val process = CrashAccount.pastProcessOf(exit.summary) ?: return null
         val (type, frames) = when (exit.kind) {
             PastExit.Kind.NATIVE_CRASH -> read(exit) { Tombstones.read(it) }?.let { it.exceptionType to it.frames }
             PastExit.Kind.ANR -> read(exit) { AnrTraces.mainThreadFrames(it) }?.let { ANR to it }
@@ -77,9 +81,9 @@ internal class ExitInfos(
         } ?: return null
         return CrashReport.of(
             id = newId(),
-            userId = CrashAccount.userIdOfSummary(exit.summary),
+            userId = process.userId,
             source = CrashReport.Source.EXIT_INFO,
-            facts = facts,
+            facts = DeviceFacts(process.appVersion, process.appBuild, process.osVersion, facts.model),
             exceptionType = type,
             occurredAtMs = exit.timestampMs,
             frames = frames,

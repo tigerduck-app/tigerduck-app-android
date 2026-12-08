@@ -2,6 +2,7 @@ package org.ntust.app.tigerduck.crash
 
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
+import org.ntust.app.tigerduck.auth.session.AccountScoped
 import org.ntust.app.tigerduck.shared.account.SignIn
 import javax.inject.Inject
 import javax.inject.Singleton
@@ -13,7 +14,7 @@ import javax.inject.Singleton
  * (`app/src/play/.../crash/CrashReports.kt`); the app calls either the same way.
  */
 @Singleton
-class CrashReports @Inject constructor() {
+class CrashReports @Inject constructor() : AccountScoped {
     /** The Play build installs its handler here; this build none. */
     fun install() = Unit
 
@@ -26,5 +27,5 @@ class CrashReports @Inject constructor() {
     suspend fun send(signIn: SignIn) = Unit
 
     /** The Play build drops the reports waiting at a sign-out here; this build keeps none. */
-    suspend fun forgetAccount() = Unit
+    override fun forgetAccount() = Unit
 }

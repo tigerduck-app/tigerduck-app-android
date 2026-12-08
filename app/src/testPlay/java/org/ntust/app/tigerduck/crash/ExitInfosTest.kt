@@ -21,10 +21,14 @@ class ExitInfosTest {
 
     private val anrTrace = "\"main\" prio=5 tid=1 Blocked\n  at org.ntust.app.tigerduck.A.b(A.kt:3)\n"
 
-    private fun exit(kind: PastExit.Kind, at: Long, summary: String? = USER, trace: String? = anrTrace) =
-        PastExit(kind, at, summary?.toByteArray()) { trace?.byteInputStream() }
+    /** What a process of the build before kept with itself, as [CrashAccount] writes it. */
+    private val crashedBuild = DeviceFacts(appVersion = "4.1.0", appBuild = "31", osVersion = "13", model = "Google Pixel 8")
+    private fun kept(userId: String? = USER) = CrashAccount.summaryOf(crashedBuild, userId)
 
-    private fun native(at: Long): PastExit = PastExit(PastExit.Kind.NATIVE_CRASH, at, USER.toByteArray()) { null }
+    private fun exit(kind: PastExit.Kind, at: Long, summary: ByteArray? = kept(), trace: String? = anrTrace) =
+        PastExit(kind, at, summary) { trace?.byteInputStream() }
+
+    private fun native(at: Long): PastExit = PastExit(PastExit.Kind.NATIVE_CRASH, at, kept()) { null }
 
     @Test
     fun `the first read reads none of the history, and marks where the next starts`() {
@@ -54,18 +58,32 @@ class ExitInfosTest {
         assertEquals(USER, report.userId)
         assertEquals(1_796_169_600_000L, report.occurredAtMs)
         assertEquals("org.ntust.app.tigerduck.A", report.frames.single().image)
-        assertEquals("4.1.1", report.appVersion)
+        assertEquals("the build that crashed, not the one reading it", "4.1.0", report.appVersion)
+        assertEquals("31", report.appBuild)
+        assertEquals("13", report.osVersion)
+        assertEquals("Google Pixel 8", report.model)
         assertEquals("report-0", report.id)
         assertTrue("read once", exits().reportsSince(listOf(anr)).isEmpty())
     }
 
     @Test
-    fun `a process that kept no account, or something else, names none`() {
+    fun `a process that kept no account names none`() {
         exits().reportsSince(emptyList())
 
-        val reports = exits().reportsSince(listOf(exit(PastExit.Kind.ANR, 1, summary = null), exit(PastExit.Kind.ANR, 2, summary = "B11000000")))
+        assertEquals(listOf<String?>(null), exits().reportsSince(listOf(exit(PastExit.Kind.ANR, 1, summary = kept(null)))).map { it.userId })
+    }
 
-        assertEquals(listOf(null, null), reports.map { it.userId })
+    @Test
+    fun `a process that kept no build, or one this cannot read, is not reported, as its build is unknown`() {
+        exits().reportsSince(emptyList())
+
+        val unknown = listOf(
+            exit(PastExit.Kind.ANR, 1, summary = null),
+            exit(PastExit.Kind.ANR, 2, summary = USER.toByteArray()),
+            exit(PastExit.Kind.ANR, 3, summary = "garbled".toByteArray()),
+        )
+
+        assertTrue(exits().reportsSince(unknown).isEmpty())
     }
 
     @Test
@@ -84,8 +102,8 @@ class ExitInfosTest {
             native(1),
             exit(PastExit.Kind.ANR, 2, trace = null),
             exit(PastExit.Kind.ANR, 3, trace = "no main thread here"),
-            PastExit(PastExit.Kind.ANR, 4, null) { object : InputStream() { override fun read(): Int = throw java.io.IOException("gone") } },
-            PastExit(PastExit.Kind.NATIVE_CRASH, 5, null) { "not a tombstone".byteInputStream() },
+            PastExit(PastExit.Kind.ANR, 4, kept()) { object : InputStream() { override fun read(): Int = throw java.io.IOException("gone") } },
+            PastExit(PastExit.Kind.NATIVE_CRASH, 5, kept()) { "not a tombstone".byteInputStream() },
         )
 
         assertTrue(exits().reportsSince(unread).isEmpty())
@@ -103,7 +121,7 @@ class ExitInfosTest {
     @Test
     fun `the mark is kept before a trace is read, so a trace that crashes the reader is not read again`() {
         exits().reportsSince(emptyList())
-        val crashing = PastExit(PastExit.Kind.ANR, 7, null) { throw StackOverflowError() }
+        val crashing = PastExit(PastExit.Kind.ANR, 7, kept()) { throw StackOverflowError() }
 
         try {
             exits().reportsSince(listOf(crashing))

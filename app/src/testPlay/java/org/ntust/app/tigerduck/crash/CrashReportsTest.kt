@@ -32,7 +32,7 @@ class CrashReportsTest {
     private val context = JvmContext()
     private val tokens = V3TokenStore(context.getSharedPreferences("credentials", 0))
     private val kept = mutableListOf<ByteArray?>()
-    private val account = CrashAccount { kept += it }
+    private val account = CrashAccount(DeviceFacts(appVersion = "4.1.1", appBuild = "32", osVersion = "14", model = "Google Pixel 8")) { kept += it }
     private val store by lazy { PendingCrashReports(File(folder.root, "crash_reports")) { NOW } }
     private val facts = DeviceFacts(appVersion = "4.1.1", appBuild = "32", osVersion = "14", model = "Google Pixel 8")
     private val exitPrefs = context.getSharedPreferences("crash_reports", 0)
@@ -109,13 +109,16 @@ class CrashReportsTest {
         assertEquals(OTHER, account.userId)
         tokens.clear()
         assertNull(account.userId)
-        assertNull("the process keeps none either", kept.last())
+        assertNull("the process keeps none either", CrashAccount.pastProcessOf(kept.last())!!.userId)
     }
 
     @Test
     fun `the start takes up what the last launches left, and sends it once the wizard is done`() = runBlocking {
         ExitInfos(exitPrefs, facts).reportsSince(emptyList())
-        exits = listOf(PastExit(PastExit.Kind.ANR, NOW - 1000, null) { "\"main\" prio=5\n  at a.B.c(B.java:1)\n".byteInputStream() })
+        // The account the last launches had is still the one signed in.
+        tokens.save(token(USER), "refresh", 0L)
+        reports.install()
+        exits = listOf(anr(USER))
         store.writeUncaught(throwableReport(RuntimeException(), facts, USER, NOW - 2000, "uncaught-0001")!!)
         onboarded = false
 
@@ -129,21 +132,26 @@ class CrashReportsTest {
         assertTrue(store.pending().isEmpty())
     }
 
+    /** An ANR of a past process of this build, which kept [userId] with itself. */
+    private fun anr(userId: String?) = PastExit(PastExit.Kind.ANR, NOW - 1000, CrashAccount.summaryOf(facts, userId)) {
+        "\"main\" prio=5\n  at a.B.c(B.java:1)\n".byteInputStream()
+    }
+
     @Test
-    fun `a sign-out drops what waits, the start's own taking up included`() = runBlocking {
+    fun `a sign-out drops what waits, and what the start takes up after it of the account that left`() = runBlocking {
         ExitInfos(exitPrefs, facts).reportsSince(emptyList())
-        exits = listOf(PastExit(PastExit.Kind.ANR, NOW - 1000, null) { "\"main\" prio=5\n  at a.B.c(B.java:1)\n".byteInputStream() })
+        tokens.save(token(USER), "refresh", 0L)
+        reports.install()
         store.writeUncaught(throwableReport(RuntimeException(), facts, USER, NOW - 2000, "uncaught-0001")!!)
+        // The sign-out lands before the start takes up a past launch's ANR of the same account.
+        exits = listOf(anr(USER), anr(null).let { PastExit(it.kind, NOW - 500, it.summary, it.trace) })
+        tokens.clear()
+        reports.forgetAccount()
         onboarded = false
 
-        val started = reports.start(scope, testSignIn())
-        reports.forgetAccount()
-        started.join()
+        reports.start(scope, testSignIn()).join()
 
-        assertTrue(store.pending().isEmpty())
-        onboarded = true
-        reports.send(testSignIn())
-        assertTrue(sent.isEmpty())
+        assertEquals("only the signed-out launch's", listOf<String?>(null), store.pending().map { it.userId })
     }
 
     private companion object {
