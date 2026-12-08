@@ -48,6 +48,11 @@ data class DeviceRegisterRequest(
      * which the portal's Default icon order chooses among (MOCK-SPEC 3.5).
      */
     @SerializedName("app_icons") val appIcons: List<String>? = null,
+    /**
+     * The system's notification permission ([NotificationPermissionReport]), "allowed" or "denied";
+     * null before the app has asked, which the backend reads as no change.
+     */
+    @SerializedName("notification_permission") val notificationPermission: String? = null,
 )
 
 data class DeviceRegisterResponse(
@@ -123,6 +128,8 @@ data class UpdateDevicePreferencesRequest(
     @SerializedName("sync_assignment_reminders") val syncAssignmentReminders: Boolean? = null,
     @SerializedName("sync_live_activity") val syncLiveActivity: Boolean? = null,
     @SerializedName("cloud_sync_enabled") val cloudSyncEnabled: Boolean? = null,
+    /** The notification permission, at a return to the app when it changed ([NotificationPermissionReport]). */
+    @SerializedName("notification_permission") val notificationPermission: String? = null,
     /**
      * BCP-47 tag for the language the in-app picker just switched to, sent
      * so server-composed push copy (the Moodle-reauth notification most of
