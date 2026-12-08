@@ -36,12 +36,13 @@ internal fun notificationPermission(enabled: Boolean, canAsk: Boolean): String? 
  * flavors: F-Droid has no push, but the app posts its own reminders and mail notifications, and the
  * portal reads the field for every device.
  *
- * What was last sent is kept in [PushRegistrationService]'s file, for the device, as iOS's
- * `notificationPermissionReported`; "not_asked" for a registration that carried none.
+ * What was last sent is kept as iOS's `notificationPermissionReported` is, "not_asked" for a
+ * registration that carried none, but in memory and for the sign-in it went under: a sign-out
+ * deletes that sign-in's row, and the next one's gets the permission at its first return, on
+ * F-Droid too, where no registration with a token follows a sign-in. A new process reports once.
  */
 @Singleton
 class NotificationPermissionReport internal constructor(
-    context: Context,
     private val read: () -> String?,
     private val deviceId: () -> String,
     private val api: PushApiClient,
@@ -56,7 +57,6 @@ class NotificationPermissionReport internal constructor(
         api: PushApiClient,
         auth: AuthTokenManager,
     ) : this(
-        context,
         {
             notificationPermission(
                 // Both: the permission (Android 13 on), and the app's own switch in the system settings.
@@ -70,10 +70,18 @@ class NotificationPermissionReport internal constructor(
         { auth.isLoggedIn },
     )
 
-    private val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-
-    // One report at a time, so two returns close together send one.
+    // One send at a time, a report or a registration, so the backend takes them in the order what
+    // they sent is kept, and two returns close together send one report.
     private val sending = Mutex()
+
+    // What was last sent, and the sign-in it went under. Guarded by [sending].
+    private var reported: Pair<SignIn, String>? = null
+
+    private fun reportedUnder(signIn: SignIn): String? = reported?.takeIf { it.first === signIn }?.second
+
+    private fun keep(permission: String, signIn: SignIn) {
+        signIn.ifCurrent { reported = signIn to permission }
+    }
 
     /** The permission as a request made now carries it. */
     fun current(): String? = read()
@@ -82,14 +90,15 @@ class NotificationPermissionReport internal constructor(
      * Sends [request], a registration of the account, under [signIn] by [send], and keeps the
      * permission it carried as sent once it landed, as iOS's `register` does: the backend holds it
      * now, or, for none, still waits for the first one known. Kept only while [signIn] stands: a
-     * departed account's row is not the one the next report goes to.
+     * departed account's row is not the one the next report goes to. Sent when no report is on the
+     * wire, whose answer would otherwise be kept over what the backend took last.
      */
     suspend fun <T> registering(
         request: DeviceRegisterRequest,
         signIn: SignIn,
         send: suspend (DeviceRegisterRequest, SignIn) -> T,
-    ): T = send(request, signIn).also {
-        signIn.ifCurrent { prefs.edit().putString(KEY_REPORTED, request.notificationPermission ?: NOT_ASKED).apply() }
+    ): T = sending.withLock {
+        send(request, signIn).also { keep(request.notificationPermission ?: NOT_ASKED, signIn) }
     }
 
     /**
@@ -101,10 +110,10 @@ class NotificationPermissionReport internal constructor(
      */
     suspend fun sendIfChanged(signIn: SignIn) = sending.withLock {
         val permission = read() ?: return@withLock
-        if (permission == prefs.getString(KEY_REPORTED, null) || !hasSession()) return@withLock
+        if (permission == reportedUnder(signIn) || !hasSession()) return@withLock
         try {
             api.updateDevicePreferences(deviceId(), signIn, notificationPermission = permission)
-            signIn.ifCurrent { prefs.edit().putString(KEY_REPORTED, permission).apply() }
+            keep(permission, signIn)
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
@@ -114,8 +123,6 @@ class NotificationPermissionReport internal constructor(
 
     private companion object {
         const val TAG = "Push.Permission"
-        const val PREFS_NAME = "push_diagnostics"
-        const val KEY_REPORTED = "notification_permission_reported"
         const val NOT_ASKED = "not_asked"
     }
 }

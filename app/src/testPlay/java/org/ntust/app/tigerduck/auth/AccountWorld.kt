@@ -204,7 +204,7 @@ internal fun accountWorld(
         context, PushIdentity(appPrefs, context, credentials), pushApi, tokens, appPrefs, uiLanguage, idleScope,
         DepartingDeviceUnregister(OwedUnregister(credentials), pushApi, tokens, appPrefs),
         // The notification permission, which no account flow here reads.
-        NotificationPermissionReport(context, { null }, { "device-1" }, pushApi, { tokens.isLoggedIn }),
+        NotificationPermissionReport({ null }, { "device-1" }, pushApi, { tokens.isLoggedIn }),
     )
     lateinit var plans: SignOutPlans
     val auth = AuthService(

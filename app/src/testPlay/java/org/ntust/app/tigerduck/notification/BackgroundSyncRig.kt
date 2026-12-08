@@ -92,7 +92,7 @@ internal fun backgroundSyncWorker(
         context, PushIdentity(w.appPrefs, context, w.credentials), w.pushApi, w.tokens, w.appPrefs, UiLanguageMonitor(w.appPrefs), idleScope,
         DepartingDeviceUnregister(OwedUnregister(w.credentials), w.pushApi, w.tokens, w.appPrefs),
         // The notification permission, which no sync here reads.
-        NotificationPermissionReport(context, { null }, { "device-1" }, w.pushApi, { w.tokens.isLoggedIn }),
+        NotificationPermissionReport({ null }, { "device-1" }, w.pushApi, { w.tokens.isLoggedIn }),
     )
     val factory = object : WorkerFactory() {
         override fun createWorker(appContext: Context, workerClassName: String, workerParameters: WorkerParameters): ListenableWorker =

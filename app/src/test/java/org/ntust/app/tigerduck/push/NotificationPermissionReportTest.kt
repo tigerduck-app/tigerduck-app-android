@@ -3,13 +3,14 @@ package org.ntust.app.tigerduck.push
 import com.google.gson.JsonParser
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.test.runTest
+import kotlinx.coroutines.withContext
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.ntust.app.tigerduck.shared.account.SignInSeries
-import org.ntust.app.tigerduck.util.JvmContext
 import org.ntust.app.tigerduck.util.testSignIn
 
 /**
@@ -21,7 +22,6 @@ import org.ntust.app.tigerduck.util.testSignIn
 class NotificationPermissionReportTest {
 
     private val backend = RecordingBackend()
-    private val context = JvmContext()
     private val preferences = "/v4/devices/device-1/preferences"
 
     /** The permission as the system reports it now. */
@@ -29,7 +29,7 @@ class NotificationPermissionReportTest {
     private var hasSession = true
 
     private fun report() = NotificationPermissionReport(
-        context, { permission }, { "device-1" }, pushApiClientAt("http://127.0.0.1:9/v4", backend.client), { hasSession },
+        { permission }, { "device-1" }, pushApiClientAt("http://127.0.0.1:9/v4", backend.client), { hasSession },
     )
 
     private fun patches() = backend.sent.filter { it.method == "PATCH" }.map { JsonParser.parseString(it.body).asJsonObject }
@@ -54,22 +54,72 @@ class NotificationPermissionReportTest {
     @Test
     fun `a return with the permission last sent sends nothing`() = runTest {
         val report = report()
-        report.sendIfChanged(testSignIn())
+        val signIn = testSignIn()
+        report.sendIfChanged(signIn)
 
-        report.sendIfChanged(testSignIn())
-        report().sendIfChanged(testSignIn())
+        report.sendIfChanged(signIn)
 
-        assertEquals("the next launch reads what was sent", listOf("allowed"), sentPermissions())
+        assertEquals(listOf("allowed"), sentPermissions())
+    }
+
+    /**
+     * What was sent is the row of the sign-in it went under: a sign-out deletes that row, and the
+     * next sign-in's gets the permission at its first return, on F-Droid too, where no registration
+     * with a token follows the sign-in. A new process reports once as well.
+     */
+    @Test
+    fun `the next sign-in, or the next launch, reports again`() = runTest {
+        val series = SignInSeries()
+        val report = report()
+        report.sendIfChanged(series.current)
+
+        series.end()
+        series.open()
+        report.sendIfChanged(series.current)
+        report().sendIfChanged(series.current)
+
+        assertEquals(listOf("allowed", "allowed", "allowed"), sentPermissions())
+    }
+
+    /**
+     * A registration made while a report is on the wire goes once it is answered, so the backend
+     * takes them in the order they were kept: one that read the permission before it changed, sent
+     * after the report, leaves the stale one there, and the next return corrects it.
+     */
+    @Test
+    fun `a registration waits for a report on the wire, and what it carried is what counts`() = runTest {
+        val held = backend.holdNext()
+        val report = report()
+        val signIn = testSignIn()
+        val reporting = async(Dispatchers.Default) { report.sendIfChanged(signIn) }
+        held.out.await()
+
+        var sentWhileOut: Boolean? = null
+        val registering = async(Dispatchers.Default) {
+            report.registering(DeviceRegisterRequest("device-1", notificationPermission = "denied"), signIn) { _, _ ->
+                sentWhileOut = !reporting.isCompleted
+            }
+        }
+        // Time for the registration to go, were it not waiting for the report.
+        withContext(Dispatchers.Default) { delay(300) }
+        held.release()
+        reporting.await()
+        registering.await()
+        report.sendIfChanged(signIn)
+
+        assertEquals(false, sentWhileOut)
+        assertEquals(listOf("allowed", "allowed"), sentPermissions())
     }
 
     @Test
     fun `a change reports the new permission once`() = runTest {
         val report = report()
-        report.sendIfChanged(testSignIn())
+        val signIn = testSignIn()
+        report.sendIfChanged(signIn)
 
         permission = "denied"
-        report.sendIfChanged(testSignIn())
-        report.sendIfChanged(testSignIn())
+        report.sendIfChanged(signIn)
+        report.sendIfChanged(signIn)
 
         assertEquals(listOf("allowed", "denied"), sentPermissions())
     }
@@ -97,9 +147,10 @@ class NotificationPermissionReportTest {
     fun `a report the backend refused goes again at the next return`() = runTest {
         backend.answer(preferences, 503, """{"error":"unavailable"}""")
         val report = report()
+        val signIn = testSignIn()
 
-        report.sendIfChanged(testSignIn())
-        report.sendIfChanged(testSignIn())
+        report.sendIfChanged(signIn)
+        report.sendIfChanged(signIn)
 
         assertEquals(listOf("allowed", "allowed"), sentPermissions())
     }
@@ -108,9 +159,10 @@ class NotificationPermissionReportTest {
     @Test
     fun `a landed registration counts as sent`() = runTest {
         val report = report()
+        val signIn = testSignIn()
 
-        report.registering(DeviceRegisterRequest("device-1", notificationPermission = "allowed"), testSignIn()) { _, _ -> }
-        report.sendIfChanged(testSignIn())
+        report.registering(DeviceRegisterRequest("device-1", notificationPermission = "allowed"), signIn) { _, _ -> }
+        report.sendIfChanged(signIn)
 
         assertTrue(patches().isEmpty())
     }
@@ -153,10 +205,11 @@ class NotificationPermissionReportTest {
     fun `two returns at once send one report`() = runTest {
         val held = backend.holdNext()
         val report = report()
+        val signIn = testSignIn()
 
-        val first = async(Dispatchers.Default) { report.sendIfChanged(testSignIn()) }
+        val first = async(Dispatchers.Default) { report.sendIfChanged(signIn) }
         held.out.await()
-        val second = async(Dispatchers.Default) { report.sendIfChanged(testSignIn()) }
+        val second = async(Dispatchers.Default) { report.sendIfChanged(signIn) }
         held.release()
         first.await()
         second.await()
