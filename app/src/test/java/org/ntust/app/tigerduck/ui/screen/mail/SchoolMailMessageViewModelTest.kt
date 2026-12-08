@@ -22,6 +22,7 @@ import org.ntust.app.tigerduck.mail.MailAccount
 import org.ntust.app.tigerduck.mail.MailBodyImages
 import org.ntust.app.tigerduck.mail.MailError
 import org.ntust.app.tigerduck.mail.MailLimits
+import org.ntust.app.tigerduck.mail.MarkFlag
 import org.ntust.app.tigerduck.mail.SentCopyNotice
 import org.ntust.app.tigerduck.mail.SentCopyNotices
 import org.ntust.app.tigerduck.mail.SentCopyOrigin
@@ -931,15 +932,87 @@ class SchoolMailMessageViewModelTest {
         // Opening it read it, and the menu has to know that to offer Mark unread.
         assertTrue(ready(vm).summary.flags.seen)
 
-        vm.toggleSeen()
+        vm.toggle(MarkFlag.SEEN)
         assertEquals(Triple("INBOX", 5L, false), repo.seenCalls.last())
         assertFalse(ready(vm).summary.flags.seen)
         assertFalse(vm.state.value.closed)
 
-        vm.toggleSeen()
+        vm.toggle(MarkFlag.SEEN)
         assertEquals(Triple("INBOX", 5L, true), repo.seenCalls.last())
         assertTrue(ready(vm).summary.flags.seen)
         assertFalse(vm.state.value.closed)
+    }
+
+    /** #860: Flag and Unflag go the way read does, and the mail stays open; only where its folder keeps `\Flagged`. */
+    @Test
+    fun `Flag and Unflag keep the mail open, and leave it read`() {
+        repo.add("INBOX", mailSummary(5))
+        repo.bodies[5] = MailBody(null, "hello", emptyList(), emptyMap())
+        val vm = vm()
+        vm.load()
+        assertTrue(vm.canFlag.value)
+
+        vm.toggle(MarkFlag.FLAGGED)
+        assertEquals(Triple("INBOX", 5L, true), repo.flagCalls.last())
+        assertTrue(ready(vm).summary.flags.flagged)
+        assertTrue(ready(vm).summary.flags.seen)
+        assertFalse(vm.state.value.closed)
+
+        vm.toggle(MarkFlag.FLAGGED)
+        assertEquals(Triple("INBOX", 5L, false), repo.flagCalls.last())
+        assertFalse(ready(vm).summary.flags.flagged)
+    }
+
+    /** Codex round 1 on #860: opened offline, the folder's check failed; once the mail loads, it is asked again. */
+    @Test
+    fun `a flag check that failed is asked again once the mail loads`() {
+        repo.add("INBOX", mailSummary(5))
+        repo.bodies[5] = MailBody(null, "hello", emptyList(), emptyMap())
+        repo.bodyError = MailError.Network()
+        repo.storesFlaggedError = MailError.Network()
+        val vm = vm()
+        vm.load()
+        assertTrue(vm.state.value.content is SchoolMailMessageViewModel.Content.Failed)
+        assertFalse(vm.canFlag.value)
+
+        repo.bodyError = null
+        repo.storesFlaggedError = null
+        vm.load()
+
+        assertTrue(vm.canFlag.value)
+    }
+
+    /**
+     * Codex round 2 on #860: a mail the phone has, opened offline, loads with the folder's check
+     * failed. Nothing loads again, so the check tries again on its own while the server is out of
+     * reach, and Flag shows once it answers.
+     */
+    @Test
+    fun `a flag check that failed on a loaded mail tries again while the server is out of reach`() {
+        repo.add("INBOX", mailSummary(5))
+        repo.bodies[5] = MailBody(null, "hello", emptyList(), emptyMap())
+        repo.storesFlaggedError = MailError.Network()
+        val vm = vm()
+        vm.load()
+        assertTrue(vm.state.value.content is SchoolMailMessageViewModel.Content.Ready)
+        assertFalse(vm.canFlag.value)
+
+        repo.storesFlaggedError = null
+        main.dispatcher.scheduler.advanceTimeBy(5 * 60_000L)
+        main.dispatcher.scheduler.runCurrent()
+
+        assertTrue(vm.canFlag.value)
+    }
+
+    @Test
+    fun `a mail in a folder that keeps no Flagged is offered no flag`() {
+        repo.foldersWithoutFlagged += "INBOX"
+        repo.add("INBOX", mailSummary(5))
+        repo.bodies[5] = MailBody(null, "hello", emptyList(), emptyMap())
+        val vm = vm()
+        vm.load()
+
+        assertFalse(vm.canFlag.value)
     }
 
     @Test
@@ -949,7 +1022,7 @@ class SchoolMailMessageViewModelTest {
         val vm = vm()
         vm.load()
         repo.seenError = MailError.ServerBusy()
-        vm.toggleSeen()
+        vm.toggle(MarkFlag.SEEN)
         assertTrue(ready(vm).summary.flags.seen)
         assertTrue(vm.state.value.actionError is MailError.ServerBusy)
     }

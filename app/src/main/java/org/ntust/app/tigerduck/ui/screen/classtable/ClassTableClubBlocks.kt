@@ -16,9 +16,13 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.Undo
 import androidx.compose.material.icons.filled.Palette
+import androidx.compose.material.icons.filled.RemoveCircleOutline
+import androidx.compose.material.icons.filled.VisibilityOff
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -46,20 +50,41 @@ import org.ntust.app.tigerduck.clubs.ClubOccurrence
 import org.ntust.app.tigerduck.data.model.TimetablePeriod
 import org.ntust.app.tigerduck.shared.Course
 import org.ntust.app.tigerduck.ui.screen.classtable.clubs.clubDisplayColor
-import org.ntust.app.tigerduck.ui.screen.classtable.clubs.details
+import org.ntust.app.tigerduck.ui.screen.classtable.clubs.spoken
 import org.ntust.app.tigerduck.ui.theme.LocalVisualStylePolicy
 import org.ntust.app.tigerduck.ui.theme.TigerDuckTheme
 
 /** The width of the club's color bar on a block's leading edge, as on the iPhone. */
 private val CLUB_BAR_WIDTH = 3.dp
 
-/** What the grid does with a club's block: a tap lists what it meets, a long press its color. */
+/**
+ * How an ignored activity, or a cancelled class, is faded on the grid, as iOS `TimetableFade`: the
+ * block's fill and bar to 0.4 of their alpha, its text to 0.45.
+ */
+internal object TimetableFade {
+    const val FILL = 0.4f
+    const val TEXT = 0.45f
+}
+
+/** What the grid does with a club's block: a tap lists what it meets, a long press opens [menu]. */
 internal class ClubBlockActions(
     /** The tapped block's activity and the others it meets, highest priority first. */
     val onTap: (List<ClubOccurrence>) -> Unit,
-    /** Null on a table with no edit menu. */
-    val onPickColor: ((ClubOccurrence) -> Unit)?,
+    /** Null on a table with no edit menu: someone else's, or an exported image. */
+    val menu: ClubBlockMenu?,
     val onLongPress: (() -> Unit)?,
+)
+
+/**
+ * A club block's long-press menu, on the user's own class table alone, as iOS
+ * `TimetableClubBlock.menu`: the club's color and the activity's ignore, then Unsubscribe in red,
+ * which acts at once, as Delete does for a course.
+ */
+internal class ClubBlockMenu(
+    val onPickColor: (ClubOccurrence) -> Unit,
+    /** The activity, and whether to ignore it (false stops ignoring it). */
+    val onSetIgnored: (ClubOccurrence, Boolean) -> Unit,
+    val onUnsubscribe: (ClubOccurrence) -> Unit,
 )
 
 /**
@@ -93,7 +118,7 @@ internal fun ClassTableClubColumn(
                 block = block,
                 modifier = Modifier.absoluteOffset(x = x, y = block.top.dp).width(width).height(block.height.dp),
                 onTap = { actions.onTap(ClassTableClubLayout.overlapping(block.segment.occurrence, drawn)) },
-                onPickColor = actions.onPickColor,
+                menu = actions.menu,
                 onLongPress = actions.onLongPress,
             )
         }
@@ -106,15 +131,18 @@ private fun ClubBlock(
     block: ClassTableClubLayout.Block,
     modifier: Modifier,
     onTap: () -> Unit,
-    onPickColor: ((ClubOccurrence) -> Unit)?,
+    menu: ClubBlockMenu?,
     onLongPress: (() -> Unit)?,
 ) {
     val club = block.segment.occurrence
     val style = LocalVisualStylePolicy.current
+    // An ignored activity stays in place, faded as a cancelled class is, but not struck through.
+    val fade = if (club.isIgnored) TimetableFade.FILL else 1f
+    val textFade = if (club.isIgnored) TimetableFade.TEXT else 1f
     val light = Color(0xFF000000.toInt() or club.color)
-    val fill = style.classTableCourseFill(light, clubDisplayColor(club.color), TigerDuckTheme.isDarkMode)
+    val fill = style.classTableCourseFill(light, clubDisplayColor(club.color), TigerDuckTheme.isDarkMode).let { it.copy(alpha = it.alpha * fade) }
     val shape = RoundedCornerShape(if (style.drawsPeriodTiles) PERIOD_TILE_CORNER else 6.dp)
-    val spoken = (listOf(club.clubName) + club.details).joinToString(", ")
+    val spoken = club.spoken(stringResource(R.string.a11y_class_table_club_ignored))
     var showMenu by remember { mutableStateOf(false) }
     Box(
         modifier = modifier
@@ -126,18 +154,18 @@ private fun ClubBlock(
             .combinedClickable(
                 onClick = onTap,
                 hapticFeedbackEnabled = false,
-                onLongClick = if (onPickColor == null) null else ({ onLongPress?.invoke(); showMenu = true }),
+                onLongClick = if (menu == null) null else ({ onLongPress?.invoke(); showMenu = true }),
             )
             .clearAndSetSemantics {
                 contentDescription = spoken
                 role = Role.Button
             },
     ) {
-        Box(Modifier.width(CLUB_BAR_WIDTH).fillMaxHeight().background(light))
+        Box(Modifier.width(CLUB_BAR_WIDTH).fillMaxHeight().background(light.copy(alpha = fade)))
         if (block.showsName) {
             ClassTableCourseNameText(
                 text = club.clubName,
-                color = style.courseTextColor,
+                color = style.courseTextColor.let { it.copy(alpha = it.alpha * textFade) },
                 maxLines = if (block.showsLocation) 3 else 2,
                 modifier = Modifier
                     .align(Alignment.Center)
@@ -148,7 +176,7 @@ private fun ClubBlock(
             Text(
                 text = club.location,
                 style = MaterialTheme.typography.labelSmall,
-                color = style.courseSecondaryTextColor,
+                color = style.courseSecondaryTextColor.let { it.copy(alpha = it.alpha * textFade) },
                 fontSize = 10.sp * TigerDuckTheme.courseNameScale * 0.85f,
                 maxLines = 1,
                 softWrap = false,
@@ -156,14 +184,41 @@ private fun ClubBlock(
                 modifier = Modifier.align(Alignment.BottomStart).padding(start = CLUB_BAR_WIDTH + 3.dp, end = 3.dp, bottom = 2.dp),
             )
         }
-        if (onPickColor != null) {
+        if (menu != null) {
             DropdownMenu(expanded = showMenu, onDismissRequest = { showMenu = false }, shape = RoundedCornerShape(12.dp)) {
-                DropdownMenuItem(
-                    text = { Text(stringResource(R.string.class_table_club_color_picker_title)) },
-                    leadingIcon = { Icon(Icons.Filled.Palette, contentDescription = null) },
-                    onClick = { showMenu = false; onPickColor(club) },
-                )
+                ClubBlockMenuItems(club, menu, close = { showMenu = false })
             }
         }
     }
+}
+
+@Composable
+private fun ClubBlockMenuItems(club: ClubOccurrence, menu: ClubBlockMenu, close: () -> Unit) {
+    DropdownMenuItem(
+        text = { Text(stringResource(R.string.class_table_club_color_picker_title)) },
+        leadingIcon = { Icon(Icons.Filled.Palette, contentDescription = null) },
+        onClick = { close(); menu.onPickColor(club) },
+    )
+    DropdownMenuItem(
+        text = {
+            Text(
+                stringResource(
+                    if (club.isIgnored) R.string.class_table_club_ignore_activity_undo else R.string.class_table_club_ignore_activity,
+                ),
+            )
+        },
+        // As a row of Home's assignments: the closed eye ignores, the arrow back undoes it.
+        leadingIcon = {
+            Icon(if (club.isIgnored) Icons.AutoMirrored.Filled.Undo else Icons.Filled.VisibilityOff, contentDescription = null)
+        },
+        onClick = { close(); menu.onSetIgnored(club, !club.isIgnored) },
+    )
+    HorizontalDivider()
+    DropdownMenuItem(
+        text = { Text(stringResource(R.string.class_table_club_unsubscribe_action), color = MaterialTheme.colorScheme.error) },
+        leadingIcon = {
+            Icon(Icons.Filled.RemoveCircleOutline, contentDescription = null, tint = MaterialTheme.colorScheme.error)
+        },
+        onClick = { close(); menu.onUnsubscribe(club) },
+    )
 }

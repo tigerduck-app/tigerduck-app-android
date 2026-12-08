@@ -20,6 +20,7 @@ import org.ntust.app.tigerduck.mail.MailBodyImages
 import org.ntust.app.tigerduck.mail.MailError
 import org.ntust.app.tigerduck.mail.MailRepository
 import org.ntust.app.tigerduck.mail.MainDispatcherRule
+import org.ntust.app.tigerduck.mail.MarkFlag
 import org.ntust.app.tigerduck.mail.PendingSeen
 import org.ntust.app.tigerduck.mail.PendingSeenQueue
 import org.ntust.app.tigerduck.mail.RecordingNotifier
@@ -137,7 +138,7 @@ class SchoolMailMessageOfflineReadTest {
         waitFor { vm.state.value.content is Content.Ready }
         server.refuseSeenAfter = 0
 
-        vm.toggleSeen()
+        vm.toggle(MarkFlag.SEEN)
         waitFor { repo.seenSync.sending?.isCompleted == true }
         main.dispatcher.scheduler.advanceUntilIdle()
 

@@ -1,7 +1,9 @@
 package org.ntust.app.tigerduck.mail.imap
 
+import jakarta.mail.Flags
 import org.eclipse.angus.mail.imap.IMAPFolder
 import org.eclipse.angus.mail.imap.protocol.IMAPProtocol
+import org.ntust.app.tigerduck.mail.MailError
 
 /**
  * [uids] as an IMAP sequence set, in ascending order, each run of consecutive UIDs as a range:
@@ -22,8 +24,25 @@ internal fun uidSet(uids: Collection<Long>): String {
 }
 
 /** The command that marks [uids] read, or unread: `UID STORE 3,5:7 +FLAGS (\Seen)`. */
-internal fun seenStore(uids: Collection<Long>, seen: Boolean): String =
-    "UID STORE ${uidSet(uids)} ${if (seen) "+" else "-"}FLAGS (\\Seen)"
+internal fun seenStore(uids: Collection<Long>, seen: Boolean): String = flagStore(uids, "\\Seen", seen)
+
+/** The command that flags [uids], or unflags them: `UID STORE 3,5:7 +FLAGS (\Flagged)`. */
+internal fun flaggedStore(uids: Collection<Long>, flagged: Boolean): String = flagStore(uids, "\\Flagged", flagged)
+
+private fun flagStore(uids: Collection<Long>, flag: String, on: Boolean): String =
+    "UID STORE ${uidSet(uids)} ${if (on) "+" else "-"}FLAGS ($flag)"
+
+/**
+ * Whether a folder with these PERMANENTFLAGS keeps `\Flagged`: named, or `\*`, any flag (RFC 3501
+ * §7.1), which Angus reads as [Flags.Flag.USER]. Null, or empty, keeps nothing: an EXAMINE lists none.
+ */
+internal fun keepsFlagged(permanent: Flags?): Boolean =
+    permanent != null && (permanent.contains(Flags.Flag.FLAGGED) || permanent.contains(Flags.Flag.USER))
+
+/** The folder as selected numbers its mail under [uidValidity], or nothing is sent: under another a UID names another mail. */
+internal fun IMAPFolder.requireUidValidity(uidValidity: Long?) {
+    if (uidValidity != null && this.uidValidity != uidValidity) throw MailError.FolderChanged()
+}
 
 /**
  * Sends [command] on the folder's connection. The server's FETCH answers reach the folder, so the
