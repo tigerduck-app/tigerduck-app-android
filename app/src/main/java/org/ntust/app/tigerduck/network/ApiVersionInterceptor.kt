@@ -48,6 +48,12 @@ class ApiVersionInterceptor internal constructor(
 internal fun backendBase(prefs: AppPreferences): String? =
     runCatching { resolveAnnouncementEndpoint(prefs).url.trimEnd('/') }.getOrNull()
 
-/** Whether [requestUrl] goes to our backend at [base]: never with no base to compare. */
-internal fun isBackendRequest(base: String?, requestUrl: String): Boolean =
-    !base.isNullOrEmpty() && requestUrl.startsWith(base)
+/**
+ * Whether [requestUrl] goes to our backend at [base]: the base itself, or a path, query or fragment
+ * under it, so neither `/v40` under a `/v4` base nor a longer host starting with the base's counts;
+ * never with no base to compare.
+ */
+internal fun isBackendRequest(base: String?, requestUrl: String): Boolean {
+    if (base.isNullOrEmpty() || !requestUrl.startsWith(base)) return false
+    return requestUrl.length == base.length || requestUrl[base.length] in "/?#"
+}

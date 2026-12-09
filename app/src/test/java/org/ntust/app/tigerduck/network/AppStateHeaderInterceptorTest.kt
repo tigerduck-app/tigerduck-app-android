@@ -1,5 +1,6 @@
 package org.ntust.app.tigerduck.network
 
+import android.app.ActivityManager.RunningAppProcessInfo
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
 import okhttp3.Protocol
@@ -7,7 +8,9 @@ import okhttp3.Request
 import okhttp3.Response
 import okhttp3.ResponseBody.Companion.toResponseBody
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.io.File
 
@@ -64,10 +67,30 @@ class AppStateHeaderInterceptorTest {
 
     @Test
     fun `the shared client carries it, after the demo's refusal`() {
-        val module = File("src/main/java/org/ntust/app/tigerduck/di/NetworkModule.kt").readText()
+        // Code only: a line commented out does not count.
+        val module = File("src/main/java/org/ntust/app/tigerduck/di/NetworkModule.kt").readLines()
+            .filterNot { it.trimStart().startsWith("//") }.joinToString("\n")
         val demo = module.indexOf(".addInterceptor(demoMode)")
         val header = module.indexOf(".addInterceptor(AppStateHeaderInterceptor(prefs))")
-        assert(demo in 0 until header) { "AppStateHeaderInterceptor must sit on the shared client, after demoMode" }
+        assertTrue("AppStateHeaderInterceptor must sit on the shared client, after demoMode", demo in 0 until header)
+    }
+
+    @Test
+    fun `only a host or path that is our base's own counts as our backend`() {
+        assertTrue(isBackendRequest(BACKEND, BACKEND))
+        assertTrue(isBackendRequest(BACKEND, "$BACKEND/sync"))
+        assertTrue(isBackendRequest(BACKEND, "$BACKEND?x=1"))
+        assertFalse(isBackendRequest(BACKEND, "${BACKEND}0/sync"))
+        assertFalse(isBackendRequest("https://api.tigerduck.example", "https://api.tigerduck.example.other.net/sync"))
+    }
+
+    @Test
+    fun `the foreground and a visible screen are on screen, never a service, a worker or a cached process`() {
+        assertTrue(isOnScreen(RunningAppProcessInfo.IMPORTANCE_FOREGROUND))
+        assertTrue(isOnScreen(RunningAppProcessInfo.IMPORTANCE_VISIBLE))
+        assertFalse(isOnScreen(RunningAppProcessInfo.IMPORTANCE_FOREGROUND_SERVICE))
+        assertFalse(isOnScreen(RunningAppProcessInfo.IMPORTANCE_SERVICE))
+        assertFalse(isOnScreen(RunningAppProcessInfo.IMPORTANCE_CACHED))
     }
 
     private companion object {

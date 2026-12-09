@@ -44,6 +44,10 @@ class AppStateHeaderInterceptor internal constructor(
 internal fun processIsOnScreen(): Boolean {
     val state = ActivityManager.RunningAppProcessInfo()
     ActivityManager.getMyMemoryState(state)
-    return state.importance == ActivityManager.RunningAppProcessInfo.IMPORTANCE_FOREGROUND ||
-        state.importance == ActivityManager.RunningAppProcessInfo.IMPORTANCE_VISIBLE
+    return isOnScreen(state.importance)
 }
+
+/** Whether a process of this [importance] shows the student a screen. */
+internal fun isOnScreen(importance: Int): Boolean =
+    importance == ActivityManager.RunningAppProcessInfo.IMPORTANCE_FOREGROUND ||
+        importance == ActivityManager.RunningAppProcessInfo.IMPORTANCE_VISIBLE
