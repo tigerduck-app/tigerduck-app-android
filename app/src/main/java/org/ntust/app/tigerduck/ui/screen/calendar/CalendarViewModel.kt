@@ -380,7 +380,7 @@ class CalendarViewModel @Inject constructor(
         moodleService.expireSharedResults()
         viewModelScope.launch {
             _isLoading.value = true
-            if (!networkChecker.isAvailable()) {
+            if (org.ntust.app.tigerduck.ui.component.NetworkWait(networkChecker::isAvailable).online() != true) { // After 1/3/5 s (#882).
                 _noNetworkEvent.tryEmit(Unit)
                 _isLoading.value = false
                 return@launch

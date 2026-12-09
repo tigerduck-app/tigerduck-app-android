@@ -8,7 +8,13 @@ import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
 import okhttp3.Protocol
 import okhttp3.Response
+import okhttp3.ResponseBody
 import okhttp3.ResponseBody.Companion.toResponseBody
+import okio.Buffer
+import okio.BufferedSource
+import okio.Source
+import okio.Timeout
+import okio.buffer
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -20,6 +26,7 @@ import org.ntust.app.tigerduck.ui.component.ServerKind
 import org.ntust.app.tigerduck.ui.component.ServerStatus
 import org.ntust.app.tigerduck.ui.component.ServerStatusTracker
 import org.ntust.app.tigerduck.util.JvmContext
+import java.io.IOException
 
 /**
  * The academic calendar's GET, the one call that says whether the backend answers when sync is
@@ -58,14 +65,14 @@ class AcademicCalendarStoreRetryTest {
                 askedAt += now()
                 retryingSeen += ServerStatusTracker.retrying.value[ServerKind.BACKEND]
                 statusSeen += ServerStatusTracker.status(ServerKind.BACKEND)
-                val code = answers.getOrElse(codes.size) { answers.last() }
-                codes += code
+                val answer = answers.getOrElse(codes.size) { answers.last() }
+                codes += answer
                 Response.Builder()
                     .request(chain.request())
                     .protocol(Protocol.HTTP_1_1)
-                    .code(code)
+                    .code(if (answer == BROKEN_OFF) 200 else answer)
                     .message("answer")
-                    .body(CALENDAR.toResponseBody("application/json".toMediaType()))
+                    .body(if (answer == BROKEN_OFF) brokenOff() else CALENDAR.toResponseBody("application/json".toMediaType()))
                     .build()
             }
             .build()
@@ -83,6 +90,28 @@ class AcademicCalendarStoreRetryTest {
         assertEquals("nothing reported meanwhile", List(3) { ServerStatus.UNKNOWN }, statusSeen)
         assertEquals(ServerStatus.OK, ServerStatusTracker.status(ServerKind.BACKEND))
         assertTrue(ServerStatusTracker.retrying.value.isEmpty())
+    }
+
+    /** A 200 whose body breaks off as it is read, as a dropped connection does. */
+    private fun brokenOff(): ResponseBody = object : ResponseBody() {
+        override fun contentType() = "application/json".toMediaType()
+        override fun contentLength() = -1L
+        override fun source(): BufferedSource = object : Source {
+            override fun read(sink: Buffer, byteCount: Long): Long = throw IOException("unexpected end of stream")
+            override fun timeout() = Timeout.NONE
+            override fun close() = Unit
+        }.buffer()
+    }
+
+    @Test
+    fun `an answer that breaks off is not reported reachable before it is asked again`() = runTest {
+        val store = store({ currentTime }, BROKEN_OFF, 200)
+
+        assertTrue(store.refresh())
+
+        assertEquals(listOf(0L, 1_000L), askedAt)
+        assertEquals("nothing reported before the retry", listOf(ServerStatus.UNKNOWN, ServerStatus.UNKNOWN), statusSeen)
+        assertEquals(ServerStatus.OK, ServerStatusTracker.status(ServerKind.BACKEND))
     }
 
     @Test
@@ -106,6 +135,9 @@ class AcademicCalendarStoreRetryTest {
     }
 
     private companion object {
+        /** Not a status: a 200 whose body breaks off; see [brokenOff]. */
+        const val BROKEN_OFF = -1
+
         const val CALENDAR = """{"revision":1,"semesters":[],"holidays":[]}"""
     }
 }
