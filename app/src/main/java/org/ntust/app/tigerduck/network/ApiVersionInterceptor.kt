@@ -27,9 +27,7 @@ class ApiVersionInterceptor internal constructor(
     private val backend: () -> String?,
 ) : Interceptor {
 
-    constructor(prefs: AppPreferences) : this({
-        runCatching { resolveAnnouncementEndpoint(prefs).url.trimEnd('/') }.getOrNull()
-    })
+    constructor(prefs: AppPreferences) : this({ backendBase(prefs) })
 
     override fun intercept(chain: Interceptor.Chain): Response {
         // Read before it goes: an answer that comes back after this build's version reached the
@@ -39,14 +37,17 @@ class ApiVersionInterceptor internal constructor(
         // Only a 410 can retire the app, so only a 410's body is read for its code, and only a
         // code that retires it latches (BackendError.retiresApp). Peeked, so the caller still
         // reads the whole body.
-        if (response.code == 410 && isOurBackend(chain.request().url.toString())) {
+        if (response.code == 410 && isBackendRequest(backend(), chain.request().url.toString())) {
             ApiVersionGate.note(BackendError.of(response), sentAt)
         }
         return response
     }
-
-    private fun isOurBackend(requestUrl: String): Boolean {
-        val base = backend() ?: return false
-        return base.isNotEmpty() && requestUrl.startsWith(base)
-    }
 }
+
+/** Our backend's base URL as the endpoint setting names it now, without a trailing slash; null when it cannot be read. */
+internal fun backendBase(prefs: AppPreferences): String? =
+    runCatching { resolveAnnouncementEndpoint(prefs).url.trimEnd('/') }.getOrNull()
+
+/** Whether [requestUrl] goes to our backend at [base]: never with no base to compare. */
+internal fun isBackendRequest(base: String?, requestUrl: String): Boolean =
+    !base.isNullOrEmpty() && requestUrl.startsWith(base)
