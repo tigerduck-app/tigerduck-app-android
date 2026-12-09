@@ -1,5 +1,6 @@
 package org.ntust.app.tigerduck.network
 
+import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -37,6 +38,8 @@ class NtustScoreService internal constructor(
     private val download: suspend (studentId: String, password: String) -> ScoreReport,
     /** Where a download runs, so one that callers share outlives whichever of them asked first. */
     scope: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.IO),
+    /** Where the cache is read and the answer kept: the IO dispatcher, a test's own in tests. */
+    private val io: CoroutineDispatcher = Dispatchers.IO,
 ) {
     @Inject
     constructor(
@@ -53,19 +56,19 @@ class NtustScoreService internal constructor(
     )
 
     /**
-     * The download out for each student, which a request asked for meanwhile joins (#882): the
-     * class table's fetch, the warm of its other terms and the score page each ask, and a pull ends
-     * every retry's wait at once, so two would otherwise go side by side. Nothing is kept once it
-     * lands; the day-long cache below is what keeps answers.
+     * The download out for each student's sign-in, which a request asked for meanwhile joins
+     * (#882): the class table's fetch, the warm of its other terms and the score page each ask,
+     * and a pull ends every retry's wait at once, so two would otherwise go side by side. Nothing
+     * is kept once it lands; the day-long cache below is what keeps answers.
      */
-    private val downloads = SharedFetch<String, ScoreReport>(scope, windowMs = 0L, now = System::currentTimeMillis)
+    private val downloads = SharedFetch<Pair<String, SignIn>, ScoreReport>(scope, windowMs = 0L, now = System::currentTimeMillis)
 
     suspend fun fetchScoreReport(
         studentId: String,
         password: String,
         signIn: SignIn,
         forceRefresh: Boolean = false
-    ): ScoreReport = withContext(Dispatchers.IO) {
+    ): ScoreReport = withContext(io) {
         if (!forceRefresh) {
             val cached = dataCache.loadScoreReport(studentId)
             // Both fields nullable (Gson Unsafe defense) — treat a snapshot
@@ -77,7 +80,8 @@ class NtustScoreService internal constructor(
             ) return@withContext cachedReport
         }
 
-        val report = downloads.get(studentId) { download(studentId, password) }
+        // Per sign-in: one after a sign-out never takes what the one before it was downloading.
+        val report = downloads.get(studentId to signIn) { download(studentId, password) }
 
         // A successful fetch that parses to a fully empty report usually
         // means the HTML was actually the SSO page disguised as a 200 —

@@ -20,9 +20,15 @@ import org.ntust.app.tigerduck.network.MoodleWebserviceError
 /** The one call helper every Moodle request goes through: its error mapping and its token handling. */
 class MoodleWebserviceTest {
 
-    private class Tokens(var stored: String?, private val fresh: String = "fresh") : MoodleWebservice.TokenSource {
+    private class Tokens(
+        var stored: String?,
+        private val fresh: String = "fresh",
+        /** Whether a renewal posts the stored password for its token, rather than taking it from a live session. */
+        private val posts: Boolean = false,
+    ) : MoodleWebservice.TokenSource {
         val renewed = mutableListOf<String?>()
         override fun stored(): String? = stored
+        override fun cameFromPost(token: String) = posts && token == fresh
         override suspend fun renew(rejected: String?): String {
             renewed += rejected
             stored = fresh
@@ -145,6 +151,24 @@ class MoodleWebserviceTest {
         }
         assertEquals(403, error.code)
         assertTrue(!org.ntust.app.tigerduck.network.isTransientFailure(error))
+    }
+
+    @Test
+    fun `a call after a renewal that posted the stored password fails final, whatever fails`() = runTest {
+        val invalid = Triple(200, """{"errorcode":"invalidtoken","exception":"moodle_exception"}""", null as String?)
+        val unavailable = Triple(503, "", null as String?)
+        val postedClient = answering(invalid, unavailable)
+        val sessionClient = answering(invalid, unavailable)
+        val posted = MoodleWebservice({ postedClient }, Tokens("dead", posts = true))
+        val fromSession = MoodleWebservice({ sessionClient }, Tokens("dead", posts = false))
+
+        val afterPost = runCatching { posted.withToken { posted.call("core_webservice_get_site_info", it) } }.exceptionOrNull()
+        val afterSession = runCatching { fromSession.withToken { fromSession.call("core_webservice_get_site_info", it) } }.exceptionOrNull()
+
+        assertTrue("$afterPost", afterPost is org.ntust.app.tigerduck.auth.PasswordSentFailure)
+        assertTrue(!org.ntust.app.tigerduck.network.isTransientFailure(afterPost!!))
+        assertTrue("$afterSession", afterSession is MoodleWebserviceError.HttpStatus)
+        assertTrue("a token from a live session sent no password", org.ntust.app.tigerduck.network.isTransientFailure(afterSession!!))
     }
 
     @Test

@@ -63,6 +63,19 @@ class MoodleTokenCoordinatorTest {
     }
 
     @Test
+    fun `a token a renewal got by posting the stored password is known as such, a stored one is not`() = runTest(UnconfinedTestDispatcher()) {
+        tokens.token = "dead"
+        val coordinator = coordinator()
+
+        val fresh = coordinator.renew(rejected = "dead")
+
+        assertTrue(coordinator.cameFromPost(fresh))
+        assertTrue("a token kept from before posted nothing", !coordinator.cameFromPost("dead"))
+        assertEquals("a renewal that finds a live token takes it, posting nothing", fresh, coordinator.renew(rejected = "other"))
+        assertEquals(1, logins.size)
+    }
+
+    @Test
     fun `a renewal stores the token it got`() = runTest(UnconfinedTestDispatcher()) {
         tokens.token = "dead"
         val fresh = coordinator().renew(rejected = "dead")

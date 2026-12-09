@@ -73,6 +73,16 @@ internal class MoodleTokenCoordinator(
     suspend fun renew(rejected: String?): String = renewal.renew(rejected)
 
     /**
+     * Whether [token] is the one a renewal got by posting the stored password, rather than one
+     * kept from before or taken from a live SSO session: a call that fails after it is the last
+     * attempt (#882), as a retry could post the password again.
+     */
+    fun cameFromPost(token: String): Boolean = token == postedToken
+
+    @Volatile
+    private var postedToken: String? = null
+
+    /**
      * A token with credentials the user just entered, which clears what held renewals back. It is
      * stored only while [studentId] is still the stored account, as one step with a sign-out's
      * clear: a sign-out during the sign-in leaves none of the departing student's behind.
@@ -88,12 +98,16 @@ internal class MoodleTokenCoordinator(
     private suspend fun harvestUnlocked(): String {
         val sid = tokens.studentId ?: throw MoodleWebserviceError.MissingStoredCredentials()
         val pwd = tokens.password ?: throw MoodleWebserviceError.MissingStoredCredentials()
+        var posted = false
         val token = passwordLatch.guardAutomaticHarvest(sid, pwd) { posting ->
-            login(sid.trim().uppercase(), pwd, posting)
+            login(sid.trim().uppercase(), pwd, object : PasswordPosting {
+                override suspend fun <T> post(send: suspend () -> T): T = posting.post { posted = true; send() }
+            })
         }
         // Signed out while it ran: the token is the departing account's, and stored it would
         // answer for whoever signs in next.
         if (!tokens.storeIfSignedIn(sid, token)) throw MoodleWebserviceError.MissingStoredCredentials()
+        if (posted) postedToken = token
         return token
     }
 }

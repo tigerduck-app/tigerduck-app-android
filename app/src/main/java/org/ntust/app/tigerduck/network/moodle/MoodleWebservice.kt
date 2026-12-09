@@ -20,6 +20,7 @@ import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.Response
 import okhttp3.RequestBody.Companion.toRequestBody
+import org.ntust.app.tigerduck.auth.failingAfterPost
 import org.ntust.app.tigerduck.network.MoodleTokenService
 import org.ntust.app.tigerduck.network.MoodleWebserviceError
 import org.ntust.app.tigerduck.network.NtustSessionManager
@@ -57,6 +58,7 @@ class MoodleWebservice internal constructor(
         tokens = object : TokenSource {
             override fun stored(): String? = tokenService.currentToken()?.takeIf { it.isNotEmpty() }
             override suspend fun renew(rejected: String?): String = tokenService.renewToken(rejected)
+            override fun cameFromPost(token: String) = tokenService.tokenCameFromPost(token)
         },
     )
 
@@ -66,6 +68,9 @@ class MoodleWebservice internal constructor(
 
         /** A token in place of [rejected], which is null when none was stored. */
         suspend fun renew(rejected: String?): String
+
+        /** Whether [token] came from a renewal that posted the stored password; see [withToken]. */
+        fun cameFromPost(token: String): Boolean = false
     }
 
     /**
@@ -86,15 +91,20 @@ class MoodleWebservice internal constructor(
      * not allow fails the same way twice and starts no renewal.
      */
     suspend fun <T> withToken(body: suspend (token: String) -> T): T {
-        val token = tokens.stored() ?: tokens.renew(null)
-        return try {
+        var renewed: String? = null
+        // A renewal that posted the stored password makes this the last attempt, whatever fails
+        // after it: asked again, a dead new token would post the password once more (#882).
+        return failingAfterPost(posted = { renewed?.let(tokens::cameFromPost) == true }) {
+            val token = tokens.stored() ?: tokens.renew(null).also { renewed = it }
             try {
-                body(token)
-            } catch (_: MoodleWebserviceError.AccessDenied) {
-                body(token)
+                try {
+                    body(token)
+                } catch (_: MoodleWebserviceError.AccessDenied) {
+                    body(token)
+                }
+            } catch (_: MoodleWebserviceError.InvalidToken) {
+                body(tokens.renew(token).also { renewed = it })
             }
-        } catch (_: MoodleWebserviceError.InvalidToken) {
-            body(tokens.renew(token))
         }
     }
 
