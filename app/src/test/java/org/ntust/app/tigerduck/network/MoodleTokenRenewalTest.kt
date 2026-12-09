@@ -101,6 +101,30 @@ class MoodleTokenRenewalTest {
     }
 
     @Test
+    fun `a 5xx before any password went out starts no pause, so the retry reaches Moodle again`() = runTest(UnconfinedTestDispatcher()) {
+        // #882: the status dot's retry asks again after 1 s; an answer from memory would turn it red
+        // with Moodle already back.
+        harvest = { throw MoodleWebserviceError.HttpStatus(502) }
+        val renewal = renewal()
+        renewal.failure("old")
+        harvest = { "fresh" }
+
+        assertEquals("fresh", renewal.renew("old"))
+        assertEquals(2, harvests)
+    }
+
+    @Test
+    fun `a 5xx after the password went out still starts the pause`() = runTest(UnconfinedTestDispatcher()) {
+        harvest = { throw org.ntust.app.tigerduck.auth.PasswordSentFailure(MoodleWebserviceError.HttpStatus(502)) }
+        val renewal = renewal()
+        renewal.failure("old")
+        harvest = { "fresh" }
+
+        assertTrue(renewal.failure("old") is org.ntust.app.tigerduck.auth.PasswordSentFailure)
+        assertEquals("the failure is answered from memory", 1, harvests)
+    }
+
+    @Test
     fun `a password SSO refused is not sent again until the credentials change`() = runTest(UnconfinedTestDispatcher()) {
         harvest = { throw MoodleWebserviceError.SsoLoginRejected("wrong password") }
         val renewal = renewal()

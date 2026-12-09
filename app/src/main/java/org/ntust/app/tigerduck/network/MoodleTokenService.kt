@@ -172,6 +172,7 @@ class MoodleTokenService internal constructor(
      * refused are not sent again until they change; see [MoodleTokenRenewal].
      */
     suspend fun renewToken(rejected: String?): String = coordinator.renew(rejected)
+    fun tokenCameFromPost(token: String): Boolean = coordinator.cameFromPost(token) // A renewal that posted the password (#882).
 
     /**
      * Signs in to Moodle's website with the school SSO session the app already holds, as the
@@ -482,16 +483,15 @@ class MoodleTokenService internal constructor(
     private fun <T> execute(call: () -> T): T = try {
         call()
     } catch (e: SocketTimeoutException) {
-        throw MoodleWebserviceError.TransientNetwork("timeout: ${e.message}")
+        throw MoodleWebserviceError.TransientNetwork("timeout: ${e.message}").apply { initCause(e) }
     } catch (e: java.io.IOException) {
-        throw MoodleWebserviceError.TransientNetwork(e.message ?: "io error")
+        throw MoodleWebserviceError.TransientNetwork(e.message ?: "io error").apply { initCause(e) } // A refused pin is no drop (#882).
     }
 
     private fun readBody(response: Response): Pair<String, HttpUrl> {
         response.use { r ->
-            if (!r.isSuccessful) {
-                throw MoodleWebserviceError.HttpStatus(r.code)
-            }
+            if (r.code == 503 && r.header("Retry-After") != null) throw MoodleWebserviceError.SiteMaintenance() // As MoodleWebservice reads it (#882).
+            if (!r.isSuccessful) throw MoodleWebserviceError.HttpStatus(r.code)
             val body = r.body.string()
             return body to r.request.url
         }

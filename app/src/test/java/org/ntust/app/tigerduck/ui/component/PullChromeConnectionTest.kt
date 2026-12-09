@@ -3,13 +3,20 @@
 package org.ntust.app.tigerduck.ui.component
 
 import androidx.compose.animation.core.Animatable
+import androidx.compose.runtime.MonotonicFrameClock
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.input.nestedscroll.NestedScrollSource
+import androidx.compose.ui.unit.Velocity
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.async
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.advanceUntilIdle
+import kotlinx.coroutines.test.currentTime
+import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -325,6 +332,68 @@ class PullChromeConnectionTest {
         val rig = Rig(this)
         rig.fingerDown.value = true
         assertEquals(70f, rig.pull(70f).y, 0.01f)
+    }
+
+    // --- a refresh ends the retries' waits (#882) -------------------------------------------
+
+    /** Frames every 16 ms of the test's own clock, for the rebound a release animates. */
+    private fun TestScope.frames() = object : MonotonicFrameClock {
+        override suspend fun <R> withFrameNanos(onFrame: (Long) -> R): R {
+            delay(16)
+            return onFrame(currentTime * 1_000_000)
+        }
+    }
+
+    @Test
+    fun `a release past the threshold ends every retry still waiting, and refreshes`() = runTest {
+        val rig = Rig(this)
+        val waited = async { RetryWaits.await(5_000); currentTime }
+        runCurrent()
+
+        rig.fingerDown.value = true
+        rig.pull(150f)
+        runCurrent()
+        val release = async(frames()) { rig.connection.onPreFling(Velocity.Zero) }
+        runCurrent()
+
+        assertEquals(1, rig.refreshCalls)
+        assertEquals("the retry waiting runs at once", 0L, waited.await())
+        release.await()
+    }
+
+    @Test
+    fun `a pull past the threshold while the page refreshes ends the waits and starts nothing more`() = runTest {
+        val rig = Rig(this)
+        rig.refreshing = true
+        val waited = async { RetryWaits.await(5_000); currentTime }
+        runCurrent()
+
+        rig.fingerDown.value = true
+        rig.pull(150f)
+        runCurrent()
+        val release = async(frames()) { rig.connection.onPreFling(Velocity.Zero) }
+        runCurrent()
+
+        assertEquals(0, rig.refreshCalls)
+        assertEquals(0L, waited.await())
+        release.await()
+    }
+
+    @Test
+    fun `a release short of the threshold leaves the retries waiting`() = runTest {
+        val rig = Rig(this)
+        val waited = async { RetryWaits.await(5_000); currentTime }
+        runCurrent()
+
+        rig.fingerDown.value = true
+        rig.pull(50f)
+        runCurrent()
+        val release = async(frames()) { rig.connection.onPreFling(Velocity.Zero) }
+        runCurrent()
+
+        assertEquals(0, rig.refreshCalls)
+        assertEquals(5_000L, waited.await())
+        release.await()
     }
 
     // --- the threshold haptic ------------------------------------------------------------------

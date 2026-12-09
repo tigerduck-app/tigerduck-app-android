@@ -9,7 +9,9 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import org.ntust.app.tigerduck.data.model.ScoreReport
+import org.ntust.app.tigerduck.ui.component.ServerKind
 import org.ntust.app.tigerduck.ui.component.ServerStatus
+import org.ntust.app.tigerduck.ui.component.retryingTransient
 import org.ntust.app.tigerduck.util.logSummary
 
 /**
@@ -52,7 +54,8 @@ internal class ClassTableTranscript(
 
     private suspend fun ask(): ScoreReport? {
         val answer = try {
-            fetch()
+            // Asked again while it fails for a moment, and recorded once, after the last attempt (#882).
+            retryingTransient(ServerKind.SCORE_SYSTEM) { fetch() }
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {

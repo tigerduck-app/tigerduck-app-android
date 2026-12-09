@@ -55,6 +55,8 @@ import org.ntust.app.tigerduck.ui.screen.TabHeaderChecks.title
 import org.ntust.app.tigerduck.ui.theme.TigerDuckAppTheme
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
+import org.ntust.app.tigerduck.ui.component.SYNC_STATUS_DOT_TAG
+import androidx.compose.ui.test.onNodeWithTag
 
 /**
  * The header in a chrome overlay, which Announcements shares: above the list rather than in it,
@@ -128,7 +130,8 @@ class SchoolMailHeaderTest {
         val title = text(R.string.feature_school_mail)
         composeRule.title(title).assertIsDisplayed()
         composeRule.assertHeaderAtTop(title, density)
-        val dot = composeRule.onNodeWithContentDescription(text(R.string.sync_status_ok)).assertIsDisplayed()
+        // All well, the dot's slot is empty but keeps its place (#882).
+        val dot = composeRule.onNodeWithTag(SYNC_STATUS_DOT_TAG).assertIsDisplayed()
         val filter = composeRule.onNodeWithContentDescription(text(R.string.school_mail_unread_only)).assertIsDisplayed()
         val menu = menuButton().assertIsDisplayed()
         composeRule.assertSitsLeftOf(composeRule.title(title), dot)

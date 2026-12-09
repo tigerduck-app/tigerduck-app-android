@@ -20,9 +20,15 @@ import org.ntust.app.tigerduck.network.MoodleWebserviceError
 /** The one call helper every Moodle request goes through: its error mapping and its token handling. */
 class MoodleWebserviceTest {
 
-    private class Tokens(var stored: String?, private val fresh: String = "fresh") : MoodleWebservice.TokenSource {
+    private class Tokens(
+        var stored: String?,
+        private val fresh: String = "fresh",
+        /** Whether a renewal posts the stored password for its token, rather than taking it from a live session. */
+        private val posts: Boolean = false,
+    ) : MoodleWebservice.TokenSource {
         val renewed = mutableListOf<String?>()
         override fun stored(): String? = stored
+        override fun cameFromPost(token: String) = posts && token == fresh
         override suspend fun renew(rejected: String?): String {
             renewed += rejected
             stored = fresh
@@ -72,6 +78,97 @@ class MoodleWebserviceTest {
             MoodleWebservice.checkAnswer(503, null, "")
         }
         assertEquals(503, plain.code)
+    }
+
+    @Test
+    fun `a 5xx naming no error Moodle has a case for is the server's error, which is retried`() {
+        val error = assertThrows(MoodleWebserviceError.HttpStatus::class.java) {
+            MoodleWebservice.checkAnswer(500, null, """{"errorcode":"dmlreadexception","exception":"dml_read_exception"}""")
+        }
+        assertEquals(500, error.code)
+        // A case of its own still wins whatever the status: an expired token is no server error.
+        assertThrows(MoodleWebserviceError.InvalidToken::class.java) {
+            MoodleWebservice.checkAnswer(500, null, """{"errorcode":"invalidtoken"}""")
+        }
+        // Moodle's maintenance page is maintenance, whatever error it names.
+        assertThrows(MoodleWebserviceError.SiteMaintenance::class.java) {
+            MoodleWebservice.checkAnswer(503, "120", """{"errorcode":"upgraderunning"}""")
+        }
+        // And an unknown error in a 200 stays an answer the app cannot read.
+        assertThrows(MoodleWebserviceError.MalformedResponse::class.java) {
+            MoodleWebservice.checkAnswer(200, null, """{"errorcode":"dmlreadexception"}""")
+        }
+    }
+
+    @Test
+    fun `the maintenance page is maintenance even when its body never comes`() {
+        val stalled = OkHttpClient.Builder().addInterceptor { chain ->
+            Response.Builder()
+                .request(chain.request())
+                .protocol(Protocol.HTTP_1_1)
+                .code(503)
+                .message("")
+                .header("Retry-After", "120")
+                .body(object : okhttp3.ResponseBody() {
+                    override fun contentType() = "text/html".toMediaType()
+                    override fun contentLength() = -1L
+                    override fun source(): okio.BufferedSource = object : okio.Source {
+                        override fun read(sink: okio.Buffer, byteCount: Long): Long = throw java.net.SocketTimeoutException("timeout")
+                        override fun timeout() = okio.Timeout.NONE
+                        override fun close() = Unit
+                    }.buffer()
+                })
+                .build()
+        }.build()
+
+        assertThrows(MoodleWebserviceError.SiteMaintenance::class.java) {
+            MoodleWebservice.execute(stalled, MoodleWebservice.request("core_webservice_get_site_info", "t1", emptyList()))
+        }
+    }
+
+    @Test
+    fun `a 4xx is final even when its body never comes`() {
+        val stalled = OkHttpClient.Builder().addInterceptor { chain ->
+            Response.Builder()
+                .request(chain.request())
+                .protocol(Protocol.HTTP_1_1)
+                .code(403)
+                .message("")
+                .body(object : okhttp3.ResponseBody() {
+                    override fun contentType() = "application/json".toMediaType()
+                    override fun contentLength() = -1L
+                    override fun source(): okio.BufferedSource = object : okio.Source {
+                        override fun read(sink: okio.Buffer, byteCount: Long): Long = throw java.net.SocketTimeoutException("timeout")
+                        override fun timeout() = okio.Timeout.NONE
+                        override fun close() = Unit
+                    }.buffer()
+                })
+                .build()
+        }.build()
+
+        val error = assertThrows(MoodleWebserviceError.HttpStatus::class.java) {
+            MoodleWebservice.execute(stalled, MoodleWebservice.request("core_webservice_get_site_info", "t1", emptyList()))
+        }
+        assertEquals(403, error.code)
+        assertTrue(!org.ntust.app.tigerduck.network.isTransientFailure(error))
+    }
+
+    @Test
+    fun `a call after a renewal that posted the stored password fails final, whatever fails`() = runTest {
+        val invalid = Triple(200, """{"errorcode":"invalidtoken","exception":"moodle_exception"}""", null as String?)
+        val unavailable = Triple(503, "", null as String?)
+        val postedClient = answering(invalid, unavailable)
+        val sessionClient = answering(invalid, unavailable)
+        val posted = MoodleWebservice({ postedClient }, Tokens("dead", posts = true))
+        val fromSession = MoodleWebservice({ sessionClient }, Tokens("dead", posts = false))
+
+        val afterPost = runCatching { posted.withToken { posted.call("core_webservice_get_site_info", it) } }.exceptionOrNull()
+        val afterSession = runCatching { fromSession.withToken { fromSession.call("core_webservice_get_site_info", it) } }.exceptionOrNull()
+
+        assertTrue("$afterPost", afterPost is org.ntust.app.tigerduck.auth.PasswordSentFailure)
+        assertTrue(!org.ntust.app.tigerduck.network.isTransientFailure(afterPost!!))
+        assertTrue("$afterSession", afterSession is MoodleWebserviceError.HttpStatus)
+        assertTrue("a token from a live session sent no password", org.ntust.app.tigerduck.network.isTransientFailure(afterSession!!))
     }
 
     @Test
@@ -160,6 +257,40 @@ class MoodleWebserviceTest {
 
         service.siteInfo("t2")
         assertEquals("another token asks again", 2, sent.size)
+    }
+
+    /** A JSON 403 whose body never comes: Moodle's answer, not a dropped connection (#882). */
+    private fun stalledForbidden() = OkHttpClient.Builder().addInterceptor { chain ->
+        Response.Builder()
+            .request(chain.request())
+            .protocol(Protocol.HTTP_1_1)
+            .code(403)
+            .message("")
+            .body(object : okhttp3.ResponseBody() {
+                override fun contentType() = "application/json".toMediaType()
+                override fun contentLength() = -1L
+                override fun source(): okio.BufferedSource = object : okio.Source {
+                    override fun read(sink: okio.Buffer, byteCount: Long): Long = throw java.net.SocketTimeoutException("timeout")
+                    override fun timeout() = okio.Timeout.NONE
+                    override fun close() = Unit
+                }.buffer()
+            })
+            .build()
+    }.build()
+
+    @Test
+    fun `an attachment's 4xx is its status even when its body never comes`() = runTest {
+        val client = stalledForbidden()
+        val service = MoodleWebservice({ client }, Tokens("t1"))
+
+        val downloaded = runCatching { service.download(fileRequest) { true } }.exceptionOrNull()
+        val streamed = runCatching {
+            service.downloadTo(fileRequest, tmp.newFile(), "application/pdf", maxBytes = 1_000)
+        }.exceptionOrNull()
+
+        for (error in listOf(downloaded, streamed)) {
+            assertTrue("$error", error is MoodleWebserviceError.HttpStatus && error.code == 403)
+        }
     }
 
     @Test
@@ -317,6 +448,49 @@ class MoodleWebserviceTest {
         assertTrue(call!!.isCanceled())
         assertTrue(job.isCancelled)
         assertEquals("a cancellation, not a network failure", null, failure)
+    }
+
+    @Test
+    fun `cancelling a download whose 403 body is stuck is a cancellation, not the status`() = kotlinx.coroutines.runBlocking {
+        val stuck = java.util.concurrent.CountDownLatch(1)
+        val client = OkHttpClient.Builder().addInterceptor { chain ->
+            val stalled = object : okio.Source {
+                override fun read(sink: okio.Buffer, byteCount: Long): Long {
+                    stuck.countDown()
+                    val giveUp = System.nanoTime() + 10_000_000_000L
+                    while (!chain.call().isCanceled() && System.nanoTime() < giveUp) Thread.sleep(5)
+                    throw java.io.IOException("Canceled")
+                }
+                override fun timeout() = okio.Timeout.NONE
+                override fun close() = Unit
+            }
+            Response.Builder()
+                .request(chain.request())
+                .protocol(Protocol.HTTP_1_1)
+                .code(403)
+                .message("")
+                .body(object : okhttp3.ResponseBody() {
+                    override fun contentType() = "application/json".toMediaType()
+                    override fun contentLength() = -1L
+                    override fun source(): okio.BufferedSource = stalled.buffer()
+                })
+                .build()
+        }.build()
+        var failure: Throwable? = null
+
+        val job = launch(kotlinx.coroutines.Dispatchers.Default) {
+            try {
+                MoodleWebservice({ client }, Tokens("t1")).downloadTo(fileRequest, tmp.newFile(), "application/pdf", maxBytes = 1_000)
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (e: Throwable) {
+                failure = e
+            }
+        }
+        assertTrue("the read got stuck", stuck.await(5, java.util.concurrent.TimeUnit.SECONDS))
+        kotlinx.coroutines.withTimeout(2_000) { job.cancelAndJoin() }
+
+        assertEquals("a cancellation, not the 403", null, failure)
     }
 
     @Test
