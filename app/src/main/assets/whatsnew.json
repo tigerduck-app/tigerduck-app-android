@@ -274,6 +274,11 @@
           "needs": "google_play"
         },
         {
+          "icon": "sync",
+          "title": "同步狀態燈",
+          "body": "一切正常時不再顯示；連線短暫中斷會在 1、3、5 秒後自動重試，仍失敗才亮紅燈。"
+        },
+        {
           "icon": "sparkles",
           "title": "其他優化",
           "body": "App 語言跟著手機的語言設定；修正即時更新卡住、儲存空間計算、作業重複顯示逾期等問題。"
@@ -314,6 +319,11 @@
           "title": "Crash reports",
           "body": "When the app crashes, it sends TigerDuck a crash report to help us fix it. Reports never include your screen or app data.",
           "needs": "google_play"
+        },
+        {
+          "icon": "sync",
+          "title": "Sync status dot",
+          "body": "Hidden while everything works. A brief connection drop is retried after 1, 3 and 5 seconds before the dot turns red."
         },
         {
           "icon": "sparkles",

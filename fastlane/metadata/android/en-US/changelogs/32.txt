@@ -3,4 +3,5 @@
 • Home greetings change with the time and the day.
 • Moodle notification preferences in the app.
 • Bulletin push switch and crash reports (Google Play).
+• The sync dot shows only when something is wrong.
 • The app language follows your phone's setting, plus fixes.

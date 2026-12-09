@@ -124,11 +124,11 @@ class WhatsNewRepositoryTest {
         val shipped = File("src/main/assets/whatsnew.json").readText()
         for (tag in listOf("en-US", "zh-Hant-TW")) {
             assertEquals(
-                listOf("mail", "classtable", "home", "notification", "announcement", "bug", "sparkles"),
+                listOf("mail", "classtable", "home", "notification", "announcement", "bug", "sync", "sparkles"),
                 WhatsNewRepository.parse(shipped, 32, tag, onGooglePlay = true)?.items?.map { it.icon },
             )
             val fdroid = WhatsNewRepository.parse(shipped, 32, tag, onGooglePlay = false)?.items.orEmpty()
-            assertEquals(listOf("mail", "classtable", "home", "notification", "sparkles"), fdroid.map { it.icon })
+            assertEquals(listOf("mail", "classtable", "home", "notification", "sync", "sparkles"), fdroid.map { it.icon })
             for (row in fdroid) {
                 val text = "${row.title} ${row.body}"
                 assertFalse(text, listOf("push", "crash", "推播", "當機").any { text.contains(it, ignoreCase = true) })
