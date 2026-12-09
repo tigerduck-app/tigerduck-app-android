@@ -19,6 +19,7 @@ import org.ntust.app.tigerduck.shared.account.SignIn
 import org.ntust.app.tigerduck.ui.component.ServerKind
 import org.ntust.app.tigerduck.ui.component.ServerStatus
 import org.ntust.app.tigerduck.ui.component.ServerStatusTracker
+import org.ntust.app.tigerduck.ui.component.retryingTransient
 import org.ntust.app.tigerduck.ui.screen.settings.ReenableCheck
 import org.ntust.app.tigerduck.ui.screen.settings.categoriesSynced
 import org.ntust.app.tigerduck.util.logSummary
@@ -70,12 +71,14 @@ internal class ForegroundSteps(
 
     override suspend fun stampDeletes(): Long = pendingCourseDeletes.stamp().at
 
-    override suspend fun fetch(signIn: SignIn, courseSync: DataCache.CourseSync): BackendSyncResult {
-        // An add back made from here on is newer than a course reset the snapshot reads. One
-        // attempt: a refused session is Home's to sign in again for, and the whole pass runs again.
-        courseSync.fetching()
-        return fetchSnapshot(signIn)
-    }
+    override suspend fun fetch(signIn: SignIn, courseSync: DataCache.CourseSync): BackendSyncResult =
+        // Asked again while it fails for a moment, TigerSync spinning meanwhile (#882). A refused
+        // session is no such failure: it is Home's to sign in again for, and the whole pass runs again.
+        retryingTransient(ServerKind.BACKEND) {
+            // An add back made from here on is newer than a course reset the snapshot reads.
+            courseSync.fetching()
+            fetchSnapshot(signIn)
+        }
 
     override suspend fun listed(result: BackendSyncResult, signIn: SignIn) =
         pendingCourseAdds.listed(result.serverCourses, signIn)

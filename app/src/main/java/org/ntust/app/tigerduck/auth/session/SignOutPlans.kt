@@ -20,6 +20,7 @@ import org.ntust.app.tigerduck.library.LibrarySession
 import org.ntust.app.tigerduck.mail.MailAccount
 import org.ntust.app.tigerduck.network.CourseService
 import org.ntust.app.tigerduck.network.MoodleService
+import org.ntust.app.tigerduck.network.NtustScoreService
 import org.ntust.app.tigerduck.network.NtustSessionManager
 import org.ntust.app.tigerduck.push.NotificationSettingsSync
 import org.ntust.app.tigerduck.push.PushRegistrationService
@@ -93,6 +94,7 @@ class SignOutPlans internal constructor(
         notificationSettingsSync: NotificationSettingsSync,
         courseService: CourseService,
         moodleService: MoodleService,
+        scoreService: NtustScoreService,
         classroomUsage: ClassroomUsageService,
         prefs: AppPreferences,
         sessionManager: NtustSessionManager,
@@ -108,7 +110,7 @@ class SignOutPlans internal constructor(
         librarySession: LibrarySession,
     ) : this(
         school = SchoolSignOut(
-            context, authService, credentials, authTokenManager, notificationSettingsSync, courseService, moodleService,
+            context, authService, credentials, authTokenManager, notificationSettingsSync, courseService, moodleService, scoreService,
             classroomUsage, prefs, sessionManager, stores, pushRegistration, demoAccount, bulletinCache, portalLinksCache, widgetUpdater,
             sessions.school, appScope,
         ),
@@ -187,6 +189,7 @@ internal class SchoolSignOut(
     private val notificationSettingsSync: NotificationSettingsSync,
     private val courseService: CourseService,
     private val moodleService: MoodleService,
+    private val scoreService: NtustScoreService,
     private val classroomUsage: ClassroomUsageService,
     private val prefs: AppPreferences,
     private val sessionManager: NtustSessionManager,
@@ -242,6 +245,8 @@ internal class SchoolSignOut(
         // sign in would find its session warm and read its roster.
         once("course fetches") { courseService.cancelSharedFetches() }
         once("Moodle fetches") { moodleService.cancelSharedFetches() }
+        // A transcript download still out would otherwise go on under the next account's cookies.
+        once("score downloads") { scoreService.cancelSharedFetches() }
         // Likewise the empty-classroom finder: its kept days came from this session, and a read
         // still queued for it must not sign the departing account in again. The next account
         // opens on its own building.

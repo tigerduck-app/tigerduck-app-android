@@ -17,6 +17,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.plus
 import org.ntust.app.tigerduck.R
 import org.ntust.app.tigerduck.auth.AuthService
+import org.ntust.app.tigerduck.auth.PasswordSentFailure
 import org.ntust.app.tigerduck.auth.session.AccountSessions
 import org.ntust.app.tigerduck.auth.session.StartsAccountWork
 import org.ntust.app.tigerduck.network.NetworkChecker
@@ -213,4 +214,4 @@ class InformationSystemViewModel @Inject constructor(
 }
 
 /** Whether the network gave no answer: to the portal's own call, or to the SSO sign-in ahead of it, which wraps it. */
-private val Exception.isOffline: Boolean get() = this is IOException || this is SsoLoginError.NetworkError
+internal val Exception.isOffline: Boolean get() = (this as? PasswordSentFailure)?.cause?.isOffline ?: (this is IOException || this is SsoLoginError.NetworkError)

@@ -11,6 +11,8 @@ import okhttp3.Response
 import org.ntust.app.tigerduck.network.backend.BackendError
 import org.ntust.app.tigerduck.network.backend.BackendException
 import java.io.IOException
+import java.net.ConnectException
+import java.net.SocketTimeoutException
 
 enum class SimulatedFailure(val label: String) {
     NONE("Normal"),
@@ -52,23 +54,25 @@ object ServerFailureSimulator {
             SimulatedFailure.NONE -> {}
             SimulatedFailure.TIMEOUT -> {
                 wait(TIMEOUT_MS)
-                throw IOException("Simulated timeout for ${server.name}")
+                throw SocketTimeoutException("Simulated timeout for ${server.name}")
             }
             SimulatedFailure.HTTP_500 -> throw httpFailure(500, server)
             SimulatedFailure.HTTP_401 -> throw httpFailure(401, server)
             SimulatedFailure.HTTP_403 -> throw httpFailure(403, server)
             SimulatedFailure.SLOW -> wait(SLOW_MS)
-            SimulatedFailure.UNREACHABLE -> throw IOException("Simulated unreachable for ${server.name}")
+            SimulatedFailure.UNREACHABLE -> throw ConnectException("Simulated unreachable for ${server.name}")
         }
     }
 
     // A simulated backend failure carries its status as data, as the backend's own refusals do:
     // that is how a refused session is told, so a simulated 401 signs in again as a real one
-    // does. The other servers' failures say theirs only in the message, as before.
-    private fun httpFailure(status: Int, server: ServerKind): IOException {
-        val message = "Simulated HTTP $status for ${server.name}"
-        return if (server == ServerKind.BACKEND) BackendException(BackendError(status, null), message) else IOException(message)
-    }
+    // does. The other servers' failures carry theirs as data too, for the retries (#882).
+    private fun httpFailure(status: Int, server: ServerKind): IOException =
+        if (server == ServerKind.BACKEND) {
+            BackendException(BackendError(status, null), "Simulated HTTP $status for ${server.name}")
+        } else {
+            SimulatedHttpFailure(status, server)
+        }
 }
 
 /**
@@ -86,3 +90,9 @@ class ServerFailureInterceptor(
         return chain.proceed(chain.request())
     }
 }
+
+/**
+ * A school server's simulated HTTP failure, its status kept as data so the retries tell a 5xx,
+ * which is asked again, from a 401 or a 403, which is not (#882).
+ */
+class SimulatedHttpFailure(val status: Int, server: ServerKind) : IOException("Simulated HTTP $status for ${server.name}")

@@ -165,6 +165,8 @@ class ScoreViewModelAccountTest {
         }
 
         vm.triggerRefresh()
+        // Said once the network is still missing after the retries' waits (#882).
+        main.dispatcher.scheduler.advanceUntilIdle()
 
         assertEquals(1, events.size)
         assertEquals(emptyList<String>(), fetches)

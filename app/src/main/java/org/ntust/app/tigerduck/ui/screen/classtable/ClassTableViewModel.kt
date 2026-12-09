@@ -28,7 +28,6 @@ import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import org.ntust.app.tigerduck.data.CourseRosterMerge
-import org.ntust.app.tigerduck.AppConstants
 import org.ntust.app.tigerduck.BuildConfig
 import org.ntust.app.tigerduck.auth.AuthService
 import org.ntust.app.tigerduck.auth.AuthTokenManager
@@ -56,7 +55,6 @@ import org.ntust.app.tigerduck.shared.account.SignIn
 import org.ntust.app.tigerduck.data.model.TimetablePeriod
 import org.ntust.app.tigerduck.data.preferences.AppLanguageManager
 import org.ntust.app.tigerduck.data.preferences.AppPreferences
-import org.ntust.app.tigerduck.notification.SyncSource
 import org.ntust.app.tigerduck.network.CourseService
 import org.ntust.app.tigerduck.network.MoodleCourseIds
 import org.ntust.app.tigerduck.network.MoodleService
@@ -67,6 +65,7 @@ import org.ntust.app.tigerduck.network.model.MoodleEnrolledCourse
 import org.ntust.app.tigerduck.review.ReviewPrompt
 import org.ntust.app.tigerduck.shared.clock.AppClock
 import org.ntust.app.tigerduck.shared.time.AcademicTerm
+import org.ntust.app.tigerduck.ui.component.NetworkWait
 import org.ntust.app.tigerduck.ui.component.ServerFailureSimulator
 import org.ntust.app.tigerduck.ui.component.ServerKind
 import org.ntust.app.tigerduck.ui.component.ServerStatusTracker
@@ -417,6 +416,7 @@ class ClassTableViewModel @Inject constructor(
         onBufferOverflow = BufferOverflow.DROP_OLDEST
     )
     val noNetworkEvent: SharedFlow<Unit> = _noNetworkEvent.asSharedFlow()
+    private val networkWait = NetworkWait(networkChecker::isAvailable) // A refresh's no-network check (#882).
 
     private val _syncCompleteEvent = MutableSharedFlow<Unit>(
         extraBufferCapacity = 1,
@@ -1606,14 +1606,14 @@ class ClassTableViewModel @Inject constructor(
     private fun requestRefresh(rerun: Boolean) {
         viewModelScope.launch {
             _isLoading.value = true
-            if (!networkChecker.isAvailable()) {
+            if (!(networkWait.online(ServerKind.classTableSources) ?: return@launch)) { // After 1/3/5 s; null: one already waits (#882).
                 _noNetworkEvent.tryEmit(Unit)
                 // The user just saw an error, not a moment to ask for a rating.
                 reviewPrompt.loadFailed()
-                kotlinx.coroutines.yield()
                 _isLoading.value = false
                 return@launch
             }
+            if (!authService.authState.value) { _isLoading.value = false; return@launch } // Signed out while it waited (#882).
             if (rerun) {
                 fetchFlight.rerun(::fetchData)
             } else {
