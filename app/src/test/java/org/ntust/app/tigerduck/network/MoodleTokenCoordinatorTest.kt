@@ -76,6 +76,22 @@ class MoodleTokenCoordinatorTest {
     }
 
     @Test
+    fun `every token a posting renewal got stays known as such until the token store is cleared`() = runTest(UnconfinedTestDispatcher()) {
+        tokens.token = "dead"
+        val coordinator = coordinator()
+        val first = coordinator.renew(rejected = "dead")
+        // A second renewal posts again while a call still holds the first token.
+        val second = coordinator.renew(rejected = first)
+
+        assertTrue(first != second)
+        assertTrue("the first token's call still ends its retries", coordinator.cameFromPost(first))
+        assertTrue(coordinator.cameFromPost(second))
+
+        tokens.token = null // A sign-out's clear.
+        assertTrue(!coordinator.cameFromPost(first) && !coordinator.cameFromPost(second))
+    }
+
+    @Test
     fun `a renewal stores the token it got`() = runTest(UnconfinedTestDispatcher()) {
         tokens.token = "dead"
         val fresh = coordinator().renew(rejected = "dead")

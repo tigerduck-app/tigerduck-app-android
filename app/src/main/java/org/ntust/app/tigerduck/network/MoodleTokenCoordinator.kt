@@ -77,10 +77,19 @@ internal class MoodleTokenCoordinator(
      * kept from before or taken from a live SSO session: a call that fails after it is the last
      * attempt (#882), as a retry could post the password again.
      */
-    fun cameFromPost(token: String): Boolean = token == postedToken
+    fun cameFromPost(token: String): Boolean = synchronized(postedTokens) {
+        // Cleared with the token store: a sign-out's clear leaves none to answer for.
+        if (tokens.token == null) postedTokens.clear()
+        token in postedTokens
+    }
 
-    @Volatile
-    private var postedToken: String? = null
+    /** The tokens posting renewals got, the last few: a call may still hold one renewed since. */
+    private val postedTokens = LinkedHashSet<String>()
+
+    private fun notePosted(token: String) = synchronized(postedTokens) {
+        postedTokens += token
+        while (postedTokens.size > POSTED_TOKENS_KEPT) postedTokens.remove(postedTokens.first())
+    }
 
     /**
      * A token with credentials the user just entered, which clears what held renewals back. It is
@@ -107,7 +116,7 @@ internal class MoodleTokenCoordinator(
         // Signed out while it ran: the token is the departing account's, and stored it would
         // answer for whoever signs in next.
         if (!tokens.storeIfSignedIn(sid, token)) throw MoodleWebserviceError.MissingStoredCredentials()
-        if (posted) postedToken = token
+        if (posted) notePosted(token)
         return token
     }
 }
@@ -123,3 +132,6 @@ internal class LatchedRefusal(private val latch: StoredPasswordLatch) : StoredPa
     override fun markRefused(fingerprint: String) = Unit
     override fun clear() = latch.clear()
 }
+
+/** How many tokens from posting renewals [MoodleTokenCoordinator.cameFromPost] keeps. */
+private const val POSTED_TOKENS_KEPT = 4

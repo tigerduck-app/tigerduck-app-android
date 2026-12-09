@@ -4,12 +4,15 @@ import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import org.ntust.app.tigerduck.data.cache.DataCache
 import org.ntust.app.tigerduck.data.model.ScoreReport
 import org.ntust.app.tigerduck.data.preferences.CredentialManager
+import org.ntust.app.tigerduck.auth.passwordAttempt
 import org.ntust.app.tigerduck.di.ApplicationScope
 import org.ntust.app.tigerduck.shared.account.SignIn
 import org.ntust.app.tigerduck.util.SharedFetch
@@ -63,6 +66,12 @@ class NtustScoreService internal constructor(
      */
     private val downloads = SharedFetch<Pair<String, SignIn>, ScoreReport>(scope, windowMs = 0L, now = System::currentTimeMillis)
 
+    /**
+     * Cancels every download still out, for a school sign-out, before its session goes: one that
+     * went on would make its next request under whoever signs in next's cookies.
+     */
+    fun cancelSharedFetches() = downloads.cancelAll()
+
     suspend fun fetchScoreReport(
         studentId: String,
         password: String,
@@ -81,7 +90,8 @@ class NtustScoreService internal constructor(
         }
 
         // Per sign-in: one after a sign-out never takes what the one before it was downloading.
-        val report = downloads.get(studentId to signIn) { download(studentId, password) }
+        // One attempt for every caller: once it posted the password, its failure is final (#882).
+        val report = downloads.get(studentId to signIn) { passwordAttempt { download(studentId, password) } }
 
         // A successful fetch that parses to a fully empty report usually
         // means the HTML was actually the SSO page disguised as a 200 —
@@ -136,7 +146,9 @@ private class SchoolScorePage(
         return retryHtml
     }
 
-    private fun get(url: String): Pair<String, String> {
+    private suspend fun get(url: String): Pair<String, String> {
+        // A sign-out cancels the download: no request of it goes out after that (#882).
+        currentCoroutineContext().ensureActive()
         val request = Request.Builder().url(url).get().build()
         client.newCall(request).execute().use { response ->
             if (!response.isSuccessful) throw NtustScoreError.InvalidResponse()

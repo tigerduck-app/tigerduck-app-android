@@ -133,7 +133,7 @@ class MoodleWebservice internal constructor(
             val type = baseType(response.body.contentType()?.toString() ?: response.header("Content-Type"))
             if (type == "application/json") {
                 // No further than an error reply runs: a reply that never ends is not read whole.
-                MoodleWebserviceError.fromJsonBody(response.peekBody(ERROR_REPLY_LIMIT).string())?.let { throw it }
+                MoodleWebserviceError.fromJsonBody(answeredBody(response) { response.peekBody(ERROR_REPLY_LIMIT).string() })?.let { throw it }
                 throw MoodleWebserviceError.MalformedResponse("json in place of a file")
             }
             if (response.code != 200) throw MoodleWebserviceError.HttpStatus(response.code)
@@ -200,7 +200,7 @@ class MoodleWebservice internal constructor(
         response.use {
             val type = response.body.contentType()?.toString() ?: response.header("Content-Type")
             if (baseType(type) == "application/json" || type == null) {
-                MoodleWebserviceError.fromJsonBody(response.peekBody(ERROR_REPLY_LIMIT).string())?.let { throw it }
+                MoodleWebserviceError.fromJsonBody(answeredBody(response) { response.peekBody(ERROR_REPLY_LIMIT).string() })?.let { throw it }
             }
             checkFile(response.code, type, expectedMime)
             if (refusesPage && expectedMime == null && baseType(type) in PAGE_TYPES) {
@@ -294,13 +294,7 @@ class MoodleWebservice internal constructor(
             send(client, request).use { response ->
                 // Maintenance is said by the status and header, ahead of a body that may stall (#882).
                 if (response.code == 503 && response.header("Retry-After") != null) throw MoodleWebserviceError.SiteMaintenance()
-                val body = try {
-                    response.body.string()
-                } catch (e: IOException) {
-                    // A 4xx is Moodle's answer whatever its body does: not a dropped connection to retry (#882).
-                    if (response.code in 400..499) throw MoodleWebserviceError.HttpStatus(response.code).apply { initCause(e) }
-                    throw e
-                }
+                val body = answeredBody(response) { response.body.string() }
                 checkAnswer(response.code, response.header("Retry-After"), body)
                 body
             }
@@ -341,6 +335,17 @@ class MoodleWebservice internal constructor(
             val expected = baseType(expectedMime) ?: return
             val served = baseType(contentType)
             if (served != expected) throw MoodleWebserviceError.MalformedResponse(served.orEmpty())
+        }
+
+        /**
+         * [response]'s body as [read] reads it, or, for a 4xx whose body breaks off, its status:
+         * Moodle's answer whatever its body does, never a dropped connection to retry (#882).
+         */
+        internal inline fun <T> answeredBody(response: Response, read: () -> T): T = try {
+            read()
+        } catch (e: IOException) {
+            if (response.code in 400..499) throw MoodleWebserviceError.HttpStatus(response.code).apply { initCause(e) }
+            throw e
         }
 
         internal fun checkAnswer(code: Int, retryAfter: String?, body: String) {

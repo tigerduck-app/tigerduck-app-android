@@ -259,6 +259,40 @@ class MoodleWebserviceTest {
         assertEquals("another token asks again", 2, sent.size)
     }
 
+    /** A JSON 403 whose body never comes: Moodle's answer, not a dropped connection (#882). */
+    private fun stalledForbidden() = OkHttpClient.Builder().addInterceptor { chain ->
+        Response.Builder()
+            .request(chain.request())
+            .protocol(Protocol.HTTP_1_1)
+            .code(403)
+            .message("")
+            .body(object : okhttp3.ResponseBody() {
+                override fun contentType() = "application/json".toMediaType()
+                override fun contentLength() = -1L
+                override fun source(): okio.BufferedSource = object : okio.Source {
+                    override fun read(sink: okio.Buffer, byteCount: Long): Long = throw java.net.SocketTimeoutException("timeout")
+                    override fun timeout() = okio.Timeout.NONE
+                    override fun close() = Unit
+                }.buffer()
+            })
+            .build()
+    }.build()
+
+    @Test
+    fun `an attachment's 4xx is its status even when its body never comes`() = runTest {
+        val client = stalledForbidden()
+        val service = MoodleWebservice({ client }, Tokens("t1"))
+
+        val downloaded = runCatching { service.download(fileRequest) { true } }.exceptionOrNull()
+        val streamed = runCatching {
+            service.downloadTo(fileRequest, tmp.newFile(), "application/pdf", maxBytes = 1_000)
+        }.exceptionOrNull()
+
+        for (error in listOf(downloaded, streamed)) {
+            assertTrue("$error", error is MoodleWebserviceError.HttpStatus && error.code == 403)
+        }
+    }
+
     @Test
     fun `a downloaded file must be the file Moodle listed`() {
         MoodleWebservice.checkFile(200, "application/pdf; name=a.pdf", "application/pdf")

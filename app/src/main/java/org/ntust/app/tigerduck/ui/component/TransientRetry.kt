@@ -22,6 +22,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.withTimeoutOrNull
+import org.ntust.app.tigerduck.auth.passwordAttempt
 import org.ntust.app.tigerduck.network.isTransientFailure
 import java.util.concurrent.atomic.AtomicBoolean
 
@@ -56,7 +57,8 @@ suspend fun <T> retryingTransient(source: ServerKind? = null, request: suspend (
     try {
         for (wait in RETRY_DELAYS_MS) {
             try {
-                return request()
+                // An attempt the stored password went out in fails final, whatever fails (#882).
+                return passwordAttempt { request() }
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {

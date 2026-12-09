@@ -7,6 +7,7 @@ import dagger.Module
 import dagger.hilt.InstallIn
 import dagger.hilt.android.qualifiers.ApplicationContext
 import dagger.hilt.components.SingletonComponent
+import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -141,7 +142,9 @@ internal suspend fun <T> StoredPasswordLatch.postAutomatically(
 ): T = automaticPosts.withLock {
     if (postMustWait()) throw refused(rejection.value ?: StoredPasswordLatch.Rejection(null))
     if (this.generation != generation || !isStoredAccount(studentId, password)) throw stale()
-    // The password goes out here: a failure from now on is no moment's, to ask again (#882).
+    // The password goes out here: a failure from now on is no moment's, to ask again, and the
+    // attempt it goes out in ends with it, whatever fails after (#882).
+    currentCoroutineContext()[PasswordAttempt]?.sentPassword = true
     failingAfterPost(posted = { true }, post)
 }
 

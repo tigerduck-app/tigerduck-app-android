@@ -244,6 +244,7 @@ internal fun accountWorld(
                 sessionManager, moodleTokens, courseService, dataCache, appPrefs,
                 MoodleWebservice(sessionManager, moodleTokens), sessions, idleScope,
             ),
+            scoreService = org.ntust.app.tigerduck.network.NtustScoreService(sessionManager, sso, dataCache, credentials, appScope),
             classroomUsage = ClassroomUsageService(sessionManager, sso, ClassroomDemoData(context, sessions.school, appPrefs)),
             prefs = appPrefs,
             sessionManager = sessionManager,

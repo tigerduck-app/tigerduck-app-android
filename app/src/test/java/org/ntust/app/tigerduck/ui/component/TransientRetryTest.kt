@@ -17,7 +17,9 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Assert.fail
 import org.junit.Test
+import org.ntust.app.tigerduck.auth.InMemoryStoredPasswordLatch
 import org.ntust.app.tigerduck.auth.PasswordSentFailure
+import org.ntust.app.tigerduck.auth.postAutomatically
 import org.ntust.app.tigerduck.network.MoodleWebserviceError
 import org.ntust.app.tigerduck.network.SsoLoginError
 import org.ntust.app.tigerduck.network.backend.BackendError
@@ -95,7 +97,8 @@ class TransientRetryTest {
                 retryingTransient(ServerKind.MOODLE) { flaky.attempt(currentTime) }
                 fail("$error should reach the caller")
             } catch (e: Exception) {
-                assertTrue(e === error)
+                // The same failure; in a debug run the coroutines library may hand on a copy that wraps it.
+                assertTrue("$e", e === error || e.cause === error)
             }
             assertEquals("$error was asked again", 1, flaky.attemptsAt.size)
             assertNull("$error left Moodle loading", ServerStatusTracker.retrying.value[ServerKind.MOODLE])
@@ -220,6 +223,33 @@ class TransientRetryTest {
 
         assertEquals("the school may count the lost answer as a refusal", 1, attempts)
         assertEquals(0L, currentTime)
+    }
+
+    @Test
+    fun `an attempt that posted the password, then failed elsewhere, is the last`() = runTest {
+        val latch = InMemoryStoredPasswordLatch()
+        var posts = 0
+        var attempts = 0
+
+        val failure = runCatching {
+            retryingTransient(ServerKind.COURSE_SELECTION) {
+                attempts++
+                latch.postAutomatically(latch.generation, "B11300001", "pw", { IllegalStateException() }, { IllegalStateException() }) { posts++ }
+                throw SocketTimeoutException("the course list timed out after the sign-in")
+            }
+        }.exceptionOrNull()
+
+        assertEquals(1, attempts)
+        assertEquals(1, posts)
+        assertTrue("$failure", failure is PasswordSentFailure)
+    }
+
+    @Test
+    fun `an attempt that posted nothing is still retried`() = runTest {
+        val flaky = Flaky(failures = 1)
+
+        assertEquals("answer", retryingTransient { flaky.attempt(currentTime) })
+        assertEquals(listOf(0L, 1_000L), flaky.attemptsAt)
     }
 
     // --- the demo (#882): its requests are refused as offline, so it never waits ---------------
