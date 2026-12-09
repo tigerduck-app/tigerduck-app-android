@@ -451,6 +451,49 @@ class MoodleWebserviceTest {
     }
 
     @Test
+    fun `cancelling a download whose 403 body is stuck is a cancellation, not the status`() = kotlinx.coroutines.runBlocking {
+        val stuck = java.util.concurrent.CountDownLatch(1)
+        val client = OkHttpClient.Builder().addInterceptor { chain ->
+            val stalled = object : okio.Source {
+                override fun read(sink: okio.Buffer, byteCount: Long): Long {
+                    stuck.countDown()
+                    val giveUp = System.nanoTime() + 10_000_000_000L
+                    while (!chain.call().isCanceled() && System.nanoTime() < giveUp) Thread.sleep(5)
+                    throw java.io.IOException("Canceled")
+                }
+                override fun timeout() = okio.Timeout.NONE
+                override fun close() = Unit
+            }
+            Response.Builder()
+                .request(chain.request())
+                .protocol(Protocol.HTTP_1_1)
+                .code(403)
+                .message("")
+                .body(object : okhttp3.ResponseBody() {
+                    override fun contentType() = "application/json".toMediaType()
+                    override fun contentLength() = -1L
+                    override fun source(): okio.BufferedSource = stalled.buffer()
+                })
+                .build()
+        }.build()
+        var failure: Throwable? = null
+
+        val job = launch(kotlinx.coroutines.Dispatchers.Default) {
+            try {
+                MoodleWebservice({ client }, Tokens("t1")).downloadTo(fileRequest, tmp.newFile(), "application/pdf", maxBytes = 1_000)
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (e: Throwable) {
+                failure = e
+            }
+        }
+        assertTrue("the read got stuck", stuck.await(5, java.util.concurrent.TimeUnit.SECONDS))
+        kotlinx.coroutines.withTimeout(2_000) { job.cancelAndJoin() }
+
+        assertEquals("a cancellation, not the 403", null, failure)
+    }
+
+    @Test
     fun `a dead token on a picture download is the token error, charset and all`() {
         val client = OkHttpClient.Builder().addInterceptor { chain ->
             Response.Builder()

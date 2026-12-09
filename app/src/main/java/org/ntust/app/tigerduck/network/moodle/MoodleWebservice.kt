@@ -178,10 +178,10 @@ class MoodleWebservice internal constructor(
                     }
                     readFile(response, target, expectedMime, maxBytes, refusesPage, onProgress)
                 }
-            } catch (e: java.io.IOException) {
+            } catch (e: Exception) {
                 // The request cancelled because its caller was: that is the cancellation, not a
-                // network failure to report.
-                currentCoroutineContext().ensureActive()
+                // network failure to report, nor a status whose body the cancel broke off (#882).
+                if (e is java.io.IOException || e.cause is java.io.IOException) currentCoroutineContext().ensureActive()
                 throw e
             } finally {
                 cancelOnCancel.cancel()

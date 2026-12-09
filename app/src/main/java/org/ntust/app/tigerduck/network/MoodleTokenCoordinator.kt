@@ -87,6 +87,8 @@ internal class MoodleTokenCoordinator(
     private val postedTokens = LinkedHashSet<String>()
 
     private fun notePosted(token: String) = synchronized(postedTokens) {
+        // A token Moodle hands out again counts as the newest.
+        postedTokens -= token
         postedTokens += token
         while (postedTokens.size > POSTED_TOKENS_KEPT) postedTokens.remove(postedTokens.first())
     }
@@ -99,6 +101,8 @@ internal class MoodleTokenCoordinator(
     suspend fun obtain(studentId: String, password: String): String = mutex.withLock {
         val normalized = studentId.trim().uppercase()
         login(normalized, password, PasswordPosting.Typed).also {
+            // A sign-in by hand starts over: no token it is handed came from an automatic post.
+            synchronized(postedTokens) { postedTokens.clear() }
             renewal.reset()
             if (!tokens.storeIfSignedIn(normalized, it)) throw MoodleWebserviceError.MissingStoredCredentials()
         }

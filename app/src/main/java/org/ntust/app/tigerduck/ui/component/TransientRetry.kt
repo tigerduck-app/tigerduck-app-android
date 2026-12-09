@@ -72,7 +72,7 @@ suspend fun <T> retryingTransient(source: ServerKind? = null, request: suspend (
             }
             RetryWaits.await(wait)
         }
-        return request()
+        return passwordAttempt { request() }
     } finally {
         if (retrying) source?.let(ServerStatusTracker::retryEnded)
     }

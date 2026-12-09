@@ -92,6 +92,34 @@ class MoodleTokenCoordinatorTest {
     }
 
     @Test
+    fun `a sign-in by hand starts over, so a token it is handed again came from no automatic post`() = runTest(UnconfinedTestDispatcher()) {
+        tokens.token = "dead"
+        val coordinator = coordinator()
+        login = { _, _ -> "same-token" }
+        assertTrue(coordinator.cameFromPost(coordinator.renew(rejected = "dead")))
+
+        // Signed out and in again by hand, with no call in between; Moodle hands the same token back.
+        tokens.token = null
+        assertEquals("same-token", coordinator.obtain("B11300001", "pw"))
+
+        assertTrue(!coordinator.cameFromPost("same-token"))
+    }
+
+    @Test
+    fun `a token a posting renewal got again counts as the newest`() = runTest(UnconfinedTestDispatcher()) {
+        val issued = ArrayDeque(listOf("A", "B", "C", "D", "A", "E"))
+        login = { _, _ -> issued.removeFirst() }
+        tokens.token = "dead"
+        val coordinator = coordinator()
+        var rejected = "dead"
+        repeat(6) { rejected = coordinator.renew(rejected = rejected) }
+
+        assertTrue("A was got again just before E", coordinator.cameFromPost("A"))
+        assertTrue(coordinator.cameFromPost("E"))
+        assertTrue("B is the oldest now", !coordinator.cameFromPost("B"))
+    }
+
+    @Test
     fun `a renewal stores the token it got`() = runTest(UnconfinedTestDispatcher()) {
         tokens.token = "dead"
         val fresh = coordinator().renew(rejected = "dead")

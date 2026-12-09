@@ -245,6 +245,23 @@ class TransientRetryTest {
     }
 
     @Test
+    fun `the last attempt says it sent the password like the others`() = runTest {
+        val latch = InMemoryStoredPasswordLatch()
+        var attempts = 0
+
+        val failure = runCatching {
+            retryingTransient(ServerKind.SCORE_SYSTEM) {
+                attempts++
+                if (attempts == 4) latch.postAutomatically(latch.generation, "B11300001", "pw", { IllegalStateException() }, { IllegalStateException() }) { }
+                throw SocketTimeoutException("timeout $attempts")
+            }
+        }.exceptionOrNull()
+
+        assertEquals(4, attempts)
+        assertTrue("$failure", failure is PasswordSentFailure)
+    }
+
+    @Test
     fun `an attempt that posted nothing is still retried`() = runTest {
         val flaky = Flaky(failures = 1)
 
