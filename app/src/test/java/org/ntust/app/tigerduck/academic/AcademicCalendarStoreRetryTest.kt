@@ -1,7 +1,10 @@
 package org.ntust.app.tigerduck.academic
 
 import android.content.Context
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.currentTime
 import kotlinx.coroutines.test.runTest
 import okhttp3.MediaType.Companion.toMediaType
@@ -70,9 +73,15 @@ class AcademicCalendarStoreRetryTest {
                 Response.Builder()
                     .request(chain.request())
                     .protocol(Protocol.HTTP_1_1)
-                    .code(if (answer == BROKEN_OFF) 200 else answer)
+                    .code(if (answer < 0) 200 else answer)
                     .message("answer")
-                    .body(if (answer == BROKEN_OFF) brokenOff() else CALENDAR.toResponseBody("application/json".toMediaType()))
+                    .body(
+                        when (answer) {
+                            BROKEN_OFF -> brokenOff()
+                            UNREADABLE -> "{ not json".toResponseBody("application/json".toMediaType())
+                            else -> CALENDAR.toResponseBody("application/json".toMediaType())
+                        },
+                    )
                     .build()
             }
             .build()
@@ -115,6 +124,21 @@ class AcademicCalendarStoreRetryTest {
     }
 
     @Test
+    fun `an answer that cannot be read is reported once, as unreachable, never first as reachable`() = runTest {
+        val store = store({ currentTime }, 503, UNREADABLE)
+        val reported = mutableListOf<ServerStatus?>()
+        val watcher = CoroutineScope(Dispatchers.Unconfined).launch {
+            ServerStatusTracker.statuses.collect { reported += it[ServerKind.BACKEND] }
+        }
+
+        assertFalse(store.refresh())
+        watcher.cancel()
+
+        assertEquals(listOf(0L, 1_000L), askedAt)
+        assertEquals(listOf(null, ServerStatus.FAILED), reported)
+    }
+
+    @Test
     fun `a backend still failing after the last retry is reported unreachable`() = runTest {
         val store = store({ currentTime }, 503)
 
@@ -137,6 +161,9 @@ class AcademicCalendarStoreRetryTest {
     private companion object {
         /** Not a status: a 200 whose body breaks off; see [brokenOff]. */
         const val BROKEN_OFF = -1
+
+        /** Not a status: a 200 whose body is no calendar. */
+        const val UNREADABLE = -2
 
         const val CALENDAR = """{"revision":1,"semesters":[],"holidays":[]}"""
     }

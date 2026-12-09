@@ -130,8 +130,10 @@ class AcademicCalendarStore @Inject constructor(
             if (response.code in SERVER_ERRORS) {
                 throw BackendException(BackendError.of(response), "academic calendar: HTTP ${response.code}")
             }
-            // Read before anything is reported: a body that breaks off is a failure to ask again.
+            // Read and parsed before anything is reported, so one refresh reports once: a body
+            // that breaks off is asked again, and one that is no calendar is unreachable.
             val body = if (response.isSuccessful) response.body.string() else null
+            val parsed = body?.let { AcademicCalendar.from(gson.fromJson(it, AcademicCalendarDto::class.java)) }
             // This GET carries no account and runs on every app open
             // whatever the sync setting is, which makes it the one
             // signal that can tell the status dot whether the backend
@@ -142,10 +144,7 @@ class AcademicCalendarStore @Inject constructor(
             )
             when {
                 response.code == HTTP_NOT_MODIFIED -> true
-                body != null -> {
-                    val parsed = AcademicCalendar.from(
-                        gson.fromJson(body, AcademicCalendarDto::class.java)
-                    )
+                parsed != null -> {
                     // Read before the write below: a first read loads
                     // the payload from disk and would see the new one.
                     val previous = _calendar.value

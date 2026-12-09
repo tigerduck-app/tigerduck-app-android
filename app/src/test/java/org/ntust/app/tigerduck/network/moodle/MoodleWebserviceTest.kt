@@ -75,6 +75,22 @@ class MoodleWebserviceTest {
     }
 
     @Test
+    fun `a 5xx naming no error Moodle has a case for is the server's error, which is retried`() {
+        val error = assertThrows(MoodleWebserviceError.HttpStatus::class.java) {
+            MoodleWebservice.checkAnswer(500, null, """{"errorcode":"dmlreadexception","exception":"dml_read_exception"}""")
+        }
+        assertEquals(500, error.code)
+        // A case of its own still wins whatever the status: an expired token is no server error.
+        assertThrows(MoodleWebserviceError.InvalidToken::class.java) {
+            MoodleWebservice.checkAnswer(500, null, """{"errorcode":"invalidtoken"}""")
+        }
+        // And an unknown error in a 200 stays an answer the app cannot read.
+        assertThrows(MoodleWebserviceError.MalformedResponse::class.java) {
+            MoodleWebservice.checkAnswer(200, null, """{"errorcode":"dmlreadexception"}""")
+        }
+    }
+
+    @Test
     fun `a call posts its parameters as a form under the token`() = runTest {
         val service = MoodleWebservice({ answering(ok("""{"status":true}""")) }, Tokens("t1"))
 

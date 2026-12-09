@@ -6,7 +6,11 @@ import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.runTest
+import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
+import okhttp3.Protocol
+import okhttp3.Response
+import okhttp3.ResponseBody.Companion.toResponseBody
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Assert.fail
@@ -39,12 +43,14 @@ class MoodleTokenTransportFailureTest {
         override fun storeIfSignedIn(studentId: String, token: String, privateToken: String?): Boolean = false
     }
 
-    private fun TestScope.service(failure: () -> IOException): MoodleTokenService {
+    private fun TestScope.service(failure: () -> IOException): MoodleTokenService =
+        service(OkHttpClient.Builder().addInterceptor { throw failure() }.build())
+
+    private fun TestScope.service(client: OkHttpClient): MoodleTokenService {
         val prefs = RuntimeEnvironment.getApplication().getSharedPreferences("moodle-transport-test", Context.MODE_PRIVATE)
         prefs.edit().clear().commit()
         val tokens = Tokens()
         val latch = PersistedStoredPasswordLatch(prefs, now = { 0L }) { tokens.studentId!! to tokens.password!! }
-        val client = OkHttpClient.Builder().addInterceptor { throw failure() }.build()
         return MoodleTokenService(
             clientFor = { client },
             tokenStore = tokens,
@@ -71,6 +77,27 @@ class MoodleTokenTransportFailureTest {
 
         assertTrue(error.cause is SSLHandshakeException)
         assertFalse(isTransientFailure(error))
+    }
+
+    @Test
+    fun `Moodle's maintenance page on the way to a sign-in is maintenance, which is not retried`() = runTest(UnconfinedTestDispatcher()) {
+        val maintenance = OkHttpClient.Builder().addInterceptor { chain ->
+            Response.Builder()
+                .request(chain.request())
+                .protocol(Protocol.HTTP_1_1)
+                .code(503)
+                .message("Service Unavailable")
+                .header("Retry-After", "120")
+                .body("<html>upgrading</html>".toResponseBody("text/html".toMediaType()))
+                .build()
+        }.build()
+
+        try {
+            service(maintenance).signInToWebsite()
+            fail("expected Moodle's maintenance")
+        } catch (e: MoodleWebserviceError.SiteMaintenance) {
+            assertFalse(isTransientFailure(e))
+        }
     }
 
     @Test

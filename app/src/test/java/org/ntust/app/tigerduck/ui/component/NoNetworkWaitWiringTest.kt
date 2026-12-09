@@ -42,6 +42,35 @@ class NoNetworkWaitWiringTest {
         assertFalse("$file's $function says no network at the first look", Regex("""if \(!\w+(\.isAvailable)?\(\)\)""").containsMatchIn(body))
     }
 
+    /**
+     * A sign-out during the waits ends the page's fetch flight but not the wait, so what comes
+     * after the wait asks again whether anyone is signed in before it fetches anything.
+     */
+    private fun assertSignedInAfterTheWait(file: String, function: String, fetch: String) {
+        val body = body("src/main/java/org/ntust/app/tigerduck/ui/screen/$file", function)
+        val waited = body.indexOf(".online(")
+        val checked = body.indexOf("authService.authState.value", waited)
+        val fetched = body.indexOf(fetch, waited)
+        assertTrue("$file's $function no longer fetches with $fetch", fetched > waited)
+        assertTrue("$file's $function fetches after the wait without asking who is signed in", checked in waited until fetched)
+    }
+
+    @Test
+    fun `a sign-out during the wait fetches nothing`() {
+        assertSignedInAfterTheWait("home/HomeViewModel.kt", "requestRefresh", "fetchRemote()")
+        assertSignedInAfterTheWait("classtable/ClassTableViewModel.kt", "requestRefresh", "fetchFlight.join(::fetchData)")
+        assertSignedInAfterTheWait("calendar/CalendarViewModel.kt", "refresh", "fetchFlight.join(::fetchData)")
+    }
+
+    /** A language change's rerun during a pull's wait starts no second wait beside it. */
+    @Test
+    fun `Home and the class table wait for the network once at a time`() {
+        for (file in listOf("home/HomeViewModel.kt", "classtable/ClassTableViewModel.kt")) {
+            val body = body("src/main/java/org/ntust/app/tigerduck/ui/screen/$file", "requestRefresh")
+            assertTrue("$file makes a wait of its own for each refresh", "networkWait.online(" in body && "NetworkWait(" !in body)
+        }
+    }
+
     @Test
     fun `Home's pull waits for the network`() = assertWaitsForTheNetwork("home/HomeViewModel.kt", "requestRefresh")
 

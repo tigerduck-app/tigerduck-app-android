@@ -40,7 +40,6 @@ import org.ntust.app.tigerduck.data.preferences.AppPreferences
 import org.ntust.app.tigerduck.data.preferences.UiLanguageMonitor
 import org.ntust.app.tigerduck.liveactivity.LiveActivityManager
 import org.ntust.app.tigerduck.network.NetworkChecker
-import org.ntust.app.tigerduck.notification.SyncSource
 import org.ntust.app.tigerduck.shared.clock.AppClock
 import org.ntust.app.tigerduck.util.SingleFlight
 import org.ntust.app.tigerduck.widget.WidgetUpdater
@@ -385,6 +384,7 @@ class CalendarViewModel @Inject constructor(
                 _isLoading.value = false
                 return@launch
             }
+            if (!authService.authState.value) { _isLoading.value = false; return@launch } // Signed out while it waited (#882).
             // What was just submitted, confirmed ones included.
             moodleService.recheckingSubmissions { fetchFlight.join(::fetchData) }
         }
