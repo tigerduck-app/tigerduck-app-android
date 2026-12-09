@@ -95,6 +95,32 @@ class MoodleWebserviceTest {
     }
 
     @Test
+    fun `the maintenance page is maintenance even when its body never comes`() {
+        val stalled = OkHttpClient.Builder().addInterceptor { chain ->
+            Response.Builder()
+                .request(chain.request())
+                .protocol(Protocol.HTTP_1_1)
+                .code(503)
+                .message("")
+                .header("Retry-After", "120")
+                .body(object : okhttp3.ResponseBody() {
+                    override fun contentType() = "text/html".toMediaType()
+                    override fun contentLength() = -1L
+                    override fun source(): okio.BufferedSource = object : okio.Source {
+                        override fun read(sink: okio.Buffer, byteCount: Long): Long = throw java.net.SocketTimeoutException("timeout")
+                        override fun timeout() = okio.Timeout.NONE
+                        override fun close() = Unit
+                    }.buffer()
+                })
+                .build()
+        }.build()
+
+        assertThrows(MoodleWebserviceError.SiteMaintenance::class.java) {
+            MoodleWebservice.execute(stalled, MoodleWebservice.request("core_webservice_get_site_info", "t1", emptyList()))
+        }
+    }
+
+    @Test
     fun `a call posts its parameters as a form under the token`() = runTest {
         val service = MoodleWebservice({ answering(ok("""{"status":true}""")) }, Tokens("t1"))
 

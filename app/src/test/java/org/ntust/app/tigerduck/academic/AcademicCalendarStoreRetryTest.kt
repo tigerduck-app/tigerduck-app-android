@@ -29,7 +29,7 @@ import org.ntust.app.tigerduck.ui.component.ServerKind
 import org.ntust.app.tigerduck.ui.component.ServerStatus
 import org.ntust.app.tigerduck.ui.component.ServerStatusTracker
 import org.ntust.app.tigerduck.util.JvmContext
-import java.io.IOException
+import java.net.ProtocolException
 
 /**
  * The academic calendar's GET, the one call that says whether the backend answers when sync is
@@ -106,7 +106,7 @@ class AcademicCalendarStoreRetryTest {
         override fun contentType() = "application/json".toMediaType()
         override fun contentLength() = -1L
         override fun source(): BufferedSource = object : Source {
-            override fun read(sink: Buffer, byteCount: Long): Long = throw IOException("unexpected end of stream")
+            override fun read(sink: Buffer, byteCount: Long): Long = throw ProtocolException("unexpected end of stream")
             override fun timeout() = Timeout.NONE
             override fun close() = Unit
         }.buffer()

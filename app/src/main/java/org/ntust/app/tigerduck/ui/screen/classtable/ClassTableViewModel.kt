@@ -1606,7 +1606,7 @@ class ClassTableViewModel @Inject constructor(
     private fun requestRefresh(rerun: Boolean) {
         viewModelScope.launch {
             _isLoading.value = true
-            if (!(networkWait.online() ?: return@launch)) { // After 1/3/5 s, spinning; null: one already waits (#882).
+            if (!(networkWait.online(ServerKind.classTableSources) ?: return@launch)) { // After 1/3/5 s; null: one already waits (#882).
                 _noNetworkEvent.tryEmit(Unit)
                 // The user just saw an error, not a moment to ask for a rating.
                 reviewPrompt.loadFailed()

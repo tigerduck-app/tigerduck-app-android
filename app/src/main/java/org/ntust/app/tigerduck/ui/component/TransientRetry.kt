@@ -1,5 +1,9 @@
 // A request that failed for a moment, asked again before its source turns red (#882).
 //
+// Never after an attempt that sent the stored school password (PasswordPosts), and never under
+// the demo, whose requests are refused as offline. A server that fails by timing out turns red
+// only after four timeouts and the 9 s of waits between them, a trade-off accepted with iOS.
+//
 // One red dot used to follow one failed request, even with nothing wrong that a second try would
 // not have got past, and the next refresh took it away again. Now a request that fails
 // transiently (isTransientFailure) is asked again after 1 s, 3 s and 5 s, and its source is
@@ -18,6 +22,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.withTimeoutOrNull
+import org.ntust.app.tigerduck.auth.PasswordPosts
 import org.ntust.app.tigerduck.network.isTransientFailure
 import java.util.concurrent.atomic.AtomicBoolean
 
@@ -51,12 +56,15 @@ suspend fun <T> retryingTransient(source: ServerKind? = null, request: suspend (
     var retrying = false
     try {
         for (wait in RETRY_DELAYS_MS) {
+            val posts = PasswordPosts.mark()
             try {
                 return request()
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
-                if (!isTransientFailure(e)) throw e
+                // An attempt that sent the stored password, or failed while one was out, is the
+                // last: the school may have counted it. Nor does the demo ever wait.
+                if (!isTransientFailure(e) || PasswordPosts.sentSince(posts) || !ServerStatusTracker.mayWait) throw e
             }
             if (source != null && !retrying) {
                 retrying = true
@@ -100,6 +108,7 @@ class NetworkWait(private val isOnline: () -> Boolean) {
      */
     suspend fun online(sources: List<ServerKind> = emptyList()): Boolean? {
         if (isOnline()) return true
+        if (!ServerStatusTracker.mayWait) return false // The demo never waits.
         if (!waiting.compareAndSet(false, true)) return null
         sources.forEach(ServerStatusTracker::retryStarted)
         try {

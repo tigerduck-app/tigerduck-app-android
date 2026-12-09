@@ -71,6 +71,13 @@ class NoNetworkWaitWiringTest {
         }
     }
 
+    /** Its loading flag is the initial load's too, which can clear it: the sources spin regardless. */
+    @Test
+    fun `the class table's sources spin while it waits for the network`() {
+        val body = body("src/main/java/org/ntust/app/tigerduck/ui/screen/classtable/ClassTableViewModel.kt", "requestRefresh")
+        assertTrue("networkWait.online(ServerKind.classTableSources)" in body)
+    }
+
     @Test
     fun `Home's pull waits for the network`() = assertWaitsForTheNetwork("home/HomeViewModel.kt", "requestRefresh")
 

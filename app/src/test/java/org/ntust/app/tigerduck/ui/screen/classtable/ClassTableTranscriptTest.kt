@@ -86,7 +86,7 @@ class ClassTableTranscriptTest {
     @Test
     fun `a fetch that fails for a moment is asked again after 1 s, 3 s and 5 s, and recorded once`() = runTest {
         val askedAt = mutableListOf<Long>()
-        val failing = transcript { askedAt += currentTime; throw java.io.IOException("unreachable") }
+        val failing = transcript { askedAt += currentTime; throw java.net.ConnectException("unreachable") }
 
         assertNull(failing.fetched())
         assertEquals(listOf(0L, 1_000L, 4_000L, 9_000L), askedAt)

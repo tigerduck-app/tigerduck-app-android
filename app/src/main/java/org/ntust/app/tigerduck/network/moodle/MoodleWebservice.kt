@@ -281,6 +281,8 @@ class MoodleWebservice internal constructor(
          */
         fun execute(client: OkHttpClient, request: Request): String =
             send(client, request).use { response ->
+                // Maintenance is said by the status and header, ahead of a body that may stall (#882).
+                if (response.code == 503 && response.header("Retry-After") != null) throw MoodleWebserviceError.SiteMaintenance()
                 val body = response.body.string()
                 checkAnswer(response.code, response.header("Retry-After"), body)
                 body

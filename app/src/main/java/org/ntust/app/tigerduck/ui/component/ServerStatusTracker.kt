@@ -144,6 +144,12 @@ object ServerStatusTracker {
         _notes.value = emptyMap()
     }
 
+    /**
+     * Whether a failed request or a missing network may be waited out (#882): never under the
+     * demo, whose requests are refused as offline, so a wait only adds 9 s to every refresh.
+     */
+    internal val mayWait: Boolean get() = !demoMode
+
     /** Sign-out: drop the held OKs so real results fill the dots in again. */
     fun exitDemoMode() {
         demoMode = false

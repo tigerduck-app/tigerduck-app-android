@@ -47,13 +47,23 @@ class TransientFailureTest {
         transient(NoRouteToHostException("no route"))
         transient(SocketException("Connection reset"))
         transient(EOFException("\n not found: limit=0"))
-        transient(IOException("unexpected end of stream"))
+        transient(IOException("unexpected end of stream on moodle2.ntust.edu.tw", EOFException()))
         transient(ProtocolException("unexpected status line"))
     }
 
     @Test
+    fun `an IOException is retried for what it is, not for being one`() {
+        // OkHttp's own when a call is cancelled, and anything else naming no transport failure.
+        final(IOException("Canceled"))
+        final(IOException("refused before anything went out"))
+        // Moodle's sign-in keeps what failed underneath, and is judged by it.
+        final(MoodleWebserviceError.TransientNetwork("io error"))
+        final(MoodleWebserviceError.TransientNetwork("io error").apply { initCause(IOException("Canceled")) })
+    }
+
+    @Test
     fun `Moodle's network failure and its 5xx are retried`() {
-        transient(MoodleWebserviceError.TransientNetwork("timeout"))
+        transient(MoodleWebserviceError.TransientNetwork("timeout").apply { initCause(SocketTimeoutException("timeout")) })
         transient(MoodleWebserviceError.HttpStatus(500))
         transient(MoodleWebserviceError.HttpStatus(502))
         transient(MoodleWebserviceError.HttpStatus(503))

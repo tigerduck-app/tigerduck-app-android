@@ -11,6 +11,8 @@ import okhttp3.Response
 import org.ntust.app.tigerduck.network.backend.BackendError
 import org.ntust.app.tigerduck.network.backend.BackendException
 import java.io.IOException
+import java.net.ConnectException
+import java.net.SocketTimeoutException
 
 enum class SimulatedFailure(val label: String) {
     NONE("Normal"),
@@ -52,13 +54,13 @@ object ServerFailureSimulator {
             SimulatedFailure.NONE -> {}
             SimulatedFailure.TIMEOUT -> {
                 wait(TIMEOUT_MS)
-                throw IOException("Simulated timeout for ${server.name}")
+                throw SocketTimeoutException("Simulated timeout for ${server.name}")
             }
             SimulatedFailure.HTTP_500 -> throw httpFailure(500, server)
             SimulatedFailure.HTTP_401 -> throw httpFailure(401, server)
             SimulatedFailure.HTTP_403 -> throw httpFailure(403, server)
             SimulatedFailure.SLOW -> wait(SLOW_MS)
-            SimulatedFailure.UNREACHABLE -> throw IOException("Simulated unreachable for ${server.name}")
+            SimulatedFailure.UNREACHABLE -> throw ConnectException("Simulated unreachable for ${server.name}")
         }
     }
 

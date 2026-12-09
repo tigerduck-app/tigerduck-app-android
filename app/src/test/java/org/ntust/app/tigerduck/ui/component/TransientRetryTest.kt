@@ -4,7 +4,9 @@ package org.ntust.app.tigerduck.ui.component
 
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.async
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.currentTime
@@ -17,11 +19,12 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Assert.fail
 import org.junit.Test
+import org.ntust.app.tigerduck.auth.PasswordPosts
 import org.ntust.app.tigerduck.network.MoodleWebserviceError
 import org.ntust.app.tigerduck.network.SsoLoginError
 import org.ntust.app.tigerduck.network.backend.BackendError
 import org.ntust.app.tigerduck.network.backend.BackendException
-import java.io.IOException
+import java.net.ConnectException
 import java.net.SocketTimeoutException
 
 /**
@@ -64,12 +67,12 @@ class TransientRetryTest {
 
     @Test
     fun `the last attempt's failure is what the caller gets, only after every retry`() = runTest {
-        val flaky = Flaky(failures = Int.MAX_VALUE) { IOException("unreachable") }
+        val flaky = Flaky(failures = Int.MAX_VALUE) { ConnectException("unreachable") }
 
         try {
             retryingTransient { flaky.attempt(currentTime) }
             fail("the last failure should reach the caller")
-        } catch (e: IOException) {
+        } catch (e: ConnectException) {
             assertEquals("unreachable", e.message)
         }
 
@@ -200,6 +203,100 @@ class TransientRetryTest {
         } catch (_: CancellationException) {
         }
         assertEquals(0, heard)
+    }
+
+    // --- the stored password (#882): an attempt that sent it is the last ---------------------
+
+    @Test
+    fun `an attempt that posted the stored password is the last, whatever failed`() = runTest {
+        var attempts = 0
+
+        try {
+            retryingTransient(ServerKind.COURSE_SELECTION) {
+                attempts++
+                PasswordPosts.posting { throw SocketTimeoutException("the answer never came") }
+            }
+            fail("the failure should reach the caller")
+        } catch (_: SocketTimeoutException) {
+        }
+
+        assertEquals("the school may count the lost answer as a refusal", 1, attempts)
+        assertEquals(0L, currentTime)
+    }
+
+    @Test
+    fun `a post that went out and came back during the attempt ends the retries too`() = runTest {
+        var attempts = 0
+
+        try {
+            retryingTransient {
+                attempts++
+                PasswordPosts.posting { "signed in" }
+                throw SocketTimeoutException("the page after the sign-in timed out")
+            }
+            fail("the failure should reach the caller")
+        } catch (_: SocketTimeoutException) {
+        }
+
+        assertEquals(1, attempts)
+    }
+
+    @Test
+    fun `a failure while another caller's sign-in is posting the password is not retried`() = runTest {
+        // A caller that joined a Moodle re-login another one started: its wait fails, the post is out.
+        val answer = CompletableDeferred<Unit>()
+        val reLogin = launch { PasswordPosts.posting { answer.await() } }
+        runCurrent()
+        var attempts = 0
+
+        try {
+            retryingTransient(ServerKind.MOODLE) { attempts++; throw SocketTimeoutException("joined, timed out") }
+            fail("the failure should reach the caller")
+        } catch (_: SocketTimeoutException) {
+        }
+
+        assertEquals(1, attempts)
+        answer.complete(Unit)
+        reLogin.join()
+    }
+
+    @Test
+    fun `a post before the attempt began leaves its retries alone`() = runTest {
+        PasswordPosts.posting { "an earlier sign-in" }
+        val flaky = Flaky(failures = 1)
+
+        assertEquals("answer", retryingTransient { flaky.attempt(currentTime) })
+        assertEquals(listOf(0L, 1_000L), flaky.attemptsAt)
+    }
+
+    // --- the demo (#882): its requests are refused as offline, so it never waits ---------------
+
+    @Test
+    fun `under the demo a failure is final at once`() = runTest {
+        ServerStatusTracker.enterDemoMode()
+        try {
+            val flaky = Flaky(failures = Int.MAX_VALUE)
+            try {
+                retryingTransient(ServerKind.MOODLE) { flaky.attempt(currentTime) }
+                fail("the failure should reach the caller")
+            } catch (_: SocketTimeoutException) {
+            }
+            assertEquals(listOf(0L), flaky.attemptsAt)
+            assertNull(ServerStatusTracker.retrying.value[ServerKind.MOODLE])
+        } finally {
+            ServerStatusTracker.exitDemoMode()
+        }
+    }
+
+    @Test
+    fun `under the demo no network is said at once`() = runTest {
+        ServerStatusTracker.enterDemoMode()
+        try {
+            assertEquals(false, NetworkWait { false }.online(listOf(ServerKind.MOODLE)))
+            assertEquals(0L, currentTime)
+        } finally {
+            ServerStatusTracker.exitDemoMode()
+        }
     }
 
     // --- the no-network check before a refresh ------------------------------------------------

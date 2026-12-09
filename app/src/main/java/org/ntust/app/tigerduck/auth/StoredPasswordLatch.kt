@@ -141,7 +141,8 @@ internal suspend fun <T> StoredPasswordLatch.postAutomatically(
 ): T = automaticPosts.withLock {
     if (postMustWait()) throw refused(rejection.value ?: StoredPasswordLatch.Rejection(null))
     if (this.generation != generation || !isStoredAccount(studentId, password)) throw stale()
-    post()
+    // Out from here until its answer is read: a failed request's retry stops at it (#882).
+    PasswordPosts.posting(post)
 }
 
 /**
