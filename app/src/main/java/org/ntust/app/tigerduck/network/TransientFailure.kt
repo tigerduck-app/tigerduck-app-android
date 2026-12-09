@@ -1,6 +1,7 @@
 package org.ntust.app.tigerduck.network
 
 import kotlinx.coroutines.CancellationException
+import org.ntust.app.tigerduck.auth.SessionNotForThisBackend
 import org.ntust.app.tigerduck.debug.DemoModeRefusedException
 import org.ntust.app.tigerduck.network.backend.BackendException
 import org.ntust.app.tigerduck.push.PushApiException
@@ -43,8 +44,10 @@ fun isTransientFailure(error: Throwable): Boolean {
     }
 }
 
+/** Final wherever it sits: TLS, the demo's refusal, the session guard's, which sent nothing, and a cancellation. */
 private fun Throwable.isFinal(): Boolean =
-    this is SSLException || this is CertificateException || this is DemoModeRefusedException || this is CancellationException
+    this is SSLException || this is CertificateException || this is DemoModeRefusedException ||
+        this is SessionNotForThisBackend || this is CancellationException
 
 /** This failure and what it wraps: its causes, and SSO's and course selection's wrapped failure. */
 private fun Throwable.causes(): Sequence<Throwable> = generateSequence(this) {

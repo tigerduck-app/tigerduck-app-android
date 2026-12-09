@@ -6,6 +6,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.ntust.app.tigerduck.auth.AuthTokenManager
 import org.ntust.app.tigerduck.auth.NotSignedInException
+import org.ntust.app.tigerduck.auth.SessionNotForThisBackend
 import org.ntust.app.tigerduck.debug.DemoModeRefusedException
 import org.ntust.app.tigerduck.network.backend.BackendError
 import org.ntust.app.tigerduck.network.backend.BackendException
@@ -100,6 +101,8 @@ class TransientFailureTest {
         final(NtustScoreError.RedirectedToSSO())
         final(AuthTokenManager.AuthException("login failed: 503", 503))
         final(NotSignedInException())
+        // The session guard kept the token from a host it was not issued for: nothing went out.
+        final(SessionNotForThisBackend())
     }
 
     @Test

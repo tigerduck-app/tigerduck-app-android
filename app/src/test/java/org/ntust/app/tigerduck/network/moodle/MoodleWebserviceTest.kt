@@ -84,6 +84,10 @@ class MoodleWebserviceTest {
         assertThrows(MoodleWebserviceError.InvalidToken::class.java) {
             MoodleWebservice.checkAnswer(500, null, """{"errorcode":"invalidtoken"}""")
         }
+        // Moodle's maintenance page is maintenance, whatever error it names.
+        assertThrows(MoodleWebserviceError.SiteMaintenance::class.java) {
+            MoodleWebservice.checkAnswer(503, "120", """{"errorcode":"upgraderunning"}""")
+        }
         // And an unknown error in a 200 stays an answer the app cannot read.
         assertThrows(MoodleWebserviceError.MalformedResponse::class.java) {
             MoodleWebservice.checkAnswer(200, null, """{"errorcode":"dmlreadexception"}""")

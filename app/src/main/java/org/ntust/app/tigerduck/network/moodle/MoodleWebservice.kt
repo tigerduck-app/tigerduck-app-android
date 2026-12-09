@@ -326,8 +326,9 @@ class MoodleWebservice internal constructor(
 
         internal fun checkAnswer(code: Int, retryAfter: String?, body: String) {
             MoodleWebserviceError.fromJsonBody(body)?.let { error ->
-                // An error with no case of its own in a 5xx is the server's, retried as one (#882).
-                throw if (error is MoodleWebserviceError.MalformedResponse && code in 500..599) MoodleWebserviceError.HttpStatus(code) else error
+                // An error with no case of its own in a 5xx is the server's: maintenance, or a
+                // status retried as one (#882).
+                if (error !is MoodleWebserviceError.MalformedResponse || code !in 500..599) throw error
             }
             if (code == 503 && retryAfter != null) throw MoodleWebserviceError.SiteMaintenance()
             if (code !in 200..299) throw MoodleWebserviceError.HttpStatus(code)
