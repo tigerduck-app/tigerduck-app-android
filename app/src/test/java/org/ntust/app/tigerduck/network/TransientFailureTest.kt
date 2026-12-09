@@ -6,6 +6,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.ntust.app.tigerduck.auth.AuthTokenManager
 import org.ntust.app.tigerduck.auth.NotSignedInException
+import org.ntust.app.tigerduck.auth.PasswordSentFailure
 import org.ntust.app.tigerduck.auth.SessionNotForThisBackend
 import org.ntust.app.tigerduck.debug.DemoModeRefusedException
 import org.ntust.app.tigerduck.network.backend.BackendError
@@ -16,6 +17,8 @@ import org.ntust.app.tigerduck.shared.tls.PinMismatch
 import org.ntust.app.tigerduck.shared.tls.PinMismatchException
 import org.ntust.app.tigerduck.ui.component.ServerKind
 import org.ntust.app.tigerduck.ui.component.SimulatedHttpFailure
+import okhttp3.internal.http2.ErrorCode
+import okhttp3.internal.http2.StreamResetException
 import org.json.JSONException
 import java.io.EOFException
 import java.io.IOException
@@ -49,6 +52,21 @@ class TransientFailureTest {
         transient(EOFException("\n not found: limit=0"))
         transient(IOException("unexpected end of stream on moodle2.ntust.edu.tw", EOFException()))
         transient(ProtocolException("unexpected status line"))
+    }
+
+    @Test
+    fun `an HTTP 2 stream reset is a dropped connection, unless it may be our own cancel`() {
+        transient(StreamResetException(ErrorCode.REFUSED_STREAM))
+        transient(StreamResetException(ErrorCode.INTERNAL_ERROR))
+        transient(StreamResetException(ErrorCode.PROTOCOL_ERROR))
+        final(StreamResetException(ErrorCode.CANCEL))
+    }
+
+    @Test
+    fun `a failure after the stored password went out is final, however it is wrapped`() {
+        final(PasswordSentFailure(SocketTimeoutException("the answer never came")))
+        final(SsoLoginError.NetworkError(PasswordSentFailure(SocketTimeoutException("timeout"))))
+        final(CourseServiceError.NetworkError(PasswordSentFailure(ConnectException("refused"))))
     }
 
     @Test

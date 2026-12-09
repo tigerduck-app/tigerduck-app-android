@@ -24,6 +24,7 @@ import org.ntust.app.tigerduck.network.MoodleTokenService
 import org.ntust.app.tigerduck.network.MoodleWebserviceError
 import org.ntust.app.tigerduck.network.NtustSessionManager
 import org.ntust.app.tigerduck.shared.executeCredentialPost
+import java.io.IOException
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicReference
 import javax.inject.Inject
@@ -283,7 +284,13 @@ class MoodleWebservice internal constructor(
             send(client, request).use { response ->
                 // Maintenance is said by the status and header, ahead of a body that may stall (#882).
                 if (response.code == 503 && response.header("Retry-After") != null) throw MoodleWebserviceError.SiteMaintenance()
-                val body = response.body.string()
+                val body = try {
+                    response.body.string()
+                } catch (e: IOException) {
+                    // A 4xx is Moodle's answer whatever its body does: not a dropped connection to retry (#882).
+                    if (response.code in 400..499) throw MoodleWebserviceError.HttpStatus(response.code).apply { initCause(e) }
+                    throw e
+                }
                 checkAnswer(response.code, response.header("Retry-After"), body)
                 body
             }

@@ -141,8 +141,8 @@ internal suspend fun <T> StoredPasswordLatch.postAutomatically(
 ): T = automaticPosts.withLock {
     if (postMustWait()) throw refused(rejection.value ?: StoredPasswordLatch.Rejection(null))
     if (this.generation != generation || !isStoredAccount(studentId, password)) throw stale()
-    // Out from here until its answer is read: a failed request's retry stops at it (#882).
-    PasswordPosts.posting(post)
+    // The password goes out here: a failure from now on is no moment's, to ask again (#882).
+    failingAfterPost(posted = { true }, post)
 }
 
 /**
@@ -175,7 +175,9 @@ internal suspend fun <T> StoredPasswordLatch.guardAutomaticHarvest(
     if (postMustWait()) throw MoodleWebserviceError.SsoLoginRejected(rejection.value?.reason)
     val before = generation
     val latch = this
-    return harvest(object : PasswordPosting {
+    // Once the password has gone out, the rest of the harvest's failures are final too (#882).
+    var posted = false
+    return failingAfterPost(posted = { posted }) { harvest(object : PasswordPosting {
         override suspend fun <R> post(send: suspend () -> R): R =
             latch.postAutomatically(
                 generation = before,
@@ -185,6 +187,7 @@ internal suspend fun <T> StoredPasswordLatch.guardAutomaticHarvest(
                 // As a harvest that finds the account signed out once it has the token.
                 stale = { MoodleWebserviceError.MissingStoredCredentials() },
             ) {
+                posted = true
                 try {
                     send().also { latch.markAccepted(before, studentId, password) }
                 } catch (e: MoodleWebserviceError.SsoLoginRejected) {
@@ -192,7 +195,7 @@ internal suspend fun <T> StoredPasswordLatch.guardAutomaticHarvest(
                     throw e
                 }
             }
-    })
+    }) }
 }
 
 /**

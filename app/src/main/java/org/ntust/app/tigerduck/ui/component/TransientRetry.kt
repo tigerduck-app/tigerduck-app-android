@@ -1,6 +1,6 @@
 // A request that failed for a moment, asked again before its source turns red (#882).
 //
-// Never after an attempt that sent the stored school password (PasswordPosts), and never under
+// Never after a sign-in that sent the stored school password (PasswordSentFailure), never under
 // the demo, whose requests are refused as offline. A server that fails by timing out turns red
 // only after four timeouts and the 9 s of waits between them, a trade-off accepted with iOS.
 //
@@ -22,7 +22,6 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.withTimeoutOrNull
-import org.ntust.app.tigerduck.auth.PasswordPosts
 import org.ntust.app.tigerduck.network.isTransientFailure
 import java.util.concurrent.atomic.AtomicBoolean
 
@@ -56,15 +55,14 @@ suspend fun <T> retryingTransient(source: ServerKind? = null, request: suspend (
     var retrying = false
     try {
         for (wait in RETRY_DELAYS_MS) {
-            val posts = PasswordPosts.mark()
             try {
                 return request()
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
-                // An attempt that sent the stored password, or failed while one was out, is the
-                // last: the school may have counted it. Nor does the demo ever wait.
-                if (!isTransientFailure(e) || PasswordPosts.sentSince(posts) || !ServerStatusTracker.mayWait) throw e
+                // A sign-in that sent the stored password says so in its failure, which is final
+                // (PasswordSentFailure). Nor does the demo ever wait.
+                if (!isTransientFailure(e) || !ServerStatusTracker.mayWait) throw e
             }
             if (source != null && !retrying) {
                 retrying = true

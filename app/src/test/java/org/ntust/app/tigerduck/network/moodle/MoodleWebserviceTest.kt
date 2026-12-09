@@ -121,6 +121,33 @@ class MoodleWebserviceTest {
     }
 
     @Test
+    fun `a 4xx is final even when its body never comes`() {
+        val stalled = OkHttpClient.Builder().addInterceptor { chain ->
+            Response.Builder()
+                .request(chain.request())
+                .protocol(Protocol.HTTP_1_1)
+                .code(403)
+                .message("")
+                .body(object : okhttp3.ResponseBody() {
+                    override fun contentType() = "application/json".toMediaType()
+                    override fun contentLength() = -1L
+                    override fun source(): okio.BufferedSource = object : okio.Source {
+                        override fun read(sink: okio.Buffer, byteCount: Long): Long = throw java.net.SocketTimeoutException("timeout")
+                        override fun timeout() = okio.Timeout.NONE
+                        override fun close() = Unit
+                    }.buffer()
+                })
+                .build()
+        }.build()
+
+        val error = assertThrows(MoodleWebserviceError.HttpStatus::class.java) {
+            MoodleWebservice.execute(stalled, MoodleWebservice.request("core_webservice_get_site_info", "t1", emptyList()))
+        }
+        assertEquals(403, error.code)
+        assertTrue(!org.ntust.app.tigerduck.network.isTransientFailure(error))
+    }
+
+    @Test
     fun `a call posts its parameters as a form under the token`() = runTest {
         val service = MoodleWebservice({ answering(ok("""{"status":true}""")) }, Tokens("t1"))
 

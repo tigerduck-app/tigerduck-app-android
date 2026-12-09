@@ -1,6 +1,9 @@
 package org.ntust.app.tigerduck.network
 
 import kotlinx.coroutines.CancellationException
+import okhttp3.internal.http2.ErrorCode
+import okhttp3.internal.http2.StreamResetException
+import org.ntust.app.tigerduck.auth.PasswordSentFailure
 import org.ntust.app.tigerduck.auth.SessionNotForThisBackend
 import org.ntust.app.tigerduck.debug.DemoModeRefusedException
 import org.ntust.app.tigerduck.network.backend.BackendException
@@ -51,16 +54,21 @@ fun isTransientFailure(error: Throwable): Boolean {
 
 /**
  * A request that never got its answer: a timeout (OkHttp's call timeout included), a name not
- * looked up, a connection refused, reset or never routed, an answer cut short.
+ * looked up, a connection refused, reset or never routed, an answer cut short, an HTTP/2 stream
+ * reset. A reset that says CANCEL is left out: it may be this app's own cancel.
  */
 private fun Throwable.isTransport(): Boolean =
     this is InterruptedIOException || this is UnknownHostException || this is SocketException ||
-        this is EOFException || this is ProtocolException
+        this is EOFException || this is ProtocolException ||
+        (this is StreamResetException && errorCode != ErrorCode.CANCEL)
 
-/** Final wherever it sits: TLS, the demo's refusal, the session guard's, which sent nothing, and a cancellation. */
+/**
+ * Final wherever it sits: TLS, a sign-in's failure after the stored password went out, the demo's
+ * refusal, the session guard's, which sent nothing, and a cancellation.
+ */
 private fun Throwable.isFinal(): Boolean =
-    this is SSLException || this is CertificateException || this is DemoModeRefusedException ||
-        this is SessionNotForThisBackend || this is CancellationException
+    this is SSLException || this is CertificateException || this is PasswordSentFailure ||
+        this is DemoModeRefusedException || this is SessionNotForThisBackend || this is CancellationException
 
 /** This failure and what it wraps: its causes, and SSO's and course selection's wrapped failure. */
 private fun Throwable.causes(): Sequence<Throwable> = generateSequence(this) {

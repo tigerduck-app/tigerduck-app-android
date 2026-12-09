@@ -1,13 +1,17 @@
 package org.ntust.app.tigerduck.network
 
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.withContext
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import org.ntust.app.tigerduck.data.cache.DataCache
 import org.ntust.app.tigerduck.data.model.ScoreReport
 import org.ntust.app.tigerduck.data.preferences.CredentialManager
+import org.ntust.app.tigerduck.di.ApplicationScope
 import org.ntust.app.tigerduck.shared.account.SignIn
+import org.ntust.app.tigerduck.util.SharedFetch
 import javax.inject.Inject
 import javax.inject.Singleton
 
@@ -31,6 +35,8 @@ class NtustScoreService internal constructor(
     private val isSignedInAs: (studentId: String) -> Boolean,
     /** The school's page parsed, signing in to the score system first when the session is stale. */
     private val download: suspend (studentId: String, password: String) -> ScoreReport,
+    /** Where a download runs, so one that callers share outlives whichever of them asked first. */
+    scope: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.IO),
 ) {
     @Inject
     constructor(
@@ -38,11 +44,21 @@ class NtustScoreService internal constructor(
         ssoLoginService: SsoLoginService,
         dataCache: DataCache,
         credentials: CredentialManager,
+        @ApplicationScope appScope: CoroutineScope,
     ) : this(
         dataCache = dataCache,
         isSignedInAs = { credentials.ntustStudentId == it },
         download = SchoolScorePage(sessionManager, ssoLoginService)::download,
+        scope = appScope,
     )
+
+    /**
+     * The download out for each student, which a request asked for meanwhile joins (#882): the
+     * class table's fetch, the warm of its other terms and the score page each ask, and a pull ends
+     * every retry's wait at once, so two would otherwise go side by side. Nothing is kept once it
+     * lands; the day-long cache below is what keeps answers.
+     */
+    private val downloads = SharedFetch<String, ScoreReport>(scope, windowMs = 0L, now = System::currentTimeMillis)
 
     suspend fun fetchScoreReport(
         studentId: String,
@@ -61,7 +77,7 @@ class NtustScoreService internal constructor(
             ) return@withContext cachedReport
         }
 
-        val report = download(studentId, password)
+        val report = downloads.get(studentId) { download(studentId, password) }
 
         // A successful fetch that parses to a fully empty report usually
         // means the HTML was actually the SSO page disguised as a 200 —

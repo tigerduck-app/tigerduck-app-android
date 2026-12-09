@@ -97,6 +97,14 @@ class HomeRefreshOrderTest {
         assertTrue("recorded with that time, after the pull", afterPull < recorded)
     }
 
+    /** A sign-in that does not get through is course selection's failure, red at once (#882). */
+    @Test
+    fun `a sign-in ahead of course selection that fails is reported`() {
+        val body = body("fetchCoursesAndAssignments")
+        assertTrue("Home no longer reports a failed sign-in", "signedInForCourseSelection { authService.ensureAuthenticated() }" in body)
+        assertTrue("Home still drops a failed sign-in silently", "getOrDefault(false)" !in body)
+    }
+
     /** What that time decides, on the real cache: an answer older than one kept meanwhile is refused. */
     @Test
     fun `an answer older than one kept meanwhile is refused, and the newer stays`() = kotlinx.coroutines.runBlocking {
