@@ -1,5 +1,6 @@
 package org.ntust.app.tigerduck.penpal
 
+import android.app.Application
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.launch
@@ -11,6 +12,7 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import org.junit.runner.RunWith
 import org.ntust.app.tigerduck.penpal.PenPalCodeState.Status
 import org.ntust.app.tigerduck.penpal.PenPalRefreshTest.Companion.NOW
 import org.ntust.app.tigerduck.penpal.PenPalRefreshTest.Companion.listed
@@ -18,6 +20,9 @@ import org.ntust.app.tigerduck.penpal.PenPalRequestModel.Step
 import org.ntust.app.tigerduck.penpal.PenPalsDocumentTest.Companion.MING
 import org.ntust.app.tigerduck.shared.account.SignIn
 import org.ntust.app.tigerduck.shared.account.SignInSeries
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+import org.robolectric.shadows.ShadowLog
 import java.io.IOException
 
 /** The student who read a pairing code, as iOS's PenPalRequest answers the backend (PenPalPairing.swift:224-331). */
@@ -279,14 +284,51 @@ class PenPalRequestModelTest {
     }
 
     @Test
-    fun `the code read never shows in a log line`() = test {
+    fun `an ask the student left while it was under way is taken back once it lands`() = test {
         val request = confirming()
-        assertFalse(request.toString().contains(CODE))
-        assertFalse(request.step.value.toString().contains(CODE))
+        val late = CompletableDeferred<PenPalCodeState>()
+        backend.answer("ask $CODE") { late.await() }
+        val inviting = launch { request.invite() }
+
+        // A newer code or link took its place.
+        request.cancel()
+        assertEquals(0, backend.count("withdraw $CODE"))
+        backend.answer("withdraw $CODE") { }
+        late.complete(state(Status.ASKED))
+        inviting.join()
+
+        assertTrue(request.isIdle)
+        assertEquals(1, backend.count("withdraw $CODE"))
     }
 
-    private companion object {
+    internal companion object {
         const val CODE = "0123456789ABCDEFGHJKMNPQRS"
         val OWNER = PenPalStudent("B11300009", "王小明")
+    }
+}
+
+/** What the requester logs: a failure's class, never the code, a secret for its 10 minutes. */
+@RunWith(RobolectricTestRunner::class)
+@Config(application = Application::class)
+class PenPalRequestLogTest {
+    @Test
+    fun `a failed read or take-back logs the failure's class, never the code`() = runTest(UnconfinedTestDispatcher()) {
+        val code = PenPalRequestModelTest.CODE
+        val backend = FakePenPalBackend()
+        val request = PenPalRequestModel(backend, { null }, {}, { _, _, _ -> }, this)
+        backend.answer("look $code") { PenPalCodeState(Status.WAITING, NOW, PenPalRequestModelTest.OWNER, null) }
+        backend.answer("ask $code") { PenPalCodeState(Status.ASKED, NOW, null, null) }
+        request.opened(code, SignInSeries().current)
+        request.invite()
+        ShadowLog.clear()
+
+        backend.answer("look $code") { throw IOException("look of $code failed") }
+        request.poll()
+        backend.answer("withdraw $code") { throw IOException("withdraw of $code failed") }
+        request.cancel()
+
+        val lines = ShadowLog.getLogsForTag("PenPalRequest")
+        assertEquals(listOf("pairing request read failed: IOException", "pairing request not withdrawn: IOException"), lines.map { it.msg })
+        assertTrue(lines.all { it.throwable == null })
     }
 }

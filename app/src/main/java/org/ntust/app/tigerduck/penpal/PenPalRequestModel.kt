@@ -99,7 +99,7 @@ class PenPalRequestModel internal constructor(
             _isBusy.value = true
             departures
         }
-        answer(asked, departed, owner = null) { backend.look(code, signIn) }
+        answer(asked, departed, owner = null, asking = false) { backend.look(code, signIn) }
     }
 
     /** Asks to pair, from the confirmation; once, while nothing else is under way. */
@@ -113,15 +113,25 @@ class PenPalRequestModel internal constructor(
             _isBusy.value = true
             departures
         }
-        answer(asked, departed, owner) { backend.ask(asked.code, asked.signIn) }
+        answer(asked, departed, owner, asking = true) { backend.ask(asked.code, asked.signIn) }
     }
 
     /**
      * Shows the answer to [request], sent for [asked] once [departed] departures had happened,
      * unless the student left since. [owner] is the student the confirmation named, which the wait
      * goes on naming. A sign-in ended meanwhile leaves.
+     *
+     * An ask the student left while it was under way, by a newer code or link, may stand on the
+     * backend all the same, where the other student could accept it unseen: it is taken back once
+     * it has landed, as leaving the wait takes one back. iOS leaves it to lapse.
      */
-    private suspend fun answer(asked: Asked, departed: Int, owner: PenPalStudent?, request: suspend () -> PenPalCodeState) {
+    private suspend fun answer(
+        asked: Asked,
+        departed: Int,
+        owner: PenPalStudent?,
+        asking: Boolean,
+        request: suspend () -> PenPalCodeState,
+    ) {
         val answer = try {
             Result.success(request())
         } catch (e: CancellationException) {
@@ -131,7 +141,10 @@ class PenPalRequestModel internal constructor(
             Result.failure(e)
         }
         val paired = synchronized(lock) {
-            if (departed != departures) return
+            if (departed != departures) {
+                if (asking && asked.signIn.isCurrent) withdraw(asked)
+                return
+            }
             _isBusy.value = false
             // Ended: nothing to take back, as no request of its goes.
             if (!asked.signIn.isCurrent) {

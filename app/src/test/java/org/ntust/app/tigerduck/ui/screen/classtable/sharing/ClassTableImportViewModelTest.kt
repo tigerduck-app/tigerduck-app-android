@@ -8,6 +8,7 @@ import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.setMain
@@ -30,12 +31,16 @@ import org.ntust.app.tigerduck.data.preferences.CredentialManager
 import org.ntust.app.tigerduck.data.sharing.ClassTableShareCode
 import org.ntust.app.tigerduck.data.sharing.ImportedClassTableStore
 import org.ntust.app.tigerduck.penpal.FakePenPalBackend
+import org.ntust.app.tigerduck.penpal.ListedPenPal
+import org.ntust.app.tigerduck.penpal.PairedPenPal
 import org.ntust.app.tigerduck.penpal.PenPalCodeState
 import org.ntust.app.tigerduck.penpal.PenPalCodeState.Status
 import org.ntust.app.tigerduck.penpal.PenPalRequestModel
 import org.ntust.app.tigerduck.penpal.PenPalRequestModel.Step
 import org.ntust.app.tigerduck.penpal.PenPalRequests
+import org.ntust.app.tigerduck.penpal.PenPalRefreshTest.Companion.listed
 import org.ntust.app.tigerduck.penpal.PenPalStudent
+import org.ntust.app.tigerduck.penpal.PenPalsDocumentTest.Companion.MING
 import org.ntust.app.tigerduck.ui.screen.announcements.testSessions
 import org.ntust.app.tigerduck.ui.screen.classtable.penpal.PenPalAnswer
 import org.ntust.app.tigerduck.util.bare
@@ -57,6 +62,7 @@ class ClassTableImportViewModelTest {
     private val context = RuntimeEnvironment.getApplication()
     private val backend = FakePenPalBackend()
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined)
+    private val named = mutableListOf<Pair<String, String>>()
     private lateinit var sessions: AccountSessions
     private lateinit var imports: ClassTableImportViewModel
 
@@ -72,7 +78,11 @@ class ClassTableImportViewModelTest {
         sessions = testSessions(context)
         sessions.school.signedInFrom(MutableStateFlow(true))
         val requests = PenPalRequests(
-            { PenPalRequestModel(backend, blocked = { null }, refresh = {}, naming = { _, _, _ -> }, scope = scope) },
+            {
+                PenPalRequestModel(
+                    backend, blocked = { null }, refresh = {}, naming = { id, nickname, _ -> named += id to nickname }, scope = scope,
+                )
+            },
             scope,
         )
         imports = ClassTableImportViewModel(
@@ -93,12 +103,12 @@ class ClassTableImportViewModelTest {
         Dispatchers.resetMain()
     }
 
-    private fun looking(status: Status) =
-        backend.answer("look $CODE") { PenPalCodeState(status, Instant.EPOCH, OWNER, null) }
+    private fun looking(status: Status, code: String = CODE, penPal: ListedPenPal? = null) =
+        backend.answer("look $code") { PenPalCodeState(status, Instant.EPOCH, OWNER, penPal) }
 
-    /** The request [link] opened, past the store's first read, at its confirmation. */
-    private fun opened(link: String = LINK): PenPalRequestModel {
-        looking(Status.WAITING)
+    /** The request the link to [code] opened, past the store's first read, at its confirmation. */
+    private fun opened(code: String = CODE, link: String = "HTTPS://SHARE.TIGERDUCK.APP/PENPAL/$code"): PenPalRequestModel {
+        looking(Status.WAITING, code)
         imports.openLink(link)
         dispatcher.scheduler.runCurrent()
         return imports.pairing.value!!
@@ -108,7 +118,7 @@ class ClassTableImportViewModelTest {
     private fun waiting(): PenPalRequestModel {
         val request = opened()
         backend.answer("ask $CODE") { PenPalCodeState(Status.ASKED, Instant.EPOCH, null, null) }
-        imports.answerPairing(PenPalAnswer.Invite)
+        imports.answerPairing(request, PenPalAnswer.Invite)
         assertEquals(Step.Waiting(OWNER), request.step.value)
         return request
     }
@@ -118,7 +128,7 @@ class ClassTableImportViewModelTest {
         val held = HeldShareLink(sessions.school)
         assertNull(held.arrived(LINK, mayOpen = false))
 
-        val request = opened(held.release(mayOpen = true)!!)
+        val request = opened(link = held.release(mayOpen = true)!!)
 
         assertEquals(Step.Confirm(OWNER), request.step.value)
         assertEquals(1, backend.count("look $CODE"))
@@ -138,30 +148,61 @@ class ClassTableImportViewModelTest {
     }
 
     @Test
-    fun `Cancel on the wait takes the request back, and Done on the nickname ends the dialogs`() {
+    fun `a code the scanner reads as it closes, or as a link takes its place, starts nothing`() {
+        imports.start()
+        val closed = imports.session.value!!
+        imports.end()
+        assertTrue(closed.scanned(LINK))
+
+        imports.start()
+        val replaced = imports.session.value!!
+        imports.openLink("https://share.tigerduck.app/CLASSTABLE/")
+        dispatcher.scheduler.runCurrent()
+        assertTrue(replaced.scanned(LINK))
+
+        assertNull(imports.pairing.value)
+        assertEquals(0, backend.count("look $CODE"))
+    }
+
+    @Test
+    fun `Cancel on the wait takes the request back`() {
         val request = waiting()
         backend.answer("withdraw $CODE") { }
 
-        imports.answerPairing(PenPalAnswer.Cancel)
+        imports.answerPairing(request, PenPalAnswer.Cancel)
 
         assertNull(imports.pairing.value)
         assertTrue(request.isIdle)
         assertEquals(1, backend.count("withdraw $CODE"))
-
-        opened()
-        imports.answerPairing(PenPalAnswer.Name(""))
-        assertNull(imports.pairing.value)
     }
 
     @Test
-    fun `a newer code takes the place of the request waiting, which is taken back`() {
+    fun `Done on the nickname names the pen pal and ends the dialogs`() {
+        val request = waiting()
+        looking(Status.PAIRED, penPal = listed())
+        runBlocking { request.poll() }
+        assertEquals(Step.Paired(PairedPenPal(MING, OWNER)), request.step.value)
+
+        imports.answerPairing(request, PenPalAnswer.Name("小明"))
+
+        assertNull(imports.pairing.value)
+        assertEquals(listOf(MING to "小明"), named)
+        assertEquals(0, backend.count("withdraw $CODE"))
+    }
+
+    @Test
+    fun `a newer code takes the place of the request waiting, which is taken back, and the old dialog's answers do nothing`() {
         val first = waiting()
         backend.answer("withdraw $CODE") { }
 
-        val second = opened()
+        val second = opened(SECOND_CODE)
 
         assertTrue(first.isIdle)
         assertEquals(1, backend.count("withdraw $CODE"))
+        assertSame(second, imports.pairing.value)
+        assertEquals(Step.Confirm(OWNER), second.step.value)
+        // A Cancel on the old dialog, landing before it is gone.
+        imports.answerPairing(first, PenPalAnswer.Cancel)
         assertSame(second, imports.pairing.value)
         assertEquals(Step.Confirm(OWNER), second.step.value)
     }
@@ -200,6 +241,7 @@ class ClassTableImportViewModelTest {
         const val ACCOUNT = "B00015999"
         const val CODE = "0123456789ABCDEFGHJKMNPQRS"
         const val LINK = "HTTPS://SHARE.TIGERDUCK.APP/PENPAL/$CODE"
+        const val SECOND_CODE = "123456789ABCDEFGHJKMNPQRST"
         val OWNER = PenPalStudent("B11300009", "王小明")
     }
 }

@@ -98,15 +98,22 @@ class ClassTableImportViewModel @Inject constructor(
     // A link still waiting for the store's first read; a sign-out calls it off with the import.
     private var pendingLink: Job? = null
 
-    private fun newSession(fromLink: Boolean = false) = ClassTableImportModel(
-        store = store,
-        signedInStudentId = { authService.storedStudentId },
-        isCurrent = sameSignIn({ authService.authState.value }, { authService.storedStudentId }),
-        lookup = lookup::courses,
-        scope = viewModelScope,
-        onPairing = ::openPairing,
-        fromLink = fromLink,
-    )
+    private fun newSession(fromLink: Boolean = false): ClassTableImportModel {
+        lateinit var session: ClassTableImportModel
+        session = ClassTableImportModel(
+            store = store,
+            signedInStudentId = { authService.storedStudentId },
+            isCurrent = sameSignIn({ authService.authState.value }, { authService.storedStudentId }),
+            lookup = lookup::courses,
+            scope = viewModelScope,
+            // A scanner's code only while it is the import open: a frame the camera read as the
+            // scanner closed, or as a link took its place, starts nothing. A link's import reads
+            // its one code before it is open.
+            onPairing = { code -> if (fromLink || _session.value === session) openPairing(code) },
+            fromLink = fromLink,
+        )
+        return session
+    }
 
     /**
      * Reads [code], a pairing code a scan or a link gave, in a new request under whoever is signed
@@ -129,12 +136,13 @@ class ClassTableImportViewModel @Inject constructor(
     }
 
     /**
-     * What [answer] does to the pairing shown (iOS penPalRequestPrompts, PenPalPrompts.swift:142-
-     * 155). The invite and the nickname run on the application's scope, so a dialog closing calls
+     * What [answer] does to [request], the pairing whose dialog it came from (iOS
+     * penPalRequestPrompts, PenPalPrompts.swift:142-155); nothing once a newer one has taken its
+     * place. The invite and the nickname run on the application's scope, so a dialog closing calls
      * neither off; each starts at once, so a step's change is seen before this returns.
      */
-    internal fun answerPairing(answer: PenPalAnswer) {
-        val request = _pairing.value ?: return
+    internal fun answerPairing(request: PenPalRequestModel, answer: PenPalAnswer) {
+        if (request !== _pairing.value) return
         when (answer) {
             PenPalAnswer.Invite -> requests.scope.launch(start = CoroutineStart.UNDISPATCHED) { request.invite() }
             is PenPalAnswer.Name -> {
