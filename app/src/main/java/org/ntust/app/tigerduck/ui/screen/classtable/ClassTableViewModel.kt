@@ -67,6 +67,7 @@ import org.ntust.app.tigerduck.ui.component.NetworkWait
 import org.ntust.app.tigerduck.ui.component.ServerFailureSimulator
 import org.ntust.app.tigerduck.ui.component.ServerKind
 import org.ntust.app.tigerduck.ui.component.ServerStatusTracker
+import org.ntust.app.tigerduck.ui.screen.classtable.penpal.CourseBadges
 import org.ntust.app.tigerduck.ui.screen.classtable.penpal.ShownPenPalAssignments
 import org.ntust.app.tigerduck.ui.theme.TigerDuckTheme
 import org.ntust.app.tigerduck.util.SingleFlight
@@ -493,9 +494,9 @@ class ClassTableViewModel @Inject constructor(
      * The courses whose cells and cards carry the "has assignments" badge on the class table shown:
      * the user's own on theirs, a pen pal's on a pen pal's, none on an imported one (iOS hasAssignment(for:)).
      */
-    val shownCourseNosWithAssignments: StateFlow<Set<String>> = combine(courseNosWithAssignments, penPalAssignments) { own, shown ->
-        if (shown.personId == null) own else shown.courseNos
-    }.stateIn(viewModelScope, SharingStarted.Eagerly, emptySet())
+    val shownCourseNosWithAssignments: StateFlow<CourseBadges> = combine(courseNosWithAssignments, penPalAssignments) { own, shown ->
+        CourseBadges(shown.personId, shown.semester, if (shown.personId == null) own else shown.courseNos)
+    }.stateIn(viewModelScope, SharingStarted.Eagerly, CourseBadges())
 
     // Double taps on the Class Table tab, for whether the next one swaps back or steps on.
     private val tabDoubleTaps = ClassTableTabDoubleTaps(SystemClock::elapsedRealtime)

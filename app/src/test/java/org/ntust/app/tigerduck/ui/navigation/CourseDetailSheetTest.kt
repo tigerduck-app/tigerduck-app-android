@@ -104,7 +104,7 @@ class CoursePagesTest {
     @Test
     fun `a pen pal's assignment opens its own page, which closes once the pen pal no longer lists it`() {
         showNavigation()
-        composeRule.runOnIdle { navController.navigate(PenPalAssignmentRoutes.assignment(PAL, 3)) }
+        composeRule.runOnIdle { navController.navigate(PenPalAssignmentRoutes.assignment(PAL, "1151", "CS1010001", 3)) }
         composeRule.waitForIdle()
         composeRule.onNodeWithText("內文").assertIsDisplayed()
         assertFalse(classTableOnTop)

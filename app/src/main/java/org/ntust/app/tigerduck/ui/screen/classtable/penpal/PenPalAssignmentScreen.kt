@@ -38,40 +38,51 @@ import java.util.Locale
 /** A pen pal's assignment's page, which the course sheet opens over the class table (coursePages). */
 object PenPalAssignmentRoutes {
     const val ARG_PERSON_ID = "personId"
+    const val ARG_SEMESTER = "semester"
+    const val ARG_COURSE_NO = "courseNo"
     const val ARG_ASSIGNMENT_ID = "assignmentId"
-    const val ASSIGNMENT = "penPalAssignment/{$ARG_PERSON_ID}/{$ARG_ASSIGNMENT_ID}"
+    const val ASSIGNMENT = "penPalAssignment/{$ARG_PERSON_ID}/{$ARG_SEMESTER}/{$ARG_COURSE_NO}/{$ARG_ASSIGNMENT_ID}"
 
-    /** [personId] is the pairing's, a UUID, which a path carries as it is. */
-    fun assignment(personId: String, assignmentId: Long): String = "penPalAssignment/$personId/$assignmentId"
+    /**
+     * Assignment [assignmentId] as listed under [courseNo] in [semester], which its page finds it by.
+     * [personId] is the pairing's, a UUID, and a term and a course number are letters and digits:
+     * a path carries each as it is.
+     */
+    fun assignment(personId: String, semester: String, courseNo: String, assignmentId: Long): String =
+        "penPalAssignment/$personId/$semester/$courseNo/$assignmentId"
 
     /**
      * The page a row of the course sheet opens: a pen pal's assignment's own here, never Moodle's,
-     * and nothing with no one's class table shown ([personId] null) or an id that names none; the
-     * user's own assignment its Moodle page, `courseId` 0 for one whose course the cache does not name.
+     * and nothing with no one's class table shown ([personId] null), an id that names none or no
+     * term; the user's own assignment its Moodle page, `courseId` 0 for one whose course the cache
+     * does not name.
      */
     fun forRow(listed: Assignment, personId: String?, moodleCourseId: Int?): String? {
         val penPalId = ShownPenPalAssignments.idOf(listed)
             ?: return MoodleRoutes.assignment(moodleCourseId ?: 0, listed.assignmentId)
         val id = penPalId.toLongOrNull() ?: return null
-        return personId?.let { assignment(it, id) }
+        val semester = listed.semester ?: return null
+        return personId?.let { assignment(it, semester, listed.courseNo, id) }
     }
 }
 
 /**
- * Assignment [assignmentId] of the pen pal [personId], of those the class table shows
- * ([ClassTableViewModel.penPalAssignments]): the viewer is not in the course on Moodle, so its
- * description is all there is to show, and nothing here opens Moodle. The page closes itself once
- * the pen pal no longer lists it (iOS SharedAssignmentView).
+ * Assignment [assignmentId] of the pen pal [personId], listed under [courseNo] in [semester], of
+ * those the class table shows ([ClassTableViewModel.penPalAssignments]): the viewer is not in the
+ * course on Moodle, so its description is all there is to show, and nothing here opens Moodle. The
+ * page closes itself once the pen pal no longer lists it there (iOS SharedAssignmentView).
  */
 @Composable
 fun PenPalAssignmentScreen(
     personId: String,
+    semester: String,
+    courseNo: String,
     assignmentId: Long,
     onBack: () -> Unit,
     assignments: StateFlow<ShownPenPalAssignments>,
 ) {
     val shown by assignments.collectAsStateWithLifecycle()
-    PenPalAssignmentPage(shown.find(personId, assignmentId), onBack)
+    PenPalAssignmentPage(shown.find(personId, assignmentId, courseNo, semester), onBack)
 }
 
 /**

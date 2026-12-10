@@ -50,11 +50,15 @@ internal fun NavGraphBuilder.coursePages(
         PenPalAssignmentRoutes.ASSIGNMENT,
         arguments = listOf(
             navArgument(PenPalAssignmentRoutes.ARG_PERSON_ID) { type = NavType.StringType },
+            navArgument(PenPalAssignmentRoutes.ARG_SEMESTER) { type = NavType.StringType },
+            navArgument(PenPalAssignmentRoutes.ARG_COURSE_NO) { type = NavType.StringType },
             navArgument(PenPalAssignmentRoutes.ARG_ASSIGNMENT_ID) { type = NavType.LongType },
         ),
     ) { entry ->
         PenPalAssignmentScreen(
             personId = entry.arguments?.getString(PenPalAssignmentRoutes.ARG_PERSON_ID).orEmpty(),
+            semester = entry.arguments?.getString(PenPalAssignmentRoutes.ARG_SEMESTER).orEmpty(),
+            courseNo = entry.arguments?.getString(PenPalAssignmentRoutes.ARG_COURSE_NO).orEmpty(),
             assignmentId = entry.arguments?.getLong(PenPalAssignmentRoutes.ARG_ASSIGNMENT_ID) ?: 0,
             onBack = { navController.popIfTop(entry) },
             assignments = penPalAssignments,

@@ -100,7 +100,7 @@ class PenPalShownAssignmentsTest {
             assertEquals(LIN, shown.personId)
             assertEquals(emptySet<String>(), shown.courseNos)
             assertEquals(emptyList<Assignment>(), shown.listed("CS1010001"))
-            assertNull(shown.find(LIN, 2))
+            assertNull(shown.find(LIN, 2, "CS1010001", "1151"))
         }
     }
 
@@ -113,17 +113,39 @@ class PenPalShownAssignmentsTest {
         val imported = ShownPenPalAssignments.of(table(person(id = "ming", penPal = null)), mapOf(LIN to held, "ming" to held))
         assertEquals("ming", imported.personId)
         assertEquals(emptyList<Assignment>(), imported.listed("CS1010001"))
-        assertNull(imported.find("ming", 2))
+        assertNull(imported.find("ming", 2, "CS1010001", "1151"))
     }
 
     @Test
     fun `an open page finds its assignment while it is listed, and nothing once it is done, gone or another table shows`() {
-        assertEquals("Sooner &amp; first", shown().find(LIN, 2)?.title)
-        assertEquals("Another term", shown().find(LIN, 6)?.title)
-        assertNull(shown().find(LIN, 4))
-        assertNull(shown().find(LIN, 99))
-        assertNull(shown().find("ming", 2))
-        assertNull(shown(held = PenPalRefresh.HeldAssignments("8", emptyList())).find(LIN, 2))
+        assertEquals("Sooner &amp; first", shown().find(LIN, 2, "CS1010001", "1151")?.title)
+        assertEquals("Another term", shown().find(LIN, 6, "CS1010001", "1142")?.title)
+        assertNull(shown().find(LIN, 4, "CS1010001", "1151"))
+        assertNull(shown().find(LIN, 99, "CS1010001", "1151"))
+        assertNull(shown().find("ming", 2, "CS1010001", "1151"))
+        assertNull(shown(held = PenPalRefresh.HeldAssignments("8", emptyList())).find(LIN, 2, "CS1010001", "1151"))
+    }
+
+    @Test
+    fun `an open page closes once its assignment is listed under another course or term`() {
+        val relinked = PenPalRefresh.HeldAssignments("8", listOf(assignment(2, "Sooner", courseNo = "MA1010001", semester = "1142", due = soon)))
+
+        assertNull(shown(held = relinked).find(LIN, 2, "CS1010001", "1151"))
+        assertEquals("Sooner", shown(held = relinked).find(LIN, 2, "MA1010001", "1142")?.title)
+    }
+
+    @Test
+    fun `badges drawn for one class table mark none on another they have not followed yet`() {
+        val own = CourseBadges(null, "1151", setOf("CS1010001"))
+        assertEquals(setOf("CS1010001"), own.on(table(null)))
+        assertEquals("the user's own badges are no one term's", setOf("CS1010001"), own.on(table(null, "1142")))
+        assertEquals(emptySet<String>(), own.on(table(person())))
+
+        val lin = CourseBadges(LIN, "1151", setOf("CS1010001"))
+        assertEquals(setOf("CS1010001"), lin.on(table(person())))
+        assertEquals(emptySet<String>(), lin.on(table(null)))
+        assertEquals(emptySet<String>(), lin.on(table(person(), "1142")))
+        assertEquals(emptySet<String>(), lin.on(table(person(id = "ming", penPal = null))))
     }
 
     @Test
@@ -153,21 +175,27 @@ class PenPalShownAssignmentsTest {
         val theirs = shown().listed("CS1010001").first()
         val own = Assignment("2", "CS1010001", "Data Structures", "Own", dueDate = null)
 
-        assertEquals("penPalAssignment/$LIN/2", PenPalAssignmentRoutes.forRow(theirs, LIN, moodleCourseId = 31))
+        assertEquals("penPalAssignment/$LIN/1151/CS1010001/2", PenPalAssignmentRoutes.forRow(theirs, LIN, moodleCourseId = 31))
         assertNull(PenPalAssignmentRoutes.forRow(theirs, personId = null, moodleCourseId = 31))
         assertNull(PenPalAssignmentRoutes.forRow(theirs.copy(assignmentId = "pen-pal-x"), LIN, moodleCourseId = 31))
+        assertNull(PenPalAssignmentRoutes.forRow(theirs.copy(semester = null), LIN, moodleCourseId = 31))
         assertEquals(MoodleRoutes.assignment(31, "2"), PenPalAssignmentRoutes.forRow(own, LIN, moodleCourseId = 31))
         assertEquals(MoodleRoutes.assignment(0, "2"), PenPalAssignmentRoutes.forRow(own, null, moodleCourseId = null))
-        assertEquals(PenPalAssignmentRoutes.ASSIGNMENT.replace("{personId}", LIN).replace("{assignmentId}", "2"), PenPalAssignmentRoutes.assignment(LIN, 2))
+        assertEquals(
+            PenPalAssignmentRoutes.ASSIGNMENT.replace("{personId}", LIN).replace("{semester}", "1151").replace("{courseNo}", "CS1010001")
+                .replace("{assignmentId}", "2"),
+            PenPalAssignmentRoutes.assignment(LIN, "1151", "CS1010001", 2),
+        )
     }
 
     /**
-     * A pen pal's assignments are never the user's own: nothing that holds them names the cache, and
+     * A pen pal's assignments are never the user's own: nothing that holds or lists them names the cache, and
      * the class table's own list of assignments, which the cache keeps, is never given them.
      */
     @Test
     fun `a pen pal's assignments never reach the cache`() {
-        for (path in listOf("penpal/ShownPenPalAssignments.kt", "penpal/PenPalAssignmentScreen.kt", "ShownPersonActions.kt")) {
+        val holders = listOf("penpal/ShownPenPalAssignments.kt", "penpal/PenPalAssignmentScreen.kt", "ShownPersonActions.kt", "CourseDetailSheetPage.kt")
+        for (path in holders) {
             val text = source(path)
             for (name in listOf("DataCache", "dataCache", "saveAssignments", "updateAssignments", "storeAssignments")) {
                 assertFalse("$path names $name", name in text)

@@ -161,7 +161,7 @@ fun ClassTableScreen(
     // fetch completes after the courses fetch — a raw read registers no
     // Compose dependency, leaving badges stale until the next courses update.
     val outstandingAssignments by viewModel.outstandingAssignments.collectAsStateWithLifecycle()
-    val courseNosWithAssignments by viewModel.shownCourseNosWithAssignments.collectAsStateWithLifecycle()
+    val courseNosWithAssignments = viewModel.shownCourseNosWithAssignments.collectAsStateWithLifecycle().value.on(shown)
     val courseNosIgnoringAssignments by viewModel.courseNosIgnoringAssignments.collectAsStateWithLifecycle()
     val canIgnoreAssignments by viewModel.canIgnoreAssignments.collectAsStateWithLifecycle()
     // Hoisted alongside the other top-level subscriptions: a second

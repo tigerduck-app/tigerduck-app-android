@@ -36,12 +36,13 @@ data class ShownPenPalAssignments(
         held?.unfinished(courseNo, semester).orEmpty().map { it.asListed() }.sortedByDueDate()
 
     /**
-     * The unfinished assignment [id] of [personId]'s class table while it is still listed, of any
-     * term; null once it is done or gone, or another class table shows, which closes its page
-     * (iOS SharedAssignments.swift:55-58).
+     * The unfinished assignment [id] of [personId]'s class table while it is still listed under
+     * [courseNo] in [semester], the course and term its page was opened on, whatever term is on
+     * screen; null once it is done, gone or listed under another course or term, or another class
+     * table shows, which closes its page (iOS SharedAssignments.swift:55-58).
      */
-    fun find(personId: String, id: Long): PenPalAssignment? =
-        if (personId != this.personId) null else held?.items?.firstOrNull { it.id == id && !it.done }
+    fun find(personId: String, id: Long, courseNo: String, semester: String): PenPalAssignment? =
+        if (personId != this.personId) null else held?.unfinished(courseNo, semester)?.firstOrNull { it.id == id }
 
     companion object {
         /** The `pen-pal-` prefix of a listed row's id, which no assignment of the user's own carries. */
@@ -57,6 +58,18 @@ data class ShownPenPalAssignments(
         /** The pen pal's id of a listed row ([asListed]); null for an assignment of the user's own. */
         fun idOf(listed: Assignment): String? = listed.assignmentId.takeIf { it.startsWith(ID_PREFIX) }?.removePrefix(ID_PREFIX)
     }
+}
+
+/**
+ * The courses whose cells and cards carry the "has assignments" badge on the class table of
+ * [personId] (null for the user's own) on [semester]. The page collects them apart from the class
+ * table it draws, which can move to someone else or another term first: until they follow it,
+ * that class table marks none ([on]) rather than someone else's.
+ */
+data class CourseBadges(val personId: String? = null, val semester: String? = null, val courseNos: Set<String> = emptySet()) {
+    /** [courseNos] on [shown] while they are its own: the user's own of no one term, a pen pal's of the term on screen. */
+    fun on(shown: ShownClassTable): Set<String> =
+        if (personId == shown.person?.id && (personId == null || semester == shown.semester)) courseNos else emptySet()
 }
 
 /**
