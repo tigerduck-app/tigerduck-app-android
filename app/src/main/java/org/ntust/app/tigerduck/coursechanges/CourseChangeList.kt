@@ -1,9 +1,18 @@
 package org.ntust.app.tigerduck.coursechanges
 
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.drop
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.merge
+import org.ntust.app.tigerduck.academic.AcademicCalendarStore
+import org.ntust.app.tigerduck.data.cache.DataCache
+import org.ntust.app.tigerduck.data.sharing.ImportedClassTableStore
 import org.ntust.app.tigerduck.data.sharing.ImportedPerson
 import org.ntust.app.tigerduck.network.CourseService
 import java.security.MessageDigest
 import java.util.Locale
+import javax.inject.Inject
+import javax.inject.Singleton
 
 /**
  * The courses whose changes the backend is asked for, by a POST with the session, which lists them
@@ -44,4 +53,30 @@ data class CourseChangeList(val term: String, val courses: List<String>) {
             ImportedPerson.Placement.entries.flatMap { placement -> people.filter { it.placement == placement } }
                 .map { person -> person.terms.firstOrNull { it.semester == term }?.courseNos.orEmpty() }
     }
+}
+
+/**
+ * The [CourseChangeList] as the stores hold it now: the student's own courses of the current term,
+ * the hand-added ones among them, and every class table drawn, imported or a pen pal's (plan Q5,
+ * iOS `CourseChangeList.current`). A pen pal no class table draws, while the device's own sync
+ * pauses its pen pals, is not asked for.
+ */
+@Singleton
+class CourseChangeLists @Inject constructor(
+    private val dataCache: DataCache,
+    private val people: ImportedClassTableStore,
+    private val calendar: AcademicCalendarStore,
+) {
+    suspend fun current(): CourseChangeList {
+        val term = dataCache.currentSemesterCode()
+        val own = dataCache.loadCourses(term).map { it.courseNo }
+        return CourseChangeList.of(term, own, CourseChangeList.classTables(term, people.loadDrawn().people))
+    }
+
+    /**
+     * Each moment the list may have changed since collected: a term's courses written, the people
+     * drawn, or the calendar, which moves the current term. As iOS's scene follows its stores.
+     */
+    val changes: Flow<Unit>
+        get() = merge(dataCache.coursesVersion.drop(1), people.drawnTables.drop(1), calendar.changes).map { }
 }
