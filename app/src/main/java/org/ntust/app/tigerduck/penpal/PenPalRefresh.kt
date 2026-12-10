@@ -111,9 +111,10 @@ class PenPalRefresh internal constructor(
         val name = nickname.trim()
         if (!signIn.isCurrent || name.isEmpty()) return
         val pairing = PenPalsDocument.key(id)
-        if (rename(pairing, name, signIn) != ImportedClassTableChange.SKIPPED) return
-        heldNames[pairing] = HeldName(signIn, name)
-        refresh(signIn)
+        val held = HeldName(signIn, name)
+        // Held before the rename looks, so a read that lists them meanwhile, on another thread, gives it.
+        heldNames[pairing] = held
+        if (rename(pairing, name, signIn) == ImportedClassTableChange.SKIPPED) refresh(signIn) else heldNames.remove(pairing, held)
     }
 
     /** Shows [items] as the pen pal [id]'s assignments, as read: the demo's, which nothing reads. */
