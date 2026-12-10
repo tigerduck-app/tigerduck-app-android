@@ -72,10 +72,13 @@ internal class FakePenPalBackend : PenPalBackend {
     private fun unexpected(route: String): Nothing = throw AssertionError("$route is no read")
 }
 
-/** A read loop over [store] that never reads, TigerSync being off, for a test about something else. */
-internal fun quietPenPalRefresh(store: ImportedClassTableStore, preferences: PenPalPreferences): PenPalRefresh = PenPalRefresh(
+/**
+ * A read loop over [store] that never reads, TigerSync being off, for a test about something else;
+ * without [preferences] for one that never names a pen pal either.
+ */
+internal fun quietPenPalRefresh(store: ImportedClassTableStore, preferences: PenPalPreferences? = null): PenPalRefresh = PenPalRefresh(
     store = store,
-    preferences = { preferences },
+    preferences = { preferences ?: throw AssertionError("this test keeps no pen_pals document") },
     backend = FakePenPalBackend(),
     gate = PenPalGate({ SyncPolicy(cloudSync = false, flavorSyncs = true, switchedOn = emptySet(), held = emptySet()) }, { false }),
     requestDocumentSync = {},

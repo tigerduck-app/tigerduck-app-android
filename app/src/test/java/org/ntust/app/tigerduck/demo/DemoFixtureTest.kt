@@ -8,6 +8,7 @@ import org.junit.Test
 import org.ntust.app.tigerduck.browser.SchoolBrowserSignIn
 import org.ntust.app.tigerduck.network.model.PortalCategory
 import org.ntust.app.tigerduck.network.model.PortalLink
+import org.ntust.app.tigerduck.penpal.PenPalClub
 import org.ntust.app.tigerduck.ui.screen.informationsystem.PortalSearch
 import org.ntust.app.tigerduck.util.HanScript
 import java.io.File
@@ -121,6 +122,57 @@ class DemoFixtureTest {
         assertFalse(fixture.matches("B11308964", "PW"))
         assertFalse(fixture.matches("B11308964", "pw "))
         assertFalse(fixture.matches("B11308965", "pw"))
+    }
+
+    @Test
+    fun `the pen pal is read with their courses, clubs and assignments, skipping malformed entries`() {
+        val json = """
+            {"penPal": {
+              "studentId": " b11308966 ",
+              "name": {"zh": "林小虎", "en": "Lin Hsiao-Hu"},
+              "courses": [
+                {"courseNo": "CS3005301", "name": {"zh": "資料結構", "en": "Data Structures"},
+                 "colorHex": "#4DB6AC", "schedule": {"1": ["2", "3"]}},
+                {"name": "no course number"}
+              ],
+              "clubs": [{"id": 990002, "colorHex": "#4DD0E1"}, {"id": 990003}, {"colorHex": "#000000"}],
+              "assignments": [
+                {"id": 910001, "courseNo": "CS3005301", "title": {"zh": "作業三", "en": "Homework 3"},
+                 "due": "2026-10-15T23:59", "description": {"zh": "實作", "en": "Implement"}},
+                {"id": 910002, "courseNo": "CS3011301", "title": "Lab 1", "due": "not a date"},
+                {"courseNo": "CS3005301", "title": "no id", "due": "2026-10-15T23:59"},
+                {"id": 910003, "title": "no course", "due": "2026-10-15T23:59"}
+              ]
+            }}
+        """.trimIndent()
+
+        val penPal = DemoFixture.parse(json, DemoFixture.LANG_EN).penPal!!
+
+        assertEquals("B11308966", penPal.studentId)
+        assertEquals("Lin Hsiao-Hu", penPal.name)
+        assertEquals(listOf("Data Structures"), penPal.courses.map { it.courseName })
+        assertEquals("#4DB6AC", penPal.courses.single().customColorHex)
+        assertEquals(listOf(PenPalClub(990002, "#4DD0E1"), PenPalClub(990003, null)), penPal.clubs)
+        assertEquals(listOf(910001L, 910002L), penPal.assignments.map { it.id })
+        val (homework, lab) = penPal.assignments
+        assertEquals("CS3005301", homework.courseNo)
+        assertEquals("Homework 3", homework.title)
+        assertEquals(Instant.parse("2026-10-15T15:59:00Z"), homework.due)
+        assertEquals("Implement", homework.description)
+        assertNull("a due time that does not read is none", lab.due)
+        assertEquals("", lab.description)
+
+        val zh = DemoFixture.parse(json, DemoFixture.LANG_ZH).penPal!!
+        assertEquals("林小虎", zh.name)
+        assertEquals("作業三", zh.assignments.first().title)
+        assertEquals("資料結構", zh.courses.single().courseName)
+    }
+
+    @Test
+    fun `a pen pal without a student ID or a name is none`() {
+        assertNull(DemoFixture.parse("""{"penPal": {"name": "Lin"}}""", DemoFixture.LANG_EN).penPal)
+        assertNull(DemoFixture.parse("""{"penPal": {"studentId": "B11308966"}}""", DemoFixture.LANG_EN).penPal)
+        assertNull(DemoFixture.parse("{}", DemoFixture.LANG_EN).penPal)
     }
 
     @Test
@@ -316,6 +368,16 @@ class DemoFixtureTest {
             assertTrue(org.ntust.app.tigerduck.data.sharing.ClassTableShare.canName(classmate.studentId))
             assertTrue(classmate.courses.all { org.ntust.app.tigerduck.network.CourseService.isCourseNo(it.courseNo) })
             assertTrue(classmate.studentId != root().get("studentId").asString.uppercase())
+            // The pen pal as the iPhone's demo has them: a class table in their own colors, a club, two assignments.
+            val penPal = fixture.penPal!!
+            assertEquals(if (lang == DemoFixture.LANG_ZH) "林小虎" else "Lin Hsiao-Hu", penPal.name)
+            assertTrue(org.ntust.app.tigerduck.data.sharing.ClassTableShare.canName(penPal.studentId))
+            assertTrue("the pen pal is no classmate", penPal.studentId != classmate.studentId)
+            assertEquals(3, penPal.courses.size)
+            assertTrue(penPal.courses.all { org.ntust.app.tigerduck.network.CourseService.isCourseNo(it.courseNo) && it.customColorHex != null })
+            assertTrue("each club they share is a club of the directory", penPal.clubs.all { c -> fixture.clubs!!.any { it.id == c.id } })
+            assertEquals(2, penPal.assignments.size)
+            assertTrue(penPal.assignments.all { a -> a.due != null && a.description.isNotBlank() && penPal.courses.any { it.courseNo == a.courseNo } })
         }
         // Read back from the file rather than repeated here, so a new
         // password there needs no edit to this test.

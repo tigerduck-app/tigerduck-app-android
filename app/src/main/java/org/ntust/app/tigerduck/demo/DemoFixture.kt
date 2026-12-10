@@ -8,8 +8,10 @@ import org.ntust.app.tigerduck.data.model.CalendarEvent
 import org.ntust.app.tigerduck.network.model.BulletinSummary
 import org.ntust.app.tigerduck.network.model.PortalCategory
 import org.ntust.app.tigerduck.network.model.PortalLink
+import org.ntust.app.tigerduck.penpal.PenPalClub
 import org.ntust.app.tigerduck.shared.Course
 import org.ntust.app.tigerduck.shared.time.TaipeiClock
+import java.time.Instant
 import java.time.LocalDate
 import java.time.LocalDateTime
 import java.time.ZoneId
@@ -58,8 +60,26 @@ data class DemoFixture(
      * page, [LANG_ZH] and [LANG_EN] both whatever language is read: the page searches the other too.
      */
     val informationSystem: Map<String, List<PortalLink>>? = null,
+    /** The demo account's pen pal, paired on this device alone; see [DemoPenPals]. */
+    val penPal: PenPal? = null,
 ) {
     data class Classmate(val studentId: String, val nickname: String, val courses: List<Course>)
+
+    /**
+     * A made-up pen pal (iOS `DemoFixture.PenPal`): the school's [name] for them, the class table
+     * they share, each course in its owner's color ([Course.customColorHex]), the clubs they share
+     * and their assignments, all as the backend would serve them.
+     */
+    data class PenPal(
+        val studentId: String,
+        val name: String,
+        val courses: List<Course>,
+        val clubs: List<PenPalClub>,
+        val assignments: List<Assignment>,
+    ) {
+        /** [due] is null for a time the file writes in no form [parseLocal] reads. */
+        data class Assignment(val id: Long, val courseNo: String, val title: String, val due: Instant?, val description: String)
+    }
 
     /**
      * Whether a school sign-in attempt names this account: the student ID
@@ -116,6 +136,7 @@ data class DemoFixture(
                 informationSystem = root.arr("informationSystem")?.let {
                     listOf(LANG_ZH, LANG_EN).associateWith { page -> root.list("informationSystem") { o, _ -> parsePortalLink(o, page) }.orEmpty() }
                 },
+                penPal = root.obj("penPal")?.let { parsePenPal(it, lang) },
             )
         }
 
@@ -179,6 +200,27 @@ data class DemoFixture(
             val courses = json.list("courses") { o, _ -> parseCourse(o, lang) }.orEmpty()
             return Classmate(studentId, nickname, courses)
         }
+
+        /** Null without a student ID or a name, which the backend's list always gives a pen pal; a malformed entry within is skipped. */
+        private fun parsePenPal(json: JsonObject, lang: String): PenPal? {
+            val studentId = json.str("studentId")?.trim()?.uppercase() ?: return null
+            val name = localized(json, "name", lang).ifBlank { return null }
+            return PenPal(
+                studentId = studentId,
+                name = name,
+                courses = json.list("courses") { o, _ -> parseCourse(o, lang) }.orEmpty(),
+                clubs = json.list("clubs") { o, _ -> o.long("id")?.let { PenPalClub(it.toInt(), o.str("colorHex")) } }.orEmpty(),
+                assignments = json.list("assignments") { o, _ -> parsePenPalAssignment(o, lang) }.orEmpty(),
+            )
+        }
+
+        private fun parsePenPalAssignment(json: JsonObject, lang: String): PenPal.Assignment? = PenPal.Assignment(
+            id = json.long("id") ?: return null,
+            courseNo = json.str("courseNo") ?: return null,
+            title = localized(json, "title", lang).ifBlank { return null },
+            due = parseLocal(json.str("due").orEmpty())?.toInstant(),
+            description = localized(json, "description", lang),
+        )
 
         private fun parseAssignment(json: JsonObject, lang: String): Assignment? {
             val id = json.str("id") ?: return null
@@ -255,6 +297,9 @@ data class DemoFixture(
 
         private fun JsonObject.int(key: String, default: Int): Int =
             get(key)?.takeIf { it.isJsonPrimitive && it.asJsonPrimitive.isNumber }?.asInt ?: default
+
+        private fun JsonObject.long(key: String): Long? =
+            get(key)?.takeIf { it.isJsonPrimitive && it.asJsonPrimitive.isNumber }?.asLong
 
         private fun JsonObject.float(key: String, default: Float): Float =
             get(key)?.takeIf { it.isJsonPrimitive && it.asJsonPrimitive.isNumber }?.asFloat ?: default

@@ -27,6 +27,7 @@ import org.ntust.app.tigerduck.data.preferences.AppLanguageManager
 import org.ntust.app.tigerduck.data.preferences.AppPreferences
 import org.ntust.app.tigerduck.data.sharing.ImportedClassTableStore
 import org.ntust.app.tigerduck.debug.DebugFixtureStore
+import org.ntust.app.tigerduck.penpal.quietPenPalRefresh
 import org.ntust.app.tigerduck.ui.component.ServerStatusTracker
 import org.ntust.app.tigerduck.ui.screen.announcements.testSessions
 import org.ntust.app.tigerduck.ui.screen.classtable.CourseNameOverrides
@@ -54,9 +55,11 @@ class DemoAccountTest {
         ClubDirectory(prefs("club_directory"), ClubApiClient(OkHttpClient()), { false }, emptyFlow(), CoroutineScope(Dispatchers.Unconfined))
     }
 
+    private val store = ImportedClassTableStore({ ImportedClassTableStore.fileIn(context) }, { null }, Dispatchers.Unconfined)
+
     private val demo = DemoAccount(
         context, DebugFixtureStore(context), dataCache, BulletinCache(context), prefs,
-        ImportedClassTableStore({ ImportedClassTableStore.fileIn(context) }, { null }, Dispatchers.Unconfined),
+        store,
         sessions,
         courseChanges = { CourseChangeStore(prefs("course_changes"), OkHttpClient(), { "http://127.0.0.1:9/" }, { true }) },
         clubDirectory = { directory },
@@ -67,6 +70,7 @@ class DemoAccountTest {
             Dispatchers.Unconfined,
         ),
         portalLinks = PortalLinksCache(context),
+        penPals = { quietPenPalRefresh(store) },
     )
 
     @After

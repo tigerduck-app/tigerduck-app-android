@@ -158,6 +158,9 @@ internal fun accountWorld(
     val bulletinCache = BulletinCache(context)
     val portalLinksCache = PortalLinksCache(context)
     val imported = ImportedClassTableStore({ ImportedClassTableStore.fileIn(context) }, { credentials.ntustStudentId }, Dispatchers.Unconfined)
+
+    /** One read loop, as the app's: the demo shows its pen pal's assignments in it, and the sign-out forgets them. */
+    val penPalRefresh by lazy { quietPenPalRefresh(imported, PenPalPreferences(context, imported, DemoPenPals())) }
     val crashReports = testCrashReports(context, crashSender, credentials.v3Tokens, secret = crashSecret)
     val demoShows = DemoShows(
         CourseChangeStore(prefs("course_changes"), refusing, { "https://api.example.test/v3" }, { true }),
@@ -170,6 +173,7 @@ internal fun accountWorld(
             context, fixtures, dataCache, bulletinCache, appPrefs, imported, sessions,
             { courseChanges }, { clubDirectory },
             ClubStores({ clubSubscriptions }, { clubActivities }, { clubDirectory }, Dispatchers.Unconfined), portalLinksCache,
+            { penPalRefresh },
         )
     }
     val sessionManager = NtustSessionManager(appPrefs, DemoModeInterceptor(fixtures), session = sessions.school)
@@ -254,7 +258,7 @@ internal fun accountWorld(
             stores = SchoolStores(
                 { BulletinReadStateStore(context) }, { appPrefs }, { latch }, { demoShows.clubSubscriptions },
                 { demoShows.clubActivities }, { PenPalPreferences(context, imported, DemoPenPals()) },
-                { quietPenPalRefresh(imported, PenPalPreferences(context, imported, DemoPenPals())) }, { imported }, { outbox },
+                { penPalRefresh }, { imported }, { outbox },
                 { dataCache }, { crashReports },
             ),
             pushRegistration = pushRegistration,

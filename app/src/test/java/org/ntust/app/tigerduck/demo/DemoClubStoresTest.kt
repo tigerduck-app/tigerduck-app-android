@@ -20,6 +20,7 @@ import org.ntust.app.tigerduck.data.cache.PortalLinksCache
 import org.ntust.app.tigerduck.data.preferences.AppPreferences
 import org.ntust.app.tigerduck.data.sharing.ImportedClassTableStore
 import org.ntust.app.tigerduck.debug.DebugFixtureStore
+import org.ntust.app.tigerduck.penpal.quietPenPalRefresh
 import org.ntust.app.tigerduck.util.bare
 import org.ntust.app.tigerduck.util.set
 import org.ntust.app.tigerduck.util.testSession
@@ -47,12 +48,12 @@ class DemoClubStoresTest {
     private fun demo(): DemoAccount {
         val prefs = AppPreferences(context)
         val sessions = bare<AccountSessions>().also { it.set("school", testSession(demo = true)) }
+        val store = ImportedClassTableStore({ File(context.filesDir, "imported.json") }, { null }, Dispatchers.Unconfined)
         return DemoAccount(
             context, DebugFixtureStore(context), DataCache(context, AcademicCalendarStore(context, OkHttpClient(), prefs)),
-            BulletinCache(context), prefs,
-            ImportedClassTableStore({ File(context.filesDir, "imported.json") }, { null }, Dispatchers.Unconfined), sessions,
+            BulletinCache(context), prefs, store, sessions,
             dagger.Lazy { CourseChangeStore(context.getSharedPreferences("course_changes", 0), OkHttpClient(), { "" }, { true }) },
-            counted.directory, counted.stores, PortalLinksCache(context),
+            counted.directory, counted.stores, PortalLinksCache(context), dagger.Lazy { quietPenPalRefresh(store) },
         )
     }
 
