@@ -9,8 +9,12 @@ import org.junit.Test
 import org.ntust.app.tigerduck.data.sharing.ClassTableShareCode.Format
 import org.ntust.app.tigerduck.data.sharing.ClassTableShareCode.Term
 import org.ntust.app.tigerduck.data.sharing.ImportedPerson.Placement
+import org.ntust.app.tigerduck.penpal.PenPalAllows
+import org.ntust.app.tigerduck.penpal.PenPalRecord
 import org.ntust.app.tigerduck.shared.Course
+import org.ntust.app.tigerduck.shared.account.SignInSeries
 import org.ntust.app.tigerduck.util.JvmContext
+import java.time.Instant
 
 /**
  * Where the class table switcher lists each imported person: the double tap's rotation, the
@@ -125,5 +129,53 @@ class ImportedClassTablePlacementTest {
         assertEquals(Placement.ROTATION, Placement.stored("pinned"))
         assertEquals(Placement.LONG_PRESS_MENU, Placement.stored("longPressMenu"))
         assertEquals(Placement.OTHER, Placement.stored(Placement.OTHER.stored))
+    }
+
+    // --- Pen pals while the device's own sync pauses them ---
+
+    private val switches = PenPalAllows(liveClassTable = true, clubs = false, assignments = false)
+
+    private fun penPal(studentId: String) = ImportedPerson(
+        id = "6f1c2d1e-0b8a-4a57-9a8e-3c1f0e2d4b5a", studentId = studentId, nickname = "Lin",
+        importedAt = Instant.ofEpochMilli(1_791_900_000_500), sharedAt = null, terms = emptyList(),
+        penPal = PenPalRecord(name = null, pairedAt = Instant.ofEpochMilli(1_791_000_000_000), allowsMe = switches, iAllow = switches),
+    )
+
+    /** Ming, the pen pal Lin and Hua, all three in the rotation, in a store whose pen pals [paused] says are paused. */
+    private suspend fun rotation(paused: Boolean): Triple<ImportedClassTableStore, List<String>, String> {
+        val store = ImportedClassTableStore({ file }, { "B11300000" }, Dispatchers.Unconfined, pausesPenPals = { paused })
+        val ming = store.import("B11300001", "Ming")
+        val lin = penPal("B11300002")
+        store.update(SignInSeries().current) { it + lin }
+        val hua = store.import("B11300003", "Hua")
+        return Triple(store, listOf(ming.id, lin.id, hua.id), lin.id)
+    }
+
+    private fun ImportedClassTableStore.nextFour() = (1..4).map {
+        showNext()
+        tables.value.shownPersonId
+    }
+
+    @Test
+    fun `next goes through pen pals in the rotation like anyone else`() = runTest {
+        val (store, ids, _) = rotation(paused = false)
+
+        assertEquals(ids + null, store.nextFour())
+    }
+
+    @Test
+    fun `while the device's own sync pauses pen pals, next, previous and show skip them`() = runTest {
+        val (store, ids, lin) = rotation(paused = true)
+        val (ming, _, hua) = ids
+
+        assertEquals(listOf(ming, hua, null, ming), store.nextFour())
+        store.show(lin)
+        assertEquals(ming, store.tables.value.shownPersonId)
+        store.showPrevious()
+        assertNull(store.tables.value.shownPersonId)
+
+        // The list still names Lin; no class table draws Lin.
+        assertEquals(ids, store.tables.value.people.map { it.id })
+        assertEquals(listOf(ming, hua), store.drawnTables.value.people.map { it.id })
     }
 }

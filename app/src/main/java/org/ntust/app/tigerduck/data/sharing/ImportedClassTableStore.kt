@@ -1,26 +1,22 @@
 package org.ntust.app.tigerduck.data.sharing
 
 import android.content.Context
-import android.util.Log
-import com.google.gson.Gson
-import com.google.gson.JsonParseException
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
-import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.flow.updateAndGet
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
-import org.ntust.app.tigerduck.data.model.ImportedClassTablesFileDto
 import org.ntust.app.tigerduck.data.preferences.CredentialManager
+import org.ntust.app.tigerduck.data.sharing.ImportedClassTableFile.Loaded
 import org.ntust.app.tigerduck.di.IoDispatcher
 import org.ntust.app.tigerduck.shared.Course
+import org.ntust.app.tigerduck.shared.account.SignIn
 import org.ntust.app.tigerduck.shared.clock.AppClock
-import org.ntust.app.tigerduck.util.logSummary
 import java.io.File
-import java.io.IOException
 import java.time.Instant
 import java.time.temporal.ChronoUnit
 import java.util.UUID
@@ -28,45 +24,19 @@ import javax.inject.Inject
 import javax.inject.Singleton
 
 /**
- * What a change to a person did. One deleted, or imported again, since the change began is
- * [SKIPPED], which is not a failure; after [FAILED] the store holds what it held before.
- */
-enum class ImportedClassTableChange { SAVED, SKIPPED, FAILED }
-
-/** What [ImportedClassTableStore] holds at one moment. */
-data class ImportedClassTables(
-    /** In import order. */
-    val people: List<ImportedPerson> = emptyList(),
-    /** Whose class table the class table shows, null for the user's own. */
-    val shownPersonId: String? = null,
-) {
-    val shownPerson: ImportedPerson? get() = people.firstOrNull { it.id == shownPersonId }
-
-    /** For the sign-out confirmation, which says the imported class tables go too. */
-    val hasImportedClassTables: Boolean get() = people.isNotEmpty()
-
-    /**
-     * The NTUST account's sign-out deletes the imported class tables, so with any here it calls
-     * [confirm] to ask first; otherwise it signs out at once with [signOut].
-     */
-    fun requestSignOut(confirm: () -> Unit, signOut: () -> Unit) {
-        if (hasImportedClassTables) confirm() else signOut()
-    }
-
-    fun person(studentId: String): ImportedPerson? = people.firstOrNull { it.studentId == studentId }
-}
-
-/**
  * The class tables imported from share codes, kept on this device only: never in TigerSync, the
  * backend or the watch's data, and in the no-backup folder, away from backups. The user's sign-out
  * empties it, and so does another student ID signing in; a renewed session and TigerSync turned
- * off leave it alone. See [ClassTableShareCode] for the format.
+ * off leave it alone. See [ClassTableShareCode] for the format. Pen pals share the list and the
+ * file: [update] writes them, and only ending the pairing removes one.
  */
 @Singleton
 class ImportedClassTableStore internal constructor(
     locateFile: () -> File,
     private val signedInStudentId: () -> String?,
     private val ioDispatcher: CoroutineDispatcher,
+    /** Whether the device's own sync pauses its pen pals, so no class table draws them. */
+    private val pausesPenPals: () -> Boolean = { false },
 ) : org.ntust.app.tigerduck.auth.session.LateAccountScoped {
     @Inject
     constructor(
@@ -79,9 +49,7 @@ class ImportedClassTableStore internal constructor(
         ioDispatcher = ioDispatcher,
     )
 
-    // Resolved on the I/O dispatcher, as the first read of the folder creates it.
-    private val file by lazy(locateFile)
-    private val gson = Gson()
+    private val file = ImportedClassTableFile(locateFile)
     private val mutex = Mutex()
 
     private val _tables = MutableStateFlow(ImportedClassTables())
@@ -91,6 +59,20 @@ class ImportedClassTableStore internal constructor(
      * launch opens on the user's own class table.
      */
     val tables: StateFlow<ImportedClassTables> = _tables.asStateFlow()
+
+    private val _drawnTables = MutableStateFlow(ImportedClassTables())
+
+    /** [tables] as a class table, the switcher and the widgets draw them: [ImportedClassTables.drawn]. */
+    val drawnTables: StateFlow<ImportedClassTables> = _drawnTables.asStateFlow()
+
+    /** What [update] does to the pen pal list's ETag. */
+    sealed interface ETagChange {
+        data object Keep : ETagChange
+
+        data object Clear : ETagChange
+
+        data class Set(val etag: String?) : ETagChange
+    }
 
     /** A class table that was shown: [id] is a person's, or null for the user's own. */
     private class Shown(val id: String?)
@@ -123,8 +105,9 @@ class ImportedClassTableStore internal constructor(
     /**
      * Adds the person [code] is from, each term with its course details from [courses], keyed by
      * semester. A student ID already here keeps its entry, place and nickname, and takes the code's
-     * terms, its share time and [importedAt]. Null, with nothing changed, for a blank new nickname,
-     * a file not written, or once [stillCurrent], asked under [clearForSignOut]'s lock, says no.
+     * terms, its share time and [importedAt]; a pen pal's is returned unchanged, as the backend
+     * serves theirs. Null, with nothing changed, for a blank new nickname, a file not written, or
+     * once [stillCurrent], asked under [clearForSignOut]'s lock, says no.
      */
     suspend fun add(
         code: ClassTableShareCode,
@@ -145,6 +128,8 @@ class ImportedClassTableStore internal constructor(
         val at = importedAt.truncatedTo(ChronoUnit.MILLIS)
 
         val people = _tables.value.people
+        people.firstOrNull { it.penPal != null && it.studentId != null && it.studentId == code.studentId }
+            ?.let { return@locked it }
         val index = code.studentId?.let { studentId -> people.indexOfFirst { it.studentId == studentId } } ?: -1
         val person: ImportedPerson
         val updated: List<ImportedPerson>
@@ -160,7 +145,7 @@ class ImportedClassTableStore internal constructor(
         val newOwner = account ?: owner
         if (!save(updated, newOwner)) return@locked null
         owner = newOwner
-        _tables.update { it.copy(people = updated) }
+        publish { it.copy(people = updated) }
         person
     }
 
@@ -171,7 +156,7 @@ class ImportedClassTableStore internal constructor(
         if (name.isEmpty() || people.none { it.id == id }) return@locked ImportedClassTableChange.SKIPPED
         val updated = people.map { if (it.id == id) it.copy(nickname = name) else it }
         if (!save(updated, owner)) return@locked ImportedClassTableChange.FAILED
-        _tables.update { it.copy(people = updated) }
+        publish { it.copy(people = updated) }
         ImportedClassTableChange.SAVED
     }
 
@@ -200,26 +185,49 @@ class ImportedClassTableStore internal constructor(
         }
         val updated = people.map { if (it.id == id) old.copy(terms = terms) else it }
         if (!save(updated, owner)) return@locked ImportedClassTableChange.FAILED
-        _tables.update { it.copy(people = updated) }
+        publish { it.copy(people = updated) }
         ImportedClassTableChange.SAVED
     }
 
-    /** Removes [id]; the class table goes back to the user's own if [id]'s was shown. */
+    /**
+     * Removes [id]; the class table goes back to the user's own if [id]'s was shown. A pen pal is
+     * [ImportedClassTableChange.SKIPPED]: only ending the pairing removes one.
+     */
     suspend fun delete(id: String): ImportedClassTableChange = locked {
         loadIfNeeded()
         val people = _tables.value.people
-        if (people.none { it.id == id }) return@locked ImportedClassTableChange.SKIPPED
+        if (people.none { it.id == id && it.penPal == null }) return@locked ImportedClassTableChange.SKIPPED
         val updated = people.filter { it.id != id }
         val newOwner = if (updated.isEmpty()) null else owner
         if (!save(updated, newOwner)) return@locked ImportedClassTableChange.FAILED
         owner = newOwner
-        synchronized(shownLock) {
-            // One update, so no one reads the class table of someone already gone.
-            if (_tables.value.shownPersonId == id) previousShown = Shown(id)
-            _tables.update { tables ->
-                tables.copy(people = updated, shownPersonId = tables.shownPersonId.takeUnless { it == id })
-            }
+        publishPeople(updated)
+        ImportedClassTableChange.SAVED
+    }
+
+    /**
+     * Saves the people [edit] leaves, with the pen pal list's ETag as [etag] says, while [signIn]
+     * is current; once it has ended, nothing is written and the change is SKIPPED. A shown person
+     * the edit removed gives way to the user's own class table.
+     */
+    suspend fun update(
+        signIn: SignIn,
+        etag: ETagChange = ETagChange.Keep,
+        edit: (List<ImportedPerson>) -> List<ImportedPerson>,
+    ): ImportedClassTableChange = locked {
+        // Under the lock, which the sign-out's clearing takes after it ends the sign-in.
+        if (!signIn.isCurrent) return@locked ImportedClassTableChange.SKIPPED
+        loadIfNeeded()
+        val updated = edit(_tables.value.people).toList()
+        val newETag = when (etag) {
+            ETagChange.Keep -> _tables.value.penPalsETag
+            ETagChange.Clear -> null
+            is ETagChange.Set -> etag.etag
         }
+        val newOwner = if (updated.isEmpty()) null else owner ?: signedInStudentId()
+        if (!save(updated, newOwner, newETag)) return@locked ImportedClassTableChange.FAILED
+        owner = newOwner
+        publishPeople(updated, newETag)
         ImportedClassTableChange.SAVED
     }
 
@@ -237,14 +245,14 @@ class ImportedClassTableStore internal constructor(
         val index = rest.indexOfFirst { it.id == before && it.placement == placement }.takeIf { it >= 0 } ?: rest.size
         rest.add(index, moving.copy(placement = placement))
         if (!save(rest, owner)) return@locked ImportedClassTableChange.FAILED
-        _tables.update { it.copy(people = rest) }
+        publish { it.copy(people = rest) }
         ImportedClassTableChange.SAVED
     }
 
-    /** Shows [id]'s class table, or the user's own for null; an id not in the store is ignored. */
+    /** Shows [id]'s class table, or the user's own for null; an id not drawn is ignored. */
     fun show(id: String?) {
         synchronized(shownLock) {
-            if (id == null || _tables.value.people.any { it.id == id }) setShownLocked(id)
+            if (id == null || _drawnTables.value.people.any { it.id == id }) setShownLocked(id)
         }
     }
 
@@ -255,7 +263,7 @@ class ImportedClassTableStore internal constructor(
     fun showPrevious() {
         synchronized(shownLock) {
             val previous = previousShown
-            if (previous != null && (previous.id == null || _tables.value.people.any { it.id == previous.id })) {
+            if (previous != null && (previous.id == null || _drawnTables.value.people.any { it.id == previous.id })) {
                 setShownLocked(previous.id)
             } else {
                 showNextLocked()
@@ -264,15 +272,15 @@ class ImportedClassTableStore internal constructor(
     }
 
     /**
-     * Shows the class table after the shown one: the user's own, then each person in the rotation
-     * in order, then the user's own again. From someone outside the rotation, the rotation's first.
+     * Shows the class table after the shown one: the user's own, then each person drawn in the
+     * rotation in order, then the user's own again. From someone outside it, the rotation's first.
      */
     fun showNext() {
         synchronized(shownLock) { showNextLocked() }
     }
 
     private fun showNextLocked() {
-        val order = listOf<String?>(null) + _tables.value.people.filter { it.placement == ImportedPerson.Placement.ROTATION }.map { it.id }
+        val order = listOf<String?>(null) + _drawnTables.value.people.filter { it.placement == ImportedPerson.Placement.ROTATION }.map { it.id }
         val index = order.indexOf(_tables.value.shownPersonId).coerceAtLeast(0)
         setShownLocked(order[(index + 1) % order.size])
     }
@@ -282,7 +290,28 @@ class ImportedClassTableStore internal constructor(
         val current = _tables.value.shownPersonId
         if (current == id) return
         previousShown = Shown(current)
-        _tables.update { it.copy(shownPersonId = id) }
+        publish { it.copy(shownPersonId = id) }
+    }
+
+    /**
+     * Sets the people after a change has been saved, in one update, so no one reads the class
+     * table of someone already gone: a shown person no longer here gives way to the user's own,
+     * and becomes the one [showPrevious] finds gone.
+     */
+    private fun publishPeople(people: List<ImportedPerson>, penPalsETag: String? = _tables.value.penPalsETag) {
+        synchronized(shownLock) {
+            val shown = _tables.value.shownPersonId
+            val stays = shown == null || people.any { it.id == shown }
+            if (!stays) previousShown = Shown(shown)
+            publish { it.copy(people = people, shownPersonId = shown.takeIf { stays }, penPalsETag = penPalsETag) }
+        }
+    }
+
+    /** Changes [tables], and [drawnTables] with it, under [shownLock] so the two never part. */
+    private fun publish(change: (ImportedClassTables) -> ImportedClassTables) {
+        synchronized(shownLock) {
+            _drawnTables.value = _tables.updateAndGet(change).drawn(pausesPenPals())
+        }
     }
 
     override suspend fun forgetAccount() = clearForSignOut()
@@ -322,29 +351,21 @@ class ImportedClassTableStore internal constructor(
         mayWrite = true
         synchronized(shownLock) {
             previousShown = null
-            _tables.value = ImportedClassTables()
+            publish { ImportedClassTables() }
         }
-        if (file.exists() && !file.delete()) Log.w(TAG, "Could not delete the imported class tables")
-        // A write a process death cut short leaves its temporary file, with the tables it held.
-        unfinishedWrite().delete()
+        file.remove()
     }
 
     private fun loadIfNeeded() {
         if (loaded) return
         loaded = true
-        if (!file.exists()) return
-        val text = try {
-            file.readText()
-        } catch (e: IOException) {
-            mayWrite = false
-            Log.w(TAG, "Could not read the imported class tables: ${e.logSummary()}")
-            return
-        }
-        val stored = decoded(text)
-        if (stored == null) {
-            mayWrite = false
-            Log.w(TAG, "The imported class tables did not decode; the file is kept as it is")
-            return
+        val stored = when (val read = file.load()) {
+            Loaded.Missing -> return
+            Loaded.Unreadable -> {
+                mayWrite = false
+                return
+            }
+            is Loaded.Contents -> read
         }
         // The app may have stopped before a sign-out, or another account's sign-in, emptied the
         // store. Imports made while no one was signed in have no owner and stay.
@@ -353,56 +374,21 @@ class ImportedClassTableStore internal constructor(
             return
         }
         owner = stored.owner
-        _tables.update { it.copy(people = stored.people) }
+        publish { it.copy(people = stored.people, penPalsETag = stored.penPalsETag) }
     }
-
-    private class Stored(val owner: String?, val people: List<ImportedPerson>)
-
-    /** Null for a file this version did not write, as its people would not survive a save. */
-    private fun decoded(text: String): Stored? {
-        val stored = try {
-            gson.fromJson(text, ImportedClassTablesFileDto::class.java)
-        } catch (_: JsonParseException) {
-            null
-        }
-        if (stored == null || stored.version != FILE_VERSION) return null
-        val people = stored.people?.map { it?.toPerson() ?: return null } ?: return null
-        return Stored(stored.owner, people)
-    }
-
-    /** Where [save] writes before it renames the file into place. */
-    private fun unfinishedWrite() = File(file.parentFile, "${file.name}.tmp")
 
     /**
-     * Writes [people] under [owner] and says whether the file now holds them. A caller publishes a
-     * change only after this, so the people on screen are always the ones a relaunch reads back.
+     * Writes [people] under [owner] with [penPalsETag] and says whether the file now holds them.
+     * A caller publishes a change only after this, so the people on screen are always the ones a
+     * relaunch reads back.
      */
-    private fun save(people: List<ImportedPerson>, owner: String?): Boolean {
-        if (!mayWrite) return false
-        val stored = ImportedClassTablesFileDto(FILE_VERSION, owner, people.map { it.toDto() })
-        // Written whole and moved over the old file, so a crash mid-write leaves the last good one.
-        val tmp = unfinishedWrite()
-        return try {
-            file.parentFile?.mkdirs()
-            tmp.writeText(gson.toJson(stored))
-            if (tmp.renameTo(file)) {
-                true
-            } else {
-                Log.w(TAG, "Could not replace the imported class tables")
-                tmp.delete()
-                false
-            }
-        } catch (e: IOException) {
-            Log.w(TAG, "Could not write the imported class tables: ${e.logSummary()}")
-            tmp.delete()
-            false
-        }
-    }
+    private fun save(
+        people: List<ImportedPerson>,
+        owner: String?,
+        penPalsETag: String? = _tables.value.penPalsETag,
+    ): Boolean = mayWrite && file.save(owner, people, penPalsETag)
 
     internal companion object {
-        private const val TAG = "ImportedClassTables"
-        private const val FILE_VERSION = 1
-
         /** In the no-backup folder, so neither a backup nor a restore carries other people's class tables. */
         internal fun fileIn(context: Context) = File(context.noBackupFilesDir, "imported_class_tables.json")
     }

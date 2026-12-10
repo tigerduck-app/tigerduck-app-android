@@ -87,11 +87,6 @@
     "count": 3
   },
   {
-    "path": "app/src/main/java/org/ntust/app/tigerduck/data/sharing/ImportedClassTableStore.kt",
-    "kind": "long-file",
-    "count": 409
-  },
-  {
     "path": "app/src/main/java/org/ntust/app/tigerduck/data/sharing/PackedClassTableCode.kt",
     "kind": "long-file",
     "count": 484

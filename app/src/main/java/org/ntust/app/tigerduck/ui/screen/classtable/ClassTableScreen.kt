@@ -881,7 +881,7 @@ private fun ClassTableOwnerLabel(
     onImport: () -> Unit,
     onShow: (personId: String?) -> Unit,
 ) {
-    if (!tables.hasImportedClassTables) {
+    if (!tables.hasPeople) {
         Text(
             text = text,
             style = MaterialTheme.typography.bodySmall,

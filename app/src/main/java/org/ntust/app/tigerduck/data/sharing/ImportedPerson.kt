@@ -1,13 +1,20 @@
 package org.ntust.app.tigerduck.data.sharing
 
+import org.ntust.app.tigerduck.clubs.ClubColors
 import org.ntust.app.tigerduck.data.cache.DataCache
 import org.ntust.app.tigerduck.data.model.ImportedPersonDto
 import org.ntust.app.tigerduck.data.model.ImportedTermDto
+import org.ntust.app.tigerduck.penpal.PenPalMark
+import org.ntust.app.tigerduck.penpal.PenPalRecord
+import org.ntust.app.tigerduck.penpal.PenPalStudent
 import org.ntust.app.tigerduck.shared.Course
 import org.ntust.app.tigerduck.shared.time.AcademicTerm
 import java.time.Instant
 
-/** Someone whose class table the user imported from a share code. */
+/**
+ * Someone in the class table list: a class table the user imported from a share code, or a pen
+ * pal, whose class table the backend serves while both students allow it.
+ */
 data class ImportedPerson(
     val id: String,
     /** Null when the share code carried none. */
@@ -18,6 +25,8 @@ data class ImportedPerson(
     val terms: List<Term>,
     /** Where the class table switcher lists them; a new import goes in the rotation. */
     val placement: Placement = Placement.ROTATION,
+    /** Set for a pen pal, whose [id] is the pairing's; an imported class table has none. */
+    val penPal: PenPalRecord? = null,
 ) {
     data class Term(
         /** The app's semester code, such as `1151`. */
@@ -51,6 +60,25 @@ data class ImportedPerson(
         if (keeping in semesters) keeping else semesters.firstOrNull() ?: keeping
 
     fun courses(semester: String): List<Course> = terms.firstOrNull { it.semester == semester }?.courses.orEmpty()
+
+    /** The name shown where the nickname is blank: the school's name for a pen pal, else the student ID. */
+    val defaultNickname: String get() = PenPalStudent.defaultNickname(penPal?.name, studentId)
+
+    /**
+     * A pen pal's mark in the class table list: paused while either student's course sync, or
+     * [ownSyncOff], pauses the pairing; else frozen since the last read while the live class
+     * table is off. One never read has nothing to be out of date (iOS ClassTableListMark.swift).
+     */
+    fun listMark(ownSyncOff: Boolean): PenPalMark? {
+        val penPal = penPal ?: return null
+        if (penPal.paused || ownSyncOff) return PenPalMark.Paused
+        return if (penPal.allowsMe.liveClassTable || terms.isEmpty()) null else PenPalMark.Frozen(importedAt)
+    }
+
+    /** A pen pal's own course colors in [semester] as `0xRRGGBB`, by course number; empty for anyone else. */
+    fun ownerColors(semester: String): Map<String, Int> = buildMap {
+        penPal?.colors?.get(semester)?.forEach { (courseNo, hex) -> ClubColors.parse(hex)?.let { put(courseNo, it) } }
+    }
 }
 
 internal fun ImportedPerson.toDto() = ImportedPersonDto(
@@ -61,13 +89,18 @@ internal fun ImportedPerson.toDto() = ImportedPersonDto(
     sharedAtMillis = sharedAt?.toEpochMilli(),
     terms = terms.map { ImportedTermDto(it.semester, it.courseNos, it.courses) },
     placement = placement.stored,
+    penPal = penPal?.let(ImportedClassTableFile::penPalJson),
 )
 
-/** Null when a key the store always writes is missing; a missing placement is the rotation. */
+/**
+ * Null when a key the store always writes is missing, or a pen pal's record does not read; a
+ * missing placement is the rotation, and a missing record an imported class table.
+ */
 internal fun ImportedPersonDto.toPerson(): ImportedPerson? {
     val id = id ?: return null
     val nickname = nickname ?: return null
     val terms = terms?.map { it?.toTerm() ?: return null } ?: return null
+    val penPal = penPal?.let { ImportedClassTableFile.penPal(it) ?: return null }
     return ImportedPerson(
         id = id,
         studentId = studentId,
@@ -76,6 +109,7 @@ internal fun ImportedPersonDto.toPerson(): ImportedPerson? {
         sharedAt = sharedAtMillis?.let(Instant::ofEpochMilli),
         terms = terms,
         placement = ImportedPerson.Placement.stored(placement),
+        penPal = penPal,
     )
 }
 
