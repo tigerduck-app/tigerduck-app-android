@@ -167,7 +167,8 @@ class PenPalRefresh internal constructor(
             if (!gate.mayRead(signIn)) return@editingList ImportedClassTableChange.SKIPPED
             // The class table on screen was the copy the pen pal replaced: it shows the pen pal, in
             // the same step as the write, so a pick made meanwhile stands (iOS PenPalRefresh.swift:123-125).
-            store.update(signIn, ETagChange.Set(read.etag), renamed = { replaced }) { people ->
+            // TigerSync is asked again under the store's lock, as it may have gone off while the write waited.
+            store.update(signIn, ETagChange.Set(read.etag), renamed = { replaced }, allowed = { gate.mayRead(signIn) }) { people ->
                 val taken = people.taking(penPals, now().truncatedTo(ChronoUnit.MILLIS))
                 replaced = taken.replaced
                 if (taken.replaced.isNotEmpty()) stamped = preferences.keepImports(taken.replaced.values, taken.people, signIn)
@@ -254,9 +255,8 @@ class PenPalRefresh internal constructor(
     /** Applies [edit] to [id], while a read of [shared] may still go and the newest record allows it. */
     private suspend fun change(id: String, shared: PenPalShared, signIn: SignIn, edit: (ImportedPerson) -> ImportedPerson) {
         if (!mayRead(shared, id, signIn)) return
-        store.update(signIn) { people ->
-            // Asked again under the store's lock: TigerSync may have gone off while the write waited for it.
-            if (!gate.mayRead(signIn)) return@update people
+        // Asked again under the store's lock: TigerSync may have gone off while the write waited for it.
+        store.update(signIn, allowed = { gate.mayRead(signIn) }) { people ->
             people.map { if (it.id == id && it.penPal?.mayRead(shared) == true) edit(it) else it }
         }
     }

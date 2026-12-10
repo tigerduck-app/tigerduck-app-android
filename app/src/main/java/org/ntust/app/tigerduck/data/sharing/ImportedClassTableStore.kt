@@ -214,15 +214,17 @@ class ImportedClassTableStore internal constructor(
      * is current; once it has ended, nothing is written and the change is SKIPPED. A shown person
      * the edit removed gives way to the user's own class table, unless [renamed], read after the
      * edit, gives its id of another the edit put in its place: then that one shows. An ETag kept
-     * with no one in the list is still the signed-in account's.
+     * with no one in the list is still the signed-in account's. [allowed] is asked under the lock,
+     * before the edit: a no, such as TigerSync gone off while the write waited, is SKIPPED too.
      */
     suspend fun update(
         signIn: SignIn,
         etag: ETagChange = ETagChange.Keep,
         renamed: () -> Map<String, String> = { emptyMap() },
+        allowed: () -> Boolean = { true },
         edit: (List<ImportedPerson>) -> List<ImportedPerson>,
     ): ImportedClassTableChange = locked {
-        if (!signIn.isCurrent) return@locked ImportedClassTableChange.SKIPPED
+        if (!signIn.isCurrent || !allowed()) return@locked ImportedClassTableChange.SKIPPED
         loadIfNeeded()
         val updated = edit(tables.value.people).toList()
         val newETag = when (etag) {

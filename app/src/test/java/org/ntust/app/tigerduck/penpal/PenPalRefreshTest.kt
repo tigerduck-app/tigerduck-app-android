@@ -598,6 +598,36 @@ class PenPalRefreshTest {
     }
 
     @Test
+    fun `TigerSync turned off while the list waits to be written keeps it and its ETag out`() {
+        var offAfterNextCheck = false
+        val turning = PenPalGate(
+            {
+                val on = tigerSync
+                if (offAfterNextCheck) {
+                    offAfterNextCheck = false
+                    tigerSync = false
+                }
+                SyncPolicy(cloudSync = on, flavorSyncs = true, switchedOn = setOf(SyncCategory.COURSES), held = emptySet())
+            },
+            { it.isDemo },
+        )
+        val reading = PenPalRefresh(list, { preferences }, backend, turning, {}, { clock }, CoroutineScope(SupervisorJob() + Dispatchers.Unconfined))
+        val copy = imported("B11300009", "阿明")
+        holding(copy)
+        // The list passes the check before its write; TigerSync goes off right after, as the write waits for the store.
+        backend.answer("list") {
+            offAfterNextCheck = true
+            ETagged(PenPalList(listOf(listed()), lastSharingDevice = null, version = "v"), "\"v1\"")
+        }
+
+        runBlocking { reading.refresh(signIn) }
+
+        assertEquals(listOf(copy.id), people.map { it.id })
+        assertNull(list.tables.value.penPalsETag)
+        assertTrue(preferences.stored.value.penPals.isEmpty())
+    }
+
+    @Test
     fun `the user's own class table picked while the copy on screen turns into the pen pal stays on screen`() {
         val copy = imported("B11300009", "阿明")
         holding(copy)
