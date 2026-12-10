@@ -83,14 +83,14 @@ class ClassTableClubsViewModel @Inject constructor(
 
     /**
      * The clubs a pen pal's class table draws, by weekday as [week]: those [shown] shares
-     * ([ShownClassTable.sharedClubs]), on the term clubs are drawn on alone. Kept while the page
-     * collects it.
+     * ([ShownClassTable.sharedClubs]), on the term clubs are drawn on alone, with the clubs they were
+     * drawn for ([PenPalClubWeek.on]). Kept while the page collects it.
      */
-    fun penPalWeek(shown: Flow<ShownClassTable>): StateFlow<Map<Int, List<ClubOccurrence>>> = flow {
+    fun penPalWeek(shown: Flow<ShownClassTable>): StateFlow<PenPalClubWeek> = flow {
         with(built.await()) {
             emitAll(penPalWeek(activities.activities, shown, directory.state, today, uiLanguage.changes, directory::displayName))
         }
-    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(), emptyMap())
+    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(), PenPalClubWeek())
 
     val document: StateFlow<ClubSubscriptionsDocument> =
         flow { emitAll(built.await().subscriptions.document) }.stateIn(viewModelScope, SharingStarted.Eagerly, ClubSubscriptionsDocument())
@@ -170,13 +170,26 @@ class ClassTableClubsViewModel @Inject constructor(
             today: Flow<LocalDate>,
             language: Flow<Unit>,
             name: (ClubCard) -> String,
-        ): Flow<Map<Int, List<ClubOccurrence>>> = combine(
+        ): Flow<PenPalClubWeek> = combine(
             feed, shown.map { it.sharedClubs }.distinctUntilChanged(), clubs, today, language.onStart { emit(Unit) },
         ) { activities, shared, directory, day, _ ->
-            if (shared.isEmpty()) return@combine emptyMap()
+            if (shared.isEmpty()) return@combine PenPalClubWeek(shared)
             val names = directory.clubs.associate { it.id to name(it) }
             val occurrences = ClubActivities.occurrences(activities, ClassTableClubLayout.weekDays(day), shared, names, ignored = emptyMap())
-            ClassTableClubLayout.byWeekday(occurrences, day)
+            PenPalClubWeek(shared, ClassTableClubLayout.byWeekday(occurrences, day))
         }
     }
+}
+
+/**
+ * A pen pal's [week] ([ClassTableClubsViewModel.penPalWeek]), and the clubs [shared] it was drawn
+ * for. The page collects it apart from the class table it draws, which can move to someone else
+ * or another term first.
+ */
+data class PenPalClubWeek(
+    val shared: List<SubscribedClub> = emptyList(),
+    val week: Map<Int, List<ClubOccurrence>> = emptyMap(),
+) {
+    /** [week] on [shown], or none while [shown] shares other clubs than it was drawn for: not yet followed. */
+    fun on(shown: ShownClassTable): Map<Int, List<ClubOccurrence>> = if (shown.sharedClubs == shared) week else emptyMap()
 }

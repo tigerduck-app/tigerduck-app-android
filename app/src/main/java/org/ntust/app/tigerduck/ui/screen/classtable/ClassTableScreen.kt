@@ -195,7 +195,7 @@ fun ClassTableScreen(
     val clubWeek by clubs.week.collectAsStateWithLifecycle()
     val penPalClubWeek by remember(clubs, viewModel) { clubs.penPalWeek(viewModel.shownTable) }.collectAsStateWithLifecycle()
     val clubSheets = rememberClassTableClubSheets()
-    val shownClubs = if (shownPerson != null) penPalClubWeek else if (shown.onClubTerm) clubWeek else emptyMap()
+    val shownClubs = if (shownPerson != null) penPalClubWeek.on(shown) else if (shown.onClubTerm) clubWeek else emptyMap()
     val gridPeriods = remember(activePeriods, shownClubs) { ClassTableClubLayout.activePeriods(activePeriods, shownClubs) }
     val gridWeekdays = remember(activeWeekdays, shownClubs) { ClassTableClubLayout.activeWeekdays(activeWeekdays, shownClubs) }
     // Someone else's class table is kept on the device, so no sign-in stands in front of it.

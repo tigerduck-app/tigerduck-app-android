@@ -12,6 +12,7 @@ import org.ntust.app.tigerduck.clubs.ClubActivity
 import org.ntust.app.tigerduck.clubs.ClubActivityKind
 import org.ntust.app.tigerduck.clubs.ClubCard
 import org.ntust.app.tigerduck.clubs.ClubDirectoryState
+import org.ntust.app.tigerduck.clubs.ClubOccurrence
 import org.ntust.app.tigerduck.clubs.ClubSubscriptionsDocument
 import org.ntust.app.tigerduck.clubs.SubscribedClub
 import org.ntust.app.tigerduck.data.sharing.ImportedPerson
@@ -97,14 +98,29 @@ class ClassTableClubsWeekTest {
         )
         var drawn = emptyList<Triple<String, Int, Boolean>>()
         backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) {
-            week.collect { drawn = it.values.flatten().map { occurrence -> Triple(occurrence.clubName, occurrence.color, occurrence.isIgnored) } }
+            week.collect { drawn = it.week.values.flatten().map { occurrence -> Triple(occurrence.clubName, occurrence.color, occurrence.isIgnored) } }
         }
-        assertEquals(listOf(Triple("測試棋藝社", 0xD35400, false)), drawn)
+        val chess = listOf(Triple("測試棋藝社", 0xD35400, false))
+        assertEquals(chess, drawn)
 
         shown.value = penPalOn("1142", listOf(PenPalClub(9001, "#D35400")))
         assertEquals(emptyList<Triple<String, Int, Boolean>>(), drawn)
 
+        shown.value = penPalOn("1151", listOf(PenPalClub(9001, "#D35400")))
+        assertEquals(chess, drawn)
         shown.value = penPalOn("1151", emptyList())
         assertEquals("a pen pal who stopped sharing clubs", emptyList<Triple<String, Int, Boolean>>(), drawn)
+    }
+
+    @Test
+    fun `a week drawn for one class table's clubs draws none on another it has not followed yet`() {
+        val lin = penPalOn("1151", listOf(PenPalClub(9001, "#D35400")))
+        val drawn = mapOf(1 to emptyList<ClubOccurrence>())
+        val week = PenPalClubWeek(lin.sharedClubs, drawn)
+
+        assertEquals(drawn, week.on(lin))
+        assertEquals(emptyMap<Int, List<ClubOccurrence>>(), week.on(penPalOn("1142", listOf(PenPalClub(9001, "#D35400")))))
+        assertEquals(emptyMap<Int, List<ClubOccurrence>>(), week.on(penPalOn("1151", listOf(PenPalClub(9001, "#2ECC71")))))
+        assertEquals(emptyMap<Int, List<ClubOccurrence>>(), week.on(lin.copy(person = null)))
     }
 }
