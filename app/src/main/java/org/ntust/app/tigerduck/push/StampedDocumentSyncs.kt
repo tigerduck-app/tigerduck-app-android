@@ -2,9 +2,12 @@ package org.ntust.app.tigerduck.push
 
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.joinAll
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import org.ntust.app.tigerduck.di.ApplicationScope
 import org.ntust.app.tigerduck.shared.account.SignIn
 import javax.inject.Inject
@@ -28,13 +31,20 @@ class StampedDocumentSyncs internal constructor(
     /**
      * Each document's run after a full sync for [signIn] at [revision]
      * ([StampedDocumentSyncing.afterFullSync]), side by side. The job ends once every run has,
-     * which the sync's apply report waits for before it reads [owesRun], and cancelling it cancels
-     * them, as cancelling one document's own run does.
+     * which the sync's apply report waits for before it reads [owesRun]. It is their parent, as one
+     * document's own run was its own job: cancelling it cancels them, and it ends once they have.
      */
     fun afterFullSync(signIn: SignIn, revision: Long): Job {
         val runs = syncers.map { it.afterFullSync(signIn, revision) }
-        return scope.launch { runs.joinAll() }.apply {
-            invokeOnCompletion { cause -> if (cause is CancellationException) runs.forEach { it.cancel(cause) } }
+        // Started here, so a cancellation always finds it waiting below, never before it began.
+        return scope.launch(start = CoroutineStart.UNDISPATCHED) {
+            try {
+                runs.joinAll()
+            } catch (e: CancellationException) {
+                runs.forEach { it.cancel(e) }
+                withContext(NonCancellable) { runs.joinAll() }
+                throw e
+            }
         }
     }
 

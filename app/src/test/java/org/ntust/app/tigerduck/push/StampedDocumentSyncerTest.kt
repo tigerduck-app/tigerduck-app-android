@@ -5,13 +5,16 @@ import com.google.gson.JsonParser
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
-import kotlinx.coroutines.cancelAndJoin
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.job
 import kotlinx.coroutines.joinAll
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeout
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -84,16 +87,19 @@ class StampedDocumentSyncerTest {
         var reads = 0
         /** Holds each read until it completes. */
         var readGate: CompletableDeferred<Unit>? = null
+        /** Whether a held read finishes though its run is cancelled, as one already on the wire may. */
+        var readOutlivesCancel = false
         val writes = mutableListOf<Pair<JsonObject, Long?>>()
 
         override suspend fun read(): SettingsDocumentEnvelope<JsonObject>? {
             reads++
-            readGate?.await()
+            readGate?.let { gate -> if (readOutlivesCancel) withContext(NonCancellable) { gate.await() } else gate.await() }
             if (failReads > 0) { failReads--; throw SettingsDocumentApiException("read notes failed: HTTP 500") }
             return stored
         }
 
         override suspend fun write(document: JsonObject, baseRevision: Long?, isCurrent: () -> Boolean): SettingsWriteResult<JsonObject> {
+            currentCoroutineContext().ensureActive()
             if (!isCurrent()) return SettingsWriteResult.Abandoned
             writes += document to baseRevision
             conflicts.removeFirstOrNull()?.let { stored = it; return SettingsWriteResult.Conflict(it) }
@@ -253,16 +259,18 @@ class StampedDocumentSyncerTest {
 
     @Test
     fun `the documents run side by side after a full sync, in one job, and a run is owed while any is`() = runBlocking {
-        val gate = CompletableDeferred<Unit>()
-        server.readGate = gate
-        val other = Server().apply { readGate = gate; failReads = 1 }
+        val first = CompletableDeferred<Unit>()
+        val second = CompletableDeferred<Unit>()
+        server.readGate = first
+        val other = Server().apply { readGate = second; failReads = 1 }
         val otherSyncer = StampedDocumentSyncer({ other }, NotesCodec, { NotesStore() }, { syncOn }, scope)
         val documents = StampedDocumentSyncs(listOf(syncer, otherSyncer), scope)
 
         val runs = documents.afterFullSync(signIn, revision = 1)
         assertEquals("both read at once", listOf(1, 1), listOf(server.reads, other.reads))
-        assertFalse("waits for the runs still reading", runs.isCompleted)
-        gate.complete(Unit)
+        first.complete(Unit)
+        assertFalse("waits for every run", runs.isCompleted)
+        second.complete(Unit)
         runs.join()
         assertFalse(syncer.owesRun)
         assertTrue(documents.owesRun)
@@ -273,18 +281,22 @@ class StampedDocumentSyncerTest {
         assertEquals(listOf(1, 2), listOf(server.reads, other.reads))
     }
 
-    /** As cancelling the club document's own run did before the documents ran together. */
+    /** As a parent, and as cancelling the club document's own run did before the documents ran together. */
     @Test
-    fun `cancelling the full sync's job cancels every run in it`() = runBlocking {
+    fun `cancelling the full sync's job cancels every run in it, and it ends once they have`() = runBlocking {
         val gate = CompletableDeferred<Unit>()
         server.readGate = gate
+        server.readOutlivesCancel = true
         store.edit("a", "mine", 1)
         val documents = StampedDocumentSyncs(listOf(syncer), scope)
 
-        documents.afterFullSync(signIn, revision = 1).cancelAndJoin()
+        val runs = documents.afterFullSync(signIn, revision = 1)
+        runs.cancel()
+        assertFalse("ends only once its runs have", runs.isCompleted)
         gate.complete(Unit)
-        idle()
+        runs.join()
 
+        assertTrue(runs.isCancelled)
         assertEquals(emptyList<Pair<JsonObject, Long?>>(), server.writes)
         assertTrue(store.hasUnsentChanges)
         assertFalse(syncer.owesRun)
