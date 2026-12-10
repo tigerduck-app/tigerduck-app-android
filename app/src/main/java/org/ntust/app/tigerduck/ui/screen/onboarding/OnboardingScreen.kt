@@ -107,7 +107,8 @@ fun OnboardingScreen(
     val scope = rememberCoroutineScope()
     val isLoggingIn by viewModel.isLoggingIn.collectAsStateWithLifecycle()
     val loginError by viewModel.loginError.collectAsStateWithLifecycle()
-    val isSignedIn by viewModel.isSignedIn.collectAsStateWithLifecycle()
+    // Shown signed in once the page has moved on: until then the form keeps its spinner.
+    val isSignedIn = viewModel.isSignedIn.collectAsStateWithLifecycle().value && !isLoggingIn
 
     var studentId by remember { mutableStateOf("") }
     var password by remember { mutableStateOf("") }
@@ -621,7 +622,7 @@ fun OnboardingScreen(
  * The sign-in page's buttons: Next once signed in, else the way out of a
  * failing sign-in and the sign-in itself. Neither Next nor Skip while a
  * sign-in runs: it cannot be stopped, so a student who skipped would be
- * signed in anyway, and its completion would page the wizard on from
+ * signed in anyway, and its success would page the wizard on from
  * wherever they had gone. The Settings sign-in sheet cannot be closed
  * meanwhile either.
  */
@@ -641,9 +642,9 @@ internal fun SignInPageActions(
         // page is a confirmation rather than a form —
         // an upgrading user is never asked to type a
         // password they already gave this install. A sign-in
-        // here shows it too, once the school takes the password
-        // and while the rest of the sign-in, which then pages on
-        // by itself, still runs.
+        // here shows it once it has paged on, which it does as
+        // the school takes the password: back on this page, the
+        // rest of the sign-in may still be running.
         Button(
             onClick = onNext,
             enabled = !isLoggingIn,
