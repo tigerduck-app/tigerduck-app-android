@@ -262,6 +262,11 @@
           "body": "在 App 裡就能設定 Moodle 的通知偏好。"
         },
         {
+          "icon": "grades",
+          "title": "Moodle 作業",
+          "body": "不需繳交的作業（例如考試成績、線下評分）也會列在作業清單，評分後就算完成，作業頁可以看到分數與評語。"
+        },
+        {
           "icon": "announcement",
           "title": "公告推播",
           "body": "公告通知頁多了推播開關，關掉就不會收到公告推播。",
@@ -307,6 +312,11 @@
           "icon": "notification",
           "title": "Moodle notifications",
           "body": "Set Moodle's notification preferences right in the app."
+        },
+        {
+          "icon": "grades",
+          "title": "Moodle assignments",
+          "body": "Assignments that take no submission, such as exam scores or work graded offline, now show in your lists, count as done once graded, and show their grade and feedback."
         },
         {
           "icon": "announcement",
