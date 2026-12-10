@@ -4,6 +4,7 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.StateFlow
 import org.ntust.app.tigerduck.analytics.AnalyticsLogger
 import org.ntust.app.tigerduck.auth.AuthService
@@ -25,8 +26,8 @@ class OnboardingViewModel @Inject constructor(
     private val signIn = OnboardingSignIn(appScope, viewModelScope, authService::login)
 
     /**
-     * The sign-in page's spinner and locks: on from the tap until the page moves on, or until the
-     * sign-in ends without signing in. Not [AuthService.isLoggingIn], which stays on while the
+     * The sign-in page's spinner and locks: on from the tap until the page has moved on, or until
+     * the sign-in ends without signing in. Not [AuthService.isLoggingIn], which stays on while the
      * Moodle token and the backend login finish after the page has moved on.
      */
     val isLoggingIn: StateFlow<Boolean> = signIn.busy
@@ -42,8 +43,11 @@ class OnboardingViewModel @Inject constructor(
         get() = authService.storedStudentId
     val systemPermissions = appState.systemPermissions
 
-    /** Moves the page on with [onSuccess], on the main thread, once the account shows as signed in. */
-    fun login(studentId: String, password: String, onSuccess: () -> Unit) {
+    /**
+     * Moves the page on with [onSuccess], on the main thread, once the account shows as signed in;
+     * the spinner stays until the move it hands back is over.
+     */
+    fun login(studentId: String, password: String, onSuccess: () -> Job) {
         signIn.start(studentId, password, onSuccess)
     }
 

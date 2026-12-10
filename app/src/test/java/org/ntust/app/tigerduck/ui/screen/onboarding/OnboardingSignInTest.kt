@@ -3,6 +3,7 @@ package org.ntust.app.tigerduck.ui.screen.onboarding
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.asCoroutineDispatcher
 import kotlinx.coroutines.cancel
@@ -72,7 +73,13 @@ class OnboardingSignInTest {
 
     private var moves = 0
 
-    private fun OnboardingSignIn.tap() = start(STUDENT, "made-up-password") { moves++ }
+    /** The page's move to the next page: its pager scroll, already over unless a test holds it. */
+    private var move: Job = Job().apply { complete() }
+
+    private fun OnboardingSignIn.tap() = start(STUDENT, "made-up-password") {
+        moves++
+        move
+    }
 
     /** Waits for every sign-in on the application's scope to end. */
     private fun signInsEnded() = runBlocking { withTimeout(10_000) { appJob.children.toList().joinAll() } }
@@ -109,6 +116,42 @@ class OnboardingSignInTest {
 
         page.runAll()
         assertEquals(1, moves)
+        assertFalse(signIn.busy.value)
+        rest.complete(Unit)
+    }
+
+    @Test
+    fun `the spinner turns until the page has finished moving on`() {
+        val signIn = pageSignIn()
+        // The pager's scroll to the next page, which Back must not cut short.
+        val scrolling = Job()
+        move = scrolling
+
+        signIn.tap()
+        await(shown)
+        page.runAll()
+        assertEquals(1, moves)
+        assertTrue("on while the page scrolls on", signIn.busy.value)
+
+        scrolling.complete()
+        page.runAll()
+        assertFalse(signIn.busy.value)
+        rest.complete(Unit)
+    }
+
+    @Test
+    fun `a move the page never finishes still stops the spinner`() {
+        val signIn = pageSignIn()
+        // The scroll's scope goes with the page, as when the activity is made again.
+        val scrolling = Job()
+        move = scrolling
+
+        signIn.tap()
+        await(shown)
+        page.runAll()
+        scrolling.cancel()
+        page.runAll()
+
         assertFalse(signIn.busy.value)
         rest.complete(Unit)
     }

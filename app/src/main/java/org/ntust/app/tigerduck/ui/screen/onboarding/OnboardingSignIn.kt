@@ -1,6 +1,7 @@
 package org.ntust.app.tigerduck.ui.screen.onboarding
 
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -17,10 +18,11 @@ import kotlinx.coroutines.launch
  * the encrypted credential reads and writes, the disk writes. And it outlives the page, so a
  * user who finishes the wizard before the backend login is back does not cut it off.
  *
- * [busy], the page's spinner and locks, is on from the tap until the page moves on, or until the
- * sign-in ends without signing in, by when its error is up. It goes off on [pageScope], the
- * page's main thread, in the same step that moves the page on, so the form and its spinner stay
- * until then even though the account already shows as signed in.
+ * [busy], the page's spinner and locks, is on from the tap until the page has moved on, its
+ * scroll to the next page over, or until the sign-in ends without signing in, by when its error
+ * is up. It goes off on [pageScope], the page's main thread, so the form and its spinner stay
+ * until then even though the account already shows as signed in, and Back cannot cut the scroll
+ * short.
  */
 internal class OnboardingSignIn(
     private val appScope: CoroutineScope,
@@ -30,15 +32,16 @@ internal class OnboardingSignIn(
     private val _busy = MutableStateFlow(false)
     val busy: StateFlow<Boolean> = _busy.asStateFlow()
 
-    /** The sign-in the page is waiting on; only the main thread reads or writes it. */
+    /** The sign-in still owed its answer; only the main thread reads or writes it, and [busy]. */
     private var waitingOn: Any? = null
 
     /**
      * Called on the main thread. Signs in as [studentId], and calls [onSignedIn] there once the
-     * account shows as signed in, at most once; never when it does not sign in.
+     * account shows as signed in, at most once; never when it does not sign in. [onSignedIn]
+     * starts the page's move on and hands it back, and [busy] stays on until it is over.
      */
-    fun start(studentId: String, password: String, onSignedIn: () -> Unit) {
-        if (waitingOn != null) return
+    fun start(studentId: String, password: String, onSignedIn: () -> Job) {
+        if (_busy.value) return
         val attempt = Any()
         waitingOn = attempt
         _busy.value = true
@@ -49,7 +52,7 @@ internal class OnboardingSignIn(
                 if (waitingOn !== attempt) return@launch
                 waitingOn = null
                 try {
-                    if (signedIn) onSignedIn()
+                    if (signedIn) onSignedIn().join()
                 } finally {
                     _busy.value = false
                 }

@@ -81,6 +81,7 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 import org.ntust.app.tigerduck.BuildConfig
 import org.ntust.app.tigerduck.AppUrls
@@ -151,7 +152,7 @@ fun OnboardingScreen(
         return true
     }
 
-    fun goToPage(page: Int) {
+    fun goToPage(page: Int): Job {
         // Mask any revealed password before the scroll animation starts.
         // animateScrollToPage flips pagerState.currentPage while the login
         // page (3) is still partly visible, so gating FLAG_SECURE on
@@ -159,7 +160,7 @@ fun OnboardingScreen(
         // plaintext to a screenshot (issue #88). Hiding the password first
         // means there is nothing sensitive on screen once the flag drops.
         passwordVisible = false
-        scope.launch { pagerState.animateScrollToPage(page) }
+        return scope.launch { pagerState.animateScrollToPage(page) }
     }
 
     // System back on page 0, where OnboardingStepNavigation hands it over
