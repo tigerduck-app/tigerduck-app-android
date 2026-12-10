@@ -36,8 +36,12 @@ internal fun rememberExpandOnKeyboard(sheetState: DetentSheetState): Modifier {
     return remember { Modifier.onFocusChanged { focused = it.isFocused } }
 }
 
-/** A field focused as its sheet opens waits for the sheet to be laid out. */
+/**
+ * A field focused as its sheet opens waits for the sheet to be laid out. A sheet on its way out
+ * stays on its way: a keyboard slow to come up after a tap outside doesn't call it back.
+ */
 private suspend fun expandOnceLaidOut(sheetState: DetentSheetState) {
     snapshotFlow { sheetState.offset.isNaN() }.first { !it }
+    if (sheetState.hasShown && sheetState.targetValue == DetentSheetValue.Hidden) return
     sheetState.expand()
 }

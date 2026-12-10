@@ -14,9 +14,13 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.test.hasClickAction
+import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.unit.dp
 import androidx.core.graphics.Insets
 import androidx.core.view.ViewCompat
@@ -25,7 +29,9 @@ import org.junit.Assert.assertEquals
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
+import org.ntust.app.tigerduck.R
 import org.robolectric.RobolectricTestRunner
+import org.robolectric.RuntimeEnvironment
 import org.robolectric.annotation.Config
 import org.robolectric.shadows.ShadowDialog
 
@@ -74,11 +80,11 @@ class SheetKeyboardTest {
         assertEquals(DetentSheetValue.Full, state.currentValue)
     }
 
-    @Test
-    fun `a keyboard put away while the sheet comes up for it leaves the sheet coming up in full`() {
+    /** A sheet in a window of its own, as the app shows them, its field the window's whole width. */
+    private fun showInWindow(onDismissed: () -> Unit = {}) {
         composeRule.setContent {
             state = rememberDetentSheetState()
-            DetentSheet(onDismissed = {}, state = state, halfHeight = true) {
+            DetentSheet(onDismissed = onDismissed, state = state, halfHeight = true) {
                 var text by remember { mutableStateOf("") }
                 Box(Modifier.fillMaxSize()) {
                     TextField(text, { text = it }, Modifier.then(rememberExpandOnKeyboard(state)).testTag(FIELD))
@@ -86,6 +92,11 @@ class SheetKeyboardTest {
             }
         }
         composeRule.waitForIdle()
+    }
+
+    @Test
+    fun `a keyboard put away while the sheet comes up for it leaves the sheet coming up in full`() {
+        showInWindow()
         assertEquals(DetentSheetValue.Half, state.currentValue)
 
         composeRule.mainClock.autoAdvance = false
@@ -103,6 +114,26 @@ class SheetKeyboardTest {
         assertEquals("the sheet stopped between its heights, half at $half", full, state.offset, 0.5f)
         assertEquals(DetentSheetValue.Full, state.currentValue)
     }
+
+    @Test
+    fun `a keyboard slow to come up after a tap outside leaves the sheet closing`() {
+        var dismissed = 0
+        showInWindow(onDismissed = { dismissed++ })
+
+        composeRule.mainClock.autoAdvance = false
+        composeRule.onNodeWithTag(FIELD).performClick()
+        composeRule.mainClock.advanceTimeBy(50)
+        // A tap on the scrim above the sheet closes it, and only then does the keyboard come up.
+        composeRule.onNode(hasContentDescription(closeLabel) and hasClickAction()).performSemanticsAction(SemanticsActions.OnClick)
+        composeRule.mainClock.advanceTimeBy(50)
+        keyboard(visible = true)
+        composeRule.mainClock.autoAdvance = true
+        composeRule.waitForIdle()
+
+        assertEquals("the keyboard called the closing sheet back up", 1, dismissed)
+    }
+
+    private val closeLabel: String get() = RuntimeEnvironment.getApplication().getString(R.string.action_close)
 
     /** The keyboard over the sheet's window, [visible] or put away, as the system tells the window. */
     private fun keyboard(visible: Boolean) {
