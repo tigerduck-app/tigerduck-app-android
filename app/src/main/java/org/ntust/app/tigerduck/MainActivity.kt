@@ -108,9 +108,6 @@ class MainActivityHost : AppCompatActivity() {
     lateinit var academicCalendar: org.ntust.app.tigerduck.academic.AcademicCalendarStore
 
     @Inject
-    lateinit var courseChangeStore: org.ntust.app.tigerduck.coursechanges.CourseChangeStore
-
-    @Inject
     lateinit var authService: AuthService
 
     @Inject
@@ -398,8 +395,6 @@ class MainActivityHost : AppCompatActivity() {
         // credentials once the day-long token has run out.
         lifecycleScope.launch { libraryReturnSignIn.onAppResumed() }
         refreshAcademicCalendar()
-        // The school's course changes, public as the calendar is; one conditional GET.
-        lifecycleScope.launch { courseChangeStore.refresh() }
         liveActivityManager.refresh()
         updateChecker.resume(this)
         applyRotationPreference()

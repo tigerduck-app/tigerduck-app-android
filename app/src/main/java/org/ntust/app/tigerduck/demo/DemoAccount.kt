@@ -161,9 +161,9 @@ class DemoAccount @Inject constructor(
     /**
      * Leave the demo account. Part of the school sign-out, which clears the cached data itself, the
      * transcript, the club subscriptions and the club feed among them; a demo library signed in
-     * stays, as a real library account does, until [signOutLibrary]. Then what the demo kept outside
-     * the account's stores: the public course-change feed, and its directory of clubs shown in place
-     * of the stored one. The stored flag after those and before the rest: one that would not clear
+     * stays, as a real library account does, until [signOutLibrary]. Then what the demo wrote over:
+     * the course changes, which the account's stores drop as well, and its directory of clubs shown
+     * in place of the stored one. The stored flag after those and before the rest: one that would not clear
      * leaves the session's answer as the flag reads, which the next start tries again from, and
      * School Mail, which only that answer keeps shut, shut until then.
      */

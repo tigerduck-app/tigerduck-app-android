@@ -86,7 +86,7 @@ Scopes:
 | A share link held for a sign-in, in memory | Nothing: `HeldShareLink` keeps it in a `SignInBound`, which reads empty once its sign-in has ended. So does `HomeSyncState.lastKnownRevision`, the watermark of the backend's change feed |
 | An upload a school or Moodle fetch derived, waiting in memory for this process's first pull | Nothing: `SchoolUploads` waits on `FirstPullGate`, which lets go of it at the sign-out's event, its sign-in ended, and the upload is dropped. The upload ledger never recorded it, so the next sign-in's fetch sends its own |
 | The demo account | `DemoAccount.exit()` in `SignOutPlans`' school `clearAccount`, after everything that must still see the demo |
-| The demo account's course changes, written over the public feed in `course_changes`, and its club directory and activities, shown in `ClubDirectory` and `ClubActivities` in memory alone | `DemoAccount.exit()`, before it lowers the demo flag, so a sign-out a process death cut short runs it again at the next start: it empties the feed with its ETag and shows the stored directory again. The demo's club subscriptions, its activities and its transcript (`score_<id>.json`) go with the account's own stores |
+| The demo account's course changes, written in `course_changes` where the account's are kept, and its club directory and activities, shown in `ClubDirectory` and `ClubActivities` in memory alone | `DemoAccount.exit()`, before it lowers the demo flag, so a sign-out a process death cut short runs it again at the next start: it empties the course changes and shows the stored directory again. The demo's club subscriptions, its activities and its transcript (`score_<id>.json`) go with the account's own stores |
 | The in-app browser's WebView data, cookies, downloads and photo uploads (`cacheDir/browser_uploads/`) | `BrowserDataCleaner.clear()`, which `AccountSessionEffects` runs after each sign-out and sign-in; `BrowserCleanup` keeps it owed across a process death |
 | The WebView profiles a page opened at the student's risk loads in, one for each browser opened so, which start signed in to nothing but where the student may sign in by hand (`BrowserRiskProfiles`) | What each keeps: as its browser closes, and in `BrowserDataCleaner.clear()` (`AndroidWebViewStorage`) after each sign-out and sign-in. The profile itself, which the process that loaded it cannot delete, in a later process before anything loads it: at the start, as a browser opens, and in that clearing (`BrowserRiskProfiles.sweep`). `tigerduck_browser_cleanup` `risk_profiles` keeps each one's name, written before its profile can be made, until it is deleted |
 | The WebView profile the links the app was handed load in (`BrowserLinksProfile`, `tigerduck-links`), one for all of them, which the app signs in to nothing but where the student may sign in by hand | Everything it keeps, in `BrowserDataCleaner.clear()` (`AndroidWebViewStorage`) after each sign-out and sign-in, and by Settings' website data (`BrowserDataCleaner.clearWebsiteData()`); a clearing that does not report keeps the browser's clearing owed (`BrowserCleanup`). The profile itself stays, under its one name |
@@ -118,7 +118,7 @@ Scopes:
 | prefs | `club_activities` | school | `ClubActivities.kt` `clear` |
 | prefs | `club_directory` | keys | |
 | prefs | `club_subscriptions` | school | `ClubSubscriptions.kt` `clear` |
-| prefs | `course_changes` | keys | |
+| prefs | `course_changes` | school | `CourseChangeStore.kt` `clearFile` |
 | prefs | `crash_reports` | keys | |
 | prefs | `class_preparing_tracker` | keys | |
 | prefs | `debug_clock` | keys | |
@@ -348,10 +348,6 @@ into `library_password_refusals` when it opens.
 | club_directory | `max_age` | device | |
 | club_directory | `payload` | device | |
 | club_directory | `stored_at` | device | |
-| course_changes | `endpoint` | device | |
-| course_changes | `etag` | device | |
-| course_changes | `kinds` | device | |
-| course_changes | `payload` | device | |
 | crash_reports | `exit_info_seen` | device | |
 | class_preparing_tracker | `slot_request_codes` | device | |
 | debug_clock | `frozen` | device | |

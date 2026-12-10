@@ -257,7 +257,7 @@ internal fun accountWorld(
             sessionManager = sessionManager,
             stores = SchoolStores(
                 { BulletinReadStateStore(context) }, { appPrefs }, { latch }, { demoShows.clubSubscriptions },
-                { demoShows.clubActivities }, { PenPalPreferences(context, imported, DemoPenPals()) },
+                { demoShows.clubActivities }, { demoShows.courseChanges }, { PenPalPreferences(context, imported, DemoPenPals()) },
                 { penPalRefresh }, { imported }, { outbox },
                 { dataCache }, { crashReports },
             ),

@@ -5,35 +5,53 @@ import android.content.SharedPreferences
 import android.util.Log
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.async
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.conflate
 import kotlinx.coroutines.flow.drop
-import kotlinx.coroutines.sync.Mutex
-import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
+import okhttp3.Call
 import okhttp3.OkHttpClient
+import org.ntust.app.tigerduck.auth.AuthTokenManager
+import org.ntust.app.tigerduck.auth.NotSignedInException
+import org.ntust.app.tigerduck.auth.guardedBy
+import org.ntust.app.tigerduck.auth.retryingAfterRelogin
+import org.ntust.app.tigerduck.auth.session.AccountScoped
+import org.ntust.app.tigerduck.coursechanges.CourseChangeAnswer as Answer
 import org.ntust.app.tigerduck.data.preferences.AppPreferences
+import org.ntust.app.tigerduck.di.ApplicationScope
 import org.ntust.app.tigerduck.network.BackendServices
+import org.ntust.app.tigerduck.network.backend.BackendError
+import org.ntust.app.tigerduck.network.backend.BackendException
 import org.ntust.app.tigerduck.network.resolveAnnouncementEndpoint
+import org.ntust.app.tigerduck.shared.account.SignIn
 import org.ntust.app.tigerduck.shared.timeline.CourseChanges
+import org.ntust.app.tigerduck.sync.SyncPolicies
 import org.ntust.app.tigerduck.util.logSummary
 import javax.inject.Inject
 import javax.inject.Singleton
 
 /**
- * The school's course changes for its current term, from the backend's feed, kept on the device
- * so the class table and the alarms read them offline. As the iPhone's `CourseChangeStore`.
+ * The course changes of the courses the class tables show, from the backend, kept on the device so
+ * the class table, the alarms, the widgets and the watch read them offline. As the iPhone's
+ * `CourseChangeStore`, it is the signed-in account's: the Play build asks with the session, by a
+ * POST that lists the courses ([CourseChangeList], `docs/api-v4.md` 28a), and the copy is kept
+ * with that list, so a list that changes is asked again ([listChanged]). F-Droid never sends a
+ * session on these feeds (plan Q3): it asks for the whole term as before, without one, until the
+ * backend refuses that (`feeds_require_session`), and then drops its copy.
  *
- * Like the academic calendar, the feed is public, the school's own notices, so it is fetched
- * without an account, whatever the sync setting and the flavor; but nothing is asked before
- * onboarding ends. Each answer is the whole term and replaces the stored one; a 304, a 404 (no
- * current term) or a failure keeps it. The copy is kept with the endpoint it came from: another
- * endpoint's feed is dropped, not shown. It is kept with the [KINDS] it was asked for too: a copy
- * asked for with other kinds, as an older build's, which has the new kinds as notes, still shows,
- * but its ETag is not sent, so the next answer is the whole term with them (ADR 0031).
+ * Nothing is asked before onboarding ends or with no course to ask for, as while signed out. An
+ * answer is kept only for the sign-in, the list and the endpoint it was asked for: a request for
+ * another drops the one out, a sign-out drops the copy ([forgetAccount]), and the copy is kept
+ * with the endpoint it came from. A failure keeps the copy. A copy kept with no account, as 4.1.x
+ * kept one for the device, is dropped at the first read.
  */
 @Singleton
 class CourseChangeStore internal constructor(
@@ -41,32 +59,54 @@ class CourseChangeStore internal constructor(
     client: OkHttpClient,
     private val endpoint: () -> String,
     private val onboarded: () -> Boolean,
-) {
+    /** The list as the stores hold it now ([CourseChangeLists.current]). */
+    private val list: suspend () -> CourseChangeList = { CourseChangeList("", emptyList()) },
+    /** The session the Play build asks with; null on F-Droid, which sends none. */
+    private val session: Session? = null,
+    /** Where a request runs, apart from its callers: one that goes away leaves it, and the others their answer. */
+    private val scope: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.IO),
+) : AccountScoped {
     @Inject constructor(
         @ApplicationContext context: Context,
         baseClient: OkHttpClient,
         appPreferences: AppPreferences,
+        lists: CourseChangeLists,
+        authTokenManager: AuthTokenManager,
+        policies: SyncPolicies,
+        @ApplicationScope scope: CoroutineScope,
     ) : this(
         context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE),
-        baseClient,
+        // The session guard sends the header only to the backend that issued it.
+        baseClient.newBuilder().guardedBy(authTokenManager).build(),
         { resolveAnnouncementEndpoint(appPreferences).url },
         { appPreferences.hasCompletedOnboarding },
+        lists::current,
+        // The build with TigerSync is the Play build; F-Droid's has none.
+        Session(authTokenManager::requireAuthHeader, authTokenManager::signInAgain)
+            .takeIf { policies.current.flavorSyncs },
+        scope,
     )
+
+    /**
+     * A request's session: [header] for a sign-in ([AuthTokenManager.requireAuthHeader]), and
+     * [relogin], which signs in again once after the backend refused it, as every client of the
+     * session does ([AuthTokenManager.signInAgain]).
+     */
+    internal class Session(val header: suspend (SignIn) -> String, val relogin: suspend (SignIn) -> Boolean)
 
     // Past any HTTP cache, which could answer from a copy the ETag no longer matches; the store
     // keeps its own copy and sends its own If-None-Match.
     private val api = BackendServices(CourseChangeApi::class.java, client.newBuilder().cache(null).build())
-    private val refreshMutex = Mutex()
 
-    // Guards the stored copy against a move: a request is registered, a move drops the copy, and
+    // Guards the stored copy and the request out: a request is registered, a drop cancels it, and
     // an answer is kept, each whole under it, so none lands between another's steps.
     private val lock = Any()
 
-    /** The request out now, for [endpointMoved] to cancel. */
-    private var inFlight: okhttp3.Call? = null
+    /** The request out now, for a later one to join or drop. */
+    private var asking: Asking? = null
 
-    /** Moves so far; an answer to a request made before the last is not kept. */
-    private var generation = 0
+    /** Bumped at each drop; an answer to a request made before the last is not kept. */
+    private var requestNumber = 0
 
     // Lazy, so injecting the store on the app's start costs no disk read.
     private val _changes: MutableStateFlow<CourseChanges> by lazy { MutableStateFlow(loadFromDisk()) }
@@ -87,96 +127,224 @@ class CourseChangeStore internal constructor(
     }
 
     /**
-     * Fetches the feed again; one at a time. Returns whether the backend answered, a 304 included.
-     * A feed fetched from an endpoint that is no longer the one is dropped.
+     * Asks for the changes of the courses the list holds now, for [signIn]. One out for the same
+     * sign-in and list is joined; one for another is dropped. Returns whether the backend answered
+     * and its answer was kept, an unchanged one included.
      */
-    suspend fun refresh(): Boolean = refreshMutex.withLock {
-        if (!onboarded()) return@withLock false
-        withContext(Dispatchers.IO) {
-            val (base, asked, call) = synchronized(lock) {
-                val base = endpoint()
-                if (prefs.getString(KEY_ENDPOINT, null) != base) forget()
-                // Read first, so a stored feed this build cannot read is dropped with its ETag
-                // rather than kept behind a 304.
-                _changes.value
-                val etag = prefs.getString(KEY_ETAG, null)?.takeIf {
-                    it.isNotEmpty() && prefs.getString(KEY_PAYLOAD, null) != null && prefs.getString(KEY_KINDS, null) == KINDS
-                }
-                val call = api.at(base).courseChanges(KINDS, "application/json", etag)
-                inFlight = call
-                Triple(base, generation, call)
-            }
-            runCatching {
-                call.execute().use { response ->
-                    when {
-                        response.code == HTTP_NOT_MODIFIED -> true
-                        response.isSuccessful -> {
-                            val body = response.body.string()
-                            val parsed = CourseChanges.decode(body)
-                            synchronized(lock) {
-                                if (generation != asked || endpoint() != base) return@use false
-                                prefs.edit()
-                                    .putString(KEY_PAYLOAD, body)
-                                    .putString(KEY_ETAG, response.header("ETag").orEmpty())
-                                    .putString(KEY_ENDPOINT, base)
-                                    .putString(KEY_KINDS, KINDS)
-                                    .apply()
-                                _changes.value = parsed
-                            }
-                            true
-                        }
-                        else -> false
+    suspend fun refresh(signIn: SignIn): Boolean {
+        if (!onboarded() || !signIn.isCurrent) return false
+        return refresh(signIn, list())
+    }
+
+    /** Asks again when the list is not the one the stored copy answers: a course or a class table came or went. */
+    suspend fun listChanged(signIn: SignIn) {
+        if (!onboarded() || !signIn.isCurrent) return
+        val list = list()
+        val stored = synchronized(lock) {
+            held()
+            prefs.getString(KEY_LIST, null)
+        }
+        if (list.key != stored) refresh(signIn, list)
+    }
+
+    private suspend fun refresh(signIn: SignIn, list: CourseChangeList): Boolean {
+        // No course to ask for, as while signed out: the backend has nothing to say.
+        if (list.courses.isEmpty()) return false
+        val asked = synchronized(lock) {
+            asking?.takeIf { it.signIn === signIn && it.list == list }?.let { return@synchronized it }
+            dropRequest()
+            val base = endpoint()
+            held()
+            if (hasCopy() && prefs.getString(KEY_ENDPOINT, null) != base) forget()
+            Asking(signIn, list, requestNumber, base).also { asked ->
+                asking = asked
+                asked.task = scope.async(start = CoroutineStart.LAZY) {
+                    try {
+                        ask(asked)
+                    } finally {
+                        synchronized(lock) { if (asking === asked) asking = null }
                     }
                 }
-            }.getOrElse { e ->
-                if (e is CancellationException) throw e
-                Log.w(TAG, "course changes refresh failed: ${e.logSummary()}")
-                false
-            }.also { synchronized(lock) { if (inFlight === call) inFlight = null } }
+            }
         }
+        // Started by the first to wait for it, outside the lock.
+        return asked.task.await()
+    }
+
+    private suspend fun ask(asked: Asking): Boolean = withContext(Dispatchers.IO) {
+        val answer = try {
+            if (session != null) post(asked, session) else get(asked)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: NotSignedInException) {
+            return@withContext false
+        } catch (e: Exception) {
+            // A request dropped for a newer one ends here too, as cancelled, which is no failure.
+            val dropped = synchronized(lock) { asked.call?.isCanceled() == true }
+            if (!dropped) Log.w(TAG, "course changes refresh failed: ${e.logSummary()}")
+            return@withContext false
+        }
+        if (answer == Answer.Failed) return@withContext false
+        // An answer for a list no longer held, as one gone back to the stored copy's, is not kept.
+        if (answer != Answer.Refused && list() != asked.list) return@withContext false
+        asked.signIn.ifCurrent {
+            synchronized(lock) { asked.number == requestNumber && endpoint() == asked.base && take(answer, asked) }
+        } ?: false
+    }
+
+    /** The Play build's POST of the courses with the session, sent once more after a refused one signs in again. */
+    private suspend fun post(asked: Asking, session: Session): Answer {
+        val version = synchronized(lock) {
+            held()
+            prefs.getString(KEY_VERSION, null)?.takeIf {
+                it.isNotEmpty() && hasCopy() && prefs.getString(KEY_LIST, null) == asked.list.key
+            }
+        }
+        val body = Answer.body(asked.list, version)
+        return retryingAfterRelogin(asked.signIn, session.relogin) { pinned ->
+            val call = api.at(asked.base).listed(session.header(pinned), "application/json", body)
+            // Asked again once the header is on, with nothing left to suspend on before the request
+            // goes: a sign-out meanwhile sends nothing.
+            if (!pinned.isCurrent) throw NotSignedInException()
+            sending(asked, call)
+            call.execute().use { response ->
+                when {
+                    // Thrown, for the sign-in again; a second refusal keeps the copy.
+                    response.code == Answer.HTTP_UNAUTHORIZED ->
+                        throw BackendException(BackendError.of(response), "course changes failed: HTTP 401")
+                    !response.isSuccessful -> Answer.Failed
+                    else -> Answer.posted(response.body.string())
+                }
+            }
+        }
+    }
+
+    /** F-Droid's GET of the whole term, without a session, with the ETag of a copy of the same kinds. */
+    private fun get(asked: Asking): Answer {
+        val etag = synchronized(lock) {
+            held()
+            // Read after the copy, so one this build cannot read is dropped with its ETag rather
+            // than kept behind a 304.
+            prefs.getString(KEY_ETAG, null)
+                ?.takeIf { it.isNotEmpty() && hasCopy() && prefs.getString(KEY_KINDS, null) == KINDS }
+        }
+        val call = api.at(asked.base).courseChanges(KINDS, "application/json", etag)
+        sending(asked, call)
+        return call.execute().use(Answer::got)
+    }
+
+    /** Registers [call] as [asked]'s, cancelled at once when [asked] was dropped meanwhile. */
+    private fun sending(asked: Asking, call: Call) = synchronized(lock) {
+        asked.call = call
+        if (asked.number != requestNumber) call.cancel()
+    }
+
+    // Under the lock, with [asked] still the request that counts.
+    private fun take(answer: Answer, asked: Asking): Boolean = when (answer) {
+        Answer.Same -> {
+            if (hasCopy()) prefs.edit().putString(KEY_LIST, asked.list.key).apply()
+            true
+        }
+        is Answer.Feed -> {
+            val edit = prefs.edit()
+                .putString(KEY_PAYLOAD, answer.body)
+                .putString(KEY_ACCOUNT, ACCOUNT)
+                .putString(KEY_ENDPOINT, asked.base)
+                .putString(KEY_LIST, asked.list.key)
+            if (answer.etag == null) {
+                edit.remove(KEY_ETAG).remove(KEY_KINDS)
+            } else {
+                edit.putString(KEY_ETAG, answer.etag).putString(KEY_KINDS, KINDS)
+            }
+            if (answer.version != null) edit.putString(KEY_VERSION, answer.version) else edit.remove(KEY_VERSION)
+            edit.apply()
+            _changes.value = answer.read
+            true
+        }
+        Answer.Refused -> {
+            forget()
+            false
+        }
+        Answer.Failed -> false
     }
 
     /**
      * For a move to another backend: drops the stored feed at once and cancels a request still
-     * out at the old one, which would keep the next refresh waiting behind it. The caller fetches
-     * the new backend's next.
+     * out at the old one, which would keep the next refresh waiting behind it.
      */
-    fun endpointMoved() = replaceFeed(null)
+    fun endpointMoved() = synchronized(lock) {
+        dropRequest()
+        forget()
+    }
+
+    /** At the school's sign-out: the copy, with its list, version and ETag, and the request out. */
+    override fun forgetAccount() = endpointMoved()
 
     /**
      * Takes [body] in place of the stored copy, as the demo account's feed, which no server sends;
      * null drops the copy. A request still out is cancelled and its answer not kept, and the copy's
-     * ETag goes, so the next refresh asks for the whole term.
+     * ETag, list and version go, so the next refresh asks in full.
      */
     fun replaceFeed(body: String?) = synchronized(lock) {
-        generation++
-        inFlight?.cancel()
+        dropRequest()
         val read = body?.let { runCatching { CourseChanges.decode(it) }.getOrNull() } ?: return@synchronized forget()
         prefs.edit()
+            .clear()
             .putString(KEY_PAYLOAD, body)
-            .remove(KEY_ETAG)
+            .putString(KEY_ACCOUNT, ACCOUNT)
             .putString(KEY_ENDPOINT, endpoint())
             .putString(KEY_KINDS, KINDS)
             .apply()
         _changes.value = read
     }
 
-    /** Drops the stored feed, as for another endpoint's. */
+    // Under the lock: the request out is not kept, and is cancelled.
+    private fun dropRequest() {
+        requestNumber++
+        asking?.call?.cancel()
+        asking = null
+    }
+
+    /** Reads the copy off the disk, if this process has not yet, so a copy it cannot keep is gone first. */
+    private fun held() {
+        _changes.value
+    }
+
+    private fun hasCopy() = prefs.getString(KEY_PAYLOAD, null) != null
+
+    /** Drops the stored feed and all kept with it. */
     private fun forget() {
-        prefs.edit().remove(KEY_PAYLOAD).remove(KEY_ETAG).remove(KEY_ENDPOINT).remove(KEY_KINDS).apply()
+        clearFile()
         _changes.value = CourseChanges.EMPTY
+    }
+
+    private fun clearFile() {
+        prefs.edit().clear().apply()
     }
 
     private fun loadFromDisk(): CourseChanges {
         val raw = prefs.getString(KEY_PAYLOAD, null) ?: return CourseChanges.EMPTY
-        if (prefs.getString(KEY_ENDPOINT, null) != endpoint()) return CourseChanges.EMPTY
+        // A copy with no account was a build before 4.2.0's, the device's, whoever signed in; and
+        // another endpoint's is not shown. Each is dropped.
+        if (prefs.getString(KEY_ACCOUNT, null) != ACCOUNT || prefs.getString(KEY_ENDPOINT, null) != endpoint()) {
+            clearFile()
+            return CourseChanges.EMPTY
+        }
         return runCatching { CourseChanges.decode(raw) }.getOrElse {
-            // A feed this build cannot read would stay forever behind its ETag: dropped, the next
-            // refresh asks for it whole.
+            // A feed this build cannot read would stay forever behind its ETag or version: dropped,
+            // the next refresh asks for it whole.
             Log.w(TAG, "stored course changes unreadable; discarding: ${it.logSummary()}")
-            prefs.edit().remove(KEY_PAYLOAD).remove(KEY_ETAG).apply()
+            clearFile()
             CourseChanges.EMPTY
         }
+    }
+
+    /** A request: for whom, which list, its [number], to which backend, and its answer. */
+    private class Asking(val signIn: SignIn, val list: CourseChangeList, val number: Int, val base: String) {
+        lateinit var task: Deferred<Boolean>
+
+        /** Under the lock. */
+        var call: Call? = null
     }
 
     companion object {
@@ -186,11 +354,20 @@ class CourseChangeStore internal constructor(
         private const val TAG = "CourseChanges"
         private const val PREFS_NAME = "course_changes"
         private const val KEY_PAYLOAD = "payload"
-        private const val KEY_ETAG = "etag"
+
+        /** Whose copy it is: always the school account's, which a build before 4.2.0's copy lacks. */
+        private const val KEY_ACCOUNT = "account"
+        private const val ACCOUNT = "school"
         private const val KEY_ENDPOINT = "endpoint"
 
-        /** The kinds the stored copy was asked for; absent on an older build's copy. */
+        /** The [CourseChangeList.key] of the list the copy answers. */
+        private const val KEY_LIST = "list"
+
+        /** The POST's version of the copy, which covers the term, the kinds and the list. */
+        private const val KEY_VERSION = "version"
+
+        /** The GET's ETag of the copy, and the kinds it was asked for. */
+        private const val KEY_ETAG = "etag"
         private const val KEY_KINDS = "kinds"
-        private const val HTTP_NOT_MODIFIED = 304
     }
 }

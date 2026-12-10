@@ -14,7 +14,6 @@ import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
-import okhttp3.OkHttpClient
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -30,7 +29,6 @@ import org.ntust.app.tigerduck.auth.session.AccountEvent
 import org.ntust.app.tigerduck.auth.session.SignOutOwed
 import org.ntust.app.tigerduck.auth.session.SignOutReason
 import org.ntust.app.tigerduck.auth.session.StartsAccountWork
-import org.ntust.app.tigerduck.coursechanges.CourseChangeStore
 import org.ntust.app.tigerduck.debug.DebugFixtureStore
 import org.ntust.app.tigerduck.emptyclassroom.ClassroomDemoData
 import org.ntust.app.tigerduck.emptyclassroom.ClassroomUsageService
@@ -269,7 +267,7 @@ class DemoSessionTest {
         world.credentials.signOutSchoolAccount()
         val environment = AppFinderEnvironment(
             world.auth, world.academicCalendar, world.dataCache, world.courseService, world.appPrefs,
-            NetworkChecker(context), CourseChangeStore(context, OkHttpClient(), world.appPrefs), world.sessions,
+            NetworkChecker(context), world.demoShows.courseChanges, world.sessions,
         )
 
         assertEquals(AcademicCalendar.EMPTY, environment.calendar())

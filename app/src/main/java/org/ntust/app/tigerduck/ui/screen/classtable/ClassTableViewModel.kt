@@ -1567,7 +1567,7 @@ class ClassTableViewModel @Inject constructor(
     /** A pull to refresh: what the schools have now, not an answer kept for sharing. */
     fun refresh() {
         // The school's course changes too, on either class table, as on iOS (#911), and the pen pals.
-        viewModelScope.launch { courseChangeStore.refresh() }
+        viewModelScope.launch { courseChangeStore.refresh(signInNow()) }
         if (isShowingSomeoneElse) {
             viewModelScope.launch { people.refresh(shownTable::value, signInNow()) }
             return
