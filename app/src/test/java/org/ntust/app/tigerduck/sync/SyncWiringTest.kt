@@ -250,21 +250,21 @@ class SyncWiringTest {
     }
 
     /**
-     * The club document syncs after every full sync, Home's and the worker's, and a run of it that
-     * did not land goes again at a poll that finds nothing new, or moves the watermark without a
-     * full sync, as on the iPhone.
+     * The stamped documents (the club document's) sync after every full sync, Home's and the
+     * worker's, and a run that did not land goes again at a poll that finds nothing new, or moves
+     * the watermark without a full sync, as on the iPhone.
      */
     @Test
-    fun `a full sync runs the club document's sync, and a poll runs one that is owed`() {
+    fun `a full sync runs the stamped documents' syncs, and a poll runs one that is owed`() {
         for (rel in listOf("sync/ForegroundSteps.kt", "sync/BackgroundSteps.kt")) {
-            assertCalls(rel, "afterSync", "clubs?.afterFullSync(pass.signIn, pass.result.currentRevision)")
+            assertCalls(rel, "afterSync", "documents?.afterFullSync(pass.signIn, pass.result.currentRevision)")
         }
         assertCalls("ui/screen/home/HomeViewModel.kt", "pollRevision", "backendSync.retryOwedSettings(signInNow())")
         assertCalls("ui/screen/home/HomeBackendSync.kt", "sendWhatWaits", "retryOwedSettings(signIn)")
-        assertCalls("ui/screen/home/HomeBackendSync.kt", "retryOwedSettings", "clubSubscriptionsSync?.retryIfOwed(signIn)")
+        assertCalls("ui/screen/home/HomeBackendSync.kt", "retryOwedSettings", "documents?.retryIfOwed(signIn)")
         val synchronizer = source("sync/Synchronizer.kt").joinToString("\n")
-        assertTrue("the synchronizer no longer hands the steps the club sync", "notificationSettingsSync, appScope, clubs," in synchronizer)
-        assertTrue("the synchronizer no longer hands the worker's steps the club sync", "pendingCourseAdds, firstPullGate, clubs," in synchronizer)
+        assertTrue("the synchronizer no longer hands the steps the documents' syncs", "notificationSettingsSync, appScope, documents," in synchronizer)
+        assertTrue("the synchronizer no longer hands the worker's steps the documents' syncs", "pendingCourseAdds, firstPullGate, documents," in synchronizer)
     }
 
     /**
@@ -283,16 +283,16 @@ class SyncWiringTest {
 
     /**
      * Each sync answer's report (`POST /v4/sync/applied`): a full sync's says `settings` when the
-     * notification settings pull or the club document's run after it failed, Home's and the
+     * notification settings pull or a stamped document's run after it failed, Home's and the
      * worker's, and Home's poll reports the feed it applied. SynchronizerApplyReportTest and
      * PollRevisionOnceTest hold what each reports.
      */
     @Test
     fun `a full sync and the poll report their answers, and the settings after a snapshot count`() {
-        assertCalls("sync/ForegroundSteps.kt", "afterSync", "pull.join()", "clubRun?.join()", "!notificationSettingsSync.owesPull", "clubs?.owesRun != true")
-        assertCalls("sync/BackgroundSteps.kt", "afterSync", "clubRun?.join()", "!notificationsOwed()", "clubs?.owesRun != true")
+        assertCalls("sync/ForegroundSteps.kt", "afterSync", "pull.join()", "documentRuns?.join()", "!notificationSettingsSync.owesPull", "documents?.owesRun != true")
+        assertCalls("sync/BackgroundSteps.kt", "afterSync", "documentRuns?.join()", "!notificationsOwed()", "documents?.owesRun != true")
         val synchronizer = source("sync/Synchronizer.kt").joinToString("\n")
-        assertTrue("the worker's steps no longer hear the settings pull", "pendingCourseAdds, firstPullGate, clubs, notificationSettingsSync::owesPull," in synchronizer)
+        assertTrue("the worker's steps no longer hear the settings pull", "pendingCourseAdds, firstPullGate, documents, notificationSettingsSync::owesPull," in synchronizer)
         assertTrue("the synchronizer no longer reports", "firstSync ?: NO_FIRST_SYNC, ack, report," in synchronizer)
         assertCalls("ui/screen/home/HomeViewModel.kt", "pollRevision", "report = backendSync.applyReport,")
     }
