@@ -77,7 +77,6 @@ import org.ntust.app.tigerduck.data.sharing.ImportedPerson
 import org.ntust.app.tigerduck.ui.screen.classtable.sharing.ImportedPersonDeleteDialog
 import org.ntust.app.tigerduck.ui.screen.classtable.sharing.ImportedPersonRenameDialog
 import org.ntust.app.tigerduck.shared.Course
-import org.ntust.app.tigerduck.ui.screen.classtable.sharing.ClassTableShareSheet
 import org.ntust.app.tigerduck.ui.screen.classtable.clubs.ClassTableClubSheetsHost
 import org.ntust.app.tigerduck.ui.screen.classtable.clubs.ClassTableClubsViewModel
 import org.ntust.app.tigerduck.ui.screen.classtable.clubs.rememberClassTableClubSheets
@@ -140,6 +139,8 @@ fun ClassTableScreen(
     onOpenSignInSettings: () -> Unit = {},
     /** Opens the class table import, which the navigation host presents over every page. */
     onRequestImport: () -> Unit = {},
+    /** Shares the user's class table: the pairing code, which the navigation host presents too. */
+    onShare: () -> Unit = {},
 ) {
     val courses by viewModel.courses.collectAsStateWithLifecycle()
     // What the page draws: the user's own class table, or someone else's, read-only.
@@ -212,8 +213,6 @@ fun ClassTableScreen(
     // The term whose reset the backend could not take.
     var resetFailedSemester by remember { mutableStateOf<String?>(null) }
     var exporting by remember { mutableStateOf(false) }
-    var sharing by remember { mutableStateOf<ClassTableShare?>(null) }
-    val shareTerms by viewModel.shareTerms.collectAsStateWithLifecycle()
     var courseToRename by remember { mutableStateOf<Course?>(null) }
     var courseToRecolor by remember { mutableStateOf<Course?>(null) }
     var conflictPicker by remember { mutableStateOf<ConflictPickerTarget?>(null) }
@@ -300,7 +299,6 @@ fun ClassTableScreen(
         courseToRename = null
         courseToRecolor = null
         conflictPicker = null
-        sharing = null
     }
 
     PageScaffold(
@@ -320,34 +318,23 @@ fun ClassTableScreen(
         menu = PageMenu(
             label = stringResource(R.string.class_table_more_actions),
             enabled = showsTable,
-            onOpen = { viewModel.refreshShareTerms() },
         ) { close ->
             if (shownPerson != null) {
-                // Someone else's class table is read-only: export and import
-                // as on the user's own, then what applies to the person.
+                // Someone else's class table is read-only: export as on the user's own, then what
+                // applies to the person; a pen pal is not deleted here.
                 PersonClassTableMenuItems(
                     exports = exports(close),
-                    onImport = { close(); onRequestImport() },
                     onRename = { close(); renamingPerson = shownPerson },
-                    onDelete = { close(); deletingPerson = shownPerson },
+                    onDelete = { close(); deletingPerson = shownPerson }.takeIf { shownPerson.penPal == null },
                     close = close,
                 )
             } else {
                 OwnClassTableMenuItems(
                     onAddCourse = { close(); showAddCourse = true },
                     onSubscribeClubs = { close(); clubSheets.subscribing = true },
-                    // Held off with an export, whose chooser would
-                    // open behind the sheet.
-                    shareEnabled = !exporting && shareTerms.isNotEmpty() &&
-                        ClassTableShare.canName(viewModel.studentId),
-                    onShare = {
-                        close()
-                        val id = viewModel.studentId
-                        if (id != null && shareTerms.isNotEmpty()) {
-                            sharing = ClassTableShare(id, shareTerms)
-                        }
-                    },
-                    onImport = { close(); onRequestImport() },
+                    // Held off with an export, whose chooser would open behind the sheet.
+                    shareEnabled = !exporting && ClassTableShare.canName(viewModel.studentId),
+                    onShare = { close(); onShare() },
                     exports = exports(close),
                     onReset = { close(); showResetConfirm = true },
                     close = close,
@@ -769,17 +756,9 @@ fun ClassTableScreen(
         )
     }
 
-    sharing?.let { share ->
-        ClassTableShareSheet(
-            share = share,
-            labelFor = viewModel::displayLabel,
-            onDismiss = { sharing = null },
-            onScan = onRequestImport,
-        )
-    }
     ClassTableClubSheetsHost(clubSheets, clubs)
-    // A sign-out closes the sheets: the code names the account that left, and the clubs are its.
-    LaunchedEffect(isLoggedIn) { if (!isLoggedIn) { sharing = null; clubSheets.close() } }
+    // A sign-out closes the club sheets: the clubs are the account's that left.
+    LaunchedEffect(isLoggedIn) { if (!isLoggedIn) clubSheets.close() }
 
     if (showAddCourse) {
         val addCourseSheetState = rememberDetentSheetState()

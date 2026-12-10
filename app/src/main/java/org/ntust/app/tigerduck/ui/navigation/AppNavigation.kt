@@ -99,6 +99,7 @@ import org.ntust.app.tigerduck.ui.screen.settings.OpenSourceLicensesScreen
 import org.ntust.app.tigerduck.ui.screen.settings.AppIconScreen
 import org.ntust.app.tigerduck.ui.screen.settings.CloudSyncSettingsScreen
 import org.ntust.app.tigerduck.ui.screen.settings.SyncContentScreen
+import org.ntust.app.tigerduck.ui.screen.settings.SettingsLink
 import org.ntust.app.tigerduck.ui.screen.settings.SourceCodePickerScreen
 import org.ntust.app.tigerduck.ui.screen.settings.TabEditorScreen
 import org.ntust.app.tigerduck.ui.screen.settings.VibrationSettingsScreen
@@ -324,8 +325,8 @@ fun MainNavigation(
     val openTab: (String) -> Unit = { route -> leaveGuard.leave { goToTab(route) } }
     // The same instance NtustSignInSheetHost shows, both held at the activity.
     val ntustSignInViewModel: NtustSignInViewModel = hiltViewModel()
-    // The class table's sheets that are no page's: the share sheet the scanner hands over to.
-    val classTableSheets = remember { ClassTableSheets() }
+    // The class table's sheets that are no page's: the pairing code, and the share sheet.
+    val classTableSheets = rememberClassTableSheets(classTableViewModel)
     // What a link closes over the pages on its way to another page.
     val linkOverlays =remember(classTableViewModel, ntustSignInViewModel, classTableImportViewModel) {
         LinkOverlays(
@@ -571,6 +572,7 @@ fun MainNavigation(
                     viewModel = classTableViewModel,
                     onOpenSignInSettings = openSignInSettings,
                     onRequestImport = classTableImportViewModel::start,
+                    onShare = classTableSheets::share,
                 )
                 CourseDetailSheetHost(
                     classTableViewModel,
@@ -787,7 +789,8 @@ fun MainNavigation(
     }
 
     // Over every page: the tab's menu can start an import from any of them.
-    ClassTableOverlays(classTableSheets, classTableViewModel, classTableImportViewModel, signedIn) {
+    val openSyncSettings = { navController.openSettings(SettingsLink.CLOUD_SYNC) }
+    ClassTableOverlays(classTableSheets, classTableViewModel, classTableImportViewModel, signedIn, openSyncSettings) {
         // The class table shows the person just imported.
         if (navController.currentBackStackEntry?.destination?.route != Screen.ClassTable.route) {
             openTab(Screen.ClassTable.route)

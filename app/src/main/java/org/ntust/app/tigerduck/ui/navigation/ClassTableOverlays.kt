@@ -1,39 +1,82 @@
 package org.ntust.app.tigerduck.ui.navigation
 
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.launch
 import org.ntust.app.tigerduck.data.sharing.ClassTableShare
 import org.ntust.app.tigerduck.ui.screen.classtable.ClassTableViewModel
+import org.ntust.app.tigerduck.ui.screen.classtable.penpal.PenPalCodeSheet
+import org.ntust.app.tigerduck.ui.screen.classtable.penpal.PenPalCodeViewModel
 import org.ntust.app.tigerduck.ui.screen.classtable.sharing.ClassTableImportHost
 import org.ntust.app.tigerduck.ui.screen.classtable.sharing.ClassTableImportViewModel
 import org.ntust.app.tigerduck.ui.screen.classtable.sharing.ScannerShareSheet
 
 /**
  * The class table's sheets that are no page's, held at the activity so a link can close them
- * ([LinkOverlays]).
+ * ([LinkOverlays]): the pairing code ([codes]) and the user's share sheet ([shareCode]).
  */
 @Stable
-internal class ClassTableSheets {
+internal class ClassTableSheets(
+    private val classTable: ClassTableViewModel,
+    val codes: PenPalCodeViewModel,
+    private val scope: CoroutineScope,
+) {
     /**
-     * The user's own share sheet, which the scanner's QR button opens in its place, as iOS's root
-     * presents both: shown once the scanner is gone.
+     * The user's own share sheet: from the scanner's QR button, which opens it in its place as
+     * iOS's root presents both, shown once the scanner is gone; from Settings' Export class table;
+     * and from Share on a build that cannot pair.
      */
     var shareCode: ClassTableShare? by mutableStateOf(null)
 
+    private var exporting: Job? = null
+
+    /** Share class table: the pairing code, or the share code on a build that cannot pair (plan Q2). */
+    fun share() = if (codes.pairs) codes.open() else export()
+
+    /**
+     * Export class table: the share sheet, once the terms a share code can carry are read again.
+     * Nothing opens without one, or signed out.
+     */
+    fun export() {
+        exporting?.cancel()
+        exporting = scope.launch {
+            classTable.refreshShareTerms().join()
+            val studentId = classTable.studentId?.takeIf(ClassTableShare::canName) ?: return@launch
+            val terms = classTable.shareTerms.value.takeIf { it.isNotEmpty() } ?: return@launch
+            shareCode = ClassTableShare(studentId, terms)
+        }
+    }
+
     /** A link closes them, as [LinkOverlays] lists. */
     fun closeForLink() {
+        exporting?.cancel()
         shareCode = null
+        codes.dismiss()
     }
+}
+
+/** The sheets of [classTable], with the pairing code's view model held at the activity. */
+@Composable
+internal fun rememberClassTableSheets(classTable: ClassTableViewModel, codes: PenPalCodeViewModel = hiltViewModel()): ClassTableSheets {
+    val scope = rememberCoroutineScope()
+    return remember(classTable, codes) { ClassTableSheets(classTable, codes, scope) }
 }
 
 /**
  * Over every page: the class table import, which the tab's menu or a link can start from any of
- * them, and the user's share sheet its QR button hands over to ([sheets]). [onImported] hears a
- * person saved.
+ * them, the user's share sheet its QR button hands over to, and the pairing code ([sheets]).
+ * [onImported] hears a person saved; [onOpenSyncSettings] opens TigerSync's page.
  */
 @Composable
 internal fun ClassTableOverlays(
@@ -41,6 +84,7 @@ internal fun ClassTableOverlays(
     classTable: ClassTableViewModel,
     imports: ClassTableImportViewModel,
     signedIn: Boolean,
+    onOpenSyncSettings: () -> Unit,
     onImported: () -> Unit,
 ) {
     // What the scanner's QR button shares, read again as the class table's courses load.
@@ -73,4 +117,28 @@ internal fun ClassTableOverlays(
         onDismiss = { sheets.shareCode = null },
         onScan = imports::start,
     )
+    PairingCode(sheets.codes, importOpen = importSession != null, onScan = imports::start, onOpenSyncSettings)
+}
+
+/**
+ * The pairing code [codes] shows. An import opened over it, as a share link opens one, closes it,
+ * as it closes the share sheet: it is no page's, and would stand over the import.
+ */
+@Composable
+private fun PairingCode(codes: PenPalCodeViewModel, importOpen: Boolean, onScan: () -> Unit, onOpenSyncSettings: () -> Unit) {
+    val model by codes.model.collectAsStateWithLifecycle()
+    val icon by codes.icon.collectAsStateWithLifecycle()
+    val closes = model != null && importOpen
+    LaunchedEffect(closes) { if (closes) codes.dismiss() }
+    val shown = model?.takeUnless { closes } ?: return
+    key(shown) {
+        PenPalCodeSheet(
+            model = shown,
+            icon = icon,
+            onAnswer = codes::answer,
+            onDismiss = codes::dismiss,
+            onScan = onScan,
+            onOpenSyncSettings = onOpenSyncSettings,
+        )
+    }
 }

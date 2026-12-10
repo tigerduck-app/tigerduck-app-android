@@ -789,13 +789,13 @@ class ClassTableViewModel @Inject constructor(
     /**
      * Reads which of the user's terms a share code can carry, for the share sheet, newest first.
      * The term on screen comes from the table, which a refresh can have made newer than its cache,
-     * an emptied term included; the others from the cache, so sharing needs no request.
+     * an emptied term included; the others from the cache, so sharing needs no request. Returns the read.
      */
-    fun refreshShareTerms() {
+    fun refreshShareTerms(): Job {
         val shownSemester = _currentSemester.value
         val shown = _courses.value
         val semesters = _availableSemesters.value
-        viewModelScope.launch {
+        return viewModelScope.launch {
             val signIn = signInNow()
             val deleted = dataCache.loadDeletedCourseNos()
             val terms = semesters.mapNotNull { semester ->

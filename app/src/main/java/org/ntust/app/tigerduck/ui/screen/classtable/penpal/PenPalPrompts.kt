@@ -1,0 +1,177 @@
+package org.ntust.app.tigerduck.ui.screen.classtable.penpal
+
+import androidx.annotation.StringRes
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.res.stringResource
+import org.ntust.app.tigerduck.R
+import org.ntust.app.tigerduck.penpal.PairedPenPal
+import org.ntust.app.tigerduck.penpal.PenPalCodeModel
+import org.ntust.app.tigerduck.penpal.PenPalPairingFailure
+import org.ntust.app.tigerduck.penpal.PenPalStudent
+import org.ntust.app.tigerduck.ui.component.FieldShape
+import org.ntust.app.tigerduck.ui.component.TigerDuckDialog
+import org.ntust.app.tigerduck.ui.component.TigerDuckTextField
+
+/**
+ * A pairing dialog, one at a time, as iOS's `PenPalPrompt` (PenPalPrompts.swift:4-35): the code
+ * owner's here; the requester's steps join them later.
+ */
+internal sealed interface PenPalPrompt {
+    /** Someone asked with the code shown: the owner accepts or refuses. */
+    data class Asked(val student: PenPalStudent) : PenPalPrompt
+
+    /** A pairing made: a nickname for the pen pal, the default named in the field. */
+    data class Paired(val penPal: PairedPenPal) : PenPalPrompt
+
+    data class Failed(val failure: PenPalPairingFailure) : PenPalPrompt
+}
+
+/** What the student answered a [PenPalPrompt] with. */
+internal sealed interface PenPalAnswer {
+    data object Accept : PenPalAnswer
+
+    data object Refuse : PenPalAnswer
+
+    /** The nickname typed for a pen pal just paired; blank keeps the default. */
+    data class Name(val nickname: String) : PenPalAnswer
+
+    data class Dismissed(val failure: PenPalPairingFailure) : PenPalAnswer
+
+    /** Go to settings, from [PenPalPairingFailure.NEEDS_SYNC]: TigerSync's page. */
+    data object OpenSyncSettings : PenPalAnswer
+}
+
+/**
+ * The dialog the code owner's [PenPalCodeModel.State] shows (iOS PenPalCodeSheet.swift:75-79): the
+ * pairing, else a failure other than no answer, which the sheet shows in the code's place, else a
+ * request.
+ */
+internal val PenPalCodeModel.State.prompt: PenPalPrompt?
+    get() {
+        paired?.let { return PenPalPrompt.Paired(it) }
+        failure?.takeIf { it != PenPalPairingFailure.UNREACHABLE }?.let { return PenPalPrompt.Failed(it) }
+        return asker?.let(PenPalPrompt::Asked)
+    }
+
+/** The failure's title (iOS PenPalPrompts.swift:37-51); F-Droid's and a signed-out one's are Android's own. */
+@get:StringRes
+internal val PenPalPairingFailure.title: Int
+    get() = when (this) {
+        PenPalPairingFailure.REFUSED -> R.string.pen_pal_refused
+        PenPalPairingFailure.CODE_GONE -> R.string.pen_pal_code_gone
+        PenPalPairingFailure.NEEDS_SYNC -> R.string.pen_pal_needs_sync
+        PenPalPairingFailure.OTHER_SYNC_OFF -> R.string.pen_pal_other_sync_off
+        PenPalPairingFailure.ALREADY -> R.string.pen_pal_already
+        PenPalPairingFailure.LIMIT -> R.string.pen_pal_limit
+        PenPalPairingFailure.DEMO -> R.string.pen_pal_unavailable_demo
+        PenPalPairingFailure.FDROID -> R.string.sync_fdroid_unavailable_title
+        PenPalPairingFailure.SIGNED_OUT -> R.string.common_sign_in_required_feature
+        PenPalPairingFailure.OWN_CODE -> R.string.class_table_import_failed
+        PenPalPairingFailure.UNREACHABLE -> R.string.error_network_unavailable
+    }
+
+/** What the failure's dialog says below its title, if anything. */
+@get:StringRes
+internal val PenPalPairingFailure.message: Int?
+    get() = when (this) {
+        PenPalPairingFailure.OWN_CODE -> R.string.class_table_import_own_code_message
+        PenPalPairingFailure.FDROID -> R.string.sync_fdroid_unavailable_body
+        else -> null
+    }
+
+/**
+ * Whether the code sheet closes once the failure is dismissed: one a new code cannot help, as iOS
+ * closes it for these (PenPalCodeSheet.swift:68). After any other, the next poll tries again.
+ */
+internal val PenPalPairingFailure.closesCodeSheet: Boolean
+    get() = when (this) {
+        PenPalPairingFailure.NEEDS_SYNC, PenPalPairingFailure.LIMIT, PenPalPairingFailure.DEMO,
+        PenPalPairingFailure.FDROID, PenPalPairingFailure.SIGNED_OUT -> true
+        else -> false
+    }
+
+/**
+ * Shows [prompt] as a dialog, and hands each answer to [onAnswer] (iOS PenPalPrompts.swift:114-134).
+ * While [busy], an answer is under way and the buttons wait for it.
+ */
+@Composable
+internal fun PenPalPrompts(prompt: PenPalPrompt?, busy: Boolean, onAnswer: (PenPalAnswer) -> Unit) {
+    // Keyed, so the next prompt starts with fresh fields.
+    key(prompt) {
+        when (prompt) {
+            null -> Unit
+            is PenPalPrompt.Asked -> TigerDuckDialog(
+                // Answered with a button only: a stray tap outside would refuse the request.
+                onDismissRequest = {},
+                dismissable = false,
+                title = stringResource(R.string.pen_pal_request_title),
+                message = prompt.student.label,
+                confirmText = stringResource(R.string.pen_pal_accept),
+                onConfirm = { onAnswer(PenPalAnswer.Accept) },
+                confirmEnabled = !busy,
+                dismissText = stringResource(R.string.pen_pal_refuse),
+                onDismiss = { onAnswer(PenPalAnswer.Refuse) },
+                dismissEnabled = !busy,
+            )
+            is PenPalPrompt.Paired -> NicknameDialog(prompt.penPal) { onAnswer(PenPalAnswer.Name(it)) }
+            is PenPalPrompt.Failed -> FailureDialog(prompt.failure, onAnswer)
+        }
+    }
+}
+
+/**
+ * The nickname step: what is typed, or the default the field shows, names the pen pal. The field
+ * takes the focus at once, as an iOS alert's does, which also shows the default in it.
+ */
+@Composable
+private fun NicknameDialog(penPal: PairedPenPal, onDone: (String) -> Unit) {
+    var draft by rememberSaveable(penPal.id) { mutableStateOf("") }
+    val default = PenPalStudent.defaultNickname(penPal.student.name, penPal.student.studentId)
+    val focus = remember { FocusRequester() }
+    LaunchedEffect(focus) { focus.requestFocus() }
+    TigerDuckDialog(
+        // Back keeps what was typed, as Done does: the pairing is made either way.
+        onDismissRequest = { onDone(draft) },
+        title = stringResource(R.string.pen_pal_added_title),
+        message = stringResource(R.string.pen_pal_added_message),
+        confirmText = stringResource(R.string.action_done),
+        onConfirm = { onDone(draft) },
+    ) {
+        TigerDuckTextField(
+            value = draft,
+            onValueChange = { draft = it },
+            label = { Text(stringResource(R.string.class_table_nickname)) },
+            placeholder = { Text(default) },
+            singleLine = true,
+            shape = FieldShape,
+            modifier = Modifier.fillMaxWidth().focusRequester(focus),
+        )
+    }
+}
+
+@Composable
+private fun FailureDialog(failure: PenPalPairingFailure, onAnswer: (PenPalAnswer) -> Unit) {
+    val dismissed = { onAnswer(PenPalAnswer.Dismissed(failure)) }
+    val needsSync = failure == PenPalPairingFailure.NEEDS_SYNC
+    TigerDuckDialog(
+        onDismissRequest = dismissed,
+        title = stringResource(failure.title),
+        message = failure.message?.let { stringResource(it) },
+        confirmText = stringResource(if (needsSync) R.string.action_go_to_settings else R.string.action_confirm),
+        onConfirm = if (needsSync) ({ onAnswer(PenPalAnswer.OpenSyncSettings) }) else dismissed,
+        dismissText = if (needsSync) stringResource(R.string.action_cancel) else null,
+        onDismiss = dismissed,
+    )
+}

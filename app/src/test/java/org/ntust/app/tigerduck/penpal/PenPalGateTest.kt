@@ -67,6 +67,16 @@ class PenPalGateTest {
     }
 
     @Test
+    fun `only a build with TigerSync pairs, whatever its switches say`() {
+        tigerSync = false
+        courseSync = false
+        assertTrue(gate.buildPairs)
+
+        flavorSyncs = false
+        assertFalse(gate.buildPairs)
+    }
+
+    @Test
     fun `the device's own sync pauses its pen pals while TigerSync is off, except the demo's`() {
         assertFalse(gate.pausesPenPalsNow(signIn))
 

@@ -56,6 +56,12 @@ class PenPalGate internal constructor(
     }
 
     /**
+     * Whether this build can pair at all: not F-Droid's, which has no TigerSync, and shares its
+     * class table by share code instead (plan Q2).
+     */
+    val buildPairs: Boolean get() = policy().flavorSyncs
+
+    /**
      * Whether the device's own sync pauses its pen pals now, so no class table draws them:
      * TigerSync off, except for the demo, whose pen pal is drawn while it is always off.
      */
