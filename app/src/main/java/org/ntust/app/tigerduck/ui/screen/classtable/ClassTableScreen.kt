@@ -96,6 +96,8 @@ private data class ConflictPickerTarget(
     val courseB: Course,
     val weekday: Int,
     val periodId: String,
+    /** Whose class table the two courses are of: null for the user's own. */
+    val personId: String?,
 )
 
 /** The carousel's start/end inset, inside the scrollable content. */
@@ -614,7 +616,7 @@ fun ClassTableScreen(
                             null
                         },
                         onPickConflict = { a, b, weekday, periodId ->
-                            conflictPicker = ConflictPickerTarget(a, b, weekday, periodId)
+                            conflictPicker = ConflictPickerTarget(a, b, weekday, periodId, shown.person?.id)
                         },
                     )
                 }
@@ -681,7 +683,10 @@ fun ClassTableScreen(
                 weekday = target.weekday,
                 periodId = target.periodId,
                 onPick = { picked ->
-                    viewModel.selectCourse(picked, target.weekday, target.periodId, date = viewModel.thisWeek.value?.date(target.weekday))
+                    // Never as a course of a class table switched to before the picker closed.
+                    if (viewModel.shownTable.value.person?.id == target.personId) {
+                        viewModel.selectCourse(picked, target.weekday, target.periodId, date = viewModel.thisWeek.value?.date(target.weekday))
+                    }
                     conflictPicker = null
                 },
                 onDismiss = { conflictPicker = null },
