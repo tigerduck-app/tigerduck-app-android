@@ -122,6 +122,8 @@ internal class TypedAccountSignIn(
         // Checked before anything goes out, so these credentials never reach NTUST.
         if (isDemoAccount(studentId, password)) {
             overStoredAccount()
+            // Overtaken: stopped before it owes a clearing that no clearing would then settle.
+            if (!started.isCurrent) return Outcome.NOT_SIGNED_IN
             // Demo mode is on disk once it goes on.
             accountChanging()
             started = enterDemo(started) ?: return Outcome.NOT_SIGNED_IN

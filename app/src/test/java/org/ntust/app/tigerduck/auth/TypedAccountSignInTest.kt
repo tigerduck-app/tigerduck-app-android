@@ -98,6 +98,9 @@ class TypedAccountSignInTest {
     /** Runs as the sign-out of the stored account reaches the main thread, before it asks anything. */
     private var beforeLeave: () -> Unit = {}
 
+    /** Runs as the sign-in asks whether these are the demo account's credentials. */
+    private var onDemoCheck: () -> Unit = {}
+
     /** What AuthService.logout does to what the sign-in reads and writes. */
     private fun signOut() {
         synchronized(accountLock) {
@@ -146,7 +149,10 @@ class TypedAccountSignInTest {
                 }
             }
         },
-        isDemoAccount = { _, password -> password == DEMO_PASSWORD },
+        isDemoAccount = { _, password ->
+            onDemoCheck()
+            password == DEMO_PASSWORD
+        },
         enterDemo = { from ->
             steps += "demo"
             onDemo()
@@ -352,6 +358,32 @@ class TypedAccountSignInTest {
         assertEquals("the sign-out that came first, and no other", 1, signOuts)
         assertEquals(0, told)
         assertFalse(signedIn)
+    }
+
+    @Test
+    fun `a sign-out reaching the main thread before the stored student is left keeps the demo from owing a clearing`() = runTest {
+        stored = OTHER_STUDENT to OLD_PASSWORD
+        beforeLeave = {
+            signOut()
+            session.open()
+        }
+
+        assertEquals(TypedAccountSignIn.Outcome.NOT_SIGNED_IN, signIn(password = DEMO_PASSWORD))
+
+        // A clearing owed by a sign-in that went nowhere is one no clearing ever settles.
+        assertEquals(emptyList<String>(), steps)
+        assertEquals(1, signOuts)
+    }
+
+    @Test
+    fun `a sign-out before the demo sign-in looks at the stored student keeps it from owing a clearing`() = runTest {
+        stored = OTHER_STUDENT to OLD_PASSWORD
+        onDemoCheck = { signOut() }
+
+        assertEquals(TypedAccountSignIn.Outcome.NOT_SIGNED_IN, signIn(password = DEMO_PASSWORD))
+
+        assertEquals(emptyList<String>(), steps)
+        assertEquals(null, stored)
     }
 
     @Test
