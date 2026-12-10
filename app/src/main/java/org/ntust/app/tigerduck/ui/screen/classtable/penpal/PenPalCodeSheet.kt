@@ -34,6 +34,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -56,6 +57,8 @@ import org.ntust.app.tigerduck.penpal.PenPalPairingFailure
 import org.ntust.app.tigerduck.shared.clock.AppClock
 import org.ntust.app.tigerduck.ui.component.CopyLinkButton
 import org.ntust.app.tigerduck.ui.component.DetentSheet
+import org.ntust.app.tigerduck.ui.component.DetentSheetState
+import org.ntust.app.tigerduck.ui.component.DetentSheetValue
 import org.ntust.app.tigerduck.ui.component.rememberDetentSheetState
 import org.ntust.app.tigerduck.ui.theme.ContentAlpha
 import java.time.Duration
@@ -114,6 +117,7 @@ internal fun PenPalCodeSheet(
         LaunchedEffect(Unit) { left(leaving) }
         return
     }
+    KeepsGestureClose(sheetState, { leaving }) { leaving = it }
     fun leave(why: Leaving) {
         // Once: a second request would cancel the first's close, whose clean-up would then clear both.
         if (leaving != null) return
@@ -127,16 +131,7 @@ internal fun PenPalCodeSheet(
             }
         }
     }
-    // The activity's lifecycle, read here, outside the sheet's own window.
-    val lifecycle = LocalLifecycleOwner.current.lifecycle
-    LaunchedEffect(model, lifecycle) {
-        lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
-            while (true) {
-                model.poll()
-                delay(POLL_MILLIS)
-            }
-        }
-    }
+    PollsWhileStarted(model)
     DetentSheet(
         // Not for a sheet gone meanwhile, as a link closes it: it never comes to rest closed.
         onDismissed = { left(leaving) },
@@ -157,6 +152,43 @@ internal fun PenPalCodeSheet(
         val answer by rememberUpdatedState(onAnswer)
         PenPalPrompts(state.prompt, busy = state.isAnswering) { picked ->
             if (answer(picked)) leave(if (picked == PenPalAnswer.OpenSyncSettings) Leaving.SETTINGS else Leaving.DONE)
+        }
+    }
+}
+
+/**
+ * Reads [model]'s code every 2 s while the activity is in the foreground, by the activity's
+ * lifecycle, read here, outside the sheet's own window.
+ */
+@Composable
+private fun PollsWhileStarted(model: PenPalCodeModel) {
+    val lifecycle = LocalLifecycleOwner.current.lifecycle
+    LaunchedEffect(model, lifecycle) {
+        lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
+            while (true) {
+                model.poll()
+                delay(POLL_MILLIS)
+            }
+        }
+    }
+}
+
+/**
+ * Keeps a close the student starts, by Back, a tap outside or a swipe, as Done's is kept, so a
+ * rotation during it still closes the sheet; one pulled back up before it closed is let go again.
+ */
+@Composable
+private fun KeepsGestureClose(sheetState: DetentSheetState, leaving: () -> Leaving?, setLeaving: (Leaving?) -> Unit) {
+    var byGesture by remember { mutableStateOf(false) }
+    LaunchedEffect(sheetState) {
+        snapshotFlow { sheetState.hasShown && sheetState.targetValue == DetentSheetValue.Hidden }.collect { hiding ->
+            if (hiding && leaving() == null) {
+                setLeaving(Leaving.DONE)
+                byGesture = true
+            } else if (!hiding && byGesture) {
+                setLeaving(null)
+                byGesture = false
+            }
         }
     }
 }

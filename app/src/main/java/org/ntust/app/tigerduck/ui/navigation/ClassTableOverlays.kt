@@ -15,6 +15,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
@@ -59,8 +60,17 @@ internal class ClassTableSheets(
     val exportRow = ClassTableExportRow(
         available = exportable,
         follow = {
+            // One read at a time: a newer change calls off the read before it, which would land
+            // after it with the older terms.
             combine(classTable.courses, classTable.availableSemesters, classTable.coursesVersion) { _, _, _ -> }
-                .collect { classTable.refreshShareTerms() }
+                .collectLatest {
+                    val read = classTable.refreshShareTerms()
+                    try {
+                        read.join()
+                    } finally {
+                        read.cancel()
+                    }
+                }
         },
         open = ::export,
     )

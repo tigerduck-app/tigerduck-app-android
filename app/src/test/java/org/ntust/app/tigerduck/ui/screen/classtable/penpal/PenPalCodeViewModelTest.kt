@@ -5,6 +5,8 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -18,6 +20,10 @@ import org.ntust.app.tigerduck.appicon.AppIcon
 import org.ntust.app.tigerduck.mail.MainDispatcherRule
 import org.ntust.app.tigerduck.penpal.FakePenPalBackend
 import org.ntust.app.tigerduck.penpal.IssuedPenPalCode
+import org.ntust.app.tigerduck.penpal.ListedPenPal
+import org.ntust.app.tigerduck.penpal.PenPalCodeState
+import org.ntust.app.tigerduck.penpal.PenPalRefreshTest.Companion.listed
+import org.ntust.app.tigerduck.penpal.PenPalsDocumentTest.Companion.MING
 import org.ntust.app.tigerduck.penpal.PenPalCodeModel
 import org.ntust.app.tigerduck.penpal.PenPalPairingFailure
 import org.ntust.app.tigerduck.penpal.PenPalStudent
@@ -33,7 +39,8 @@ class PenPalCodeViewModelTest {
     private val backend = FakePenPalBackend()
     private val series = SignInSeries()
     private val signIn = series.current
-    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined)
+    // Where answers and take-backs run; a test may queue them instead, before the view model is built.
+    private var scope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined)
     private var pairs = true
     private var signedIn = true
     private val school = MutableStateFlow(true)
@@ -123,6 +130,31 @@ class PenPalCodeViewModelTest {
             assertNotNull(model.state.value.code)
             assertEquals(0, backend.count("accept $CODE_ID"))
         }
+
+    @Test
+    fun `an accept starts at once, so a close right after it waits for it rather than refusing the request`() = runTest {
+        // Answers and take-backs wait in a queue until the test runs it.
+        scope = CoroutineScope(StandardTestDispatcher(testScheduler))
+        val model = showing()
+        backend.answer("code $CODE_ID") {
+            PenPalCodeState(PenPalCodeState.Status.ASKED, NOW.plusSeconds(600), PenPalStudent("B11300009", "王小明"), null)
+        }
+        model.poll()
+        val accepted = CompletableDeferred<ListedPenPal>()
+        backend.answer("accept $CODE_ID") { accepted.await() }
+
+        assertFalse(viewModel.answer(PenPalAnswer.Accept))
+        assertTrue(model.state.value.isAnswering)
+        // As a link closes the sheet.
+        viewModel.dismiss()
+        testScheduler.runCurrent()
+        assertEquals(0, backend.count("take-back $CODE_ID"))
+
+        accepted.complete(listed())
+        testScheduler.advanceUntilIdle()
+        assertEquals("a code that paired is not taken back", 0, backend.count("take-back $CODE_ID"))
+        assertEquals(MING, model.state.value.paired?.id)
+    }
 
     private companion object {
         val NOW: Instant = Instant.ofEpochSecond(1_796_780_700)

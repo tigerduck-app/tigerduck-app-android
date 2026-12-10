@@ -94,13 +94,14 @@ class PenPalCodeViewModel internal constructor(
     /**
      * What [answer] does to the code shown (iOS PenPalCodeSheet.swift:60-72); true when the sheet
      * closes with it. Each request runs on the application's scope, so a sheet closing meanwhile
-     * calls none of them off.
+     * calls none of them off; an accept or a refusal starts at once, so a close right after it, as
+     * a link's, waits for it rather than taking the code back beside it.
      */
     internal fun answer(answer: PenPalAnswer): Boolean {
         val model = _model.value ?: return true
         when (answer) {
-            PenPalAnswer.Accept -> scope.launch { model.accept() }
-            PenPalAnswer.Refuse -> scope.launch { model.refuse() }
+            PenPalAnswer.Accept -> scope.launch(start = CoroutineStart.UNDISPATCHED) { model.accept() }
+            PenPalAnswer.Refuse -> scope.launch(start = CoroutineStart.UNDISPATCHED) { model.refuse() }
             is PenPalAnswer.Name -> {
                 scope.launch { model.name(answer.nickname) }
                 return true

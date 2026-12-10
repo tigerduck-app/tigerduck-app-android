@@ -121,12 +121,13 @@ class PenPalCodeModel internal constructor(
     }
 
     private suspend fun pollOnce() {
+        // Read before the state, so an answer that starts after these checks is seen at the write.
+        val asked = answers.get()
         val now = _state.value
         if (closed || now.paired != null || now.isAnswering) return
         if (now.failure != null && now.failure != PenPalPairingFailure.UNREACHABLE) return
         if (demoAccount) return showDemoCode(now.code)
         val code = now.code ?: return issue()
-        val asked = answers.get()
         val read = try {
             backend.code(code.id, signIn)
         } catch (e: CancellationException) {
@@ -165,13 +166,18 @@ class PenPalCodeModel internal constructor(
         return applied
     }
 
-    /** Pairs with the student who asked. A request that left forgets the code without a word; any other refusal shows. */
+    /**
+     * Pairs with the student who asked. A request that left forgets the code without a word; any
+     * other refusal shows. Everything before the request runs at once, so a close right after the
+     * call already sees the accept under way.
+     */
     suspend fun accept() {
         val now = _state.value
         val code = now.code ?: return
         if (now.asker == null || now.isAnswering) return
-        answers.incrementAndGet()
+        // Busy first, then counted: a poll that read the count after it sees the accept under way.
         _state.update { it.copy(isAnswering = true) }
+        answers.incrementAndGet()
         try {
             val penPal = backend.accept(code.id, signIn)
             if (signIn.isCurrent) {
