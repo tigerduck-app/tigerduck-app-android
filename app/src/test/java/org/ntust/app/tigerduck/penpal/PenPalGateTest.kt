@@ -1,0 +1,75 @@
+package org.ntust.app.tigerduck.penpal
+
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import org.ntust.app.tigerduck.shared.account.SignInSeries
+import org.ntust.app.tigerduck.sync.SyncCategory
+import org.ntust.app.tigerduck.sync.SyncPolicy
+
+/** Whether this device may read its pen pals or pair, as iOS's PenPalRefresh and PenPalPairingWorld decide. */
+class PenPalGateTest {
+
+    private var tigerSync = true
+    private var courseSync = true
+    private var flavorSyncs = true
+
+    private val gate = PenPalGate(
+        policy = {
+            SyncPolicy(
+                cloudSync = tigerSync, flavorSyncs = flavorSyncs,
+                switchedOn = if (courseSync) setOf(SyncCategory.COURSES) else emptySet(), held = emptySet(),
+            )
+        },
+        covers = { it.isDemo },
+    )
+    private val signIn = SignInSeries().current
+    private val demo = SignInSeries(demo = true).current
+
+    @Test
+    fun `pen pals are read for a sign-in that stands with TigerSync on, and never for the demo`() {
+        assertTrue(gate.mayRead(signIn))
+        assertFalse(gate.mayRead(demo))
+        assertFalse(gate.mayRead(SignInSeries().apply { end() }.current))
+
+        tigerSync = false
+        assertFalse(gate.mayRead(signIn))
+
+        tigerSync = true
+        flavorSyncs = false
+        assertFalse("a build without TigerSync never reads them", gate.mayRead(signIn))
+    }
+
+    @Test
+    fun `pairing is blocked for the demo, on F-Droid, signed out, and without TigerSync and course sync both on`() {
+        assertNull(gate.blocked(signIn, signedIn = true))
+        assertEquals(PenPalPairingFailure.DEMO, gate.blocked(demo, signedIn = true))
+        assertEquals(PenPalPairingFailure.SIGNED_OUT, gate.blocked(signIn, signedIn = false))
+
+        courseSync = false
+        assertEquals(PenPalPairingFailure.NEEDS_SYNC, gate.blocked(signIn, signedIn = true))
+        courseSync = true
+        tigerSync = false
+        assertEquals(PenPalPairingFailure.NEEDS_SYNC, gate.blocked(signIn, signedIn = true))
+        assertEquals("the demo first", PenPalPairingFailure.DEMO, gate.blocked(demo, signedIn = true))
+
+        flavorSyncs = false
+        assertEquals(PenPalPairingFailure.FDROID, gate.blocked(signIn, signedIn = true))
+        assertEquals("a build without TigerSync before the sign-in", PenPalPairingFailure.FDROID, gate.blocked(signIn, signedIn = false))
+    }
+
+    @Test
+    fun `the device's own sync pauses its pen pals while TigerSync is off, except the demo's`() {
+        assertFalse(gate.pausesPenPalsNow(signIn))
+
+        tigerSync = false
+        assertTrue(gate.pausesPenPalsNow(signIn))
+        assertFalse("the demo's pen pal is drawn with TigerSync off", gate.pausesPenPalsNow(demo))
+
+        tigerSync = true
+        flavorSyncs = false
+        assertTrue(gate.pausesPenPalsNow(signIn))
+    }
+}
