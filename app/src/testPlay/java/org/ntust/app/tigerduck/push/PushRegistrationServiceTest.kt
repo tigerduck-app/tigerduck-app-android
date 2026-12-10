@@ -483,8 +483,8 @@ class PushRegistrationServiceTest {
         assertEquals("the registration waited for the sign-in's login", 1, backend.received(LOGIN).size)
         assertEquals(0, automaticSignIns)
         val registrations = backend.received(REGISTER)
-        assertTrue("registered the account", registrations.isNotEmpty())
-        assertEquals(listOf("Bearer access-2"), registrations.map { it.authorization }.distinct())
+        assertEquals("registered the account once", 1, registrations.size)
+        assertEquals("Bearer access-2", registrations.single().authorization)
         assertTrue(service.diagnostic.value.isRegistered)
     }
 
