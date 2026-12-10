@@ -48,10 +48,11 @@ enum class SettingsLink(val debugOnly: Boolean = false) {
 
 /**
  * [page]'s settings, opened from Settings' Pages or Other settings section, a search result, or
- * the page's own ⋮. It closes once it has no row left to show, as iOS's page leaves.
+ * the page's own ⋮. It closes once it has no row left to show, as iOS's page leaves. The class
+ * table's Export class table opens the share sheet over it ([exportClassTable]).
  */
 @Composable
-fun PageSettingsScreen(page: PageSettings, onBack: () -> Unit, open: (SettingsLink) -> Unit) {
+fun PageSettingsScreen(page: PageSettings, onBack: () -> Unit, open: (SettingsLink) -> Unit, exportClassTable: () -> Unit = {}) {
     val state = settingsState()
     ClosesWhenEmpty(page, state, onBack)
     when (page) {
@@ -69,7 +70,7 @@ fun PageSettingsScreen(page: PageSettings, onBack: () -> Unit, open: (SettingsLi
                         Column {
                             when (page) {
                                 PageSettings.HOME -> HomePageSettings(viewModel.appState, state, open)
-                                PageSettings.CLASS_TABLE -> ClassTablePageSettings(viewModel, state, open)
+                                PageSettings.CLASS_TABLE -> ClassTablePageSettings(viewModel, state, open, exportClassTable)
                                 PageSettings.BROWSER -> BrowserPageSettings(viewModel.appState)
                                 else -> MoodlePageSettings(viewModel, state, open)
                             }
@@ -142,15 +143,30 @@ private fun HomePageSettings(appState: AppState, state: SettingsState, open: (Se
 }
 
 /**
- * The class table's: the list of imported class tables while there is one, today's courses above
- * the grid and what each cell shows, the course name's size, the English abbreviations where
- * course names come in English, new colors for every course, and the images made for sharing.
+ * The class table's: the list of class tables while anyone is on it and the share code's export
+ * while signed in, as iOS's first section (ClassTablePageSettingsView.swift:10-31), today's
+ * courses above the grid and what each cell shows, the course name's size, the English
+ * abbreviations where course names come in English, new colors for every course, and the images
+ * made for sharing.
  */
 @Composable
-private fun ClassTablePageSettings(viewModel: SettingsViewModel, state: SettingsState, open: (SettingsLink) -> Unit) {
+private fun ClassTablePageSettings(
+    viewModel: SettingsViewModel,
+    state: SettingsState,
+    open: (SettingsLink) -> Unit,
+    exportClassTable: () -> Unit,
+) {
     val appState = viewModel.appState
-    if (SettingsRow.CLASS_TABLE_LIST.isShown(state)) {
-        ContentCard { PageLinkRow(SettingsRow.CLASS_TABLE_LIST, state) { open(SettingsLink.CLASS_TABLE_LIST) } }
+    val sharing = listOf(SettingsRow.CLASS_TABLE_LIST, SettingsRow.CLASS_TABLE_EXPORT).filter { it.isShown(state) }
+    if (sharing.isNotEmpty()) {
+        ContentCard {
+            Column {
+                sharing.forEachIndexed { index, row ->
+                    if (index > 0) HorizontalDivider()
+                    PageLinkRow(row, state) { if (row == SettingsRow.CLASS_TABLE_LIST) open(SettingsLink.CLASS_TABLE_LIST) else exportClassTable() }
+                }
+            }
+        }
         PageGap()
     }
     ContentCard {

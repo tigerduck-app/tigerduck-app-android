@@ -68,15 +68,18 @@ internal fun NavController.openSettings(link: SettingsLink) {
     if (!link.debugOnly || BuildConfig.DEBUG) navigate(link.route)
 }
 
-/** Settings, a page of settings for each page that has them, and the sub-pages of its sections. */
-internal fun NavGraphBuilder.settingsPages(navController: NavController) {
+/**
+ * Settings, a page of settings for each page that has them, and the sub-pages of its sections.
+ * [exportClassTable] opens the share sheet over them, from the class table's.
+ */
+internal fun NavGraphBuilder.settingsPages(navController: NavController, exportClassTable: () -> Unit) {
     val openPage = { page: PageSettings -> navController.navigate(page.route) }
     page(Screen.Settings.route) {
         SettingsScreen(open = navController::openSettings, openPage = openPage)
     }
     PageSettings.entries.forEach { settings ->
         page(settings.route) { entry ->
-            PageSettingsScreen(settings, onBack = { navController.popIfTop(entry) }, open = navController::openSettings)
+            PageSettingsScreen(settings, onBack = { navController.popIfTop(entry) }, open = navController::openSettings, exportClassTable)
         }
     }
     SettingsSubPage.entries.forEach { subPage ->

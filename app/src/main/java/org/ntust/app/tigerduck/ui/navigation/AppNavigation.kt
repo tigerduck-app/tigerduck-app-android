@@ -650,7 +650,7 @@ fun MainNavigation(
             }
             schoolAccountPages(browserPreference = { appState.browserPreference }, onOpenSignInSettings = openSignInSettings)
             page(Screen.More.route) { MoreScreen(navController) }
-            settingsPages(navController)
+            settingsPages(navController, exportClassTable = classTableSheets::export)
             if (BuildConfig.DEBUG) {
                 page(Screen.Debug.route) {
                     org.ntust.app.tigerduck.ui.screen.debug.DebugScreen(
