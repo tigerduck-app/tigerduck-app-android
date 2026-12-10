@@ -212,12 +212,14 @@ class ImportedClassTableStore internal constructor(
     /**
      * Saves the people [edit] leaves, with the pen pal list's ETag as [etag] says, while [signIn]
      * is current; once it has ended, nothing is written and the change is SKIPPED. A shown person
-     * the edit removed gives way to the user's own class table. An ETag kept with no one in the
-     * list is still the signed-in account's.
+     * the edit removed gives way to the user's own class table, unless [renamed], read after the
+     * edit, gives its id of another the edit put in its place: then that one shows. An ETag kept
+     * with no one in the list is still the signed-in account's.
      */
     suspend fun update(
         signIn: SignIn,
         etag: ETagChange = ETagChange.Keep,
+        renamed: () -> Map<String, String> = { emptyMap() },
         edit: (List<ImportedPerson>) -> List<ImportedPerson>,
     ): ImportedClassTableChange = locked {
         if (!signIn.isCurrent) return@locked ImportedClassTableChange.SKIPPED
@@ -233,7 +235,7 @@ class ImportedClassTableStore internal constructor(
         val saved = signIn.ifCurrent { save(updated, newOwner, newETag) } ?: return@locked ImportedClassTableChange.SKIPPED
         if (!saved) return@locked ImportedClassTableChange.FAILED
         owner = newOwner
-        shown.publishPeople(updated, newETag)
+        shown.publishPeople(updated, newETag, renamed())
         ImportedClassTableChange.SAVED
     }
 
@@ -257,9 +259,6 @@ class ImportedClassTableStore internal constructor(
 
     /** Shows [id]'s class table, or the user's own for null; an id not drawn is ignored. */
     fun show(id: String?) = shown.show(id)
-
-    /** Shows [id]'s class table while the user's own is shown, in one step a switch cannot come between. */
-    fun showInPlaceOfOwn(id: String) = shown.showInPlaceOfOwn(id)
 
     /** The class table shown before the current one, or the next one with none to go back to. */
     fun showPrevious() = shown.showPrevious()

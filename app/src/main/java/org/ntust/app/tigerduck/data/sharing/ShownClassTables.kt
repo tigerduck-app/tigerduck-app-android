@@ -41,11 +41,6 @@ internal class ShownClassTables(
         }
     }
 
-    /** [show]s [id] while the user's own class table is shown, and not over one picked meanwhile. */
-    fun showInPlaceOfOwn(id: String) {
-        synchronized(lock) { if (_tables.value.shownPersonId == null) show(id) }
-    }
-
     /**
      * Shows the class table shown before the current one, or the next one when there is none to
      * go back to: before the first switch, or once that person is deleted.
@@ -86,10 +81,16 @@ internal class ShownClassTables(
     /**
      * Sets the saved [people] in one update, so no one reads the class table of someone gone: a
      * shown person no longer here gives way to the user's own, and [showPrevious] finds them gone.
+     * A shown person [renamed] gives an id of someone else is still shown, under that id, as one
+     * step a switch cannot come between.
      */
-    fun publishPeople(people: List<ImportedPerson>, penPalsETag: String? = _tables.value.penPalsETag) {
+    fun publishPeople(
+        people: List<ImportedPerson>,
+        penPalsETag: String? = _tables.value.penPalsETag,
+        renamed: Map<String, String> = emptyMap(),
+    ) {
         synchronized(lock) {
-            val shown = _tables.value.shownPersonId
+            val shown = _tables.value.shownPersonId?.let { renamed[it] ?: it }
             val stays = shown == null || people.any { it.id == shown }
             if (!stays) previousShown = Shown(shown)
             publish { it.copy(people = people, shownPersonId = shown.takeIf { stays }, penPalsETag = penPalsETag) }

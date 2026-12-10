@@ -195,17 +195,22 @@ class ImportedClassTablePlacementTest {
     }
 
     @Test
-    fun `a class table shown in place of the user's own takes no other one's place`() = runTest {
+    fun `a write that puts someone in the shown person's place shows them, and a pick made before it stands`() = runTest {
         val store = store()
+        val signIn = SignInSeries().current
         val ming = store.import("B11300001", "Ming")
-        val hua = store.import("B11300003", "Hua")
+        val lin = penPal("B11300001")
+        val becomesLin = { people: List<ImportedPerson> -> people.map { if (it.id == ming.id) lin else it } }
 
-        store.showInPlaceOfOwn(ming.id)
-        assertEquals(ming.id, store.tables.value.shownPersonId)
-        store.show(hua.id)
-        store.showInPlaceOfOwn(ming.id)
+        store.show(ming.id)
+        store.update(signIn, renamed = { mapOf(ming.id to lin.id) }, edit = becomesLin)
+        assertEquals(lin.id, store.tables.value.shownPersonId)
 
-        assertEquals("the class table picked meanwhile stays", hua.id, store.tables.value.shownPersonId)
+        store.update(signIn) { listOf(ming) }
+        store.show(ming.id)
+        store.show(null)
+        store.update(signIn, renamed = { mapOf(ming.id to lin.id) }, edit = becomesLin)
+        assertNull("the user's own, picked before the write", store.tables.value.shownPersonId)
     }
 
     @Test

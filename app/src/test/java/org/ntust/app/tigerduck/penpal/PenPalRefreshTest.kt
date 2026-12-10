@@ -598,6 +598,30 @@ class PenPalRefreshTest {
     }
 
     @Test
+    fun `the user's own class table picked while the copy on screen turns into the pen pal stays on screen`() {
+        val copy = imported("B11300009", "阿明")
+        holding(copy)
+        list.show(copy.id)
+        var picked = false
+        // The user picks their own class table as the list's write is under way.
+        val picking = PenPalRefresh(
+            list, { preferences }, backend, gate, {},
+            {
+                if (!picked) list.show(null).also { picked = true }
+                clock
+            },
+            CoroutineScope(SupervisorJob() + Dispatchers.Unconfined),
+        )
+        listing("\"v1\"", listed())
+        backend.answer("class-table $MING") { classTable() }
+
+        runBlocking { picking.refresh(signIn) }
+
+        assertEquals(listOf(MING), people.map { it.id })
+        assertNull(list.tables.value.shownPersonId)
+    }
+
+    @Test
     fun `a nickname is never held for a sign-in that ended`() = runBlocking {
         val ended = SignInSeries().apply { end() }.current
         refresh.name(MING, "阿明", ended)

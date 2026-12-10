@@ -156,18 +156,18 @@ class PenPalRefresh internal constructor(
     /**
      * Takes [read] into the list with its ETag, written with its recording in the document
      * ([PenPalPreferences.editingList]). An imported class table of a pen pal turns into the pen
-     * pal in its place, and the class table shown follows it. Returns whether the list was saved.
+     * pal in its place, and the class table shown follows it in the write. Returns whether the list was saved.
      */
     private suspend fun take(read: ETagged<PenPalList>, signIn: SignIn): Boolean {
         val preferences = preferences()
         val penPals = read.value.penPals
         var replaced: Map<String, String> = emptyMap()
-        var shown: String? = null
         var stamped = false
         val change = preferences.editingList {
             if (!gate.mayRead(signIn)) return@editingList ImportedClassTableChange.SKIPPED
-            store.update(signIn, ETagChange.Set(read.etag)) { people ->
-                shown = store.tables.value.shownPersonId
+            // The class table on screen was the copy the pen pal replaced: it shows the pen pal, in
+            // the same step as the write, so a pick made meanwhile stands (iOS PenPalRefresh.swift:123-125).
+            store.update(signIn, ETagChange.Set(read.etag), renamed = { replaced }) { people ->
                 val taken = people.taking(penPals, now().truncatedTo(ChronoUnit.MILLIS))
                 replaced = taken.replaced
                 if (taken.replaced.isNotEmpty()) stamped = preferences.keepImports(taken.replaced.values, taken.people, signIn)
@@ -178,8 +178,6 @@ class PenPalRefresh internal constructor(
         if (change != ImportedClassTableChange.SAVED) return false
         // Before anything that suspends: a run called off from here on has dropped what the list no longer allows.
         signIn.ifCurrent { _assignments.update { held -> held.filterKeys { record(it)?.mayRead(PenPalShared.ASSIGNMENTS) == true } } }
-        // The class table on screen was the copy the pen pal replaced (iOS PenPalRefresh.swift:124-125).
-        shown?.let(replaced::get)?.let(store::showInPlaceOfOwn)
         giveHeldNames(penPals.mapTo(HashSet()) { it.id }, signIn)
         return true
     }
