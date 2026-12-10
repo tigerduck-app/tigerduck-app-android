@@ -34,6 +34,7 @@ import org.junit.runner.RunWith
 import org.ntust.app.tigerduck.auth.AuthTokenManager
 import org.ntust.app.tigerduck.auth.AuthTokenManager.SignInAttempt
 import org.ntust.app.tigerduck.auth.DepartingSession
+import org.ntust.app.tigerduck.auth.followTypedSignIn
 import org.ntust.app.tigerduck.data.preferences.AppPreferences
 import org.ntust.app.tigerduck.data.preferences.CredentialManager
 import org.ntust.app.tigerduck.data.preferences.PendingUnregisterPrefs
@@ -415,6 +416,75 @@ class PushRegistrationServiceTest {
         assertEquals(1, backend.received(LOGIN).size)
         assertEquals(listOf<String?>(null), backend.received(ANNOUNCE).map { it.authorization })
         assertEquals("Bearer access-2", backend.received(REGISTER).single().authorization)
+        assertTrue(service.diagnostic.value.isRegistered)
+    }
+
+    // The first-run page moves on as the account shows, before the typed sign-in's Moodle token
+    // and backend login are back, so the wizard can end, and release the registration it held,
+    // while they are still out. The registration announces the device, waits for that sign-in
+    // instead of making one of its own, and registers the account once its login lands.
+
+    @Test
+    fun `onboarding ending during the typed sign-in's Moodle token registers the account once its login lands`() = runTest {
+        onboardingEndsDuringTypedSignIn(loginOut = false)
+    }
+
+    @Test
+    fun `onboarding ending while the typed sign-in's backend login is out registers the account once it lands`() = runTest {
+        onboardingEndsDuringTypedSignIn(loginOut = true)
+    }
+
+    private suspend fun TestScope.onboardingEndsDuringTypedSignIn(loginOut: Boolean) {
+        prefs.hasCompletedOnboarding = false
+        val service = service(signedIn = false)
+        // AuthService's automatic sign-in, which a registration finding no session makes unless
+        // a sign-in is under way; this one must wait for the typed one instead.
+        var automaticSignIns = 0
+        auth.signInWithStoredAccount = {
+            automaticSignIns++
+            SignInAttempt.FAILED
+        }
+        // The token arrives during the wizard, and nothing leaves the device yet.
+        service.update("fcm-1")
+        service.awaitRegistrations()
+        assertEquals(emptyList<FakeBackend.Received>(), backend.received(ANNOUNCE))
+        // The typed sign-in past the account showing, as AuthService.login runs it: the Moodle
+        // token's harvest, then the backend login, each held.
+        val underWay = CompletableDeferred<Unit>()
+        val harvest = CompletableDeferred<Unit>()
+        val login = backend.hold(LOGIN)
+        val typed = launch(Dispatchers.Default) {
+            auth.signInInteractively { signIn ->
+                underWay.complete(Unit)
+                harvest.await()
+                runCatching { auth.login("B00000000", "moodle", moodlePrivateToken = null, signIn = signIn) }
+                    .fold(onSuccess = { SignInAttempt.SIGNED_IN }, onFailure = { SignInAttempt.FAILED })
+            }
+            followTypedSignIn(startSettingsCopy = {}, register = service::onSignedIn)
+        }
+        underWay.await()
+        if (loginOut) {
+            harvest.complete(Unit)
+            login.arrived.await()
+        }
+
+        prefs.hasCompletedOnboarding = true
+        service.onOnboardingCompleted()
+        awaitUntil { backend.received(ANNOUNCE).isNotEmpty() }
+        // Time for the pass to reach its session check past the announce, the sign-in still out.
+        withContext(Dispatchers.Default) { delay(300) }
+        assertEquals("no account registration before its login lands", emptyList<FakeBackend.Received>(), backend.received(REGISTER))
+
+        harvest.complete(Unit)
+        login.release(200)
+        typed.join()
+        service.awaitRegistrations()
+
+        assertEquals("the registration waited for the sign-in's login", 1, backend.received(LOGIN).size)
+        assertEquals(0, automaticSignIns)
+        val registrations = backend.received(REGISTER)
+        assertTrue("registered the account", registrations.isNotEmpty())
+        assertEquals(listOf("Bearer access-2"), registrations.map { it.authorization }.distinct())
         assertTrue(service.diagnostic.value.isRegistered)
     }
 
