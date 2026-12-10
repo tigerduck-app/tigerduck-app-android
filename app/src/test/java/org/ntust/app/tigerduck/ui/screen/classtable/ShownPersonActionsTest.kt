@@ -15,6 +15,7 @@ import org.junit.Test
 import org.ntust.app.tigerduck.data.sharing.ImportedClassTableStore
 import org.ntust.app.tigerduck.data.sharing.ImportedClassTables
 import org.ntust.app.tigerduck.data.sharing.ImportedPerson
+import org.ntust.app.tigerduck.demo.DemoPenPals
 import org.ntust.app.tigerduck.penpal.PenPalAllows
 import org.ntust.app.tigerduck.penpal.PenPalRecord
 import org.ntust.app.tigerduck.shared.Course
@@ -71,9 +72,9 @@ class ShownPersonActionsTest {
     private fun shown(id: String?): () -> ShownClassTable =
         { shownTableOf(emptyList(), "1151", listOf("1151"), ImportedClassTables(store.tables.value.people, id), DisplayedTable(id, "1151", 1)) }
 
-    private fun problems(during: suspend () -> Unit): List<ImportedTableProblem> = runBlocking {
+    private fun problems(of: ShownPersonActions = actions, during: suspend () -> Unit): List<ImportedTableProblem> = runBlocking {
         val seen = mutableListOf<ImportedTableProblem>()
-        val watching = launch(Dispatchers.Unconfined) { actions.problems.collect { seen += it } }
+        val watching = launch(Dispatchers.Unconfined) { of.problems.collect { seen += it } }
         during()
         watching.cancel()
         seen
@@ -142,6 +143,22 @@ class ShownPersonActionsTest {
         runBlocking { ended.refresh(shown(LIN), before) }
 
         assertEquals(emptyList<Course>(), store.tables.value.people.single().courses("1151"))
+    }
+
+    @Test
+    fun `a pull in the demo reads the pen pals and asks the school to look nothing up`() {
+        val demo = SignInSeries(demo = true).current
+        val inDemo = ShownPersonActions(
+            store, { _, nos, _ -> ran += "lookup ${nos.joinToString()}"; null }, { ran += "read" }, {}, { _, _, _ -> }, emptyFlow(),
+            demo = DemoPenPals()::covers,
+        )
+        holding(lin, person("ming", listOf("CS1010001"), penPal = false))
+
+        // As iOS ShownPersonModel.refresh(semester:for:) guards: the demo has no school to ask.
+        for (id in listOf(LIN, "ming")) assertEquals(emptyList<ImportedTableProblem>(), problems(inDemo) { inDemo.refresh(shown(id), demo) })
+
+        assertEquals(listOf("read", "read"), ran)
+        assertFalse(inDemo.isRefreshing.value)
     }
 
     @Test

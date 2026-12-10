@@ -19,6 +19,7 @@ import kotlinx.coroutines.withContext
 import org.ntust.app.tigerduck.data.sharing.ImportedClassTableChange
 import org.ntust.app.tigerduck.data.sharing.ImportedClassTableStore
 import org.ntust.app.tigerduck.data.sharing.ImportedCourseLookup
+import org.ntust.app.tigerduck.demo.DemoPenPals
 import org.ntust.app.tigerduck.di.IoDispatcher
 import org.ntust.app.tigerduck.penpal.PenPalCourseLookups
 import org.ntust.app.tigerduck.penpal.PenPalPreferences
@@ -51,6 +52,8 @@ class ShownPersonActions internal constructor(
     private val ownNickname: Flow<String>,
     /** Each pen pal's assignments as last read, by pairing id ([PenPalRefresh.assignments]). */
     private val assignments: Flow<Map<String, PenPalRefresh.HeldAssignments>> = flowOf(emptyMap()),
+    /** Whether a sign-in is the demo account's ([DemoPenPals.covers]), which has no school to look a term up at. */
+    private val demo: (SignIn) -> Boolean = { false },
 ) {
     @Inject constructor(
         store: ImportedClassTableStore,
@@ -60,6 +63,7 @@ class ShownPersonActions internal constructor(
         preferences: dagger.Lazy<PenPalPreferences>,
         @IoDispatcher io: CoroutineDispatcher,
         refresh: PenPalRefresh,
+        demo: DemoPenPals,
     ) : this(
         store = store,
         lookUpTerm = lookup::refreshed,
@@ -69,6 +73,7 @@ class ShownPersonActions internal constructor(
         // Built where it may read its stored copy.
         ownNickname = flow { emitAll(withContext(io) { preferences.get() }.ownNickname) },
         assignments = refresh.assignments,
+        demo = demo::covers,
     )
 
     private val _isRefreshing = MutableStateFlow(false)
@@ -103,6 +108,7 @@ class ShownPersonActions internal constructor(
      * reads the pen pals, then looks the term the pull was made on up again as the read left it,
      * though another is picked meanwhile (iOS ShownPersonModel.refresh(semester:after:)). A person
      * the read took away is not looked up, and a lookup that fails is no failure once they are gone.
+     * The demo looks nothing up: the school would refuse it, as every request of the demo's.
      */
     suspend fun refresh(shown: () -> ShownClassTable, signIn: SignIn) {
         val semester = shown().takeIf { it.person != null }?.semester
@@ -110,6 +116,7 @@ class ShownPersonActions internal constructor(
         _isRefreshing.value = true
         try {
             read(signIn)
+            if (demo(signIn)) return
             val table = shown()
             // From the store, which the read has written, rather than the page, which may not have drawn it yet.
             val person = table.person?.let { drawn -> store.tables.value.people.firstOrNull { it.id == drawn.id } } ?: return
