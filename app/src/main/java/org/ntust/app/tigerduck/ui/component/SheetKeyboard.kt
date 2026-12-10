@@ -17,8 +17,8 @@ import kotlinx.coroutines.flow.first
 /**
  * For a field in [sheetState]'s sheet: the sheet comes up in full as the field takes focus, and
  * again as the keyboard comes back while it has it. The keyboard covers about half the screen, so
- * a sheet left at half height would hide the field's results under it. A drag back down while
- * typing is left alone.
+ * a sheet left at half height would hide the field's results under it, or the field itself. A drag
+ * back down while typing is left alone.
  */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
