@@ -3,6 +3,7 @@ package org.ntust.app.tigerduck.penpal
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleOwner
 import androidx.lifecycle.LifecycleRegistry
+import kotlinx.coroutines.CoroutineExceptionHandler
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -27,7 +28,8 @@ import org.ntust.app.tigerduck.sync.SyncPolicy
  */
 class PenPalTriggersTest {
 
-    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined)
+    // Failures reach no test runner's handler: a read that fails is logged and the triggers go on.
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined + CoroutineExceptionHandler { _, _ -> })
     private val signIn = SignInSeries().current
     private val reads = mutableListOf<SignIn>()
     private var tigerSync = true
@@ -39,8 +41,13 @@ class PenPalTriggersTest {
     private val feedRefreshes = mutableListOf<SignIn>()
     private val gate = PenPalGate({ policy() }, { it.isDemo })
 
+    private var failing = false
+
     private val triggers = PenPalTriggers(
-        refresh = { reads += it },
+        refresh = {
+            reads += it
+            if (failing) throw IllegalStateException("the club stores could not be read")
+        },
         holdsClubFeed = { holdsFeed },
         refreshClubFeed = { feedRefreshes += it },
         policies = switches,
@@ -142,5 +149,25 @@ class PenPalTriggersTest {
 
         assertEquals("the feed held already is the start's to fetch", 1, feedRefreshes.size)
         assertEquals(2, reads.size)
+    }
+
+    @Test
+    fun `a read that fails ends no trigger`() {
+        started()
+        failing = true
+        backendSignIns.tryEmit(Unit)
+        tigerSync = false
+        switchesWritten()
+        tigerSync = true
+        switchesWritten()
+
+        failing = false
+        backendSignIns.tryEmit(Unit)
+        tigerSync = false
+        switchesWritten()
+        tigerSync = true
+        switchesWritten()
+
+        assertEquals(4, reads.size)
     }
 }

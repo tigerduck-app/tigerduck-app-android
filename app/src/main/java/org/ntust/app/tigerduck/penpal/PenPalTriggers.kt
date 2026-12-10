@@ -85,14 +85,14 @@ class PenPalTriggers internal constructor(
     internal fun start(scope: CoroutineScope, currentSignIn: () -> SignIn, lifecycle: Lifecycle) {
         scope.launch { gate.follow(merge(policies.map { }, demoChanges)) }
         scope.launch { gate.ownSyncPausesPenPals.collect { redraw() } }
-        // Not cancelled by a trip to the background, as the iPhone's tasks are not.
-        lifecycle.addObserver(
-            LifecycleEventObserver { _, event -> if (event == Lifecycle.Event.ON_START) scope.launch { read(currentSignIn()) } },
-        )
+        // Each read on its own, so one that fails ends no trigger, and none is cancelled by a trip
+        // to the background, as the iPhone's tasks are not.
+        val reading = { scope.launch { read(currentSignIn()) } }
+        lifecycle.addObserver(LifecycleEventObserver { _, event -> if (event == Lifecycle.Event.ON_START) reading() })
         scope.launch {
-            policies.map { it.tigerSyncOn }.distinctUntilChanged().drop(1).filter { it }.collect { read(currentSignIn()) }
+            policies.map { it.tigerSyncOn }.distinctUntilChanged().drop(1).filter { it }.collect { reading() }
         }
-        scope.launch { backendSignIns.collect { read(currentSignIn()) } }
+        scope.launch { backendSignIns.collect { reading() } }
     }
 
     /**
