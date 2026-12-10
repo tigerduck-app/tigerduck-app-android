@@ -1,0 +1,47 @@
+package org.ntust.app.tigerduck.coursechanges
+
+import org.ntust.app.tigerduck.data.sharing.ImportedPerson
+import org.ntust.app.tigerduck.network.CourseService
+import java.security.MessageDigest
+import java.util.Locale
+
+/**
+ * The courses whose changes the backend is asked for, by a POST with the session, which lists them
+ * in its body (`docs/api-v4.md` on tigerduck-backend, 28a): the student's own of [term], then each
+ * class table's a class table draws, as iOS's `CourseChangeList`. Made by [of].
+ */
+data class CourseChangeList(val term: String, val courses: List<String>) {
+
+    /**
+     * What the stored copy is kept under: [term], a bar and the SHA-256 of [courses] joined by
+     * commas, in lower-case hex, as iOS keys it. The courses go in sorted, so their order makes none.
+     */
+    val key: String
+        get() = term + "|" + MessageDigest.getInstance("SHA-256").digest(courses.joinToString(",").toByteArray())
+            .joinToString("") { "%02x".format(it) }
+
+    companion object {
+        /** The most courses one request may list; the backend refuses more (`too_many_courses`). */
+        const val LIMIT = 2000
+
+        /**
+         * [own] and each of [classTables], upper-cased, only course numbers (one added by hand can be
+         * free text, which the backend has no changes for), each once, sorted. Past [LIMIT] the
+         * student's own are listed first, then each class table in order.
+         */
+        fun of(term: String, own: List<String>, classTables: List<List<String>>): CourseChangeList {
+            val seen = HashSet<String>()
+            val listed = (sequenceOf(own) + classTables.asSequence()).flatten()
+                .map { it.uppercase(Locale.ROOT) }
+                .filter { CourseService.isCourseNo(it) && seen.add(it) }
+                .take(LIMIT)
+                .toList()
+            return CourseChangeList(term, listed.sorted())
+        }
+
+        /** The course numbers of [term] of each of [people], in the switcher's order: by placement, then the list's. */
+        fun classTables(term: String, people: List<ImportedPerson>): List<List<String>> =
+            ImportedPerson.Placement.entries.flatMap { placement -> people.filter { it.placement == placement } }
+                .map { person -> person.terms.firstOrNull { it.semester == term }?.courseNos.orEmpty() }
+    }
+}
