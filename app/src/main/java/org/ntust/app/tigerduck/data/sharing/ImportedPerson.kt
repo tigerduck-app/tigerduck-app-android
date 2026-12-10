@@ -61,6 +61,12 @@ data class ImportedPerson(
 
     fun courses(semester: String): List<Course> = terms.firstOrNull { it.semester == semester }?.courses.orEmpty()
 
+    /** Whether [semester]'s term lists a course whose details it lacks, which a lookup may fill (iOS PenPalRecord.swift:86-89). */
+    fun lacksDetails(semester: String): Boolean {
+        val term = terms.firstOrNull { it.semester == semester } ?: return false
+        return !term.courses.mapTo(HashSet()) { it.courseNo }.containsAll(term.courseNos)
+    }
+
     /** The name shown where the nickname is blank: the school's name for a pen pal, else the student ID. */
     val defaultNickname: String get() = PenPalStudent.defaultNickname(penPal?.name, studentId)
 

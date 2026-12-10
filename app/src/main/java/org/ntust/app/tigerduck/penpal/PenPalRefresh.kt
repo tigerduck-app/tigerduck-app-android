@@ -38,7 +38,8 @@ import javax.inject.Singleton
  * is on and the newest record still allows the read ([PenPalRecord.mayRead]); the version kept is
  * the one the answer names. Every write goes through [ImportedClassTableStore.update] with the run's
  * sign-in. The assignments are held in memory alone: they carry another student's descriptions, and
- * are read again after a launch. Nothing here logs more than a failure's class.
+ * are read again after a launch. Each run ends by looking up the details of the courses each pen
+ * pal's current term lists ([PenPalCourseLookups]). Nothing here logs more than a failure's class.
  */
 @Singleton
 class PenPalRefresh internal constructor(
@@ -51,6 +52,8 @@ class PenPalRefresh internal constructor(
     private val requestDocumentSync: (SignIn) -> Unit,
     private val now: () -> Instant,
     private val scope: CoroutineScope,
+    /** Looks up the details of the courses a pen pal's current term lists, after each run; none in a test about something else. */
+    private val lookups: PenPalCourseLookups? = null,
 ) : AccountScoped {
     @Inject constructor(
         store: ImportedClassTableStore,
@@ -60,7 +63,8 @@ class PenPalRefresh internal constructor(
         documents: PenPalsSyncer,
         @IoDispatcher io: CoroutineDispatcher,
         @ApplicationScope scope: CoroutineScope,
-    ) : this(store, { withContext(io) { preferences.get() } }, backend, gate, documents::requestSync, AppClock::instant, scope)
+        lookups: PenPalCourseLookups,
+    ) : this(store, { withContext(io) { preferences.get() } }, backend, gate, documents::requestSync, AppClock::instant, scope, lookups)
 
     /** A pen pal's assignments as last read, with the version their answer named; "" for the demo's. */
     data class HeldAssignments(val version: String, val items: List<PenPalAssignment>) {
@@ -122,10 +126,11 @@ class PenPalRefresh internal constructor(
         _assignments.update { it + (id to HeldAssignments("", items.toList())) }
     }
 
-    /** At the school's sign-out: the assignments and the nicknames held. */
+    /** At the school's sign-out: the assignments, the nicknames held and which terms were looked up. */
     override fun forgetAccount() {
         _assignments.value = emptyMap()
         heldNames.clear()
+        lookups?.forget()
     }
 
     private suspend fun run(signIn: SignIn) {
@@ -142,6 +147,8 @@ class PenPalRefresh internal constructor(
         for (id in store.tables.value.people.filter { it.penPal != null }.map { it.id }) {
             for (shared in PenPalShared.entries) read(shared, id, signIn)
         }
+        // On their own, so a slow school holds up no later run (iOS PenPalRefresh.swift:94).
+        lookups?.lookUpCurrentTerm(signIn) { gate.mayRead(signIn) }
     }
 
     /**

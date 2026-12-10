@@ -487,6 +487,29 @@ class PenPalRefreshTest {
     }
 
     @Test
+    fun `a run ends with the lookups of the current term, none after a failed list, and the sign-out forgets them`() = runBlocking {
+        val asked = mutableListOf<List<String>>()
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined)
+        val lookups = PenPalCourseLookups(list, { _, nos -> asked += nos; emptyList() }, { "1151" }, scope)
+        val looking = PenPalRefresh(list, { preferences }, backend, gate, {}, { clock }, scope, lookups)
+        listing("\"v1\"", listed())
+        backend.answer("class-table $MING") { classTable() }
+        looking.refresh(signIn)
+        unchanged()
+        looking.refresh(signIn)
+        assertEquals("once while the app runs", listOf(listOf("CS1010001", "MA1010001")), asked)
+
+        looking.forgetAccount()
+        backend.answer("list") { throw IOException("HTTP 500") }
+        looking.refresh(signIn)
+        assertEquals(1, asked.size)
+        unchanged()
+        looking.refresh(signIn)
+
+        assertEquals(2, asked.size)
+    }
+
+    @Test
     fun `a nickname is never held for a sign-in that ended`() = runBlocking {
         val ended = SignInSeries().apply { end() }.current
         refresh.name(MING, "阿明", ended)
