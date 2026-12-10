@@ -125,6 +125,7 @@ Scopes:
 | prefs | `debug_outside_apps` | keys | |
 | prefs | `moodle_files` | keys | |
 | prefs | `notification_tracker` | school | `AssignmentNotificationScheduler.kt` `cancelAllTracked` |
+| prefs | `pen_pals` | school | `PenPalPreferences.kt` `clear` |
 | prefs | `push_diagnostics` | keys | |
 | prefs | `school_mail_dev_server` | keys | |
 | prefs | `school_mail_state` | mail | `MailStateStore.kt` `clear` |
@@ -156,6 +157,11 @@ activity's id to its `yyyy-MM-dd` day), kept on this phone alone for now; an ign
 passed stops applying and leaves the file at the class table's next opening. The club directory
 (`club_directory`, with when it was fetched and its `max-age`) is the school's public list of
 clubs, the same for every student, so it is the device's, as on iOS.
+
+The pen pals' document (`pen_pals`: the `pen_pals` settings document as this phone holds it, with
+each pen pal's nickname and list section, their order and the student's own nickname, and whether a
+change of it has yet to reach the backend) is the school account's, and its sign-out drops it, as
+one of `SchoolStores.atOnce`. The demo account's edits are kept there but never marked unsent.
 
 ## Keys of `tigerduck_prefs`
 

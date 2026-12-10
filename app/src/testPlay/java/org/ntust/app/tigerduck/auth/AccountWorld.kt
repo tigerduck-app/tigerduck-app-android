@@ -47,6 +47,7 @@ import org.ntust.app.tigerduck.data.sharing.ImportedClassTableStore
 import org.ntust.app.tigerduck.debug.DebugFixtureStore
 import org.ntust.app.tigerduck.debug.DemoModeInterceptor
 import org.ntust.app.tigerduck.demo.DemoAccount
+import org.ntust.app.tigerduck.demo.DemoPenPals
 import org.ntust.app.tigerduck.emptyclassroom.ClassroomDemoData
 import org.ntust.app.tigerduck.emptyclassroom.ClassroomUsageService
 import org.ntust.app.tigerduck.liveactivity.LiveActivityBoundaryScheduler
@@ -64,6 +65,7 @@ import org.ntust.app.tigerduck.network.SsoLoginService
 import org.ntust.app.tigerduck.network.moodle.MoodleWebservice
 import org.ntust.app.tigerduck.notification.AssignmentNotificationScheduler
 import org.ntust.app.tigerduck.notification.NotificationChannelRegistrar
+import org.ntust.app.tigerduck.penpal.PenPalPreferences
 import org.ntust.app.tigerduck.push.DepartingDeviceUnregister
 import org.ntust.app.tigerduck.push.NotificationSettingsSync
 import org.ntust.app.tigerduck.push.OwedUnregister
@@ -250,7 +252,8 @@ internal fun accountWorld(
             sessionManager = sessionManager,
             stores = SchoolStores(
                 { BulletinReadStateStore(context) }, { appPrefs }, { latch }, { demoShows.clubSubscriptions },
-                { demoShows.clubActivities }, { imported }, { outbox }, { dataCache }, { crashReports },
+                { demoShows.clubActivities }, { PenPalPreferences(context, imported, DemoPenPals()) }, { imported }, { outbox },
+                { dataCache }, { crashReports },
             ),
             pushRegistration = pushRegistration,
             demoAccount = demoAccount,

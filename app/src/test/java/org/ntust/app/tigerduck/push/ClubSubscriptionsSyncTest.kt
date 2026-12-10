@@ -19,11 +19,15 @@ import org.ntust.app.tigerduck.clubs.ClubSubscriptions
 import org.ntust.app.tigerduck.clubs.ClubSubscriptionsDocument
 import org.ntust.app.tigerduck.clubs.ClubSubscriptionsDocumentTest.Companion.at
 import org.ntust.app.tigerduck.clubs.ClubSubscriptionsWire
+import org.ntust.app.tigerduck.data.sharing.ImportedClassTableStore
+import org.ntust.app.tigerduck.penpal.PenPalPreferences
+import org.ntust.app.tigerduck.penpal.PenPalsSyncer
 import org.ntust.app.tigerduck.shared.account.SignIn
 import org.ntust.app.tigerduck.shared.account.SignInSeries
 import org.ntust.app.tigerduck.sync.SyncOutcome
 import org.ntust.app.tigerduck.util.JvmContext
 import org.ntust.app.tigerduck.util.testSignIn
+import java.io.File
 import java.util.Collections
 import java.util.concurrent.Executors
 
@@ -217,7 +221,12 @@ class ClubSubscriptionsSyncTest {
     /** The documents' syncs as Hilt builds them, which a full sync and Home's poll run: the club document's among them. */
     @Test
     fun `the documents' syncs a full sync and a poll run hold the club document's`() = runBlocking {
-        val documents = StampedDocumentSyncs(syncer, scope)
+        // The pen pals' document, which PenPalsSyncTest runs, stays off here.
+        val list = ImportedClassTableStore({ File(context.noBackupFilesDir, "imported_class_tables.json") }, { null }, Dispatchers.Unconfined)
+        val penPals = PenPalsSyncer(
+            { error("no pen pal request") }, { PenPalPreferences(context.getSharedPreferences("pen_pals", 0), list, { false }) }, { false }, scope,
+        )
+        val documents = StampedDocumentSyncs(syncer, penPals, scope)
         val signIn = testSignIn()
         server.failReads = 1
 

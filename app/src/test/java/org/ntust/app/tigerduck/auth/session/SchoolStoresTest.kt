@@ -16,6 +16,8 @@ import org.ntust.app.tigerduck.data.BulletinReadStateStore
 import org.ntust.app.tigerduck.data.cache.DataCache
 import org.ntust.app.tigerduck.data.preferences.AppPreferences
 import org.ntust.app.tigerduck.data.sharing.ImportedClassTableStore
+import org.ntust.app.tigerduck.demo.DemoPenPals
+import org.ntust.app.tigerduck.penpal.PenPalPreferences
 import org.ntust.app.tigerduck.sync.outbox.Outbox
 import org.ntust.app.tigerduck.util.JvmContext
 import java.io.File
@@ -29,6 +31,7 @@ class SchoolStoresTest {
     private val context = JvmContext()
     private val prefs = AppPreferences(context)
     private val built = mutableListOf<String>()
+    private val imported = ImportedClassTableStore({ File(context.filesDir, "imported.json") }, { null }, Dispatchers.Unconfined)
 
     private fun <T : Any> counted(name: String, make: () -> T) = dagger.Lazy {
         built += name
@@ -41,7 +44,8 @@ class SchoolStoresTest {
         counted("latch") { InMemoryStoredPasswordLatch() },
         counted("clubs") { ClubSubscriptions(context) },
         counted("club feed") { ClubActivities(context, ClubApiClient(OkHttpClient())) },
-        counted("imported") { ImportedClassTableStore({ File(context.filesDir, "imported.json") }, { null }, Dispatchers.Unconfined) },
+        counted("pen pals") { PenPalPreferences(context, imported, DemoPenPals()) },
+        counted("imported") { imported },
         counted("outbox") { Outbox(emptySet()) },
         counted("cache") { DataCache(context, AcademicCalendarStore(context, OkHttpClient(), prefs)) },
         counted("crash reports") { testCrashReports(context) },
@@ -53,9 +57,12 @@ class SchoolStoresTest {
         assertEquals(emptyList<String>(), built)
 
         stores.atOnce
-        assertEquals(listOf("read state", "preferences", "latch", "clubs", "club feed", "crash reports"), built)
+        assertEquals(listOf("read state", "preferences", "latch", "clubs", "club feed", "pen pals", "crash reports"), built)
         stores.late
-        assertEquals(listOf("read state", "preferences", "latch", "clubs", "club feed", "crash reports", "imported", "outbox", "cache"), built)
+        assertEquals(
+            listOf("read state", "preferences", "latch", "clubs", "club feed", "pen pals", "crash reports", "imported", "outbox", "cache"),
+            built,
+        )
     }
 
     @Test
@@ -63,7 +70,7 @@ class SchoolStoresTest {
         assertEquals(
             listOf(
                 BulletinReadStateStore::class, AppPreferences::class, InMemoryStoredPasswordLatch::class,
-                ClubSubscriptions::class, ClubActivities::class, CrashReports::class,
+                ClubSubscriptions::class, ClubActivities::class, PenPalPreferences::class, CrashReports::class,
             ),
             stores().atOnce.map { it::class },
         )
@@ -83,6 +90,16 @@ class SchoolStoresTest {
         assertEquals(emptyMap<String, Any?>(), context.getSharedPreferences("club_activities", 0).all)
         // The directory is the school's public list, the device's as on iOS.
         assertEquals("{}", context.getSharedPreferences("club_directory", 0).getString("payload", null))
+    }
+
+    @Test
+    fun `the school's sign-out drops the pen pals' document and its unsent mark`() {
+        PenPalPreferences(context, imported, DemoPenPals()).setOwnNickname("我", org.ntust.app.tigerduck.util.testSignIn())
+        assertEquals(setOf("document", "unsent"), context.getSharedPreferences("pen_pals", 0).all.keys)
+
+        stores().atOnce.forEach { it.forgetAccount() }
+
+        assertEquals(emptyMap<String, Any?>(), context.getSharedPreferences("pen_pals", 0).all)
     }
 
     @Test
