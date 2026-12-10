@@ -160,7 +160,7 @@ fun ClassTableScreen(
     // fetch completes after the courses fetch — a raw read registers no
     // Compose dependency, leaving badges stale until the next courses update.
     val outstandingAssignments by viewModel.outstandingAssignments.collectAsStateWithLifecycle()
-    val courseNosWithAssignments by viewModel.courseNosWithAssignments.collectAsStateWithLifecycle()
+    val courseNosWithAssignments by viewModel.shownCourseNosWithAssignments.collectAsStateWithLifecycle()
     val courseNosIgnoringAssignments by viewModel.courseNosIgnoringAssignments.collectAsStateWithLifecycle()
     val canIgnoreAssignments by viewModel.canIgnoreAssignments.collectAsStateWithLifecycle()
     // Hoisted alongside the other top-level subscriptions: a second
@@ -575,9 +575,9 @@ fun ClassTableScreen(
                         clubs = shownClubs,
                         onClubTap = clubSheets::tap,
                         clubMenu = remember(clubSheets, clubs) { clubSheets.blockMenu(clubs) },
-                        // The user's assignments, so none on someone else's
-                        // class table, even for a course both take.
-                        courseNosWithAssignments = if (shownPerson == null) courseNosWithAssignments else emptySet(),
+                        // The user's on their own class table and a pen pal's on theirs, so none of
+                        // the user's on someone else's, even for a course both take.
+                        courseNosWithAssignments = courseNosWithAssignments,
                         courseNosIgnoringAssignments =
                             if (shownPerson == null) courseNosIgnoringAssignments else emptySet(),
                         outlineRequiredCourses = outlineRequiredCourses,

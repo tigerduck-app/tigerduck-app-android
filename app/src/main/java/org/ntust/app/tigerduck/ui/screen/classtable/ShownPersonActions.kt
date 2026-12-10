@@ -13,6 +13,7 @@ import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.emitAll
 import kotlinx.coroutines.flow.flow
+import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.withContext
 import org.ntust.app.tigerduck.data.sharing.ImportedClassTableChange
@@ -21,9 +22,11 @@ import org.ntust.app.tigerduck.data.sharing.ImportedCourseLookup
 import org.ntust.app.tigerduck.di.IoDispatcher
 import org.ntust.app.tigerduck.penpal.PenPalCourseLookups
 import org.ntust.app.tigerduck.penpal.PenPalPreferences
+import org.ntust.app.tigerduck.penpal.PenPalRefresh
 import org.ntust.app.tigerduck.penpal.PenPalTriggers
 import org.ntust.app.tigerduck.shared.Course
 import org.ntust.app.tigerduck.shared.account.SignIn
+import org.ntust.app.tigerduck.ui.screen.classtable.penpal.ShownPenPalAssignments
 import javax.inject.Inject
 
 /**
@@ -31,8 +34,8 @@ import javax.inject.Inject
  * state ([ClassTableViewModel]): a rename or a deletion from its menu, and a pull to refresh,
  * which reads the pen pals first and then looks the term on screen up again (iOS
  * ClassTableView.swift:92-100, ShownPersonModel). It also looks up a pen pal's term on screen
- * whose details are missing, and names the user's own class table. A step that does not go
- * through is told to the page ([problems]).
+ * whose details are missing, names the user's own class table, and gives the page a pen pal's
+ * assignments ([penPalAssignments]). A step that does not go through is told to the page ([problems]).
  */
 class ShownPersonActions internal constructor(
     private val store: ImportedClassTableStore,
@@ -46,6 +49,8 @@ class ShownPersonActions internal constructor(
     private val lookUpPenPal: (id: String, semester: String, signIn: SignIn) -> Unit,
     /** The own nickname ([PenPalPreferences.ownNickname]). */
     private val ownNickname: Flow<String>,
+    /** Each pen pal's assignments as last read, by pairing id ([PenPalRefresh.assignments]). */
+    private val assignments: Flow<Map<String, PenPalRefresh.HeldAssignments>> = flowOf(emptyMap()),
 ) {
     @Inject constructor(
         store: ImportedClassTableStore,
@@ -54,6 +59,7 @@ class ShownPersonActions internal constructor(
         lookups: PenPalCourseLookups,
         preferences: dagger.Lazy<PenPalPreferences>,
         @IoDispatcher io: CoroutineDispatcher,
+        refresh: PenPalRefresh,
     ) : this(
         store = store,
         lookUpTerm = lookup::refreshed,
@@ -62,6 +68,7 @@ class ShownPersonActions internal constructor(
         lookUpPenPal = { id, semester, signIn -> lookups.lookUp(id, semester, signIn) },
         // Built where it may read its stored copy.
         ownNickname = flow { emitAll(withContext(io) { preferences.get() }.ownNickname) },
+        assignments = refresh.assignments,
     )
 
     private val _isRefreshing = MutableStateFlow(false)
@@ -127,6 +134,13 @@ class ShownPersonActions internal constructor(
             .distinctUntilChanged()
             .collect { drawn -> if (drawn != null) lookUpPenPal(drawn.first, drawn.second, signIn()) }
     }
+
+    /**
+     * The assignments of the pen pal [shown] draws, at each class table drawn and each read of them,
+     * while they may be read; none on anyone else's (iOS SharedAssignments.swift:18-25).
+     */
+    fun penPalAssignments(shown: Flow<ShownClassTable>): Flow<ShownPenPalAssignments> =
+        combine(shown, assignments) { table, held -> ShownPenPalAssignments.of(table, held) }.distinctUntilChanged()
 
     /** What the user's own class table is called ([ownName]), again at each of [changes], with [studentId] as it reads then. */
     fun ownName(studentId: () -> String?, changes: Flow<*>): Flow<String?> =

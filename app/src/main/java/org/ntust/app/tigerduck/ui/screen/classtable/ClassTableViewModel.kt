@@ -67,6 +67,7 @@ import org.ntust.app.tigerduck.ui.component.NetworkWait
 import org.ntust.app.tigerduck.ui.component.ServerFailureSimulator
 import org.ntust.app.tigerduck.ui.component.ServerKind
 import org.ntust.app.tigerduck.ui.component.ServerStatusTracker
+import org.ntust.app.tigerduck.ui.screen.classtable.penpal.ShownPenPalAssignments
 import org.ntust.app.tigerduck.ui.theme.TigerDuckTheme
 import org.ntust.app.tigerduck.util.SingleFlight
 import org.ntust.app.tigerduck.util.logSummary
@@ -483,6 +484,18 @@ class ClassTableViewModel @Inject constructor(
 
     /** A lookup or a save for someone else's class table that did not go through. */
     val importedTableProblems: SharedFlow<ImportedTableProblem> = people.problems
+
+    /** The shown pen pal's unfinished assignments, which their grid marks and course sheet list; none on anyone else's. */
+    val penPalAssignments: StateFlow<ShownPenPalAssignments> = people.penPalAssignments(shownTable)
+        .stateIn(viewModelScope, SharingStarted.Eagerly, ShownPenPalAssignments(null, _currentSemester.value, null))
+
+    /**
+     * The courses whose cells and cards carry the "has assignments" badge on the class table shown:
+     * the user's own on theirs, a pen pal's on a pen pal's, none on an imported one (iOS hasAssignment(for:)).
+     */
+    val shownCourseNosWithAssignments: StateFlow<Set<String>> = combine(courseNosWithAssignments, penPalAssignments) { own, shown ->
+        if (shown.personId == null) own else shown.courseNos
+    }.stateIn(viewModelScope, SharingStarted.Eagerly, emptySet())
 
     // Double taps on the Class Table tab, for whether the next one swaps back or steps on.
     private val tabDoubleTaps = ClassTableTabDoubleTaps(SystemClock::elapsedRealtime)

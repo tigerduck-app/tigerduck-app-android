@@ -443,12 +443,6 @@
     "lines": 594
   },
   {
-    "path": "app/src/main/java/org/ntust/app/tigerduck/ui/navigation/CoursePages.kt",
-    "kind": "long-function",
-    "name": "NavGraphBuilder.coursePages(NavController, ()->String)",
-    "lines": 113
-  },
-  {
     "path": "app/src/main/java/org/ntust/app/tigerduck/ui/navigation/FlipToLibrary.kt",
     "kind": "long-function",
     "name": "FlipToLibraryEffect(NavController, ()->Boolean, ()->Boolean, ()->Boolean, ()->Unit, ()->Boolean, ()->Unit, FlipToLibraryOpenRequest?, (Context,onFaceDown:()->Unit)->FlipSensor?)",

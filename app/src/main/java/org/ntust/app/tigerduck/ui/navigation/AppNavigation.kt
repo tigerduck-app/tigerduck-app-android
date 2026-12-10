@@ -583,7 +583,7 @@ fun MainNavigation(
                     onOpenPage = { navController.navigate(it) },
                 )
             }
-            coursePages(navController, browserPreference = { appState.browserPreference })
+            coursePages(navController, classTableViewModel.penPalAssignments, browserPreference = { appState.browserPreference })
             page(Screen.Calendar.route) {
                 CalendarScreen(
                     viewModel = calendarViewModel,
