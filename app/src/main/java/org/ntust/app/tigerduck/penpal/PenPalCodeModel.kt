@@ -8,6 +8,7 @@ import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
@@ -132,21 +133,36 @@ class PenPalCodeModel internal constructor(
             throw e
         } catch (e: Exception) {
             if ((e as? PenPalRefusedException)?.refusal == PenPalRefusal.CODE_NOT_FOUND) {
-                if (answers.get() == asked) forget(code)
+                settle(code, asked) { it.copy(code = null, asker = null, failure = null) }
             } else {
                 // The next poll reads again, and nobody is paired without this student's answer.
                 Log.w(TAG, "pairing code read failed: ${e.logSummary()}")
             }
             return
         }
-        val after = _state.value
-        if (after.code != code || closed || after.isAnswering || answers.get() != asked) return
-        when (read.status) {
-            PenPalCodeState.Status.WAITING -> _state.update { it.copy(asker = null, failure = null) }
-            PenPalCodeState.Status.ASKED -> _state.update { it.copy(asker = read.student, failure = null) }
-            PenPalCodeState.Status.PAIRED -> finish(read.penPal, code)
-            PenPalCodeState.Status.GONE, PenPalCodeState.Status.REFUSED -> forget(code)
+        val penPal = read.penPal
+        when {
+            read.status == PenPalCodeState.Status.WAITING -> settle(code, asked) { it.copy(asker = null, failure = null) }
+            read.status == PenPalCodeState.Status.ASKED -> settle(code, asked) { it.copy(asker = read.student, failure = null) }
+            read.status == PenPalCodeState.Status.PAIRED && penPal != null ->
+                if (settle(code, asked) { it.paired(penPal) }) scope.launch { refresh(signIn) }
+            // Gone, refused, or paired with someone whose pairing has ended since.
+            else -> settle(code, asked) { it.copy(code = null, asker = null, failure = null) }
         }
+    }
+
+    /**
+     * Applies [change] to a read of [code] sent once [asked] answers had gone out, in one step with
+     * the checks that it still stands: the same code, open, no answer under way or landed since, as
+     * an accept runs on another thread. Returns whether it was applied.
+     */
+    private fun settle(code: Code, asked: Int, change: (State) -> State): Boolean {
+        var applied = false
+        _state.update {
+            applied = it.code == code && !closed && !it.isAnswering && answers.get() == asked
+            if (applied) change(it) else it
+        }
+        return applied
     }
 
     /** Pairs with the student who asked. A request that left forgets the code without a word; any other refusal shows. */
@@ -158,7 +174,10 @@ class PenPalCodeModel internal constructor(
         _state.update { it.copy(isAnswering = true) }
         try {
             val penPal = backend.accept(code.id, signIn)
-            if (signIn.isCurrent) finish(penPal, code)
+            if (signIn.isCurrent) {
+                _state.update { it.paired(penPal) }
+                scope.launch { refresh(signIn) }
+            }
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
@@ -184,14 +203,18 @@ class PenPalCodeModel internal constructor(
 
     /**
      * Ends the model, as its sheet is dismissed: no poll after it, and the code is taken back
-     * unless it paired or is the demo's. Returns the take-back, run on the model's scope.
+     * unless it paired or is the demo's. An accept under way decides first: a take-back sent beside
+     * it would refuse the request just accepted. Returns the take-back, run on the model's scope.
      */
     fun close(): Job? {
         closed = true
         val now = _state.value
-        val code = now.code ?: return null
-        if (now.paired != null || demoAccount) return null
-        return scope.launch { takeBack(code.id) }
+        if (now.paired != null || demoAccount || (now.code == null && !now.isAnswering)) return null
+        return scope.launch {
+            val settled = _state.first { !it.isAnswering }
+            val code = settled.code ?: return@launch
+            if (settled.paired == null) takeBack(code.id)
+        }
     }
 
     /** Names the pen pal just paired; a blank [nickname] keeps the default. */
@@ -249,12 +272,7 @@ class PenPalCodeModel internal constructor(
         _state.update { it.copy(owner = owner) }
     }
 
-    /** [code] paired with [penPal], or, with none, paired with a student whose pairing has ended since: forgotten. */
-    private fun finish(penPal: ListedPenPal?, code: Code) {
-        if (penPal == null) return forget(code)
-        _state.update { it.copy(asker = null, paired = PairedPenPal.of(penPal), failure = null) }
-        scope.launch { refresh(signIn) }
-    }
+    private fun State.paired(penPal: ListedPenPal): State = copy(asker = null, paired = PairedPenPal.of(penPal), failure = null)
 
     private fun forget(code: Code) {
         _state.update { if (it.code == code) it.copy(code = null, asker = null, failure = null) else it }

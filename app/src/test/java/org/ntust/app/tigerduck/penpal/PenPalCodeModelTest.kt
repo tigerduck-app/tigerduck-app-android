@@ -388,6 +388,33 @@ class PenPalCodeModelTest {
     }
 
     @Test
+    fun `a close during an accept waits for it, and takes back only a code that did not pair`() = test {
+        for (pairs in listOf(true, false)) {
+            val model = showing()
+            reading(Status.ASKED, PenPalStudent("B11300009", "王小明"))
+            model.poll()
+            val accepted = CompletableDeferred<ListedPenPal>()
+            backend.answer("accept $CODE_ID") { accepted.await() }
+            val accepting = launch { model.accept() }
+
+            // As a link closes the sheet: a take-back sent beside the accept would refuse its request.
+            val closing = model.close()!!
+            assertEquals(0, backend.count("take-back $CODE_ID"))
+
+            if (pairs) {
+                accepted.complete(listed())
+            } else {
+                backend.answer("take-back $CODE_ID") { }
+                accepted.completeExceptionally(refused(PenPalRefusal.PEN_PAL_LIMIT))
+            }
+            accepting.join()
+            closing.join()
+            assertEquals("pairs $pairs", if (pairs) 0 else 1, backend.count("take-back $CODE_ID"))
+            backend.requests.clear()
+        }
+    }
+
+    @Test
     fun `a code issued after the close is taken back`() = test {
         val model = model(this)
         val issued = CompletableDeferred<IssuedPenPalCode>()
