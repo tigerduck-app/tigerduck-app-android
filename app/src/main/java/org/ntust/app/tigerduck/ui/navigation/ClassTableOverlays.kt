@@ -72,26 +72,27 @@ internal class ClassTableSheets(
                     }
                 }
         },
-        open = ::export,
+        open = { export(exported = true) },
     )
 
     /**
      * Share class table, null while there is nothing to share: the pairing code, or on a build that
      * cannot pair the share code, once a term it can carry has been read ([exportable], plan Q2).
      */
-    fun shareAction(exportable: Boolean): (() -> Unit)? = shareAction(codes.pairs, exportable, codes::open, ::export)
+    fun shareAction(exportable: Boolean): (() -> Unit)? = shareAction(codes.pairs, exportable, codes::open) { export(exported = false) }
 
     /**
-     * Export class table: the share sheet, once the terms a share code can carry are read again.
-     * Nothing opens without one, or signed out.
+     * The share sheet, once the terms a share code can carry are read again, titled Export class
+     * table when Settings' row opens it ([exported]) and Share class table when Share does. Nothing
+     * opens without one, or signed out.
      */
-    fun export() {
+    fun export(exported: Boolean) {
         exporting?.cancel()
         exporting = scope.launch {
             classTable.refreshShareTerms().join()
             val studentId = classTable.studentId?.takeIf(ClassTableShare::canName) ?: return@launch
             val terms = classTable.shareTerms.value.takeIf { it.isNotEmpty() } ?: return@launch
-            shareCode = ClassTableShare(studentId, terms)
+            shareCode = ClassTableShare(studentId, terms, exported)
         }
     }
 

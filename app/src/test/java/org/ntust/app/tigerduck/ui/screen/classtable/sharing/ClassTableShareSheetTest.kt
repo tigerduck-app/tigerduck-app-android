@@ -210,4 +210,12 @@ class ClassTableShareSheetTest {
         assertTrue(title.right <= copy.left)
         assertTrue(copy.right <= done.left)
     }
+
+    @Test
+    fun `the sheet Export opens is titled Export class table, as iOS's export page is`() {
+        composeRule.setContent { ClassTableShareSheet(ClassTableShare(share.studentId, share.terms, exported = true), labelFor = { it }, onDismiss = {}, onScan = {}) }
+
+        composeRule.onNodeWithText(app.getString(R.string.class_table_export)).assertExists()
+        composeRule.onNodeWithText(app.getString(R.string.class_table_share)).assertDoesNotExist()
+    }
 }

@@ -142,7 +142,7 @@ internal fun ClassTableShareSheet(
                     Icon(Icons.Filled.QrCodeScanner, contentDescription = stringResource(R.string.class_table_import))
                 }
                 Text(
-                    text = stringResource(R.string.class_table_share),
+                    text = stringResource(if (share.exported) R.string.class_table_export else R.string.class_table_share),
                     style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.SemiBold),
                     color = MaterialTheme.colorScheme.onSurface,
                     modifier = Modifier.weight(1f),
