@@ -25,6 +25,9 @@ data class ImportedClassTables(
 
     val hasPenPals: Boolean get() = people.any { it.penPal != null }
 
+    /** Whether a pen pal here shares clubs, which a class table draws: on [drawn] people, the club feed's reason to be held. */
+    val drawsPenPalClubs: Boolean get() = people.any { it.penPal?.clubs?.isNotEmpty() == true }
+
     /**
      * The people a class table draws. A device whose own sync pauses its pen pals draws none of
      * them, not even as last read, and only the list still names them (iOS

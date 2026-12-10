@@ -19,6 +19,7 @@ import org.ntust.app.tigerduck.data.CourseTombstoneKeys
 import org.ntust.app.tigerduck.data.PendingCourseOverrides
 import org.ntust.app.tigerduck.data.cache.DataCache
 import org.ntust.app.tigerduck.data.model.Assignment
+import org.ntust.app.tigerduck.penpal.PenPalTriggers
 import org.ntust.app.tigerduck.push.BackendSyncResult
 import org.ntust.app.tigerduck.push.NotificationSettingsSync
 import org.ntust.app.tigerduck.push.PushApiClient
@@ -77,7 +78,13 @@ class HomeBackendSync @Inject constructor(
     private val documents: StampedDocumentSyncs? = null,
     /** What the backend hears of each change feed the revision poll applies; none in a test that leaves it out. */
     val applyReport: SyncApplyReport? = null,
+    private val penPals: PenPalTriggers? = null,
 ) {
+
+    /** A pull to refresh reads the pen pals again too, as the iPhone's Home does (HomeBrowsePage.swift:50-58). */
+    fun refreshPenPals(signIn: SignIn) {
+        penPals?.requestRead(signIn)
+    }
 
     /**
      * Sends what waits to go up: course-ignore changes, marks, course adds and

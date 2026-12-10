@@ -3,8 +3,12 @@ package org.ntust.app.tigerduck.auth
 import android.content.Context
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.channels.BufferOverflow
+import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -61,6 +65,15 @@ class AuthService @Inject constructor(
 
     private val _loginError = MutableStateFlow<String?>(null)
     val loginError: StateFlow<String?> = _loginError
+
+    private val _backendSignIns = MutableSharedFlow<Unit>(extraBufferCapacity = 1, onBufferOverflow = BufferOverflow.DROP_OLDEST)
+
+    /**
+     * Each backend session gained where there was none, by the automatic sign-in or a typed one, as
+     * the iPhone's `onV3SignedIn` tells the app; not a relogin in place of a refused pair, which a
+     * read's own 401 sets off. The pen pals are read then (`PenPalTriggers`).
+     */
+    val backendSignIns: SharedFlow<Unit> = _backendSignIns.asSharedFlow()
 
     /**
      * Observable "is a user signed in" state, backed by the stored NTUST
@@ -119,7 +132,7 @@ class AuthService @Inject constructor(
         // A token in place of the one the backend refused. Stores none once the
         // account has signed out, and sends no password the school refused.
         harvestMoodleToken = { refused -> moodleTokenService.renewToken(refused) },
-        afterSignIn = {
+        afterSignIn = { gained ->
             appScope.launch {
                 runCatching { pushRegistration.onSignedIn() }
                     .onFailure { e -> android.util.Log.w("AuthService", "registration after auto sign-in failed: ${e.logSummary()}") }
@@ -132,6 +145,7 @@ class AuthService @Inject constructor(
             // from inside a pull's own request — see
             // NotificationSettingsSync.pushIfUnconfirmed.
             notificationSettingsSync.pushIfUnconfirmed()
+            if (gained) _backendSignIns.tryEmit(Unit)
         },
     )
 
@@ -261,14 +275,7 @@ class AuthService @Inject constructor(
                 }
             }
 
-            if (outcome == TypedAccountSignIn.Outcome.SIGNED_IN) {
-                // The same catch-up as the automatic sign-in, for a fresh SSO
-                // login, before the registration's network call.
-                followTypedSignIn(
-                    startSettingsCopy = notificationSettingsSync::pushIfUnconfirmed,
-                    register = pushRegistration::onSignedIn,
-                )
-            }
+            if (outcome == TypedAccountSignIn.Outcome.SIGNED_IN) afterTypedSignIn()
 
             _isLoggingIn.value = false
             outcome != TypedAccountSignIn.Outcome.NOT_SIGNED_IN
@@ -280,6 +287,19 @@ class AuthService @Inject constructor(
             _isLoggingIn.value = false
             false
         }
+    }
+
+    /**
+     * What follows a typed sign-in the school took: the same catch-up as the automatic sign-in, for
+     * a fresh SSO login, before the registration's network call; then, with a backend session, the
+     * moment one is gained ([backendSignIns]).
+     */
+    private suspend fun afterTypedSignIn() {
+        followTypedSignIn(
+            startSettingsCopy = notificationSettingsSync::pushIfUnconfirmed,
+            register = pushRegistration::onSignedIn,
+        )
+        if (authTokenManager.isLoggedIn) _backendSignIns.tryEmit(Unit)
     }
 
     /**

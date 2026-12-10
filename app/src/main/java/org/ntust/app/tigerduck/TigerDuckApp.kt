@@ -105,6 +105,8 @@ class TigerDuckApp : Application(), Configuration.Provider {
     @Inject
     lateinit var clubFeeds: org.ntust.app.tigerduck.clubs.ClubFeeds
 
+    @Inject lateinit var penPalTriggers: org.ntust.app.tigerduck.penpal.PenPalTriggers
+
     @Inject
     lateinit var appHome: AppHomeRefresh
 
@@ -199,8 +201,8 @@ class TigerDuckApp : Application(), Configuration.Provider {
 
     /**
      * The subscribed clubs' activities and the club list, on the first load and on every return to
-     * the foreground, as the iPhone's scene activation fetches them: nothing while the account has
-     * no subscription ([ClubFeeds]).
+     * the foreground, as the iPhone's scene activation fetches them: nothing while the account holds
+     * no feed ([ClubFeeds]). The pen pals are read then too, and at their other moments ([penPalTriggers]).
      */
     @OptIn(StartsAccountWork::class)
     private fun startClubFeeds() {
@@ -209,6 +211,7 @@ class TigerDuckApp : Application(), Configuration.Provider {
                 clubFeeds.refresh(sessions.school.current)
             }
         }
+        penPalTriggers.start(appScope) { sessions.school.current }
     }
 
     /**

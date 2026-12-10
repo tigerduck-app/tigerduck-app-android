@@ -1,15 +1,25 @@
 package org.ntust.app.tigerduck.clubs
 
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.ntust.app.tigerduck.clubs.FakeClubServer.Answer
 import org.ntust.app.tigerduck.clubs.FakeClubServer.Companion.activity
 import org.ntust.app.tigerduck.clubs.FakeClubServer.Companion.club
 import org.ntust.app.tigerduck.clubs.FakeClubServer.Companion.envelope
+import org.ntust.app.tigerduck.data.sharing.ImportedClassTableStore
+import org.ntust.app.tigerduck.data.sharing.ImportedPerson
+import org.ntust.app.tigerduck.penpal.PenPalAllows
+import org.ntust.app.tigerduck.penpal.PenPalClub
+import org.ntust.app.tigerduck.penpal.PenPalRecord
 import org.ntust.app.tigerduck.util.JvmContext
 import org.ntust.app.tigerduck.util.testSignIn
+import java.io.File
+import java.time.Instant
 
 /**
  * The club fetches as the app's start reaches them: TigerDuckApp injects [ClubFeeds] in
@@ -56,5 +66,41 @@ class ClubFeedsTest {
         assertEquals(setOf("subscriptions on club-io", "feed on club-io", "directory on club-io"), counted.built.toSet())
         assertEquals(1, server.requests("activities").size)
         assertEquals(1, server.requests("clubs").size)
+    }
+
+    /** A store holding the pen pal Lin, who shares the club 9001, drawn unless [paused]. */
+    private fun penPalSharingClubs(paused: Boolean = false) = ImportedClassTableStore(
+        { File(context.noBackupFilesDir, "imported_class_tables.json") }, { "B11300000" }, Dispatchers.Unconfined, pausesPenPals = { paused },
+    ).also { people ->
+        val switches = PenPalAllows(liveClassTable = true, clubs = true, assignments = false)
+        val lin = ImportedPerson(
+            id = "6f1c2d1e-0b8a-4a57-9a8e-3c1f0e2d4b51", studentId = "B11300001", nickname = "Lin", importedAt = Instant.EPOCH,
+            sharedAt = null, terms = emptyList(),
+            penPal = PenPalRecord("Lin", Instant.EPOCH, switches, switches, clubs = listOf(PenPalClub(9001, "#2ECC71"))),
+        )
+        runBlocking { people.update(signIn) { listOf(lin) } }
+    }
+
+    @Test
+    fun `a refresh with no subscription but a pen pal's clubs drawn fetches the feed and the directory`() = runBlocking {
+        server.enqueue("activities", Answer(body = envelope(activity(1, 9001, "2026-11-05", "19:00", "21:00"))))
+        server.enqueue("clubs", Answer(body = envelope(club(9001, "測試棋藝社", "Test Chess Club"))))
+        val feeds = ClubFeeds(counted.stores, counted.io, penPalSharingClubs())
+
+        assertTrue(feeds.holdsFeed())
+        feeds.refresh(signIn)
+
+        assertEquals(1, server.requests("activities").size)
+        assertEquals(1, server.requests("clubs").size)
+    }
+
+    @Test
+    fun `a pen pal's clubs hold no feed while the device's own sync pauses the pen pals`() = runBlocking {
+        val feeds = ClubFeeds(counted.stores, counted.io, penPalSharingClubs(paused = true))
+
+        assertFalse(feeds.holdsFeed())
+        feeds.refresh(signIn)
+
+        assertEquals(0, server.requests.size)
     }
 }
