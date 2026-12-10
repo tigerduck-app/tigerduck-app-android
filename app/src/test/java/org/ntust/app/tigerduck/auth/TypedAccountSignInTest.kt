@@ -444,6 +444,23 @@ class TypedAccountSignInTest {
         assertEquals(listOf("owed", "demo"), steps)
     }
 
+    @Test
+    fun `the backend session is told before the registration, so a sign-in cut off during it still tells it`() = runTest {
+        val steps = mutableListOf<String>()
+        val following = launch {
+            followTypedSignIn(
+                startSettingsCopy = { steps += "settings copy" },
+                gained = { steps += "backend session" },
+                register = { steps += "registration"; awaitCancellation() },
+            )
+        }
+        testScheduler.runCurrent()
+
+        following.cancelAndJoin()
+
+        assertEquals(listOf("settings copy", "backend session", "registration"), steps)
+    }
+
     private fun answer(request: Request): Response {
         requests += request.method
         val (url, html) = if (request.method == "POST") {

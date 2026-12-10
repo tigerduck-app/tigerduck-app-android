@@ -267,7 +267,7 @@ class AuthService @Inject constructor(
                 } catch (e: CancellationException) {
                     // Cut off as its reply landed, which cancelling cannot stop: the pair is stored,
                     // nothing below runs, and an edit made with no copy to measure it against is lost.
-                    if (authTokenManager.isLoggedIn) notificationSettingsSync.pushIfUnconfirmed()
+                    if (authTokenManager.isLoggedIn) followCutOffSignIn()
                     throw e
                 } catch (e: Exception) {
                     android.util.Log.w("AuthService", "v3 login failed (best-effort): ${e.logSummary()}")
@@ -290,16 +290,25 @@ class AuthService @Inject constructor(
     }
 
     /**
+     * A typed sign-in cut off as its backend reply landed, the session stored: the settings copy
+     * starts, and the session gained is told ([backendSignIns]), as [afterTypedSignIn] would.
+     */
+    private fun followCutOffSignIn() {
+        notificationSettingsSync.pushIfUnconfirmed()
+        _backendSignIns.tryEmit(Unit)
+    }
+
+    /**
      * What follows a typed sign-in the school took: the same catch-up as the automatic sign-in, for
-     * a fresh SSO login, before the registration's network call; then, with a backend session, the
-     * moment one is gained ([backendSignIns]).
+     * a fresh SSO login, and with a backend session the moment one is gained ([backendSignIns]),
+     * both before the registration's network call, so leaving the page during it tells them still.
      */
     private suspend fun afterTypedSignIn() {
         followTypedSignIn(
             startSettingsCopy = notificationSettingsSync::pushIfUnconfirmed,
+            gained = { if (authTokenManager.isLoggedIn) _backendSignIns.tryEmit(Unit) },
             register = pushRegistration::onSignedIn,
         )
-        if (authTokenManager.isLoggedIn) _backendSignIns.tryEmit(Unit)
     }
 
     /**

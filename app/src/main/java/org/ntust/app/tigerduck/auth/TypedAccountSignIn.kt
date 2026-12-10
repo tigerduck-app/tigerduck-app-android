@@ -189,10 +189,13 @@ internal class TypedAccountSignIn(
  * the push registration, is a network call, and while it ran first an edit
  * made in its wait found no copy: its push counted nothing as changed, sent
  * nothing, and confirmed the edit as if it had gone up. iOS starts the copy
- * first too, in onV3SignedIn.
+ * first too, in onV3SignedIn. [gained], the moment a backend session is
+ * gained (AuthService.backendSignIns), comes before the registration too, as
+ * onV3SignedIn tells it: a sign-in cut off during that network call has told it.
  */
-internal suspend fun followTypedSignIn(startSettingsCopy: () -> Unit, register: suspend () -> Unit) {
+internal suspend fun followTypedSignIn(startSettingsCopy: () -> Unit, gained: () -> Unit, register: suspend () -> Unit) {
     startSettingsCopy()
+    gained()
     runCatching { register() }
         .onFailure { e -> if (e is CancellationException) throw e }
 }
