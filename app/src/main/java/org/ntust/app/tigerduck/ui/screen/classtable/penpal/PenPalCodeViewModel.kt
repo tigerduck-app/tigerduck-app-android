@@ -29,7 +29,9 @@ import javax.inject.Inject
 /**
  * The pairing code on screen, held at the activity, as the class table import is: a rotation or a
  * trip to the background keeps the code, and only the sheet's dismissal takes it back ([dismiss]).
- * A sign-out ends it, as the code is the account's that left.
+ * A sign-out ends it, as the code is the account's that left. Its sign-in has ended by then, so no
+ * take-back reaches the backend, as iOS sends none (PenPalCodeSheet.swift:132): the code pairs
+ * nobody without this student's accept, and ends in 10 minutes.
  */
 @HiltViewModel
 class PenPalCodeViewModel internal constructor(

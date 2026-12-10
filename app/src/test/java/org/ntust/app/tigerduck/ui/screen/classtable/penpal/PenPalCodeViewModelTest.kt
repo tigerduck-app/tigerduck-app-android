@@ -31,7 +31,8 @@ class PenPalCodeViewModelTest {
     val main = MainDispatcherRule()
 
     private val backend = FakePenPalBackend()
-    private val signIn = SignInSeries().current
+    private val series = SignInSeries()
+    private val signIn = series.current
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined)
     private var pairs = true
     private var signedIn = true
@@ -95,12 +96,17 @@ class PenPalCodeViewModelTest {
     }
 
     @Test
-    fun `a sign-out ends the code`() = runTest {
-        showing()
+    fun `a sign-out ends the code, and nothing of it is read again`() = runTest {
+        val model = showing()
+        // The sign-out ends the sign-in before it tells anyone: the take-back the close tries
+        // never leaves the device (PenPalClient refuses an ended sign-in), as iOS sends none.
         backend.answer("take-back $CODE_ID") { }
+        series.end()
         school.value = false
+
         assertNull(viewModel.model.value)
-        assertEquals(1, backend.count("take-back $CODE_ID"))
+        model.poll()
+        assertEquals(0, backend.count("code $CODE_ID"))
     }
 
     @Test

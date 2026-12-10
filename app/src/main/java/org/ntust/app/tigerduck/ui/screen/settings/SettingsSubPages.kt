@@ -89,7 +89,7 @@ internal fun NotificationSwitchRows(state: SettingsState, open: (SettingsLink) -
         Column {
             rows.forEachIndexed { index, (row, onClick) ->
                 if (index > 0) HorizontalDivider()
-                PageLinkRow(row, state, onClick)
+                PageLinkRow(row, state, onClick = onClick)
             }
         }
     }

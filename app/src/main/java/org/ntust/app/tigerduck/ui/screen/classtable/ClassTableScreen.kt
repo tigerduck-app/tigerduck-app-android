@@ -139,8 +139,8 @@ fun ClassTableScreen(
     onOpenSignInSettings: () -> Unit = {},
     /** Opens the class table import, which the navigation host presents over every page. */
     onRequestImport: () -> Unit = {},
-    /** Shares the user's class table: the pairing code, which the navigation host presents too. */
-    onShare: () -> Unit = {},
+    /** Shares the user's class table: the pairing code, which the navigation host presents too; null with nothing to share. */
+    onShare: (() -> Unit)? = null,
 ) {
     val courses by viewModel.courses.collectAsStateWithLifecycle()
     // What the page draws: the user's own class table, or someone else's, read-only.
@@ -318,6 +318,8 @@ fun ClassTableScreen(
         menu = PageMenu(
             label = stringResource(R.string.class_table_more_actions),
             enabled = showsTable,
+            // What a build without pairing shares, its share code, needs the terms it can carry.
+            onOpen = { viewModel.refreshShareTerms() },
         ) { close ->
             if (shownPerson != null) {
                 // Someone else's class table is read-only: export as on the user's own, then what
@@ -333,8 +335,8 @@ fun ClassTableScreen(
                     onAddCourse = { close(); showAddCourse = true },
                     onSubscribeClubs = { close(); clubSheets.subscribing = true },
                     // Held off with an export, whose chooser would open behind the sheet.
-                    shareEnabled = !exporting && ClassTableShare.canName(viewModel.studentId),
-                    onShare = { close(); onShare() },
+                    shareEnabled = !exporting && onShare != null && ClassTableShare.canName(viewModel.studentId),
+                    onShare = { close(); onShare?.invoke() },
                     exports = exports(close),
                     onReset = { close(); showResetConfirm = true },
                     close = close,

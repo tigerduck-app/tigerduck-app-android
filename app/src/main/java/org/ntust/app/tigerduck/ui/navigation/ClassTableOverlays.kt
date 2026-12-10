@@ -13,6 +13,10 @@ import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import org.ntust.app.tigerduck.data.sharing.ClassTableShare
 import org.ntust.app.tigerduck.ui.screen.classtable.ClassTableViewModel
@@ -21,6 +25,7 @@ import org.ntust.app.tigerduck.ui.screen.classtable.penpal.PenPalCodeViewModel
 import org.ntust.app.tigerduck.ui.screen.classtable.sharing.ClassTableImportHost
 import org.ntust.app.tigerduck.ui.screen.classtable.sharing.ClassTableImportViewModel
 import org.ntust.app.tigerduck.ui.screen.classtable.sharing.ScannerShareSheet
+import org.ntust.app.tigerduck.ui.screen.settings.ClassTableExportRow
 
 /**
  * The class table's sheets that are no page's, held at the activity so a link can close them
@@ -41,8 +46,19 @@ internal class ClassTableSheets(
 
     private var exporting: Job? = null
 
-    /** Share class table: the pairing code, or the share code on a build that cannot pair (plan Q2). */
-    fun share() = if (codes.pairs) codes.open() else export()
+    /** Whether a share code has a term to carry, as last read ([ClassTableViewModel.refreshShareTerms]). */
+    val exportable: StateFlow<Boolean> = classTable.shareTerms
+        .map { terms -> terms.isNotEmpty() && ClassTableShare.canName(classTable.studentId) }
+        .stateIn(scope, SharingStarted.Eagerly, false)
+
+    /** Settings' Export class table. */
+    val exportRow = ClassTableExportRow(exportable, check = { classTable.refreshShareTerms() }, open = ::export)
+
+    /**
+     * Share class table, null while there is nothing to share: the pairing code, or on a build that
+     * cannot pair the share code, once a term it can carry has been read ([exportable], plan Q2).
+     */
+    fun shareAction(exportable: Boolean): (() -> Unit)? = shareAction(codes.pairs, exportable, codes::open, ::export)
 
     /**
      * Export class table: the share sheet, once the terms a share code can carry are read again.
@@ -63,6 +79,12 @@ internal class ClassTableSheets(
         exporting?.cancel()
         shareCode = null
         codes.dismiss()
+    }
+
+    companion object {
+        /** Share's action: [pair] where the build [pairs], else [export] while it is [exportable], else none. */
+        fun shareAction(pairs: Boolean, exportable: Boolean, pair: () -> Unit, export: () -> Unit): (() -> Unit)? =
+            if (pairs) pair else export.takeIf { exportable }
     }
 }
 

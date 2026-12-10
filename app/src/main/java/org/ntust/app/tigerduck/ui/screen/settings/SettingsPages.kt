@@ -15,6 +15,7 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -25,6 +26,8 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.compose.LifecycleResumeEffect
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import kotlinx.coroutines.flow.StateFlow
 import org.ntust.app.tigerduck.R
 import org.ntust.app.tigerduck.data.preferences.AppPreferences
 import org.ntust.app.tigerduck.ui.AppState
@@ -47,12 +50,19 @@ enum class SettingsLink(val debugOnly: Boolean = false) {
 }
 
 /**
+ * Settings' Export class table: whether the user has a class table a share code can carry, as last
+ * read, [check] to read it again as the page shows, as iOS reads it on appear
+ * (ClassTablePageSettingsView.swift:23-29), and [open] to show the share sheet over the page.
+ */
+class ClassTableExportRow(val available: StateFlow<Boolean>, val check: () -> Unit, val open: () -> Unit)
+
+/**
  * [page]'s settings, opened from Settings' Pages or Other settings section, a search result, or
  * the page's own ⋮. It closes once it has no row left to show, as iOS's page leaves. The class
- * table's Export class table opens the share sheet over it ([exportClassTable]).
+ * table's Export class table is [exportClassTable].
  */
 @Composable
-fun PageSettingsScreen(page: PageSettings, onBack: () -> Unit, open: (SettingsLink) -> Unit, exportClassTable: () -> Unit = {}) {
+fun PageSettingsScreen(page: PageSettings, onBack: () -> Unit, open: (SettingsLink) -> Unit, exportClassTable: ClassTableExportRow) {
     val state = settingsState()
     ClosesWhenEmpty(page, state, onBack)
     when (page) {
@@ -96,10 +106,10 @@ internal fun ClosesWhenEmpty(page: PageSettings, state: SettingsState, onBack: (
     }
 }
 
-/** A row that opens a page of its own, dimmed while its gate is closed. */
+/** A row that opens a page of its own, dimmed while its gate is closed, or while it is not [enabled]. */
 @Composable
-internal fun PageLinkRow(row: SettingsRow, state: SettingsState, onClick: () -> Unit) {
-    SettingsLinkRow(row.label(), closedReason = row.closedText(state), onClick = onClick)
+internal fun PageLinkRow(row: SettingsRow, state: SettingsState, enabled: Boolean = true, onClick: () -> Unit) {
+    SettingsLinkRow(row.label(), enabled = enabled, closedReason = row.closedText(state), onClick = onClick)
 }
 
 @Composable
@@ -154,16 +164,20 @@ private fun ClassTablePageSettings(
     viewModel: SettingsViewModel,
     state: SettingsState,
     open: (SettingsLink) -> Unit,
-    exportClassTable: () -> Unit,
+    export: ClassTableExportRow,
 ) {
     val appState = viewModel.appState
     val sharing = listOf(SettingsRow.CLASS_TABLE_LIST, SettingsRow.CLASS_TABLE_EXPORT).filter { it.isShown(state) }
+    // Dimmed while no term has a course a share code can carry.
+    val canExport by export.available.collectAsStateWithLifecycle()
+    LaunchedEffect(export) { export.check() }
     if (sharing.isNotEmpty()) {
         ContentCard {
             Column {
                 sharing.forEachIndexed { index, row ->
                     if (index > 0) HorizontalDivider()
-                    PageLinkRow(row, state) { if (row == SettingsRow.CLASS_TABLE_LIST) open(SettingsLink.CLASS_TABLE_LIST) else exportClassTable() }
+                    val isList = row == SettingsRow.CLASS_TABLE_LIST
+                    PageLinkRow(row, state, enabled = isList || canExport) { if (isList) open(SettingsLink.CLASS_TABLE_LIST) else export.open() }
                 }
             }
         }

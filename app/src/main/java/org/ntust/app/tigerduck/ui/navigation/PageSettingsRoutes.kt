@@ -10,6 +10,7 @@ import androidx.navigation.compose.rememberNavController
 import org.ntust.app.tigerduck.BuildConfig
 import org.ntust.app.tigerduck.ui.component.LocalOpenPageSettings
 import org.ntust.app.tigerduck.ui.component.PageSettings
+import org.ntust.app.tigerduck.ui.screen.settings.ClassTableExportRow
 import org.ntust.app.tigerduck.ui.screen.settings.MoodleNotificationSettingsScreen
 import org.ntust.app.tigerduck.ui.screen.settings.PageSettingsScreen
 import org.ntust.app.tigerduck.ui.screen.settings.SettingsLink
@@ -70,9 +71,9 @@ internal fun NavController.openSettings(link: SettingsLink) {
 
 /**
  * Settings, a page of settings for each page that has them, and the sub-pages of its sections.
- * [exportClassTable] opens the share sheet over them, from the class table's.
+ * [exportClassTable] is the class table's Export class table, which opens the share sheet over them.
  */
-internal fun NavGraphBuilder.settingsPages(navController: NavController, exportClassTable: () -> Unit) {
+internal fun NavGraphBuilder.settingsPages(navController: NavController, exportClassTable: ClassTableExportRow) {
     val openPage = { page: PageSettings -> navController.navigate(page.route) }
     page(Screen.Settings.route) {
         SettingsScreen(open = navController::openSettings, openPage = openPage)

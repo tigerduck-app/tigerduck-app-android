@@ -327,6 +327,7 @@ fun MainNavigation(
     val ntustSignInViewModel: NtustSignInViewModel = hiltViewModel()
     // The class table's sheets that are no page's: the pairing code, and the share sheet.
     val classTableSheets = rememberClassTableSheets(classTableViewModel)
+    val classTableExportable by classTableSheets.exportable.collectAsStateWithLifecycle()
     // What a link closes over the pages on its way to another page.
     val linkOverlays =remember(classTableViewModel, ntustSignInViewModel, classTableImportViewModel) {
         LinkOverlays(
@@ -572,7 +573,7 @@ fun MainNavigation(
                     viewModel = classTableViewModel,
                     onOpenSignInSettings = openSignInSettings,
                     onRequestImport = classTableImportViewModel::start,
-                    onShare = classTableSheets::share,
+                    onShare = classTableSheets.shareAction(classTableExportable),
                 )
                 CourseDetailSheetHost(
                     classTableViewModel,
@@ -650,7 +651,7 @@ fun MainNavigation(
             }
             schoolAccountPages(browserPreference = { appState.browserPreference }, onOpenSignInSettings = openSignInSettings)
             page(Screen.More.route) { MoreScreen(navController) }
-            settingsPages(navController, exportClassTable = classTableSheets::export)
+            settingsPages(navController, classTableSheets.exportRow)
             if (BuildConfig.DEBUG) {
                 page(Screen.Debug.route) {
                     org.ntust.app.tigerduck.ui.screen.debug.DebugScreen(
