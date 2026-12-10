@@ -4,6 +4,7 @@ import com.google.gson.JsonArray
 import com.google.gson.JsonElement
 import com.google.gson.JsonObject
 import org.ntust.app.tigerduck.network.MoodleWebserviceError
+import org.ntust.app.tigerduck.network.model.MoodleSubmissionFeedback
 import org.ntust.app.tigerduck.network.model.moodle.MoodleAssignmentGrade
 import org.ntust.app.tigerduck.network.model.moodle.MoodleAssignmentSubmission
 import org.ntust.app.tigerduck.network.model.moodle.MoodleCourseMaterials
@@ -327,8 +328,7 @@ object MoodleJson {
      */
     private fun grade(feedback: JsonObject?): MoodleAssignmentGrade? {
         feedback ?: return null
-        val shown = MoodleHtmlText.plainText(feedback.str("gradefordisplay").orEmpty())
-        val grade = shown.takeUnless { it.isEmpty() || it == "-" }
+        val grade = MoodleSubmissionFeedback.shownGrade(feedback.str("gradefordisplay"))
         val comments = pluginText(
             feedback.array("plugins").orEmpty().mapNotNull { it.objOrNull() }.firstOrNull { it.str("type") == "comments" },
         )

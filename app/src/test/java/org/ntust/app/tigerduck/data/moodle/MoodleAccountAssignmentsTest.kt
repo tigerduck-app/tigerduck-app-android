@@ -13,12 +13,14 @@ import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertSame
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.ntust.app.tigerduck.data.model.Assignment
 import org.ntust.app.tigerduck.network.MoodleWebserviceError
+import org.ntust.app.tigerduck.network.model.moodle.MoodleAssignmentGrade
 import org.ntust.app.tigerduck.network.model.moodle.MoodleAssignmentSubmission
 import org.ntust.app.tigerduck.network.model.moodle.MoodleSubmissionComment
 import org.ntust.app.tigerduck.network.moodle.MoodleCourseApi
@@ -221,15 +223,38 @@ class MoodleAccountAssignmentsTest {
     }
 
     @Test
-    fun `an assignment that takes no online submission asks Moodle for none`() = runTest(UnconfinedTestDispatcher()) {
-        val assignments = assignments()
+    fun `an assignment that takes no submission reads its grade from Moodle and hands it on as done, with no time`() =
+        runTest(UnconfinedTestDispatcher()) {
+            // A grade entered in the gradebook: no submission, and Moodle's own status says new.
+            val grade = MoodleAssignmentGrade("81.00 / 100.00", 1_790_700_000L, "<p>Good exam</p>")
+            api.submissionAnswer = {
+                submitted.copy(status = "new", modified = 1_790_500_000L, onlineText = null, takesComments = false, grade = grade)
+            }
+            val assignments = assignments()
 
-        assignments.refreshSubmission(MoodleAssignmentEntry(testRecord(703, noSubmissions = true), null))
+            assignments.refreshSubmission(MoodleAssignmentEntry(testRecord(703, noSubmissions = true), row(703)))
 
-        assertEquals(0, api.submissionCalls)
-        assertNull(assignments.submission(703).value)
-        assertTrue(taken.isEmpty())
-    }
+            assertEquals(1, api.submissionCalls)
+            assertEquals(grade, assignments.submission(703).value?.grade)
+            val answer = taken.single()
+            assertEquals("703", answer.assignmentId)
+            assertTrue("done once graded", answer.submitted)
+            assertNull("never late: no time", answer.submittedAtMs)
+        }
+
+    @Test
+    fun `an assignment that takes no submission and has no grade yet is handed on as not done`() =
+        runTest(UnconfinedTestDispatcher()) {
+            // Handed in while it still took submissions: no grade, so not done.
+            api.submissionAnswer = { submitted.copy(takesComments = false) }
+            val assignments = assignments()
+
+            assignments.refreshSubmission(MoodleAssignmentEntry(testRecord(703, noSubmissions = true), row(703, completed = true)))
+
+            val answer = taken.single()
+            assertFalse(answer.submitted)
+            assertNull(answer.submittedAtMs)
+        }
 
     @Test
     fun `a sign-out while the submission is on its way shows nothing, asks for no comments or group and hands nothing on`() =

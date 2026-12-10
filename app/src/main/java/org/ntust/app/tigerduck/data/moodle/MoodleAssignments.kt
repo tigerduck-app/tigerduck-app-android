@@ -11,6 +11,7 @@ import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import org.ntust.app.tigerduck.data.model.Assignment
+import org.ntust.app.tigerduck.network.MoodleAssignmentDone
 import org.ntust.app.tigerduck.network.MoodleWebserviceError
 import org.ntust.app.tigerduck.network.model.moodle.MoodleAssignmentRecord
 import org.ntust.app.tigerduck.network.model.moodle.MoodleAssignmentSubmission
@@ -93,8 +94,9 @@ class MoodleAccountAssignments(
     /**
      * The submission as Moodle has it now, with its comments and its group's name where the site
      * lets the app read them. A call Moodle refuses leaves its part out; one that cannot reach
-     * Moodle keeps what the page showed. An assignment that takes no online submission has none.
-     * The status the page then shows goes to [takeStatus] too, stamped with when it was asked.
+     * Moodle keeps what the page showed. An assignment that takes no submission is asked about
+     * too, for its grade and feedback (#891). The status the page then shows, done by
+     * [MoodleAssignmentDone]'s rule, goes to [takeStatus] too, stamped with when it was asked.
      *
      * An opening or a return to the app asks Moodle only once the copy is [SUBMISSION_FRESH_MS]
      * old, or [SUBMISSION_RETRY_MS] after a failed try: a return a few seconds after a success
@@ -104,7 +106,6 @@ class MoodleAccountAssignments(
      */
     suspend fun refreshSubmission(entry: MoodleAssignmentEntry, force: Boolean = false) {
         val record = entry.record
-        if (record.noSubmissions) return
         val feed = submission(record.assignId)
         feed.awaitCache()
         val failedAt = synchronized(this) { failedAtMs[record.assignId] }
@@ -128,11 +129,12 @@ class MoodleAccountAssignments(
                 submission = submission.copy(groupName = unlessRefused { api.groups(record.courseId) }?.get(groupId))
             }
             if (!context.isCurrent()) throw CancellationException("signed out")
+            val (done, submittedAtMs) = MoodleAssignmentDone.ofPage(submission, record.noSubmissions)
             takeStatus(
                 SubmissionStatusAnswer(
                     assignmentId = record.assignId.toString(),
-                    submitted = submission.isSubmitted,
-                    submittedAtMs = submission.submittedAt?.let { it * 1000 },
+                    submitted = done,
+                    submittedAtMs = submittedAtMs,
                     askedAtMs = askedAt,
                     signIn = signIn,
                     extensionDueMs = submission.extensionDue?.let { it * 1000 },

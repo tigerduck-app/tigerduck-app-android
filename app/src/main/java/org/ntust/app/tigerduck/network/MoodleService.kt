@@ -244,18 +244,12 @@ class MoodleService @Inject constructor(
         // Flatten the nested course→assignments response.
         val assignments = round.courses
             .flatMap { c -> c.assignments.map { a -> c.id to a } }
-            .mapNotNull { (id, a) ->
+            .map { (id, a) ->
                 val name = courseName(coursesById[id]?.fullname).decodeHtmlEntities()
                 listedAssignment(a, courseNoById[id] ?: "", name, currentSemester, round.confirmed, round.statuses[a.id], cachedExtensions)
             }
-        val statuses = round.statuses.mapNotNull { (id, status) ->
-            val askedAt = round.askedAtMs[id] ?: return@mapNotNull null
-            val (submitted, submittedAt) = submissionState(id, emptyMap(), status.lastattempt)
-            SubmissionStatusAnswer(
-                id.toString(), submitted, submittedAt?.time, askedAt, round.signIn,
-                extensionDueMs = extensionDueDate(id, asked = true, status.lastattempt, emptyMap())?.time,
-            )
-        }.associateBy { it.assignmentId }
+        // Done by the same rule as the rows above, or the write would take a graded one back (#891).
+        val statuses = MoodleAssignmentDone.roundAnswers(round.courses, round.statuses, round.askedAtMs, round.signIn)
         AssignmentsAnswer(assignments, statuses, round.signIn)
     }
 
@@ -383,15 +377,16 @@ class MoodleService @Inject constructor(
         }
 
         /**
-         * Home's row for [a], with its [status] when asked; null for one taking no submission, nothing to
-         * complete or ignore, as iOS. One with no due date (`duedate` 0) is listed with none (tigerduck-app#1029).
+         * Home's row for [a], with its [status] when asked. One with no due date (`duedate` 0) is listed
+         * with none (tigerduck-app#1029), and one taking no submission is listed too, done once graded
+         * (#891): see [MoodleAssignmentDone], as iOS.
          */
         internal fun listedAssignment(
             a: MoodleAssignmentNode, courseNo: String, courseName: String, semester: String,
             confirmed: Map<Int, Date>, status: MoodleSubmissionStatusEnvelope?, cachedExtensions: Map<String, Date>,
-        ): Assignment? {
-            if (a.nosubmissions != 0) return null
-            val (submitted, submittedAt) = submissionState(a.id, confirmed, status?.lastattempt)
+        ): Assignment {
+            val (submitted, submittedAt) =
+                MoodleAssignmentDone.state(a.id, confirmed, status?.lastattempt, status?.hasGrade == true, a.nosubmissions != 0)
             return Assignment(
                 assignmentId = a.id.toString(), courseNo = courseNo, courseName = courseName,
                 title = a.name.decodeHtmlEntities(),
@@ -507,10 +502,10 @@ class MoodleService @Inject constructor(
          * included, shows only after a pull, which asks about everything.
          */
         /**
-         * The assignments of a round Moodle is asked about: not one taking no submissions, which
-         * the list leaves out anyway, though one without a due date (tigerduck-app#1029); not one
-         * the cache has [confirmed]; and not one [closed] (by id, when Moodle said so, epoch ms)
-         * within the last [CLOSED_FOR_MS]. As iOS's `AppServiceBridge.recordsToAskAbout`.
+         * The assignments of a round Moodle is asked about, one without a due date included
+         * (tigerduck-app#1029): not one the cache has [confirmed]; and not one [closed] (by id, when
+         * Moodle said so, epoch ms) within the last [CLOSED_FOR_MS], unless it takes no submission,
+         * whose grade only a round's question brings (#891). As iOS's `AssignmentRecords.recordsToAskAbout`.
          */
         internal fun assignmentsToAsk(
             assignments: List<MoodleAssignmentNode>,
@@ -518,7 +513,7 @@ class MoodleService @Inject constructor(
             closed: Map<Int, Long>,
             nowMs: Long,
         ): List<MoodleAssignmentNode> = assignments.filter {
-            it.nosubmissions == 0 && it.id !in confirmed && !stillClosed(closed[it.id], nowMs)
+            it.id !in confirmed && (it.nosubmissions != 0 || !stillClosed(closed[it.id], nowMs))
         }
 
         /**
@@ -545,7 +540,7 @@ class MoodleService @Inject constructor(
          * round did not ask about, while still closed. Not one Moodle does
          * not say this of: closed by this phone's clock and the assignment's
          * cutoff, one an extension or an override keeps open was never asked
-         * about again.
+         * about again. Never one taking no submission, which no cutoff closes (#891).
          */
         internal fun closedUnsubmitted(
             assignments: List<MoodleAssignmentNode>,
@@ -554,7 +549,7 @@ class MoodleService @Inject constructor(
             kept: Map<Int, Long>,
         ): Map<Int, Long> {
             val closed = mutableMapOf<Int, Long>()
-            for (assignment in assignments) {
+            for (assignment in assignments.filter { it.nosubmissions == 0 }) {
                 val status = statuses[assignment.id]
                 if (status != null) {
                     val attempt = status.lastattempt ?: continue
