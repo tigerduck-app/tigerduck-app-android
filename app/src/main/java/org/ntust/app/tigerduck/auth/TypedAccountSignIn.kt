@@ -54,8 +54,12 @@ internal class TypedAccountSignIn(
     private val storedStudentId: () -> String?,
     private val writeAccount: (studentId: String, password: String) -> Unit,
     private val latch: StoredPasswordLatch,
-    /** Signs the stored account out, as any sign-out does. Its wipe runs after this returns. */
-    private val leaveStoredAccount: suspend () -> Unit,
+    /**
+     * Signs the stored account out, as any sign-out does, unless a sign-out has ended the [SignIn]
+     * first, asked in one step with any other sign-out; says whether it did. Its wipe runs after
+     * this returns.
+     */
+    private val leaveStoredAccount: suspend (SignIn) -> Boolean,
     /** Whether these are the demo account's credentials. Reads the bundled file and nothing else. */
     private val isDemoAccount: (studentId: String, password: String) -> Boolean,
     /**
@@ -111,7 +115,7 @@ internal class TypedAccountSignIn(
             var another = false
             unlessSignedOutSince(started) { another = storedStudentId().let { it != null && it != studentId } }
             if (!another) return
-            leaveStoredAccount()
+            if (!leaveStoredAccount(started)) return
             started = signInOnceOpen()
         }
 

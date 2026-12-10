@@ -95,6 +95,9 @@ class TypedAccountSignInTest {
     /** Runs as the stored account is signed out, in place of the wipe it starts. */
     private var onLeave: () -> Unit = { session.open() }
 
+    /** Runs as the sign-out of the stored account reaches the main thread, before it asks anything. */
+    private var beforeLeave: () -> Unit = {}
+
     /** What AuthService.logout does to what the sign-in reads and writes. */
     private fun signOut() {
         synchronized(accountLock) {
@@ -131,11 +134,17 @@ class TypedAccountSignInTest {
             steps += "store"
         },
         latch = latch,
-        leaveStoredAccount = {
-            steps += "leave"
-            synchronized(accountLock) { session.signIns.end() }
-            signOut()
-            onLeave()
+        // As AuthService's: asked on the main thread, where every sign-out runs.
+        leaveStoredAccount = { signIn ->
+            beforeLeave()
+            signIn.isCurrent.also { stands ->
+                if (stands) {
+                    steps += "leave"
+                    synchronized(accountLock) { session.signIns.end() }
+                    signOut()
+                    onLeave()
+                }
+            }
         },
         isDemoAccount = { _, password -> password == DEMO_PASSWORD },
         enterDemo = { from ->
@@ -326,6 +335,23 @@ class TypedAccountSignInTest {
         assertTrue("the second student shows", signedIn)
         assertEquals(false, sameStudentSeen)
         assertEquals(listOf("school", "leave", "owed", "store", "prepare", "shown"), steps)
+    }
+
+    @Test
+    fun `a sign-out reaching the main thread before the stored student is left stops the sign-in`() = runTest {
+        stored = OTHER_STUDENT to OLD_PASSWORD
+        // The user signs out, and its wipe is done, as this sign-in's sign-out waits its turn.
+        beforeLeave = {
+            signOut()
+            session.open()
+        }
+
+        assertEquals(TypedAccountSignIn.Outcome.NOT_SIGNED_IN, signIn())
+
+        assertEquals("nothing stored", null, stored)
+        assertEquals("the sign-out that came first, and no other", 1, signOuts)
+        assertEquals(0, told)
+        assertFalse(signedIn)
     }
 
     @Test

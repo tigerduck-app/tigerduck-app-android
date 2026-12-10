@@ -174,9 +174,12 @@ class AuthService @Inject constructor(
         },
         latch = storedPasswordLatch,
         // On the main thread, as every sign-out (NotificationSettingsSync's records rely on it),
-        // though the first-run page signs in off it.
-        leaveStoredAccount = {
-            withContext(Dispatchers.Main.immediate) { signOutPlans.get().signOut(SignOutReason.SCHOOL) }
+        // though the first-run page signs in off it. Asked there whether the sign-in stands: one
+        // that reached it first has ended the sign-in, which then stops, signing nobody else out.
+        leaveStoredAccount = { signIn ->
+            withContext(Dispatchers.Main.immediate) {
+                signIn.isCurrent.also { if (it) signOutPlans.get().signOut(SignOutReason.SCHOOL) }
+            }
         },
         // The store-review account signs in without a server — see DemoAccount.
         isDemoAccount = demoAccount::matches,
