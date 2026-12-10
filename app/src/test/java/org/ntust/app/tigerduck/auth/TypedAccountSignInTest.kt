@@ -101,6 +101,9 @@ class TypedAccountSignInTest {
     /** Runs as the sign-in asks whether these are the demo account's credentials. */
     private var onDemoCheck: () -> Unit = {}
 
+    /** Whether each clearing the sign-in owed was marked under the lock a sign-out ends it under. */
+    private val owedUnderLock = mutableListOf<Boolean>()
+
     /** What AuthService.logout does to what the sign-in reads and writes. */
     private fun signOut() {
         synchronized(accountLock) {
@@ -158,7 +161,10 @@ class TypedAccountSignInTest {
             onDemo()
             session.startDemo(from) {}.also { onDemoWrite() }
         },
-        accountChanging = { steps += "owed" },
+        accountChanging = {
+            steps += "owed"
+            owedUnderLock += Thread.holdsLock(accountLock)
+        },
         markSignedIn = { signIn ->
             shownUnderLock = Thread.holdsLock(accountLock)
             if (signIn.isCurrent) {
@@ -373,6 +379,16 @@ class TypedAccountSignInTest {
         // A clearing owed by a sign-in that went nowhere is one no clearing ever settles.
         assertEquals(emptyList<String>(), steps)
         assertEquals(1, signOuts)
+    }
+
+    @Test
+    fun `the demo owes its clearing under the lock a sign-out ends it under, as the school sign-in does`() = runTest {
+        // Off the main thread, a sign-out ending the sign-in between a look and the mark would
+        // leave a mark newer than its own clearing, which settles only the marks made before it.
+        assertEquals(TypedAccountSignIn.Outcome.DEMO, signIn(password = DEMO_PASSWORD))
+        assertEquals(TypedAccountSignIn.Outcome.SIGNED_IN, signIn())
+
+        assertEquals(listOf(true, true), owedUnderLock)
     }
 
     @Test
