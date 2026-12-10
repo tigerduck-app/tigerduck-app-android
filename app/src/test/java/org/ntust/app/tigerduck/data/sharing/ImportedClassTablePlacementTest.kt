@@ -214,6 +214,39 @@ class ImportedClassTablePlacementTest {
     }
 
     @Test
+    fun `someone put in the shown person's place while no class table draws them shows nothing of theirs later`() = runTest {
+        var paused = true
+        val store = ImportedClassTableStore({ file }, { "B11300000" }, Dispatchers.Unconfined, pausesPenPals = { paused })
+        val signIn = SignInSeries().current
+        val ming = store.import("B11300001", "Ming")
+        val lin = penPal("B11300001")
+        store.show(ming.id)
+
+        store.update(signIn, renamed = { mapOf(ming.id to lin.id) }) { people -> people.map { if (it.id == ming.id) lin else it } }
+        paused = false
+        store.redraw()
+
+        assertNull("the pen pal shows only once picked", store.tables.value.shownPersonId)
+    }
+
+    @Test
+    fun `previous after the shown copy turned into the pen pal goes on, as the copy is gone`() = runTest {
+        val store = store()
+        val signIn = SignInSeries().current
+        val ming = store.import("B11300001", "Ming")
+        val hua = store.import("B11300002", "Hua")
+        val lin = penPal("B11300002")
+        store.show(ming.id)
+        store.show(hua.id)
+
+        store.update(signIn, renamed = { mapOf(hua.id to lin.id) }) { people -> people.map { if (it.id == hua.id) lin else it } }
+        assertEquals(lin.id, store.tables.value.shownPersonId)
+        store.showPrevious()
+
+        assertNull("from the pen pal, the last in the rotation, on to the user's own (iOS)", store.tables.value.shownPersonId)
+    }
+
+    @Test
     fun `a pen pal the pause hid is not the class table to go back to`() = runTest {
         var paused = false
         val store = ImportedClassTableStore({ file }, { "B11300000" }, Dispatchers.Unconfined, pausesPenPals = { paused })
