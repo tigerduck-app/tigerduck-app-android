@@ -1,7 +1,5 @@
 package org.ntust.app.tigerduck.ui.screen.classtable.sharing
 
-import android.content.ClipData
-import android.content.ClipboardManager
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -22,8 +20,6 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.ArrowDropDown
-import androidx.compose.material.icons.filled.Check
-import androidx.compose.material.icons.filled.Link
 import androidx.compose.material.icons.filled.QrCodeScanner
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
@@ -37,7 +33,6 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -50,8 +45,6 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.FilterQuality
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
-import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
@@ -61,13 +54,13 @@ import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import org.ntust.app.tigerduck.R
 import org.ntust.app.tigerduck.data.sharing.ClassTableShare
 import org.ntust.app.tigerduck.data.sharing.ClassTableShare.Selection
 import org.ntust.app.tigerduck.data.sharing.ClassTableShareQrCode
 import org.ntust.app.tigerduck.shared.clock.AppClock
+import org.ntust.app.tigerduck.ui.component.CopyLinkButton
 import org.ntust.app.tigerduck.ui.component.DetentSheet
 import org.ntust.app.tigerduck.ui.component.rememberDetentSheetState
 import org.ntust.app.tigerduck.ui.theme.ContentAlpha
@@ -253,48 +246,6 @@ internal fun ScannerShareSheet(
     val closes = share != null && (importOpen || !signedIn)
     LaunchedEffect(closes) { if (closes) onDismiss() }
     if (share != null && !closes) ClassTableShareSheet(share, labelFor, onDismiss, onScan)
-}
-
-/**
- * Copies [link], the code shown as a link to paste, and turns into a checkmark for 1.5 s; TalkBack
- * hears it copied once, as the course code's copy says it. Off while no code can be written.
- */
-@Composable
-private fun CopyLinkButton(link: String?) {
-    val context = LocalContext.current
-    val view = LocalView.current
-    val copiedMessage = stringResource(R.string.class_table_share_link_copied)
-    var copies by remember { mutableIntStateOf(0) }
-    var copied by remember { mutableStateOf(false) }
-    // Keyed on the count, so a second copy inside the window restarts the timer.
-    LaunchedEffect(copies) {
-        if (copies == 0) return@LaunchedEffect
-        copied = true
-        delay(1_500)
-        copied = false
-    }
-    // Another term or the TAT switch shows another code: the checkmark was for the one before.
-    LaunchedEffect(link) { copied = false }
-    IconButton(
-        onClick = {
-            if (link == null) return@IconButton
-            context.getSystemService(ClipboardManager::class.java)
-                ?.setPrimaryClip(ClipData.newPlainText("class_table_share_link", link))
-            // The checkmark is invisible to TalkBack.
-            @Suppress("DEPRECATION")
-            view.announceForAccessibility(copiedMessage)
-            copies++
-        },
-        enabled = link != null,
-        modifier = Modifier
-            .size(HEADER_BUTTON_SIZE)
-            .semantics { if (copied) stateDescription = copiedMessage },
-    ) {
-        Icon(
-            if (copied) Icons.Filled.Check else Icons.Filled.Link,
-            contentDescription = stringResource(R.string.class_table_share_copy_link),
-        )
-    }
 }
 
 /**
