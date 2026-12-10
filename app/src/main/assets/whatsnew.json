@@ -286,7 +286,7 @@
         {
           "icon": "sparkles",
           "title": "其他優化",
-          "body": "App 語言跟著手機的語言設定；修正即時更新卡住、儲存空間計算、作業重複顯示逾期等問題。"
+          "body": "App 語言跟著手機的語言設定，首次設定的登入也更快了；修正即時更新卡住、儲存空間計算、作業重複顯示逾期、訂閱社團時鍵盤擋住搜尋欄等問題。"
         }
       ]
     },
@@ -338,7 +338,7 @@
         {
           "icon": "sparkles",
           "title": "Other improvements",
-          "body": "The app language follows your phone's language setting. Fixes for stuck Live Updates, storage sizes, duplicate overdue badges and more."
+          "body": "The app language follows your phone's language setting, and the first-run sign-in is faster. Fixes for stuck Live Updates, storage sizes, duplicate overdue badges, the keyboard covering the club search and more."
         }
       ]
     }
