@@ -10,6 +10,7 @@ import kotlinx.coroutines.withContext
 import org.ntust.app.tigerduck.data.preferences.CredentialManager
 import org.ntust.app.tigerduck.data.sharing.ImportedClassTableFile.Loaded
 import org.ntust.app.tigerduck.di.IoDispatcher
+import org.ntust.app.tigerduck.penpal.PenPalGate
 import org.ntust.app.tigerduck.shared.Course
 import org.ntust.app.tigerduck.shared.account.SignIn
 import org.ntust.app.tigerduck.shared.clock.AppClock
@@ -32,18 +33,20 @@ class ImportedClassTableStore internal constructor(
     locateFile: () -> File,
     private val signedInStudentId: () -> String?,
     private val ioDispatcher: CoroutineDispatcher,
-    /** Whether the device's own sync pauses its pen pals, so no class table draws them; the switches read it live. */
-    private val pausesPenPals: () -> Boolean = { false },
+    /** Whether the device's own sync pauses its pen pals, so no class table draws them; read live, and see [redraw]. */
+    pausesPenPals: () -> Boolean = { false },
 ) : org.ntust.app.tigerduck.auth.session.LateAccountScoped {
     @Inject
     constructor(
         @ApplicationContext context: Context,
         credentials: CredentialManager,
         @IoDispatcher ioDispatcher: CoroutineDispatcher,
+        gate: PenPalGate,
     ) : this(
         locateFile = { fileIn(context) },
         signedInStudentId = { credentials.ntustStudentId },
         ioDispatcher = ioDispatcher,
+        pausesPenPals = gate::ownSyncPausesPenPalsNow,
     )
 
     private val file = ImportedClassTableFile(locateFile)
@@ -59,6 +62,18 @@ class ImportedClassTableStore internal constructor(
 
     /** [tables] as a class table, the switcher and the widgets draw them: [ImportedClassTables.drawn]. */
     val drawnTables: StateFlow<ImportedClassTables> = shown.drawnTables
+
+    /** [load], as drawn. */
+    suspend fun loadDrawn(): ImportedClassTables {
+        load()
+        return drawnTables.value
+    }
+
+    /**
+     * Draws the class tables again once the device's own sync starts or stops pausing pen pals: a pen
+     * pal shown as it starts gives way to the user's own (iOS ImportedClassTableStore.swift:102-106).
+     */
+    fun redraw() = shown.redraw()
 
     /** What [update] does to the pen pal list's ETag. */
     sealed interface ETagChange {

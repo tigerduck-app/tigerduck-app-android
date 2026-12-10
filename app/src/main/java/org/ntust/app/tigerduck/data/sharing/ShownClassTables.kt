@@ -101,6 +101,22 @@ internal class ShownClassTables(
         }
     }
 
+    /**
+     * Draws [tables] again as [pausesPenPals] reads now. A pen pal shown while it pauses them gives
+     * way to the user's own, and is the class table to go back to, though not drawn.
+     */
+    fun redraw() {
+        synchronized(lock) {
+            val shown = _tables.value.shownPerson
+            if (shown?.penPal != null && pausesPenPals()) {
+                previousShown = Shown(shown.id)
+                publish { it.copy(shownPersonId = null) }
+            } else {
+                publish { it }
+            }
+        }
+    }
+
     /** Empties both, and forgets the class table to go back to: the store's clearing. */
     fun clear() {
         synchronized(lock) {

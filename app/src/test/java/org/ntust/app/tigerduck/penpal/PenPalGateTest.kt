@@ -1,5 +1,9 @@
 package org.ntust.app.tigerduck.penpal
 
+import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.test.UnconfinedTestDispatcher
+import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -15,6 +19,7 @@ class PenPalGateTest {
     private var tigerSync = true
     private var courseSync = true
     private var flavorSyncs = true
+    private var demoSignedIn = false
 
     private val gate = PenPalGate(
         policy = {
@@ -24,6 +29,7 @@ class PenPalGateTest {
             )
         },
         covers = { it.isDemo },
+        demoSignedIn = { demoSignedIn },
     )
     private val signIn = SignInSeries().current
     private val demo = SignInSeries(demo = true).current
@@ -71,5 +77,32 @@ class PenPalGateTest {
         tigerSync = true
         flavorSyncs = false
         assertTrue(gate.pausesPenPalsNow(signIn))
+    }
+
+    @Test
+    fun `the device's own sync pauses its pen pals with TigerSync off, unless the demo is signed in`() {
+        assertFalse(gate.ownSyncPausesPenPalsNow())
+
+        tigerSync = false
+        assertTrue(gate.ownSyncPausesPenPalsNow())
+        demoSignedIn = true
+        assertFalse(gate.ownSyncPausesPenPalsNow())
+    }
+
+    @Test
+    fun `whether the device's own sync pauses its pen pals is read again at each change followed`() = runTest {
+        val changes = MutableSharedFlow<Unit>()
+        val following = launch(UnconfinedTestDispatcher(testScheduler)) { gate.follow(changes) }
+        assertFalse(gate.ownSyncPausesPenPals.value)
+
+        tigerSync = false
+        assertFalse("read again only at a change", gate.ownSyncPausesPenPals.value)
+        changes.emit(Unit)
+        assertTrue(gate.ownSyncPausesPenPals.value)
+
+        demoSignedIn = true
+        changes.emit(Unit)
+        assertFalse(gate.ownSyncPausesPenPals.value)
+        following.cancel()
     }
 }

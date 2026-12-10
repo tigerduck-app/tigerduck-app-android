@@ -1,5 +1,9 @@
 package org.ntust.app.tigerduck.penpal
 
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import org.ntust.app.tigerduck.demo.DemoPenPals
 import org.ntust.app.tigerduck.shared.account.SignIn
 import org.ntust.app.tigerduck.sync.SyncCategory
@@ -19,8 +23,18 @@ class PenPalGate internal constructor(
     private val policy: () -> SyncPolicy,
     /** Whether a sign-in is the demo account's ([DemoPenPals.covers]). */
     private val covers: (SignIn) -> Boolean,
+    /** Whether the demo account is signed in now ([DemoPenPals.isSignedIn]). */
+    private val demoSignedIn: () -> Boolean = { false },
 ) {
-    @Inject constructor(policies: SyncPolicies, demo: DemoPenPals) : this({ policies.current }, demo::covers)
+    @Inject constructor(policies: SyncPolicies, demo: DemoPenPals) : this({ policies.current }, demo::covers, demo::isSignedIn)
+
+    private val pausing = MutableStateFlow(ownSyncPausesPenPalsNow())
+
+    /**
+     * [ownSyncPausesPenPalsNow] as read at the last change [follow] saw: what the class table list
+     * marks each pen pal by, and the moment the class tables are drawn again.
+     */
+    val ownSyncPausesPenPals: StateFlow<Boolean> = pausing.asStateFlow()
 
     /** Whether a read for [signIn] may go: it stands, TigerSync is on (never on F-Droid), and it is not the demo's. */
     fun mayRead(signIn: SignIn): Boolean = signIn.isCurrent && policy().tigerSyncOn && !covers(signIn)
@@ -46,4 +60,19 @@ class PenPalGate internal constructor(
      * TigerSync off, except for the demo, whose pen pal is drawn while it is always off.
      */
     fun pausesPenPalsNow(signIn: SignIn): Boolean = !policy().tigerSyncOn && !covers(signIn)
+
+    /**
+     * [pausesPenPalsNow] for whoever is signed in now, which the class tables read as they are drawn
+     * (iOS CloudSyncPreference.pausesPenPals): TigerSync off, unless the demo account is signed in.
+     */
+    fun ownSyncPausesPenPalsNow(): Boolean = !policy().tigerSyncOn && !demoSignedIn()
+
+    /**
+     * Reads [ownSyncPausesPenPalsNow] into [ownSyncPausesPenPals] at each of [changes], moments the
+     * switches ([org.ntust.app.tigerduck.sync.changes]) or the sign-in ([DemoPenPals.changes]) may
+     * have moved, until they end.
+     */
+    suspend fun follow(changes: Flow<Unit>) {
+        changes.collect { pausing.value = ownSyncPausesPenPalsNow() }
+    }
 }

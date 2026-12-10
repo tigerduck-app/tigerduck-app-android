@@ -214,4 +214,49 @@ class ImportedClassTablePlacementTest {
 
         assertNull(store.drawnTables.value.shownPersonId)
     }
+
+    @Test
+    fun `a pen pal shown as the device's own sync comes to pause them gives way to the user's own at the redraw`() = runTest {
+        var paused = false
+        val store = ImportedClassTableStore({ file }, { "B11300000" }, Dispatchers.Unconfined, pausesPenPals = { paused })
+        val ming = store.import("B11300001", "Ming")
+        val lin = penPal("B11300002")
+        store.update(SignInSeries().current) { it + lin }
+        store.show(lin.id)
+
+        paused = true
+        store.redraw()
+
+        assertNull(store.tables.value.shownPersonId)
+        assertEquals(listOf(ming.id), store.drawnTables.value.people.map { it.id })
+        assertEquals(listOf(ming.id), store.loadDrawn().people.map { it.id })
+        // Lin is the class table to go back to, and not drawn: previous goes on to the next.
+        store.showPrevious()
+        assertEquals(ming.id, store.tables.value.shownPersonId)
+
+        paused = false
+        store.redraw()
+
+        assertEquals(listOf(ming.id, lin.id), store.drawnTables.value.people.map { it.id })
+        assertEquals("the class table on screen stays", ming.id, store.tables.value.shownPersonId)
+    }
+
+    @Test
+    fun `the redraw keeps an imported class table on screen, and a pen pal while their reads go on`() = runTest {
+        var paused = false
+        val store = ImportedClassTableStore({ file }, { "B11300000" }, Dispatchers.Unconfined, pausesPenPals = { paused })
+        val ming = store.import("B11300001", "Ming")
+        val lin = penPal("B11300002")
+        store.update(SignInSeries().current) { it + lin }
+
+        store.show(lin.id)
+        store.redraw()
+        assertEquals(lin.id, store.drawnTables.value.shownPersonId)
+
+        store.show(ming.id)
+        paused = true
+        store.redraw()
+        assertEquals(ming.id, store.tables.value.shownPersonId)
+        assertEquals(ming.id, store.drawnTables.value.shownPersonId)
+    }
 }
