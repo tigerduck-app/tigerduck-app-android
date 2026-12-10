@@ -96,6 +96,20 @@ abstract class PreferencesRulesTest {
     }
 
     @Test
+    fun `a listener hears each key whose value a commit changed, until it is taken off`() {
+        prefs.edit().putInt("count", 1).putString("text", "a").commit()
+        val heard = mutableListOf<String?>()
+        val listener = SharedPreferences.OnSharedPreferenceChangeListener { _, key -> heard += key }
+        prefs.registerOnSharedPreferenceChangeListener(listener)
+
+        prefs.edit().putInt("count", 2).putString("text", "a").remove("absent").commit()
+        prefs.unregisterOnSharedPreferenceChangeListener(listener)
+        prefs.edit().putInt("count", 3).commit()
+
+        assertEquals(listOf<String?>("count"), heard)
+    }
+
+    @Test
     fun `deleted preferences come back empty`() {
         prefs.edit().putInt("count", 1).commit()
 
@@ -127,15 +141,6 @@ class JvmContextPreferencesRulesTest : PreferencesRulesTest() {
 
         assertFalse(other.getSharedPreferences("rules", Context.MODE_PRIVATE).contains("count"))
         assertNotEquals(context.filesDir, other.filesDir)
-    }
-
-    @Test
-    fun `a listener is refused, as nothing would call it`() {
-        val prefs = context.getSharedPreferences("rules", Context.MODE_PRIVATE)
-
-        assertThrows(UnsupportedOperationException::class.java) {
-            prefs.registerOnSharedPreferenceChangeListener { _, _ -> }
-        }
     }
 }
 
