@@ -1,5 +1,6 @@
 package org.ntust.app.tigerduck.push
 
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.joinAll
@@ -26,12 +27,15 @@ class StampedDocumentSyncs internal constructor(
 
     /**
      * Each document's run after a full sync for [signIn] at [revision]
-     * ([StampedDocumentSyncing.afterFullSync]). The job ends once every run has, which the sync's
-     * apply report waits for before it reads [owesRun].
+     * ([StampedDocumentSyncing.afterFullSync]), side by side. The job ends once every run has,
+     * which the sync's apply report waits for before it reads [owesRun], and cancelling it cancels
+     * them, as cancelling one document's own run does.
      */
     fun afterFullSync(signIn: SignIn, revision: Long): Job {
         val runs = syncers.map { it.afterFullSync(signIn, revision) }
-        return scope.launch { runs.joinAll() }
+        return scope.launch { runs.joinAll() }.apply {
+            invokeOnCompletion { cause -> if (cause is CancellationException) runs.forEach { it.cancel(cause) } }
+        }
     }
 
     /** At a revision poll: a run of each document whose change waits to go up or whose run is owed. */

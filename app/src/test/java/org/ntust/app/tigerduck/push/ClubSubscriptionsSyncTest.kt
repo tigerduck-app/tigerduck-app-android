@@ -214,6 +214,23 @@ class ClubSubscriptionsSyncTest {
         assertEquals(2, server.reads)
     }
 
+    /** The documents' syncs as Hilt builds them, which a full sync and Home's poll run: the club document's among them. */
+    @Test
+    fun `the documents' syncs a full sync and a poll run hold the club document's`() = runBlocking {
+        val documents = StampedDocumentSyncs(syncer, scope)
+        val signIn = testSignIn()
+        server.failReads = 1
+
+        documents.afterFullSync(signIn, revision = 1).join()
+        assertEquals(1, server.reads)
+        assertTrue(documents.owesRun)
+
+        documents.retryIfOwed(signIn)
+        idle()
+        assertEquals(2, server.reads)
+        assertFalse(documents.owesRun)
+    }
+
     @Test
     fun `a full sync at a revision the last run already read asks nothing`() = runBlocking {
         val signIn = testSignIn()

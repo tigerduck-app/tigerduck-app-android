@@ -8,9 +8,11 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.job
 import kotlinx.coroutines.joinAll
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -106,13 +108,15 @@ class StampedDocumentSyncerTest {
     private var syncOn = true
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined)
     private val followed = mutableListOf<SignIn>()
+    /** Holds what follows an adopt until it completes. */
+    private var followGate: CompletableDeferred<Unit>? = null
     private val syncer = StampedDocumentSyncer(
         documents = { server },
         codec = NotesCodec,
         store = { store },
         tigerSyncOn = { syncOn },
         scope = scope,
-        afterAdopt = { followed += it },
+        afterAdopt = { followGate?.await(); followed += it },
     )
     private val signIn = testSignIn()
 
@@ -235,30 +239,55 @@ class StampedDocumentSyncerTest {
         assertEquals(emptyList<SignIn>(), followed)
 
         store.follows = true
-        syncer.sync(signIn)
+        val gate = CompletableDeferred<Unit>()
+        followGate = gate
+        // Neither run waits for what follows the one before: it is launched, not run inside the run.
+        assertEquals(SyncOutcome.SYNCED, withTimeout(5_000) { syncer.sync(signIn) })
+        assertEquals(SyncOutcome.SYNCED, withTimeout(5_000) { syncer.sync(signIn) })
+        assertEquals(2, scope.coroutineContext.job.children.count())
+        assertEquals(emptyList<SignIn>(), followed)
+        gate.complete(Unit)
         idle()
-        assertEquals(listOf(signIn), followed)
+        assertEquals(listOf(signIn, signIn), followed)
     }
 
     @Test
-    fun `the documents run together after a full sync, in one job, and a run is owed while any is`() = runBlocking {
+    fun `the documents run side by side after a full sync, in one job, and a run is owed while any is`() = runBlocking {
         val gate = CompletableDeferred<Unit>()
-        val other = Server().apply { readGate = gate }
+        server.readGate = gate
+        val other = Server().apply { readGate = gate; failReads = 1 }
         val otherSyncer = StampedDocumentSyncer({ other }, NotesCodec, { NotesStore() }, { syncOn }, scope)
         val documents = StampedDocumentSyncs(listOf(syncer, otherSyncer), scope)
-        server.failReads = 1
 
         val runs = documents.afterFullSync(signIn, revision = 1)
-        assertTrue(syncer.owesRun)
-        assertFalse("waits for the run still reading", runs.isCompleted)
+        assertEquals("both read at once", listOf(1, 1), listOf(server.reads, other.reads))
+        assertFalse("waits for the runs still reading", runs.isCompleted)
         gate.complete(Unit)
         runs.join()
+        assertFalse(syncer.owesRun)
         assertTrue(documents.owesRun)
 
         documents.retryIfOwed(signIn)
         idle()
         assertFalse(documents.owesRun)
-        assertEquals(listOf(2, 1), listOf(server.reads, other.reads))
+        assertEquals(listOf(1, 2), listOf(server.reads, other.reads))
+    }
+
+    /** As cancelling the club document's own run did before the documents ran together. */
+    @Test
+    fun `cancelling the full sync's job cancels every run in it`() = runBlocking {
+        val gate = CompletableDeferred<Unit>()
+        server.readGate = gate
+        store.edit("a", "mine", 1)
+        val documents = StampedDocumentSyncs(listOf(syncer), scope)
+
+        documents.afterFullSync(signIn, revision = 1).cancelAndJoin()
+        gate.complete(Unit)
+        idle()
+
+        assertEquals(emptyList<Pair<JsonObject, Long?>>(), server.writes)
+        assertTrue(store.hasUnsentChanges)
+        assertFalse(syncer.owesRun)
     }
 
     private companion object {
