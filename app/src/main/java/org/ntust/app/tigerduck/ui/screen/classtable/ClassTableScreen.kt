@@ -33,6 +33,7 @@ import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import org.ntust.app.tigerduck.ui.component.CurrentClassCardWidth
 import org.ntust.app.tigerduck.ui.component.CourseCardWidth
 import org.ntust.app.tigerduck.ui.component.CourseCardGap
@@ -90,7 +91,6 @@ import org.ntust.app.tigerduck.ui.component.ServerKind
 import org.ntust.app.tigerduck.ui.component.SyncStatusDot
 import org.ntust.app.tigerduck.ui.component.TigerPullToRefresh
 import org.ntust.app.tigerduck.ui.component.PageLeftEffect
-import org.ntust.app.tigerduck.util.formatCredits
 
 private data class ConflictPickerTarget(
     val courseA: Course,
@@ -145,6 +145,7 @@ fun ClassTableScreen(
     // What the page draws: the user's own class table, or someone else's, read-only.
     val shown by viewModel.shownTable.collectAsStateWithLifecycle()
     val importedTables by viewModel.importedTables.collectAsStateWithLifecycle()
+    val ownName by viewModel.ownName.collectAsStateWithLifecycle()
     val isRefreshingShownPerson by viewModel.isRefreshingShownPerson.collectAsStateWithLifecycle()
     val shownPerson = shown.person
     val shownCourses = shown.courses
@@ -187,12 +188,13 @@ fun ClassTableScreen(
         ClassTableCellLayout.activePeriods(shownCourses, showAllPeriods = alwaysShowAllPeriods)
     }
     val activeWeekdays = remember(shownCourses) { ClassTableCellLayout.activeWeekdays(shownCourses) }
-    // The subscribed clubs' week, only on the user's own table for the newest term, as on iOS; the
-    // export leaves them out and keeps the table's own rows.
+    // The subscribed clubs' week on the user's own table, and a pen pal's shared clubs on theirs, for
+    // the newest term alone, as on iOS; the export leaves them out and keeps the table's own rows.
     val clubs: ClassTableClubsViewModel = hiltViewModel()
     val clubWeek by clubs.week.collectAsStateWithLifecycle()
+    val penPalClubWeek by remember(clubs, viewModel) { clubs.penPalWeek(viewModel.shownTable) }.collectAsStateWithLifecycle()
     val clubSheets = rememberClassTableClubSheets()
-    val shownClubs = if (shownPerson == null && shown.semester == shown.semesters.firstOrNull()) clubWeek else emptyMap()
+    val shownClubs = if (shownPerson != null) penPalClubWeek else if (shown.onClubTerm) clubWeek else emptyMap()
     val gridPeriods = remember(activePeriods, shownClubs) { ClassTableClubLayout.activePeriods(activePeriods, shownClubs) }
     val gridWeekdays = remember(activeWeekdays, shownClubs) { ClassTableClubLayout.activeWeekdays(activeWeekdays, shownClubs) }
     // Someone else's class table is kept on the device, so no sign-in stands in front of it.
@@ -202,9 +204,9 @@ fun ClassTableScreen(
     val showClassroomInClassTable by viewModel.showClassroomInClassTable.collectAsStateWithLifecycle()
     val pinTodayCoursesOnClassTable by viewModel.pinTodayCoursesOnClassTable.collectAsStateWithLifecycle()
     val outlineRequiredCourses by viewModel.outlineRequiredCourses.collectAsStateWithLifecycle()
-    // Whose class table it is, for the credits label and the exported image: the student ID,
-    // or the nickname of someone else's.
-    val owner = shownPerson?.nickname ?: viewModel.studentId
+    // Whose class table it is, for the credits label and the exported image: the own nickname or
+    // the student ID, or the nickname of someone else's.
+    val owner = shownPerson?.nickname ?: ownName
     var showAddCourse by remember { mutableStateOf(false) }
     var showResetConfirm by remember { mutableStateOf(false) }
     // The term whose reset the backend could not take.
@@ -533,19 +535,13 @@ fun ClassTableScreen(
                         onPick = { viewModel.setSemester(it) }
                     )
                     Spacer(Modifier.weight(1f))
-                    // "B11315000 · 20 credits", or the nickname on someone
-                    // else's: whose timetable it is leads, so a shared
-                    // screenshot shows it. The owner is dropped rather than
-                    // left as a stray separator when there is none.
-                    val credits = stringResource(
-                        R.string.class_table_total_credits_value,
-                        shownCourses.fold(0f) { acc, c -> acc + c.credits }.formatCredits()
-                    )
+                    // "B11315000 · 20 credits", or the nickname and a pen pal's mark on someone else's.
                     ClassTableOwnerLabel(
-                        text = owner?.takeIf { it.isNotBlank() }?.let { "$it · $credits" } ?: credits,
+                        owner = owner,
+                        credits = shownCourses.fold(0f) { acc, c -> acc + c.credits },
+                        mark = shownPerson?.listMark(ownSyncOff = false),
                         tables = importedTables,
-                        userName = viewModel.studentId?.takeIf { it.isNotBlank() }
-                            ?: stringResource(R.string.common_not_signed_in),
+                        userName = ownName ?: stringResource(R.string.common_not_signed_in),
                         onImport = onRequestImport,
                         onShow = viewModel::showTable,
                     )
@@ -570,7 +566,7 @@ fun ClassTableScreen(
 
                 // Timetable
                 if (!hasGrid) lastRowTops[0] = null
-                if (hasGrid) {
+                if (hasGrid) CompositionLocalProvider(LocalOwnerCourseColors provides shown.ownerColors) {
                     TimetableGrid(
                         courses = shownCourses,
                         showRoomHints = showClassroomInClassTable,
@@ -669,6 +665,7 @@ fun ClassTableScreen(
                 weekdays = activeWeekdays,
                 periods = activePeriods,
                 outlineRequiredCourses = outlineRequiredCourses,
+                ownerColors = shown.ownerColors,
             )
         }
     }

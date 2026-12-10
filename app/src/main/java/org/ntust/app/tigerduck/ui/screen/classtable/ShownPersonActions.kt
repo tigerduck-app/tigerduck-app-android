@@ -1,34 +1,72 @@
 package org.ntust.app.tigerduck.ui.screen.classtable
 
+import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.channels.BufferOverflow
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.emitAll
+import kotlinx.coroutines.flow.flow
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.withContext
 import org.ntust.app.tigerduck.data.sharing.ImportedClassTableChange
 import org.ntust.app.tigerduck.data.sharing.ImportedClassTableStore
 import org.ntust.app.tigerduck.data.sharing.ImportedCourseLookup
+import org.ntust.app.tigerduck.di.IoDispatcher
+import org.ntust.app.tigerduck.penpal.PenPalCourseLookups
+import org.ntust.app.tigerduck.penpal.PenPalPreferences
+import org.ntust.app.tigerduck.penpal.PenPalTriggers
 import org.ntust.app.tigerduck.shared.Course
+import org.ntust.app.tigerduck.shared.account.SignIn
 import javax.inject.Inject
 
 /**
  * What the class table page does with someone else's class table it shows, beside the page's own
  * state ([ClassTableViewModel]): a rename or a deletion from its menu, and a pull to refresh,
- * which looks the term on screen up again. A step that does not go through is told to the page
- * ([problems]).
+ * which reads the pen pals first and then looks the term on screen up again (iOS
+ * ClassTableView.swift:92-100, ShownPersonModel). It also looks up a pen pal's term on screen
+ * whose details are missing, and names the user's own class table. A step that does not go
+ * through is told to the page ([problems]).
  */
 class ShownPersonActions internal constructor(
     private val store: ImportedClassTableStore,
     /** [ImportedCourseLookup.refreshed]: a term's courses looked up again, null when no lookup went through. */
     private val lookUpTerm: suspend (semester: String, courseNos: List<String>, current: List<Course>) -> List<Course>?,
+    /** Reads the pen pals for a sign-in, and the club feed they may come to need ([PenPalTriggers.read]). */
+    private val read: suspend (SignIn) -> Unit,
+    /** [read] on the application's scope ([PenPalTriggers.requestRead]). */
+    private val requestRead: (SignIn) -> Unit,
+    /** Looks up a pen pal's term whose details are missing ([PenPalCourseLookups.lookUp]). */
+    private val lookUpPenPal: (id: String, semester: String, signIn: SignIn) -> Unit,
+    /** The own nickname ([PenPalPreferences.ownNickname]). */
+    private val ownNickname: Flow<String>,
 ) {
-    @Inject constructor(store: ImportedClassTableStore, lookup: ImportedCourseLookup) : this(store, lookup::refreshed)
+    @Inject constructor(
+        store: ImportedClassTableStore,
+        lookup: ImportedCourseLookup,
+        triggers: PenPalTriggers,
+        lookups: PenPalCourseLookups,
+        preferences: dagger.Lazy<PenPalPreferences>,
+        @IoDispatcher io: CoroutineDispatcher,
+    ) : this(
+        store = store,
+        lookUpTerm = lookup::refreshed,
+        read = triggers::read,
+        requestRead = triggers::requestRead,
+        lookUpPenPal = { id, semester, signIn -> lookups.lookUp(id, semester, signIn) },
+        // Built where it may read its stored copy.
+        ownNickname = flow { emitAll(withContext(io) { preferences.get() }.ownNickname) },
+    )
 
     private val _isRefreshing = MutableStateFlow(false)
 
-    /** A pull to refresh on someone else's class table, which looks their term up again. */
+    /** A pull to refresh on someone else's class table, which reads the pen pals and looks their term up again. */
     val isRefreshing: StateFlow<Boolean> = _isRefreshing.asStateFlow()
 
     private val _problems = MutableSharedFlow<ImportedTableProblem>(
@@ -50,22 +88,57 @@ class ShownPersonActions internal constructor(
         if (change == ImportedClassTableChange.FAILED) _problems.tryEmit(ImportedTableProblem.SAVE_FAILED)
     }
 
-    /** Pull to refresh on someone else's class table, [shown]: looks the term on screen up again. */
-    suspend fun refresh(shown: ShownClassTable) {
-        if (_isRefreshing.value) return
-        val person = shown.person ?: return
-        val term = person.terms.firstOrNull { it.semester == shown.semester } ?: return
+    /** A pull to refresh on the user's own class table: the pen pals are read too, on their own. */
+    fun requestPenPalRead(signIn: SignIn) = requestRead(signIn)
+
+    /**
+     * A pull to refresh on someone else's class table, [shown] as the page draws it, for [signIn]:
+     * reads the pen pals, then looks the term on screen up again as the read left it. A person the
+     * read took away is not looked up, and a lookup that fails is no failure once they are gone.
+     */
+    suspend fun refresh(shown: () -> ShownClassTable, signIn: SignIn) {
+        if (_isRefreshing.value || shown().person == null) return
         _isRefreshing.value = true
         try {
+            read(signIn)
+            val table = shown()
+            // From the store, which the read has written, rather than the page, which may not have drawn it yet.
+            val person = table.person?.let { drawn -> store.tables.value.people.firstOrNull { it.id == drawn.id } } ?: return
+            val term = person.terms.firstOrNull { it.semester == table.semester } ?: return
             val refreshed = lookUpTerm(term.semester, term.courseNos, term.courses)
             if (refreshed == null) {
-                _problems.tryEmit(ImportedTableProblem.LOOKUP_FAILED)
+                if (store.tables.value.people.any { it.id == person.id }) _problems.tryEmit(ImportedTableProblem.LOOKUP_FAILED)
                 return
             }
-            val change = store.updateCourses(person.id, term.semester, term.courseNos, refreshed, person.importedAt)
+            val change = store.updateCourses(person.id, term.semester, term.courseNos, refreshed, person.importedAt, signIn)
             if (change == ImportedClassTableChange.FAILED) _problems.tryEmit(ImportedTableProblem.SAVE_FAILED)
         } finally {
             _isRefreshing.value = false
         }
+    }
+
+    /**
+     * Looks up the term a pen pal's class table [shown] draws, at each person, term or read of
+     * them it draws, when its details are missing, for the sign-in [signIn] gives then (iOS
+     * ClassTableViewModel.reloadFromCache): a term other than the current one is looked up only so.
+     */
+    suspend fun lookUpShown(shown: Flow<ShownClassTable>, signIn: () -> SignIn) {
+        shown.map { table -> table.person?.takeIf { it.penPal != null }?.let { Triple(it.id, table.semester, it.importedAt) } }
+            .distinctUntilChanged()
+            .collect { drawn -> if (drawn != null) lookUpPenPal(drawn.first, drawn.second, signIn()) }
+    }
+
+    /** What the user's own class table is called ([ownName]), again at each of [changes], with [studentId] as it reads then. */
+    fun ownName(studentId: () -> String?, changes: Flow<*>): Flow<String?> =
+        combine(ownNickname, changes) { nickname, _ -> ownName(nickname, studentId()) }
+
+    companion object {
+        /**
+         * What the user's own class table is called where it is named, in the switcher, on the
+         * page and in its exported image: the own [nickname], else the [studentId]; null with no
+         * student ID (iOS PenPalPreferences.tableName).
+         */
+        fun ownName(nickname: String, studentId: String?): String? =
+            studentId?.takeIf { it.isNotBlank() }?.let { nickname.ifEmpty { it } }
     }
 }

@@ -14,6 +14,12 @@ import org.ntust.app.tigerduck.clubs.ClubCard
 import org.ntust.app.tigerduck.clubs.ClubDirectoryState
 import org.ntust.app.tigerduck.clubs.ClubSubscriptionsDocument
 import org.ntust.app.tigerduck.clubs.SubscribedClub
+import org.ntust.app.tigerduck.data.sharing.ImportedPerson
+import org.ntust.app.tigerduck.penpal.PenPalAllows
+import org.ntust.app.tigerduck.penpal.PenPalClub
+import org.ntust.app.tigerduck.penpal.PenPalRecord
+import org.ntust.app.tigerduck.ui.screen.classtable.ShownClassTable
+import java.time.Instant
 import java.time.LocalDate
 
 /** The names on the class table's club blocks follow the interface's language (a ViewModel outlives the Activity a switch recreates). */
@@ -70,5 +76,35 @@ class ClassTableClubsWeekTest {
 
         ignored.value = emptyMap()
         assertEquals(listOf(false), marks)
+    }
+
+    /** A pen pal's class table on [term], the user's newest being 1151, the pen pal sharing [clubs]. */
+    private fun penPalOn(term: String, clubs: List<PenPalClub>): ShownClassTable {
+        val switches = PenPalAllows(liveClassTable = true, clubs = true, assignments = false)
+        val lin = ImportedPerson(
+            id = "6f1c2d1e-0b8a-4a57-9a8e-3c1f0e2d4b51", studentId = "B11300003", nickname = "Lin", importedAt = Instant.EPOCH,
+            sharedAt = null, terms = emptyList(), penPal = PenPalRecord("林", Instant.EPOCH, switches, switches, clubs = clubs),
+        )
+        return ShownClassTable(lin, term, listOf("1151", "1142"), emptyList(), 1, onClubTerm = term == "1151")
+    }
+
+    @Test
+    fun `a pen pal's week draws the clubs they share in their colors, none ignored, and none off the club term`() = runTest {
+        val shown = MutableStateFlow(penPalOn("1151", listOf(PenPalClub(9001, "#D35400"))))
+        val week = ClassTableClubsViewModel.penPalWeek(
+            MutableStateFlow(feed), shown, MutableStateFlow(directory), MutableStateFlow(LocalDate.of(2026, 11, 9)), MutableSharedFlow(),
+            name = { it.name },
+        )
+        var drawn = emptyList<Triple<String, Int, Boolean>>()
+        backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) {
+            week.collect { drawn = it.values.flatten().map { occurrence -> Triple(occurrence.clubName, occurrence.color, occurrence.isIgnored) } }
+        }
+        assertEquals(listOf(Triple("測試棋藝社", 0xD35400, false)), drawn)
+
+        shown.value = penPalOn("1142", listOf(PenPalClub(9001, "#D35400")))
+        assertEquals(emptyList<Triple<String, Int, Boolean>>(), drawn)
+
+        shown.value = penPalOn("1151", emptyList())
+        assertEquals("a pen pal who stopped sharing clubs", emptyList<Triple<String, Int, Boolean>>(), drawn)
     }
 }

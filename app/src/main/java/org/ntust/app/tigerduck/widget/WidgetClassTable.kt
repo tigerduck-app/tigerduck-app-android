@@ -65,7 +65,8 @@ internal data class WidgetTable(
  * Someone else's, as the class table page shows it and the iPhone's widgets draw it: their
  * courses under the school's names, in the app's course colors (the user's own color for a course
  * both take, else the palette's), every holiday quiet whichever ones the user kept classes on, and
- * no sign-in in front of it, as the table is kept on the device.
+ * no sign-in in front of it, as the table is kept on the device. A pen pal's are in the colors they
+ * gave their courses, else the palette's (iOS WidgetSnapshotWriter.swift:111).
  */
 internal fun widgetTable(
     person: ImportedPerson?,
@@ -81,7 +82,11 @@ internal fun widgetTable(
     return WidgetTable(
         courses = courses,
         quietDays = quietDays.copy(optedInHolidayIds = emptySet()),
-        courseColors = ownColors.filterKeys { it in courseNos },
+        courseColors = if (person.penPal == null) {
+            ownColors.filterKeys { it in courseNos }
+        } else {
+            person.ownerColors(semester).mapValues { (_, rgb) -> Color(0xFF000000.toInt() or rgb) }
+        },
         isLoggedIn = true,
     )
 }

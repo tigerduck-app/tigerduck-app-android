@@ -65,7 +65,6 @@ import org.ntust.app.tigerduck.ui.screen.coursemoodle.MoodleRoutes
 import org.ntust.app.tigerduck.ui.screen.coursemoodle.cardDividerColor
 import org.ntust.app.tigerduck.ui.screen.coursemoodle.openMoodlePage
 import org.ntust.app.tigerduck.ui.theme.LocalVisualStylePolicy
-import org.ntust.app.tigerduck.ui.theme.TigerDuckTheme
 import org.ntust.app.tigerduck.util.formatCredits
 import java.time.format.DateTimeFormatter
 
@@ -207,8 +206,8 @@ internal fun CourseDetailContent(
     changeRows: List<CourseChangeRow> = emptyList(),
 ) {
     val courseColor = LocalVisualStylePolicy.current.courseAccentColor(
-        courseColor = TigerDuckTheme.courseColorVibrant(course.courseNo),
-        tint = TigerDuckTheme.courseColor(course.courseNo),
+        courseColor = courseColorVibrant(course.courseNo, ownerCourseColor(course.courseNo)),
+        tint = courseColorThemed(course.courseNo, ownerCourseColor(course.courseNo)),
     )
     val dash = "—"
     val ink = courseChangeInk()

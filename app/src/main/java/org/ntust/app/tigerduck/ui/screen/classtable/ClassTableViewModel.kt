@@ -430,8 +430,12 @@ class ClassTableViewModel @Inject constructor(
     /** A term whose reset the backend could not take, and which was left as it was. */
     val resetFailedEvent: SharedFlow<String> = _resetFailedEvent.asSharedFlow()
 
-    /** The class tables imported from share codes, and whose the page shows. */
-    val importedTables: StateFlow<ImportedClassTables> = importedClassTableStore.tables
+    /** The class tables the page draws, imported or a pen pal's, and whose it shows ([ImportedClassTables.drawn]). */
+    val importedTables: StateFlow<ImportedClassTables> = importedClassTableStore.drawnTables
+
+    /** What the user's own class table is called: the own nickname, else the student ID; null with none. */
+    val ownName: StateFlow<String?> = people.ownName({ studentId }, isLoggedIn)
+        .stateIn(viewModelScope, SharingStarted.Eagerly, ShownPersonActions.ownName("", studentId))
 
     /**
      * Whose class table the page shows and on which term, set together when the store switches,
@@ -506,6 +510,7 @@ class ClassTableViewModel @Inject constructor(
             // Another page, the tab's menu or a deletion may switch to someone else's class table.
             importedTables.collect(::followShownTable)
         }
+        viewModelScope.launch { people.lookUpShown(shownTable, ::signInNow) }
         viewModelScope.launch {
             // Each minute boundary, so a class shows as ongoing the moment it starts. The first tick
             // is at once; the field dedupes by equality, so only a changed minute wakes collectors.
@@ -1547,12 +1552,13 @@ class ClassTableViewModel @Inject constructor(
 
     /** A pull to refresh: what the schools have now, not an answer kept for sharing. */
     fun refresh() {
-        // The school's course changes too, on either class table, as on iOS (#911).
+        // The school's course changes too, on either class table, as on iOS (#911), and the pen pals.
         viewModelScope.launch { courseChangeStore.refresh() }
         if (isShowingSomeoneElse) {
-            viewModelScope.launch { people.refresh(shownTable.value) }
+            viewModelScope.launch { people.refresh(shownTable::value, signInNow()) }
             return
         }
+        people.requestPenPalRead(signInNow())
         moodleService.expireSharedResults()
         courseService.expireSharedResults()
         requestRefresh(rerun = false)

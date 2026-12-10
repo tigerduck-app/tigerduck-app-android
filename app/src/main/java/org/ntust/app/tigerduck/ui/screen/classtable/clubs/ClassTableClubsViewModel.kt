@@ -34,6 +34,7 @@ import org.ntust.app.tigerduck.clubs.SubscribedClub
 import org.ntust.app.tigerduck.data.preferences.UiLanguageMonitor
 import org.ntust.app.tigerduck.shared.time.TaipeiClock
 import org.ntust.app.tigerduck.ui.screen.classtable.ClassTableClubLayout
+import org.ntust.app.tigerduck.ui.screen.classtable.ShownClassTable
 import java.time.LocalDate
 import javax.inject.Inject
 
@@ -52,7 +53,7 @@ class ClassTableClubsViewModel @Inject constructor(
     private val edits: ClubEdits,
     private val feeds: ClubFeeds,
     private val sessions: AccountSessions,
-    uiLanguage: UiLanguageMonitor,
+    private val uiLanguage: UiLanguageMonitor,
 ) : ViewModel() {
 
     private class Stores(val subscriptions: ClubSubscriptions, val directory: ClubDirectory, val activities: ClubActivities)
@@ -79,6 +80,17 @@ class ClassTableClubsViewModel @Inject constructor(
             emitAll(week(activities.activities, activities.ignored, subscriptions.document, directory.state, today, uiLanguage.changes, subscriptions::subscribed, names))
         }
     }.stateIn(viewModelScope, SharingStarted.Eagerly, emptyMap())
+
+    /**
+     * The clubs a pen pal's class table draws, by weekday as [week]: those [shown] shares
+     * ([ShownClassTable.sharedClubs]), on the term clubs are drawn on alone. Kept while the page
+     * collects it.
+     */
+    fun penPalWeek(shown: Flow<ShownClassTable>): StateFlow<Map<Int, List<ClubOccurrence>>> = flow {
+        with(built.await()) {
+            emitAll(penPalWeek(activities.activities, shown, directory.state, today, uiLanguage.changes, directory::displayName))
+        }
+    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(), emptyMap())
 
     val document: StateFlow<ClubSubscriptionsDocument> =
         flow { emitAll(built.await().subscriptions.document) }.stateIn(viewModelScope, SharingStarted.Eagerly, ClubSubscriptionsDocument())
@@ -144,6 +156,27 @@ class ClassTableClubsViewModel @Inject constructor(
             val applying = ClubActivities.unpassed(ignores, day)
             val shown = ClubActivities.occurrences(activities, ClassTableClubLayout.weekDays(day), subscribed(doc), names, applying)
             ClassTableClubLayout.byWeekday(shown, day)
+        }
+
+        /**
+         * A pen pal's week, rebuilt on each input as [week] is: the clubs [shown] shares, in their
+         * order and colors, none ignored, for the ignores are the user's own (iOS
+         * ClubActivities.occurrences(on:of:)).
+         */
+        internal fun penPalWeek(
+            feed: Flow<List<ClubActivity>>,
+            shown: Flow<ShownClassTable>,
+            clubs: Flow<ClubDirectoryState>,
+            today: Flow<LocalDate>,
+            language: Flow<Unit>,
+            name: (ClubCard) -> String,
+        ): Flow<Map<Int, List<ClubOccurrence>>> = combine(
+            feed, shown.map { it.sharedClubs }.distinctUntilChanged(), clubs, today, language.onStart { emit(Unit) },
+        ) { activities, shared, directory, day, _ ->
+            if (shared.isEmpty()) return@combine emptyMap()
+            val names = directory.clubs.associate { it.id to name(it) }
+            val occurrences = ClubActivities.occurrences(activities, ClassTableClubLayout.weekDays(day), shared, names, ignored = emptyMap())
+            ClassTableClubLayout.byWeekday(occurrences, day)
         }
     }
 }

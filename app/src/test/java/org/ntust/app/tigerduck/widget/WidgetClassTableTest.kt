@@ -1,5 +1,6 @@
 package org.ntust.app.tigerduck.widget
 
+import androidx.compose.ui.graphics.Color
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
@@ -23,6 +24,7 @@ import org.ntust.app.tigerduck.penpal.PenPalRecord
 import org.ntust.app.tigerduck.shared.account.SignInSeries
 import org.ntust.app.tigerduck.shared.Course
 import org.ntust.app.tigerduck.ui.theme.buildCourseColorAssignments
+import org.ntust.app.tigerduck.ui.theme.courseColorPalette
 import org.ntust.app.tigerduck.util.JvmContext
 import java.time.Instant
 import java.time.LocalDate
@@ -127,6 +129,22 @@ class WidgetClassTableTest {
         val usersColor = buildCourseColorAssignments(own).getValue("ZZ1001301")
         assertEquals(mapOf("ZZ1001301" to usersColor), table.courseColors)
         assertTrue(table.courses.all { it.customColorHex == null })
+    }
+
+    @Test
+    fun `a pen pal's courses take the colors they gave them, and the palette's where they gave none`() {
+        val switches = PenPalAllows(liveClassTable = true, clubs = false, assignments = false)
+        val lin = ming.copy(
+            id = "6f1c2d1e-0b8a-4a57-9a8e-3c1f0e2d4b51", nickname = "Lin",
+            penPal = PenPalRecord("Lin", Instant.EPOCH, switches, switches, colors = mapOf("1151" to mapOf("ZZ3003301" to "#D35400"))),
+        )
+
+        val table = widgetTable(lin, "1151", own, isLoggedIn = true, quietDays = keptAnniversary)
+
+        assertEquals(mapOf("ZZ3003301" to Color(0xFFD35400)), table.courseColors)
+        // The course the user takes too is in the pen pal's colors, not the user's: none of theirs, so the palette's.
+        val palette = courseColorPalette["ZZ1001301".fold(0) { acc, c -> (acc * 31 + c.code) and 0x7FFFFFFF } % courseColorPalette.size]
+        assertEquals(palette, widgetCourseColor(table.courses.first { it.courseNo == "ZZ1001301" }, table.courseColors, isDark = false))
     }
 
     @Test

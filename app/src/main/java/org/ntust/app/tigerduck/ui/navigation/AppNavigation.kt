@@ -308,7 +308,7 @@ fun MainNavigation(
     // The Class Table tab's switcher, which its long press opens.
     var showClassTableSwitcher by remember { mutableStateOf(false) }
     val importedTables by classTableViewModel.importedTables.collectAsStateWithLifecycle()
-    val switcherUserName = classTableViewModel.studentId?.takeIf { it.isNotBlank() }
+    val switcherUserName = classTableViewModel.ownName.collectAsStateWithLifecycle().value
         ?: stringResource(R.string.common_not_signed_in)
     val switchClassTableLabel = stringResource(R.string.a11y_class_table_switch)
     // NavHost startDestination must not change mid-session, so freeze it on

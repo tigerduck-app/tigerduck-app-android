@@ -5,8 +5,13 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import org.ntust.app.tigerduck.clubs.ClubColors
+import org.ntust.app.tigerduck.clubs.SubscribedClub
 import org.ntust.app.tigerduck.data.sharing.ImportedClassTables
 import org.ntust.app.tigerduck.data.sharing.ImportedPerson
+import org.ntust.app.tigerduck.penpal.PenPalAllows
+import org.ntust.app.tigerduck.penpal.PenPalClub
+import org.ntust.app.tigerduck.penpal.PenPalRecord
 import org.ntust.app.tigerduck.shared.Course
 import org.ntust.app.tigerduck.ui.screen.classtable.sharing.ClassTableSwitcherEntry
 import java.time.Instant
@@ -81,6 +86,70 @@ class ClassTableShownTableTest {
         )
 
         assertTrue(shown.showsNoCourses(settled = false, isLoading = true))
+    }
+
+    /** A pen pal, who shares clubs and gave some of their courses colors of their own. */
+    private val lin = ming.copy(
+        id = LIN, studentId = "B11300003", nickname = "Lin",
+        penPal = PenPalRecord(
+            name = "林", pairedAt = Instant.EPOCH, allowsMe = shares, iAllow = shares,
+            clubs = listOf(PenPalClub(12, "#D35400"), PenPalClub(7, null), PenPalClub(9, "teal")),
+            colors = mapOf(
+                "1151" to mapOf("MA1010001" to "#D35400", "EE1010002" to "orange"),
+                "1142" to mapOf("EE1010002" to "#2E86C1"),
+            ),
+        ),
+    )
+
+    private fun penPalOn(term: String, own: List<String> = listOf("1151", "1142")) =
+        shownTableOf(this.own, own.last(), own, ImportedClassTables(listOf(ming, lin), LIN), DisplayedTable(LIN, term, 1))
+
+    @Test
+    fun `a pen pal's class table carries the colors they gave its term's courses, and no one else's does`() {
+        val newest = penPalOn("1151")
+        assertEquals(listOf(calculus), newest.courses)
+        assertEquals("a color that is no #RRGGBB is none", mapOf("MA1010001" to 0xD35400), newest.ownerColors)
+        assertEquals(mapOf("EE1010002" to 0x2E86C1), penPalOn("1142").ownerColors)
+
+        assertNull(shownTableOf(own, "1151", listOf("1151"), tables("ming"), DisplayedTable("ming", "1151", 1)).ownerColors)
+        assertNull(shownTableOf(own, "1151", listOf("1151"), tables(), DisplayedTable(null, null, 0)).ownerColors)
+    }
+
+    @Test
+    fun `clubs are drawn on the newest term the user's picker offers, a pen pal's in the order and colors they share`() {
+        assertTrue(shownTableOf(own, "1151", listOf("1151", "1142"), tables(), DisplayedTable(null, null, 0)).onClubTerm)
+        assertFalse(shownTableOf(own, "1142", listOf("1151", "1142"), tables(), DisplayedTable(null, null, 0)).onClubTerm)
+
+        val newest = penPalOn("1151")
+        assertTrue("the user's own term on screen is not the one that counts", newest.onClubTerm)
+        assertEquals(
+            listOf(SubscribedClub(12, 0xD35400), SubscribedClub(7, ClubColors.defaultColor(7)), SubscribedClub(9, ClubColors.defaultColor(9))),
+            newest.sharedClubs,
+        )
+        val older = penPalOn("1142")
+        assertFalse(older.onClubTerm)
+        assertEquals(emptyList<SubscribedClub>(), older.sharedClubs)
+        assertEquals("the picker's newest term, not the pen pal's", emptyList<SubscribedClub>(), penPalOn("1151", listOf("1152", "1151")).sharedClubs)
+        assertEquals(emptyList<SubscribedClub>(), shownTableOf(own, "1151", listOf("1151"), tables("ming"), DisplayedTable("ming", "1151", 1)).sharedClubs)
+    }
+
+    @Test
+    fun `the switcher's user row takes the own nickname, and a pen pal the device's own sync pauses is left out`() {
+        val people = ImportedClassTables(listOf(ming, lin), shownPersonId = null)
+
+        assertEquals(
+            listOf(
+                listOf(ClassTableSwitcherEntry.ImportClassTable),
+                listOf(
+                    ClassTableSwitcherEntry.User("Duck", isShown = true),
+                    ClassTableSwitcherEntry.Person("ming", "Ming", isShown = false),
+                ),
+            ),
+            ClassTableSwitcherEntry.sections(people.drawn(ownSyncPausesPenPals = true), ShownPersonActions.ownName("Duck", "B11300000")!!),
+        )
+        assertEquals("B11300000", ShownPersonActions.ownName("", "B11300000"))
+        assertNull("no student ID, no name", ShownPersonActions.ownName("Duck", null))
+        assertNull(ShownPersonActions.ownName("Duck", " "))
     }
 
     @Test
@@ -166,5 +235,9 @@ class ClassTableShownTableTest {
         assertEquals(100f, ClassTableRowTops.shift(before, after, visibleTop = 900f), 0f)
         assertEquals(0f, ClassTableRowTops.shift(before, ClassTableRowTops(2, mapOf("9" to 1f)), 0f), 0f)
     }
-}
 
+    private companion object {
+        const val LIN = "6f1c2d1e-0b8a-4a57-9a8e-3c1f0e2d4b51"
+        val shares = PenPalAllows(liveClassTable = true, clubs = true, assignments = false)
+    }
+}
