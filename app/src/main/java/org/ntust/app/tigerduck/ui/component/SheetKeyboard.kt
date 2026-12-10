@@ -8,11 +8,13 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.onFocusChanged
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
 
 /**
  * For a field in [sheetState]'s sheet: the sheet comes up in full as the field takes focus, and
@@ -25,9 +27,12 @@ import kotlinx.coroutines.flow.first
 internal fun rememberExpandOnKeyboard(sheetState: DetentSheetState): Modifier {
     var focused by remember { mutableStateOf(false) }
     val keyboard = WindowInsets.isImeVisible
-    LaunchedEffect(focused) { if (focused) expandOnceLaidOut(sheetState) }
+    // Each rise runs to its end apart from the effects that start it: the keyboard put away, or the
+    // focus lost, as the sheet comes up would otherwise stop it between its heights.
+    val scope = rememberCoroutineScope()
+    LaunchedEffect(focused) { if (focused) scope.launch { expandOnceLaidOut(sheetState) } }
     // Only as the keyboard comes up: one put away leaves the sheet where it is.
-    LaunchedEffect(keyboard) { if (keyboard && focused) expandOnceLaidOut(sheetState) }
+    LaunchedEffect(keyboard) { if (keyboard && focused) scope.launch { expandOnceLaidOut(sheetState) } }
     return remember { Modifier.onFocusChanged { focused = it.isFocused } }
 }
 

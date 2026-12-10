@@ -3,6 +3,7 @@ package org.ntust.app.tigerduck.ui.component
 import android.app.Application
 import androidx.activity.ComponentActivity
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.material3.TextField
@@ -17,12 +18,16 @@ import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.unit.dp
+import androidx.core.graphics.Insets
+import androidx.core.view.ViewCompat
+import androidx.core.view.WindowInsetsCompat
 import org.junit.Assert.assertEquals
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
+import org.robolectric.shadows.ShadowDialog
 
 /**
  * A search field in a sheet brings the sheet up in full as it takes the keyboard: at half height
@@ -67,6 +72,47 @@ class SheetKeyboardTest {
         composeRule.waitForIdle()
 
         assertEquals(DetentSheetValue.Full, state.currentValue)
+    }
+
+    @Test
+    fun `a keyboard put away while the sheet comes up for it leaves the sheet coming up in full`() {
+        composeRule.setContent {
+            state = rememberDetentSheetState()
+            DetentSheet(onDismissed = {}, state = state, halfHeight = true) {
+                var text by remember { mutableStateOf("") }
+                Box(Modifier.fillMaxSize()) {
+                    TextField(text, { text = it }, Modifier.then(rememberExpandOnKeyboard(state)).testTag(FIELD))
+                }
+            }
+        }
+        composeRule.waitForIdle()
+        assertEquals(DetentSheetValue.Half, state.currentValue)
+
+        composeRule.mainClock.autoAdvance = false
+        composeRule.onNodeWithTag(FIELD).performClick()
+        composeRule.mainClock.advanceTimeByFrame()
+        // The keyboard comes up as the field takes focus, and Back puts it away while the sheet still rises.
+        keyboard(visible = true)
+        composeRule.mainClock.advanceTimeBy(100)
+        keyboard(visible = false)
+        composeRule.mainClock.autoAdvance = true
+        composeRule.waitForIdle()
+
+        val half = state.draggable.anchors.positionOf(DetentSheetValue.Half)
+        val full = state.draggable.anchors.positionOf(DetentSheetValue.Full)
+        assertEquals("the sheet stopped between its heights, half at $half", full, state.offset, 0.5f)
+        assertEquals(DetentSheetValue.Full, state.currentValue)
+    }
+
+    /** The keyboard over the sheet's window, [visible] or put away, as the system tells the window. */
+    private fun keyboard(visible: Boolean) {
+        val window = checkNotNull(ShadowDialog.getLatestDialog()?.window) { "the sheet has no window" }
+        val insets = WindowInsetsCompat.Builder()
+            .setInsets(WindowInsetsCompat.Type.ime(), Insets.of(0, 0, 0, if (visible) window.decorView.height / 2 else 0))
+            .setVisible(WindowInsetsCompat.Type.ime(), visible)
+            .build()
+        composeRule.runOnUiThread { ViewCompat.dispatchApplyWindowInsets(window.decorView, insets) }
+        composeRule.mainClock.advanceTimeByFrame()
     }
 
     private companion object {
