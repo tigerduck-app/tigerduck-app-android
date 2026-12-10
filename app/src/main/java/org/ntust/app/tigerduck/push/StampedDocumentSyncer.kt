@@ -126,6 +126,8 @@ class StampedDocumentSyncer<D> internal constructor(
         if (!mayWrite()) return SyncOutcome.SKIPPED
         return try {
             val store = store()
+            // The store may take a while to build or load; TigerSync turned off meanwhile reads nothing.
+            if (!mayWrite()) return SyncOutcome.SKIPPED
             val synced = syncStampedDocument(store.toSend(), codec, documents(signIn), mayWrite)
             if (synced == null || !mayWrite()) return SyncOutcome.SKIPPED
             val follows = store.adopt(synced, signIn)

@@ -6,6 +6,8 @@ import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import org.ntust.app.tigerduck.auth.session.AccountScoped
 import org.ntust.app.tigerduck.data.sharing.ImportedClassTableChange
 import org.ntust.app.tigerduck.data.sharing.ImportedClassTableStore
@@ -14,6 +16,7 @@ import org.ntust.app.tigerduck.demo.DemoPenPals
 import org.ntust.app.tigerduck.push.DocumentStamp
 import org.ntust.app.tigerduck.push.StampedDocumentStore
 import org.ntust.app.tigerduck.shared.account.SignIn
+import java.io.IOException
 import java.time.Instant
 import javax.inject.Inject
 import javax.inject.Singleton
@@ -38,6 +41,9 @@ class PenPalPreferences internal constructor(
         this(context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE), list, demo::covers)
 
     private val lock = Any()
+
+    /** Held by [adopt] and by each list edit with its recording ([editingList]). */
+    private val listEdits = Mutex()
     private val _stored = MutableStateFlow(PenPalsWire.read(prefs.getString(KEY_DOCUMENT, null)))
     val stored: StateFlow<PenPalsDocument> = _stored.asStateFlow()
 
@@ -81,21 +87,25 @@ class PenPalPreferences internal constructor(
     }
 
     /**
-     * Takes the server's copy and applies it to the list. A copy the list could not be saved with
-     * is not kept either: the next rename or move would stamp the list's older values as new edits
-     * over it. Once the server holds every change made here, nothing is left to send. Nothing
+     * Takes the server's copy and applies it to the list, between list edits ([editingList]). A
+     * copy the list could not be saved with is not kept either: the next rename or move would
+     * stamp the list's older values as new edits over it. That throws, so the run is owed and tried
+     * again. Once the server holds every change made here, nothing is left to send. Nothing
      * follows it, so it returns false.
      */
-    override suspend fun adopt(synced: PenPalsDocument, signIn: SignIn): Boolean {
-        if (!signIn.isCurrent) return false
+    override suspend fun adopt(synced: PenPalsDocument, signIn: SignIn): Boolean = listEdits.withLock {
+        if (!signIn.isCurrent) return@withLock false
         val people = list.load().people
         if (shown(synced, people) != people) {
-            // Applied to the list as the write finds it, so a list edit made meanwhile stays.
-            if (list.update(signIn) { shown(synced, it) } != ImportedClassTableChange.SAVED) return false
+            when (list.update(signIn) { shown(synced, it) }) {
+                ImportedClassTableChange.SAVED -> Unit
+                ImportedClassTableChange.FAILED -> throw IOException("pen_pals: the class table list could not be saved")
+                ImportedClassTableChange.SKIPPED -> return@withLock false
+            }
         }
         signIn.ifCurrent {
             synchronized(lock) {
-                // Merged again: a change made here since the list was written is stamped later and stays.
+                // Merged again: an own nickname set since the list was written is stamped later and stays.
                 val merged = merged(synced, list.tables.value.people)
                 val editor = prefs.edit()
                 if (merged != _stored.value) editor.putString(KEY_DOCUMENT, PenPalsWire.json(merged).toString())
@@ -104,8 +114,16 @@ class PenPalPreferences internal constructor(
                 publish(merged)
             }
         }
-        return false
+        false
     }
+
+    /**
+     * Runs [edit]: a write of the list and the recording of it here ([recordList], [keepImports]),
+     * with no [adopt] between the two, as the iPhone's main actor runs them in one step. An adopt
+     * between them would show the server's value on the list while the document keeps the edit's.
+     * Never call [adopt] inside it.
+     */
+    suspend fun <T> editingList(edit: suspend () -> T): T = listEdits.withLock { edit() }
 
     /** These preferences once the list they apply to has been read from its file, as a run needs them. */
     internal suspend fun withListLoaded(): PenPalPreferences {

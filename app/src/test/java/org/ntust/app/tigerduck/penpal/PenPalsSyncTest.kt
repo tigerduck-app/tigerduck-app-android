@@ -74,6 +74,37 @@ class PenPalsSyncTest {
     }
 
     @Test
+    fun `TigerSync turned off while a run waits for its store sends nothing`() = runBlocking {
+        val turningOff = PenPalsSyncer({ server }, { syncOn = false; preferences }, { syncOn }, scope)
+
+        assertEquals(SyncOutcome.SKIPPED, turningOff.sync(signIn))
+
+        assertEquals(emptyList<String>(), server.requests)
+    }
+
+    @Test
+    fun `a server copy the list cannot be saved with leaves the run owed, and the retry applies it`() = runBlocking {
+        listing(penPal(HUA))
+        server.hold(PenPalsWire.json(PenPalsDocument(penPals = mapOf(HUA to entry(nickname = "小華", nicknameAt = 1)))), revision = 2)
+        // A folder with something in it where the list's file goes, which its written copy cannot be moved over.
+        val file = File(context.noBackupFilesDir, "imported_class_tables.json")
+        assertTrue(file.delete())
+        assertTrue(File(file, "kept").apply { parentFile!!.mkdirs() }.createNewFile())
+
+        assertEquals(SyncOutcome.FAILED, syncer.sync(signIn))
+        assertTrue(syncer.owesRun)
+        assertEquals("王小明", list.tables.value.people.single().nickname)
+        assertEquals(PenPalsDocument(), preferences.stored.value)
+
+        assertTrue(file.deleteRecursively())
+        syncer.afterFullSync(signIn, revision = 2).join()
+
+        assertEquals(listOf("GET", "GET"), server.requests)
+        assertEquals("小華", list.tables.value.people.single().nickname)
+        assertFalse(syncer.owesRun)
+    }
+
+    @Test
     fun `the document is the pen_pals namespace`() {
         assertEquals("pen_pals", PenPalsCodec.namespace)
         assertEquals("pen_pals", PenPalsDocument.NAMESPACE)

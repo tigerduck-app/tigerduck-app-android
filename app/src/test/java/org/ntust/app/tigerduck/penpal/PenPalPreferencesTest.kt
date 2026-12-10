@@ -1,8 +1,12 @@
 package org.ntust.app.tigerduck.penpal
 
 import android.content.Context
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.yield
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -28,6 +32,7 @@ import org.ntust.app.tigerduck.shared.account.SignInSeries
 import org.ntust.app.tigerduck.util.JvmContext
 import org.ntust.app.tigerduck.util.testSignIn
 import java.io.File
+import java.io.IOException
 
 /** The device's copy of the `pen_pals` document, as iOS's PenPalPreferences: what it sends, keeps and applies to the list. */
 class PenPalPreferencesTest {
@@ -244,10 +249,40 @@ class PenPalPreferencesTest {
         assertTrue(file.delete())
         assertTrue(File(file, "kept").apply { parentFile!!.mkdirs() }.createNewFile())
 
-        preferences.adopt(server.withNickname("華", HUA, at(2)), signIn)
+        val failed = runCatching { preferences.adopt(server.withNickname("華", HUA, at(2)), signIn) }.exceptionOrNull()
 
+        // A failure, so the run is owed and tried again.
+        assertTrue(failed.toString(), failed is IOException)
         assertEquals(kept, preferences.stored.value)
         assertEquals("小華", list.tables.value.people.single().nickname)
+    }
+
+    @Test
+    fun `an adopt waits for a list edit and its recording, so the edit stays on the list`() = runBlocking {
+        listing(penPal(MING))
+        val preferences = preferences()
+        val written = CompletableDeferred<List<ImportedPerson>>()
+        val recording = CompletableDeferred<Unit>()
+        val edit = launch {
+            preferences.editingList {
+                list.update(signIn) { people -> people.map { it.copy(nickname = "Ming") } }
+                written.complete(list.tables.value.people)
+                recording.await()
+                preferences.recordList(written.await(), signIn)
+            }
+        }
+        written.await()
+
+        // The server's copy, another device's older rename, arrives between the write and its recording.
+        val adopting = async { preferences.adopt(PenPalsDocument(penPals = mapOf(MING to entry(nickname = "Mike", nicknameAt = 1))), signIn) }
+        yield()
+        recording.complete(Unit)
+        edit.join()
+        adopting.await()
+
+        assertEquals("Ming", list.tables.value.people.single().nickname)
+        assertEquals("Ming", preferences.stored.value.penPals[MING]?.nickname?.value)
+        assertTrue(preferences.hasUnsentChanges)
     }
 
     @Test
