@@ -67,9 +67,15 @@ data class ShownPenPalAssignments(
  * that class table marks none ([on]) rather than someone else's.
  */
 data class CourseBadges(val personId: String? = null, val semester: String? = null, val courseNos: Set<String> = emptySet()) {
-    /** [courseNos] on [shown] while they are its own: the user's own of no one term, a pen pal's of the term on screen. */
-    fun on(shown: ShownClassTable): Set<String> =
-        if (personId == shown.person?.id && (personId == null || semester == shown.semester)) courseNos else emptySet()
+    /**
+     * [courseNos] on [shown] while they are its own: the user's own of no one term, a pen pal's of
+     * the term on screen while [shown] still draws them as sharing their assignments.
+     */
+    fun on(shown: ShownClassTable): Set<String> {
+        if (personId != shown.person?.id) return emptySet()
+        val theirs = personId == null || (semester == shown.semester && shown.person?.penPal?.mayRead(PenPalShared.ASSIGNMENTS) == true)
+        return if (theirs) courseNos else emptySet()
+    }
 }
 
 /**

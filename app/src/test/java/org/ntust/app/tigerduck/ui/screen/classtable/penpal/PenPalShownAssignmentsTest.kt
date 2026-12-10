@@ -148,6 +148,7 @@ class PenPalShownAssignmentsTest {
         assertEquals(emptySet<String>(), lin.on(table(null)))
         assertEquals(emptySet<String>(), lin.on(table(person(), "1142")))
         assertEquals(emptySet<String>(), lin.on(table(person(id = "ming", penPal = null))))
+        assertEquals("drawn as they stop sharing them", emptySet<String>(), lin.on(table(person(penPal = record(allowsMe = all.copy(assignments = false))))))
     }
 
     @Test
