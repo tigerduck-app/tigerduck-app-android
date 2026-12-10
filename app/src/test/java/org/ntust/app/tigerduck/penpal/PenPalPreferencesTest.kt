@@ -329,6 +329,41 @@ class PenPalPreferencesTest {
     }
 
     @Test
+    fun `an own nickname set while adopt writes the list outlasts the server's, even one stamped ahead`() = runBlocking {
+        runBlocking { hooked.update(signIn) { listOf(penPal(HUA)) } }
+        val preferences = PenPalPreferences(prefs, hooked, covers = { false }, now = { at(5).instant })
+        val ahead = DocumentStamp.read("2099-01-01T00:00:00.000Z")!!
+        val server = PenPalsDocument(penPals = mapOf(HUA to entry(nickname = "小華", nicknameAt = 1)), ownNickname = Stamped("theirs", ahead))
+        onWrite = { onWrite = {}; preferences.setOwnNickname("mine", signIn) }
+
+        preferences.adopt(server, signIn)
+
+        assertEquals("小華", hooked.tables.value.people.single().nickname)
+        assertEquals("mine", preferences.ownNickname.value)
+        assertTrue(preferences.hasUnsentChanges)
+    }
+
+    @Test
+    fun `a list edit cancelled once its write is done is still recorded`() = runBlocking {
+        runBlocking { hooked.update(signIn) { listOf(penPal(MING)) } }
+        val preferences = PenPalPreferences(prefs, hooked, covers = { false }, now = { at(5).instant })
+        lateinit var editing: Job
+        onWrite = { onWrite = {}; editing.cancel() }
+
+        editing = launch(start = CoroutineStart.LAZY) {
+            preferences.editingList {
+                hooked.update(signIn) { people -> people.map { it.copy(nickname = "阿明") } }
+                preferences.recordList(hooked.tables.value.people, signIn)
+            }
+        }
+        editing.join()
+
+        assertTrue(editing.isCancelled)
+        assertEquals("阿明", preferences.stored.value.penPals[MING]?.nickname?.value)
+        assertTrue(preferences.hasUnsentChanges)
+    }
+
+    @Test
     fun `a write keeps a pairing the device does not know and sends no entry of one the list lost`() = runBlocking {
         listing(penPal(MING), penPal(HUA))
         val preferences = preferences()

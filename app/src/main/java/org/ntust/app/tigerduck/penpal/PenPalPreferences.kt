@@ -46,6 +46,9 @@ class PenPalPreferences internal constructor(
 
     /** Held by [adopt] and by each list edit with its recording ([editingList]). */
     private val listEdits = Mutex()
+
+    /** The server's copy an [adopt] is taking, which an edit made meanwhile is stamped after; guarded by [lock]. */
+    private var incoming: PenPalsDocument? = null
     private val _stored = MutableStateFlow(PenPalsWire.read(prefs.getString(KEY_DOCUMENT, null)))
     val stored: StateFlow<PenPalsDocument> = _stored.asStateFlow()
 
@@ -99,17 +102,24 @@ class PenPalPreferences internal constructor(
         if (!signIn.isCurrent) return@withLock false
         val people = list.load().people
         // The entries this device's side of the merge holds, decided once, so the list and the document take one merge.
-        val sent = synchronized(lock) { sentIds(people) }
-        // Once the list is written the document is too: a cancellation must not part the two.
-        withContext(NonCancellable) {
-            if (shown(synced, sent, people) != people) {
-                when (list.update(signIn) { shown(synced, sent, it) }) {
-                    ImportedClassTableChange.SAVED -> Unit
-                    ImportedClassTableChange.FAILED -> throw IOException("pen_pals: the class table list could not be saved")
-                    ImportedClassTableChange.SKIPPED -> return@withContext
+        val sent = synchronized(lock) {
+            incoming = synced
+            sentIds(people)
+        }
+        try {
+            // Once the list is written the document is too: a cancellation must not part the two.
+            withContext(NonCancellable) {
+                if (shown(synced, sent, people) != people) {
+                    when (list.update(signIn) { shown(synced, sent, it) }) {
+                        ImportedClassTableChange.SAVED -> Unit
+                        ImportedClassTableChange.FAILED -> throw IOException("pen_pals: the class table list could not be saved")
+                        ImportedClassTableChange.SKIPPED -> return@withContext
+                    }
                 }
+                keep(synced, sent, signIn)
             }
-            keep(synced, sent, signIn)
+        } finally {
+            synchronized(lock) { incoming = null }
         }
         false
     }
@@ -118,9 +128,10 @@ class PenPalPreferences internal constructor(
      * Runs [edit]: a write of the list and the recording of it here ([recordList], [keepImports]),
      * with no [adopt] between the two, as the iPhone's main actor runs them in one step. An adopt
      * between them would show the server's value on the list while the document keeps the edit's.
-     * Never call [adopt] inside it.
+     * Once begun it runs to its end, cancelled or not, so a write is never left unrecorded: keep it
+     * to the list's own writes, and never call [adopt] inside it.
      */
-    suspend fun <T> editingList(edit: suspend () -> T): T = listEdits.withLock { edit() }
+    suspend fun <T> editingList(edit: suspend () -> T): T = listEdits.withLock { withContext(NonCancellable) { edit() } }
 
     /** These preferences once the list they apply to has been read from its file, as a run needs them. */
     internal suspend fun withListLoaded(): PenPalPreferences {
@@ -168,7 +179,9 @@ class PenPalPreferences internal constructor(
     private fun change(signIn: SignIn, edit: (PenPalsDocument, DocumentStamp) -> PenPalsDocument): Boolean = signIn.ifCurrent {
         synchronized(lock) {
             val before = _stored.value
-            val next = edit(before, before.stamp(now()))
+            // During an adopt, after the server's values too, as an edit made once it is done would be.
+            val stamp = (incoming?.let { PenPalsDocument.merged(local = before, server = it) } ?: before).stamp(now())
+            val next = edit(before, stamp)
             if (next == before) return@synchronized false
             val editor = prefs.edit().putString(KEY_DOCUMENT, PenPalsWire.json(next).toString())
             if (!covers(signIn)) editor.putBoolean(KEY_UNSENT, true)
