@@ -1,0 +1,267 @@
+package org.ntust.app.tigerduck.penpal
+
+import android.util.Log
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.launch
+import org.ntust.app.tigerduck.di.ApplicationScope
+import org.ntust.app.tigerduck.shared.account.SignIn
+import org.ntust.app.tigerduck.util.logSummary
+import javax.inject.Inject
+
+/**
+ * The student who scanned a pairing code or opened its link (iOS PenPalRequest, PenPalPairing.swift:
+ * 224-331). [opened] reads whose the code is without asking ([Step.Confirm]); [invite] asks, and
+ * [Step.Waiting] stands while the code's owner answers on their phone, which the host reads with
+ * [poll] every 2 s while the app is in the foreground; then [Step.Paired], whose nickname [name]
+ * keeps, or [Step.Failed]. [cancel] leaves at any step, and takes back a request that is waiting;
+ * going to the background is no leaving.
+ *
+ * Every request goes under the sign-in the code was [opened] under. An answer that lands after the
+ * student left, or once that sign-in has ended, changes nothing. The code is a secret for its 10
+ * minutes: nothing here logs it.
+ */
+class PenPalRequestModel internal constructor(
+    private val backend: PenPalBackend,
+    /** Why a sign-in cannot pair now ([PenPalGate.blocked]), or null when it may try. */
+    private val blocked: (SignIn) -> PenPalPairingFailure?,
+    /** Reads the pen pal list once a pairing is made ([PenPalRefresh.refresh]). */
+    private val refresh: suspend (SignIn) -> Unit,
+    /** Names the pen pal just paired ([PenPalRefresh.name]). */
+    private val naming: suspend (id: String, nickname: String, signIn: SignIn) -> Unit,
+    /** Where a withdrawal and the read after a pairing run, past the dialogs' own life. */
+    private val scope: CoroutineScope,
+) {
+    constructor(
+        backend: PenPalBackend,
+        gate: PenPalGate,
+        refresh: PenPalRefresh,
+        scope: CoroutineScope,
+        /** Whether anyone is signed in to the school account now. */
+        signedIn: () -> Boolean,
+    ) : this(backend, { gate.blocked(it, signedIn()) }, refresh::refresh, refresh::name, scope)
+
+    /** Where the request stands: the dialog it shows. */
+    sealed interface Step {
+        /** Whose the code is, read without asking: the student confirms before the request goes. */
+        data class Confirm(val owner: PenPalStudent) : Step
+
+        /** Asked: the code's owner accepts or refuses on their phone. */
+        data class Waiting(val owner: PenPalStudent) : Step
+
+        data class Paired(val penPal: PairedPenPal) : Step
+
+        data class Failed(val failure: PenPalPairingFailure) : Step
+    }
+
+    /** The code read, and the sign-in it was read under. */
+    private class Asked(val code: String, val signIn: SignIn) {
+        // The code is a secret for its 10 minutes: never in a log line.
+        override fun toString(): String = "Asked"
+    }
+
+    // Guards what follows: the dialogs answer on the main thread while a request lands on another.
+    private val lock = Any()
+    private val _step = MutableStateFlow<Step?>(null)
+    private val _isBusy = MutableStateFlow(false)
+    private var asked: Asked? = null
+
+    // Counts the times the student left, so the answer to a request sent before one is dropped.
+    private var departures = 0
+
+    val step: StateFlow<Step?> = _step.asStateFlow()
+
+    /** While a look or an ask is under way: the dialog's buttons wait for it. */
+    val isBusy: StateFlow<Boolean> = _isBusy.asStateFlow()
+
+    /** Nothing shown and nothing under way: no code read, or the student left it. */
+    val isIdle: Boolean get() = synchronized(lock) { idleLocked() }
+
+    private fun idleLocked(): Boolean = _step.value == null && !_isBusy.value
+
+    /**
+     * Reads [code], from a scan or a link, under [signIn]: whose it is, or why pairing cannot go
+     * on, said at once without a request when this device cannot pair. Nothing unless idle and
+     * [signIn] stands.
+     */
+    suspend fun opened(code: String, signIn: SignIn) {
+        val asked = Asked(code, signIn)
+        val departed = synchronized(lock) {
+            if (!idleLocked() || !signIn.isCurrent) return
+            this.asked = asked
+            blocked(signIn)?.let { failure ->
+                _step.value = Step.Failed(failure)
+                return
+            }
+            _isBusy.value = true
+            departures
+        }
+        answer(asked, departed, owner = null) { backend.look(code, signIn) }
+    }
+
+    /** Asks to pair, from the confirmation; once, while nothing else is under way. */
+    suspend fun invite() {
+        lateinit var asked: Asked
+        lateinit var owner: PenPalStudent
+        val departed = synchronized(lock) {
+            owner = (_step.value as? Step.Confirm)?.owner ?: return
+            asked = this.asked ?: return
+            if (_isBusy.value) return
+            _isBusy.value = true
+            departures
+        }
+        answer(asked, departed, owner) { backend.ask(asked.code, asked.signIn) }
+    }
+
+    /**
+     * Shows the answer to [request], sent for [asked] once [departed] departures had happened,
+     * unless the student left since. [owner] is the student the confirmation named, which the wait
+     * goes on naming. A sign-in ended meanwhile leaves.
+     */
+    private suspend fun answer(asked: Asked, departed: Int, owner: PenPalStudent?, request: suspend () -> PenPalCodeState) {
+        val answer = try {
+            Result.success(request())
+        } catch (e: CancellationException) {
+            synchronized(lock) { if (departed == departures) _isBusy.value = false }
+            throw e
+        } catch (e: Exception) {
+            Result.failure(e)
+        }
+        val paired = synchronized(lock) {
+            if (departed != departures) return
+            _isBusy.value = false
+            // Ended: nothing to take back, as no request of its goes.
+            if (!asked.signIn.isCurrent) {
+                leaveLocked()
+                return
+            }
+            answer.fold(
+                onSuccess = { showLocked(it, owner) },
+                onFailure = {
+                    _step.value = Step.Failed(PenPalPairingFailure.of(it))
+                    false
+                },
+            )
+        }
+        if (paired) scope.launch { refresh(asked.signIn) }
+    }
+
+    /**
+     * Reads the request while it waits. A refusal says why; no answer keeps the wait, as the
+     * backend ends a request it has not been asked about for 10 s, and the next read says so.
+     */
+    suspend fun poll() {
+        lateinit var asked: Asked
+        lateinit var owner: PenPalStudent
+        val departed = synchronized(lock) {
+            owner = (_step.value as? Step.Waiting)?.owner ?: return
+            asked = this.asked ?: return
+            if (!asked.signIn.isCurrent) {
+                leaveLocked()
+                return
+            }
+            departures
+        }
+        val state = try {
+            backend.look(asked.code, asked.signIn)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: PenPalRefusedException) {
+            synchronized(lock) { if (departed == departures) _step.value = Step.Failed(PenPalPairingFailure.of(e)) }
+            return
+        } catch (e: Exception) {
+            Log.w(TAG, "pairing request read failed: ${e.logSummary()}")
+            return
+        }
+        val paired = synchronized(lock) {
+            if (departed != departures || !asked.signIn.isCurrent) return
+            showLocked(state, owner)
+        }
+        if (paired) scope.launch { refresh(asked.signIn) }
+    }
+
+    /**
+     * Leaves the request at any step: a request that is waiting is taken back, so the other student
+     * cannot accept it unseen. An answer under way is dropped as it lands.
+     */
+    fun cancel() {
+        synchronized(lock) { leaveLocked() }?.let(::withdraw)
+    }
+
+    /** Leaves, under the lock; returns the request to take back, a waiting one of a sign-in that stands. */
+    private fun leaveLocked(): Asked? {
+        val waiting = asked?.takeIf { _step.value is Step.Waiting && it.signIn.isCurrent }
+        departures++
+        _isBusy.value = false
+        _step.value = null
+        asked = null
+        return waiting
+    }
+
+    /** Names the pen pal just paired; a blank [nickname] keeps the default. The request is done with. */
+    suspend fun name(nickname: String) {
+        lateinit var asked: Asked
+        val paired = synchronized(lock) {
+            val paired = (_step.value as? Step.Paired)?.penPal ?: return
+            asked = this.asked ?: return
+            _step.value = null
+            this.asked = null
+            paired
+        }
+        naming(paired.id, nickname, asked.signIn)
+    }
+
+    /** The step [state] shows (iOS PenPalRequest.show); true when it paired. Under the lock. */
+    private fun showLocked(state: PenPalCodeState, owner: PenPalStudent?): Boolean {
+        val gone = Step.Failed(PenPalPairingFailure.CODE_GONE)
+        val step = when (state.status) {
+            PenPalCodeState.Status.WAITING -> state.student?.let(Step::Confirm) ?: gone
+            PenPalCodeState.Status.ASKED -> (owner ?: state.student)?.let(Step::Waiting) ?: gone
+            // A pairing that has ended since names no pen pal.
+            PenPalCodeState.Status.PAIRED -> state.penPal?.let { Step.Paired(PairedPenPal.of(it)) } ?: gone
+            PenPalCodeState.Status.REFUSED -> Step.Failed(PenPalPairingFailure.REFUSED)
+            PenPalCodeState.Status.GONE -> gone
+        }
+        _step.value = step
+        return step is Step.Paired
+    }
+
+    private fun withdraw(asked: Asked) {
+        scope.launch {
+            try {
+                backend.withdraw(asked.code, asked.signIn)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                // The backend ends a request it has not been asked about for 10 s.
+                Log.w(TAG, "pairing request not withdrawn: ${e.logSummary()}")
+            }
+        }
+    }
+
+    private companion object {
+        const val TAG = "PenPalRequest"
+    }
+}
+
+/**
+ * The requests a pairing code read starts, each with the app's backend, gate and read loop, and
+ * [scope], the application's, where their answers run past the screen that asked.
+ */
+class PenPalRequests internal constructor(
+    private val make: (signedIn: () -> Boolean) -> PenPalRequestModel,
+    val scope: CoroutineScope,
+) {
+    @Inject constructor(
+        backend: PenPalBackend,
+        gate: PenPalGate,
+        refresh: PenPalRefresh,
+        @ApplicationScope scope: CoroutineScope,
+    ) : this({ signedIn -> PenPalRequestModel(backend, gate, refresh, scope, signedIn) }, scope)
+
+    /** A request; [signedIn] says whether anyone is signed in to the school account now. */
+    fun request(signedIn: () -> Boolean): PenPalRequestModel = make(signedIn)
+}

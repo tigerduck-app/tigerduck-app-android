@@ -10,9 +10,10 @@ import java.time.Instant
 
 /**
  * The pen pal routes for a test: each read answers with what a test queued for it, in order, and
- * every request is recorded by name, such as `list`, `class-table <id>`, or the code owner's
- * `issue`, `owner`, `code <id>`, `accept <id>` and `take-back <id>`. A request with nothing queued
- * fails the test, as does any route neither a read loop nor a code owner takes.
+ * every request is recorded by name, such as `list`, `class-table <id>`, the code owner's `issue`,
+ * `owner`, `code <id>`, `accept <id>` and `take-back <id>`, or the requester's `look <code>`,
+ * `ask <code>` and `withdraw <code>`. A request with nothing queued fails the test, as does any
+ * route that no read loop, code owner or requester takes.
  */
 internal class FakePenPalBackend : PenPalBackend {
     /** Every request made, in order. */
@@ -62,11 +63,11 @@ internal class FakePenPalBackend : PenPalBackend {
 
     override suspend fun takeBack(id: String, signIn: SignIn) = answered<Unit>("take-back $id")
 
-    override suspend fun look(code: String, signIn: SignIn): PenPalCodeState = unexpected("look")
+    override suspend fun look(code: String, signIn: SignIn): PenPalCodeState = answered("look $code")
 
-    override suspend fun ask(code: String, signIn: SignIn): PenPalCodeState = unexpected("ask")
+    override suspend fun ask(code: String, signIn: SignIn): PenPalCodeState = answered("ask $code")
 
-    override suspend fun withdraw(code: String, signIn: SignIn) = unexpected("withdraw")
+    override suspend fun withdraw(code: String, signIn: SignIn) = answered<Unit>("withdraw $code")
 
     private fun unexpected(route: String): Nothing = throw AssertionError("$route is no read")
 }
