@@ -6,7 +6,6 @@ import android.util.Log
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -16,6 +15,8 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.conflate
 import kotlinx.coroutines.flow.drop
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import okhttp3.Call
 import okhttp3.OkHttpClient
@@ -102,6 +103,13 @@ class CourseChangeStore internal constructor(
     // an answer is kept, each whole under it, so none lands between another's steps.
     private val lock = Any()
 
+    /**
+     * Held while the list is read and its request made, so the requests go in the order their lists
+     * were read: one read before another's, made after it, would drop it, and its own answer, for a
+     * list no longer held, would be dropped too, leaving neither kept.
+     */
+    private val listing = Mutex()
+
     /** The request out now, for a later one to join or drop. */
     private var asking: Asking? = null
 
@@ -133,24 +141,31 @@ class CourseChangeStore internal constructor(
      */
     suspend fun refresh(signIn: SignIn): Boolean {
         if (!onboarded() || !signIn.isCurrent) return false
-        return refresh(signIn, list())
+        val asked = listing.withLock { asking(signIn, list()) } ?: return false
+        return asked.task.await()
     }
 
     /** Asks again when the list is not the one the stored copy answers: a course or a class table came or went. */
     suspend fun listChanged(signIn: SignIn) {
         if (!onboarded() || !signIn.isCurrent) return
-        val list = list()
-        val stored = synchronized(lock) {
-            held()
-            prefs.getString(KEY_LIST, null)
-        }
-        if (list.key != stored) refresh(signIn, list)
+        val asked = listing.withLock {
+            val list = list()
+            val stored = synchronized(lock) {
+                held()
+                prefs.getString(KEY_LIST, null)
+            }
+            if (list.key == stored) null else asking(signIn, list)
+        } ?: return
+        asked.task.await()
     }
 
-    private suspend fun refresh(signIn: SignIn, list: CourseChangeList): Boolean {
-        // No course to ask for, as while signed out: the backend has nothing to say.
-        if (list.courses.isEmpty()) return false
-        val asked = synchronized(lock) {
+    /**
+     * The request for [list] under [signIn]: the one out, when it is for both, else a new one, which
+     * drops it. Null with no course to ask for, as while signed out: the backend has nothing to say.
+     */
+    private fun asking(signIn: SignIn, list: CourseChangeList): Asking? {
+        if (list.courses.isEmpty()) return null
+        return synchronized(lock) {
             asking?.takeIf { it.signIn === signIn && it.list == list }?.let { return@synchronized it }
             dropRequest()
             val base = endpoint()
@@ -158,7 +173,8 @@ class CourseChangeStore internal constructor(
             if (hasCopy() && prefs.getString(KEY_ENDPOINT, null) != base) forget()
             Asking(signIn, list, requestNumber, base).also { asked ->
                 asking = asked
-                asked.task = scope.async(start = CoroutineStart.LAZY) {
+                // Dispatched, so it takes the lock once this is done with it.
+                asked.task = scope.async {
                     try {
                         ask(asked)
                     } finally {
@@ -167,8 +183,6 @@ class CourseChangeStore internal constructor(
                 }
             }
         }
-        // Started by the first to wait for it, outside the lock.
-        return asked.task.await()
     }
 
     private suspend fun ask(asked: Asking): Boolean = withContext(Dispatchers.IO) {

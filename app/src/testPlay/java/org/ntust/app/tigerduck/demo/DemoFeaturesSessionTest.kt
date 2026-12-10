@@ -131,7 +131,7 @@ class DemoFeaturesSessionTest {
     }
 
     @Test
-    fun `a student's sign-out keeps the public course-change feed and the directory`() = runBlocking {
+    fun `a student's sign-out drops the account's course changes and keeps the directory`() = runBlocking {
         val world = world()
         world.demoShows.courseChanges.replaceFeed(FEED)
         assertTrue(world.auth.login("B00015999", "made-up-password"))
@@ -139,8 +139,8 @@ class DemoFeaturesSessionTest {
         world.plans.signOut(SignOutReason.SCHOOL)
         world.wipeDone()
 
-        assertEquals(CourseChanges.decode(FEED), world.demoShows.courseChanges.current())
-        assertEquals(listOf(9001), world.demoShows.clubDirectory.state.value.clubs.map { it.id })
+        assertEquals(CourseChanges.EMPTY, world.demoShows.courseChanges.current())
+        assertEquals("the school's public list stays", listOf(9001), world.demoShows.clubDirectory.state.value.clubs.map { it.id })
     }
 
     private companion object {

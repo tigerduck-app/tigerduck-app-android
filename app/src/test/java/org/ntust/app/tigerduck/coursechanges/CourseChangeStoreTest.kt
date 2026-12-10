@@ -251,6 +251,41 @@ class CourseChangeStoreTest {
         assertEquals("a", prefs.getString("version", null))
     }
 
+    /** iOS reads the list and registers its request in one step on the main actor; here a list read before another's must not ask after it. */
+    @Test
+    fun `a list read before a newer one never drops the newer one's request`() = runBlocking {
+        val old = list
+        val new = CourseChangeList.of("1151", listOf("EE1010002"), emptyList())
+        val reading = CountDownLatch(1)
+        val release = CountDownLatch(1)
+        var reads = 0
+        val store = CourseChangeStore(prefs, client, { base }, { onboarded }, {
+            if (synchronized(this@CourseChangeStoreTest) { reads++ } == 0) {
+                reading.countDown()
+                release.await(5, TimeUnit.SECONDS)
+                old
+            } else {
+                new
+            }
+        }, CourseChangeStore.Session(header = { header() }, relogin = { false }))
+        val first = CountDownLatch(1)
+        replies += Reply(200, posted(ROW_1, "a"), gate = first)
+        replies += Reply(200, posted(ROW_2, "b"))
+
+        val stale = CoroutineScope(Dispatchers.IO).async { store.listChanged(signIn) }
+        assertTrue(reading.await(5, TimeUnit.SECONDS))
+        val newer = CoroutineScope(Dispatchers.IO).async { store.listChanged(signIn) }
+        Thread.sleep(200)
+        release.countDown()
+        waitFor { requests.size == 2 }
+        first.countDown()
+        stale.await()
+        newer.await()
+
+        assertEquals(new.key, prefs.getString("list", null))
+        assertEquals(listOf(2), storedIds(store))
+    }
+
     @Test
     fun `a second refresh for the same sign-in and list joins the one already out`() = runBlocking {
         val store = play()
