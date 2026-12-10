@@ -180,7 +180,7 @@ data class MoodleCourseGrades(
  * An assignment as `mod_assign_get_assignments` lists it, kept by each assignment round for the
  * signed-in account (see `DataCache.saveAssignmentRecords`), so an assignment's page has its
  * description and its course, and a course's list has every assignment of the course, without
- * another call. Home lists only those with a due date that take a submission.
+ * another call. Home lists every one of them (tigerduck-app#1029, #891).
  */
 data class MoodleAssignmentRecord(
     val assignId: Int,

@@ -212,6 +212,30 @@ class MoodleAssignmentScreenTest {
     }
 
     @Test
+    fun `a graded assignment that takes no submission shows its grade and feedback, without the submission or the button`() {
+        // Home lists it now, done once graded (#891); Moodle keeps no submission of its own.
+        val entry = MoodleAssignmentEntry(record(noSubmissions = true), listed(completed = true))
+        val graded = notSubmitted.copy(grade = MoodleAssignmentGrade("81.00 / 100.00", 1_789_100_000L, "<p>Midterm <strong>score</strong></p>"))
+        composeRule.setContent {
+            Column {
+                Box(Modifier.weight(1f)) {
+                    AssignmentPageBody(entry, "Data Structures", MoodleFeed.State(value = graded, fetchedAtMs = 1L, cacheLoaded = true), null, "system", onRetry = {})
+                }
+                AssignmentSubmitButton(entry)
+            }
+        }
+        awaitMarkdown("singly linked list", "Midterm")
+
+        composeRule.onNodeWithText(string(R.string.assignment_detail_grade)).performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithText("81").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithText("/ 100").performScrollTo().assertIsDisplayed()
+        markdownNode("Midterm").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithText(string(R.string.assignment_detail_submission)).assertDoesNotExist()
+        composeRule.onNodeWithText(string(R.string.assignment_detail_not_submitted)).assertDoesNotExist()
+        composeRule.onNodeWithText(string(R.string.assignment_detail_submit_on_moodle)).assertDoesNotExist()
+    }
+
+    @Test
     fun `the button opens the assignment by its course module, else by the row's link, and hides without either`() {
         assertEquals("/mod/assign/view.php?id=9101", AssignmentPageRules.submitPath(MoodleAssignmentEntry(record(), null)))
         assertEquals(
