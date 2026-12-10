@@ -16,14 +16,20 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.ntust.app.tigerduck.auth.AuthService
 import org.ntust.app.tigerduck.auth.session.AccountSessions
+import org.ntust.app.tigerduck.auth.session.StartsAccountWork
 import org.ntust.app.tigerduck.data.sharing.ImportedClassTableStore
 import org.ntust.app.tigerduck.data.sharing.ImportedCourseLookup
 import org.ntust.app.tigerduck.data.sharing.QrCodeImageReader
+import org.ntust.app.tigerduck.penpal.PenPalRequestModel
+import org.ntust.app.tigerduck.penpal.PenPalRequests
+import org.ntust.app.tigerduck.ui.screen.classtable.penpal.PenPalAnswer
 import javax.inject.Inject
 
 /**
  * The app's one class table import, which the class table's ⋯ menu and the Class Table tab's
- * menu both start. Held at the activity, above the pages, so either can start it from any tab.
+ * menu both start, and the request a pairing code it reads starts ([pairing]). Held at the
+ * activity, above the pages, so either can start it from any tab, and a rotation or a trip to the
+ * background keeps both.
  */
 @HiltViewModel
 class ClassTableImportViewModel @Inject constructor(
@@ -32,18 +38,34 @@ class ClassTableImportViewModel @Inject constructor(
     private val authService: AuthService,
     private val lookup: ImportedCourseLookup,
     private val sessions: AccountSessions,
+    private val requests: PenPalRequests,
 ) : ViewModel() {
     private val _session = MutableStateFlow<ClassTableImportModel?>(null)
 
     /** The import under way, null while none is. */
     val session: StateFlow<ClassTableImportModel?> = _session.asStateFlow()
 
+    private val _pairing = MutableStateFlow<PenPalRequestModel?>(null)
+
+    /**
+     * The pairing code a scan or a link read last, whose dialogs stand over the pages once the
+     * import has closed, as iOS's alerts stand over the class table (ContentView.swift:38-57);
+     * null once they are done with.
+     */
+    val pairing: StateFlow<PenPalRequestModel?> = _pairing.asStateFlow()
+
     init {
         // The prompts ask the store who is imported already.
         viewModelScope.launch { store.load() }
         viewModelScope.launch(start = CoroutineStart.UNDISPATCHED) {
-            // A sign-out ends an import: it would save into the store the sign-out empties.
-            sessions.school.changes.collect { signedIn -> if (!signedIn) end() }
+            // A sign-out ends an import: it would save into the store the sign-out empties. It
+            // ends a pairing too, whose sign-in has ended, so nothing is taken back.
+            sessions.school.changes.collect { signedIn ->
+                if (!signedIn) {
+                    end()
+                    endPairing()
+                }
+            }
         }
     }
 
@@ -60,13 +82,16 @@ class ClassTableImportViewModel @Inject constructor(
      * Reads [text], the share code a link opened, as a scanned code: the same prompts, the
      * nickname, and nothing saved without the confirm step. Any web page or app can open such a
      * link. An import already open is replaced (decided for both apps): its code is dropped, and
-     * this one is read in a new import, under whoever is signed in now.
+     * this one is read in a new import, under whoever is signed in now. So is a pairing under way,
+     * as iOS's link replaces it: a request waiting is taken back. A pairing link's import hands its
+     * code to the request and is done with at once, so it never opens.
      */
     fun openLink(text: String) {
         pendingLink?.cancel()
         val asOpened = sameSignIn({ authService.authState.value }, { authService.storedStudentId })
         pendingLink = viewModelScope.launch {
-            linkedImport(store, { _session.value }, { newSession(fromLink = true) }, text, asOpened)?.let { _session.value = it }
+            linkedImport(store, { _session.value }, { newSession(fromLink = true) }, text, asOpened, ::endPairing)
+                ?.let { _session.value = it.takeUnless { opened -> opened.state.value.isFinished } }
         }
     }
 
@@ -79,8 +104,49 @@ class ClassTableImportViewModel @Inject constructor(
         isCurrent = sameSignIn({ authService.authState.value }, { authService.storedStudentId }),
         lookup = lookup::courses,
         scope = viewModelScope,
+        onPairing = ::openPairing,
         fromLink = fromLink,
     )
+
+    /**
+     * Reads [code], a pairing code a scan or a link gave, in a new request under whoever is signed
+     * in now, in place of one under way, which is taken back if it waits. Its look runs on the
+     * application's scope, as the request's answers do, past this view model.
+     */
+    @OptIn(StartsAccountWork::class)
+    fun openPairing(code: String) {
+        endPairing()
+        val request = requests.request { authService.authState.value }
+        _pairing.value = request
+        val signIn = sessions.school.current
+        requests.scope.launch(start = CoroutineStart.UNDISPATCHED) { request.opened(code, signIn) }
+    }
+
+    /** Ends the pairing's dialogs: a request that waits is taken back. */
+    fun endPairing() {
+        _pairing.value?.cancel()
+        _pairing.value = null
+    }
+
+    /**
+     * What [answer] does to the pairing shown (iOS penPalRequestPrompts, PenPalPrompts.swift:142-
+     * 155). The invite and the nickname run on the application's scope, so a dialog closing calls
+     * neither off; each starts at once, so a step's change is seen before this returns.
+     */
+    internal fun answerPairing(answer: PenPalAnswer) {
+        val request = _pairing.value ?: return
+        when (answer) {
+            PenPalAnswer.Invite -> requests.scope.launch(start = CoroutineStart.UNDISPATCHED) { request.invite() }
+            is PenPalAnswer.Name -> {
+                requests.scope.launch(start = CoroutineStart.UNDISPATCHED) { request.name(answer.nickname) }
+                _pairing.value = null
+            }
+            // Go to settings leaves too: TigerSync's page opens in the dialog's place.
+            PenPalAnswer.Cancel, is PenPalAnswer.Dismissed, PenPalAnswer.OpenSyncSettings -> endPairing()
+            // The code owner's answers.
+            PenPalAnswer.Accept, PenPalAnswer.Refuse -> Unit
+        }
+    }
 
     internal companion object {
         /**
@@ -109,12 +175,15 @@ class ClassTableImportViewModel @Inject constructor(
             next: () -> ClassTableImportModel,
             text: String,
             stillCurrent: () -> Boolean = { true },
+            /** Ends a pairing under way ([endPairing]), before the link's own code is read. */
+            endPairing: () -> Unit = {},
         ): ClassTableImportModel? {
             store.load()
             // Signed out, or someone else signed in, while the store was read: the link is dropped,
             // as one held for a sign-in is at a sign-out.
             if (!stillCurrent()) return null
             open()?.cancel()
+            endPairing()
             return next().also { it.linkOpened(text) }
         }
     }
@@ -136,6 +205,9 @@ class ClassTableImportViewModel @Inject constructor(
         pendingLink?.cancel()
         pendingLink = null
     }
+
+    // An activity finishing leaves the pairing, as its Cancel does.
+    override fun onCleared() = endPairing()
 
     /** Reads the QR codes in the picture the photo picker returned. */
     fun readPicture(uri: Uri) {

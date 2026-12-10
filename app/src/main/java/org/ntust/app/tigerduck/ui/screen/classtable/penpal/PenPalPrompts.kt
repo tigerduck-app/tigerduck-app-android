@@ -40,6 +40,12 @@ internal sealed interface PenPalPrompt {
 
 /** What the student answered a [PenPalPrompt] with. */
 internal sealed interface PenPalAnswer {
+    /** The requester's confirmation: ask to pair. */
+    data object Invite : PenPalAnswer
+
+    /** The requester leaves the confirmation or the wait. */
+    data object Cancel : PenPalAnswer
+
     data object Accept : PenPalAnswer
 
     data object Refuse : PenPalAnswer

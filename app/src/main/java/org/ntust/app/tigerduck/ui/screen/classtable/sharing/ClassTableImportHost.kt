@@ -409,8 +409,8 @@ private fun ImportConfirmDialog(model: ClassTableImportModel, code: ClassTableSh
 @Composable
 private fun ImportPromptDialog(model: ClassTableImportModel, prompt: Prompt) {
     val title = when (prompt) {
-        Prompt.Invalid, Prompt.NeedsUpdate, Prompt.NoCode, Prompt.OwnCode, is Prompt.SaveFailed ->
-            stringResource(R.string.class_table_import_failed)
+        Prompt.Invalid, Prompt.NeedsUpdate, Prompt.NoCode, Prompt.OwnCode, is Prompt.SaveFailed -> stringResource(R.string.class_table_import_failed)
+        is Prompt.AlreadyPenPal -> stringResource(R.string.pen_pal_already)
         is Prompt.Replace -> stringResource(R.string.class_table_import_replace_title, prompt.job.nickname)
         is Prompt.LookupFailed -> stringResource(R.string.class_table_import_lookup_failed)
     }
@@ -420,10 +420,10 @@ private fun ImportPromptDialog(model: ClassTableImportModel, prompt: Prompt) {
         Prompt.NoCode -> stringResource(R.string.class_table_import_no_code_message)
         Prompt.OwnCode -> stringResource(R.string.class_table_import_own_code_message)
         is Prompt.Replace -> stringResource(R.string.class_table_import_replace_message)
-        is Prompt.LookupFailed, is Prompt.SaveFailed -> null
+        is Prompt.LookupFailed, is Prompt.SaveFailed, is Prompt.AlreadyPenPal -> null
     }
     when (prompt) {
-        Prompt.Invalid, Prompt.NeedsUpdate, Prompt.NoCode, Prompt.OwnCode -> TigerDuckDialog(
+        Prompt.Invalid, Prompt.NeedsUpdate, Prompt.NoCode, Prompt.OwnCode, is Prompt.AlreadyPenPal -> TigerDuckDialog(
             onDismissRequest = model::dismissPrompt,
             title = title,
             message = message,

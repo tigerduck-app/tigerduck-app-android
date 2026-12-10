@@ -31,6 +31,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
@@ -42,7 +43,11 @@ import org.junit.runner.RunWith
 import org.ntust.app.tigerduck.R
 import org.ntust.app.tigerduck.data.sharing.ClassTableShareCode
 import org.ntust.app.tigerduck.data.sharing.ImportedClassTableStore
+import org.ntust.app.tigerduck.data.sharing.ImportedPerson
+import org.ntust.app.tigerduck.penpal.PenPalAllows
+import org.ntust.app.tigerduck.penpal.PenPalRecord
 import org.ntust.app.tigerduck.shared.Course
+import org.ntust.app.tigerduck.shared.account.SignInSeries
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
 import org.robolectric.annotation.Config
@@ -66,6 +71,7 @@ class ClassTableImportPageTest {
     private val store = ImportedClassTableStore({ ImportedClassTableStore.fileIn(app) }, { "B11300000" }, storeThread)
     private val model = ClassTableImportModel(
         store, { "B11300000" }, { true }, { _, _ -> listOf(Course(courseNo = "MA1010001", courseName = "Calculus")) }, scope,
+        onPairing = {},
     )
     private val code = ClassTableShareCode.encode(
         "B11300001", Instant.parse("2026-10-14T03:20:00Z"), listOf(ClassTableShareCode.Term("1151", listOf("MA1010001"))),
@@ -123,6 +129,32 @@ class ClassTableImportPageTest {
 
         composeRule.onNodeWithText(app.getString(R.string.class_table_import_failed)).assertExists()
         composeRule.onNodeWithText(app.getString(R.string.share_code_needs_update_message)).assertExists()
+    }
+
+    @Test
+    fun `a pen pal's code says they are pen pals already, and its Confirm ends the import on their class table`() {
+        val penPals = ImportedClassTableStore({ ImportedClassTableStore.fileIn(app) }, { "B11300000" }, Dispatchers.Unconfined)
+        val switches = PenPalAllows(liveClassTable = true, clubs = false, assignments = false)
+        val lin = ImportedPerson(
+            id = "6f1c2d1e-0b8a-4a57-9a8e-3c1f0e2d4b51", studentId = "B11300001", nickname = "Lin",
+            importedAt = Instant.ofEpochMilli(1_791_900_000_500), sharedAt = null, terms = emptyList(),
+            penPal = PenPalRecord("林", Instant.ofEpochMilli(1_791_000_000_123), switches, switches),
+        )
+        runBlocking { penPals.update(SignInSeries().current) { listOf(lin) } }
+        val model = ClassTableImportModel(penPals, { "B11300000" }, { true }, { _, _ -> emptyList() }, scope, onPairing = {})
+        var finished = 0
+        composeRule.setContent {
+            ClassTableImportPage(model, onClose = {}, onFinished = { finished++ }, onPickPicture = {})
+        }
+        composeRule.runOnIdle { model.imageRead(listOf(code)) }
+
+        composeRule.onNodeWithText(app.getString(R.string.pen_pal_already)).assertExists()
+        composeRule.onNodeWithText(app.getString(R.string.action_confirm)).performClick()
+        composeRule.waitForIdle()
+
+        assertEquals(1, finished)
+        assertEquals(lin.id, penPals.tables.value.shownPersonId)
+        assertEquals(listOf(lin), penPals.tables.value.people)
     }
 
     @Test
@@ -405,7 +437,7 @@ class ClassTableImportPageTest {
 
     private fun linkedModel() = ClassTableImportModel(
         store, { "B11300000" }, { true }, { _, _ -> listOf(Course(courseNo = "MA1010001", courseName = "Calculus")) }, scope,
-        fromLink = true,
+        onPairing = {}, fromLink = true,
     )
 }
 

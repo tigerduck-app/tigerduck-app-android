@@ -19,7 +19,11 @@ import org.junit.runner.RunWith
 import org.ntust.app.tigerduck.R
 import org.ntust.app.tigerduck.data.sharing.ClassTableShareCode
 import org.ntust.app.tigerduck.data.sharing.ImportedClassTableStore
+import org.ntust.app.tigerduck.data.sharing.ImportedPerson
+import org.ntust.app.tigerduck.penpal.PenPalAllows
+import org.ntust.app.tigerduck.penpal.PenPalRecord
 import org.ntust.app.tigerduck.shared.Course
+import org.ntust.app.tigerduck.shared.account.SignInSeries
 import org.ntust.app.tigerduck.ui.screen.classtable.sharing.ClassTableImportModel.ImportJob
 import org.ntust.app.tigerduck.ui.screen.classtable.sharing.ClassTableImportModel.Prompt
 import org.ntust.app.tigerduck.ui.screen.classtable.sharing.ClassTableImportModel.ScanAnswer
@@ -48,9 +52,12 @@ class ClassTableImportModelTest {
     )!!
     private val calculus = Course(courseNo = "MA1010001", courseName = "Calculus")
 
+    /** The pairing codes the imports handed to the request. */
+    private val pairings = mutableListOf<String>()
+
     private fun TestScope.model(
         lookup: suspend (String, List<String>) -> List<Course> = { _, _ -> listOf(calculus) },
-    ) = ClassTableImportModel(store, { account.lowercase() }, { current }, lookup, this)
+    ) = ClassTableImportModel(store, { account.lowercase() }, { current }, lookup, this, onPairing = { pairings += it })
 
     @Test
     fun `another app's QR code is passed over while scanning, and a damaged share code is refused`() = runTest {
@@ -276,7 +283,7 @@ class ClassTableImportModelTest {
         // The store writes on a dispatcher of its own, held until the test lets it run.
         val storeThread = HeldDispatcher()
         val slowStore = ImportedClassTableStore({ storeFile }, { account }, storeThread)
-        val model = ClassTableImportModel(slowStore, { account }, { current }, { _, _ -> listOf(calculus) }, this)
+        val model = ClassTableImportModel(slowStore, { account }, { current }, { _, _ -> listOf(calculus) }, this, onPairing = {})
         model.imageRead(listOf(mingCode))
         model.importPending()
         advanceUntilIdle()
@@ -302,7 +309,7 @@ class ClassTableImportModelTest {
     fun `a link while the person is being written leaves the import to end saved, off the class table`() = runTest {
         val storeThread = HeldDispatcher()
         val slowStore = ImportedClassTableStore({ storeFile }, { account }, storeThread)
-        val model = ClassTableImportModel(slowStore, { account }, { current }, { _, _ -> listOf(calculus) }, this)
+        val model = ClassTableImportModel(slowStore, { account }, { current }, { _, _ -> listOf(calculus) }, this, onPairing = {})
         model.imageRead(listOf(mingCode))
         model.importPending()
         advanceUntilIdle()
@@ -327,7 +334,7 @@ class ClassTableImportModelTest {
         storeFile = File(obstacle, "imported_class_tables.json")
         val storeThread = HeldDispatcher()
         val slowStore = ImportedClassTableStore({ storeFile }, { account }, storeThread)
-        val model = ClassTableImportModel(slowStore, { account }, { current }, { _, _ -> listOf(calculus) }, this)
+        val model = ClassTableImportModel(slowStore, { account }, { current }, { _, _ -> listOf(calculus) }, this, onPairing = {})
         model.imageRead(listOf(mingCode))
         model.importPending()
         advanceUntilIdle()
@@ -395,6 +402,96 @@ class ClassTableImportModelTest {
         model.imageRead(listOf(fakeB))
         assertEquals(ScanAnswer.BUSY, model.scan(fakeA))
         assertEquals(ScanAnswer.HOLDING, model.scan(fakeB))
+    }
+
+    // --- Pairing codes (iOS ShareCodeReading.swift:15-30, ClassTableImportModel.swift:96-150) ---
+
+    private val pairingCode = "0123456789ABCDEFGHJKMNPQRS"
+    private val pairingLink = "HTTPS://SHARE.TIGERDUCK.APP/PENPAL/$pairingCode"
+    private val damagedPairing = "HTTPS://SHARE.TIGERDUCK.APP/PENPAL/SHORT"
+    private val newer = "https://share.tigerduck.app/FRIEND/1.B11300001"
+
+    @Test
+    fun `a pairing code goes to the request, no newer app's code, and the import is done with`() = runTest {
+        for (link in listOf(pairingLink, " share.tigerduck.app/penpal/${pairingCode.lowercase()}/\n")) {
+            val model = model()
+
+            assertTrue(link, model.scanned(link))
+
+            assertTrue(link, model.state.value.isFinished)
+            assertNull(link, model.state.value.prompt)
+            assertNull(link, model.state.value.pending)
+        }
+        assertEquals(listOf(pairingCode, pairingCode), pairings)
+    }
+
+    @Test
+    fun `a damaged pairing link is a damaged code`() = runTest {
+        val model = model()
+
+        assertTrue(model.scanned(damagedPairing))
+
+        assertEquals(Prompt.Invalid, model.state.value.prompt)
+        assertTrue(pairings.isEmpty())
+    }
+
+    @Test
+    fun `a picture prefers a share code, then a pairing code, then an update, then a damaged code`() = runTest {
+        model().imageRead(listOf(pairingLink, mingCode))
+        assertTrue(pairings.isEmpty())
+
+        val pairing = model()
+        pairing.imageRead(listOf(damagedPairing, newer, pairingLink))
+        assertEquals(listOf(pairingCode), pairings)
+        assertTrue(pairing.state.value.isFinished)
+
+        val update = model()
+        update.imageRead(listOf(damagedPairing, newer))
+        assertEquals(Prompt.NeedsUpdate, update.state.value.prompt)
+
+        val damaged = model()
+        damaged.imageRead(listOf("https://example.com", damagedPairing))
+        assertEquals(Prompt.Invalid, damaged.state.value.prompt)
+        assertEquals(listOf(pairingCode), pairings)
+    }
+
+    @Test
+    fun `the camera holds a pairing code it handed over, as one taken, in any form`() = runTest {
+        val model = model()
+
+        assertEquals(ScanAnswer.TAKEN, model.scan(pairingLink))
+        // Held while in view: one look a code, as the backend allows 10 a minute.
+        assertEquals(ScanAnswer.HOLDING, model.scan(pairingLink))
+        assertEquals(ScanAnswer.HOLDING, model.scan("https://share.tigerduck.app/penpal/${pairingCode.lowercase()}"))
+        assertEquals(ScanAnswer.BUSY, model.scan(fakeA))
+        assertEquals(listOf(pairingCode), pairings)
+    }
+
+    @Test
+    fun `a pen pal's share code says they are pen pals already, saves nothing, then shows the pen pal`() = runTest {
+        val switches = PenPalAllows(liveClassTable = true, clubs = false, assignments = false)
+        val lin = ImportedPerson(
+            id = "6f1c2d1e-0b8a-4a57-9a8e-3c1f0e2d4b51", studentId = "B11300001", nickname = "Lin",
+            importedAt = Instant.ofEpochMilli(1_791_900_000_500), sharedAt = null, terms = emptyList(),
+            penPal = PenPalRecord("林", Instant.ofEpochMilli(1_791_000_000_123), switches, switches),
+        )
+        store.update(SignInSeries().current) { listOf(lin) }
+        val kept = storeFile.readText()
+        val looked = mutableListOf<String>()
+        val model = model { semester, _ -> looked += semester; listOf(calculus) }
+
+        assertTrue(model.scanned(mingCode))
+
+        assertEquals(Prompt.AlreadyPenPal(lin.id), model.state.value.prompt)
+        assertNull(model.state.value.pending)
+        assertNull(store.tables.value.shownPersonId)
+        model.dismissPrompt()
+        advanceUntilIdle()
+        assertTrue(model.state.value.isFinished)
+        assertEquals(lin.id, store.tables.value.shownPersonId)
+        assertEquals(listOf(lin), store.tables.value.people)
+        assertEquals(kept, storeFile.readText())
+        assertTrue(looked.isEmpty())
     }
 }
 

@@ -108,6 +108,8 @@ class PenPalCodeViewModel internal constructor(
             }
             PenPalAnswer.OpenSyncSettings -> return true
             is PenPalAnswer.Dismissed -> if (answer.failure.closesCodeSheet) return true else model.dismissFailure()
+            // The requester's answers.
+            PenPalAnswer.Invite, PenPalAnswer.Cancel -> Unit
         }
         return false
     }
