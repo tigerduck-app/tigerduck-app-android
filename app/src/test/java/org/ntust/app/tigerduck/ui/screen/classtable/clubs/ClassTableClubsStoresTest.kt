@@ -7,7 +7,6 @@ import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
-import kotlinx.coroutines.flow.emptyFlow
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.setMain
@@ -16,22 +15,14 @@ import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Before
 import org.junit.Test
-import org.ntust.app.tigerduck.auth.session.AccountSessions
-import org.ntust.app.tigerduck.clubs.ClubEdits
-import org.ntust.app.tigerduck.clubs.ClubFeeds
 import org.ntust.app.tigerduck.clubs.ClubSubscriptions
 import org.ntust.app.tigerduck.clubs.CountedClubStores
 import org.ntust.app.tigerduck.clubs.FakeClubServer
 import org.ntust.app.tigerduck.clubs.FakeClubServer.Companion.activity
 import org.ntust.app.tigerduck.clubs.FakeClubServer.Companion.club
 import org.ntust.app.tigerduck.clubs.FakeClubServer.Companion.envelope
-import org.ntust.app.tigerduck.data.preferences.UiLanguageMonitor
-import org.ntust.app.tigerduck.push.ClubSubscriptionsSyncer
 import org.ntust.app.tigerduck.shared.time.TaipeiClock
 import org.ntust.app.tigerduck.util.JvmContext
-import org.ntust.app.tigerduck.util.bare
-import org.ntust.app.tigerduck.util.set
-import org.ntust.app.tigerduck.util.testSession
 import org.ntust.app.tigerduck.util.testSignIn
 
 /**
@@ -57,15 +48,7 @@ class ClassTableClubsStoresTest {
         Dispatchers.resetMain()
     }
 
-    private fun clubs(): ClassTableClubsViewModel {
-        val feeds = ClubFeeds(counted.stores, counted.io)
-        // TigerSync off: an edit is kept and nothing is sent.
-        val syncer = ClubSubscriptionsSyncer({ error("TigerSync is off") }, { counted.stores.subscriptions() }, { false }, scope)
-        val sessions = bare<AccountSessions>().also { it.set("school", testSession()) }
-        return ClassTableClubsViewModel(
-            counted.stores, ClubEdits(counted.stores, syncer, feeds, scope), feeds, sessions, UiLanguageMonitor(emptyFlow(), 33),
-        )
-    }
+    private fun clubs(): ClassTableClubsViewModel = testClubsViewModel(counted, scope)
 
     @Test
     fun `opening the class table builds no club store on its thread, and the clubs come once the stores are in`() = runBlocking {
