@@ -9,6 +9,11 @@ package org.ntust.app.tigerduck.penpal
 import com.google.gson.JsonElement
 import com.google.gson.JsonObject
 import com.google.gson.JsonParser
+import com.google.gson.Strictness
+import com.google.gson.stream.JsonReader
+import com.google.gson.stream.JsonToken
+import java.io.IOException
+import java.io.StringReader
 import java.math.BigDecimal
 import java.time.Instant
 import java.time.OffsetDateTime
@@ -129,8 +134,15 @@ internal object PenPalWire {
 
     private fun <T> read(body: String, decode: (JsonObject) -> T): T {
         val root = try {
-            JsonParser.parseString(body)
+            // Strict, as iOS's parser is: parseString would take unquoted or single-quoted values,
+            // comments and other separators as JSON.
+            JsonReader(StringReader(body)).use { reader ->
+                reader.strictness = Strictness.STRICT
+                JsonParser.parseReader(reader).also { if (reader.peek() != JsonToken.END_DOCUMENT) throw PenPalUnreadableException("not JSON") }
+            }
         } catch (e: RuntimeException) {
+            throw PenPalUnreadableException("not JSON")
+        } catch (e: IOException) {
             throw PenPalUnreadableException("not JSON")
         }
         if (!root.isJsonObject) throw PenPalUnreadableException("not a JSON object")

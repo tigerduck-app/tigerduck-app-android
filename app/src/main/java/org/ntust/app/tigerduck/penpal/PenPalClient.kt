@@ -182,8 +182,11 @@ class PenPalClient internal constructor(
     private suspend fun <T> session(signIn: SignIn, call: PenPalRoutes.(auth: String) -> Call, take: (Response) -> T): T =
         retryingAfterRelogin(signIn, relogin) { pinned ->
             withContext(Dispatchers.IO) {
-                val auth = authTokenManager.requireAuthHeader(pinned)
-                routes.at(baseUrl).call(auth).execute().use(take)
+                val request = routes.at(baseUrl).call(authTokenManager.requireAuthHeader(pinned))
+                // Asked again once the header is on, with nothing left to suspend on before the
+                // request goes, as a settings write does: a sign-out meanwhile sends nothing.
+                if (!pinned.isCurrent) throw NotSignedInException()
+                request.execute().use(take)
             }
         }
 

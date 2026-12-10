@@ -134,6 +134,23 @@ class PenPalWireTest {
     }
 
     @Test
+    fun `only strict JSON reads, as iOS's parser reads it`() {
+        val loose = listOf(
+            """{"status":asked}""",
+            """{'status':'asked'}""",
+            """{"status"="asked"}""",
+            """{"status":"asked";"student":null}""",
+            "// a comment\n{\"status\":\"asked\"}",
+            """{"status":"asked"} {}""",
+            """{"status":"asked"}x""",
+        )
+        for (body in loose) {
+            assertThrows(body, PenPalUnreadableException::class.java) { PenPalWire.codeState(body) }
+        }
+        assertEquals(PenPalCodeState.Status.ASKED, PenPalWire.codeState(" {\"status\": \"asked\"}\n").status)
+    }
+
+    @Test
     fun `a missing or null name reads as none`() {
         assertNull(PenPalWire.penPal(penPal(leaveOut = "name")).name)
         assertNull(PenPalWire.penPal(penPal().replace("\"王小明\"", "null")).name)
