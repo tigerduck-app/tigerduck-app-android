@@ -286,11 +286,10 @@ class ImportedClassTableStore internal constructor(
         setShownLocked(order[(index + 1) % order.size])
     }
 
-    /** Called holding [shownLock]; remembers the class table shown until now for [showPrevious]. */
+    /** Called holding [shownLock]; remembers the class table on screen until now, as drawn, for [showPrevious]. */
     private fun setShownLocked(id: String?) {
-        val current = _tables.value.shownPersonId
-        if (current == id) return
-        previousShown = Shown(current)
+        if (_tables.value.shownPersonId == id) return
+        previousShown = Shown(_tables.value.drawn(pausesPenPals()).shownPersonId)
         publish { it.copy(shownPersonId = id) }
     }
 

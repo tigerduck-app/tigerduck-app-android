@@ -193,4 +193,25 @@ class ImportedClassTablePlacementTest {
 
         assertEquals(hua.id, store.tables.value.shownPersonId)
     }
+
+    @Test
+    fun `a pen pal the pause hid is not the class table to go back to`() = runTest {
+        var paused = false
+        val store = ImportedClassTableStore({ file }, { "B11300000" }, Dispatchers.Unconfined, pausesPenPals = { paused })
+        val ming = store.import("B11300001", "Ming")
+        val lin = penPal("B11300002")
+        store.update(SignInSeries().current) { it + lin }
+        store.import("B11300003", "Hua")
+        store.show(lin.id)
+        paused = true
+        // Any change draws the class tables again: the user's own shows.
+        store.rename(ming.id, "Ming")
+        assertNull(store.drawnTables.value.shownPersonId)
+
+        store.showNext()
+        assertEquals(ming.id, store.drawnTables.value.shownPersonId)
+        store.showPrevious()
+
+        assertNull(store.drawnTables.value.shownPersonId)
+    }
 }
