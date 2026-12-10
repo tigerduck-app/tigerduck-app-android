@@ -132,7 +132,6 @@ fun CloudSyncSettingsScreen(
     val context = LocalContext.current
     val deviceId = remember { viewModel.identity.uuid() }
     val diagnostic by viewModel.syncDiagnostic.collectAsState()
-    val reenableConflict by viewModel.reenableConflict.collectAsState()
     val serverPushOn by viewModel.serverPushOn.collectAsState()
     val isTogglingServerPush by viewModel.isTogglingServerPush.collectAsState()
     val signInViewModel: NtustSignInViewModel = hiltViewModel()
@@ -180,36 +179,7 @@ fun CloudSyncSettingsScreen(
         }
     }
 
-    if (reenableConflict != null) {
-        androidx.compose.material3.AlertDialog(
-            onDismissRequest = {},
-            title = { Text(stringResource(R.string.sync_conflict_title)) },
-            text = {
-                Column {
-                    Text(
-                        stringResource(R.string.sync_conflict_reenable_message),
-                        style = MaterialTheme.typography.bodyMedium,
-                    )
-                    Spacer(Modifier.height(8.dp))
-                    Text(
-                        reenableConflict!!.description,
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                }
-            },
-            confirmButton = {
-                androidx.compose.material3.TextButton(
-                    onClick = { viewModel.resolveReenableConflict(keepLocal = false) }
-                ) { Text(stringResource(R.string.sync_conflict_use_server)) }
-            },
-            dismissButton = {
-                androidx.compose.material3.TextButton(
-                    onClick = { viewModel.resolveReenableConflict(keepLocal = true) }
-                ) { Text(stringResource(R.string.sync_conflict_use_local)) }
-            },
-        )
-    }
+    ReenableConflictDialog(viewModel)
 
     PageScaffold(
         title = stringResource(R.string.cloud_sync_title),
