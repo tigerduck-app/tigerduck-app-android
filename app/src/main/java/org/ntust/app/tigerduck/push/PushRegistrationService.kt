@@ -11,8 +11,11 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
@@ -117,6 +120,15 @@ class PushRegistrationService @Inject constructor(
         val held = api.updateDevicePreferences(identity.uuid(), signIn, cloudSyncEnabled = enabled)
         check(held.holdsCloudSync(enabled)) { "the backend kept TigerSync as it was" }
     }
+
+    private val takenOn = MutableSharedFlow<SignIn>(extraBufferCapacity = 8)
+
+    /**
+     * Each sign-in under which TigerSync turned on was taken by the backend and recorded here
+     * ([updateCloudSyncEnabled]): when the pen pals it paused are read again, which a read as the
+     * switch flipped could have found still paused (iOS AppEnvironment.cloudSyncEnabledDidChange).
+     */
+    val cloudSyncTakenOn: SharedFlow<SignIn> = takenOn.asSharedFlow()
 
     private val requests = DeviceRequests(identity, permissionReport::current, api::registerAnonymous)
 
@@ -749,6 +761,7 @@ class PushRegistrationService @Inject constructor(
         // registration that ends from now on reads it.
         if (sent && refusal == null && switchPatches.isLatest(request)) {
             appPreferences.cloudSyncEnabled = enabled
+            if (enabled) takenOn.tryEmit(signIn)
         }
         mutex.withLock {
             if (enabled && _diagnostic.value.lastError != null) {

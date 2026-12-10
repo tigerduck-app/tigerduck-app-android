@@ -7,9 +7,6 @@ import androidx.lifecycle.ProcessLifecycleOwner
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.flow.Flow
-import kotlinx.coroutines.flow.distinctUntilChanged
-import kotlinx.coroutines.flow.drop
-import kotlinx.coroutines.flow.filter
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.merge
 import kotlinx.coroutines.launch
@@ -18,6 +15,7 @@ import org.ntust.app.tigerduck.clubs.ClubFeeds
 import org.ntust.app.tigerduck.data.sharing.ImportedClassTableStore
 import org.ntust.app.tigerduck.demo.DemoPenPals
 import org.ntust.app.tigerduck.di.ApplicationScope
+import org.ntust.app.tigerduck.push.PushRegistrationService
 import org.ntust.app.tigerduck.shared.account.SignIn
 import org.ntust.app.tigerduck.sync.SyncPolicies
 import org.ntust.app.tigerduck.sync.SyncPolicy
@@ -28,7 +26,9 @@ import javax.inject.Singleton
 /**
  * When the pen pals are read, as the iPhone reads them: at the app's start and every return to
  * the foreground (SceneActivation.becameActive), at each backend sign-in (backendSignedIn), and as
- * TigerSync turns on (AppEnvironment.cloudSyncEnabledDidChange). A read that gives the account its
+ * TigerSync turns on, once the backend took it (AppEnvironment.cloudSyncEnabledDidChange reads
+ * after followPreference): a read as the switch flips, before its PATCH lands, could find them
+ * paused still, and drop what they share until the next one. A read that gives the account its
  * first reason to hold the club feed, a pen pal sharing clubs, starts the feed after it
  * (SchoolRefresh.penPalsRead). It also follows whether the device's own sync pauses the pen pals
  * ([PenPalGate.ownSyncPausesPenPals]), and draws the class tables again at each change.
@@ -45,6 +45,8 @@ class PenPalTriggers internal constructor(
     private val policies: Flow<SyncPolicy>,
     /** Each backend sign-in that stored a session ([AuthService.backendSignIns]). */
     private val backendSignIns: Flow<Unit>,
+    /** Each sign-in under which the backend took TigerSync turned on ([PushRegistrationService.cloudSyncTakenOn]). */
+    private val tigerSyncTakenOn: Flow<SignIn>,
     /** Each moment the demo may have come or gone ([DemoPenPals.changes]). */
     private val demoChanges: Flow<Unit>,
     private val gate: PenPalGate,
@@ -61,6 +63,7 @@ class PenPalTriggers internal constructor(
         policies: SyncPolicies,
         demo: DemoPenPals,
         authService: AuthService,
+        registration: PushRegistrationService,
         @ApplicationContext context: Context,
         @ApplicationScope scope: CoroutineScope,
     ) : this(
@@ -69,6 +72,7 @@ class PenPalTriggers internal constructor(
         refreshClubFeed = clubFeeds::refresh,
         policies = policies.changes(context),
         backendSignIns = authService.backendSignIns,
+        tigerSyncTakenOn = registration.cloudSyncTakenOn,
         demoChanges = demo.changes,
         gate = gate,
         redraw = store::redraw,
@@ -89,10 +93,8 @@ class PenPalTriggers internal constructor(
         // to the background, as the iPhone's tasks are not.
         val reading = { scope.launch { read(currentSignIn()) } }
         lifecycle.addObserver(LifecycleEventObserver { _, event -> if (event == Lifecycle.Event.ON_START) reading() })
-        scope.launch {
-            policies.map { it.tigerSyncOn }.distinctUntilChanged().drop(1).filter { it }.collect { reading() }
-        }
         scope.launch { backendSignIns.collect { reading() } }
+        scope.launch { tigerSyncTakenOn.collect { signIn -> scope.launch { read(signIn) } } }
     }
 
     /**

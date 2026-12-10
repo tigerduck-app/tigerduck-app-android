@@ -23,8 +23,8 @@ import org.ntust.app.tigerduck.sync.SyncPolicy
 /**
  * When the pen pals are read, as the iPhone reads them (SceneActivation, AppEnvironment and
  * SchoolRefresh.penPals): at the start and each return to the foreground, at each backend sign-in,
- * and as TigerSync turns on; and the class tables drawn again as the device's own sync starts or
- * stops pausing them.
+ * and once the backend took TigerSync turned on; and the class tables drawn again as the device's
+ * own sync starts or stops pausing them.
  */
 class PenPalTriggersTest {
 
@@ -35,6 +35,7 @@ class PenPalTriggersTest {
     private var tigerSync = true
     private val switches = MutableStateFlow(policy())
     private val backendSignIns = MutableSharedFlow<Unit>(extraBufferCapacity = 1)
+    private val tigerSyncTakenOn = MutableSharedFlow<SignIn>(extraBufferCapacity = 1)
     private val demoChanges = MutableSharedFlow<Unit>(extraBufferCapacity = 1)
     private var redraws = 0
     private var holdsFeed = false
@@ -52,6 +53,7 @@ class PenPalTriggersTest {
         refreshClubFeed = { feedRefreshes += it },
         policies = switches,
         backendSignIns = backendSignIns,
+        tigerSyncTakenOn = tigerSyncTakenOn,
         demoChanges = demoChanges,
         gate = gate,
         redraw = { redraws++ },
@@ -90,27 +92,25 @@ class PenPalTriggersTest {
         assertEquals(2, reads.size)
     }
 
+    /**
+     * The backend pauses the pen pals by the switch it holds for this device, so a read as the switch
+     * flips on here, before its PATCH lands, could find them paused still and drop what they share
+     * until the next read (iOS AppEnvironment.cloudSyncEnabledDidChange reads after followPreference).
+     */
     @Test
-    fun `TigerSync turned on reads them once, and nothing reads them while it stays off`() {
+    fun `TigerSync turned on reads them once the backend took it, for the sign-in it went under`() {
         tigerSync = false
         switchesWritten()
         started()
 
-        switchesWritten()
-        assertEquals(0, reads.size)
-
         tigerSync = true
         switchesWritten()
         switchesWritten()
-        assertEquals(listOf(signIn), reads)
-    }
+        assertEquals("not as the switch flips", 0, reads.size)
 
-    @Test
-    fun `TigerSync on at the start is no turn on`() {
-        started()
-        switchesWritten()
-
-        assertEquals(0, reads.size)
+        val sentUnder = SignInSeries().current
+        tigerSyncTakenOn.tryEmit(sentUnder)
+        assertEquals(listOf(sentUnder), reads)
     }
 
     @Test
@@ -156,17 +156,11 @@ class PenPalTriggersTest {
         started()
         failing = true
         backendSignIns.tryEmit(Unit)
-        tigerSync = false
-        switchesWritten()
-        tigerSync = true
-        switchesWritten()
+        tigerSyncTakenOn.tryEmit(signIn)
 
         failing = false
         backendSignIns.tryEmit(Unit)
-        tigerSync = false
-        switchesWritten()
-        tigerSync = true
-        switchesWritten()
+        tigerSyncTakenOn.tryEmit(signIn)
 
         assertEquals(4, reads.size)
     }

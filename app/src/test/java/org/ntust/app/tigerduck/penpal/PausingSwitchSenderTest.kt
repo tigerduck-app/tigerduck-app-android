@@ -8,6 +8,7 @@ import androidx.work.testing.WorkManagerTestInitHelper
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.withContext
@@ -48,6 +49,7 @@ import org.ntust.app.tigerduck.push.PushApiClient
 import org.ntust.app.tigerduck.push.PushIdentity
 import org.ntust.app.tigerduck.push.PushRegistrationService
 import org.ntust.app.tigerduck.push.preferencesPatchBlockedOnFdroid
+import org.ntust.app.tigerduck.shared.account.SignIn
 import org.ntust.app.tigerduck.shared.account.SignInSeries
 import org.ntust.app.tigerduck.util.testSignIn
 import org.robolectric.RobolectricTestRunner
@@ -249,6 +251,26 @@ class PausingSwitchSenderTest {
 
         assertEquals(2, registers.size)
         assertFalse(registers.last().getBoolean("cloud_sync_enabled"))
+    }
+
+    /** What the pen pals' read waits for as TigerSync turns on (PenPalTriggers). */
+    @Test
+    fun `TigerSync turned on is told once the backend took it, with the sign-in it went under`() = runTest {
+        assumePlay()
+        prefs.cloudSyncEnabled = true
+        val service = service()
+        val told = CopyOnWriteArrayList<SignIn>()
+        backgroundScope.launch(Dispatchers.Unconfined) { service.cloudSyncTakenOn.collect { told += it } }
+        val signIn = testSignIn()
+
+        failing = true
+        runCatching { service.updateCloudSyncEnabled(true, signIn) }
+        failing = false
+        service.updateCloudSyncEnabled(false, signIn)
+        assertTrue("neither a failure nor a turn-off", told.isEmpty())
+
+        service.updateCloudSyncEnabled(true, signIn)
+        assertEquals(listOf(signIn), told)
     }
 
     @Test
