@@ -10,6 +10,7 @@ import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.toArgb
 import org.ntust.app.tigerduck.ui.theme.TigerDuckTheme
+import org.ntust.app.tigerduck.ui.theme.VisualStylePolicy
 import org.ntust.app.tigerduck.ui.theme.pickFreeCourseColor
 
 /**
@@ -43,5 +44,12 @@ internal fun courseColorVibrant(courseNo: String, owner: Int?): Color =
  */
 internal fun courseColorThemed(courseNo: String, owner: Int?): Color =
     owner?.let { TigerDuckTheme.resolveForMode(opaque(it)) } ?: TigerDuckTheme.courseColor(courseNo)
+
+/**
+ * The square a course's row in a list is marked with ([org.ntust.app.tigerduck.ui.component.CourseListRow]):
+ * in [owner]'s color when there is one, as the course's block on their class table (iOS SDCourse.color).
+ */
+internal fun VisualStylePolicy.courseSwatch(courseNo: String, owner: Int?): Color =
+    courseAccentColor(courseColor = courseColorVibrant(courseNo, owner), tint = courseColorThemed(courseNo, owner))
 
 private fun opaque(rgb: Int): Color = Color(0xFF000000.toInt() or (rgb and 0xFFFFFF))

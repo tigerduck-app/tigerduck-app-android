@@ -96,6 +96,15 @@ class OwnerCourseColorsTest {
         assertEquals(courseColorPaletteDark[3], style.courseFill(CALCULUS, rgb(light)))
     }
 
+    @Test
+    fun `a course's row in a list is marked in the owner's color, as the conflict picker lists a pen pal's courses`() {
+        userPicked()
+        val owner = ownerCourseColor(penPal(mapOf(CALCULUS to "#D35400")).ownerColors("1151"), CALCULUS)
+
+        assertEquals(style.courseAccentColor(Color(0xFFD35400), Color(0xFFD35400)), style.courseSwatch(CALCULUS, owner))
+        assertEquals(style.courseAccentColor(Color(0xFF123456), Color(0xFF123456)), style.courseSwatch(CALCULUS, null))
+    }
+
     private companion object {
         const val CALCULUS = "MA1010001"
         const val CIRCUITS = "EE1010002"

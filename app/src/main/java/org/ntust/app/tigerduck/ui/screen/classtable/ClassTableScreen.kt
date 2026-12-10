@@ -671,20 +671,21 @@ fun ClassTableScreen(
         )
     }
 
+    // In the colors the grid drew the two courses in, a pen pal's on theirs.
     conflictPicker?.let { target ->
-        ConflictCoursePickerSheet(
-            courseA = target.courseA,
-            courseB = target.courseB,
-            weekday = target.weekday,
-            periodId = target.periodId,
-            onPick = { picked ->
-                viewModel.selectCourse(
-                    picked, target.weekday, target.periodId, date = viewModel.thisWeek.value?.date(target.weekday),
-                )
-                conflictPicker = null
-            },
-            onDismiss = { conflictPicker = null },
-        )
+        CompositionLocalProvider(LocalOwnerCourseColors provides shown.ownerColors) {
+            ConflictCoursePickerSheet(
+                courseA = target.courseA,
+                courseB = target.courseB,
+                weekday = target.weekday,
+                periodId = target.periodId,
+                onPick = { picked ->
+                    viewModel.selectCourse(picked, target.weekday, target.periodId, date = viewModel.thisWeek.value?.date(target.weekday))
+                    conflictPicker = null
+                },
+                onDismiss = { conflictPicker = null },
+            )
+        }
     }
 
     tripleConflictError?.let { err ->
