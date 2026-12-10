@@ -20,6 +20,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import org.junit.After
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Rule
@@ -69,8 +70,11 @@ class ClubSubscribeSheetKeyboardTest {
         composeRule.onNode(hasSetTextAction()).performClick()
         val keyboardTop = showKeyboard(window, heightDp = 300f)
 
-        val field = field()
-        assertTrue("the keyboard covers the search field: its bottom at ${field.bottom}, the keyboard's top at $keyboardTop", field.bottom <= keyboardTop + 0.5f)
+        val field = composeRule.onNode(hasSetTextAction()).fetchSemanticsNode()
+        val shown = field.boundsInWindow
+        // A field clipped out of sight has empty bounds, which sit above any keyboard.
+        assertEquals("the search field is cut off", field.size.height.toFloat(), shown.height, 0.5f)
+        assertTrue("the keyboard covers the search field: its bottom at ${shown.bottom}, the keyboard's top at $keyboardTop", shown.bottom <= keyboardTop + 0.5f)
     }
 
     private fun field(): Rect = composeRule.onNode(hasSetTextAction()).fetchSemanticsNode().boundsInWindow
