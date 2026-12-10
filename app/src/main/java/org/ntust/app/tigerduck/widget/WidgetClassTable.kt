@@ -4,6 +4,7 @@ import android.content.ComponentName
 import androidx.compose.ui.graphics.Color
 import androidx.datastore.preferences.core.stringPreferencesKey
 import org.ntust.app.tigerduck.academic.QuietDays
+import org.ntust.app.tigerduck.data.sharing.ImportedClassTableStore
 import org.ntust.app.tigerduck.data.sharing.ImportedPerson
 import org.ntust.app.tigerduck.shared.Course
 import org.ntust.app.tigerduck.ui.theme.buildCourseColorAssignments
@@ -40,6 +41,13 @@ internal object WidgetClassTable {
     /** The person [personId] names among [people]; null for the user's own, chosen so or since deleted. */
     fun personOf(personId: String?, people: List<ImportedPerson>): ImportedPerson? =
         personId?.let { id -> people.firstOrNull { it.id == id } }
+
+    /**
+     * The person [personId] names among those [store] draws: null for the user's own, and for a pen
+     * pal while the device's own sync pauses them, as a class table draws none of them then.
+     */
+    suspend fun personOf(personId: String?, store: ImportedClassTableStore): ImportedPerson? =
+        personId?.let { personOf(it, store.loadDrawn().people) }
 }
 
 /** The class table a widget draws, and what its classes are drawn with. */

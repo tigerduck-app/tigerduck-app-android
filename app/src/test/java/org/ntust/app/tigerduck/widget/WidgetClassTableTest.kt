@@ -2,6 +2,7 @@ package org.ntust.app.tigerduck.widget
 
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
@@ -17,6 +18,9 @@ import org.ntust.app.tigerduck.academic.SemesterTerm
 import org.ntust.app.tigerduck.data.sharing.ClassTableShareCode
 import org.ntust.app.tigerduck.data.sharing.ImportedClassTableStore
 import org.ntust.app.tigerduck.data.sharing.ImportedPerson
+import org.ntust.app.tigerduck.penpal.PenPalAllows
+import org.ntust.app.tigerduck.penpal.PenPalRecord
+import org.ntust.app.tigerduck.shared.account.SignInSeries
 import org.ntust.app.tigerduck.shared.Course
 import org.ntust.app.tigerduck.ui.theme.buildCourseColorAssignments
 import org.ntust.app.tigerduck.util.JvmContext
@@ -169,5 +173,48 @@ class WidgetClassTableTest {
         watching.cancel()
 
         assertEquals(listOf(emptyList<String>()), seen)
+    }
+
+    /** A store holding the pen pal Lin, whose class table the device's own sync pauses while [paused] says so. */
+    private fun penPals(paused: () -> Boolean): Pair<ImportedClassTableStore, ImportedPerson> {
+        val context = JvmContext()
+        val store = ImportedClassTableStore(
+            { ImportedClassTableStore.fileIn(context) }, { "B11300000" }, Dispatchers.Unconfined, pausesPenPals = paused,
+        )
+        val switches = PenPalAllows(liveClassTable = true, clubs = false, assignments = false)
+        val lin = ming.copy(id = "6f1c2d1e-0b8a-4a57-9a8e-3c1f0e2d4b51", studentId = "B11300001", nickname = "Lin",
+            penPal = PenPalRecord("Lin", Instant.EPOCH, switches, switches))
+        runBlocking { store.update(SignInSeries().current) { listOf(lin) } }
+        return store to lin
+    }
+
+    @Test
+    fun `a widget set to a pen pal draws the user's own table while the device's own sync pauses them`() = runTest {
+        var paused = false
+        val (store, lin) = penPals { paused }
+        assertEquals(lin.id, WidgetClassTable.personOf(lin.id, store)?.id)
+
+        paused = true
+        val table = widgetTable(WidgetClassTable.personOf(lin.id, store), "1151", own, true, keptAnniversary)
+
+        assertSame(own, table.courses)
+    }
+
+    @Test
+    fun `the widgets redraw as the device's own sync starts and stops pausing the pen pals`() = runTest {
+        var paused = false
+        val (store, lin) = penPals { paused }
+        val seen = mutableListOf<List<String>>()
+        val watching = launch(UnconfinedTestDispatcher(testScheduler)) {
+            WidgetUpdater.peopleChanges(store).collect { people -> seen += people.map { it.id } }
+        }
+
+        paused = true
+        store.redraw()
+        paused = false
+        store.redraw()
+        watching.cancel()
+
+        assertEquals(listOf(emptyList(), listOf(lin.id)), seen)
     }
 }

@@ -59,7 +59,7 @@ object WidgetDataLoader {
         // an expired 1h cookie or a process restart while offline makes the
         // widget say "Please sign in" even though we have cached courses.
         val isLoggedIn = entry.authService().authState.value
-        val person = personId?.let { WidgetClassTable.personOf(it, entry.importedClassTables().load().people) }
+        val person = WidgetClassTable.personOf(personId, entry.importedClassTables())
         val semester = entry.dataCache().currentSemesterCode()
         val table = widgetTable(person, semester, courses, isLoggedIn, entry.academicCalendar().quietDays())
         val now = AppClock.localDateTime()

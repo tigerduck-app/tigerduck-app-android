@@ -63,10 +63,10 @@ class ImportedClassTableStore internal constructor(
     /** [tables] as a class table, the switcher and the widgets draw them: [ImportedClassTables.drawn]. */
     val drawnTables: StateFlow<ImportedClassTables> = shown.drawnTables
 
-    /** [load], as drawn. */
+    /** [load], as drawn with the device's own sync as it is now, which [drawnTables] may not have followed yet. */
     suspend fun loadDrawn(): ImportedClassTables {
         load()
-        return drawnTables.value
+        return shown.drawnNow()
     }
 
     /**

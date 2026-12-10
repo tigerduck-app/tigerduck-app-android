@@ -37,7 +37,7 @@ internal class ShownClassTables(
     /** Shows [id]'s class table, or the user's own for null; an id not drawn is ignored. */
     fun show(id: String?) {
         synchronized(lock) {
-            if (id == null || drawn().people.any { it.id == id }) setShownLocked(id)
+            if (id == null || drawnNow().people.any { it.id == id }) setShownLocked(id)
         }
     }
 
@@ -48,7 +48,7 @@ internal class ShownClassTables(
     fun showPrevious() {
         synchronized(lock) {
             val previous = previousShown
-            if (previous != null && (previous.id == null || drawn().people.any { it.id == previous.id })) {
+            if (previous != null && (previous.id == null || drawnNow().people.any { it.id == previous.id })) {
                 setShownLocked(previous.id)
             } else {
                 showNextLocked()
@@ -65,7 +65,7 @@ internal class ShownClassTables(
     }
 
     private fun showNextLocked() {
-        val rotation = drawn().people.filter { it.placement == ImportedPerson.Placement.ROTATION }
+        val rotation = drawnNow().people.filter { it.placement == ImportedPerson.Placement.ROTATION }
         val order = listOf<String?>(null) + rotation.map { it.id }
         val index = order.indexOf(_tables.value.shownPersonId).coerceAtLeast(0)
         setShownLocked(order[(index + 1) % order.size])
@@ -74,7 +74,7 @@ internal class ShownClassTables(
     /** Called holding [lock]; remembers the class table on screen until now, as drawn, for [showPrevious]. */
     private fun setShownLocked(id: String?) {
         if (_tables.value.shownPersonId == id) return
-        previousShown = Shown(drawn().shownPersonId)
+        previousShown = Shown(drawnNow().shownPersonId)
         publish { it.copy(shownPersonId = id) }
     }
 
@@ -125,5 +125,6 @@ internal class ShownClassTables(
         }
     }
 
-    private fun drawn(): ImportedClassTables = _tables.value.drawn(pausesPenPals())
+    /** [tables] drawn as [pausesPenPals] reads now, which [drawnTables] follows from the next [publish] or [redraw]. */
+    fun drawnNow(): ImportedClassTables = _tables.value.drawn(pausesPenPals())
 }
