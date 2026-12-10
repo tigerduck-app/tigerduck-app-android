@@ -4,6 +4,7 @@ import android.content.Context
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.async
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.cancelAndJoin
@@ -66,6 +67,15 @@ class TypedAccountSignInTest {
 
     /** The sign-in [prepare] ran under. */
     private var preparedUnder: SignIn? = null
+
+    /** What runs once the account shows: the Moodle token and the backend login. */
+    private var rest: suspend () -> Unit = {}
+
+    /** How often the sign-in said the account shows as signed in. */
+    private var told = 0
+
+    /** The steps done when it said so, the first time. */
+    private var toldAfter: List<String>? = null
 
     /** Runs as the demo account signs in on the device, before it goes on. */
     private var onDemo: () -> Unit = {}
@@ -152,9 +162,81 @@ class TypedAccountSignInTest {
             preparedUnder = signIn
             prepare()
         },
+        onShown = {
+            told++
+            if (toldAfter == null) toldAfter = steps.toList()
+        },
     ) { _, _ ->
         steps += "rest"
+        rest()
         SignInAttempt.SIGNED_IN
+    }
+
+    // The page moves on when told, while the rest of the sign-in still runs.
+
+    @Test
+    fun `the sign-in says the account shows before the rest of it runs, and says it once`() = runTest {
+        val restStarted = CompletableDeferred<Unit>()
+        val restGoesOn = CompletableDeferred<Unit>()
+        // The Moodle token's harvest, stalled.
+        rest = {
+            restStarted.complete(Unit)
+            restGoesOn.await()
+        }
+        val signingIn = async { signIn() }
+        restStarted.await()
+
+        assertEquals("told while the rest is stalled", 1, told)
+        assertEquals(listOf("owed", "store", "prepare", "shown"), toldAfter)
+        assertTrue(signedIn)
+
+        restGoesOn.complete(Unit)
+        assertEquals(TypedAccountSignIn.Outcome.SIGNED_IN, signingIn.await())
+        assertEquals(1, told)
+    }
+
+    @Test
+    fun `a sign-in the school refuses never says it signed in`() = runTest {
+        accepts = false
+
+        runCatching { signIn() }
+
+        assertEquals(0, told)
+    }
+
+    @Test
+    fun `a sign-out as the school answers keeps the sign-in from saying it signed in`() = runTest {
+        onPost = { signOut() }
+
+        assertEquals(TypedAccountSignIn.Outcome.NOT_SIGNED_IN, signIn())
+
+        assertEquals(0, told)
+    }
+
+    @Test
+    fun `a sign-out before the account shows keeps the sign-in from saying it signed in`() = runTest {
+        prepare = { signOut() }
+
+        assertEquals(TypedAccountSignIn.Outcome.NOT_SIGNED_IN, signIn())
+
+        assertEquals(0, told)
+    }
+
+    @Test
+    fun `the demo account says it signed in once, as it shows`() = runTest {
+        assertEquals(TypedAccountSignIn.Outcome.DEMO, signIn(password = DEMO_PASSWORD))
+
+        assertEquals(1, told)
+        assertEquals(listOf("owed", "demo", "store", "prepare", "shown"), toldAfter)
+    }
+
+    @Test
+    fun `a sign-out while the demo account signs in keeps it from saying it signed in`() = runTest {
+        onDemo = { signOut() }
+
+        assertEquals(TypedAccountSignIn.Outcome.NOT_SIGNED_IN, signIn(password = DEMO_PASSWORD))
+
+        assertEquals(0, told)
     }
 
     @Test

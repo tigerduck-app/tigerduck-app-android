@@ -91,11 +91,17 @@ internal class TypedAccountSignIn(
      * account shows as signed in, under the sign-in that will show; [afterShown] runs the rest
      * once it does, with the sign-in read before the store and whether the account stored before
      * was this one.
+     *
+     * [onShown] is told once, the moment the account shows as signed in and before [afterShown]:
+     * what follows it never changes whether the sign-in signed in, so a page waiting on it may
+     * move on then. Never told when the school refused or a sign-out ended the sign-in. It runs
+     * on the sign-in's thread and must neither throw nor block.
      */
     suspend fun signIn(
         studentId: String,
         password: String,
         prepareSignedIn: suspend (SignIn) -> Unit,
+        onShown: () -> Unit = {},
         afterShown: suspend (SignIn, sameStudent: Boolean) -> SignInAttempt,
     ): Outcome {
         var started = signInOnceOpen()
@@ -120,6 +126,7 @@ internal class TypedAccountSignIn(
             }
             prepareSignedIn(started)
             if (!markSignedIn(started)) return Outcome.NOT_SIGNED_IN
+            onShown()
             return Outcome.DEMO
         }
         if (!schoolSignIn(studentId, password)) return Outcome.NOT_SIGNED_IN
@@ -141,6 +148,7 @@ internal class TypedAccountSignIn(
             prepareSignedIn(started)
             if (!markSignedIn(started)) return@signInInteractively SignInAttempt.NOTHING_TO_SEND
             outcome = Outcome.SIGNED_IN
+            onShown()
             afterShown(signIn, sameStudent)
         }
         return outcome

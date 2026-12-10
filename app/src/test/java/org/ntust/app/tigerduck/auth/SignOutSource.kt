@@ -43,7 +43,8 @@ internal object SignOutSource {
     fun body(source: String, declaration: String): String {
         val start = source.indexOf(declaration)
         if (start < 0) throw AssertionError("no `$declaration`")
-        val afterParameters = source.indexOf(')', start + declaration.length - 1)
+        // The parameters' own closing parenthesis: a parameter of a function type has its own.
+        val afterParameters = closingParenthesis(source, source.indexOf('(', start))
         val rest = source.substring(afterParameters + 1).substringBefore('\n')
         if (rest.contains('=') && !rest.trimEnd().endsWith("{")) {
             val indent = source.substring(source.lastIndexOf('\n', start) + 1).takeWhile { it == ' ' }.length
@@ -52,7 +53,7 @@ internal object SignOutSource {
                 .takeWhile { (index, line) -> index == 0 || line.isBlank() || line.takeWhile { it == ' ' }.length > indent }
                 .joinToString("\n") { it.value }
         }
-        val open = source.indexOf('{', start)
+        val open = source.indexOf('{', afterParameters)
         var depth = 0
         for (index in open until source.length) {
             when (source[index]) {
@@ -65,6 +66,18 @@ internal object SignOutSource {
             }
         }
         throw AssertionError("`$declaration` has no closing brace")
+    }
+
+    /** The parenthesis that closes the one at [open] in [source]. */
+    private fun closingParenthesis(source: String, open: Int): Int {
+        var depth = 0
+        for (index in open until source.length) {
+            when (source[index]) {
+                '(' -> depth++
+                ')' -> if (--depth == 0) return index
+            }
+        }
+        throw AssertionError("no parenthesis closes the one at $open")
     }
 
     private val stores: String get() = source("auth/session/SchoolStores.kt")
