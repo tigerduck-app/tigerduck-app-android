@@ -2,7 +2,9 @@ package org.ntust.app.tigerduck.penpal
 
 import android.content.Context
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.async
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
@@ -283,6 +285,47 @@ class PenPalPreferencesTest {
         assertEquals("Ming", list.tables.value.people.single().nickname)
         assertEquals("Ming", preferences.stored.value.penPals[MING]?.nickname?.value)
         assertTrue(preferences.hasUnsentChanges)
+    }
+
+    /**
+     * A list over the same file whose each publish runs [onWrite]: a step taken while adopt writes
+     * the list. On a dispatcher of its own, as the app's I/O, so a caller cancelled meanwhile learns
+     * of it as the write returns.
+     */
+    @Volatile
+    private var onWrite: () -> Unit = {}
+    private val hooked = ImportedClassTableStore({ file }, { "B11300000" }, Dispatchers.IO) { onWrite(); false }
+
+    @Test
+    fun `an own nickname set while the list is written does not bring back an entry the server dropped`() = runBlocking {
+        runBlocking { hooked.update(signIn) { listOf(penPal(MING, "阿明")) } }
+        storing(PenPalsDocument(penPals = mapOf(MING to entry(nickname = "阿明", nicknameAt = 1))))
+        val preferences = PenPalPreferences(prefs, hooked, covers = { false }, now = { at(5).instant })
+        onWrite = { onWrite = {}; preferences.setOwnNickname("我", signIn) }
+
+        preferences.adopt(PenPalsDocument(ownNickname = Stamped("you", at(1))), signIn)
+
+        assertEquals("王小明", hooked.tables.value.people.single().nickname)
+        assertNull(preferences.stored.value.penPals[MING])
+        assertEquals("我", preferences.ownNickname.value)
+        assertTrue(preferences.hasUnsentChanges)
+        assertEquals(PenPalsDocument(ownNickname = Stamped("我", at(5))), preferences.toSend())
+    }
+
+    @Test
+    fun `an adopt cancelled once the list is written still keeps the server's copy`() = runBlocking {
+        runBlocking { hooked.update(signIn) { listOf(penPal(HUA)) } }
+        val preferences = PenPalPreferences(prefs, hooked, covers = { false }, now = { at(5).instant })
+        val server = PenPalsDocument(penPals = mapOf(HUA to entry(nickname = "小華", nicknameAt = 1)))
+        lateinit var adopting: Job
+        onWrite = { onWrite = {}; adopting.cancel() }
+
+        adopting = launch(start = CoroutineStart.LAZY) { preferences.adopt(server, signIn) }
+        adopting.join()
+
+        assertTrue(adopting.isCancelled)
+        assertEquals("小華", hooked.tables.value.people.single().nickname)
+        assertEquals(server, preferences.stored.value)
     }
 
     @Test

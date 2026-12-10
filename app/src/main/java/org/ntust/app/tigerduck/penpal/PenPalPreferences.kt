@@ -3,11 +3,13 @@ package org.ntust.app.tigerduck.penpal
 import android.content.Context
 import android.content.SharedPreferences
 import dagger.hilt.android.qualifiers.ApplicationContext
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
 import org.ntust.app.tigerduck.auth.session.AccountScoped
 import org.ntust.app.tigerduck.data.sharing.ImportedClassTableChange
 import org.ntust.app.tigerduck.data.sharing.ImportedClassTableStore
@@ -62,7 +64,7 @@ class PenPalPreferences internal constructor(
      * dropped, as it does for a pairing that ended, is not sent again after every read; else the
      * entries of the pen pals in the list alone. Read once the list is loaded ([withListLoaded]).
      */
-    override fun toSend(): PenPalsDocument = synchronized(lock) { sendable(list.tables.value.people) }
+    override fun toSend(): PenPalsDocument = synchronized(lock) { _stored.value.keepingEntries(sentIds(list.tables.value.people)) }
 
     /** Returns whether the document changed. */
     fun setOwnNickname(nickname: String, signIn: SignIn): Boolean = change(signIn) { document, at -> document.withOwnNickname(nickname, at) }
@@ -96,23 +98,18 @@ class PenPalPreferences internal constructor(
     override suspend fun adopt(synced: PenPalsDocument, signIn: SignIn): Boolean = listEdits.withLock {
         if (!signIn.isCurrent) return@withLock false
         val people = list.load().people
-        if (shown(synced, people) != people) {
-            when (list.update(signIn) { shown(synced, it) }) {
-                ImportedClassTableChange.SAVED -> Unit
-                ImportedClassTableChange.FAILED -> throw IOException("pen_pals: the class table list could not be saved")
-                ImportedClassTableChange.SKIPPED -> return@withLock false
+        // The entries this device's side of the merge holds, decided once, so the list and the document take one merge.
+        val sent = synchronized(lock) { sentIds(people) }
+        // Once the list is written the document is too: a cancellation must not part the two.
+        withContext(NonCancellable) {
+            if (shown(synced, sent, people) != people) {
+                when (list.update(signIn) { shown(synced, sent, it) }) {
+                    ImportedClassTableChange.SAVED -> Unit
+                    ImportedClassTableChange.FAILED -> throw IOException("pen_pals: the class table list could not be saved")
+                    ImportedClassTableChange.SKIPPED -> return@withContext
+                }
             }
-        }
-        signIn.ifCurrent {
-            synchronized(lock) {
-                // Merged again: an own nickname set since the list was written is stamped later and stays.
-                val merged = merged(synced, list.tables.value.people)
-                val editor = prefs.edit()
-                if (merged != _stored.value) editor.putString(KEY_DOCUMENT, PenPalsWire.json(merged).toString())
-                if (merged == synced) editor.putBoolean(KEY_UNSENT, false)
-                editor.apply()
-                publish(merged)
-            }
+            keep(synced, sent, signIn)
         }
         false
     }
@@ -139,18 +136,34 @@ class PenPalPreferences internal constructor(
         publish(PenPalsDocument())
     }
 
-    private fun sendable(people: List<ImportedPerson>): PenPalsDocument {
-        val stored = _stored.value
-        if (!hasUnsentChanges) return stored.keepingEntries(emptySet())
-        return stored.keepingEntries(people.filter { it.penPal != null }.mapTo(HashSet()) { it.id })
-    }
+    /** The pen pals whose entries this device sends: none while nothing is unsent, else those of [people]. */
+    private fun sentIds(people: List<ImportedPerson>): Set<String> =
+        if (!hasUnsentChanges) emptySet() else people.filter { it.penPal != null }.mapTo(HashSet()) { it.id }
 
-    private fun merged(synced: PenPalsDocument, people: List<ImportedPerson>): PenPalsDocument =
-        PenPalsDocument.merged(local = sendable(people), server = synced)
+    /** The stored copy with the entries of [sent], merged with [synced]. */
+    private fun merged(synced: PenPalsDocument, sent: Set<String>): PenPalsDocument =
+        PenPalsDocument.merged(local = _stored.value.keepingEntries(sent), server = synced)
 
     /** [people] as the merge of [synced] shows them. */
-    private fun shown(synced: PenPalsDocument, people: List<ImportedPerson>): List<ImportedPerson> =
-        synchronized(lock) { merged(synced, people) }.appliedTo(people)
+    private fun shown(synced: PenPalsDocument, sent: Set<String>, people: List<ImportedPerson>): List<ImportedPerson> =
+        synchronized(lock) { merged(synced, sent) }.appliedTo(people)
+
+    /**
+     * Keeps the merge of [synced] as the document, merged again so an own nickname set since the
+     * list was written, stamped later, stays; once it is [synced] itself, nothing is left to send.
+     */
+    private fun keep(synced: PenPalsDocument, sent: Set<String>, signIn: SignIn) {
+        signIn.ifCurrent {
+            synchronized(lock) {
+                val merged = merged(synced, sent)
+                val editor = prefs.edit()
+                if (merged != _stored.value) editor.putString(KEY_DOCUMENT, PenPalsWire.json(merged).toString())
+                if (merged == synced) editor.putBoolean(KEY_UNSENT, false)
+                editor.apply()
+                publish(merged)
+            }
+        }
+    }
 
     private fun change(signIn: SignIn, edit: (PenPalsDocument, DocumentStamp) -> PenPalsDocument): Boolean = signIn.ifCurrent {
         synchronized(lock) {
