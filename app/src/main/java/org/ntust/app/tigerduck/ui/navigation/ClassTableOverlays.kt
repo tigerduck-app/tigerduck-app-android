@@ -186,9 +186,9 @@ private fun PairingRequest(imports: ClassTableImportViewModel, onOpenSyncSetting
     val request = imports.pairing.collectAsStateWithLifecycle().value ?: return
     key(request) {
         PenPalRequestPrompts(request) { answer ->
-            imports.answerPairing(request, answer)
-            // As the code sheet's: TigerSync's page opens in the dialog's place.
-            if (answer == PenPalAnswer.OpenSyncSettings) onOpenSyncSettings()
+            // As the code sheet's: TigerSync's page opens in the dialog's place, unless a newer
+            // pairing has taken it.
+            if (imports.answerPairing(request, answer) && answer == PenPalAnswer.OpenSyncSettings) onOpenSyncSettings()
         }
     }
 }

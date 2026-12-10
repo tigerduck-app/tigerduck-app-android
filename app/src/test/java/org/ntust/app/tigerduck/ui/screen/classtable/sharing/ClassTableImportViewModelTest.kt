@@ -14,6 +14,7 @@ import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.setMain
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertSame
@@ -165,6 +166,25 @@ class ClassTableImportViewModelTest {
     }
 
     @Test
+    fun `the scanner closes once it hands its code over, and a link opened meanwhile goes on`() {
+        imports.start()
+        val scanner = imports.session.value!!
+        looking(Status.WAITING)
+        assertTrue(scanner.scanned(LINK))
+        imports.openLink(SHARE)
+
+        // The scanner's page hears it is done before the link's import has read the store.
+        imports.finished(scanner)
+        assertNull(imports.session.value)
+        dispatcher.scheduler.runCurrent()
+
+        assertNotNull(imports.session.value?.state?.value?.pending)
+        // A finish heard late leaves the link's import open.
+        imports.finished(scanner)
+        assertNotNull(imports.session.value)
+    }
+
+    @Test
     fun `Cancel on the wait takes the request back`() {
         val request = waiting()
         backend.answer("withdraw $CODE") { }
@@ -201,8 +221,9 @@ class ClassTableImportViewModelTest {
         assertEquals(1, backend.count("withdraw $CODE"))
         assertSame(second, imports.pairing.value)
         assertEquals(Step.Confirm(OWNER), second.step.value)
-        // A Cancel on the old dialog, landing before it is gone.
-        imports.answerPairing(first, PenPalAnswer.Cancel)
+        // A Cancel or Go to settings on the old dialog, landing before it is gone.
+        assertFalse(imports.answerPairing(first, PenPalAnswer.Cancel))
+        assertFalse(imports.answerPairing(first, PenPalAnswer.OpenSyncSettings))
         assertSame(second, imports.pairing.value)
         assertEquals(Step.Confirm(OWNER), second.step.value)
     }
@@ -211,11 +232,7 @@ class ClassTableImportViewModelTest {
     fun `a share link ends the pairing under way`() {
         val request = waiting()
         backend.answer("withdraw $CODE") { }
-        val share = ClassTableShareCode.encode(
-            "B00015001", Instant.parse("2026-10-14T03:20:00Z"), listOf(ClassTableShareCode.Term("1151", listOf("CS1010001"))),
-        )!!
-
-        imports.openLink(share)
+        imports.openLink(SHARE)
         dispatcher.scheduler.runCurrent()
 
         assertNull(imports.pairing.value)
@@ -242,6 +259,9 @@ class ClassTableImportViewModelTest {
         const val CODE = "0123456789ABCDEFGHJKMNPQRS"
         const val LINK = "HTTPS://SHARE.TIGERDUCK.APP/PENPAL/$CODE"
         const val SECOND_CODE = "123456789ABCDEFGHJKMNPQRST"
+        val SHARE = ClassTableShareCode.encode(
+            "B00015001", Instant.parse("2026-10-14T03:20:00Z"), listOf(ClassTableShareCode.Term("1151", listOf("CS1010001"))),
+        )!!
         val OWNER = PenPalStudent("B11300009", "王小明")
     }
 }

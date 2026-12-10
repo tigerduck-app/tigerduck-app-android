@@ -102,7 +102,7 @@ fun ClassTableImportHost(
         model = model,
         onClose = viewModel::end,
         onFinished = {
-            viewModel.end()
+            viewModel.finished(model)
             // Not for one a link left while it was being written: the link's page stays on screen.
             if (!model.state.value.leftForLink) latestOnImported()
         },

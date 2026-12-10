@@ -39,8 +39,8 @@ internal sealed interface PenPalPrompt {
     /** Whose code was read: the requester asks to pair, or leaves. */
     data class Confirm(val owner: PenPalStudent) : PenPalPrompt
 
-    /** The requester's request stands while the code's owner answers it. */
-    data class Waiting(val owner: PenPalStudent) : PenPalPrompt
+    /** The requester's request stands while the code's owner, if known, answers it. */
+    data class Waiting(val owner: PenPalStudent?) : PenPalPrompt
 
     /** Someone asked with the code shown: the owner accepts or refuses. */
     data class Asked(val student: PenPalStudent) : PenPalPrompt
@@ -159,7 +159,7 @@ internal fun PenPalPrompts(prompt: PenPalPrompt?, busy: Boolean, onAnswer: (PenP
                 onDismissRequest = {},
                 dismissable = false,
                 title = stringResource(R.string.pen_pal_waiting_title),
-                message = prompt.owner.label,
+                message = prompt.owner?.label,
                 dismissText = stringResource(R.string.action_cancel),
                 onDismiss = { onAnswer(PenPalAnswer.Cancel) },
             )

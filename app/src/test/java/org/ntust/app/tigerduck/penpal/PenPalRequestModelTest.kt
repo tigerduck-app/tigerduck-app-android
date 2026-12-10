@@ -137,6 +137,22 @@ class PenPalRequestModelTest {
     }
 
     @Test
+    fun `a code this student had asked with already resumes the wait, its owner unnamed, as the backend names no one`() = test {
+        backend.answer("look $CODE") { state(Status.ASKED) }
+        val request = request(this)
+
+        request.opened(CODE, signIn)
+        assertEquals(Step.Waiting(null), request.step.value)
+
+        looking(Status.ASKED)
+        request.poll()
+        assertEquals(Step.Waiting(null), request.step.value)
+        backend.answer("withdraw $CODE") { }
+        request.cancel()
+        assertEquals(1, backend.count("withdraw $CODE"))
+    }
+
+    @Test
     fun `an invite the backend refuses says why, and the code stays theirs`() = test {
         val expected = mapOf(
             PenPalRefusal.CODE_NOT_FOUND to PenPalPairingFailure.CODE_GONE,

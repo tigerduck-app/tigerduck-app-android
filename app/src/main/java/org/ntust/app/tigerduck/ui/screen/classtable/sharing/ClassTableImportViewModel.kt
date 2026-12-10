@@ -137,12 +137,12 @@ class ClassTableImportViewModel @Inject constructor(
 
     /**
      * What [answer] does to [request], the pairing whose dialog it came from (iOS
-     * penPalRequestPrompts, PenPalPrompts.swift:142-155); nothing once a newer one has taken its
-     * place. The invite and the nickname run on the application's scope, so a dialog closing calls
-     * neither off; each starts at once, so a step's change is seen before this returns.
+     * penPalRequestPrompts, PenPalPrompts.swift:142-155): false, and nothing, once a newer one has
+     * taken its place. The invite and the nickname run on the application's scope, so a dialog
+     * closing calls neither off; each starts at once, so a step's change is seen before this returns.
      */
-    internal fun answerPairing(request: PenPalRequestModel, answer: PenPalAnswer) {
-        if (request !== _pairing.value) return
+    internal fun answerPairing(request: PenPalRequestModel, answer: PenPalAnswer): Boolean {
+        if (request !== _pairing.value) return false
         when (answer) {
             PenPalAnswer.Invite -> requests.scope.launch(start = CoroutineStart.UNDISPATCHED) { request.invite() }
             is PenPalAnswer.Name -> {
@@ -154,6 +154,7 @@ class ClassTableImportViewModel @Inject constructor(
             // The code owner's answers.
             PenPalAnswer.Accept, PenPalAnswer.Refuse -> Unit
         }
+        return true
     }
 
     internal companion object {
@@ -194,6 +195,14 @@ class ClassTableImportViewModel @Inject constructor(
             endPairing()
             return next().also { it.linkOpened(text) }
         }
+    }
+
+    /**
+     * [model] is done with, saved or its pairing code handed over: it closes, unless a link's import
+     * has taken its place, and a link still waiting for the store goes on.
+     */
+    fun finished(model: ClassTableImportModel) {
+        if (_session.value === model) _session.value = null
     }
 
     fun end() {

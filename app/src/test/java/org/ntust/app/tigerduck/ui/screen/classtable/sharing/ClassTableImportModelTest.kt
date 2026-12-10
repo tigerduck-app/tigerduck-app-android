@@ -493,6 +493,26 @@ class ClassTableImportModelTest {
         assertEquals(kept, storeFile.readText())
         assertTrue(looked.isEmpty())
     }
+
+    @Test
+    fun `a pen pal's share code keeps the scanner while the device's own sync hides pen pals`() = runTest {
+        val paused = ImportedClassTableStore({ storeFile }, { account }, Dispatchers.Unconfined) { true }
+        val switches = PenPalAllows(liveClassTable = true, clubs = false, assignments = false)
+        val lin = ImportedPerson(
+            id = "6f1c2d1e-0b8a-4a57-9a8e-3c1f0e2d4b51", studentId = "B11300001", nickname = "Lin",
+            importedAt = Instant.ofEpochMilli(1_791_900_000_500), sharedAt = null, terms = emptyList(),
+            penPal = PenPalRecord("林", Instant.ofEpochMilli(1_791_000_000_123), switches, switches),
+        )
+        paused.update(SignInSeries().current) { listOf(lin) }
+        val model = ClassTableImportModel(paused, { account }, { current }, { _, _ -> listOf(calculus) }, this, onPairing = {})
+
+        model.imageRead(listOf(mingCode))
+        assertEquals(Prompt.AlreadyPenPal(lin.id), model.state.value.prompt)
+        model.dismissPrompt()
+
+        assertTrue(model.state.value.isIdle)
+        assertNull(paused.tables.value.shownPersonId)
+    }
 }
 
 /** Holds what is dispatched to it until [release] runs it, as a busy I/O thread would. */

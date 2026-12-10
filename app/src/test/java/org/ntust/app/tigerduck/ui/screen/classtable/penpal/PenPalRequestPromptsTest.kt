@@ -79,6 +79,14 @@ class PenPalRequestPromptsTest {
     }
 
     @Test
+    fun `a wait whose owner the backend did not name has the title alone`() {
+        composeRule.setContent { PenPalPrompts(PenPalPrompt.Waiting(null), busy = false) {} }
+
+        composeRule.onNodeWithText(string(R.string.pen_pal_waiting_title)).assertExists()
+        composeRule.onNodeWithText(string(R.string.action_cancel)).assertExists()
+    }
+
+    @Test
     fun `each step of the request is its dialog`() {
         val paired = PairedPenPal("0b6f2b0e-52c7-4b0c-9e0f-6a1f4c1d2e3f", OWNER)
         assertEquals(PenPalPrompt.Confirm(OWNER), Step.Confirm(OWNER).prompt)

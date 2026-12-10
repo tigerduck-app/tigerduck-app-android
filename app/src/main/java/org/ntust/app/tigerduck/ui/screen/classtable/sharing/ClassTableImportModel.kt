@@ -311,10 +311,12 @@ class ClassTableImportModel(
 
     /**
      * Cancel on a failed lookup's prompt leaves the confirm screen as it was. A pen pal's code is
-     * done with once its prompt is: the import closes on that pen pal's class table.
+     * done with once its prompt is: the import closes on that pen pal's class table, unless the
+     * device's own sync pauses its pen pals, so none is drawn, and the scanner stays.
      */
     fun dismissPrompt() {
-        val penPal = _state.value.prompt as? Prompt.AlreadyPenPal
+        val penPal = (_state.value.prompt as? Prompt.AlreadyPenPal)
+            ?.takeIf { shown -> store.drawnTables.value.people.any { it.id == shown.id } }
         penPal?.let { store.show(it.id) }
         _state.update { it.copy(prompt = null, isFinished = it.isFinished || penPal != null) }
     }

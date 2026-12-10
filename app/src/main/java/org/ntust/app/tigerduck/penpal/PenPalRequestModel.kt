@@ -49,8 +49,11 @@ class PenPalRequestModel internal constructor(
         /** Whose the code is, read without asking: the student confirms before the request goes. */
         data class Confirm(val owner: PenPalStudent) : Step
 
-        /** Asked: the code's owner accepts or refuses on their phone. */
-        data class Waiting(val owner: PenPalStudent) : Step
+        /**
+         * Asked: the code's owner accepts or refuses on their phone. [owner] is null for a request
+         * this student had made before the code was read here, which the backend names no one for.
+         */
+        data class Waiting(val owner: PenPalStudent?) : Step
 
         data class Paired(val penPal: PairedPenPal) : Step
 
@@ -168,9 +171,9 @@ class PenPalRequestModel internal constructor(
      */
     suspend fun poll() {
         lateinit var asked: Asked
-        lateinit var owner: PenPalStudent
+        var owner: PenPalStudent? = null
         val departed = synchronized(lock) {
-            owner = (_step.value as? Step.Waiting)?.owner ?: return
+            owner = (_step.value as? Step.Waiting ?: return).owner
             asked = this.asked ?: return
             if (!asked.signIn.isCurrent) {
                 leaveLocked()
@@ -232,7 +235,10 @@ class PenPalRequestModel internal constructor(
         val gone = Step.Failed(PenPalPairingFailure.CODE_GONE)
         val step = when (state.status) {
             PenPalCodeState.Status.WAITING -> state.student?.let(Step::Confirm) ?: gone
-            PenPalCodeState.Status.ASKED -> (owner ?: state.student)?.let(Step::Waiting) ?: gone
+            // To the student who asked, the backend names no one: a request this student had made
+            // before, as on another of their phones, is waited on all the same, since the read
+            // keeps it standing for the owner to accept (iOS says the code is gone).
+            PenPalCodeState.Status.ASKED -> Step.Waiting(owner ?: state.student)
             // A pairing that has ended since names no pen pal.
             PenPalCodeState.Status.PAIRED -> state.penPal?.let { Step.Paired(PairedPenPal.of(it)) } ?: gone
             PenPalCodeState.Status.REFUSED -> Step.Failed(PenPalPairingFailure.REFUSED)

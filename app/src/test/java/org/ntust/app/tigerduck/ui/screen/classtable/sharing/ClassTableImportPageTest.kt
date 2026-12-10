@@ -159,6 +159,18 @@ class ClassTableImportPageTest {
     }
 
     @Test
+    fun `a pairing code read closes the scanner, as a person saved does`() {
+        var finished = 0
+        composeRule.setContent {
+            ClassTableImportPage(model, onClose = {}, onFinished = { finished++ }, onPickPicture = {})
+        }
+        composeRule.runOnIdle { model.scanned("HTTPS://SHARE.TIGERDUCK.APP/PENPAL/0123456789ABCDEFGHJKMNPQRS") }
+        composeRule.waitForIdle()
+
+        assertEquals(1, finished)
+    }
+
+    @Test
     fun `a scanned code called off leaves the scanner open for another`() {
         var closed = 0
         composeRule.setContent {
