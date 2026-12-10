@@ -82,6 +82,7 @@ class SignInToldOnShowTest {
             shadowOf(Looper.getMainLooper()).idle()
             Thread.sleep(5)
         }
+        assertTrue("the sign-in ended in time", isCompleted)
         return runBlocking { await() }
     }
 
