@@ -15,6 +15,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
@@ -51,8 +52,18 @@ internal class ClassTableSheets(
         .map { terms -> terms.isNotEmpty() && ClassTableShare.canName(classTable.studentId) }
         .stateIn(scope, SharingStarted.Eagerly, false)
 
-    /** Settings' Export class table. */
-    val exportRow = ClassTableExportRow(exportable, check = { classTable.refreshShareTerms() }, open = ::export)
+    /**
+     * Settings' Export class table, whose terms are read again as the class table's courses load,
+     * and other terms land in the cache, as the scanner's QR button reads them.
+     */
+    val exportRow = ClassTableExportRow(
+        available = exportable,
+        follow = {
+            combine(classTable.courses, classTable.availableSemesters, classTable.coursesVersion) { _, _, _ -> }
+                .collect { classTable.refreshShareTerms() }
+        },
+        open = ::export,
+    )
 
     /**
      * Share class table, null while there is nothing to share: the pairing code, or on a build that

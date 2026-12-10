@@ -51,10 +51,10 @@ enum class SettingsLink(val debugOnly: Boolean = false) {
 
 /**
  * Settings' Export class table: whether the user has a class table a share code can carry, as last
- * read, [check] to read it again as the page shows, as iOS reads it on appear
- * (ClassTablePageSettingsView.swift:23-29), and [open] to show the share sheet over the page.
+ * read, [follow] to read it again as the class table changes while the page shows, as iOS reads it
+ * on appear (ClassTablePageSettingsView.swift:23-29), and [open] to show the share sheet over it.
  */
-class ClassTableExportRow(val available: StateFlow<Boolean>, val check: () -> Unit, val open: () -> Unit)
+class ClassTableExportRow(val available: StateFlow<Boolean>, val follow: suspend () -> Unit, val open: () -> Unit)
 
 /**
  * [page]'s settings, opened from Settings' Pages or Other settings section, a search result, or
@@ -170,7 +170,7 @@ private fun ClassTablePageSettings(
     val sharing = listOf(SettingsRow.CLASS_TABLE_LIST, SettingsRow.CLASS_TABLE_EXPORT).filter { it.isShown(state) }
     // Dimmed while no term has a course a share code can carry.
     val canExport by export.available.collectAsStateWithLifecycle()
-    LaunchedEffect(export) { export.check() }
+    LaunchedEffect(export) { export.follow() }
     if (sharing.isNotEmpty()) {
         ContentCard {
             Column {

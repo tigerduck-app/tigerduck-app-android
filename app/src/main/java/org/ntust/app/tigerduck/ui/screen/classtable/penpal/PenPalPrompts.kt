@@ -140,7 +140,6 @@ private fun NicknameDialog(penPal: PairedPenPal, onDone: (String) -> Unit) {
     var draft by rememberSaveable(penPal.id) { mutableStateOf("") }
     val default = PenPalStudent.defaultNickname(penPal.student.name, penPal.student.studentId)
     val focus = remember { FocusRequester() }
-    LaunchedEffect(focus) { focus.requestFocus() }
     TigerDuckDialog(
         // Back keeps what was typed, as Done does: the pairing is made either way.
         onDismissRequest = { onDone(draft) },
@@ -158,6 +157,8 @@ private fun NicknameDialog(penPal: PairedPenPal, onDone: (String) -> Unit) {
             shape = FieldShape,
             modifier = Modifier.fillMaxWidth().focusRequester(focus),
         )
+        // In the dialog's own window, once the field is in it.
+        LaunchedEffect(focus) { focus.requestFocus() }
     }
 }
 

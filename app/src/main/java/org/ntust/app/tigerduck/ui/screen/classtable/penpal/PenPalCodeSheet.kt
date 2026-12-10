@@ -32,6 +32,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -70,6 +71,9 @@ private val HEADER_BUTTON_SIZE = 48.dp
 /** How often the code's state is read, as iOS polls (PenPalCodeSheet.swift:53-58). */
 private const val POLL_MILLIS = 2_000L
 
+/** Why the sheet closes: Done or an answer, the scanner, or TigerSync's page, which opens after it. */
+private enum class Leaving { DONE, SCAN, SETTINGS }
+
 /**
  * The pairing code of [model], as iOS's sheet shows it (PenPalCodeSheet.swift): the QR code at
  * level H with the launcher's [icon] in its center, its owner's name and student ID, and the time
@@ -94,23 +98,32 @@ internal fun PenPalCodeSheet(
     val state by model.state.collectAsStateWithLifecycle()
     val sheetState = rememberDetentSheetState()
     val scope = rememberCoroutineScope()
-    // What opens once the sheet is gone, the scanner or TigerSync's page, as iOS opens either after it.
-    var closing by remember { mutableStateOf(false) }
-    var afterClose by remember { mutableStateOf<(() -> Unit)?>(null) }
-    fun closeThen(then: (() -> Unit)?) {
+    // Why the sheet is closing, kept across the activity being made again: what opens once it is
+    // gone, the scanner or TigerSync's page, as iOS opens either after it.
+    var leaving by rememberSaveable { mutableStateOf<Leaving?>(null) }
+    val left = { why: Leaving? ->
+        onDismiss()
+        when (why) {
+            Leaving.SCAN -> onScan()
+            Leaving.SETTINGS -> onOpenSyncSettings()
+            Leaving.DONE, null -> Unit
+        }
+    }
+    // Made again while it was closing, as a rotation during the hide: the close finishes at once.
+    if (remember { leaving != null }) {
+        LaunchedEffect(Unit) { left(leaving) }
+        return
+    }
+    fun leave(why: Leaving) {
         // Once: a second request would cancel the first's close, whose clean-up would then clear both.
-        if (closing) return
-        closing = true
-        afterClose = then
+        if (leaving != null) return
+        leaving = why
         scope.launch {
             try {
                 sheetState.hide()
             } finally {
                 // Caught on its way down and pulled back up: a later Done only closes it.
-                if (!sheetState.isClosed) {
-                    closing = false
-                    afterClose = null
-                }
+                if (!sheetState.isClosed) leaving = null
             }
         }
     }
@@ -126,10 +139,7 @@ internal fun PenPalCodeSheet(
     }
     DetentSheet(
         // Not for a sheet gone meanwhile, as a link closes it: it never comes to rest closed.
-        onDismissed = {
-            onDismiss()
-            afterClose?.invoke()
-        },
+        onDismissed = { left(leaving) },
         state = sheetState,
         containerColor = MaterialTheme.colorScheme.surface,
     ) {
@@ -140,14 +150,13 @@ internal fun PenPalCodeSheet(
                 .padding(horizontal = 20.dp)
                 .padding(bottom = 24.dp),
         ) {
-            CodeHeader(link = state.code?.link, onScan = { closeThen(onScan) }, onDone = { closeThen(null) })
+            CodeHeader(link = state.code?.link, onScan = { leave(Leaving.SCAN) }, onDone = { leave(Leaving.DONE) })
             Spacer(Modifier.height(16.dp))
             CodeBody(state, icon, clock)
         }
         val answer by rememberUpdatedState(onAnswer)
-        val openSyncSettings by rememberUpdatedState(onOpenSyncSettings)
         PenPalPrompts(state.prompt, busy = state.isAnswering) { picked ->
-            if (answer(picked)) closeThen(if (picked == PenPalAnswer.OpenSyncSettings) openSyncSettings else null)
+            if (answer(picked)) leave(if (picked == PenPalAnswer.OpenSyncSettings) Leaving.SETTINGS else Leaving.DONE)
         }
     }
 }

@@ -11,6 +11,7 @@ import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.junit4.StateRestorationTester
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
@@ -103,6 +104,29 @@ class PenPalCodeSheetTest {
 
         scan.performClick()
         composeRule.waitForIdle()
+        assertEquals(listOf("dismiss", "scan"), calls)
+    }
+
+    @Test
+    fun `a close under way when the activity is made again still finishes, then opens the scanner`() {
+        val calls = mutableListOf<String>()
+        val restoration = StateRestorationTester(composeRule)
+        val model = demoModel()
+        restoration.setContent {
+            PenPalCodeSheet(
+                model, AppIcon.DEFAULT, onAnswer = { false },
+                onDismiss = { calls += "dismiss" }, onScan = { calls += "scan" }, onOpenSyncSettings = {}, clock = { NOW },
+            )
+        }
+        composeRule.waitForIdle()
+        composeRule.mainClock.autoAdvance = false
+        composeRule.onNodeWithContentDescription(string(R.string.action_scan)).performClick()
+        composeRule.mainClock.advanceTimeByFrame()
+        // As a rotation during the hide.
+        restoration.emulateSavedInstanceStateRestore()
+        composeRule.mainClock.autoAdvance = true
+        composeRule.waitForIdle()
+
         assertEquals(listOf("dismiss", "scan"), calls)
     }
 
