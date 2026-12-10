@@ -1,0 +1,256 @@
+package org.ntust.app.tigerduck.penpal
+
+import android.util.Log
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import org.ntust.app.tigerduck.demo.DemoPenPals
+import org.ntust.app.tigerduck.shared.account.SignIn
+import org.ntust.app.tigerduck.util.logSummary
+import java.time.Duration
+import java.time.Instant
+import java.util.UUID
+
+/**
+ * The student showing a pairing code, for one sign-in (iOS PenPalCodeModel, PenPalPairing.swift:
+ * 87-219). The code sheet calls [poll] every 2 s while it is on screen: it issues a code when there
+ * is none, and reads the state of the one there is. The backend decides when a code has gone, never
+ * this device's clock: a code gone, refused or no longer found is forgotten, and the next poll
+ * issues another. A request shows its student as [State.asker] until this student answers it
+ * ([accept], [refuse]); a pairing shows as [State.paired], and the pen pal list is read at once.
+ * [close], as the sheet is dismissed, takes the code back unless it paired.
+ *
+ * The demo account shows [PenPalLink.DEMO], a code the backend never issues, a new one every 10
+ * minutes, and sends nothing. A code is a secret for its 10 minutes: nothing here logs one.
+ */
+class PenPalCodeModel internal constructor(
+    val signIn: SignIn,
+    studentId: String?,
+    private val backend: PenPalBackend,
+    /** Why this device may not pair now ([PenPalGate.blocked]), or null when it may. */
+    private val blocked: () -> PenPalPairingFailure?,
+    /** Whether [signIn] is the demo account's ([DemoPenPals.covers]). */
+    private val demoAccount: Boolean,
+    /** Reads the pen pal list once a pairing is made ([PenPalRefresh.refresh]). */
+    private val refresh: suspend (SignIn) -> Unit,
+    /** Names the pen pal just paired ([PenPalRefresh.name]). */
+    private val naming: suspend (id: String, nickname: String, signIn: SignIn) -> Unit,
+    private val clock: () -> Instant,
+    /** Where the read after a pairing and the take-back at the close run, past the sheet's own life. */
+    private val scope: CoroutineScope,
+) {
+    constructor(
+        signIn: SignIn,
+        studentId: String?,
+        backend: PenPalBackend,
+        gate: PenPalGate,
+        refresh: PenPalRefresh,
+        demo: DemoPenPals,
+        /** Whether anyone is signed in to the school account now. */
+        signedIn: () -> Boolean,
+        clock: () -> Instant,
+        scope: CoroutineScope,
+    ) : this(
+        signIn, studentId, backend, { gate.blocked(signIn, signedIn()) }, demo.covers(signIn), refresh::refresh, refresh::name,
+        clock, scope,
+    )
+
+    /** A code issued to this student, by the [id] its owner reads it with; [link] is what the QR code holds. */
+    data class Code(val id: String, val link: String, val expiresAt: Instant) {
+        // The link carries the code, a secret for its 10 minutes: never in a log line.
+        override fun toString(): String = "Code(expiresAt=$expiresAt)"
+    }
+
+    /**
+     * What the sheet shows: the [code], whose [owner] it is (the student ID alone until the school's
+     * name is read), the student who [asker] asked with it, the pen pal [paired] with it, a
+     * [failure] to tell, and whether an answer to the request [isAnswering] is under way.
+     */
+    data class State(
+        val code: Code? = null,
+        val owner: PenPalStudent? = null,
+        val asker: PenPalStudent? = null,
+        val paired: PairedPenPal? = null,
+        val failure: PenPalPairingFailure? = null,
+        val isAnswering: Boolean = false,
+    )
+
+    private val _state = MutableStateFlow(State(owner = studentId?.let { PenPalStudent(it, null) }))
+
+    val state: StateFlow<State> = _state.asStateFlow()
+
+    @Volatile
+    private var closed = false
+
+    // Read once a model: the name the school holds changes with no code.
+    @Volatile
+    private var ownerRead = false
+
+    /** False while this device may not pair, as after a visit to the settings that left TigerSync off. */
+    val mayPairNow: Boolean get() = blocked() == null
+
+    /**
+     * Issues a code when there is none, else reads the one there is. Nothing while closed, paired,
+     * answering a request, or showing a failure other than [PenPalPairingFailure.UNREACHABLE].
+     */
+    suspend fun poll() {
+        val now = _state.value
+        if (closed || now.paired != null || now.isAnswering) return
+        if (now.failure != null && now.failure != PenPalPairingFailure.UNREACHABLE) return
+        if (demoAccount) return showDemoCode(now.code)
+        val code = now.code ?: return issue()
+        val read = try {
+            backend.code(code.id, signIn)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            if ((e as? PenPalRefusedException)?.refusal == PenPalRefusal.CODE_NOT_FOUND) {
+                forget(code)
+            } else {
+                // The next poll reads again, and nobody is paired without this student's answer.
+                Log.w(TAG, "pairing code read failed: ${e.logSummary()}")
+            }
+            return
+        }
+        val after = _state.value
+        if (after.code != code || closed || after.isAnswering) return
+        when (read.status) {
+            PenPalCodeState.Status.WAITING -> _state.update { it.copy(asker = null, failure = null) }
+            PenPalCodeState.Status.ASKED -> _state.update { it.copy(asker = read.student, failure = null) }
+            PenPalCodeState.Status.PAIRED -> finish(read.penPal, code)
+            PenPalCodeState.Status.GONE, PenPalCodeState.Status.REFUSED -> forget(code)
+        }
+    }
+
+    /** Pairs with the student who asked. A request that left forgets the code without a word; any other refusal shows. */
+    suspend fun accept() {
+        val now = _state.value
+        val code = now.code ?: return
+        if (now.asker == null || now.isAnswering) return
+        _state.update { it.copy(isAnswering = true) }
+        try {
+            val penPal = backend.accept(code.id, signIn)
+            if (signIn.isCurrent) finish(penPal, code)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            val failure = PenPalPairingFailure.of(e)
+            // The code is spent, and the sheet shows the next one.
+            _state.update {
+                if (failure == PenPalPairingFailure.CODE_GONE) it.copy(code = null, asker = null) else it.copy(asker = null, failure = failure)
+            }
+        } finally {
+            _state.update { it.copy(isAnswering = false) }
+        }
+    }
+
+    /** Refuses the request: the backend refuses one by ending its code, and the next poll issues another. */
+    suspend fun refuse() {
+        val now = _state.value
+        val code = now.code ?: return
+        if (now.isAnswering) return
+        forget(code)
+        takeBack(code.id)
+    }
+
+    /**
+     * Ends the model, as its sheet is dismissed: no poll after it, and the code is taken back
+     * unless it paired or is the demo's. Returns the take-back, run on the model's scope.
+     */
+    fun close(): Job? {
+        closed = true
+        val now = _state.value
+        val code = now.code ?: return null
+        if (now.paired != null || demoAccount) return null
+        return scope.launch { takeBack(code.id) }
+    }
+
+    /** Names the pen pal just paired; a blank [nickname] keeps the default. */
+    suspend fun name(nickname: String) {
+        val paired = _state.value.paired ?: return
+        naming(paired.id, nickname, signIn)
+    }
+
+    /** The failure shown was dismissed: the next poll tries again. */
+    fun dismissFailure() {
+        _state.update { it.copy(failure = null) }
+    }
+
+    private fun showDemoCode(code: Code?) {
+        val now = clock()
+        if (code != null && code.expiresAt > now) return
+        _state.update { it.copy(code = Code(UUID.randomUUID().toString(), PenPalLink.DEMO, now.plus(DEMO_LIFETIME)), failure = null) }
+    }
+
+    private suspend fun issue() {
+        _state.update { it.copy(code = null, asker = null) }
+        blocked()?.let { failure ->
+            _state.update { it.copy(failure = failure) }
+            return
+        }
+        // Not called off once sent: a code issued is either shown, or taken back after a close.
+        val issued = withContext(NonCancellable) {
+            val issued = try {
+                backend.issueCode(signIn)
+            } catch (e: Exception) {
+                _state.update { it.copy(failure = PenPalPairingFailure.of(e)) }
+                return@withContext null
+            }
+            if (closed || !signIn.isCurrent) {
+                takeBack(issued.id)
+                return@withContext null
+            }
+            _state.update { it.copy(code = Code(issued.id, issued.link, issued.expiresAt), failure = null) }
+            issued
+        } ?: return
+        if (!ownerRead) readOwner(issued.code)
+    }
+
+    private suspend fun readOwner(code: String) {
+        val owner = try {
+            backend.owner(code, signIn)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            // The student ID stands alone under the code, and the next code reads again.
+            Log.w(TAG, "own name not read: ${e.logSummary()}")
+            return
+        }
+        ownerRead = true
+        _state.update { it.copy(owner = owner) }
+    }
+
+    /** [code] paired with [penPal], or, with none, paired with a student whose pairing has ended since: forgotten. */
+    private fun finish(penPal: ListedPenPal?, code: Code) {
+        if (penPal == null) return forget(code)
+        _state.update { it.copy(asker = null, paired = PairedPenPal.of(penPal), failure = null) }
+        scope.launch { refresh(signIn) }
+    }
+
+    private fun forget(code: Code) {
+        _state.update { if (it.code == code) it.copy(code = null, asker = null, failure = null) else it }
+    }
+
+    private suspend fun takeBack(id: String) {
+        try {
+            backend.takeBack(id, signIn)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            // A code that could not be taken back pairs nobody without an accept, and ends in 10 minutes.
+            Log.w(TAG, "pairing code not taken back: ${e.logSummary()}")
+        }
+    }
+
+    private companion object {
+        const val TAG = "PenPalCode"
+        val DEMO_LIFETIME: Duration = Duration.ofMinutes(10)
+    }
+}

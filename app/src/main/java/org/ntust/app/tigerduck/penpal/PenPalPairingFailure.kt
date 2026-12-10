@@ -2,7 +2,8 @@ package org.ntust.app.tigerduck.penpal
 
 /**
  * Why pairing cannot go on, as a pairing screen tells the student (iOS `PenPalPairingFailure`,
- * PenPalPairing.swift:44-59). [PenPalGate.blocked] gives the ones known before any request.
+ * PenPalPairing.swift:44-59). [PenPalGate.blocked] gives the ones known before any request, and
+ * [of] the ones a request is refused with.
  */
 enum class PenPalPairingFailure {
     /** The other student refused the request. */
@@ -37,4 +38,30 @@ enum class PenPalPairingFailure {
 
     /** No answer, or one this build cannot tell apart. */
     UNREACHABLE,
+    ;
+
+    companion object {
+        /**
+         * What [error] means for pairing (iOS PenPalPairingFailure.init, PenPalPairing.swift:48-58):
+         * a refusal the backend names, else [UNREACHABLE]. `sync_off` is this student's, and
+         * `pen_pal_unavailable` the other student's. A code no longer there, or a request that left,
+         * is [CODE_GONE]; `too_many_pen_pal_codes` reads as no answer, as on iOS (plan Q10).
+         */
+        fun of(error: Throwable): PenPalPairingFailure = when ((error as? PenPalRefusedException)?.refusal) {
+            PenPalRefusal.CODE_NOT_FOUND, PenPalRefusal.REQUEST_GONE -> CODE_GONE
+            PenPalRefusal.SYNC_OFF -> NEEDS_SYNC
+            PenPalRefusal.PEN_PAL_UNAVAILABLE -> OTHER_SYNC_OFF
+            PenPalRefusal.ALREADY_PEN_PALS -> ALREADY
+            PenPalRefusal.PEN_PAL_LIMIT -> LIMIT
+            PenPalRefusal.OWN_CODE -> OWN_CODE
+            else -> UNREACHABLE
+        }
+    }
+}
+
+/** A pairing just made: the pairing's [id], the same for both students, and the other student. */
+data class PairedPenPal(val id: String, val student: PenPalStudent) {
+    companion object {
+        fun of(penPal: ListedPenPal): PairedPenPal = PairedPenPal(penPal.id, PenPalStudent(penPal.studentId, penPal.name))
+    }
 }

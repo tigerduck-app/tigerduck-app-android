@@ -10,8 +10,9 @@ import java.time.Instant
 
 /**
  * The pen pal routes for a test: each read answers with what a test queued for it, in order, and
- * every request is recorded by name, such as `list` or `class-table <id>`. A request with nothing
- * queued fails the test, as does any route a read loop never takes.
+ * every request is recorded by name, such as `list`, `class-table <id>`, or the code owner's
+ * `issue`, `owner`, `code <id>`, `accept <id>` and `take-back <id>`. A request with nothing queued
+ * fails the test, as does any route neither a read loop nor a code owner takes.
  */
 internal class FakePenPalBackend : PenPalBackend {
     /** Every request made, in order. */
@@ -51,15 +52,15 @@ internal class FakePenPalBackend : PenPalBackend {
 
     override suspend fun end(id: String, signIn: SignIn) = unexpected("end")
 
-    override suspend fun issueCode(signIn: SignIn): IssuedPenPalCode = unexpected("issueCode")
+    override suspend fun issueCode(signIn: SignIn): IssuedPenPalCode = answered("issue")
 
-    override suspend fun owner(code: String, signIn: SignIn): PenPalStudent = unexpected("owner")
+    override suspend fun owner(code: String, signIn: SignIn): PenPalStudent = answered("owner")
 
-    override suspend fun code(id: String, signIn: SignIn): PenPalCodeState = unexpected("code")
+    override suspend fun code(id: String, signIn: SignIn): PenPalCodeState = answered("code $id")
 
-    override suspend fun accept(id: String, signIn: SignIn): ListedPenPal = unexpected("accept")
+    override suspend fun accept(id: String, signIn: SignIn): ListedPenPal = answered("accept $id")
 
-    override suspend fun takeBack(id: String, signIn: SignIn) = unexpected("takeBack")
+    override suspend fun takeBack(id: String, signIn: SignIn) = answered<Unit>("take-back $id")
 
     override suspend fun look(code: String, signIn: SignIn): PenPalCodeState = unexpected("look")
 
