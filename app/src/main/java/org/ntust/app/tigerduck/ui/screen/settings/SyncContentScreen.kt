@@ -9,6 +9,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -17,7 +18,9 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
+import kotlinx.coroutines.Job
 import org.ntust.app.tigerduck.R
+import org.ntust.app.tigerduck.penpal.PenPalPausingSwitch
 import org.ntust.app.tigerduck.ui.component.ContentCard
 import org.ntust.app.tigerduck.ui.component.PageScaffold
 
@@ -53,6 +56,8 @@ fun SyncContentScreen(
     var syncCourses by remember { mutableStateOf(viewModel.prefs.syncCourses) }
     var syncCourseColors by remember { mutableStateOf(viewModel.prefs.syncCourseColors) }
     var syncCourseNames by remember { mutableStateOf(viewModel.prefs.syncCourseNames) }
+    val syncOff: SyncOffQuestion = hiltViewModel()
+    val readingOff by syncOff.readingOff.collectAsState()
 
     // Each setter writes one flag and, when a category comes back on, marks
     // it for the re-enable conflict check, returning whether it did. Callers
@@ -106,12 +111,18 @@ fun SyncContentScreen(
         return reenabled
     }
 
-    fun commit(reenabled: Boolean) {
-        viewModel.pushSyncPreferences()
+    fun commit(reenabled: Boolean): Job {
+        val sent = viewModel.pushSyncPreferences()
         if (reenabled) viewModel.checkPendingConflicts()
+        return sent
     }
 
+    // The backend pauses and resumes the pen pals by course sync as it holds it, so they are read
+    // again once a change of it is sent (iOS SyncContentSettingsView.swift:53-64).
+    fun sendCourses(on: Boolean) = syncOff.readPenPals(after = commit(setCourses(on)))
+
     ReenableConflictDialog(viewModel)
+    SyncOffDialogs(syncOff)
 
     PageScaffold(
         title = stringResource(R.string.sync_content_nav_label),
@@ -162,9 +173,11 @@ fun SyncContentScreen(
             item {
                 ContentCard {
                     Column {
-                        SyncToggleRow(stringResource(R.string.sync_content_class_table_all), syncCourses) {
-                            commit(setCourses(it))
-                        }
+                        // Turned off with a pen pal, it may ask first (SyncOffQuestion).
+                        SyncToggleRow(
+                            stringResource(R.string.sync_content_class_table_all),
+                            syncCourses && readingOff != PenPalPausingSwitch.COURSES,
+                        ) { on -> syncOff.set(PenPalPausingSwitch.COURSES, on, ::sendCourses) }
                         HorizontalDivider(modifier = Modifier.padding(horizontal = 16.dp))
                         SyncToggleRow(
                             stringResource(R.string.cloud_sync_course_colours),

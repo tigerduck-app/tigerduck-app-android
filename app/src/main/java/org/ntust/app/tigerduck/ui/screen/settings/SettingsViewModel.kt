@@ -7,6 +7,7 @@ import dagger.hilt.android.lifecycle.HiltViewModel
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.channels.BufferOverflow
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -179,17 +180,16 @@ class SettingsViewModel @Inject constructor(
         }
     }
 
-    fun pushSyncPreferences() {
-        viewModelScope.launch {
-            pushRegistration.updateSyncPreferences(
-                syncCourses = prefs.syncCourses,
-                syncCourseColors = prefs.syncCourseColors,
-                syncCourseNames = prefs.syncCourseNames,
-                syncAssignments = prefs.syncAssignments,
-                syncAssignmentReminders = prefs.syncAssignmentReminders,
-                syncLiveActivity = prefs.syncLiveActivity,
-            )
-        }
+    /** Sends every 同步內容 switch as stored now; the PATCH, for what waits on it (SyncOffQuestion.readPenPals). */
+    fun pushSyncPreferences(): Job = viewModelScope.launch {
+        pushRegistration.updateSyncPreferences(
+            syncCourses = prefs.syncCourses,
+            syncCourseColors = prefs.syncCourseColors,
+            syncCourseNames = prefs.syncCourseNames,
+            syncAssignments = prefs.syncAssignments,
+            syncAssignmentReminders = prefs.syncAssignmentReminders,
+            syncLiveActivity = prefs.syncLiveActivity,
+        )
     }
 
     data class ReenableConflict(

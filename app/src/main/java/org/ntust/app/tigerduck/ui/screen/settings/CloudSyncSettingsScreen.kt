@@ -53,6 +53,7 @@ import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import org.ntust.app.tigerduck.BuildConfig
 import org.ntust.app.tigerduck.AppUrls
 import org.ntust.app.tigerduck.R
+import org.ntust.app.tigerduck.penpal.PenPalPausingSwitch
 import org.ntust.app.tigerduck.push.PushDiagnostic
 import org.ntust.app.tigerduck.ui.component.ContentCard
 import org.ntust.app.tigerduck.ui.component.PageScaffold
@@ -135,6 +136,9 @@ fun CloudSyncSettingsScreen(
     val serverPushOn by viewModel.serverPushOn.collectAsState()
     val isTogglingServerPush by viewModel.isTogglingServerPush.collectAsState()
     val signInViewModel: NtustSignInViewModel = hiltViewModel()
+    val syncOff: SyncOffQuestion = hiltViewModel()
+    val readingOff by syncOff.readingOff.collectAsState()
+    val sendingOff by syncOff.isSending.collectAsState()
     val lastSignInFailed by signInViewModel.lastSignInFailed.collectAsState()
     val asksToSignInAgain = signInViewModel.asksToSignInAgain(syncEnabled, lastSignInFailed)
 
@@ -180,6 +184,7 @@ fun CloudSyncSettingsScreen(
     }
 
     ReenableConflictDialog(viewModel)
+    SyncOffDialogs(syncOff)
 
     PageScaffold(
         title = stringResource(R.string.cloud_sync_title),
@@ -221,19 +226,22 @@ fun CloudSyncSettingsScreen(
                         } else {
                             stringResource(R.string.sync_courses_footer)
                         },
-                        checked = syncEnabled,
-                        enabled = !isFdroidFlavor,
-                        onCheckedChange = {
-                            if (it && !syncEnabled) {
-                                if (viewModel.prefs.syncCourses) viewModel.markCategoryReenabled("courses")
-                                if (viewModel.prefs.syncCourseColors) viewModel.markCategoryReenabled("course_colors")
-                                if (viewModel.prefs.syncCourseNames) viewModel.markCategoryReenabled("course_names")
-                                if (viewModel.prefs.syncAssignments) viewModel.markCategoryReenabled("assignments")
-                                viewModel.checkPendingConflicts()
+                        // Turned off with a pen pal, it may ask first (SyncOffQuestion).
+                        checked = syncEnabled && readingOff != PenPalPausingSwitch.TIGER_SYNC,
+                        enabled = !isFdroidFlavor && !sendingOff,
+                        onCheckedChange = { on ->
+                            syncOff.set(PenPalPausingSwitch.TIGER_SYNC, on) {
+                                if (it && !syncEnabled) {
+                                    if (viewModel.prefs.syncCourses) viewModel.markCategoryReenabled("courses")
+                                    if (viewModel.prefs.syncCourseColors) viewModel.markCategoryReenabled("course_colors")
+                                    if (viewModel.prefs.syncCourseNames) viewModel.markCategoryReenabled("course_names")
+                                    if (viewModel.prefs.syncAssignments) viewModel.markCategoryReenabled("assignments")
+                                    viewModel.checkPendingConflicts()
+                                }
+                                syncEnabled = it
+                                viewModel.appState.cloudSyncEnabled = it
+                                viewModel.pushCloudSyncEnabled(it)
                             }
-                            syncEnabled = it
-                            viewModel.appState.cloudSyncEnabled = it
-                            viewModel.pushCloudSyncEnabled(it)
                         },
                     )
                 }
