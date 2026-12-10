@@ -43,6 +43,12 @@ data class ShownClassTable(
         }
 
     /**
+     * Whether the screenshot export is offered: with a course to draw, as the exported picture
+     * leaves the clubs out (iOS ClassTableView.swift:143, canExportPicture).
+     */
+    val exportsPicture: Boolean get() = courses.isNotEmpty()
+
+    /**
      * Whether the page says the term has no courses. Someone else's says so whenever it is empty.
      * The user's own only once its first load has [settled] and while no fetch [isLoading]:
      * before, the list is one not read yet, and the state would flash ahead of the courses.

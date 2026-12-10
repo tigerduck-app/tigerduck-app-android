@@ -88,6 +88,17 @@ class ClassTableShownTableTest {
         assertTrue(shown.showsNoCourses(settled = false, isLoading = true))
     }
 
+    @Test
+    fun `only a class table with courses exports its picture, which leaves the clubs out`() {
+        assertTrue(shownTableOf(own, "1151", listOf("1151"), tables(), DisplayedTable(null, null, 0)).exportsPicture)
+        assertFalse(shownTableOf(emptyList(), "1151", listOf("1151"), tables(), DisplayedTable(null, null, 0)).exportsPicture)
+
+        val clubsAlone = lin.copy(terms = listOf(ImportedPerson.Term("1151", emptyList(), emptyList())))
+        val shown = shownTableOf(own, "1151", listOf("1151"), ImportedClassTables(listOf(clubsAlone), LIN), DisplayedTable(LIN, "1151", 1))
+        assertTrue(shown.sharedClubs.isNotEmpty())
+        assertFalse("a pen pal's clubs alone", shown.exportsPicture)
+    }
+
     /** A pen pal, who shares clubs and gave some of their courses colors of their own. */
     private val lin = ming.copy(
         id = LIN, studentId = "B11300003", nickname = "Lin",
