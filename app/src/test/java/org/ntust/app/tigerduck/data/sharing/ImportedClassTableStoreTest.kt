@@ -1,6 +1,7 @@
 package org.ntust.app.tigerduck.data.sharing
 
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -491,6 +492,25 @@ class ImportedClassTableStoreTest {
             store.showPrevious()
             assertNull(store.tables.value.shownPersonId)
         }
+
+    @Test
+    fun `a collector that switches as soon as it sees a class table leaves both flows on the one it switched to`() = runTest {
+        val store = store()
+        val ming = store.add(code("B11300001", fall), "Ming", emptyMap())!!
+        val hua = store.add(code("B11300002", fall), "Hua", emptyMap())!!
+        // Unconfined, so it runs inside the store's own publication.
+        val switcher = launch(Dispatchers.Unconfined) {
+            store.tables.collect { if (it.shownPersonId == ming.id) store.show(hua.id) }
+        }
+        try {
+            store.show(ming.id)
+
+            assertEquals(hua.id, store.tables.value.shownPersonId)
+            assertEquals(hua.id, store.drawnTables.value.shownPersonId)
+        } finally {
+            switcher.cancel()
+        }
+    }
 
     @Test
     fun `deleting the shown person makes it the one to go back to, which then is gone`() = runTest {

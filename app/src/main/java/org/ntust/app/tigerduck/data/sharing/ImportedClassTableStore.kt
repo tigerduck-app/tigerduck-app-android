@@ -6,7 +6,6 @@ import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
-import kotlinx.coroutines.flow.updateAndGet
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
@@ -35,7 +34,7 @@ class ImportedClassTableStore internal constructor(
     locateFile: () -> File,
     private val signedInStudentId: () -> String?,
     private val ioDispatcher: CoroutineDispatcher,
-    /** Whether the device's own sync pauses its pen pals, so no class table draws them. */
+    /** Whether the device's own sync pauses its pen pals, so no class table draws them; the switches read it live. */
     private val pausesPenPals: () -> Boolean = { false },
 ) : org.ntust.app.tigerduck.auth.session.LateAccountScoped {
     @Inject
@@ -68,9 +67,7 @@ class ImportedClassTableStore internal constructor(
     /** What [update] does to the pen pal list's ETag. */
     sealed interface ETagChange {
         data object Keep : ETagChange
-
         data object Clear : ETagChange
-
         data class Set(val etag: String?) : ETagChange
     }
 
@@ -254,7 +251,7 @@ class ImportedClassTableStore internal constructor(
     /** Shows [id]'s class table, or the user's own for null; an id not drawn is ignored. */
     fun show(id: String?) {
         synchronized(shownLock) {
-            if (id == null || _drawnTables.value.people.any { it.id == id }) setShownLocked(id)
+            if (id == null || _tables.value.drawn(pausesPenPals()).people.any { it.id == id }) setShownLocked(id)
         }
     }
 
@@ -265,7 +262,7 @@ class ImportedClassTableStore internal constructor(
     fun showPrevious() {
         synchronized(shownLock) {
             val previous = previousShown
-            if (previous != null && (previous.id == null || _drawnTables.value.people.any { it.id == previous.id })) {
+            if (previous != null && (previous.id == null || _tables.value.drawn(pausesPenPals()).people.any { it.id == previous.id })) {
                 setShownLocked(previous.id)
             } else {
                 showNextLocked()
@@ -282,7 +279,8 @@ class ImportedClassTableStore internal constructor(
     }
 
     private fun showNextLocked() {
-        val order = listOf<String?>(null) + _drawnTables.value.people.filter { it.placement == ImportedPerson.Placement.ROTATION }.map { it.id }
+        val rotation = _tables.value.drawn(pausesPenPals()).people.filter { it.placement == ImportedPerson.Placement.ROTATION }
+        val order = listOf<String?>(null) + rotation.map { it.id }
         val index = order.indexOf(_tables.value.shownPersonId).coerceAtLeast(0)
         setShownLocked(order[(index + 1) % order.size])
     }
@@ -296,9 +294,8 @@ class ImportedClassTableStore internal constructor(
     }
 
     /**
-     * Sets the people after a change has been saved, in one update, so no one reads the class
-     * table of someone already gone: a shown person no longer here gives way to the user's own,
-     * and becomes the one [showPrevious] finds gone.
+     * Sets the saved [people] in one update, so no one reads the class table of someone gone: a
+     * shown person no longer here gives way to the user's own, and [showPrevious] finds them gone.
      */
     private fun publishPeople(people: List<ImportedPerson>, penPalsETag: String? = _tables.value.penPalsETag) {
         synchronized(shownLock) {
@@ -312,7 +309,10 @@ class ImportedClassTableStore internal constructor(
     /** Changes [tables], and [drawnTables] with it, under [shownLock] so the two never part. */
     private fun publish(change: (ImportedClassTables) -> ImportedClassTables) {
         synchronized(shownLock) {
-            _drawnTables.value = _tables.updateAndGet(change).drawn(pausesPenPals())
+            val tables = change(_tables.value)
+            _tables.value = tables
+            // A collector run inline by that write may have published again: the newer one stands.
+            if (_tables.value == tables) _drawnTables.value = tables.drawn(pausesPenPals())
         }
     }
 

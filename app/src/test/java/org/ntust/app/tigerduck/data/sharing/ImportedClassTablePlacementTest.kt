@@ -178,4 +178,19 @@ class ImportedClassTablePlacementTest {
         assertEquals(ids, store.tables.value.people.map { it.id })
         assertEquals(listOf(ming, hua), store.drawnTables.value.people.map { it.id })
     }
+
+    @Test
+    fun `the switches read the device's own sync as it is now, before the class tables are drawn again`() = runTest {
+        var paused = false
+        val store = ImportedClassTableStore({ file }, { "B11300000" }, Dispatchers.Unconfined, pausesPenPals = { paused })
+        val ming = store.import("B11300001", "Ming")
+        store.update(SignInSeries().current) { it + penPal("B11300002") }
+        val hua = store.import("B11300003", "Hua")
+        store.show(ming.id)
+
+        paused = true
+        store.showNext()
+
+        assertEquals(hua.id, store.tables.value.shownPersonId)
+    }
 }
