@@ -100,18 +100,20 @@ class ShownPersonActions internal constructor(
 
     /**
      * A pull to refresh on someone else's class table, [shown] as the page draws it, for [signIn]:
-     * reads the pen pals, then looks the term on screen up again as the read left it. A person the
-     * read took away is not looked up, and a lookup that fails is no failure once they are gone.
+     * reads the pen pals, then looks the term the pull was made on up again as the read left it,
+     * though another is picked meanwhile (iOS ShownPersonModel.refresh(semester:after:)). A person
+     * the read took away is not looked up, and a lookup that fails is no failure once they are gone.
      */
     suspend fun refresh(shown: () -> ShownClassTable, signIn: SignIn) {
-        if (_isRefreshing.value || shown().person == null) return
+        val semester = shown().takeIf { it.person != null }?.semester
+        if (_isRefreshing.value || semester == null) return
         _isRefreshing.value = true
         try {
             read(signIn)
             val table = shown()
             // From the store, which the read has written, rather than the page, which may not have drawn it yet.
             val person = table.person?.let { drawn -> store.tables.value.people.firstOrNull { it.id == drawn.id } } ?: return
-            val term = person.terms.firstOrNull { it.semester == table.semester } ?: return
+            val term = person.terms.firstOrNull { it.semester == semester } ?: return
             val refreshed = lookUpTerm(term.semester, term.courseNos, term.courses)
             if (refreshed == null) {
                 if (store.tables.value.people.any { it.id == person.id }) _problems.tryEmit(ImportedTableProblem.LOOKUP_FAILED)

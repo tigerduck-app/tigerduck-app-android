@@ -93,6 +93,23 @@ class ShownPersonActionsTest {
     }
 
     @Test
+    fun `a pull looks up the term it was made on, though another is picked while the read is out`() {
+        holding(lin.copy(terms = lin.terms + ImportedPerson.Term("1142", listOf("EE1010002"), emptyList())))
+        var semester = "1151"
+        onRead = { semester = "1142" }
+        val shown = {
+            shownTableOf(
+                emptyList(), semester, listOf("1151", "1142"),
+                ImportedClassTables(store.tables.value.people, LIN), DisplayedTable(LIN, semester, 1),
+            )
+        }
+
+        problems { actions.refresh(shown, signIn) }
+
+        assertEquals(listOf("read", "lookup MA1010001"), ran)
+    }
+
+    @Test
     fun `a pen pal the read took away is neither looked up nor a failure`() {
         holding(lin)
         onRead = { holding() }
