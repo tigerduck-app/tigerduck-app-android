@@ -66,6 +66,7 @@ import org.ntust.app.tigerduck.network.moodle.MoodleWebservice
 import org.ntust.app.tigerduck.notification.AssignmentNotificationScheduler
 import org.ntust.app.tigerduck.notification.NotificationChannelRegistrar
 import org.ntust.app.tigerduck.penpal.PenPalPreferences
+import org.ntust.app.tigerduck.penpal.quietPenPalRefresh
 import org.ntust.app.tigerduck.push.DepartingDeviceUnregister
 import org.ntust.app.tigerduck.push.NotificationSettingsSync
 import org.ntust.app.tigerduck.push.OwedUnregister
@@ -252,7 +253,8 @@ internal fun accountWorld(
             sessionManager = sessionManager,
             stores = SchoolStores(
                 { BulletinReadStateStore(context) }, { appPrefs }, { latch }, { demoShows.clubSubscriptions },
-                { demoShows.clubActivities }, { PenPalPreferences(context, imported, DemoPenPals()) }, { imported }, { outbox },
+                { demoShows.clubActivities }, { PenPalPreferences(context, imported, DemoPenPals()) },
+                { quietPenPalRefresh(imported, PenPalPreferences(context, imported, DemoPenPals())) }, { imported }, { outbox },
                 { dataCache }, { crashReports },
             ),
             pushRegistration = pushRegistration,

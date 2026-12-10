@@ -17,7 +17,10 @@ import org.ntust.app.tigerduck.data.cache.DataCache
 import org.ntust.app.tigerduck.data.preferences.AppPreferences
 import org.ntust.app.tigerduck.data.sharing.ImportedClassTableStore
 import org.ntust.app.tigerduck.demo.DemoPenPals
+import org.ntust.app.tigerduck.penpal.PenPalAssignment
 import org.ntust.app.tigerduck.penpal.PenPalPreferences
+import org.ntust.app.tigerduck.penpal.PenPalRefresh
+import org.ntust.app.tigerduck.penpal.quietPenPalRefresh
 import org.ntust.app.tigerduck.sync.outbox.Outbox
 import org.ntust.app.tigerduck.util.JvmContext
 import java.io.File
@@ -32,6 +35,7 @@ class SchoolStoresTest {
     private val prefs = AppPreferences(context)
     private val built = mutableListOf<String>()
     private val imported = ImportedClassTableStore({ File(context.filesDir, "imported.json") }, { null }, Dispatchers.Unconfined)
+    private val penPalRefresh = quietPenPalRefresh(imported, PenPalPreferences(context, imported, DemoPenPals()))
 
     private fun <T : Any> counted(name: String, make: () -> T) = dagger.Lazy {
         built += name
@@ -45,6 +49,7 @@ class SchoolStoresTest {
         counted("clubs") { ClubSubscriptions(context) },
         counted("club feed") { ClubActivities(context, ClubApiClient(OkHttpClient())) },
         counted("pen pals") { PenPalPreferences(context, imported, DemoPenPals()) },
+        counted("pen pal reads") { penPalRefresh },
         counted("imported") { imported },
         counted("outbox") { Outbox(emptySet()) },
         counted("cache") { DataCache(context, AcademicCalendarStore(context, OkHttpClient(), prefs)) },
@@ -57,10 +62,13 @@ class SchoolStoresTest {
         assertEquals(emptyList<String>(), built)
 
         stores.atOnce
-        assertEquals(listOf("read state", "preferences", "latch", "clubs", "club feed", "pen pals", "crash reports"), built)
+        assertEquals(listOf("read state", "preferences", "latch", "clubs", "club feed", "pen pals", "pen pal reads", "crash reports"), built)
         stores.late
         assertEquals(
-            listOf("read state", "preferences", "latch", "clubs", "club feed", "pen pals", "crash reports", "imported", "outbox", "cache"),
+            listOf(
+                "read state", "preferences", "latch", "clubs", "club feed", "pen pals", "pen pal reads", "crash reports", "imported",
+                "outbox", "cache",
+            ),
             built,
         )
     }
@@ -70,7 +78,7 @@ class SchoolStoresTest {
         assertEquals(
             listOf(
                 BulletinReadStateStore::class, AppPreferences::class, InMemoryStoredPasswordLatch::class,
-                ClubSubscriptions::class, ClubActivities::class, PenPalPreferences::class, CrashReports::class,
+                ClubSubscriptions::class, ClubActivities::class, PenPalPreferences::class, PenPalRefresh::class, CrashReports::class,
             ),
             stores().atOnce.map { it::class },
         )
@@ -100,6 +108,16 @@ class SchoolStoresTest {
         stores().atOnce.forEach { it.forgetAccount() }
 
         assertEquals(emptyMap<String, Any?>(), context.getSharedPreferences("pen_pals", 0).all)
+    }
+
+    @Test
+    fun `the school's sign-out drops the pen pals' assignments held in memory`() {
+        val assignment = PenPalAssignment(4411, "1151", "CS1010001", "HW 3", null, null, "Read chapter 5.", done = false)
+        penPalRefresh.show(listOf(assignment), "0b6f2b0e-52c7-4b0c-9e0f-6a1f4c1d2e3f")
+
+        stores().atOnce.forEach { it.forgetAccount() }
+
+        assertEquals(emptyMap<String, PenPalRefresh.HeldAssignments>(), penPalRefresh.assignments.value)
     }
 
     @Test
