@@ -195,6 +195,20 @@ class ImportedClassTablePlacementTest {
     }
 
     @Test
+    fun `a class table shown in place of the user's own takes no other one's place`() = runTest {
+        val store = store()
+        val ming = store.import("B11300001", "Ming")
+        val hua = store.import("B11300003", "Hua")
+
+        store.showInPlaceOfOwn(ming.id)
+        assertEquals(ming.id, store.tables.value.shownPersonId)
+        store.show(hua.id)
+        store.showInPlaceOfOwn(ming.id)
+
+        assertEquals("the class table picked meanwhile stays", hua.id, store.tables.value.shownPersonId)
+    }
+
+    @Test
     fun `a pen pal the pause hid is not the class table to go back to`() = runTest {
         var paused = false
         val store = ImportedClassTableStore({ file }, { "B11300000" }, Dispatchers.Unconfined, pausesPenPals = { paused })

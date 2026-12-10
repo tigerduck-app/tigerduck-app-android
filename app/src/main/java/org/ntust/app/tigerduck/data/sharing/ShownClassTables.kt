@@ -41,6 +41,11 @@ internal class ShownClassTables(
         }
     }
 
+    /** [show]s [id] while the user's own class table is shown, and not over one picked meanwhile. */
+    fun showInPlaceOfOwn(id: String) {
+        synchronized(lock) { if (_tables.value.shownPersonId == null) show(id) }
+    }
+
     /**
      * Shows the class table shown before the current one, or the next one when there is none to
      * go back to: before the first switch, or once that person is deleted.

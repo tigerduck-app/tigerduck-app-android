@@ -25,6 +25,7 @@ import org.ntust.app.tigerduck.util.logSummary
 import java.time.Instant
 import java.time.temporal.ChronoUnit
 import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.atomic.AtomicReference
 import javax.inject.Inject
 import javax.inject.Singleton
 
@@ -81,8 +82,7 @@ class PenPalRefresh internal constructor(
     private val runLock = Mutex()
 
     /** The sign-in the next run is for, set by each call; null once a run took it. */
-    @Volatile
-    private var wanted: SignIn? = null
+    private val wanted = AtomicReference<SignIn?>(null)
 
     /** A nickname given to a pen pal the list does not hold yet, under the sign-in it was given with. */
     private class HeldName(val signIn: SignIn, val name: String)
@@ -93,11 +93,12 @@ class PenPalRefresh internal constructor(
     /** Reads the list and what changed, for [signIn] while it may read ([PenPalGate.mayRead]). */
     suspend fun refresh(signIn: SignIn) {
         if (!gate.mayRead(signIn)) return
-        wanted = signIn
+        // A sign-in that has ended since its check never takes the place of the next one's call.
+        wanted.updateAndGet { asked -> if (asked == null || signIn.isCurrent) signIn else asked }
         runLock.withLock {
-            // A run that started after this call asked has covered it.
-            val next = wanted ?: return@withLock
-            wanted = null
+            // A run that started after this call asked has covered it. Taken in one step, so a
+            // call made meanwhile is never cleared unread.
+            val next = wanted.getAndSet(null) ?: return@withLock
             run(next)
         }
     }
@@ -116,8 +117,9 @@ class PenPalRefresh internal constructor(
         if (!signIn.isCurrent || name.isEmpty()) return
         val pairing = PenPalsDocument.key(id)
         val held = HeldName(signIn, name)
-        // Held before the rename looks, so a read that lists them meanwhile, on another thread, gives it.
-        heldNames[pairing] = held
+        // Held before the rename looks, so a read that lists them meanwhile, on another thread, gives it;
+        // and only while the sign-in stands, so a sign-out's forgetAccount never misses it.
+        signIn.ifCurrent { heldNames[pairing] = held } ?: return
         if (rename(pairing, name, signIn) == ImportedClassTableChange.SKIPPED) refresh(signIn) else heldNames.remove(pairing, held)
     }
 
@@ -174,10 +176,11 @@ class PenPalRefresh internal constructor(
         }
         if (stamped) requestDocumentSync(signIn)
         if (change != ImportedClassTableChange.SAVED) return false
-        // The class table on screen was the copy the pen pal replaced (iOS PenPalRefresh.swift:124-125).
-        shown?.let(replaced::get)?.let { pairing -> if (store.tables.value.shownPersonId == null) store.show(pairing) }
-        giveHeldNames(penPals.mapTo(HashSet()) { it.id }, signIn)
+        // Before anything that suspends: a run called off from here on has dropped what the list no longer allows.
         signIn.ifCurrent { _assignments.update { held -> held.filterKeys { record(it)?.mayRead(PenPalShared.ASSIGNMENTS) == true } } }
+        // The class table on screen was the copy the pen pal replaced (iOS PenPalRefresh.swift:124-125).
+        shown?.let(replaced::get)?.let(store::showInPlaceOfOwn)
+        giveHeldNames(penPals.mapTo(HashSet()) { it.id }, signIn)
         return true
     }
 
@@ -254,6 +257,8 @@ class PenPalRefresh internal constructor(
     private suspend fun change(id: String, shared: PenPalShared, signIn: SignIn, edit: (ImportedPerson) -> ImportedPerson) {
         if (!mayRead(shared, id, signIn)) return
         store.update(signIn) { people ->
+            // Asked again under the store's lock: TigerSync may have gone off while the write waited for it.
+            if (!gate.mayRead(signIn)) return@update people
             people.map { if (it.id == id && it.penPal?.mayRead(shared) == true) edit(it) else it }
         }
     }

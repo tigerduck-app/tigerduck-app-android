@@ -258,6 +258,9 @@ class ImportedClassTableStore internal constructor(
     /** Shows [id]'s class table, or the user's own for null; an id not drawn is ignored. */
     fun show(id: String?) = shown.show(id)
 
+    /** Shows [id]'s class table while the user's own is shown, in one step a switch cannot come between. */
+    fun showInPlaceOfOwn(id: String) = shown.showInPlaceOfOwn(id)
+
     /** The class table shown before the current one, or the next one with none to go back to. */
     fun showPrevious() = shown.showPrevious()
 

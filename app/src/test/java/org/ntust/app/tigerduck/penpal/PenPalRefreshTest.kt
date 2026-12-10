@@ -5,7 +5,10 @@ import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.awaitCancellation
+import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
@@ -507,6 +510,91 @@ class PenPalRefreshTest {
         looking.refresh(signIn)
 
         assertEquals(2, asked.size)
+    }
+
+    @Test
+    fun `a run called off while it gives a held nickname has already dropped the assignments the list no longer allows`() = runBlocking {
+        var calls = 0
+        var holdAt = Int.MAX_VALUE
+        val holding = PenPalRefresh(
+            list, { if (++calls == holdAt) awaitCancellation(); preferences }, backend, gate, {}, { clock },
+            CoroutineScope(SupervisorJob() + Dispatchers.Unconfined),
+        )
+        listing("\"v1\"", listed(allowsMe = allows(assignments = true), versions = versions(assignments = "c1")))
+        backend.answer("class-table $MING") { classTable() }
+        backend.answer("assignments $MING") { PenPalAssignments(listOf(assignment(4411, "CS1010001", "1151")), "c1") }
+        holding.refresh(signIn)
+        assertEquals(listOf(4411L), holding.assignments.value[MING]?.items?.map { it.id })
+        backend.answer("list") { throw IOException("HTTP 500") }
+        holding.name(HUA, "小華", signIn)
+
+        // The take asks for the preferences once; the held nickname's rename asks next, and is called off there.
+        holdAt = calls + 2
+        listing("\"v2\"", listed(), listed(HUA, studentId = "B11300010"))
+        launch(start = CoroutineStart.UNDISPATCHED) { holding.refresh(signIn) }.cancelAndJoin()
+
+        assertEquals(listOf(MING, HUA), people.map { it.id })
+        assertTrue(holding.assignments.value.isEmpty())
+    }
+
+    @Test
+    fun `a call for a sign-in that ended never takes the place of the next sign-in's`() = runBlocking {
+        val answer = CompletableDeferred<Unit>()
+        var onCheck: (() -> Unit)? = null
+        val checking = PenPalGate(
+            {
+                onCheck?.also { onCheck = null }?.invoke()
+                SyncPolicy(cloudSync = true, flavorSyncs = true, switchedOn = setOf(SyncCategory.COURSES), held = emptySet())
+            },
+            { it.isDemo },
+        )
+        val reading = PenPalRefresh(list, { preferences }, backend, checking, {}, { clock }, CoroutineScope(SupervisorJob() + Dispatchers.Unconfined))
+        backend.answer("list") {
+            answer.await()
+            ETagged(PenPalList(emptyList(), lastSharingDevice = null, version = "v"), "\"v1\"")
+        }
+        unchanged()
+        val first = launch(start = CoroutineStart.UNDISPATCHED) { reading.refresh(signIn) }
+        // A late call of the old sign-in passes the gate; the account then signs out, and the next one asks first.
+        var next: Job? = null
+        onCheck = {
+            series.end()
+            series.open()
+            next = launch(start = CoroutineStart.UNDISPATCHED) { reading.refresh(series.current) }
+        }
+        val late = launch(start = CoroutineStart.UNDISPATCHED) { reading.refresh(signIn) }
+        answer.complete(Unit)
+        listOf(first, late, next!!).forEach { it.join() }
+
+        assertEquals("the next sign-in's list is read", 2, backend.count("list"))
+    }
+
+    @Test
+    fun `TigerSync turned off while a class table waits to be written keeps it out`() {
+        var offAfterNextCheck = false
+        val turning = PenPalGate(
+            {
+                val on = tigerSync
+                if (offAfterNextCheck) {
+                    offAfterNextCheck = false
+                    tigerSync = false
+                }
+                SyncPolicy(cloudSync = on, flavorSyncs = true, switchedOn = setOf(SyncCategory.COURSES), held = emptySet())
+            },
+            { it.isDemo },
+        )
+        val reading = PenPalRefresh(list, { preferences }, backend, turning, {}, { clock }, CoroutineScope(SupervisorJob() + Dispatchers.Unconfined))
+        listing("\"v1\"", listed())
+        // The answer passes the check before its write; TigerSync goes off right after, as the write waits for the store.
+        backend.answer("class-table $MING") {
+            offAfterNextCheck = true
+            classTable()
+        }
+
+        runBlocking { reading.refresh(signIn) }
+
+        assertTrue(people.single().terms.isEmpty())
+        assertNull(record.applied.classTable)
     }
 
     @Test
