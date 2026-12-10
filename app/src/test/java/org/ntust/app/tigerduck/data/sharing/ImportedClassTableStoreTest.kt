@@ -724,7 +724,8 @@ class ImportedClassTableStoreTest {
         val kept = file.readText()
         series.end()
 
-        val change = store.update(ended, ETagChange.Set("W/\"1\"")) { it + penPal("B11300002") }
+        // The edit is not even run, as what it looks for may be gone with the sign-out's clearing.
+        val change = store.update(ended, ETagChange.Set("W/\"1\"")) { error("edited for a sign-in that ended") }
 
         assertEquals(ImportedClassTableChange.SKIPPED, change)
         assertEquals(kept, file.readText())

@@ -214,6 +214,7 @@ class ImportedClassTableStore internal constructor(
         etag: ETagChange = ETagChange.Keep,
         edit: (List<ImportedPerson>) -> List<ImportedPerson>,
     ): ImportedClassTableChange = locked {
+        if (!signIn.isCurrent) return@locked ImportedClassTableChange.SKIPPED
         loadIfNeeded()
         val updated = edit(_tables.value.people).toList()
         val newETag = when (etag) {
