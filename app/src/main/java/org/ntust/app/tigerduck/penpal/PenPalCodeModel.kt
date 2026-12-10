@@ -10,6 +10,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.withContext
 import org.ntust.app.tigerduck.demo.DemoPenPals
 import org.ntust.app.tigerduck.shared.account.SignIn
@@ -17,6 +18,7 @@ import org.ntust.app.tigerduck.util.logSummary
 import java.time.Duration
 import java.time.Instant
 import java.util.UUID
+import java.util.concurrent.atomic.AtomicInteger
 
 /**
  * The student showing a pairing code, for one sign-in (iOS PenPalCodeModel, PenPalPairing.swift:
@@ -93,26 +95,44 @@ class PenPalCodeModel internal constructor(
     @Volatile
     private var ownerRead = false
 
+    // One poll at a time: a rotation's new sheet polls while the old one's issue is still out, and a
+    // second issue would leave the first code live.
+    private val polling = Mutex()
+
+    // Counts the answers to a request, so a read sent before one is dropped once it has landed.
+    private val answers = AtomicInteger()
+
     /** False while this device may not pair, as after a visit to the settings that left TigerSync off. */
     val mayPairNow: Boolean get() = blocked() == null
 
     /**
      * Issues a code when there is none, else reads the one there is. Nothing while closed, paired,
-     * answering a request, or showing a failure other than [PenPalPairingFailure.UNREACHABLE].
+     * answering a request, showing a failure other than [PenPalPairingFailure.UNREACHABLE], or
+     * while another poll is under way.
      */
     suspend fun poll() {
+        if (!polling.tryLock()) return
+        try {
+            pollOnce()
+        } finally {
+            polling.unlock()
+        }
+    }
+
+    private suspend fun pollOnce() {
         val now = _state.value
         if (closed || now.paired != null || now.isAnswering) return
         if (now.failure != null && now.failure != PenPalPairingFailure.UNREACHABLE) return
         if (demoAccount) return showDemoCode(now.code)
         val code = now.code ?: return issue()
+        val asked = answers.get()
         val read = try {
             backend.code(code.id, signIn)
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
             if ((e as? PenPalRefusedException)?.refusal == PenPalRefusal.CODE_NOT_FOUND) {
-                forget(code)
+                if (answers.get() == asked) forget(code)
             } else {
                 // The next poll reads again, and nobody is paired without this student's answer.
                 Log.w(TAG, "pairing code read failed: ${e.logSummary()}")
@@ -120,7 +140,7 @@ class PenPalCodeModel internal constructor(
             return
         }
         val after = _state.value
-        if (after.code != code || closed || after.isAnswering) return
+        if (after.code != code || closed || after.isAnswering || answers.get() != asked) return
         when (read.status) {
             PenPalCodeState.Status.WAITING -> _state.update { it.copy(asker = null, failure = null) }
             PenPalCodeState.Status.ASKED -> _state.update { it.copy(asker = read.student, failure = null) }
@@ -134,6 +154,7 @@ class PenPalCodeModel internal constructor(
         val now = _state.value
         val code = now.code ?: return
         if (now.asker == null || now.isAnswering) return
+        answers.incrementAndGet()
         _state.update { it.copy(isAnswering = true) }
         try {
             val penPal = backend.accept(code.id, signIn)
@@ -156,6 +177,7 @@ class PenPalCodeModel internal constructor(
         val now = _state.value
         val code = now.code ?: return
         if (now.isAnswering) return
+        answers.incrementAndGet()
         forget(code)
         takeBack(code.id)
     }

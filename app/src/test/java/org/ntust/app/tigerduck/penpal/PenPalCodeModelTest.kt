@@ -319,6 +319,51 @@ class PenPalCodeModelTest {
     }
 
     @Test
+    fun `a poll while another is under way sends nothing, so one code is issued`() = test {
+        val model = model(this)
+        val issued = CompletableDeferred<IssuedPenPalCode>()
+        backend.answer("issue") { issued.await() }
+        backend.answer("owner") { PenPalStudent("B11300000", "王小華") }
+        // As a rotation's new sheet polls while the old one's issue is still out.
+        val first = launch { model.poll() }
+        // Caught, so a second issue fails the test below rather than leaving the first one waiting.
+        val second = runCatching { model.poll() }
+        issued.complete(IssuedPenPalCode(CODE_ID, CODE, LINK, NOW.plus(Duration.ofMinutes(10))))
+        first.join()
+        second.getOrThrow()
+
+        assertEquals(1, backend.count("issue"))
+        assertEquals(CODE_ID, model.state.value.code?.id)
+    }
+
+    @Test
+    fun `a read sent before an accept is dropped once the accept has answered`() = test {
+        val model = showing()
+        reading(Status.ASKED, PenPalStudent("B11300009", "王小明"))
+        model.poll()
+        val stale = CompletableDeferred<PenPalCodeState>()
+        backend.answer("code $CODE_ID") { stale.await() }
+        val polling = launch { model.poll() }
+        backend.answer("accept $CODE_ID") { throw refused(PenPalRefusal.PEN_PAL_LIMIT) }
+        model.accept()
+
+        stale.complete(PenPalCodeState(Status.ASKED, null, PenPalStudent("B11300009", "王小明"), null))
+        polling.join()
+        assertEquals(PenPalPairingFailure.LIMIT, model.state.value.failure)
+        assertNull(model.state.value.asker)
+
+        val late = CompletableDeferred<PenPalCodeState>()
+        model.dismissFailure()
+        backend.answer("code $CODE_ID") { late.await() }
+        val again = launch { model.poll() }
+        backend.answer("take-back $CODE_ID") { }
+        model.refuse()
+        late.complete(PenPalCodeState(Status.ASKED, null, PenPalStudent("B11300009", "王小明"), null))
+        again.join()
+        assertNull("a read sent before the refusal shows no one", model.state.value.asker)
+    }
+
+    @Test
     fun `refuse takes the code back`() = test {
         val model = showing()
         reading(Status.ASKED, PenPalStudent("B11300009", "王小明"))
