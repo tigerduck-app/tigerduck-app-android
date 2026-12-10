@@ -198,7 +198,8 @@ class ImportedClassTableStore internal constructor(
         val people = _tables.value.people
         if (people.none { it.id == id && it.penPal == null }) return@locked ImportedClassTableChange.SKIPPED
         val updated = people.filter { it.id != id }
-        val newOwner = if (updated.isEmpty()) null else owner
+        // The pen pal list's ETag stays the account's with no one left.
+        val newOwner = if (updated.isEmpty() && _tables.value.penPalsETag == null) null else owner
         if (!save(updated, newOwner)) return@locked ImportedClassTableChange.FAILED
         owner = newOwner
         publishPeople(updated)
@@ -208,15 +209,14 @@ class ImportedClassTableStore internal constructor(
     /**
      * Saves the people [edit] leaves, with the pen pal list's ETag as [etag] says, while [signIn]
      * is current; once it has ended, nothing is written and the change is SKIPPED. A shown person
-     * the edit removed gives way to the user's own class table.
+     * the edit removed gives way to the user's own class table. An ETag kept with no one in the
+     * list is still the signed-in account's.
      */
     suspend fun update(
         signIn: SignIn,
         etag: ETagChange = ETagChange.Keep,
         edit: (List<ImportedPerson>) -> List<ImportedPerson>,
     ): ImportedClassTableChange = locked {
-        // Under the lock, which the sign-out's clearing takes after it ends the sign-in.
-        if (!signIn.isCurrent) return@locked ImportedClassTableChange.SKIPPED
         loadIfNeeded()
         val updated = edit(_tables.value.people).toList()
         val newETag = when (etag) {
@@ -224,8 +224,10 @@ class ImportedClassTableStore internal constructor(
             ETagChange.Clear -> null
             is ETagChange.Set -> etag.etag
         }
-        val newOwner = if (updated.isEmpty()) null else owner ?: signedInStudentId()
-        if (!save(updated, newOwner, newETag)) return@locked ImportedClassTableChange.FAILED
+        val newOwner = if (updated.isEmpty() && newETag == null) null else owner ?: signedInStudentId()
+        // Atomic with the sign-out's end of the sign-in, which clears the store under this lock after.
+        val saved = signIn.ifCurrent { save(updated, newOwner, newETag) } ?: return@locked ImportedClassTableChange.SKIPPED
+        if (!saved) return@locked ImportedClassTableChange.FAILED
         owner = newOwner
         publishPeople(updated, newETag)
         ImportedClassTableChange.SAVED
@@ -335,7 +337,7 @@ class ImportedClassTableStore internal constructor(
     private suspend fun <T> locked(block: () -> T): T = mutex.withLock { withContext(ioDispatcher) { block() } }
 
     private fun accountDidSignInLocked(studentId: String) {
-        if (_tables.value.people.isEmpty()) return
+        if (_tables.value.people.isEmpty() && _tables.value.penPalsETag == null) return
         val current = owner
         if (current == null) {
             owner = studentId

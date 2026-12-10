@@ -3,6 +3,7 @@ package org.ntust.app.tigerduck.data.sharing
 import android.util.Log
 import com.google.gson.Gson
 import com.google.gson.JsonArray
+import com.google.gson.JsonElement
 import com.google.gson.JsonObject
 import com.google.gson.JsonParseException
 import com.google.gson.JsonPrimitive
@@ -136,13 +137,14 @@ internal class ImportedClassTableFile(locate: () -> File) {
         }
 
         /**
-         * A pen pal's record read from the file's tree. The pairing time and both sides' switches
-         * are required: null without them, which leaves the whole file unread. Any other value
+         * A pen pal's record read from the file's tree. It must be an object with the pairing time
+         * and both sides' switches: null otherwise, which leaves the whole file unread. Any other value
          * that is missing, or of a shape this build cannot read, reads as absent (iOS
          * PenPalRecord.swift:31-45), and clubs or colors that do not read lose the version they
          * were read at, so the next read takes them again.
          */
-        fun penPal(json: JsonObject): PenPalRecord? {
+        fun penPal(element: JsonElement): PenPalRecord? {
+            val json = element.takeIf { it.isJsonObject }?.asJsonObject ?: return null
             val pairedAt = json.primitive("pairedAtMillis")?.takeIf { it.isNumber }?.asString?.toLongOrNull() ?: return null
             val allowsMe = json.obj("allowsMe")?.allows() ?: return null
             val iAllow = json.obj("iAllow")?.allows() ?: return null

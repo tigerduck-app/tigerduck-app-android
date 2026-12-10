@@ -713,6 +713,54 @@ class ImportedClassTableStoreTest {
     }
 
     @Test
+    fun `an update whose sign-in ends while it runs writes nothing`() = runTest {
+        val series = SignInSeries()
+        val store = store()
+        store.add(code("B11300001", fall), "Ming", emptyMap())
+        val kept = file.readText()
+
+        val change = store.update(series.current, ETagChange.Set("W/\"1\"")) { people ->
+            series.end()
+            people + penPal("B11300002")
+        }
+
+        assertEquals(ImportedClassTableChange.SKIPPED, change)
+        assertEquals(kept, file.readText())
+        assertEquals(listOf("Ming"), store.nicknames())
+        assertNull(store.tables.value.penPalsETag)
+    }
+
+    @Test
+    fun `a list's ETag kept with no one in the list is still the signed-in account's`() = runTest {
+        store().update(signIn, ETagChange.Set("W/\"7\"")) { emptyList() }
+        assertEquals("W/\"7\"", store().load().penPalsETag)
+        val inMemory = store().also { it.load() }
+        inMemory.accountDidSignIn("B11399999")
+        assertNull(inMemory.tables.value.penPalsETag)
+        assertFalse(file.exists())
+
+        // Deleting the last imported class table leaves the ETag the account's too.
+        val store = store()
+        val ming = store.add(code("B11300001", fall), "Ming", emptyMap())!!
+        store.update(signIn, ETagChange.Set("W/\"8\"")) { it }
+        store.delete(ming.id)
+        account = "B11399999"
+        assertNull(store().load().penPalsETag)
+        assertFalse(file.exists())
+    }
+
+    @Test
+    fun `a person whose record is written as null is an imported class table`() = runTest {
+        file.parentFile!!.mkdirs()
+        file.writeText(fileBeforePenPals.replace("\"placement\":\"rotation\"}", "\"placement\":\"rotation\",\"penPal\":null}"))
+
+        val people = store().load().people
+
+        assertEquals(listOf("Hua", "Ming"), people.map { it.nickname })
+        assertEquals(listOf(null, null), people.map { it.penPal })
+    }
+
+    @Test
     fun `an update that removes the shown person shows the user's own class table`() = runTest {
         val store = store()
         val hua = store.add(code("B11300003", fall), "Hua", emptyMap())!!

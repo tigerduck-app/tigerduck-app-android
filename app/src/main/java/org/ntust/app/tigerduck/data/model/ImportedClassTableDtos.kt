@@ -1,6 +1,6 @@
 package org.ntust.app.tigerduck.data.model
 
-import com.google.gson.JsonObject
+import com.google.gson.JsonElement
 import org.ntust.app.tigerduck.shared.Course
 
 // The file ImportedClassTableStore keeps. Reference fields are nullable and the rest primitive:
@@ -34,9 +34,9 @@ data class ImportedPersonDto(
     /**
      * A pen pal's record, read from Gson's tree by `ImportedClassTableFile` rather than by
      * reflection, so that one value of a shape this build cannot read reads as absent, as iOS's
-     * decode does. None for an imported class table, as in every file before pen pals.
+     * decode does. None, or JSON null, for an imported class table, as in every file before pen pals.
      */
-    val penPal: JsonObject?,
+    val penPal: JsonElement?,
 )
 
 data class ImportedTermDto(

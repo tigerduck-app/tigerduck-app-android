@@ -100,7 +100,7 @@ internal fun ImportedPersonDto.toPerson(): ImportedPerson? {
     val id = id ?: return null
     val nickname = nickname ?: return null
     val terms = terms?.map { it?.toTerm() ?: return null } ?: return null
-    val penPal = penPal?.let { ImportedClassTableFile.penPal(it) ?: return null }
+    val penPal = penPal?.takeUnless { it.isJsonNull }?.let { ImportedClassTableFile.penPal(it) ?: return null }
     return ImportedPerson(
         id = id,
         studentId = studentId,
