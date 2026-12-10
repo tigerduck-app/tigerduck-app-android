@@ -49,15 +49,15 @@ class SyncOffQuestion internal constructor(
     private val isLastSharingDevice: suspend (SignIn) -> Boolean?,
     /** [PausingSwitchSender.confirmOff]. */
     private val send: suspend (PenPalPausingSwitch, SignIn) -> Unit,
-    /** Reads the pen pals ([PenPalTriggers.read]). */
-    private val read: suspend (SignIn) -> Unit,
+    /** Reads the pen pals on the application's scope ([PenPalTriggers.requestRead]). */
+    private val read: (SignIn) -> Unit,
     /** Whether a switch is on as stored ([SyncPolicies.current]): the screen's, which it writes. */
     private val isOn: (PenPalPausingSwitch) -> Boolean,
     /** Whoever is signed in now. */
     private val currentSignIn: () -> SignIn,
     /**
-     * Where a confirmed turn-off and a read after a switch's change run, on the main thread: past
-     * this screen, which the student may leave while the backend answers.
+     * Where a confirmed turn-off and the wait before a read run, on the main thread: past this
+     * screen, which the student may leave while the backend answers.
      */
     private val scope: CoroutineScope,
 ) : ViewModel() {
@@ -73,7 +73,7 @@ class SyncOffQuestion internal constructor(
         hasPenPals = { store.load().hasPenPals },
         isLastSharingDevice = changes::isLastSharingDevice,
         send = sender::confirmOff,
-        read = triggers::read,
+        read = triggers::requestRead,
         isOn = { which ->
             val policy = policies.current
             when (which) {
