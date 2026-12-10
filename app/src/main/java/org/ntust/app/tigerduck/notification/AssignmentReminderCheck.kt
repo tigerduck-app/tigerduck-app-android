@@ -64,7 +64,8 @@ class AssignmentReminderCheck internal constructor(
         var cached = cached(assignmentId)
         var decidedBy: ReminderStatusAnswer = answer
         if (moodleId != null && answer is ReminderStatusAnswer.Answered) {
-            when (val write = record(assignmentId, moodleId, answer, before?.takesNoSubmission == true, askedAtMs, signIn)) {
+            // As the cache has it now: a round can find it takes no submission while Moodle answers.
+            when (val write = record(assignmentId, moodleId, answer, cached?.takesNoSubmission == true, askedAtMs, signIn)) {
                 // What Moodle answered can move the student's own date. Work it says is handed
                 // in keeps the date: that is Moodle's to report, as handed in.
                 is StatusWrite.Written -> write.assignments.firstOrNull { it.assignmentId == assignmentId }

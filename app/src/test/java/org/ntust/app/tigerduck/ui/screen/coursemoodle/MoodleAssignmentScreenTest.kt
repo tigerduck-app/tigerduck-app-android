@@ -236,6 +236,19 @@ class MoodleAssignmentScreenTest {
     }
 
     @Test
+    fun `a first fetch that failed for an assignment that takes no submission shows its failure with Retry`() {
+        var retried = 0
+        val failed = MoodleFeed.State<MoodleAssignmentSubmission>(failure = java.io.IOException("offline"), cacheLoaded = true, fetchesEnded = 1)
+        composeRule.setContent {
+            AssignmentPageBody(MoodleAssignmentEntry(record(noSubmissions = true), listed()), "Data Structures", failed, null, "system", onRetry = { retried++ })
+        }
+
+        composeRule.onNodeWithText(string(R.string.action_retry)).performScrollTo().performClick()
+
+        assertEquals(1, retried)
+    }
+
+    @Test
     fun `the button opens the assignment by its course module, else by the row's link, and hides without either`() {
         assertEquals("/mod/assign/view.php?id=9101", AssignmentPageRules.submitPath(MoodleAssignmentEntry(record(), null)))
         assertEquals(

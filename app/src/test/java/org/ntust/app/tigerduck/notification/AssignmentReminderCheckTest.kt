@@ -223,6 +223,24 @@ class AssignmentReminderCheckTest {
         }
 
     @Test
+    fun `a round that finds the assignment takes no submission while Moodle answers decides how it is written`() =
+        runBlocking {
+            val assignment = dueInThreeDays("20977")
+            armAll(assignment)
+
+            moodle = {
+                // The teacher turned submissions off, and a round recorded it, while the check asked.
+                runBlocking { recordAsTakingNoSubmission("20977") }
+                noSubmissionAnswer(grade = "81.00 / 100.00")
+            }
+
+            val verdict = check.verdict("20977", assignment.dueDate!!.time, series.current)
+
+            assertEquals(ReminderVerdict.Drop(ReminderDropReason.GRADED_ON_MOODLE), verdict)
+            assertEquals(listOf(assignment.copy(isCompleted = true)), dataCache.loadAssignments())
+        }
+
+    @Test
     fun `what the cache rules out asks Moodle nothing`() = runBlocking {
         val marked = dueInThreeDays("20977")
         val ofIgnoredCourse = dueInThreeDays("20978").copy(courseNo = "IGNORED")
