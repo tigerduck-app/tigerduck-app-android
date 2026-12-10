@@ -195,10 +195,14 @@ class SyncWiringTest {
         assertCalls("liveactivity/LiveActivityManager.kt", "refreshLocked", "signIn.ifCurrent { notifier.apply(snapshot, quiet, afterWake && changedLongAgo(snapshot, now)) }")
     }
 
-    /** What a push it queues would do takes a running queue: nothing starts for a login that landed nothing. */
+    /**
+     * What a push it queues would do takes a running queue: nothing starts for a login that landed
+     * nothing. One that landed a session tells it gained too, so the pen pals are read.
+     */
     @Test
     fun `a login cut off starts the copy only with a session`() {
-        assertCalls("auth/AuthService.kt", "login", "if (authTokenManager.isLoggedIn) notificationSettingsSync.pushIfUnconfirmed()")
+        assertCalls("auth/AuthService.kt", "login", "if (authTokenManager.isLoggedIn) followCutOffSignIn()")
+        assertCalls("auth/AuthService.kt", "followCutOffSignIn", "notificationSettingsSync.pushIfUnconfirmed()", "_backendSignIns.tryEmit(Unit)")
     }
 
     /** What stops them is RunRefreshesTest's; the worker cannot be built here. */
