@@ -3,6 +3,7 @@ package org.ntust.app.tigerduck.push
 import com.google.gson.JsonObject
 import com.google.gson.JsonParser
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.NonCancellable
@@ -24,6 +25,7 @@ import org.ntust.app.tigerduck.shared.account.SignIn
 import org.ntust.app.tigerduck.sync.SyncOutcome
 import org.ntust.app.tigerduck.util.testSignIn
 import java.time.Instant
+import kotlin.coroutines.CoroutineContext
 
 /**
  * The one-run-at-a-time syncer every stamped settings document runs on, over a document of its
@@ -300,6 +302,37 @@ class StampedDocumentSyncerTest {
         assertEquals(emptyList<Pair<JsonObject, Long?>>(), server.writes)
         assertTrue(store.hasUnsentChanges)
         assertFalse(syncer.owesRun)
+    }
+
+    /**
+     * On a dispatcher that queues every resumption, as the application scope's does: both reads
+     * have answered but neither run has resumed when the job is cancelled. Neither may go on to
+     * write, as the club document's run, cancelled itself, never did.
+     */
+    @Test
+    fun `cancelling the full sync's job stops every run at once, before any resumes`() {
+        val queued = ArrayDeque<Runnable>()
+        val queueing = CoroutineScope(SupervisorJob() + object : CoroutineDispatcher() {
+            override fun dispatch(context: CoroutineContext, block: Runnable) { queued += block }
+        })
+        fun runQueued() { while (queued.isNotEmpty()) queued.removeFirst().run() }
+        val gates = List(2) { CompletableDeferred<Unit>() }
+        val servers = gates.map { gate -> Server().apply { readGate = gate } }
+        val stores = List(2) { NotesStore().apply { edit("a", "mine", 1) } }
+        val syncers = servers.zip(stores) { server, store ->
+            StampedDocumentSyncer({ server }, NotesCodec, { store }, { syncOn }, queueing)
+        }
+        val runs = StampedDocumentSyncs(syncers, queueing).afterFullSync(signIn, revision = 1)
+        runQueued()
+        assertEquals(listOf(1, 1), servers.map { it.reads })
+
+        gates.forEach { it.complete(Unit) }
+        runs.cancel()
+        runQueued()
+
+        assertTrue(runs.isCancelled && runs.isCompleted)
+        assertEquals(listOf(0, 0), servers.map { it.writes.size })
+        assertEquals(listOf(true, true), stores.map { it.hasUnsentChanges })
     }
 
     private companion object {

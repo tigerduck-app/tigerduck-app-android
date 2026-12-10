@@ -12,6 +12,7 @@ import org.ntust.app.tigerduck.shared.account.SignIn
 import org.ntust.app.tigerduck.shared.account.SignInBound
 import org.ntust.app.tigerduck.sync.SyncOutcome
 import org.ntust.app.tigerduck.util.logSummary
+import kotlin.coroutines.EmptyCoroutineContext
 
 /** The device's copy of a stamped document, as its syncer reads and updates it (iOS's `StampedDocumentStore`). */
 interface StampedDocumentStore<D> {
@@ -40,8 +41,8 @@ interface StampedDocumentSyncing {
     /** [sync] on the application scope, for an edit made here. */
     fun requestSync(signIn: SignIn)
 
-    /** After a full sync for [signIn] at [revision]; the job is the run's. */
-    fun afterFullSync(signIn: SignIn, revision: Long): Job
+    /** After a full sync for [signIn] at [revision]; the job is the run's, a child of [parent] when one is given. */
+    fun afterFullSync(signIn: SignIn, revision: Long, parent: Job? = null): Job
 
     /** At a revision poll: a run while a change waits to go up or a run is owed. */
     fun retryIfOwed(signIn: SignIn)
@@ -106,12 +107,13 @@ class StampedDocumentSyncer<D> internal constructor(
      * A run, unless nothing waits to go up and the last run read the server's copy at this
      * revision. Any device's write of the document moves the account's revision, so until it moves
      * there is nothing new to read. The job is the run's, which the sync's apply report waits for
-     * before it reads [owesRun].
+     * before it reads [owesRun]; on [scope], under [parent] when one is given ([StampedDocumentSyncs]).
      */
-    override fun afterFullSync(signIn: SignIn, revision: Long): Job = scope.launch {
-        if (!store().hasUnsentChanges && !owed.value && settledAt.value == revision) return@launch
-        if (sync(signIn) == SyncOutcome.SYNCED) settledAt.set(revision, signIn)
-    }
+    override fun afterFullSync(signIn: SignIn, revision: Long, parent: Job?): Job =
+        scope.launch(parent ?: EmptyCoroutineContext) {
+            if (!store().hasUnsentChanges && !owed.value && settledAt.value == revision) return@launch
+            if (sync(signIn) == SyncOutcome.SYNCED) settledAt.set(revision, signIn)
+        }
 
     /** A run while a change waits to go up or a run is owed, as a failed read leaves nothing unsent. */
     override fun retryIfOwed(signIn: SignIn) {
