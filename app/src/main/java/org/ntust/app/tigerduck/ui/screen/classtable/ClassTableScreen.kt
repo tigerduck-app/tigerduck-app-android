@@ -290,15 +290,16 @@ fun ClassTableScreen(
         viewModel.resetFailedEvent.collect { resetFailedSemester = it }
     }
     // The tab's menu, a double tap or a deletion can switch class tables while one of the
-    // user's own edits is open, and it must not save into someone else's.
+    // user's own edits is open, and it must not save into someone else's. The conflict picker
+    // lists the courses of the class table it was opened on, so any switch closes it (iOS).
     LaunchedEffect(shownPerson?.id) {
+        conflictPicker = null
         if (shownPerson == null) return@LaunchedEffect
         showAddCourse = false
         clubSheets.close()
         showResetConfirm = false
         courseToRename = null
         courseToRecolor = null
-        conflictPicker = null
     }
 
     PageScaffold(

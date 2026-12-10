@@ -128,10 +128,12 @@ class PenPalShownAssignmentsTest {
 
     @Test
     fun `an open page closes once its assignment is listed under another course or term`() {
-        val relinked = PenPalRefresh.HeldAssignments("8", listOf(assignment(2, "Sooner", courseNo = "MA1010001", semester = "1142", due = soon)))
+        fun relinked(courseNo: String, semester: String) =
+            shown(held = PenPalRefresh.HeldAssignments("8", listOf(assignment(2, "Sooner", courseNo = courseNo, semester = semester, due = soon))))
 
-        assertNull(shown(held = relinked).find(LIN, 2, "CS1010001", "1151"))
-        assertEquals("Sooner", shown(held = relinked).find(LIN, 2, "MA1010001", "1142")?.title)
+        assertNull("another course", relinked("MA1010001", "1151").find(LIN, 2, "CS1010001", "1151"))
+        assertNull("another term", relinked("CS1010001", "1142").find(LIN, 2, "CS1010001", "1151"))
+        assertEquals("Sooner", relinked("MA1010001", "1142").find(LIN, 2, "MA1010001", "1142")?.title)
     }
 
     @Test
@@ -204,6 +206,8 @@ class PenPalShownAssignmentsTest {
         val viewModel = source("ClassTableViewModel.kt").lines()
         val penPal = viewModel.filter { "penPalAssignments" in it }
         assertTrue("the class table no longer holds the pen pal's assignments", penPal.isNotEmpty())
+        // Their own line and the badges' alone: any other use, as a read into a local, is to be looked at here.
+        assertEquals("the class table's uses of a pen pal's assignments: $penPal", 2, penPal.size)
         for (line in penPal) {
             for (name in listOf("_assignments", "dataCache", "moodleService", "notificationScheduler", "widgetUpdater")) {
                 assertFalse("the class table hands a pen pal's assignments to $name: $line", name in line)
