@@ -1,7 +1,10 @@
 package org.ntust.app.tigerduck.ui.component
 
 import android.content.ClipData
+import android.content.ClipDescription
 import android.content.ClipboardManager
+import android.os.Build
+import android.os.PersistableBundle
 import androidx.compose.foundation.layout.size
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Check
@@ -28,13 +31,18 @@ import org.ntust.app.tigerduck.R
 /** A sheet header's icon buttons, a whole touch target each. */
 private val BUTTON_SIZE = 48.dp
 
+/** The clip's sensitive mark, which Android 13 reads, and earlier versions under this name. */
+private val SENSITIVE: String =
+    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) ClipDescription.EXTRA_IS_SENSITIVE else "android.content.extra.IS_SENSITIVE"
+
 /**
  * Copies [link], the code shown as a link to paste, and turns into a checkmark for 1.5 s; TalkBack
  * hears it copied once, as the course code's copy says it. Off while no code can be written. The
- * share sheet's and the pairing code's, as iOS's `CopyLinkButton` serves both.
+ * share sheet's and the pairing code's, as iOS's `CopyLinkButton` serves both. A [secret] link, a
+ * pairing code's, is marked sensitive, so the system's clipboard preview does not show it.
  */
 @Composable
-internal fun CopyLinkButton(link: String?) {
+internal fun CopyLinkButton(link: String?, secret: Boolean = false) {
     val context = LocalContext.current
     val view = LocalView.current
     val copiedMessage = stringResource(R.string.class_table_share_link_copied)
@@ -52,8 +60,9 @@ internal fun CopyLinkButton(link: String?) {
     IconButton(
         onClick = {
             if (link == null) return@IconButton
-            context.getSystemService(ClipboardManager::class.java)
-                ?.setPrimaryClip(ClipData.newPlainText("class_table_share_link", link))
+            val clip = ClipData.newPlainText("class_table_share_link", link)
+            if (secret) clip.description.extras = PersistableBundle().apply { putBoolean(SENSITIVE, true) }
+            context.getSystemService(ClipboardManager::class.java)?.setPrimaryClip(clip)
             // The checkmark is invisible to TalkBack.
             @Suppress("DEPRECATION")
             view.announceForAccessibility(copiedMessage)

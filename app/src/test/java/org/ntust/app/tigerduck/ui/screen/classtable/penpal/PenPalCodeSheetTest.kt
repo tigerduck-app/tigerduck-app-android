@@ -1,6 +1,7 @@
 package org.ntust.app.tigerduck.ui.screen.classtable.penpal
 
 import android.app.Application
+import android.content.ClipDescription
 import android.content.ClipboardManager
 import androidx.activity.ComponentActivity
 import androidx.compose.runtime.getValue
@@ -82,8 +83,10 @@ class PenPalCodeSheetTest {
         composeRule.onNode(hasContentDescription(string(R.string.a11y_pen_pal_code_time)), useUnmergedTree = true).assertExists()
 
         composeRule.onNodeWithContentDescription(string(R.string.class_table_share_copy_link)).performClick()
-        val clip = app.getSystemService(ClipboardManager::class.java).primaryClip!!.getItemAt(0).text.toString()
-        assertEquals(PenPalLink.DEMO, clip)
+        val copied = app.getSystemService(ClipboardManager::class.java).primaryClip!!
+        assertEquals(PenPalLink.DEMO, copied.getItemAt(0).text.toString())
+        // A secret for its 10 minutes: the system's clipboard preview hides it.
+        assertTrue(copied.description.extras!!.getBoolean(ClipDescription.EXTRA_IS_SENSITIVE))
         assertTrue(backend.requests.isEmpty())
     }
 

@@ -174,14 +174,18 @@ private fun PollsWhileStarted(model: PenPalCodeModel) {
 }
 
 /**
- * Keeps a close the student starts, by Back, a tap outside or a swipe, as Done's is kept, so a
- * rotation during it still closes the sheet; one pulled back up before it closed is let go again.
+ * Keeps a close the student starts, by Back, a tap outside or a swipe let go, as Done's is kept,
+ * so a rotation during its hide still closes the sheet; one pulled back up before it closed is let
+ * go again.
  */
 @Composable
 private fun KeepsGestureClose(sheetState: DetentSheetState, leaving: () -> Leaving?, setLeaving: (Leaving?) -> Unit) {
     var byGesture by remember { mutableStateOf(false) }
     LaunchedEffect(sheetState) {
-        snapshotFlow { sheetState.hasShown && sheetState.targetValue == DetentSheetValue.Hidden }.collect { hiding ->
+        // Once let go: a finger still holding the sheet past halfway has closed nothing yet.
+        snapshotFlow {
+            sheetState.hasShown && sheetState.targetValue == DetentSheetValue.Hidden && sheetState.draggable.isAnimationRunning
+        }.collect { hiding ->
             if (hiding && leaving() == null) {
                 setLeaving(Leaving.DONE)
                 byGesture = true
@@ -206,7 +210,8 @@ private fun CodeHeader(link: String?, onScan: () -> Unit, onDone: () -> Unit) {
             color = MaterialTheme.colorScheme.onSurface,
             modifier = Modifier.weight(1f),
         )
-        CopyLinkButton(link = link)
+        // The code is a secret for its 10 minutes.
+        CopyLinkButton(link = link, secret = true)
         TextButton(onClick = onDone) { Text(stringResource(R.string.action_done)) }
     }
 }
