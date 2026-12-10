@@ -1,16 +1,21 @@
 package org.ntust.app.tigerduck.network
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.ntust.app.tigerduck.network.model.MoodleAssignmentNode
+import org.ntust.app.tigerduck.network.model.MoodleSubmissionFeedback
+import org.ntust.app.tigerduck.network.model.MoodleSubmission
 import org.ntust.app.tigerduck.network.model.MoodleSubmissionLastAttempt
 import org.ntust.app.tigerduck.network.model.MoodleSubmissionStatusEnvelope
 import java.util.Date
 
 /**
  * Home's row for each assignment of a round: one Moodle gives no due date (`duedate` 0) is listed
- * with none, as iOS lists it (tigerduck-app#1029), and one taking no submission is not listed.
+ * with none, as iOS lists it (tigerduck-app#1029), and one taking no submission is listed too,
+ * done once Moodle shows a grade for it (#891, tigerduck-app#1137).
  */
 class MoodleListedAssignmentTest {
 
@@ -34,15 +39,44 @@ class MoodleListedAssignmentTest {
         )
 
     @Test
-    fun `one with no due date is listed with none, one taking no submission is not listed`() {
+    fun `one with no due date is listed with none, one taking no submission is listed too`() {
         val undated = listed(node(701, due = 0))
-        assertEquals("701", undated?.assignmentId)
-        assertEquals("HW 701 & more", undated?.title)
-        assertEquals("https://moodle2.ntust.edu.tw/mod/assign/view.php?id=7010", undated?.moodleUrl)
-        assertNull(undated?.dueDate)
+        assertEquals("701", undated.assignmentId)
+        assertEquals("HW 701 & more", undated.title)
+        assertEquals("https://moodle2.ntust.edu.tw/mod/assign/view.php?id=7010", undated.moodleUrl)
+        assertNull(undated.dueDate)
 
-        assertEquals(Date(1_790_600_000_000L), listed(node(702, due = 1_790_600_000L))?.dueDate)
-        assertNull(listed(node(703, due = 0, noSubmissions = true)))
+        assertEquals(Date(1_790_600_000_000L), listed(node(702, due = 1_790_600_000L)).dueDate)
+        assertEquals("703", listed(node(703, due = 0, noSubmissions = true)).assignmentId)
+    }
+
+    private fun status(own: String, grade: String?, gradingStatus: String = "notgraded") = MoodleSubmissionStatusEnvelope(
+        lastattempt = MoodleSubmissionLastAttempt(submission = MoodleSubmission(own, 1_790_500_000L), gradingstatus = gradingStatus),
+        feedback = MoodleSubmissionFeedback(gradefordisplay = grade),
+    )
+
+    @Test
+    fun `one taking no submission is done once Moodle shows a grade, with no time, so it is never late`() {
+        val exam = node(704, due = 1_790_400_000L, noSubmissions = true)
+
+        // A grade entered in the gradebook shows while the assignment's own status says not graded.
+        val graded = listed(exam, status("new", "81.00&nbsp;/&nbsp;100.00"))
+        assertTrue(graded.isCompleted)
+        assertNull("no submission time, so never late", graded.submittedAt)
+
+        assertFalse(listed(exam, status("new", "-", gradingStatus = "graded")).isCompleted)
+        assertFalse(listed(exam, status("new", null)).isCompleted)
+        assertFalse("no answer yet", listed(exam).isCompleted)
+    }
+
+    @Test
+    fun `one taking a submission is done once handed in, a grade or not`() {
+        val homework = node(705, due = 1_790_400_000L)
+
+        assertFalse(listed(homework, status("new", "81.00 / 100.00", gradingStatus = "graded")).isCompleted)
+        val handedIn = listed(homework, status("submitted", null))
+        assertTrue(handedIn.isCompleted)
+        assertEquals(Date(1_790_500_000_000L), handedIn.submittedAt)
     }
 
     @Test
@@ -51,7 +85,7 @@ class MoodleListedAssignmentTest {
 
         val extended = listed(node(701, due = 0), status)
 
-        assertNull(extended?.dueDate)
-        assertEquals(Date(1_790_700_000_000L), extended?.studentDueDate)
+        assertNull(extended.dueDate)
+        assertEquals(Date(1_790_700_000_000L), extended.studentDueDate)
     }
 }

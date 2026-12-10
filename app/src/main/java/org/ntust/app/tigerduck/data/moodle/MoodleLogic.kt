@@ -37,8 +37,8 @@ data class MoodleSectionRow(val kind: Kind, val count: Int, val hasUnread: Boole
 
 /**
  * An assignment as the course's list and its page take it: the record a round kept, with Home's
- * row for it, which keeps what Moodle said of the submission. Home lists none taking no online
- * submission, so [listed] is null for those.
+ * row for it, which keeps what Moodle said of the submission; null until a round lists it. Home
+ * lists one taking no submission too since #891, done once graded.
  */
 data class MoodleAssignmentEntry(val record: MoodleAssignmentRecord, val listed: Assignment?) {
     val assignmentId: String get() = record.assignId.toString()
@@ -80,7 +80,7 @@ object MoodleAssignmentEntries {
         allowSubmissionsFrom = 0,
         intro = "",
         introAttachments = emptyList(),
-        // Home lists only assignments that take a submission.
+        // A cache from before records were kept, when Home listed only assignments taking a submission.
         noSubmissions = false,
         teamSubmission = false,
     )
