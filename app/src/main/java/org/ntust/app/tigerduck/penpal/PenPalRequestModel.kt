@@ -86,6 +86,12 @@ class PenPalRequestModel internal constructor(
     private fun idleLocked(): Boolean = _step.value == null && !_isBusy.value
 
     /**
+     * Whether [code] is the one this request is busy with, short of a failure: read again, as the
+     * same link opened twice, it is the same request, which a new one would take back.
+     */
+    fun reads(code: String): Boolean = synchronized(lock) { asked?.code == code && _step.value !is Step.Failed }
+
+    /**
      * Reads [code], from a scan or a link, under [signIn]: whose it is, or why pairing cannot go
      * on, said at once without a request when this device cannot pair. Nothing unless idle and
      * [signIn] stands.

@@ -20,6 +20,7 @@ import org.ntust.app.tigerduck.auth.session.StartsAccountWork
 import org.ntust.app.tigerduck.data.sharing.ImportedClassTableStore
 import org.ntust.app.tigerduck.data.sharing.ImportedCourseLookup
 import org.ntust.app.tigerduck.data.sharing.QrCodeImageReader
+import org.ntust.app.tigerduck.penpal.PenPalLink
 import org.ntust.app.tigerduck.penpal.PenPalRequestModel
 import org.ntust.app.tigerduck.penpal.PenPalRequests
 import org.ntust.app.tigerduck.ui.screen.classtable.penpal.PenPalAnswer
@@ -83,14 +84,16 @@ class ClassTableImportViewModel @Inject constructor(
      * nickname, and nothing saved without the confirm step. Any web page or app can open such a
      * link. An import already open is replaced (decided for both apps): its code is dropped, and
      * this one is read in a new import, under whoever is signed in now. So is a pairing under way,
-     * as iOS's link replaces it: a request waiting is taken back. A pairing link's import hands its
-     * code to the request and is done with at once, so it never opens.
+     * as iOS's link replaces it: a request waiting is taken back, unless the link is to the code it
+     * reads. A pairing link's import hands its code to the request and is done with at once, so it
+     * never opens.
      */
     fun openLink(text: String) {
         pendingLink?.cancel()
         val asOpened = sameSignIn({ authService.authState.value }, { authService.storedStudentId })
         pendingLink = viewModelScope.launch {
-            linkedImport(store, { _session.value }, { newSession(fromLink = true) }, text, asOpened, ::endPairing)
+            val endPairing = { if (PenPalLink.code(text)?.let { _pairing.value?.reads(it) } != true) endPairing() }
+            linkedImport(store, { _session.value }, { newSession(fromLink = true) }, text, asOpened, endPairing)
                 ?.let { _session.value = it.takeUnless { opened -> opened.state.value.isFinished } }
         }
     }
@@ -117,11 +120,13 @@ class ClassTableImportViewModel @Inject constructor(
 
     /**
      * Reads [code], a pairing code a scan or a link gave, in a new request under whoever is signed
-     * in now, in place of one under way, which is taken back if it waits. Its look runs on the
+     * in now, in place of one under way, which is taken back if it waits. The code that request
+     * reads already leaves it as it is: taken back, the code would be spent. The look runs on the
      * application's scope, as the request's answers do, past this view model.
      */
     @OptIn(StartsAccountWork::class)
     fun openPairing(code: String) {
+        if (_pairing.value?.reads(code) == true) return
         endPairing()
         val request = requests.request { authService.authState.value }
         _pairing.value = request

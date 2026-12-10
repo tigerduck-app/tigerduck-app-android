@@ -104,6 +104,19 @@ class PenPalRequestModelTest {
     }
 
     @Test
+    fun `a request reads its own code, short of a failure`() = test {
+        val request = waiting()
+        assertTrue(request.reads(CODE))
+        assertFalse(request.reads("123456789ABCDEFGHJKMNPQRST"))
+
+        looking(Status.REFUSED)
+        request.poll()
+        assertFalse(request.reads(CODE))
+        request.cancel()
+        assertFalse(request.reads(CODE))
+    }
+
+    @Test
     fun `a look the backend refuses says why`() = test {
         val expected = listOf(
             PenPalRefusedException(PenPalRefusal.CODE_NOT_FOUND, 404) to PenPalPairingFailure.CODE_GONE,

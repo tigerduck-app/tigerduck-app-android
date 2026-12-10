@@ -21,6 +21,7 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import org.ntust.app.tigerduck.data.sharing.ClassTableShare
+import org.ntust.app.tigerduck.penpal.PenPalRequestModel
 import org.ntust.app.tigerduck.ui.screen.classtable.ClassTableViewModel
 import org.ntust.app.tigerduck.ui.screen.classtable.penpal.PenPalAnswer
 import org.ntust.app.tigerduck.ui.screen.classtable.penpal.PenPalCodeSheet
@@ -176,14 +177,16 @@ internal fun ClassTableOverlays(
         onDismiss = { sheets.shareCode = null },
         onScan = imports::start,
     )
-    PairingCode(sheets.codes, importOpen = importSession != null, onScan = imports::start, onOpenSyncSettings)
-    PairingRequest(imports, onOpenSyncSettings)
+    val request by imports.pairing.collectAsStateWithLifecycle()
+    // A dialog of a pairing code read, as a link opens one, stands in the code's place too.
+    val requestShown = request?.let { it.step.collectAsStateWithLifecycle().value != null } == true
+    PairingCode(sheets.codes, importOpen = importSession != null || requestShown, onScan = imports::start, onOpenSyncSettings)
+    request?.let { PairingRequest(it, imports, onOpenSyncSettings) }
 }
 
-/** The dialogs of the pairing code the import read last ([ClassTableImportViewModel.pairing]). */
+/** The dialogs of [request], the pairing code the import read last ([ClassTableImportViewModel.pairing]). */
 @Composable
-private fun PairingRequest(imports: ClassTableImportViewModel, onOpenSyncSettings: () -> Unit) {
-    val request = imports.pairing.collectAsStateWithLifecycle().value ?: return
+private fun PairingRequest(request: PenPalRequestModel, imports: ClassTableImportViewModel, onOpenSyncSettings: () -> Unit) {
     key(request) {
         PenPalRequestPrompts(request) { answer ->
             // As the code sheet's: TigerSync's page opens in the dialog's place, unless a newer
@@ -195,7 +198,8 @@ private fun PairingRequest(imports: ClassTableImportViewModel, onOpenSyncSetting
 
 /**
  * The pairing code [codes] shows. An import opened over it, as a share link opens one, closes it,
- * as it closes the share sheet: it is no page's, and would stand over the import.
+ * as it closes the share sheet: it is no page's, and would stand over the import. So does a
+ * pairing code's dialog, as a pairing link opens one ([importOpen] covers both).
  */
 @Composable
 private fun PairingCode(codes: PenPalCodeViewModel, importOpen: Boolean, onScan: () -> Unit, onOpenSyncSettings: () -> Unit) {

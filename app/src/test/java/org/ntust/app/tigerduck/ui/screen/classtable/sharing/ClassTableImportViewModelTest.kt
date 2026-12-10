@@ -185,6 +185,21 @@ class ClassTableImportViewModelTest {
     }
 
     @Test
+    fun `the same pairing code read again, by a link or the scanner, leaves the request waiting as it is`() {
+        val request = waiting()
+
+        imports.openLink(LINK)
+        dispatcher.scheduler.runCurrent()
+        imports.start()
+        assertTrue(imports.session.value!!.scanned(LINK.lowercase()))
+
+        assertSame(request, imports.pairing.value)
+        assertEquals(Step.Waiting(OWNER), request.step.value)
+        assertEquals(1, backend.count("look $CODE"))
+        assertEquals(0, backend.count("withdraw $CODE"))
+    }
+
+    @Test
     fun `Cancel on the wait takes the request back`() {
         val request = waiting()
         backend.answer("withdraw $CODE") { }
