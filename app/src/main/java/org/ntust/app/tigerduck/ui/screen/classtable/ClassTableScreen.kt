@@ -683,8 +683,9 @@ fun ClassTableScreen(
                 weekday = target.weekday,
                 periodId = target.periodId,
                 onPick = { picked ->
-                    // Never as a course of a class table switched to before the picker closed.
-                    if (viewModel.shownTable.value.person?.id == target.personId) {
+                    // Never as a course of a class table switched to before the picker closed, by the
+                    // store, which the page follows.
+                    if (viewModel.importedTables.value.shownPersonId == target.personId) {
                         viewModel.selectCourse(picked, target.weekday, target.periodId, date = viewModel.thisWeek.value?.date(target.weekday))
                     }
                     conflictPicker = null

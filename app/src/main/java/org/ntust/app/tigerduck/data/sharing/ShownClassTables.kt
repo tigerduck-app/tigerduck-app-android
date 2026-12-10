@@ -82,8 +82,8 @@ internal class ShownClassTables(
      * Sets the saved [people] in one update, so no one reads the class table of someone gone: a
      * shown person no longer here gives way to the user's own, and [showPrevious] finds them gone.
      * The one [renamed] puts in a shown person's place shows instead, in one step a switch cannot
-     * come between, while a class table draws them, as [show] would; the one gone is the class table
-     * to go back to (iOS ShownClassTablePick.show).
+     * come between, while a class table draws them, as [show] would; the user's own is then the class
+     * table to go back to, as iOS's update gives the one gone way to it first.
      */
     fun publishPeople(
         people: List<ImportedPerson>,
@@ -93,7 +93,7 @@ internal class ShownClassTables(
         synchronized(lock) {
             val current = _tables.value.shownPersonId
             val carried = current?.let(renamed::get)?.let { ImportedClassTables(people, it).drawn(pausesPenPals()).shownPersonId }
-            if (carried != null) previousShown = Shown(current)
+            if (carried != null) previousShown = Shown(null)
             val shown = carried ?: current
             val stays = shown == null || people.any { it.id == shown }
             if (!stays) previousShown = Shown(shown)

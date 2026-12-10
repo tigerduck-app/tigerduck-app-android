@@ -230,20 +230,21 @@ class ImportedClassTablePlacementTest {
     }
 
     @Test
-    fun `previous after the shown copy turned into the pen pal goes on, as the copy is gone`() = runTest {
+    fun `previous after the shown copy turned into the pen pal goes back to the user's own`() = runTest {
         val store = store()
         val signIn = SignInSeries().current
         val ming = store.import("B11300001", "Ming")
         val hua = store.import("B11300002", "Hua")
-        val lin = penPal("B11300002")
-        store.show(ming.id)
+        val lin = penPal("B11300001")
         store.show(hua.id)
+        store.show(ming.id)
 
-        store.update(signIn, renamed = { mapOf(hua.id to lin.id) }) { people -> people.map { if (it.id == hua.id) lin else it } }
+        store.update(signIn, renamed = { mapOf(ming.id to lin.id) }) { people -> people.map { if (it.id == ming.id) lin else it } }
         assertEquals(lin.id, store.tables.value.shownPersonId)
         store.showPrevious()
 
-        assertNull("from the pen pal, the last in the rotation, on to the user's own (iOS)", store.tables.value.shownPersonId)
+        // iOS's update gives the copy's place to the user's own before the pen pal shows.
+        assertNull("not on to Hua, the next in the rotation", store.tables.value.shownPersonId)
     }
 
     @Test
