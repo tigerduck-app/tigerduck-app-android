@@ -246,6 +246,31 @@ class PenPalClientTest {
     }
 
     @Test
+    fun `an id that is no UUID, such as a pairing code, never reaches an address`() = runTest {
+        val signIn = testSignIn()
+        val byId: List<suspend (String) -> Unit> = listOf(
+            { client.classTable(it, signIn) },
+            { client.clubs(it, signIn) },
+            { client.assignments(it, signIn) },
+            { client.allow(PenPalAllowChange(clubs = true), it, signIn) },
+            { client.end(it, signIn) },
+            { client.code(it, signIn) },
+            { client.accept(it, signIn) },
+            { client.takeBack(it, signIn) },
+        )
+
+        for (route in byId) {
+            for (id in listOf(code, "$pairing/x", "..", "")) {
+                val failure = runCatching { route(id) }.exceptionOrNull()
+
+                assertTrue(failure.toString(), failure is IllegalArgumentException)
+                assertFalse(failure.toString().contains(code))
+            }
+        }
+        assertTrue(sent.isEmpty())
+    }
+
+    @Test
     fun `nothing is sent for a sign-in that ended`() = runTest {
         val series = SignInSeries()
         val ended: SignIn = series.current

@@ -122,6 +122,9 @@ internal object PenPalWire {
     /** A pairing's or a code's id: a UUID, as iOS decodes it, in lower case; anything else is unreadable. */
     private val UUID_FORM = Regex("[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}")
 
+    /** Whether [text] is a pairing's or a code's id, a UUID in either case. */
+    fun isId(text: String): Boolean = UUID_FORM.matches(text)
+
     // --- Reading the tree ---
 
     private fun <T> read(body: String, decode: (JsonObject) -> T): T {
@@ -179,7 +182,7 @@ internal object PenPalWire {
 
     private fun JsonObject.instant(key: String): Instant = optionalInstant(key) ?: unreadable(key)
 
-    private fun JsonObject.uuid(key: String): String = string(key).takeIf(UUID_FORM::matches)?.lowercase() ?: unreadable(key)
+    private fun JsonObject.uuid(key: String): String = string(key).takeIf(::isId)?.lowercase() ?: unreadable(key)
 
     private fun JsonObject.optionalObject(key: String): JsonObject? =
         present(key)?.let { if (it.isJsonObject) it.asJsonObject else unreadable(key) }

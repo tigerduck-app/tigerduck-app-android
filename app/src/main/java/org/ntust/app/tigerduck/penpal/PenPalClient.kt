@@ -115,40 +115,39 @@ class PenPalClient internal constructor(
     }
 
     override suspend fun classTable(id: String, signIn: SignIn): PenPalClassTable =
-        read(signIn, "pen pal class table", { classTable(it, path(id)) }, PenPalWire::classTable)
+        byId(signIn, "pen pal class table", id, PenPalRoutes::classTable, PenPalWire::classTable)
 
     override suspend fun clubs(id: String, signIn: SignIn): PenPalClubs =
-        read(signIn, "pen pal clubs", { clubs(it, path(id)) }, PenPalWire::clubs)
+        byId(signIn, "pen pal clubs", id, PenPalRoutes::clubs, PenPalWire::clubs)
 
     override suspend fun assignments(id: String, signIn: SignIn): PenPalAssignments =
-        read(signIn, "pen pal assignments", { assignments(it, path(id)) }, PenPalWire::assignments)
+        byId(signIn, "pen pal assignments", id, PenPalRoutes::assignments, PenPalWire::assignments)
 
     override suspend fun allow(change: PenPalAllowChange, id: String, signIn: SignIn): ListedPenPal =
-        read(signIn, "pen pal switches", { allow(it, path(id), PenPalWire.allowBody(change)) }, PenPalWire::penPal)
+        byId(signIn, "pen pal switches", id, { auth, path -> allow(auth, path, PenPalWire.allowBody(change)) }, PenPalWire::penPal)
 
     override suspend fun end(id: String, signIn: SignIn) =
-        read(signIn, "pen pal end", { end(it, path(id), EmptyBody) }) { }
+        byId(signIn, "pen pal end", id, { auth, path -> end(auth, path, EmptyBody) }) { }
 
     override suspend fun issueCode(signIn: SignIn): IssuedPenPalCode =
         read(signIn, "pen pal code issue", { issueCode(it) }, PenPalWire::issuedCode)
 
-    override suspend fun owner(code: String, signIn: SignIn): PenPalStudent {
-        if (!signIn.isCurrent) throw NotSignedInException()
-        return withContext(Dispatchers.IO) {
-            routes.at(baseUrl).inviter(PenPalWire.codeBody(code)).execute().use { response ->
-                PenPalWire.inviter(answer(response, "pen pal code owner"))
-            }
+    override suspend fun owner(code: String, signIn: SignIn): PenPalStudent =
+        withContext(Dispatchers.IO) {
+            val call = routes.at(baseUrl).inviter(PenPalWire.codeBody(code))
+            // Asked here, with nothing left to suspend on before the request goes.
+            if (!signIn.isCurrent) throw NotSignedInException()
+            call.execute().use { response -> PenPalWire.inviter(answer(response, "pen pal code owner")) }
         }
-    }
 
     override suspend fun code(id: String, signIn: SignIn): PenPalCodeState =
-        read(signIn, "pen pal code read", { code(it, path(id)) }, PenPalWire::codeState)
+        byId(signIn, "pen pal code read", id, PenPalRoutes::code, PenPalWire::codeState)
 
     override suspend fun accept(id: String, signIn: SignIn): ListedPenPal =
-        read(signIn, "pen pal code accept", { accept(it, path(id)) }, PenPalWire::penPal)
+        byId(signIn, "pen pal code accept", id, PenPalRoutes::accept, PenPalWire::penPal)
 
     override suspend fun takeBack(id: String, signIn: SignIn) =
-        read(signIn, "pen pal code take-back", { takeBack(it, path(id), EmptyBody) }) { }
+        byId(signIn, "pen pal code take-back", id, { auth, path -> takeBack(auth, path, EmptyBody) }) { }
 
     override suspend fun look(code: String, signIn: SignIn): PenPalCodeState =
         read(signIn, "pen pal code look", { look(it, PenPalWire.codeBody(code)) }, PenPalWire::codeState)
@@ -167,6 +166,18 @@ class PenPalClient internal constructor(
         decode: (String) -> T,
     ): T = session(signIn, call) { response -> decode(answer(response, what)) }
 
+    /** [read] of a route by [id], which is refused before anything is sent unless it is a UUID ([path]). */
+    private suspend fun <T> byId(
+        signIn: SignIn,
+        what: String,
+        id: String,
+        call: PenPalRoutes.(auth: String, path: String) -> Call,
+        decode: (String) -> T,
+    ): T {
+        val path = path(id)
+        return read(signIn, what, { call(it, path) }, decode)
+    }
+
     /** [call] with [signIn]'s session, once more after a refused session signs in again. */
     private suspend fun <T> session(signIn: SignIn, call: PenPalRoutes.(auth: String) -> Call, take: (Response) -> T): T =
         retryingAfterRelogin(signIn, relogin) { pinned ->
@@ -179,8 +190,15 @@ class PenPalClient internal constructor(
     private companion object {
         const val HTTP_NOT_MODIFIED = 304
 
-        /** An id as a path names it: lower case, as iOS sends a UUID; the backend matches any case. */
-        fun path(id: String): String = id.lowercase()
+        /**
+         * An id as a path names it: lower case, as iOS sends a UUID; the backend matches any case.
+         * Anything but a UUID, such as a pairing code passed by mistake, is refused before any
+         * request, so a code never reaches an address; the message does not quote it.
+         */
+        fun path(id: String): String {
+            require(PenPalWire.isId(id)) { "not a pen pal or code id" }
+            return id.lowercase()
+        }
 
         /** [response]'s body when it is a 2xx; else the refusal it carries, thrown. */
         fun answer(response: Response, what: String): String {
