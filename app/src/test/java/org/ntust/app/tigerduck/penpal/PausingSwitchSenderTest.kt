@@ -1,0 +1,281 @@
+package org.ntust.app.tigerduck.penpal
+
+import android.app.Application
+import android.content.Context
+import androidx.work.Configuration
+import androidx.work.testing.SynchronousExecutor
+import androidx.work.testing.WorkManagerTestInitHelper
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.test.TestScope
+import kotlinx.coroutines.test.runTest
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeout
+import okhttp3.MediaType.Companion.toMediaType
+import okhttp3.OkHttpClient
+import okhttp3.Protocol
+import okhttp3.Request
+import okhttp3.Response
+import okhttp3.ResponseBody.Companion.toResponseBody
+import okio.Buffer
+import org.json.JSONObject
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Assert.fail
+import org.junit.Assume.assumeFalse
+import org.junit.Assume.assumeTrue
+import org.junit.Before
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.ntust.app.tigerduck.BuildConfig
+import org.ntust.app.tigerduck.auth.AuthTokenManager
+import org.ntust.app.tigerduck.data.preferences.AppPreferences
+import org.ntust.app.tigerduck.data.preferences.CredentialManager
+import org.ntust.app.tigerduck.data.preferences.UiLanguageMonitor
+import org.ntust.app.tigerduck.data.preferences.V3TokenStore
+import org.ntust.app.tigerduck.demo.DemoPenPals
+import org.ntust.app.tigerduck.network.ApiVersionGate
+import org.ntust.app.tigerduck.network.resolveAnnouncementEndpoint
+import org.ntust.app.tigerduck.push.COURSE_SYNC_OFF
+import org.ntust.app.tigerduck.push.DepartingDeviceUnregister
+import org.ntust.app.tigerduck.push.NotificationPermissionReport
+import org.ntust.app.tigerduck.push.OwedUnregister
+import org.ntust.app.tigerduck.push.PendingUnregister
+import org.ntust.app.tigerduck.push.PendingUnregisterStore
+import org.ntust.app.tigerduck.push.PushApiClient
+import org.ntust.app.tigerduck.push.PushIdentity
+import org.ntust.app.tigerduck.push.PushRegistrationService
+import org.ntust.app.tigerduck.push.preferencesPatchBlockedOnFdroid
+import org.ntust.app.tigerduck.shared.account.SignInSeries
+import org.ntust.app.tigerduck.util.testSignIn
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.RuntimeEnvironment
+import org.robolectric.annotation.Config
+import java.util.concurrent.CompletableFuture
+import java.util.concurrent.CopyOnWriteArrayList
+import java.util.concurrent.TimeUnit
+
+/**
+ * A switch a pen pal's question confirmed goes off on this phone only once the backend took it
+ * (iOS PushRegistrationService.confirmOff, PushRegistrationServiceTests.confirmedTurnOff): TigerSync
+ * through the queue its every PATCH takes, so a registration crossing it registers again with the
+ * switch off, and course sync alone, before its screen sends every switch again.
+ */
+@RunWith(RobolectricTestRunner::class)
+@Config(application = Application::class)
+class PausingSwitchSenderTest {
+
+    private lateinit var context: Application
+    private lateinit var prefs: AppPreferences
+    private lateinit var auth: AuthTokenManager
+
+    private val client = OkHttpClient.Builder().addInterceptor { chain -> answer(chain.request()) }.build()
+
+    /** Each preferences PATCH's body and each registration's, in order. */
+    private val patches = CopyOnWriteArrayList<JSONObject>()
+    private val registers = CopyOnWriteArrayList<JSONObject>()
+    private val events = CopyOnWriteArrayList<String>()
+
+    // When set, the next PATCH waits at the backend until it completes.
+    @Volatile private var heldPatch: CompletableFuture<Unit>? = null
+    // The backend answers every PATCH with 503, or with every switch still on.
+    @Volatile private var failing = false
+    @Volatile private var keepsOn = false
+
+    @Before
+    fun setUp() {
+        ApiVersionGate.resetForTesting()
+        context = RuntimeEnvironment.getApplication()
+        WorkManagerTestInitHelper.initializeTestWorkManager(
+            context,
+            Configuration.Builder().setExecutor(SynchronousExecutor()).build(),
+        )
+        prefs = AppPreferences(context).apply {
+            hasCompletedOnboarding = true
+            announcementApiBaseUrlOverride = "http://127.0.0.1:9/v4"
+        }
+        val tokens = V3TokenStore(context.getSharedPreferences("v3-tokens-pausing-switch-test", Context.MODE_PRIVATE))
+        tokens.save("access-1", "refresh-1", expiresAt = Long.MAX_VALUE)
+        auth = AuthTokenManager(tokens, client, prefs, deviceUuid = "device-1")
+    }
+
+    private fun answer(request: Request): Response {
+        val path = request.url.encodedPath
+        val sent = JSONObject(Buffer().also { request.body?.writeTo(it) }.readUtf8().ifBlank { "{}" })
+        val (code, body) = when {
+            path.endsWith("/devices/register") -> {
+                registers += sent
+                events += "register"
+                200 to """{"device_id":"device-1","push_token_id":1}"""
+            }
+            path.endsWith("/preferences") -> {
+                patches += sent
+                events += "> patch"
+                heldPatch?.also { heldPatch = null }?.get(10, TimeUnit.SECONDS)
+                events += "< patch"
+                if (failing) {
+                    503 to """{"error":"unavailable"}"""
+                } else {
+                    // The backend answers with every switch it holds: all on, but what this PATCH turned.
+                    val held = JSONObject("""{"device_id":"device-1","sync_courses":true,"cloud_sync_enabled":true}""")
+                    if (!keepsOn) sent.keys().forEach { held.put(it, sent.get(it)) }
+                    200 to held.toString()
+                }
+            }
+            else -> 200 to "{}"
+        }
+        return Response.Builder()
+            .request(request)
+            .protocol(Protocol.HTTP_1_1)
+            .code(code)
+            .message("")
+            .body(body.toResponseBody("application/json".toMediaType()))
+            .build()
+    }
+
+    private fun TestScope.service(): PushRegistrationService {
+        // Never the real backend, even past the answering one.
+        check(resolveAnnouncementEndpoint(prefs).overrideApplied)
+        val credentials = CredentialManager(context.getSharedPreferences("credentials-pausing-switch-test", Context.MODE_PRIVATE))
+        return PushRegistrationService(
+            context = context,
+            identity = PushIdentity(prefs, context, credentials),
+            api = PushApiClient(client, prefs, auth),
+            authTokenManager = auth,
+            appPreferences = prefs,
+            uiLanguage = UiLanguageMonitor(prefs),
+            scope = backgroundScope,
+            departingUnregister = DepartingDeviceUnregister(
+                owed = OwedUnregister(object : PendingUnregisterStore {
+                    override fun load() = emptyList<PendingUnregister>()
+                    override fun save(pending: PendingUnregister) = true
+                    override fun clear(base: String?) = Unit
+                }),
+                deleteDevice = PushApiClient(client, prefs, auth)::deleteDevice,
+                refresh = auth::refreshDeparting,
+                sessionAt = { _ -> auth.isLoggedIn },
+                now = System::currentTimeMillis,
+                endpoint = { resolveAnnouncementEndpoint(prefs).url },
+            ),
+            permissionReport = NotificationPermissionReport(
+                { null }, { "device-1" }, PushApiClient(client, prefs, auth), { auth.isLoggedIn }, { prefs.hasCompletedOnboarding },
+            ),
+        )
+    }
+
+    private fun sender(registration: PushRegistrationService): PausingSwitchSender {
+        val credentials = CredentialManager(context.getSharedPreferences("credentials-pausing-switch-test", Context.MODE_PRIVATE))
+        return PausingSwitchSender(registration, PushApiClient(client, prefs, auth), PushIdentity(prefs, context, credentials), DemoPenPals())
+    }
+
+    private suspend fun awaitUntil(condition: () -> Boolean) = withContext(Dispatchers.Default) {
+        withTimeout(5_000) { while (!condition()) delay(10) }
+    }
+
+    private fun assumePlay() = assumeFalse("F-Droid has no TigerSync to turn off", BuildConfig.FLAVOR.equals("fdroid", ignoreCase = true))
+
+    @Test
+    fun `TigerSync goes off on this phone only once the backend took it`() = runTest {
+        assumePlay()
+        prefs.cloudSyncEnabled = true
+        val patch = CompletableFuture<Unit>().also { heldPatch = it }
+        val sender = sender(service())
+
+        val off = async(Dispatchers.Default) { sender.confirmOff(PenPalPausingSwitch.TIGER_SYNC, testSignIn()) }
+        awaitUntil { events.contains("> patch") }
+        assertTrue("still on while the backend has not answered", prefs.cloudSyncEnabled)
+        patch.complete(Unit)
+        off.await()
+
+        assertFalse(prefs.cloudSyncEnabled)
+        assertEquals("""{"cloud_sync_enabled":false}""", patches.single().toString())
+    }
+
+    @Test
+    fun `course sync off goes alone, and leaves every switch on this phone to the screen`() = runTest {
+        assumePlay()
+        prefs.cloudSyncEnabled = true
+
+        sender(service()).confirmOff(PenPalPausingSwitch.COURSES, testSignIn())
+
+        assertEquals("""{"sync_courses":false}""", patches.single().toString())
+        assertTrue(prefs.cloudSyncEnabled)
+    }
+
+    @Test
+    fun `a backend that fails or still says on throws, and TigerSync stays on`() = runTest {
+        assumePlay()
+        prefs.cloudSyncEnabled = true
+        val sender = sender(service())
+
+        for (answer in listOf("fails", "keeps on")) {
+            failing = answer == "fails"
+            keepsOn = answer == "keeps on"
+            for (which in PenPalPausingSwitch.entries) {
+                try {
+                    sender.confirmOff(which, testSignIn())
+                    fail("$which went off though the backend $answer")
+                } catch (expected: Exception) {
+                    // The question shows the failure.
+                }
+                assertTrue("$which, $answer", prefs.cloudSyncEnabled)
+            }
+        }
+        assertEquals(4, patches.size)
+    }
+
+    /**
+     * A registration that read TigerSync on while the turn-off was out may reach the backend after
+     * it and turn it on again, so it registers again with the switch off (tigerduck-app-android#200).
+     */
+    @Test
+    fun `a registration that crossed the turn-off registers again with TigerSync off`() = runTest {
+        assumePlay()
+        prefs.cloudSyncEnabled = true
+        val patch = CompletableFuture<Unit>().also { heldPatch = it }
+        val service = service()
+        val sender = sender(service)
+
+        val off = async(Dispatchers.Default) { sender.confirmOff(PenPalPausingSwitch.TIGER_SYNC, testSignIn()) }
+        awaitUntil { events.contains("> patch") }
+        service.update("fcm-1")
+        service.awaitRegistrations()
+        assertTrue("it registered TigerSync on, as the phone still had it", registers.single().getBoolean("cloud_sync_enabled"))
+        patch.complete(Unit)
+        off.await()
+        service.awaitRegistrations()
+
+        assertEquals(2, registers.size)
+        assertFalse(registers.last().getBoolean("cloud_sync_enabled"))
+    }
+
+    @Test
+    fun `an ended sign-in and the demo send nothing`() = runTest {
+        assumePlay()
+        prefs.cloudSyncEnabled = true
+        val sender = sender(service())
+        val ended = SignInSeries().also { it.end() }.current
+
+        for (which in PenPalPausingSwitch.entries) {
+            runCatching { sender.confirmOff(which, ended) }
+            sender.confirmOff(which, SignInSeries(demo = true).current)
+        }
+
+        assertTrue(patches.isEmpty())
+        assertTrue(prefs.cloudSyncEnabled)
+    }
+
+    @Test
+    fun `F-Droid sends neither switch`() = runTest {
+        assertTrue(preferencesPatchBlockedOnFdroid(COURSE_SYNC_OFF, flavor = "fdroid"))
+        assumeTrue(BuildConfig.FLAVOR.equals("fdroid", ignoreCase = true))
+        val sender = sender(service())
+
+        for (which in PenPalPausingSwitch.entries) {
+            assertTrue(runCatching { sender.confirmOff(which, testSignIn()) }.isFailure)
+        }
+        assertTrue(patches.isEmpty())
+    }
+}

@@ -114,7 +114,8 @@ class PushRegistrationService @Inject constructor(
 
     // The TigerSync switch's PATCHes, in order; see SwitchPatches.
     private val switchPatches = SwitchPatches { enabled, signIn ->
-        api.updateDevicePreferences(identity.uuid(), signIn, cloudSyncEnabled = enabled)
+        val held = api.updateDevicePreferences(identity.uuid(), signIn, cloudSyncEnabled = enabled)
+        check(held.holdsCloudSync(enabled)) { "the backend kept TigerSync as it was" }
     }
 
     private val requests = DeviceRequests(identity, permissionReport::current, api::registerAnonymous)
@@ -718,16 +719,17 @@ class PushRegistrationService @Inject constructor(
      * no row for, and only a registration adds one. The refusal is still
      * thrown.
      *
-     * Turning it on is recorded here once the server has accepted it (fail
-     * closed), unless it was turned off again meanwhile; turning it off is
-     * recorded by the caller before this runs (fail open). A registration
-     * sends the switch as it reads it when it goes out, so one that crossed
-     * this PATCH registers again with the switch as it is now: here for one
-     * that ended while the PATCH was out, in endRegistration for one still
-     * running (tigerduck-app-android#200).
+     * The switch is recorded here once the server has accepted it, unless it
+     * was flipped again meanwhile: turning it on fails closed, and so does a
+     * turn-off a pen pal's question confirmed, which stays on until then
+     * (`PausingSwitchSender`); a plain turn-off the caller records before this
+     * runs (fail open). A registration sends the switch as it reads it when it
+     * goes out, so one that crossed this PATCH registers again with the switch
+     * as it is now: here for one that ended while the PATCH was out, in
+     * endRegistration for one still running (tigerduck-app-android#200). The
+     * PATCH goes under [signIn], the sign-in the flip was made in.
      */
-    suspend fun updateCloudSyncEnabled(enabled: Boolean) {
-        val signIn = signInNow()
+    suspend fun updateCloudSyncEnabled(enabled: Boolean, signIn: SignIn = signInNow()) {
         val request = switchPatches.request()
         if (authTokenManager.session.isDemo) {
             if (enabled && switchPatches.isLatest(request)) appPreferences.cloudSyncEnabled = true
@@ -745,8 +747,8 @@ class PushRegistrationService @Inject constructor(
         }
         // Recorded here rather than by the caller once this returns, so a
         // registration that ends from now on reads it.
-        if (sent && refusal == null && enabled && switchPatches.isLatest(request)) {
-            appPreferences.cloudSyncEnabled = true
+        if (sent && refusal == null && switchPatches.isLatest(request)) {
+            appPreferences.cloudSyncEnabled = enabled
         }
         mutex.withLock {
             if (enabled && _diagnostic.value.lastError != null) {

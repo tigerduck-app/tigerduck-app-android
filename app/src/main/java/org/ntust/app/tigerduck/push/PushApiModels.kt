@@ -160,3 +160,16 @@ data class DevicePreferencesResponse(
     /** Null from a backend that predates the field: a switch it was sent is not taken ([BulletinPushSwitch]). */
     @SerializedName("bulletin_push_enabled") val bulletinPushEnabled: Boolean? = null,
 )
+
+/**
+ * The body that turns this device's course sync off and leaves its other switches as the backend
+ * holds them (iOS PushDeviceRequests.sendCourseSyncOff): a turn-off that a pen pal's question
+ * confirmed, which goes on its own before the screen sends every switch again.
+ */
+internal val COURSE_SYNC_OFF = UpdateDevicePreferencesRequest(syncCourses = false)
+
+/** Whether this answer says the backend holds the device's TigerSync switch as [on]. */
+internal fun DevicePreferencesResponse.holdsCloudSync(on: Boolean): Boolean = cloudSyncEnabled == on
+
+/** Whether this answer says the backend holds the device's course sync off. */
+internal val DevicePreferencesResponse.holdsCourseSyncOff: Boolean get() = !syncCourses
