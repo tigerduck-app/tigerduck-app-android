@@ -7,8 +7,8 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
-import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.QrCodeScanner
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.HorizontalDivider
@@ -33,7 +33,7 @@ import org.ntust.app.tigerduck.data.sharing.ImportedPerson.Placement
 
 /**
  * One row of the class table switcher, which the Class Table tab's menu and the class table's
- * credits label both list, as on the iPhone: "Add class table"; the user's own class table under
+ * credits label both list, as on the iPhone: Scan; the user's own class table under
  * their student ID, then the people in the double tap's rotation; the people of the long-press
  * menu; then an Other submenu. A check marks the one shown, and a group with no one in it is left
  * out.
@@ -78,8 +78,9 @@ fun ColumnScope.ClassTableSwitcherMenuItems(
         section.forEach { entry ->
             when (entry) {
                 ClassTableSwitcherEntry.ImportClassTable -> DropdownMenuItem(
-                    text = { Text(stringResource(R.string.class_table_import)) },
-                    leadingIcon = { Icon(Icons.Filled.Add, contentDescription = null) },
+                    // The scanner, which reads pairing codes too, as iOS's row (ClassTableSwitcher.swift:28-34).
+                    text = { Text(stringResource(R.string.action_scan)) },
+                    leadingIcon = { Icon(Icons.Filled.QrCodeScanner, contentDescription = null) },
                     onClick = { onChoose(ClassTableSwitcherEntry.ImportClassTable) },
                 )
                 is ClassTableSwitcherEntry.Person -> SwitcherRow(entry.nickname, entry.isShown) { onChoose(entry) }

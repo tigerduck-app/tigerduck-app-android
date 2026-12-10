@@ -22,8 +22,10 @@ import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import org.ntust.app.tigerduck.data.sharing.ClassTableShare
 import org.ntust.app.tigerduck.ui.screen.classtable.ClassTableViewModel
+import org.ntust.app.tigerduck.ui.screen.classtable.penpal.PenPalAnswer
 import org.ntust.app.tigerduck.ui.screen.classtable.penpal.PenPalCodeSheet
 import org.ntust.app.tigerduck.ui.screen.classtable.penpal.PenPalCodeViewModel
+import org.ntust.app.tigerduck.ui.screen.classtable.penpal.PenPalRequestPrompts
 import org.ntust.app.tigerduck.ui.screen.classtable.sharing.ClassTableImportHost
 import org.ntust.app.tigerduck.ui.screen.classtable.sharing.ClassTableImportViewModel
 import org.ntust.app.tigerduck.ui.screen.classtable.sharing.ScannerShareSheet
@@ -40,9 +42,8 @@ internal class ClassTableSheets(
     private val scope: CoroutineScope,
 ) {
     /**
-     * The user's own share sheet: from the scanner's QR button, which opens it in its place as
-     * iOS's root presents both, shown once the scanner is gone; from Settings' Export class table;
-     * and from Share on a build that cannot pair.
+     * The user's own share sheet: from Settings' Export class table, and from Share on a build that
+     * cannot pair, the scanner's QR button's included, shown once the scanner is gone.
      */
     var shareCode: ClassTableShare? by mutableStateOf(null)
 
@@ -96,6 +97,14 @@ internal class ClassTableSheets(
         }
     }
 
+    /**
+     * The scanner's QR button: Share's action ([shareAction]) once the scanner has closed, as iOS
+     * opens the pairing code after it; none signed out, or with no student ID a share can name,
+     * as Share on the class table's menu.
+     */
+    fun scannerShare(exportable: Boolean, signedIn: Boolean, closeScanner: () -> Unit): (() -> Unit)? =
+        fromScanner(shareAction(exportable)?.takeIf { signedIn && ClassTableShare.canName(classTable.studentId) }, closeScanner)
+
     /** A link closes them, as [LinkOverlays] lists. */
     fun closeForLink() {
         exporting?.cancel()
@@ -107,6 +116,17 @@ internal class ClassTableSheets(
         /** Share's action: [pair] where the build [pairs], else [export] while it is [exportable], else none. */
         fun shareAction(pairs: Boolean, exportable: Boolean, pair: () -> Unit, export: () -> Unit): (() -> Unit)? =
             if (pairs) pair else export.takeIf { exportable }
+
+        /**
+         * [share] from the scanner: the scanner closes first, so the pairing code, which closes for
+         * an import open over it, opens once it is gone.
+         */
+        fun fromScanner(share: (() -> Unit)?, closeScanner: () -> Unit): (() -> Unit)? = share?.let {
+            {
+                closeScanner()
+                it()
+            }
+        }
     }
 }
 
@@ -119,8 +139,10 @@ internal fun rememberClassTableSheets(classTable: ClassTableViewModel, codes: Pe
 
 /**
  * Over every page: the class table import, which the tab's menu or a link can start from any of
- * them, the user's share sheet its QR button hands over to, and the pairing code ([sheets]).
- * [onImported] hears a person saved; [onOpenSyncSettings] opens TigerSync's page.
+ * them, the share its QR button hands over to ([ClassTableSheets.scannerShare]), the pairing code
+ * ([sheets]), and the dialogs of a pairing code the import read, which stand over the class table
+ * once the scanner has closed. [onImported] hears a person saved or a pairing code read, and
+ * opens the class table; [onOpenSyncSettings] opens TigerSync's page.
  */
 @Composable
 internal fun ClassTableOverlays(
@@ -131,24 +153,17 @@ internal fun ClassTableOverlays(
     onOpenSyncSettings: () -> Unit,
     onImported: () -> Unit,
 ) {
-    // What the scanner's QR button shares, read again as the class table's courses load.
-    val shareTerms by classTable.shareTerms.collectAsStateWithLifecycle()
+    // What a build that cannot pair shares from the scanner, read again as the class table's courses load.
+    val exportable by sheets.exportable.collectAsStateWithLifecycle()
     val shownCourses by classTable.courses.collectAsStateWithLifecycle()
     val semesters by classTable.availableSemesters.collectAsStateWithLifecycle()
     // Other terms load into the cache in the background, which the share terms read too.
     val coursesVersion by classTable.coursesVersion.collectAsStateWithLifecycle()
-    val ownStudentId = classTable.studentId
-        ?.takeIf { signedIn && shareTerms.isNotEmpty() && ClassTableShare.canName(it) }
 
     ClassTableImportHost(
         viewModel = imports,
         onImported = onImported,
-        onShare = ownStudentId?.let { studentId ->
-            {
-                sheets.shareCode = ClassTableShare(studentId, shareTerms)
-                imports.end()
-            }
-        },
+        onShare = sheets.scannerShare(exportable, signedIn, imports::end),
         refreshShare = classTable::refreshShareTerms,
         shareSource = Triple(shownCourses, semesters, coursesVersion),
     )
@@ -162,6 +177,20 @@ internal fun ClassTableOverlays(
         onScan = imports::start,
     )
     PairingCode(sheets.codes, importOpen = importSession != null, onScan = imports::start, onOpenSyncSettings)
+    PairingRequest(imports, onOpenSyncSettings)
+}
+
+/** The dialogs of the pairing code the import read last ([ClassTableImportViewModel.pairing]). */
+@Composable
+private fun PairingRequest(imports: ClassTableImportViewModel, onOpenSyncSettings: () -> Unit) {
+    val request = imports.pairing.collectAsStateWithLifecycle().value ?: return
+    key(request) {
+        PenPalRequestPrompts(request) { answer ->
+            imports.answerPairing(answer)
+            // As the code sheet's: TigerSync's page opens in the dialog's place.
+            if (answer == PenPalAnswer.OpenSyncSettings) onOpenSyncSettings()
+        }
+    }
 }
 
 /**

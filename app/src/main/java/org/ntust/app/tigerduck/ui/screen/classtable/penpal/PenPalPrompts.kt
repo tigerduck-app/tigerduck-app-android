@@ -15,20 +15,33 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.res.stringResource
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.repeatOnLifecycle
+import kotlinx.coroutines.delay
 import org.ntust.app.tigerduck.R
 import org.ntust.app.tigerduck.penpal.PairedPenPal
 import org.ntust.app.tigerduck.penpal.PenPalCodeModel
 import org.ntust.app.tigerduck.penpal.PenPalPairingFailure
+import org.ntust.app.tigerduck.penpal.PenPalRequestModel
 import org.ntust.app.tigerduck.penpal.PenPalStudent
 import org.ntust.app.tigerduck.ui.component.FieldShape
 import org.ntust.app.tigerduck.ui.component.TigerDuckDialog
 import org.ntust.app.tigerduck.ui.component.TigerDuckTextField
 
 /**
- * A pairing dialog, one at a time, as iOS's `PenPalPrompt` (PenPalPrompts.swift:4-35): the code
- * owner's here; the requester's steps join them later.
+ * A pairing dialog, one at a time, as iOS's `PenPalPrompt` (PenPalPrompts.swift:4-35): the
+ * requester's confirmation and wait, the code owner's request, and both students' pairing and
+ * failures.
  */
 internal sealed interface PenPalPrompt {
+    /** Whose code was read: the requester asks to pair, or leaves. */
+    data class Confirm(val owner: PenPalStudent) : PenPalPrompt
+
+    /** The requester's request stands while the code's owner answers it. */
+    data class Waiting(val owner: PenPalStudent) : PenPalPrompt
+
     /** Someone asked with the code shown: the owner accepts or refuses. */
     data class Asked(val student: PenPalStudent) : PenPalPrompt
 
@@ -69,6 +82,15 @@ internal val PenPalCodeModel.State.prompt: PenPalPrompt?
         paired?.let { return PenPalPrompt.Paired(it) }
         failure?.takeIf { it != PenPalPairingFailure.UNREACHABLE }?.let { return PenPalPrompt.Failed(it) }
         return asker?.let(PenPalPrompt::Asked)
+    }
+
+/** The dialog a requester's step shows (iOS PenPalPrompts.swift:53-62). */
+internal val PenPalRequestModel.Step.prompt: PenPalPrompt
+    get() = when (this) {
+        is PenPalRequestModel.Step.Confirm -> PenPalPrompt.Confirm(owner)
+        is PenPalRequestModel.Step.Waiting -> PenPalPrompt.Waiting(owner)
+        is PenPalRequestModel.Step.Paired -> PenPalPrompt.Paired(penPal)
+        is PenPalRequestModel.Step.Failed -> PenPalPrompt.Failed(failure)
     }
 
 /** The failure's title (iOS PenPalPrompts.swift:37-51); F-Droid's and a signed-out one's are Android's own. */
@@ -118,6 +140,29 @@ internal fun PenPalPrompts(prompt: PenPalPrompt?, busy: Boolean, onAnswer: (PenP
     key(prompt) {
         when (prompt) {
             null -> Unit
+            is PenPalPrompt.Confirm -> TigerDuckDialog(
+                // Answered with a button only, as iOS's alert is.
+                onDismissRequest = {},
+                dismissable = false,
+                title = stringResource(R.string.pen_pal_add_title),
+                message = prompt.owner.label,
+                // iOS confirms with Accept; pen_pal_invite is unused on both.
+                confirmText = stringResource(R.string.pen_pal_accept),
+                onConfirm = { onAnswer(PenPalAnswer.Invite) },
+                confirmEnabled = !busy,
+                dismissText = stringResource(R.string.action_cancel),
+                onDismiss = { onAnswer(PenPalAnswer.Cancel) },
+                dismissEnabled = !busy,
+            )
+            is PenPalPrompt.Waiting -> TigerDuckDialog(
+                // A stray tap outside would take the request back.
+                onDismissRequest = {},
+                dismissable = false,
+                title = stringResource(R.string.pen_pal_waiting_title),
+                message = prompt.owner.label,
+                dismissText = stringResource(R.string.action_cancel),
+                onDismiss = { onAnswer(PenPalAnswer.Cancel) },
+            )
             is PenPalPrompt.Asked -> TigerDuckDialog(
                 // Answered with a button only: a stray tap outside would refuse the request.
                 onDismissRequest = {},
@@ -166,6 +211,30 @@ private fun NicknameDialog(penPal: PairedPenPal, onDone: (String) -> Unit) {
         // In the dialog's own window, once the field is in it.
         LaunchedEffect(focus) { focus.requestFocus() }
     }
+}
+
+/**
+ * The dialogs of [request], a pairing code read by a scan or a link (iOS penPalRequestPrompts,
+ * PenPalPrompts.swift:142-161), each answer handed to [onAnswer]. The wait is read every 2 s while
+ * the app is in the foreground; going to the background stops the reads and leaves nothing.
+ */
+@Composable
+internal fun PenPalRequestPrompts(request: PenPalRequestModel, onAnswer: (PenPalAnswer) -> Unit) {
+    val step by request.step.collectAsStateWithLifecycle()
+    val busy by request.isBusy.collectAsStateWithLifecycle()
+    val waiting = step is PenPalRequestModel.Step.Waiting
+    // By the activity's lifecycle, read here, outside the dialog's own window.
+    val lifecycle = LocalLifecycleOwner.current.lifecycle
+    LaunchedEffect(request, waiting, lifecycle) {
+        if (!waiting) return@LaunchedEffect
+        lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
+            while (true) {
+                request.poll()
+                delay(POLL_MILLIS)
+            }
+        }
+    }
+    PenPalPrompts(step?.prompt, busy, onAnswer)
 }
 
 @Composable

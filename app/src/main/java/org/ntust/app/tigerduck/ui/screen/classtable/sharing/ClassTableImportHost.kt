@@ -81,8 +81,8 @@ import java.util.Date
  * Presents the import [viewModel] holds, over whichever page is showing: the iOS scanner page
  * mapped to Material 3 (the camera, and the flashlight, Choose from photos and Enter link below
  * it), the confirm dialog, and the prompts. The page stays up behind them, so a refused code can
- * be followed by another; it closes once the person is saved, which [onImported] hears, or when
- * the user closes it, or for the user's own share sheet ([onShare], null with nothing to share).
+ * be followed by another; it closes once the person is saved or a pairing code read, which
+ * [onImported] hears, when the user closes it, or for Share ([onShare], null with nothing to share).
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -118,8 +118,8 @@ fun ClassTableImportHost(
 /**
  * [model]'s import page, confirm dialog and prompts. [onClose] is the user leaving, which nothing
  * offers while the person is being saved; [onFinished] is the import done, saved or called off by
- * a sign-in change. [onShare], null when the user has no class table to share, closes the page
- * for the user's own share sheet, as the iOS scanner's QR button does; [refreshShare] reads what
+ * a sign-in change, or a pairing code handed over. [onShare], null with nothing to share, closes
+ * the page for Share class table, as the iOS scanner's QR button does; [refreshShare] reads what
  * there is to share as a scanner opens, and again whenever [shareSource], what it is read from,
  * changes. [camera] is the scanner's, which tests replace.
  */
@@ -185,9 +185,9 @@ private fun ImportPage(
             onAccentColor = MaterialTheme.colorScheme.onPrimary,
         ) {
             PageScaffold(
-                title = stringResource(R.string.class_table_import),
-                // As the iOS scanner: the way to the user's own share sheet at the start,
-                // mirroring the share sheet's way here, and Close at the end, as its Done.
+                title = stringResource(R.string.action_scan),
+                // As the iOS scanner: the way to Share class table at the start, mirroring the
+                // pairing code's way here, and Close at the end, as its Done.
                 navigationIcon = {
                     // A link's page came for its code, not to scan, as on iOS.
                     if (onShare != null && !state.fromLink) {

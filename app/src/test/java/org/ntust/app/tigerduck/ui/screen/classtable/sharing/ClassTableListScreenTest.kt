@@ -252,6 +252,18 @@ class ClassTableListScreenTest {
     }
 
     @Test
+    fun `the switcher's first row is Scan, which picks the scanner`() {
+        val picked = mutableListOf<ClassTableSwitcherEntry.Choice>()
+        composeRule.setContent {
+            MaterialTheme { Column { ClassTableSwitcherMenuItems(ClassTableSwitcherEntry.sections(ImportedClassTables(), "B11300000")) { picked += it } } }
+        }
+        composeRule.onNodeWithText(string(R.string.class_table_import)).assertDoesNotExist()
+        composeRule.onNodeWithText(string(R.string.action_scan)).performClick()
+
+        assertEquals(listOf<ClassTableSwitcherEntry.Choice>(ClassTableSwitcherEntry.ImportClassTable), picked)
+    }
+
+    @Test
     fun `the switcher's Other opens a menu of its own, whose people are picked from there`() {
         val picked = mutableListOf<ClassTableSwitcherEntry.Choice>()
         val tables = ImportedClassTables(listOf(ming, hua), shownPersonId = "hua")

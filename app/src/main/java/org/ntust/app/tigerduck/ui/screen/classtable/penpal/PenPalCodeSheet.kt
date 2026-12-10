@@ -71,8 +71,11 @@ private val CODE_SIDE = 260.dp
 /** The header's icon buttons, a whole touch target each. */
 private val HEADER_BUTTON_SIZE = 48.dp
 
-/** How often the code's state is read, as iOS polls (PenPalCodeSheet.swift:53-58). */
-private const val POLL_MILLIS = 2_000L
+/**
+ * How often a pairing is read while the app is in the foreground: the code's state on its sheet
+ * and a requester's wait, as iOS polls both (PenPalCodeSheet.swift:53-58, PenPalPrompts.swift:156-161).
+ */
+internal const val POLL_MILLIS = 2_000L
 
 /** Why the sheet closes: Done or an answer, the scanner, or TigerSync's page, which opens after it. */
 private enum class Leaving { DONE, SCAN, SETTINGS }

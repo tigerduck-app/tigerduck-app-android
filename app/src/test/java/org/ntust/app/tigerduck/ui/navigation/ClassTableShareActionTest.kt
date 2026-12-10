@@ -1,5 +1,6 @@
 package org.ntust.app.tigerduck.ui.navigation
 
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertSame
 import org.junit.Test
@@ -14,6 +15,16 @@ class ClassTableShareActionTest {
     fun `a build that pairs shares the pairing code, with or without terms`() {
         assertSame(pair, ClassTableSheets.shareAction(pairs = true, exportable = false, pair, export))
         assertSame(pair, ClassTableSheets.shareAction(pairs = true, exportable = true, pair, export))
+    }
+
+    @Test
+    fun `the scanner's QR button closes the scanner, then shares, as iOS opens the code once the scanner is gone`() {
+        val calls = mutableListOf<String>()
+
+        ClassTableSheets.fromScanner(share = { calls += "share" }) { calls += "close" }!!.invoke()
+
+        assertEquals(listOf("close", "share"), calls)
+        assertNull(ClassTableSheets.fromScanner(share = null) { calls += "close" })
     }
 
     @Test

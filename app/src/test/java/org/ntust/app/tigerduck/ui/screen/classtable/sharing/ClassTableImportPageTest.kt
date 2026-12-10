@@ -114,7 +114,8 @@ class ClassTableImportPageTest {
         composeRule.setContent {
             ClassTableImportPage(model, onClose = {}, onFinished = {}, onPickPicture = {})
         }
-        composeRule.onNodeWithText(app.getString(R.string.class_table_import)).assertExists()
+        // Scan, as iOS titles the scanner, which reads pairing codes too.
+        composeRule.onNodeWithText(app.getString(R.string.action_scan)).assertExists()
         val close = composeRule.onNodeWithContentDescription(app.getString(R.string.action_close))
             .fetchSemanticsNode().boundsInRoot
         assertEquals(28f * app.resources.displayMetrics.density, close.center.y, 1f)
