@@ -256,6 +256,23 @@ class ImportedClassTablePlacementTest {
     }
 
     @Test
+    fun `the user's own class table picked after the redraw is not its own one to go back to`() = runTest {
+        var paused = false
+        val store = ImportedClassTableStore({ file }, { "B11300000" }, Dispatchers.Unconfined, pausesPenPals = { paused })
+        val ming = store.import("B11300001", "Ming")
+        val lin = penPal("B11300002")
+        store.update(SignInSeries().current) { it + lin }
+        store.show(lin.id)
+        paused = true
+        store.redraw()
+
+        store.show(null)
+        store.showPrevious()
+
+        assertEquals("previous goes on to the next, as on iOS", ming.id, store.tables.value.shownPersonId)
+    }
+
+    @Test
     fun `the redraw keeps an imported class table on screen, and a pen pal while their reads go on`() = runTest {
         var paused = false
         val store = ImportedClassTableStore({ file }, { "B11300000" }, Dispatchers.Unconfined, pausesPenPals = { paused })
