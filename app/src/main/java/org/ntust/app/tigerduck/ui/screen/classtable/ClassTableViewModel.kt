@@ -42,10 +42,8 @@ import org.ntust.app.tigerduck.data.RefreshPolicy
 import org.ntust.app.tigerduck.data.RefreshTriggers
 import org.ntust.app.tigerduck.data.cache.DataCache
 import org.ntust.app.tigerduck.data.sharing.ClassTableShare
-import org.ntust.app.tigerduck.data.sharing.ImportedClassTableChange
 import org.ntust.app.tigerduck.data.sharing.ImportedClassTableStore
 import org.ntust.app.tigerduck.data.sharing.ImportedClassTables
-import org.ntust.app.tigerduck.data.sharing.ImportedCourseLookup
 import org.ntust.app.tigerduck.debug.DebugFixtureStore
 import org.ntust.app.tigerduck.di.ApplicationScope
 import org.ntust.app.tigerduck.data.model.Assignment
@@ -110,7 +108,7 @@ class ClassTableViewModel @Inject constructor(
     private val courseIgnoreSync: CourseIgnoreSync,
     private val localEdits: org.ntust.app.tigerduck.ui.screen.home.LocalEdits,
     private val importedClassTableStore: ImportedClassTableStore,
-    private val importedCourseLookup: ImportedCourseLookup,
+    private val people: ShownPersonActions,
     private val pendingCourseAdds: org.ntust.app.tigerduck.data.PendingCourseAdds,
     private val pendingCourseDeletes: org.ntust.app.tigerduck.data.PendingCourseDeletes,
     private val pendingCourseOverrides: org.ntust.app.tigerduck.data.PendingCourseOverrides,
@@ -476,18 +474,11 @@ class ClassTableViewModel @Inject constructor(
         ClassTableThisWeek.weekOf(AppClock.localDateTime().toLocalDate(), changes, shown.semester, courseService.currentSemesterCode(), calendar)
     }.stateIn(viewModelScope, SharingStarted.Eagerly, null)
 
-    private val _isRefreshingShownPerson = MutableStateFlow(false)
-
     /** A pull to refresh on someone else's class table, which looks their term up again. */
-    val isRefreshingShownPerson: StateFlow<Boolean> = _isRefreshingShownPerson
-
-    private val _importedTableProblems = MutableSharedFlow<ImportedTableProblem>(
-        extraBufferCapacity = 1,
-        onBufferOverflow = BufferOverflow.DROP_OLDEST,
-    )
+    val isRefreshingShownPerson: StateFlow<Boolean> = people.isRefreshing
 
     /** A lookup or a save for someone else's class table that did not go through. */
-    val importedTableProblems: SharedFlow<ImportedTableProblem> = _importedTableProblems.asSharedFlow()
+    val importedTableProblems: SharedFlow<ImportedTableProblem> = people.problems
 
     // Double taps on the Class Table tab, for whether the next one swaps back or steps on.
     private val tabDoubleTaps = ClassTableTabDoubleTaps(SystemClock::elapsedRealtime)
@@ -664,46 +655,10 @@ class ClassTableViewModel @Inject constructor(
         return importedTables.value.shownPersonId != before
     }
 
-    fun renamePerson(personId: String, nickname: String) {
-        viewModelScope.launch {
-            val change = importedClassTableStore.rename(personId, nickname)
-            if (change == ImportedClassTableChange.FAILED) _importedTableProblems.tryEmit(ImportedTableProblem.SAVE_FAILED)
-        }
-    }
+    fun renamePerson(personId: String, nickname: String) { viewModelScope.launch { people.rename(personId, nickname) } }
 
     /** Deleting the shown person shows the user's own class table again, as any switch does. */
-    fun deletePerson(personId: String) {
-        viewModelScope.launch {
-            val change = importedClassTableStore.delete(personId)
-            if (change == ImportedClassTableChange.FAILED) _importedTableProblems.tryEmit(ImportedTableProblem.SAVE_FAILED)
-        }
-    }
-
-    /** Pull to refresh on someone else's class table: looks the term on screen up again. */
-    private fun refreshShownPerson() {
-        if (_isRefreshingShownPerson.value) return
-        val shown = shownTable.value
-        val person = shown.person ?: return
-        val term = person.terms.firstOrNull { it.semester == shown.semester } ?: return
-        _isRefreshingShownPerson.value = true
-        viewModelScope.launch {
-            try {
-                val refreshed = importedCourseLookup.refreshed(term.semester, term.courseNos, term.courses)
-                if (refreshed == null) {
-                    _importedTableProblems.tryEmit(ImportedTableProblem.LOOKUP_FAILED)
-                    return@launch
-                }
-                val change = importedClassTableStore.updateCourses(
-                    person.id, term.semester, term.courseNos, refreshed, person.importedAt,
-                )
-                if (change == ImportedClassTableChange.FAILED) {
-                    _importedTableProblems.tryEmit(ImportedTableProblem.SAVE_FAILED)
-                }
-            } finally {
-                _isRefreshingShownPerson.value = false
-            }
-        }
-    }
+    fun deletePerson(personId: String) { viewModelScope.launch { people.delete(personId) } }
 
     private suspend fun loadAssignmentMarks() {
         val signIn = signInNow()
@@ -1595,7 +1550,7 @@ class ClassTableViewModel @Inject constructor(
         // The school's course changes too, on either class table, as on iOS (#911).
         viewModelScope.launch { courseChangeStore.refresh() }
         if (isShowingSomeoneElse) {
-            refreshShownPerson()
+            viewModelScope.launch { people.refresh(shownTable.value) }
             return
         }
         moodleService.expireSharedResults()
