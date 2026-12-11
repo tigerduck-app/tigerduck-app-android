@@ -106,7 +106,8 @@ class CourseChangeStore internal constructor(
     /**
      * Held while the list is read and its request made, so the requests go in the order their lists
      * were read: one read before another's, made after it, would drop it, and its own answer, for a
-     * list no longer held, would be dropped too, leaving neither kept.
+     * list no longer held, would be dropped too, leaving neither kept. Held too while an answer is
+     * checked against the list and kept, as iOS does both in one step.
      */
     private val listing = Mutex()
 
@@ -140,14 +141,14 @@ class CourseChangeStore internal constructor(
      * and its answer was kept, an unchanged one included.
      */
     suspend fun refresh(signIn: SignIn): Boolean {
-        if (!onboarded() || !signIn.isCurrent) return false
+        if (!onboarded()) return false
         val asked = listing.withLock { asking(signIn, list()) } ?: return false
         return asked.task.await()
     }
 
     /** Asks again when the list is not the one the stored copy answers: a course or a class table came or went. */
     suspend fun listChanged(signIn: SignIn) {
-        if (!onboarded() || !signIn.isCurrent) return
+        if (!onboarded()) return
         val asked = listing.withLock {
             val list = list()
             val stored = synchronized(lock) {
@@ -162,10 +163,13 @@ class CourseChangeStore internal constructor(
     /**
      * The request for [list] under [signIn]: the one out, when it is for both, else a new one, which
      * drops it. Null with no course to ask for, as while signed out: the backend has nothing to say.
+     * Null too once [signIn] has ended, asked under the lock: a refresh that waited past its sign-out
+     * must not drop the next account's request.
      */
     private fun asking(signIn: SignIn, list: CourseChangeList): Asking? {
         if (list.courses.isEmpty()) return null
         return synchronized(lock) {
+            if (!signIn.isCurrent) return@synchronized null
             asking?.takeIf { it.signIn === signIn && it.list == list }?.let { return@synchronized it }
             dropRequest()
             val base = endpoint()
@@ -199,11 +203,14 @@ class CourseChangeStore internal constructor(
             return@withContext false
         }
         if (answer == Answer.Failed) return@withContext false
-        // An answer for a list no longer held, as one gone back to the stored copy's, is not kept.
-        if (answer != Answer.Refused && list() != asked.list) return@withContext false
-        asked.signIn.ifCurrent {
-            synchronized(lock) { asked.number == requestNumber && endpoint() == asked.base && take(answer, asked) }
-        } ?: false
+        // An answer for a list no longer held, as one gone back to the stored copy's, is not kept;
+        // and a list put back meanwhile waits for it to be kept, then finds it is not its own.
+        listing.withLock {
+            if (answer != Answer.Refused && list() != asked.list) return@withLock false
+            asked.signIn.ifCurrent {
+                synchronized(lock) { asked.number == requestNumber && endpoint() == asked.base && take(answer, asked) }
+            } ?: false
+        }
     }
 
     /** The Play build's POST of the courses with the session, sent once more after a refused one signs in again. */

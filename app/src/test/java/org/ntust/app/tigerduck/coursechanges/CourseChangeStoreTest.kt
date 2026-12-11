@@ -45,6 +45,9 @@ class CourseChangeStoreTest {
 
     /** The answers for the next requests, in order; past them, [answer]. */
     private val replies = ArrayDeque<Reply>()
+
+    /** When set, the answer to each request by its body, ahead of [replies]. */
+    private var respond: ((String?) -> Reply)? = null
     private var answer = Reply(200, FEED, "W/\"1\"")
 
     /** Run as the server answers, as an endpoint change that comes while a request is out. */
@@ -58,8 +61,9 @@ class CourseChangeStoreTest {
             val reply = synchronized(this) {
                 lastCall = chain.call()
                 requests += chain.request()
-                bodies += chain.request().body?.let { body -> Buffer().also(body::writeTo).readUtf8() }
-                replies.removeFirstOrNull() ?: answer
+                val sent = chain.request().body?.let { body -> Buffer().also(body::writeTo).readUtf8() }
+                bodies += sent
+                respond?.invoke(sent) ?: replies.removeFirstOrNull() ?: answer
             }
             whileAnswering()
             reply.gate?.await(5, TimeUnit.SECONDS)
@@ -259,6 +263,7 @@ class CourseChangeStoreTest {
         val reading = CountDownLatch(1)
         val release = CountDownLatch(1)
         var reads = 0
+        var headers = 0
         val store = CourseChangeStore(prefs, client, { base }, { onboarded }, {
             if (synchronized(this@CourseChangeStoreTest) { reads++ } == 0) {
                 reading.countDown()
@@ -267,23 +272,67 @@ class CourseChangeStoreTest {
             } else {
                 new
             }
-        }, CourseChangeStore.Session(header = { header() }, relogin = { false }))
-        val first = CountDownLatch(1)
-        replies += Reply(200, posted(ROW_1, "a"), gate = first)
-        replies += Reply(200, posted(ROW_2, "b"))
+        }, CourseChangeStore.Session(header = { synchronized(this@CourseChangeStoreTest) { headers++ }; header() }, relogin = { false }))
+        // Every answer waits for both requests to be made; the new list's is its own.
+        val both = CountDownLatch(1)
+        respond = { body ->
+            if ("\"EE1010002\"]" in body.orEmpty()) Reply(200, posted(ROW_2, "b"), gate = both) else Reply(200, posted(ROW_1, "a"), gate = both)
+        }
 
         val stale = CoroutineScope(Dispatchers.IO).async { store.listChanged(signIn) }
         assertTrue(reading.await(5, TimeUnit.SECONDS))
         val newer = CoroutineScope(Dispatchers.IO).async { store.listChanged(signIn) }
         Thread.sleep(200)
         release.countDown()
-        waitFor { requests.size == 2 }
-        first.countDown()
+        // Each made its request, and the newer one's went out; the older one's may have been
+        // dropped before it left.
+        waitFor { headers == 2 && bodies.any { "\"EE1010002\"]" in it.orEmpty() } }
+        both.countDown()
         stale.await()
         newer.await()
 
         assertEquals(new.key, prefs.getString("list", null))
         assertEquals(listOf(2), storedIds(store))
+    }
+
+    /** iOS checks the list and keeps the answer in one step; a list put back between the two is asked again. */
+    @Test
+    fun `a list put back while an answer for another is being kept is asked again`() = runBlocking {
+        val restored = list
+        val other = CourseChangeList.of("1151", listOf("EE1010002"), emptyList())
+        var reads = 0
+        var pauseAt = -1
+        val paused = CountDownLatch(1)
+        val resume = CountDownLatch(1)
+        val store = CourseChangeStore(prefs, client, { base }, { onboarded }, {
+            val read = synchronized(this@CourseChangeStoreTest) { reads++ }
+            val now = list
+            if (read == pauseAt) {
+                paused.countDown()
+                resume.await(5, TimeUnit.SECONDS)
+            }
+            now
+        }, CourseChangeStore.Session(header = { header() }, relogin = { false }))
+        replies += Reply(200, posted(ROW_1, "a"))
+        replies += Reply(200, posted(ROW_2, "b"))
+        replies += Reply(200, posted(ROW_1, "c"))
+        store.refresh(signIn)
+
+        // The other list's answer is checked against the list, which is still the other one, and
+        // waits there while the list goes back.
+        list = other
+        pauseAt = reads + 1
+        val keeping = CoroutineScope(Dispatchers.IO).async { store.listChanged(signIn) }
+        assertTrue(paused.await(5, TimeUnit.SECONDS))
+        list = restored
+        val back = CoroutineScope(Dispatchers.IO).async { store.listChanged(signIn) }
+        Thread.sleep(200)
+        resume.countDown()
+        keeping.await()
+        back.await()
+
+        assertEquals(restored.key, prefs.getString("list", null))
+        assertEquals(3, requests.size)
     }
 
     @Test

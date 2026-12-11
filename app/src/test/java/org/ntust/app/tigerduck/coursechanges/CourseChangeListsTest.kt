@@ -12,6 +12,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.ntust.app.tigerduck.academic.AcademicCalendarStore
+import org.ntust.app.tigerduck.data.CourseTombstoneKeys
 import org.ntust.app.tigerduck.data.cache.DataCache
 import org.ntust.app.tigerduck.data.preferences.AppPreferences
 import org.ntust.app.tigerduck.data.sharing.ImportedClassTableStore
@@ -44,7 +45,8 @@ class CourseChangeListsTest {
     private val people = ImportedClassTableStore(
         { File(context.noBackupFilesDir, "imported.json") }, { "B11300000" }, Dispatchers.Unconfined, { pausesPenPals },
     )
-    private val lists = CourseChangeLists(dataCache, people, calendar)
+    private var signedIn = true
+    private val lists = CourseChangeLists(dataCache, people, calendar) { signedIn }
     private val term get() = dataCache.currentSemesterCode()
 
     private fun person(id: String, courseNos: List<String>, penPal: Boolean = false, placement: ImportedPerson.Placement = ImportedPerson.Placement.ROTATION) =
@@ -64,6 +66,30 @@ class CourseChangeListsTest {
 
         assertEquals(term, list.term)
         assertEquals(listOf("CH1010004", "CS3001301", "EE1010002", "MA1010001"), list.courses)
+    }
+
+    /** Plan T15: signed out, nothing is asked, so a class table imported then lists nothing either. */
+    @Test
+    fun `signed out, nothing is listed, not even an imported class table`() = runBlocking {
+        people.update(signIn) { listOf(person("1", listOf("EE1010002"))) }
+        signedIn = false
+
+        assertEquals(emptyList<String>(), lists.current().courses)
+    }
+
+    /** As iOS's CanonicalCourseProvider, which leaves out the courses the student deleted. */
+    @Test
+    fun `a course the student deleted from the term is not listed, and the deletion asks again`() = runBlocking {
+        dataCache.saveCourses(listOf(Course("CS3001301", "Compilers"), Course("MA1010001", "Calculus")), term, signIn)
+        people.load()
+        val changed = Channel<Unit>(Channel.UNLIMITED)
+        val following = launch(Dispatchers.Unconfined) { lists.changes.collect { changed.send(it) } }
+
+        dataCache.saveDeletedCourseNos(setOf(CourseTombstoneKeys.key(term, "MA1010001")), signIn)
+
+        withTimeout(5_000) { changed.receive() }
+        assertEquals(listOf("CS3001301"), lists.current().courses)
+        following.cancel()
     }
 
     /** Risk 8 of the plan: a device whose own sync pauses its pen pals draws none, and asks for none of theirs. */

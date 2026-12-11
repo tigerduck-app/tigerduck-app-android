@@ -5,7 +5,9 @@ import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.merge
 import org.ntust.app.tigerduck.academic.AcademicCalendarStore
+import org.ntust.app.tigerduck.data.CourseTombstoneKeys
 import org.ntust.app.tigerduck.data.cache.DataCache
+import org.ntust.app.tigerduck.data.preferences.CredentialManager
 import org.ntust.app.tigerduck.data.sharing.ImportedClassTableStore
 import org.ntust.app.tigerduck.data.sharing.ImportedPerson
 import org.ntust.app.tigerduck.network.CourseService
@@ -57,26 +59,45 @@ data class CourseChangeList(val term: String, val courses: List<String>) {
 
 /**
  * The [CourseChangeList] as the stores hold it now: the student's own courses of the current term,
- * the hand-added ones among them, and every class table drawn, imported or a pen pal's (plan Q5,
- * iOS `CourseChangeList.current`). A pen pal no class table draws, while the device's own sync
- * pauses its pen pals, is not asked for.
+ * the hand-added ones among them, less those deleted, and every class table drawn, imported or a
+ * pen pal's (plan Q5, iOS `CourseChangeList.current`). A pen pal no class table draws, while the
+ * device's own sync pauses its pen pals, is not asked for.
  */
 @Singleton
-class CourseChangeLists @Inject constructor(
+class CourseChangeLists internal constructor(
     private val dataCache: DataCache,
     private val people: ImportedClassTableStore,
     private val calendar: AcademicCalendarStore,
+    /** Whether a school account is signed in ([CredentialManager.ntustStudentId]). */
+    private val signedIn: () -> Boolean,
 ) {
+    @Inject constructor(
+        dataCache: DataCache,
+        people: ImportedClassTableStore,
+        calendar: AcademicCalendarStore,
+        credentials: CredentialManager,
+    ) : this(dataCache, people, calendar, { credentials.ntustStudentId != null })
+
+    /** Empty while signed out, so nothing is asked, even for a class table imported then. */
     suspend fun current(): CourseChangeList {
         val term = dataCache.currentSemesterCode()
-        val own = dataCache.loadCourses(term).map { it.courseNo }
+        if (!signedIn()) return CourseChangeList(term, emptyList())
+        // Less those the student deleted, as iOS's CanonicalCourseProvider.
+        val deleted = CourseTombstoneKeys.hiddenIn(term, dataCache.loadDeletedCourseNos())
+        val own = dataCache.loadCourses(term).map { it.courseNo }.filterNot { it in deleted }
         return CourseChangeList.of(term, own, CourseChangeList.classTables(term, people.loadDrawn().people))
     }
 
     /**
-     * Each moment the list may have changed since collected: a term's courses written, the people
-     * drawn, or the calendar, which moves the current term. As iOS's scene follows its stores.
+     * Each moment the list may have changed since collected: a term's courses written or deleted,
+     * the people drawn, or the calendar, which moves the current term. As iOS's scene follows its
+     * stores.
      */
     val changes: Flow<Unit>
-        get() = merge(dataCache.coursesVersion.drop(1), people.drawnTables.drop(1), calendar.changes).map { }
+        get() = merge(
+            dataCache.coursesVersion.drop(1),
+            dataCache.courseHidesVersion.drop(1),
+            people.drawnTables.drop(1),
+            calendar.changes,
+        ).map { }
 }
