@@ -11,6 +11,8 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import org.ntust.app.tigerduck.auth.session.AccountSessions
+import org.ntust.app.tigerduck.auth.session.StartsAccountWork
 import org.ntust.app.tigerduck.data.BulletinReadStateStore
 import org.ntust.app.tigerduck.data.BulletinRepository
 import org.ntust.app.tigerduck.data.cache.BulletinCache
@@ -27,6 +29,7 @@ class AnnouncementDetailViewModel @Inject constructor(
     private val cache: BulletinCache,
     private val repository: BulletinRepository,
     private val readState: BulletinReadStateStore,
+    private val sessions: AccountSessions,
 ) : ViewModel() {
 
     val bulletinId: Int = checkNotNull(savedState["id"])
@@ -37,6 +40,10 @@ class AnnouncementDetailViewModel @Inject constructor(
     private val generation = repository.generation
 
     private fun isCurrent() = repository.generation == generation
+
+    /** The school's sign-in as it is now, which a read of the feed goes under. */
+    @OptIn(StartsAccountWork::class)
+    private fun signInNow() = sessions.school.current
 
     /**
      * The list row's summary, read before this page's fetch puts the detail's own in its place:
@@ -102,9 +109,10 @@ class AnnouncementDetailViewModel @Inject constructor(
         }
 
         if (cachedTaxonomy == null) {
+            val signIn = signInNow()
             viewModelScope.launch {
                 val tax = repository.getOrFetchTaxonomy {
-                    runCatching { api.fetchTaxonomy() }.getOrNull()
+                    runCatching { api.fetchTaxonomy(signIn) }.getOrNull()
                 } ?: return@launch
                 _state.update { current ->
                     when (current) {
@@ -138,9 +146,10 @@ class AnnouncementDetailViewModel @Inject constructor(
 
     private fun refresh() {
         refreshJob?.cancel()
+        val signIn = signInNow()
         refreshJob = viewModelScope.launch {
             try {
-                val detail = api.fetchDetail(bulletinId)
+                val detail = api.fetchDetail(bulletinId, signIn)
                 if (!isCurrent()) return@launch
                 repository.putDetail(detail)
                 cache.saveDetail(detail, ::isCurrent)

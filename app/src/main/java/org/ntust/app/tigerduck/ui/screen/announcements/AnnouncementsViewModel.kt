@@ -197,7 +197,7 @@ class AnnouncementsViewModel @Inject constructor(
             }
             launch {
                 try {
-                    fetchTaxonomyOnce()
+                    fetchTaxonomyOnce(owner.signIn)
                 } catch (e: kotlin.coroutines.cancellation.CancellationException) {
                     throw e
                 } catch (e: Exception) {
@@ -210,10 +210,10 @@ class AnnouncementsViewModel @Inject constructor(
         }
     }
 
-    private suspend fun fetchTaxonomyOnce() {
+    private suspend fun fetchTaxonomyOnce(signIn: SignIn) {
         if (_state.value.taxonomy != null) return
         val tax = repository.getOrFetchTaxonomy {
-            runCatching { api.fetchTaxonomy() }.getOrNull()
+            runCatching { api.fetchTaxonomy(signIn) }.getOrNull()
         } ?: return
         _state.update {
             applyFilters(it.copy(taxonomy = tax, selectedOrgs = savedOrgs(tax), selectedTags = savedTags(tax)))
@@ -264,6 +264,7 @@ class AnnouncementsViewModel @Inject constructor(
             val owner = listOwner()
             try {
                 val response = api.fetchList(
+                    owner.signIn,
                     cursor = null,
                     includeDeleted = includeDeleted,
                 )
@@ -336,7 +337,7 @@ class AnnouncementsViewModel @Inject constructor(
                 delay(150)
                 val cursor = nextCursor ?: break
                 val response = try {
-                    api.fetchList(cursor = cursor, includeDeleted = includeDeleted)
+                    api.fetchList(owner.signIn, cursor = cursor, includeDeleted = includeDeleted)
                 } catch (e: CancellationException) {
                     throw e
                 } catch (_: Exception) {
@@ -383,7 +384,7 @@ class AnnouncementsViewModel @Inject constructor(
         loadMoreJob = viewModelScope.launch {
             val owner = listOwner()
             try {
-                val response = api.fetchList(cursor = cursor, includeDeleted = s.showDeleted)
+                val response = api.fetchList(owner.signIn, cursor = cursor, includeDeleted = s.showDeleted)
                 coroutineContext.ensureActive()
                 if (droppedAfterLetGo(owner)) return@launch
                 val merged = sortedUnique(_state.value.items + response.items)
