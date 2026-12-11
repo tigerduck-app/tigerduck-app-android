@@ -165,6 +165,41 @@ class SyncApplyReportTest {
         assertEquals(listOf("decode", null), codes)
     }
 
+    /**
+     * A snapshot's report takes its place when the snapshot is applied, not when its settings
+     * settle: a newer answer that failed meanwhile is the latest, and the portal keeps showing it.
+     */
+    @Test
+    fun `a snapshot whose settings settle after a newer failure is not reported over it`() {
+        val settled = CompletableDeferred<Boolean>()
+        report.afterSettings(school.current) { settled.await() }
+        report.failed(UnreadableSyncAnswerException(JSONException("made up")), afterRead = false, school.current)
+        assertEquals(listOf<String?>("decode"), codes)
+
+        settled.complete(true)
+        assertEquals("the newer failure stays the last word", listOf<String?>("decode"), codes)
+    }
+
+    @Test
+    fun `of two snapshots, the older one settling last is not reported over the newer`() {
+        val older = CompletableDeferred<Boolean>()
+        report.afterSettings(school.current) { older.await() }
+        report.afterSettings(school.current) { false }
+        assertEquals(listOf<String?>("settings"), codes)
+
+        older.complete(true)
+        assertEquals(listOf<String?>("settings"), codes)
+    }
+
+    @Test
+    fun `a snapshot settling with nothing newer made is still reported`() {
+        val settled = CompletableDeferred<Boolean>()
+        report.failed(UnreadableSyncAnswerException(JSONException("made up")), afterRead = false, school.current)
+        report.afterSettings(school.current) { settled.await() }
+        settled.complete(true)
+        assertEquals(listOf("decode", null), codes)
+    }
+
     @Test
     fun `a report still waiting is dropped for a newer one of the same sign-in`() {
         val landed = CompletableDeferred<Unit>()

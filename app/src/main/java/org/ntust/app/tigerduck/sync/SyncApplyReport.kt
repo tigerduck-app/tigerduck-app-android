@@ -54,6 +54,12 @@ class SyncApplyReport internal constructor(
     private val waiting = ArrayDeque<Report>()
     private var sending = false
 
+    // Under [lock]: the place of the last report made, of any sign-in, and of the sign-in's own. A
+    // report takes its place when its answer is done with, so one that waits for its settings is
+    // not sent over a newer one made meanwhile.
+    private var made = 0L
+    private val lastMade = SignInBound(0L)
+
     /** The answer was applied: a feed whose watermark moved, or a snapshot whose settings were taken. */
     fun applied(signIn: SignIn) = send(null, signIn)
 
@@ -68,12 +74,19 @@ class SyncApplyReport internal constructor(
      */
     fun afterSettings(signIn: SignIn, taken: suspend () -> Boolean) {
         if (!signIn.isCurrent) return
-        scope.launch { send(if (taken()) null else SETTINGS, signIn) }
+        val place = synchronized(lock) { takePlace(signIn) }
+        scope.launch { send(if (taken()) null else SETTINGS, signIn, place) }
     }
 
-    private fun send(code: String?, signIn: SignIn) {
+    /** The next place in the order the reports are made, now the sign-in's last. Under [lock]. */
+    private fun takePlace(signIn: SignIn): Long = (++made).also { lastMade.set(it, signIn) }
+
+    /** Sends [code] at [place], or at the next place; a report made after [place] stands over it. */
+    private fun send(code: String?, signIn: SignIn, place: Long? = null) {
         val at = now()
         val startsSender = synchronized(lock) {
+            val mine = place ?: takePlace(signIn)
+            if (mine < lastMade.value) return
             if (!signIn.isCurrent || repeats(lastSent.value, code, at)) return
             lastSent.set(Sent(code, at), signIn)
             waiting.removeAll { it.signIn === signIn }
