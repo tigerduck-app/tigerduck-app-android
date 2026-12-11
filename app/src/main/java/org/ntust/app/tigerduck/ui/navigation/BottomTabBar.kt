@@ -40,10 +40,10 @@ internal class TabBarActions(
 )
 
 /**
- * More's long press: Settings on the More tab, as iOS opens it, with the More tab's page as it
- * was before (ContentView.swift:272-278, MoreView.swift:18-24): the More tab as its tap opens it,
- * through [goToTab], then Settings over it, as More's gear opens it. Nothing when Settings is on
- * screen already, the one the signed-out lock opens over its page included.
+ * More's long press: Settings on the More tab, as iOS opens it (ContentView.swift:272-278,
+ * MoreView.swift:18-24): the More tab as its tap opens it, through [goToTab], with any page over it
+ * gone, then Settings over it, as More's gear opens it. Nothing when Settings is on screen already,
+ * the one the signed-out lock opens over its page included.
  */
 internal fun NavController.openSettingsOnMore(goToTab: (route: String) -> Unit) {
     if (currentBackStackEntry?.destination?.route == Screen.Settings.route) return

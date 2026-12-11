@@ -54,7 +54,7 @@ internal fun Modifier.classTableTabGestures(
     }
 }
 
-/** What a tab hears of its touches that end as no long press. */
+/** What a tab hears of its touches besides its long press: each one down, and how it ended. */
 private interface TabTaps {
     /** A touch came down at [timeMs]. */
     fun down(timeMs: Long)
@@ -67,9 +67,9 @@ private interface TabTaps {
 }
 
 /**
- * The long press of [tabLongPress], with the [TabTaps] [taps] makes from the double-tap timeout told
- * of the other touches; none when it makes none. [taps] is called once, so it reads what changes
- * through state.
+ * [tabLongPress]'s long press, with every touch told to the [TabTaps] that [taps] makes from the
+ * double-tap timeout, when it makes one. [taps] is called once, so what it reads that changes is
+ * read through state.
  */
 @Composable
 private fun Modifier.tabPresses(label: String, onLongPress: () -> Unit, taps: (doubleTapTimeoutMs: Long) -> TabTaps?): Modifier {
