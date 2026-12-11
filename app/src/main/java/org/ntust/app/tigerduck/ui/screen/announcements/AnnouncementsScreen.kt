@@ -25,8 +25,6 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Campaign
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
@@ -76,7 +74,6 @@ import org.ntust.app.tigerduck.network.model.BulletinSummary
 import org.ntust.app.tigerduck.network.model.TaxonomyResponse
 import org.ntust.app.tigerduck.network.model.localizedTagLabel
 import org.ntust.app.tigerduck.network.model.orgLabel
-import org.ntust.app.tigerduck.ui.component.EmptyStateView
 import org.ntust.app.tigerduck.ui.component.PageHeaderPosition
 import org.ntust.app.tigerduck.ui.component.PageScaffold
 import org.ntust.app.tigerduck.ui.component.SearchDrawer
@@ -233,38 +230,10 @@ fun AnnouncementsScreen(
                         // them; this is what opens the list on those rather than on the cache's first.
                         listTopAnchor()
                         val displayed = state.displayed
-                        val loadState = state.loadState
-                        val placeholder = bulletinPlaceholder(state.items.isNotEmpty(), displayed.isNotEmpty(), loadState)
+                        val placeholder = bulletinPlaceholder(state.items.isNotEmpty(), displayed.isNotEmpty(), state.loadState)
                         when {
-                            placeholder == BulletinPlaceholder.EMPTY -> {
-                                if (canShowEmptyState) {
-                                    item(key = "empty-state") {
-                                        val (title, message) = bulletinEmptyText(
-                                            hasItems = state.items.isNotEmpty(),
-                                            unreadOnly = state.unreadOnly,
-                                            hasActiveFilter = state.hasActiveFilter,
-                                        )
-                                        CenteredEmptyState(
-                                            modifier = Modifier.fillHeightBelowChrome(appBar, viewportHeightPx),
-                                            title = stringResource(title),
-                                            message = stringResource(message),
-                                        )
-                                    }
-                                }
-                            }
-
-                            placeholder == BulletinPlaceholder.FAILED && loadState is AnnouncementsViewModel.LoadState.Failed -> {
-                                if (canShowEmptyState) {
-                                    item(key = "failed-state") {
-                                        CenteredEmptyState(
-                                            modifier = Modifier.fillHeightBelowChrome(appBar, viewportHeightPx),
-                                            title = stringResource(R.string.bulletin_load_failed_title),
-                                            message = loadState.message,
-                                            actionLabel = stringResource(R.string.action_retry),
-                                            onAction = viewModel::refresh,
-                                        )
-                                    }
-                                }
+                            placeholder != null -> if (canShowEmptyState) {
+                                bulletinPlaceholderRow(placeholder, state, { Modifier.fillHeightBelowChrome(appBar, viewportHeightPx) }, viewModel::refresh)
                             }
 
                             else -> {
@@ -332,33 +301,6 @@ fun AnnouncementsScreen(
                 }
             }
         }
-    }
-}
-
-/**
- * Empty / failed state sized to fit exactly the area below the chrome
- * overlay, so the icon lands at the visual center of the available space
- * and the LazyColumn doesn't become scrollable past the viewport.
- */
-@Composable
-private fun CenteredEmptyState(
-    modifier: Modifier,
-    title: String,
-    message: String,
-    actionLabel: String? = null,
-    onAction: (() -> Unit)? = null,
-) {
-    Box(
-        modifier = modifier.fillMaxWidth(),
-        contentAlignment = Alignment.Center,
-    ) {
-        EmptyStateView(
-            icon = Icons.Filled.Campaign,
-            title = title,
-            message = message,
-            actionLabel = actionLabel,
-            onAction = onAction,
-        )
     }
 }
 

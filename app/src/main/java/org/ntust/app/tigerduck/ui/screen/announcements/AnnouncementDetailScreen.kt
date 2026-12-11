@@ -65,12 +65,7 @@ fun AnnouncementDetailScreen(
     val state by viewModel.state.collectAsStateWithLifecycle()
     val context = LocalContext.current
 
-    val sourceUrl: String? = when (val s = state) {
-        is AnnouncementDetailViewModel.State.Loaded -> s.detail.sourceUrl
-        is AnnouncementDetailViewModel.State.Partial -> s.summary.sourceUrl
-        is AnnouncementDetailViewModel.State.Failed -> s.summary?.sourceUrl
-        is AnnouncementDetailViewModel.State.Loading -> null
-    }
+    val sourceUrl = state.sourceUrl
 
     PageScaffold(
         title = "",
@@ -92,58 +87,78 @@ fun AnnouncementDetailScreen(
                 .fillMaxSize()
                 .padding(padding),
         ) {
-            when (val s = state) {
-                is AnnouncementDetailViewModel.State.Loading -> {
-                    Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                        CircularProgressIndicator()
-                    }
-                }
-
-                is AnnouncementDetailViewModel.State.Failed -> {
-                    if (s.summary != null) {
-                        DetailBody(
-                            chrome = s.summary,
-                            body = s.summary.summary,
-                            bodyState = BodyState.Failed(onRetry = viewModel::reload),
-                            taxonomy = s.taxonomy,
-                            browserPreference = browserPreference,
-                        )
-                    } else {
-                        Column(
-                            modifier = Modifier
-                                .fillMaxSize()
-                                .padding(24.dp),
-                            verticalArrangement = Arrangement.Center,
-                            horizontalAlignment = Alignment.CenterHorizontally,
-                        ) {
-                            Text(stringResource(R.string.bulletin_body_load_failed))
-                            Spacer(Modifier.height(8.dp))
-                            TextButton(onClick = viewModel::reload) {
-                                Text(stringResource(R.string.action_retry))
-                            }
-                        }
-                    }
-                }
-
-                is AnnouncementDetailViewModel.State.Partial -> DetailBody(
-                    chrome = s.summary,
-                    body = null,
-                    bodyState = BodyState.Loading,
-                    taxonomy = s.taxonomy,
-                    browserPreference = browserPreference,
-                )
-
-                is AnnouncementDetailViewModel.State.Loaded -> DetailBody(
-                    chrome = s.detail.toSummary(),
-                    body = BulletinBodyRenderer.bodyMarkdown(s.detail, viewModel.listSummary),
-                    bodyState = BodyState.Ready,
-                    taxonomy = s.taxonomy,
-                    browserPreference = browserPreference,
-                )
-            }
+            DetailContent(state, viewModel.listSummary, browserPreference, onRetry = viewModel::reload)
         }
     }
 }
+
+/** The page below the bar: the bulletin as far as it has loaded, or why it could not. */
+@Composable
+private fun DetailContent(
+    state: AnnouncementDetailViewModel.State,
+    listSummary: String?,
+    browserPreference: String,
+    onRetry: () -> Unit,
+) {
+    when (val s = state) {
+        is AnnouncementDetailViewModel.State.Loading -> {
+            Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                CircularProgressIndicator()
+            }
+        }
+
+        is AnnouncementDetailViewModel.State.Failed -> {
+            if (s.summary != null) {
+                DetailBody(
+                    chrome = s.summary,
+                    body = s.summary.summary,
+                    bodyState = BodyState.Failed(onRetry = onRetry),
+                    taxonomy = s.taxonomy,
+                    browserPreference = browserPreference,
+                )
+            } else {
+                Column(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .padding(24.dp),
+                    verticalArrangement = Arrangement.Center,
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                ) {
+                    Text(stringResource(R.string.bulletin_body_load_failed))
+                    Spacer(Modifier.height(8.dp))
+                    TextButton(onClick = onRetry) {
+                        Text(stringResource(R.string.action_retry))
+                    }
+                }
+            }
+        }
+
+        is AnnouncementDetailViewModel.State.Partial -> DetailBody(
+            chrome = s.summary,
+            body = null,
+            bodyState = BodyState.Loading,
+            taxonomy = s.taxonomy,
+            browserPreference = browserPreference,
+        )
+
+        is AnnouncementDetailViewModel.State.Loaded -> DetailBody(
+            chrome = s.detail.toSummary(),
+            body = BulletinBodyRenderer.bodyMarkdown(s.detail, listSummary),
+            bodyState = BodyState.Ready,
+            taxonomy = s.taxonomy,
+            browserPreference = browserPreference,
+        )
+    }
+}
+
+/** The bulletin's own page on its source site, for the button that opens it; null before one is known. */
+private val AnnouncementDetailViewModel.State.sourceUrl: String?
+    get() = when (this) {
+        is AnnouncementDetailViewModel.State.Loaded -> detail.sourceUrl
+        is AnnouncementDetailViewModel.State.Partial -> summary.sourceUrl
+        is AnnouncementDetailViewModel.State.Failed -> summary?.sourceUrl
+        is AnnouncementDetailViewModel.State.Loading -> null
+    }
 
 private sealed interface BodyState {
     data object Ready : BodyState
