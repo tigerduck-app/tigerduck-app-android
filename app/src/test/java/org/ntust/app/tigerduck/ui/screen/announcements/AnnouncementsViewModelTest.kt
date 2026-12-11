@@ -145,6 +145,20 @@ class AnnouncementsViewModelTest {
     }
 
     @Test
+    fun `a sign-out while the list is up says to sign in`() {
+        signIn()
+        val vm = viewModel(feedsNeedSession = true)
+        vm.load()
+        eventually("the list loads") { vm.state.value.loadState == LoadState.Loaded }
+
+        signedIn.value = false
+        sessions.schoolChanged(signedIn = false, reason = SignOutReason.SCHOOL)
+
+        assertEquals(LoadState.SignedOut, vm.state.value.loadState)
+        assertEquals(emptyList<BulletinSummary>(), vm.state.value.displayed)
+    }
+
+    @Test
     fun `signed in without a session to be had is a failure, not signed out`() {
         signedIn.value = true
         val vm = viewModel(feedsNeedSession = true)

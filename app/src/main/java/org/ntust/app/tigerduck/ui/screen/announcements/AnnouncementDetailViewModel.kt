@@ -85,9 +85,9 @@ class AnnouncementDetailViewModel @Inject constructor(
     val state: StateFlow<State> = _state.asStateFlow()
 
     init {
-        // A sign-in while the page says to sign in loads it, as the list does.
+        // Signed out, the page says to sign in (refresh() does); a sign-in then loads it, as the list.
         sessions.school.changes
-            .onEach { signedIn -> if (signedIn && _state.value == State.SignedOut) open() }
+            .onEach { signedIn -> if (!signedIn) { if (signedOut()) refresh() } else if (_state.value == State.SignedOut) open() }
             .launchIn(viewModelScope)
         if (signedOut()) _state.value = State.SignedOut else open()
     }

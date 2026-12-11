@@ -113,6 +113,19 @@ class AnnouncementDetailSessionTest {
     }
 
     @Test
+    fun `a sign-out while the bulletin is up says to sign in`() {
+        tokens.save("access-1", "refresh-1", Long.MAX_VALUE)
+        signedIn.value = true
+        val vm = viewModel(feedsNeedSession = true)
+        eventually("the bulletin loads") { vm.state.value is State.Loaded }
+
+        signedIn.value = false
+        sessions.schoolChanged(signedIn = false, reason = SignOutReason.SCHOOL)
+
+        assertEquals(State.SignedOut, vm.state.value)
+    }
+
+    @Test
     fun `F-Droid refused for want of a session says the feed is not available`() {
         detailStatus = 401
         val vm = viewModel(feedsNeedSession = false)

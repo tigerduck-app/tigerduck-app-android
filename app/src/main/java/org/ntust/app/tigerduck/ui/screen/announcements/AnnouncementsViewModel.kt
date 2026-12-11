@@ -142,9 +142,9 @@ class AnnouncementsViewModel @Inject constructor(
                 }
             }
             .launchIn(viewModelScope)
-        // A sign-in while the list says to sign in loads it, as the iPhone's page does on its own.
+        // Signed out, the list says to sign in; a sign-in then loads it, as the iPhone's page does.
         sessions.school.changes
-            .onEach { signedIn -> if (signedIn && _state.value.loadState == LoadState.SignedOut) load() }
+            .onEach { signedIn -> if (!signedIn) signedOut() else if (_state.value.loadState == LoadState.SignedOut) load() }
             .launchIn(viewModelScope)
     }
 
