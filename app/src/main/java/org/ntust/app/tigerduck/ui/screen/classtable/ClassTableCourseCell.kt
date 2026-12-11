@@ -122,7 +122,7 @@ internal fun SoloCourseCell(
     // the room is a reminder, not a second title.
     val hintFontSize = classTableHintFontSize(TigerDuckTheme.courseNameScale)
     val hintLineHeight = classTableHintLineHeight(TigerDuckTheme.courseNameScale)
-    val lineSpace = with(LocalDensity.current) { hintLineHeight.toDp() } + 2.dp
+    val lineSpace = with(LocalDensity.current) { classTableHintLine(TigerDuckTheme.courseNameScale) } + 2.dp
     val hintSpace = if (bottomLine == null) 0.dp else lineSpace
     val topSpace = if (timeLine == null) 0.dp else lineSpace
     Box(

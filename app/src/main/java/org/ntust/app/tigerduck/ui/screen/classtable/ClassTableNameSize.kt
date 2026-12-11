@@ -34,9 +34,15 @@ private val ROW_PADDING = 6.dp
 internal fun classTableHintLineHeight(scale: Float): TextUnit = classTableHintFontSize(scale) * HINT_LINE_HEIGHT
 
 /**
+ * A hint's line in dp. Compose scales the font first and the line height with it, which a large
+ * system font scales unevenly, so this takes the font's dp and the ratio, not the line's sp.
+ */
+internal fun Density.classTableHintLine(scale: Float): Dp = classTableHintFontSize(scale).toDp() * HINT_LINE_HEIGHT
+
+/**
  * The height a period's row needs for two lines of name and one of hint at [scale]: about 50.5 dp
  * at 1x, under the row's 52 dp, and more as the user asks for larger names, which the row then
- * grows to. Each line converts on its own, as Android scales a large system font unevenly.
+ * grows to. Lines are measured as Compose lays them out (see [classTableHintLine]).
  */
 internal fun Density.classTableRowNeed(scale: Float): Dp =
-    classTableNameLineHeight(scale).toDp() * 2 + classTableHintLineHeight(scale).toDp() + ROW_PADDING
+    classTableNameFontSize(scale).toDp() * (NAME_LINE_HEIGHT * 2) + classTableHintLine(scale) + ROW_PADDING

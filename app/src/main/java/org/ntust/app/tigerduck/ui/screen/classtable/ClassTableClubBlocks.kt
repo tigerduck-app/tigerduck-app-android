@@ -163,7 +163,7 @@ private fun ClubBlock(
     ) {
         Box(Modifier.width(CLUB_BAR_WIDTH).fillMaxHeight().background(light.copy(alpha = fade)))
         // The location's line and its 2 dp off the bottom, kept clear of the name.
-        val locationSpace = with(LocalDensity.current) { classTableHintLineHeight(TigerDuckTheme.courseNameScale).toDp() } + 2.dp
+        val locationSpace = with(LocalDensity.current) { classTableHintLine(TigerDuckTheme.courseNameScale) } + 2.dp
         if (block.showsName) {
             ClassTableCourseNameText(
                 text = club.clubName,

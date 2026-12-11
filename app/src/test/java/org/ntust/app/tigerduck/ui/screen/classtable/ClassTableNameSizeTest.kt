@@ -50,9 +50,12 @@ class ClassTableNameSizeTest {
     }
 
     @Test
-    fun `each line converts on its own, as a large system font scales sp unevenly`() {
+    fun `a line is its font's scaled size times its ratio, as Compose lays it out`() {
         val density = Density(2f, fontScale = 1.5f)
-        val each = with(density) { classTableNameLineHeight(1f).toDp() * 2 + classTableHintLineHeight(1f).toDp() }
-        assertEquals(true, with(density) { classTableRowNeed(1f) } >= each)
+        val expected = with(density) {
+            classTableNameFontSize(1f).toDp() * 2.6f + classTableHintFontSize(1f).toDp() * 1.2f
+        }
+        assertEquals(true, with(density) { classTableRowNeed(1f) } >= expected)
+        assertEquals(with(density) { classTableHintFontSize(1f).toDp() * 1.2f }, with(density) { classTableHintLine(1f) })
     }
 }
