@@ -111,6 +111,10 @@ class PushRegistrationService @Inject constructor(
     private var accountPassesEnded = 0
     private var lastAccountPass: RegistrationPass? = null
 
+    // Guarded by [mutex]. The sign-in TigerSync was turned on in, which the backend refused: told
+    // once a registration carried the switch on, which turns it on there all the same.
+    private var takenOnOwed: SignIn? = null
+
     // The sign-in work starting here belongs to, read where it starts.
     @OptIn(StartsAccountWork::class)
     private fun signInNow() = authTokenManager.session.current
@@ -125,8 +129,9 @@ class PushRegistrationService @Inject constructor(
 
     /**
      * Each sign-in under which TigerSync turned on was taken by the backend and recorded here
-     * ([updateCloudSyncEnabled]): when the pen pals it paused are read again, which a read as the
-     * switch flipped could have found still paused (iOS AppEnvironment.cloudSyncEnabledDidChange).
+     * ([updateCloudSyncEnabled]), or, refused, carried on by the registration that followed: when
+     * the pen pals it paused are read again, which a read as the switch flipped could have found
+     * still paused (iOS AppEnvironment.cloudSyncEnabledDidChange).
      */
     val cloudSyncTakenOn: SharedFlow<SignIn> = takenOn.asSharedFlow()
 
@@ -479,6 +484,7 @@ class PushRegistrationService @Inject constructor(
             if (pass != null && pass.landed && pass.withAccount) {
                 accountPassesEnded++
                 lastAccountPass = pass
+                if (pass.cloudSyncEnabled) takenOnOwed?.let { takenOnOwed = null; if (it.isCurrent) takenOn.tryEmit(it) }
             }
             // The switch flipped while this pass was out: register again with
             // it as it is now, whatever else was asked meanwhile.
@@ -777,6 +783,7 @@ class PushRegistrationService @Inject constructor(
             if (enabled) takenOn.tryEmit(signIn)
         }
         mutex.withLock {
+            if (switchPatches.isLatest(request)) takenOnOwed = signIn.takeIf { enabled && refusal != null }
             if (enabled && _diagnostic.value.lastError != null) {
                 startStreakOver()
                 requestRegistration()

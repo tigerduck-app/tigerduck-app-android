@@ -352,6 +352,46 @@ class PausingSwitchSenderTest {
         assertEquals(listOf(signIn), told)
     }
 
+    /**
+     * A turn-on the backend refused (a device it holds no row for answers 404) stays on on this
+     * phone, where the screen stored it, and the registration that follows sends it on: the pen
+     * pals' read waits for that one instead. One turned off since is told nothing.
+     */
+    @Test
+    fun `TigerSync turned on and refused is told once a registration carried it on`() = runTest {
+        assumePlay()
+        prefs.cloudSyncEnabled = true
+        val service = service()
+        val told = CopyOnWriteArrayList<SignIn>()
+        backgroundScope.launch(Dispatchers.Unconfined) { service.cloudSyncTakenOn.collect { told += it } }
+        val signIn = testSignIn()
+
+        failing = true
+        runCatching { service.updateCloudSyncEnabled(true, signIn) }
+        failing = false
+        assertTrue(told.isEmpty())
+        service.update("fcm-1")
+        service.awaitRegistrations()
+
+        assertTrue(registers.single().getBoolean("cloud_sync_enabled"))
+        assertEquals(listOf(signIn), told)
+
+        // Refused again, then turned off: the next registration carries it off, and nothing is told.
+        failing = true
+        runCatching { service.updateCloudSyncEnabled(true, signIn) }
+        failing = false
+        prefs.cloudSyncEnabled = false
+        service.updateCloudSyncEnabled(false, signIn)
+        service.update("fcm-2")
+        service.awaitRegistrations()
+        prefs.cloudSyncEnabled = true
+        service.update("fcm-3")
+        service.awaitRegistrations()
+
+        assertEquals(3, registers.size)
+        assertEquals(listOf(signIn), told)
+    }
+
     @Test
     fun `an ended sign-in and the demo send nothing`() = runTest {
         assumePlay()
