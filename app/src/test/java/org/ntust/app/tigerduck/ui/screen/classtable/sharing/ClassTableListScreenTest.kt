@@ -275,6 +275,25 @@ class ClassTableListScreenTest {
     }
 
     @Test
+    fun `a drag that took no one past anyone keeps a move another device made meanwhile`() {
+        var people by mutableStateOf(listOf(ming, lin, hua))
+        val actions = ClassTableListActions({}, {}, { id, placement, _ -> done += "move $id to ${placement.stored}" })
+        composeRule.setContent { MaterialTheme { ClassTableList(people, "B11300000", actions) } }
+        val handle = composeRule.onNodeWithTag(classTableListHandleTag("lin"), useUnmergedTree = true)
+        handle.performTouchInput {
+            down(center)
+            moveBy(Offset(0f, 20f))
+        }
+        people = listOf(ming, hua, lin.copy(placement = Placement.OTHER))
+        composeRule.waitForIdle()
+        handle.performTouchInput { up() }
+        composeRule.waitForIdle()
+
+        assertEquals(emptyList<String>(), done)
+        assert(top(string(R.string.class_table_list_section_other)) < top("Lin"))
+    }
+
+    @Test
     fun `a handle can't take a person above the user`() {
         showList()
         val rowHeight = composeRule.onNodeWithText("Ming").fetchSemanticsNode().boundsInRoot.height

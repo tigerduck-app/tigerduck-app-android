@@ -45,7 +45,8 @@ import org.ntust.app.tigerduck.ui.component.TigerDuckDialog
  * their mark. A tap renames, a swipe to the start deletes an imported class table, a pen pal's
  * row opens their page ([onOpenPenPal] with their pairing id), and a handle drags anyone within
  * and between sections. The user's own class table, [ownName], stays first, and renames the own
- * nickname while it has a name, that is while signed in, with the [studentId] as its placeholder.
+ * nickname, once read, while it has a name, that is while signed in, with the [studentId] as its
+ * placeholder.
  * Ported from iOS `ClassTableListView`.
  */
 @Composable
@@ -57,6 +58,7 @@ fun ClassTableListScreen(
     viewModel: ClassTableListViewModel = hiltViewModel(),
 ) {
     val own by ownName.collectAsStateWithLifecycle()
+    val ownNickname by viewModel.ownNickname.collectAsStateWithLifecycle()
     val tables by viewModel.tables.collectAsStateWithLifecycle()
     val pausesPenPals by viewModel.pausesPenPals.collectAsStateWithLifecycle()
     val saveFailed by viewModel.saveFailed.collectAsStateWithLifecycle()
@@ -70,7 +72,7 @@ fun ClassTableListScreen(
             actions = ClassTableListActions(
                 onRename = { renaming = it }, onDelete = { deleting = it }, onMove = viewModel::move,
                 onOpenPenPal = { onOpenPenPal(it.id) },
-                onRenameOwn = if (own != null) ({ renamingOwn = true }) else null,
+                onRenameOwn = if (own != null && ownNickname != null) ({ renamingOwn = true }) else null,
             ),
             ownSyncPausesPenPals = pausesPenPals,
             resetKey = saveFailed,
@@ -84,10 +86,9 @@ fun ClassTableListScreen(
         ImportedPersonDeleteDialog(person, { viewModel.delete(person.id); deleting = null }) { deleting = null }
     }
     val ownStudentId = studentId()?.takeIf { it.isNotBlank() }
-    if (renamingOwn && ownStudentId != null) {
-        OwnNicknameDialog(viewModel.ownNickname.value, ownStudentId, { viewModel.renameOwn(it); renamingOwn = false }) {
-            renamingOwn = false
-        }
+    val nickname = ownNickname
+    if (renamingOwn && ownStudentId != null && nickname != null) {
+        OwnNicknameDialog(nickname, ownStudentId, { viewModel.renameOwn(it); renamingOwn = false }) { renamingOwn = false }
     }
     if (saveFailed) {
         TigerDuckDialog(
@@ -184,8 +185,12 @@ private class ListDrag(
     /** Which way the finger is heading, the edge scroll's cue. */
     private var heading = DragHeading(slop)
 
+    /** The rows' order as the drag began, which a drop that changed nothing still has. */
+    private var before: List<String> = emptyList()
+
     override fun start(key: String) {
         dragging = key
+        before = rows.map { it.key }
         offset = 0f
         heading = DragHeading(slop)
     }
@@ -208,9 +213,10 @@ private class ListDrag(
         offset = 0f
         val moved = rows.getOrNull(index) as? ClassTableListRows.Person
         val stored = ClassTableListRows.of(people, pausesPenPals)
-        // Nothing to save, or the person went while dragged: back to what the store holds,
-        // which may have changed under the drag.
-        if (moved == null || rows.map { it.key } == stored.map { it.key } || people.none { it.id == moved.person.id }) {
+        // Nothing to save, as the drag took no one past anyone, or the person went while dragged:
+        // back to what the store holds, which may have changed under the drag, as another device's
+        // move of a pen pal does, and which a drop that changed nothing must not undo.
+        if (moved == null || rows.map { it.key } == before || people.none { it.id == moved.person.id }) {
             rows = stored
             return
         }

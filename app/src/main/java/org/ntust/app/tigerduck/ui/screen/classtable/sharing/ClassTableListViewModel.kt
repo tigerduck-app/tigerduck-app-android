@@ -60,8 +60,11 @@ class ClassTableListViewModel internal constructor(
 
     val tables: StateFlow<ImportedClassTables> = store.tables
 
-    /** The student's own nickname, empty for none, which the own row's rename starts from. */
-    val ownNickname: StateFlow<String> = ownNickname.stateIn(viewModelScope, SharingStarted.Eagerly, "")
+    /**
+     * The student's own nickname, empty for none, which the own row's rename starts from; null
+     * until it is read, so a rename never starts from a blank one and saves it over the stored one.
+     */
+    val ownNickname: StateFlow<String?> = ownNickname.stateIn(viewModelScope, SharingStarted.Eagerly, null)
 
     private val _saveFailed = MutableStateFlow(false)
 
