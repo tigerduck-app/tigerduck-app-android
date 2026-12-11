@@ -808,8 +808,9 @@ class PushRegistrationService @Inject constructor(
         }
         // Told once the registrations out now have ended: one may be sending the switches owed, which
         // a read before then finds as the backend had them (iOS waits them out before the PATCH).
+        // Also when the screen that asked has gone meanwhile.
         if (took && enabled) {
-            awaitRegistrations()
+            withContext(NonCancellable) { awaitRegistrations() }
             takenOn.tryEmit(signIn)
         }
         if (refusal != null) throw refusal

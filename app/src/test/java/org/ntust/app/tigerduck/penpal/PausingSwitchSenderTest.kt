@@ -251,6 +251,11 @@ class PausingSwitchSenderTest {
     fun `a course-off that failed sends every switch again once a registration lands`() = runTest {
         assumePlay()
         prefs.syncCourses = true
+        prefs.syncCourseColors = false
+        prefs.syncCourseNames = true
+        prefs.syncAssignments = false
+        prefs.syncAssignmentReminders = true
+        prefs.syncLiveActivity = false
         failing = true
         runCatching { sender(service()).confirmOff(PenPalPausingSwitch.COURSES, testSignIn()) }
         failing = false
@@ -262,7 +267,14 @@ class PausingSwitchSenderTest {
         awaitUntil { patches.isNotEmpty() }
 
         assertEquals(1, registers.size)
-        assertTrue("as this phone has it", patches.single().getBoolean("sync_courses"))
+        assertEquals(
+            "every switch, as this phone has it",
+            JSONObject(
+                """{"sync_courses":true,"sync_course_colors":false,"sync_course_names":true,"sync_assignments":false,""" +
+                    """"sync_assignment_reminders":true,"sync_live_activity":false}""",
+            ).toMap(),
+            patches.single().toMap(),
+        )
     }
 
     /** Once every switch went as stored, nothing is owed, and a registration sends none. */
@@ -500,6 +512,33 @@ class PausingSwitchSenderTest {
         assertEquals(listOf("register", "> patch", "> patch", "< patch", "< patch", "told"), events)
     }
 
+    /** The screen that turned TigerSync on may be gone while the registrations out end: it is told all the same. */
+    @Test
+    fun `TigerSync taken on is told though its caller was cancelled while registrations were out`() = runTest {
+        assumePlay()
+        prefs.cloudSyncEnabled = true
+        val service = service()
+        val told = CopyOnWriteArrayList<SignIn>()
+        backgroundScope.launch(Dispatchers.Unconfined) { service.cloudSyncTakenOn.collect { told += it } }
+        val signIn = testSignIn()
+        failing = true
+        runCatching { sender(service).confirmOff(PenPalPausingSwitch.COURSES, signIn) }
+        failing = false
+        events.clear()
+        val resend = CompletableFuture<Unit>().also { heldPatch = it }
+
+        service.update("fcm-1")
+        awaitUntil { events.contains("> patch") }
+        val on = backgroundScope.launch(Dispatchers.Default) { service.updateCloudSyncEnabled(true, signIn) }
+        awaitUntil { events.contains("< patch") }
+        withContext(Dispatchers.Default) { delay(200) }
+        on.cancel()
+        resend.complete(Unit)
+        awaitUntil { told.isNotEmpty() }
+
+        assertEquals(listOf(signIn), told)
+    }
+
     @Test
     fun `an ended sign-in and the demo send nothing`() = runTest {
         assumePlay()
@@ -529,3 +568,5 @@ class PausingSwitchSenderTest {
         assertTrue(patches.isEmpty())
     }
 }
+
+private fun JSONObject.toMap(): Map<String, Any?> = keys().asSequence().associateWith { get(it) }
