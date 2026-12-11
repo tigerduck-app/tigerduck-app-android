@@ -324,11 +324,10 @@ class AnnouncementsViewModel @Inject constructor(
             } catch (e: BulletinsNeedSessionException) {
                 if (!droppedAfterLetGo(owner)) unavailable(owner)
             } catch (e: Exception) {
-                // Allow load() to retry on next screen entry if the initial
-                // fetch failed and there's no cached data to fall back on.
-                if (_state.value.items.isEmpty()) {
-                    hasLoaded = false
-                }
+                // A failure that lands after the cancel (a sign-out's) is still thrown here: it shows nothing.
+                coroutineContext.ensureActive()
+                // Allow load() to retry on next screen entry if there's no cached data to fall back on.
+                if (_state.value.items.isEmpty()) hasLoaded = false
                 _state.update { it.copy(loadState = LoadState.Failed(e.message ?: "error")) }
             }
         }

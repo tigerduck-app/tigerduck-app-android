@@ -4,8 +4,11 @@ import android.app.Application
 import android.content.Context
 import androidx.lifecycle.SavedStateHandle
 import com.google.gson.Gson
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.test.StandardTestDispatcher
+import kotlinx.coroutines.test.setMain
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
 import okhttp3.Protocol
@@ -143,19 +146,24 @@ class AnnouncementDetailSessionTest {
 
     @Test
     fun `a read the sign-out let go of fails without covering the prompt to sign in`() {
+        // Main as Android's: the failure waits there for its turn, after the sign-out's cancel, and
+        // is thrown all the same. An unconfined Main runs it at once, and drops it for the cancel.
+        val main = StandardTestDispatcher().also(Dispatchers::setMain)
         detailGate = CountDownLatch(1)
         tokens.save("access-1", "refresh-1", Long.MAX_VALUE)
         signedIn.value = true
         val vm = viewModel(feedsNeedSession = true)
-        eventually("the bulletin is asked for") { detailReads.size == 1 }
+        eventually("the bulletin is asked for") { main.scheduler.runCurrent(); detailReads.size == 1 }
 
         signedIn.value = false
         sessions.schoolChanged(signedIn = false, reason = SignOutReason.SCHOOL)
+        main.scheduler.runCurrent()
         assertEquals(State.SignedOut, vm.state.value)
         detailStatus = 503
         detailGate!!.countDown()
         eventually("the read is answered") { detailAnswers.get() == 1 }
         Thread.sleep(200)
+        main.scheduler.runCurrent()
 
         assertEquals(State.SignedOut, vm.state.value)
     }

@@ -6,6 +6,7 @@ import androidx.lifecycle.viewModelScope
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -198,6 +199,8 @@ class AnnouncementDetailViewModel @Inject constructor(
                 // A body on screen stays, as for any failure below.
                 _state.update { current -> if (current is State.Loaded) current else State.Unavailable }
             } catch (e: Exception) {
+                // A failure that lands after the cancel (a sign-out's) is still thrown here: it shows nothing.
+                ensureActive()
                 _state.update { current ->
                     // Offline-first: when we already have a body on screen,
                     // suppress the failure so the user keeps reading. Only

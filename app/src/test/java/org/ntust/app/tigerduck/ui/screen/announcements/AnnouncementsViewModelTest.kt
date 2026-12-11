@@ -3,8 +3,11 @@ package org.ntust.app.tigerduck.ui.screen.announcements
 import android.app.Application
 import android.content.Context
 import androidx.lifecycle.SavedStateHandle
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.test.StandardTestDispatcher
+import kotlinx.coroutines.test.setMain
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
 import okhttp3.Protocol
@@ -195,19 +198,24 @@ class AnnouncementsViewModelTest {
 
     @Test
     fun `a read the sign-out let go of fails without covering the prompt to sign in`() {
+        // Main as Android's: the failure waits there for its turn, after the sign-out's cancel, and
+        // is thrown all the same. An unconfined Main runs it at once, and drops it for the cancel.
+        val main = StandardTestDispatcher().also(Dispatchers::setMain)
         signIn()
         listGate = CountDownLatch(1)
         val vm = viewModel(feedsNeedSession = true)
         vm.load()
-        eventually("the list is asked for") { listReads.size == 1 }
+        eventually("the list is asked for") { main.scheduler.runCurrent(); listReads.size == 1 }
 
         signOutUnheard()
         sessions.schoolChanged(signedIn = false, reason = SignOutReason.SCHOOL)
+        main.scheduler.runCurrent()
         assertEquals(LoadState.SignedOut, vm.state.value.loadState)
         listStatus = 503
         listGate!!.countDown()
         eventually("the read is answered") { listAnswers.get() == 1 }
         Thread.sleep(200)
+        main.scheduler.runCurrent()
 
         assertEquals(LoadState.SignedOut, vm.state.value.loadState)
     }
