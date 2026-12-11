@@ -38,19 +38,17 @@ import javax.inject.Inject
 import javax.inject.Singleton
 
 /**
- * The course changes of the courses the class tables show, from the backend, kept on the device so
- * the class table, the alarms, the widgets and the watch read them offline. As the iPhone's
- * `CourseChangeStore`, it is the signed-in account's: the Play build asks with the session, by a
- * POST that lists the courses ([CourseChangeList], `docs/api-v4.md` 28a), and the copy is kept
- * with that list, so a list that changes is asked again ([listChanged]). F-Droid never sends a
- * session on these feeds (plan Q3): it asks for the whole term as before, without one, until the
- * backend refuses that (`feeds_require_session`), and then drops its copy.
+ * The course changes of the courses the class tables show, kept so the class table, the alarms,
+ * the widgets and the watch read them offline. As the iPhone's `CourseChangeStore`, it is the
+ * signed-in account's: the Play build POSTs the courses with the session ([CourseChangeList],
+ * `docs/api-v4.md` 28a), and the copy is kept with that list, so a list that changes is asked again
+ * ([listChanged]). F-Droid never sends a session on these feeds (plan Q3): it GETs the whole term
+ * without one until the backend refuses that (`feeds_require_session`), then drops its copy.
  *
  * Nothing is asked before onboarding ends or with no course to ask for, as while signed out. An
- * answer is kept only for the sign-in, the list and the endpoint it was asked for: a request for
- * another drops the one out, a sign-out drops the copy ([forgetAccount]), and the copy is kept
- * with the endpoint it came from. A failure keeps the copy. A copy kept with no account, as 4.1.x
- * kept one for the device, is dropped at the first read.
+ * answer is kept only for the sign-in, list and endpoint it was asked for; a request for another
+ * drops the one out, and a sign-out drops the copy ([forgetAccount]). A failure keeps the copy. A
+ * copy kept with no account, as 4.1.x kept one for the device, is dropped at the first read.
  */
 @Singleton
 class CourseChangeStore internal constructor(
@@ -144,16 +142,18 @@ class CourseChangeStore internal constructor(
         return asked.task.await()
     }
 
-    /** Asks again when the list is not the one the stored copy answers: a course or a class table came or went. */
+    /** Asks for a list the copy does not answer; back to the one it does, drops a request out for another. */
     suspend fun listChanged(signIn: SignIn) {
         if (!onboarded()) return
         val asked = listing.withLock {
             val list = list()
-            val stored = synchronized(lock) {
+            val answered = synchronized(lock) {
                 held()
-                prefs.getString(KEY_LIST, null)
+                val answered = list.key == prefs.getString(KEY_LIST, null)
+                if (answered && asking?.let { it.list != list } == true) dropRequest()
+                answered
             }
-            if (list.key == stored) null else asking(signIn, list)
+            if (answered) null else asking(signIn, list)
         } ?: return
         asked.task.await()
     }

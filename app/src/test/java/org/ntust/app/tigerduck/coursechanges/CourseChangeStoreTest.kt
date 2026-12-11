@@ -64,6 +64,8 @@ class CourseChangeStoreTest {
 
     private val client = OkHttpClient.Builder()
         .addInterceptor { chain ->
+            // As OkHttp's own steps after this one: a call cancelled before it left never goes out.
+            if (chain.call().isCanceled()) throw java.io.IOException("Canceled")
             val reply = synchronized(this) {
                 lastCall = chain.call()
                 requests += chain.request()
@@ -409,6 +411,33 @@ class CourseChangeStoreTest {
 
         assertFalse(asking.await())
         assertTrue(requests.isEmpty())
+    }
+
+    /** A pen pal's courses, say, dropped from the list while its request waited for the session, are not sent. */
+    @Test
+    fun `a list gone back to the stored one drops the request out for another before it is sent`() = runBlocking {
+        val store = play()
+        answer = Reply(200, posted(ROW_1, "a"))
+        store.refresh(signIn)
+        val stored = list
+        val waiting = CountDownLatch(1)
+        val session = CountDownLatch(1)
+        header = {
+            waiting.countDown()
+            session.await(5, TimeUnit.SECONDS)
+            "Bearer session"
+        }
+
+        list = CourseChangeList.of("1151", listOf("CS3001301", "EE1010002", "MA1010001", "CH1010004"), emptyList())
+        val obsolete = CoroutineScope(Dispatchers.IO).async { store.listChanged(signIn) }
+        assertTrue(waiting.await(5, TimeUnit.SECONDS))
+        list = stored
+        store.listChanged(signIn)
+        session.countDown()
+
+        obsolete.await()
+        assertEquals("only the stored list's request went", 1, requests.size)
+        assertEquals(stored.key, prefs.getString("list", null))
     }
 
     @Test
