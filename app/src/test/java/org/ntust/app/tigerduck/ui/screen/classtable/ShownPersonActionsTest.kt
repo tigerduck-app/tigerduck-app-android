@@ -16,9 +16,13 @@ import org.ntust.app.tigerduck.data.sharing.ImportedClassTableStore
 import org.ntust.app.tigerduck.data.sharing.ImportedClassTables
 import org.ntust.app.tigerduck.data.sharing.ImportedPerson
 import org.ntust.app.tigerduck.demo.DemoPenPals
+import org.ntust.app.tigerduck.data.sharing.ImportedClassTableChange
+import org.ntust.app.tigerduck.penpal.ClassTableListEdits
 import org.ntust.app.tigerduck.penpal.PenPalAllows
+import org.ntust.app.tigerduck.penpal.PenPalPreferences
 import org.ntust.app.tigerduck.penpal.PenPalRecord
 import org.ntust.app.tigerduck.shared.Course
+import org.ntust.app.tigerduck.shared.account.SignIn
 import org.ntust.app.tigerduck.shared.account.SignInSeries
 import org.ntust.app.tigerduck.util.JvmContext
 import java.time.Instant
@@ -47,6 +51,12 @@ class ShownPersonActionsTest {
 
     private val nickname = MutableStateFlow("")
 
+    private val preferences = PenPalPreferences(
+        context.getSharedPreferences("pen_pals", android.content.Context.MODE_PRIVATE), store, covers = { it.isDemo },
+    )
+    private val syncs = mutableListOf<SignIn>()
+    private val edits = ClassTableListEdits(store, { preferences }, { syncs += it })
+
     private val actions = ShownPersonActions(
         store = store,
         lookUpTerm = { _, nos, _ -> ran += "lookup ${nos.joinToString()}"; lookup(nos) },
@@ -54,6 +64,7 @@ class ShownPersonActionsTest {
         requestRead = { assertEquals(signIn, it); ran += "request read" },
         lookUpPenPal = { id, term, _ -> ran += "pen pal $id $term" },
         ownNickname = nickname,
+        edits = edits,
     )
 
     private val switches = PenPalAllows(liveClassTable = true, clubs = false, assignments = false)
@@ -138,7 +149,7 @@ class ShownPersonActionsTest {
         val series = SignInSeries()
         val before = series.current
         holding(lin)
-        val ended = ShownPersonActions(store, { _, nos, _ -> series.end(); nos.map { Course(courseNo = it, courseName = "Late") } }, {}, {}, { _, _, _ -> }, emptyFlow())
+        val ended = ShownPersonActions(store, { _, nos, _ -> series.end(); nos.map { Course(courseNo = it, courseName = "Late") } }, {}, {}, { _, _, _ -> }, emptyFlow(), edits = edits)
 
         runBlocking { ended.refresh(shown(LIN), before) }
 
@@ -150,7 +161,7 @@ class ShownPersonActionsTest {
         val demo = SignInSeries(demo = true).current
         val inDemo = ShownPersonActions(
             store, { _, nos, _ -> ran += "lookup ${nos.joinToString()}"; null }, { ran += "read" }, {}, { _, _, _ -> }, emptyFlow(),
-            demo = DemoPenPals()::covers,
+            demo = DemoPenPals()::covers, edits = edits,
         )
         holding(lin, person("ming", listOf("CS1010001"), penPal = false))
 
@@ -159,6 +170,36 @@ class ShownPersonActionsTest {
 
         assertEquals(listOf("read", "read"), ran)
         assertFalse(inDemo.isRefreshing.value)
+    }
+
+    @Test
+    fun `a rename from the class table's menu records a pen pal's nickname in the pen_pals document, and sends it`() {
+        holding(lin)
+
+        runBlocking { actions.rename(LIN, "阿林", signIn) }
+
+        assertEquals("阿林", store.tables.value.people.single().nickname)
+        assertEquals("阿林", preferences.stored.value.penPals.getValue(LIN).nickname?.value)
+        assertEquals(listOf(signIn), syncs)
+    }
+
+    @Test
+    fun `a rename or a deletion under an ended sign-in changes nothing, and a deletion never takes a pen pal`() {
+        val ming = person("ming", listOf("CS1010001"), penPal = false)
+        holding(lin, ming)
+        val ended = SignInSeries().apply { end() }.current
+
+        val problems = problems {
+            actions.rename(LIN, "阿林", ended)
+            actions.delete("ming", ended)
+            actions.delete(LIN, signIn)
+        }
+
+        assertEquals(listOf(LIN, "ming"), store.tables.value.people.map { it.id })
+        assertEquals(listOf(LIN, "ming"), store.tables.value.people.map { it.nickname })
+        assertEquals(emptyList<ImportedTableProblem>(), problems)
+        assertEquals(emptyList<SignIn>(), syncs)
+        assertEquals(ImportedClassTableChange.SAVED, runBlocking { edits.delete("ming", signIn) })
     }
 
     @Test

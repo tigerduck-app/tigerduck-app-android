@@ -111,11 +111,11 @@ class ImportedClassTableStoreTest {
         val ming = store.add(code("B11300001", fall), "Ming", emptyMap())!!
         val hua = store.add(code("B11300002", fall), "Hua", emptyMap())!!
 
-        store.rename(ming.id, " Xiao Ming ")
-        store.rename(hua.id, " ")
+        store.rename(ming.id, " Xiao Ming ", signIn)
+        store.rename(hua.id, " ", signIn)
         assertEquals(listOf("Xiao Ming", "Hua"), store.nicknames())
 
-        store.delete(ming.id)
+        store.delete(ming.id, signIn)
         assertEquals(listOf(hua.id), store.tables.value.people.map { it.id })
         assertEquals(listOf("Hua"), store().load().people.map { it.nickname })
     }
@@ -131,9 +131,9 @@ class ImportedClassTableStoreTest {
         assertEquals(hua.id, store.tables.value.shownPerson?.id)
         assertNull(store().load().shownPersonId)
 
-        store.delete(ming.id)
+        store.delete(ming.id, signIn)
         assertEquals(hua.id, store.tables.value.shownPersonId)
-        store.delete(hua.id)
+        store.delete(hua.id, signIn)
         assertNull(store.tables.value.shownPersonId)
         assertNull(store.tables.value.shownPerson)
     }
@@ -327,7 +327,7 @@ class ImportedClassTableStoreTest {
     fun `once its last person is deleted, the store belongs to whoever imports next`() = runTest {
         val store = store()
         val ming = store.add(code("B11300001", fall), "Ming", emptyMap())!!
-        store.delete(ming.id)
+        store.delete(ming.id, signIn)
 
         account = "B11399999"
         store.accountDidSignIn("B11399999")
@@ -381,12 +381,12 @@ class ImportedClassTableStoreTest {
 
         assertNull(store.add(code("B11300002", spring), "Hua", emptyMap()))
         assertNull(store.add(code("B11300001", spring), "", emptyMap()))
-        assertEquals(ImportedClassTableChange.FAILED, store.rename(ming.id, "Xiao Ming"))
+        assertEquals(ImportedClassTableChange.FAILED, store.rename(ming.id, "Xiao Ming", signIn))
         assertEquals(
             ImportedClassTableChange.FAILED,
             store.updateCourses(ming.id, "1151", fall.courseNos, emptyList(), ming.importedAt),
         )
-        assertEquals(ImportedClassTableChange.FAILED, store.delete(ming.id))
+        assertEquals(ImportedClassTableChange.FAILED, store.delete(ming.id, signIn))
 
         assertEquals(before, store.tables.value)
         assertTrue(file.isDirectory)
@@ -394,18 +394,33 @@ class ImportedClassTableStoreTest {
 
         // Once the obstacle is gone the same changes go through, and a relaunch reads them back.
         assertTrue(file.deleteRecursively())
-        assertEquals(ImportedClassTableChange.SAVED, store.rename(ming.id, "Xiao Ming"))
+        assertEquals(ImportedClassTableChange.SAVED, store.rename(ming.id, "Xiao Ming", signIn))
         assertEquals(listOf("Xiao Ming"), store().load().people.map { it.nickname })
+    }
+
+    @Test
+    fun `a rename, a move or a deletion under a sign-in that has ended writes nothing`() = runTest {
+        val store = store()
+        val ming = store.add(code("B11300001", fall), "Ming", emptyMap())!!
+        val ended = SignInSeries().apply { end() }.current
+
+        assertEquals(ImportedClassTableChange.SKIPPED, store.rename(ming.id, "Xiao Ming", ended))
+        assertEquals(ImportedClassTableChange.SKIPPED, store.move(ming.id, ImportedPerson.Placement.OTHER, null, ended))
+        assertEquals(ImportedClassTableChange.SKIPPED, store.delete(ming.id, ended))
+
+        val kept = store().load().people.single()
+        assertEquals("Ming" to ImportedPerson.Placement.ROTATION, kept.nickname to kept.placement)
+        assertEquals(listOf(kept), store.tables.value.people)
     }
 
     @Test
     fun `changes to someone no longer here are skipped, not failed`() = runTest {
         val store = store()
         val ming = store.add(code("B11300001", fall), "Ming", emptyMap())!!
-        store.delete(ming.id)
+        store.delete(ming.id, signIn)
 
-        assertEquals(ImportedClassTableChange.SKIPPED, store.rename(ming.id, "Xiao Ming"))
-        assertEquals(ImportedClassTableChange.SKIPPED, store.delete(ming.id))
+        assertEquals(ImportedClassTableChange.SKIPPED, store.rename(ming.id, "Xiao Ming", signIn))
+        assertEquals(ImportedClassTableChange.SKIPPED, store.delete(ming.id, signIn))
         assertEquals(
             ImportedClassTableChange.SKIPPED,
             store.updateCourses(ming.id, "1151", fall.courseNos, emptyList(), ming.importedAt),
@@ -488,7 +503,7 @@ class ImportedClassTableStoreTest {
             // Once the one to go back to is deleted, the next one shows.
             store.show(ming.id)
             store.show(hua.id)
-            store.delete(ming.id)
+            store.delete(ming.id, signIn)
             store.showPrevious()
             assertNull(store.tables.value.shownPersonId)
         }
@@ -519,7 +534,7 @@ class ImportedClassTableStoreTest {
         store.add(code("B11300002", fall), "Hua", emptyMap())
         store.show(ming.id)
 
-        store.delete(ming.id)
+        store.delete(ming.id, signIn)
         assertNull(store.tables.value.shownPersonId)
         store.showPrevious()
 
@@ -597,7 +612,7 @@ class ImportedClassTableStoreTest {
 
         assertEquals(ImportedClassTableChange.SAVED, store.update(signIn) { it })
         assertEquals(fileBeforePenPals, file.readText())
-        assertEquals(ImportedClassTableChange.SAVED, store.rename(people.first().id, "Hua"))
+        assertEquals(ImportedClassTableChange.SAVED, store.rename(people.first().id, "Hua", signIn))
         assertEquals(fileBeforePenPals, file.readText())
     }
 
@@ -709,7 +724,7 @@ class ImportedClassTableStoreTest {
         val lin = penPal("B11300001")
         store.update(signIn) { listOf(lin) }
 
-        assertEquals(ImportedClassTableChange.SKIPPED, store.delete(lin.id))
+        assertEquals(ImportedClassTableChange.SKIPPED, store.delete(lin.id, signIn))
 
         assertEquals(listOf(lin), store.tables.value.people)
         assertEquals(listOf(lin), store().load().people)
@@ -764,7 +779,7 @@ class ImportedClassTableStoreTest {
         val store = store()
         val ming = store.add(code("B11300001", fall), "Ming", emptyMap())!!
         store.update(signIn, ETagChange.Set("W/\"8\"")) { it }
-        store.delete(ming.id)
+        store.delete(ming.id, signIn)
         account = "B11399999"
         assertNull(store().load().penPalsETag)
         assertFalse(file.exists())
@@ -805,7 +820,7 @@ class ImportedClassTableStoreTest {
         val ming = store.add(code("B11300002", fall), "Ming", emptyMap())!!
         store.update(signIn, ETagChange.Set("W/\"7\"")) { it + penPal("B11300001") }
 
-        store.rename(ming.id, "Xiao Ming")
+        store.rename(ming.id, "Xiao Ming", signIn)
         store.update(signIn) { it }
         assertEquals("W/\"7\"", store.tables.value.penPalsETag)
         assertEquals("W/\"7\"", store().load().penPalsETag)

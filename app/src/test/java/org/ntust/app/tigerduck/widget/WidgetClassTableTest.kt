@@ -38,6 +38,9 @@ import java.time.LocalDate
  */
 class WidgetClassTableTest {
 
+    /** The sign-in the list is edited under. */
+    private val signIn = SignInSeries().current
+
     private val holiday: LocalDate = LocalDate.parse("2026-11-11")
 
     private val calendar = AcademicCalendar(
@@ -171,8 +174,8 @@ class WidgetClassTableTest {
         }
 
         store.show(ming.id)
-        store.rename(ming.id, "Ming 2")
-        store.delete(ming.id)
+        store.rename(ming.id, "Ming 2", signIn)
+        store.delete(ming.id, signIn)
         watching.cancel()
 
         assertEquals(listOf(listOf("Ming 2"), emptyList<String>()), seen)

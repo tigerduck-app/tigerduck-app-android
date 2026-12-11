@@ -674,10 +674,10 @@ class ClassTableViewModel @Inject constructor(
         return importedTables.value.shownPersonId != before
     }
 
-    fun renamePerson(personId: String, nickname: String) { viewModelScope.launch { people.rename(personId, nickname) } }
+    fun renamePerson(personId: String, nickname: String) { viewModelScope.launch { people.rename(personId, nickname, signInNow()) } }
 
     /** Deleting the shown person shows the user's own class table again, as any switch does. */
-    fun deletePerson(personId: String) { viewModelScope.launch { people.delete(personId) } }
+    fun deletePerson(personId: String) { viewModelScope.launch { people.delete(personId, signInNow()) } }
 
     private suspend fun loadAssignmentMarks() {
         val signIn = signInNow()

@@ -21,6 +21,7 @@ import org.ntust.app.tigerduck.data.sharing.ImportedClassTableStore
 import org.ntust.app.tigerduck.data.sharing.ImportedCourseLookup
 import org.ntust.app.tigerduck.demo.DemoPenPals
 import org.ntust.app.tigerduck.di.IoDispatcher
+import org.ntust.app.tigerduck.penpal.ClassTableListEdits
 import org.ntust.app.tigerduck.penpal.PenPalCourseLookups
 import org.ntust.app.tigerduck.penpal.PenPalPreferences
 import org.ntust.app.tigerduck.penpal.PenPalRefresh
@@ -32,11 +33,12 @@ import javax.inject.Inject
 
 /**
  * What the class table page does with someone else's class table it shows, beside the page's own
- * state ([ClassTableViewModel]): a rename or a deletion from its menu, and a pull to refresh,
- * which reads the pen pals first and then looks the term on screen up again (iOS
- * ClassTableView.swift:92-100, ShownPersonModel). It also looks up a pen pal's term on screen
- * whose details are missing, names the user's own class table, and gives the page a pen pal's
- * assignments ([penPalAssignments]). A step that does not go through is told to the page ([problems]).
+ * state ([ClassTableViewModel]): a rename or a deletion from its menu, made as the list's own
+ * ([ClassTableListEdits]), and a pull to refresh, which reads the pen pals first and then looks the
+ * term on screen up again (iOS ClassTableView.swift:92-100, ShownPersonModel). It also looks up a
+ * pen pal's term on screen whose details are missing, names the user's own class table, and gives
+ * the page a pen pal's assignments ([penPalAssignments]). A step that does not go through is told
+ * to the page ([problems]).
  */
 class ShownPersonActions internal constructor(
     private val store: ImportedClassTableStore,
@@ -54,6 +56,8 @@ class ShownPersonActions internal constructor(
     private val assignments: Flow<Map<String, PenPalRefresh.HeldAssignments>> = flowOf(emptyMap()),
     /** Whether a sign-in is the demo account's ([DemoPenPals.covers]), which has no school to look a term up at. */
     private val demo: (SignIn) -> Boolean = { false },
+    /** Renames and deletes, recorded for the pen pals' document as the list's own edits are. */
+    private val edits: ClassTableListEdits,
 ) {
     @Inject constructor(
         store: ImportedClassTableStore,
@@ -64,6 +68,7 @@ class ShownPersonActions internal constructor(
         @IoDispatcher io: CoroutineDispatcher,
         refresh: PenPalRefresh,
         demo: DemoPenPals,
+        edits: ClassTableListEdits,
     ) : this(
         store = store,
         lookUpTerm = lookup::refreshed,
@@ -74,6 +79,7 @@ class ShownPersonActions internal constructor(
         ownNickname = flow { emitAll(withContext(io) { preferences.get() }.ownNickname) },
         assignments = refresh.assignments,
         demo = demo::covers,
+        edits = edits,
     )
 
     private val _isRefreshing = MutableStateFlow(false)
@@ -89,14 +95,15 @@ class ShownPersonActions internal constructor(
     /** A lookup or a save for someone else's class table that did not go through. */
     val problems: SharedFlow<ImportedTableProblem> = _problems.asSharedFlow()
 
-    suspend fun rename(personId: String, nickname: String) {
-        val change = store.rename(personId, nickname)
+    /** A pen pal's new nickname is recorded in the pen pals' document, as one given on the list is. */
+    suspend fun rename(personId: String, nickname: String, signIn: SignIn) {
+        val change = edits.rename(personId, nickname, signIn)
         if (change == ImportedClassTableChange.FAILED) _problems.tryEmit(ImportedTableProblem.SAVE_FAILED)
     }
 
     /** Deleting the shown person shows the user's own class table again, as any switch does. */
-    suspend fun delete(personId: String) {
-        val change = store.delete(personId)
+    suspend fun delete(personId: String, signIn: SignIn) {
+        val change = edits.delete(personId, signIn)
         if (change == ImportedClassTableChange.FAILED) _problems.tryEmit(ImportedTableProblem.SAVE_FAILED)
     }
 

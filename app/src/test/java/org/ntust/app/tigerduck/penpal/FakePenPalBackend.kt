@@ -11,9 +11,9 @@ import java.time.Instant
 /**
  * The pen pal routes for a test: each read answers with what a test queued for it, in order, and
  * every request is recorded by name, such as `list`, `class-table <id>`, the code owner's `issue`,
- * `owner`, `code <id>`, `accept <id>` and `take-back <id>`, or the requester's `look <code>`,
- * `ask <code>` and `withdraw <code>`. A request with nothing queued fails the test, as does any
- * route that no read loop, code owner or requester takes.
+ * `owner`, `code <id>`, `accept <id>` and `take-back <id>`, the requester's `look <code>`,
+ * `ask <code>` and `withdraw <code>`, or a pen pal's page's `allow <id>` and `end <id>`. A request
+ * with nothing queued fails the test.
  */
 internal class FakePenPalBackend : PenPalBackend {
     /** Every request made, in order. */
@@ -21,6 +21,9 @@ internal class FakePenPalBackend : PenPalBackend {
 
     /** The ETag each list read sent. */
     val listETags: MutableList<String?> = mutableListOf()
+
+    /** The switches each `allow` sent. */
+    val allowChanges: MutableList<PenPalAllowChange> = mutableListOf()
 
     private val answers = HashMap<String, ArrayDeque<suspend () -> Any?>>()
 
@@ -49,9 +52,12 @@ internal class FakePenPalBackend : PenPalBackend {
 
     override suspend fun assignments(id: String, signIn: SignIn): PenPalAssignments = answered("assignments $id")
 
-    override suspend fun allow(change: PenPalAllowChange, id: String, signIn: SignIn): ListedPenPal = unexpected("allow")
+    override suspend fun allow(change: PenPalAllowChange, id: String, signIn: SignIn): ListedPenPal {
+        synchronized(allowChanges) { allowChanges += change }
+        return answered("allow $id")
+    }
 
-    override suspend fun end(id: String, signIn: SignIn) = unexpected("end")
+    override suspend fun end(id: String, signIn: SignIn) = answered<Unit>("end $id")
 
     override suspend fun issueCode(signIn: SignIn): IssuedPenPalCode = answered("issue")
 
@@ -68,8 +74,6 @@ internal class FakePenPalBackend : PenPalBackend {
     override suspend fun ask(code: String, signIn: SignIn): PenPalCodeState = answered("ask $code")
 
     override suspend fun withdraw(code: String, signIn: SignIn) = answered<Unit>("withdraw $code")
-
-    private fun unexpected(route: String): Nothing = throw AssertionError("$route is no read")
 }
 
 /**
@@ -85,3 +89,11 @@ internal fun quietPenPalRefresh(store: ImportedClassTableStore, preferences: Pen
     now = Instant::now,
     scope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined),
 )
+
+/** The class table list's edits over [store], recorded in a `pen_pals` document of their own that nothing sends, for a test about something else. */
+internal fun quietListEdits(store: ImportedClassTableStore): ClassTableListEdits {
+    val preferences = PenPalPreferences(
+        org.ntust.app.tigerduck.util.JvmContext().getSharedPreferences("pen_pals", android.content.Context.MODE_PRIVATE), store, covers = { it.isDemo },
+    )
+    return ClassTableListEdits(store, { preferences }, {})
+}

@@ -147,15 +147,16 @@ class ImportedClassTableStore internal constructor(
         person
     }
 
-    suspend fun rename(id: String, nickname: String): ImportedClassTableChange = locked {
+    /** Names [id] [nickname], trimmed; a blank one is SKIPPED, as is any write once [signIn] has ended. */
+    suspend fun rename(id: String, nickname: String, signIn: SignIn): ImportedClassTableChange = locked {
         loadIfNeeded()
         val name = nickname.trim()
         val people = tables.value.people
         if (name.isEmpty() || people.none { it.id == id }) return@locked ImportedClassTableChange.SKIPPED
         val updated = people.map { if (it.id == id) it.copy(nickname = name) else it }
-        if (!save(updated, owner)) return@locked ImportedClassTableChange.FAILED
-        shown.publish { it.copy(people = updated) }
-        ImportedClassTableChange.SAVED
+        val change = written(signIn) { save(updated, owner) }
+        if (change == ImportedClassTableChange.SAVED) shown.publish { it.copy(people = updated) }
+        change
     }
 
     /**
@@ -194,19 +195,21 @@ class ImportedClassTableStore internal constructor(
 
     /**
      * Removes [id]; the class table goes back to the user's own if [id]'s was shown. A pen pal is
-     * [ImportedClassTableChange.SKIPPED]: only ending the pairing removes one.
+     * [ImportedClassTableChange.SKIPPED]: only ending the pairing removes one. So is any write once [signIn] has ended.
      */
-    suspend fun delete(id: String): ImportedClassTableChange = locked {
+    suspend fun delete(id: String, signIn: SignIn): ImportedClassTableChange = locked {
         loadIfNeeded()
         val people = tables.value.people
         if (people.none { it.id == id && it.penPal == null }) return@locked ImportedClassTableChange.SKIPPED
         val updated = people.filter { it.id != id }
         // The pen pal list's ETag stays the account's with no one left.
         val newOwner = if (updated.isEmpty() && tables.value.penPalsETag == null) null else owner
-        if (!save(updated, newOwner)) return@locked ImportedClassTableChange.FAILED
-        owner = newOwner
-        shown.publishPeople(updated)
-        ImportedClassTableChange.SAVED
+        val change = written(signIn) { save(updated, newOwner) }
+        if (change == ImportedClassTableChange.SAVED) {
+            owner = newOwner
+            shown.publishPeople(updated)
+        }
+        change
     }
 
     /**
@@ -243,10 +246,10 @@ class ImportedClassTableStore internal constructor(
 
     /**
      * Moves [id] into [placement], right before [before] when that person is there, else after
-     * everyone there; skipped for someone no longer here, or before themselves. The order within a
-     * placement is the people's order in the store.
+     * everyone there; skipped for someone no longer here, or before themselves, and once [signIn]
+     * has ended. The order within a placement is the people's order in the store.
      */
-    suspend fun move(id: String, placement: ImportedPerson.Placement, before: String?): ImportedClassTableChange = locked {
+    suspend fun move(id: String, placement: ImportedPerson.Placement, before: String?, signIn: SignIn): ImportedClassTableChange = locked {
         loadIfNeeded()
         val people = tables.value.people
         val moving = people.firstOrNull { it.id == id }
@@ -254,9 +257,9 @@ class ImportedClassTableStore internal constructor(
         val rest = people.filter { it.id != id }.toMutableList()
         val index = rest.indexOfFirst { it.id == before && it.placement == placement }.takeIf { it >= 0 } ?: rest.size
         rest.add(index, moving.copy(placement = placement))
-        if (!save(rest, owner)) return@locked ImportedClassTableChange.FAILED
-        shown.publish { it.copy(people = rest) }
-        ImportedClassTableChange.SAVED
+        val change = written(signIn) { save(rest, owner) }
+        if (change == ImportedClassTableChange.SAVED) shown.publish { it.copy(people = rest) }
+        change
     }
 
     /** Shows [id]'s class table, or the user's own for null; an id not drawn is ignored. */
@@ -326,6 +329,13 @@ class ImportedClassTableStore internal constructor(
         }
         owner = stored.owner
         shown.publish { it.copy(people = stored.people, penPalsETag = stored.penPalsETag) }
+    }
+
+    /** [save] while [signIn] stands, atomic with a sign-out's end of it, which then clears the store under the lock after. */
+    private fun written(signIn: SignIn, save: () -> Boolean): ImportedClassTableChange = when (signIn.ifCurrent(save)) {
+        null -> ImportedClassTableChange.SKIPPED
+        true -> ImportedClassTableChange.SAVED
+        false -> ImportedClassTableChange.FAILED
     }
 
     /**

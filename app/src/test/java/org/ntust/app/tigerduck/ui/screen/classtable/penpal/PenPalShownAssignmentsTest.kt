@@ -19,6 +19,7 @@ import org.ntust.app.tigerduck.penpal.PenPalAssignment
 import org.ntust.app.tigerduck.penpal.PenPalRecord
 import org.ntust.app.tigerduck.penpal.PenPalRefresh
 import org.ntust.app.tigerduck.penpal.PenPalVersions
+import org.ntust.app.tigerduck.penpal.quietListEdits
 import org.ntust.app.tigerduck.ui.screen.classtable.ShownClassTable
 import org.ntust.app.tigerduck.ui.screen.classtable.ShownPersonActions
 import org.ntust.app.tigerduck.ui.screen.coursemoodle.MoodleRoutes
@@ -155,7 +156,7 @@ class PenPalShownAssignmentsTest {
     fun `the shown person's actions follow each class table drawn and each read of the assignments`() = runBlocking {
         val store = ImportedClassTableStore({ ImportedClassTableStore.fileIn(JvmContext()) }, { "B11300000" }, Dispatchers.Unconfined)
         val reads = MutableStateFlow(emptyMap<String, PenPalRefresh.HeldAssignments>())
-        val actions = ShownPersonActions(store, { _, _, _ -> null }, {}, {}, { _, _, _ -> }, emptyFlow(), assignments = reads)
+        val actions = ShownPersonActions(store, { _, _, _ -> null }, {}, {}, { _, _, _ -> }, emptyFlow(), assignments = reads, edits = quietListEdits(store))
         val tables = MutableStateFlow(table(null))
         val seen = mutableListOf<ShownPenPalAssignments>()
         val watching = launch(Dispatchers.Unconfined) { actions.penPalAssignments(tables).collect { seen += it } }

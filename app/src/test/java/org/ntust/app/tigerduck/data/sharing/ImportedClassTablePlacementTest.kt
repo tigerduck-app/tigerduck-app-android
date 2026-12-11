@@ -22,6 +22,9 @@ import java.time.Instant
  */
 class ImportedClassTablePlacementTest {
 
+    /** The sign-in the list is edited under. */
+    private val signIn = SignInSeries().current
+
     private val context: Context = JvmContext()
     private val file get() = ImportedClassTableStore.fileIn(context)
 
@@ -40,9 +43,9 @@ class ImportedClassTablePlacementTest {
         val ming = store.import("B11300001", "Ming")
         assertEquals(Placement.ROTATION, ming.placement)
 
-        store.move(ming.id, Placement.OTHER, before = null)
+        store.move(ming.id, Placement.OTHER, before = null, signIn)
         store.import("B11300001", "Someone else")
-        store.rename(ming.id, "Xiao Ming")
+        store.rename(ming.id, "Xiao Ming", signIn)
         val importedAt = store.tables.value.people.single().importedAt
         store.updateCourses(ming.id, "1151", listOf("CS1010001"), listOf(Course(courseNo = "CS1010001", courseName = "C")), importedAt)
 
@@ -57,10 +60,10 @@ class ImportedClassTablePlacementTest {
         val wen = store.import("B11300003", "Wen")
         val lin = store.import("B11300004", "Lin")
 
-        assertEquals(ImportedClassTableChange.SAVED, store.move(wen.id, Placement.LONG_PRESS_MENU, before = null))
-        store.move(ming.id, Placement.LONG_PRESS_MENU, before = wen.id)
+        assertEquals(ImportedClassTableChange.SAVED, store.move(wen.id, Placement.LONG_PRESS_MENU, before = null, signIn))
+        store.move(ming.id, Placement.LONG_PRESS_MENU, before = wen.id, signIn)
         // Hua is not in the long-press menu, so Lin goes after everyone there.
-        store.move(lin.id, Placement.LONG_PRESS_MENU, before = hua.id)
+        store.move(lin.id, Placement.LONG_PRESS_MENU, before = hua.id, signIn)
         assertEquals(
             listOf(
                 "Hua" to Placement.ROTATION, "Ming" to Placement.LONG_PRESS_MENU,
@@ -68,9 +71,9 @@ class ImportedClassTablePlacementTest {
             ),
             store.placements(),
         )
-        assertEquals(ImportedClassTableChange.SKIPPED, store.move(hua.id, Placement.OTHER, before = hua.id))
-        assertEquals(ImportedClassTableChange.SKIPPED, store.move("gone", Placement.OTHER, before = null))
-        store.move(wen.id, Placement.ROTATION, before = hua.id)
+        assertEquals(ImportedClassTableChange.SKIPPED, store.move(hua.id, Placement.OTHER, before = hua.id, signIn))
+        assertEquals(ImportedClassTableChange.SKIPPED, store.move("gone", Placement.OTHER, before = null, signIn))
+        store.move(wen.id, Placement.ROTATION, before = hua.id, signIn)
 
         assertEquals(
             listOf(
@@ -104,8 +107,8 @@ class ImportedClassTablePlacementTest {
         val ming = store.import("B11300001", "Ming")
         val hua = store.import("B11300002", "Hua")
         val wen = store.import("B11300003", "Wen")
-        store.move(hua.id, Placement.LONG_PRESS_MENU, before = null)
-        store.move(wen.id, Placement.OTHER, before = null)
+        store.move(hua.id, Placement.LONG_PRESS_MENU, before = null, signIn)
+        store.move(wen.id, Placement.OTHER, before = null, signIn)
 
         val shown = (1..3).map {
             store.showNext()
@@ -117,7 +120,7 @@ class ImportedClassTablePlacementTest {
         store.show(wen.id)
         store.showNext()
         assertEquals(ming.id, store.tables.value.shownPersonId)
-        store.move(ming.id, Placement.OTHER, before = null)
+        store.move(ming.id, Placement.OTHER, before = null, signIn)
         store.show(hua.id)
         store.showNext()
         assertNull(store.tables.value.shownPersonId)
@@ -258,7 +261,7 @@ class ImportedClassTablePlacementTest {
         store.show(lin.id)
         paused = true
         // Any change draws the class tables again: the user's own shows.
-        store.rename(ming.id, "Ming")
+        store.rename(ming.id, "Ming", signIn)
         assertNull(store.drawnTables.value.shownPersonId)
 
         store.showNext()
