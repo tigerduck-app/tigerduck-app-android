@@ -592,9 +592,7 @@ fun MainNavigation(
             }
             page(Screen.Announcements.route) {
                 AnnouncementsScreen(
-                    onOpenBulletin = { id ->
-                        navController.navigate(Screen.AnnouncementDetail.route(id))
-                    },
+                    onOpenBulletin = { id -> navController.navigate(Screen.AnnouncementDetail.route(id)) },
                     signedIn = signedIn,
                     onOpenSignInSettings = openSignInSettings,
                 )
