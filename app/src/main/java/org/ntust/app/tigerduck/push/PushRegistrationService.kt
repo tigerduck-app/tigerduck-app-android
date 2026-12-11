@@ -71,6 +71,7 @@ class PushRegistrationService @Inject constructor(
     private val uiLanguage: UiLanguageMonitor,
     @param:ApplicationScope private val scope: CoroutineScope,
     private val departingUnregister: DepartingDeviceUnregister,
+    private val permissionReport: NotificationPermissionReport,
 ) {
     private val mutex = Mutex()
     private var fcmToken: String? = null
@@ -116,8 +117,7 @@ class PushRegistrationService @Inject constructor(
         api.updateDevicePreferences(identity.uuid(), signIn, cloudSyncEnabled = enabled)
     }
 
-    // The requests that carry the device secret.
-    private val requests = DeviceRequests(identity, api::registerAnonymous)
+    private val requests = DeviceRequests(identity, permissionReport::current, api::registerAnonymous)
 
     private val prefs: SharedPreferences =
         context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
@@ -181,7 +181,7 @@ class PushRegistrationService @Inject constructor(
         if (!appPreferences.hasCompletedOnboarding || !authTokenManager.isLoggedIn) return VersionReport.Outcome.UNSENT
         if (mutex.withLock { isUnregistering }) return VersionReport.Outcome.UNSENT
         return try {
-            api.register(requests.versionRequest(currentLocaleTag()), signIn)
+            permissionReport.registering(requests.versionRequest(currentLocaleTag()), signIn, api::register)
             VersionReport.Outcome.LANDED
         } catch (e: CancellationException) {
             throw e
@@ -529,7 +529,7 @@ class PushRegistrationService @Inject constructor(
         val cloudSyncEnabled = appPreferences.cloudSyncEnabled
         return runCatching {
             val request = requests.registerRequest(token, currentLocaleTag())
-            api.register(request.copy(cloudSyncEnabled = cloudSyncEnabled), signIn)
+            permissionReport.registering(request.copy(cloudSyncEnabled = cloudSyncEnabled), signIn) { r, s -> bulletinPushWrites.withLock { api.register(r.copy(bulletinPushEnabled = prefs.bulletinPushEnabled()), s) } }
         }.fold(
             onSuccess = {
                 versionReport.recordLanded() // It carried this build's version.
@@ -775,7 +775,7 @@ class PushRegistrationService @Inject constructor(
         val signIn = signInNow()
         if (!authTokenManager.isLoggedIn) return
         val token = storedToken() ?: return
-        runCatching { api.updateCredentials(token, signIn) }
+        val _ = runCatching { api.updateCredentials(token, signIn) }
     }
 
     /** See [updateCloudSyncEnabled]'s note on where the fdroid guard lives. */

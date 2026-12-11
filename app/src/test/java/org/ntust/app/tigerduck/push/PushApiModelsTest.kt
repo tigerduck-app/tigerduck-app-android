@@ -99,6 +99,8 @@ class PushApiModelsTest {
                 "syncLiveActivity" to "sync_live_activity",
                 "cloudSyncEnabled" to "cloud_sync_enabled",
                 "locale" to "locale",
+                "notificationPermission" to "notification_permission",
+                "bulletinPushEnabled" to "bulletin_push_enabled",
             ),
             DevicePreferencesResponse::class to mapOf(
                 "deviceId" to "device_id",
@@ -110,6 +112,7 @@ class PushApiModelsTest {
                 "syncAssignmentReminders" to "sync_assignment_reminders",
                 "syncLiveActivity" to "sync_live_activity",
                 "cloudSyncEnabled" to "cloud_sync_enabled",
+                "bulletinPushEnabled" to "bulletin_push_enabled",
             ),
         )
 
@@ -212,6 +215,43 @@ class PushApiModelsTest {
         assertEquals(secret, jsonOf(DeviceRegisterRequest("device-1", deviceSecret = secret)).get("device_secret").asString)
         assertFalse(jsonOf(AnonymousDeviceRequest("device-1", deviceClass = "android")).has("device_secret"))
         assertFalse(jsonOf(DeviceRegisterRequest("device-1")).has("device_secret"))
+    }
+
+    /**
+     * The notification permission goes as `notification_permission` on the registration and the
+     * preferences PATCH (backend 4.10.0), and not at all when unset: the backend keeps its value for
+     * a null, so no other PATCH changes it, nor a registration made before the app has asked.
+     */
+    @Test
+    fun `the notification permission goes as notification_permission, and not at all when unset`() {
+        assertEquals("denied", jsonOf(DeviceRegisterRequest("device-1", notificationPermission = "denied")).get("notification_permission").asString)
+        assertEquals(setOf("notification_permission"), jsonOf(UpdateDevicePreferencesRequest(notificationPermission = "allowed")).keySet())
+        assertFalse(jsonOf(DeviceRegisterRequest("device-1")).has("notification_permission"))
+        assertFalse(jsonOf(UpdateDevicePreferencesRequest(locale = "zh-TW")).has("notification_permission"))
+    }
+
+    /**
+     * The device's bulletin push switch goes as `bulletin_push_enabled` on the registration and the
+     * preferences PATCH, as iOS sends it, and not at all when unset, so no other PATCH or the version
+     * report changes it.
+     */
+    @Test
+    fun `bulletin push goes as bulletin_push_enabled, and not at all when unset`() {
+        assertEquals(false, jsonOf(DeviceRegisterRequest("device-1", bulletinPushEnabled = false)).get("bulletin_push_enabled").asBoolean)
+        assertEquals(setOf("bulletin_push_enabled"), jsonOf(UpdateDevicePreferencesRequest(bulletinPushEnabled = true)).keySet())
+        assertFalse(jsonOf(DeviceRegisterRequest("device-1")).has("bulletin_push_enabled"))
+        assertFalse(jsonOf(UpdateDevicePreferencesRequest(locale = "zh-TW")).has("bulletin_push_enabled"))
+    }
+
+    /**
+     * The answer's `bulletin_push_enabled` reads as sent, and as null from a backend that leaves it
+     * out: the switch keeps a change only when the answer names it, so a backend that predates the
+     * field must not read as having taken it.
+     */
+    @Test
+    fun `a response without bulletin_push_enabled reads it as null`() {
+        assertEquals(null, gson.fromJson("""{"device_id":"abc"}""", DevicePreferencesResponse::class.java).bulletinPushEnabled)
+        assertEquals(false, gson.fromJson("""{"bulletin_push_enabled":false}""", DevicePreferencesResponse::class.java).bulletinPushEnabled)
     }
 
     /** The build number goes as `app_build`, the text of the version code, and not at all when unset. */

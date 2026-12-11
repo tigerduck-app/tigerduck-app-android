@@ -3,7 +3,7 @@
 // The backend (3.10.1) reads a term named in `roster_terms` as the school's whole roster: it
 // enrolls each school course the upload lists and drops the term's others, but those added by
 // hand or hidden. Before it, a dropped course stayed enrolled there for good, and every device
-// that had not seen the drop showed it and got its class reminders.
+// that had not seen the drop showed it in its class table and Live Update.
 
 package org.ntust.app.tigerduck.push
 

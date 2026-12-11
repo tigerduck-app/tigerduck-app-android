@@ -42,4 +42,10 @@ data class LiveActivitySnapshot(
     val accentGradient: AccentGradient? = null,
     /** The class has an assessment, which marks its title; see [liveUpdateTitle]. As iOS's `assessment`. */
     val assessment: Boolean = false,
+    /**
+     * When the scenario this shows began: the latest of the day's turning points at which
+     * [LiveActivityResolver.resolve]'s pick changed to it, which [changedLongAgo] reads. Null
+     * when none is found, which counts as just now.
+     */
+    val began: Date? = null,
 )

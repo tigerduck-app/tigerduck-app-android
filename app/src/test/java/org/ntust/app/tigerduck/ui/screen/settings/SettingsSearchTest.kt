@@ -27,7 +27,7 @@ class SettingsSearchTest {
     private val everyRowShown = SettingsState(
         librarySignedIn = true, coursesInEnglish = true, usesEnglishClassroomNames = true, hasFlipToLibrary = true,
         hasWatch = true, hasLiveUpdateGradient = true, hasUpdateCheck = true, hasWhatsNew = true, hasMoodleApp = true,
-        hasImportedClassTables = true,
+        hasImportedClassTables = true, hasMoodleNotifications = true,
     )
 
     private fun search(query: String, state: SettingsState = everyRowShown) = SettingsSearch.results(query, state, label)
@@ -37,6 +37,16 @@ class SettingsSearchTest {
     @Test
     fun `with every row shown, a row is found by its own title`() {
         SettingsRow.entries.forEach { assertTrue("$it", found(it, label(it.title))) }
+    }
+
+    @Test
+    fun `class reminders are found nowhere, by their name or their lead time`() {
+        // The Live Update is the one class notice now, as on iOS (tigerduck-app-android#854).
+        val name = label(R.string.settings_class_reminder)
+        for (query in listOf(name, label(R.string.settings_class_reminder_lead_time))) {
+            val shown = search(query).map { it.text }
+            assertTrue("$query: $shown", shown.none { name in it })
+        }
     }
 
     @Test

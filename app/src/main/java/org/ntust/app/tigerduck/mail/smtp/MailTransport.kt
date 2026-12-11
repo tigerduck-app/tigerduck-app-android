@@ -40,7 +40,7 @@ class AngusMailTransport(
         } catch (e: Exception) {
             throw if (transport.endOfMailUnanswered) MailError.SendUnconfirmed(e) else MailErrors.classify(e)
         } finally {
-            runCatching { transport.close() }
+            val _ = runCatching { transport.close() }
         }
     }
 }

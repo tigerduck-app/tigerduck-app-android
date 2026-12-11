@@ -4,6 +4,7 @@ import okhttp3.Call
 import retrofit2.http.Body
 import retrofit2.http.GET
 import retrofit2.http.Header
+import retrofit2.http.POST
 import retrofit2.http.PUT
 import retrofit2.http.Path
 import retrofit2.http.Query
@@ -22,6 +23,10 @@ internal interface SyncApi {
 
     @GET("sync/full")
     fun full(@Header("Authorization") auth: String): Call
+
+    /** Whether this device applied a `sync` or `sync/full` answer: `result`, and `code` for a failure. */
+    @POST("sync/applied")
+    fun applied(@Header("Authorization") auth: String, @Body report: Map<String, String>): Call
 }
 
 /** The backend's per-namespace settings documents, relative to its base (`…/v4`), for [SettingsDocumentApiClient]. */

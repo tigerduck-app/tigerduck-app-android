@@ -42,7 +42,7 @@ class GradeChipTextTest {
             }
         }
         val results = mutableListOf<TextLayoutResult>()
-        composeRule.onNodeWithText(label, useUnmergedTree = true).fetchSemanticsNode()
+        val _ = composeRule.onNodeWithText(label, useUnmergedTree = true).fetchSemanticsNode()
             .config[SemanticsActions.GetTextLayoutResult].action!!(results)
         val style = results.single().layoutInput.style
         assertEquals(18.sp, style.fontSize)

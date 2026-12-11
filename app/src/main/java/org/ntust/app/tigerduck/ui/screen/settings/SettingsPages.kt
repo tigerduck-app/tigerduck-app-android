@@ -41,7 +41,7 @@ import org.ntust.app.tigerduck.ui.theme.ContentAlpha
 enum class SettingsLink(val debugOnly: Boolean = false) {
     TAB_EDITOR, ACCENT_COLOR, GRADIENT_USAGE, DISPLAY_SIZE, NOTIFICATION_PERMISSIONS, NOTIFICATION_SWITCHES, CLOUD_SYNC,
     LANGUAGE, APP_ICON, STORAGE, OTHER_SETTINGS, VIBRATION, API_ENDPOINT, ABOUT_OTHERS, LICENSES, SOURCE_CODE,
-    ASSIGNMENT_REMINDERS, LIVE_ACTIVITY, COURSE_NAME_SIZE, CLASS_REMINDERS, MAIL_NOTIFICATIONS, CLASS_TABLE_LIST,
+    ASSIGNMENT_REMINDERS, LIVE_ACTIVITY, COURSE_NAME_SIZE, MAIL_NOTIFICATIONS, MOODLE_NOTIFICATIONS, CLASS_TABLE_LIST,
     DEBUG_TIME(true), DEBUG_NOTIFICATION(true), DEBUG_TRIGGERS(true), DEBUG_SERVER_FAILURE(true),
     DEBUG_OUTSIDE_APPS(true), DEBUG_MAIL_SERVER(true), DEBUG_BROWSER_ALLOWLIST(true), DEBUG_VIEWER_SAMPLES(true),
 }
@@ -71,7 +71,7 @@ fun PageSettingsScreen(page: PageSettings, onBack: () -> Unit, open: (SettingsLi
                                 PageSettings.HOME -> HomePageSettings(viewModel.appState, state, open)
                                 PageSettings.CLASS_TABLE -> ClassTablePageSettings(viewModel, state, open)
                                 PageSettings.BROWSER -> BrowserPageSettings(viewModel.appState)
-                                else -> MoodlePageSettings(viewModel, state)
+                                else -> MoodlePageSettings(viewModel, state, open)
                             }
                         }
                     }
@@ -143,9 +143,8 @@ private fun HomePageSettings(appState: AppState, state: SettingsState, open: (Se
 
 /**
  * The class table's: the list of imported class tables while there is one, today's courses above
- * the grid and what each cell shows, the course name's size, the class reminders, the English
- * abbreviations where course names come in English, new colors for every course, and the images
- * made for sharing.
+ * the grid and what each cell shows, the course name's size, the English abbreviations where
+ * course names come in English, new colors for every course, and the images made for sharing.
  */
 @Composable
 private fun ClassTablePageSettings(viewModel: SettingsViewModel, state: SettingsState, open: (SettingsLink) -> Unit) {
@@ -176,8 +175,6 @@ private fun ClassTablePageSettings(viewModel: SettingsViewModel, state: Settings
     PageGap()
     ContentCard { PageLinkRow(SettingsRow.COURSE_NAME_SIZE, state) { open(SettingsLink.COURSE_NAME_SIZE) } }
     PageFootnote(stringResource(R.string.settings_font_size_summary))
-    PageGap()
-    ContentCard { PageLinkRow(SettingsRow.CLASS_REMINDERS, state) { open(SettingsLink.CLASS_REMINDERS) } }
     if (SettingsRow.ENGLISH_COURSE_NAMES.isShown(state)) {
         PageGap()
         SettingsSectionTitle(stringResource(R.string.settings_section_abbreviation))
@@ -258,9 +255,12 @@ private fun BrowserPageSettings(appState: AppState) {
     PageStorageSection(PageSettings.BROWSER)
 }
 
-/** Moodle's: where "Open in Moodle" goes while the Moodle app is there, Pin myself, and its files. */
+/**
+ * Moodle's: where "Open in Moodle" goes while the Moodle app is there, Pin myself, Moodle's own
+ * notifications, dimmed signed out, and its files.
+ */
 @Composable
-private fun MoodlePageSettings(viewModel: SettingsViewModel, state: SettingsState) {
+private fun MoodlePageSettings(viewModel: SettingsViewModel, state: SettingsState, open: (SettingsLink) -> Unit) {
     val appState = viewModel.appState
     ContentCard {
         Column {
@@ -270,6 +270,10 @@ private fun MoodlePageSettings(viewModel: SettingsViewModel, state: SettingsStat
             }
             PinMyselfSetting(viewModel.prefs.pinMyselfInCourseMembers)
         }
+    }
+    if (SettingsRow.MOODLE_NOTIFICATIONS.isShown(state)) {
+        PageGap()
+        ContentCard { PageLinkRow(SettingsRow.MOODLE_NOTIFICATIONS, state) { open(SettingsLink.MOODLE_NOTIFICATIONS) } }
     }
     PageGap()
     PageStorageSection(PageSettings.MOODLE)

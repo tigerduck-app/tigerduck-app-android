@@ -50,13 +50,14 @@ internal class FullReset(
     }
 
     private suspend fun wipeStores() {
-        runCatching { clearCaches() }
-        runCatching { clearBrowser() }
+        val _ = runCatching { clearCaches() }
+        val _ = runCatching { clearBrowser() }
         credentials.clearAll(SignOutReason.FULL_RESET)
         // Then the watch, so a library account of another student, which the
         // school sign-out before keeps, does not stay on it.
         publishLibraryCredentialsToWatch()
-        prefs.clearAllPrefs()
+        // Under the app icon's lock, so an icon order fetched before the reset lands nowhere after it.
+        prefs.appIcon.forgetting { prefs.clearAllPrefs() }
         // Re-stamp the schema so the dialog doesn't re-fire on next launch.
         prefs.dataSchemaVersion = DataMigration.CURRENT_SCHEMA
         // Same for the pre-2.3.0 bottom-bar check: once the user onboards

@@ -81,7 +81,7 @@ class MoodleTokenPairsTest {
             pauseMs = 300_000L,
             passwordLatch = latch,
         )
-        runCatching { coordinator.renew(rejected = "dead") }
+        val _ = runCatching { coordinator.renew(rejected = "dead") }
 
         assertEquals("dead", store.token)
         assertNull(store.privateToken)

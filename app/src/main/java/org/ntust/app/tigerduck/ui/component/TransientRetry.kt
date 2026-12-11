@@ -1,0 +1,125 @@
+// A request that failed for a moment, asked again before its source turns red (#882).
+//
+// Never after a sign-in that sent the stored school password (PasswordSentFailure), never under
+// the demo, whose requests are refused as offline. A server that fails by timing out turns red
+// only after four timeouts and the 9 s of waits between them, a trade-off accepted with iOS.
+//
+// One red dot used to follow one failed request, even with nothing wrong that a second try would
+// not have got past, and the next refresh took it away again. Now a request that fails
+// transiently (isTransientFailure) is asked again after 1 s, 3 s and 5 s, and its source is
+// recorded failed only once the last of those fails. Until then the source counts as loading, so
+// its dot shows the spinner. A failure that is an answer — a refused password, a session to sign
+// in to again, any 4xx — is recorded at once and never asked again: that would send the stored
+// password or token to the school again, which can lock the account or bring up a CAPTCHA.
+//
+// The retry wraps one source's request, never a page's whole refresh, and its caller records the
+// source's status once, from what comes back. As iOS (feat/status-dot-retry).
+
+package org.ntust.app.tigerduck.ui.component
+
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.withTimeoutOrNull
+import org.ntust.app.tigerduck.auth.passwordAttempt
+import org.ntust.app.tigerduck.network.isTransientFailure
+import java.util.concurrent.atomic.AtomicBoolean
+
+/** The waits before each retry: the fourth attempt is the last. */
+internal val RETRY_DELAYS_MS = listOf(1_000L, 3_000L, 5_000L)
+
+/**
+ * The waits between retries, which a refresh the user asks for ends: every retry waiting then runs
+ * at once, rather than beside a second request the refresh would start. [TigerPullToRefresh]'s
+ * release calls [hurry].
+ */
+object RetryWaits {
+    private val hurries = MutableStateFlow(0L)
+
+    fun hurry() = hurries.update { it + 1 }
+
+    /** Waits [ms], or until [hurry] is called, whichever is first. */
+    suspend fun await(ms: Long) {
+        val seen = hurries.value
+        withTimeoutOrNull(ms) { hurries.first { it != seen } }
+    }
+}
+
+/**
+ * [request], asked again after each of [RETRY_DELAYS_MS] while it fails transiently, and the last
+ * attempt's answer or failure. [source] counts as retrying from the first failure until the last
+ * attempt ends ([ServerStatusTracker.retrying]); the caller records its status from what this
+ * returns or throws. A cancellation goes straight through: it is no failure.
+ */
+suspend fun <T> retryingTransient(source: ServerKind? = null, request: suspend () -> T): T {
+    var retrying = false
+    try {
+        for (wait in RETRY_DELAYS_MS) {
+            try {
+                // An attempt the stored password went out in fails final, whatever fails (#882).
+                return passwordAttempt { request() }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                // A sign-in that sent the stored password says so in its failure, which is final
+                // (PasswordSentFailure). Nor does the demo ever wait.
+                if (!isTransientFailure(e) || !ServerStatusTracker.mayWait) throw e
+            }
+            if (source != null && !retrying) {
+                retrying = true
+                ServerStatusTracker.retryStarted(source)
+            }
+            RetryWaits.await(wait)
+        }
+        return passwordAttempt { request() }
+    } finally {
+        if (retrying) source?.let(ServerStatusTracker::retryEnded)
+    }
+}
+
+/**
+ * [retryingTransient], or null once the last attempt failed, which [failed] hears first, to record
+ * and log. A cancellation goes straight through.
+ */
+suspend fun <T : Any> retryingOrNull(source: ServerKind, failed: (Exception) -> Unit, request: suspend () -> T): T? =
+    try {
+        retryingTransient(source, request)
+    } catch (e: CancellationException) {
+        throw e
+    } catch (e: Exception) {
+        failed(e)
+        null
+    }
+
+/**
+ * The no-network check a refresh makes before it asks anything, looked at again after each of
+ * [RETRY_DELAYS_MS] as a failed request is: a network coming back a moment later is not reported
+ * as missing. One check waits at a time per page; see [online].
+ */
+class NetworkWait(private val isOnline: () -> Boolean) {
+    private val waiting = AtomicBoolean(false)
+
+    /**
+     * True once the device is online, false when it still is not after the last wait, and null
+     * when this page's check is already waiting: that one goes on (a pull has just ended its wait)
+     * and this caller adds nothing. [sources] count as retrying while it waits, so their dots spin
+     * on a page that shows no load of its own yet.
+     */
+    suspend fun online(sources: List<ServerKind> = emptyList()): Boolean? {
+        if (isOnline()) return true
+        if (!ServerStatusTracker.mayWait) return false // The demo never waits.
+        if (!waiting.compareAndSet(false, true)) return null
+        sources.forEach(ServerStatusTracker::retryStarted)
+        try {
+            for (wait in RETRY_DELAYS_MS) {
+                RetryWaits.await(wait)
+                if (isOnline()) return true
+            }
+            return false
+        } finally {
+            sources.forEach(ServerStatusTracker::retryEnded)
+            waiting.set(false)
+        }
+    }
+}

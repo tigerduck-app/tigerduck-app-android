@@ -40,7 +40,6 @@ import org.ntust.app.tigerduck.data.preferences.AppPreferences
 import org.ntust.app.tigerduck.data.preferences.UiLanguageMonitor
 import org.ntust.app.tigerduck.liveactivity.LiveActivityManager
 import org.ntust.app.tigerduck.network.NetworkChecker
-import org.ntust.app.tigerduck.notification.SyncSource
 import org.ntust.app.tigerduck.shared.clock.AppClock
 import org.ntust.app.tigerduck.util.SingleFlight
 import org.ntust.app.tigerduck.widget.WidgetUpdater
@@ -163,7 +162,7 @@ class CalendarViewModel @Inject constructor(
     fun setNotifyOnHoliday(holidayId: Int, notify: Boolean) {
         if (!academicCalendar.setNotifyOnHoliday(holidayId, notify)) return
         _holidayOverrides.value = academicCalendar.optedInHolidayIds
-        // The widgets, the Live Update and the class reminders go quiet on a holiday the user has
+        // The widgets and the Live Update go quiet on a holiday the user has
         // not opted back into. Without these they keep the old answer until their next class
         // boundary or 30-minute refresh.
         widgetUpdater.requestUpdate()
@@ -380,11 +379,12 @@ class CalendarViewModel @Inject constructor(
         moodleService.expireSharedResults()
         viewModelScope.launch {
             _isLoading.value = true
-            if (!networkChecker.isAvailable()) {
+            if (org.ntust.app.tigerduck.ui.component.NetworkWait(networkChecker::isAvailable).online() != true) { // After 1/3/5 s (#882).
                 _noNetworkEvent.tryEmit(Unit)
                 _isLoading.value = false
                 return@launch
             }
+            if (!authService.authState.value) { _isLoading.value = false; return@launch } // Signed out while it waited (#882).
             // What was just submitted, confirmed ones included.
             moodleService.recheckingSubmissions { fetchFlight.join(::fetchData) }
         }

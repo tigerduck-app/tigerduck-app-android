@@ -180,7 +180,7 @@ class LibraryServiceStoredSignInTest {
     @Test
     fun `a password the library takes again ends the count`() = runBlocking {
         answers += wrongPassword
-        runCatching { service.ensureToken() }
+        val _ = runCatching { service.ensureToken() }
         now += 10_000
 
         service.ensureToken()
@@ -193,7 +193,7 @@ class LibraryServiceStoredSignInTest {
     @Test
     fun `a sign-in the user types never waits`() = runBlocking {
         answers += wrongPassword
-        runCatching { service.ensureToken() }
+        val _ = runCatching { service.ensureToken() }
 
         service.login("B10000001", "pw", store.libraryAccountGeneration, byUser = true)
 
@@ -204,7 +204,7 @@ class LibraryServiceStoredSignInTest {
     @Test
     fun `a retry says whether it got the library's answer`() = runBlocking {
         answers += wrongPassword
-        runCatching { service.ensureToken() }
+        val _ = runCatching { service.ensureToken() }
 
         // Not due yet: nothing goes, and it got no answer.
         assertFalse(service.retryStoredPassword())
@@ -242,7 +242,7 @@ class LibraryServiceStoredSignInTest {
     @Test
     fun `a sign-in the user types clears the refusal`() = runBlocking {
         answers += wrongPassword
-        runCatching { service.ensureToken() }
+        val _ = runCatching { service.ensureToken() }
 
         service.login("B10000001", "new", store.libraryAccountGeneration, byUser = true)
 
@@ -258,7 +258,7 @@ class LibraryServiceStoredSignInTest {
             store.storeExpired(username = "B10000002", password = "theirs")
         }
 
-        runCatching { service.ensureToken() }
+        val _ = runCatching { service.ensureToken() }
 
         assertFalse(store.libraryPasswordRefused)
     }
@@ -269,7 +269,7 @@ class LibraryServiceStoredSignInTest {
         service.ensureToken()
         store.storeExpired()
         answers += wrongPassword
-        runCatching { service.ensureToken() }
+        val _ = runCatching { service.ensureToken() }
 
         waitFor { seen.size == 2 }
         assertEquals(listOf(LibraryService.StoredSignIn.SIGNED_IN, LibraryService.StoredSignIn.REFUSED), seen.toList())
@@ -279,7 +279,7 @@ class LibraryServiceStoredSignInTest {
     fun `a password the library takes again tells the app so, for the watch to get it back`() = runBlocking {
         val seen = outcomes()
         answers += wrongPassword
-        runCatching { service.ensureToken() }
+        val _ = runCatching { service.ensureToken() }
         now += 10_000
 
         service.ensureToken()
@@ -295,7 +295,7 @@ class LibraryServiceStoredSignInTest {
     fun `each refusal counted and each end of the count moves the changes`() = runBlocking {
         val before = service.storedPasswordChanges.value
         answers += wrongPassword
-        runCatching { service.ensureToken() }
+        val _ = runCatching { service.ensureToken() }
         assertEquals(before + 1, service.storedPasswordChanges.value)
 
         now += 10_000
@@ -427,7 +427,7 @@ class LibraryServiceStoredSignInTest {
             asked.countDown()
             release.await(5, TimeUnit.SECONDS)
         }
-        val caller = launch(Dispatchers.IO) { runCatching { service.ensureToken() } }
+        val caller = launch(Dispatchers.IO) { val _ = runCatching { service.ensureToken() } }
         asked.await(5, TimeUnit.SECONDS)
         caller.cancel()
         release.countDown()
@@ -463,10 +463,10 @@ class LibraryServiceStoredSignInTest {
         }
         // A sign-in typed on the form holds the lock and fails.
         val form = launch(Dispatchers.IO) {
-            runCatching { service.login("B10000001", "pw", store.libraryAccountGeneration, byUser = true) }
+            val _ = runCatching { service.login("B10000001", "pw", store.libraryAccountGeneration, byUser = true) }
         }
         assertTrue(typing.await(5, TimeUnit.SECONDS))
-        val page = launch(Dispatchers.IO) { runCatching { service.ensureToken() } }
+        val page = launch(Dispatchers.IO) { val _ = runCatching { service.ensureToken() } }
         delay(500)
         store.handOver("B10000002", "theirs")
         typed.countDown()

@@ -65,33 +65,20 @@ class LiveActivityNotifierAlertTest {
     private val Notification.isSilent: Boolean get() = group == NotificationCompat.GROUP_KEY_SILENT
 
     @Test
-    fun `class preparing keeps its own sound while class reminders are off`() {
-        appPreferences.classReminderEnabled = false
-
+    fun `class preparing sounds by its own switch alone`() {
+        // The one announcement of a class coming: the class reminder that muted it is gone (#854).
         notifier.apply(snapshot(LiveActivityScenario.CLASS_PREPARING))
 
         assertFalse(posted().isSilent)
     }
 
     @Test
-    fun `class preparing is silent while class reminders are on, which sound for the class themselves`() {
-        appPreferences.classReminderEnabled = true
+    fun `class preparing is silent with its own sound off`() {
+        preferences.soundClassPreparing = false
 
         notifier.apply(snapshot(LiveActivityScenario.CLASS_PREPARING))
 
         assertTrue(posted().isSilent)
-    }
-
-    @Test
-    fun `the other scenarios keep their sound with class reminders on`() {
-        appPreferences.classReminderEnabled = true
-
-        notifier.apply(snapshot(LiveActivityScenario.IN_CLASS))
-        assertFalse(posted().isSilent)
-
-        notifier.cancel()
-        notifier.apply(snapshot(LiveActivityScenario.ASSIGNMENT_URGENT))
-        assertFalse(posted().isSilent)
     }
 
     @Test
@@ -140,6 +127,49 @@ class LiveActivityNotifierAlertTest {
         notifier.cancel()
 
         notifier.apply(snapshot(LiveActivityScenario.ASSIGNMENT_URGENT))
+
+        assertFalse(posted().isSilent)
+    }
+
+    // quiet: a change of language or accent, which redraws whatever is up.
+
+    @Test
+    fun `a quiet redraw in a process that has posted nothing takes the scenario for the one already up`() {
+        notifier.apply(snapshot(LiveActivityScenario.IN_CLASS), quiet = true)
+
+        assertTrue(posted().isSilent)
+    }
+
+    @Test
+    fun `a quiet redraw still sounds for a change of scenario this process saw coming`() {
+        notifier.apply(snapshot(LiveActivityScenario.CLASS_PREPARING))
+
+        // The language changes just as the class starts: the class is news, the language is not.
+        notifier.apply(snapshot(LiveActivityScenario.IN_CLASS), quiet = true)
+
+        assertFalse(posted().isSilent)
+    }
+
+    // late: the redraw as the screen comes on, with the boundary alarm long overdue.
+
+    @Test
+    fun `a late redraw never sounds, nor does the boundary refresh that comes after it`() {
+        notifier.apply(snapshot(LiveActivityScenario.CLASS_PREPARING))
+
+        // The class started while the screen was off, and the boundary alarm was held back.
+        notifier.apply(snapshot(LiveActivityScenario.IN_CLASS), late = true)
+        assertTrue(posted().isSilent)
+
+        // That alarm fires at last: the class is already showing.
+        notifier.apply(snapshot(LiveActivityScenario.IN_CLASS))
+        assertTrue(posted().isSilent)
+    }
+
+    @Test
+    fun `a change after a late redraw sounds as usual`() {
+        notifier.apply(snapshot(LiveActivityScenario.CLASS_PREPARING), late = true)
+
+        notifier.apply(snapshot(LiveActivityScenario.IN_CLASS))
 
         assertFalse(posted().isSilent)
     }

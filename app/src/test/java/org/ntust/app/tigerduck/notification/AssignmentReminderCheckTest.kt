@@ -176,6 +176,70 @@ class AssignmentReminderCheckTest {
             assertEquals(setOf("20978"), armedIds().toSet())
         }
 
+    /** A no-submission assignment's answer: no record of the student's own, and a grade or none. */
+    private fun noSubmissionAnswer(grade: String?): String {
+        val feedback = grade?.let { ""","feedback":{"gradefordisplay":"$it"}""" }.orEmpty()
+        return """{"lastattempt":{"submissionsenabled":false,"locked":false,"gradingstatus":"notgraded"}$feedback,"warnings":[]}"""
+    }
+
+    private suspend fun recordAsTakingNoSubmission(id: String) {
+        val record = org.ntust.app.tigerduck.network.model.moodle.MoodleAssignmentRecord(
+            assignId = id.toInt(), cmid = 1, courseId = 5, name = "Midterm scores", dueDate = 0, cutoffDate = 0,
+            allowSubmissionsFrom = 0, intro = "", introAttachments = emptyList(), noSubmissions = true, teamSubmission = false,
+        )
+        dataCache.saveAssignmentRecords(listOf(record), testSignIn())
+    }
+
+    @Test
+    fun `a reminder for one taking no submission shows until Moodle shows a grade, though it takes no submissions`() =
+        runBlocking {
+            val assignment = dueInThreeDays("20977")
+            armAll(assignment)
+            recordAsTakingNoSubmission("20977")
+
+            moodle = { noSubmissionAnswer(grade = "-") }
+
+            val verdict = check.verdict("20977", assignment.dueDate!!.time, series.current)
+
+            assertEquals(ReminderVerdict.Show, verdict)
+            assertEquals(listOf(assignment), dataCache.loadAssignments())
+        }
+
+    @Test
+    fun `a graded one taking no submission is recorded as done, with no time, and its reminders cancelled`() =
+        runBlocking {
+            val assignment = dueInThreeDays("20977")
+            val other = dueInThreeDays("20978")
+            armAll(assignment, other)
+            recordAsTakingNoSubmission("20977")
+
+            moodle = { noSubmissionAnswer(grade = "81.00&nbsp;/&nbsp;100.00") }
+
+            val verdict = check.verdict("20977", assignment.dueDate!!.time, series.current)
+
+            assertEquals(ReminderVerdict.Drop(ReminderDropReason.GRADED_ON_MOODLE), verdict)
+            assertEquals(listOf(assignment.copy(isCompleted = true), other), dataCache.loadAssignments())
+            assertEquals(setOf("20978"), armedIds().toSet())
+        }
+
+    @Test
+    fun `a round that finds the assignment takes no submission while Moodle answers decides how it is written`() =
+        runBlocking {
+            val assignment = dueInThreeDays("20977")
+            armAll(assignment)
+
+            moodle = {
+                // The teacher turned submissions off, and a round recorded it, while the check asked.
+                runBlocking { recordAsTakingNoSubmission("20977") }
+                noSubmissionAnswer(grade = "81.00 / 100.00")
+            }
+
+            val verdict = check.verdict("20977", assignment.dueDate!!.time, series.current)
+
+            assertEquals(ReminderVerdict.Drop(ReminderDropReason.GRADED_ON_MOODLE), verdict)
+            assertEquals(listOf(assignment.copy(isCompleted = true)), dataCache.loadAssignments())
+        }
+
     @Test
     fun `what the cache rules out asks Moodle nothing`() = runBlocking {
         val marked = dueInThreeDays("20977")

@@ -160,7 +160,7 @@ class AccentGradientEditorTest {
             .config[SemanticsActions.CustomActions]
         // The first stop can only go down.
         assertEquals(listOf(moveDown), actions.map { it.label })
-        actions.single().action()
+        val _ = actions.single().action()
         composeRule.waitForIdle()
 
         val last = composeRule.onNodeWithContentDescription(stop(3)).fetchSemanticsNode()

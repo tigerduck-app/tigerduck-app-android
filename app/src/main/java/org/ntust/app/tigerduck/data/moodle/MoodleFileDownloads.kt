@@ -187,10 +187,26 @@ class MoodleFileDownloads internal constructor(
         return jobs
     }
 
-    /** The bytes the downloaded files take, once the partial files left behind are swept. */
+    /**
+     * The bytes the downloaded files take, once the partial files left behind are swept: not the
+     * member pictures opened beside them ([PICTURES_DIR]), which Storage counts as Moodle's data.
+     */
     suspend fun measure(): Long = withContext(io) {
         sweepPartials(root())
-        totalBytes(root())
+        downloaded(root()).sumOf(::totalBytes)
+    }
+
+    /**
+     * Deletes the downloaded files for Settings' Storage page, stopping the downloads on their way,
+     * and returns the bytes left. The member pictures opened beside them stay; [clear] takes all.
+     */
+    suspend fun clearFiles(): Long {
+        stopAll().joinAll()
+        return withContext(io) {
+            keeping.withLock { downloaded(root()).forEach { it.deleteRecursively() } }
+            _snapshot.update { it.copy(copies = emptySet()) }
+            downloaded(root()).sumOf(::totalBytes)
+        }
     }
 
     /**
@@ -329,8 +345,19 @@ class MoodleFileDownloads internal constructor(
         /** Under the 255 bytes most file systems allow a name, with room for the partial file's. */
         private const val MAX_NAME_BYTES = 200
 
+        /**
+         * The folder in each account's, beside its courses, where member pictures are copied as
+         * they open in another app ([MoodleCourseRepository]); Moodle's data, not a download.
+         */
+        const val PICTURES_DIR = "pictures"
+
         private fun totalBytes(dir: File): Long =
             dir.walkTopDown().filter { it.isFile }.sumOf { it.length() }
+
+        /** What under [root] is a download: each account's entries but its [PICTURES_DIR]. */
+        private fun downloaded(root: File): List<File> = root.listFiles().orEmpty().flatMap { account ->
+            if (account.isDirectory) account.listFiles().orEmpty().filter { it.name != PICTURES_DIR } else listOf(account)
+        }
 
         /**
          * Whether [file] is a partial file: by the name [transfer] gives them, not its ending

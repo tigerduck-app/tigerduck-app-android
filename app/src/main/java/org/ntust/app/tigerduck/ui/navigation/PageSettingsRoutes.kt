@@ -10,6 +10,7 @@ import androidx.navigation.compose.rememberNavController
 import org.ntust.app.tigerduck.BuildConfig
 import org.ntust.app.tigerduck.ui.component.LocalOpenPageSettings
 import org.ntust.app.tigerduck.ui.component.PageSettings
+import org.ntust.app.tigerduck.ui.screen.settings.MoodleNotificationSettingsScreen
 import org.ntust.app.tigerduck.ui.screen.settings.PageSettingsScreen
 import org.ntust.app.tigerduck.ui.screen.settings.SettingsLink
 import org.ntust.app.tigerduck.ui.screen.settings.SettingsScreen
@@ -22,6 +23,9 @@ import org.ntust.app.tigerduck.ui.screen.settings.SubPageSettingsScreen
  */
 internal val PageSettings.route: String
     get() = "settings/page/${name.lowercase()}"
+
+/** Settings › Notifications › Moodle notifications. */
+private const val MOODLE_NOTIFICATIONS_ROUTE = "settings/moodleNotifications"
 
 /** The page each of Settings' links opens. About › Others keeps the route it had before the other sub-pages came. */
 internal val SettingsLink.route: String
@@ -43,8 +47,8 @@ internal val SettingsLink.route: String
         SettingsLink.ASSIGNMENT_REMINDERS -> Screen.AssignmentReminderSettings.route
         SettingsLink.LIVE_ACTIVITY -> Screen.LiveActivitySettings.route
         SettingsLink.COURSE_NAME_SIZE -> Screen.CourseNameSizeSettings.route
-        SettingsLink.CLASS_REMINDERS -> Screen.ClassReminderSettings.route
         SettingsLink.MAIL_NOTIFICATIONS -> Screen.SchoolMailNotificationSettings.route
+        SettingsLink.MOODLE_NOTIFICATIONS -> MOODLE_NOTIFICATIONS_ROUTE
         SettingsLink.CLASS_TABLE_LIST -> Screen.ClassTableList.route
         SettingsLink.DEBUG_TIME -> Screen.Debug.route
         SettingsLink.DEBUG_NOTIFICATION -> Screen.NotificationDebug.route
@@ -79,6 +83,10 @@ internal fun NavGraphBuilder.settingsPages(navController: NavController) {
         page(subPage.link.route) { entry ->
             SubPageSettingsScreen(subPage, onBack = { navController.popIfTop(entry) }, open = navController::openSettings, openPage = openPage)
         }
+    }
+    // Closed by its school sign-in's end, which may come while another page is over it.
+    page(MOODLE_NOTIFICATIONS_ROUTE) { entry ->
+        MoodleNotificationSettingsScreen(onBack = { navController.popIfTop(entry) })
     }
 }
 

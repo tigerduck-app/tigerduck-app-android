@@ -54,9 +54,6 @@ import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import org.ntust.app.tigerduck.R
 import org.ntust.app.tigerduck.appicon.AppIcon
-import org.ntust.app.tigerduck.appicon.LauncherIcons
-import org.ntust.app.tigerduck.appicon.choose
-import org.ntust.app.tigerduck.appicon.show
 import org.ntust.app.tigerduck.ui.component.ContentCard
 import org.ntust.app.tigerduck.ui.component.PageScaffold
 import org.ntust.app.tigerduck.ui.component.flashOnRequest
@@ -68,24 +65,29 @@ private val RingGap = 4.dp
 
 /**
  * App icon, under Other settings: each icon [AppIcon] offers, drawn as the launcher draws it, three
- * to a row, as on the iPhone (tigerduck-app#1026). A tap puts the icon on the launcher at once and
- * keeps the pick ([choose]), the library QR shortcut moved onto the new launcher entry with it.
+ * to a row, as on the iPhone (tigerduck-app#1026), Default as the icon the portal's order makes it.
+ * A tap puts the icon on the launcher at once and keeps the pick ([AppIconViewModel.choose]), the
+ * library QR shortcut moved onto the new launcher entry with it, off the main thread.
  */
 @Composable
-fun AppIconScreen(onBack: () -> Unit, viewModel: SettingsViewModel = hiltViewModel()) {
-    val choice = viewModel.prefs.appIcon
-    val chosen by choice.flow.collectAsStateWithLifecycle()
-    val context = LocalContext.current
+fun AppIconScreen(onBack: () -> Unit, viewModel: AppIconViewModel = hiltViewModel()) {
+    val chosen by viewModel.choice.flow.collectAsStateWithLifecycle()
+    val order by viewModel.choice.appliedOrder.collectAsStateWithLifecycle()
     PageScaffold(title = stringResource(R.string.settings_app_icon), onBack = onBack) { padding ->
-        AppIconChoices(chosen, Modifier.padding(padding)) { icon ->
-            choice.choose(icon) { LauncherIcons(context).show(it, shortcutLabels = context) }
+        AppIconChoices(chosen, Modifier.padding(padding), defaultShows = AppIcon.defaultFor(order)) { icon ->
+            viewModel.choose(icon)
         }
     }
 }
 
-/** The icons, [chosen] marked with a ring in the launcher's shape and a check. */
+/** The icons, [chosen] marked with a ring in the launcher's shape and a check, Default drawn as [defaultShows]. */
 @Composable
-internal fun AppIconChoices(chosen: AppIcon, modifier: Modifier = Modifier, onChoose: (AppIcon) -> Unit) {
+internal fun AppIconChoices(
+    chosen: AppIcon,
+    modifier: Modifier = Modifier,
+    defaultShows: AppIcon = AppIcon.DEFAULT,
+    onChoose: (AppIcon) -> Unit,
+) {
     Column(
         modifier
             .fillMaxSize()
@@ -97,7 +99,9 @@ internal fun AppIconChoices(chosen: AppIcon, modifier: Modifier = Modifier, onCh
                 AppIcon.entries.chunked(COLUMNS).forEach { row ->
                     Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp)) {
                         row.forEach { icon ->
-                            AppIconCell(icon, icon == chosen, Modifier.weight(1f)) { onChoose(icon) }
+                            AppIconCell(icon, previewOf(icon, defaultShows), icon == chosen, Modifier.weight(1f)) {
+                                onChoose(icon)
+                            }
                         }
                         repeat(COLUMNS - row.size) { Spacer(Modifier.weight(1f)) }
                     }
@@ -107,8 +111,11 @@ internal fun AppIconChoices(chosen: AppIcon, modifier: Modifier = Modifier, onCh
     }
 }
 
+/** What [icon]'s cell draws: Default as the icon it shows, [defaultShows], as on the iPhone; any other as itself. */
+internal fun previewOf(icon: AppIcon, defaultShows: AppIcon): AppIcon = if (icon == AppIcon.DEFAULT) defaultShows else icon
+
 @Composable
-private fun AppIconCell(icon: AppIcon, selected: Boolean, modifier: Modifier, onClick: () -> Unit) {
+private fun AppIconCell(icon: AppIcon, drawn: AppIcon, selected: Boolean, modifier: Modifier, onClick: () -> Unit) {
     val name = stringResource(icon.title)
     Column(
         modifier
@@ -117,7 +124,7 @@ private fun AppIconCell(icon: AppIcon, selected: Boolean, modifier: Modifier, on
             .padding(horizontal = 4.dp, vertical = 12.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
-        AppIconPreview(icon, selected)
+        AppIconPreview(drawn, selected)
         Spacer(Modifier.height(8.dp))
         // One line, as the launcher labels icons.
         Text(

@@ -38,6 +38,9 @@ internal class SingleReadTransport(
     private var envelope: SettingsDocumentEnvelope<JsonObject>? = null
     private var failure: Exception? = null
 
+    /** Whether the read went out and failed; false while none has gone out. */
+    val failed: Boolean get() = failure != null
+
     override suspend fun read(): SettingsDocumentEnvelope<JsonObject>? {
         if (!answered) {
             try {

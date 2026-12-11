@@ -15,7 +15,7 @@ import javax.inject.Singleton
  * A post to a channel that does not exist is dropped without a word, and the
  * channels are otherwise created only at launch and on a change of language.
  * If the launch one fails, every poster's [ensureRegistered] is the retry, so
- * a one-shot notification such as the class reminder is not lost to it.
+ * a one-shot notification such as an assignment reminder is not lost to it.
  */
 @Singleton
 class NotificationChannelRegistrar @Inject constructor(

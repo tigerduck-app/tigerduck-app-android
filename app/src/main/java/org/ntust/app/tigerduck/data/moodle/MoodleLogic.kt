@@ -37,8 +37,8 @@ data class MoodleSectionRow(val kind: Kind, val count: Int, val hasUnread: Boole
 
 /**
  * An assignment as the course's list and its page take it: the record a round kept, with Home's
- * row for it, which keeps what Moodle said of the submission. Home lists none taking no online
- * submission, so [listed] is null for those.
+ * row for it, which keeps what Moodle said of the submission; null until a round lists it. Home
+ * lists one taking no submission too since #891, done once graded.
  */
 data class MoodleAssignmentEntry(val record: MoodleAssignmentRecord, val listed: Assignment?) {
     val assignmentId: String get() = record.assignId.toString()
@@ -80,8 +80,8 @@ object MoodleAssignmentEntries {
         allowSubmissionsFrom = 0,
         intro = "",
         introAttachments = emptyList(),
-        // Home lists only assignments that take a submission.
-        noSubmissions = false,
+        // False in a cache from before records were kept, when Home listed only assignments taking a submission.
+        noSubmissions = row.takesNoSubmission,
         teamSubmission = false,
     )
 
@@ -308,7 +308,7 @@ object MoodlePersonName {
 }
 
 val MoodleMember.name: String get() = MoodlePersonName.displayName(fullName)
-val MoodleMember.studentId: String? get() = idNumber ?: MoodlePersonName.studentId(fullName)
+val MoodleMember.studentId: String? get() = (idNumber?.trim()?.ifEmpty { null } ?: MoodlePersonName.studentId(fullName))?.uppercase(Locale.ROOT)
 
 /** Where a member is listed. A role the app does not know goes after the assistants, under Moodle's name for it. */
 sealed class MoodleMemberPlacement : Comparable<MoodleMemberPlacement> {

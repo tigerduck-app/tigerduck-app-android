@@ -240,7 +240,7 @@ internal fun MailRecipientTokenField(
                                 enabled,
                                 removeLabel,
                                 onEdit = { edit(token.id) },
-                                onRemove = { onChange { it.remove(token.id) } },
+                                onRemove = { val _ = onChange { it.remove(token.id) } },
                             )
                             val at = field.draftAt.coerceIn(0, field.tokens.size)
                             field.tokens.subList(0, at).forEach { key(it.id) { Bubble(it) } }
@@ -294,12 +294,12 @@ internal class RecipientDraft(initial: String) {
             if (state.composition == null) MailRecipientTokens.consume(typed) else MailRecipientTokens.Consumed(emptyList(), typed)
         if (finished.isEmpty() && remainder == typed) {
             // A cursor move or a composition ending changes nothing the view model holds.
-            if (typed != told) onChange { it.typed(emptyList(), typed) }
+            if (typed != told) { val _ = onChange { it.typed(emptyList(), typed) } }
             told = typed
             return
         }
         show(remainder)
-        onChange { it.typed(finished, remainder) }
+        val _ = onChange { it.typed(finished, remainder) }
     }
 }
 

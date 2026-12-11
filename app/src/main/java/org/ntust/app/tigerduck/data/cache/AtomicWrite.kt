@@ -29,12 +29,12 @@ internal fun atomicWrite(target: File, content: String) {
                 // data isn't lost entirely. The temp file still holds
                 // the content so the write is safe to attempt.
                 target.writeText(content)
-                runCatching { tmp.delete() }
+                val _ = runCatching { tmp.delete() }
                 return
             }
         }
     } catch (e: Exception) {
         android.util.Log.w(TAG, "Failed to write a data file: ${e.logSummary()}")
-        runCatching { tmp.delete() }
+        val _ = runCatching { tmp.delete() }
     }
 }

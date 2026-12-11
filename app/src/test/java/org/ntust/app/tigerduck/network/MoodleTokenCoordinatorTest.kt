@@ -63,6 +63,63 @@ class MoodleTokenCoordinatorTest {
     }
 
     @Test
+    fun `a token a renewal got by posting the stored password is known as such, a stored one is not`() = runTest(UnconfinedTestDispatcher()) {
+        tokens.token = "dead"
+        val coordinator = coordinator()
+
+        val fresh = coordinator.renew(rejected = "dead")
+
+        assertTrue(coordinator.cameFromPost(fresh))
+        assertTrue("a token kept from before posted nothing", !coordinator.cameFromPost("dead"))
+        assertEquals("a renewal that finds a live token takes it, posting nothing", fresh, coordinator.renew(rejected = "other"))
+        assertEquals(1, logins.size)
+    }
+
+    @Test
+    fun `every token a posting renewal got stays known as such until the token store is cleared`() = runTest(UnconfinedTestDispatcher()) {
+        tokens.token = "dead"
+        val coordinator = coordinator()
+        val first = coordinator.renew(rejected = "dead")
+        // A second renewal posts again while a call still holds the first token.
+        val second = coordinator.renew(rejected = first)
+
+        assertTrue(first != second)
+        assertTrue("the first token's call still ends its retries", coordinator.cameFromPost(first))
+        assertTrue(coordinator.cameFromPost(second))
+
+        tokens.token = null // A sign-out's clear.
+        assertTrue(!coordinator.cameFromPost(first) && !coordinator.cameFromPost(second))
+    }
+
+    @Test
+    fun `a sign-in by hand starts over, so a token it is handed again came from no automatic post`() = runTest(UnconfinedTestDispatcher()) {
+        tokens.token = "dead"
+        val coordinator = coordinator()
+        login = { _, _ -> "same-token" }
+        assertTrue(coordinator.cameFromPost(coordinator.renew(rejected = "dead")))
+
+        // Signed out and in again by hand, with no call in between; Moodle hands the same token back.
+        tokens.token = null
+        assertEquals("same-token", coordinator.obtain("B11300001", "pw"))
+
+        assertTrue(!coordinator.cameFromPost("same-token"))
+    }
+
+    @Test
+    fun `a token a posting renewal got again counts as the newest`() = runTest(UnconfinedTestDispatcher()) {
+        val issued = ArrayDeque(listOf("A", "B", "C", "D", "A", "E"))
+        login = { _, _ -> issued.removeFirst() }
+        tokens.token = "dead"
+        val coordinator = coordinator()
+        var rejected = "dead"
+        repeat(6) { rejected = coordinator.renew(rejected = rejected) }
+
+        assertTrue("A was got again just before E", coordinator.cameFromPost("A"))
+        assertTrue(coordinator.cameFromPost("E"))
+        assertTrue("B is the oldest now", !coordinator.cameFromPost("B"))
+    }
+
+    @Test
     fun `a renewal stores the token it got`() = runTest(UnconfinedTestDispatcher()) {
         tokens.token = "dead"
         val fresh = coordinator().renew(rejected = "dead")
@@ -76,7 +133,7 @@ class MoodleTokenCoordinatorTest {
         tokens.token = "dead"
         val coordinator = coordinator()
         login = { _, _ -> throw MoodleWebserviceError.SsoLoginRejected("wrong password") }
-        runCatching { coordinator.renew("dead") }
+        val _ = runCatching { coordinator.renew("dead") }
         assertTrue(runCatching { coordinator.renew("dead") }.exceptionOrNull() is MoodleWebserviceError.SsoLoginRejected)
         assertEquals("refused credentials are not sent twice", 1, logins.size)
 
@@ -108,7 +165,7 @@ class MoodleTokenCoordinatorTest {
         tokens.token = "dead"
         val coordinator = coordinator()
         login = { _, _ -> throw MoodleWebserviceError.SsoLoginRejected("wrong password") }
-        runCatching { coordinator.renew("dead") }
+        val _ = runCatching { coordinator.renew("dead") }
 
         assertTrue(runCatching { coordinator.renew("dead") }.exceptionOrNull() is MoodleWebserviceError.SsoLoginRejected)
         assertEquals("the refused password is not sent again", 1, logins.size)
@@ -119,7 +176,7 @@ class MoodleTokenCoordinatorTest {
         tokens.token = "dead"
         val coordinator = coordinator()
         login = { _, _ -> throw MoodleWebserviceError.SiteMaintenance() }
-        runCatching { coordinator.renew("dead") }
+        val _ = runCatching { coordinator.renew("dead") }
 
         assertTrue(runCatching { coordinator.renew("dead") }.exceptionOrNull() is MoodleWebserviceError.SiteMaintenance)
         assertEquals(1, logins.size)
@@ -134,7 +191,7 @@ class MoodleTokenCoordinatorTest {
     fun `refusals are kept in the app-wide latch, which a sign-in by hand lifts`() = runTest(UnconfinedTestDispatcher()) {
         tokens.token = "dead"
         val first = MoodleTokenCoordinator(tokens, { id, _, posting -> logins += id; posting.post { throw MoodleWebserviceError.SsoLoginRejected("wrong") } }, backgroundScope, { now }, 300_000L, latch)
-        runCatching { first.renew("dead") }
+        val _ = runCatching { first.renew("dead") }
         assertEquals("wrong", latch.rejection.value?.reason)
 
         // Another coordinator over the same latch, as after the app restarts with the persisted one.
@@ -217,7 +274,7 @@ class MoodleTokenCoordinatorTest {
         }
         val coordinator = MoodleTokenCoordinator(racing, { id, _, _ -> logins += id; loggedIn = true; "departing" }, backgroundScope, { now }, 300_000L, latch)
 
-        runCatching { coordinator.renew(null) }
+        val _ = runCatching { coordinator.renew(null) }
         if (!signedOut) racing.signOut()
 
         assertNull("the departing account's token stays out of the store", racing.token)

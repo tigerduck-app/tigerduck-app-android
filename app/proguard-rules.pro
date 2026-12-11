@@ -95,7 +95,8 @@
 }
 
 # Those warnings and errors name a failure by its exception's class
-# (logSummary()), and neither the release workflow nor F-Droid keeps the
-# mapping.txt that would decode an obfuscated one such as "v44". -keepnames
+# (logSummary()), and F-Droid keeps no mapping.txt that would decode an
+# obfuscated one such as "v44"; the release workflow keeps the Play build's
+# on the GitHub Release, which no logcat reader has at hand. -keepnames
 # still lets R8 drop unused exceptions and rename their members.
 -keepnames class * extends java.lang.Throwable

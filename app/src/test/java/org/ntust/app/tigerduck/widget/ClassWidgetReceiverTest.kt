@@ -112,9 +112,9 @@ class ClassWidgetReceiverTest {
         val alarms = shadowOf(app.getSystemService(AlarmManager::class.java))
         val deadline = System.currentTimeMillis() + 5_000
         while (alarms.scheduledAlarms.size < 2 && System.currentTimeMillis() < deadline) Thread.sleep(50)
-        val boundary = alarms.scheduledAlarms.single { it.type == AlarmManager.RTC_WAKEUP }
-        assertEquals(200.0, (boundary.triggerAtTime - realNow) / 60_000.0, 1.0)
-        alarms.scheduledAlarms.single { it.type == AlarmManager.RTC }
+        val boundary = alarms.scheduledAlarms.single { it.getType() == AlarmManager.RTC_WAKEUP }
+        assertEquals(200.0, (boundary.triggerAtMs - realNow) / 60_000.0, 1.0)
+        val _ = alarms.scheduledAlarms.single { it.getType() == AlarmManager.RTC }
         // Arming redraws nothing, so no update goes out to come back here.
         assertEquals(1, shadowOf(app).broadcastIntents.count { it.action == AppWidgetManager.ACTION_APPWIDGET_UPDATE })
     }

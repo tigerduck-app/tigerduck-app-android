@@ -136,6 +136,25 @@ class MoodleLogicTest {
         assertEquals("students by ID, one without after", listOf(2, 1, 7), sections[3].members.map { it.id })
     }
 
+    @Test
+    fun `lowercase Moodle idnumber normalizes to uppercase for display and student ID sorting`() {
+        val me = member(1, "B11215002 @ Me", "student", idNumber = "b11215002")
+        val earlier = member(2, "B11215001 @ Earlier", "student")
+        val later = member(3, "m11215003 @ Later", "student")
+        val blankIdNumber = member(4, "b11215004 @ Blank", "student", idNumber = "   ")
+
+        assertEquals("B11215002", me.studentId)
+        assertEquals("M11215003", later.studentId)
+        assertEquals("B11215004", blankIdNumber.studentId)
+
+        val sections = MoodleMembers.sections(listOf(later, blankIdNumber, me, earlier), locale = Locale.ENGLISH)
+        assertEquals(
+            "lowercase idnumber must sort with B-prefix IDs, not after M",
+            listOf(2, 1, 4, 3),
+            sections.single().members.map { it.id },
+        )
+    }
+
     // The pin-myself list of tigerduck-app#1032: two teachers, and the account (42) among three students.
     private val pinList = listOf(
         member(5, "Zed Teacher", "editingteacher"),
@@ -416,6 +435,22 @@ class MoodleLogicTest {
             AssignmentStatus.OVERDUE_ACCEPTABLE,
             MoodleAssignmentLists.shownStatus(listed(1, now - 10, cutoffMs = now - 5), now),
         )
+    }
+
+    /** Its page then shows no submission section, as for one a round recorded. */
+    @Test
+    fun `a row no round recorded that takes no submission gets a record that takes none`() {
+        val rows = listOf(listed(704, dueMs = 1_790_700_000_000L).copy(takesNoSubmission = true))
+
+        assertTrue(MoodleAssignmentEntries.of("704", emptyList(), rows)!!.record.noSubmissions)
+    }
+
+    /** As its page says only that the deadline passed, and shows the grade (#891). */
+    @Test
+    fun `a row of one taking no submission says nothing of a submission, past due or graded`() {
+        val now = 1_790_000_000_000L
+        assertNull(MoodleAssignmentLists.shownStatus(listed(1, now - 10).copy(takesNoSubmission = true), now))
+        assertNull(MoodleAssignmentLists.shownStatus(listed(1, now - 10, completed = true).copy(takesNoSubmission = true), now))
     }
 
     @Test

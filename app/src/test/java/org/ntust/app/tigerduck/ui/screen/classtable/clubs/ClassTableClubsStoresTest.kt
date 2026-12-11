@@ -7,7 +7,6 @@ import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
-import kotlinx.coroutines.flow.emptyFlow
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.setMain
@@ -16,22 +15,14 @@ import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Before
 import org.junit.Test
-import org.ntust.app.tigerduck.auth.session.AccountSessions
-import org.ntust.app.tigerduck.clubs.ClubEdits
-import org.ntust.app.tigerduck.clubs.ClubFeeds
 import org.ntust.app.tigerduck.clubs.ClubSubscriptions
 import org.ntust.app.tigerduck.clubs.CountedClubStores
 import org.ntust.app.tigerduck.clubs.FakeClubServer
 import org.ntust.app.tigerduck.clubs.FakeClubServer.Companion.activity
 import org.ntust.app.tigerduck.clubs.FakeClubServer.Companion.club
 import org.ntust.app.tigerduck.clubs.FakeClubServer.Companion.envelope
-import org.ntust.app.tigerduck.data.preferences.UiLanguageMonitor
-import org.ntust.app.tigerduck.push.ClubSubscriptionsSyncer
 import org.ntust.app.tigerduck.shared.time.TaipeiClock
 import org.ntust.app.tigerduck.util.JvmContext
-import org.ntust.app.tigerduck.util.bare
-import org.ntust.app.tigerduck.util.set
-import org.ntust.app.tigerduck.util.testSession
 import org.ntust.app.tigerduck.util.testSignIn
 
 /**
@@ -57,15 +48,7 @@ class ClassTableClubsStoresTest {
         Dispatchers.resetMain()
     }
 
-    private fun clubs(): ClassTableClubsViewModel {
-        val feeds = ClubFeeds(counted.stores, counted.io)
-        // TigerSync off: an edit is kept and nothing is sent.
-        val syncer = ClubSubscriptionsSyncer({ error("TigerSync is off") }, { counted.stores.subscriptions() }, { false }, scope)
-        val sessions = bare<AccountSessions>().also { it.set("school", testSession()) }
-        return ClassTableClubsViewModel(
-            counted.stores, ClubEdits(counted.stores, syncer, feeds, scope), feeds, sessions, UiLanguageMonitor(emptyFlow(), 33),
-        )
-    }
+    private fun clubs(): ClassTableClubsViewModel = testClubsViewModel(counted, scope)
 
     @Test
     fun `opening the class table builds no club store on its thread, and the clubs come once the stores are in`() = runBlocking {
@@ -95,6 +78,34 @@ class ClassTableClubsStoresTest {
 
             clubs.subscribe(9002)
             assertEquals("an edit once the stores are in is applied at once", listOf(9001, 9002), counted.subscriptions.get().subscribedIds)
+        } finally {
+            clubs.viewModelScope.cancel()
+        }
+    }
+
+    @Test
+    fun `a block's ignore marks the activity, its unsubscribe drops the club, and the page's opening trims passed ignores`() = runBlocking {
+        val today = TaipeiClock.today()
+        ClubSubscriptions(context.getSharedPreferences("club_subscriptions", 0)).subscribe(9001, testSignIn())
+        val prefs = context.getSharedPreferences("club_activities", 0)
+        prefs.edit()
+            .putString("payload", envelope(activity(1, 9001, today.toString(), "19:00", "21:00")))
+            .putString("ignoredClubActivities", """{"7": "2020-01-06", "8": "${today.plusDays(1)}"}""")
+            .commit()
+
+        val clubs = clubs()
+        try {
+            withTimeout(10_000) { while (clubs.week.value.isEmpty()) delay(5) }
+            assertEquals("""{"8":"${today.plusDays(1)}"}""", prefs.getString("ignoredClubActivities", null))
+
+            clubs.setIgnored(true, clubs.week.value.values.flatten().single())
+            withTimeout(10_000) { while (clubs.week.value.values.flatten().none { it.isIgnored }) delay(5) }
+
+            clubs.setIgnored(false, clubs.week.value.values.flatten().single())
+            withTimeout(10_000) { while (clubs.week.value.values.flatten().any { it.isIgnored }) delay(5) }
+
+            clubs.unsubscribe(9001)
+            assertEquals(emptyList<Int>(), counted.subscriptions.get().subscribedIds)
         } finally {
             clubs.viewModelScope.cancel()
         }

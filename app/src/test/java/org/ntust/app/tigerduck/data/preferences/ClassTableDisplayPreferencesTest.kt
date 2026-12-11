@@ -7,8 +7,6 @@ import org.junit.Before
 import org.junit.Test
 import org.ntust.app.tigerduck.data.DataMigration
 import org.ntust.app.tigerduck.library.FlipToLibraryDefaultOffMigration
-import org.ntust.app.tigerduck.liveactivity.LiveActivityPreferences
-import org.ntust.app.tigerduck.notification.ClassReminders
 import org.ntust.app.tigerduck.util.JvmContext
 import org.ntust.app.tigerduck.util.testSignIn
 
@@ -67,7 +65,6 @@ class ClassTableDisplayPreferencesTest {
             val prefs = prefs()
             DataMigration.settleReenableCheck(prefs, signedIn = true, testSignIn())
             DataMigration.dropStaleCoursesCheck(prefs, testSignIn())
-            ClassReminders.migrateIfNeeded(prefs, LiveActivityPreferences(context))
             LibraryTabKeepMigration.runIfNeeded(prefs)
             FlipToLibraryDefaultOffMigration.runIfNeeded(prefs)
             return prefs().showClassroomInClassTable

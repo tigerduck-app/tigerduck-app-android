@@ -10,6 +10,14 @@ import android.util.Log
  */
 class V3TokenStore internal constructor(private val prefs: SharedPreferences) {
 
+    /**
+     * Told the access token each [save] stores, and null after each [clear]: whom a crash of this
+     * process names, on Play only (`crash/CrashReports`), as iOS notes it with each new pair
+     * (`LaunchAccounts.note`). Called under the token manager's lock, so it must be quick.
+     */
+    @Volatile
+    var onAccessToken: (String?) -> Unit = {}
+
     val accessToken: String? get() = prefs.getString(KEY_ACCESS_TOKEN, null)
     val refreshToken: String? get() = prefs.getString(KEY_REFRESH_TOKEN, null)
     val expiresAt: Long get() = prefs.getLong(KEY_EXPIRES_AT, 0L)
@@ -65,6 +73,7 @@ class V3TokenStore internal constructor(private val prefs: SharedPreferences) {
         if (studentId != null) editor.putString(KEY_STUDENT_ID, studentId)
         val written = editor.commit()
         if (!written) Log.w(TAG, "v3 token pair not written to disk")
+        onAccessToken(accessToken)
     }
 
     /**
@@ -82,6 +91,7 @@ class V3TokenStore internal constructor(private val prefs: SharedPreferences) {
             .remove(KEY_REFRESH_TOKEN_SENDS)
             .commit()
         if (!written) Log.w(TAG, "v3 token pair not removed from disk")
+        onAccessToken(null)
     }
 
     internal companion object {

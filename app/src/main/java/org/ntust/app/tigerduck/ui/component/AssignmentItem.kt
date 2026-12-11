@@ -79,14 +79,8 @@ fun AssignmentItem(
     // back, or off) re-evaluates status — otherwise the badge would stay
     // pinned to whatever "now" was the first time this row composed.
     val clockVersion by rememberAppClockVersion()
-    val status = remember(
-        assignment.assignmentId,
-        assignment.isCompleted,
-        assignment.studentDueDate,
-        assignment.studentCutoffDate,
-        assignment.submittedAt,
-        clockVersion,
-    ) { assignment.status() }
+    // Of the assignment and the clock alone.
+    val status = remember(assignment, clockVersion) { assignment.status() }
     val stacked = LocalDensity.current.fontScale >= STACKED_ROW_FONT_SCALE
 
     @Composable
@@ -157,15 +151,6 @@ private fun AssignmentTrailing(
     clockVersion: Long,
     alignment: Alignment.Horizontal,
 ) {
-    val moodleBadge = statusBadge(status)
-    val markCompleteLabel = stringResource(R.string.assignment_mark_complete)
-    val ignoredLabel = stringResource(R.string.assignment_filter_ignored)
-    val overdueLabel = stringResource(R.string.assignment_status_overdue)
-    val overdueRejectedLabel = stringResource(R.string.assignment_status_overdue_rejected)
-    val markedBadge: Pair<String, Color>? =
-        if (markedCompleted) markCompleteLabel to BadgeGreen else null
-    val ignoredBadge: Pair<String, Color>? =
-        if (isIgnored) ignoredLabel to MaterialTheme.colorScheme.onSurface.copy(alpha = ContentAlpha.SECONDARY) else null
     val isOverdue = status == AssignmentStatus.OVERDUE_ACCEPTABLE ||
             status == AssignmentStatus.OVERDUE_REJECTED
     val emphasise = status == AssignmentStatus.OVERDUE_REJECTED
@@ -174,37 +159,21 @@ private fun AssignmentTrailing(
     val due = assignment.studentDueDate
     val pastDue = due?.before(now) == true
 
-    // Secondary overdue badge: when an item is locally completed or ignored
-    // but past due, show the overdue badge stacked above (matches iOS
-    // secondaryBadge). Also shown for submitted + locally completed.
-    val secondaryColor = MaterialTheme.colorScheme.onSurface.copy(alpha = ContentAlpha.SECONDARY)
-    val secondaryBadge: Pair<String, Color>? = when {
-        (status == AssignmentStatus.SUBMITTED || status == AssignmentStatus.SUBMITTED_LATE) && markedCompleted ->
-            markCompleteLabel to BadgeGreen
-        (status == AssignmentStatus.SUBMITTED || status == AssignmentStatus.SUBMITTED_LATE) && isIgnored ->
-            ignoredLabel to secondaryColor
-        (markedCompleted || isIgnored) && pastDue -> {
-            if (assignment.studentCutoffDate?.let(now::after) == true)
-                overdueRejectedLabel to BadgeRed
-            else overdueLabel to BadgeRed
-        }
-        else -> null
-    }
+    val badges = resolveAssignmentBadges(
+        status = status,
+        markedCompleted = markedCompleted,
+        isIgnored = isIgnored,
+    )
 
     Column(horizontalAlignment = alignment) {
-        val badges = listOfNotNull(
-            secondaryBadge,
-            moodleBadge,
-            if (secondaryBadge?.first == ignoredLabel) null else ignoredBadge,
-            if (secondaryBadge?.first == markCompleteLabel) null else markedBadge,
-        )
         if (badges.isNotEmpty()) {
             Column(horizontalAlignment = alignment) {
-                badges.forEach { (label, color) ->
+                badges.forEach { badge ->
+                    val (label, color) = badgePresentation(badge)
                     Text(
                         text = label,
                         style = MaterialTheme.typography.labelSmall.copy(
-                            fontWeight = if (emphasise && label != markCompleteLabel && label != ignoredLabel) FontWeight.Bold
+                            fontWeight = if (badge == AssignmentBadge.OVERDUE_REJECTED) FontWeight.Bold
                             else FontWeight.SemiBold,
                         ),
                         color = color,
@@ -213,11 +182,10 @@ private fun AssignmentTrailing(
             }
         }
 
-        val useAbsolute = showAbsoluteTime || ((assignment.isCompleted || markedCompleted || isIgnored) && pastDue)
         // The student's own date, an extension included, as everything here judges by; a dash without one.
         val timeText = when {
             due == null -> NO_DUE_DATE
-            useAbsolute -> formatAbsolute(due)
+            usesAbsoluteDueTime(showAbsoluteTime, due, now) -> formatAbsolute(due)
             else -> formatRelative(due, now)
         }
         val timeColor = if (isOverdue || ((isIgnored || markedCompleted) && pastDue)) BadgeRed
@@ -227,6 +195,59 @@ private fun AssignmentTrailing(
             Text(text = timeText, style = MaterialTheme.typography.labelSmall.copy(fontWeight = timeWeight), color = timeColor)
         }
     }
+}
+
+internal enum class AssignmentBadge {
+    SUBMITTED,
+    SUBMITTED_LATE,
+    OVERDUE,
+    OVERDUE_REJECTED,
+    MARKED_COMPLETED,
+    IGNORED,
+}
+
+/**
+ * Orders the trailing status badges for a Home assignment row.
+ * When Moodle already reports an overdue status, it sits at the top above
+ * any local mark/ignore badge — never duplicated. When Moodle reports a submission,
+ * a local mark/ignore badge stacks above it.
+ */
+internal fun resolveAssignmentBadges(
+    status: AssignmentStatus,
+    markedCompleted: Boolean,
+    isIgnored: Boolean,
+): List<AssignmentBadge> {
+    val moodle = when (status) {
+        AssignmentStatus.PENDING -> null
+        AssignmentStatus.SUBMITTED -> AssignmentBadge.SUBMITTED
+        AssignmentStatus.SUBMITTED_LATE -> AssignmentBadge.SUBMITTED_LATE
+        AssignmentStatus.OVERDUE_ACCEPTABLE -> AssignmentBadge.OVERDUE
+        AssignmentStatus.OVERDUE_REJECTED -> AssignmentBadge.OVERDUE_REJECTED
+    }
+    val isSubmitted = status == AssignmentStatus.SUBMITTED || status == AssignmentStatus.SUBMITTED_LATE
+    val secondary = when {
+        isSubmitted && markedCompleted -> AssignmentBadge.MARKED_COMPLETED
+        isSubmitted && isIgnored -> AssignmentBadge.IGNORED
+        else -> null
+    }
+    return listOfNotNull(
+        secondary,
+        moodle,
+        AssignmentBadge.IGNORED.takeIf { isIgnored && secondary != AssignmentBadge.IGNORED },
+        AssignmentBadge.MARKED_COMPLETED.takeIf { markedCompleted && secondary != AssignmentBadge.MARKED_COMPLETED },
+    )
+}
+
+@Composable
+private fun badgePresentation(badge: AssignmentBadge): Pair<String, Color> = when (badge) {
+    AssignmentBadge.SUBMITTED -> stringResource(R.string.assignment_status_submitted) to BadgeGreen
+    AssignmentBadge.SUBMITTED_LATE -> stringResource(R.string.assignment_status_submitted_late) to BadgeOrange
+    AssignmentBadge.OVERDUE -> stringResource(R.string.assignment_status_overdue) to BadgeRed
+    AssignmentBadge.OVERDUE_REJECTED -> stringResource(R.string.assignment_status_overdue_rejected) to BadgeRed
+    AssignmentBadge.MARKED_COMPLETED -> stringResource(R.string.assignment_mark_complete) to BadgeGreen
+    AssignmentBadge.IGNORED ->
+        stringResource(R.string.assignment_filter_ignored) to
+            MaterialTheme.colorScheme.onSurface.copy(alpha = ContentAlpha.SECONDARY)
 }
 
 /**
@@ -243,16 +264,6 @@ private fun courseLineLabel(assignment: Assignment, course: Course?): String {
     val code = matched?.courseNo ?: assignment.courseNo
     if (code.isEmpty() || name.isEmpty() || name == code) return name
     return "$name • $code"
-}
-
-/** iOS `AssignmentStatus.badgeLabel` + `.tint`, ported verbatim. */
-@Composable
-private fun statusBadge(status: AssignmentStatus): Pair<String, Color>? = when (status) {
-    AssignmentStatus.PENDING -> null
-    AssignmentStatus.SUBMITTED -> stringResource(R.string.assignment_status_submitted) to BadgeGreen
-    AssignmentStatus.SUBMITTED_LATE -> stringResource(R.string.assignment_status_submitted_late) to BadgeOrange
-    AssignmentStatus.OVERDUE_ACCEPTABLE -> stringResource(R.string.assignment_status_overdue) to BadgeRed
-    AssignmentStatus.OVERDUE_REJECTED -> stringResource(R.string.assignment_status_overdue_rejected) to BadgeRed
 }
 
 /**
@@ -296,6 +307,15 @@ internal const val NO_DUE_DATE = "—"
 internal fun SkippedByTalkBack(hidden: Boolean, content: @Composable () -> Unit) {
     Box(if (hidden) Modifier.clearAndSetSemantics {} else Modifier) { content() }
 }
+
+/**
+ * Whether a row's due time reads as the date and time rather than how long until it: when asked
+ * to, and for any due time already past, submitted or not, as iOS `SDAssignment.dueLabel`
+ * (`absolute || dueDate < now`). The overdue badge above it already says it is late. Past only
+ * once the due time is, as [AssignmentStatus] has it: at the due time itself it still counts down.
+ */
+internal fun usesAbsoluteDueTime(showAbsoluteTime: Boolean, due: Date, now: Date): Boolean =
+    showAbsoluteTime || due.before(now)
 
 internal fun formatAbsolute(date: Date): String {
     val seconds = Calendar.getInstance(AppConstants.TAIPEI_TZ).apply { time = date }.get(Calendar.SECOND)
@@ -344,8 +364,9 @@ internal fun resolveRelativeTime(date: Date, now: Date): RelativeTime {
 
 /**
  * Port of iOS `Date.relativeTimeString(from:)`. Steps units naturally so the
- * reader can see how overdue (or how soon) something is at a glance, instead
- * of a flat overdue string.
+ * reader can see how soon something is due at a glance. The row hands it only
+ * due times still to come: a past one reads as the date and time
+ * ([usesAbsoluteDueTime]), so its "ago" wording is kept only as the port's.
  */
 @Composable
 private fun formatRelative(date: Date, now: Date): String {

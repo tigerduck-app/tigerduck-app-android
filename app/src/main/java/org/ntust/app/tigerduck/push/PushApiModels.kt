@@ -33,6 +33,8 @@ data class DeviceRegisterRequest(
     @SerializedName("device_model") val deviceModel: String? = null,
     @SerializedName("push_token") val pushToken: PushTokenIn? = null,
     @SerializedName("cloud_sync_enabled") val cloudSyncEnabled: Boolean? = null,
+    /** The device's bulletin push switch ([BulletinPushSwitch]), which every registration with a token sends. */
+    @SerializedName("bulletin_push_enabled") val bulletinPushEnabled: Boolean? = null,
     /**
      * BCP-47 tag for the language the app is actually rendering, so the
      * server can compose push copy in it. Sent unconditionally — a device
@@ -41,6 +43,16 @@ data class DeviceRegisterRequest(
     @SerializedName("locale") val locale: String? = null,
     /** The device secret ([PushIdentity.secret]), by which the backend links the anonymous registration. */
     @SerializedName("device_secret") val deviceSecret: String? = null,
+    /**
+     * The icons the build ships, by name ([org.ntust.app.tigerduck.appicon.AppIcon.shippedNames]),
+     * which the portal's Default icon order chooses among (MOCK-SPEC 3.5).
+     */
+    @SerializedName("app_icons") val appIcons: List<String>? = null,
+    /**
+     * The system's notification permission ([NotificationPermissionReport]), "allowed" or "denied";
+     * null before the app has asked, which the backend reads as no change.
+     */
+    @SerializedName("notification_permission") val notificationPermission: String? = null,
 )
 
 data class DeviceRegisterResponse(
@@ -116,6 +128,8 @@ data class UpdateDevicePreferencesRequest(
     @SerializedName("sync_assignment_reminders") val syncAssignmentReminders: Boolean? = null,
     @SerializedName("sync_live_activity") val syncLiveActivity: Boolean? = null,
     @SerializedName("cloud_sync_enabled") val cloudSyncEnabled: Boolean? = null,
+    /** The notification permission, at a return to the app when it changed ([NotificationPermissionReport]). */
+    @SerializedName("notification_permission") val notificationPermission: String? = null,
     /**
      * BCP-47 tag for the language the in-app picker just switched to, sent
      * so server-composed push copy (the Moodle-reauth notification most of
@@ -129,6 +143,8 @@ data class UpdateDevicePreferencesRequest(
      * a previously-set value alone.
      */
     @SerializedName("locale") val locale: String? = null,
+    /** The device's bulletin push switch, as [BulletinPushSwitch] turns it. */
+    @SerializedName("bulletin_push_enabled") val bulletinPushEnabled: Boolean? = null,
 )
 
 data class DevicePreferencesResponse(
@@ -141,4 +157,6 @@ data class DevicePreferencesResponse(
     @SerializedName("sync_assignment_reminders") val syncAssignmentReminders: Boolean = true,
     @SerializedName("sync_live_activity") val syncLiveActivity: Boolean = true,
     @SerializedName("cloud_sync_enabled") val cloudSyncEnabled: Boolean = true,
+    /** Null from a backend that predates the field: a switch it was sent is not taken ([BulletinPushSwitch]). */
+    @SerializedName("bulletin_push_enabled") val bulletinPushEnabled: Boolean? = null,
 )

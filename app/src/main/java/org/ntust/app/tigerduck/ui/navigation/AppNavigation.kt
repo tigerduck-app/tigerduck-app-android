@@ -93,7 +93,6 @@ import org.ntust.app.tigerduck.ui.screen.settings.AccentColorScreen
 import org.ntust.app.tigerduck.ui.screen.settings.LanguagePickerScreen
 import org.ntust.app.tigerduck.ui.screen.settings.LicenseDetailScreen
 import org.ntust.app.tigerduck.ui.screen.settings.AssignmentReminderSettingsScreen
-import org.ntust.app.tigerduck.ui.screen.settings.ClassReminderSettingsScreen
 import org.ntust.app.tigerduck.ui.screen.settings.CourseNameSizeSettingsScreen
 import org.ntust.app.tigerduck.ui.screen.settings.DisplaySizeSettingsScreen
 import org.ntust.app.tigerduck.ui.screen.settings.StorageScreen
@@ -141,7 +140,6 @@ sealed class Screen(val route: String) {
     object SchoolMailNotificationSettings : Screen("schoolMailNotificationSettings")
     object NotificationPermissionSettings : Screen("notificationPermissionSettings")
     object AssignmentReminderSettings : Screen("assignmentReminderSettings")
-    object ClassReminderSettings : Screen("classReminderSettings")
     object SourceCodePicker : Screen("sourceCodePicker")
     object AppIcon : Screen("appIcon")
     object AboutOthers : Screen("aboutOthers")
@@ -409,7 +407,7 @@ fun MainNavigation(
             android.content.IntentFilter(android.content.Intent.ACTION_TIMEZONE_CHANGED),
             ContextCompat.RECEIVER_NOT_EXPORTED,
         )
-        onDispose { runCatching { context.unregisterReceiver(receiver) } }
+        onDispose { val _ = runCatching { context.unregisterReceiver(receiver) } }
     }
 
     Scaffold(
@@ -766,9 +764,6 @@ fun MainNavigation(
             }
             page(Screen.NotificationPermissionSettings.route) {
                 NotificationPermissionSettingsScreen(onBack = { navController.popBackStack() })
-            }
-            page(Screen.ClassReminderSettings.route) {
-                ClassReminderSettingsScreen(onBack = { navController.popBackStack() })
             }
             page(Screen.AssignmentReminderSettings.route) {
                 AssignmentReminderSettingsScreen(onBack = { navController.popBackStack() })

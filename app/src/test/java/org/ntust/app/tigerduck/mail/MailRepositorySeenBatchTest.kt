@@ -2,9 +2,11 @@
 
 package org.ntust.app.tigerduck.mail
 
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.cancel
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
@@ -66,6 +68,7 @@ class MailRepositorySeenBatchTest {
         backgroundScope.launch(start = CoroutineStart.UNDISPATCHED) { repo.changes.collect { changes += it } }
 
         repo.setSeen(signIn, "INBOX", server.uidValidity, uids, seen = true)
+        repo.lastMarkSent()
         runCurrent()
 
         assertEquals(listOf(FakeMailServer.SeenStore("B10000001", "INBOX", uids, true)), server.seenStores.toList())
@@ -101,13 +104,14 @@ class MailRepositorySeenBatchTest {
         val changes = mutableListOf<MailChange>()
         backgroundScope.launch(start = CoroutineStart.UNDISPATCHED) { repo.changes.collect { changes += it } }
 
-        val sent = runCatching { repo.setSeen(signIn, "INBOX", readUnder, uids, seen = true) }
+        repo.setSeen(signIn, "INBOX", readUnder, uids, seen = true)
+        repo.lastMarkSent()
         runCurrent()
 
-        assertTrue(sent.exceptionOrNull() is MailError.FolderChanged)
         assertEquals(emptyList<FakeMailServer.SeenStore>(), server.seenStores.toList())
         assertEquals(uids, unread())
-        assertEquals(listOf(MailChange.Changed("INBOX", signIn)), changes)
+        // On the phone at once (#840), then dropped once the server's folder is found recreated.
+        assertEquals(MailChange.Changed("INBOX", signIn), changes.last())
     }
 
     @Test
@@ -121,11 +125,12 @@ class MailRepositorySeenBatchTest {
         val changes = mutableListOf<MailChange>()
         backgroundScope.launch(start = CoroutineStart.UNDISPATCHED) { repo.changes.collect { changes += it } }
 
-        val sent = runCatching { repo.setSeen(signIn, "INBOX", server.uidValidity, uids, seen = true) }
+        repo.setSeen(signIn, "INBOX", server.uidValidity, uids, seen = true)
+        repo.lastMarkSent()
         runCurrent()
 
-        assertTrue(sent.exceptionOrNull() is MailError.Protocol)
-        assertEquals(uids.mapIndexed { i, uid -> MailChange.Seen("INBOX", uid, i < 2, signIn) }.toSet(), changes.toSet())
+        // On the phone at once (#840); then, the STORE refused, what the server holds.
+        assertEquals(uids.mapIndexed { i, uid -> MailChange.Seen("INBOX", uid, i < 2, signIn) }.toSet(), changes.drop(uids.size).toSet())
         // Read again, the folder shows what the server holds: the two the STORE reached, read.
         server.refuseSeenAfter = null
         val page = repo.loadPage("INBOX", null)
@@ -142,7 +147,8 @@ class MailRepositorySeenBatchTest {
         // Five of the older mail, of which the server marks the first two before it refuses.
         val batch = uids.take(5)
         server.refuseSeenAfter = 2
-        runCatching { repo.setSeen(account.signInNow, "INBOX", server.uidValidity, batch, seen = true) }
+        val _ = runCatching { repo.setSeen(account.signInNow, "INBOX", server.uidValidity, batch, seen = true) }
+        repo.lastMarkSent()
         server.refuseSeenAfter = null
         val fetched = server.pageFetches.size
 
@@ -163,10 +169,11 @@ class MailRepositorySeenBatchTest {
         val batch = uids.take(5)
         // The student switches tabs while the STORE is on the server, which marks two and refuses:
         // the list's scope is cancelled with the Mail entry.
-        val listScope = Job()
+        val listScope = CoroutineScope(coroutineContext + Job())
         server.refuseSeenAfter = 2
         server.onSetSeen = { listScope.cancel() }
-        launch(listScope) { repo.setSeen(account.signInNow, "INBOX", server.uidValidity, batch, seen = true) }.join()
+        listScope.launch { repo.setSeen(account.signInNow, "INBOX", server.uidValidity, batch, seen = true) }.join()
+        repo.lastMarkSent()
         server.refuseSeenAfter = null
         server.onSetSeen = null
 
@@ -183,6 +190,7 @@ class MailRepositorySeenBatchTest {
         account.signIn("b10000001", "pw")
 
         repo.setSeen(account.signInNow, "INBOX", server.uidValidity, uids, seen = true)
+        repo.lastMarkSent()
 
         assertEquals(listOf(MailRepository.SEEN_STORE_UIDS, 1), server.seenStores.map { it.uids.size })
         assertFalse(server.folders.getValue("INBOX").any { !it.summary.flags.seen })

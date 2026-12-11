@@ -65,7 +65,7 @@ class HsvControlsA11yTest {
     private fun control(id: Int): SemanticsNodeInteraction = composeRule.onNodeWithContentDescription(text(id))
 
     private fun SemanticsNodeInteraction.setTo(target: Float) =
-        performSemanticsAction(SemanticsActions.SetProgress) { it(target) }
+        performSemanticsAction(SemanticsActions.SetProgress) { val _ = it(target) }
 
     private fun range(current: Float, range: ClosedFloatingPointRange<Float>) =
         SemanticsMatcher.expectValue(SemanticsProperties.ProgressBarRangeInfo, ProgressBarRangeInfo(current, range))

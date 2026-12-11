@@ -302,7 +302,7 @@ internal fun editOwnProfile(
 }
 
 private fun writeWithMailApp(context: Context, address: String) {
-    runCatching {
+    val _ = runCatching {
         context.startActivity(
             Intent(Intent.ACTION_SENDTO, "mailto:$address".toUri()).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
         )

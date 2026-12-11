@@ -408,8 +408,8 @@ internal class PullChromeConnection(
     override suspend fun onPreFling(available: Velocity): Velocity {
         releaseHandledByFling.value = true
         if (dragY.value > 0f) {
-            val triggered = dragY.value >= thresholdPx && !isRefreshing()
-            if (triggered) onRefresh()
+            if (dragY.value >= thresholdPx) RetryWaits.hurry() // Refreshing or not, a retry waiting runs now (#882).
+            if (dragY.value >= thresholdPx && !isRefreshing()) onRefresh()
             isUserPulling.value = false
             dragY.animateTo(
                 targetValue = 0f,

@@ -43,7 +43,7 @@ object SemesterCodes {
     /**
      * The term the calendar puts [date] in: the one most recently begun, or the month guess
      * ([heuristic]) while no calendar is known. The one rule for "the current term", so the
-     * course cache, the course service and the class reminders cannot disagree about it.
+     * course cache and the course service cannot disagree about it.
      */
     fun termOn(calendar: AcademicCalendar, date: LocalDate): String =
         calendar.currentTerm(date)?.code ?: heuristic()

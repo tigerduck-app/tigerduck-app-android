@@ -192,7 +192,7 @@ class SyncWiringTest {
     /** The notifier cannot be held open here: one step with the sign-in's end, by reading it. */
     @Test
     fun `the Live Update's post lands in one step with the sign-in's end`() {
-        assertCalls("liveactivity/LiveActivityManager.kt", "refreshLocked", "signIn.ifCurrent { notifier.apply(snapshot, quiet) }")
+        assertCalls("liveactivity/LiveActivityManager.kt", "refreshLocked", "signIn.ifCurrent { notifier.apply(snapshot, quiet, afterWake && changedLongAgo(snapshot, now)) }")
     }
 
     /** What a push it queues would do takes a running queue: nothing starts for a login that landed nothing. */
@@ -279,6 +279,22 @@ class SyncWiringTest {
             "sync/ForegroundSteps.kt", "pullSettings",
             "appScope.launch(Dispatchers.Main) {", "notificationSettingsSync.pullNow(knownRevision = knownRevision)",
         )
+    }
+
+    /**
+     * Each sync answer's report (`POST /v4/sync/applied`): a full sync's says `settings` when the
+     * notification settings pull or the club document's run after it failed, Home's and the
+     * worker's, and Home's poll reports the feed it applied. SynchronizerApplyReportTest and
+     * PollRevisionOnceTest hold what each reports.
+     */
+    @Test
+    fun `a full sync and the poll report their answers, and the settings after a snapshot count`() {
+        assertCalls("sync/ForegroundSteps.kt", "afterSync", "pull.join()", "clubRun?.join()", "!notificationSettingsSync.owesPull", "clubs?.owesRun != true")
+        assertCalls("sync/BackgroundSteps.kt", "afterSync", "clubRun?.join()", "!notificationsOwed()", "clubs?.owesRun != true")
+        val synchronizer = source("sync/Synchronizer.kt").joinToString("\n")
+        assertTrue("the worker's steps no longer hear the settings pull", "pendingCourseAdds, firstPullGate, clubs, notificationSettingsSync::owesPull," in synchronizer)
+        assertTrue("the synchronizer no longer reports", "firstSync ?: NO_FIRST_SYNC, ack, report," in synchronizer)
+        assertCalls("ui/screen/home/HomeViewModel.kt", "pollRevision", "report = backendSync.applyReport,")
     }
 
     @Test

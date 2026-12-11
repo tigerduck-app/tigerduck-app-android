@@ -64,8 +64,8 @@ android {
         applicationId = "org.ntust.app.tigerduck"
         minSdk = 29
         targetSdk = 36
-        versionCode = 31
-        versionName = "4.1.0"
+        versionCode = 32
+        versionName = "4.1.1"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
 
@@ -611,6 +611,9 @@ dependencies {
     // Hilt DI
     implementation(libs.hilt.android)
     ksp(libs.hilt.compiler)
+    // Hilt 2.60.1 bundles kotlin-metadata-jvm 2.4, which refuses Kotlin 2.5 class metadata
+    // ("maximum supported version is 2.4.0"); the processor takes the one matching Kotlin instead.
+    ksp(libs.kotlin.metadata.jvm)
     implementation(libs.hilt.navigation.compose)
 
     // Network

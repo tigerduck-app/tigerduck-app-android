@@ -2,6 +2,8 @@ package org.ntust.app.tigerduck.mail.index
 
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import org.ntust.app.tigerduck.mail.FlagMarks
+import org.ntust.app.tigerduck.mail.MarkLedger
 import org.ntust.app.tigerduck.mail.imap.MailSession
 import org.ntust.app.tigerduck.mail.model.MailSummary
 import org.ntust.app.tigerduck.shared.account.SignIn
@@ -104,18 +106,28 @@ internal class MailIndexer(
     ): Boolean = withContext(Dispatchers.IO) {
         val current = { stillWanted() && stillOwner(plan.owner) }
         for (batch in plan.missing.take(limit).chunked(BATCH)) {
-            // Read and filed in one hold of the connection. A mark-read or a move holds it too, so
-            // it reaches the server before the batch reads the mail, or the index once the batch
-            // is in: never in between, where the batch's older answer would undo it.
-            val added = sessions.run(current) { s ->
-                // Recreated since the plan, the folder's UIDs name other mail: the next run plans
-                // it again, which empties its index.
-                if (s.uidValidity(plan.folder) != plan.uidValidity) return@run false
-                val texts = s.fetchSearchTexts(plan.folder, batch)
-                val entries = s.fetchByUids(plan.folder, batch).map {
-                    MailSearchIndex.Entry(it.uid, senderOf(it), it.subject, texts[it.uid].orEmpty(), it)
+            // Read and filed in one hold of the connection. A move holds it too, so it reaches the
+            // server before the batch reads the mail, or the index once the batch is in: never in
+            // between, where the batch's older answer would undo it. A mark-read holds none: one
+            // made since the batch was asked for stands over its answer ([MarkLedger]).
+            val added = MarkLedger.reading { since ->
+                sessions.run(current) { s ->
+                    // Recreated since the plan, the folder's UIDs name other mail: the next run plans
+                    // it again, which empties its index.
+                    if (s.uidValidity(plan.folder) != plan.uidValidity) return@run false
+                    val texts = s.fetchSearchTexts(plan.folder, batch)
+                    val summaries = s.fetchByUids(plan.folder, batch)
+                    val rewrite = { newer: Map<Long, FlagMarks> ->
+                        val flags = summaries.filter { it.uid in newer }.associate { it.uid to newer.getValue(it.uid).applyTo(it.flags) }
+                        index.updateFlags(plan.owner.address, plan.folder, plan.uidValidity, flags, current)
+                    }
+                    MarkLedger.withMarked(since, plan.owner.address, plan.folder, plan.uidValidity, rewrite) { marked ->
+                        val entries = summaries.map {
+                            MailSearchIndex.Entry(it.uid, senderOf(it), it.subject, texts[it.uid].orEmpty(), marked[it.uid]?.applyTo(it) ?: it)
+                        }
+                        index.add(plan.owner.address, plan.folder, plan.uidValidity, entries, current)
+                    }
                 }
-                index.add(plan.owner.address, plan.folder, plan.uidValidity, entries, current)
             }
             if (!added) return@withContext false
             // The batch is done with, mail since deleted included, which the next run will not see.
@@ -135,11 +147,22 @@ internal class MailIndexer(
         val downloaded = index.uids(plan.owner.address, plan.folder).toList()
         for (chunk in downloaded.chunked(FLAGS_BATCH)) {
             // Read and filed in one hold of the connection, as [fill]'s batches are, and for the
-            // same UIDVALIDITY: the UIDs of a folder recreated since name other mail.
-            val applied = sessions.run(current) { s ->
-                if (s.uidValidity(plan.folder) != plan.uidValidity) return@run false
-                index.updateFlags(plan.owner.address, plan.folder, plan.uidValidity, s.refreshFlags(plan.folder, chunk), current)
-                true
+            // same UIDVALIDITY: the UIDs of a folder recreated since name other mail. A mark made
+            // since the flags were asked for stands over them, gone out already or not ([MarkLedger]).
+            val applied = MarkLedger.reading { since ->
+                sessions.run(current) { s ->
+                    if (s.uidValidity(plan.folder) != plan.uidValidity) return@run false
+                    val read = s.refreshFlags(plan.folder, chunk)
+                    val rewrite = { newer: Map<Long, FlagMarks> ->
+                        val flags = read.filterKeys { it in newer }.mapValues { (uid, now) -> newer.getValue(uid).applyTo(now) }
+                        index.updateFlags(plan.owner.address, plan.folder, plan.uidValidity, flags, current)
+                    }
+                    MarkLedger.withMarked(since, plan.owner.address, plan.folder, plan.uidValidity, rewrite) { marked ->
+                        val flags = read.mapValues { (uid, now) -> marked[uid]?.applyTo(now) ?: now }
+                        index.updateFlags(plan.owner.address, plan.folder, plan.uidValidity, flags, current)
+                    }
+                    true
+                }
             }
             if (!applied) return@withContext false
         }

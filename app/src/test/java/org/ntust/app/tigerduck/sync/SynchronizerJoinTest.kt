@@ -70,8 +70,9 @@ class SynchronizerJoinTest {
         override fun noteRevision(pass: SyncPass) = Unit
         override fun notePull(pass: SyncPass) = Unit
         override fun synced() = Unit
-        override fun afterSync(pass: SyncPass) {
+        override fun afterSync(pass: SyncPass): suspend () -> Boolean {
             log += "$name after-steps ${pass.result.currentRevision}"
+            return { true }
         }
         override fun failed() = Unit
     }

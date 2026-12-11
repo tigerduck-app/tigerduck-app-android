@@ -243,6 +243,8 @@ internal fun settingsState(hasWhatsNew: Boolean = false, gates: SettingsGatesVie
         hasMoodleApp = hasMoodleApp,
         hasImportedClassTables = importedTables.hasImportedClassTables,
         mailQuietHoursOn = remember(gates) { gates.mailQuietHoursOn() },
+        // Read again at each composition: the demo's sign-in and its exit each come with a change of [accounts].
+        hasMoodleNotifications = gates.hasMoodleNotifications(),
     )
 }
 

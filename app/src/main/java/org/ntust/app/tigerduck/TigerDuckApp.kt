@@ -14,10 +14,10 @@ import kotlinx.coroutines.flow.merge
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.ntust.app.tigerduck.academic.AcademicCalendarStore
-import org.ntust.app.tigerduck.appicon.AppIcon
+import org.ntust.app.tigerduck.apphome.AppHomeRefresh
 import org.ntust.app.tigerduck.appicon.LauncherIcons
-import org.ntust.app.tigerduck.appicon.show
-import org.ntust.app.tigerduck.appicon.showKeptIcon
+import org.ntust.app.tigerduck.appicon.ShortcutRepublisher
+import org.ntust.app.tigerduck.appicon.startLauncherIcon
 import org.ntust.app.tigerduck.auth.AccountSessionEffects
 import org.ntust.app.tigerduck.auth.AuthService
 import org.ntust.app.tigerduck.auth.StoredPasswordRetry
@@ -26,9 +26,10 @@ import org.ntust.app.tigerduck.auth.session.StartsAccountWork
 import org.ntust.app.tigerduck.auth.session.follow
 import org.ntust.app.tigerduck.browser.BrowserRiskProfiles
 import org.ntust.app.tigerduck.coursechanges.CourseChangeStore
+import org.ntust.app.tigerduck.crash.CrashReports
 import org.ntust.app.tigerduck.data.DataMigration
 import org.ntust.app.tigerduck.data.cache.DataCache
-import org.ntust.app.tigerduck.data.preferences.AppLanguageManager
+import org.ntust.app.tigerduck.data.preferences.AppLanguageSync
 import org.ntust.app.tigerduck.data.preferences.AppPreferences
 import org.ntust.app.tigerduck.data.preferences.UiLanguageMonitor
 import org.ntust.app.tigerduck.network.tls.PinManager
@@ -37,8 +38,7 @@ import org.ntust.app.tigerduck.ui.component.ServerStatusTracker
 import org.ntust.app.tigerduck.debug.DebugClockController
 import org.ntust.app.tigerduck.di.ApplicationScope
 import org.ntust.app.tigerduck.liveactivity.LiveActivityManager
-import org.ntust.app.tigerduck.liveactivity.LiveActivityPreferences
-import org.ntust.app.tigerduck.notification.ClassReminders
+import org.ntust.app.tigerduck.notification.ClassRemindersRemoval
 import org.ntust.app.tigerduck.notification.NotificationChannelRegistrar
 import org.ntust.app.tigerduck.analytics.AnalyticsLogger
 import org.ntust.app.tigerduck.push.FcmBootstrap
@@ -63,6 +63,9 @@ class TigerDuckApp : Application(), Configuration.Provider {
 
     @Inject
     lateinit var pushRegistration: PushRegistrationService
+
+    @Inject
+    lateinit var permissionReport: org.ntust.app.tigerduck.push.NotificationPermissionReport
 
     @Inject
     lateinit var dataMigration: DataMigration
@@ -103,7 +106,16 @@ class TigerDuckApp : Application(), Configuration.Provider {
     lateinit var clubFeeds: org.ntust.app.tigerduck.clubs.ClubFeeds
 
     @Inject
+    lateinit var appHome: AppHomeRefresh
+
+    @Inject
+    lateinit var shortcutRepublisher: ShortcutRepublisher
+
+    @Inject
     lateinit var analyticsLogger: AnalyticsLogger
+
+    @Inject
+    lateinit var crashReports: CrashReports
 
     @Inject
     lateinit var debugClockController: DebugClockController
@@ -112,10 +124,10 @@ class TigerDuckApp : Application(), Configuration.Provider {
     lateinit var liveActivityManager: LiveActivityManager
 
     @Inject
-    lateinit var liveActivityPreferences: LiveActivityPreferences
+    lateinit var uiLanguage: UiLanguageMonitor
 
     @Inject
-    lateinit var uiLanguage: UiLanguageMonitor
+    lateinit var appLanguageSync: AppLanguageSync
 
     @Inject
     lateinit var notificationChannels: NotificationChannelRegistrar
@@ -171,6 +183,21 @@ class TigerDuckApp : Application(), Configuration.Provider {
     }
 
     /**
+     * What the backend learns of this device by itself, on fdroid too: this build's version after an
+     * update, and the notification permission at the first start and every return to the foreground
+     * when it changed, as the iPhone's scene activation reports it (`NotificationPermissionReport`).
+     */
+    @OptIn(StartsAccountWork::class)
+    private fun startDeviceReports() {
+        pushRegistration.startVersionReport()
+        appScope.launch(Dispatchers.Main) {
+            ProcessLifecycleOwner.get().lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
+                permissionReport.sendIfChanged(sessions.school.current)
+            }
+        }
+    }
+
+    /**
      * The subscribed clubs' activities and the club list, on the first load and on every return to
      * the foreground, as the iPhone's scene activation fetches them: nothing while the account has
      * no subscription ([ClubFeeds]).
@@ -199,11 +226,28 @@ class TigerDuckApp : Application(), Configuration.Provider {
         appScope.launch {
             merge(appPreferences.visualPresetChanged, moodleColorStore.colorsChanged).collect { wearBridge.publish() }
         }
+        // Mirror language changes to the watch so its UI follows the phone.
+        appScope.launch {
+            appPreferences.appLanguageChanged.collect { wearBridge.publish() }
+        }
+    }
+
+    // Crash reports, Play only (CrashReports): sent at launch, at every return to the app as the iPhone's
+    // scene activation sends them, and after the wizard (AppState); none before it is done.
+    @OptIn(StartsAccountWork::class)
+    private fun startCrashReports() {
+        crashReports.start(appScope, sessions.school.current)
+        appScope.launch(Dispatchers.Main) {
+            ProcessLifecycleOwner.get().lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
+                crashReports.send(sessions.school.current)
+            }
+        }
     }
 
     override fun onCreate() {
         super.onCreate()
         val signOutCutShort = signOutPlans.finishOwedSignOut() // before anything acts on the account, the migration too
+        crashReports.install() // next, as it reads the account: a crash from here on is recorded, on Play
         // The theme reads it on its first frame: start loading it from disk now.
         preloadKeptCjkCorrections(this)
         // Debug builds: the developer settings' "pretend an app is missing" switches.
@@ -216,11 +260,8 @@ class TigerDuckApp : Application(), Configuration.Provider {
         dataMigration.run()
         // Then its wipe, after which the school session opens (SignOutWipe).
         if (signOutCutShort) signOutPlans.finishOwedWipe()
-        // Next, while the Live Update settings are still as the previous
-        // build left them: the class reminder takes its settings from them
-        // once, before anything can arm a reminder or pull the settings
-        // document.
-        ClassReminders.migrateIfNeeded(appPreferences, liveActivityPreferences)
+        // What class reminders left, once (#854): their alarms, banners and channel.
+        appScope.launch(Dispatchers.IO) { ClassRemindersRemoval.runOnce(this@TigerDuckApp, appPreferences) }
         analyticsLogger.setEnabled(appPreferences.analyticsEnabled)
         // Seeded here so a cold launch with cloud sync off does not show the
         // status dot's backend row as "unknown" until the first sync guard
@@ -228,19 +269,20 @@ class TigerDuckApp : Application(), Configuration.Provider {
         ServerStatusTracker.setCloudSyncEnabled(org.ntust.app.tigerduck.sync.SyncPolicies(appPreferences).current.tigerSyncOn)
         analyticsLogger.setUserProperty("app_version", BuildConfig.VERSION_NAME)
         debugClockController.bootstrap()
-        AppLanguageManager.apply(appPreferences.appLanguage)
+        appLanguageSync.atLaunch()
         notificationChannels.register()
-        // The launcher's icon follows the pick in Settings, and a full reset's forgetting it.
-        appScope.showKeptIcon(appPreferences.appIcon.flow, ::showAppIcon)
+        // The launcher's icon follows the pick, Default the portal's order, and a full reset.
+        startAppIcon()
         uiLanguage.onLocales(resources.configuration.locales.toLanguageTags())
         fcmBootstrap.start()
-        // After an update, the backend learns this build's version, on fdroid too.
-        pushRegistration.startVersionReport()
+        // After an update, the backend learns this build's version, and at each return a changed notification permission.
+        startDeviceReports()
         warnIfPinsNearExpiry()
         // What browsers opened at risk left, which only a later process can delete.
         BrowserRiskProfiles.shared.sweepAtStart(this)
         startTlsPins()
         startClubFeeds()
+        startCrashReports()
         startWearBridge()
         // The background sync, reminders, notifications and Live Update follow the sign-in from every page.
         accountSessionEffects.start(appScope, signOutCutShort)
@@ -259,10 +301,6 @@ class TigerDuckApp : Application(), Configuration.Provider {
                     wearBridge::publishLibraryCredentials,
                 )
             }
-        }
-        // Mirror language changes to the watch so its UI follows the phone.
-        appScope.launch {
-            appPreferences.appLanguageChanged.collect { wearBridge.publish() }
         }
         // The watch hides classes on the quiet days it was last sent, so a new
         // calendar or a flipped "Still have class?" switch needs a publish.
@@ -293,13 +331,24 @@ class TigerDuckApp : Application(), Configuration.Provider {
         appScope.launch { wearBridge.publishLibraryCredentials() }
     }
 
-    /** [icon] on the launcher, the library QR shortcut, labelled in the app's language, with it. */
-    private fun showAppIcon(icon: AppIcon) {
-        LauncherIcons(this).show(icon, AppLanguageManager.localizedContext(this, appPreferences.appLanguage))
+    /**
+     * The launcher's icon: the pick in Settings, or for Default the first icon of the portal's order
+     * this build ships ([org.ntust.app.tigerduck.data.preferences.AppIconPreference.launcherIcon]).
+     * The order (`GET /v4/app-home`) is revalidated at launch and at every return to the foreground,
+     * as the iPhone's scene activation does it, and applied once per change (MOCK-SPEC 3.5).
+     */
+    private fun startAppIcon() {
+        val launcher = LauncherIcons(this)
+        appScope.startLauncherIcon(appPreferences.appIcon, shortcutRepublisher, launcher::show)
+        appScope.launch(Dispatchers.Main) {
+            ProcessLifecycleOwner.get().lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) { appHome.run() }
+        }
     }
 
     override fun onConfigurationChanged(newConfig: android.content.res.Configuration) {
         super.onConfigurationChanged(newConfig)
+        // A language picked in the phone's own Settings arrives here, and is the setting first.
+        appLanguageSync.onConfigurationChanged()
         // What a change of locales here stands for is in UiLanguageMonitor.
         uiLanguage.onLocales(newConfig.locales.toLanguageTags())
     }
@@ -342,24 +391,6 @@ class TigerDuckApp : Application(), Configuration.Provider {
     private fun relocalizeSystemSurfaces() {
         notificationChannels.register()
         liveActivityManager.refresh(quiet = true)
+        shortcutRepublisher.request()
     }
-
-    private fun warnIfPinsNearExpiry() {
-        val daysUntilExpiry =
-            (BuildConfig.PIN_EXPIRY_EPOCH - System.currentTimeMillis()) /
-                    (24L * 60 * 60 * 1000)
-        if (daysUntilExpiry in 0..30) {
-            android.util.Log.w(
-                "TigerDuckApp",
-                "Built-in cert pins expire in $daysUntilExpiry day(s); rotate before lapse — " +
-                        "past it a set falls back to system CA trust unless a TigerSync document extends it",
-            )
-        } else if (daysUntilExpiry < 0) {
-            android.util.Log.e(
-                "TigerDuckApp",
-                "Built-in cert pins EXPIRED ${-daysUntilExpiry} day(s) ago — rotation overdue",
-            )
-        }
-    }
-
 }

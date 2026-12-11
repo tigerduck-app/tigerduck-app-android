@@ -81,7 +81,7 @@ class SwipeableAssignmentRowA11yTest {
             listOf(text(R.string.assignment_mark_complete), text(R.string.assignment_ignore)),
             actions.map { it.label },
         )
-        actions.forEach { it.action() }
+        actions.forEach { val _ = it.action() }
         composeRule.waitForIdle()
 
         assertEquals(1, marked)

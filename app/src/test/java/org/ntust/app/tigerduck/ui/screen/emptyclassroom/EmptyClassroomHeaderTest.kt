@@ -25,6 +25,8 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 import java.time.LocalDateTime
 import org.ntust.app.tigerduck.util.testSignIn
+import org.ntust.app.tigerduck.ui.component.SYNC_STATUS_DOT_TAG
+import androidx.compose.ui.test.onAllNodesWithTag
 
 /** A lazy list's header whose sync dot comes and goes: the room site is only read signed in. */
 @RunWith(RobolectricTestRunner::class)
@@ -63,8 +65,8 @@ class EmptyClassroomHeaderTest {
         composeRule.waitForIdle()
     }
 
-    private fun dots() = listOf(R.string.bulletin_push_status_unknown, R.string.sync_status_ok, R.string.sync_status_failed, R.string.sync_status_syncing)
-        .sumOf { composeRule.onAllNodes(hasContentDescription(text(it)) and hasClickAction()).fetchSemanticsNodes().size }
+    /** The room site's dot slots: shown or not, a slot keeps its place in the header (#882). */
+    private fun dots() = composeRule.onAllNodesWithTag(SYNC_STATUS_DOT_TAG).fetchSemanticsNodes().size
 
     @Test
     fun `signed in, the title sits at the top with the room site's dot`() {
@@ -80,5 +82,7 @@ class EmptyClassroomHeaderTest {
         composeRule.title(text(R.string.feature_empty_classroom)).assertIsDisplayed()
         composeRule.assertHeaderAtTop(text(R.string.feature_empty_classroom), density)
         assertEquals(0, dots())
+        // Only the labeled Sign in button is clickable; the decorative lock icon is not.
+        assertEquals(1, composeRule.onAllNodes(hasClickAction()).fetchSemanticsNodes().size)
     }
 }

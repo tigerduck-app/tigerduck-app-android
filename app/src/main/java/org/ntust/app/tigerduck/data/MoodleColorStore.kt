@@ -130,8 +130,8 @@ class MoodleColorStore internal constructor(
     }
 
     private fun deleteFiles() {
-        runCatching { file.delete() }
-        runCatching { File(file.parentFile, file.name + TEMP_SUFFIX).delete() }
+        val _ = runCatching { file.delete() }
+        val _ = runCatching { File(file.parentFile, file.name + TEMP_SUFFIX).delete() }
     }
 
     private fun start() {
@@ -175,7 +175,7 @@ class MoodleColorStore internal constructor(
             }
         } catch (e: Exception) {
             Log.w(TAG, "Could not write the Moodle colors: ${e.logSummary()}")
-            runCatching { tmp.delete() }
+            val _ = runCatching { tmp.delete() }
         }
     }
 

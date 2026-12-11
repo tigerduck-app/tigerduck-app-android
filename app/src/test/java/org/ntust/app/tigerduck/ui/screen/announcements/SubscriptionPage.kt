@@ -38,6 +38,8 @@ import org.ntust.app.tigerduck.data.preferences.V3TokenStore
 import org.ntust.app.tigerduck.network.BulletinApiClient
 import org.ntust.app.tigerduck.network.resolveAnnouncementEndpoint
 import org.ntust.app.tigerduck.notification.SystemPermissions
+import org.ntust.app.tigerduck.push.BulletinPushSwitch
+import org.ntust.app.tigerduck.push.PushApiClient
 import org.ntust.app.tigerduck.util.JvmContext
 import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.CountDownLatch
@@ -61,6 +63,9 @@ class SubscriptionPage(private val savesOnTheirOwnThread: Boolean = false) : Tes
     private val tokens = V3TokenStore(context.getSharedPreferences("v3-tokens-subscriptions", Context.MODE_PRIVATE))
     val manager = AuthTokenManager(tokens, backend.client, prefs, "device-1")
     val api = BulletinApiClient(backend.client, prefs, manager)
+
+    // The device's bulletin push switch, which no test of the rules turns.
+    private val push = BulletinPushSwitch(context, { "device-1" }, PushApiClient(backend.client, prefs, manager))
     private lateinit var main: ExecutorCoroutineDispatcher
     private var savesThread: ExecutorCoroutineDispatcher? = null
 
@@ -102,7 +107,7 @@ class SubscriptionPage(private val savesOnTheirOwnThread: Boolean = false) : Tes
      * fails, and the next test that runs `runTest` fails for it.
      */
     override fun finished(description: Description) {
-        runCatching {
+        val _ = runCatching {
             eventually("the saves handle every save they began") {
                 saves.probe.answersHandled.get() == saves.probe.savesBegun.get()
             }
@@ -149,7 +154,7 @@ class SubscriptionPage(private val savesOnTheirOwnThread: Boolean = false) : Tes
             val factory = object : ViewModelProvider.Factory {
                 @Suppress("UNCHECKED_CAST")
                 override fun <T : ViewModel> create(modelClass: Class<T>): T =
-                    SubscriptionSettingsViewModel(api, BulletinRepository(), SystemPermissions(context), manager.session, saves) as T
+                    SubscriptionSettingsViewModel(api, BulletinRepository(), SystemPermissions(context), manager.session, push, saves) as T
             }
             ViewModelProvider(store, factory)[SubscriptionSettingsViewModel::class.java].also {
                 stores[it] = store

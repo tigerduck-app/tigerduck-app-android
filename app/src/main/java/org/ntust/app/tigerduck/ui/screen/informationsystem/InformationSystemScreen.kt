@@ -57,12 +57,34 @@ fun InformationSystemScreen(
 
     val state by viewModel.state.collectAsStateWithLifecycle()
     val isLoggedIn by viewModel.isLoggedIn.collectAsStateWithLifecycle()
+
+    InformationSystemContent(
+        state = state,
+        isLoggedIn = isLoggedIn,
+        onRefresh = { viewModel.refresh(useEnglish) },
+        onSearchChange = viewModel::setSearch,
+        onCategorySelect = viewModel::setCategory,
+        onOpenLink = onOpenLink,
+        onOpenSignInSettings = onOpenSignInSettings,
+    )
+}
+
+@Composable
+internal fun InformationSystemContent(
+    state: InformationSystemViewModel.State,
+    isLoggedIn: Boolean,
+    onRefresh: () -> Unit,
+    onSearchChange: (String) -> Unit,
+    onCategorySelect: (PortalCategory?) -> Unit,
+    onOpenLink: (title: String, url: String) -> Unit,
+    onOpenSignInSettings: () -> Unit,
+) {
     val isLoading = state.loadState is InformationSystemViewModel.LoadState.Loading
 
     PageScaffold(title = stringResource(R.string.feature_information_system)) { padding ->
         TigerPullToRefresh(
             isRefreshing = isLoading,
-            onRefresh = { viewModel.refresh(useEnglish) },
+            onRefresh = onRefresh,
             modifier = Modifier.fillMaxSize().padding(padding),
             refreshingMessage = stringResource(R.string.refreshing_message),
         ) {
@@ -71,13 +93,14 @@ fun InformationSystemScreen(
                     !isLoggedIn -> EmptyStateView(
                         icon = Icons.Filled.Lock,
                         title = stringResource(R.string.common_not_signed_in),
-                        message = null,
+                        message = stringResource(R.string.common_sign_in_required_feature),
                         modifier = Modifier.padding(top = 32.dp),
-                        onIconClick = onOpenSignInSettings,
+                        actionLabel = stringResource(R.string.onboarding_sign_in_button),
+                        onAction = onOpenSignInSettings,
                     )
 
                     state.items.isEmpty() && state.loadState is InformationSystemViewModel.LoadState.Failed -> {
-                        val message = (state.loadState as InformationSystemViewModel.LoadState.Failed).message
+                        val message = state.loadState.message
                         EmptyStateView(
                             icon = Icons.Filled.Public,
                             title = stringResource(R.string.information_system_load_failed),
@@ -87,10 +110,10 @@ fun InformationSystemScreen(
                     }
 
                     else -> {
-                        SearchField(value = state.searchText, onValueChange = viewModel::setSearch)
+                        SearchField(value = state.searchText, onValueChange = onSearchChange)
                         CategoryChipRow(
                             selected = state.selectedCategory,
-                            onSelect = viewModel::setCategory,
+                            onSelect = onCategorySelect,
                         )
                         if (state.displayed.isEmpty() && !isLoading) {
                             EmptyStateView(

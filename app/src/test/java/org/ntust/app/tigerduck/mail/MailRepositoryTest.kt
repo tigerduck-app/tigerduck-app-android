@@ -543,7 +543,7 @@ class MailRepositoryTest {
         val repo = setup.signedIn()
         val uid = repo.loadPage("INBOX", null).messages.single().uid
         // One request holds the session.
-        val body = launch(Dispatchers.IO) { runCatching { repo.body("INBOX", uid) } }
+        val body = launch(Dispatchers.IO) { val _ = runCatching { repo.body("INBOX", uid) } }
         assertTrue(holding.await(5, TimeUnit.SECONDS))
         // The move reaches the wait for it, and another student signs in meanwhile.
         val reached = CountDownLatch(1)
@@ -754,7 +754,7 @@ class MailRepositoryTest {
         // A real dispatcher, so the second delete keeps running while the first is paused.
         backgroundScope.launch(Dispatchers.IO) {
             firstHoldsTheSession.await(10, TimeUnit.SECONDS)
-            runCatching { repo.move("INBOX", second, "回收筒") }
+            val _ = runCatching { repo.move("INBOX", second, "回收筒") }
             secondFinished.countDown()
         }
 
@@ -1190,7 +1190,7 @@ class MailRepositoryTest {
         var fetched = 0
         server.onFetchBody = { if (++fetched == MailIndexer.BATCH + 1) server.failBodyFetch = true }
 
-        runCatching { repo.updateSearchIndex() }
+        val _ = runCatching { repo.updateSearchIndex() }
 
         val left = repo.searchIndexProgress.value
         assertNotNull("not OK while mail is missing", left)
@@ -1430,7 +1430,7 @@ class MailRepositoryTest {
             runBlocking { setup.account.signIn("b10000001", "pw") }
         }
 
-        runCatching { repo.search("INBOX", "期中") }
+        val _ = runCatching { repo.search("INBOX", "期中") }
 
         assertEquals(requests, setup.indexScheduler.requests)
         assertEquals(followUps, setup.indexScheduler.followUps)
@@ -1783,7 +1783,7 @@ class MailRepositoryTest {
         assertTrue("spec §7.4: the rejection reaches the account", setup.account.authFailed.value)
         val tried = attempts.get()
         val requested = setup.indexScheduler.requests
-        runCatching { repo.updateSearchIndex() }
+        val _ = runCatching { repo.updateSearchIndex() }
         visit(repo)
         assertEquals("no LOGIN with the rejected password again", tried, attempts.get())
         assertEquals("nor a background download asked for", requested, setup.indexScheduler.requests)
@@ -1904,7 +1904,7 @@ class MailRepositoryTest {
         setup = TestSetup(backgroundScope, sessions)
         val repo = setup.signedIn()
 
-        runCatching { repo.updateSearchIndex() }
+        val _ = runCatching { repo.updateSearchIndex() }
 
         assertFalse(setup.account.authFailed.value)
     }
@@ -2075,7 +2075,7 @@ class MailRepositoryTest {
         val setup = TestSetup(backgroundScope, held.factory)
         val repo = setup.signedIn()
         val owner = setup.account.ownAddress!!.lowercase()
-        val download = launch(Dispatchers.IO) { runCatching { repo.updateSearchIndex() } }
+        val download = launch(Dispatchers.IO) { val _ = runCatching { repo.updateSearchIndex() } }
         assertTrue(held.holding.await(30, TimeUnit.SECONDS))
 
         // WorkManager stops the worker only some time after it is told to.
@@ -2372,6 +2372,8 @@ class MailRepositoryTest {
             runBlocking { setup.account.signIn("b10000002", "pw") }
         }
         repo.setSeen("INBOX", uid, true)
+        // The STORE goes in the background once the mark is on the phone (#840).
+        repo.lastMarkSent()
         runCurrent()
         assertTrue(first != setup.account.signInNow)
         assertEquals(listOf(MailChange.Seen("INBOX", uid, true, first)), changes)
@@ -2432,6 +2434,7 @@ class MailRepositoryTest {
         }
 
         repo.setSeen("INBOX", uid, true)
+        repo.lastMarkSent()
         runCurrent()
 
         val theirs = setup.searchIndex.summaries(other!!, "INBOX", server.uidValidity, listOf(uid)).getValue(uid)
@@ -2519,8 +2522,12 @@ class MailRepositoryTest {
         repo.clock = { recreated.now.get() }
         repo.updateSearchIndex()
 
+        // Opened first, as the message screen does: its body is kept with the version it was read in,
+        // which the mark is made under (#840), whatever the index has found by then.
+        repo.body("INBOX", uid)
         recreated.armed.set(true)
         repo.setSeen("INBOX", uid, true)
+        repo.lastMarkSent()
 
         val theirs = recreated.downloaded()!!
         assertEquals("新信", theirs.subject)
@@ -2695,9 +2702,9 @@ class MailRepositoryTest {
         val opensBefore = server.opens
         repo.folders()
         repo.loadPage("INBOX", null)
-        runCatching { repo.body("INBOX", uid) }
+        val _ = runCatching { repo.body("INBOX", uid) }
         repo.search("INBOX", "a")
-        runCatching { repo.move("INBOX", uid, "回收筒") }
+        val _ = runCatching { repo.move("INBOX", uid, "回收筒") }
         repo.send(OutgoingMail(repo.selfAddress(), listOf(MailAddress(null, "a@x.tw")), emptyList(), emptyList(), "s", "b"), null)
         assertEquals(opensBefore, server.opens)
         assertTrue(sent.isEmpty())

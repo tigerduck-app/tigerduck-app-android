@@ -352,7 +352,6 @@ class AccountSessionEffectsTest {
         shadowOf(context).grantPermissions(Manifest.permission.POST_NOTIFICATIONS)
         NotificationChannelRegistrar(context, AppPreferences(context)).register()
         effects(startSignedIn = true)
-        post(101, NotificationChannels.CLASS_PREPARING, NotificationGroup.CLASS.key)
         post(102, NotificationChannels.ASSIGNMENT_DUE, NotificationGroup.ASSIGNMENT.key)
         post(103, NotificationChannels.BULLETINS_SOUND, NotificationGroup.OTHER.key)
         // The sign-in notice.
@@ -362,7 +361,7 @@ class AccountSessionEffectsTest {
         post(106, NotificationChannels.SCHOOL_MAIL, NotificationGroup.MAIL.key)
         // The mail sign-in failure, which is on System and may have no group.
         post(107, NotificationChannels.SYSTEM, null)
-        NotificationGroup.CLASS.postSummary(context)
+        NotificationGroup.ASSIGNMENT.postSummary(context)
         NotificationGroup.MAIL.postSummary(context)
 
         signedIn.value = false

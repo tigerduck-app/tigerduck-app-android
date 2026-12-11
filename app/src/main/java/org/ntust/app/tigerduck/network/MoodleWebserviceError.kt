@@ -2,6 +2,7 @@ package org.ntust.app.tigerduck.network
 
 import com.google.gson.Gson
 import com.google.gson.annotations.SerializedName
+import org.ntust.app.tigerduck.auth.PasswordSentFailure
 import java.io.IOException
 
 sealed class MoodleWebserviceError(message: String) : Exception(message) {
@@ -41,6 +42,13 @@ sealed class MoodleWebserviceError(message: String) : Exception(message) {
 
     data class HttpStatus(val code: Int) : MoodleWebserviceError("Moodle HTTP status $code")
 
+    /**
+     * Moodle answered a write with a warning and did not store it. [reason] is Moodle's own
+     * message, in the language the request asked for, which the page shows; [code] is its
+     * `warningcode`. Neither goes in the exception's message, which logs read.
+     */
+    class Declined(val code: String?, val reason: String?) : MoodleWebserviceError("Moodle declined a write")
+
     companion object {
         private val gson = Gson()
 
@@ -70,7 +78,8 @@ sealed class MoodleWebserviceError(message: String) : Exception(message) {
          * answering with an error. The screens draw the two differently.
          */
         fun isNetwork(error: Throwable?): Boolean =
-            error is TransientNetwork || error is IOException
+            // A sign-in's failure after the password went out is the network's as what failed is (#882).
+            if (error is PasswordSentFailure) isNetwork(error.cause) else error is TransientNetwork || error is IOException
 
         private data class ErrorBody(
             @SerializedName("errorcode") val errorcode: String? = null,

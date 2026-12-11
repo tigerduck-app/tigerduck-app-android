@@ -46,7 +46,7 @@ class BulletinCache @Inject constructor(@ApplicationContext context: Context) {
 
     init {
         if (clearOwed.exists() && deleteList() && deleteDetails { _, delete -> delete() }) {
-            runCatching { clearOwed.delete() }
+            val _ = runCatching { clearOwed.delete() }
         }
     }
 
@@ -212,7 +212,7 @@ class BulletinCache @Inject constructor(@ApplicationContext context: Context) {
         // Detail file deletion is intentionally outside the mutex lock.
         val detailsGone = deleteDetails(underWay) { id, delete -> withDetailLock(id) { delete() } }
         // Last, once everything is gone: a process ended before this clears again at its next start.
-        if (listGone && detailsGone) runCatching { clearOwed.delete() }
+        if (listGone && detailsGone) { val _ = runCatching { clearOwed.delete() } }
     }
 
     /**
@@ -227,7 +227,7 @@ class BulletinCache @Inject constructor(@ApplicationContext context: Context) {
         for (f in files) {
             val id = f.nameWithoutExtension.toIntOrNull()
             if (id == null) {
-                runCatching { f.delete() }
+                val _ = runCatching { f.delete() }
                 continue
             }
             listed += id
@@ -246,7 +246,7 @@ class BulletinCache @Inject constructor(@ApplicationContext context: Context) {
      * now on waits for it, so none reads or writes the files it clears in the meantime.
      */
     fun clearIn(scope: CoroutineScope) {
-        runCatching { clearOwed.createNewFile() }
+        val _ = runCatching { clearOwed.createNewFile() }
         synchronized(this) {
             // After the one before, so it never removes what is written after this one.
             val before = clearing
@@ -262,7 +262,7 @@ class BulletinCache @Inject constructor(@ApplicationContext context: Context) {
     private fun deleteList(): Boolean {
         val targets = listOf(file, fetchedAtFile, temporary(file), temporary(fetchedAtFile))
         // A write a process death cut short leaves its temporary file beside them.
-        targets.forEach { runCatching { it.delete() } }
+        targets.forEach { val _ = runCatching { it.delete() } }
         return targets.none { it.exists() }
     }
 
