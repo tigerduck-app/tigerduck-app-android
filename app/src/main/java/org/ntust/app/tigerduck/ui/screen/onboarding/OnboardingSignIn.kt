@@ -1,7 +1,10 @@
 package org.ntust.app.tigerduck.ui.screen.onboarding
 
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -95,5 +98,17 @@ internal class OnboardingSignIn(
                 _busy.value = false
             }
         }
+    }
+}
+
+/**
+ * The page's side of [OnboardingSignIn.moveOwed]: while a move is owed, [startMove] starts the page's
+ * scroll to the next page, and the move ([OnboardingSignIn.moveOn]) lasts until that is over. Every
+ * page composes it, so one made again since the tap, as a dark-mode switch makes it, moves on.
+ */
+@Composable
+internal fun OwedMoveOn(moveOwed: Boolean, moveOn: suspend (suspend () -> Unit) -> Unit, startMove: () -> Job) {
+    LaunchedEffect(moveOwed) {
+        if (moveOwed) moveOn { startMove().join() }
     }
 }

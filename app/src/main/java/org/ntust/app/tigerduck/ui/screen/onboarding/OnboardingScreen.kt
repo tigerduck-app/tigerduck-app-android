@@ -234,10 +234,8 @@ fun OnboardingScreen(
         val flavorPageIndex = if (showSyncPage) 3 else 2
         val permissionsPageIndex = if (showSyncPage) 5 else 4
         val readyPageIndex = if (showSyncPage) 6 else 5
-        // A sign-in's move on, made by whichever page is here once the account shows (OnboardingSignIn).
-        LaunchedEffect(moveOwed) {
-            if (moveOwed) viewModel.moveOn { password = ""; goToPage(permissionsPageIndex).join() }
-        }
+        // A sign-in's move on, made by whichever page is here once the account shows.
+        OwedMoveOn(moveOwed, viewModel::moveOn) { password = ""; goToPage(permissionsPageIndex) }
 
         HorizontalPager(
             state = pagerState,

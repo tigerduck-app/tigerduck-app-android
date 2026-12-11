@@ -150,11 +150,11 @@ class OnboardingSignInTest {
     }
 
     /**
-     * The activity made again while the sign-in runs, as a dark-mode switch does: the page that
-     * tapped is gone, and the one made after it moves on once the account shows.
+     * Nothing of the page that tapped is kept for the answer, so a page made after it, as when a
+     * dark-mode switch makes the activity again, moves on; OwedMoveOnTest composes the pages.
      */
     @Test
-    fun `a page made again while the sign-in runs moves on once the account shows`() {
+    fun `the move is owed to whichever page there is once the account shows, not the one that tapped`() {
         val signIn = pageSignIn()
 
         signIn.tap()
