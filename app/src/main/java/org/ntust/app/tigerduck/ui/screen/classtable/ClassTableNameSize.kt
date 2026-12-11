@@ -22,11 +22,17 @@ private const val HINT_TO_NAME = 0.85f
 /** A hint's line height to its size. */
 private const val HINT_LINE_HEIGHT = 1.2f
 
+/** A one-period cell's inset from its row, top and bottom (see `SoloCourseCell`). */
+private val CELL_INSET = 1.dp
+
+/** The name's padding top and bottom, and the gap under the hint's line. */
+private val NAME_PADDING = 2.dp
+
 /**
- * What a one-period cell keeps around its lines: its 1 dp inset top and bottom, the name's 2 dp
- * padding top and bottom, and 2 dp under the hint's line (see `ClassTableCourseBlock`).
+ * What a one-period cell keeps around its lines: its inset top and bottom, the name's padding top
+ * and bottom, and the gap under the hint, each in whole pixels as Compose rounds a padding.
  */
-private val CELL_INSETS = 8.dp
+private fun Density.cellInsets(): Dp = (CELL_INSET.roundToPx() * 2 + NAME_PADDING.roundToPx() * 3).toDp()
 
 internal fun classTableNameFontSize(scale: Float): TextUnit = NAME_SIZE * scale
 
@@ -51,7 +57,7 @@ internal fun Density.classTableHintLine(scale: Float): Dp = line(classTableHintF
  * cell's insets: under the row's 52 dp at 1×, and more as the user asks for larger names, which
  * the row then grows to.
  */
-internal fun Density.classTableRowNeed(scale: Float): Dp = classTableNameLines(scale) + classTableHintLine(scale) + CELL_INSETS
+internal fun Density.classTableRowNeed(scale: Float): Dp = classTableNameLines(scale) + classTableHintLine(scale) + cellInsets()
 
 /** Two lines of name, as they are laid out: what a one-period row keeps for the name. */
 internal fun Density.classTableNameLines(scale: Float): Dp = line(classTableNameFontSize(scale), NAME_LINE_HEIGHT) * 2

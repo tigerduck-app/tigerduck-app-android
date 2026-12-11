@@ -66,4 +66,14 @@ class ClassTableNameSizeTest {
             assertEquals(hint.toPx(), Math.round(hint.toPx()).toFloat(), 0.001f)
         }
     }
+
+    @Test
+    fun `the cell's insets are counted in whole pixels, each as Compose rounds a padding`() {
+        // At 2.75 px per dp the cell's 1 dp inset is 3 px a side and each 2 dp padding is 6 px:
+        // 6 + 12 + 6 = 24 px, more than 8 dp's 22.
+        with(Density(2.75f)) {
+            val insets = classTableRowNeed(1.6f) - classTableNameLines(1.6f) - classTableHintLine(1.6f)
+            assertEquals(24f, insets.toPx(), 0.01f)
+        }
+    }
 }
