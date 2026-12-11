@@ -31,6 +31,7 @@ import java.util.concurrent.CountDownLatch
 import java.util.concurrent.Executors
 import java.util.concurrent.ScheduledExecutorService
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicInteger
 import kotlin.coroutines.CoroutineContext
 
 /**
@@ -45,6 +46,9 @@ class CourseChangeStoreTest {
     private var list = CourseChangeList.of("1151", listOf("CS3001301", "EE1010002"), listOf(listOf("MA1010001")))
     private val requests = mutableListOf<Request>()
     private val bodies = mutableListOf<String?>()
+
+    /** How often a store has read [list], as each refresh does before it joins or makes its request. */
+    private val listReads = AtomicInteger()
 
     /** One answer of the server: a status, a body and an ETag, held until [gate] opens, if given. */
     private class Reply(val code: Int, val body: String, val etag: String? = null, val gate: CountDownLatch? = null)
@@ -94,12 +98,12 @@ class CourseChangeStoreTest {
 
     /** The Play build's store, which asks with the session. */
     private fun play() = CourseChangeStore(
-        prefs, client, { base }, { onboarded }, { list },
+        prefs, client, { base }, { onboarded }, { listReads.incrementAndGet(); list },
         CourseChangeStore.Session(header = { header() }, relogin = { relogins++; relogin }),
     )
 
     /** F-Droid's, which never sends a session. */
-    private fun fdroid() = CourseChangeStore(prefs, client, { base }, { onboarded }, { list })
+    private fun fdroid() = CourseChangeStore(prefs, client, { base }, { onboarded }, { listReads.incrementAndGet(); list })
 
     private fun posted(rows: String, version: String, unchanged: Boolean = false) =
         """{"term":"1151","version":"$version","unchanged":$unchanged,"changes":[$rows]}"""
@@ -449,6 +453,10 @@ class CourseChangeStoreTest {
         val first = CoroutineScope(Dispatchers.IO).async { store.refresh(signIn) }
         waitFor { requests.size == 1 }
         val joined = CoroutineScope(Dispatchers.IO).async { store.refresh(signIn) }
+        // The first answer is held until the second refresh has read the list, past which it
+        // joins the request out without suspending. Let go sooner, the first could be done before
+        // the second starts, which would then rightly ask again.
+        waitFor { listReads.get() == 2 }
         gate.countDown()
 
         assertTrue(first.await())
