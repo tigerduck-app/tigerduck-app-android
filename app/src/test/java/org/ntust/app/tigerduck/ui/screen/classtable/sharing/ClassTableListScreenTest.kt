@@ -264,6 +264,17 @@ class ClassTableListScreenTest {
     }
 
     @Test
+    fun `the tab's switcher leads with Share class table, which picks the share`() {
+        val picked = mutableListOf<ClassTableSwitcherEntry.Choice>()
+        val sections = ClassTableSwitcherEntry.sections(ImportedClassTables(), "B11300000", first = ClassTableSwitcherEntry.ShareClassTable)
+        composeRule.setContent { MaterialTheme { Column { ClassTableSwitcherMenuItems(sections) { picked += it } } } }
+        composeRule.onNodeWithText(string(R.string.action_scan)).assertDoesNotExist()
+        composeRule.onNodeWithText(string(R.string.class_table_share)).performClick()
+
+        assertEquals(listOf<ClassTableSwitcherEntry.Choice>(ClassTableSwitcherEntry.ShareClassTable), picked)
+    }
+
+    @Test
     fun `the switcher's Other opens a menu of its own, whose people are picked from there`() {
         val picked = mutableListOf<ClassTableSwitcherEntry.Choice>()
         val tables = ImportedClassTables(listOf(ming, hua), shownPersonId = "hua")

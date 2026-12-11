@@ -8,6 +8,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.QrCode
 import androidx.compose.material.icons.filled.QrCodeScanner
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
@@ -33,16 +34,19 @@ import org.ntust.app.tigerduck.data.sharing.ImportedPerson.Placement
 
 /**
  * One row of the class table switcher, which the Class Table tab's menu and the class table's
- * credits label both list, as on the iPhone: Scan; the user's own class table under
- * their student ID, then the people in the double tap's rotation; the people of the long-press
- * menu; then an Other submenu. A check marks the one shown, and a group with no one in it is left
- * out.
+ * credits label both list, as on the iPhone: Scan on the page's, Share class table on the tab's;
+ * the user's own class table under their student ID, then the people in the double tap's
+ * rotation; the people of the long-press menu; then an Other submenu. A check marks the one shown,
+ * and a group with no one in it is left out.
  */
 sealed interface ClassTableSwitcherEntry {
-    /** A row that picks something when chosen. */
+    /** A row that picks something when chosen ([choose]). */
     sealed interface Choice : ClassTableSwitcherEntry
 
     data object ImportClassTable : Choice
+
+    /** Share class table, the class table tab's first row in Scan's place (#892). */
+    data object ShareClassTable : Choice
 
     data class Person(val id: String, val nickname: String, val isShown: Boolean) : Choice
 
@@ -52,18 +56,39 @@ sealed interface ClassTableSwitcherEntry {
     data class Others(val people: List<Person>) : ClassTableSwitcherEntry
 
     companion object {
-        /** The sections in the order a menu opening down the screen lists them. */
-        fun sections(tables: ImportedClassTables, userName: String): List<List<ClassTableSwitcherEntry>> {
+        /**
+         * The sections in the order a menu opening down the screen lists them, led by [first]: Scan
+         * on the page's switcher, Share class table on the tab's, and nothing there while it has no
+         * share to make, signed out (iOS ClassTableSwitcher.swift).
+         */
+        fun sections(
+            tables: ImportedClassTables,
+            userName: String,
+            first: Choice? = ImportClassTable,
+        ): List<List<ClassTableSwitcherEntry>> {
             fun people(placement: Placement) = tables.people.filter { it.placement == placement }
                 .map { Person(it.id, it.nickname, it.id == tables.shownPersonId) }
             val others = people(Placement.OTHER)
             return listOf(
-                listOf(ImportClassTable),
+                listOfNotNull(first),
                 listOf(User(userName, tables.shownPersonId == null)) + people(Placement.ROTATION),
                 people(Placement.LONG_PRESS_MENU),
                 if (others.isEmpty()) emptyList() else listOf(Others(others)),
             ).filter { it.isNotEmpty() }
         }
+    }
+}
+
+/**
+ * What a row does once chosen: the scanner ([scan]), the share ([share]), or the class table it
+ * names ([show], null for the user's own), as iOS's `choose`.
+ */
+fun ClassTableSwitcherEntry.Choice.choose(show: (personId: String?) -> Unit, scan: () -> Unit, share: () -> Unit = {}) {
+    when (this) {
+        ClassTableSwitcherEntry.ImportClassTable -> scan()
+        ClassTableSwitcherEntry.ShareClassTable -> share()
+        is ClassTableSwitcherEntry.Person -> show(id)
+        is ClassTableSwitcherEntry.User -> show(null)
     }
 }
 
@@ -82,6 +107,12 @@ fun ColumnScope.ClassTableSwitcherMenuItems(
                     text = { Text(stringResource(R.string.action_scan)) },
                     leadingIcon = { Icon(Icons.Filled.QrCodeScanner, contentDescription = null) },
                     onClick = { onChoose(ClassTableSwitcherEntry.ImportClassTable) },
+                )
+                // As the page's menu shows Share class table (ClassTableMenu.kt), and iOS's "qrcode".
+                ClassTableSwitcherEntry.ShareClassTable -> DropdownMenuItem(
+                    text = { Text(stringResource(R.string.class_table_share)) },
+                    leadingIcon = { Icon(Icons.Filled.QrCode, contentDescription = null) },
+                    onClick = { onChoose(ClassTableSwitcherEntry.ShareClassTable) },
                 )
                 is ClassTableSwitcherEntry.Person -> SwitcherRow(entry.nickname, entry.isShown) { onChoose(entry) }
                 is ClassTableSwitcherEntry.User -> SwitcherRow(entry.name, entry.isShown) { onChoose(entry) }

@@ -99,12 +99,16 @@ internal class ClassTableSheets(
     }
 
     /**
-     * The scanner's QR button: Share's action ([shareAction]) once the scanner has closed, as iOS
-     * opens the pairing code after it; none signed out, or with no student ID a share can name,
-     * as Share on the class table's menu.
+     * Share class table away from the class table's menu, on the class table tab's menu and the
+     * scanner's QR button: Share's action ([shareAction]), and none signed out, or with no student
+     * ID a share can name, as the class table's menu holds back its Share then.
      */
+    fun ownShare(exportable: Boolean, signedIn: Boolean): (() -> Unit)? =
+        ownShare(shareAction(exportable), signedIn, classTable.studentId)
+
+    /** The scanner's QR button: [ownShare] once the scanner has closed, as iOS opens the pairing code after it. */
     fun scannerShare(exportable: Boolean, signedIn: Boolean, closeScanner: () -> Unit): (() -> Unit)? =
-        fromScanner(shareAction(exportable)?.takeIf { signedIn && ClassTableShare.canName(classTable.studentId) }, closeScanner)
+        fromScanner(ownShare(exportable, signedIn), closeScanner)
 
     /** A link closes them, as [LinkOverlays] lists. */
     fun closeForLink() {
@@ -117,6 +121,10 @@ internal class ClassTableSheets(
         /** Share's action: [pair] where the build [pairs], else [export] while it is [exportable], else none. */
         fun shareAction(pairs: Boolean, exportable: Boolean, pair: () -> Unit, export: () -> Unit): (() -> Unit)? =
             if (pairs) pair else export.takeIf { exportable }
+
+        /** [share] while [signedIn] with a [studentId] a share can name, else none. */
+        fun ownShare(share: (() -> Unit)?, signedIn: Boolean, studentId: String?): (() -> Unit)? =
+            share?.takeIf { signedIn && ClassTableShare.canName(studentId) }
 
         /**
          * [share] from the scanner: the scanner closes first, so the pairing code, which closes for

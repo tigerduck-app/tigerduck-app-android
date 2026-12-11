@@ -45,6 +45,7 @@ import org.ntust.app.tigerduck.penpal.PenPalMark
 import org.ntust.app.tigerduck.shared.time.TaipeiClock
 import org.ntust.app.tigerduck.ui.screen.classtable.sharing.ClassTableSwitcherEntry
 import org.ntust.app.tigerduck.ui.screen.classtable.sharing.ClassTableSwitcherMenuItems
+import org.ntust.app.tigerduck.ui.screen.classtable.sharing.choose
 import org.ntust.app.tigerduck.ui.theme.ContentAlpha
 import org.ntust.app.tigerduck.util.formatCredits
 import org.ntust.app.tigerduck.util.replaceIosArg
@@ -108,11 +109,7 @@ internal fun ClassTableOwnerLabel(
         ) {
             ClassTableSwitcherMenuItems(ClassTableSwitcherEntry.sections(tables, userName)) { entry ->
                 expanded = false
-                when (entry) {
-                    ClassTableSwitcherEntry.ImportClassTable -> onImport()
-                    is ClassTableSwitcherEntry.Person -> onShow(entry.id)
-                    is ClassTableSwitcherEntry.User -> onShow(null)
-                }
+                entry.choose(show = onShow, scan = onImport)
             }
         }
     }

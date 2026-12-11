@@ -68,6 +68,7 @@ import org.ntust.app.tigerduck.ui.screen.classtable.ClassTableViewModel
 import org.ntust.app.tigerduck.ui.screen.classtable.sharing.ClassTableListScreen
 import org.ntust.app.tigerduck.ui.screen.classtable.sharing.ClassTableSwitcherEntry
 import org.ntust.app.tigerduck.ui.screen.classtable.sharing.ClassTableImportViewModel
+import org.ntust.app.tigerduck.ui.screen.classtable.sharing.choose
 import org.ntust.app.tigerduck.ui.screen.coursemoodle.MoodleAssignmentScreen
 import org.ntust.app.tigerduck.ui.screen.coursemoodle.MoodleRoutes
 import org.ntust.app.tigerduck.ui.screen.home.HomeScreen
@@ -409,14 +410,22 @@ fun MainNavigation(
                         textAlign = TextAlign.Center
                     )
                 }
+                // Share class table leads the tab's switcher, in Scan's place, while there is one (#892).
+                val classTableShare = classTableSheets.ownShare(classTableExportable, signedIn)
                 BottomTabBar(
                     tabs = bottomItems,
                     currentRoute = currentRoute,
-                    switcher = ClassTableSwitcherEntry.sections(importedTables, switcherUserName),
+                    switcher = ClassTableSwitcherEntry.sections(
+                        importedTables, switcherUserName, first = ClassTableSwitcherEntry.ShareClassTable.takeIf { classTableShare != null },
+                    ),
                     switcherOpen = showClassTableSwitcher,
                     actions = TabBarActions(
                         openTab = openTab,
-                        showSwitcher = { showClassTableSwitcher = it },
+                        // The terms a share code carries are read again as it opens, as on the class table's menu.
+                        showSwitcher = { open ->
+                            showClassTableSwitcher = open
+                            if (open) classTableViewModel.refreshShareTerms()
+                        },
                         chooseClassTable = { entry ->
                             // All of it once the page on screen lets go: an import opened over a mail
                             // still asking whether to save would cover the question. The page shows
@@ -425,11 +434,7 @@ fun MainNavigation(
                                 if (navController.currentBackStackEntry?.destination?.route != Screen.ClassTable.route) {
                                     goToTab(Screen.ClassTable.route)
                                 }
-                                when (entry) {
-                                    ClassTableSwitcherEntry.ImportClassTable -> classTableImportViewModel.start()
-                                    is ClassTableSwitcherEntry.Person -> classTableViewModel.showTable(entry.id)
-                                    is ClassTableSwitcherEntry.User -> classTableViewModel.showTable(null)
-                                }
+                                entry.choose(classTableViewModel::showTable, classTableImportViewModel::start, classTableShare ?: {})
                             }
                         },
                         classTableDoubleTapped = classTableViewModel::tabDoubleTapped,

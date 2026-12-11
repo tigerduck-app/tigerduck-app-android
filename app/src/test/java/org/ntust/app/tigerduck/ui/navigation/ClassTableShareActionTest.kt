@@ -28,6 +28,16 @@ class ClassTableShareActionTest {
     }
 
     @Test
+    fun `outside the page's menu, Share is offered signed in, with a student ID a share can name`() {
+        assertSame(pair, ClassTableSheets.ownShare(pair, signedIn = true, studentId = "B11300000"))
+        // As the class table tab's menu hides it, and the scanner's QR button, as iOS without a student ID.
+        assertNull(ClassTableSheets.ownShare(pair, signedIn = false, studentId = "B11300000"))
+        assertNull(ClassTableSheets.ownShare(pair, signedIn = true, studentId = null))
+        assertNull(ClassTableSheets.ownShare(pair, signedIn = true, studentId = "B113-0000"))
+        assertNull(ClassTableSheets.ownShare(null, signedIn = true, studentId = "B11300000"))
+    }
+
+    @Test
     fun `a build that cannot pair shares the share code, and nothing while it has no term to carry`() {
         assertSame(export, ClassTableSheets.shareAction(pairs = false, exportable = true, pair, export))
         assertNull(ClassTableSheets.shareAction(pairs = false, exportable = false, pair, export))
