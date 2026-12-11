@@ -268,7 +268,7 @@ class SyncWiringTest {
         val tap = "syncOff.set(PenPalPausingSwitch.TIGER_SYNC, on) {"
         val followed = "syncOff.stored(PenPalPausingSwitch.TIGER_SYNC).collect {"
         val writes = mapOf(
-            Regex("""\bcloudSyncEnabled\s*=(?!=)""") to listOf(tap),
+            Regex("""\bcloudSyncEnabled\s*=(?!=)|::cloudSyncEnabled\b""") to listOf(tap),
             // Any mention: a call spaced from its parentheses or a reference sends it as well.
             Regex("""\bpushCloudSyncEnabled\b""") to listOf(tap),
             Regex("""\bsyncEnabled\s*=(?!=)""") to listOf(tap, followed),
@@ -284,9 +284,15 @@ class SyncWiringTest {
             }
         }
         assertTrue("$rel no longer follows the stored TigerSync switch", "$followed syncEnabled = it }" in code)
+        assertTrue(
+            "$rel's switch no longer runs the tap itself",
+            Regex("""onCheckedChange = \{ on ->\s*""" + Regex.escape(tap)).containsMatchIn(code),
+        )
+        // On return the screen runs the pending re-enable check, and nothing else.
         val resume = "if (event == androidx.lifecycle.Lifecycle.Event.ON_RESUME) {"
-        val check = code.indexOf("viewModel.checkPendingConflicts()", code.indexOf(resume).coerceAtLeast(0))
-        assertTrue("$rel no longer checks the pending conflicts on resume", resume in code && insideBlock(code, resume, check))
+        val onResume = Regex(Regex.escape(resume) + """\s*([^{}]*?)\s*\}""").find(code)?.groupValues?.get(1)
+        assertEquals("$rel's resume", "viewModel.checkPendingConflicts()", onResume)
+        assertTrue("$rel no longer observes its resume", "lifecycleOwner.lifecycle.addObserver(observer)" in code)
     }
 
     @Test
