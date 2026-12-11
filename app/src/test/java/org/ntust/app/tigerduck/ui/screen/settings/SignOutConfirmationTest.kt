@@ -125,7 +125,7 @@ class SignOutConfirmationTest {
     private val dataCache = DataCache(context, AcademicCalendarStore(context, OkHttpClient(), prefs))
     private val imported = ImportedClassTableStore({ ImportedClassTableStore.fileIn(context) }, { "B11300000" }, Dispatchers.Unconfined)
     private val penPals = PenPalPreferences(context.getSharedPreferences("pen_pals", 0), imported, covers = { false })
-    private val check = SignOutLossCheck(dataCache, prefs, imported, penPals)
+    private val check = SignOutLossCheck(dataCache, prefs, imported, { penPals })
 
     private fun course(no: String) = Course(courseNo = no, courseName = "Course $no")
 
@@ -185,11 +185,13 @@ class SignOutConfirmationTest {
     // iOS SignOutCheck.swift:14: the nicknames, sections and order of the pen pals, and the own nickname.
     @Test
     fun `a pen pal change the backend has not taken is asked about, whatever TigerSync keeps`() = runTest {
-        syncOn()
         assertEquals(emptySet<SignOutLoss>(), check.losses())
 
         penPals.setOwnNickname("小華", testSignIn())
 
+        // TigerSync off, as after an edit made offline and the switch turned off since.
+        assertEquals(setOf(UNSYNCED_DATA), check.losses())
+        syncOn()
         assertEquals(setOf(UNSYNCED_DATA), check.losses())
         assertEquals(
             setOf(UNSYNCED_DATA),

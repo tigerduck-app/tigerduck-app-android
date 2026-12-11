@@ -128,7 +128,8 @@ class SignOutLossCheck @Inject constructor(
     private val dataCache: DataCache,
     private val prefs: AppPreferences,
     private val importedClassTables: ImportedClassTableStore,
-    private val penPals: PenPalPreferences,
+    /** Built here at the first check, off the main thread, rather than with the Settings page. */
+    private val penPals: dagger.Lazy<PenPalPreferences>,
 ) {
     suspend fun losses(): Set<SignOutLoss> {
         val terms = dataCache.loadEveryTermCourses()
@@ -173,7 +174,7 @@ class SignOutLossCheck @Inject constructor(
                 // A mark tapped offline waits in unsent_marks.json for the next sync.
                 dataCache.loadUnsentMarks().isNotEmpty(),
             holidays = prefs.holidayOverridesAwaitingUpload.isNotEmpty(),
-            penPals = penPals.hasUnsentChanges,
+            penPals = penPals.get().hasUnsentChanges,
         )
         return signOutLosses(edits, synced, importedClassTables.load().hasImportedClassTables, unconfirmed)
     }
