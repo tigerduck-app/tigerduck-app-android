@@ -267,7 +267,7 @@ class WatchLibraryCredentialStore @VisibleForTesting internal constructor(
                 attempt()
             } catch (e: Exception) {
                 Log.w(TAG, "EncryptedSharedPreferences unusable; resetting: ${e.javaClass.simpleName}")
-                runCatching { appContext.deleteSharedPreferences(PREFS_NAME) }
+                val _ = runCatching { appContext.deleteSharedPreferences(PREFS_NAME) }
                 try {
                     attempt()
                 } catch (retry: Exception) {

@@ -60,7 +60,7 @@ internal class OnboardingSignIn(
         }
         appScope.launch {
             try {
-                login(studentId, password) { answer(signedIn = true) }
+                val _ = login(studentId, password) { answer(signedIn = true) }
             } finally {
                 answer(signedIn = false)
             }

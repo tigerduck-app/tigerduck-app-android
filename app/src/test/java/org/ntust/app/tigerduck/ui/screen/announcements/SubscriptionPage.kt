@@ -107,7 +107,7 @@ class SubscriptionPage(private val savesOnTheirOwnThread: Boolean = false) : Tes
      * fails, and the next test that runs `runTest` fails for it.
      */
     override fun finished(description: Description) {
-        runCatching {
+        val _ = runCatching {
             eventually("the saves handle every save they began") {
                 saves.probe.answersHandled.get() == saves.probe.savesBegun.get()
             }

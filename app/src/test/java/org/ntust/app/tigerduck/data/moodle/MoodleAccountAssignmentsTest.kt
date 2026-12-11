@@ -265,7 +265,7 @@ class MoodleAccountAssignmentsTest {
             }
             val assignments = assignments()
 
-            runCatching { assignments.refreshSubmission(MoodleAssignmentEntry(team, null)) }
+            val _ = runCatching { assignments.refreshSubmission(MoodleAssignmentEntry(team, null)) }
             runCurrent()
 
             assertNull(assignments.submission(702).value)

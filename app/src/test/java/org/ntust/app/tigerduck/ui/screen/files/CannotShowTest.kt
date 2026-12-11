@@ -63,7 +63,7 @@ class CannotShowTest {
         composeRule.waitForIdle()
 
         val layouts = mutableListOf<TextLayoutResult>()
-        composeRule.onAllNodesWithText("caused by RuntimeException", substring = true).fetchSemanticsNodes().single()
+        val _ = composeRule.onAllNodesWithText("caused by RuntimeException", substring = true).fetchSemanticsNodes().single()
             .config[SemanticsActions.GetTextLayoutResult].action!!.invoke(layouts)
         val layout = layouts.single()
         assertTrue("${layout.lineCount} lines on screen", layout.lineCount <= ViewerErrors.MAX_LINES)

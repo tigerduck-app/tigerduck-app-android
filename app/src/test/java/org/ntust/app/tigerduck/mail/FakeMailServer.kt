@@ -168,7 +168,7 @@ class FakeMailServer {
         override fun createFolder(name: String) = call {
             createAttempts += name
             if (name in refuseCreate) throw MailError.Protocol("cannot create $name")
-            folders.getOrPut(name) { mutableListOf() }
+            val _ = folders.getOrPut(name) { mutableListOf() }
             Unit
         }
 

@@ -407,7 +407,7 @@ fun MainNavigation(
             android.content.IntentFilter(android.content.Intent.ACTION_TIMEZONE_CHANGED),
             ContextCompat.RECEIVER_NOT_EXPORTED,
         )
-        onDispose { runCatching { context.unregisterReceiver(receiver) } }
+        onDispose { val _ = runCatching { context.unregisterReceiver(receiver) } }
     }
 
     Scaffold(

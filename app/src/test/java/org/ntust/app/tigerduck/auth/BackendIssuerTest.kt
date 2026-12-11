@@ -135,7 +135,7 @@ class BackendIssuerTest {
         val otherBackend = MemoryStore(debtTo("https://other.example.test/v3"))
 
         listOf(sameBackend, otherBackend).forEach { store ->
-            OwedUnregister(store).signingIn(STUDENT, "https://api.example.test/v4") { Unit }
+            OwedUnregister(store).signingIn(STUDENT, "https://api.example.test/v4") {}
         }
 
         assertNull(sameBackend.pending)

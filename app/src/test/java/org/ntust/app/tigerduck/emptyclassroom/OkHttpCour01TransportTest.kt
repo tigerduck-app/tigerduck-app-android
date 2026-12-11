@@ -39,7 +39,7 @@ class OkHttpCour01TransportTest {
                     val socket = runCatching { server.accept() }.getOrNull() ?: break
                     val reply = synchronized(this) { replies.getOrNull(next++) } ?: break
                     thread(isDaemon = true) {
-                        runCatching {
+                        val _ = runCatching {
                             socket.use {
                                 val input = it.getInputStream().bufferedReader(Charsets.ISO_8859_1)
                                 var line = input.readLine()

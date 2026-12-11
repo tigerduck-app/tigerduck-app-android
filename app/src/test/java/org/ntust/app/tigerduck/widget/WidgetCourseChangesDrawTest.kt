@@ -289,7 +289,7 @@ class WidgetCourseChangesDrawTest {
         WidgetBoundaryScheduler(app, calendar, courseChanges = { feed }).scheduleForToday(listOf(moved))
 
         val alarm = shadowOf(app.getSystemService(AlarmManager::class.java)).scheduledAlarms.single()
-        val minutesAhead = (alarm.triggerAtTime - realNow) / 60_000.0
+        val minutesAhead = (alarm.triggerAtMs - realNow) / 60_000.0
         assertEquals(15.0, minutesAhead, 1.0)
     }
 }

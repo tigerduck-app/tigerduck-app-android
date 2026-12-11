@@ -476,7 +476,7 @@ class BrowserDownloadsTest {
             userAgent = { null },
             client = client,
             save = { _, _, input, _ ->
-                input.readBytes()
+                val _ = input.readBytes()
                 Uri.parse("content://downloads/1")
             },
         )
@@ -550,7 +550,7 @@ class BrowserDownloadsTest {
             },
             client = client,
             save = { _, _, input, _ ->
-                input.readBytes()
+                val _ = input.readBytes()
                 Uri.parse("content://downloads/1")
             },
             io = pool,

@@ -1032,7 +1032,7 @@ class SchoolMailListViewModel @Inject constructor(
             // Was "only for Inbox itself"; All mail shows the inbox's own mail too, so it must
             // move the notification seen marker exactly as viewing Inbox always did.
             if (_state.value.inboxInView && _state.value.inboxFolder.let { it == null || it in loaded }) {
-                runCatching { checker.noteSeenByPage(repository.inboxStatus { signIn.isCurrent }, signIn) }
+                val _ = runCatching { checker.noteSeenByPage(repository.inboxStatus { signIn.isCurrent }, signIn) }
             }
             // Reported as a load's failure is (as on iOS), unless the view or account moved on meanwhile.
             read.failure?.let { if (stillCurrent(selection, signIn)) fail(it, signIn); return false }
