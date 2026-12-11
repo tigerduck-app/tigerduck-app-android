@@ -14,6 +14,7 @@ import org.ntust.app.tigerduck.shared.time.TaipeiClock
 import java.time.Instant
 import java.time.LocalDate
 import java.time.LocalDateTime
+import java.time.OffsetDateTime
 import java.time.ZoneId
 import java.time.format.DateTimeParseException
 import java.util.Date
@@ -209,7 +210,9 @@ data class DemoFixture(
                 studentId = studentId,
                 name = name,
                 courses = json.list("courses") { o, _ -> parseCourse(o, lang) }.orEmpty(),
-                clubs = json.list("clubs") { o, _ -> o.long("id")?.let { PenPalClub(it.toInt(), o.str("colorHex")) } }.orEmpty(),
+                clubs = json.list("clubs") { o, _ ->
+                    o.long("id")?.takeIf { it in Int.MIN_VALUE..Int.MAX_VALUE }?.let { PenPalClub(it.toInt(), o.str("colorHex")) }
+                }.orEmpty(),
                 assignments = json.list("assignments") { o, _ -> parsePenPalAssignment(o, lang) }.orEmpty(),
             )
         }
@@ -270,10 +273,18 @@ data class DemoFixture(
             )
         }
 
-        /** `2026-09-15T23:59` (a space works too) or a plain date, in Taipei time. */
+        /**
+         * `2026-09-15T23:59` (a space works too) or a plain date, in Taipei time; an ISO 8601 time
+         * with a zone or an offset is that instant, as the iPhone reads the same file (DemoTime.date).
+         */
         private fun parseLocal(raw: String): Date? {
             val normalized = raw.trim().replace(' ', 'T')
             if (normalized.isEmpty()) return null
+            try {
+                return Date(OffsetDateTime.parse(normalized).toInstant().toEpochMilli())
+            } catch (_: DateTimeParseException) {
+                // A time on Taipei's clock, below.
+            }
             val local = try {
                 LocalDateTime.parse(normalized)
             } catch (_: DateTimeParseException) {
@@ -298,8 +309,10 @@ data class DemoFixture(
         private fun JsonObject.int(key: String, default: Int): Int =
             get(key)?.takeIf { it.isJsonPrimitive && it.asJsonPrimitive.isNumber }?.asInt ?: default
 
+        /** A whole number alone: one with a fraction is none, rather than cut to another id. */
         private fun JsonObject.long(key: String): Long? =
-            get(key)?.takeIf { it.isJsonPrimitive && it.asJsonPrimitive.isNumber }?.asLong
+            get(key)?.takeIf { it.isJsonPrimitive && it.asJsonPrimitive.isNumber }
+                ?.let { runCatching { it.asBigDecimal.longValueExact() }.getOrNull() }
 
         private fun JsonObject.float(key: String, default: Float): Float =
             get(key)?.takeIf { it.isJsonPrimitive && it.asJsonPrimitive.isNumber }?.asFloat ?: default

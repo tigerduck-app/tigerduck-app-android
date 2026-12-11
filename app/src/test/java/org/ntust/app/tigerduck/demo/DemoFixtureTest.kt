@@ -175,6 +175,41 @@ class DemoFixtureTest {
         assertNull(DemoFixture.parse("{}", DemoFixture.LANG_EN).penPal)
     }
 
+    /** As the iPhone's DemoTime.date reads the shared file: an ISO 8601 instant is that instant, a time without a zone Taipei's. */
+    @Test
+    fun `a due time with a zone or an offset reads as that instant`() {
+        val json = """
+            {"penPal": {"studentId": "B11308966", "name": "Lin", "assignments": [
+                {"id": 910001, "courseNo": "CS3005301", "title": "HW", "due": "2026-10-15T15:59:00Z"},
+                {"id": 910002, "courseNo": "CS3005301", "title": "HW", "due": "2026-10-15T23:59:00+08:00"},
+                {"id": 910003, "courseNo": "CS3005301", "title": "HW", "due": "2026-10-15T23:59"}]},
+             "assignments": [{"id": "900001", "courseNo": "CS3005301", "title": "HW", "due": "2026-10-15T15:59:00Z"}]}
+        """.trimIndent()
+
+        val fixture = DemoFixture.parse(json, DemoFixture.LANG_EN)
+
+        val due = Instant.parse("2026-10-15T15:59:00Z")
+        assertEquals(listOf(due, due, due), fixture.penPal!!.assignments.map { it.due })
+        assertEquals(due.toEpochMilli(), fixture.assignments!!.single().dueDate!!.time)
+    }
+
+    /** A club's or an assignment's id that is no whole number, or no Int for a club, is skipped rather than cut to another's. */
+    @Test
+    fun `a pen pal's club or assignment whose id is not a whole number is skipped`() {
+        val json = """
+            {"penPal": {"studentId": "B11308966", "name": "Lin",
+                "clubs": [{"id": 990002.9}, {"id": 4294967298}, {"id": 990003.0}],
+                "assignments": [
+                    {"id": 910001.5, "courseNo": "CS3005301", "title": "HW", "due": "2026-10-15T23:59"},
+                    {"id": 910002, "courseNo": "CS3005301", "title": "HW", "due": "2026-10-15T23:59"}]}}
+        """.trimIndent()
+
+        val penPal = DemoFixture.parse(json, DemoFixture.LANG_EN).penPal!!
+
+        assertEquals(listOf(PenPalClub(990003, null)), penPal.clubs)
+        assertEquals(listOf(910002L), penPal.assignments.map { it.id })
+    }
+
     @Test
     fun `the library sign-in takes the same id with the library password`() {
         val fixture = DemoFixture.parse(sample, DemoFixture.LANG_EN)
