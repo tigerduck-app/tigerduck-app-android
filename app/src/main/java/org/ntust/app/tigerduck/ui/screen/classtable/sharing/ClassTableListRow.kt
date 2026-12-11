@@ -63,11 +63,12 @@ import org.ntust.app.tigerduck.ui.theme.ContentAlpha
 /** The test tag of a person's drag handle on the Class tables list. */
 internal fun classTableListHandleTag(id: String) = "class-table-list-handle-$id"
 
-/** A drag of one person's row by its handle. */
+/** A drag of one person's row by its handle: saved as it [end]s, and dropped as the system cancels it. */
 internal interface RowDrag {
     fun start(key: String)
     fun by(delta: Float)
     fun end()
+    fun cancel()
 }
 
 /**
@@ -250,7 +251,7 @@ private fun DragHandle(id: String, drag: RowDrag) {
                         drag.by(amount)
                     },
                     onDragEnd = { drag.end() },
-                    onDragCancel = { drag.end() },
+                    onDragCancel = { drag.cancel() },
                 )
             },
         contentAlignment = Alignment.Center,

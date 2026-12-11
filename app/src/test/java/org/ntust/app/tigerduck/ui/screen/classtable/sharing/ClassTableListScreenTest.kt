@@ -260,6 +260,21 @@ class ClassTableListScreenTest {
     }
 
     @Test
+    fun `a drag the system cancels saves nothing, and puts the rows back as the store holds them`() {
+        showList(listOf(ming, lin, hua))
+        val rowHeight = composeRule.onNodeWithText("Ming").fetchSemanticsNode().boundsInRoot.height
+        composeRule.onNodeWithTag(classTableListHandleTag("lin"), useUnmergedTree = true).performTouchInput {
+            down(center)
+            repeat(2) { moveBy(Offset(0f, rowHeight / 2)) }
+            cancel()
+        }
+        composeRule.waitForIdle()
+
+        assertEquals(emptyList<String>(), done)
+        assert(top("Ming") < top("Lin") && top("Lin") < top(string(R.string.class_table_list_section_long_press)))
+    }
+
+    @Test
     fun `a handle can't take a person above the user`() {
         showList()
         val rowHeight = composeRule.onNodeWithText("Ming").fetchSemanticsNode().boundsInRoot.height

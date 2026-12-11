@@ -677,7 +677,7 @@ fun MainNavigation(
                 LanguagePickerScreen(onBack = { navController.popBackStack() })
             }
             page(Screen.AccentColor.route) { AccentColorScreen(onBack = { navController.popBackStack() }) }
-            classTablePages(navController, switcherUserName, classTableViewModel.studentId)
+            classTablePages(navController, classTableViewModel.ownName) { classTableViewModel.studentId }
             page(Screen.TabEditor.route) {
                 TabEditorScreen(
                     appState = appState,

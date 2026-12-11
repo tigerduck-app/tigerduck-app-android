@@ -30,6 +30,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.zIndex
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.flow.first
 import org.ntust.app.tigerduck.R
@@ -43,33 +44,33 @@ import org.ntust.app.tigerduck.ui.component.TigerDuckDialog
  * pals alike under the double tap's rotation, the long-press menu and Other, each pen pal with
  * their mark. A tap renames, a swipe to the start deletes an imported class table, a pen pal's
  * row opens their page ([onOpenPenPal] with their pairing id), and a handle drags anyone within
- * and between sections. The user's own class table, [userName], stays first, and renames the own
- * nickname while signed in, with the [studentId] as its placeholder. Ported from iOS
- * `ClassTableListView`.
+ * and between sections. The user's own class table, [ownName], stays first, and renames the own
+ * nickname while it has a name, that is while signed in, with the [studentId] as its placeholder.
+ * Ported from iOS `ClassTableListView`.
  */
 @Composable
 fun ClassTableListScreen(
-    userName: String,
-    studentId: String?,
+    ownName: StateFlow<String?>,
+    studentId: () -> String?,
     onBack: () -> Unit,
     onOpenPenPal: (String) -> Unit,
     viewModel: ClassTableListViewModel = hiltViewModel(),
 ) {
+    val own by ownName.collectAsStateWithLifecycle()
     val tables by viewModel.tables.collectAsStateWithLifecycle()
     val pausesPenPals by viewModel.pausesPenPals.collectAsStateWithLifecycle()
     val saveFailed by viewModel.saveFailed.collectAsStateWithLifecycle()
     var renaming by remember { mutableStateOf<ImportedPerson?>(null) }
     var deleting by remember { mutableStateOf<ImportedPerson?>(null) }
     var renamingOwn by remember { mutableStateOf(false) }
-    val ownStudentId = studentId?.takeIf { it.isNotBlank() }
     PageScaffold(title = stringResource(R.string.class_table_list_title), onBack = onBack) { padding ->
         ClassTableList(
             people = tables.people,
-            userName = userName,
+            userName = own ?: stringResource(R.string.common_not_signed_in),
             actions = ClassTableListActions(
                 onRename = { renaming = it }, onDelete = { deleting = it }, onMove = viewModel::move,
                 onOpenPenPal = { onOpenPenPal(it.id) },
-                onRenameOwn = if (ownStudentId != null) ({ renamingOwn = true }) else null,
+                onRenameOwn = if (own != null) ({ renamingOwn = true }) else null,
             ),
             ownSyncPausesPenPals = pausesPenPals,
             resetKey = saveFailed,
@@ -82,6 +83,7 @@ fun ClassTableListScreen(
     deleting?.let { person ->
         ImportedPersonDeleteDialog(person, { viewModel.delete(person.id); deleting = null }) { deleting = null }
     }
+    val ownStudentId = studentId()?.takeIf { it.isNotBlank() }
     if (renamingOwn && ownStudentId != null) {
         OwnNicknameDialog(viewModel.ownNickname.value, ownStudentId, { viewModel.renameOwn(it); renamingOwn = false }) {
             renamingOwn = false
@@ -214,6 +216,12 @@ private class ListDrag(
         }
         val (placement, before) = ClassTableListRows.target(rows, index)
         actions.onMove(moved.person.id, placement, before)
+    }
+
+    override fun cancel() {
+        dragging = null
+        offset = 0f
+        rows = ClassTableListRows.of(people, pausesPenPals)
     }
 
     /**
