@@ -61,11 +61,15 @@ class SyncWiringTest {
      * Block comments go innermost first, as Kotlin's nest.
      */
     private fun assertCalls(rel: String, name: String, vararg calls: String) {
-        var code = body(rel, name)
+        val code = withoutComments(body(rel, name))
+        for (call in calls) assertTrue("$rel $name no longer calls $call", call in code)
+    }
+
+    private fun withoutComments(text: String): String {
+        var code = text
         val innermost = Regex("""/\*(?:(?!/\*|\*/)[\s\S])*\*/""")
         while (innermost.containsMatchIn(code)) code = code.replace(innermost, "")
-        code = code.replace(Regex("""(?<!:)//.*"""), "")
-        for (call in calls) assertTrue("$rel $name no longer calls $call", call in code)
+        return code.replace(Regex("""(?<!:)//.*"""), "")
     }
 
     /**
@@ -248,6 +252,39 @@ class SyncWiringTest {
             "ui/screen/settings/SettingsViewModel.kt", "pushCloudSyncEnabled",
             "appScope.launch(Dispatchers.Main.immediate) {\n                runCatching { pushRegistration.updateCloudSyncEnabled(false) }",
         )
+    }
+
+    /**
+     * The screen cannot be built here. TigerSync stays as the student set it, as on iOS
+     * (CloudSyncSettingsView.swift): returning to its screen with every 同步內容 switch off used to
+     * turn it off, store it and PATCH it, which paused and hid every pen pal. The switch's own tap
+     * is the one place the screen stores TigerSync or sends it; the stored switch a pen pal's
+     * question confirmed off is followed into the shown state too.
+     */
+    @Test
+    fun `returning to the TigerSync screen leaves TigerSync as the student set it`() {
+        val rel = "ui/screen/settings/CloudSyncSettingsScreen.kt"
+        val code = withoutComments(source(rel).joinToString("\n"))
+        val tap = "syncOff.set(PenPalPausingSwitch.TIGER_SYNC, on) {"
+        val followed = "syncOff.stored(PenPalPausingSwitch.TIGER_SYNC).collect {"
+        val writes = mapOf(
+            Regex("""\bcloudSyncEnabled\s*=(?!=)""") to listOf(tap),
+            Regex("""\bpushCloudSyncEnabled\(""") to listOf(tap),
+            Regex("""\bsyncEnabled\s*=(?!=)""") to listOf(tap, followed),
+        )
+        for ((write, homes) in writes) {
+            val at = write.findAll(code).map { it.range.first }.toList()
+            assertTrue("$rel no longer has ${write.pattern} at all", at.isNotEmpty())
+            for (i in at) {
+                assertTrue(
+                    "$rel has ${write.pattern} outside ${homes.joinToString(" and ")}",
+                    homes.any { insideBlock(code, it, i) },
+                )
+            }
+        }
+        val resume = "if (event == androidx.lifecycle.Lifecycle.Event.ON_RESUME) {"
+        val check = code.indexOf("viewModel.checkPendingConflicts()", code.indexOf(resume).coerceAtLeast(0))
+        assertTrue("$rel no longer checks the pending conflicts on resume", resume in code && insideBlock(code, resume, check))
     }
 
     @Test
