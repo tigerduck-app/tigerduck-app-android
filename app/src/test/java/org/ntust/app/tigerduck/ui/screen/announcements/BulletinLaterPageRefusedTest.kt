@@ -3,8 +3,11 @@ package org.ntust.app.tigerduck.ui.screen.announcements
 import android.app.Application
 import android.content.Context
 import androidx.lifecycle.SavedStateHandle
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.test.StandardTestDispatcher
+import kotlinx.coroutines.test.setMain
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
 import okhttp3.Protocol
@@ -58,14 +61,30 @@ class BulletinLaterPageRefusedTest {
     /** What a page behind the first answers: refused for want of a session, unless set otherwise. */
     @Volatile private var laterPages = 401
 
+    /** Holds each answer to a page behind the first until opened, when set; counts those answered. */
+    @Volatile private var laterGate: CountDownLatch? = null
+    private val laterAnswers = AtomicInteger()
+
+    /** The IO thread a page behind the first was last read on. */
+    @Volatile private var laterThread: Thread? = null
+
+    /** When set, the first read of the first page is held on it, then refused; every other one answers. */
+    @Volatile private var firstReadGate: CountDownLatch? = null
+    private val firstPageReads = AtomicInteger()
+
     private val client = OkHttpClient.Builder()
         .addInterceptor { chain ->
             val request = chain.request()
             val list = request.url.encodedPath.endsWith("/bulletins")
             if (list) listReads.incrementAndGet()
+            val later = list && request.url.queryParameter("cursor") != null
+            if (later) { laterThread = Thread.currentThread(); laterGate?.await(5, TimeUnit.SECONDS); laterAnswers.incrementAndGet() }
+            val heldFirst = list && !later && firstReadGate != null && firstPageReads.incrementAndGet() == 1
+            if (heldFirst) { laterThread = Thread.currentThread(); firstReadGate?.await(5, TimeUnit.SECONDS); laterAnswers.incrementAndGet() }
             val code = when {
                 !list -> 503
-                request.url.queryParameter("cursor") == null -> 200
+                heldFirst -> 401
+                !later -> 200
                 else -> laterPages
             }
             Response.Builder()
@@ -86,6 +105,11 @@ class BulletinLaterPageRefusedTest {
             sessions, AppReturns(now = { 0L }, register = {}),
         )
     }
+
+    /** Whether [thread] is parked and past every call and this app's code: idle, done with what it ran. */
+    private fun idle(thread: Thread?) = thread != null &&
+        thread.state in setOf(Thread.State.WAITING, Thread.State.TIMED_WAITING) &&
+        thread.stackTrace.none { it.className.startsWith("okhttp3") || it.className.startsWith("org.ntust") }
 
     /** The list's IO runs on real threads, so this waits for it rather than for a test clock. */
     private fun eventually(what: String, condition: () -> Boolean) {
@@ -126,6 +150,7 @@ class BulletinLaterPageRefusedTest {
             vm.state.value.loadState == LoadState.Unavailable
         }
 
+        eventually("the copy on the disk goes") { runBlocking { cache.load() }.isEmpty() }
         assertClosed(vm)
         assertEquals(2, listReads.get())
     }
@@ -137,6 +162,7 @@ class BulletinLaterPageRefusedTest {
         vm.loadMoreIfNeeded(lastVisibleId = 2)
         eventually("the older page is refused") { vm.state.value.loadState == LoadState.Unavailable }
 
+        eventually("the copy on the disk goes") { runBlocking { cache.load() }.isEmpty() }
         assertClosed(vm)
         vm.loadMoreIfNeeded(lastVisibleId = 2)
         Thread.sleep(100)
@@ -170,6 +196,61 @@ class BulletinLaterPageRefusedTest {
         assertEquals(LoadState.Unavailable, vm.state.value.loadState)
         assertClosed(vm)
         assertEquals(2, listReads.get())
+    }
+
+    @Test
+    fun `a refusal that lands after a refresh cancelled its page leaves the refreshed list`() {
+        // Main as Android's: the cancelled page's refusal waits there for its turn, after the
+        // refresh, and is thrown all the same. An unconfined Main runs it at once, and drops it.
+        val main = StandardTestDispatcher().also(Dispatchers::setMain)
+        val vm = viewModel()
+        vm.load()
+        eventually("the first page is in") {
+            main.scheduler.runCurrent()
+            vm.state.value.loadState == LoadState.Loaded && repository.listSession(false) != null
+        }
+        laterGate = CountDownLatch(1)
+        vm.loadMoreIfNeeded(lastVisibleId = 2)
+        eventually("the older page is asked for") { main.scheduler.runCurrent(); listReads.get() == 2 }
+
+        // The pull cancels the scroll's page, and its first page lands while that one is still out.
+        vm.refresh()
+        eventually("the refresh lands") {
+            main.scheduler.runCurrent()
+            listReads.get() == 3 && vm.state.value.loadState == LoadState.Loaded
+        }
+        laterGate!!.countDown()
+        eventually("the cancelled page is refused") { laterAnswers.get() == 1 }
+        // Its IO thread hands the refusal to Main as it ends the read, then parks, idle.
+        eventually("the read's IO thread is idle") { idle(laterThread) }
+        repeat(5) { main.scheduler.runCurrent(); Thread.sleep(20) }
+
+        assertEquals(LoadState.Loaded, vm.state.value.loadState)
+        assertEquals(listOf(2), vm.state.value.displayed.map { it.id })
+        assertEquals(listOf(2), runBlocking { cache.load() }.map { it.id })
+    }
+
+    @Test
+    fun `a first page refused after a newer refresh landed leaves the refreshed list`() {
+        val main = StandardTestDispatcher().also(Dispatchers::setMain)
+        firstReadGate = CountDownLatch(1)
+        val vm = viewModel()
+        vm.load()
+        eventually("the first page is asked for") { main.scheduler.runCurrent(); listReads.get() == 1 }
+
+        vm.refresh()
+        eventually("the newer refresh lands") {
+            main.scheduler.runCurrent()
+            vm.state.value.loadState == LoadState.Loaded && repository.listSession(false) != null
+        }
+        firstReadGate!!.countDown()
+        eventually("the older read is refused") { laterAnswers.get() == 1 }
+        eventually("the read's IO thread is idle") { idle(laterThread) }
+        repeat(5) { main.scheduler.runCurrent(); Thread.sleep(20) }
+
+        assertEquals(LoadState.Loaded, vm.state.value.loadState)
+        assertEquals(listOf(2), vm.state.value.displayed.map { it.id })
+        assertEquals(listOf(2), runBlocking { cache.load() }.map { it.id })
     }
 
     private companion object {

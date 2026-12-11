@@ -322,6 +322,8 @@ class AnnouncementsViewModel @Inject constructor(
             } catch (e: CancellationException) {
                 throw e
             } catch (e: BulletinsNeedSessionException) {
+                // A refusal that lands after the cancel (a newer refresh's) closes nothing.
+                coroutineContext.ensureActive()
                 if (!droppedAfterLetGo(owner)) unavailable(owner)
             } catch (e: Exception) {
                 // A failure that lands after the cancel (a sign-out's) is still thrown here: it shows nothing.
@@ -359,6 +361,7 @@ class AnnouncementsViewModel @Inject constructor(
                     throw e
                 } catch (_: BulletinsNeedSessionException) {
                     // As the first page's refusal; nothing of the walk is saved after it.
+                    coroutineContext.ensureActive()
                     if (!droppedAfterLetGo(owner)) unavailable(owner)
                     return@launch
                 } catch (_: Exception) {
@@ -433,6 +436,7 @@ class AnnouncementsViewModel @Inject constructor(
             } catch (_: BulletinsNeedSessionException) {
                 // As the first page's refusal, so a scroll does not ask for the refused page again.
                 _state.update { it.copy(isPaginating = false) }
+                coroutineContext.ensureActive()
                 if (!droppedAfterLetGo(owner)) unavailable(owner)
             } catch (_: Exception) {
                 _state.update { it.copy(isPaginating = false) }
