@@ -3,7 +3,9 @@ package org.ntust.app.tigerduck.ui.screen.announcements
 import android.app.Application
 import android.content.Context
 import androidx.lifecycle.SavedStateHandle
+import com.google.gson.Gson
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.runBlocking
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
 import okhttp3.Protocol
@@ -25,10 +27,14 @@ import org.ntust.app.tigerduck.data.preferences.V3TokenStore
 import org.ntust.app.tigerduck.mail.MainDispatcherRule
 import org.ntust.app.tigerduck.network.BulletinApiClient
 import org.ntust.app.tigerduck.ui.screen.announcements.AnnouncementDetailViewModel.State
+import org.ntust.app.tigerduck.network.model.BulletinDetail
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
 import org.robolectric.annotation.Config
 import java.util.concurrent.CopyOnWriteArrayList
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
+import kotlin.concurrent.thread
 
 /**
  * A bulletin's own page and the feed's session, as the list's: the Play build signed out asks
@@ -72,10 +78,13 @@ class AnnouncementDetailSessionTest {
         }
         .build()
 
+    private val cache = BulletinCache(context)
+    private val repository = BulletinRepository()
+
     private fun viewModel(feedsNeedSession: Boolean): AnnouncementDetailViewModel {
         val api = BulletinApiClient(client, prefs, AuthTokenManager(tokens, client, prefs, "device-1"), feedsNeedSession)
         return AnnouncementDetailViewModel(
-            SavedStateHandle(mapOf("id" to 1)), api, BulletinCache(context), BulletinRepository(), readState, sessions,
+            SavedStateHandle(mapOf("id" to 1)), api, cache, repository, readState, sessions,
         )
     }
 
@@ -121,6 +130,33 @@ class AnnouncementDetailSessionTest {
 
         signedIn.value = false
         sessions.schoolChanged(signedIn = false, reason = SignOutReason.SCHOOL)
+
+        assertEquals(State.SignedOut, vm.state.value)
+    }
+
+    @Test
+    fun `the copy on the disk that lands after a sign-out leaves the page saying to sign in`() {
+        val stored = Gson().fromJson(DETAIL, BulletinDetail::class.java)
+        runBlocking { cache.saveDetail(stored) }
+        // The bulletin's lock held, so the page's read of the copy waits for the sign-out.
+        val held = CountDownLatch(1)
+        val release = CountDownLatch(1)
+        val holder = thread {
+            runBlocking { cache.saveDetail(stored) { held.countDown(); release.await(5, TimeUnit.SECONDS); false } }
+        }
+        held.await(5, TimeUnit.SECONDS)
+        detailStatus = 503
+        tokens.save("access-1", "refresh-1", Long.MAX_VALUE)
+        signedIn.value = true
+        val vm = viewModel(feedsNeedSession = true)
+        eventually("the read fails") { vm.state.value is State.Failed }
+
+        signedIn.value = false
+        sessions.schoolChanged(signedIn = false, reason = SignOutReason.SCHOOL)
+        release.countDown()
+        holder.join()
+        eventually("the copy is read") { repository.detail(1) != null }
+        Thread.sleep(100)
 
         assertEquals(State.SignedOut, vm.state.value)
     }

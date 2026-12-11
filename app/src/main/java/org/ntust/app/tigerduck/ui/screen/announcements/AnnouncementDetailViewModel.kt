@@ -125,9 +125,10 @@ class AnnouncementDetailViewModel @Inject constructor(
                 // if it arrived first; if disk wins the race, refresh() will
                 // still overwrite this with the fresher payload when it
                 // resolves. Don't "fix" the early-return — the network must
-                // always be allowed to win.
+                // always be allowed to win. A copy read past a sign-out
+                // does not cover the page's prompt to sign in either.
                 _state.update { current ->
-                    if (current is State.Loaded) current
+                    if (current is State.Loaded || current == State.SignedOut) current
                     else State.Loaded(disk, repository.taxonomy())
                 }
             }
