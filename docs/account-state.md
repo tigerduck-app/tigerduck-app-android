@@ -365,7 +365,9 @@ into `library_password_refusals` when it opens.
 | push_diagnostics | `has_token` | device | |
 | push_diagnostics | `last_error` | device | |
 | push_diagnostics | `registered` | device | |
+| push_diagnostics | `reported_build` | device | |
 | push_diagnostics | `server_push_user_opt_out` | device | |
+| push_diagnostics | `sync_preferences_owed` | device | |
 | school_mail_dev_server | `domain` | device | |
 | school_mail_dev_server | `enabled` | device | |
 | school_mail_dev_server | `imap_host` | device | |
@@ -420,6 +422,13 @@ and deletes the file (#854). `stored_password_rejected` is the refusal flag of b
 count; the latch takes it up into `stored_password_refusals` when it opens. A site's
 zoom and desktop choice go with the in-app browser's clearing (`BrowserDataCleaner.clear()`),
 which `AccountSessionEffects` runs after each sign-out and sign-in.
+
+`push_diagnostics` also keeps two marks of the device's registration, the device's as the
+registration is, which stay at a sign-out. `sync_preferences_owed` says the sync content switches
+are owed to the backend (`SyncPreferencePatches`, iOS `syncPreferencesPushPending`): a PATCH of
+them whose answer was lost may have been taken or not, so the next registration that lands sends
+them again, whoever is signed in by then. `reported_build` is the build whose version the backend
+holds for this device (`VersionReport`), so the first start after an update reports it once.
 
 `crash_reports` keeps, on the Play build alone, the times of the exits `ExitInfos` read last
 (`exit_info_seen`), so a native crash or an ANR is reported once. It names no account, and stays
