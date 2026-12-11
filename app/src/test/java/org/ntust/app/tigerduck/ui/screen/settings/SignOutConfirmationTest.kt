@@ -2,9 +2,14 @@ package org.ntust.app.tigerduck.ui.screen.settings
 
 import android.content.Context
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.asCoroutineDispatcher
+import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.test.runTest
+import kotlinx.coroutines.withContext
 import okhttp3.OkHttpClient
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNotSame
 import org.junit.Assert.assertTrue
 import org.junit.Assume.assumeTrue
 import org.junit.Test
@@ -26,6 +31,7 @@ import org.ntust.app.tigerduck.ui.screen.settings.SignOutLoss.UNSYNCED_DATA
 import org.ntust.app.tigerduck.util.JvmContext
 import org.ntust.app.tigerduck.util.testSignIn
 import java.time.Instant
+import java.util.concurrent.Executors
 
 /**
  * Signing out deletes what exists only on the phone, so it asks first and says what goes: the
@@ -197,6 +203,22 @@ class SignOutConfirmationTest {
             setOf(UNSYNCED_DATA),
             signOutLosses(LocalEdits(), allSynced, hasImportedClassTables = false, unconfirmed = Unconfirmed(penPals = true)),
         )
+    }
+
+    /**
+     * The check is asked from the main thread, and the pen pals' preferences may still be loading
+     * from disk at the first one after a cold launch: they are built and read off the thread that asks.
+     */
+    @Test
+    fun `the pen pals' preferences are built off the thread that asks`() = runBlocking {
+        val asking = Executors.newSingleThreadExecutor().asCoroutineDispatcher()
+        var builtOn: Thread? = null
+        val checking = SignOutLossCheck(dataCache, prefs, imported, { builtOn = Thread.currentThread(); penPals })
+
+        val askedOn = asking.use { withContext(it) { checking.losses(); Thread.currentThread() } }
+
+        assertNotNull(builtOn)
+        assertNotSame(askedOn, builtOn)
     }
 
     // With TigerSync on: what the server has not confirmed yet

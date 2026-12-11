@@ -1,6 +1,8 @@
 package org.ntust.app.tigerduck.ui.screen.settings
 
 import androidx.annotation.StringRes
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import org.ntust.app.tigerduck.R
 import org.ntust.app.tigerduck.data.cache.DataCache
 import org.ntust.app.tigerduck.data.preferences.AppPreferences
@@ -174,7 +176,8 @@ class SignOutLossCheck @Inject constructor(
                 // A mark tapped offline waits in unsent_marks.json for the next sync.
                 dataCache.loadUnsentMarks().isNotEmpty(),
             holidays = prefs.holidayOverridesAwaitingUpload.isNotEmpty(),
-            penPals = penPals.get().hasUnsentChanges,
+            // Asked from the main thread: built there, they would read and decode their file on it.
+            penPals = withContext(Dispatchers.IO) { penPals.get().hasUnsentChanges },
         )
         return signOutLosses(edits, synced, importedClassTables.load().hasImportedClassTables, unconfirmed)
     }
