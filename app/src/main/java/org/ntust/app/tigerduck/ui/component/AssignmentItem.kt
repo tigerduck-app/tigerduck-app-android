@@ -79,14 +79,8 @@ fun AssignmentItem(
     // back, or off) re-evaluates status — otherwise the badge would stay
     // pinned to whatever "now" was the first time this row composed.
     val clockVersion by rememberAppClockVersion()
-    val status = remember(
-        assignment.assignmentId,
-        assignment.isCompleted,
-        assignment.studentDueDate,
-        assignment.studentCutoffDate,
-        assignment.submittedAt,
-        clockVersion,
-    ) { assignment.status() }
+    // Of the assignment and the clock alone.
+    val status = remember(assignment, clockVersion) { assignment.status() }
     val stacked = LocalDensity.current.fontScale >= STACKED_ROW_FONT_SCALE
 
     @Composable

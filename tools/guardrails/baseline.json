@@ -320,12 +320,6 @@
     "count": 4
   },
   {
-    "path": "app/src/main/java/org/ntust/app/tigerduck/ui/component/AssignmentItem.kt",
-    "kind": "long-function",
-    "name": "AssignmentItem(Assignment, Modifier, Course?, Boolean, Boolean, Boolean, (()->Unit)?)",
-    "lines": 83
-  },
-  {
     "path": "app/src/main/java/org/ntust/app/tigerduck/ui/component/ColorPickerSheet.kt",
     "kind": "long-file",
     "count": 587

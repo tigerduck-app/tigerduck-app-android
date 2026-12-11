@@ -19,11 +19,12 @@ import java.util.Date
  */
 class MoodleListedAssignmentTest {
 
-    private fun node(id: Int, due: Long, noSubmissions: Boolean = false) = MoodleAssignmentNode(
+    private fun node(id: Int, due: Long, noSubmissions: Boolean = false, cutoff: Long? = null) = MoodleAssignmentNode(
         id = id,
         cmid = id * 10,
         name = "HW $id &amp; more",
         duedate = due,
+        cutoffdate = cutoff,
         nosubmissions = if (noSubmissions) 1 else 0,
     )
 
@@ -67,6 +68,21 @@ class MoodleListedAssignmentTest {
         assertFalse(listed(exam, status("new", "-", gradingStatus = "graded")).isCompleted)
         assertFalse(listed(exam, status("new", null)).isCompleted)
         assertFalse("no answer yet", listed(exam).isCompleted)
+    }
+
+    /**
+     * Its row says it takes none, so it is never shown overdue or handed in, as its page shows it;
+     * and as iOS lists it, with no cutoff, which closes nothing that takes no submission.
+     */
+    @Test
+    fun `one taking no submission is listed as such, with no cutoff`() {
+        val exam = listed(node(706, due = 1_790_400_000L, noSubmissions = true, cutoff = 1_790_500_000L))
+        assertTrue(exam.takesNoSubmission)
+        assertNull(exam.cutoffDate)
+
+        val homework = listed(node(707, due = 1_790_400_000L, cutoff = 1_790_500_000L))
+        assertFalse(homework.takesNoSubmission)
+        assertEquals(Date(1_790_500_000_000L), homework.cutoffDate)
     }
 
     @Test

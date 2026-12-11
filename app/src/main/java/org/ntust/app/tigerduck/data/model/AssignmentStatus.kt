@@ -10,7 +10,10 @@ import java.util.Date
  * raw dates.
  */
 enum class AssignmentStatus {
-    /** Not submitted, before the due date. */
+    /**
+     * Not submitted, before the due date; and nothing to say of one that takes no submission
+     * ([Assignment.takesNoSubmission]), whatever its date or grade.
+     */
     PENDING,
 
     /** Submitted on or before the due date. */
@@ -28,9 +31,12 @@ enum class AssignmentStatus {
 
 /**
  * Judged against the student's own dates, an extension included: [Assignment.studentDueDate]. One
- * without a due date is never late or overdue.
+ * without a due date is never late or overdue. One that takes no submission is never handed in,
+ * late or overdue, so this says nothing of it ([AssignmentStatus.PENDING]), as its page shows
+ * no submission and only that its deadline passed; it is still done once graded ([Assignment.isCompleted]).
  */
 fun Assignment.status(now: Date = Date(AppClock.nowMillis())): AssignmentStatus {
+    if (takesNoSubmission) return AssignmentStatus.PENDING
     val due = studentDueDate
     if (isCompleted) {
         return if (submittedAt != null && due != null && submittedAt.after(due)) {
