@@ -18,6 +18,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.navigation.NavController
+import androidx.navigation.compose.currentBackStackEntryAsState
 import org.ntust.app.tigerduck.R
 import org.ntust.app.tigerduck.data.model.AppFeature
 import org.ntust.app.tigerduck.ui.haptics.HapticScenario
@@ -45,12 +46,16 @@ internal class TabBarActions(
 /**
  * More's long press: Settings on the More tab, as iOS opens it (ContentView.swift:272-278,
  * MoreView.swift:18-24): the More tab as its tap opens it, through [goToTab], with any page over it
- * gone, then Settings over it, as More's gear opens it. Nothing when Settings is on screen already,
- * the one the signed-out lock opens over its page included.
+ * gone, then Settings over it, as More's gear opens it. On the More page, Settings opens over it
+ * as it is, scrolled where it was, as a tap on that tab changes nothing. Nothing when Settings is
+ * on screen already, the one the signed-out lock opens over its page included.
  */
 internal fun NavController.openSettingsOnMore(goToTab: (route: String) -> Unit) {
-    if (currentBackStackEntry?.destination?.route == Screen.Settings.route) return
-    goToTab(Screen.More.route)
+    when (currentBackStackEntry?.destination?.route) {
+        Screen.Settings.route -> return
+        Screen.More.route -> Unit
+        else -> goToTab(Screen.More.route)
+    }
     navigate(Screen.Settings.route)
 }
 
@@ -58,25 +63,30 @@ internal fun NavController.openSettingsOnMore(goToTab: (route: String) -> Unit) 
  * The bottom bar: [tabs] in the user's order, with More last, the one [currentRoute] belongs to
  * selected ([selectedTabRoute]). The class table tab holds its switcher, open while
  * [switcherOpen], listing [switcher]. What a switcher row or a long press does waits for the page
- * on screen to let go, through [leaveGuard]: a mail being written asks whether to save it first,
- * as for a tap, so nothing opens over it, or over a page opened over it, with the mail unasked.
+ * on screen ([navController]'s) to let go, through [leaveGuard]: a mail being written asks whether
+ * to save it first, as for a tap, so nothing opens over it, or over a page opened over it, with the
+ * mail unasked. Saved or discarded, it closes, under the scanner too.
  */
 @Composable
 internal fun BottomTabBar(
+    navController: NavController,
     tabs: List<AppFeature>,
-    currentRoute: String?,
     switcher: List<List<ClassTableSwitcherEntry>>,
     switcherOpen: Boolean,
     leaveGuard: LeaveGuard,
     actions: TabBarActions,
 ) {
+    val currentRoute = navController.currentBackStackEntryAsState().value?.destination?.route
     val selected = selectedTabRoute(currentRoute)
     val guarded = TabBarActions(
         openTab = actions.openTab,
         showSwitcher = actions.showSwitcher,
         chooseClassTable = { entry -> leaveGuard.leave { actions.chooseClassTable(entry) } },
         classTableDoubleTapped = actions.classTableDoubleTapped,
-        scan = { leaveGuard.leave(actions.scan) },
+        scan = {
+            val page = navController.currentBackStackEntry
+            leaveGuard.leaveOver(closeAsker = { page?.let(navController::popIfTop) }, move = actions.scan)
+        },
         openSettings = { leaveGuard.leave(actions.openSettings) },
     )
     NavigationBar {

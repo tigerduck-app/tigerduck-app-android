@@ -18,7 +18,6 @@ import androidx.compose.ui.test.performTouchInput
 import androidx.navigation.NavHostController
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
-import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import dagger.hilt.internal.GeneratedComponent
 import dagger.hilt.internal.GeneratedComponentManager
@@ -76,7 +75,6 @@ class TabLongPressTest {
     fun showBar() {
         composeRule.setContent {
             navController = rememberNavController()
-            val currentRoute = navController.currentBackStackEntryAsState().value?.destination?.route
             val goToTab: (String) -> Unit = { navController.navigateToTab(it, firstTab = Screen.Home.route, tabTap) }
             Column {
                 NavHost(navController, startDestination = Screen.Home.route, modifier = Modifier.weight(1f)) {
@@ -84,8 +82,8 @@ class TabLongPressTest {
                         .forEach { composable(it.route) {} }
                 }
                 BottomTabBar(
+                    navController = navController,
                     tabs = tabs,
-                    currentRoute = currentRoute,
                     switcher = emptyList(),
                     switcherOpen = false,
                     leaveGuard = leaveGuard,
@@ -187,20 +185,60 @@ class TabLongPressTest {
         assertEquals(listOf(Screen.Home.route, Screen.More.route, Screen.Settings.route), routes)
     }
 
-    @Test
-    fun `a page that asks before it is left, a mail being written, is asked before a long press acts`() {
+    /** A page that asks before it is left, as a mail being written does, over Home; its answer held. */
+    private fun askingPage(): MutableList<() -> Unit> {
+        step { navigate(Screen.LanguagePicker.route) }
         val held = mutableListOf<() -> Unit>()
         leaveGuard.register { proceed -> held += proceed }
+        return held
+    }
+
+    @Test
+    fun `Home's long press asks a page that asks first, which closes as it lets go, under the scanner`() {
+        val held = askingPage()
 
         longPress(AppFeature.HOME)
-        longPress(AppFeature.MORE)
         assertEquals(0, scans)
-        assertEquals(listOf(Screen.Home.route), routes)
 
-        held.forEach { it() }
+        // Saved or discarded: the page goes, rather than stay open under the scanner, done with.
+        held.single()()
         composeRule.waitForIdle()
         assertEquals(1, scans)
+        assertEquals(listOf(Screen.Home.route), routes)
+    }
+
+    @Test
+    fun `Home's long press over a page with nothing to lose leaves it under the scanner`() {
+        step { navigate(Screen.LanguagePicker.route) }
+        leaveGuard.register { proceed -> proceed() }
+
+        longPress(AppFeature.HOME)
+
+        assertEquals(1, scans)
+        assertEquals(listOf(Screen.Home.route, Screen.LanguagePicker.route), routes)
+    }
+
+    @Test
+    fun `More's long press asks a page that asks first`() {
+        val held = askingPage()
+
+        longPress(AppFeature.MORE)
+        assertEquals(listOf(Screen.Home.route, Screen.LanguagePicker.route), routes)
+
+        held.single()()
+        composeRule.waitForIdle()
         assertEquals(listOf(Screen.Home.route, Screen.More.route, Screen.Settings.route), routes)
+    }
+
+    @Test
+    fun `More's long press on the More page keeps it as it was, under Settings, as its gear does`() {
+        step { navigateToTab(Screen.More.route, firstTab = Screen.Home.route, tabTap) }
+        val more = navController.currentBackStackEntry?.id
+
+        longPress(AppFeature.MORE)
+
+        assertEquals(listOf(Screen.Home.route, Screen.More.route, Screen.Settings.route), routes)
+        assertEquals(more, navController.getBackStackEntry(Screen.More.route).id)
     }
 
     @Test
