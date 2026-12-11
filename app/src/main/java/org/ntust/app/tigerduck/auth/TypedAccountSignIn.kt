@@ -137,7 +137,8 @@ internal class TypedAccountSignIn(
         if (!schoolSignIn(studentId, password)) return Outcome.NOT_SIGNED_IN
         overStoredAccount()
         var outcome = Outcome.NOT_SIGNED_IN
-        // Its answer is [afterShown]'s, which AuthTokenManager settles and which never changes [outcome].
+        // Its answer, whether the block's attempt signed in, is AuthTokenManager's to settle; the
+        // block sets [outcome] itself.
         val _ = signInInteractively { signIn ->
             // Read before it is overwritten: a stored Moodle token is this student's only if
             // the account stored was.

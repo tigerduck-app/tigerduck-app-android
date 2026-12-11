@@ -88,8 +88,8 @@ internal fun contrast(a: Color, b: Color): Float {
  */
 fun wearCourseColor(course: Course): Color {
     course.customColorHex
-        ?.let { hex -> runCatching { android.graphics.Color.parseColor(hex) }.getOrNull() }
-        ?.let { return Color(it) }
+        ?.let { hex -> runCatching { Color(android.graphics.Color.parseColor(hex)) }.getOrNull() }
+        ?.let { return it }
     val hash = course.courseNo.fold(0) { acc, c -> (acc * 31 + c.code) and 0x7FFFFFFF }
     return wearCoursePalette[hash % wearCoursePalette.size]
 }

@@ -213,7 +213,7 @@ class WhatsNewScreenTest {
 
         // Android 10 to 14 give a dialog's window bars of the theme's color; 15 makes them clear.
         val window = dialog().window!!
-        // Deprecated as Android 15 ignores them; this sandbox runs as 13, whose dialogs still draw them.
+        // Deprecated for Android 15's edge to edge, with no getter to replace them; this sandbox runs as 13, where they apply.
         @Suppress("DEPRECATION")
         val (status, navigation) = window.statusBarColor to window.navigationBarColor
         assertEquals(Color.TRANSPARENT, status)
