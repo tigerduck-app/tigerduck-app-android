@@ -56,9 +56,15 @@ class SyncWiringTest {
         return true
     }
 
-    /** Each of [calls] in [name]'s code, its comments left out: a call commented out is no call. */
+    /**
+     * Each of [calls] in [name]'s code, its comments left out: a call commented out is no call.
+     * Block comments go innermost first, as Kotlin's nest.
+     */
     private fun assertCalls(rel: String, name: String, vararg calls: String) {
-        val code = body(rel, name).replace(Regex("""/\*.*?\*/""", RegexOption.DOT_MATCHES_ALL), "").replace(Regex("""(?<!:)//.*"""), "")
+        var code = body(rel, name)
+        val innermost = Regex("""/\*(?:(?!/\*|\*/)[\s\S])*\*/""")
+        while (innermost.containsMatchIn(code)) code = code.replace(innermost, "")
+        code = code.replace(Regex("""(?<!:)//.*"""), "")
         for (call in calls) assertTrue("$rel $name no longer calls $call", call in code)
     }
 
