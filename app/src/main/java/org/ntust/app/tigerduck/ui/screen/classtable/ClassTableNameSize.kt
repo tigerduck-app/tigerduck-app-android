@@ -5,6 +5,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import kotlin.math.ceil
 
 /**
  * A class-table name's size at 1×: the iPhone's (12.32 pt), so both apps draw a course as large.
@@ -12,11 +13,20 @@ import androidx.compose.ui.unit.sp
  */
 private val NAME_SIZE = 12.3.sp
 
-/** A name's line height to its size: 16 sp at 1×, the line the name had before it scaled. */
-private const val NAME_LINE_HEIGHT = 1.3f
+/** A name's line height to its size: the iPhone's default leading for a font this size. */
+private const val NAME_LINE_HEIGHT = 1.2f
 
 /** The room or location under a name, a notch smaller, so the name keeps the weight. */
 private const val HINT_TO_NAME = 0.85f
+
+/** A hint's line height to its size. */
+private const val HINT_LINE_HEIGHT = 1.2f
+
+/**
+ * What a one-period cell keeps around its lines: its 1 dp inset top and bottom, the name's 2 dp
+ * padding top and bottom, and 2 dp under the hint's line (see `ClassTableCourseBlock`).
+ */
+private val CELL_INSETS = 8.dp
 
 internal fun classTableNameFontSize(scale: Float): TextUnit = NAME_SIZE * scale
 
@@ -25,24 +35,21 @@ internal fun classTableNameLineHeight(scale: Float): TextUnit = classTableNameFo
 
 internal fun classTableHintFontSize(scale: Float): TextUnit = classTableNameFontSize(scale) * HINT_TO_NAME
 
-/** A hint's line height to its size. */
-private const val HINT_LINE_HEIGHT = 1.2f
-
-/** The cell's padding around its lines, top and bottom together. */
-private val ROW_PADDING = 6.dp
-
 internal fun classTableHintLineHeight(scale: Float): TextUnit = classTableHintFontSize(scale) * HINT_LINE_HEIGHT
 
 /**
- * A hint's line in dp. Compose scales the font first and the line height with it, which a large
- * system font scales unevenly, so this takes the font's dp and the ratio, not the line's sp.
+ * One line as Compose lays it out, in whole pixels: it scales the font first, which a large system
+ * font does unevenly, then takes the line height from it, so this works from the font's pixels.
  */
-internal fun Density.classTableHintLine(scale: Float): Dp = classTableHintFontSize(scale).toDp() * HINT_LINE_HEIGHT
+private fun Density.line(font: TextUnit, ratio: Float): Dp = ceil(font.toPx() * ratio).toDp()
+
+/** A hint's line, as it is laid out. */
+internal fun Density.classTableHintLine(scale: Float): Dp = line(classTableHintFontSize(scale), HINT_LINE_HEIGHT)
 
 /**
- * The height a period's row needs for two lines of name and one of hint at [scale]: about 50.5 dp
- * at 1x, under the row's 52 dp, and more as the user asks for larger names, which the row then
- * grows to. Lines are measured as Compose lays them out (see [classTableHintLine]).
+ * The height a period's row needs for two lines of name and one of hint at [scale], with the
+ * cell's insets: under the row's 52 dp at 1×, and more as the user asks for larger names, which
+ * the row then grows to.
  */
 internal fun Density.classTableRowNeed(scale: Float): Dp =
-    classTableNameFontSize(scale).toDp() * (NAME_LINE_HEIGHT * 2) + classTableHintLine(scale) + ROW_PADDING
+    line(classTableNameFontSize(scale), NAME_LINE_HEIGHT) * 2 + classTableHintLine(scale) + CELL_INSETS

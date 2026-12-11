@@ -4,6 +4,7 @@ import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class ClassTableNameSizeTest {
@@ -20,42 +21,49 @@ class ClassTableNameSizeTest {
 
     @Test
     fun `its lines grow with it, so a three-line name never overlaps`() {
-        assertEquals(16f, classTableNameLineHeight(1f).value, 0.05f)
-        assertEquals(1.3f, classTableNameLineHeight(1.6f).value / classTableNameFontSize(1.6f).value, 0.001f)
+        assertEquals(12.3f * 1.2f, classTableNameLineHeight(1f).value, 0.001f)
+        assertEquals(1.2f, classTableNameLineHeight(1.6f).value / classTableNameFontSize(1.6f).value, 0.001f)
     }
 
     @Test
     fun `the room under the name is a notch smaller`() {
         assertEquals(classTableNameFontSize(1.2f).value * 0.85f, classTableHintFontSize(1.2f).value, 0.001f)
-        assertEquals(true, classTableHintFontSize(1f) < 12.3.sp)
-    }
-
-    @Test
-    fun `the hint's line is a fifth taller than its text`() {
+        assertTrue(classTableHintFontSize(1f) < 12.3.sp)
         assertEquals(classTableHintFontSize(1.4f).value * 1.2f, classTableHintLineHeight(1.4f).value, 0.001f)
     }
 
     @Test
-    fun `a period's row at 1x keeps its 52 dp`() {
-        assertEquals(true, with(Density(2f)) { classTableRowNeed(1f) } <= 52.dp)
-    }
-
-    @Test
-    fun `a period's row grows to two lines of name and one of hint as the scale grows`() {
-        val scale = 1.6f
-        val lines = classTableNameLineHeight(scale).value * 2 + classTableHintLineHeight(scale).value
-        val row = with(Density(2f)) { classTableRowNeed(scale) }
-        assertEquals(true, row.value >= lines)
-        assertEquals(true, row > 52.dp)
-    }
-
-    @Test
-    fun `a line is its font's scaled size times its ratio, as Compose lays it out`() {
-        val density = Density(2f, fontScale = 1.5f)
-        val expected = with(density) {
-            classTableNameFontSize(1f).toDp() * 2.6f + classTableHintFontSize(1f).toDp() * 1.2f
+    fun `a period's row at 1x keeps its 52 dp on common screens`() {
+        for (density in listOf(2f, 2.625f, 2.75f, 3f, 3.5f, 4f)) {
+            assertTrue("at $density", with(Density(density)) { classTableRowNeed(1f) } <= 52.dp)
         }
-        assertEquals(true, with(density) { classTableRowNeed(1f) } >= expected)
-        assertEquals(with(density) { classTableHintFontSize(1f).toDp() * 1.2f }, with(density) { classTableHintLine(1f) })
+    }
+
+    @Test
+    fun `a two-line name and the room fit a one-period cell at 1x`() {
+        // 3 px per dp: the cell gives the name 52 dp less its 8 dp of insets and the hint's line.
+        with(Density(3f)) {
+            val nameRoom = 52.dp - 8.dp - classTableHintLine(1f)
+            val twoLines = classTableRowNeed(1f) - 8.dp - classTableHintLine(1f)
+            assertTrue(twoLines <= nameRoom)
+            // Two lines of 12.3 sp at 1.2, each in whole pixels: 45 px, 90 px in all.
+            assertEquals(90f, twoLines.toPx(), 0.01f)
+        }
+    }
+
+    @Test
+    fun `a period's row grows as the scale grows`() {
+        val row = with(Density(3f)) { classTableRowNeed(1.6f) }
+        assertTrue(row > 52.dp)
+    }
+
+    @Test
+    fun `lines are whole pixels from the font's own pixels`() {
+        val density = Density(2.625f, fontScale = 1.5f)
+        with(density) {
+            val hint = classTableHintLine(1f)
+            assertTrue(hint >= classTableHintFontSize(1f).toDp() * 1.2f)
+            assertEquals(hint.toPx(), Math.round(hint.toPx()).toFloat(), 0.001f)
+        }
     }
 }
