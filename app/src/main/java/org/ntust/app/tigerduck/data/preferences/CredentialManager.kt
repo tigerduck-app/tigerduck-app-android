@@ -295,7 +295,7 @@ class CredentialManager private constructor(
             }
             val (prefs, recreated) = openOrReset(
                 attempt = ::attempt,
-                reset = { runCatching { context.deleteSharedPreferences(PREFS_NAME) } },
+                reset = { val _ = runCatching { context.deleteSharedPreferences(PREFS_NAME) } },
             )
             return Opened(prefs, encrypted = true, recreated = recreated)
         }

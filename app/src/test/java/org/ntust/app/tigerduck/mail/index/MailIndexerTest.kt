@@ -58,7 +58,7 @@ class MailIndexerTest {
             stillOwner = { it.signIn.isCurrent },
         )
 
-        runCatching { indexer.plan("INBOX")?.let { indexer.fill(it) } }
+        val _ = runCatching { indexer.plan("INBOX")?.let { indexer.fill(it) } }
 
         assertTrue(index.uids(me, "INBOX").isEmpty())
     }

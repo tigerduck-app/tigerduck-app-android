@@ -161,7 +161,7 @@ class WidgetUpdater internal constructor(
                     if (ids.isEmpty()) return@launch
                     if (widget is BaseClassTableWidget) classWidgetPlaced.set(true)
                     ids.forEach { id ->
-                        runCatching {
+                        val _ = runCatching {
                             updateAppWidgetState(context, id) { prefs ->
                                 prefs[WidgetState.TickKey] = now
                                 if ((widget as? BaseClassTableWidget)?.showsChosenTable == true) {
@@ -271,7 +271,7 @@ class WidgetUpdater internal constructor(
                     boundaryFinishers.toList().also { boundaryFinishers.clear() }
                 }
                 finishers.forEach { finisher ->
-                    runCatching { finisher() }
+                    val _ = runCatching { finisher() }
                 }
             }
         }

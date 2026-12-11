@@ -116,11 +116,11 @@ internal fun LocationCard(label: String, location: String, modifier: Modifier = 
         '\n' in shown || (restingWidth > 0 && measurer.measure(shown, style, maxLines = 1, softWrap = false).size.width > restingWidth)
     }
     val canOpen = expansion != null && isCut && !talkBack
-    val isOpen = canOpen && expansion?.isOpen == true
+    val isOpen = canOpen && expansion.isOpen
     val copied = stringResource(R.string.class_table_location_copied)
     val tapped = {
         if (isOpen) {
-            expansion?.isOpen = false
+            expansion.isOpen = false
         } else {
             copyLocation(context, view, shown, copied)
             expansion?.isOpen = canOpen

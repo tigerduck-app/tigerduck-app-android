@@ -245,8 +245,8 @@ class ClassTableListScreenTest {
             ),
             actions.map { it.label },
         )
-        actions[1].action()
-        actions[2].action()
+        val _ = actions[1].action()
+        val _ = actions[2].action()
 
         assertEquals(listOf("move wen to other before null", "delete Wen"), done)
     }

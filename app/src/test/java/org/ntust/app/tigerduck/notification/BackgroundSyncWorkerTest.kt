@@ -516,7 +516,7 @@ class BackgroundSyncWorkerTest {
             cache.saveCourses(listOf(course("CS1001", "Data Structures"), course("CS1002", "Algorithms")), term, testSignIn())
         }
 
-        applyNames("CS1001", mapOf("zh" to "資結"), held = { add(); emptySet() })
+        applyNames("CS1001", mapOf("zh" to "資結"), held = { val _ = add(); emptySet() })
         add().join()
 
         assertEquals(listOf("CS1001", "CS1002"), cache.loadCourses(term).map { it.courseNo })
@@ -535,7 +535,7 @@ class BackgroundSyncWorkerTest {
 
         // The snapshot's name is the one the rename replaces. The held keys are
         // read before the rename lands, so they do not have it.
-        applyNames("CS1001", mapOf("zh" to "舊名"), held = { emptySet<String>().also { rename() } })
+        applyNames("CS1001", mapOf("zh" to "舊名"), held = { emptySet<String>().also { val _ = rename() } })
         rename().join()
 
         assertEquals(mapOf("CS1001" to mapOf("zh" to "新名")), cache.loadCourseCustomNames())

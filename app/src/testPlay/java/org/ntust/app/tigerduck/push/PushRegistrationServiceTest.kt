@@ -9,6 +9,7 @@ import androidx.work.testing.SynchronousExecutor
 import androidx.work.testing.WorkManagerTestInitHelper
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeout
@@ -60,6 +61,7 @@ import java.util.concurrent.TimeUnit
  * https://github.com/tigerduck-app/tigerduck-app-android/issues/194. Play only, as fdroid has
  * no FCM token and never registers.
  */
+@OptIn(ExperimentalCoroutinesApi::class)
 @RunWith(RobolectricTestRunner::class)
 @Config(application = Application::class)
 class PushRegistrationServiceTest {
@@ -239,7 +241,7 @@ class PushRegistrationServiceTest {
         val onTheWire = backend.hold(PREFERENCES)
         val first = launch { service.updateCloudSyncEnabled(false) }
         onTheWire.arrived.await()
-        val second = launch { runCatching { service.updateCloudSyncEnabled(true) } }
+        val second = launch { val _ = runCatching { service.updateCloudSyncEnabled(true) } }
         testScheduler.runCurrent()
 
         nextStudentSignsIn()
@@ -292,7 +294,7 @@ class PushRegistrationServiceTest {
         // What the TigerSync switch does: the preference first, then the PATCH, which finds no row.
         prefs.cloudSyncEnabled = true
         backend.answer(PREFERENCES, 404)
-        runCatching { service.updateCloudSyncEnabled(true) }
+        val _ = runCatching { service.updateCloudSyncEnabled(true) }
         held.release(200)
         service.awaitRegistrations()
 

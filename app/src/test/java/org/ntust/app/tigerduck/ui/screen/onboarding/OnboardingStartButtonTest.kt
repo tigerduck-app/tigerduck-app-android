@@ -49,7 +49,7 @@ class OnboardingStartButtonTest {
 
     private fun lines(label: String): Int {
         val layouts = mutableListOf<TextLayoutResult>()
-        composeRule.onNodeWithText(label, useUnmergedTree = true).fetchSemanticsNode()
+        val _ = composeRule.onNodeWithText(label, useUnmergedTree = true).fetchSemanticsNode()
             .config.getOrNull(SemanticsActions.GetTextLayoutResult)?.action?.invoke(layouts)
         return layouts.single().lineCount
     }

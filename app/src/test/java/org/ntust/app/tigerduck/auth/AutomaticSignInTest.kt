@@ -261,7 +261,7 @@ class AutomaticSignInTest {
         val manager = manager(owedUnregister = owed)
 
         backend.answer(LOGIN, 503)
-        runCatching { manager.login("B00000000", moodleToken = "moodle", moodlePrivateToken = null, signIn = manager.session.signIns.current) }
+        val _ = runCatching { manager.login("B00000000", moodleToken = "moodle", moodlePrivateToken = null, signIn = manager.session.signIns.current) }
         assertEquals("device-1", pending()?.deviceId)
 
         manager.login("B00000000", moodleToken = "moodle", moodlePrivateToken = null, signIn = manager.session.signIns.current)

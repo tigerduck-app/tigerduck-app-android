@@ -37,7 +37,7 @@ class LibraryPageAccountTest {
         store.storeExpired()
         server.signInAnswers += FakeLibraryServer.NO_NETWORK
 
-        runCatching { page.fetchCode() }
+        val _ = runCatching { page.fetchCode() }
 
         assertTrue(page.hasAccount)
     }
@@ -47,7 +47,7 @@ class LibraryPageAccountTest {
         store.storeExpired()
         server.signInAnswers += FakeLibraryServer.SERVER_ERROR
 
-        runCatching { page.fetchCode() }
+        val _ = runCatching { page.fetchCode() }
 
         assertTrue(page.hasAccount)
     }
@@ -57,7 +57,7 @@ class LibraryPageAccountTest {
         store.storeExpired()
         server.signInAnswers += FakeLibraryServer.WRONG_PASSWORD
 
-        runCatching { page.fetchCode() }
+        val _ = runCatching { page.fetchCode() }
 
         assertFalse(page.hasAccount)
     }

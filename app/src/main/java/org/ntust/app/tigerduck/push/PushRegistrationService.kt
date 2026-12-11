@@ -775,7 +775,7 @@ class PushRegistrationService @Inject constructor(
         val signIn = signInNow()
         if (!authTokenManager.isLoggedIn) return
         val token = storedToken() ?: return
-        runCatching { api.updateCredentials(token, signIn) }
+        val _ = runCatching { api.updateCredentials(token, signIn) }
     }
 
     /** See [updateCloudSyncEnabled]'s note on where the fdroid guard lives. */

@@ -61,7 +61,7 @@ internal class BrowserFindFlow(
         val find = state.find?.takeIf { it.done && it.count > 0 } ?: return
         val index = (find.ordinal - 1 + (if (forward) 1 else -1) + find.count) % find.count
         state.find = find.copy(ordinal = index + 1)
-        scope.launch { run(BrowserFind.select(index)) }
+        scope.launch { val _ = run(BrowserFind.select(index)) }
     }
 
     /** A page started: what was found went with the one before, till this one has loaded. */
@@ -90,7 +90,7 @@ internal class BrowserFindFlow(
         search?.cancel()
         if (state.find == null) return
         state.find = null
-        scope.launch { run(BrowserFind.clear()) }
+        scope.launch { val _ = run(BrowserFind.clear()) }
     }
 
     private fun searchSoon(afterMs: Long) {
@@ -104,7 +104,7 @@ internal class BrowserFindFlow(
     private suspend fun search() {
         val find = state.find ?: return
         if (find.query.isEmpty()) {
-            run(BrowserFind.clear())
+            val _ = run(BrowserFind.clear())
             return
         }
         val started = nanoTime()
@@ -118,7 +118,7 @@ internal class BrowserFindFlow(
         val marked = if (found.isEmpty()) 0 else run(BrowserFind.mark(found, state.darkened))?.toDoubleOrNull()?.toInt() ?: 0
         if (state.find?.let { it.query == find.query && it.mode == find.mode } != true) return
         state.find = find.copy(ordinal = if (marked > 0) 1 else 0, count = marked, done = true)
-        if (marked > 0) run(BrowserFind.select(0))
+        if (marked > 0) { val _ = run(BrowserFind.select(0)) }
     }
 
     private fun parseTexts(json: String): List<String> =

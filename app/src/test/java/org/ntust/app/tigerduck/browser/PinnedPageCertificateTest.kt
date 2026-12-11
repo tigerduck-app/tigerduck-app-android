@@ -80,7 +80,7 @@ class PinnedPageCertificateTest {
         thread(isDaemon = true) {
             while (!server.isClosed) {
                 val socket = runCatching { server.accept() }.getOrNull() ?: break
-                runCatching {
+                val _ = runCatching {
                     socket.use {
                         val reader = it.getInputStream().bufferedReader()
                         received += generateSequence { reader.readLine()?.takeIf(String::isNotEmpty) }.toList()

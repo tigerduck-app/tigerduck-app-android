@@ -323,9 +323,9 @@ class ClassTableCourseMergeTest {
     /** A value of [field]'s type, the first or the second of two that differ. */
     private fun valueOf(field: Field, second: Boolean): Any = when (field.type) {
         String::class.java -> (if (second) "e-" else "a-") + field.name
-        java.lang.Float.TYPE -> if (second) 2f else 1f
-        java.lang.Integer.TYPE, Integer::class.java -> if (second) 2 else 1
-        java.lang.Boolean.TYPE, java.lang.Boolean::class.java -> second
+        Float::class.javaPrimitiveType -> if (second) 2f else 1f
+        Int::class.javaPrimitiveType, Int::class.javaObjectType -> if (second) 2 else 1
+        Boolean::class.javaPrimitiveType, Boolean::class.javaObjectType -> second
         else -> throw AssertionError("Course.${field.name} is a ${field.type}, which this test has no values for: give it some, and name the field in editOnto's merge")
     }
 

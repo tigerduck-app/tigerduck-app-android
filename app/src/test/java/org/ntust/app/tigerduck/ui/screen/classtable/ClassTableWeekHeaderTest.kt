@@ -80,7 +80,7 @@ class ClassTableWeekHeaderTest {
         val bounds = label.getBoundsInRoot()
         assertTrue("within the column: $bounds, $periodColWidth", bounds.left >= 4.dp && bounds.right <= 4.dp + periodColWidth)
         val layouts = mutableListOf<TextLayoutResult>()
-        label.fetchSemanticsNode().config[SemanticsActions.GetTextLayoutResult].action!!.invoke(layouts)
+        val _ = label.fetchSemanticsNode().config[SemanticsActions.GetTextLayoutResult].action!!.invoke(layouts)
         assertFalse("not cut off", layouts.single().hasVisualOverflow)
         val monday = composeRule.onNodeWithText(composeRule.activity.getString(R.string.weekday_mon_short)).getBoundsInRoot()
         assertEquals("level with the weekday names", ((monday.top + monday.bottom) / 2).value, ((bounds.top + bounds.bottom) / 2).value, 0.5f)
