@@ -204,6 +204,55 @@ class AnnouncementDetailSessionTest {
         assertEquals(State.SignedOut, vm.state.value)
     }
 
+    /**
+     * A sign-out the page has not heard of yet: the sign-in ended, the bulletins let go of and the
+     * state moved, as [org.ntust.app.tigerduck.auth.AuthService.logout] does, the event still to come.
+     */
+    private fun signOutUnheard() {
+        signedIn.value = false
+        sessions.school.signIns.end()
+        runBlocking { cache.clear() }
+        sessions.school.open()
+    }
+
+    @Test
+    fun `a sign-out and a sign-in heard late read the bulletin again for the next sign-in`() {
+        tokens.save("access-1", "refresh-1", Long.MAX_VALUE)
+        signedIn.value = true
+        val vm = viewModel(feedsNeedSession = true)
+        eventually("the bulletin loads") { vm.state.value is State.Loaded }
+
+        // Signed in again before the page heard of the sign-out: it reads signed in at both events.
+        signOutUnheard()
+        tokens.save("access-2", "refresh-2", Long.MAX_VALUE)
+        signedIn.value = true
+        sessions.schoolChanged(signedIn = false, reason = SignOutReason.SCHOOL)
+        sessions.schoolChanged(signedIn = true, reason = SignOutReason.SCHOOL)
+        eventually("the bulletin is read again") { detailReads.size == 2 }
+
+        assertEquals(listOf<String?>("Bearer access-1", "Bearer access-2"), detailReads)
+        eventually("the bulletin loads again") { vm.state.value is State.Loaded }
+    }
+
+    @Test
+    fun `F-Droid's page reads the bulletin again once the sign-out's session opens`() {
+        signedIn.value = true
+        val vm = viewModel(feedsNeedSession = false)
+        eventually("the bulletin loads") { vm.state.value is State.Loaded }
+
+        // The event comes while the sign-out still holds the session closed, before its wipe is done.
+        signedIn.value = false
+        sessions.school.signIns.end()
+        sessions.schoolChanged(signedIn = false, reason = SignOutReason.SCHOOL)
+        Thread.sleep(100)
+        assertEquals("nothing goes under the sign-in that ended", 1, detailReads.size)
+        sessions.school.open()
+        eventually("the bulletin is read again") { detailReads.size == 2 }
+
+        eventually("the bulletin loads again") { vm.state.value is State.Loaded }
+        assertEquals(listOf<String?>(null, null), detailReads)
+    }
+
     @Test
     fun `F-Droid refused for want of a session says the feed is not available`() {
         detailStatus = 401

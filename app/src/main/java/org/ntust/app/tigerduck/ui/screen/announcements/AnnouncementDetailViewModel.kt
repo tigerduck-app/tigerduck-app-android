@@ -89,16 +89,41 @@ class AnnouncementDetailViewModel @Inject constructor(
     // Declared ahead of init, which starts the first read: the sign-out's cancels that read.
     private var refreshJob: Job? = null
 
+    // The page opened again after a sign-out, once the session is open; see [leftBySignOut].
+    private var reopenJob: Job? = null
+
     init {
-        // Signed out, the page says to sign in (refresh() does); a sign-in then loads it, as the list.
+        // Signed out, the page says to sign in; a sign-in then loads it, as the list.
         sessions.school.changes.drop(1)
-            .onEach { signedIn -> if (!signedIn) { if (signedOut()) refresh() } else if (_state.value == State.SignedOut) open() }
+            .onEach { signedIn -> if (!signedIn) leftBySignOut() else if (_state.value == State.SignedOut) open() }
             .launchIn(viewModelScope)
         if (signedOut()) _state.value = State.SignedOut else open()
     }
 
     /** Whether the Play build is signed out, when it reads nothing; see [State.SignedOut]. */
     private fun signedOut() = api.feedsNeedSession && !sessions.school.isSignedIn
+
+    /**
+     * Every sign-out ends this visit, however soon the next sign-in follows: its read is cancelled.
+     * The Play build still signed out says to sign in, and the sign-in opens the page again.
+     * Otherwise (signed in again before this heard of the sign-out, or F-Droid, which reads signed
+     * out) the page opens again for whoever comes next once the sign-out's wipe opens the session.
+     * The iPhone's page follows no sign-out: it keeps its bulletin and reads nothing again. This
+     * one says to sign in while signed out, so a quick switch ends as a slow one does: read again
+     * under the next sign-in, not left on the old visit.
+     */
+    private fun leftBySignOut() {
+        refreshJob?.cancel()
+        reopenJob?.cancel()
+        if (signedOut()) {
+            _state.value = State.SignedOut
+            return
+        }
+        reopenJob = viewModelScope.launch {
+            sessions.school.awaitOpen()
+            open()
+        }
+    }
 
     /** The page as far as memory and the disk have it, then the read of the bulletin. */
     private fun open() {
