@@ -15,16 +15,23 @@ import androidx.compose.ui.semantics.onLongClick
 import androidx.compose.ui.semantics.semantics
 
 /**
+ * A tab's one long-press action, [onLongPress], as the Home and More tabs have (#892, iOS
+ * TabBarQuickAction). It only watches the tab's touches, ahead of the tab itself, so a tap still
+ * switches tabs at once. A long press takes the rest of its touch, so letting go opens no tab.
+ * TalkBack offers it as the tab's long-click action, labeled [label].
+ */
+@Composable
+internal fun Modifier.tabLongPress(label: String, onLongPress: () -> Unit): Modifier = tabPresses(label, onLongPress) { null }
+
+/**
  * The Class Table tab's long press, which opens the class table switcher on the tab, and double
  * tap, which goes back to the class table shown before, or steps on to the next one; see
  * [org.ntust.app.tigerduck.ui.screen.classtable.ClassTableViewModel.tabDoubleTapped].
  *
- * It only watches the tab's touches, ahead of the tab itself, so a tap still switches tabs at
- * once and a tap on the tab already shown still does nothing: the double tap is recognised
- * alongside, never instead. A long press takes the rest of its touch, so letting go opens no tab
- * under the menu. A double tap counts only when the class table was showing as it began, as on
- * iOS: from another tab its first tap has just opened the class table. TalkBack offers the long
- * press as the tab's long-click action, labelled [longPressLabel].
+ * The long press is [tabLongPress]'s, labeled [longPressLabel]. The double tap is recognized
+ * alongside the tab's taps, never instead: a tap on the tab already shown still does nothing. A
+ * double tap counts only when the class table was showing as it began, as on iOS: from another
+ * tab its first tap has just opened the class table.
  */
 @Composable
 internal fun Modifier.classTableTabGestures(
@@ -34,32 +41,63 @@ internal fun Modifier.classTableTabGestures(
     longPressLabel: String,
 ): Modifier {
     val showing by rememberUpdatedState(isShowingClassTable)
-    val longPress by rememberUpdatedState(onLongPress)
     val doubleTap by rememberUpdatedState(onDoubleTap)
+    return tabPresses(longPressLabel, onLongPress) { doubleTapTimeoutMs ->
+        val taps = ClassTableTabTaps(doubleTapTimeoutMs)
+        object : TabTaps {
+            override fun down(timeMs: Long) = taps.down(timeMs, showing())
+            override fun tapped(timeMs: Long) {
+                if (taps.tapped(timeMs)) doubleTap()
+            }
+            override fun interrupted() = taps.interrupted()
+        }
+    }
+}
+
+/** What a tab hears of its touches that end as no long press. */
+private interface TabTaps {
+    /** A touch came down at [timeMs]. */
+    fun down(timeMs: Long)
+
+    /** The touch was let go as a tap at [timeMs]. */
+    fun tapped(timeMs: Long)
+
+    /** The touch became a long press, moved off the tab or was taken. */
+    fun interrupted()
+}
+
+/**
+ * The long press of [tabLongPress], with the [TabTaps] [taps] makes from the double-tap timeout told
+ * of the other touches; none when it makes none. [taps] is called once, so it reads what changes
+ * through state.
+ */
+@Composable
+private fun Modifier.tabPresses(label: String, onLongPress: () -> Unit, taps: (doubleTapTimeoutMs: Long) -> TabTaps?): Modifier {
+    val longPress by rememberUpdatedState(onLongPress)
     return this
         .semantics {
-            onLongClick(label = longPressLabel) {
+            onLongClick(label = label) {
                 longPress()
                 true
             }
         }
         .pointerInput(Unit) {
-            val taps = ClassTableTabTaps(viewConfiguration.doubleTapTimeoutMillis)
+            val heard = taps(viewConfiguration.doubleTapTimeoutMillis)
             awaitEachGesture {
                 val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
-                taps.down(down.uptimeMillis, showing())
+                heard?.down(down.uptimeMillis)
                 val up = try {
                     withTimeout(viewConfiguration.longPressTimeoutMillis) {
                         waitForUpOrCancellation(PointerEventPass.Initial)
                     }
                 } catch (_: PointerEventTimeoutCancellationException) {
-                    taps.interrupted()
+                    heard?.interrupted()
                     longPress()
                     consumeUntilUp()
                     return@awaitEachGesture
                 }
                 // Null when it moved off the tab, or something else took it.
-                if (up == null) taps.interrupted() else if (taps.tapped(up.uptimeMillis)) doubleTap()
+                if (up == null) heard?.interrupted() else heard?.tapped(up.uptimeMillis)
             }
         }
 }

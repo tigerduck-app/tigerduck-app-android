@@ -15,6 +15,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.navigation.NavController
 import org.ntust.app.tigerduck.R
 import org.ntust.app.tigerduck.data.model.AppFeature
 import org.ntust.app.tigerduck.ui.haptics.HapticScenario
@@ -26,14 +27,29 @@ import org.ntust.app.tigerduck.ui.screen.classtable.sharing.ClassTableSwitcherMe
  * What the bottom bar's tabs do besides showing which one is open. A tap opens a tab's page
  * ([openTab]). The class table tab's long press opens its switcher ([showSwitcher]), whose rows
  * [chooseClassTable] picks, and its double tap steps through the class tables
- * ([classTableDoubleTapped], true when the one shown changed).
+ * ([classTableDoubleTapped], true when the one shown changed). Home's long press opens the scanner
+ * ([scan]), and More's, Settings ([openSettings]), as on iOS (tigerduck-app#1138).
  */
 internal class TabBarActions(
     val openTab: (route: String) -> Unit,
     val showSwitcher: (Boolean) -> Unit,
     val chooseClassTable: (ClassTableSwitcherEntry.Choice) -> Unit,
     val classTableDoubleTapped: () -> Boolean,
+    val scan: () -> Unit,
+    val openSettings: () -> Unit,
 )
+
+/**
+ * More's long press: Settings on the More tab, as iOS opens it, with the More tab's page as it
+ * was before (ContentView.swift:272-278, MoreView.swift:18-24): the More tab as its tap opens it,
+ * through [goToTab], then Settings over it, as More's gear opens it. Nothing when Settings is on
+ * screen already, the one the signed-out lock opens over its page included.
+ */
+internal fun NavController.openSettingsOnMore(goToTab: (route: String) -> Unit) {
+    if (currentBackStackEntry?.destination?.route == Screen.Settings.route) return
+    goToTab(Screen.More.route)
+    navigate(Screen.Settings.route)
+}
 
 /**
  * The bottom bar: [tabs] in the user's order, with More last, the one [currentRoute] belongs to
@@ -97,20 +113,28 @@ private fun ClassTableTabMenu(switcher: List<List<ClassTableSwitcherEntry>>, ope
     }
 }
 
-/** The class table tab's long press and double tap; none on the other tabs. */
+/**
+ * A tab's long press: the class table tab's, with its double tap, opens its switcher; Home's opens
+ * the scanner and More's Settings. None on the other tabs. Each is felt as the class table tab's.
+ */
 @Composable
 private fun Modifier.tabGestures(route: String, currentRoute: String?, actions: TabBarActions): Modifier {
-    if (route != Screen.ClassTable.route) return this
     val context = LocalContext.current
-    return classTableTabGestures(
-        isShowingClassTable = { currentRoute == route },
-        onLongPress = {
-            Haptics.perform(context, HapticScenario.ClassTableLongPress)
-            actions.showSwitcher(true)
-        },
-        onDoubleTap = {
-            if (actions.classTableDoubleTapped()) Haptics.perform(context, HapticScenario.TabSwitch)
-        },
-        longPressLabel = stringResource(R.string.a11y_class_table_switch),
-    )
+    val longPressed = { action: () -> Unit ->
+        Haptics.perform(context, HapticScenario.ClassTableLongPress)
+        action()
+    }
+    return when (route) {
+        Screen.ClassTable.route -> classTableTabGestures(
+            isShowingClassTable = { currentRoute == route },
+            onLongPress = { longPressed { actions.showSwitcher(true) } },
+            onDoubleTap = {
+                if (actions.classTableDoubleTapped()) Haptics.perform(context, HapticScenario.TabSwitch)
+            },
+            longPressLabel = stringResource(R.string.a11y_class_table_switch),
+        )
+        Screen.Home.route -> tabLongPress(stringResource(R.string.action_scan)) { longPressed(actions.scan) }
+        Screen.More.route -> tabLongPress(stringResource(R.string.feature_settings)) { longPressed(actions.openSettings) }
+        else -> this
+    }
 }

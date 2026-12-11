@@ -433,6 +433,9 @@ fun MainNavigation(
                             }
                         },
                         classTableDoubleTapped = classTableViewModel::tabDoubleTapped,
+                        // Over the page on screen, as iOS opens it: no page is left, so none is asked.
+                        scan = classTableImportViewModel::start,
+                        openSettings = { leaveGuard.leave { navController.openSettingsOnMore(goToTab) } },
                     ),
                 )
             }
