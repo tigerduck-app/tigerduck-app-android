@@ -23,7 +23,7 @@ A new version builds the same six artifacts as `release-manual.yaml` (see
    production, unless a smaller production rollout is picked.
 2. Tags the build commit (GPG-signed), pins the F-Droid metadata commit hash,
    and publishes the GitHub Release "TigerDuck Android vX.Y.Z" with every
-   artifact attached and its notes written (see below).
+   artifact and both R8 mappings attached and its notes written (see below).
 3. Opens a pull request merging `main` back into `dev`
    (`tools/github/back_merge.py`), so `dev` gets the F-Droid pin and anything
    that went to `main` on its own, and the next release pull request does not
@@ -93,7 +93,9 @@ them on GitHub afterwards is safe. Preview them with
 The build both release workflows call: the six files, signed with the release
 key, on three runners side by side, the phone's `play` build, its `fdroid`
 build and the watch, each uploaded as an artifact for the calling workflow's
-`publish` job. A `preflight` job checks the secrets, the Releaser App token and
+`publish` job. The `play` and watch legs put their R8 `mapping.txt` beside their
+files, as `TigerDuck-mapping.txt` and `TigerDuck-Wear-mapping.txt`, and fail
+without one. A `preflight` job checks the secrets, the Releaser App token and
 the GPG key while they build; `publish` starts only once all three legs and
 the preflight have passed, so nothing is uploaded to Play, tagged or published
 unless every file was built. Each leg gives Gradle 6 GB and the Kotlin daemon
@@ -123,7 +125,12 @@ Both release workflows pin the F-Droid metadata only while the metadata on
 reached `main` during the build, the pin is left for that version's release.
 
 Six artifacts: `TigerDuck.{apk,aab}` (play), `TigerDuck-fdroid.{apk,aab}`, and
-`TigerDuck-Wear.{apk,aab}`. The watch is play-only — `:wear` has no product
+`TigerDuck-Wear.{apk,aab}`. Beside them, both release workflows attach the R8
+mappings of the Play build and the watch, `TigerDuck-mapping.txt` and
+`TigerDuck-Wear-mapping.txt`: the Play build's crash reports send the names R8
+gave, which only the mapping of the very build reads back, and they keep
+arriving long after a 90-day Actions artifact would have expired. The release
+keeps them for good. The F-Droid build sends no crash reports. The watch is play-only — `:wear` has no product
 flavors because it depends on `play-services-wearable`, so there is no F-Droid
 watch build to ship. It is signed with the same keystore as the phone (same
 `applicationId`), which the workflow decodes into `wear/keystore.jks` as well as
