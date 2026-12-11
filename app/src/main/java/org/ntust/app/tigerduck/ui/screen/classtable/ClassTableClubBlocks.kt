@@ -44,7 +44,6 @@ import androidx.compose.ui.semantics.role
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import org.ntust.app.tigerduck.R
 import org.ntust.app.tigerduck.clubs.ClubOccurrence
 import org.ntust.app.tigerduck.data.model.TimetablePeriod
@@ -177,7 +176,7 @@ private fun ClubBlock(
                 text = club.location,
                 style = MaterialTheme.typography.labelSmall,
                 color = style.courseSecondaryTextColor.let { it.copy(alpha = it.alpha * textFade) },
-                fontSize = 10.sp * TigerDuckTheme.courseNameScale * 0.85f,
+                fontSize = classTableHintFontSize(TigerDuckTheme.courseNameScale),
                 maxLines = 1,
                 softWrap = false,
                 overflow = TextOverflow.Ellipsis,

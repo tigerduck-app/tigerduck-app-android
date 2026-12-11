@@ -51,7 +51,6 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import org.ntust.app.tigerduck.R
 import org.ntust.app.tigerduck.shared.timeline.ClassSlot
@@ -121,7 +120,7 @@ internal fun SoloCourseCell(
     val timeLine = change?.takeIf { !cancelled }?.let(::changedTimeText)
     // A notch under the course name, so the name keeps the visual weight:
     // the room is a reminder, not a second title.
-    val hintFontSize = 10.sp * TigerDuckTheme.courseNameScale * 0.85f
+    val hintFontSize = classTableHintFontSize(TigerDuckTheme.courseNameScale)
     val hintLineHeight = hintFontSize * 1.2f
     val lineSpace = with(LocalDensity.current) { hintLineHeight.toDp() } + 2.dp
     val hintSpace = if (bottomLine == null) 0.dp else lineSpace
@@ -423,14 +422,14 @@ internal fun ClassTableCourseNameText(
     var displayText by remember(text, useMiddle) { mutableStateOf(text) }
     CourseName(
         text = displayText, isAssessment = isAssessment, readsAssessment = false,
-        style = MaterialTheme.typography.labelSmall,
+        style = MaterialTheme.typography.labelSmall.copy(lineHeight = classTableNameLineHeight(TigerDuckTheme.courseNameScale)),
         color = color,
         textAlign = TextAlign.Center,
         textDecoration = textDecoration,
         maxLines = maxLines,
         overflow = TextOverflow.Ellipsis,
         modifier = modifier,
-        fontSize = 10.sp * TigerDuckTheme.courseNameScale,
+        fontSize = classTableNameFontSize(TigerDuckTheme.courseNameScale),
         onTextLayout = { layout ->
             if (!useMiddle) {
                 if (displayText != text) displayText = text
