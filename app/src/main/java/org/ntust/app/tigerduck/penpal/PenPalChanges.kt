@@ -2,12 +2,16 @@ package org.ntust.app.tigerduck.penpal
 
 import android.util.Log
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import org.ntust.app.tigerduck.data.sharing.ImportedClassTableChange
 import org.ntust.app.tigerduck.data.sharing.ImportedClassTableStore
 import org.ntust.app.tigerduck.data.sharing.ImportedClassTableStore.ETagChange
 import org.ntust.app.tigerduck.data.sharing.ImportedPerson
 import org.ntust.app.tigerduck.demo.DemoPenPals
 import org.ntust.app.tigerduck.shared.account.SignIn
 import org.ntust.app.tigerduck.util.logSummary
+import java.io.IOException
 import javax.inject.Inject
 import javax.inject.Singleton
 
@@ -30,16 +34,23 @@ class PenPalChanges internal constructor(
         this(backend, demo::covers, store, triggers::requestRead)
 
     /**
+     * Held by each change from its request to its write, so a second one, as from the page left
+     * and opened again while the first was out, is sent after it and its answer lands last.
+     */
+    private val order = Mutex()
+
+    /**
      * Sets the student's own switch [shared] for the pen pal [id] to [value]: the switch alone is
      * sent, and the list keeps `i_allow` as the backend answers it. A pairing the backend no longer
-     * has leaves the list. Throws when the switch was not sent, the list unchanged.
+     * has leaves the list. Throws when the switch was not sent, the list unchanged, or the list
+     * could not keep it.
      */
-    suspend fun allow(shared: PenPalShared, value: Boolean, id: String, signIn: SignIn) {
+    suspend fun allow(shared: PenPalShared, value: Boolean, id: String, signIn: SignIn) = order.withLock {
         val answered = try {
             if (covers(signIn)) null else backend.allow(PenPalAllowChange.of(shared, value), id, signIn).iAllow
         } catch (e: PenPalRefusedException) {
             if (e.refusal != PenPalRefusal.PEN_PAL_NOT_FOUND) throw e
-            return remove(id, signIn)
+            return@withLock remove(id, signIn)
         }
         edit(signIn) { people ->
             people.map { person ->
@@ -70,9 +81,10 @@ class PenPalChanges internal constructor(
 
     /**
      * Ends the pairing with the pen pal [id], who then leaves the list; one the other student or
-     * another device ended first leaves it too. Throws when the end was not sent, the pen pal kept.
+     * another device ended first leaves it too. Throws when the end was not sent, the pen pal kept,
+     * or the list could not drop them.
      */
-    suspend fun end(id: String, signIn: SignIn) {
+    suspend fun end(id: String, signIn: SignIn) = order.withLock {
         try {
             if (!covers(signIn)) backend.end(id, signIn)
         } catch (e: PenPalRefusedException) {
@@ -81,17 +93,20 @@ class PenPalChanges internal constructor(
         remove(id, signIn)
     }
 
-    private suspend fun remove(id: String, signIn: SignIn) = edit(signIn) { people -> people.filterNot { it.id == id && it.penPal != null } }
+    private suspend fun remove(id: String, signIn: SignIn) = edit(signIn) { people ->
+        people.filterNot { it.id == id && it.penPal != null }
+    }
 
     /**
      * Saves the list as [change] leaves it, then reads it again whole. The ETag held names the list
      * before the change, which the backend's could match again once another device undoes the
      * change, and a read that began before the change could land after it with the older list. The
-     * demo's list is read by nothing.
+     * demo's list is read by nothing. Throws, after that read, when the list could not be saved.
      */
     private suspend fun edit(signIn: SignIn, change: (List<ImportedPerson>) -> List<ImportedPerson>) {
-        store.update(signIn, ETagChange.Clear, edit = change)
+        val written = store.update(signIn, ETagChange.Clear, edit = change)
         if (!covers(signIn)) readListAgain(signIn)
+        if (written == ImportedClassTableChange.FAILED) throw IOException("pen pals: the class table list could not be saved")
     }
 
     private companion object {

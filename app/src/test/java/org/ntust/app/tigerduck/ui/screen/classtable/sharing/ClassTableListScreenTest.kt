@@ -94,9 +94,12 @@ class ClassTableListScreenTest {
         composeRule.setContent { MaterialTheme { ClassTableList(people, "B11300000", actions, ownSyncPausesPenPals) } }
     }
 
-    /** The custom actions TalkBack offers on [text]'s row. */
-    private fun talkBackActions(text: String): List<CustomAccessibilityAction> = composeRule.onNodeWithText(text).fetchSemanticsNode()
-        .let { node -> generateSequence(node) { it.parent }.firstNotNullOf { it.config.getOrNull(SemanticsActions.CustomActions) } }
+    /** The custom actions TalkBack offers on [text]'s row, the node it focuses and clicks. */
+    private fun talkBackActions(text: String): List<CustomAccessibilityAction> {
+        val row = composeRule.onNodeWithText(text).fetchSemanticsNode().config
+        assert(row.getOrNull(SemanticsActions.OnClick) != null) { "$text's node is no row TalkBack clicks" }
+        return row.getOrNull(SemanticsActions.CustomActions).orEmpty()
+    }
 
     private fun SemanticsNode.editableText(): String = config[SemanticsProperties.EditableText].text
 
@@ -321,6 +324,23 @@ class ClassTableListScreenTest {
 
         assertEquals(listOf("rename Lin", "open Lin"), done.take(2))
         assertEquals("a swipe deletes no pen pal", emptyList<String>(), done.filter { it.startsWith("delete") })
+    }
+
+    @Test
+    fun `a touch on a pen pal's name that never became a tap leaves TalkBack's click opening their page`() {
+        showList(listOf(ming, lin, hua))
+        val name = composeRule.onNodeWithText("Lin", useUnmergedTree = true).fetchSemanticsNode().boundsInRoot
+        val row = composeRule.onNodeWithText("Lin")
+        val rowLeft = row.fetchSemanticsNode().boundsInRoot.left
+
+        row.performTouchInput {
+            down(Offset(name.center.x - rowLeft, centerY))
+            cancel()
+        }
+        composeRule.waitForIdle()
+        row.fetchSemanticsNode().config[SemanticsActions.OnClick].action!!.invoke()
+
+        assertEquals(listOf("open Lin"), done)
     }
 
     @Test

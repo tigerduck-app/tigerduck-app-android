@@ -1,13 +1,16 @@
 package org.ntust.app.tigerduck.penpal
 
 import android.content.Context
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertThrows
+import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.ntust.app.tigerduck.data.sharing.ImportedClassTableStore
 import org.ntust.app.tigerduck.data.sharing.ImportedClassTableStore.ETagChange
@@ -144,6 +147,42 @@ class PenPalChangesTest {
         assertEquals(listOf(MING), people.map { it.id })
         assertEquals(emptyList<String>(), backend.requests)
         assertEquals(emptyList<SignIn>(), reads)
+    }
+
+    @Test
+    fun `a second change waits for the one out, so the answers land in the order they were sent`() = runBlocking {
+        holding(penPal(MING))
+        val first = CompletableDeferred<ListedPenPal>()
+        val clubsOn = penPal(MING).penPal!!.iAllow.with(PenPalShared.CLUBS, true)
+        val both = clubsOn.with(PenPalShared.ASSIGNMENTS, true)
+        backend.answer("allow $MING") { first.await() }
+        backend.answer("allow $MING") { answered(MING, both) }
+
+        val sending = launch(Dispatchers.Unconfined) { changes.allow(PenPalShared.CLUBS, true, MING, signIn) }
+        val next = launch(Dispatchers.Unconfined) { changes.allow(PenPalShared.ASSIGNMENTS, true, MING, signIn) }
+
+        assertEquals("the second is not sent while the first is out", 1, backend.allowChanges.size)
+        first.complete(answered(MING, clubsOn))
+        sending.join()
+        next.join()
+
+        assertEquals(2, backend.allowChanges.size)
+        assertEquals(both, iAllow(MING))
+    }
+
+    @Test
+    fun `a change the list could not keep throws once the list is read again, so the page tells it`() {
+        holding(penPal(MING))
+        backend.answer("end $MING") { }
+        // A folder with something in it where the file goes, which no write can replace.
+        assertTrue(file.delete())
+        assertTrue(File(file, "kept").apply { parentFile!!.mkdirs() }.createNewFile())
+
+        assertThrows(IOException::class.java) { runBlocking { changes.end(MING, signIn) } }
+        assertThrows(IOException::class.java) { runBlocking { changes.end(MING, demo) } }
+
+        assertEquals(listOf(MING), people.map { it.id })
+        assertEquals("the demo's list is read by nothing", listOf(signIn), reads)
     }
 
     @Test

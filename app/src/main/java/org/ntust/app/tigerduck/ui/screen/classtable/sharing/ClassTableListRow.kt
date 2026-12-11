@@ -114,9 +114,6 @@ private fun PersonRow(person: ImportedPerson, actions: ClassTableListActions, dr
                 contentAlignment = Alignment.CenterEnd,
             ) { Icon(Icons.Filled.Delete, contentDescription = null, tint = MaterialTheme.colorScheme.onError) }
         },
-        modifier = Modifier.semantics {
-            customActions = offered + CustomAccessibilityAction(deleteLabel) { actions.onDelete(person); true }
-        },
         // The swipe asks first, as the class table's delete does, so the row comes back.
         onDismiss = {
             actions.onDelete(person)
@@ -124,7 +121,12 @@ private fun PersonRow(person: ImportedPerson, actions: ClassTableListActions, dr
         },
     ) {
         Row(
-            Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surface).clickable { actions.onRename(person) },
+            Modifier
+                .fillMaxWidth()
+                .background(MaterialTheme.colorScheme.surface)
+                .clickable { actions.onRename(person) }
+                // On the row TalkBack focuses, which the swipe's box around it is not.
+                .semantics { customActions = offered + CustomAccessibilityAction(deleteLabel) { actions.onDelete(person); true } },
             verticalAlignment = Alignment.CenterVertically,
         ) {
             ListRowText(person.nickname, Modifier.weight(1f))
@@ -151,9 +153,17 @@ private fun PenPalRow(row: ClassTableListRows.Person, actions: ClassTableListAct
             .fillMaxWidth()
             .background(MaterialTheme.colorScheme.surface)
             .onPlaced { touch.row = it }
-            // Before the click hears the tap, where it went down.
+            // Where the touch went down, before the click hears it; and once its last event is past,
+            // after any click it made took that, nothing, so a touch a scroll took leaves no trace.
             .pointerInput(ltr, slop) {
-                awaitEachGesture { touch.down(awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial).position, slop, ltr) }
+                awaitEachGesture {
+                    touch.down(awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial).position, slop, ltr)
+                    try {
+                        while (awaitPointerEvent(PointerEventPass.Final).changes.any { it.pressed }) Unit
+                    } finally {
+                        touch.forget()
+                    }
+                }
             }
             .clickable(onClickLabel = settings) { if (touch.takeOnName()) actions.onRename(person) else actions.onOpenPenPal(person) }
             .semantics { customActions = offered },
@@ -181,8 +191,9 @@ private fun PenPalRow(row: ClassTableListRows.Person, actions: ClassTableListAct
 private val NAME_SLOP = 8.dp
 
 /**
- * Where the last tap on a pen pal's row went down: on the name, up to a slop past its end, or
- * beside it (iOS ClassTableListCell.isOnName). A click TalkBack makes has no touch, so it is beside.
+ * Where the touch on a pen pal's row went down: on the name, up to a slop past its end, or beside
+ * it (iOS ClassTableListCell.isOnName), held until the touch ends. A click TalkBack or a keyboard
+ * makes has no touch, so it is beside.
  */
 private class NameTouch {
     var row: LayoutCoordinates? = null
@@ -201,6 +212,10 @@ private class NameTouch {
     }
 
     fun takeOnName(): Boolean = onName.also { onName = false }
+
+    fun forget() {
+        onName = false
+    }
 }
 
 /** A pen pal's mark after their name: its symbol, and a frozen class table's day, read as one. */

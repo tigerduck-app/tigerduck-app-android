@@ -44,7 +44,8 @@ import org.ntust.app.tigerduck.ui.component.TigerDuckDialog
  * their mark. A tap renames, a swipe to the start deletes an imported class table, a pen pal's
  * row opens their page ([onOpenPenPal] with their pairing id), and a handle drags anyone within
  * and between sections. The user's own class table, [userName], stays first, and renames the own
- * nickname while signed in, with the [studentId] as its placeholder. Ported from iOS `ClassTableListView`.
+ * nickname while signed in, with the [studentId] as its placeholder. Ported from iOS
+ * `ClassTableListView`.
  */
 @Composable
 fun ClassTableListScreen(
@@ -82,7 +83,9 @@ fun ClassTableListScreen(
         ImportedPersonDeleteDialog(person, { viewModel.delete(person.id); deleting = null }) { deleting = null }
     }
     if (renamingOwn && ownStudentId != null) {
-        OwnNicknameDialog(viewModel.ownNickname.value, ownStudentId, { viewModel.renameOwn(it); renamingOwn = false }) { renamingOwn = false }
+        OwnNicknameDialog(viewModel.ownNickname.value, ownStudentId, { viewModel.renameOwn(it); renamingOwn = false }) {
+            renamingOwn = false
+        }
     }
     if (saveFailed) {
         TigerDuckDialog(

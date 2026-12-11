@@ -6,6 +6,7 @@ import androidx.lifecycle.viewModelScope
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
@@ -108,9 +109,14 @@ class PenPalSwitchesViewModel internal constructor(
 
     private fun busyNow() = sending.value != null || ending.value
 
+    /**
+     * Runs [make] on [scope], on the main thread, then [onEnd]: the list's write wakes [person] on
+     * the main thread before the change returns, so the page never shows the switch's old value
+     * between the two.
+     */
     private fun change(onEnd: () -> Unit, make: suspend (SignIn) -> Unit): Job {
         val signIn = signIn()
-        return scope.launch {
+        return scope.launch(Dispatchers.Main.immediate) {
             try {
                 make(signIn)
             } catch (e: CancellationException) {
