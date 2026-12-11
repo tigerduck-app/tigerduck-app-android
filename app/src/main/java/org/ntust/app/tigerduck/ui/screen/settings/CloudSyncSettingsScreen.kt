@@ -77,35 +77,6 @@ private val isFdroidFlavor: Boolean
     get() = BuildConfig.FLAVOR.equals("fdroid", ignoreCase = true)
 
 /**
- * Whether any 同步內容 switch that gives TigerSync something to do for this
- * device is still on. When none is, the TigerSync screen switches TigerSync
- * itself off (`refreshSyncStates` in [CloudSyncSettingsScreen]).
- *
- * `syncLiveActivity` and `syncAssignmentReminders` both count, for the same
- * reason: each gates this device's own settings sync through the shared
- * `notification` document (`NotificationSettingsSync`), which needs
- * TigerSync (`cloudSyncEnabled`) on regardless of whether `syncAssignments`
- * (the assignment *data* category) or `syncCourses`/`syncCourseColors`/
- * `syncCourseNames` are. A user who keeps only 作業到期提醒 or only 即時更新
- * must be able to keep TigerSync on for it — `syncAssignmentReminders` used
- * to be excluded here because nothing on this device read it (Android
- * scheduled its own reminders locally and the backend only consulted it for
- * iPhone/iPad delivery); it now also carries this device's `enabled` +
- * offsets to and from the shared document, so the same reasoning
- * `syncLiveActivity` already had applies to it too.
- */
-internal fun hasSyncContentLeft(
-    syncCourses: Boolean,
-    syncCourseColors: Boolean,
-    syncCourseNames: Boolean,
-    syncAssignments: Boolean,
-    syncAssignmentReminders: Boolean,
-    syncLiveActivity: Boolean,
-): Boolean =
-    syncCourses || syncCourseColors || syncCourseNames || syncAssignments ||
-        syncAssignmentReminders || syncLiveActivity
-
-/**
  * TigerSync settings — spec §6. Root-level rows, each a [ToggleWithFooterRow]:
  * an always-on "essential info" indicator (no persisted setting — it is
  * bound to a constant, see its call site below), the course-sync master
@@ -129,12 +100,8 @@ fun CloudSyncSettingsScreen(
     var syncEnabled by remember { mutableStateOf(viewModel.appState.cloudSyncEnabled) }
     // A TigerSync turn-off a pen pal's question confirmed while this screen was built again from
     // the switch still on (a rotation, a return) is stored once the backend took it: followed into
-    // the same state, which the resume observer below holds.
+    // the switch's state.
     LaunchedEffect(syncOff) { syncOff.stored(PenPalPausingSwitch.TIGER_SYNC).collect { syncEnabled = it } }
-    var syncAssignments by remember { mutableStateOf(viewModel.prefs.syncAssignments) }
-    var syncCourses by remember { mutableStateOf(viewModel.prefs.syncCourses) }
-    var syncCourseColors by remember { mutableStateOf(viewModel.prefs.syncCourseColors) }
-    var syncCourseNames by remember { mutableStateOf(viewModel.prefs.syncCourseNames) }
     val context = LocalContext.current
     val deviceId = remember { viewModel.identity.uuid() }
     val diagnostic by viewModel.syncDiagnostic.collectAsState()
@@ -146,31 +113,10 @@ fun CloudSyncSettingsScreen(
     val lastSignInFailed by signInViewModel.lastSignInFailed.collectAsState()
     val asksToSignInAgain = signInViewModel.asksToSignInAgain(syncEnabled, lastSignInFailed)
 
-    fun refreshSyncStates() {
-        syncCourses = viewModel.prefs.syncCourses
-        syncCourseColors = viewModel.prefs.syncCourseColors
-        syncCourseNames = viewModel.prefs.syncCourseNames
-        syncAssignments = viewModel.prefs.syncAssignments
-        val anythingLeftToSync = hasSyncContentLeft(
-            syncCourses = syncCourses,
-            syncCourseColors = syncCourseColors,
-            syncCourseNames = syncCourseNames,
-            syncAssignments = syncAssignments,
-            syncAssignmentReminders = viewModel.prefs.syncAssignmentReminders,
-            syncLiveActivity = viewModel.prefs.syncLiveActivity,
-        )
-        if (syncEnabled && !anythingLeftToSync) {
-            syncEnabled = false
-            viewModel.appState.cloudSyncEnabled = false
-            viewModel.pushCloudSyncEnabled(false)
-        }
-    }
-
     val lifecycleOwner = androidx.lifecycle.compose.LocalLifecycleOwner.current
     androidx.compose.runtime.DisposableEffect(lifecycleOwner) {
         val observer = androidx.lifecycle.LifecycleEventObserver { _, event ->
             if (event == androidx.lifecycle.Lifecycle.Event.ON_RESUME) {
-                refreshSyncStates()
                 viewModel.checkPendingConflicts()
             }
         }
