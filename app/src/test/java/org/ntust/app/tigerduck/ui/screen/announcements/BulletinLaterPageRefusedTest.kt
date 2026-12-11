@@ -29,7 +29,10 @@ import org.ntust.app.tigerduck.util.AppReturns
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
 import org.robolectric.annotation.Config
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicInteger
+import kotlin.concurrent.thread
 
 /**
  * F-Droid's list when the backend starts asking every reader for a session while it is being read:
@@ -49,8 +52,11 @@ class BulletinLaterPageRefusedTest {
     private val repository = BulletinRepository()
     private val sessions = testSessions(context).also { it.school.signedInFrom(MutableStateFlow(false)) }
 
-    /** Each read of the list's pages; the first answers, every later one is refused for want of a session. */
+    /** Each read of the list's pages; the first answers, and every later one with [laterPages]. */
     private val listReads = AtomicInteger()
+
+    /** What a page behind the first answers: refused for want of a session, unless set otherwise. */
+    @Volatile private var laterPages = 401
 
     private val client = OkHttpClient.Builder()
         .addInterceptor { chain ->
@@ -60,7 +66,7 @@ class BulletinLaterPageRefusedTest {
             val code = when {
                 !list -> 503
                 request.url.queryParameter("cursor") == null -> 200
-                else -> 401
+                else -> laterPages
             }
             Response.Builder()
                 .request(request)
@@ -134,6 +140,35 @@ class BulletinLaterPageRefusedTest {
         assertClosed(vm)
         vm.loadMoreIfNeeded(lastVisibleId = 2)
         Thread.sleep(100)
+        assertEquals(2, listReads.get())
+    }
+
+    @Test
+    fun `a scroll while the refused walk clears the disk finds the feed already closed`() {
+        val vm = firstPageIn()
+        // The list's lock held, so the refusal's clear of the disk waits.
+        val held = CountDownLatch(1)
+        val release = CountDownLatch(1)
+        val holder = thread {
+            runBlocking { cache.saveIf(emptyList(), 1L) { held.countDown(); release.await(5, TimeUnit.SECONDS); false } }
+        }
+        held.await(5, TimeUnit.SECONDS)
+        eventually("the older page is refused") {
+            main.dispatcher.scheduler.advanceUntilIdle()
+            listReads.get() == 2
+        }
+        Thread.sleep(100)
+
+        // Offline now: a scroll that asked for the refused page again would fail and keep the rows.
+        laterPages = 503
+        vm.loadMoreIfNeeded(lastVisibleId = 2)
+        Thread.sleep(100)
+        release.countDown()
+        holder.join()
+
+        eventually("the copy on the disk goes") { runBlocking { cache.load() }.isEmpty() }
+        assertEquals(LoadState.Unavailable, vm.state.value.loadState)
+        assertClosed(vm)
         assertEquals(2, listReads.get())
     }
 

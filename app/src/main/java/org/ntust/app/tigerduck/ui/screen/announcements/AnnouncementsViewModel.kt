@@ -7,6 +7,7 @@ import androidx.lifecycle.viewModelScope
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -19,6 +20,7 @@ import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import org.ntust.app.tigerduck.shared.account.SignIn
 import org.ntust.app.tigerduck.util.AppReturns
 import org.ntust.app.tigerduck.auth.session.AccountSessions
@@ -523,12 +525,13 @@ class AnnouncementsViewModel @Inject constructor(
 
     /**
      * F-Droid's reads refused for want of the session it never sends: the list says the feed is not
-     * available, and the cached one goes with its date, so no visit paints it first. Plan Q3. The
-     * disk first: [startOver] cancels a later page's job, which is the one that runs this then.
+     * available at once, so no scroll asks again, and the cached one goes with its date, so no visit
+     * paints it first. Plan Q3. The clear runs past [startOver]'s cancel of a later page's job, which
+     * is the one running this then.
      */
     private suspend fun unavailable(owner: ListOwner) {
-        cache.saveIf(emptyList(), 0L) { keeps(owner) }
         startOver(LoadState.Unavailable)
+        withContext(NonCancellable) { cache.saveIf(emptyList(), 0L) { keeps(owner) } }
     }
 
     fun setOrgFilter(orgs: Set<String>) {
