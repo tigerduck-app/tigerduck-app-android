@@ -54,8 +54,12 @@ internal class TypedAccountSignIn(
     private val storedStudentId: () -> String?,
     private val writeAccount: (studentId: String, password: String) -> Unit,
     private val latch: StoredPasswordLatch,
-    /** Signs the stored account out, as any sign-out does. Its wipe runs after this returns. */
-    private val leaveStoredAccount: suspend () -> Unit,
+    /**
+     * Signs the stored account out, as any sign-out does, unless a sign-out has ended the [SignIn]
+     * first, asked in one step with any other sign-out; says whether it did. Its wipe runs after
+     * this returns.
+     */
+    private val leaveStoredAccount: suspend (SignIn) -> Boolean,
     /** Whether these are the demo account's credentials. Reads the bundled file and nothing else. */
     private val isDemoAccount: (studentId: String, password: String) -> Boolean,
     /**
@@ -91,11 +95,17 @@ internal class TypedAccountSignIn(
      * account shows as signed in, under the sign-in that will show; [afterShown] runs the rest
      * once it does, with the sign-in read before the store and whether the account stored before
      * was this one.
+     *
+     * [onShown] is told once, the moment the account shows as signed in and before [afterShown]:
+     * what follows it never changes whether the sign-in signed in, so a page waiting on it may
+     * move on then. Never told when the school refused or a sign-out ended the sign-in. It runs
+     * on the sign-in's thread and must neither throw nor block.
      */
     suspend fun signIn(
         studentId: String,
         password: String,
         prepareSignedIn: suspend (SignIn) -> Unit,
+        onShown: () -> Unit = {},
         afterShown: suspend (SignIn, sameStudent: Boolean) -> SignInAttempt,
     ): Outcome {
         var started = signInOnceOpen()
@@ -105,21 +115,23 @@ internal class TypedAccountSignIn(
             var another = false
             unlessSignedOutSince(started) { another = storedStudentId().let { it != null && it != studentId } }
             if (!another) return
-            leaveStoredAccount()
+            if (!leaveStoredAccount(started)) return
             started = signInOnceOpen()
         }
 
         // Checked before anything goes out, so these credentials never reach NTUST.
         if (isDemoAccount(studentId, password)) {
             overStoredAccount()
-            // Demo mode is on disk once it goes on.
-            accountChanging()
+            // Demo mode is on disk once it goes on. Owed as the school sign-in owes it, only while
+            // this sign-in stands: overtaken, it would owe a clearing no clearing then settles.
+            if (!unlessSignedOutSince(started) { accountChanging() }) return Outcome.NOT_SIGNED_IN
             started = enterDemo(started) ?: return Outcome.NOT_SIGNED_IN
             if (!unlessSignedOutSince(started) { storeAccount(studentId, password) }) {
                 return Outcome.NOT_SIGNED_IN
             }
             prepareSignedIn(started)
             if (!markSignedIn(started)) return Outcome.NOT_SIGNED_IN
+            onShown()
             return Outcome.DEMO
         }
         if (!schoolSignIn(studentId, password)) return Outcome.NOT_SIGNED_IN
@@ -141,6 +153,7 @@ internal class TypedAccountSignIn(
             prepareSignedIn(started)
             if (!markSignedIn(started)) return@signInInteractively SignInAttempt.NOTHING_TO_SEND
             outcome = Outcome.SIGNED_IN
+            onShown()
             afterShown(signIn, sameStudent)
         }
         return outcome
