@@ -29,8 +29,6 @@ import org.ntust.app.tigerduck.coursechanges.CourseChangeAnswer as Answer
 import org.ntust.app.tigerduck.data.preferences.AppPreferences
 import org.ntust.app.tigerduck.di.ApplicationScope
 import org.ntust.app.tigerduck.network.BackendServices
-import org.ntust.app.tigerduck.network.backend.BackendError
-import org.ntust.app.tigerduck.network.backend.BackendException
 import org.ntust.app.tigerduck.network.resolveAnnouncementEndpoint
 import org.ntust.app.tigerduck.shared.account.SignIn
 import org.ntust.app.tigerduck.shared.timeline.CourseChanges
@@ -88,16 +86,17 @@ class CourseChangeStore internal constructor(
         scope,
     )
 
-    /**
-     * A request's session: [header] for a sign-in ([AuthTokenManager.requireAuthHeader]), and
-     * [relogin], which signs in again once after the backend refused it, as every client of the
-     * session does ([AuthTokenManager.signInAgain]).
-     */
+    /** A request's [header] for a sign-in, and [relogin], once after the backend refused the session. */
     internal class Session(val header: suspend (SignIn) -> String, val relogin: suspend (SignIn) -> Boolean)
 
     // Past any HTTP cache, which could answer from a copy the ETag no longer matches; the store
-    // keeps its own copy and sends its own If-None-Match.
-    private val api = BackendServices(CourseChangeApi::class.java, client.newBuilder().cache(null).build())
+    // keeps its own copy and sends its own If-None-Match. No redirect is followed, as the club
+    // client follows none: one to another host would take the POST's course numbers there, and
+    // its answer would be kept as the backend's. A 3xx is a failed request, which keeps the copy.
+    private val api = BackendServices(
+        CourseChangeApi::class.java,
+        client.newBuilder().cache(null).followRedirects(false).followSslRedirects(false).build(),
+    )
 
     // Guards the stored copy and the request out: a request is registered, a drop cancels it, and
     // an answer is kept, each whole under it, so none lands between another's steps.
@@ -178,40 +177,53 @@ class CourseChangeStore internal constructor(
             Asking(signIn, list, requestNumber, base).also { asked ->
                 asking = asked
                 // Dispatched, so it takes the lock once this is done with it.
-                asked.task = scope.async {
-                    try {
-                        ask(asked)
-                    } finally {
-                        synchronized(lock) { if (asking === asked) asking = null }
-                    }
-                }
+                asked.task = scope.async { ask(asked) }
             }
         }
     }
 
+    /**
+     * Sends [asked] and keeps its answer if it still counts, letting go of it as its outcome settles:
+     * one let go later could be joined by a caller for the same list, and answer it with its failure.
+     */
     private suspend fun ask(asked: Asking): Boolean = withContext(Dispatchers.IO) {
+        try {
+            sendAndKeep(asked)
+        } finally {
+            letGo(asked)
+        }
+    }
+
+    private suspend fun sendAndKeep(asked: Asking): Boolean {
         val answer = try {
             if (session != null) post(asked, session) else get(asked)
         } catch (e: CancellationException) {
             throw e
         } catch (e: NotSignedInException) {
-            return@withContext false
+            return false
         } catch (e: Exception) {
             // A request dropped for a newer one ends here too, as cancelled, which is no failure.
             val dropped = synchronized(lock) { asked.call?.isCanceled() == true }
             if (!dropped) Log.w(TAG, "course changes refresh failed: ${e.logSummary()}")
-            return@withContext false
+            return false
         }
-        if (answer == Answer.Failed) return@withContext false
+        if (answer == Answer.Failed) return false
         // An answer for a list no longer held, as one gone back to the stored copy's, is not kept;
         // and a list put back meanwhile waits for it to be kept, then finds it is not its own.
-        listing.withLock {
-            if (answer != Answer.Refused && list() != asked.list) return@withLock false
-            asked.signIn.ifCurrent {
-                synchronized(lock) { asked.number == requestNumber && endpoint() == asked.base && take(answer, asked) }
-            } ?: false
+        return listing.withLock {
+            try {
+                if (answer != Answer.Refused && list() != asked.list) return@withLock false
+                asked.signIn.ifCurrent {
+                    synchronized(lock) { asked.number == requestNumber && endpoint() == asked.base && take(answer, asked) }
+                } ?: false
+            } finally {
+                letGo(asked)
+            }
         }
     }
+
+    /** No longer the request a caller joins. */
+    private fun letGo(asked: Asking) = synchronized(lock) { if (asking === asked) asking = null }
 
     /** The Play build's POST of the courses with the session, sent once more after a refused one signs in again. */
     private suspend fun post(asked: Asking, session: Session): Answer {
@@ -228,15 +240,7 @@ class CourseChangeStore internal constructor(
             // goes: a sign-out meanwhile sends nothing.
             if (!pinned.isCurrent) throw NotSignedInException()
             sending(asked, call)
-            call.execute().use { response ->
-                when {
-                    // Thrown, for the sign-in again; a second refusal keeps the copy.
-                    response.code == Answer.HTTP_UNAUTHORIZED ->
-                        throw BackendException(BackendError.of(response), "course changes failed: HTTP 401")
-                    !response.isSuccessful -> Answer.Failed
-                    else -> Answer.posted(response.body.string())
-                }
-            }
+            call.execute().use(Answer::posted)
         }
     }
 
@@ -250,6 +254,8 @@ class CourseChangeStore internal constructor(
                 ?.takeIf { it.isNotEmpty() && hasCopy() && prefs.getString(KEY_KINDS, null) == KINDS }
         }
         val call = api.at(asked.base).courseChanges(KINDS, "application/json", etag)
+        // As the POST: a sign-out since it was asked for sends nothing.
+        if (!asked.signIn.isCurrent) throw NotSignedInException()
         sending(asked, call)
         return call.execute().use(Answer::got)
     }

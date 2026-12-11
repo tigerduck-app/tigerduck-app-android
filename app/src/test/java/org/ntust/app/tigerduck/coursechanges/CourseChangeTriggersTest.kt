@@ -8,6 +8,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.flow.MutableStateFlow
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Test
@@ -26,13 +27,14 @@ class CourseChangeTriggersTest {
     private val refreshed = mutableListOf<SignIn>()
     private val listChanged = mutableListOf<SignIn>()
     private val listChanges = MutableSharedFlow<Unit>(extraBufferCapacity = 8)
+    private val signedIn = MutableStateFlow(true)
 
     private val app = object : LifecycleOwner {
         val registry = LifecycleRegistry.createUnsafe(this)
         override val lifecycle: Lifecycle get() = registry
     }
 
-    private val triggers = CourseChangeTriggers({ refreshed += it }, { listChanged += it }, listChanges)
+    private val triggers = CourseChangeTriggers({ refreshed += it }, { listChanged += it }, listChanges, signedIn)
 
     @After
     fun tearDown() = scope.cancel()
@@ -53,6 +55,20 @@ class CourseChangeTriggersTest {
 
         assertEquals(listOf(first, series.current), refreshed)
         assertEquals(emptyList<SignIn>(), listChanged)
+    }
+
+    /** iOS SceneActivation.backendSignedIn: a sign-in can make a class table count that no list change shows. */
+    @Test
+    fun `each school sign-in asks, for the sign-in it opened, and the state held at the start does not`() {
+        triggers.start(scope, { series.current }, app.registry)
+        assertEquals("signed in from the start: the start's own ask is enough", emptyList<SignIn>(), refreshed)
+
+        signedIn.value = false
+        series.end()
+        series.open()
+        signedIn.value = true
+
+        assertEquals(listOf(series.current), refreshed)
     }
 
     @Test

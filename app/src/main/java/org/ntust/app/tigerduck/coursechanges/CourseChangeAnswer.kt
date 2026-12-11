@@ -4,6 +4,8 @@ import com.google.gson.JsonArray
 import com.google.gson.JsonObject
 import com.google.gson.JsonParser
 import okhttp3.Response
+import org.ntust.app.tigerduck.network.backend.BackendError
+import org.ntust.app.tigerduck.network.backend.BackendException
 import org.ntust.app.tigerduck.shared.timeline.CourseChanges
 
 /** What the backend answered a request of [CourseChangeStore]'s, and what the store does with it. */
@@ -37,8 +39,19 @@ internal sealed interface CourseChangeAnswer {
             if (version != null) addProperty("version", version)
         }
 
+        /**
+         * The POST's [response]. A 401 is thrown, for the session to sign in again once; a second
+         * keeps the copy, as any other failure does. A 2xx body of another shape throws.
+         */
+        fun posted(response: Response): CourseChangeAnswer = when {
+            response.code == HTTP_UNAUTHORIZED ->
+                throw BackendException(BackendError.of(response), "course changes failed: HTTP 401")
+            !response.isSuccessful -> Failed
+            else -> posted(response.body.string())
+        }
+
         /** The POST's 2xx [body], `{term, version, unchanged, changes}`; throws for another shape. */
-        fun posted(body: String): CourseChangeAnswer {
+        private fun posted(body: String): CourseChangeAnswer {
             val answer = JsonParser.parseString(body).asJsonObject
             if (answer.get("unchanged")?.takeIf { it.isJsonPrimitive }?.asBoolean == true) return Same
             val version = answer.get("version")?.takeIf { it.isJsonPrimitive }?.asString
@@ -55,7 +68,7 @@ internal sealed interface CourseChangeAnswer {
             else -> Failed
         }
 
-        const val HTTP_NOT_MODIFIED = 304
-        const val HTTP_UNAUTHORIZED = 401
+        private const val HTTP_NOT_MODIFIED = 304
+        private const val HTTP_UNAUTHORIZED = 401
     }
 }

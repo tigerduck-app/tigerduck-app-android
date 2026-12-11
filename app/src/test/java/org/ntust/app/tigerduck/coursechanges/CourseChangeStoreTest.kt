@@ -1,7 +1,9 @@
 package org.ntust.app.tigerduck.coursechanges
 
+import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.async
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
@@ -15,6 +17,7 @@ import okhttp3.Response
 import okhttp3.ResponseBody.Companion.toResponseBody
 import okio.Buffer
 import org.json.JSONObject
+import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -25,7 +28,10 @@ import org.ntust.app.tigerduck.shared.account.SignInSeries
 import org.ntust.app.tigerduck.shared.timeline.CourseChanges
 import org.ntust.app.tigerduck.util.JvmContext
 import java.util.concurrent.CountDownLatch
+import java.util.concurrent.Executors
+import java.util.concurrent.ScheduledExecutorService
 import java.util.concurrent.TimeUnit
+import kotlin.coroutines.CoroutineContext
 
 /**
  * Ported from iOS `CourseChangeStoreTests` (the Play build's POST with the session) and its
@@ -333,6 +339,76 @@ class CourseChangeStoreTest {
 
         assertEquals(restored.key, prefs.getString("list", null))
         assertEquals(3, requests.size)
+    }
+
+    /**
+     * Runs the store's requests 300 ms late: a request's own steps after it was made, the clearing of
+     * the request out among them, wait while a caller on another thread goes on.
+     */
+    private val late = object : CoroutineDispatcher() {
+        val executor: ScheduledExecutorService = Executors.newSingleThreadScheduledExecutor()
+
+        override fun dispatch(context: CoroutineContext, block: Runnable) {
+            executor.schedule(block, 300, TimeUnit.MILLISECONDS)
+        }
+    }
+
+    @After
+    fun stopLate() = late.executor.shutdownNow().let { }
+
+    @Test
+    fun `a request its answer was turned down for is not joined by the list it asked for`() = runBlocking {
+        val asked = CourseChangeList.of("1151", listOf("EE1010002"), emptyList())
+        val other = CourseChangeList.of("1151", listOf("MA1010001"), emptyList())
+        var reads = 0
+        var pauseAt = -1
+        val paused = CountDownLatch(1)
+        val resume = CountDownLatch(1)
+        val store = CourseChangeStore(prefs, client, { base }, { onboarded }, {
+            val read = synchronized(this@CourseChangeStoreTest) { reads++ }
+            val now = list
+            if (read == pauseAt) {
+                paused.countDown()
+                resume.await(5, TimeUnit.SECONDS)
+            }
+            now
+        }, CourseChangeStore.Session(header = { header() }, relogin = { false }), CoroutineScope(SupervisorJob() + late))
+        val out = CountDownLatch(1)
+        replies += Reply(200, posted(ROW_1, "a"))
+        replies += Reply(200, posted(ROW_2, "b"), gate = out)
+        replies += Reply(200, posted(ROW_2, "c"))
+        store.refresh(signIn)
+
+        // The answer for the asked list is checked while the list is another one, and turned down.
+        list = asked
+        pauseAt = reads + 1
+        val turnedDown = CoroutineScope(Dispatchers.IO).async { store.listChanged(signIn) }
+        waitFor { requests.size == 2 }
+        list = other
+        out.countDown()
+        assertTrue(paused.await(5, TimeUnit.SECONDS))
+        // Back to the list it asked for, before that request has let go: a new request, not a join.
+        list = asked
+        val back = CoroutineScope(Dispatchers.IO).async { store.listChanged(signIn) }
+        Thread.sleep(100)
+        resume.countDown()
+        turnedDown.await()
+        back.await()
+
+        assertEquals(3, requests.size)
+        assertEquals(asked.key, prefs.getString("list", null))
+    }
+
+    @Test
+    fun `F-Droid sends nothing for a sign-in that ended before its request left`() = runBlocking {
+        val store = CourseChangeStore(prefs, client, { base }, { onboarded }, { list }, null, CoroutineScope(SupervisorJob() + late))
+
+        val asking = CoroutineScope(Dispatchers.IO).async { store.refresh(signIn) }
+        Thread.sleep(50)
+        series.end()
+
+        assertFalse(asking.await())
+        assertTrue(requests.isEmpty())
     }
 
     @Test

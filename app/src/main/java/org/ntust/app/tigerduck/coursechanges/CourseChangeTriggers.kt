@@ -5,17 +5,21 @@ import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.ProcessLifecycleOwner
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.launch
+import org.ntust.app.tigerduck.auth.session.AccountSession
+import org.ntust.app.tigerduck.auth.session.AccountSessions
+import org.ntust.app.tigerduck.auth.session.follow
 import org.ntust.app.tigerduck.shared.account.SignIn
 import javax.inject.Inject
 import javax.inject.Singleton
 
 /**
  * When the course changes are asked for, as the iPhone asks: at the app's start and every return to
- * the foreground (SceneActivation.becameActive), and whenever the list may have changed
- * (SceneActivation.followCourseChangeList), which asks only for a list the stored copy does not
- * answer. A pull to refresh on the class table and the end of onboarding ask too, from their own
- * screens.
+ * the foreground (SceneActivation.becameActive), at each school sign-in (backendSignedIn), and
+ * whenever the list may have changed (SceneActivation.followCourseChangeList), which asks only for a
+ * list the stored copy does not answer. A pull to refresh on the class table and the end of
+ * onboarding ask too, from their own screens.
  */
 @Singleton
 class CourseChangeTriggers internal constructor(
@@ -25,9 +29,11 @@ class CourseChangeTriggers internal constructor(
     private val listChanged: suspend (SignIn) -> Unit,
     /** Each moment the list may have changed ([CourseChangeLists.changes]). */
     private val listChanges: Flow<Unit>,
+    /** Whether the school account is signed in, then each change ([AccountSession.changes]). */
+    private val schoolSignedIn: Flow<Boolean>,
 ) {
-    @Inject constructor(store: CourseChangeStore, lists: CourseChangeLists) :
-        this({ store.refresh(it) }, store::listChanged, lists.changes)
+    @Inject constructor(store: CourseChangeStore, lists: CourseChangeLists, sessions: AccountSessions) :
+        this({ store.refresh(it) }, store::listChanged, lists.changes, sessions.school.changes)
 
     /**
      * Starts every trigger on [scope] for the life of the process, each for [currentSignIn] as it
@@ -43,5 +49,9 @@ class CourseChangeTriggers internal constructor(
             if (event == Lifecycle.Event.ON_START) scope.launch { refresh(currentSignIn()) }
         })
         scope.launch { listChanges.collect { scope.launch { listChanged(currentSignIn()) } } }
+        // A sign-in can make a class table count that no list change shows, as one imported while
+        // signed out: asked then, as iOS asks at each backend sign-in. The state at the start is the
+        // start's own ask.
+        scope.follow(schoolSignedIn.drop(1)) { signedIn -> if (signedIn) scope.launch { refresh(currentSignIn()) } }
     }
 }
