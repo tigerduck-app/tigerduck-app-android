@@ -9,6 +9,8 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.launchIn
+import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import org.ntust.app.tigerduck.auth.session.AccountSessions
@@ -17,6 +19,7 @@ import org.ntust.app.tigerduck.data.BulletinReadStateStore
 import org.ntust.app.tigerduck.data.BulletinRepository
 import org.ntust.app.tigerduck.data.cache.BulletinCache
 import org.ntust.app.tigerduck.network.BulletinApiClient
+import org.ntust.app.tigerduck.network.BulletinsNeedSessionException
 import org.ntust.app.tigerduck.network.model.BulletinDetail
 import org.ntust.app.tigerduck.network.model.BulletinSummary
 import org.ntust.app.tigerduck.network.model.TaxonomyResponse
@@ -67,12 +70,33 @@ class AnnouncementDetailViewModel @Inject constructor(
             val taxonomy: TaxonomyResponse?,
             val message: String,
         ) : State
+
+        /**
+         * The Play build signed out, which reads nothing, as the iPhone's: the feed goes with the
+         * session alone. A bulletin notification opened signed out lands here too.
+         */
+        data object SignedOut : State
+
+        /** F-Droid's read, refused for want of the session it never sends (plan Q3). */
+        data object Unavailable : State
     }
 
     private val _state = MutableStateFlow<State>(State.Loading(null))
     val state: StateFlow<State> = _state.asStateFlow()
 
     init {
+        // A sign-in while the page says to sign in loads it, as the list does.
+        sessions.school.changes
+            .onEach { signedIn -> if (signedIn && _state.value == State.SignedOut) open() }
+            .launchIn(viewModelScope)
+        if (signedOut()) _state.value = State.SignedOut else open()
+    }
+
+    /** Whether the Play build is signed out, when it reads nothing; see [State.SignedOut]. */
+    private fun signedOut() = api.feedsNeedSession && !sessions.school.isSignedIn
+
+    /** The page as far as memory and the disk have it, then the read of the bulletin. */
+    private fun open() {
         // Opening the detail page is the read signal — matches iOS's
         // `readState.markRead` in BulletinDetailView.task(id:).
         readState.markRead(bulletinId)
@@ -120,6 +144,7 @@ class AnnouncementDetailViewModel @Inject constructor(
                         is State.Partial -> current.copy(taxonomy = tax)
                         is State.Loaded -> current.copy(taxonomy = tax)
                         is State.Failed -> current.copy(taxonomy = tax)
+                        State.SignedOut, State.Unavailable -> current
                     }
                 }
             }
@@ -129,7 +154,11 @@ class AnnouncementDetailViewModel @Inject constructor(
     }
 
     fun reload() {
-        if (_state.value is State.Failed) {
+        if (_state.value == State.SignedOut) {
+            if (!signedOut()) open()
+            return
+        }
+        if (_state.value is State.Failed || _state.value == State.Unavailable) {
             // Show a chrome-only state again so the body slot transitions back
             // to a loader/summary preview while we retry.
             val summary = repository.summary(bulletinId)
@@ -146,6 +175,10 @@ class AnnouncementDetailViewModel @Inject constructor(
 
     private fun refresh() {
         refreshJob?.cancel()
+        if (signedOut()) {
+            _state.value = State.SignedOut
+            return
+        }
         val signIn = signInNow()
         refreshJob = viewModelScope.launch {
             try {
@@ -158,6 +191,9 @@ class AnnouncementDetailViewModel @Inject constructor(
                 _state.update { State.Loaded(detail, repository.taxonomy()) }
             } catch (e: CancellationException) {
                 throw e
+            } catch (e: BulletinsNeedSessionException) {
+                // A body on screen stays, as for any failure below.
+                _state.update { current -> if (current is State.Loaded) current else State.Unavailable }
             } catch (e: Exception) {
                 _state.update { current ->
                     // Offline-first: when we already have a body on screen,

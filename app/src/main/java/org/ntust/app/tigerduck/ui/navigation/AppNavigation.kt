@@ -596,6 +596,7 @@ fun MainNavigation(
                         navController.navigate(Screen.AnnouncementDetail.route(id))
                     },
                     signedIn = signedIn,
+                    onOpenSignInSettings = openSignInSettings,
                 )
             }
             page(
@@ -605,6 +606,7 @@ fun MainNavigation(
                 AnnouncementDetailScreen(
                     browserPreference = appState.browserPreference,
                     onBack = { navController.popBackStack() },
+                    onOpenSignInSettings = openSignInSettings,
                 )
             }
             page(Screen.Library.route) { LibraryScreen() }

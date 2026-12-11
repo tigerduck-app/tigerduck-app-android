@@ -1,0 +1,140 @@
+package org.ntust.app.tigerduck.ui.screen.announcements
+
+import android.app.Application
+import android.content.Context
+import androidx.lifecycle.SavedStateHandle
+import kotlinx.coroutines.flow.MutableStateFlow
+import okhttp3.MediaType.Companion.toMediaType
+import okhttp3.OkHttpClient
+import okhttp3.Protocol
+import okhttp3.Response
+import okhttp3.ResponseBody.Companion.toResponseBody
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.ntust.app.tigerduck.auth.AuthTokenManager
+import org.ntust.app.tigerduck.auth.session.SignOutReason
+import org.ntust.app.tigerduck.data.BulletinReadStateStore
+import org.ntust.app.tigerduck.data.BulletinRepository
+import org.ntust.app.tigerduck.data.cache.BulletinCache
+import org.ntust.app.tigerduck.data.preferences.AppPreferences
+import org.ntust.app.tigerduck.data.preferences.V3TokenStore
+import org.ntust.app.tigerduck.mail.MainDispatcherRule
+import org.ntust.app.tigerduck.network.BulletinApiClient
+import org.ntust.app.tigerduck.ui.screen.announcements.AnnouncementDetailViewModel.State
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.RuntimeEnvironment
+import org.robolectric.annotation.Config
+import java.util.concurrent.CopyOnWriteArrayList
+
+/**
+ * A bulletin's own page and the feed's session, as the list's: the Play build signed out asks
+ * nothing and says to sign in, a bulletin notification opened signed out included, and loads once
+ * signed in; F-Droid refused for want of a session says the feed is not available on F-Droid.
+ */
+@RunWith(RobolectricTestRunner::class)
+@Config(application = Application::class)
+class AnnouncementDetailSessionTest {
+
+    @get:Rule val main = MainDispatcherRule()
+
+    private val context = RuntimeEnvironment.getApplication()
+    private val prefs = AppPreferences(context).apply { announcementApiBaseUrlOverride = "http://127.0.0.1:9/v3" }
+    private val sessions = testSessions(context)
+    private val signedIn = MutableStateFlow(false).also(sessions.school::signedInFrom)
+    private val tokens = V3TokenStore(context.getSharedPreferences("v3-tokens-detail-session", Context.MODE_PRIVATE))
+    private val readState = BulletinReadStateStore(context)
+
+    /** The status the bulletin's read answers with; the taxonomy is never answered. */
+    @Volatile private var detailStatus = 200
+
+    /** Each request's path, and the Authorization of each read of the bulletin. */
+    private val requests = CopyOnWriteArrayList<String>()
+    private val detailReads = CopyOnWriteArrayList<String?>()
+
+    private val client = OkHttpClient.Builder()
+        .addInterceptor { chain ->
+            val request = chain.request()
+            requests += request.url.encodedPath
+            val detail = request.url.encodedPath.endsWith("/bulletins/1")
+            if (detail) detailReads += request.header("Authorization")
+            val code = if (detail) detailStatus else 503
+            Response.Builder()
+                .request(request)
+                .protocol(Protocol.HTTP_1_1)
+                .code(code)
+                .message("")
+                .body((if (code == 200) DETAIL else """{"error":"missing_bearer_token"}""").toResponseBody("application/json".toMediaType()))
+                .build()
+        }
+        .build()
+
+    private fun viewModel(feedsNeedSession: Boolean): AnnouncementDetailViewModel {
+        val api = BulletinApiClient(client, prefs, AuthTokenManager(tokens, client, prefs, "device-1"), feedsNeedSession)
+        return AnnouncementDetailViewModel(
+            SavedStateHandle(mapOf("id" to 1)), api, BulletinCache(context), BulletinRepository(), readState, sessions,
+        )
+    }
+
+    /** The page's IO runs on real threads, so this waits for it rather than for a test clock. */
+    private fun eventually(what: String, condition: () -> Boolean) {
+        val deadline = System.currentTimeMillis() + 5_000
+        while (!condition()) {
+            check(System.currentTimeMillis() < deadline) { "never: $what" }
+            Thread.sleep(10)
+        }
+    }
+
+    @Test
+    fun `signed out, the Play build asks nothing and the page says to sign in`() {
+        val vm = viewModel(feedsNeedSession = true)
+        vm.reload()
+
+        assertEquals(State.SignedOut, vm.state.value)
+        assertEquals(emptyList<String>(), requests)
+        assertFalse("not read, as it never showed", 1 in readState.readIds.value)
+    }
+
+    @Test
+    fun `a sign-in loads the bulletin, with the session`() {
+        val vm = viewModel(feedsNeedSession = true)
+
+        tokens.save("access-1", "refresh-1", Long.MAX_VALUE)
+        signedIn.value = true
+        sessions.schoolChanged(signedIn = true, reason = SignOutReason.SCHOOL)
+        eventually("the bulletin loads") { vm.state.value is State.Loaded }
+
+        assertEquals("One", (vm.state.value as State.Loaded).detail.title)
+        assertEquals(listOf<String?>("Bearer access-1"), detailReads)
+        assertTrue("read once shown", 1 in readState.readIds.value)
+    }
+
+    @Test
+    fun `F-Droid refused for want of a session says the feed is not available`() {
+        detailStatus = 401
+        val vm = viewModel(feedsNeedSession = false)
+
+        eventually("the page settles") { vm.state.value !is State.Loading }
+
+        assertEquals(State.Unavailable, vm.state.value)
+        assertEquals(listOf<String?>(null), detailReads)
+    }
+
+    @Test
+    fun `F-Droid's page loads again once the backend answers it again`() {
+        detailStatus = 401
+        val vm = viewModel(feedsNeedSession = false)
+        eventually("the page settles") { vm.state.value !is State.Loading }
+
+        detailStatus = 200
+        vm.reload()
+        eventually("the bulletin loads") { vm.state.value is State.Loaded }
+    }
+
+    private companion object {
+        const val DETAIL = """{"id":1,"external_id":"e1","title":"One","content_tags":[],"body_clean":"Body","posted_at":"2026-10-01T00:00:00Z"}"""
+    }
+}

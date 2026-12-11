@@ -60,6 +60,7 @@ import org.ntust.app.tigerduck.ui.openLink
 fun AnnouncementDetailScreen(
     browserPreference: String,
     onBack: () -> Unit,
+    onOpenSignInSettings: () -> Unit,
     viewModel: AnnouncementDetailViewModel = hiltViewModel(),
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
@@ -87,7 +88,7 @@ fun AnnouncementDetailScreen(
                 .fillMaxSize()
                 .padding(padding),
         ) {
-            DetailContent(state, viewModel.listSummary, browserPreference, onRetry = viewModel::reload)
+            DetailContent(state, viewModel.listSummary, browserPreference, onRetry = viewModel::reload, onOpenSignInSettings)
         }
     }
 }
@@ -99,6 +100,7 @@ private fun DetailContent(
     listSummary: String?,
     browserPreference: String,
     onRetry: () -> Unit,
+    onSignIn: () -> Unit,
 ) {
     when (val s = state) {
         is AnnouncementDetailViewModel.State.Loading -> {
@@ -148,6 +150,9 @@ private fun DetailContent(
             taxonomy = s.taxonomy,
             browserPreference = browserPreference,
         )
+
+        AnnouncementDetailViewModel.State.SignedOut, AnnouncementDetailViewModel.State.Unavailable ->
+            ClosedFeedState(signedOut = s == AnnouncementDetailViewModel.State.SignedOut, onSignIn, Modifier.fillMaxSize())
     }
 }
 
@@ -157,7 +162,10 @@ private val AnnouncementDetailViewModel.State.sourceUrl: String?
         is AnnouncementDetailViewModel.State.Loaded -> detail.sourceUrl
         is AnnouncementDetailViewModel.State.Partial -> summary.sourceUrl
         is AnnouncementDetailViewModel.State.Failed -> summary?.sourceUrl
-        is AnnouncementDetailViewModel.State.Loading -> null
+        is AnnouncementDetailViewModel.State.Loading,
+        AnnouncementDetailViewModel.State.SignedOut,
+        AnnouncementDetailViewModel.State.Unavailable,
+        -> null
     }
 
 private sealed interface BodyState {

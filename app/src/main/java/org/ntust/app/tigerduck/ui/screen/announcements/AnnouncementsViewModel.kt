@@ -29,6 +29,7 @@ import org.ntust.app.tigerduck.data.RefreshPolicy
 import org.ntust.app.tigerduck.data.cache.BulletinCache
 import org.ntust.app.tigerduck.notification.SyncSource
 import org.ntust.app.tigerduck.network.BulletinApiClient
+import org.ntust.app.tigerduck.network.BulletinsNeedSessionException
 import org.ntust.app.tigerduck.network.model.BulletinSummary
 import org.ntust.app.tigerduck.network.model.TaxonomyResponse
 import org.ntust.app.tigerduck.util.logSummary
@@ -65,6 +66,12 @@ class AnnouncementsViewModel @Inject constructor(
         data object Loading : LoadState
         data object Loaded : LoadState
         data class Failed(val message: String) : LoadState
+
+        /** The Play build signed out: the feed is read with the session alone, so nothing is asked. */
+        data object SignedOut : LoadState
+
+        /** F-Droid's reads, refused for want of the session it never sends ([BulletinsNeedSessionException]). */
+        data object Unavailable : LoadState
     }
 
     data class State(
@@ -89,6 +96,10 @@ class AnnouncementsViewModel @Inject constructor(
         /** For the sync dot's "Last synced" row; see [BulletinCache.loadFetchedAt]. */
         val syncedAtMs: Long = 0L,
     ) {
+        /** The feed is not the page's to read now, signed out or refused, so no filter shows either. */
+        val feedClosed: Boolean
+            get() = loadState == LoadState.SignedOut || loadState == LoadState.Unavailable
+
         val hasUnread: Boolean
             get() = filtered.any { it.id !in readIds }
 
@@ -131,6 +142,10 @@ class AnnouncementsViewModel @Inject constructor(
                 }
             }
             .launchIn(viewModelScope)
+        // A sign-in while the list says to sign in loads it, as the iPhone's page does on its own.
+        sessions.school.changes
+            .onEach { signedIn -> if (signedIn && _state.value.loadState == LoadState.SignedOut) load() }
+            .launchIn(viewModelScope)
     }
 
     // Main-thread-only: read/written from coroutines launched on
@@ -154,7 +169,7 @@ class AnnouncementsViewModel @Inject constructor(
             if (held.generation != repository.generation) forgetTaxonomy()
             if (!keeps(held)) startOver()
         }
-        if (hasLoaded) return
+        if (hasLoaded || signedOut()) return
         hasLoaded = true
         val owner = listOwner()
         loadedFor = owner
@@ -251,6 +266,7 @@ class AnnouncementsViewModel @Inject constructor(
             _state.update { it.copy(loadState = LoadState.Loaded, hasMore = false) }
             return
         }
+        if (signedOut()) return
         inflight?.cancel()
         prefetch?.cancel()
         loadMoreJob?.cancel()
@@ -305,6 +321,8 @@ class AnnouncementsViewModel @Inject constructor(
                 }
             } catch (e: CancellationException) {
                 throw e
+            } catch (e: BulletinsNeedSessionException) {
+                if (!droppedAfterLetGo(owner)) unavailable(owner)
             } catch (e: Exception) {
                 // Allow load() to retry on next screen entry if the initial
                 // fetch failed and there's no cached data to fall back on.
@@ -471,17 +489,40 @@ class AnnouncementsViewModel @Inject constructor(
         return false
     }
 
-    /** Back to before the first visit: nothing in memory, and [load] seeds from the cache again. */
-    private fun startOver() {
+    /**
+     * Back to before the first visit: nothing in memory, and [load] seeds from the cache again. The
+     * page shows [loadState] meanwhile: a closed feed's, or nothing yet.
+     */
+    private fun startOver(loadState: LoadState = LoadState.Idle) {
         prefetch?.cancel()
         loadMoreJob?.cancel()
         nextCursor = null
         hasLoaded = false
         _state.update {
             applyFilters(
-                it.copy(items = emptyList(), loadState = LoadState.Idle, isPaginating = false, hasMore = true, syncedAtMs = 0L)
+                it.copy(items = emptyList(), loadState = loadState, isPaginating = false, hasMore = true, syncedAtMs = 0L)
             )
         }
+    }
+
+    /**
+     * Whether the Play build is signed out, when it reads nothing, as the iPhone's: the feed goes
+     * with the session alone. The list then says to sign in, and the next visit or the sign-in asks.
+     */
+    private fun signedOut(): Boolean {
+        if (!api.feedsNeedSession || sessions.school.isSignedIn) return false
+        inflight?.cancel()
+        startOver(LoadState.SignedOut)
+        return true
+    }
+
+    /**
+     * F-Droid's reads refused for want of the session it never sends: the list says the feed is not
+     * available, and the cached one goes with its date, so no visit paints it first. Plan Q3.
+     */
+    private suspend fun unavailable(owner: ListOwner) {
+        startOver(LoadState.Unavailable)
+        cache.saveIf(emptyList(), 0L) { keeps(owner) }
     }
 
     fun setOrgFilter(orgs: Set<String>) {

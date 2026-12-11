@@ -5,9 +5,11 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Campaign
+import androidx.compose.material.icons.filled.Lock
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.res.stringResource
 import org.ntust.app.tigerduck.R
 import org.ntust.app.tigerduck.ui.component.EmptyStateView
@@ -22,6 +24,7 @@ internal fun LazyListScope.bulletinPlaceholderRow(
     state: AnnouncementsViewModel.State,
     fill: () -> Modifier,
     onRetry: () -> Unit,
+    onSignIn: () -> Unit,
 ) {
     when (placeholder) {
         BulletinPlaceholder.EMPTY -> item(key = "empty-state") {
@@ -42,6 +45,31 @@ internal fun LazyListScope.bulletinPlaceholderRow(
                 onAction = onRetry,
             )
         }
+
+        BulletinPlaceholder.SIGNED_OUT, BulletinPlaceholder.UNAVAILABLE -> item(key = "closed-state") {
+            ClosedFeedState(signedOut = placeholder == BulletinPlaceholder.SIGNED_OUT, onSignIn, fill())
+        }
+    }
+}
+
+/**
+ * A feed closed to the page ([AnnouncementsViewModel.State.feedClosed]), on the list and on a
+ * bulletin's page alike: signed out on Play, with the way to sign in, as the iPhone's
+ * `BulletinsSignedOutRow`; or F-Droid's reads refused, said by the title alone (plan Q3).
+ */
+@Composable
+internal fun ClosedFeedState(signedOut: Boolean, onSignIn: () -> Unit, modifier: Modifier) {
+    if (signedOut) {
+        CenteredEmptyState(
+            modifier = modifier,
+            icon = Icons.Filled.Lock,
+            title = stringResource(R.string.common_not_signed_in),
+            message = stringResource(R.string.bulletin_sign_in_required_message),
+            actionLabel = stringResource(R.string.onboarding_sign_in_button),
+            onAction = onSignIn,
+        )
+    } else {
+        CenteredEmptyState(modifier = modifier, title = stringResource(R.string.sync_fdroid_unavailable_title), message = null)
     }
 }
 
@@ -57,13 +85,14 @@ private fun CenteredEmptyState(
     message: String?,
     actionLabel: String? = null,
     onAction: (() -> Unit)? = null,
+    icon: ImageVector = Icons.Filled.Campaign,
 ) {
     Box(
         modifier = modifier.fillMaxWidth(),
         contentAlignment = Alignment.Center,
     ) {
         EmptyStateView(
-            icon = Icons.Filled.Campaign,
+            icon = icon,
             title = title,
             message = message,
             actionLabel = actionLabel,

@@ -98,6 +98,7 @@ fun AnnouncementsScreen(
     onOpenBulletin: (Int) -> Unit,
     // The backend keeps bulletin subscriptions only for an account, so their settings need one.
     signedIn: Boolean,
+    onOpenSignInSettings: () -> Unit,
     viewModel: AnnouncementsViewModel = hiltViewModel(),
 ) {
     LaunchedEffect(Unit) { viewModel.load() }
@@ -233,7 +234,7 @@ fun AnnouncementsScreen(
                         val placeholder = bulletinPlaceholder(state.items.isNotEmpty(), displayed.isNotEmpty(), state.loadState)
                         when {
                             placeholder != null -> if (canShowEmptyState) {
-                                bulletinPlaceholderRow(placeholder, state, { Modifier.fillHeightBelowChrome(appBar, viewportHeightPx) }, viewModel::refresh)
+                                bulletinPlaceholderRow(placeholder, state, { Modifier.fillHeightBelowChrome(appBar, viewportHeightPx) }, viewModel::refresh, onOpenSignInSettings)
                             }
 
                             else -> {
@@ -291,7 +292,7 @@ fun AnnouncementsScreen(
                             )
                         }
                         FilterSection(
-                            taxonomy = state.taxonomy,
+                            taxonomy = state.taxonomy.takeUnless { state.feedClosed },
                             selectedOrgs = state.selectedOrgs,
                             selectedTags = state.selectedTags,
                             onOrgsChange = viewModel::setOrgFilter,

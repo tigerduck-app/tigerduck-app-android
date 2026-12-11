@@ -67,7 +67,7 @@ class AnnouncementDetailBodyTest {
             SavedStateHandle(mapOf("id" to 1)), api, BulletinCache(context), repository, BulletinReadStateStore(context), testSessions(context),
         )
         composeRule.setContent {
-            MaterialTheme { AnnouncementDetailScreen(browserPreference = "", onBack = {}, viewModel = vm) }
+            MaterialTheme { AnnouncementDetailScreen(browserPreference = "", onBack = {}, onOpenSignInSettings = {}, viewModel = vm) }
         }
     }
 

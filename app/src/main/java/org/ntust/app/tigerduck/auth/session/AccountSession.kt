@@ -64,6 +64,9 @@ class AccountSession(
         signedIn = state
     }
 
+    /** Whether the account is signed in now: the state [changes] starts from. */
+    val isSignedIn: Boolean get() = signedIn?.value == true
+
     /**
      * Whether the account is signed in: as it is now, then every change, a sign-out and a sign-in
      * landing before the collector runs included, which a page must clear for, though the state

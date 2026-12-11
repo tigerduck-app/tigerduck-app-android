@@ -14,15 +14,18 @@ internal fun bulletinEmptyText(hasItems: Boolean, unreadOnly: Boolean, hasActive
         (if (unreadOnly || hasActiveFilter) R.string.bulletin_no_match_message else R.string.bulletin_no_bulletins_message)
 }
 
-internal enum class BulletinPlaceholder { EMPTY, FAILED }
+internal enum class BulletinPlaceholder { EMPTY, FAILED, SIGNED_OUT, UNAVAILABLE }
 
 /**
- * What stands in for an empty list, or null for none: the failure only while there are no
+ * What stands in for an empty list, or null for none: a feed closed to the page whatever is in
+ * hand ([AnnouncementsViewModel.State.feedClosed]); the failure only while there are no
  * bulletins at all -- bulletins a filter or search hides are still there, and saying the load
  * failed would hide that it was the filter -- and the empty state once a load has answered or
  * bulletins are in hand.
  */
 internal fun bulletinPlaceholder(hasItems: Boolean, hasDisplayed: Boolean, loadState: AnnouncementsViewModel.LoadState): BulletinPlaceholder? = when {
+    loadState == AnnouncementsViewModel.LoadState.SignedOut -> BulletinPlaceholder.SIGNED_OUT
+    loadState == AnnouncementsViewModel.LoadState.Unavailable -> BulletinPlaceholder.UNAVAILABLE
     hasDisplayed -> null
     !hasItems && loadState is AnnouncementsViewModel.LoadState.Failed -> BulletinPlaceholder.FAILED
     hasItems || loadState is AnnouncementsViewModel.LoadState.Loaded -> BulletinPlaceholder.EMPTY
