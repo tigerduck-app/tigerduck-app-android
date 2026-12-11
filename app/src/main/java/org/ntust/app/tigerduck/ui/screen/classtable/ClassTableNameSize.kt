@@ -21,3 +21,18 @@ internal fun classTableNameFontSize(scale: Float): TextUnit = NAME_SIZE * scale
 internal fun classTableNameLineHeight(scale: Float): TextUnit = classTableNameFontSize(scale) * NAME_LINE_HEIGHT
 
 internal fun classTableHintFontSize(scale: Float): TextUnit = classTableNameFontSize(scale) * HINT_TO_NAME
+
+/** A hint's line height to its size. */
+private const val HINT_LINE_HEIGHT = 1.2f
+
+/** The cell's padding around its lines, top and bottom together. */
+private const val ROW_PADDING = 6f
+
+internal fun classTableHintLineHeight(scale: Float): TextUnit = classTableHintFontSize(scale) * HINT_LINE_HEIGHT
+
+/**
+ * The height a period's row needs for two lines of name and one of hint at [scale]: 50.5 sp at 1x,
+ * under the row's 52 dp, and more as the user asks for larger names, which the row then grows to.
+ */
+internal fun classTableRowNeed(scale: Float): TextUnit =
+    (classTableNameLineHeight(scale).value * 2 + classTableHintLineHeight(scale).value + ROW_PADDING).sp

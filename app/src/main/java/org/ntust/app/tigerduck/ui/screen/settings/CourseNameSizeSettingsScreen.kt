@@ -35,11 +35,12 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import kotlin.math.roundToInt
 import org.ntust.app.tigerduck.R
 import org.ntust.app.tigerduck.data.preferences.CourseNameScale
+import org.ntust.app.tigerduck.ui.screen.classtable.classTableNameFontSize
+import org.ntust.app.tigerduck.ui.screen.classtable.classTableNameLineHeight
 import org.ntust.app.tigerduck.ui.component.ContentCard
 import org.ntust.app.tigerduck.ui.component.PageScaffold
 import org.ntust.app.tigerduck.ui.component.SectionHeader
@@ -213,8 +214,9 @@ private fun PreviewRow(scale: Float) {
     val cellHeight = 52.dp
     val rowSpacing = 3.dp
     val cornerRadius = 8.dp
-    val baseFontSize = 11.sp
-    val scaledFontSize = baseFontSize * scale
+    // The class table's own size and line height, so the preview wraps as the table will.
+    val scaledFontSize = classTableNameFontSize(scale)
+    val scaledLineHeight = classTableNameLineHeight(scale)
 
     Row(
         modifier = Modifier.fillMaxWidth(),
@@ -224,6 +226,7 @@ private fun PreviewRow(scale: Float) {
             name = stringResource(R.string.settings_font_size_preview_course_name),
             color = MaterialTheme.colorScheme.primary,
             fontSize = scaledFontSize,
+            lineHeight = scaledLineHeight,
             modifier = Modifier
                 .weight(1f)
                 .height(cellHeight),
@@ -237,6 +240,7 @@ private fun PreviewRow(scale: Float) {
                 name = stringResource(R.string.settings_font_size_preview_course_name_alt_1),
                 color = Color(0xFF34C759),
                 fontSize = scaledFontSize,
+                lineHeight = scaledLineHeight,
                 modifier = Modifier
                     .fillMaxWidth()
                     .height(cellHeight),
@@ -246,6 +250,7 @@ private fun PreviewRow(scale: Float) {
                 name = stringResource(R.string.settings_font_size_preview_course_name_alt_2),
                 color = Color(0xFFFF9500),
                 fontSize = scaledFontSize,
+                lineHeight = scaledLineHeight,
                 modifier = Modifier
                     .fillMaxWidth()
                     .height(cellHeight),
@@ -260,6 +265,7 @@ private fun PreviewCell(
     name: String,
     color: Color,
     fontSize: androidx.compose.ui.unit.TextUnit,
+    lineHeight: androidx.compose.ui.unit.TextUnit,
     modifier: Modifier,
     cornerRadius: androidx.compose.ui.unit.Dp,
 ) {
@@ -282,6 +288,7 @@ private fun PreviewCell(
         Text(
             text = name,
             fontSize = fontSize,
+            lineHeight = lineHeight,
             fontWeight = FontWeight.SemiBold,
             color = MaterialTheme.colorScheme.onSurface,
             maxLines = 2,

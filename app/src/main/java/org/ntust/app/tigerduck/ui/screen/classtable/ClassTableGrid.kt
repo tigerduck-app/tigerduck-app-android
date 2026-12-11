@@ -31,6 +31,7 @@ import org.ntust.app.tigerduck.shared.Course
 import org.ntust.app.tigerduck.ui.haptics.HapticScenario
 import org.ntust.app.tigerduck.ui.haptics.Haptics
 import org.ntust.app.tigerduck.ui.theme.LocalVisualStylePolicy
+import org.ntust.app.tigerduck.ui.theme.TigerDuckTheme
 
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
@@ -92,15 +93,8 @@ internal fun TimetableGrid(
         stringResource(R.string.weekday_sat_short),
         stringResource(R.string.weekday_sun_short),
     )
-    // The period column stacks three lines (start / 節 / end) totalling 36sp
-    // of line height. That leaves comfortable slack in a 52dp row at the
-    // default font scale, but the rows are placed at absolute
-    // `cellHeight * index` offsets — so once the text outgrows the row it
-    // does not push the next one down, it overlaps it. Grow the row with the
-    // system font scale instead: unchanged up to ~1.3x, taller beyond, which
-    // is what someone who asked for bigger text wants anyway.
     val fontScale = LocalDensity.current.fontScale
-    val cellHeight = maxOf(52.dp, (40 * fontScale).dp)
+    val cellHeight = classTableCellHeight()
     val style = LocalVisualStylePolicy.current
     val periodColWidth = style.classTablePeriodColumnWidth(fontScale)
 
@@ -330,3 +324,17 @@ private fun CourseSlot(
     }
 }
 
+/**
+ * A period's row height. The period column stacks three lines (start / 節 / end) totalling 36sp
+ * of line height. That leaves comfortable slack in a 52dp row at the default font scale, but the
+ * rows are placed at absolute `cellHeight * index` offsets — so once the text outgrows the row it
+ * does not push the next one down, it overlaps it. Grow the row with the system font scale
+ * instead: unchanged up to ~1.3x, taller beyond, which is what someone who asked for bigger text
+ * wants anyway. The same goes for a larger course name: the row fits two lines of it and the room.
+ */
+@Composable
+private fun classTableCellHeight(): Dp {
+    val density = LocalDensity.current
+    val nameRow = with(density) { classTableRowNeed(TigerDuckTheme.courseNameScale).toDp() }
+    return maxOf(52.dp, (40 * density.fontScale).dp, nameRow)
+}

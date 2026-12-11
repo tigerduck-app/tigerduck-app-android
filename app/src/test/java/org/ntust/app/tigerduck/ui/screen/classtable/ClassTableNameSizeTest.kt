@@ -27,4 +27,22 @@ class ClassTableNameSizeTest {
         assertEquals(classTableNameFontSize(1.2f).value * 0.85f, classTableHintFontSize(1.2f).value, 0.001f)
         assertEquals(true, classTableHintFontSize(1f) < 12.3.sp)
     }
+
+    @Test
+    fun `the hint's line is a fifth taller than its text`() {
+        assertEquals(classTableHintFontSize(1.4f).value * 1.2f, classTableHintLineHeight(1.4f).value, 0.001f)
+    }
+
+    @Test
+    fun `a period's row at 1x keeps its 52 dp`() {
+        assertEquals(true, classTableRowNeed(1f).value <= 52f)
+    }
+
+    @Test
+    fun `a period's row grows to two lines of name and one of hint as the scale grows`() {
+        val scale = 1.6f
+        val lines = classTableNameLineHeight(scale).value * 2 + classTableHintLineHeight(scale).value
+        assertEquals(true, classTableRowNeed(scale).value >= lines)
+        assertEquals(true, classTableRowNeed(scale).value > 52f)
+    }
 }
