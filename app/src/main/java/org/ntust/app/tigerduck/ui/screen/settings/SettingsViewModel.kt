@@ -6,7 +6,6 @@ import androidx.lifecycle.viewModelScope
 import dagger.hilt.android.lifecycle.HiltViewModel
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.channels.BufferOverflow
@@ -173,8 +172,9 @@ class SettingsViewModel @Inject constructor(
             // at the next pull — and dropped the now-meaningless full-sync
             // reading as it flipped. The next public GET fills the row back
             // in as Minimal. The PATCH goes past this screen, which a pen
-            // pal's question may have outlived, numbered at once (SwitchPatches).
-            appScope.launch(start = CoroutineStart.UNDISPATCHED) {
+            // pal's question may have outlived, numbered at once (SwitchPatches)
+            // and on the main thread, where every flip checks and records.
+            appScope.launch(Dispatchers.Main.immediate) {
                 runCatching { pushRegistration.updateCloudSyncEnabled(false) }
                     .onFailure { Log.w(TAG, "disabling cloud sync: server update failed (non-fatal): ${it.logSummary()}") }
             }
