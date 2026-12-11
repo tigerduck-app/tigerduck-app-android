@@ -135,6 +135,14 @@ class PushRegistrationService @Inject constructor(
     private val prefs: SharedPreferences =
         context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
 
+    // The 同步內容 switches' PATCHes, in order; see SyncPreferencePatches.
+    private val syncPreferences = SyncPreferencePatches(
+        kept = prefs,
+        stored = { syncPreferencesOf(appPreferences) },
+        patch = { body, signIn -> api.updateDevicePreferences(identity.uuid(), signIn, body) },
+        storeCourseSyncOff = { appPreferences.syncCourses = false },
+    )
+
     // Tells the backend this build's version after an update; see startVersionReport.
     private val versionReport = VersionReport(prefs, scope, BuildConfig.VERSION_CODE.toLong(), System::nanoTime, ::sendVersion)
 
@@ -446,7 +454,12 @@ class PushRegistrationService @Inject constructor(
         try {
             // The sign-in first: a sign-out during the pass stops its POST, rather than sending
             // it as the next account.
-            return registerWith(token, signInNow()).also { pass = it }.landed
+            val signIn = signInNow()
+            return registerWith(token, signIn).also {
+                pass = it
+                // Switches a PATCH may have lost (iOS resendSyncPreferencesIfPending).
+                if (it.landed && it.withAccount && syncPreferences.owed) scope.launch { syncPreferences.sendAll(signIn) }
+            }.landed
         } finally {
             // Also after an unregister cancelled this pass, or the count stays up.
             withContext(NonCancellable) { endRegistration(token, pass) }
@@ -793,34 +806,21 @@ class PushRegistrationService @Inject constructor(
         runCatching { api.updateCredentials(token, signIn) }
     }
 
-    /** See [updateCloudSyncEnabled]'s note on where the fdroid guard lives. */
-    suspend fun updateSyncPreferences(
-        syncCourses: Boolean,
-        syncCourseColors: Boolean,
-        syncCourseNames: Boolean,
-        syncAssignments: Boolean,
-        syncAssignmentReminders: Boolean,
-        syncLiveActivity: Boolean,
-    ) {
-        if (authTokenManager.session.isDemo) return
-        val deviceId = identity.uuid()
+    /**
+     * Sends every 同步內容 switch as stored when its turn among their PATCHes comes
+     * ([SyncPreferencePatches]), on the application's scope, past the screen that flipped one
+     * (iOS pushSyncPreferences' detached task), under the sign-in it was flipped in: the job, for
+     * what waits on it. A failure is logged. See [updateCloudSyncEnabled]'s note on where the fdroid
+     * guard lives.
+     */
+    fun updateSyncPreferences(): Job {
         val signIn = signInNow()
-        runCatching {
-            api.updateDevicePreferences(
-                deviceId,
-                signIn,
-                syncCourses = syncCourses,
-                syncCourseColors = syncCourseColors,
-                syncCourseNames = syncCourseNames,
-                syncAssignments = syncAssignments,
-                syncAssignmentReminders = syncAssignmentReminders,
-                syncLiveActivity = syncLiveActivity,
-            )
-        }.onFailure { e ->
-            if (e is CancellationException) throw e
-            Log.w(TAG, "sync preferences PATCH failed: ${e.logSummary()}")
-        }
+        if (authTokenManager.session.isDemo) return Job().apply { complete() }
+        return scope.launch { syncPreferences.sendAll(signIn) }
     }
+
+    /** Course sync off, which a pen pal's question confirmed, in turn with those PATCHes; see [SyncPreferencePatches.sendCourseSyncOff]. */
+    suspend fun confirmCourseSyncOff(signIn: SignIn) = syncPreferences.sendCourseSyncOff(signIn)
 
     private companion object {
         const val TAG = "Push.Register"

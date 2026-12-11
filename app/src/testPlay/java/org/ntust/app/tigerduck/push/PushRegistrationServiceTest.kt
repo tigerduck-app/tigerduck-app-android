@@ -494,7 +494,7 @@ class PushRegistrationServiceTest {
         val service = service()
         auth.session.signIns.startDemo()
 
-        service.updateSyncPreferences(true, true, true, true, true, true)
+        service.updateSyncPreferences().join()
 
         assertEquals(emptyList<Any>(), backend.received(PREFERENCES))
     }

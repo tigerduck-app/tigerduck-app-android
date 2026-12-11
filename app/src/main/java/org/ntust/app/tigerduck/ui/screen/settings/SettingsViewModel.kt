@@ -181,16 +181,7 @@ class SettingsViewModel @Inject constructor(
     }
 
     /** Sends every 同步內容 switch as stored now; the PATCH, for what waits on it (SyncOffQuestion.readPenPals). */
-    fun pushSyncPreferences(): Job = viewModelScope.launch {
-        pushRegistration.updateSyncPreferences(
-            syncCourses = prefs.syncCourses,
-            syncCourseColors = prefs.syncCourseColors,
-            syncCourseNames = prefs.syncCourseNames,
-            syncAssignments = prefs.syncAssignments,
-            syncAssignmentReminders = prefs.syncAssignmentReminders,
-            syncLiveActivity = prefs.syncLiveActivity,
-        )
-    }
+    fun pushSyncPreferences(): Job = pushRegistration.updateSyncPreferences()
 
     data class ReenableConflict(
         val categories: List<String>,

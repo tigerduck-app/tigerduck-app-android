@@ -10,6 +10,7 @@ import kotlinx.coroutines.async
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.TestScope
+import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeout
@@ -167,10 +168,7 @@ class PausingSwitchSenderTest {
         )
     }
 
-    private fun sender(registration: PushRegistrationService): PausingSwitchSender {
-        val credentials = CredentialManager(context.getSharedPreferences("credentials-pausing-switch-test", Context.MODE_PRIVATE))
-        return PausingSwitchSender(registration, PushApiClient(client, prefs, auth), PushIdentity(prefs, context, credentials), DemoPenPals())
-    }
+    private fun sender(registration: PushRegistrationService) = PausingSwitchSender(registration, DemoPenPals())
 
     private suspend fun awaitUntil(condition: () -> Boolean) = withContext(Dispatchers.Default) {
         withTimeout(5_000) { while (!condition()) delay(10) }
@@ -196,20 +194,100 @@ class PausingSwitchSenderTest {
     }
 
     @Test
-    fun `course sync off goes alone, and leaves every switch on this phone to the screen`() = runTest {
+    fun `course sync off goes alone, and is stored off on this phone once the backend took it, the rest left to the screen`() = runTest {
         assumePlay()
         prefs.cloudSyncEnabled = true
+        prefs.syncCourses = true
+        prefs.syncCourseColors = true
+        val patch = CompletableFuture<Unit>().also { heldPatch = it }
 
-        sender(service()).confirmOff(PenPalPausingSwitch.COURSES, testSignIn())
+        val off = async(Dispatchers.Default) { sender(service()).confirmOff(PenPalPausingSwitch.COURSES, testSignIn()) }
+        awaitUntil { events.contains("> patch") }
+        assertTrue("still on while the backend has not answered", prefs.syncCourses)
+        patch.complete(Unit)
+        off.await()
 
         assertEquals("""{"sync_courses":false}""", patches.single().toString())
+        assertFalse(prefs.syncCourses)
+        assertTrue(prefs.syncCourseColors)
         assertTrue(prefs.cloudSyncEnabled)
     }
 
+    /**
+     * Every switch sent from the screen while a confirmed course-off is out was read with course
+     * sync still on: it goes after the turn-off, and reads the switch as the turn-off left it, so
+     * the backend does not end up sharing the courses again (iOS PatchChains.syncPreferences).
+     */
     @Test
-    fun `a backend that fails or still says on throws, and TigerSync stays on`() = runTest {
+    fun `every switch sent while course sync goes off goes after it, with course sync off`() = runTest {
+        assumePlay()
+        prefs.syncCourses = true
+        val patch = CompletableFuture<Unit>().also { heldPatch = it }
+        val service = service()
+        val sender = sender(service)
+
+        val off = async(Dispatchers.Default) { sender.confirmOff(PenPalPausingSwitch.COURSES, testSignIn()) }
+        awaitUntil { events.contains("> patch") }
+        val all = service.updateSyncPreferences()
+        runCurrent()
+        // Time for a PATCH that does not wait to reach the backend while the turn-off is held there.
+        withContext(Dispatchers.Default) { delay(200) }
+        patch.complete(Unit)
+        off.await()
+        all.join()
+
+        assertEquals(listOf("> patch", "< patch", "> patch", "< patch"), events)
+        assertEquals("""{"sync_courses":false}""", patches.first().toString())
+        assertFalse("the backend's last word has course sync off", patches.last().getBoolean("sync_courses"))
+        assertFalse(prefs.syncCourses)
+    }
+
+    /**
+     * A course-off whose answer was lost may have been taken all the same, the courses then not
+     * shared while this phone has the switch on: every switch is sent again as stored once a
+     * registration lands, in this process or the next (iOS syncPreferencesPushPending).
+     */
+    @Test
+    fun `a course-off that failed sends every switch again once a registration lands`() = runTest {
+        assumePlay()
+        prefs.syncCourses = true
+        failing = true
+        runCatching { sender(service()).confirmOff(PenPalPausingSwitch.COURSES, testSignIn()) }
+        failing = false
+        patches.clear()
+
+        val next = service()
+        next.update("fcm-1")
+        next.awaitRegistrations()
+        awaitUntil { patches.isNotEmpty() }
+
+        assertEquals(1, registers.size)
+        assertTrue("as this phone has it", patches.single().getBoolean("sync_courses"))
+    }
+
+    /** Once every switch went as stored, nothing is owed, and a registration sends none. */
+    @Test
+    fun `after a course-off and every switch sent after it, a registration sends no switch`() = runTest {
+        assumePlay()
+        prefs.syncCourses = true
+        val service = service()
+
+        sender(service).confirmOff(PenPalPausingSwitch.COURSES, testSignIn())
+        service.updateSyncPreferences().join()
+        service.update("fcm-1")
+        service.awaitRegistrations()
+        runCurrent()
+        withContext(Dispatchers.Default) { delay(200) }
+
+        assertEquals(1, registers.size)
+        assertEquals(2, patches.size)
+    }
+
+    @Test
+    fun `a backend that fails or still says on throws, and the switch stays on`() = runTest {
         assumePlay()
         prefs.cloudSyncEnabled = true
+        prefs.syncCourses = true
         val sender = sender(service())
 
         for (answer in listOf("fails", "keeps on")) {
@@ -223,6 +301,7 @@ class PausingSwitchSenderTest {
                     // The question shows the failure.
                 }
                 assertTrue("$which, $answer", prefs.cloudSyncEnabled)
+                assertTrue("$which, $answer", prefs.syncCourses)
             }
         }
         assertEquals(4, patches.size)
@@ -287,6 +366,7 @@ class PausingSwitchSenderTest {
 
         assertTrue(patches.isEmpty())
         assertTrue(prefs.cloudSyncEnabled)
+        assertTrue(prefs.syncCourses)
     }
 
     @Test
