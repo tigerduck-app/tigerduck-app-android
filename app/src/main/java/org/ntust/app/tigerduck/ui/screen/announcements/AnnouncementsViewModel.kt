@@ -33,7 +33,6 @@ import org.ntust.app.tigerduck.network.BulletinsNeedSessionException
 import org.ntust.app.tigerduck.network.model.BulletinSummary
 import org.ntust.app.tigerduck.network.model.TaxonomyResponse
 import org.ntust.app.tigerduck.util.logSummary
-import java.time.Instant
 import javax.inject.Inject
 
 /**
@@ -59,7 +58,6 @@ class AnnouncementsViewModel @Inject constructor(
     private val sessions: AccountSessions,
     appReturns: AppReturns,
 ) : ViewModel() {
-
 
     sealed interface LoadState {
         data object Idle : LoadState
@@ -570,26 +568,6 @@ class AnnouncementsViewModel @Inject constructor(
         val displayed = if (s.unreadOnly) s.filtered.filter { it.id !in s.readIds } else s.filtered
         return s.copy(displayed = displayed)
     }
-
-    private fun sortedUnique(items: List<BulletinSummary>): List<BulletinSummary> {
-        val byId = LinkedHashMap<Int, BulletinSummary>(items.size)
-        // Later entries win — server fetch overwrites stale cache row for
-        // the same id (e.g. importance/title_clean updates after LLM run).
-        for (item in items) byId[item.id] = item
-        return byId.values.sortedWith(
-            compareByDescending<BulletinSummary> {
-                it.postedAt?.let(::parseInstant) ?: Instant.EPOCH
-            }
-                .thenByDescending { it.id }
-        )
-    }
-
-    private fun parseInstant(raw: String): Instant =
-        try {
-            Instant.parse(raw)
-        } catch (_: Exception) {
-            Instant.EPOCH
-        }
 
     private companion object {
         /** [SavedStateHandle] keys: the ids selected on this back-stack entry, as string arrays. */

@@ -2,6 +2,7 @@ package org.ntust.app.tigerduck.ui.screen.announcements
 
 import org.ntust.app.tigerduck.R
 import org.ntust.app.tigerduck.network.model.BulletinSummary
+import java.time.Instant
 
 /**
  * The empty list's title and message. With bulletins loaded but none shown, a filter, a search or
@@ -46,3 +47,24 @@ internal const val BULLETIN_SEARCH_RESET_MS = 5 * 60_000L
 
 /** Whether coming back after [awayMs] in the background clears the search. */
 internal fun bulletinSearchResets(awayMs: Long): Boolean = awayMs > BULLETIN_SEARCH_RESET_MS
+
+/**
+ * The list's order, `(postedAt DESC, id DESC)`, one row per id: server pages and cached rows merge
+ * without duplicates or pinned posts jumping. A later row wins its id, so a fetch replaces the
+ * cached row (an importance or title_clean update after the LLM run, say).
+ */
+internal fun sortedUnique(items: List<BulletinSummary>): List<BulletinSummary> {
+    val byId = LinkedHashMap<Int, BulletinSummary>(items.size)
+    for (item in items) byId[item.id] = item
+    return byId.values.sortedWith(
+        compareByDescending<BulletinSummary> { it.postedAt?.let(::parseInstant) ?: Instant.EPOCH }
+            .thenByDescending { it.id }
+    )
+}
+
+private fun parseInstant(raw: String): Instant =
+    try {
+        Instant.parse(raw)
+    } catch (_: Exception) {
+        Instant.EPOCH
+    }
