@@ -34,6 +34,7 @@ import org.robolectric.annotation.Config
 import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicInteger
 import kotlin.concurrent.thread
 
 /**
@@ -60,6 +61,10 @@ class AnnouncementDetailSessionTest {
     /** Each request's path, and the Authorization of each read of the bulletin. */
     private val requests = CopyOnWriteArrayList<String>()
     private val detailReads = CopyOnWriteArrayList<String?>()
+    private val detailAnswers = AtomicInteger()
+
+    /** Holds each answer to the bulletin's read until opened, when set. */
+    @Volatile private var detailGate: CountDownLatch? = null
 
     private val client = OkHttpClient.Builder()
         .addInterceptor { chain ->
@@ -67,6 +72,8 @@ class AnnouncementDetailSessionTest {
             requests += request.url.encodedPath
             val detail = request.url.encodedPath.endsWith("/bulletins/1")
             if (detail) detailReads += request.header("Authorization")
+            if (detail) detailGate?.await(5, TimeUnit.SECONDS)
+            if (detail) detailAnswers.incrementAndGet()
             val code = if (detail) detailStatus else 503
             Response.Builder()
                 .request(request)
@@ -130,6 +137,25 @@ class AnnouncementDetailSessionTest {
 
         signedIn.value = false
         sessions.schoolChanged(signedIn = false, reason = SignOutReason.SCHOOL)
+
+        assertEquals(State.SignedOut, vm.state.value)
+    }
+
+    @Test
+    fun `a read the sign-out let go of fails without covering the prompt to sign in`() {
+        detailGate = CountDownLatch(1)
+        tokens.save("access-1", "refresh-1", Long.MAX_VALUE)
+        signedIn.value = true
+        val vm = viewModel(feedsNeedSession = true)
+        eventually("the bulletin is asked for") { detailReads.size == 1 }
+
+        signedIn.value = false
+        sessions.schoolChanged(signedIn = false, reason = SignOutReason.SCHOOL)
+        assertEquals(State.SignedOut, vm.state.value)
+        detailStatus = 503
+        detailGate!!.countDown()
+        eventually("the read is answered") { detailAnswers.get() == 1 }
+        Thread.sleep(200)
 
         assertEquals(State.SignedOut, vm.state.value)
     }

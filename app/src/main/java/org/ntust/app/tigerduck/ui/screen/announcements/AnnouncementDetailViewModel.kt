@@ -85,6 +85,9 @@ class AnnouncementDetailViewModel @Inject constructor(
     private val _state = MutableStateFlow<State>(State.Loading(null))
     val state: StateFlow<State> = _state.asStateFlow()
 
+    // Declared ahead of init, which starts the first read: the sign-out's cancels that read.
+    private var refreshJob: Job? = null
+
     init {
         // Signed out, the page says to sign in (refresh() does); a sign-in then loads it, as the list.
         sessions.school.changes.drop(1)
@@ -172,8 +175,6 @@ class AnnouncementDetailViewModel @Inject constructor(
         }
         refresh()
     }
-
-    private var refreshJob: Job? = null
 
     private fun refresh() {
         refreshJob?.cancel()

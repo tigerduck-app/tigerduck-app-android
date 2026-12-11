@@ -33,6 +33,7 @@ import org.robolectric.annotation.Config
 import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicInteger
 
 /**
  * The bulletin list and the feed's session: the Play build signed out asks nothing and says to
@@ -60,6 +61,7 @@ class AnnouncementsViewModelTest {
 
     /** Each list read, with the Authorization it carried. */
     private val listReads = CopyOnWriteArrayList<String?>()
+    private val listAnswers = AtomicInteger()
     private val requests = CopyOnWriteArrayList<String>()
 
     private val client = OkHttpClient.Builder()
@@ -69,6 +71,7 @@ class AnnouncementsViewModelTest {
             val list = request.url.encodedPath.endsWith("/bulletins")
             if (list) listReads += request.header("Authorization")
             if (list) listGate?.await(5, TimeUnit.SECONDS)
+            if (list) listAnswers.incrementAndGet()
             val code = if (list) listStatus else 503
             Response.Builder()
                 .request(request)
@@ -186,6 +189,25 @@ class AnnouncementsViewModelTest {
         signOutUnheard()
         listGate!!.countDown()
         eventually("the read lands") { vm.state.value.loadState != LoadState.Loading }
+
+        assertEquals(LoadState.SignedOut, vm.state.value.loadState)
+    }
+
+    @Test
+    fun `a read the sign-out let go of fails without covering the prompt to sign in`() {
+        signIn()
+        listGate = CountDownLatch(1)
+        val vm = viewModel(feedsNeedSession = true)
+        vm.load()
+        eventually("the list is asked for") { listReads.size == 1 }
+
+        signOutUnheard()
+        sessions.schoolChanged(signedIn = false, reason = SignOutReason.SCHOOL)
+        assertEquals(LoadState.SignedOut, vm.state.value.loadState)
+        listStatus = 503
+        listGate!!.countDown()
+        eventually("the read is answered") { listAnswers.get() == 1 }
+        Thread.sleep(200)
 
         assertEquals(LoadState.SignedOut, vm.state.value.loadState)
     }
