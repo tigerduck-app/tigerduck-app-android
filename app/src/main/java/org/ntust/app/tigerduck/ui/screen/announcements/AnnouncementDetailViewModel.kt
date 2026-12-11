@@ -89,7 +89,9 @@ class AnnouncementDetailViewModel @Inject constructor(
     // Declared ahead of init, which starts the first read: the sign-out's cancels that read.
     private var refreshJob: Job? = null
 
-    // The page opened again after a sign-out, once the session is open; see [leftBySignOut].
+    // The visit's read of the disk's copy, which a sign-out ends too, and the page opened again
+    // after a sign-out once the session is open; see [leftBySignOut].
+    private var diskJob: Job? = null
     private var reopenJob: Job? = null
 
     init {
@@ -104,7 +106,7 @@ class AnnouncementDetailViewModel @Inject constructor(
     private fun signedOut() = api.feedsNeedSession && !sessions.school.isSignedIn
 
     /**
-     * Every sign-out ends this visit, however soon the next sign-in follows: its read is cancelled.
+     * Every sign-out ends this visit, however soon the next sign-in follows: its reads are cancelled.
      * The Play build still signed out says to sign in, and the sign-in opens the page again.
      * Otherwise (signed in again before this heard of the sign-out, or F-Droid, which reads signed
      * out) the page opens again for whoever comes next once the sign-out's wipe opens the session.
@@ -114,6 +116,7 @@ class AnnouncementDetailViewModel @Inject constructor(
      */
     private fun leftBySignOut() {
         refreshJob?.cancel()
+        diskJob?.cancel()
         reopenJob?.cancel()
         if (signedOut()) {
             _state.value = State.SignedOut
@@ -145,7 +148,7 @@ class AnnouncementDetailViewModel @Inject constructor(
         // link). Mirrors iOS DataCache.loadBulletinDetail — re-opens after a
         // process kill have no spinner at all.
         if (cachedDetail == null) {
-            viewModelScope.launch {
+            diskJob = viewModelScope.launch {
                 val disk = cache.loadDetail(bulletinId) ?: return@launch
                 if (!isCurrent() || repository.detail(bulletinId) != null) return@launch
                 repository.putDetail(disk)

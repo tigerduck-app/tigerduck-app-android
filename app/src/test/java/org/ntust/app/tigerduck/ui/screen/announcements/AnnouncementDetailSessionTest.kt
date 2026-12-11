@@ -178,7 +178,7 @@ class AnnouncementDetailSessionTest {
     }
 
     @Test
-    fun `the copy on the disk that lands after a sign-out leaves the page saying to sign in`() {
+    fun `the copy on the disk read past a sign-out leaves the page saying to sign in`() {
         val stored = Gson().fromJson(DETAIL, BulletinDetail::class.java)
         runBlocking { cache.saveDetail(stored) }
         // The bulletin's lock held, so the page's read of the copy waits for the sign-out.
@@ -198,10 +198,10 @@ class AnnouncementDetailSessionTest {
         sessions.schoolChanged(signedIn = false, reason = SignOutReason.SCHOOL)
         release.countDown()
         holder.join()
-        eventually("the copy is read") { repository.detail(1) != null }
         Thread.sleep(100)
 
         assertEquals(State.SignedOut, vm.state.value)
+        assertEquals("the sign-out ended the visit's read of it", null, repository.detail(1))
     }
 
     /**
@@ -232,6 +232,41 @@ class AnnouncementDetailSessionTest {
 
         assertEquals(listOf<String?>("Bearer access-1", "Bearer access-2"), detailReads)
         eventually("the bulletin loads again") { vm.state.value is State.Loaded }
+    }
+
+    @Test
+    fun `the old visit's copy from the disk does not come back after a quick switch`() {
+        val main = StandardTestDispatcher().also(Dispatchers::setMain)
+        val stored = Gson().fromJson(DETAIL, BulletinDetail::class.java)
+        runBlocking { cache.saveDetail(stored) }
+        // The bulletin's lock held, so the old visit's read of the copy waits for the switch.
+        val held = CountDownLatch(1)
+        val release = CountDownLatch(1)
+        val holder = thread {
+            runBlocking { cache.saveDetail(stored) { held.countDown(); release.await(5, TimeUnit.SECONDS); false } }
+        }
+        held.await(5, TimeUnit.SECONDS)
+        detailStatus = 503
+        tokens.save("access-1", "refresh-1", Long.MAX_VALUE)
+        signedIn.value = true
+        val vm = viewModel(feedsNeedSession = true)
+        eventually("the read fails") { main.scheduler.runCurrent(); vm.state.value is State.Failed }
+
+        // A quick switch the page has not heard of yet, the wipe of the disk still to come.
+        sessions.school.signIns.end()
+        sessions.school.open()
+        sessions.schoolChanged(signedIn = false, reason = SignOutReason.SCHOOL)
+        sessions.schoolChanged(signedIn = true, reason = SignOutReason.SCHOOL)
+        // The old visit reads the copy, which the sign-out's wipe then takes, ahead of the page's turn.
+        release.countDown()
+        holder.join()
+        runBlocking { cache.clear() }
+        eventually("the bulletin is read again") { main.scheduler.runCurrent(); detailAnswers.get() == 2 }
+        eventually("the read's IO thread is idle") { idle(detailThread) }
+        repeat(5) { main.scheduler.runCurrent(); Thread.sleep(20) }
+
+        assertEquals(State.Failed::class, vm.state.value::class)
+        assertEquals(null, repository.detail(1))
     }
 
     @Test
