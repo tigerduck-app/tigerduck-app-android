@@ -2,12 +2,13 @@ package org.ntust.app.tigerduck.ui.screen.classtable.sharing
 
 import org.ntust.app.tigerduck.data.sharing.ImportedPerson
 import org.ntust.app.tigerduck.data.sharing.ImportedPerson.Placement
+import org.ntust.app.tigerduck.penpal.PenPalMark
 
 /**
  * The Class tables list's rows, top to bottom: each placement's header with its people under it,
- * the user's own class table first under the rotation's. A drag moves a person one row at a time,
- * across headers too, so a person can go into any section, an empty one included, but never above
- * the user. Ported from iOS `ClassTableListRows`.
+ * imported class tables and pen pals alike, the user's own class table first under the rotation's.
+ * A drag moves a person one row at a time, across headers too, so a person can go into any
+ * section, an empty one included, but never above the user. Ported from iOS `ClassTableListRows`.
  */
 internal object ClassTableListRows {
     sealed interface Row {
@@ -22,14 +23,19 @@ internal object ClassTableListRows {
         override val key: String get() = "user"
     }
 
-    data class Person(val person: ImportedPerson) : Row {
+    /** Someone in the list, with a pen pal's [mark] ([ImportedPerson.listMark]). */
+    data class Person(val person: ImportedPerson, val mark: PenPalMark? = null) : Row {
         override val key: String get() = person.id
+
+        /** A pen pal's row opens their page, and has no delete. */
+        val isPenPal: Boolean get() = person.penPal != null
     }
 
-    fun of(people: List<ImportedPerson>): List<Row> = Placement.entries.flatMap { placement ->
+    /** The rows of [people]; each pen pal marked paused too while [ownSyncPausesPenPals]. */
+    fun of(people: List<ImportedPerson>, ownSyncPausesPenPals: Boolean = false): List<Row> = Placement.entries.flatMap { placement ->
         listOf(Header(placement)) +
             (if (placement == Placement.ROTATION) listOf(User) else emptyList()) +
-            people.filter { it.placement == placement }.map(::Person)
+            people.filter { it.placement == placement }.map { Person(it, it.listMark(ownSyncPausesPenPals)) }
     }
 
     /**

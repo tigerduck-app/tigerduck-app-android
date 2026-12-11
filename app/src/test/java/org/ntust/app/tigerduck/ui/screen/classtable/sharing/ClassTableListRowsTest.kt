@@ -1,10 +1,15 @@
 package org.ntust.app.tigerduck.ui.screen.classtable.sharing
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.ntust.app.tigerduck.data.sharing.ImportedPerson
 import org.ntust.app.tigerduck.data.sharing.ImportedPerson.Placement
+import org.ntust.app.tigerduck.penpal.PenPalAllows
+import org.ntust.app.tigerduck.penpal.PenPalMark
+import org.ntust.app.tigerduck.penpal.PenPalRecord
 import org.ntust.app.tigerduck.ui.screen.classtable.sharing.ClassTableListRows.Header
 import org.ntust.app.tigerduck.ui.screen.classtable.sharing.ClassTableListRows.Row
 import org.ntust.app.tigerduck.ui.screen.classtable.sharing.ClassTableListRows.User
@@ -30,9 +35,56 @@ class ClassTableListRowsTest {
 
     private val rows = ClassTableListRows.of(listOf(ming, hua, wen))
 
+    /** A pen pal [name] whose live class table is [live], read once on a term unless [terms] is empty. */
+    private fun penPal(name: String, live: Boolean = true, paused: Boolean = false, terms: Boolean = true): ImportedPerson {
+        val allows = PenPalAllows(liveClassTable = live, clubs = false, assignments = false)
+        return person(name).copy(
+            importedAt = Instant.ofEpochSecond(1_796_780_700),
+            terms = if (terms) listOf(ImportedPerson.Term("1151", listOf("CS1010001"), emptyList())) else emptyList(),
+            penPal = PenPalRecord(name, Instant.EPOCH, allowsMe = allows, iAllow = allows, paused = paused),
+        )
+    }
+
+    private fun people(rows: List<Row>) = rows.filterIsInstance<ClassTableListRows.Person>()
+
     @Test
     fun `the sections run rotation, long-press menu, Other, the user first and empty ones kept`() {
         assertEquals(listOf("rotation", "me", "Ming", "Wen", "longPressMenu", "other", "Hua"), names(rows))
+    }
+
+    @Test
+    fun `pen pals and imported class tables share a section in the list's order, the user first`() {
+        val mixed = ClassTableListRows.of(listOf(ming, penPal("Lin"), wen, penPal("Yun").copy(placement = Placement.OTHER)))
+
+        assertEquals(listOf("rotation", "me", "Ming", "Lin", "Wen", "longPressMenu", "other", "Yun"), names(mixed))
+        assertEquals(listOf(false, true, false, true), people(mixed).map { it.isPenPal })
+    }
+
+    @Test
+    fun `a pen pal's row carries its mark, paused for the device's own sync too, and an imported one none`() {
+        val frozen = penPal("Frozen", live = false)
+        val listed = listOf(ming, penPal("Live"), penPal("Paused", paused = true), frozen, penPal("Never read", live = false, terms = false))
+
+        assertEquals(
+            listOf(null, null, PenPalMark.Paused, PenPalMark.Frozen(frozen.importedAt), null),
+            people(ClassTableListRows.of(listed)).map { it.mark },
+        )
+        assertEquals(
+            listOf(null, PenPalMark.Paused, PenPalMark.Paused, PenPalMark.Paused, PenPalMark.Paused),
+            people(ClassTableListRows.of(listed, ownSyncPausesPenPals = true)).map { it.mark },
+        )
+    }
+
+    @Test
+    fun `a drag passes over a pen pal as over anyone, and never takes one above the user`() {
+        val mixed = ClassTableListRows.of(listOf(penPal("Lin"), ming))
+
+        val down = ClassTableListRows.step(mixed, 3, down = false)!!
+        assertEquals(listOf("rotation", "me", "Ming", "Lin", "longPressMenu", "other"), names(down))
+        assertEquals(Placement.ROTATION to "Lin", ClassTableListRows.target(down, 2))
+        assertNull(ClassTableListRows.step(mixed, 2, down = false))
+        assertTrue(people(down).last().isPenPal)
+        assertFalse(people(down).first().isPenPal)
     }
 
     @Test
