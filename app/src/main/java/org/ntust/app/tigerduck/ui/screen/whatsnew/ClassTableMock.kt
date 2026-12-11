@@ -119,6 +119,13 @@ internal fun Modifier.mockClassTableCell(day: Int, row: Int, rows: Int): Modifie
         .height(RowHeight * rows)
         .padding(1.dp)
 
+/** [day] columns (0 = Monday's left edge) and [row] rows into the grid, for something drawn over it. */
+internal fun Modifier.mockClassTableOffset(day: Float, row: Float): Modifier =
+    offset(x = PeriodColumn + DayColumn * day, y = RowHeight * row)
+
+/** The fingertip's id for the course block on [day]'s column (0 = Monday) starting at [row]. */
+internal fun mockCourseTarget(day: Int, row: Int) = "course $day $row"
+
 /** A block's corners, as the real grid's: tighter for the period-tiles look. */
 @Composable
 internal fun mockBlockShape(): RoundedCornerShape =
@@ -189,6 +196,7 @@ private fun CourseBlock(course: MockCourse) {
     Box(
         Modifier
             .mockClassTableCell(course.day, course.row, course.rows)
+            .tapTarget(mockCourseTarget(course.day, course.row))
             .clip(mockBlockShape())
             .background(fill)
             .padding(horizontal = 5.dp, vertical = 6.dp),
