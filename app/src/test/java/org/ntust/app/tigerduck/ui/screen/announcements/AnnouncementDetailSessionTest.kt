@@ -235,11 +235,44 @@ class AnnouncementDetailSessionTest {
     }
 
     @Test
-    fun `the old visit's copy from the disk does not come back after a quick switch`() {
+    fun `a bulletin read under a sign-in that has ended is not kept`() {
+        detailGate = CountDownLatch(1)
+        tokens.save("access-1", "refresh-1", Long.MAX_VALUE)
+        signedIn.value = true
+        val vm = viewModel(feedsNeedSession = true)
+        eventually("the bulletin is asked for") { detailReads.size == 1 }
+
+        // Signed out and in again, the page not told yet, and the answer lands past the wipe.
+        signOutUnheard()
+        signedIn.value = true
+        detailGate!!.countDown()
+        eventually("the read is answered") { detailAnswers.get() == 1 }
+        eventually("the read's IO thread is idle") { idle(detailThread) }
+        Thread.sleep(100)
+
+        assertEquals(null, repository.detail(1))
+        assertEquals(null, runBlocking { cache.loadDetail(1) })
+        assertFalse(vm.state.value is State.Loaded)
+    }
+
+    @Test
+    fun `the old visit's copy from the disk does not come back after a quick switch`() =
+        quickSwitchAroundTheOldDiskRead(heardFirst = true)
+
+    @Test
+    fun `the old visit's copy from the disk read past the sign-out is not kept before the page hears of it`() =
+        quickSwitchAroundTheOldDiskRead(heardFirst = false)
+
+    /**
+     * The old visit's read of the copy on the disk, held on the bulletin's lock, lands past a quick
+     * switch and the wipe that takes the copy: on Main behind the switch's events when [heardFirst],
+     * else ahead of them. Either way it is not kept, and the page, read again under the next
+     * sign-in and failing, shows the failure rather than the copy the wipe took.
+     */
+    private fun quickSwitchAroundTheOldDiskRead(heardFirst: Boolean) {
         val main = StandardTestDispatcher().also(Dispatchers::setMain)
         val stored = Gson().fromJson(DETAIL, BulletinDetail::class.java)
         runBlocking { cache.saveDetail(stored) }
-        // The bulletin's lock held, so the old visit's read of the copy waits for the switch.
         val held = CountDownLatch(1)
         val release = CountDownLatch(1)
         val holder = thread {
@@ -252,15 +285,19 @@ class AnnouncementDetailSessionTest {
         val vm = viewModel(feedsNeedSession = true)
         eventually("the read fails") { main.scheduler.runCurrent(); vm.state.value is State.Failed }
 
-        // A quick switch the page has not heard of yet, the wipe of the disk still to come.
+        // A quick switch, the wipe of the disk still to come.
         sessions.school.signIns.end()
         sessions.school.open()
-        sessions.schoolChanged(signedIn = false, reason = SignOutReason.SCHOOL)
-        sessions.schoolChanged(signedIn = true, reason = SignOutReason.SCHOOL)
-        // The old visit reads the copy, which the sign-out's wipe then takes, ahead of the page's turn.
+        val tell = {
+            sessions.schoolChanged(signedIn = false, reason = SignOutReason.SCHOOL)
+            sessions.schoolChanged(signedIn = true, reason = SignOutReason.SCHOOL)
+        }
+        if (heardFirst) tell()
+        // The old visit reads the copy, then the wipe takes it: its lock is fair.
         release.countDown()
         holder.join()
         runBlocking { cache.clear() }
+        if (!heardFirst) { Thread.sleep(50); tell() }
         eventually("the bulletin is read again") { main.scheduler.runCurrent(); detailAnswers.get() == 2 }
         eventually("the read's IO thread is idle") { idle(detailThread) }
         repeat(5) { main.scheduler.runCurrent(); Thread.sleep(20) }

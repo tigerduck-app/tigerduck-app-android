@@ -133,6 +133,8 @@ class AnnouncementDetailViewModel @Inject constructor(
         // Opening the detail page is the read signal — matches iOS's
         // `readState.markRead` in BulletinDetailView.task(id:).
         readState.markRead(bulletinId)
+        // The sign-in this visit reads under: what it brings back once that has ended is not kept.
+        val signIn = signInNow()
 
         val cachedTaxonomy = repository.taxonomy()
         val cachedDetail = repository.detail(bulletinId)
@@ -150,7 +152,7 @@ class AnnouncementDetailViewModel @Inject constructor(
         if (cachedDetail == null) {
             diskJob = viewModelScope.launch {
                 val disk = cache.loadDetail(bulletinId) ?: return@launch
-                if (!isCurrent() || repository.detail(bulletinId) != null) return@launch
+                if (!isCurrent() || !signIn.isCurrent || repository.detail(bulletinId) != null) return@launch
                 repository.putDetail(disk)
                 // Race note: this runs concurrently with refresh() below. The
                 // `current is State.Loaded` guard yields to the network result
@@ -167,7 +169,6 @@ class AnnouncementDetailViewModel @Inject constructor(
         }
 
         if (cachedTaxonomy == null) {
-            val signIn = signInNow()
             viewModelScope.launch {
                 val tax = repository.getOrFetchTaxonomy {
                     runCatching { api.fetchTaxonomy(signIn) }.getOrNull()
@@ -215,11 +216,14 @@ class AnnouncementDetailViewModel @Inject constructor(
         refreshJob = viewModelScope.launch {
             try {
                 val detail = api.fetchDetail(bulletinId, signIn)
-                if (!isCurrent()) return@launch
+                // Kept for this backend and this sign-in only: past a sign-out the wipe took the
+                // copy, and the next sign-in reads again.
+                val keeps = { isCurrent() && signIn.isCurrent }
+                if (!keeps()) return@launch
                 repository.putDetail(detail)
-                cache.saveDetail(detail, ::isCurrent)
-                // Asked again: the move may have come while the save waited.
-                if (!isCurrent()) return@launch
+                cache.saveDetail(detail, keeps)
+                // Asked again: the move or the sign-out may have come while the save waited.
+                if (!keeps()) return@launch
                 _state.update { State.Loaded(detail, repository.taxonomy()) }
             } catch (e: CancellationException) {
                 throw e
