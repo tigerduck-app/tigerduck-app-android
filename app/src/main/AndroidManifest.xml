@@ -84,9 +84,10 @@
                 <data android:host="classtable" />
                 <data android:host="library" />
             </intent-filter>
-            <!-- tigerduck://share/<type>/<code>, which the share page's "Open in TigerDuck" button
-                 opens through an intent: URL. Read by takeSharedClassTableCode, not AppLink.parse:
-                 the code goes to the class table import, which asks before anything is saved. -->
+            <!-- tigerduck://share/<type>/<code>, which the iPhone's share page button and share pages
+                 from before web-share#4 open; Android's button now hands this app an https link (the
+                 filter below). Read by takeSharedClassTableCode, not AppLink.parse: the code goes to
+                 the class table import, which asks before anything is saved. -->
             <intent-filter android:autoVerify="false">
                 <action android:name="android.intent.action.VIEW" />
 
@@ -106,8 +107,9 @@
                  written in upper case: a scanner that starts the URL exactly as written may reach
                  the browser instead. No upper-case filter is added for that: verification would
                  not cover it, so it would not open the app directly either. The share page's
-                 "Open in TigerDuck" button (the filter above) opens the app for a scanner that
-                 opens the browser. -->
+                 "Open in TigerDuck" button opens the app for a scanner that opens the browser: an
+                 intent: URL with this filter's https data and this app's package, which needs no
+                 verification and keeps the code out of Android 10-12's launch log. -->
             <intent-filter android:autoVerify="true">
                 <action android:name="android.intent.action.VIEW" />
 
