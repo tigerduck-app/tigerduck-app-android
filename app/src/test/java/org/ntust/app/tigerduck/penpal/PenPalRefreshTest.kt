@@ -34,6 +34,9 @@ import java.io.IOException
 import java.time.Instant
 import java.time.temporal.ChronoUnit
 import java.util.UUID
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
+import kotlin.concurrent.thread
 
 /**
  * The read loop, as iOS's PenPalRefreshTests run it: the list with its ETag, then only the reads
@@ -48,7 +51,7 @@ class PenPalRefreshTest {
         context.getSharedPreferences("pen_pals", Context.MODE_PRIVATE), list, covers = { it.isDemo }, now = { NOW },
     )
     private val backend = FakePenPalBackend()
-    private var tigerSync = true
+    @Volatile private var tigerSync = true
     private val gate = PenPalGate(
         { SyncPolicy(cloudSync = tigerSync, flavorSyncs = true, switchedOn = setOf(SyncCategory.COURSES), held = emptySet()) },
         { it.isDemo },
@@ -589,29 +592,34 @@ class PenPalRefreshTest {
         assertEquals("the next sign-in's list is read", 2, backend.count("list"))
     }
 
+    /**
+     * [answer], given as another write takes the store's lock, which it holds until TigerSync has
+     * gone off with the answer's own write waiting for that lock: every check made before the write
+     * took the lock finds TigerSync on, and only one made under it finds it off.
+     */
+    private fun <T> asTheLockIsTaken(answer: () -> T): suspend () -> T = {
+        val held = CountDownLatch(1)
+        thread {
+            runBlocking {
+                list.update(signIn) { people ->
+                    held.countDown()
+                    // Time for the answer's write to reach the lock and wait for it.
+                    Thread.sleep(200)
+                    tigerSync = false
+                    people
+                }
+            }
+        }
+        held.await(5, TimeUnit.SECONDS)
+        answer()
+    }
+
     @Test
     fun `TigerSync turned off while a class table waits to be written keeps it out`() {
-        var offAfterNextCheck = false
-        val turning = PenPalGate(
-            {
-                val on = tigerSync
-                if (offAfterNextCheck) {
-                    offAfterNextCheck = false
-                    tigerSync = false
-                }
-                SyncPolicy(cloudSync = on, flavorSyncs = true, switchedOn = setOf(SyncCategory.COURSES), held = emptySet())
-            },
-            { it.isDemo },
-        )
-        val reading = PenPalRefresh(list, { preferences }, backend, turning, {}, { clock }, CoroutineScope(SupervisorJob() + Dispatchers.Unconfined))
         listing("\"v1\"", listed())
-        // The answer passes the check before its write; TigerSync goes off right after, as the write waits for the store.
-        backend.answer("class-table $MING") {
-            offAfterNextCheck = true
-            classTable()
-        }
+        backend.answer("class-table $MING", asTheLockIsTaken { classTable() })
 
-        runBlocking { reading.refresh(signIn) }
+        refreshed()
 
         assertTrue(people.single().terms.isEmpty())
         assertNull(record.applied.classTable)
@@ -619,28 +627,11 @@ class PenPalRefreshTest {
 
     @Test
     fun `TigerSync turned off while the list waits to be written keeps it and its ETag out`() {
-        var offAfterNextCheck = false
-        val turning = PenPalGate(
-            {
-                val on = tigerSync
-                if (offAfterNextCheck) {
-                    offAfterNextCheck = false
-                    tigerSync = false
-                }
-                SyncPolicy(cloudSync = on, flavorSyncs = true, switchedOn = setOf(SyncCategory.COURSES), held = emptySet())
-            },
-            { it.isDemo },
-        )
-        val reading = PenPalRefresh(list, { preferences }, backend, turning, {}, { clock }, CoroutineScope(SupervisorJob() + Dispatchers.Unconfined))
         val copy = imported("B11300009", "阿明")
         holding(copy)
-        // The list passes the check before its write; TigerSync goes off right after, as the write waits for the store.
-        backend.answer("list") {
-            offAfterNextCheck = true
-            ETagged(PenPalList(listOf(listed()), lastSharingDevice = null, version = "v"), "\"v1\"")
-        }
+        backend.answer("list", asTheLockIsTaken { ETagged(PenPalList(listOf(listed()), lastSharingDevice = null, version = "v"), "\"v1\"") })
 
-        runBlocking { reading.refresh(signIn) }
+        refreshed()
 
         assertEquals(listOf(copy.id), people.map { it.id })
         assertNull(list.tables.value.penPalsETag)
