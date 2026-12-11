@@ -4,7 +4,6 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.StateFlow
 import org.ntust.app.tigerduck.analytics.AnalyticsLogger
 import org.ntust.app.tigerduck.auth.AuthService
@@ -44,12 +43,18 @@ class OnboardingViewModel @Inject constructor(
     val systemPermissions = appState.systemPermissions
 
     /**
-     * Moves the page on with [onSuccess], on the main thread, once the account shows as signed in;
-     * the spinner stays until the move it hands back is over.
+     * On once the account shows as signed in, until the page has moved on ([moveOn]): owed to
+     * whichever page is there then, one made again meanwhile included.
      */
-    fun login(studentId: String, password: String, onSuccess: () -> Job) {
-        signIn.start(studentId, password, onSuccess)
+    val moveOwed: StateFlow<Boolean> = signIn.moveOwed
+
+    /** Signs in; once the account shows as signed in, [moveOwed] turns on. */
+    fun login(studentId: String, password: String) {
+        signIn.start(studentId, password)
     }
+
+    /** The page's move on with [scroll], on the main thread, while [moveOwed]; see OnboardingSignIn. */
+    suspend fun moveOn(scroll: suspend () -> Unit) = signIn.moveOn(scroll)
 
     fun setAnalyticsEnabled(enabled: Boolean) {
         prefs.analyticsEnabled = enabled

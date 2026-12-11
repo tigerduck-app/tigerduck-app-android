@@ -1,10 +1,12 @@
 package org.ntust.app.tigerduck.ui.screen.onboarding
 
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Job
+import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 
 /**
@@ -17,6 +19,10 @@ import kotlinx.coroutines.launch
  * blocking steps never freeze the spinner: the bundled demo file read before anything is sent,
  * the encrypted credential reads and writes, the disk writes. And it outlives the page, so a
  * user who finishes the wizard before the backend login is back does not cut it off.
+ *
+ * The move on is owed ([moveOwed]) rather than handed to the page that tapped: an activity made
+ * again while the sign-in runs, as a dark-mode switch does, has a page of its own by the time the
+ * account shows, and that page moves on ([moveOn]).
  *
  * [busy], the page's spinner and locks, is on from the tap until the page has moved on, its
  * scroll to the next page over, or until the sign-in ends without signing in, by when its error
@@ -32,15 +38,20 @@ internal class OnboardingSignIn(
     private val _busy = MutableStateFlow(false)
     val busy: StateFlow<Boolean> = _busy.asStateFlow()
 
+    private val _moveOwed = MutableStateFlow(false)
+
+    /** On once the account shows as signed in, at most once a sign-in, until the page has moved on. */
+    val moveOwed: StateFlow<Boolean> = _moveOwed.asStateFlow()
+
     /** The sign-in still owed its answer; only the main thread reads or writes it, and [busy]. */
     private var waitingOn: Any? = null
 
     /**
-     * Called on the main thread. Signs in as [studentId], and calls [onSignedIn] there once the
-     * account shows as signed in, at most once; never when it does not sign in. [onSignedIn]
-     * starts the page's move on and hands it back, and [busy] stays on until it is over.
+     * Called on the main thread. Signs in as [studentId]; once the account shows as signed in, a
+     * move on is owed to the page ([moveOwed]), and [busy] stays on until it is made. Never when it
+     * does not sign in.
      */
-    fun start(studentId: String, password: String, onSignedIn: () -> Job) {
+    fun start(studentId: String, password: String) {
         if (_busy.value) return
         val attempt = Any()
         waitingOn = attempt
@@ -51,11 +62,7 @@ internal class OnboardingSignIn(
             pageScope.launch {
                 if (waitingOn !== attempt) return@launch
                 waitingOn = null
-                try {
-                    if (signedIn) onSignedIn().join()
-                } finally {
-                    _busy.value = false
-                }
+                if (signedIn) _moveOwed.value = true else _busy.value = false
             }
         }
         appScope.launch {
@@ -63,6 +70,29 @@ internal class OnboardingSignIn(
                 login(studentId, password) { answer(signedIn = true) }
             } finally {
                 answer(signedIn = false)
+            }
+        }
+    }
+
+    /**
+     * Called by the page, on its main thread, while [moveOwed]: moves it on with [scroll], its pager
+     * scroll to the next page, then ends the move and [busy]. A page that goes before its scroll is
+     * over, its effect cancelled, leaves the move owed to the page made after it. A scroll cut short
+     * while the page is still there, by another, ends the move all the same, so the spinner never
+     * stays on. Nothing while no move is owed.
+     */
+    suspend fun moveOn(scroll: suspend () -> Unit) {
+        if (!_moveOwed.value) return
+        var pageGone = false
+        try {
+            scroll()
+        } catch (e: CancellationException) {
+            pageGone = !currentCoroutineContext().isActive
+            throw e
+        } finally {
+            if (!pageGone) {
+                _moveOwed.value = false
+                _busy.value = false
             }
         }
     }

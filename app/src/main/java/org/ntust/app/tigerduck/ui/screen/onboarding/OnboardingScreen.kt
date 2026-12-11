@@ -107,6 +107,7 @@ fun OnboardingScreen(
     val pagerState = rememberPagerState(pageCount = { pageCount })
     val scope = rememberCoroutineScope()
     val isLoggingIn by viewModel.isLoggingIn.collectAsStateWithLifecycle()
+    val moveOwed by viewModel.moveOwed.collectAsStateWithLifecycle()
     val loginError by viewModel.loginError.collectAsStateWithLifecycle()
     // Shown signed in once the page has moved on: until then the form keeps its spinner.
     val isSignedIn = viewModel.isSignedIn.collectAsStateWithLifecycle().value && !isLoggingIn
@@ -233,6 +234,10 @@ fun OnboardingScreen(
         val flavorPageIndex = if (showSyncPage) 3 else 2
         val permissionsPageIndex = if (showSyncPage) 5 else 4
         val readyPageIndex = if (showSyncPage) 6 else 5
+        // A sign-in's move on, made by whichever page is here once the account shows (OnboardingSignIn).
+        LaunchedEffect(moveOwed) {
+            if (moveOwed) viewModel.moveOn { password = ""; goToPage(permissionsPageIndex).join() }
+        }
 
         HorizontalPager(
             state = pagerState,
@@ -440,10 +445,7 @@ fun OnboardingScreen(
                                 onSkip = { goToPage(permissionsPageIndex) },
                                 onSignIn = {
                                     focusManager.clearFocus()
-                                    viewModel.login(studentId, password) {
-                                        password = ""
-                                        goToPage(permissionsPageIndex)
-                                    }
+                                    viewModel.login(studentId, password)
                                 },
                                 onNext = { goToPage(permissionsPageIndex) },
                             )
@@ -496,10 +498,7 @@ fun OnboardingScreen(
                                         onDone = {
                                             focusManager.clearFocus()
                                             if (studentId.isNotBlank() && password.isNotBlank() && !isLoggingIn) {
-                                                viewModel.login(studentId, password) {
-                                                    password = ""
-                                                    goToPage(permissionsPageIndex)
-                                                }
+                                                viewModel.login(studentId, password)
                                             }
                                         }
                                     ),
