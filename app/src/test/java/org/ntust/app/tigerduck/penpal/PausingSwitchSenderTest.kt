@@ -115,8 +115,11 @@ class PausingSwitchSenderTest {
             }
             path.endsWith("/preferences") -> {
                 patches += sent
+                // Claimed before it is announced: a test that sets the next PATCH's hold once it sees
+                // this one cannot have it taken by this one instead.
+                val held = synchronized(this) { heldPatch.also { heldPatch = null } }
                 events += "> patch"
-                heldPatch?.also { heldPatch = null }?.get(10, TimeUnit.SECONDS)
+                held?.get(10, TimeUnit.SECONDS)
                 events += "< patch"
                 if (failing) {
                     503 to """{"error":"unavailable"}"""
