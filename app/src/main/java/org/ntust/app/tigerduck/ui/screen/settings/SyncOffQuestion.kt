@@ -12,7 +12,6 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.res.stringResource
 import androidx.lifecycle.ViewModel
-import androidx.lifecycle.viewModelScope
 import dagger.hilt.android.lifecycle.HiltViewModel
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.CancellationException
@@ -64,8 +63,8 @@ class SyncOffQuestion internal constructor(
     /** Whoever is signed in now. */
     private val currentSignIn: () -> SignIn,
     /**
-     * Where a confirmed turn-off and the wait before a read run, on the main thread: past this
-     * screen, which the student may leave while the backend answers.
+     * Where the read of whether to ask, a confirmed turn-off and the wait before a read run, on the
+     * main thread: past this screen, which the student may leave while the backend answers.
      */
     private val scope: CoroutineScope,
 ) : ViewModel() {
@@ -147,7 +146,8 @@ class SyncOffQuestion internal constructor(
         val question = Asked(which, which.title, signIn) { store(false) }
         _readingOff.value = which
         val started = ++reads
-        reading = viewModelScope.launch {
+        // Past this screen, as iOS's own task: a switch with no question goes off though the student left.
+        reading = scope.launch {
             val asks = hasPenPals() && isLastSharingDevice(signIn) != false
             if (started != reads) return@launch
             endRead()

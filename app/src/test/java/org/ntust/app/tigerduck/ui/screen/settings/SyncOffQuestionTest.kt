@@ -1,5 +1,9 @@
 package org.ntust.app.tigerduck.ui.screen.settings
 
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.ViewModelProvider
+import androidx.lifecycle.ViewModelStore
+import androidx.lifecycle.viewmodel.CreationExtras
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -22,6 +26,7 @@ import org.ntust.app.tigerduck.penpal.PenPalPausingSwitch
 import org.ntust.app.tigerduck.shared.account.SignIn
 import org.ntust.app.tigerduck.shared.account.SignInSeries
 import java.io.IOException
+import kotlin.reflect.KClass
 
 /**
  * Turning TigerSync or course sync off on the last device that has both on pauses every pen pal,
@@ -77,6 +82,39 @@ class SyncOffQuestionTest {
         question.set(PenPalPausingSwitch.COURSES, true, set)
         assertTrue(on)
         assertNull(question.asked.value)
+    }
+
+    /**
+     * Whether to ask is read past the screen, as iOS's read runs in a task of its own
+     * (SyncOffQuestion.swift:46-70): a student without a pen pal who turns a switch off and leaves
+     * before the list is read still has it off, as a turn-off with nothing to ask always did.
+     */
+    @Test
+    fun `a switch turned off as its screen goes still goes off once the list is read`() {
+        val listRead = CompletableDeferred<Boolean>()
+        val owners = ViewModelStore()
+        val leaving = ViewModelProvider.create(
+            owners,
+            object : ViewModelProvider.Factory {
+                @Suppress("UNCHECKED_CAST")
+                override fun <T : ViewModel> create(modelClass: KClass<T>, extras: CreationExtras): T = SyncOffQuestion(
+                    hasPenPals = { listRead.await() },
+                    isLastSharingDevice = { true },
+                    send = { _, _ -> },
+                    read = {},
+                    isOn = { on },
+                    stores = storage.map { },
+                    currentSignIn = { series.current },
+                    scope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined),
+                ) as T
+            },
+        )[SyncOffQuestion::class]
+
+        leaving.set(PenPalPausingSwitch.TIGER_SYNC, false, set)
+        owners.clear()
+        listRead.complete(false)
+
+        assertFalse(on)
     }
 
     @Test
