@@ -8,17 +8,11 @@ import android.widget.Toast
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.LocalActivity
 import androidx.compose.foundation.background
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.NavigationBar
-import androidx.compose.material3.NavigationBarItem
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -37,9 +31,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextAlign
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.DialogProperties
 import androidx.core.content.ContextCompat
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
@@ -69,15 +61,12 @@ import org.ntust.app.tigerduck.shared.clock.AppClock
 import org.ntust.app.tigerduck.ui.AppState
 import org.ntust.app.tigerduck.ui.component.PermissionWarningDialogHost
 import org.ntust.app.tigerduck.ui.component.TigerDuckDialog
-import org.ntust.app.tigerduck.ui.haptics.HapticScenario
-import org.ntust.app.tigerduck.ui.haptics.Haptics
 import org.ntust.app.tigerduck.ui.screen.calendar.CalendarScreen
 import org.ntust.app.tigerduck.ui.screen.calendar.CalendarViewModel
 import org.ntust.app.tigerduck.ui.screen.classtable.ClassTableScreen
 import org.ntust.app.tigerduck.ui.screen.classtable.ClassTableViewModel
 import org.ntust.app.tigerduck.ui.screen.classtable.sharing.ClassTableListScreen
 import org.ntust.app.tigerduck.ui.screen.classtable.sharing.ClassTableSwitcherEntry
-import org.ntust.app.tigerduck.ui.screen.classtable.sharing.ClassTableSwitcherMenuItems
 import org.ntust.app.tigerduck.ui.screen.classtable.sharing.ClassTableImportViewModel
 import org.ntust.app.tigerduck.ui.screen.coursemoodle.MoodleAssignmentScreen
 import org.ntust.app.tigerduck.ui.screen.coursemoodle.MoodleRoutes
@@ -295,8 +284,6 @@ fun MainNavigation(
         val screenName = route.replace(Regex("/[{][^}]+[}]"), "")
         analyticsLogger.log("screen_view", mapOf("screen_name" to screenName))
     }
-    val selectedTabRoute = selectedTabRoute(currentRoute)
-
     val context = LocalContext.current
     val backPressExitHint = stringResource(R.string.app_exit_confirm_toast)
     val nonTaipeiTimezoneHint = stringResource(R.string.app_non_taipei_timezone_hint)
@@ -308,7 +295,6 @@ fun MainNavigation(
     val importedTables by classTableViewModel.importedTables.collectAsStateWithLifecycle()
     val switcherUserName = classTableViewModel.ownName.collectAsStateWithLifecycle().value
         ?: stringResource(R.string.common_not_signed_in)
-    val switchClassTableLabel = stringResource(R.string.a11y_class_table_switch)
     // NavHost startDestination must not change mid-session, so freeze it on
     // first composition. popUpTo, in contrast, needs the *current* first tab
     // so reordering via TabEditor doesn't pop to a removed route.
@@ -423,88 +409,32 @@ fun MainNavigation(
                         textAlign = TextAlign.Center
                     )
                 }
-                NavigationBar {
-                    bottomItems.forEach { feature ->
-                        val route = feature.toRoute()
-                        val isClassTable = route == Screen.ClassTable.route
-                        NavigationBarItem(
-                            icon = {
-                                Box {
-                                    Icon(
-                                        feature.icon,
-                                        contentDescription = stringResource(feature.displayNameRes)
-                                    )
-                                    if (isClassTable) {
-                                        // On the tab, above it, in the iPhone's order.
-                                        DropdownMenu(
-                                            expanded = showClassTableSwitcher,
-                                            onDismissRequest = { showClassTableSwitcher = false },
-                                            shape = RoundedCornerShape(12.dp),
-                                        ) {
-                                            ClassTableSwitcherMenuItems(
-                                                ClassTableSwitcherEntry.sections(importedTables, switcherUserName),
-                                            ) { entry ->
-                                                showClassTableSwitcher = false
-                                                // All of it once the page on screen lets go: an
-                                                // import opened over a mail still asking whether to
-                                                // save would cover the question. The page shows what
-                                                // the row picks, or hosts the import.
-                                                leaveGuard.leave {
-                                                    if (navController.currentBackStackEntry?.destination?.route != route) goToTab(route)
-                                                    when (entry) {
-                                                        ClassTableSwitcherEntry.ImportClassTable ->
-                                                            classTableImportViewModel.start()
-                                                        is ClassTableSwitcherEntry.Person ->
-                                                            classTableViewModel.showTable(entry.id)
-                                                        is ClassTableSwitcherEntry.User ->
-                                                            classTableViewModel.showTable(null)
-                                                    }
-                                                }
-                                            }
-                                        }
-                                    }
+                BottomTabBar(
+                    tabs = bottomItems,
+                    currentRoute = currentRoute,
+                    switcher = ClassTableSwitcherEntry.sections(importedTables, switcherUserName),
+                    switcherOpen = showClassTableSwitcher,
+                    actions = TabBarActions(
+                        openTab = openTab,
+                        showSwitcher = { showClassTableSwitcher = it },
+                        chooseClassTable = { entry ->
+                            // All of it once the page on screen lets go: an import opened over a mail
+                            // still asking whether to save would cover the question. The page shows
+                            // what the row picks, or hosts the import.
+                            leaveGuard.leave {
+                                if (navController.currentBackStackEntry?.destination?.route != Screen.ClassTable.route) {
+                                    goToTab(Screen.ClassTable.route)
                                 }
-                            },
-                            modifier = if (isClassTable) {
-                                Modifier.classTableTabGestures(
-                                    isShowingClassTable = { currentRoute == route },
-                                    onLongPress = {
-                                        Haptics.perform(context, HapticScenario.ClassTableLongPress)
-                                        showClassTableSwitcher = true
-                                    },
-                                    onDoubleTap = {
-                                        if (classTableViewModel.tabDoubleTapped()) {
-                                            Haptics.perform(context, HapticScenario.TabSwitch)
-                                        }
-                                    },
-                                    longPressLabel = switchClassTableLabel,
-                                )
-                            } else {
-                                Modifier
-                            },
-                            label = {
-                                Text(
-                                    text = stringResource(feature.shortDisplayNameRes),
-                                    maxLines = 1,
-                                    softWrap = false,
-                                    overflow = TextOverflow.Ellipsis,
-                                    style = MaterialTheme.typography.labelSmall
-                                        .copy(fontSize = 11.sp),
-                                )
-                            },
-                            alwaysShowLabel = true,
-                            selected = selectedTabRoute == route,
-                            onClick = {
-                                if (currentRoute == route) return@NavigationBarItem
-                                Haptics.perform(
-                                    context,
-                                    HapticScenario.TabSwitch,
-                                )
-                                openTab(route)
+                                when (entry) {
+                                    ClassTableSwitcherEntry.ImportClassTable -> classTableImportViewModel.start()
+                                    is ClassTableSwitcherEntry.Person -> classTableViewModel.showTable(entry.id)
+                                    is ClassTableSwitcherEntry.User -> classTableViewModel.showTable(null)
+                                }
                             }
-                        )
-                    }
-                }
+                        },
+                        classTableDoubleTapped = classTableViewModel::tabDoubleTapped,
+                    ),
+                )
             }
         }
     ) { innerPadding ->
