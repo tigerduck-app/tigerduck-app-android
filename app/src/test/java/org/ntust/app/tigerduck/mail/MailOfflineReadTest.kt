@@ -93,10 +93,18 @@ class MailOfflineReadTest {
     /** Fires as the index's flags are written, with what is written, before it is: a test acts between a write's steps. */
     @Volatile private var onIndexFlags: ((Map<Long, MailFlags>) -> Unit)? = null
 
+    /** Fires as mail leaves the index, with its UIDs, before it does: a test fails the write. */
+    @Volatile private var onIndexRemove: ((Collection<Long>) -> Unit)? = null
+
     private val index = object : MailSearchIndex by searchIndex {
         override fun updateFlags(owner: String, folder: String, uidValidity: Long, flags: Map<Long, MailFlags>, stillCurrent: () -> Boolean) {
             onIndexFlags?.invoke(flags)
             searchIndex.updateFlags(owner, folder, uidValidity, flags, stillCurrent)
+        }
+
+        override fun remove(owner: String, folder: String, uidValidity: Long, uids: Collection<Long>, stillCurrent: () -> Boolean) {
+            onIndexRemove?.invoke(uids)
+            searchIndex.remove(owner, folder, uidValidity, uids, stillCurrent)
         }
     }
 
@@ -739,6 +747,63 @@ class MailOfflineReadTest {
         assertTrue(seenOnServer(uid))
         assertTrue(repo.cachedPage("INBOX")!!.messages.single().flags.seen)
         assertTrue(phone.indexed(uid)!!.flags.seen)
+    }
+
+    /**
+     * A refused STORE's read-back runs after whatever request sent the queue, the Flag menu's
+     * check among them, whose callers expect only a [MailError]. An index it cannot write, as on a
+     * full disk, is only the index: the request still answers, and the rest of the read-back lands.
+     */
+    @Test
+    fun `a read-back the index cannot take still lets the request it followed answer`() = runTest {
+        val uid = server.deliver("a")
+        val phone = Phone()
+        val repo = phone.signedIn()
+        repo.updateSearchIndex()
+        val validity = repo.loadPage("INBOX", null).uidValidity
+        val signIn = phone.account.signInNow
+        offline = true
+        repo.setSeen(signIn, "INBOX", validity, listOf(uid), seen = true)
+        repo.lastMarkSent()
+        offline = false
+        val changes = changesOf(repo)
+        // The STORE is refused, and the read-back's write of the server's flag to the index fails.
+        server.refuseSeenAfter = 0
+        onIndexFlags = { flags -> if (flags[uid]?.seen == false) throw IllegalStateException("disk full") }
+
+        assertTrue(repo.storesFlagged("INBOX"))
+        runCurrent()
+
+        assertFalse(seenOnServer(uid))
+        assertTrue(queued().isEmpty())
+        assertFalse(repo.cachedPage("INBOX")!!.messages.single().flags.seen)
+        assertEquals(MailChange.Seen("INBOX", uid, false, signIn), changes.last { it is MailChange.Seen })
+    }
+
+    /** As above, where the read-back itself fails and its mail cannot leave the index. */
+    @Test
+    fun `a failed read-back the index cannot take still lets the request it followed answer`() = runTest {
+        val uid = server.deliver("a")
+        val phone = Phone()
+        val repo = phone.signedIn()
+        repo.updateSearchIndex()
+        val validity = repo.loadPage("INBOX", null).uidValidity
+        val signIn = phone.account.signInNow
+        offline = true
+        repo.setSeen(signIn, "INBOX", validity, listOf(uid), seen = true)
+        repo.lastMarkSent()
+        offline = false
+        val changes = changesOf(repo)
+        // The STORE is refused, its read-back is refused too, and its mail cannot leave the index.
+        server.refuseSeenAfter = 0
+        onRefreshFlags = { throw MailError.Protocol("NO FETCH refused") }
+        onIndexRemove = { uids -> if (uid in uids) throw IllegalStateException("disk full") }
+
+        assertTrue(repo.storesFlagged("INBOX"))
+        runCurrent()
+
+        assertTrue(queued().isEmpty())
+        assertEquals("the folder is read again", MailChange.Changed("INBOX", signIn), changes.last())
     }
 
     /**

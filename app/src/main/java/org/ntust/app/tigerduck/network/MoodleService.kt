@@ -379,24 +379,27 @@ class MoodleService @Inject constructor(
         /**
          * Home's row for [a], with its [status] when asked. One with no due date (`duedate` 0) is listed
          * with none (tigerduck-app#1029), and one taking no submission is listed too, done once graded
-         * (#891): see [MoodleAssignmentDone], as iOS.
+         * (#891): see [MoodleAssignmentDone], as iOS. It is listed as one ([Assignment.takesNoSubmission]),
+         * and with no cutoff, as iOS lists it: a cutoff closes nothing that takes no submission.
          */
         internal fun listedAssignment(
             a: MoodleAssignmentNode, courseNo: String, courseName: String, semester: String,
             confirmed: Map<Int, Date>, status: MoodleSubmissionStatusEnvelope?, cachedExtensions: Map<String, Date>,
         ): Assignment {
+            val takesNoSubmission = a.nosubmissions != 0
             val (submitted, submittedAt) =
-                MoodleAssignmentDone.state(a.id, confirmed, status?.lastattempt, status?.hasGrade == true, a.nosubmissions != 0)
+                MoodleAssignmentDone.state(a.id, confirmed, status?.lastattempt, status?.hasGrade == true, takesNoSubmission)
             return Assignment(
                 assignmentId = a.id.toString(), courseNo = courseNo, courseName = courseName,
                 title = a.name.decodeHtmlEntities(),
                 dueDate = a.duedate.takeIf { it > 0 }?.let { Date(it * 1000) },
                 isCompleted = submitted,
                 moodleUrl = "https://moodle2.ntust.edu.tw/mod/assign/view.php?id=${a.cmid}",
-                cutoffDate = a.cutoffdate?.takeIf { it > 0 }?.let { Date(it * 1000) },
+                cutoffDate = a.cutoffdate?.takeIf { it > 0 && !takesNoSubmission }?.let { Date(it * 1000) },
                 submittedAt = submittedAt,
                 semester = semester,
                 extensionDueDate = extensionDueDate(a.id, status != null, status?.lastattempt, cachedExtensions),
+                takesNoSubmission = takesNoSubmission,
             )
         }
 

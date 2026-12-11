@@ -80,8 +80,8 @@ object MoodleAssignmentEntries {
         allowSubmissionsFrom = 0,
         intro = "",
         introAttachments = emptyList(),
-        // A cache from before records were kept, when Home listed only assignments taking a submission.
-        noSubmissions = false,
+        // False in a cache from before records were kept, when Home listed only assignments taking a submission.
+        noSubmissions = row.takesNoSubmission,
         teamSubmission = false,
     )
 

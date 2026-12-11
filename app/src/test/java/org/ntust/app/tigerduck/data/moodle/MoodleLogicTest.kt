@@ -437,6 +437,22 @@ class MoodleLogicTest {
         )
     }
 
+    /** Its page then shows no submission section, as for one a round recorded. */
+    @Test
+    fun `a row no round recorded that takes no submission gets a record that takes none`() {
+        val rows = listOf(listed(704, dueMs = 1_790_700_000_000L).copy(takesNoSubmission = true))
+
+        assertTrue(MoodleAssignmentEntries.of("704", emptyList(), rows)!!.record.noSubmissions)
+    }
+
+    /** As its page says only that the deadline passed, and shows the grade (#891). */
+    @Test
+    fun `a row of one taking no submission says nothing of a submission, past due or graded`() {
+        val now = 1_790_000_000_000L
+        assertNull(MoodleAssignmentLists.shownStatus(listed(1, now - 10).copy(takesNoSubmission = true), now))
+        assertNull(MoodleAssignmentLists.shownStatus(listed(1, now - 10, completed = true).copy(takesNoSubmission = true), now))
+    }
+
     @Test
     fun `the section lists announcements, materials, grades, members and forums, in that order`() {
         val term = MoodleTermForums(

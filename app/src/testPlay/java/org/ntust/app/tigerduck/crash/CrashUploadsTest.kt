@@ -25,7 +25,8 @@ class CrashUploadsTest {
     @get:Rule
     val folder = TemporaryFolder()
 
-    private val store by lazy { PendingCrashReports(File(folder.root, "crash_reports")) { NOW } }
+    private var now = NOW
+    private val store by lazy { PendingCrashReports(File(folder.root, "crash_reports")) { now } }
     private val signIn = testSignIn()
 
     private var onboarded = true
@@ -221,8 +222,45 @@ class CrashUploadsTest {
         assertEquals(1, sent.size)
     }
 
+    /**
+     * The store's next write of its list fails, as on a full disk: a folder where the write's
+     * temporary file goes. Taken away by [unblock].
+     */
+    private fun blockWrites() = assertTrue(File(folder.root, "crash_reports/pending.json.tmp").mkdirs())
+
+    private fun unblock() = assertTrue(File(folder.root, "crash_reports/pending.json.tmp").deleteRecursively())
+
+    @Test
+    fun `a store that cannot forget what was taken keeps it for the next send, and the send does not throw`() = runTest {
+        // Signed out, the account's report stays and the anonymous one goes: forgetting it rewrites the list.
+        signedIn = false
+        store.add(listOf(report(1), report(2, userId = null)))
+        blockWrites()
+
+        uploads().send(signIn)
+
+        assertEquals(listOf(report(2, userId = null)), sent.single().reports)
+        unblock()
+        assertEquals("kept for the next send", listOf(report(1), report(2, userId = null)), store.pending())
+    }
+
+    @Test
+    fun `a store that cannot drop a report past the backend's year sends nothing this time, and the send does not throw`() = runTest {
+        store.add(listOf(report(1, at = NOW - 364 * DAY), report(2)))
+        now = NOW + 2 * DAY
+        blockWrites()
+
+        uploads().send(signIn)
+
+        assertTrue(sent.isEmpty())
+        unblock()
+        uploads().send(signIn)
+        assertEquals(listOf(report(2)), sent.single().reports)
+    }
+
     private companion object {
         const val NOW = 1_796_169_600_000L
+        const val DAY = 24 * 60 * 60 * 1000L
         const val USER = "3f2504e0-4f89-11d3-9a0c-0305e82c3301"
         const val DEVICE_ID = "00000000-0000-5000-8000-000000000000"
 

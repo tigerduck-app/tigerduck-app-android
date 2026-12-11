@@ -322,26 +322,26 @@ internal class MailSeenSync(
         }
     }
 
-    /** [write] to [signIn]'s index of [folder], at its version, while that is the one [uidValidity] names. */
-    private fun inIndex(signIn: SignIn, folder: String, uidValidity: Long?, write: (MailIndexer.Owner, Long) -> Unit) {
-        val owner = host.writerOfIndex(signIn) ?: return
-        searchIndex.uidValidity(owner.address, folder)?.takeIf { uidValidity == null || it == uidValidity }?.let { write(owner, it) }
-    }
-
     /**
-     * Never throws: the index is a copy of the server's mail. One it could not write still shows the
-     * change through [overlay], and takes it from the next send or download.
+     * [write] to [signIn]'s index of [folder], at its version, while that is the one [uidValidity] names. Never throws:
+     * the index is a copy of the server's mail. One it could not write still shows the change through [overlay], and takes
+     * it from the next send or download; a read-back's ([readBack]) follows any request, whose callers expect only a [MailError].
      */
-    private fun markInIndex(signIn: SignIn, folder: String, uids: List<Long>, flag: MarkFlag, on: Boolean, uidValidity: Long?) {
+    private fun inIndex(signIn: SignIn, folder: String, uidValidity: Long?, write: (MailIndexer.Owner, Long) -> Unit) {
         try {
-            inIndex(signIn, folder, uidValidity) { owner, validity ->
-                val flags = searchIndex.summaries(owner.address, folder, validity, uids).mapValues { (_, s) -> flag.set(s.flags, on) }
-                if (flags.isNotEmpty()) searchIndex.updateFlags(owner.address, folder, validity, flags) { host.stillIndexOwner(owner) }
-            }
+            val owner = host.writerOfIndex(signIn) ?: return
+            searchIndex.uidValidity(owner.address, folder)?.takeIf { uidValidity == null || it == uidValidity }?.let { write(owner, it) }
         } catch (e: Exception) {
             // See above.
         }
     }
+
+    /** [flag] [on] for [uids] of [folder] in the index, as [inIndex]: never throws. */
+    private fun markInIndex(signIn: SignIn, folder: String, uids: List<Long>, flag: MarkFlag, on: Boolean, uidValidity: Long?) =
+        inIndex(signIn, folder, uidValidity) { owner, validity ->
+            val flags = searchIndex.summaries(owner.address, folder, validity, uids).mapValues { (_, s) -> flag.set(s.flags, on) }
+            if (flags.isNotEmpty()) searchIndex.updateFlags(owner.address, folder, validity, flags) { host.stillIndexOwner(owner) }
+        }
 
     /**
      * [uids]' flags as the server holds them, after a STORE refused once it may have marked some:

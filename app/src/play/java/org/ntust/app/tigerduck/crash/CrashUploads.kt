@@ -30,6 +30,9 @@ internal interface CrashSender {
  * read (413, 422). A device without its secret bound yet (403), without its row (404) or without a
  * device (400), a busy backend and no network keep them for the next send. One send at a time; a
  * second while one is out sends nothing, and reports kept during one go in its next upload.
+ *
+ * A store it cannot read or write, as on a full disk, ends the send with the reports kept for the
+ * next one: a send of crash reports never crashes the app.
  */
 internal class CrashUploads(
     private val store: PendingCrashReports,
@@ -48,7 +51,7 @@ internal class CrashUploads(
             withContext(Dispatchers.IO) {
                 val tried = HashSet<String>()
                 while (true) {
-                    val pending = store.pending()
+                    val pending = stored { store.pending() } ?: break
                     if (pending.all { it.id in tried }) break
                     tried += pending.map { it.id }
                     upload(pending, signIn)
@@ -78,11 +81,23 @@ internal class CrashUploads(
             return
         }
         if (status in 200..299 || status == HTTP_TOO_LARGE || status == HTTP_UNREADABLE) {
-            store.remove(reports.mapTo(HashSet()) { it.id })
+            // Not forgotten, they stay waiting, and the next send sends them again.
+            stored { store.remove(reports.mapTo(HashSet()) { it.id }) }
         } else {
             Log.i(TAG, "crash reports kept after HTTP $status")
         }
     }
+
+    /** [block], a read or write of the store; null, logged, when it fails, as on a full disk. */
+    private inline fun <T> stored(block: () -> T): T? =
+        try {
+            block()
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Log.w(TAG, "crash report store failed: ${e.logSummary()}")
+            null
+        }
 
     private companion object {
         const val TAG = "CrashUploads"

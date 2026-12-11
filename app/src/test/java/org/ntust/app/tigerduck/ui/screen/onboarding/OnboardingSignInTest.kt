@@ -1,13 +1,17 @@
 package org.ntust.app.tigerduck.ui.screen.onboarding
 
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Job
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.asCoroutineDispatcher
+import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.joinAll
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
 import org.junit.After
@@ -24,7 +28,8 @@ import kotlin.coroutines.CoroutineContext
  * The first-run sign-in page's sign-in: the page moves on the moment the account shows as signed
  * in, while the Moodle token and the backend login still run, on the application's scope, off
  * the main thread, after the page is gone. Its spinner turns from the tap until the page has
- * moved on or the sign-in has ended without signing in.
+ * moved on or the sign-in has ended without signing in. The move is owed to whichever page is
+ * there when the account shows, so an activity made again meanwhile still moves on.
  */
 class OnboardingSignInTest {
 
@@ -73,13 +78,10 @@ class OnboardingSignInTest {
 
     private var moves = 0
 
-    /** The page's move to the next page: its pager scroll, already over unless a test holds it. */
-    private var move: Job = Job().apply { complete() }
+    private fun OnboardingSignIn.tap() = start(STUDENT, "made-up-password")
 
-    private fun OnboardingSignIn.tap() = start(STUDENT, "made-up-password") {
-        moves++
-        move
-    }
+    /** The page's move on, as its effect makes it on the main thread: its pager scroll, over at once. */
+    private fun OnboardingSignIn.pageMoves() = runBlocking { moveOn { moves++ } }
 
     /** Waits for every sign-in on the application's scope to end. */
     private fun signInsEnded() = runBlocking { withTimeout(10_000) { appJob.children.toList().joinAll() } }
@@ -93,15 +95,20 @@ class OnboardingSignInTest {
         signIn.tap()
         await(shown)
         page.runAll()
+        assertTrue("the move is owed", signIn.moveOwed.value)
+        signIn.pageMoves()
 
         assertEquals("moved on", 1, moves)
         assertFalse("the rest still runs", restDone.isCompleted)
         assertFalse("the spinner stops as the page moves on", signIn.busy.value)
+        assertFalse(signIn.moveOwed.value)
 
         rest.complete(Unit)
         signInsEnded()
         page.runAll()
-        assertEquals("moved on once, not again at the end", 1, moves)
+        assertFalse("not owed again at the end", signIn.moveOwed.value)
+        signIn.pageMoves()
+        assertEquals("moved on once", 1, moves)
     }
 
     @Test
@@ -111,10 +118,12 @@ class OnboardingSignInTest {
         signIn.tap()
         assertTrue("on at the tap", signIn.busy.value)
         await(shown)
+        assertTrue("on while the page has yet to hear", signIn.busy.value)
+        page.runAll()
         assertTrue("on while the page has yet to move on", signIn.busy.value)
         assertEquals(0, moves)
 
-        page.runAll()
+        signIn.pageMoves()
         assertEquals(1, moves)
         assertFalse(signIn.busy.value)
         rest.complete(Unit)
@@ -124,35 +133,82 @@ class OnboardingSignInTest {
     fun `the spinner turns until the page has finished moving on`() {
         val signIn = pageSignIn()
         // The pager's scroll to the next page, which Back must not cut short.
-        val scrolling = Job()
-        move = scrolling
+        val scrolling = CompletableDeferred<Unit>()
 
         signIn.tap()
         await(shown)
         page.runAll()
-        assertEquals(1, moves)
-        assertTrue("on while the page scrolls on", signIn.busy.value)
+        runBlocking {
+            val moving = launch(Dispatchers.Unconfined) { signIn.moveOn { scrolling.await() } }
+            assertTrue("on while the page scrolls on", signIn.busy.value)
+            scrolling.complete(Unit)
+            moving.join()
+        }
+        assertFalse(signIn.busy.value)
+        assertFalse(signIn.moveOwed.value)
+        rest.complete(Unit)
+    }
 
-        scrolling.complete()
+    /**
+     * Nothing of the page that tapped is kept for the answer, so a page made after it, as when a
+     * dark-mode switch makes the activity again, moves on; OwedMoveOnTest composes the pages.
+     */
+    @Test
+    fun `the move is owed to whichever page there is once the account shows, not the one that tapped`() {
+        val signIn = pageSignIn()
+
+        signIn.tap()
+        // The first page goes; nothing of it is kept for the answer.
+        await(shown)
         page.runAll()
+
+        assertTrue("on until the new page has moved on", signIn.busy.value)
+        assertTrue(signIn.moveOwed.value)
+        signIn.pageMoves()
+        assertEquals(1, moves)
         assertFalse(signIn.busy.value)
         rest.complete(Unit)
     }
 
+    /** As above, made again while its scroll to the next page is under way. */
     @Test
-    fun `a move the page never finishes still stops the spinner`() {
+    fun `a page that goes before it has moved on leaves the move to the page made after it`() {
         val signIn = pageSignIn()
-        // The scroll's scope goes with the page, as when the activity is made again.
-        val scrolling = Job()
-        move = scrolling
 
         signIn.tap()
         await(shown)
         page.runAll()
-        scrolling.cancel()
+        runBlocking {
+            // The first page's effect, cancelled with its composition mid-scroll.
+            val moving = launch(Dispatchers.Unconfined) { signIn.moveOn { awaitCancellation() } }
+            moving.cancelAndJoin()
+        }
+
+        assertTrue("still owed", signIn.moveOwed.value)
+        assertTrue("still on", signIn.busy.value)
+        signIn.pageMoves()
+        assertEquals(1, moves)
+        assertFalse(signIn.busy.value)
+        rest.complete(Unit)
+    }
+
+    /** Another scroll cuts the page's short while the page is still there: the spinner still stops. */
+    @Test
+    fun `a move cut short with the page still there still stops the spinner`() {
+        val signIn = pageSignIn()
+
+        signIn.tap()
+        await(shown)
         page.runAll()
+        runBlocking {
+            try {
+                signIn.moveOn { throw CancellationException("another scroll took over") }
+            } catch (_: CancellationException) {
+            }
+        }
 
         assertFalse(signIn.busy.value)
+        assertFalse(signIn.moveOwed.value)
         rest.complete(Unit)
     }
 
@@ -166,6 +222,8 @@ class OnboardingSignInTest {
         assertTrue("on until the page hears", signIn.busy.value)
         page.runAll()
 
+        assertFalse(signIn.moveOwed.value)
+        signIn.pageMoves()
         assertEquals(0, moves)
         assertFalse(signIn.busy.value)
     }
@@ -187,6 +245,7 @@ class OnboardingSignInTest {
         signIn.tap()
         await(shown)
         page.runAll()
+        signIn.pageMoves()
 
         // The user finishes the wizard before the backend login is back: the page's scope ends.
         pageScope.cancel()

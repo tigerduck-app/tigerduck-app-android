@@ -34,6 +34,13 @@ data class Assignment(
      * Moodle keeps [dueDate] as the assignment's own.
      */
     val extensionDueDate: Date? = null,
+    /**
+     * Moodle's `nosubmissions`: one that takes no submission, such as an exam's score or work graded
+     * offline, done once graded ([isCompleted], #891) and never handed in, late or overdue (see
+     * [status]). A primitive, so a cache written before it existed reads false, as it should: until
+     * 4.1.1 the round listed only assignments taking a submission.
+     */
+    val takesNoSubmission: Boolean = false,
 ) {
     /**
      * The date the student is held to: the later of [dueDate] and [extensionDueDate], the extension
@@ -50,9 +57,9 @@ data class Assignment(
     val studentCutoffDate: Date?
         get() = cutoffDate?.let { cutoff -> extensionDueDate?.takeIf { it.after(cutoff) } ?: cutoff }
 
-    /** Never for one without a due date. */
+    /** Never for one without a due date, nor for one that takes no submission. */
     val isOverdue: Boolean
-        get() = !isCompleted && studentDueDate?.before(Date(AppClock.nowMillis())) == true
+        get() = !isCompleted && !takesNoSubmission && studentDueDate?.before(Date(AppClock.nowMillis())) == true
 
     /**
      * The Moodle app's link to the assignment's page, or null when Moodle gave
