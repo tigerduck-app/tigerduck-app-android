@@ -451,25 +451,19 @@
   {
     "path": "app/src/main/java/org/ntust/app/tigerduck/ui/screen/announcements/AnnouncementDetailScreen.kt",
     "kind": "long-function",
-    "name": "AnnouncementDetailScreen(String, ()->Unit, AnnouncementDetailViewModel)",
-    "lines": 87
-  },
-  {
-    "path": "app/src/main/java/org/ntust/app/tigerduck/ui/screen/announcements/AnnouncementDetailScreen.kt",
-    "kind": "long-function",
     "name": "DetailBody(BulletinSummary, String?, BodyState, TaxonomyResponse?, String)",
     "lines": 123
   },
   {
     "path": "app/src/main/java/org/ntust/app/tigerduck/ui/screen/announcements/AnnouncementsScreen.kt",
     "kind": "long-file",
-    "count": 808
+    "count": 751
   },
   {
     "path": "app/src/main/java/org/ntust/app/tigerduck/ui/screen/announcements/AnnouncementsScreen.kt",
     "kind": "long-function",
-    "name": "AnnouncementsScreen((Int)->Unit, Boolean, AnnouncementsViewModel)",
-    "lines": 237
+    "name": "AnnouncementsScreen((Int)->Unit, Boolean, ()->Unit, AnnouncementsViewModel)",
+    "lines": 210
   },
   {
     "path": "app/src/main/java/org/ntust/app/tigerduck/ui/screen/announcements/AnnouncementsScreen.kt",
