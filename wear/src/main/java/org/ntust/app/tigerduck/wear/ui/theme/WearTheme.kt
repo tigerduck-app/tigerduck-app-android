@@ -87,9 +87,9 @@ internal fun contrast(a: Color, b: Color): Float {
  * picking a color locally on the watch and stays stable across syncs.
  */
 fun wearCourseColor(course: Course): Color {
-    course.customColorHex?.let { hex ->
-        runCatching { return Color(android.graphics.Color.parseColor(hex)) }
-    }
+    course.customColorHex
+        ?.let { hex -> runCatching { android.graphics.Color.parseColor(hex) }.getOrNull() }
+        ?.let { return Color(it) }
     val hash = course.courseNo.fold(0) { acc, c -> (acc * 31 + c.code) and 0x7FFFFFFF }
     return wearCoursePalette[hash % wearCoursePalette.size]
 }

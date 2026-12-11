@@ -489,7 +489,7 @@ class InAppBrowserActivity : AppCompatActivity() {
         // this: deleting all browsing data (InAppBrowser.canClearEverything) came long after it.
         if (WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT)) {
             BrowserPageScripts.documentStart(hidesLogouts = allowlist.refusesLogouts).forEach { (script, origins) ->
-                runCatching { WebViewCompat.addDocumentStartJavaScript(this, script, origins) }
+                val _ = runCatching { WebViewCompat.addDocumentStartJavaScript(this, script, origins) }
             }
         }
     }
@@ -803,7 +803,7 @@ class InAppBrowserActivity : AppCompatActivity() {
         override fun share(url: String) {
             val send = Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, url)
             state.title?.let { send.putExtra(Intent.EXTRA_SUBJECT, it) }
-            runCatching { startActivity(Intent.createChooser(send, null)) }
+            val _ = runCatching { startActivity(Intent.createChooser(send, null)) }
         }
         override fun copy(url: String) = copyText(url, url, R.string.browser_copied)
         override fun openExternal(url: String) = openOutside(url)
@@ -838,7 +838,7 @@ class InAppBrowserActivity : AppCompatActivity() {
             val name = state.title?.takeIf { it.isNotBlank() } ?: state.host ?: getString(R.string.app_name)
             val printer = getSystemService(PrintManager::class.java) ?: return
             val web = web ?: return
-            runCatching { printer.print(name, web.createPrintDocumentAdapter(name), null) }
+            val _ = runCatching { printer.print(name, web.createPrintDocumentAdapter(name), null) }
         }
         override fun copyCertificate(text: String) = copyText(getString(R.string.browser_certificate_title), text, R.string.browser_copied)
         override fun cancelDownload(id: Long) = downloads.cancel(id)

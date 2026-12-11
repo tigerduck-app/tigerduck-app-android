@@ -93,7 +93,7 @@ class LiveUpdateWakeMonitor internal constructor(
                 listener = null
                 lastWakeMs = Long.MIN_VALUE
                 if (registered) {
-                    runCatching { context.unregisterReceiver(receiver) }
+                    val _ = runCatching { context.unregisterReceiver(receiver) }
                     registered = false
                 }
             }

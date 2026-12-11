@@ -290,7 +290,7 @@ class MailAccount @Inject constructor(
         // not stop the rest of the leaving, or a sign-in: no read shows its rows to anyone but
         // their owner, and the next student's first download empties it.
         val left = departing?.lowercase()
-        runCatching { searchIndex?.clearUnless { owner -> owner != null && owner != left && owner == ownAddress?.lowercase() } }
+        val _ = runCatching { searchIndex?.clearUnless { owner -> owner != null && owner != left && owner == ownAddress?.lowercase() } }
     }
 
     /** A password typed again keeps what the student chose; see [MailStateStore.clearSignIn]. */

@@ -316,7 +316,7 @@ internal fun PageTitle(text: String, onBack: (() -> Unit)?, modifier: Modifier =
             modifier = Modifier.semantics { heading() }.focusRequester(focus).focusable(),
         )
     }
-    LaunchedEffect(Unit) { runCatching { focus.requestFocus() } }
+    LaunchedEffect(Unit) { val _ = runCatching { focus.requestFocus() } }
 }
 
 /** The browser's own sheet, for tests to tell one sheet from another. */
