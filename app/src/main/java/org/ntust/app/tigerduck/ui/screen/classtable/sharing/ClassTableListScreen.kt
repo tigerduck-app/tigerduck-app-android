@@ -208,20 +208,28 @@ private class ListDrag(
     }
 
     override fun end() {
-        val index = rows.indexOfFirst { it.key == dragging }
+        val key = dragging
         dragging = null
         offset = 0f
-        val moved = rows.getOrNull(index) as? ClassTableListRows.Person
+        // The rows as dropped, less anyone the store no longer holds, such as a pen pal whose
+        // pairing ended under the drag.
+        val left = rows.filter { row -> row !is ClassTableListRows.Person || people.any { it.id == row.key } }
+        val index = left.indexOfFirst { it.key == key }
+        val moved = left.getOrNull(index) as? ClassTableListRows.Person
         val stored = ClassTableListRows.of(people, pausesPenPals)
-        // Nothing to save, as the drag took no one past anyone, or the person went while dragged:
-        // back to what the store holds, which may have changed under the drag, as another device's
-        // move of a pen pal does, and which a drop that changed nothing must not undo.
-        if (moved == null || rows.map { it.key } == before || people.none { it.id == moved.person.id }) {
+        // Nothing to save, as the drag took no one past anyone, the order dropped is the store's
+        // already, or the person went while dragged: back to what the store holds, which may have
+        // changed under the drag, as another device's move of a pen pal does, and which a drop
+        // that changed nothing must not undo. Set here, as a list the store did not change draws
+        // nothing new.
+        if (moved == null || rows.map { it.key } == before || left.map { it.key } == stored.map { it.key }) {
             rows = stored
             return
         }
-        val (placement, before) = ClassTableListRows.target(rows, index)
-        actions.onMove(moved.person.id, placement, before)
+        val (placement, next) = ClassTableListRows.target(left, index) { id, placement ->
+            people.any { it.id == id && it.placement == placement }
+        }
+        actions.onMove(moved.person.id, placement, next)
     }
 
     override fun cancel() {

@@ -72,10 +72,18 @@ internal object ClassTableListRows {
         return moved to left
     }
 
-    /** Where the person at [index] has gone: its section's placement, and the person after it there. */
-    fun target(rows: List<Row>, index: Int): Pair<Placement, String?> {
+    /**
+     * Where the person at [index] has gone: its section's placement, and the person after it there
+     * whom the store still [holds] there, past anyone moved away while the rows were dragged.
+     */
+    fun target(
+        rows: List<Row>,
+        index: Int,
+        holds: (id: String, placement: Placement) -> Boolean = { _, _ -> true },
+    ): Pair<Placement, String?> {
         val placement = rows.take(index).filterIsInstance<Header>().last().placement
-        val next = rows.drop(index + 1).takeWhile { it !is Header }.filterIsInstance<Person>().firstOrNull()
+        val next = rows.drop(index + 1).takeWhile { it !is Header }.filterIsInstance<Person>()
+            .firstOrNull { holds(it.person.id, placement) }
         return placement to next?.person?.id
     }
 }

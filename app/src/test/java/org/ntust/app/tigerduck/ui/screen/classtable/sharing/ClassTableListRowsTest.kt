@@ -99,6 +99,17 @@ class ClassTableListRowsTest {
     }
 
     @Test
+    fun `a drop goes before the next person the section still holds, past one moved away meanwhile`() {
+        val four = ClassTableListRows.of(listOf(person("A"), person("B"), person("C"), person("D")))
+        val dropped = ClassTableListRows.step(four, 2, down = true)!!
+        assertEquals(listOf("rotation", "me", "B", "A", "C", "D", "longPressMenu", "other"), names(dropped))
+
+        assertEquals(Placement.ROTATION to "C", ClassTableListRows.target(dropped, 3))
+        assertEquals(Placement.ROTATION to "D", ClassTableListRows.target(dropped, 3) { id, _ -> id != "C" })
+        assertEquals(Placement.ROTATION to null, ClassTableListRows.target(dropped, 3) { _, _ -> false })
+    }
+
+    @Test
     fun `a drag up goes to the end of the section above, and never above the user`() {
         val up = ClassTableListRows.step(rows, 6, down = false)
         assertEquals(listOf("rotation", "me", "Ming", "Wen", "longPressMenu", "Hua", "other"), names(up))

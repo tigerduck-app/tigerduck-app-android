@@ -294,6 +294,49 @@ class ClassTableListScreenTest {
     }
 
     @Test
+    fun `a drop whose order the store already holds, someone having left meanwhile, saves nothing and shows them gone`() {
+        var people by mutableStateOf(listOf(ming, lin, wen))
+        val actions = ClassTableListActions({}, {}, { id, _, before -> done += "move $id before $before" })
+        composeRule.setContent { MaterialTheme { ClassTableList(people, "B11300000", actions) } }
+        val rowHeight = composeRule.onNodeWithText("Ming").fetchSemanticsNode().boundsInRoot.height
+        val handle = composeRule.onNodeWithTag(classTableListHandleTag("ming"), useUnmergedTree = true)
+        handle.performTouchInput {
+            down(center)
+            repeat(2) { moveBy(Offset(0f, rowHeight / 2 + 2f)) }
+        }
+        people = listOf(ming, wen)
+        composeRule.waitForIdle()
+        handle.performTouchInput { up() }
+        composeRule.waitForIdle()
+
+        assertEquals(emptyList<String>(), done)
+        composeRule.onNodeWithText("Lin").assertDoesNotExist()
+    }
+
+    @Test
+    fun `a drop goes before the next person still in the section, past one another device moved away`() {
+        val a = person("A")
+        val b = person("B")
+        val c = person("C")
+        val d = person("D")
+        var people by mutableStateOf(listOf(a, b, c, d))
+        val actions = ClassTableListActions({}, {}, { id, placement, before -> done += "move $id to ${placement.stored} before $before" })
+        composeRule.setContent { MaterialTheme { ClassTableList(people, "B11300000", actions) } }
+        val rowHeight = composeRule.onNodeWithText("A").fetchSemanticsNode().boundsInRoot.height
+        val handle = composeRule.onNodeWithTag(classTableListHandleTag("a"), useUnmergedTree = true)
+        handle.performTouchInput {
+            down(center)
+            repeat(2) { moveBy(Offset(0f, rowHeight / 2 + 2f)) }
+        }
+        people = listOf(a, b, d, c.copy(placement = Placement.OTHER))
+        composeRule.waitForIdle()
+        handle.performTouchInput { up() }
+        composeRule.waitForIdle()
+
+        assertEquals(listOf("move a to rotation before d"), done)
+    }
+
+    @Test
     fun `a handle can't take a person above the user`() {
         showList()
         val rowHeight = composeRule.onNodeWithText("Ming").fetchSemanticsNode().boundsInRoot.height
