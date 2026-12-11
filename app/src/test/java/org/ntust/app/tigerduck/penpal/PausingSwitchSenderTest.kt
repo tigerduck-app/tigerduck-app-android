@@ -392,6 +392,58 @@ class PausingSwitchSenderTest {
         assertEquals(listOf(signIn), told)
     }
 
+    /**
+     * A registration that carried TigerSync on can land while the turn-on is out, and the turn-on's
+     * refusal come after it: the switch is on at the backend all the same, so it is told then.
+     */
+    @Test
+    fun `a turn-on refused after a registration carried it on is told at once`() = runTest {
+        assumePlay()
+        prefs.cloudSyncEnabled = true
+        val service = service()
+        val told = CopyOnWriteArrayList<SignIn>()
+        backgroundScope.launch(Dispatchers.Unconfined) { service.cloudSyncTakenOn.collect { told += it } }
+        val signIn = testSignIn()
+        val patch = CompletableFuture<Unit>().also { heldPatch = it }
+
+        val on = async(Dispatchers.Default) { runCatching { service.updateCloudSyncEnabled(true, signIn) } }
+        awaitUntil { events.contains("> patch") }
+        service.update("fcm-1")
+        service.awaitRegistrations()
+        assertTrue(registers.single().getBoolean("cloud_sync_enabled"))
+        failing = true
+        patch.complete(Unit)
+        assertTrue(on.await().isFailure)
+
+        assertEquals(listOf(signIn), told)
+    }
+
+    /**
+     * The switches owed go before the registration that sends them ends, so a pen pals' read it
+     * sets off finds course sync as this phone has it (iOS awaits the resend in the registration).
+     */
+    @Test
+    fun `the switches owed are sent before a registration's turn-on is told`() = runTest {
+        assumePlay()
+        prefs.cloudSyncEnabled = true
+        prefs.syncCourses = true
+        val service = service()
+        backgroundScope.launch(Dispatchers.Unconfined) { service.cloudSyncTakenOn.collect { events += "told" } }
+        val signIn = testSignIn()
+        failing = true
+        runCatching { sender(service).confirmOff(PenPalPausingSwitch.COURSES, signIn) }
+        runCatching { service.updateCloudSyncEnabled(true, signIn) }
+        failing = false
+        events.clear()
+
+        service.update("fcm-1")
+        service.awaitRegistrations()
+        awaitUntil { events.contains("told") }
+
+        assertEquals(listOf("register", "> patch", "< patch", "told"), events)
+        assertTrue(patches.last().getBoolean("sync_courses"))
+    }
+
     @Test
     fun `an ended sign-in and the demo send nothing`() = runTest {
         assumePlay()

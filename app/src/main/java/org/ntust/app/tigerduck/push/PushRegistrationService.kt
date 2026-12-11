@@ -462,8 +462,9 @@ class PushRegistrationService @Inject constructor(
             val signIn = signInNow()
             return registerWith(token, signIn).also {
                 pass = it
-                // Switches a PATCH may have lost (iOS resendSyncPreferencesIfPending).
-                if (it.landed && it.withAccount && syncPreferences.owed) scope.launch { syncPreferences.sendAll(signIn) }
+                // Switches a PATCH may have lost, before the pass ends and what waits on it reads the
+                // pen pals (iOS resendSyncPreferencesIfPending, awaited in the registration).
+                if (it.landed && it.withAccount && syncPreferences.owed) syncPreferences.sendAll(signIn)
             }.landed
         } finally {
             // Also after an unregister cancelled this pass, or the count stays up.
@@ -783,7 +784,14 @@ class PushRegistrationService @Inject constructor(
             if (enabled) takenOn.tryEmit(signIn)
         }
         mutex.withLock {
-            if (switchPatches.isLatest(request)) takenOnOwed = signIn.takeIf { enabled && refusal != null }
+            if (switchPatches.isLatest(request)) {
+                takenOnOwed = signIn.takeIf { enabled && refusal != null }
+                // One that carried it on already ended while the PATCH was out.
+                if (takenOnOwed != null && accountPassesEnded != passesBefore && lastAccountPass?.cloudSyncEnabled == true) {
+                    takenOnOwed = null
+                    takenOn.tryEmit(signIn)
+                }
+            }
             if (enabled && _diagnostic.value.lastError != null) {
                 startStreakOver()
                 requestRegistration()
