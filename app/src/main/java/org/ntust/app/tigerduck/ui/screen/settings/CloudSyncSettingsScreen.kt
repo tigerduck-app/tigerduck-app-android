@@ -126,10 +126,11 @@ fun CloudSyncSettingsScreen(
     viewModel: SettingsViewModel = hiltViewModel(),
 ) {
     val syncOff: SyncOffQuestion = hiltViewModel()
+    var syncEnabled by remember { mutableStateOf(viewModel.appState.cloudSyncEnabled) }
     // A TigerSync turn-off a pen pal's question confirmed while this screen was built again from
-    // the switch still on (a rotation, a return) is stored once the backend took it: followed.
-    val syncStored by remember(syncOff) { syncOff.stored(PenPalPausingSwitch.TIGER_SYNC) }.collectAsState(initial = null)
-    var syncEnabled by remember(syncStored) { mutableStateOf(syncStored ?: viewModel.appState.cloudSyncEnabled) }
+    // the switch still on (a rotation, a return) is stored once the backend took it: followed into
+    // the same state, which the resume observer below holds.
+    LaunchedEffect(syncOff) { syncOff.stored(PenPalPausingSwitch.TIGER_SYNC).collect { syncEnabled = it } }
     var syncAssignments by remember { mutableStateOf(viewModel.prefs.syncAssignments) }
     var syncCourses by remember { mutableStateOf(viewModel.prefs.syncCourses) }
     var syncCourseColors by remember { mutableStateOf(viewModel.prefs.syncCourseColors) }

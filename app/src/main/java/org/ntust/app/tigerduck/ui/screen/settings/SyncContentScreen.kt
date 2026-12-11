@@ -54,7 +54,8 @@ fun SyncContentScreen(
     val readingOff by syncOff.readingOff.collectAsState()
     // A course-off a pen pal's question confirmed while this screen was built again from the
     // switch still on (a rotation, a return) is stored once the backend took it: the two switches
-    // it turns are read again as it changes.
+    // it turns are read again as it changes, into new state, so nothing here holds theirs past a
+    // composition (CloudSyncSettingsScreen's resume observer would).
     val coursesStored by remember(syncOff) { syncOff.stored(PenPalPausingSwitch.COURSES) }.collectAsState(initial = null)
     var syncAssignments by remember { mutableStateOf(viewModel.prefs.syncAssignments) }
     var syncAssignmentReminders by remember { mutableStateOf(viewModel.prefs.syncAssignmentReminders) }
