@@ -6,6 +6,7 @@ import androidx.lifecycle.viewModelScope
 import dagger.hilt.android.lifecycle.HiltViewModel
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.channels.BufferOverflow
@@ -164,16 +165,16 @@ class SettingsViewModel @Inject constructor(
             }
         } else {
             // Fail open, and synchronously rather than inside the launch:
-            // viewModelScope may be cancelled before the coroutine runs
-            // (toggle off, then leave the screen), and a preference left true
-            // would silently re-activate sync on the next launch.
+            // a preference left true would silently re-activate sync on the
+            // next launch.
             prefs.cloudSyncEnabled = false
             // The tracker was already told at the top of this function, which
             // is what makes the row match the switch immediately rather than
             // at the next pull — and dropped the now-meaningless full-sync
             // reading as it flipped. The next public GET fills the row back
-            // in as Minimal.
-            viewModelScope.launch {
+            // in as Minimal. The PATCH goes past this screen, which a pen
+            // pal's question may have outlived, numbered at once (SwitchPatches).
+            appScope.launch(start = CoroutineStart.UNDISPATCHED) {
                 runCatching { pushRegistration.updateCloudSyncEnabled(false) }
                     .onFailure { Log.w(TAG, "disabling cloud sync: server update failed (non-fatal): ${it.logSummary()}") }
             }

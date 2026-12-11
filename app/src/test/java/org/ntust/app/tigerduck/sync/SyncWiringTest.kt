@@ -230,6 +230,19 @@ class SyncWiringTest {
         )
     }
 
+    /**
+     * The view model cannot be built here. A turn-off a pen pal's question let go may reach a screen
+     * that has gone, whose own scope would never send it: the PATCH goes on the application's scope,
+     * numbered at the tap, so a turn-on still out cannot record itself over it.
+     */
+    @Test
+    fun `TigerSync turned off on its screen is sent past it`() {
+        assertCalls(
+            "ui/screen/settings/SettingsViewModel.kt", "pushCloudSyncEnabled",
+            "appScope.launch(start = CoroutineStart.UNDISPATCHED) {\n                runCatching { pushRegistration.updateCloudSyncEnabled(false) }",
+        )
+    }
+
     @Test
     fun `a registration crossing the TigerSync switch registers again`() {
         assertCalls("push/PushRegistrationService.kt", "endRegistration", "leftSwitchBehind(appPreferences.cloudSyncEnabled)")
