@@ -214,8 +214,12 @@ class AnnouncementsViewModelTest {
         listStatus = 503
         listGate!!.countDown()
         eventually("the read is answered") { listAnswers.get() == 1 }
-        Thread.sleep(200)
-        main.scheduler.runCurrent()
+        // The failure reaches Main once its IO thread is done with it: Main runs what it queued meanwhile.
+        val until = System.currentTimeMillis() + 1_000
+        while (System.currentTimeMillis() < until && vm.state.value.loadState == LoadState.SignedOut) {
+            main.scheduler.runCurrent()
+            Thread.sleep(10)
+        }
 
         assertEquals(LoadState.SignedOut, vm.state.value.loadState)
     }

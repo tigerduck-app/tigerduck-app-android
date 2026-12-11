@@ -162,8 +162,12 @@ class AnnouncementDetailSessionTest {
         detailStatus = 503
         detailGate!!.countDown()
         eventually("the read is answered") { detailAnswers.get() == 1 }
-        Thread.sleep(200)
-        main.scheduler.runCurrent()
+        // The failure reaches Main once its IO thread is done with it: Main runs what it queued meanwhile.
+        val until = System.currentTimeMillis() + 1_000
+        while (System.currentTimeMillis() < until && vm.state.value == State.SignedOut) {
+            main.scheduler.runCurrent()
+            Thread.sleep(10)
+        }
 
         assertEquals(State.SignedOut, vm.state.value)
     }
