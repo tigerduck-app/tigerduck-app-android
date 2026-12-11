@@ -62,6 +62,9 @@ class AnnouncementsViewModelTest {
     /** Holds each list answer until opened, when set. */
     @Volatile private var listGate: CountDownLatch? = null
 
+    /** The IO thread the list read last ran on. */
+    @Volatile private var listThread: Thread? = null
+
     /** Each list read, with the Authorization it carried. */
     private val listReads = CopyOnWriteArrayList<String?>()
     private val listAnswers = AtomicInteger()
@@ -73,7 +76,7 @@ class AnnouncementsViewModelTest {
             requests += request.url.encodedPath
             val list = request.url.encodedPath.endsWith("/bulletins")
             if (list) listReads += request.header("Authorization")
-            if (list) listGate?.await(5, TimeUnit.SECONDS)
+            if (list) { listThread = Thread.currentThread(); listGate?.await(5, TimeUnit.SECONDS) }
             if (list) listAnswers.incrementAndGet()
             val code = if (list) listStatus else 503
             Response.Builder()
@@ -100,6 +103,11 @@ class AnnouncementsViewModelTest {
         signedIn.value = true
         sessions.schoolChanged(signedIn = true, reason = SignOutReason.SCHOOL)
     }
+
+    /** Whether [thread] is parked and past every call and this app's code: idle, done with what it ran. */
+    private fun idle(thread: Thread?) = thread != null &&
+        thread.state in setOf(Thread.State.WAITING, Thread.State.TIMED_WAITING) &&
+        thread.stackTrace.none { it.className.startsWith("okhttp3") || it.className.startsWith("org.ntust") }
 
     /** The list's IO runs on real threads, so this waits for it rather than for a test clock. */
     private fun eventually(what: String, condition: () -> Boolean) {
@@ -214,12 +222,9 @@ class AnnouncementsViewModelTest {
         listStatus = 503
         listGate!!.countDown()
         eventually("the read is answered") { listAnswers.get() == 1 }
-        // The failure reaches Main once its IO thread is done with it: Main runs what it queued meanwhile.
-        val until = System.currentTimeMillis() + 1_000
-        while (System.currentTimeMillis() < until && vm.state.value.loadState == LoadState.SignedOut) {
-            main.scheduler.runCurrent()
-            Thread.sleep(10)
-        }
+        // Its IO thread hands the failure to Main as it ends the read, then parks, idle.
+        eventually("the read's IO thread is idle") { idle(listThread) }
+        main.scheduler.runCurrent()
 
         assertEquals(LoadState.SignedOut, vm.state.value.loadState)
     }
