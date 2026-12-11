@@ -1,7 +1,9 @@
 package org.ntust.app.tigerduck.widget
 
+import androidx.compose.ui.graphics.Color
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
@@ -17,8 +19,12 @@ import org.ntust.app.tigerduck.academic.SemesterTerm
 import org.ntust.app.tigerduck.data.sharing.ClassTableShareCode
 import org.ntust.app.tigerduck.data.sharing.ImportedClassTableStore
 import org.ntust.app.tigerduck.data.sharing.ImportedPerson
+import org.ntust.app.tigerduck.penpal.PenPalAllows
+import org.ntust.app.tigerduck.penpal.PenPalRecord
+import org.ntust.app.tigerduck.shared.account.SignInSeries
 import org.ntust.app.tigerduck.shared.Course
 import org.ntust.app.tigerduck.ui.theme.buildCourseColorAssignments
+import org.ntust.app.tigerduck.ui.theme.courseColorPalette
 import org.ntust.app.tigerduck.util.JvmContext
 import java.time.Instant
 import java.time.LocalDate
@@ -31,6 +37,9 @@ import java.time.LocalDate
  * ([WidgetUpdater.peopleChanges]), so one set to someone deleted goes back to the user's own.
  */
 class WidgetClassTableTest {
+
+    /** The sign-in the list is edited under. */
+    private val signIn = SignInSeries().current
 
     private val holiday: LocalDate = LocalDate.parse("2026-11-11")
 
@@ -126,6 +135,22 @@ class WidgetClassTableTest {
     }
 
     @Test
+    fun `a pen pal's courses take the colors they gave them, and the palette's where they gave none`() {
+        val switches = PenPalAllows(liveClassTable = true, clubs = false, assignments = false)
+        val lin = ming.copy(
+            id = "6f1c2d1e-0b8a-4a57-9a8e-3c1f0e2d4b51", nickname = "Lin",
+            penPal = PenPalRecord("Lin", Instant.EPOCH, switches, switches, colors = mapOf("1151" to mapOf("ZZ3003301" to "#D35400"))),
+        )
+
+        val table = widgetTable(lin, "1151", own, isLoggedIn = true, quietDays = keptAnniversary)
+
+        assertEquals(mapOf("ZZ3003301" to Color(0xFFD35400)), table.courseColors)
+        // The course the user takes too is in the pen pal's colors, not the user's: none of theirs, so the palette's.
+        val palette = courseColorPalette["ZZ1001301".fold(0) { acc, c -> (acc * 31 + c.code) and 0x7FFFFFFF } % courseColorPalette.size]
+        assertEquals(palette, widgetCourseColor(table.courses.first { it.courseNo == "ZZ1001301" }, table.courseColors, isDark = false))
+    }
+
+    @Test
     fun `someone else's table needs no sign-in, as on the class table page`() {
         assertFalse(tableOf(null, isLoggedIn = false).isLoggedIn)
         assertTrue(tableOf("ming", isLoggedIn = false).isLoggedIn)
@@ -149,8 +174,8 @@ class WidgetClassTableTest {
         }
 
         store.show(ming.id)
-        store.rename(ming.id, "Ming 2")
-        store.delete(ming.id)
+        store.rename(ming.id, "Ming 2", signIn)
+        store.delete(ming.id, signIn)
         watching.cancel()
 
         assertEquals(listOf(listOf("Ming 2"), emptyList<String>()), seen)
@@ -169,5 +194,48 @@ class WidgetClassTableTest {
         watching.cancel()
 
         assertEquals(listOf(emptyList<String>()), seen)
+    }
+
+    /** A store holding the pen pal Lin, whose class table the device's own sync pauses while [paused] says so. */
+    private fun penPals(paused: () -> Boolean): Pair<ImportedClassTableStore, ImportedPerson> {
+        val context = JvmContext()
+        val store = ImportedClassTableStore(
+            { ImportedClassTableStore.fileIn(context) }, { "B11300000" }, Dispatchers.Unconfined, pausesPenPals = paused,
+        )
+        val switches = PenPalAllows(liveClassTable = true, clubs = false, assignments = false)
+        val lin = ming.copy(id = "6f1c2d1e-0b8a-4a57-9a8e-3c1f0e2d4b51", studentId = "B11300001", nickname = "Lin",
+            penPal = PenPalRecord("Lin", Instant.EPOCH, switches, switches))
+        runBlocking { store.update(SignInSeries().current) { listOf(lin) } }
+        return store to lin
+    }
+
+    @Test
+    fun `a widget set to a pen pal draws the user's own table while the device's own sync pauses them`() = runTest {
+        var paused = false
+        val (store, lin) = penPals { paused }
+        assertEquals(lin.id, WidgetClassTable.personOf(lin.id, store)?.id)
+
+        paused = true
+        val table = widgetTable(WidgetClassTable.personOf(lin.id, store), "1151", own, true, keptAnniversary)
+
+        assertSame(own, table.courses)
+    }
+
+    @Test
+    fun `the widgets redraw as the device's own sync starts and stops pausing the pen pals`() = runTest {
+        var paused = false
+        val (store, lin) = penPals { paused }
+        val seen = mutableListOf<List<String>>()
+        val watching = launch(UnconfinedTestDispatcher(testScheduler)) {
+            WidgetUpdater.peopleChanges(store).collect { people -> seen += people.map { it.id } }
+        }
+
+        paused = true
+        store.redraw()
+        paused = false
+        store.redraw()
+        watching.cancel()
+
+        assertEquals(listOf(emptyList(), listOf(lin.id)), seen)
     }
 }

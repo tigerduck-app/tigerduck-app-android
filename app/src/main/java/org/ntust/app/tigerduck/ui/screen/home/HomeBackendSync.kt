@@ -19,10 +19,11 @@ import org.ntust.app.tigerduck.data.CourseTombstoneKeys
 import org.ntust.app.tigerduck.data.PendingCourseOverrides
 import org.ntust.app.tigerduck.data.cache.DataCache
 import org.ntust.app.tigerduck.data.model.Assignment
+import org.ntust.app.tigerduck.penpal.PenPalTriggers
 import org.ntust.app.tigerduck.push.BackendSyncResult
-import org.ntust.app.tigerduck.push.ClubSubscriptionsSyncer
 import org.ntust.app.tigerduck.push.NotificationSettingsSync
 import org.ntust.app.tigerduck.push.PushApiClient
+import org.ntust.app.tigerduck.push.StampedDocumentSyncs
 import org.ntust.app.tigerduck.shared.Course
 import org.ntust.app.tigerduck.shared.account.SignIn
 import org.ntust.app.tigerduck.sync.SyncApplyReport
@@ -74,10 +75,16 @@ class HomeBackendSync @Inject constructor(
     private val authService: AuthService,
     private val pushApiClient: PushApiClient,
     private val notificationSettingsSync: NotificationSettingsSync,
-    private val clubSubscriptionsSync: ClubSubscriptionsSyncer? = null,
+    private val documents: StampedDocumentSyncs? = null,
     /** What the backend hears of each change feed the revision poll applies; none in a test that leaves it out. */
     val applyReport: SyncApplyReport? = null,
+    private val penPals: PenPalTriggers? = null,
 ) {
+
+    /** A pull to refresh reads the pen pals again too, as the iPhone's Home does (HomeBrowsePage.swift:50-58). */
+    fun refreshPenPals(signIn: SignIn) {
+        penPals?.requestRead(signIn)
+    }
 
     /**
      * Sends what waits to go up: course-ignore changes, marks, course adds and
@@ -102,11 +109,11 @@ class HomeBackendSync @Inject constructor(
     }
 
     /**
-     * A club document change whose sync did not land, or a sync of it that failed to read, for a
-     * revision poll that found nothing new: run again until one lands, as the iPhone's poll does.
+     * A stamped document's change whose sync did not land, or a sync of it that failed to read, for
+     * a revision poll that found nothing new: run again until one lands, as the iPhone's poll does.
      */
     fun retryOwedSettings(signIn: SignIn) {
-        clubSubscriptionsSync?.retryIfOwed(signIn)
+        documents?.retryIfOwed(signIn)
     }
 
     /**

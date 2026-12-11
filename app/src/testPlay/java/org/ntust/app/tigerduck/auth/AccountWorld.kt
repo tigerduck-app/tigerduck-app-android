@@ -47,6 +47,7 @@ import org.ntust.app.tigerduck.data.sharing.ImportedClassTableStore
 import org.ntust.app.tigerduck.debug.DebugFixtureStore
 import org.ntust.app.tigerduck.debug.DemoModeInterceptor
 import org.ntust.app.tigerduck.demo.DemoAccount
+import org.ntust.app.tigerduck.demo.DemoPenPals
 import org.ntust.app.tigerduck.emptyclassroom.ClassroomDemoData
 import org.ntust.app.tigerduck.emptyclassroom.ClassroomUsageService
 import org.ntust.app.tigerduck.liveactivity.LiveActivityBoundaryScheduler
@@ -64,6 +65,9 @@ import org.ntust.app.tigerduck.network.SsoLoginService
 import org.ntust.app.tigerduck.network.moodle.MoodleWebservice
 import org.ntust.app.tigerduck.notification.AssignmentNotificationScheduler
 import org.ntust.app.tigerduck.notification.NotificationChannelRegistrar
+import org.ntust.app.tigerduck.penpal.PenPalPreferences
+import org.ntust.app.tigerduck.penpal.PenPalRefresh
+import org.ntust.app.tigerduck.penpal.quietPenPalRefresh
 import org.ntust.app.tigerduck.push.DepartingDeviceUnregister
 import org.ntust.app.tigerduck.push.NotificationSettingsSync
 import org.ntust.app.tigerduck.push.OwedUnregister
@@ -106,6 +110,8 @@ internal class AccountWorld(
     val demoShows: DemoShows,
     /** The Play build's crash reports, kept under [android.content.Context.getNoBackupFilesDir] as the app keeps them. */
     val crashReports: CrashReports,
+    /** The read loop, where the demo's pen pal's assignments are held, and which the sign-out forgets. */
+    val penPalRefresh: PenPalRefresh,
 )
 
 internal class DemoShows(
@@ -155,6 +161,9 @@ internal fun accountWorld(
     val bulletinCache = BulletinCache(context)
     val portalLinksCache = PortalLinksCache(context)
     val imported = ImportedClassTableStore({ ImportedClassTableStore.fileIn(context) }, { credentials.ntustStudentId }, Dispatchers.Unconfined)
+
+    /** One read loop, as the app's: the demo shows its pen pal's assignments in it, and the sign-out forgets them. */
+    val penPalRefresh by lazy { quietPenPalRefresh(imported, PenPalPreferences(context, imported, DemoPenPals())) }
     val crashReports = testCrashReports(context, crashSender, credentials.v3Tokens, secret = crashSecret)
     val demoShows = DemoShows(
         CourseChangeStore(prefs("course_changes"), refusing, { "https://api.example.test/v3" }, { true }),
@@ -167,6 +176,7 @@ internal fun accountWorld(
             context, fixtures, dataCache, bulletinCache, appPrefs, imported, sessions,
             { courseChanges }, { clubDirectory },
             ClubStores({ clubSubscriptions }, { clubActivities }, { clubDirectory }, Dispatchers.Unconfined), portalLinksCache,
+            { penPalRefresh },
         )
     }
     val sessionManager = NtustSessionManager(appPrefs, DemoModeInterceptor(fixtures), session = sessions.school)
@@ -250,7 +260,9 @@ internal fun accountWorld(
             sessionManager = sessionManager,
             stores = SchoolStores(
                 { BulletinReadStateStore(context) }, { appPrefs }, { latch }, { demoShows.clubSubscriptions },
-                { demoShows.clubActivities }, { imported }, { outbox }, { dataCache }, { crashReports },
+                { demoShows.clubActivities }, { demoShows.courseChanges }, { PenPalPreferences(context, imported, DemoPenPals()) },
+                { penPalRefresh }, { imported }, { outbox },
+                { dataCache }, { crashReports },
             ),
             pushRegistration = pushRegistration,
             demoAccount = demoAccount,
@@ -301,7 +313,7 @@ internal fun accountWorld(
     return AccountWorld(
         appPrefs, credentials, dataCache, bulletinCache, portalLinksCache, imported, tokens, auth, browserClearings, sessions, effects,
         pushApi, notificationSettingsSync, courseService, SemesterCatalog(sessionManager, appPrefs, credentials), widgetUpdater,
-        academicCalendar, demoAccount, fixtures, plans, demoShows, crashReports,
+        academicCalendar, demoAccount, fixtures, plans, demoShows, crashReports, penPalRefresh,
     )
 }
 

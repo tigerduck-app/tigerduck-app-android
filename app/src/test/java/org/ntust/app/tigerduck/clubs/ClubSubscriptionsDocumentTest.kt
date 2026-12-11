@@ -6,15 +6,15 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.ntust.app.tigerduck.clubs.ClubSubscriptionsDocument.Club
-import org.ntust.app.tigerduck.clubs.ClubSubscriptionsDocument.Stamp
-import org.ntust.app.tigerduck.clubs.ClubSubscriptionsDocument.Stamped
+import org.ntust.app.tigerduck.push.DocumentStamp
+import org.ntust.app.tigerduck.push.Stamped
 import java.time.Instant
 
 /** The `club_subscriptions` document's merge, order and wire form, as iOS's ClubSubscriptionsDocumentTests. */
 class ClubSubscriptionsDocumentTest {
 
     companion object {
-        fun at(minute: Int): Stamp = Stamp.of(Instant.ofEpochSecond(1_793_620_800L + minute * 60L))
+        fun at(minute: Int): DocumentStamp = DocumentStamp.of(Instant.ofEpochSecond(1_793_620_800L + minute * 60L))
 
         fun club(subscribed: Boolean? = null, subscribedAt: Int = 0, color: Int? = null, colorAt: Int = 0) = Club(
             subscribed = subscribed?.let { Stamped(it, at(subscribedAt)) },
@@ -57,9 +57,9 @@ class ClubSubscriptionsDocumentTest {
 
     @Test
     fun `a tie is by the time, whatever the offset or precision it was written with`() {
-        val written = Stamp.read("2026-11-02T22:00:00.000+08:00")!!
+        val written = DocumentStamp.read("2026-11-02T22:00:00.000+08:00")!!
         val local = ClubSubscriptionsDocument(mapOf(93 to Club(subscribed = Stamped(true, written))))
-        val server = ClubSubscriptionsDocument(mapOf(93 to Club(subscribed = Stamped(false, Stamp.read("2026-11-02T14:00:00Z")!!))))
+        val server = ClubSubscriptionsDocument(mapOf(93 to Club(subscribed = Stamped(false, DocumentStamp.read("2026-11-02T14:00:00Z")!!))))
 
         assertEquals(false, ClubSubscriptionsDocument.merged(local, server).clubs[93]?.subscribed?.value)
     }
@@ -113,12 +113,12 @@ class ClubSubscriptionsDocumentTest {
     @Test
     fun `an edit's stamp, as written, is later than the latest stamp the document holds, at every millisecond`() {
         for (millis in listOf("000", "001", "123", "499", "500", "501", "998", "999")) {
-            val latest = Stamp.read("2099-01-01T00:00:00.${millis}Z")!!
+            val latest = DocumentStamp.read("2099-01-01T00:00:00.${millis}Z")!!
             val document = ClubSubscriptionsDocument(mapOf(93 to Club(color = Stamped(0x111111, latest))))
 
             val stamp = document.stamp(Instant.ofEpochSecond(1_793_620_800L))
 
-            assertTrue(millis, Stamp.read(stamp.text)!!.instant.isAfter(latest.instant))
+            assertTrue(millis, DocumentStamp.read(stamp.text)!!.instant.isAfter(latest.instant))
         }
         assertEquals("2026-11-02T12:00:00.000Z", at(0).text)
         assertEquals(at(3), ClubSubscriptionsDocument(mapOf(1 to club(true, 2))).stamp(at(3).instant))
@@ -155,7 +155,7 @@ class ClubSubscriptionsDocumentTest {
 
     @Test
     fun `a document reads back as written, its stamps' text unchanged`() {
-        val server = Stamp.read("2026-11-02T14:00:00.123456+00:00")!!
+        val server = DocumentStamp.read("2026-11-02T14:00:00.123456+00:00")!!
         val document = ClubSubscriptionsDocument(
             mapOf(93 to Club(Stamped(true, server), Stamped(0x0000FF, at(1))), 33 to club(false, 2)),
             Stamped(listOf(93), at(3)),

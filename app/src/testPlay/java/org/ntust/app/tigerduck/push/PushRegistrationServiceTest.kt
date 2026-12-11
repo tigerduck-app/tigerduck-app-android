@@ -494,7 +494,7 @@ class PushRegistrationServiceTest {
         val service = service()
         auth.session.signIns.startDemo()
 
-        service.updateSyncPreferences(true, true, true, true, true, true)
+        service.updateSyncPreferences().join()
 
         assertEquals(emptyList<Any>(), backend.received(PREFERENCES))
     }
@@ -688,6 +688,11 @@ private class FakeBackend {
             code !in 200..299 -> """{"detail":"refused"}"""
             endpoint == "POST /auth/login" ->
                 """{"access_token":"access-2","refresh_token":"refresh-2","expires_in":900,"device_id":"device-1"}"""
+            // As the backend answers a PATCH: every switch it holds, with the ones this one turned.
+            endpoint.endsWith("/devices/preferences") -> JSONObject("""{"device_id":"device-1","cloud_sync_enabled":true}""").apply {
+                val sent = JSONObject(body.ifBlank { "{}" })
+                sent.keys().forEach { put(it, sent.get(it)) }
+            }.toString()
             else -> """{"device_id":"device-1","push_token_id":1,"cloud_sync_enabled":true}"""
         }
         return Response.Builder()

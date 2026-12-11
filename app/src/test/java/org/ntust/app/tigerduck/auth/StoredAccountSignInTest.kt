@@ -2,6 +2,7 @@ package org.ntust.app.tigerduck.auth
 
 import android.content.Context
 import kotlinx.coroutines.test.runTest
+import kotlinx.coroutines.withContext
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Before
@@ -21,6 +22,7 @@ import org.ntust.app.tigerduck.util.JvmContext
 class StoredAccountSignInTest {
 
     private lateinit var manager: AuthTokenManager
+    private lateinit var tokens: V3TokenStore
     private val backend = ScriptedBackend(under = "/v4")
 
     private var demo = false
@@ -31,6 +33,7 @@ class StoredAccountSignInTest {
     private var harvests = 0
     private val harvestedInPlaceOf = mutableListOf<String?>()
     private var afterSignIns = 0
+    private val gained = mutableListOf<Boolean>()
 
     @Before
     fun setUp() {
@@ -38,7 +41,7 @@ class StoredAccountSignInTest {
         val prefs = AppPreferences(context).apply { announcementApiBaseUrlOverride = "http://127.0.0.1:9/v3" }
         // Never the real backend, even past the scripted one.
         assertTrue(resolveAnnouncementEndpoint(prefs).overrideApplied)
-        val tokens = V3TokenStore(context.getSharedPreferences("v3-tokens-test", Context.MODE_PRIVATE))
+        tokens = V3TokenStore(context.getSharedPreferences("v3-tokens-test", Context.MODE_PRIVATE))
         tokens.clear()
         manager = AuthTokenManager(tokens, backend.client, prefs, "device-1")
     }
@@ -209,6 +212,16 @@ class StoredAccountSignInTest {
         assertEquals(0, afterSignIns)
     }
 
+    @Test
+    fun `a sign-in with no session gains one, and a relogin in place of a refused pair does not`() = runTest {
+        assertEquals(SignInAttempt.SIGNED_IN, signIn())
+        val refused = tokens.refreshToken!!
+
+        assertEquals(SignInAttempt.SIGNED_IN, withContext(Replacing(refused)) { signIn() })
+
+        assertEquals(listOf(true, false), gained)
+    }
+
     private suspend fun signIn(signIn: SignIn = manager.session.signIns.current): SignInAttempt = StoredAccountSignIn(
         tokens = manager,
         studentId = { studentId },
@@ -219,7 +232,10 @@ class StoredAccountSignInTest {
             harvestedInPlaceOf += refused
             harvest()
         },
-        afterSignIn = { afterSignIns++ },
+        afterSignIn = { gainedOne ->
+            afterSignIns++
+            gained += gainedOne
+        },
     ).signIn(signIn)
 
     private companion object {

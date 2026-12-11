@@ -1,6 +1,7 @@
 package org.ntust.app.tigerduck.auth
 
 import android.util.Log
+import kotlinx.coroutines.currentCoroutineContext
 import org.ntust.app.tigerduck.auth.AuthTokenManager.SignInAttempt
 import org.ntust.app.tigerduck.shared.account.SignIn
 import org.ntust.app.tigerduck.util.logSummary
@@ -16,7 +17,8 @@ import kotlin.coroutines.cancellation.CancellationException
  * signed in. It posts the stored password to NTUST's SSO, and posts none while a refusal of it
  * waits (StoredPasswordLatch). [afterSignIn] is not a suspending call: the sign-in can run
  * inside a request that PushRegistrationService makes while it holds the lock a registration
- * takes.
+ * takes. It is told whether the session is gained where there was none, as the iPhone's
+ * `BackendSignIn.signIn`, rather than put in place of a pair the backend refused ([Replacing]).
  */
 internal class StoredAccountSignIn(
     private val tokens: AuthTokenManager,
@@ -24,7 +26,7 @@ internal class StoredAccountSignIn(
     private val password: () -> String?,
     private val storedMoodleToken: () -> String?,
     private val harvestMoodleToken: suspend (refused: String?) -> String,
-    private val afterSignIn: () -> Unit,
+    private val afterSignIn: (gained: Boolean) -> Unit,
 ) {
     /**
      * Signs in under [signIn], read before the credentials, so a sign-out during the harvest
@@ -77,7 +79,7 @@ internal class StoredAccountSignIn(
                 signIn = signIn,
             )
             Log.i(TAG, "auto sign-in: v3 JWT obtained")
-            afterSignIn()
+            afterSignIn(currentCoroutineContext()[Replacing] == null)
             Login.SIGNED_IN
         } catch (e: CancellationException) {
             throw e

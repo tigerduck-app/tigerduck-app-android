@@ -86,9 +86,13 @@ class ShareCodeLinkTest {
 
     private fun take(link: String, restored: Boolean = false) = takeSharedClassTableCode(linkIntent(link), restored)
 
+    /** The pairing codes the imports handed to the request. */
+    private val pairings = mutableListOf<String>()
+
     private fun TestScope.model(
+        onPairing: (String) -> Unit = { pairings += it },
         lookup: suspend (String, List<String>) -> List<Course> = { _, _ -> listOf(calculus) },
-    ) = ClassTableImportModel(store, { account }, { true }, lookup, this)
+    ) = ClassTableImportModel(store, { account }, { true }, lookup, this, onPairing)
 
     /** The import a link opens over [open], as MainActivityHost hands it over. */
     private suspend fun TestScope.openLink(link: String, open: ClassTableImportModel? = null, next: ClassTableImportModel = model()) =
@@ -186,12 +190,46 @@ class ShareCodeLinkTest {
             code.dropLast(1) + "A",
             "tigerduck://share",
             "tigerduck://share/hello",
+            // A pairing link whose code is damaged.
+            "https://share.tigerduck.app/PENPAL/SHORT",
         ).forEach { link ->
             val model = openLink(link)
 
             assertEquals(link, Prompt.Invalid, model.state.value.prompt)
             assertNull(link, model.state.value.pending)
         }
+    }
+
+    @Test
+    fun `a pairing link passes through to the request in every form, no newer app's code`() = runTest {
+        listOf(
+            "HTTPS://SHARE.TIGERDUCK.APP/PENPAL/$PAIRING_CODE",
+            "https://share.tigerduck.app/penpal/${PAIRING_CODE.lowercase()}?fbclid=IwAR0abc",
+            "tigerduck://share/PENPAL/$PAIRING_CODE",
+        ).forEach { link ->
+            pairings.clear()
+            assertNotNull(link, take(link))
+
+            val model = openLink(link)
+
+            assertEquals(link, listOf(PAIRING_CODE), pairings)
+            assertTrue(link, model.state.value.isFinished)
+            assertNull(link, model.state.value.prompt)
+        }
+        assertTrue(store.tables.value.people.isEmpty())
+    }
+
+    @Test
+    fun `a link ends the pairing under way before it reads its own code`() = runTest {
+        val calls = mutableListOf<String>()
+        val open = model()
+        val next = model(onPairing = { calls += "pairing" })
+
+        ClassTableImportViewModel.linkedImport(
+            store, { open }, { next }, take("https://share.tigerduck.app/PENPAL/$PAIRING_CODE")!!, endPairing = { calls += "end" },
+        )
+
+        assertEquals(listOf("end", "pairing"), calls)
     }
 
     @Test
@@ -357,5 +395,9 @@ class ShareCodeLinkTest {
             val resolved = packageManager.resolveActivity(linkIntent(link), 0)?.activityInfo?.name
             assertNotEquals(link, MainActivityHost::class.java.name, resolved)
         }
+    }
+
+    private companion object {
+        const val PAIRING_CODE = "0123456789ABCDEFGHJKMNPQRS"
     }
 }

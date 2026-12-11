@@ -66,6 +66,9 @@ class DetentSheetTest {
     /** The window's height, in dp: a smaller one stands for a rotation or a split screen. */
     private var windowHeight by mutableStateOf(891.dp)
 
+    /** How much a sheet as tall as its content has grown since it showed, as a code arriving grows it. */
+    private var grownBy by mutableStateOf(0.dp)
+
     /**
      * A sheet as the course sheet uses it, filling the window; or, with [contentHeight], one as tall
      * as its content, as the other sheets are.
@@ -88,7 +91,7 @@ class DetentSheetTest {
                     openAt = openAt,
                     containerColor = Color.White,
                 ) {
-                    val size = if (contentHeight == null) Modifier.fillMaxSize() else Modifier.fillMaxWidth().height(contentHeight)
+                    val size = if (contentHeight == null) Modifier.fillMaxSize() else Modifier.fillMaxWidth().height(contentHeight + grownBy)
                     Box(size.testTag(CONTENT)) {
                         Box(Modifier.size(48.dp).testTag(BUTTON).clickable { clicks++ })
                     }
@@ -334,6 +337,49 @@ class DetentSheetTest {
         composeRule.waitForIdle()
         assertFalse("still animating, and would take the next touch", state.draggable.isAnimationRunning)
         assertEquals(state.draggable.anchors.positionOf(state.currentValue), offset, 0.5f)
+    }
+
+    @Test
+    fun `content that grows under a finger holding the sheet past half way makes no hide of it`() {
+        show(contentHeight = 300.dp)
+        composeRule.onRoot().performTouchInput {
+            down(Offset(40f, height - 290f * density))
+            repeat(12) { moveBy(Offset(0f, 20f * density), delayMillis = 16) }
+        }
+        composeRule.waitForIdle()
+        assertEquals("the drag alone points at out of sight", DetentSheetValue.Hidden, state.targetValue)
+
+        grownBy = 100.dp
+        composeRule.waitForIdle()
+
+        assertFalse(
+            "a held drag is no hide under way",
+            state.targetValue == DetentSheetValue.Hidden && state.draggable.isAnimationRunning,
+        )
+        composeRule.onRoot().performTouchInput { up() }
+    }
+
+    @Test
+    fun `content that grows under a finger that grabbed the sheet as it opened makes no hide of it`() {
+        composeRule.mainClock.autoAdvance = false
+        show(contentHeight = 300.dp)
+        composeRule.mainClock.advanceTimeBy(96)
+        val grabbedAt = offset
+        composeRule.onRoot().performTouchInput {
+            down(Offset(40f, grabbedAt + 30f * density))
+            moveBy(Offset(0f, -4f), delayMillis = 48)
+        }
+        composeRule.mainClock.advanceTimeBy(160)
+
+        grownBy = 100.dp
+        composeRule.mainClock.advanceTimeBy(48)
+
+        assertFalse(
+            "a held drag is no hide under way",
+            state.targetValue == DetentSheetValue.Hidden && state.draggable.isAnimationRunning,
+        )
+        composeRule.onRoot().performTouchInput { up() }
+        composeRule.mainClock.autoAdvance = true
     }
 
     @Test

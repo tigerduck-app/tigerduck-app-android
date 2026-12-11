@@ -11,8 +11,11 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
@@ -108,19 +111,42 @@ class PushRegistrationService @Inject constructor(
     private var accountPassesEnded = 0
     private var lastAccountPass: RegistrationPass? = null
 
+    // Guarded by [mutex]. The sign-in TigerSync was turned on in, which the backend refused: told
+    // once a registration carried the switch on, which turns it on there all the same.
+    private var takenOnOwed: SignIn? = null
+
     // The sign-in work starting here belongs to, read where it starts.
     @OptIn(StartsAccountWork::class)
     private fun signInNow() = authTokenManager.session.current
 
     // The TigerSync switch's PATCHes, in order; see SwitchPatches.
     private val switchPatches = SwitchPatches { enabled, signIn ->
-        api.updateDevicePreferences(identity.uuid(), signIn, cloudSyncEnabled = enabled)
+        val held = api.updateDevicePreferences(identity.uuid(), signIn, cloudSyncEnabled = enabled)
+        check(held.holdsCloudSync(enabled)) { "the backend kept TigerSync as it was" }
     }
+
+    private val takenOn = MutableSharedFlow<SignIn>(extraBufferCapacity = 8)
+
+    /**
+     * Each sign-in under which TigerSync turned on was taken by the backend and recorded here
+     * ([updateCloudSyncEnabled]), or, refused, carried on by the registration that followed: when
+     * the pen pals it paused are read again, which a read as the switch flipped could have found
+     * still paused (iOS AppEnvironment.cloudSyncEnabledDidChange).
+     */
+    val cloudSyncTakenOn: SharedFlow<SignIn> = takenOn.asSharedFlow()
 
     private val requests = DeviceRequests(identity, permissionReport::current, api::registerAnonymous)
 
     private val prefs: SharedPreferences =
         context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+
+    // The 同步內容 switches' PATCHes, in order; see SyncPreferencePatches.
+    private val syncPreferences = SyncPreferencePatches(
+        kept = prefs,
+        stored = { syncPreferencesOf(appPreferences) },
+        patch = { body, signIn -> api.updateDevicePreferences(identity.uuid(), signIn, body) },
+        storeCourseSyncOff = { appPreferences.syncCourses = false },
+    )
 
     // Tells the backend this build's version after an update; see startVersionReport.
     private val versionReport = VersionReport(prefs, scope, BuildConfig.VERSION_CODE.toLong(), System::nanoTime, ::sendVersion)
@@ -291,8 +317,9 @@ class PushRegistrationService @Inject constructor(
 
     /**
      * Waits until no registration is debouncing or running on [scope],
-     * including one started while it waits. For tests, which cannot reach
-     * those jobs otherwise.
+     * including one started while it waits: for TigerSync taken on
+     * ([updateCloudSyncEnabled]), and for tests, which cannot reach those
+     * jobs otherwise.
      */
     internal suspend fun awaitRegistrations() {
         while (true) {
@@ -433,7 +460,14 @@ class PushRegistrationService @Inject constructor(
         try {
             // The sign-in first: a sign-out during the pass stops its POST, rather than sending
             // it as the next account.
-            return registerWith(token, signInNow()).also { pass = it }.landed
+            val signIn = signInNow()
+            val ended = registerWith(token, signIn)
+            // Switches a PATCH may have lost, before the pass ends and what waits on it reads the pen
+            // pals (iOS resendSyncPreferencesIfPending, awaited in the registration). The pass is
+            // kept after: one a sign-out cancels here covers no registration asked meanwhile.
+            if (ended.landed && ended.withAccount && syncPreferences.owed) syncPreferences.sendAll(signIn)
+            pass = ended
+            return ended.landed
         } finally {
             // Also after an unregister cancelled this pass, or the count stays up.
             withContext(NonCancellable) { endRegistration(token, pass) }
@@ -453,6 +487,7 @@ class PushRegistrationService @Inject constructor(
             if (pass != null && pass.landed && pass.withAccount) {
                 accountPassesEnded++
                 lastAccountPass = pass
+                if (pass.cloudSyncEnabled) takenOnOwed?.let { takenOnOwed = null; if (it.isCurrent) takenOn.tryEmit(it) }
             }
             // The switch flipped while this pass was out: register again with
             // it as it is now, whatever else was asked meanwhile.
@@ -718,25 +753,28 @@ class PushRegistrationService @Inject constructor(
      * no row for, and only a registration adds one. The refusal is still
      * thrown.
      *
-     * Turning it on is recorded here once the server has accepted it (fail
-     * closed), unless it was turned off again meanwhile; turning it off is
-     * recorded by the caller before this runs (fail open). A registration
-     * sends the switch as it reads it when it goes out, so one that crossed
-     * this PATCH registers again with the switch as it is now: here for one
-     * that ended while the PATCH was out, in endRegistration for one still
-     * running (tigerduck-app-android#200).
+     * The switch is recorded here once the server has accepted it, unless it
+     * was flipped again meanwhile: turning it on fails closed, and so does a
+     * turn-off a pen pal's question confirmed, which stays on until then
+     * (`PausingSwitchSender`); a plain turn-off the caller records before this
+     * runs (fail open). A registration sends the switch as it reads it when it
+     * goes out, so one that crossed this PATCH registers again with the switch
+     * as it is now: here for one that ended while the PATCH was out, in
+     * endRegistration for one still running (tigerduck-app-android#200). The
+     * PATCH goes under [signIn], the sign-in the flip was made in.
      */
-    suspend fun updateCloudSyncEnabled(enabled: Boolean) {
-        val signIn = signInNow()
+    suspend fun updateCloudSyncEnabled(enabled: Boolean, signIn: SignIn = signInNow()) {
         val request = switchPatches.request()
         if (authTokenManager.session.isDemo) {
             if (enabled && switchPatches.isLatest(request)) appPreferences.cloudSyncEnabled = true
             return
         }
-        val passesBefore = mutex.withLock { accountPassesEnded }
+        // To its end once asked, past a screen that has gone, as iOS's lifecycle chain runs it: the
+        // backend can take the PATCH after the caller stopped waiting, and it is recorded and told then.
+        val passesBefore = withContext(NonCancellable) { mutex.withLock { accountPassesEnded } }
         var sent = false
         val refusal = try {
-            sent = switchPatches.send(request, enabled, signIn)
+            sent = withContext(NonCancellable) { switchPatches.send(request, enabled, signIn) }
             null
         } catch (e: CancellationException) {
             throw e
@@ -745,22 +783,38 @@ class PushRegistrationService @Inject constructor(
         }
         // Recorded here rather than by the caller once this returns, so a
         // registration that ends from now on reads it.
-        if (sent && refusal == null && enabled && switchPatches.isLatest(request)) {
-            appPreferences.cloudSyncEnabled = true
-        }
-        mutex.withLock {
-            if (enabled && _diagnostic.value.lastError != null) {
-                startStreakOver()
-                requestRegistration()
-            } else if (
-                accountPassesEnded != passesBefore &&
-                lastAccountPass?.leftSwitchBehind(appPreferences.cloudSyncEnabled) == true &&
-                authTokenManager.isLoggedIn
-            ) {
-                // A registration that read the switch before this PATCH ended
-                // while it was out; its request may have reached the server
-                // after this one. One still running is checked as it ends.
-                requestRegistration()
+        val took = sent && refusal == null && switchPatches.isLatest(request)
+        if (took) appPreferences.cloudSyncEnabled = enabled
+        // To its end, though the screen that asked has gone: the switch is recorded already.
+        withContext(NonCancellable) {
+            mutex.withLock {
+                if (switchPatches.isLatest(request)) {
+                    takenOnOwed = signIn.takeIf { enabled && refusal != null }
+                    // One that carried it on already ended while the PATCH was out.
+                    if (takenOnOwed != null && accountPassesEnded != passesBefore && lastAccountPass?.cloudSyncEnabled == true) {
+                        takenOnOwed = null
+                        takenOn.tryEmit(signIn)
+                    }
+                }
+                if (enabled && _diagnostic.value.lastError != null) {
+                    startStreakOver()
+                    requestRegistration()
+                } else if (
+                    accountPassesEnded != passesBefore &&
+                    lastAccountPass?.leftSwitchBehind(appPreferences.cloudSyncEnabled) == true &&
+                    authTokenManager.isLoggedIn
+                ) {
+                    // A registration that read the switch before this PATCH ended
+                    // while it was out; its request may have reached the server
+                    // after this one. One still running is checked as it ends.
+                    requestRegistration()
+                }
+            }
+            // Told once the registrations out now have ended: one may be sending the switches owed, which
+            // a read before then finds as the backend had them (iOS waits them out before the PATCH).
+            if (took && enabled) {
+                awaitRegistrations()
+                takenOn.tryEmit(signIn)
             }
         }
         if (refusal != null) throw refusal
@@ -778,34 +832,21 @@ class PushRegistrationService @Inject constructor(
         runCatching { api.updateCredentials(token, signIn) }
     }
 
-    /** See [updateCloudSyncEnabled]'s note on where the fdroid guard lives. */
-    suspend fun updateSyncPreferences(
-        syncCourses: Boolean,
-        syncCourseColors: Boolean,
-        syncCourseNames: Boolean,
-        syncAssignments: Boolean,
-        syncAssignmentReminders: Boolean,
-        syncLiveActivity: Boolean,
-    ) {
-        if (authTokenManager.session.isDemo) return
-        val deviceId = identity.uuid()
+    /**
+     * Sends every 同步內容 switch as stored when its turn among their PATCHes comes
+     * ([SyncPreferencePatches]), on the application's scope, past the screen that flipped one
+     * (iOS pushSyncPreferences' detached task), under the sign-in it was flipped in: the job, for
+     * what waits on it. A failure is logged. See [updateCloudSyncEnabled]'s note on where the fdroid
+     * guard lives.
+     */
+    fun updateSyncPreferences(): Job {
         val signIn = signInNow()
-        runCatching {
-            api.updateDevicePreferences(
-                deviceId,
-                signIn,
-                syncCourses = syncCourses,
-                syncCourseColors = syncCourseColors,
-                syncCourseNames = syncCourseNames,
-                syncAssignments = syncAssignments,
-                syncAssignmentReminders = syncAssignmentReminders,
-                syncLiveActivity = syncLiveActivity,
-            )
-        }.onFailure { e ->
-            if (e is CancellationException) throw e
-            Log.w(TAG, "sync preferences PATCH failed: ${e.logSummary()}")
-        }
+        if (authTokenManager.session.isDemo) return Job().apply { complete() }
+        return scope.launch { syncPreferences.sendAll(signIn) }
     }
+
+    /** Course sync off, which a pen pal's question confirmed, in turn with those PATCHes; see [SyncPreferencePatches.sendCourseSyncOff]. */
+    suspend fun confirmCourseSyncOff(signIn: SignIn) = syncPreferences.sendCourseSyncOff(signIn)
 
     private companion object {
         const val TAG = "Push.Register"
@@ -905,60 +946,3 @@ internal fun RegistrationPass.covers(
  */
 internal fun RegistrationPass.leftSwitchBehind(cloudSyncNow: Boolean): Boolean =
     landed && withAccount && cloudSyncEnabled != cloudSyncNow
-
-/**
- * Commits [optOut] to [prefs] under [key] only once [attempt] — the PATCH /
- * anonymous-register call that is supposed to make the backend agree —
- * completes without throwing. A [CancellationException] is rethrown rather
- * than treated as a failure, matching structured-concurrency expectations
- * (e.g. the owning `SettingsViewModel` being cleared mid-toggle).
- *
- * Extracted as a top-level function, instead of inlined in
- * [PushRegistrationService.updateServerPushOptOut], so this one invariant —
- * a rejected change must not leave the wrong value in storage — is
- * unit-testable by itself. [PushApiClient] and [AuthTokenManager] can't be
- * constructed in a plain JVM test (real OkHttp / Android-Keystore calls, and
- * this module has neither a mocking library nor Robolectric), so there is no
- * way to make the real [PushRegistrationService.updateServerPushOptOut] fail
- * on demand — but this function can be handed a fake [SharedPreferences] and
- * a lambda that throws.
- *
- * `updateServerPushOptOut` used to write [prefs] unconditionally *before*
- * attempting the call, on the theory that a failure would eventually
- * reconcile via the next `performRegister` / `DeviceRequests.announce`. That
- * silently contradicted `SettingsViewModel.setServerPushOn`'s
- * revert-and-Toast on failure, which tells the user the change did not take
- * effect while the persisted value kept the rejected one — surviving a
- * screen revisit or process death and still feeding `DeviceRequests.announce`'s
- * reconciliation. The rule: record a preference only once the thing it
- * claims has actually happened.
- *
- * `setServerPushOn`, through this function, is the switch that follows that
- * rule end to end, and the pattern to copy. `SettingsViewModel.pushCloudSyncEnabled`
- * only looks like it: its enable branch writes `cloudSyncEnabled` on success
- * alone, but its one enabling caller, the TigerSync master switch, has
- * already persisted the value through `AppState.cloudSyncEnabled` before
- * calling it, so a rejected enable still leaves the preference on.
- * `SyncContentScreen`'s six switches (syncAssignments /
- * syncAssignmentReminders / syncLiveActivity / syncCourses /
- * syncCourseColors / syncCourseNames) persist locally and then PATCH,
- * unconditionally and with no revert, so a rejected PATCH leaves them
- * silently and permanently diverged from the server — the exact defect this
- * function exists to remove.
- *
- * @return `null` on success, the causing [Throwable] on failure.
- */
-internal suspend fun applyOptOutIfAccepted(
-    prefs: SharedPreferences,
-    key: String,
-    optOut: Boolean,
-    attempt: suspend () -> Unit,
-): Throwable? = try {
-    attempt()
-    prefs.edit().putBoolean(key, optOut).apply()
-    null
-} catch (e: CancellationException) {
-    throw e
-} catch (e: Exception) {
-    e
-}

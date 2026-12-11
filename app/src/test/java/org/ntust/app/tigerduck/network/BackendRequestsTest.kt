@@ -154,7 +154,7 @@ class BackendRequestsTest {
                     .addQueryParameter("include_deleted", "true")
                     .build(),
             ).get().build(),
-            api.bulletins(30, null, "true"),
+            api.bulletins(null, 30, null, "true"),
         )
     }
 

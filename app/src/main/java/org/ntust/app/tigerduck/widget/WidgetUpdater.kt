@@ -225,7 +225,7 @@ class WidgetUpdater internal constructor(
         val store = importedClassTables ?: return emptyList()
         if (ids.isEmpty()) return emptyList()
         val semester = dataCache.currentSemesterCode()
-        return store.load().people.filter { it.id in ids }.flatMap { it.courses(semester) }
+        return store.loadDrawn().people.filter { it.id in ids }.flatMap { it.courses(semester) }
     }
 
     /**
@@ -310,13 +310,14 @@ class WidgetUpdater internal constructor(
 
     companion object {
         /**
-         * Each change to [store]'s people after its first read, which the
-         * widgets draw from already. The shown person, the class table page's
+         * Each change to the people [store] draws after its first read, which the
+         * widgets draw from already: a pen pal the device's own sync comes to pause
+         * or stops pausing among them. The shown person, the class table page's
          * own, is no change here.
          */
         internal fun peopleChanges(store: ImportedClassTableStore): Flow<List<ImportedPerson>> = flow {
-            val read = store.load().people
-            emitAll(store.tables.map { it.people }.distinctUntilChanged().dropWhile { it == read })
+            val read = store.loadDrawn().people
+            emitAll(store.drawnTables.map { it.people }.distinctUntilChanged().dropWhile { it == read })
         }
 
         // The *_dark kinds are hidden from the widget picker but still

@@ -1,17 +1,27 @@
 package org.ntust.app.tigerduck.data.sharing
 
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
 import org.junit.Assume.assumeTrue
 import org.junit.Test
 import org.ntust.app.tigerduck.data.sharing.ClassTableShareCode.Format
 import org.ntust.app.tigerduck.data.sharing.ClassTableShareCode.Term
+import org.ntust.app.tigerduck.data.sharing.ImportedClassTableStore.ETagChange
+import org.ntust.app.tigerduck.penpal.PausedBy
+import org.ntust.app.tigerduck.penpal.PenPalAllows
+import org.ntust.app.tigerduck.penpal.PenPalClub
+import org.ntust.app.tigerduck.penpal.PenPalRecord
+import org.ntust.app.tigerduck.penpal.PenPalVersions
 import org.ntust.app.tigerduck.shared.Course
+import org.ntust.app.tigerduck.shared.account.SignInSeries
 import java.io.File
 import java.time.Instant
 import org.ntust.app.tigerduck.util.JvmContext
@@ -101,11 +111,11 @@ class ImportedClassTableStoreTest {
         val ming = store.add(code("B11300001", fall), "Ming", emptyMap())!!
         val hua = store.add(code("B11300002", fall), "Hua", emptyMap())!!
 
-        store.rename(ming.id, " Xiao Ming ")
-        store.rename(hua.id, " ")
+        store.rename(ming.id, " Xiao Ming ", signIn)
+        store.rename(hua.id, " ", signIn)
         assertEquals(listOf("Xiao Ming", "Hua"), store.nicknames())
 
-        store.delete(ming.id)
+        store.delete(ming.id, signIn)
         assertEquals(listOf(hua.id), store.tables.value.people.map { it.id })
         assertEquals(listOf("Hua"), store().load().people.map { it.nickname })
     }
@@ -121,9 +131,9 @@ class ImportedClassTableStoreTest {
         assertEquals(hua.id, store.tables.value.shownPerson?.id)
         assertNull(store().load().shownPersonId)
 
-        store.delete(ming.id)
+        store.delete(ming.id, signIn)
         assertEquals(hua.id, store.tables.value.shownPersonId)
-        store.delete(hua.id)
+        store.delete(hua.id, signIn)
         assertNull(store.tables.value.shownPersonId)
         assertNull(store.tables.value.shownPerson)
     }
@@ -317,7 +327,7 @@ class ImportedClassTableStoreTest {
     fun `once its last person is deleted, the store belongs to whoever imports next`() = runTest {
         val store = store()
         val ming = store.add(code("B11300001", fall), "Ming", emptyMap())!!
-        store.delete(ming.id)
+        store.delete(ming.id, signIn)
 
         account = "B11399999"
         store.accountDidSignIn("B11399999")
@@ -371,12 +381,12 @@ class ImportedClassTableStoreTest {
 
         assertNull(store.add(code("B11300002", spring), "Hua", emptyMap()))
         assertNull(store.add(code("B11300001", spring), "", emptyMap()))
-        assertEquals(ImportedClassTableChange.FAILED, store.rename(ming.id, "Xiao Ming"))
+        assertEquals(ImportedClassTableChange.FAILED, store.rename(ming.id, "Xiao Ming", signIn))
         assertEquals(
             ImportedClassTableChange.FAILED,
             store.updateCourses(ming.id, "1151", fall.courseNos, emptyList(), ming.importedAt),
         )
-        assertEquals(ImportedClassTableChange.FAILED, store.delete(ming.id))
+        assertEquals(ImportedClassTableChange.FAILED, store.delete(ming.id, signIn))
 
         assertEquals(before, store.tables.value)
         assertTrue(file.isDirectory)
@@ -384,18 +394,33 @@ class ImportedClassTableStoreTest {
 
         // Once the obstacle is gone the same changes go through, and a relaunch reads them back.
         assertTrue(file.deleteRecursively())
-        assertEquals(ImportedClassTableChange.SAVED, store.rename(ming.id, "Xiao Ming"))
+        assertEquals(ImportedClassTableChange.SAVED, store.rename(ming.id, "Xiao Ming", signIn))
         assertEquals(listOf("Xiao Ming"), store().load().people.map { it.nickname })
+    }
+
+    @Test
+    fun `a rename, a move or a deletion under a sign-in that has ended writes nothing`() = runTest {
+        val store = store()
+        val ming = store.add(code("B11300001", fall), "Ming", emptyMap())!!
+        val ended = SignInSeries().apply { end() }.current
+
+        assertEquals(ImportedClassTableChange.SKIPPED, store.rename(ming.id, "Xiao Ming", ended))
+        assertEquals(ImportedClassTableChange.SKIPPED, store.move(ming.id, ImportedPerson.Placement.OTHER, null, ended))
+        assertEquals(ImportedClassTableChange.SKIPPED, store.delete(ming.id, ended))
+
+        val kept = store().load().people.single()
+        assertEquals("Ming" to ImportedPerson.Placement.ROTATION, kept.nickname to kept.placement)
+        assertEquals(listOf(kept), store.tables.value.people)
     }
 
     @Test
     fun `changes to someone no longer here are skipped, not failed`() = runTest {
         val store = store()
         val ming = store.add(code("B11300001", fall), "Ming", emptyMap())!!
-        store.delete(ming.id)
+        store.delete(ming.id, signIn)
 
-        assertEquals(ImportedClassTableChange.SKIPPED, store.rename(ming.id, "Xiao Ming"))
-        assertEquals(ImportedClassTableChange.SKIPPED, store.delete(ming.id))
+        assertEquals(ImportedClassTableChange.SKIPPED, store.rename(ming.id, "Xiao Ming", signIn))
+        assertEquals(ImportedClassTableChange.SKIPPED, store.delete(ming.id, signIn))
         assertEquals(
             ImportedClassTableChange.SKIPPED,
             store.updateCourses(ming.id, "1151", fall.courseNos, emptyList(), ming.importedAt),
@@ -478,10 +503,29 @@ class ImportedClassTableStoreTest {
             // Once the one to go back to is deleted, the next one shows.
             store.show(ming.id)
             store.show(hua.id)
-            store.delete(ming.id)
+            store.delete(ming.id, signIn)
             store.showPrevious()
             assertNull(store.tables.value.shownPersonId)
         }
+
+    @Test
+    fun `a collector that switches as soon as it sees a class table leaves both flows on the one it switched to`() = runTest {
+        val store = store()
+        val ming = store.add(code("B11300001", fall), "Ming", emptyMap())!!
+        val hua = store.add(code("B11300002", fall), "Hua", emptyMap())!!
+        // Unconfined, so it runs inside the store's own publication.
+        val switcher = launch(Dispatchers.Unconfined) {
+            store.tables.collect { if (it.shownPersonId == ming.id) store.show(hua.id) }
+        }
+        try {
+            store.show(ming.id)
+
+            assertEquals(hua.id, store.tables.value.shownPersonId)
+            assertEquals(hua.id, store.drawnTables.value.shownPersonId)
+        } finally {
+            switcher.cancel()
+        }
+    }
 
     @Test
     fun `deleting the shown person makes it the one to go back to, which then is gone`() = runTest {
@@ -490,7 +534,7 @@ class ImportedClassTableStoreTest {
         store.add(code("B11300002", fall), "Hua", emptyMap())
         store.show(ming.id)
 
-        store.delete(ming.id)
+        store.delete(ming.id, signIn)
         assertNull(store.tables.value.shownPersonId)
         store.showPrevious()
 
@@ -524,5 +568,333 @@ class ImportedClassTableStoreTest {
 
         assertEquals(listOf("sign out", "confirm"), asked)
     }
-}
 
+    // --- Pen pals ---
+
+    private val signIn = SignInSeries().current
+    private val liveOnly = PenPalAllows(liveClassTable = true, clubs = false, assignments = false)
+
+    /** A pen pal as the list's read would add one; [id] is the pairing's. */
+    private fun penPal(studentId: String, id: String = "6f1c2d1e-0b8a-4a57-9a8e-3c1f0e2d4b5${studentId.last()}") =
+        ImportedPerson(
+            id = id, studentId = studentId, nickname = studentId, importedAt = Instant.ofEpochMilli(1_791_900_000_500),
+            sharedAt = null, terms = listOf(ImportedPerson.Term("1151", listOf("CS1010001"), emptyList())),
+            penPal = PenPalRecord(
+                name = "Lin", pairedAt = Instant.ofEpochMilli(1_791_000_000_123), allowsMe = liveOnly, iAllow = liveOnly,
+            ),
+        )
+
+    private fun ImportedPerson.withPenPal(change: PenPalRecord.() -> PenPalRecord) = copy(penPal = penPal!!.change())
+
+    /** What 4.1.x wrote, captured from its writer: no `penPal` and no `penPalsETag`. */
+    private val fileBeforePenPals = """{"version":1,"owner":"B11300000","people":[{"id":"14a4c0f4-f086-447c-9080-f8ee54303d5c","nickname":"Hua","importedAtMillis":1791900000500,"terms":[{"semester":"1142","courseNos":["EE1010002"],"courses":[]}],"placement":"rotation"},{"id":"40637abf-241a-43ea-a9af-0bfe00ef9104","studentId":"B11300001","nickname":"Ming","importedAtMillis":1791900000500,"sharedAtMillis":1791871500000,"terms":[{"semester":"1151","courseNos":["CS1010001","MA1010001"],"courses":[{"courseNo":"CS1010001","courseName":"Data structures","instructor":"Teacher","credits":3.0,"classroom":"TR-313","enrolledCount":0,"maxCount":0,"scheduleJson":"{\"2\":[\"3\",\"4\"]}","classroomMapJson":"{\"2-3\":\"TR-313\",\"2-4\":\"TR-313\"}","isManual":false}]},{"semester":"1142","courseNos":["EE1010002"],"courses":[]}],"placement":"longPressMenu"}]}"""
+
+    @Test
+    fun `a file from before pen pals reads as imported class tables and is written back as it was`() = runTest {
+        file.parentFile!!.mkdirs()
+        file.writeText(fileBeforePenPals)
+        val store = store()
+
+        val people = store.load().people
+
+        assertEquals(listOf("Hua", "Ming"), people.map { it.nickname })
+        assertEquals(listOf(null, "B11300001"), people.map { it.studentId })
+        assertEquals(listOf(null, Instant.ofEpochMilli(1_791_871_500_000)), people.map { it.sharedAt })
+        assertEquals(listOf(ImportedPerson.Placement.ROTATION, ImportedPerson.Placement.LONG_PRESS_MENU), people.map { it.placement })
+        assertEquals(listOf(null, null), people.map { it.penPal })
+        val course = people.last().courses("1151").single()
+        assertEquals("Data structures", course.courseName)
+        assertEquals("TR-313", course.classroom(2, "4"))
+        val tables = store.tables.value
+        assertNull(tables.penPalsETag)
+        assertTrue(tables.hasImportedClassTables)
+        assertFalse(tables.hasPenPals)
+
+        assertEquals(ImportedClassTableChange.SAVED, store.update(signIn) { it })
+        assertEquals(fileBeforePenPals, file.readText())
+        assertEquals(ImportedClassTableChange.SAVED, store.rename(people.first().id, "Hua", signIn))
+        assertEquals(fileBeforePenPals, file.readText())
+    }
+
+    @Test
+    fun `pen pals and the list's ETag are read back as they were kept`() = runTest {
+        val full = penPal("B11300001").withPenPal {
+            copy(
+                paused = true, pausedBy = PausedBy.THEM, listed = PenPalVersions("3", "5", PenPalVersions.REFUSED),
+                applied = PenPalRecord.Applied(classTable = "3"),
+                clubs = listOf(PenPalClub(12, "#336699"), PenPalClub(40, null)),
+                colors = mapOf("1151" to mapOf("CS1010001" to "#FF8000"), "1142" to emptyMap()),
+            )
+        }.copy(placement = ImportedPerson.Placement.OTHER, nickname = "\u5C0F\u6797")
+        val bare = penPal("B11300002").withPenPal { copy(name = null) }.copy(terms = emptyList())
+        val store = store()
+        store.add(code("B11300003", fall), "Hua", emptyMap())
+
+        assertEquals(ImportedClassTableChange.SAVED, store.update(signIn, ETagChange.Set("W/\"7\"")) { it + full + bare })
+
+        val relaunched = store()
+        assertEquals(store.tables.value.people, relaunched.load().people)
+        assertEquals(full, relaunched.tables.value.people[1])
+        assertEquals("W/\"7\"", relaunched.tables.value.penPalsETag)
+    }
+
+    @Test
+    fun `a pen pal's value this build does not know, or a key it does not know, reads as absent`() = runTest {
+        val lin = penPal("B11300001").withPenPal { copy(pausedBy = PausedBy.BOTH) }
+        store().update(signIn) { listOf(lin) }
+        val kept = file.readText()
+        file.writeText(kept.replace("\"pausedBy\":\"both\"", "\"pausedBy\":\"someone new\",\"sharesSomethingNew\":true"))
+        assertNotEquals(kept, file.readText())
+
+        assertEquals(listOf(lin.withPenPal { copy(pausedBy = null) }), store().load().people)
+    }
+
+    @Test
+    fun `a pen pal's value of another shape reads as absent, and what it came from is read again`() = runTest {
+        val lin = penPal("B11300001").withPenPal {
+            copy(
+                name = "Lin", listed = PenPalVersions("3", "5", "8"), applied = PenPalRecord.Applied("3", "5"),
+                clubs = listOf(PenPalClub(12, null)), colors = mapOf("1151" to mapOf("CS1010001" to "#FF8000")),
+            )
+        }
+        store().update(signIn) { listOf(lin) }
+        val kept = file.readText()
+        file.writeText(
+            kept.replace("\"name\":\"Lin\"", "\"name\":5")
+                .replace("\"assignments\":\"8\"", "\"assignments\":8")
+                .replace(Regex("\"clubs\":\\[[^\\]]*\\]"), "\"clubs\":\"twelve\"")
+                .replace(Regex("\"colors\":\\{.*?\\}\\}"), "\"colors\":[]"),
+        )
+
+        val read = store().load().people.single().penPal!!
+
+        assertNull(read.name)
+        assertNull(read.listed)
+        // Without the clubs or the colors, the version they were read at goes too, so the next run reads them again.
+        assertTrue(read.clubs.isEmpty())
+        assertTrue(read.colors.isEmpty())
+        assertEquals(PenPalRecord.Applied(), read.applied)
+        assertEquals(lin.penPal!!.pairedAt, read.pairedAt)
+    }
+
+    @Test
+    fun `a pen pal missing its pairing time or a side's switches leaves the file unread and unwritten`() = runTest {
+        store().update(signIn) { listOf(penPal("B11300001")) }
+        val good = file.readText()
+
+        for (broken in listOf(
+            good.replace(Regex("\"pairedAtMillis\":\\d+,"), ""),
+            good.replace(Regex("\"pairedAtMillis\":\\d+"), "\"pairedAtMillis\":\"soon\""),
+            good.replace(Regex("\"allowsMe\":\\{[^}]*\\},"), ""),
+            good.replace(Regex("\"iAllow\":\\{[^}]*\\},"), ""),
+            good.replace("\"clubs\":false", "\"clubs\":\"no\""),
+            good.replace("\"penPal\":{", "\"penPal\":\"yes\",\"was\":{"),
+        )) {
+            assertNotEquals(good, broken)
+            file.writeText(broken)
+            val store = store()
+
+            assertNull(store.add(code("B11300002", fall), "Hua", emptyMap()))
+            assertEquals(ImportedClassTableChange.FAILED, store.update(signIn) { it })
+            assertEquals(broken, file.readText())
+            assertTrue(store.tables.value.people.isEmpty())
+        }
+    }
+
+    @Test
+    fun `a pen pal's share code adds nothing and returns the pen pal`() = runTest {
+        val store = store()
+        val lin = penPal("B11300001")
+        store.update(signIn) { listOf(lin) }
+        val kept = file.readText()
+
+        val added = store.add(
+            code("B11300001", spring, sharedAt = Instant.ofEpochSecond(1_791_871_500)), "Someone",
+            mapOf("1142" to listOf(Course(courseNo = "EE1010002", courseName = "Circuits"))),
+        )
+
+        assertEquals(lin, added)
+        assertEquals(listOf(lin), store.tables.value.people)
+        assertEquals(kept, file.readText())
+    }
+
+    @Test
+    fun `a pen pal is not deleted, as only ending the pairing removes one`() = runTest {
+        val store = store()
+        val lin = penPal("B11300001")
+        store.update(signIn) { listOf(lin) }
+
+        assertEquals(ImportedClassTableChange.SKIPPED, store.delete(lin.id, signIn))
+
+        assertEquals(listOf(lin), store.tables.value.people)
+        assertEquals(listOf(lin), store().load().people)
+    }
+
+    @Test
+    fun `an update for a sign-in that ended writes nothing`() = runTest {
+        val series = SignInSeries()
+        val ended = series.current
+        val store = store()
+        store.add(code("B11300001", fall), "Ming", emptyMap())
+        val kept = file.readText()
+        series.end()
+
+        // The edit is not even run, as what it looks for may be gone with the sign-out's clearing.
+        val change = store.update(ended, ETagChange.Set("W/\"1\"")) { error("edited for a sign-in that ended") }
+
+        assertEquals(ImportedClassTableChange.SKIPPED, change)
+        assertEquals(kept, file.readText())
+        assertEquals(listOf("Ming"), store.nicknames())
+        assertNull(store.tables.value.penPalsETag)
+    }
+
+    @Test
+    fun `an update whose sign-in ends while it runs writes nothing`() = runTest {
+        val series = SignInSeries()
+        val store = store()
+        store.add(code("B11300001", fall), "Ming", emptyMap())
+        val kept = file.readText()
+
+        val change = store.update(series.current, ETagChange.Set("W/\"1\"")) { people ->
+            series.end()
+            people + penPal("B11300002")
+        }
+
+        assertEquals(ImportedClassTableChange.SKIPPED, change)
+        assertEquals(kept, file.readText())
+        assertEquals(listOf("Ming"), store.nicknames())
+        assertNull(store.tables.value.penPalsETag)
+    }
+
+    @Test
+    fun `signing out drops the pen pals and the list's ETag with the imported class tables, drawn ones too`() = runTest {
+        val store = store()
+        val ming = store.add(code("B11300002", fall), "Ming", emptyMap())!!
+        val lin = penPal("B11300001")
+        store.update(signIn, ETagChange.Set("W/\"7\"")) { it + lin }
+        store.show(lin.id)
+        assertEquals(listOf(ming.id, lin.id), store.drawnTables.value.people.map { it.id })
+
+        store.clearForSignOut()
+
+        assertEquals(ImportedClassTables(), store.tables.value)
+        assertEquals(ImportedClassTables(), store.drawnTables.value)
+        assertFalse(file.exists())
+        val relaunched = store().load()
+        assertTrue(relaunched.people.isEmpty())
+        assertNull(relaunched.penPalsETag)
+    }
+
+    @Test
+    fun `a list's ETag kept with no one in the list is still the signed-in account's`() = runTest {
+        store().update(signIn, ETagChange.Set("W/\"7\"")) { emptyList() }
+        assertEquals("W/\"7\"", store().load().penPalsETag)
+        val inMemory = store().also { it.load() }
+        inMemory.accountDidSignIn("B11399999")
+        assertNull(inMemory.tables.value.penPalsETag)
+        assertFalse(file.exists())
+
+        // Deleting the last imported class table leaves the ETag the account's too.
+        val store = store()
+        val ming = store.add(code("B11300001", fall), "Ming", emptyMap())!!
+        store.update(signIn, ETagChange.Set("W/\"8\"")) { it }
+        store.delete(ming.id, signIn)
+        account = "B11399999"
+        assertNull(store().load().penPalsETag)
+        assertFalse(file.exists())
+    }
+
+    @Test
+    fun `a person whose record is written as null is an imported class table`() = runTest {
+        file.parentFile!!.mkdirs()
+        file.writeText(fileBeforePenPals.replace("\"placement\":\"rotation\"}", "\"placement\":\"rotation\",\"penPal\":null}"))
+
+        val people = store().load().people
+
+        assertEquals(listOf("Hua", "Ming"), people.map { it.nickname })
+        assertEquals(listOf(null, null), people.map { it.penPal })
+    }
+
+    @Test
+    fun `an update that removes the shown person shows the user's own class table`() = runTest {
+        val store = store()
+        val hua = store.add(code("B11300003", fall), "Hua", emptyMap())!!
+        val lin = penPal("B11300001")
+        store.update(signIn) { it + lin }
+        store.show(lin.id)
+
+        store.update(signIn) { people -> people.map { if (it.id == lin.id) it.copy(nickname = "Lin") else it } }
+        assertEquals(lin.id, store.tables.value.shownPersonId)
+
+        assertEquals(ImportedClassTableChange.SAVED, store.update(signIn) { people -> people.filter { it.id != lin.id } })
+        assertNull(store.tables.value.shownPersonId)
+        // As after a deletion, the one gone is no class table to go back to.
+        store.showPrevious()
+        assertEquals(hua.id, store.tables.value.shownPersonId)
+    }
+
+    @Test
+    fun `the list's ETag stays through other changes until an update sets or clears it`() = runTest {
+        val store = store()
+        val ming = store.add(code("B11300002", fall), "Ming", emptyMap())!!
+        store.update(signIn, ETagChange.Set("W/\"7\"")) { it + penPal("B11300001") }
+
+        store.rename(ming.id, "Xiao Ming", signIn)
+        store.update(signIn) { it }
+        assertEquals("W/\"7\"", store.tables.value.penPalsETag)
+        assertEquals("W/\"7\"", store().load().penPalsETag)
+
+        assertEquals(ImportedClassTableChange.SAVED, store.update(signIn, ETagChange.Clear) { it })
+        assertNull(store.tables.value.penPalsETag)
+        assertNull(store().load().penPalsETag)
+        assertFalse(file.readText().contains("penPalsETag"))
+        store.update(signIn, ETagChange.Set(null)) { it }
+        assertNull(store().load().penPalsETag)
+    }
+
+    @Test
+    fun `pen pals an update brings to an empty store are the signed-in account's`() = runTest {
+        store().update(signIn) { listOf(penPal("B11300001")) }
+        assertEquals(1, store().load().people.size)
+
+        account = "B11399999"
+        assertTrue(store().load().people.isEmpty())
+        assertFalse(file.exists())
+    }
+
+    @Test
+    fun `the sign-out asks only for imported class tables, while the list and the switcher count pen pals too`() = runTest {
+        val store = store()
+        val asked = mutableListOf<String>()
+        store.update(signIn) { listOf(penPal("B11300001")) }
+
+        val penPalsOnly = store.tables.value
+        assertTrue(penPalsOnly.hasPeople)
+        assertTrue(penPalsOnly.hasPenPals)
+        assertFalse(penPalsOnly.hasImportedClassTables)
+        penPalsOnly.requestSignOut(confirm = { asked += "confirm" }, signOut = { asked += "sign out" })
+        store.add(code("B11300002", fall), "Hua", emptyMap())
+        store.tables.value.requestSignOut(confirm = { asked += "confirm" }, signOut = { asked += "sign out" })
+
+        assertEquals(listOf("sign out", "confirm"), asked)
+        assertFalse(ImportedClassTables().hasPeople)
+    }
+
+    @Test
+    fun `drawn people leave the pen pals out while the device's own sync pauses them`() = runTest {
+        val ming = ImportedPerson("m", "B11300002", "Ming", Instant.EPOCH, null, emptyList())
+        val lin = penPal("B11300001")
+        val showingLin = ImportedClassTables(listOf(ming, lin), shownPersonId = lin.id, penPalsETag = "W/\"7\"")
+
+        assertSame(showingLin, showingLin.drawn(ownSyncPausesPenPals = false))
+        val drawn = showingLin.drawn(ownSyncPausesPenPals = true)
+        assertEquals(listOf(ming), drawn.people)
+        assertNull(drawn.shownPersonId)
+        assertEquals(ming.id, showingLin.copy(shownPersonId = ming.id).drawn(ownSyncPausesPenPals = true).shownPersonId)
+
+        // Until the device's own sync is wired in, every class table draws everyone.
+        val store = store()
+        store.update(signIn) { listOf(ming, lin) }
+        assertEquals(store.tables.value, store.drawnTables.value)
+    }
+}

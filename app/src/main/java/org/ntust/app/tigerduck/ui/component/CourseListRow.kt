@@ -20,8 +20,9 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import org.ntust.app.tigerduck.ui.theme.ContentAlpha
+import org.ntust.app.tigerduck.ui.screen.classtable.courseSwatch
+import org.ntust.app.tigerduck.ui.screen.classtable.ownerCourseColor
 import org.ntust.app.tigerduck.ui.theme.LocalVisualStylePolicy
-import org.ntust.app.tigerduck.ui.theme.TigerDuckTheme
 
 /**
  * A course in a list: a square of the color [colorKey] takes, [title], and [details], such as its
@@ -31,10 +32,8 @@ import org.ntust.app.tigerduck.ui.theme.TigerDuckTheme
  */
 @Composable
 fun CourseListRow(colorKey: String, title: String, details: List<String>, modifier: Modifier = Modifier) {
-    val swatch = LocalVisualStylePolicy.current.courseAccentColor(
-        courseColor = TigerDuckTheme.courseColorVibrant(colorKey),
-        tint = TigerDuckTheme.courseColor(colorKey),
-    )
+    // In the colors of the class table being drawn, a pen pal's on theirs.
+    val swatch = LocalVisualStylePolicy.current.courseSwatch(colorKey, ownerCourseColor(colorKey))
     Row(
         modifier = modifier
             .fillMaxWidth()

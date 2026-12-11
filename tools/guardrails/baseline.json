@@ -87,11 +87,6 @@
     "count": 3
   },
   {
-    "path": "app/src/main/java/org/ntust/app/tigerduck/data/sharing/ImportedClassTableStore.kt",
-    "kind": "long-file",
-    "count": 409
-  },
-  {
     "path": "app/src/main/java/org/ntust/app/tigerduck/data/sharing/PackedClassTableCode.kt",
     "kind": "long-file",
     "count": 484
@@ -448,22 +443,10 @@
     "lines": 594
   },
   {
-    "path": "app/src/main/java/org/ntust/app/tigerduck/ui/navigation/CoursePages.kt",
-    "kind": "long-function",
-    "name": "NavGraphBuilder.coursePages(NavController, ()->String)",
-    "lines": 113
-  },
-  {
     "path": "app/src/main/java/org/ntust/app/tigerduck/ui/navigation/FlipToLibrary.kt",
     "kind": "long-function",
     "name": "FlipToLibraryEffect(NavController, ()->Boolean, ()->Boolean, ()->Boolean, ()->Unit, ()->Boolean, ()->Unit, FlipToLibraryOpenRequest?, (Context,onFaceDown:()->Unit)->FlipSensor?)",
     "lines": 105
-  },
-  {
-    "path": "app/src/main/java/org/ntust/app/tigerduck/ui/screen/announcements/AnnouncementDetailScreen.kt",
-    "kind": "long-function",
-    "name": "AnnouncementDetailScreen(String, ()->Unit, AnnouncementDetailViewModel)",
-    "lines": 87
   },
   {
     "path": "app/src/main/java/org/ntust/app/tigerduck/ui/screen/announcements/AnnouncementDetailScreen.kt",
@@ -474,13 +457,13 @@
   {
     "path": "app/src/main/java/org/ntust/app/tigerduck/ui/screen/announcements/AnnouncementsScreen.kt",
     "kind": "long-file",
-    "count": 808
+    "count": 751
   },
   {
     "path": "app/src/main/java/org/ntust/app/tigerduck/ui/screen/announcements/AnnouncementsScreen.kt",
     "kind": "long-function",
-    "name": "AnnouncementsScreen((Int)->Unit, Boolean, AnnouncementsViewModel)",
-    "lines": 237
+    "name": "AnnouncementsScreen((Int)->Unit, Boolean, ()->Unit, AnnouncementsViewModel)",
+    "lines": 210
   },
   {
     "path": "app/src/main/java/org/ntust/app/tigerduck/ui/screen/announcements/AnnouncementsScreen.kt",
@@ -501,7 +484,7 @@
   {
     "path": "app/src/main/java/org/ntust/app/tigerduck/ui/screen/announcements/AnnouncementsViewModel.kt",
     "kind": "long-file",
-    "count": 600
+    "count": 593
   },
   {
     "path": "app/src/main/java/org/ntust/app/tigerduck/ui/screen/announcements/SubscriptionRuleEditorScreen.kt",

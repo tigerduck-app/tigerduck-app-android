@@ -486,9 +486,10 @@ class ClassTableWiringTest {
     /** Someone else's class table is looked up as shared; only the user's own terms are rebuilt. */
     @Test
     fun `someone else's class table is never rebuilt from a transcript`() {
-        val shown = body("refreshShownPerson")
+        assertCalls("refresh", "people.refresh(")
+        val shown = source("src/main/java/org/ntust/app/tigerduck/ui/screen/classtable/ShownPersonActions.kt").joinToString("\n")
         for (call in listOf("ClassTableTermSource", "recordFinalRoster", "transcript", "fetchTermCourses")) {
-            assertFalse("refreshShownPerson reaches $call", call in shown)
+            assertFalse("ShownPersonActions reaches $call", call in shown)
         }
         val lookup = source("src/main/java/org/ntust/app/tigerduck/data/sharing/ImportedCourseLookup.kt").joinToString("\n")
         for (call in listOf("TranscriptTerms", "recordFinalRoster", "ScoreReport", "ClassTableTermSource")) {

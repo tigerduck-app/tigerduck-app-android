@@ -81,8 +81,8 @@ import java.util.Date
  * Presents the import [viewModel] holds, over whichever page is showing: the iOS scanner page
  * mapped to Material 3 (the camera, and the flashlight, Choose from photos and Enter link below
  * it), the confirm dialog, and the prompts. The page stays up behind them, so a refused code can
- * be followed by another; it closes once the person is saved, which [onImported] hears, or when
- * the user closes it, or for the user's own share sheet ([onShare], null with nothing to share).
+ * be followed by another; it closes once the person is saved or a pairing code read, which
+ * [onImported] hears, when the user closes it, or for Share ([onShare], null with nothing to share).
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -102,7 +102,7 @@ fun ClassTableImportHost(
         model = model,
         onClose = viewModel::end,
         onFinished = {
-            viewModel.end()
+            viewModel.finished(model)
             // Not for one a link left while it was being written: the link's page stays on screen.
             if (!model.state.value.leftForLink) latestOnImported()
         },
@@ -118,8 +118,8 @@ fun ClassTableImportHost(
 /**
  * [model]'s import page, confirm dialog and prompts. [onClose] is the user leaving, which nothing
  * offers while the person is being saved; [onFinished] is the import done, saved or called off by
- * a sign-in change. [onShare], null when the user has no class table to share, closes the page
- * for the user's own share sheet, as the iOS scanner's QR button does; [refreshShare] reads what
+ * a sign-in change, or a pairing code handed over. [onShare], null with nothing to share, closes
+ * the page for Share class table, as the iOS scanner's QR button does; [refreshShare] reads what
  * there is to share as a scanner opens, and again whenever [shareSource], what it is read from,
  * changes. [camera] is the scanner's, which tests replace.
  */
@@ -185,9 +185,9 @@ private fun ImportPage(
             onAccentColor = MaterialTheme.colorScheme.onPrimary,
         ) {
             PageScaffold(
-                title = stringResource(R.string.class_table_import),
-                // As the iOS scanner: the way to the user's own share sheet at the start,
-                // mirroring the share sheet's way here, and Close at the end, as its Done.
+                title = stringResource(R.string.action_scan),
+                // As the iOS scanner: the way to Share class table at the start, mirroring the
+                // pairing code's way here, and Close at the end, as its Done.
                 navigationIcon = {
                     // A link's page came for its code, not to scan, as on iOS.
                     if (onShare != null && !state.fromLink) {
@@ -409,8 +409,8 @@ private fun ImportConfirmDialog(model: ClassTableImportModel, code: ClassTableSh
 @Composable
 private fun ImportPromptDialog(model: ClassTableImportModel, prompt: Prompt) {
     val title = when (prompt) {
-        Prompt.Invalid, Prompt.NeedsUpdate, Prompt.NoCode, Prompt.OwnCode, is Prompt.SaveFailed ->
-            stringResource(R.string.class_table_import_failed)
+        Prompt.Invalid, Prompt.NeedsUpdate, Prompt.NoCode, Prompt.OwnCode, is Prompt.SaveFailed -> stringResource(R.string.class_table_import_failed)
+        is Prompt.AlreadyPenPal -> stringResource(R.string.pen_pal_already)
         is Prompt.Replace -> stringResource(R.string.class_table_import_replace_title, prompt.job.nickname)
         is Prompt.LookupFailed -> stringResource(R.string.class_table_import_lookup_failed)
     }
@@ -420,10 +420,10 @@ private fun ImportPromptDialog(model: ClassTableImportModel, prompt: Prompt) {
         Prompt.NoCode -> stringResource(R.string.class_table_import_no_code_message)
         Prompt.OwnCode -> stringResource(R.string.class_table_import_own_code_message)
         is Prompt.Replace -> stringResource(R.string.class_table_import_replace_message)
-        is Prompt.LookupFailed, is Prompt.SaveFailed -> null
+        is Prompt.LookupFailed, is Prompt.SaveFailed, is Prompt.AlreadyPenPal -> null
     }
     when (prompt) {
-        Prompt.Invalid, Prompt.NeedsUpdate, Prompt.NoCode, Prompt.OwnCode -> TigerDuckDialog(
+        Prompt.Invalid, Prompt.NeedsUpdate, Prompt.NoCode, Prompt.OwnCode, is Prompt.AlreadyPenPal -> TigerDuckDialog(
             onDismissRequest = model::dismissPrompt,
             title = title,
             message = message,

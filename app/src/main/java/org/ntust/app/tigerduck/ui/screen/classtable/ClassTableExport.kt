@@ -91,7 +91,9 @@ internal fun ClassTableExportCard(
     periods: List<TimetablePeriod>,
     /** Outline each required course, as the screen does when it is switched on. */
     outlineRequiredCourses: Boolean = false,
-) {
+    /** A pen pal's own course colors, which their class table is drawn in ([ShownClassTable.ownerColors]). */
+    ownerColors: Map<String, Int>? = null,
+) = CompositionLocalProvider(LocalOwnerCourseColors provides ownerColors) {
     Column(
         modifier = Modifier
             .width(EXPORT_WIDTH)

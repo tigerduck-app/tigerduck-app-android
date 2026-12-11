@@ -611,7 +611,7 @@ class AppState @Inject constructor(
         // during onboarding — nothing else would re-trigger a register for a user who never signs in.
         scope.launch { pushRegistration.onOnboardingCompleted() }
         // Asked nothing until now, and no return to the app comes at the wizard's end; nor are crash reports sent before it.
-        scope.launch { courseChangeStore.refresh() }
+        scope.launch { courseChangeStore.refresh(session.current) }
         scope.launch { crashReports.send(session.current) }
     }
 

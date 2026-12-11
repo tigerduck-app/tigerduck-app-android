@@ -7,6 +7,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import org.ntust.app.tigerduck.auth.session.AccountScoped
+import org.ntust.app.tigerduck.push.DocumentStamp
 import org.ntust.app.tigerduck.shared.account.SignIn
 import java.time.Instant
 import javax.inject.Inject
@@ -87,7 +88,7 @@ class ClubSubscriptions internal constructor(
 
     private fun change(
         signIn: SignIn,
-        edit: (ClubSubscriptionsDocument, ClubSubscriptionsDocument.Stamp) -> ClubSubscriptionsDocument,
+        edit: (ClubSubscriptionsDocument, DocumentStamp) -> ClubSubscriptionsDocument,
     ): Change = signIn.ifCurrent {
         synchronized(lock) {
             val before = _document.value

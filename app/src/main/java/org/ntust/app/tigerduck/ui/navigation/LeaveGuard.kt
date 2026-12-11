@@ -22,6 +22,21 @@ class LeaveGuard {
         if (ask == null) move() else ask(move)
     }
 
+    /**
+     * Makes [move] as [leave] does, for a move that opens something over the page on screen rather
+     * than away from it, as the scanner does. A page that had to ask, and let go later, as a mail
+     * saved or discarded does, is closed with [closeAsker] first: it hands its own close over to
+     * the move, and would be left open under it, done with, still taking edits.
+     */
+    fun leaveOver(closeAsker: () -> Unit, move: () -> Unit) {
+        var waited = false
+        leave {
+            if (waited) closeAsker()
+            move()
+        }
+        waited = true
+    }
+
     internal fun register(ask: (proceed: () -> Unit) -> Unit) {
         asker = ask
     }

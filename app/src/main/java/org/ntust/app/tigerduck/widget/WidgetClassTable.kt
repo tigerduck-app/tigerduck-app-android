@@ -4,6 +4,7 @@ import android.content.ComponentName
 import androidx.compose.ui.graphics.Color
 import androidx.datastore.preferences.core.stringPreferencesKey
 import org.ntust.app.tigerduck.academic.QuietDays
+import org.ntust.app.tigerduck.data.sharing.ImportedClassTableStore
 import org.ntust.app.tigerduck.data.sharing.ImportedPerson
 import org.ntust.app.tigerduck.shared.Course
 import org.ntust.app.tigerduck.ui.theme.buildCourseColorAssignments
@@ -40,6 +41,13 @@ internal object WidgetClassTable {
     /** The person [personId] names among [people]; null for the user's own, chosen so or since deleted. */
     fun personOf(personId: String?, people: List<ImportedPerson>): ImportedPerson? =
         personId?.let { id -> people.firstOrNull { it.id == id } }
+
+    /**
+     * The person [personId] names among those [store] draws: null for the user's own, and for a pen
+     * pal while the device's own sync pauses them, as a class table draws none of them then.
+     */
+    suspend fun personOf(personId: String?, store: ImportedClassTableStore): ImportedPerson? =
+        personId?.let { personOf(it, store.loadDrawn().people) }
 }
 
 /** The class table a widget draws, and what its classes are drawn with. */
@@ -57,7 +65,8 @@ internal data class WidgetTable(
  * Someone else's, as the class table page shows it and the iPhone's widgets draw it: their
  * courses under the school's names, in the app's course colors (the user's own color for a course
  * both take, else the palette's), every holiday quiet whichever ones the user kept classes on, and
- * no sign-in in front of it, as the table is kept on the device.
+ * no sign-in in front of it, as the table is kept on the device. A pen pal's are in the colors they
+ * gave their courses, else the palette's (iOS WidgetSnapshotWriter.swift:111).
  */
 internal fun widgetTable(
     person: ImportedPerson?,
@@ -73,7 +82,11 @@ internal fun widgetTable(
     return WidgetTable(
         courses = courses,
         quietDays = quietDays.copy(optedInHolidayIds = emptySet()),
-        courseColors = ownColors.filterKeys { it in courseNos },
+        courseColors = if (person.penPal == null) {
+            ownColors.filterKeys { it in courseNos }
+        } else {
+            person.ownerColors(semester).mapValues { (_, rgb) -> Color(0xFF000000.toInt() or rgb) }
+        },
         isLoggedIn = true,
     )
 }

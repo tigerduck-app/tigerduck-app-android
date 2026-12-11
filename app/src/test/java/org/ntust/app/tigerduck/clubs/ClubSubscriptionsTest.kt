@@ -6,8 +6,8 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.ntust.app.tigerduck.clubs.ClubSubscriptionsDocument.Club
-import org.ntust.app.tigerduck.clubs.ClubSubscriptionsDocument.Stamp
-import org.ntust.app.tigerduck.clubs.ClubSubscriptionsDocument.Stamped
+import org.ntust.app.tigerduck.push.DocumentStamp
+import org.ntust.app.tigerduck.push.Stamped
 import org.ntust.app.tigerduck.shared.account.SignInSeries
 import org.ntust.app.tigerduck.util.JvmContext
 import org.ntust.app.tigerduck.util.testSignIn
@@ -45,6 +45,28 @@ class ClubSubscriptionsTest {
         assertEquals(store.document.value, store().document.value)
     }
 
+    /** The stored copy, as every build since 4.1.0 wrote it, byte for byte: values sorted, stamps to the millisecond. */
+    @Test
+    fun `the stored document is written as it always was`() {
+        val store = store()
+        val signIn = testSignIn()
+
+        store.subscribe(93, signIn)
+        store.subscribe(33, signIn)
+        store.setColor(0x123456, 93, signIn)
+        store.subscribe(41, signIn)
+        store.unsubscribe(41, signIn)
+
+        assertEquals(
+            """{"clubs":{"33":{"color":"#C0392B","color_at":"2026-11-02T12:02:00.000Z","subscribed":true,""" +
+                """"subscribed_at":"2026-11-02T12:02:00.000Z"},"41":{"color":"#1ABC9C","color_at":"2026-11-02T12:04:00.000Z",""" +
+                """"subscribed":false,"subscribed_at":"2026-11-02T12:05:00.000Z"},"93":{"color":"#123456",""" +
+                """"color_at":"2026-11-02T12:03:00.000Z","subscribed":true,"subscribed_at":"2026-11-02T12:01:00.000Z"}},""" +
+                """"order":{"at":"2026-11-02T12:04:00.000Z","ids":[93,33,41]}}""",
+            prefs.getString("document", null),
+        )
+    }
+
     @Test
     fun `a change for a sign-in that ended writes nothing`() {
         val store = store()
@@ -52,7 +74,7 @@ class ClubSubscriptionsTest {
         val ended = series.current.also { series.end() }
 
         val change = store.subscribe(93, ended)
-        store.adopt(ClubSubscriptionsDocument(mapOf(41 to Club(Stamped(true, Stamp.of(Instant.now()))))), ended)
+        store.adopt(ClubSubscriptionsDocument(mapOf(41 to Club(Stamped(true, DocumentStamp.of(Instant.now()))))), ended)
 
         assertFalse(change.changed)
         assertFalse(store.hasSubscriptions)
@@ -80,7 +102,7 @@ class ClubSubscriptionsTest {
     fun `an edit here beats every value this device has seen, even one stamped ahead by another device's clock`() {
         val store = store()
         val signIn = testSignIn()
-        val ahead = Stamp.read("2099-01-01T00:00:00.000Z")!!
+        val ahead = DocumentStamp.read("2099-01-01T00:00:00.000Z")!!
         val server = ClubSubscriptionsDocument(mapOf(93 to Club(Stamped(true, ahead), Stamped(0x111111, ahead))))
         store.adopt(server, signIn)
 
@@ -96,7 +118,7 @@ class ClubSubscriptionsTest {
     fun `the first subscribed club, here or adopted from another device, is told once`() {
         val signIn = testSignIn()
         val adopting = store()
-        assertTrue(adopting.adopt(ClubSubscriptionsDocument(mapOf(41 to Club(Stamped(true, Stamp.of(Instant.now()))))), signIn))
+        assertTrue(adopting.adopt(ClubSubscriptionsDocument(mapOf(41 to Club(Stamped(true, DocumentStamp.of(Instant.now()))))), signIn))
         assertFalse(adopting.subscribe(93, signIn).firstSubscription)
 
         adopting.clear()

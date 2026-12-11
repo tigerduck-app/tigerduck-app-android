@@ -7,7 +7,7 @@ import org.ntust.app.tigerduck.data.cache.DataCache
 import org.ntust.app.tigerduck.data.preferences.AppPreferences
 import org.ntust.app.tigerduck.notification.SyncSource
 import org.ntust.app.tigerduck.push.BackendSyncResult
-import org.ntust.app.tigerduck.push.ClubSubscriptionsSyncer
+import org.ntust.app.tigerduck.push.StampedDocumentSyncs
 import org.ntust.app.tigerduck.shared.account.SignIn
 
 /**
@@ -29,8 +29,8 @@ internal class BackgroundSteps(
     private val relogin: suspend (SignIn) -> Boolean,
     private val pendingCourseAdds: PendingCourseAdds,
     private val firstPullGate: FirstPullGate,
-    /** The club subscriptions' document, which syncs after each full sync; none in a test that leaves it out. */
-    private val clubs: ClubSubscriptionsSyncer? = null,
+    /** The stamped settings documents, which sync after each full sync; none in a test that leaves them out. */
+    private val documents: StampedDocumentSyncs? = null,
     /** Whether the last notification settings pull failed to read: `NotificationSettingsSync.owesPull`. */
     private val notificationsOwed: () -> Boolean = { false },
 ) : PassSteps {
@@ -85,14 +85,14 @@ internal class BackgroundSteps(
     override fun synced() = prefs.setLastSyncSource(SyncSource.BACKEND)
 
     /**
-     * The club document's sync, as after Home's pass; the worker's settings pull and reminders are
+     * The stamped documents' syncs, as after Home's pass; the worker's settings pull and reminders are
      * its own, which it hands the pass, and which have run by the time what this gives is asked.
      */
     override fun afterSync(pass: SyncPass): suspend () -> Boolean {
-        val clubRun = clubs?.afterFullSync(pass.signIn, pass.result.currentRevision)
+        val documentRuns = documents?.afterFullSync(pass.signIn, pass.result.currentRevision)
         return {
-            clubRun?.join()
-            !notificationsOwed() && clubs?.owesRun != true
+            documentRuns?.join()
+            !notificationsOwed() && documents?.owesRun != true
         }
     }
 

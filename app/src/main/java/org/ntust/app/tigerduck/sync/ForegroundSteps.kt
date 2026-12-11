@@ -13,8 +13,8 @@ import org.ntust.app.tigerduck.data.cache.DataCache
 import org.ntust.app.tigerduck.data.preferences.AppPreferences
 import org.ntust.app.tigerduck.notification.SyncSource
 import org.ntust.app.tigerduck.push.BackendSyncResult
-import org.ntust.app.tigerduck.push.ClubSubscriptionsSyncer
 import org.ntust.app.tigerduck.push.NotificationSettingsSync
+import org.ntust.app.tigerduck.push.StampedDocumentSyncs
 import org.ntust.app.tigerduck.shared.account.SignIn
 import org.ntust.app.tigerduck.ui.component.ServerKind
 import org.ntust.app.tigerduck.ui.component.ServerStatus
@@ -40,8 +40,8 @@ internal class ForegroundSteps(
     private val reenableCheck: ReenableCheck,
     private val notificationSettingsSync: NotificationSettingsSync,
     private val appScope: CoroutineScope,
-    /** The club subscriptions' document, which syncs after each full sync; none in a test that leaves it out. */
-    private val clubs: ClubSubscriptionsSyncer? = null,
+    /** The stamped settings documents, which sync after each full sync; none in a test that leaves them out. */
+    private val documents: StampedDocumentSyncs? = null,
 ) : PassSteps {
 
     override suspend fun mayRun(): Boolean {
@@ -113,8 +113,8 @@ internal class ForegroundSteps(
     }
 
     /**
-     * The snapshot's settings count as taken once the settings pull and the club document's run
-     * are done, neither owing a read it failed (iOS's `SyncApplyReport.afterSettings`).
+     * The snapshot's settings count as taken once the settings pull and the stamped documents' runs
+     * are done, none owing a read it failed (iOS's `SyncApplyReport.afterSettings`).
      */
     override fun afterSync(pass: SyncPass): suspend () -> Boolean {
         // A re-enable check that failed runs again here rather than at
@@ -129,12 +129,12 @@ internal class ForegroundSteps(
         // other devices'. iOS re-sends at every full sync too.
         notificationSettingsSync.pushIfUnconfirmed()
         val pull = pullSettings(pass.result.currentRevision)
-        // The club document sends and takes in one step, launched like the pull above.
-        val clubRun = clubs?.afterFullSync(pass.signIn, pass.result.currentRevision)
+        // Each stamped document sends and takes in one step, launched like the pull above.
+        val documentRuns = documents?.afterFullSync(pass.signIn, pass.result.currentRevision)
         return {
             pull.join()
-            clubRun?.join()
-            !notificationSettingsSync.owesPull && clubs?.owesRun != true
+            documentRuns?.join()
+            !notificationSettingsSync.owesPull && documents?.owesRun != true
         }
     }
 

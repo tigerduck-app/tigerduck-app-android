@@ -14,7 +14,6 @@ import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
-import okhttp3.OkHttpClient
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -30,7 +29,6 @@ import org.ntust.app.tigerduck.auth.session.AccountEvent
 import org.ntust.app.tigerduck.auth.session.SignOutOwed
 import org.ntust.app.tigerduck.auth.session.SignOutReason
 import org.ntust.app.tigerduck.auth.session.StartsAccountWork
-import org.ntust.app.tigerduck.coursechanges.CourseChangeStore
 import org.ntust.app.tigerduck.debug.DebugFixtureStore
 import org.ntust.app.tigerduck.emptyclassroom.ClassroomDemoData
 import org.ntust.app.tigerduck.emptyclassroom.ClassroomUsageService
@@ -156,7 +154,7 @@ class DemoSessionTest {
     }
 
     @Test
-    fun `the demo's classmates are imported at its sign-in, and nobody else's`() = runBlocking {
+    fun `the demo's classmates are imported at its sign-in, then its pen pal joins, and nobody else's`() = runBlocking {
         val world = world()
         assertTrue(world.auth.login(STUDENT, "made-up-password"))
         assertEquals(emptyList<Any>(), world.imported.tables.value.people)
@@ -165,7 +163,7 @@ class DemoSessionTest {
 
         assertTrue(world.demoSignIn())
 
-        assertEquals(fixture.classmates!!.map { it.nickname }, world.imported.tables.value.people.map { it.nickname })
+        assertEquals(fixture.classmates!!.map { it.nickname } + fixture.penPal!!.name, world.imported.tables.value.people.map { it.nickname })
     }
 
     @Test
@@ -203,6 +201,7 @@ class DemoSessionTest {
         assertEquals(emptyList<Any>(), world.dataCache.loadAssignments())
         assertEquals(emptyList<Any>(), world.bulletinCache.load())
         assertEquals(emptyList<Any>(), world.dataCache.loadCalendarEvents())
+        assertEquals("the pen pal's, held in memory alone", emptyMap<String, Any>(), world.penPalRefresh.assignments.value)
     }
 
     @Test
@@ -269,7 +268,7 @@ class DemoSessionTest {
         world.credentials.signOutSchoolAccount()
         val environment = AppFinderEnvironment(
             world.auth, world.academicCalendar, world.dataCache, world.courseService, world.appPrefs,
-            NetworkChecker(context), CourseChangeStore(context, OkHttpClient(), world.appPrefs), world.sessions,
+            NetworkChecker(context), world.demoShows.courseChanges, world.sessions,
         )
 
         assertEquals(AcademicCalendar.EMPTY, environment.calendar())

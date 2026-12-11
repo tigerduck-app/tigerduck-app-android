@@ -7,11 +7,12 @@ import androidx.lifecycle.viewModelScope
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
-import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.launchIn
 import kotlinx.coroutines.flow.map
@@ -19,7 +20,7 @@ import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
-import org.ntust.app.tigerduck.R
+import kotlinx.coroutines.withContext
 import org.ntust.app.tigerduck.shared.account.SignIn
 import org.ntust.app.tigerduck.util.AppReturns
 import org.ntust.app.tigerduck.auth.session.AccountSessions
@@ -30,10 +31,10 @@ import org.ntust.app.tigerduck.data.RefreshPolicy
 import org.ntust.app.tigerduck.data.cache.BulletinCache
 import org.ntust.app.tigerduck.notification.SyncSource
 import org.ntust.app.tigerduck.network.BulletinApiClient
+import org.ntust.app.tigerduck.network.BulletinsNeedSessionException
 import org.ntust.app.tigerduck.network.model.BulletinSummary
 import org.ntust.app.tigerduck.network.model.TaxonomyResponse
 import org.ntust.app.tigerduck.util.logSummary
-import java.time.Instant
 import javax.inject.Inject
 
 /**
@@ -42,47 +43,6 @@ import javax.inject.Inject
  * day, and the ones a user subscribes to are pushed.
  */
 internal val AnnouncementsRefreshPolicy = RefreshPolicy()
-
-/**
- * The empty list's title and message. With bulletins loaded but none shown, a filter, a search or
- * unread only is what hid them, and the message says nothing matches rather than that there is
- * nothing at all.
- */
-internal fun bulletinEmptyText(hasItems: Boolean, unreadOnly: Boolean, hasActiveFilter: Boolean): Pair<Int, Int> = when {
-    !hasItems -> R.string.bulletin_no_bulletins_title to R.string.bulletin_no_bulletins_message
-    else -> (if (unreadOnly) R.string.bulletin_no_unread_title else R.string.bulletin_no_bulletins_title) to
-        (if (unreadOnly || hasActiveFilter) R.string.bulletin_no_match_message else R.string.bulletin_no_bulletins_message)
-}
-
-internal enum class BulletinPlaceholder { EMPTY, FAILED }
-
-/**
- * What stands in for an empty list, or null for none: the failure only while there are no
- * bulletins at all -- bulletins a filter or search hides are still there, and saying the load
- * failed would hide that it was the filter -- and the empty state once a load has answered or
- * bulletins are in hand.
- */
-internal fun bulletinPlaceholder(hasItems: Boolean, hasDisplayed: Boolean, loadState: AnnouncementsViewModel.LoadState): BulletinPlaceholder? = when {
-    hasDisplayed -> null
-    !hasItems && loadState is AnnouncementsViewModel.LoadState.Failed -> BulletinPlaceholder.FAILED
-    hasItems || loadState is AnnouncementsViewModel.LoadState.Loaded -> BulletinPlaceholder.EMPTY
-    else -> null
-}
-
-/**
- * Whether a bulletin answers the search [text]: its title as shown, its original title -- the
- * shown one may have been cleaned up past the wording someone remembers -- or its summary.
- */
-internal fun BulletinSummary.matchesSearch(text: String): Boolean =
-    displayTitle.contains(text, ignoreCase = true) ||
-        title.contains(text, ignoreCase = true) ||
-        summary?.contains(text, ignoreCase = true) == true
-
-/** How long the app may sit in the background before the bulletin search is cleared on return. */
-internal const val BULLETIN_SEARCH_RESET_MS = 5 * 60_000L
-
-/** Whether coming back after [awayMs] in the background clears the search. */
-internal fun bulletinSearchResets(awayMs: Long): Boolean = awayMs > BULLETIN_SEARCH_RESET_MS
 
 /**
  * Drives AnnouncementsScreen. Ports BulletinsViewModel.swift faithfully:
@@ -101,12 +61,17 @@ class AnnouncementsViewModel @Inject constructor(
     appReturns: AppReturns,
 ) : ViewModel() {
 
-
     sealed interface LoadState {
         data object Idle : LoadState
         data object Loading : LoadState
         data object Loaded : LoadState
         data class Failed(val message: String) : LoadState
+
+        /** The Play build signed out: the feed is read with the session alone, so nothing is asked. */
+        data object SignedOut : LoadState
+
+        /** F-Droid's reads, refused for want of the session it never sends ([BulletinsNeedSessionException]). */
+        data object Unavailable : LoadState
     }
 
     data class State(
@@ -131,6 +96,10 @@ class AnnouncementsViewModel @Inject constructor(
         /** For the sync dot's "Last synced" row; see [BulletinCache.loadFetchedAt]. */
         val syncedAtMs: Long = 0L,
     ) {
+        /** The feed is not the page's to read now, signed out or refused, so no filter shows either. */
+        val feedClosed: Boolean
+            get() = loadState == LoadState.SignedOut || loadState == LoadState.Unavailable
+
         val hasUnread: Boolean
             get() = filtered.any { it.id !in readIds }
 
@@ -173,6 +142,10 @@ class AnnouncementsViewModel @Inject constructor(
                 }
             }
             .launchIn(viewModelScope)
+        // Signed out, the list says to sign in; a sign-in loads the list it holds then (load() says).
+        sessions.school.changes.drop(1)
+            .onEach { signedIn -> if (!signedIn) signedOut() else load() }
+            .launchIn(viewModelScope)
     }
 
     // Main-thread-only: read/written from coroutines launched on
@@ -196,7 +169,7 @@ class AnnouncementsViewModel @Inject constructor(
             if (held.generation != repository.generation) forgetTaxonomy()
             if (!keeps(held)) startOver()
         }
-        if (hasLoaded) return
+        if (hasLoaded || signedOut()) return
         hasLoaded = true
         val owner = listOwner()
         loadedFor = owner
@@ -239,7 +212,7 @@ class AnnouncementsViewModel @Inject constructor(
             }
             launch {
                 try {
-                    fetchTaxonomyOnce()
+                    fetchTaxonomyOnce(owner.signIn)
                 } catch (e: kotlin.coroutines.cancellation.CancellationException) {
                     throw e
                 } catch (e: Exception) {
@@ -252,10 +225,10 @@ class AnnouncementsViewModel @Inject constructor(
         }
     }
 
-    private suspend fun fetchTaxonomyOnce() {
+    private suspend fun fetchTaxonomyOnce(signIn: SignIn) {
         if (_state.value.taxonomy != null) return
         val tax = repository.getOrFetchTaxonomy {
-            runCatching { api.fetchTaxonomy() }.getOrNull()
+            runCatching { api.fetchTaxonomy(signIn) }.getOrNull()
         } ?: return
         _state.update {
             applyFilters(it.copy(taxonomy = tax, selectedOrgs = savedOrgs(tax), selectedTags = savedTags(tax)))
@@ -293,6 +266,7 @@ class AnnouncementsViewModel @Inject constructor(
             _state.update { it.copy(loadState = LoadState.Loaded, hasMore = false) }
             return
         }
+        if (signedOut()) return
         inflight?.cancel()
         prefetch?.cancel()
         loadMoreJob?.cancel()
@@ -306,6 +280,7 @@ class AnnouncementsViewModel @Inject constructor(
             val owner = listOwner()
             try {
                 val response = api.fetchList(
+                    owner.signIn,
                     cursor = null,
                     includeDeleted = includeDeleted,
                 )
@@ -346,12 +321,15 @@ class AnnouncementsViewModel @Inject constructor(
                 }
             } catch (e: CancellationException) {
                 throw e
+            } catch (e: BulletinsNeedSessionException) {
+                // A refusal that lands after the cancel (a newer refresh's) closes nothing.
+                coroutineContext.ensureActive()
+                if (!droppedAfterLetGo(owner)) unavailable(owner)
             } catch (e: Exception) {
-                // Allow load() to retry on next screen entry if the initial
-                // fetch failed and there's no cached data to fall back on.
-                if (_state.value.items.isEmpty()) {
-                    hasLoaded = false
-                }
+                // A failure that lands after the cancel (a sign-out's) is still thrown here: it shows nothing.
+                coroutineContext.ensureActive()
+                // Allow load() to retry on next screen entry if there's no cached data to fall back on.
+                if (_state.value.items.isEmpty()) hasLoaded = false
                 _state.update { it.copy(loadState = LoadState.Failed(e.message ?: "error")) }
             }
         }
@@ -378,9 +356,14 @@ class AnnouncementsViewModel @Inject constructor(
                 delay(150)
                 val cursor = nextCursor ?: break
                 val response = try {
-                    api.fetchList(cursor = cursor, includeDeleted = includeDeleted)
+                    api.fetchList(owner.signIn, cursor = cursor, includeDeleted = includeDeleted)
                 } catch (e: CancellationException) {
                     throw e
+                } catch (_: BulletinsNeedSessionException) {
+                    // As the first page's refusal; nothing of the walk is saved after it.
+                    coroutineContext.ensureActive()
+                    if (!droppedAfterLetGo(owner)) unavailable(owner)
+                    return@launch
                 } catch (_: Exception) {
                     break
                 }
@@ -425,7 +408,7 @@ class AnnouncementsViewModel @Inject constructor(
         loadMoreJob = viewModelScope.launch {
             val owner = listOwner()
             try {
-                val response = api.fetchList(cursor = cursor, includeDeleted = s.showDeleted)
+                val response = api.fetchList(owner.signIn, cursor = cursor, includeDeleted = s.showDeleted)
                 coroutineContext.ensureActive()
                 if (droppedAfterLetGo(owner)) return@launch
                 val merged = sortedUnique(_state.value.items + response.items)
@@ -450,6 +433,11 @@ class AnnouncementsViewModel @Inject constructor(
             } catch (e: CancellationException) {
                 _state.update { it.copy(isPaginating = false) }
                 throw e
+            } catch (_: BulletinsNeedSessionException) {
+                // As the first page's refusal, so a scroll does not ask for the refused page again.
+                _state.update { it.copy(isPaginating = false) }
+                coroutineContext.ensureActive()
+                if (!droppedAfterLetGo(owner)) unavailable(owner)
             } catch (_: Exception) {
                 _state.update { it.copy(isPaginating = false) }
             }
@@ -492,7 +480,7 @@ class AnnouncementsViewModel @Inject constructor(
      */
     private fun droppedAfterLetGo(owner: ListOwner): Boolean {
         if (keeps(owner)) return false
-        startOver()
+        if (!signedOut()) startOver()
         return true
     }
 
@@ -508,21 +496,46 @@ class AnnouncementsViewModel @Inject constructor(
         // after it, and what follows the save -- the list session, the pruning, the walk through
         // older pages -- would act on the old list.
         if (cache.saveIf(items, fetchedAt) { keeps(owner) } && keeps(owner)) return true
-        startOver()
+        if (!signedOut()) startOver()
         return false
     }
 
-    /** Back to before the first visit: nothing in memory, and [load] seeds from the cache again. */
-    private fun startOver() {
+    /**
+     * Back to before the first visit: nothing in memory, and [load] seeds from the cache again. The
+     * page shows [loadState] meanwhile: a closed feed's, or nothing yet.
+     */
+    private fun startOver(loadState: LoadState = LoadState.Idle) {
         prefetch?.cancel()
         loadMoreJob?.cancel()
         nextCursor = null
         hasLoaded = false
         _state.update {
             applyFilters(
-                it.copy(items = emptyList(), loadState = LoadState.Idle, isPaginating = false, hasMore = true, syncedAtMs = 0L)
+                it.copy(items = emptyList(), loadState = loadState, isPaginating = false, hasMore = true, syncedAtMs = 0L)
             )
         }
+    }
+
+    /**
+     * Whether the Play build is signed out, when it reads nothing, as the iPhone's: the feed goes
+     * with the session alone. The list then says to sign in, and the next visit or the sign-in asks.
+     */
+    private fun signedOut(): Boolean {
+        if (!api.feedsNeedSession || sessions.school.isSignedIn) return false
+        inflight?.cancel()
+        startOver(LoadState.SignedOut)
+        return true
+    }
+
+    /**
+     * F-Droid's reads refused for want of the session it never sends: the list says the feed is not
+     * available at once, so no scroll asks again, and the cached one goes with its date, so no visit
+     * paints it first. Plan Q3. The clear runs past [startOver]'s cancel of a later page's job, which
+     * is the one running this then.
+     */
+    private suspend fun unavailable(owner: ListOwner) {
+        startOver(LoadState.Unavailable)
+        withContext(NonCancellable) { cache.saveIf(emptyList(), 0L) { keeps(owner) } }
     }
 
     fun setOrgFilter(orgs: Set<String>) {
@@ -571,26 +584,6 @@ class AnnouncementsViewModel @Inject constructor(
         val displayed = if (s.unreadOnly) s.filtered.filter { it.id !in s.readIds } else s.filtered
         return s.copy(displayed = displayed)
     }
-
-    private fun sortedUnique(items: List<BulletinSummary>): List<BulletinSummary> {
-        val byId = LinkedHashMap<Int, BulletinSummary>(items.size)
-        // Later entries win — server fetch overwrites stale cache row for
-        // the same id (e.g. importance/title_clean updates after LLM run).
-        for (item in items) byId[item.id] = item
-        return byId.values.sortedWith(
-            compareByDescending<BulletinSummary> {
-                it.postedAt?.let(::parseInstant) ?: Instant.EPOCH
-            }
-                .thenByDescending { it.id }
-        )
-    }
-
-    private fun parseInstant(raw: String): Instant =
-        try {
-            Instant.parse(raw)
-        } catch (_: Exception) {
-            Instant.EPOCH
-        }
 
     private companion object {
         /** [SavedStateHandle] keys: the ids selected on this back-stack entry, as string arrays. */

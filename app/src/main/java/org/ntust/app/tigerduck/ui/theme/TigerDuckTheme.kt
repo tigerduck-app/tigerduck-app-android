@@ -128,7 +128,7 @@ object TigerDuckTheme {
      * is a Moodle color, return its dark variant when dark mode is active.
      * Custom HSV picks have none, so they're returned as-is.
      */
-    private fun resolveForMode(stored: Color): Color {
+    internal fun resolveForMode(stored: Color): Color {
         if (!_isDarkMode.value) return stored
         val argb = stored.toArgb()
         val idx = courseColorPalette.indexOfFirst { it.toArgb() == argb }

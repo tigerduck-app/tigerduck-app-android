@@ -25,17 +25,17 @@ import java.io.IOException
 import kotlin.math.max
 
 /**
- * The share sheet's QR code. Error correction level M, as the iOS app draws it, and the four
- * modules of light margin the QR code standard asks for. Both share code formats are in upper
- * case, which ZXing writes in alphanumeric mode, the smallest symbol for them.
+ * The share sheet's QR code. Error correction level M, as the iOS app draws it, unless a [level] is
+ * asked for, and the four modules of light margin the QR code standard asks for. Both share code
+ * formats are in upper case, which ZXing writes in alphanumeric mode, the smallest symbol for them.
  */
 object ClassTableShareQrCode {
     private const val MARGIN = 4
 
     /** One module a cell, margin included; null for a text too long for any QR code. */
-    fun matrix(text: String): BitMatrix? = try {
+    fun matrix(text: String, level: ErrorCorrectionLevel = ErrorCorrectionLevel.M): BitMatrix? = try {
         val hints = mapOf(
-            EncodeHintType.ERROR_CORRECTION to ErrorCorrectionLevel.M,
+            EncodeHintType.ERROR_CORRECTION to level,
             EncodeHintType.MARGIN to MARGIN,
         )
         // A size of zero leaves the symbol at one pixel a module.
@@ -49,8 +49,8 @@ object ClassTableShareQrCode {
     }
 
     /** One pixel a module, for the sheet to scale up without smoothing. */
-    fun bitmap(text: String): Bitmap? {
-        val matrix = matrix(text) ?: return null
+    fun bitmap(text: String, level: ErrorCorrectionLevel = ErrorCorrectionLevel.M): Bitmap? {
+        val matrix = matrix(text, level) ?: return null
         val pixels = IntArray(matrix.width * matrix.height) { index ->
             if (matrix[index % matrix.width, index / matrix.width]) BLACK else WHITE
         }

@@ -8,8 +8,9 @@ import java.time.Instant
  * What the share sheet can put in its QR code: the user's terms that have a course NTUST's
  * course query can look up, and the rules for the term picker and the TAT switch. A share code
  * carries course codes only, never names or display preferences; see [ClassTableShareCode].
+ * [exported] is a sheet Settings' Export class table opened, which is titled so (iOS's export page).
  */
-class ClassTableShare(studentId: String, val terms: List<Term>) {
+class ClassTableShare(studentId: String, val terms: List<Term>, val exported: Boolean = false) {
 
     data class Term(val semester: String, val courses: List<Course>)
 

@@ -78,14 +78,16 @@ Scopes:
 | Answers shared between callers, in memory: the course list, Moodle's enrollments and assignments, the empty-classroom days. No `SignInBound`: the first two are fetches a sign-out must also stop, and a day is a map a read adds to, which keeps only under its sign-in | `CourseService.cancelSharedFetches()`, `MoodleService.cancelSharedFetches()` and `forgetEmptyClassroom` in `SignOutPlans`' school `clearAccount` |
 | Bulletin snapshots, `filesDir/bulletins/`, and what a write a process death cut short left there | `BulletinCache.clear()`, which `SignOutPlans`' school `clearAccount` starts after the demo's exit |
 | The information system's portal links, `filesDir/portal/`, and what a write a process death cut short left there | `PortalLinksCache.clearIn()`, which `SignOutPlans`' school `clearAccount` starts after the demo's exit; every read and write waits for the clear, and one a process death cut short is redone at the next start |
-| Imported class tables, `noBackupFilesDir/imported_class_tables.json`, and the `.tmp` a write a process death cut short left beside it | `ImportedClassTableStore.clearForSignOut()`, first of `SchoolStores.late`, in the wipe the school's sign-out starts; another student's sign-in empties it too (`accountDidSignIn`) |
+| Imported class tables, `noBackupFilesDir/imported_class_tables.json`, and the `.tmp` a write a process death cut short left beside it. The pen pals are kept there too, each with its record (`penPal`: the school's name, when they paired, both sides' switches, whether and by whom it is paused, the versions listed and applied, the clubs and the course colors read), and so is the ETag of the pen pal list they were read from (`penPalsETag`) | `ImportedClassTableStore.clearForSignOut()`, first of `SchoolStores.late`, in the wipe the school's sign-out starts, which takes the pen pals and the ETag with the rest, so the next account's first list read asks in full; another student's sign-in empties it too (`accountDidSignIn`) |
+| A pairing code on screen (`PenPalCodeViewModel`) and a pairing request under way (`ClassTableImportViewModel.pairing`), each held at the activity, in memory | Ended at the school's sign-out (`AccountSession.changes`). Its sign-in has ended by then, so neither the code's take-back nor the request's withdrawal is sent, as on iOS: the code pairs nobody without its owner's accept and ends in 10 minutes, and the backend ends a request nobody reads in 10 s |
+| What the pen pal reads hold in memory alone (`PenPalRefresh`): each pen pal's assignments, which carry another student's descriptions and are read again after a launch, a nickname given at pairing to a pen pal the list does not list yet, and which terms of their class tables the course lookups took on (`PenPalCourseLookups`) | `PenPalRefresh.forgetAccount()`, one of `SchoolStores.atOnce`, which forgets the lookups too; an answer that arrives after its sign-in ended is not kept, and a nickname is given only under the sign-in it was given with |
 | Which courses take Moodle's default color, `noBackupFilesDir/moodle_course_colors.json`, and the `.tmp` a write a process death cut short left beside it | `MoodleColorStore.forgetAccount()` in `AccountSessionEffects.onSignedOut`; a sign-out a process death cut short is caught at the next load, which deletes a file whose owner (a hash of the student ID kept in it) is not the student signed in, or any file while signed out (`MoodleColorStore.ensureLoaded()`) |
 | What the outbox and the pull hold in memory for the account: a parked edit's one more try in this process, and the attempts counted for this process where a queue keeps none on disk; the courses the last course upload left out as tombstoned, for the course overrides' parked changes (`CourseOverrideMemory`); each field's last acknowledged write, by the backend's clock, which a pull keeps this phone's value of over an older snapshot (`AckClock`, LWW D12); and whether this process has pulled for the sign-in (`FirstPullGate`). The edits themselves are in each queue's own file or keys, which their rows clear | `Outbox.forgetAccount()`, on `SchoolStores.late` before DataCache, whose clearing takes the queue files. The skipped courses, the acknowledgments and the gate are each in a `SignInBound`, which reads empty once its sign-in has ended |
 | The notification permission last sent to the backend for a sign-in, in memory | Nothing: `NotificationPermissionReport` keeps it with the sign-in it went under, and reports again under any other |
 | A share link held for a sign-in, in memory | Nothing: `HeldShareLink` keeps it in a `SignInBound`, which reads empty once its sign-in has ended. So does `HomeSyncState.lastKnownRevision`, the watermark of the backend's change feed |
 | An upload a school or Moodle fetch derived, waiting in memory for this process's first pull | Nothing: `SchoolUploads` waits on `FirstPullGate`, which lets go of it at the sign-out's event, its sign-in ended, and the upload is dropped. The upload ledger never recorded it, so the next sign-in's fetch sends its own |
 | The demo account | `DemoAccount.exit()` in `SignOutPlans`' school `clearAccount`, after everything that must still see the demo |
-| The demo account's course changes, written over the public feed in `course_changes`, and its club directory and activities, shown in `ClubDirectory` and `ClubActivities` in memory alone | `DemoAccount.exit()`, before it lowers the demo flag, so a sign-out a process death cut short runs it again at the next start: it empties the feed with its ETag and shows the stored directory again. The demo's club subscriptions, its activities and its transcript (`score_<id>.json`) go with the account's own stores |
+| The demo account's course changes, written in `course_changes` where the account's are kept, and its club directory and activities, shown in `ClubDirectory` and `ClubActivities` in memory alone | `DemoAccount.exit()`, before it lowers the demo flag, so a sign-out a process death cut short runs it again at the next start: it empties the course changes and shows the stored directory again. The demo's club subscriptions, its activities and its transcript (`score_<id>.json`) go with the account's own stores |
 | The in-app browser's WebView data, cookies, downloads and photo uploads (`cacheDir/browser_uploads/`) | `BrowserDataCleaner.clear()`, which `AccountSessionEffects` runs after each sign-out and sign-in; `BrowserCleanup` keeps it owed across a process death |
 | The WebView profiles a page opened at the student's risk loads in, one for each browser opened so, which start signed in to nothing but where the student may sign in by hand (`BrowserRiskProfiles`) | What each keeps: as its browser closes, and in `BrowserDataCleaner.clear()` (`AndroidWebViewStorage`) after each sign-out and sign-in. The profile itself, which the process that loaded it cannot delete, in a later process before anything loads it: at the start, as a browser opens, and in that clearing (`BrowserRiskProfiles.sweep`). `tigerduck_browser_cleanup` `risk_profiles` keeps each one's name, written before its profile can be made, until it is deleted |
 | The WebView profile the links the app was handed load in (`BrowserLinksProfile`, `tigerduck-links`), one for all of them, which the app signs in to nothing but where the student may sign in by hand | Everything it keeps, in `BrowserDataCleaner.clear()` (`AndroidWebViewStorage`) after each sign-out and sign-in, and by Settings' website data (`BrowserDataCleaner.clearWebsiteData()`); a clearing that does not report keeps the browser's clearing owed (`BrowserCleanup`). The profile itself stays, under its one name |
@@ -117,7 +119,7 @@ Scopes:
 | prefs | `club_activities` | school | `ClubActivities.kt` `clear` |
 | prefs | `club_directory` | keys | |
 | prefs | `club_subscriptions` | school | `ClubSubscriptions.kt` `clear` |
-| prefs | `course_changes` | keys | |
+| prefs | `course_changes` | school | `CourseChangeStore.kt` `clearFile` |
 | prefs | `crash_reports` | keys | |
 | prefs | `class_preparing_tracker` | keys | |
 | prefs | `debug_clock` | keys | |
@@ -125,6 +127,7 @@ Scopes:
 | prefs | `debug_outside_apps` | keys | |
 | prefs | `moodle_files` | keys | |
 | prefs | `notification_tracker` | school | `AssignmentNotificationScheduler.kt` `cancelAllTracked` |
+| prefs | `pen_pals` | school | `PenPalPreferences.kt` `clear` |
 | prefs | `push_diagnostics` | keys | |
 | prefs | `school_mail_dev_server` | keys | |
 | prefs | `school_mail_state` | mail | `MailStateStore.kt` `clear` |
@@ -156,6 +159,11 @@ activity's id to its `yyyy-MM-dd` day), kept on this phone alone for now; an ign
 passed stops applying and leaves the file at the class table's next opening. The club directory
 (`club_directory`, with when it was fetched and its `max-age`) is the school's public list of
 clubs, the same for every student, so it is the device's, as on iOS.
+
+The pen pals' document (`pen_pals`: the `pen_pals` settings document as this phone holds it, with
+each pen pal's nickname and list section, their order and the student's own nickname, and whether a
+change of it has yet to reach the backend) is the school account's, and its sign-out drops it, as
+one of `SchoolStores.atOnce`. The demo account's edits are kept there but never marked unsent.
 
 ## Keys of `tigerduck_prefs`
 
@@ -341,10 +349,6 @@ into `library_password_refusals` when it opens.
 | club_directory | `max_age` | device | |
 | club_directory | `payload` | device | |
 | club_directory | `stored_at` | device | |
-| course_changes | `endpoint` | device | |
-| course_changes | `etag` | device | |
-| course_changes | `kinds` | device | |
-| course_changes | `payload` | device | |
 | crash_reports | `exit_info_seen` | device | |
 | class_preparing_tracker | `slot_request_codes` | device | |
 | debug_clock | `frozen` | device | |
@@ -362,7 +366,9 @@ into `library_password_refusals` when it opens.
 | push_diagnostics | `has_token` | device | |
 | push_diagnostics | `last_error` | device | |
 | push_diagnostics | `registered` | device | |
+| push_diagnostics | `reported_build` | device | |
 | push_diagnostics | `server_push_user_opt_out` | device | |
+| push_diagnostics | `sync_preferences_owed` | device | |
 | school_mail_dev_server | `domain` | device | |
 | school_mail_dev_server | `enabled` | device | |
 | school_mail_dev_server | `imap_host` | device | |
@@ -417,6 +423,17 @@ and deletes the file (#854). `stored_password_rejected` is the refusal flag of b
 count; the latch takes it up into `stored_password_refusals` when it opens. A site's
 zoom and desktop choice go with the in-app browser's clearing (`BrowserDataCleaner.clear()`),
 which `AccountSessionEffects` runs after each sign-out and sign-in.
+
+`push_diagnostics` also keeps two marks of the device's registration, the device's as the
+registration is, which stay at a sign-out. `sync_preferences_owed` says the sync content switches
+are owed to the backend (`SyncPreferencePatches`, iOS `syncPreferencesPushPending`): a PATCH of
+them whose answer was lost may have been taken or not, so the next full registration of the
+device with an account that lands sends them again, in this process or a later one, whoever that
+account is. A registration with no account, or one that reports the version alone, leaves them
+owed. `reported_build` is the last build a registration of this device carried and the backend
+took, a report of the version alone included (`VersionReport`); while it is not this build,
+each start tries to report it, which goes only with a backend session. A sign-in carries the
+version too but does not count, as it may not have reached the backend.
 
 `crash_reports` keeps, on the Play build alone, the times of the exits `ExitInfos` read last
 (`exit_info_seen`), so a native crash or an ANR is reported once. It names no account, and stays

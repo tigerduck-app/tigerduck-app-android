@@ -3,11 +3,14 @@ package org.ntust.app.tigerduck.auth.session
 import org.ntust.app.tigerduck.auth.StoredPasswordLatch
 import org.ntust.app.tigerduck.clubs.ClubActivities
 import org.ntust.app.tigerduck.clubs.ClubSubscriptions
+import org.ntust.app.tigerduck.coursechanges.CourseChangeStore
 import org.ntust.app.tigerduck.crash.CrashReports
 import org.ntust.app.tigerduck.data.BulletinReadStateStore
 import org.ntust.app.tigerduck.data.cache.DataCache
 import org.ntust.app.tigerduck.data.preferences.AppPreferences
 import org.ntust.app.tigerduck.data.sharing.ImportedClassTableStore
+import org.ntust.app.tigerduck.penpal.PenPalPreferences
+import org.ntust.app.tigerduck.penpal.PenPalRefresh
 import org.ntust.app.tigerduck.sync.outbox.Outbox
 import javax.inject.Inject
 
@@ -26,6 +29,9 @@ class SchoolStores @Inject constructor(
     private val storedPasswordLatch: dagger.Lazy<StoredPasswordLatch>,
     private val clubSubscriptions: dagger.Lazy<ClubSubscriptions>,
     private val clubActivities: dagger.Lazy<ClubActivities>,
+    private val courseChanges: dagger.Lazy<CourseChangeStore>,
+    private val penPalPreferences: dagger.Lazy<PenPalPreferences>,
+    private val penPalRefresh: dagger.Lazy<PenPalRefresh>,
     private val importedClassTables: dagger.Lazy<ImportedClassTableStore>,
     private val outbox: dagger.Lazy<Outbox>,
     private val dataCache: dagger.Lazy<DataCache>,
@@ -33,12 +39,14 @@ class SchoolStores @Inject constructor(
 ) {
     /**
      * Cleared at once, each a step of its own, before the account shows as signed out: the club
-     * subscriptions with their unsent mark, the club feed fetched for them, and the crash reports
-     * not sent yet (none on F-Droid), which the next start's owed sign-out clears before they start.
+     * subscriptions with their unsent mark, the club feed fetched for them, the course changes of
+     * the account's class tables with the request out, the `pen_pals` document with its unsent mark,
+     * the pen pals' assignments and the nicknames held in memory, and the crash reports not sent yet
+     * (none on F-Droid), which the next start's owed sign-out clears before they start.
      */
     val atOnce: List<AccountScoped>
         get() = listOf(bulletinReadStateStore.get(), prefs.get(), storedPasswordLatch.get(), clubSubscriptions.get(),
-            clubActivities.get(), crashReports.get())
+            clubActivities.get(), courseChanges.get(), penPalPreferences.get(), penPalRefresh.get(), crashReports.get())
 
     /**
      * Cleared after, one by one, on the application scope; the widgets are drawn again once they are

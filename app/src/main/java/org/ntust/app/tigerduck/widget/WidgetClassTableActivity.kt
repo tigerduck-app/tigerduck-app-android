@@ -86,7 +86,7 @@ class WidgetClassTableActivity : AppCompatActivity() {
         }
         val glanceId = GlanceAppWidgetManager(this).getGlanceIdBy(appWidgetId)
         lifecycleScope.launch {
-            val people = importedClassTables.load().people
+            val people = importedClassTables.loadDrawn().people
             val stored = getAppWidgetState(this@WidgetClassTableActivity, PreferencesGlanceStateDefinition, glanceId)
             val chosen = WidgetClassTable.personOf(stored[WidgetClassTable.PersonKey], people)?.id
             if (people.isEmpty() && Build.VERSION.SDK_INT < Build.VERSION_CODES.S) {
