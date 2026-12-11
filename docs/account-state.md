@@ -427,12 +427,13 @@ which `AccountSessionEffects` runs after each sign-out and sign-in.
 `push_diagnostics` also keeps two marks of the device's registration, the device's as the
 registration is, which stay at a sign-out. `sync_preferences_owed` says the sync content switches
 are owed to the backend (`SyncPreferencePatches`, iOS `syncPreferencesPushPending`): a PATCH of
-them whose answer was lost may have been taken or not, so they are sent again after the next
-registration with an account that lands, in this process or a later one, whoever that account is;
-a registration with no account sends nothing and leaves them owed. `reported_build` is the build
-whose version the backend holds for this device (`VersionReport`): after an update, each start
-tries to report the new build, which goes only with a backend session, until one report, or a
-registration with its version, lands.
+them whose answer was lost may have been taken or not, so the next full registration of the
+device with an account that lands sends them again, in this process or a later one, whoever that
+account is. A registration with no account, or one that reports the version alone, leaves them
+owed. `reported_build` is the last build a registration of this device carried and the backend
+took, a report of the version alone included (`VersionReport`); while it is not this build,
+each start tries to report it, which goes only with a backend session. A sign-in carries the
+version too but does not count, as it may not have reached the backend.
 
 `crash_reports` keeps, on the Play build alone, the times of the exits `ExitInfos` read last
 (`exit_info_seen`), so a native crash or an ANR is reported once. It names no account, and stays
