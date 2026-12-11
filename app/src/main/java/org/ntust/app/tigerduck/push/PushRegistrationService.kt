@@ -317,8 +317,9 @@ class PushRegistrationService @Inject constructor(
 
     /**
      * Waits until no registration is debouncing or running on [scope],
-     * including one started while it waits. For tests, which cannot reach
-     * those jobs otherwise.
+     * including one started while it waits: for TigerSync taken on
+     * ([updateCloudSyncEnabled]), and for tests, which cannot reach those
+     * jobs otherwise.
      */
     internal suspend fun awaitRegistrations() {
         while (true) {
@@ -460,12 +461,13 @@ class PushRegistrationService @Inject constructor(
             // The sign-in first: a sign-out during the pass stops its POST, rather than sending
             // it as the next account.
             val signIn = signInNow()
-            return registerWith(token, signIn).also {
-                pass = it
-                // Switches a PATCH may have lost, before the pass ends and what waits on it reads the
-                // pen pals (iOS resendSyncPreferencesIfPending, awaited in the registration).
-                if (it.landed && it.withAccount && syncPreferences.owed) syncPreferences.sendAll(signIn)
-            }.landed
+            val ended = registerWith(token, signIn)
+            // Switches a PATCH may have lost, before the pass ends and what waits on it reads the pen
+            // pals (iOS resendSyncPreferencesIfPending, awaited in the registration). The pass is
+            // kept after: one a sign-out cancels here covers no registration asked meanwhile.
+            if (ended.landed && ended.withAccount && syncPreferences.owed) syncPreferences.sendAll(signIn)
+            pass = ended
+            return ended.landed
         } finally {
             // Also after an unregister cancelled this pass, or the count stays up.
             withContext(NonCancellable) { endRegistration(token, pass) }
@@ -779,10 +781,8 @@ class PushRegistrationService @Inject constructor(
         }
         // Recorded here rather than by the caller once this returns, so a
         // registration that ends from now on reads it.
-        if (sent && refusal == null && switchPatches.isLatest(request)) {
-            appPreferences.cloudSyncEnabled = enabled
-            if (enabled) takenOn.tryEmit(signIn)
-        }
+        val took = sent && refusal == null && switchPatches.isLatest(request)
+        if (took) appPreferences.cloudSyncEnabled = enabled
         mutex.withLock {
             if (switchPatches.isLatest(request)) {
                 takenOnOwed = signIn.takeIf { enabled && refusal != null }
@@ -805,6 +805,12 @@ class PushRegistrationService @Inject constructor(
                 // after this one. One still running is checked as it ends.
                 requestRegistration()
             }
+        }
+        // Told once the registrations out now have ended: one may be sending the switches owed, which
+        // a read before then finds as the backend had them (iOS waits them out before the PATCH).
+        if (took && enabled) {
+            awaitRegistrations()
+            takenOn.tryEmit(signIn)
         }
         if (refusal != null) throw refusal
     }

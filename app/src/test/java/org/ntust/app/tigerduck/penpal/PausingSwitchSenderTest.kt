@@ -444,6 +444,62 @@ class PausingSwitchSenderTest {
         assertTrue(patches.last().getBoolean("sync_courses"))
     }
 
+    /**
+     * A sign-out cancels a registration whose owed switches are still out: it counts as none, so
+     * the registration a sign-in asks for meanwhile still goes, for the row the sign-out deleted.
+     */
+    @Test
+    fun `a sign-out while the switches owed are out leaves the next registration to go`() = runTest {
+        assumePlay()
+        val service = service()
+        failing = true
+        runCatching { sender(service).confirmOff(PenPalPausingSwitch.COURSES, testSignIn()) }
+        failing = false
+        events.clear()
+        val resend = CompletableFuture<Unit>().also { heldPatch = it }
+
+        service.update("fcm-1")
+        awaitUntil { events.contains("> patch") }
+        service.unregister(null)
+        awaitUntil { !service.diagnostic.value.isRegistered }
+        service.onSignedIn()
+        resend.complete(Unit)
+        awaitUntil { registers.size == 2 }
+        service.awaitRegistrations()
+
+        assertEquals(2, registers.size)
+    }
+
+    /**
+     * TigerSync taken on while a registration sends the switches owed: told once that has ended,
+     * so the read finds course sync at the backend as this phone has it (iOS waits out a running
+     * registration before its PATCH).
+     */
+    @Test
+    fun `TigerSync taken on while a registration sends the switches owed is told once it ended`() = runTest {
+        assumePlay()
+        prefs.cloudSyncEnabled = true
+        val service = service()
+        backgroundScope.launch(Dispatchers.Unconfined) { service.cloudSyncTakenOn.collect { events += "told" } }
+        val signIn = testSignIn()
+        failing = true
+        runCatching { sender(service).confirmOff(PenPalPausingSwitch.COURSES, signIn) }
+        failing = false
+        events.clear()
+        val resend = CompletableFuture<Unit>().also { heldPatch = it }
+
+        service.update("fcm-1")
+        awaitUntil { events.contains("> patch") }
+        val on = async(Dispatchers.Default) { service.updateCloudSyncEnabled(true, signIn) }
+        awaitUntil { events.contains("< patch") }
+        withContext(Dispatchers.Default) { delay(200) }
+        assertFalse("not while the switches owed are out", events.contains("told"))
+        resend.complete(Unit)
+        on.await()
+
+        assertEquals(listOf("register", "> patch", "> patch", "< patch", "< patch", "told"), events)
+    }
+
     @Test
     fun `an ended sign-in and the demo send nothing`() = runTest {
         assumePlay()
