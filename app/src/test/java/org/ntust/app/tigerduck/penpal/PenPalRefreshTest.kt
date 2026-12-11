@@ -608,10 +608,11 @@ class PenPalRefreshTest {
                 list.update(signIn) { people ->
                     held.countDown()
                     // Until the answer's write waits for the lock: the refresh's thread, past the
-                    // answer, parks there, as nothing it does on the way to the lock waits.
+                    // answer, parks there, as nothing it does on the way to the lock waits. Never
+                    // seen, TigerSync stays on, and the write the test keeps out lands.
                     val deadline = System.currentTimeMillis() + 5_000
                     while (!(answered.get() && refreshing.state in parked) && System.currentTimeMillis() < deadline) Thread.sleep(1)
-                    tigerSync = false
+                    if (answered.get() && refreshing.state in parked) tigerSync = false
                     people
                 }
             }
