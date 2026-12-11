@@ -1359,7 +1359,7 @@ class NotificationSettingsSync internal constructor(
                 delay(DEBOUNCE_MS)
                 // Queued before a logout: it belongs to the account that left.
                 if (queuedGeneration != generation.get()) continue
-                runCatching { documentLock.withLock { pushNow(queuedGeneration, documents(currentSignIn())) } }.fold(
+                val _ = runCatching { documentLock.withLock { pushNow(queuedGeneration, documents(currentSignIn())) } }.fold(
                     onSuccess = { succeeded ->
                         // A `false` here means nothing was sent, on purpose:
                         // no section had an unconfirmed edit, every dirty

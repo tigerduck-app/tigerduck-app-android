@@ -220,7 +220,7 @@ class TypedAccountSignInTest {
     fun `a sign-in the school refuses never says it signed in`() = runTest {
         accepts = false
 
-        runCatching { signIn() }
+        val _ = runCatching { signIn() }
 
         assertEquals(0, told)
     }

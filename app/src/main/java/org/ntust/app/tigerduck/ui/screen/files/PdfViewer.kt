@@ -164,8 +164,8 @@ internal class PdfDocument private constructor(
                 if (closed) return@withLock
                 closed = true
                 cache.evictAll()
-                runCatching { renderer.close() }
-                runCatching { descriptor.close() }
+                val _ = runCatching { renderer.close() }
+                val _ = runCatching { descriptor.close() }
             }
         }
     }

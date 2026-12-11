@@ -515,7 +515,7 @@ class HomeViewModel @Inject constructor(
             // The school servers as HomeRefreshPolicy says; the backend sync
             // that carries other devices' marks runs either way, as it
             // always has.
-            if (fetch) fetchRemote() else runCatching { syncAndRepublish() }
+            if (fetch) fetchRemote() else { val _ = runCatching { syncAndRepublish() } }
         }
     }
 
@@ -620,7 +620,7 @@ class HomeViewModel @Inject constructor(
         lastBackendPullMs = now
         viewModelScope.launch {
             if (!networkChecker.isAvailable()) return@launch
-            runCatching {
+            val _ = runCatching {
                 syncAndRepublish()
             }
         }

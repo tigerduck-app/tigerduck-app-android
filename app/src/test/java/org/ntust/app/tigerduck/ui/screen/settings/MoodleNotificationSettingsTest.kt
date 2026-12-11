@@ -2,6 +2,7 @@ package org.ntust.app.tigerduck.ui.screen.settings
 
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.async
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.runCurrent
@@ -23,6 +24,7 @@ import org.ntust.app.tigerduck.shared.account.SignInSeries
  * read or write at a time, a switch put back when its write fails, and what the server holds shown
  * after each write. Moodle is a stand-in here.
  */
+@OptIn(ExperimentalCoroutinesApi::class)
 class MoodleNotificationSettingsTest {
 
     private class Site(

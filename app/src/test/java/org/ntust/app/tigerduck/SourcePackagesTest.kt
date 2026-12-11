@@ -19,7 +19,7 @@ class SourcePackagesTest {
         }
         assertTrue("found the sources", sources.size > 100)
         val wrong = sources.mapNotNull { (root, file) ->
-            val expected = file.parentFile.relativeTo(root).path.replace(File.separatorChar, '.')
+            val expected = file.parentFile!!.relativeTo(root).path.replace(File.separatorChar, '.')
             val declared = file.useLines { lines -> lines.firstNotNullOfOrNull { PACKAGE.find(it)?.groupValues?.get(1) } }
             "${file.relativeTo(File("."))}: ${declared ?: "no package"}, not $expected".takeIf { declared != expected }
         }

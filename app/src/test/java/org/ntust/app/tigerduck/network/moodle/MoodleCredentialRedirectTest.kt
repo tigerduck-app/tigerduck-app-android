@@ -52,7 +52,7 @@ class MoodleCredentialRedirectTest {
         }
         site = HttpServer.create(InetSocketAddress("127.0.0.1", 0), 0).apply {
             createContext("/") { exchange ->
-                exchange.requestBody.readBytes()
+                val _ = exchange.requestBody.readBytes()
                 exchange.responseHeaders.add("Location", "http://127.0.0.1:${elsewhere.address.port}/landing")
                 exchange.sendResponseHeaders(redirectCode, -1)
                 exchange.close()

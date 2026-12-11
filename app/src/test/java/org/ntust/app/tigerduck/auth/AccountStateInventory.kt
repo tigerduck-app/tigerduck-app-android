@@ -688,6 +688,8 @@ internal class AccountStateInventory(
         paths.forEach { path ->
             val text = code[path] ?: return@forEach
             Regex("""\b(?:fun|val|var)\s+(?:<[^>]*>\s*)?(\w+)""").findAll(text).forEach { match ->
+                // `val _ =` discards a value and names nothing.
+                if (match.groupValues[1] == "_") return@forEach
                 val chunk = text.substring(match.range.first, indentedEnd(text, match.range.first, match.range.first))
                 if (quoted(value) in chunk || found.any { Regex("""\b$it\b""").containsMatchIn(chunk) }) found += match.groupValues[1]
             }

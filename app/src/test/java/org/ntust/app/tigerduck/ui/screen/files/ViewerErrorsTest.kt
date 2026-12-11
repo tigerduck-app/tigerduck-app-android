@@ -45,6 +45,7 @@ class ViewerErrorsTest {
             0,
             hdrHevc,
             C.FORMAT_EXCEEDS_CAPABILITIES,
+            null,
             false,
             code,
         )
@@ -176,7 +177,7 @@ class ViewerErrorsTest {
         val labelled = hdrHevc.buildUpon().setLabels(emptyList()).setLabel("Homework, Test Student").build()
         val error = ExoPlaybackException.createForRenderer(
             IllegalStateException("Decoder init failed: c2.mtk.hevc.decoder, $labelled"),
-            "MediaCodecVideoRenderer", 0, labelled, C.FORMAT_EXCEEDS_CAPABILITIES, false,
+            "MediaCodecVideoRenderer", 0, labelled, C.FORMAT_EXCEEDS_CAPABILITIES, null, false,
             PlaybackException.ERROR_CODE_DECODER_INIT_FAILED,
         )
 

@@ -2,6 +2,7 @@ package org.ntust.app.tigerduck.data
 
 import android.content.Context
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.TestScope
@@ -47,6 +48,7 @@ import java.io.File
  * kept, a refusal is the backend's to settle unless the course was added again, and a landed
  * upload is acknowledged and tells the outbox.
  */
+@OptIn(ExperimentalCoroutinesApi::class)
 class CourseAddsChannelTest {
 
     private val context = JvmContext()

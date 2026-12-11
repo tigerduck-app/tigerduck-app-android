@@ -8,6 +8,7 @@ import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
 import androidx.core.content.pm.ShortcutManagerCompat
+import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.runCurrent
@@ -37,6 +38,7 @@ import java.time.Duration
  * MainActivityHost reachable by name whichever is shown. Runs on API 33, where [LauncherIcons] sets
  * every alias in one change; [LauncherIconsBeforeApi33Test] runs it one alias at a time.
  */
+@OptIn(ExperimentalCoroutinesApi::class)
 @RunWith(RobolectricTestRunner::class)
 @Config(application = Application::class)
 open class LauncherIconsTest {

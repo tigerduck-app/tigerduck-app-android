@@ -911,8 +911,8 @@ object ArchiveTree {
             val rest = item.path.substring(prefix.length)
             val slash = rest.indexOf('/')
             when {
-                slash >= 0 -> rest.substring(0, slash).let { name -> folders.getOrPut(name) { ArchiveNode.Folder(prefix + name, name) } }
-                item.isDirectory -> folders.getOrPut(rest) { ArchiveNode.Folder(prefix + rest, rest) }
+                slash >= 0 -> rest.substring(0, slash).let { name -> val _ = folders.getOrPut(name) { ArchiveNode.Folder(prefix + name, name) } }
+                item.isDirectory -> { val _ = folders.getOrPut(rest) { ArchiveNode.Folder(prefix + rest, rest) } }
                 else -> files += ArchiveNode.File(item, rest)
             }
         }

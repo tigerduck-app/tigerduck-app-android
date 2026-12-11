@@ -48,7 +48,7 @@ class LiveActivityBoundaryReceiver : BroadcastReceiver() {
                 withTimeout(timeoutMs) { refresh() }
             } catch (t: Throwable) {
                 android.util.Log.w(TAG, "boundary refresh failed: ${t.logSummary()}")
-                runCatching { onFailure() }
+                val _ = runCatching { onFailure() }
             }
         }
     }

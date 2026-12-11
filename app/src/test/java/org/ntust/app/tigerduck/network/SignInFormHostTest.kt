@@ -80,7 +80,7 @@ class SignInFormHostTest {
 
     @Test
     fun `the school sign-in posts to its own host`() = runTest {
-        runCatching { ssoLogin("/account/login").signIn(SERVICE, STUDENT, PASSWORD) }
+        val _ = runCatching { ssoLogin("/account/login").signIn(SERVICE, STUDENT, PASSWORD) }
 
         assertEquals(listOf("https://ssoam2.ntust.edu.tw/account/login"), posts)
     }

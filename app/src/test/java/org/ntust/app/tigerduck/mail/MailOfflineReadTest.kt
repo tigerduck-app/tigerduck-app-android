@@ -665,7 +665,7 @@ class MailOfflineReadTest {
             onIndexFlags = null
             // The first mark, "read", is on the phone's cache and on its way to the index.
             second = thread { runBlocking { repo.setSeen(signIn, "INBOX", validity, listOf(uid), seen = false) } }
-            second!!.join(500)
+            second.join(500)
         }
 
         repo.setSeen(signIn, "INBOX", validity, listOf(uid), seen = true)
@@ -703,7 +703,7 @@ class MailOfflineReadTest {
                 onIndexFlags = null
                 server.refuseSeenAfter = null
                 newer = thread { runBlocking { repo.setSeen(signIn, "INBOX", validity, listOf(uid), seen = true) } }
-                newer!!.join(500)
+                newer.join(500)
             }
         }
 

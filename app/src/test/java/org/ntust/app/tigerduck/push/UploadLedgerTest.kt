@@ -67,14 +67,14 @@ class UploadLedgerTest {
 
     @Test
     fun `a failed upload is not recorded, so the next one goes`() = runTest {
-        runCatching { ledger.sendIfDue(fingerprint("[a]"), ::record, signIn = standing) { throw IOException("offline") } }
+        val _ = runCatching { ledger.sendIfDue(fingerprint("[a]"), ::record, signIn = standing) { throw IOException("offline") } }
 
         assertTrue(upload("[a]"))
     }
 
     @Test
     fun `a list the server turned away waits a minute before it goes again, another list not at all`() = runTest {
-        runCatching { ledger.sendIfDue(fingerprint("[a]"), ::record, signIn = standing) { throw PushApiException("HTTP 500", 500) } }
+        val _ = runCatching { ledger.sendIfDue(fingerprint("[a]"), ::record, signIn = standing) { throw PushApiException("HTTP 500", 500) } }
 
         assertFalse(upload("[a]"))
         assertTrue(upload("[b]"))
@@ -127,7 +127,7 @@ class UploadLedgerTest {
 
     @Test
     fun `a list sent always goes after a refusal`() = runTest {
-        runCatching { ledger.sendIfDue(fingerprint("[a]"), ::record, signIn = standing) { throw PushApiException("HTTP 500", 500) } }
+        val _ = runCatching { ledger.sendIfDue(fingerprint("[a]"), ::record, signIn = standing) { throw PushApiException("HTTP 500", 500) } }
 
         assertTrue(ledger.sendIfDue(fingerprint("[a]"), ::record, always = true, signIn = standing) { sends++ })
     }

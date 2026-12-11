@@ -284,8 +284,8 @@ class MailCacheTest {
             // A download asks for its folder while the clearing has its list.
             download = thread { listing.countDown(); started = cache.newAttachmentSlot() }
             assertTrue(listing.await(5, TimeUnit.SECONDS))
-            download!!.join(200)
-            assertTrue("waits for the clearing", download!!.isAlive)
+            download.join(200)
+            assertTrue("waits for the clearing", download.isAlive)
             folders.forEach { it.deleteRecursively() }
         }
         download!!.join(5_000)

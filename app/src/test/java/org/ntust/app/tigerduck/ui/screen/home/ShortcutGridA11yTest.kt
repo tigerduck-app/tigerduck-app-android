@@ -73,6 +73,7 @@ class ShortcutGridA11yTest {
     private val moveDown get() = text(R.string.a11y_home_edit_move_down)
 
     /** What was said through TalkBack's announcements, with it on. */
+    @Suppress("DEPRECATION") // The app announces through announceForAccessibility: TYPE_ANNOUNCEMENT, no successor type.
     private fun announced(): List<String> =
         shadowOf(composeRule.activity.getSystemService(AccessibilityManager::class.java))
             .sentAccessibilityEvents
@@ -122,7 +123,7 @@ class ShortcutGridA11yTest {
         val actions = actions(AppFeature.SCORE)
         assertEquals(listOf(moveUp, moveDown, remove), actions.map { it.label })
 
-        actions.forEach { it.action() }
+        actions.forEach { val _ = it.action() }
         composeRule.waitForIdle()
 
         // One place each way, from where the card is when the action runs, not a slot fixed
@@ -137,7 +138,7 @@ class ShortcutGridA11yTest {
         show(isEditing = true)
         talkBackOn()
 
-        actions(AppFeature.SCORE).first { it.label == moveDown }.action()
+        val _ = actions(AppFeature.SCORE).first { it.label == moveDown }.action()
         composeRule.waitForIdle()
 
         assertEquals(listOf("Position 3 of 3"), announced())

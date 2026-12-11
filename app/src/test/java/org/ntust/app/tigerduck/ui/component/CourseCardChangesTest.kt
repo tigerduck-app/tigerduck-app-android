@@ -33,7 +33,7 @@ class CourseCardChangesTest {
     private fun decorationOf(text: String): TextDecoration? {
         val node = composeRule.onNodeWithText(text).fetchSemanticsNode()
         val layouts = mutableListOf<TextLayoutResult>()
-        node.config[SemanticsActions.GetTextLayoutResult].action?.invoke(layouts)
+        val _ = node.config[SemanticsActions.GetTextLayoutResult].action?.invoke(layouts)
         return layouts.first().layoutInput.style.textDecoration
     }
 
