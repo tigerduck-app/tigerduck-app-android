@@ -51,5 +51,7 @@ internal fun Density.classTableHintLine(scale: Float): Dp = line(classTableHintF
  * cell's insets: under the row's 52 dp at 1×, and more as the user asks for larger names, which
  * the row then grows to.
  */
-internal fun Density.classTableRowNeed(scale: Float): Dp =
-    line(classTableNameFontSize(scale), NAME_LINE_HEIGHT) * 2 + classTableHintLine(scale) + CELL_INSETS
+internal fun Density.classTableRowNeed(scale: Float): Dp = classTableNameLines(scale) + classTableHintLine(scale) + CELL_INSETS
+
+/** Two lines of name, as they are laid out: what a one-period row keeps for the name. */
+internal fun Density.classTableNameLines(scale: Float): Dp = line(classTableNameFontSize(scale), NAME_LINE_HEIGHT) * 2
