@@ -45,7 +45,13 @@ class SyncApplyReport internal constructor(
 
     private class Sent(val code: String?, val at: Long)
 
-    private class Report(val code: String?, val signIn: SignIn)
+    private class Report(val code: String?, val signIn: SignIn, val place: Long)
+
+    /**
+     * A snapshot's place among the reports, taken as its pass lands ([reserve]), so a newer pass
+     * that fails before the snapshot's settings settle is reported after it, and stands.
+     */
+    class Place internal constructor(internal val signIn: SignIn, internal val at: Long)
 
     private val lock = Any()
     private val lastSent = SignInBound<Sent?>(null)
@@ -71,12 +77,16 @@ class SyncApplyReport internal constructor(
     /**
      * A snapshot applied, which counts once the settings after it settle: [taken] waits for the
      * club document's run and the notification settings pull, and says whether both were taken.
+     * [place] is the one [reserve] took as the pass landed.
      */
-    fun afterSettings(signIn: SignIn, taken: suspend () -> Boolean) {
-        if (!signIn.isCurrent) return
-        val place = synchronized(lock) { takePlace(signIn) }
-        scope.launch { send(if (taken()) null else SETTINGS, signIn, place) }
+    fun afterSettings(place: Place?, taken: suspend () -> Boolean) {
+        if (place == null || !place.signIn.isCurrent) return
+        scope.launch { send(if (taken()) null else SETTINGS, place.signIn, place.at) }
     }
+
+    /** A snapshot's place, taken as its pass lands, before the next pass can start; null signed out. */
+    fun reserve(signIn: SignIn): Place? =
+        if (!signIn.isCurrent) null else synchronized(lock) { Place(signIn, takePlace(signIn)) }
 
     /** The next place in the order the reports are made, now the sign-in's last. Under [lock]. */
     private fun takePlace(signIn: SignIn): Long = (++made).also { lastMade.set(it, signIn) }
@@ -86,12 +96,21 @@ class SyncApplyReport internal constructor(
         val at = now()
         val startsSender = synchronized(lock) {
             val mine = place ?: takePlace(signIn)
-            if (mine < lastMade.value) return
-            if (!signIn.isCurrent || repeats(lastSent.value, code, at)) return
-            lastSent.set(Sent(code, at), signIn)
-            waiting.removeAll { it.signIn === signIn }
-            waiting.addLast(Report(code, signIn))
-            !sending.also { sending = true }
+            if (signIn.isCurrent && mine >= lastMade.value) {
+                if (!repeats(lastSent.value, code, at)) {
+                    lastSent.set(Sent(code, at), signIn)
+                    waiting.removeAll { it.signIn === signIn }
+                    waiting.addLast(Report(code, signIn, mine))
+                } else {
+                    // Held as the same result again: one of it still waiting is that latest result.
+                    for (i in waiting.indices) {
+                        val held = waiting[i]
+                        if (held.signIn === signIn && held.code == code) waiting[i] = Report(code, signIn, mine)
+                    }
+                }
+            }
+            // Also for a report not sent: one a cancelled sender left waiting goes now.
+            if (waiting.isEmpty() || sending) false else true.also { sending = true }
         }
         if (startsSender) scope.launch { sendWaiting() }
     }
@@ -108,7 +127,9 @@ class SyncApplyReport internal constructor(
                     drained = true
                     return
                 }
-                if (next.signIn.isCurrent) postOne(next)
+                // A report made after this one, not sent yet (a snapshot still settling), stands over it.
+                val stands = synchronized(lock) { next.signIn.isCurrent && next.place >= lastMade.value }
+                if (stands) postOne(next)
             }
         } finally {
             // Cancelled: the next report starts a sender of its own.

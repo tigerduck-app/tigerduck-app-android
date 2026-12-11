@@ -1,6 +1,9 @@
 package org.ntust.app.tigerduck.sync
 
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.runBlocking
@@ -112,6 +115,26 @@ class SynchronizerApplyReportTest {
             assertEquals(listOf<String?>(null), posted)
             assertEquals(listOf("after-steps", "caller's after-steps", "settings settled"), log)
         }
+    }
+
+    /**
+     * A pass lets the next one start as it lands, before its caller's steps after it and its
+     * settings: a newer pass that fails meanwhile is the latest, and the older pass's report, which
+     * took its place as it landed, is not sent over it.
+     */
+    @Test
+    fun `a pass whose steps after it outlast a newer failed pass is not reported over it`() = runBlocking {
+        val callerDone = CompletableDeferred<Unit>()
+        val older = launch(start = CoroutineStart.UNDISPATCHED) {
+            synchronizer.sync(SyncMode.BACKGROUND, school.current, afterSync = { callerDone.await() })
+        }
+        fetchThrows = UnreadableSyncAnswerException(JSONException("made up"))
+        assertEquals(SyncOutcome.FAILED, synchronizer.sync(SyncMode.FOREGROUND, school.current))
+        assertEquals(listOf<String?>("decode"), posted)
+
+        callerDone.complete(Unit)
+        older.join()
+        assertEquals("the newer failure stays the last word", listOf<String?>("decode"), posted)
     }
 
     @Test

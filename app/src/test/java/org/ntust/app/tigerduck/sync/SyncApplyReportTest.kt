@@ -1,5 +1,6 @@
 package org.ntust.app.tigerduck.sync
 
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -131,7 +132,7 @@ class SyncApplyReportTest {
 
         report.applied(departed)
         report.failed(IllegalStateException("made up"), afterRead = true, departed)
-        report.afterSettings(departed) { true }
+        report.afterSettings(report.reserve(departed)) { true }
 
         assertEquals(emptyList<String?>(), codes)
     }
@@ -139,13 +140,13 @@ class SyncApplyReportTest {
     @Test
     fun `after a snapshot, the report waits for the settings, and says settings when they were not taken`() {
         val settled = CompletableDeferred<Boolean>()
-        report.afterSettings(school.current) { settled.await() }
+        report.afterSettings(report.reserve(school.current)) { settled.await() }
         assertEquals("nothing before the settings settle", emptyList<String?>(), codes)
 
         settled.complete(false)
         assertEquals(listOf<String?>("settings"), codes)
 
-        report.afterSettings(school.current) { true }
+        report.afterSettings(report.reserve(school.current)) { true }
         assertEquals(listOf("settings", null), codes)
     }
 
@@ -172,7 +173,7 @@ class SyncApplyReportTest {
     @Test
     fun `a snapshot whose settings settle after a newer failure is not reported over it`() {
         val settled = CompletableDeferred<Boolean>()
-        report.afterSettings(school.current) { settled.await() }
+        report.afterSettings(report.reserve(school.current)) { settled.await() }
         report.failed(UnreadableSyncAnswerException(JSONException("made up")), afterRead = false, school.current)
         assertEquals(listOf<String?>("decode"), codes)
 
@@ -183,8 +184,8 @@ class SyncApplyReportTest {
     @Test
     fun `of two snapshots, the older one settling last is not reported over the newer`() {
         val older = CompletableDeferred<Boolean>()
-        report.afterSettings(school.current) { older.await() }
-        report.afterSettings(school.current) { false }
+        report.afterSettings(report.reserve(school.current)) { older.await() }
+        report.afterSettings(report.reserve(school.current)) { false }
         assertEquals(listOf<String?>("settings"), codes)
 
         older.complete(true)
@@ -195,9 +196,39 @@ class SyncApplyReportTest {
     fun `a snapshot settling with nothing newer made is still reported`() {
         val settled = CompletableDeferred<Boolean>()
         report.failed(UnreadableSyncAnswerException(JSONException("made up")), afterRead = false, school.current)
-        report.afterSettings(school.current) { settled.await() }
+        report.afterSettings(report.reserve(school.current)) { settled.await() }
         settled.complete(true)
         assertEquals(listOf("decode", null), codes)
+    }
+
+    @Test
+    fun `a report queued behind a stalled one is dropped for a newer snapshot still settling`() {
+        val landed = CompletableDeferred<Unit>()
+        stall = landed
+        report.failed(UnreadableSyncAnswerException(JSONException("made up")), afterRead = false, school.current)
+        report.applied(school.current)
+        val settled = CompletableDeferred<Boolean>()
+        report.afterSettings(report.reserve(school.current)) { settled.await() }
+
+        landed.complete(Unit)
+        assertEquals("the queued applied is older than the snapshot settling", listOf<String?>("decode"), codes)
+        settled.complete(false)
+        assertEquals(listOf("decode", "settings"), codes)
+    }
+
+    @Test
+    fun `a report left queued by a cancelled sender goes with the next report, even one held`() {
+        val landed = CompletableDeferred<Unit>()
+        stall = landed
+        report.failed(UnreadableSyncAnswerException(JSONException("made up")), afterRead = false, school.current)
+        report.applied(school.current)
+        postFails = CancellationException("made up")
+        landed.complete(Unit)
+        postFails = null
+        assertEquals("the applied waits, its sender gone", listOf<String?>("decode"), codes)
+
+        report.applied(school.current)
+        assertEquals("the same result again is held, and the queued one goes", listOf("decode", null), codes)
     }
 
     @Test

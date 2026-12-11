@@ -322,11 +322,13 @@ class Synchronizer internal constructor(
             steps.noteRevision(pass)
             steps.notePull(pass)
             steps.synced()
+            // Its report's place, before the next pass can start and fail: that one is reported after it.
+            val place = report?.reserve(signIn)
             // Landed: who waited on it goes on to its own steps after it, and a sync asked for from here is a pass of its own.
             land(shared, SyncOutcome.SYNCED, pass)
             val settingsTaken = steps.afterSync(pass)
             afterSync(pass)
-            report?.afterSettings(signIn, settingsTaken)
+            report?.afterSettings(place, settingsTaken)
             return SyncOutcome.SYNCED
         } catch (e: CancellationException) {
             throw e
