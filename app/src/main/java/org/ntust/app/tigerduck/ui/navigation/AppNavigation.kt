@@ -419,6 +419,7 @@ fun MainNavigation(
                         importedTables, switcherUserName, first = ClassTableSwitcherEntry.ShareClassTable.takeIf { classTableShare != null },
                     ),
                     switcherOpen = showClassTableSwitcher,
+                    leaveGuard = leaveGuard,
                     actions = TabBarActions(
                         openTab = openTab,
                         // The terms a share code carries are read again as it opens, as on the class table's menu.
@@ -426,21 +427,19 @@ fun MainNavigation(
                             showClassTableSwitcher = open
                             if (open) classTableViewModel.refreshShareTerms()
                         },
+                        // Each once the page on screen lets go, which the bar asks: an import opened
+                        // over a mail still asking whether to save would cover the question. The class
+                        // table shows what the row picks, or hosts the import.
                         chooseClassTable = { entry ->
-                            // All of it once the page on screen lets go: an import opened over a mail
-                            // still asking whether to save would cover the question. The page shows
-                            // what the row picks, or hosts the import.
-                            leaveGuard.leave {
-                                if (navController.currentBackStackEntry?.destination?.route != Screen.ClassTable.route) {
-                                    goToTab(Screen.ClassTable.route)
-                                }
-                                entry.choose(classTableViewModel::showTable, classTableImportViewModel::start, classTableShare ?: {})
+                            if (navController.currentBackStackEntry?.destination?.route != Screen.ClassTable.route) {
+                                goToTab(Screen.ClassTable.route)
                             }
+                            entry.choose(classTableViewModel::showTable, classTableImportViewModel::start, classTableShare ?: {})
                         },
                         classTableDoubleTapped = classTableViewModel::tabDoubleTapped,
-                        // Over the page on screen, as iOS opens it: no page is left, so none is asked.
+                        // Over the page on screen, as iOS opens it.
                         scan = classTableImportViewModel::start,
-                        openSettings = { leaveGuard.leave { navController.openSettingsOnMore(goToTab) } },
+                        openSettings = { navController.openSettingsOnMore(goToTab) },
                     ),
                 )
             }

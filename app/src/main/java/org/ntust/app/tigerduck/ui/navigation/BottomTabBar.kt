@@ -1,6 +1,7 @@
 package org.ntust.app.tigerduck.ui.navigation
 
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.Icon
@@ -9,6 +10,7 @@ import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.key
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
@@ -28,7 +30,8 @@ import org.ntust.app.tigerduck.ui.screen.classtable.sharing.ClassTableSwitcherMe
  * ([openTab]). The class table tab's long press opens its switcher ([showSwitcher]), whose rows
  * [chooseClassTable] picks, and its double tap steps through the class tables
  * ([classTableDoubleTapped], true when the one shown changed). Home's long press opens the scanner
- * ([scan]), and More's, Settings ([openSettings]), as on iOS (tigerduck-app#1138).
+ * ([scan]), and More's, Settings ([openSettings]), as on iOS (tigerduck-app#1138). The bar makes
+ * a row's choice and the long presses once the page on screen lets go, as a tap does.
  */
 internal class TabBarActions(
     val openTab: (route: String) -> Unit,
@@ -54,7 +57,9 @@ internal fun NavController.openSettingsOnMore(goToTab: (route: String) -> Unit) 
 /**
  * The bottom bar: [tabs] in the user's order, with More last, the one [currentRoute] belongs to
  * selected ([selectedTabRoute]). The class table tab holds its switcher, open while
- * [switcherOpen], listing [switcher].
+ * [switcherOpen], listing [switcher]. What a switcher row or a long press does waits for the page
+ * on screen to let go, through [leaveGuard]: a mail being written asks whether to save it first,
+ * as for a tap, so nothing opens over it, or over a page opened over it, with the mail unasked.
  */
 @Composable
 internal fun BottomTabBar(
@@ -62,40 +67,61 @@ internal fun BottomTabBar(
     currentRoute: String?,
     switcher: List<List<ClassTableSwitcherEntry>>,
     switcherOpen: Boolean,
+    leaveGuard: LeaveGuard,
+    actions: TabBarActions,
+) {
+    val selected = selectedTabRoute(currentRoute)
+    val guarded = TabBarActions(
+        openTab = actions.openTab,
+        showSwitcher = actions.showSwitcher,
+        chooseClassTable = { entry -> leaveGuard.leave { actions.chooseClassTable(entry) } },
+        classTableDoubleTapped = actions.classTableDoubleTapped,
+        scan = { leaveGuard.leave(actions.scan) },
+        openSettings = { leaveGuard.leave(actions.openSettings) },
+    )
+    NavigationBar {
+        // Each tab keyed by its page, so a reordered tab keeps its own gestures, not its place's.
+        tabs.forEach { feature -> key(feature) { Tab(feature, currentRoute, selected, switcher, switcherOpen, guarded) } }
+    }
+}
+
+/** One tab of the bar: [feature]'s icon and label, its gestures, and the class table tab's switcher. */
+@Composable
+private fun RowScope.Tab(
+    feature: AppFeature,
+    currentRoute: String?,
+    selected: String?,
+    switcher: List<List<ClassTableSwitcherEntry>>,
+    switcherOpen: Boolean,
     actions: TabBarActions,
 ) {
     val context = LocalContext.current
-    val selected = selectedTabRoute(currentRoute)
-    NavigationBar {
-        tabs.forEach { feature ->
-            val route = feature.toRoute()
-            NavigationBarItem(
-                icon = {
-                    Box {
-                        Icon(feature.icon, contentDescription = stringResource(feature.displayNameRes))
-                        if (route == Screen.ClassTable.route) ClassTableTabMenu(switcher, switcherOpen, actions)
-                    }
-                },
-                modifier = Modifier.tabGestures(route, currentRoute, actions),
-                label = {
-                    Text(
-                        text = stringResource(feature.shortDisplayNameRes),
-                        maxLines = 1,
-                        softWrap = false,
-                        overflow = TextOverflow.Ellipsis,
-                        style = MaterialTheme.typography.labelSmall.copy(fontSize = 11.sp),
-                    )
-                },
-                alwaysShowLabel = true,
-                selected = selected == route,
-                onClick = {
-                    if (currentRoute == route) return@NavigationBarItem
-                    Haptics.perform(context, HapticScenario.TabSwitch)
-                    actions.openTab(route)
-                },
+    val route = feature.toRoute()
+    NavigationBarItem(
+        icon = {
+            Box {
+                Icon(feature.icon, contentDescription = stringResource(feature.displayNameRes))
+                if (route == Screen.ClassTable.route) ClassTableTabMenu(switcher, switcherOpen, actions)
+            }
+        },
+        modifier = Modifier.tabGestures(route, currentRoute, actions),
+        label = {
+            Text(
+                text = stringResource(feature.shortDisplayNameRes),
+                maxLines = 1,
+                softWrap = false,
+                overflow = TextOverflow.Ellipsis,
+                style = MaterialTheme.typography.labelSmall.copy(fontSize = 11.sp),
             )
-        }
-    }
+        },
+        alwaysShowLabel = true,
+        selected = selected == route,
+        onClick = {
+            if (currentRoute == route) return@NavigationBarItem
+            Haptics.perform(context, HapticScenario.TabSwitch)
+            actions.openTab(route)
+        },
+    )
 }
 
 /** The class table tab's switcher, on the tab, above it, in the iPhone's order. */

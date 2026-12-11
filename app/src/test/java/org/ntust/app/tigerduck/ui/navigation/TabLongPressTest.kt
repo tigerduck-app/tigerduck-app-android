@@ -3,6 +3,9 @@ package org.ntust.app.tigerduck.ui.navigation
 import android.app.Application
 import androidx.activity.ComponentActivity
 import androidx.compose.foundation.layout.Column
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.SemanticsNodeInteraction
@@ -55,7 +58,9 @@ class TabLongPressTest {
     val composeRule = createAndroidComposeRule<ComponentActivity>()
 
     private val tabTap = TabTap()
+    private val leaveGuard = LeaveGuard()
     private lateinit var navController: NavHostController
+    private var tabs by mutableStateOf(listOf(AppFeature.HOME, AppFeature.CLASS_TABLE, AppFeature.LIBRARY, AppFeature.MORE))
     private var scans = 0
     private var switcherOpened = 0
 
@@ -79,10 +84,11 @@ class TabLongPressTest {
                         .forEach { composable(it.route) {} }
                 }
                 BottomTabBar(
-                    tabs = listOf(AppFeature.HOME, AppFeature.CLASS_TABLE, AppFeature.LIBRARY, AppFeature.MORE),
+                    tabs = tabs,
                     currentRoute = currentRoute,
                     switcher = emptyList(),
                     switcherOpen = false,
+                    leaveGuard = leaveGuard,
                     actions = TabBarActions(
                         openTab = goToTab,
                         showSwitcher = { if (it) switcherOpened++ },
@@ -179,6 +185,38 @@ class TabLongPressTest {
         step { navigate(Screen.Library.route) }
         longPress(AppFeature.MORE)
         assertEquals(listOf(Screen.Home.route, Screen.More.route, Screen.Settings.route), routes)
+    }
+
+    @Test
+    fun `a page that asks before it is left, a mail being written, is asked before a long press acts`() {
+        val held = mutableListOf<() -> Unit>()
+        leaveGuard.register { proceed -> held += proceed }
+
+        longPress(AppFeature.HOME)
+        longPress(AppFeature.MORE)
+        assertEquals(0, scans)
+        assertEquals(listOf(Screen.Home.route), routes)
+
+        held.forEach { it() }
+        composeRule.waitForIdle()
+        assertEquals(1, scans)
+        assertEquals(listOf(Screen.Home.route, Screen.More.route, Screen.Settings.route), routes)
+    }
+
+    @Test
+    fun `after the tabs are reordered, each tab's long press is still its own`() {
+        tabs = listOf(AppFeature.CLASS_TABLE, AppFeature.HOME, AppFeature.LIBRARY, AppFeature.MORE)
+        composeRule.waitForIdle()
+        // The first place's touches are heard once, by the class table tab.
+        tab(AppFeature.CLASS_TABLE).performTouchInput { click() }
+        composeRule.waitForIdle()
+
+        tabs = listOf(AppFeature.HOME, AppFeature.CLASS_TABLE, AppFeature.LIBRARY, AppFeature.MORE)
+        composeRule.waitForIdle()
+        longPress(AppFeature.HOME)
+
+        assertEquals(1, scans)
+        assertEquals(0, switcherOpened)
     }
 
     @Test
