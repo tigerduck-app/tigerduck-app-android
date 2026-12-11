@@ -1,5 +1,6 @@
 package org.ntust.app.tigerduck.ui.screen.settings
 
+import android.content.Context
 import androidx.annotation.StringRes
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ButtonDefaults
@@ -13,13 +14,17 @@ import androidx.compose.ui.res.stringResource
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import dagger.hilt.android.lifecycle.HiltViewModel
+import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import org.ntust.app.tigerduck.R
 import org.ntust.app.tigerduck.auth.session.AccountSessions
@@ -33,6 +38,7 @@ import org.ntust.app.tigerduck.penpal.PenPalTriggers
 import org.ntust.app.tigerduck.shared.account.SignIn
 import org.ntust.app.tigerduck.sync.SyncCategory
 import org.ntust.app.tigerduck.sync.SyncPolicies
+import org.ntust.app.tigerduck.sync.changes
 import org.ntust.app.tigerduck.util.replaceIosArg
 import javax.inject.Inject
 
@@ -53,6 +59,8 @@ class SyncOffQuestion internal constructor(
     private val read: (SignIn) -> Unit,
     /** Whether a switch is on as stored ([SyncPolicies.current]): the screen's, which it writes. */
     private val isOn: (PenPalPausingSwitch) -> Boolean,
+    /** Each write to where the switches are stored, from the start of a collection ([SyncPolicies.changes]). */
+    private val stores: Flow<Unit>,
     /** Whoever is signed in now. */
     private val currentSignIn: () -> SignIn,
     /**
@@ -62,6 +70,7 @@ class SyncOffQuestion internal constructor(
     private val scope: CoroutineScope,
 ) : ViewModel() {
     @Inject constructor(
+        @ApplicationContext context: Context,
         store: ImportedClassTableStore,
         changes: PenPalChanges,
         sender: PausingSwitchSender,
@@ -81,6 +90,7 @@ class SyncOffQuestion internal constructor(
                 PenPalPausingSwitch.COURSES -> SyncCategory.COURSES in policy.switchedOn
             }
         },
+        stores = policies.changes(context).map { },
         currentSignIn = schoolSignIn(sessions),
         scope = CoroutineScope(scope.coroutineContext + Dispatchers.Main.immediate),
     )
@@ -110,6 +120,13 @@ class SyncOffQuestion internal constructor(
 
     private var reads = 0
     private var reading: Job? = null
+
+    /**
+     * Whether [which] is on as stored, now and at each change: a turn-off confirmed after its
+     * screen was built again from the switch still on (a rotation, a return) is stored once the
+     * backend took it, and the screen follows it, as iOS's toggles are bound to the stored switch.
+     */
+    fun stored(which: PenPalPausingSwitch): Flow<Boolean> = stores.map { isOn(which) }.distinctUntilChanged()
 
     /**
      * [which]'s switch flipped to [on] on its screen, which stores a flip with [store]

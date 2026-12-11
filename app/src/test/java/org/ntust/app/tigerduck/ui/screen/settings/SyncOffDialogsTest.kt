@@ -8,6 +8,7 @@ import androidx.compose.ui.test.performClick
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.flow.emptyFlow
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -52,6 +53,7 @@ class SyncOffDialogsTest {
             },
             read = {},
             isOn = { on },
+            stores = emptyFlow(),
             currentSignIn = { series.current },
             scope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined),
         )

@@ -50,14 +50,18 @@ fun SyncContentScreen(
     onBack: () -> Unit,
     viewModel: SettingsViewModel = hiltViewModel(),
 ) {
+    val syncOff: SyncOffQuestion = hiltViewModel()
+    val readingOff by syncOff.readingOff.collectAsState()
+    // A course-off a pen pal's question confirmed while this screen was built again from the
+    // switch still on (a rotation, a return) is stored once the backend took it: the two switches
+    // it turns are read again as it changes.
+    val coursesStored by remember(syncOff) { syncOff.stored(PenPalPausingSwitch.COURSES) }.collectAsState(initial = null)
     var syncAssignments by remember { mutableStateOf(viewModel.prefs.syncAssignments) }
     var syncAssignmentReminders by remember { mutableStateOf(viewModel.prefs.syncAssignmentReminders) }
     var syncLiveActivity by remember { mutableStateOf(viewModel.prefs.syncLiveActivity) }
-    var syncCourses by remember { mutableStateOf(viewModel.prefs.syncCourses) }
-    var syncCourseColors by remember { mutableStateOf(viewModel.prefs.syncCourseColors) }
+    var syncCourses by remember(coursesStored) { mutableStateOf(viewModel.prefs.syncCourses) }
+    var syncCourseColors by remember(coursesStored) { mutableStateOf(viewModel.prefs.syncCourseColors) }
     var syncCourseNames by remember { mutableStateOf(viewModel.prefs.syncCourseNames) }
-    val syncOff: SyncOffQuestion = hiltViewModel()
-    val readingOff by syncOff.readingOff.collectAsState()
 
     // Each setter writes one flag and, when a category comes back on, marks
     // it for the re-enable conflict check, returning whether it did. Callers

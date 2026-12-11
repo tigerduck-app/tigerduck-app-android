@@ -5,6 +5,9 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -43,6 +46,9 @@ class SyncOffQuestionTest {
     private val writes = mutableListOf<Boolean>()
     private val set: (Boolean) -> Unit = { on = it; writes += it }
 
+    // Each write to the stored switches.
+    private val storage = MutableStateFlow(0)
+
     private val question by lazy {
         SyncOffQuestion(
             hasPenPals = { hasPenPals },
@@ -50,6 +56,7 @@ class SyncOffQuestionTest {
             send = { which, signIn -> send(which, signIn) },
             read = { penPalReads += it },
             isOn = { on },
+            stores = storage.map { },
             currentSignIn = { series.current },
             scope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined),
         )
@@ -206,6 +213,34 @@ class SyncOffQuestionTest {
         first!!.join()
         assertEquals(1, sent.size)
         assertFalse(on)
+    }
+
+    /**
+     * A screen built again (a rotation, a return) while a confirmed turn-off is out reads the
+     * switch still on, and the turn-off is stored after: the screen follows the switch as stored,
+     * as iOS's toggles are bound to it, so it shows off then.
+     */
+    @Test
+    fun `a screen follows its switch as stored, so a turn-off confirmed after it was built again shows`() = runTest {
+        for (which in PenPalPausingSwitch.entries) {
+            on = true
+            val shown = mutableListOf<Boolean>()
+            val following = launch(Dispatchers.Unconfined) { question.stored(which).collect { shown += it } }
+            storage.value++
+            turnOff(which)
+            val landed = CompletableDeferred<Unit>()
+            send = { _, _ -> landed.await() }
+            val sending = question.confirm(question.asked.value!!)!!
+            storage.value++
+            assertEquals("$which: on while sent, whatever else is written", listOf(true), shown)
+
+            landed.complete(Unit)
+            sending.join()
+            storage.value++
+            following.cancel()
+
+            assertEquals("$which", listOf(true, false), shown)
+        }
     }
 
     @Test
