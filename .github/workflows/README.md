@@ -130,7 +130,10 @@ mappings of the Play build and the watch, `TigerDuck-mapping.txt` and
 `TigerDuck-Wear-mapping.txt`: the Play build's crash reports send the names R8
 gave, which only the mapping of the very build reads back, and they keep
 arriving long after a 90-day Actions artifact would have expired. The release
-keeps them for good. The F-Droid build sends no crash reports. The watch is play-only — `:wear` has no product
+keeps them for good. A release completed later from its tag, by Release
+(Manual), attaches the rebuild's mappings, which match: R8 renames the same
+way for the same sources and toolchain. The F-Droid build sends no crash
+reports. The watch is play-only — `:wear` has no product
 flavors because it depends on `play-services-wearable`, so there is no F-Droid
 watch build to ship. It is signed with the same keystore as the phone (same
 `applicationId`), which the workflow decodes into `wear/keystore.jks` as well as
