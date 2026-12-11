@@ -269,7 +269,8 @@ class SyncWiringTest {
         val followed = "syncOff.stored(PenPalPausingSwitch.TIGER_SYNC).collect {"
         val writes = mapOf(
             Regex("""\bcloudSyncEnabled\s*=(?!=)""") to listOf(tap),
-            Regex("""\bpushCloudSyncEnabled\(""") to listOf(tap),
+            // Any mention: a call spaced from its parentheses or a reference sends it as well.
+            Regex("""\bpushCloudSyncEnabled\b""") to listOf(tap),
             Regex("""\bsyncEnabled\s*=(?!=)""") to listOf(tap, followed),
         )
         for ((write, homes) in writes) {
@@ -282,6 +283,7 @@ class SyncWiringTest {
                 )
             }
         }
+        assertTrue("$rel no longer follows the stored TigerSync switch", "$followed syncEnabled = it }" in code)
         val resume = "if (event == androidx.lifecycle.Lifecycle.Event.ON_RESUME) {"
         val check = code.indexOf("viewModel.checkPendingConflicts()", code.indexOf(resume).coerceAtLeast(0))
         assertTrue("$rel no longer checks the pending conflicts on resume", resume in code && insideBlock(code, resume, check))
