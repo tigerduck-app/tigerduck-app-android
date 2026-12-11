@@ -539,6 +539,34 @@ class PausingSwitchSenderTest {
         assertEquals(listOf(signIn), told)
     }
 
+    /** Nor when it goes while the turn-on waits for the lock a server-push PATCH holds. */
+    @Test
+    fun `TigerSync taken on is told though its caller was cancelled while it waited for the lock`() = runTest {
+        assumePlay()
+        prefs.cloudSyncEnabled = true
+        val service = service()
+        val told = CopyOnWriteArrayList<SignIn>()
+        backgroundScope.launch(Dispatchers.Unconfined) { service.cloudSyncTakenOn.collect { told += it } }
+        val signIn = testSignIn()
+        val turnOn = CompletableFuture<Unit>().also { heldPatch = it }
+
+        // TigerSync's PATCH out, then the server-push one, which holds the lock while it is.
+        val on = backgroundScope.launch(Dispatchers.Default) { service.updateCloudSyncEnabled(true, signIn) }
+        awaitUntil { events.contains("> patch") }
+        val optOut = CompletableFuture<Unit>().also { heldPatch = it }
+        val pushOff = async(Dispatchers.Default) { service.updateServerPushOptOut(true) }
+        awaitUntil { events.count { it == "> patch" } == 2 }
+        turnOn.complete(Unit)
+        awaitUntil { events.contains("< patch") }
+        withContext(Dispatchers.Default) { delay(200) }
+        on.cancel()
+        optOut.complete(Unit)
+        pushOff.await()
+        awaitUntil { told.isNotEmpty() }
+
+        assertEquals(listOf(signIn), told)
+    }
+
     @Test
     fun `an ended sign-in and the demo send nothing`() = runTest {
         assumePlay()

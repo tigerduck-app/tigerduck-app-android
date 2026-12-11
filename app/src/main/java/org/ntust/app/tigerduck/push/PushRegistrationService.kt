@@ -783,35 +783,37 @@ class PushRegistrationService @Inject constructor(
         // registration that ends from now on reads it.
         val took = sent && refusal == null && switchPatches.isLatest(request)
         if (took) appPreferences.cloudSyncEnabled = enabled
-        mutex.withLock {
-            if (switchPatches.isLatest(request)) {
-                takenOnOwed = signIn.takeIf { enabled && refusal != null }
-                // One that carried it on already ended while the PATCH was out.
-                if (takenOnOwed != null && accountPassesEnded != passesBefore && lastAccountPass?.cloudSyncEnabled == true) {
-                    takenOnOwed = null
-                    takenOn.tryEmit(signIn)
+        // To its end, though the screen that asked has gone: the switch is recorded already.
+        withContext(NonCancellable) {
+            mutex.withLock {
+                if (switchPatches.isLatest(request)) {
+                    takenOnOwed = signIn.takeIf { enabled && refusal != null }
+                    // One that carried it on already ended while the PATCH was out.
+                    if (takenOnOwed != null && accountPassesEnded != passesBefore && lastAccountPass?.cloudSyncEnabled == true) {
+                        takenOnOwed = null
+                        takenOn.tryEmit(signIn)
+                    }
+                }
+                if (enabled && _diagnostic.value.lastError != null) {
+                    startStreakOver()
+                    requestRegistration()
+                } else if (
+                    accountPassesEnded != passesBefore &&
+                    lastAccountPass?.leftSwitchBehind(appPreferences.cloudSyncEnabled) == true &&
+                    authTokenManager.isLoggedIn
+                ) {
+                    // A registration that read the switch before this PATCH ended
+                    // while it was out; its request may have reached the server
+                    // after this one. One still running is checked as it ends.
+                    requestRegistration()
                 }
             }
-            if (enabled && _diagnostic.value.lastError != null) {
-                startStreakOver()
-                requestRegistration()
-            } else if (
-                accountPassesEnded != passesBefore &&
-                lastAccountPass?.leftSwitchBehind(appPreferences.cloudSyncEnabled) == true &&
-                authTokenManager.isLoggedIn
-            ) {
-                // A registration that read the switch before this PATCH ended
-                // while it was out; its request may have reached the server
-                // after this one. One still running is checked as it ends.
-                requestRegistration()
+            // Told once the registrations out now have ended: one may be sending the switches owed, which
+            // a read before then finds as the backend had them (iOS waits them out before the PATCH).
+            if (took && enabled) {
+                awaitRegistrations()
+                takenOn.tryEmit(signIn)
             }
-        }
-        // Told once the registrations out now have ended: one may be sending the switches owed, which
-        // a read before then finds as the backend had them (iOS waits them out before the PATCH).
-        // Also when the screen that asked has gone meanwhile.
-        if (took && enabled) {
-            withContext(NonCancellable) { awaitRegistrations() }
-            takenOn.tryEmit(signIn)
         }
         if (refusal != null) throw refusal
     }
