@@ -60,8 +60,8 @@ internal fun NavController.openSettingsOnMore(goToTab: (route: String) -> Unit) 
 }
 
 /**
- * The bottom bar: [tabs] in the user's order, with More last, the one [currentRoute] belongs to
- * selected ([selectedTabRoute]). The class table tab holds its switcher, open while
+ * The bottom bar: [tabs] in the user's order, with More last, the one the page on screen belongs
+ * to selected ([selectedTabRoute]). The class table tab holds its switcher, open while
  * [switcherOpen], listing [switcher]. What a switcher row or a long press does waits for the page
  * on screen ([navController]'s) to let go, through [leaveGuard]: a mail being written asks whether
  * to save it first, as for a tap, so nothing opens over it, or over a page opened over it, with the
