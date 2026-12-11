@@ -31,6 +31,8 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
 import org.robolectric.annotation.Config
 import java.util.concurrent.CopyOnWriteArrayList
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
 
 /**
  * The bulletin list and the feed's session: the Play build signed out asks nothing and says to
@@ -53,6 +55,9 @@ class AnnouncementsViewModelTest {
     /** The status the list read answers with; the taxonomy is never answered, as the page allows. */
     @Volatile private var listStatus = 200
 
+    /** Holds each list answer until opened, when set. */
+    @Volatile private var listGate: CountDownLatch? = null
+
     /** Each list read, with the Authorization it carried. */
     private val listReads = CopyOnWriteArrayList<String?>()
     private val requests = CopyOnWriteArrayList<String>()
@@ -63,6 +68,7 @@ class AnnouncementsViewModelTest {
             requests += request.url.encodedPath
             val list = request.url.encodedPath.endsWith("/bulletins")
             if (list) listReads += request.header("Authorization")
+            if (list) listGate?.await(5, TimeUnit.SECONDS)
             val code = if (list) listStatus else 503
             Response.Builder()
                 .request(request)
@@ -156,6 +162,47 @@ class AnnouncementsViewModelTest {
 
         assertEquals(LoadState.SignedOut, vm.state.value.loadState)
         assertEquals(emptyList<BulletinSummary>(), vm.state.value.displayed)
+    }
+
+    /**
+     * A sign-out the page has not heard of yet: the sign-in ended, the bulletins let go of and the
+     * state moved, as [org.ntust.app.tigerduck.auth.AuthService.logout] does, the event still to come.
+     */
+    private fun signOutUnheard() {
+        signedIn.value = false
+        sessions.school.signIns.end()
+        runBlocking { cache.clear() }
+        sessions.school.open()
+    }
+
+    @Test
+    fun `a list read that lands after a sign-out still says to sign in`() {
+        signIn()
+        listGate = CountDownLatch(1)
+        val vm = viewModel(feedsNeedSession = true)
+        vm.load()
+        eventually("the list is asked for") { listReads.size == 1 }
+
+        signOutUnheard()
+        listGate!!.countDown()
+        eventually("the read lands") { vm.state.value.loadState != LoadState.Loading }
+
+        assertEquals(LoadState.SignedOut, vm.state.value.loadState)
+    }
+
+    @Test
+    fun `a sign-out and a sign-in heard late load the next sign-in's list`() {
+        signIn()
+        val vm = viewModel(feedsNeedSession = true)
+        vm.load()
+        eventually("the list loads") { vm.state.value.loadState == LoadState.Loaded }
+
+        signOutUnheard()
+        signedIn.value = true
+        sessions.schoolChanged(signedIn = false, reason = SignOutReason.SCHOOL)
+        sessions.schoolChanged(signedIn = true, reason = SignOutReason.SCHOOL)
+        eventually("the list is asked for again") { listReads.size == 2 }
+        eventually("the list loads") { vm.state.value.loadState == LoadState.Loaded }
     }
 
     @Test

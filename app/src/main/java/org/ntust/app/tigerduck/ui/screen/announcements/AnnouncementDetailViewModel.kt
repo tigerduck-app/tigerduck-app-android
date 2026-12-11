@@ -9,6 +9,7 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.flow.launchIn
 import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.flow.update
@@ -86,7 +87,7 @@ class AnnouncementDetailViewModel @Inject constructor(
 
     init {
         // Signed out, the page says to sign in (refresh() does); a sign-in then loads it, as the list.
-        sessions.school.changes
+        sessions.school.changes.drop(1)
             .onEach { signedIn -> if (!signedIn) { if (signedOut()) refresh() } else if (_state.value == State.SignedOut) open() }
             .launchIn(viewModelScope)
         if (signedOut()) _state.value = State.SignedOut else open()

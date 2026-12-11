@@ -11,7 +11,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
-import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.launchIn
 import kotlinx.coroutines.flow.map
@@ -142,9 +142,9 @@ class AnnouncementsViewModel @Inject constructor(
                 }
             }
             .launchIn(viewModelScope)
-        // Signed out, the list says to sign in; a sign-in then loads it, as the iPhone's page does.
-        sessions.school.changes
-            .onEach { signedIn -> if (!signedIn) signedOut() else if (_state.value.loadState == LoadState.SignedOut) load() }
+        // Signed out, the list says to sign in; a sign-in loads the list it holds then (load() says).
+        sessions.school.changes.drop(1)
+            .onEach { signedIn -> if (!signedIn) signedOut() else load() }
             .launchIn(viewModelScope)
     }
 
@@ -469,7 +469,7 @@ class AnnouncementsViewModel @Inject constructor(
      */
     private fun droppedAfterLetGo(owner: ListOwner): Boolean {
         if (keeps(owner)) return false
-        startOver()
+        if (!signedOut()) startOver()
         return true
     }
 
@@ -485,7 +485,7 @@ class AnnouncementsViewModel @Inject constructor(
         // after it, and what follows the save -- the list session, the pruning, the walk through
         // older pages -- would act on the old list.
         if (cache.saveIf(items, fetchedAt) { keeps(owner) } && keeps(owner)) return true
-        startOver()
+        if (!signedOut()) startOver()
         return false
     }
 
