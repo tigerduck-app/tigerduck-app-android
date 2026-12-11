@@ -767,6 +767,28 @@ class ImportedClassTableStoreTest {
     }
 
     @Test
+    fun `signing out drops the pen pals and the list's ETag with the imported class tables, drawn ones too`() = runTest {
+        val store = store()
+        val ming = store.add(code("B11300002", fall), "Ming", emptyMap())!!
+        val lin = penPal("B11300001")
+        store.update(signIn, ETagChange.Set("W/\"7\"")) { it + lin }
+        store.show(lin.id)
+        assertEquals(listOf(ming.id, lin.id), store.drawnTables.value.people.map { it.id })
+
+        store.clearForSignOut()
+
+        assertEquals(ImportedClassTables(), store.tables.value)
+        assertEquals(ImportedClassTables(), store.drawnTables.value)
+        assertFalse(file.exists())
+        val relaunched = store().load()
+        assertTrue(relaunched.people.isEmpty())
+        assertNull(relaunched.penPalsETag)
+        // The next account's first list read asks in full, with no ETag of the last one's.
+        assertEquals(ImportedClassTableChange.SAVED, store.update(signIn) { it })
+        assertNull(store.tables.value.penPalsETag)
+    }
+
+    @Test
     fun `a list's ETag kept with no one in the list is still the signed-in account's`() = runTest {
         store().update(signIn, ETagChange.Set("W/\"7\"")) { emptyList() }
         assertEquals("W/\"7\"", store().load().penPalsETag)

@@ -1,6 +1,7 @@
 package org.ntust.app.tigerduck.auth.session
 
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.runBlocking
 import okhttp3.OkHttpClient
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -17,14 +18,19 @@ import org.ntust.app.tigerduck.data.BulletinReadStateStore
 import org.ntust.app.tigerduck.data.cache.DataCache
 import org.ntust.app.tigerduck.data.preferences.AppPreferences
 import org.ntust.app.tigerduck.data.sharing.ImportedClassTableStore
+import org.ntust.app.tigerduck.data.sharing.ImportedClassTables
+import org.ntust.app.tigerduck.data.sharing.ImportedPerson
 import org.ntust.app.tigerduck.demo.DemoPenPals
+import org.ntust.app.tigerduck.penpal.PenPalAllows
 import org.ntust.app.tigerduck.penpal.PenPalAssignment
 import org.ntust.app.tigerduck.penpal.PenPalPreferences
+import org.ntust.app.tigerduck.penpal.PenPalRecord
 import org.ntust.app.tigerduck.penpal.PenPalRefresh
 import org.ntust.app.tigerduck.penpal.quietPenPalRefresh
 import org.ntust.app.tigerduck.sync.outbox.Outbox
 import org.ntust.app.tigerduck.util.JvmContext
 import java.io.File
+import java.time.Instant
 
 /**
  * The school's stores, as its sign-out lists them: built only when a list is read, so a store
@@ -132,6 +138,24 @@ class SchoolStoresTest {
         stores().atOnce.forEach { it.forgetAccount() }
 
         assertEquals(emptyMap<String, PenPalRefresh.HeldAssignments>(), penPalRefresh.assignments.value)
+    }
+
+    @Test
+    fun `the school's late list drops the pen pals and the pen pal list's ETag with the imported class tables`() = runBlocking {
+        val allows = PenPalAllows(liveClassTable = true, clubs = false, assignments = false)
+        val lin = ImportedPerson(
+            id = "6f1c2d1e-0b8a-4a57-9a8e-3c1f0e2d4b51", studentId = "B11300001", nickname = "Lin",
+            importedAt = Instant.ofEpochMilli(1_791_900_000_500), sharedAt = null, terms = emptyList(),
+            penPal = PenPalRecord(name = "Lin", pairedAt = Instant.ofEpochMilli(1_791_000_000_123), allowsMe = allows, iAllow = allows),
+        )
+        imported.update(org.ntust.app.tigerduck.util.testSignIn(), ImportedClassTableStore.ETagChange.Set("W/\"7\"")) { listOf(lin) }
+        assertTrue(imported.load().hasPenPals)
+
+        stores().late.forEach { it.forgetAccount() }
+
+        assertEquals(ImportedClassTables(), imported.tables.value)
+        val relaunched = ImportedClassTableStore({ File(context.filesDir, "imported.json") }, { null }, Dispatchers.Unconfined).load()
+        assertEquals(ImportedClassTables(), relaunched)
     }
 
     @Test
