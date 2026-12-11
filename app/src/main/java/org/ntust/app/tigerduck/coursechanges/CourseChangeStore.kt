@@ -89,10 +89,9 @@ class CourseChangeStore internal constructor(
     /** A request's [header] for a sign-in, and [relogin], once after the backend refused the session. */
     internal class Session(val header: suspend (SignIn) -> String, val relogin: suspend (SignIn) -> Boolean)
 
-    // Past any HTTP cache, which could answer from a copy the ETag no longer matches; the store
-    // keeps its own copy and sends its own If-None-Match. No redirect is followed, as the club
-    // client follows none: one to another host would take the POST's course numbers there, and
-    // its answer would be kept as the backend's. A 3xx is a failed request, which keeps the copy.
+    // Past any HTTP cache, which could answer from a copy the ETag no longer matches. No redirect is
+    // followed, as by the club client: one to another host would take the POST's course numbers
+    // there, and its answer would be kept as the backend's. A 3xx is a failure, which keeps the copy.
     private val api = BackendServices(
         CourseChangeApi::class.java,
         client.newBuilder().cache(null).followRedirects(false).followSslRedirects(false).build(),
@@ -309,11 +308,12 @@ class CourseChangeStore internal constructor(
 
     /**
      * Takes [body] in place of the stored copy, as the demo account's feed, which no server sends;
-     * null drops the copy. A request still out is cancelled and its answer not kept, and the copy's
-     * ETag, list and version go, so the next refresh asks in full.
+     * null drops the copy. A request out keeps nothing, and the next refresh asks in full. An old
+     * build's copy read for the first time meanwhile is dropped before this is written ([held]).
      */
     fun replaceFeed(body: String?) = synchronized(lock) {
         dropRequest()
+        held()
         val read = body?.let { runCatching { CourseChanges.decode(it) }.getOrNull() } ?: return@synchronized forget()
         prefs.edit()
             .clear()

@@ -28,13 +28,14 @@ class CourseChangeTriggersTest {
     private val listChanged = mutableListOf<SignIn>()
     private val listChanges = MutableSharedFlow<Unit>(extraBufferCapacity = 8)
     private val signedIn = MutableStateFlow(true)
+    private val sessionsGained = MutableSharedFlow<Unit>(extraBufferCapacity = 8)
 
     private val app = object : LifecycleOwner {
         val registry = LifecycleRegistry.createUnsafe(this)
         override val lifecycle: Lifecycle get() = registry
     }
 
-    private val triggers = CourseChangeTriggers({ refreshed += it }, { listChanged += it }, listChanges, signedIn)
+    private val triggers = CourseChangeTriggers({ refreshed += it }, { listChanged += it }, listChanges, signedIn, sessionsGained)
 
     @After
     fun tearDown() = scope.cancel()
@@ -67,6 +68,16 @@ class CourseChangeTriggersTest {
         series.end()
         series.open()
         signedIn.value = true
+
+        assertEquals(listOf(series.current), refreshed)
+    }
+
+    /** iOS SceneActivation.backendSignedIn: an ask that found no session, offline say, is asked again once there is one. */
+    @Test
+    fun `each backend session gained asks again`() {
+        triggers.start(scope, { series.current }, app.registry)
+
+        sessionsGained.tryEmit(Unit)
 
         assertEquals(listOf(series.current), refreshed)
     }

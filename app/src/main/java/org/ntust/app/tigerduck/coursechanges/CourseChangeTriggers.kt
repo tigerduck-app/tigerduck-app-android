@@ -7,6 +7,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.launch
+import org.ntust.app.tigerduck.auth.AuthService
 import org.ntust.app.tigerduck.auth.session.AccountSession
 import org.ntust.app.tigerduck.auth.session.AccountSessions
 import org.ntust.app.tigerduck.auth.session.follow
@@ -16,10 +17,10 @@ import javax.inject.Singleton
 
 /**
  * When the course changes are asked for, as the iPhone asks: at the app's start and every return to
- * the foreground (SceneActivation.becameActive), at each school sign-in (backendSignedIn), and
- * whenever the list may have changed (SceneActivation.followCourseChangeList), which asks only for a
- * list the stored copy does not answer. A pull to refresh on the class table and the end of
- * onboarding ask too, from their own screens.
+ * the foreground (SceneActivation.becameActive), at each school sign-in and backend session gained
+ * (backendSignedIn), and whenever the list may have changed (followCourseChangeList), which asks
+ * only for a list the stored copy does not answer. A pull to refresh on the class table and the end
+ * of onboarding ask too, from their own screens.
  */
 @Singleton
 class CourseChangeTriggers internal constructor(
@@ -31,9 +32,15 @@ class CourseChangeTriggers internal constructor(
     private val listChanges: Flow<Unit>,
     /** Whether the school account is signed in, then each change ([AccountSession.changes]). */
     private val schoolSignedIn: Flow<Boolean>,
+    /** Each backend session gained where there was none ([AuthService.backendSignIns]). */
+    private val sessionsGained: Flow<Unit>,
 ) {
-    @Inject constructor(store: CourseChangeStore, lists: CourseChangeLists, sessions: AccountSessions) :
-        this({ store.refresh(it) }, store::listChanged, lists.changes, sessions.school.changes)
+    @Inject constructor(
+        store: CourseChangeStore,
+        lists: CourseChangeLists,
+        sessions: AccountSessions,
+        auth: AuthService,
+    ) : this({ store.refresh(it) }, store::listChanged, lists.changes, sessions.school.changes, auth.backendSignIns)
 
     /**
      * Starts every trigger on [scope] for the life of the process, each for [currentSignIn] as it
@@ -53,5 +60,7 @@ class CourseChangeTriggers internal constructor(
         // signed out: asked then, as iOS asks at each backend sign-in. The state at the start is the
         // start's own ask.
         scope.follow(schoolSignedIn.drop(1)) { signedIn -> if (signedIn) scope.launch { refresh(currentSignIn()) } }
+        // An ask that found no session, offline say, is asked again once one is gained.
+        scope.launch { sessionsGained.collect { scope.launch { refresh(currentSignIn()) } } }
     }
 }
