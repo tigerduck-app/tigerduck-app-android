@@ -201,6 +201,7 @@ class DemoSessionTest {
         assertEquals(emptyList<Any>(), world.dataCache.loadAssignments())
         assertEquals(emptyList<Any>(), world.bulletinCache.load())
         assertEquals(emptyList<Any>(), world.dataCache.loadCalendarEvents())
+        assertEquals("the pen pal's, held in memory alone", emptyMap<String, Any>(), world.penPalRefresh.assignments.value)
     }
 
     @Test

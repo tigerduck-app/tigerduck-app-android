@@ -40,6 +40,7 @@ import org.ntust.app.tigerduck.penpal.PenPalRefresh
 import org.ntust.app.tigerduck.penpal.PenPalRequestModel
 import org.ntust.app.tigerduck.penpal.PenPalVersions
 import org.ntust.app.tigerduck.shared.account.SignIn
+import org.ntust.app.tigerduck.sync.SyncCategory
 import org.ntust.app.tigerduck.sync.SyncPolicy
 import org.ntust.app.tigerduck.ui.component.ServerStatusTracker
 import org.ntust.app.tigerduck.ui.screen.announcements.testSessions
@@ -69,9 +70,11 @@ class DemoPenPalTest {
 
     private val demoPenPals = DemoPenPals(demoNow = { sessions.school.isDemo })
 
-    /** TigerSync is always off in the demo. */
+    /** TigerSync is always off in the demo; the master switch stored may still read on. */
+    private var tigerSyncOn = false
+
     private val gate = PenPalGate(
-        { SyncPolicy(cloudSync = false, flavorSyncs = true, switchedOn = emptySet(), held = emptySet()) },
+        { SyncPolicy(cloudSync = tigerSyncOn, flavorSyncs = true, switchedOn = SyncCategory.entries.toSet(), held = emptySet()) },
         demoPenPals::covers,
         demoPenPals::isSignedIn,
     )
@@ -195,6 +198,18 @@ class DemoPenPalTest {
         assertEquals(listOf(910001L, 910002L), again.items.map { it.id })
         assertTrue(again.items.all { it.semester == "1142" })
         assertEquals(emptyList<String>(), backend.requests)
+    }
+
+    /** The demo's own check stands apart from TigerSync: with the master switch stored on, a read still asks nothing. */
+    @Test
+    fun `a read of the pen pals in the demo asks the backend nothing, even with TigerSync on`() = runBlocking {
+        val signIn = signedIn()
+        tigerSyncOn = true
+
+        refresh.refresh(signIn)
+
+        assertEquals(emptyList<String>(), backend.requests)
+        assertEquals(listOf(910001L, 910002L), refresh.assignments.value.getValue(DemoPenPals.ID).items.map { it.id })
     }
 
     @Test

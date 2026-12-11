@@ -66,6 +66,7 @@ import org.ntust.app.tigerduck.network.moodle.MoodleWebservice
 import org.ntust.app.tigerduck.notification.AssignmentNotificationScheduler
 import org.ntust.app.tigerduck.notification.NotificationChannelRegistrar
 import org.ntust.app.tigerduck.penpal.PenPalPreferences
+import org.ntust.app.tigerduck.penpal.PenPalRefresh
 import org.ntust.app.tigerduck.penpal.quietPenPalRefresh
 import org.ntust.app.tigerduck.push.DepartingDeviceUnregister
 import org.ntust.app.tigerduck.push.NotificationSettingsSync
@@ -109,6 +110,8 @@ internal class AccountWorld(
     val demoShows: DemoShows,
     /** The Play build's crash reports, kept under [android.content.Context.getNoBackupFilesDir] as the app keeps them. */
     val crashReports: CrashReports,
+    /** The read loop, where the demo's pen pal's assignments are held, and which the sign-out forgets. */
+    val penPalRefresh: PenPalRefresh,
 )
 
 internal class DemoShows(
@@ -310,7 +313,7 @@ internal fun accountWorld(
     return AccountWorld(
         appPrefs, credentials, dataCache, bulletinCache, portalLinksCache, imported, tokens, auth, browserClearings, sessions, effects,
         pushApi, notificationSettingsSync, courseService, SemesterCatalog(sessionManager, appPrefs, credentials), widgetUpdater,
-        academicCalendar, demoAccount, fixtures, plans, demoShows, crashReports,
+        academicCalendar, demoAccount, fixtures, plans, demoShows, crashReports, penPalRefresh,
     )
 }
 
