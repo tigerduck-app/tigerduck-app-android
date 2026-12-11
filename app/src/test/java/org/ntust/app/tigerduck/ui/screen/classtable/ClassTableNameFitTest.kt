@@ -50,7 +50,7 @@ class ClassTableNameFitTest {
             }
         }
         val layouts = mutableListOf<TextLayoutResult>()
-        compose.onNodeWithText(NAME).performSemanticsAction(SemanticsActions.GetTextLayoutResult) { it(layouts) }
+        compose.onNodeWithText(NAME).performSemanticsAction(SemanticsActions.GetTextLayoutResult) { val _ = it(layouts) }
         return layouts.single()
     }
 
