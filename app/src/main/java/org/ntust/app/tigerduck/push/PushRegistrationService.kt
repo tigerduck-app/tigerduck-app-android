@@ -769,10 +769,12 @@ class PushRegistrationService @Inject constructor(
             if (enabled && switchPatches.isLatest(request)) appPreferences.cloudSyncEnabled = true
             return
         }
-        val passesBefore = mutex.withLock { accountPassesEnded }
+        // To its end once asked, past a screen that has gone, as iOS's lifecycle chain runs it: the
+        // backend can take the PATCH after the caller stopped waiting, and it is recorded and told then.
+        val passesBefore = withContext(NonCancellable) { mutex.withLock { accountPassesEnded } }
         var sent = false
         val refusal = try {
-            sent = switchPatches.send(request, enabled, signIn)
+            sent = withContext(NonCancellable) { switchPatches.send(request, enabled, signIn) }
             null
         } catch (e: CancellationException) {
             throw e

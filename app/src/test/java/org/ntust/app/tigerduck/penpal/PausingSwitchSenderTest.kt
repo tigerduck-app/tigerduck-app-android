@@ -539,6 +539,30 @@ class PausingSwitchSenderTest {
         assertEquals(listOf(signIn), told)
     }
 
+    /**
+     * Nor when it goes while the PATCH is out: the backend may take it all the same, and the switch
+     * is then on on this phone too, as iOS's turn-on runs to its end on the lifecycle's own chain.
+     */
+    @Test
+    fun `TigerSync taken on is told though its caller was cancelled while the PATCH was out`() = runTest {
+        assumePlay()
+        prefs.cloudSyncEnabled = false
+        val service = service()
+        val told = CopyOnWriteArrayList<SignIn>()
+        backgroundScope.launch(Dispatchers.Unconfined) { service.cloudSyncTakenOn.collect { told += it } }
+        val signIn = testSignIn()
+        val patch = CompletableFuture<Unit>().also { heldPatch = it }
+
+        val on = backgroundScope.launch(Dispatchers.Default) { service.updateCloudSyncEnabled(true, signIn) }
+        awaitUntil { events.contains("> patch") }
+        on.cancel()
+        patch.complete(Unit)
+        awaitUntil { told.isNotEmpty() }
+
+        assertEquals(listOf(signIn), told)
+        assertTrue("on here, as at the backend", prefs.cloudSyncEnabled)
+    }
+
     /** Nor when it goes while the turn-on waits for the lock a server-push PATCH holds. */
     @Test
     fun `TigerSync taken on is told though its caller was cancelled while it waited for the lock`() = runTest {
