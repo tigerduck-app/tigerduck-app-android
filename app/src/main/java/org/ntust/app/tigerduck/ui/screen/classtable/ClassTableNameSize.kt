@@ -1,6 +1,9 @@
 package org.ntust.app.tigerduck.ui.screen.classtable
 
+import androidx.compose.ui.unit.Density
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.TextUnit
+import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 
 /**
@@ -26,13 +29,14 @@ internal fun classTableHintFontSize(scale: Float): TextUnit = classTableNameFont
 private const val HINT_LINE_HEIGHT = 1.2f
 
 /** The cell's padding around its lines, top and bottom together. */
-private const val ROW_PADDING = 6f
+private val ROW_PADDING = 6.dp
 
 internal fun classTableHintLineHeight(scale: Float): TextUnit = classTableHintFontSize(scale) * HINT_LINE_HEIGHT
 
 /**
- * The height a period's row needs for two lines of name and one of hint at [scale]: 50.5 sp at 1x,
- * under the row's 52 dp, and more as the user asks for larger names, which the row then grows to.
+ * The height a period's row needs for two lines of name and one of hint at [scale]: about 50.5 dp
+ * at 1x, under the row's 52 dp, and more as the user asks for larger names, which the row then
+ * grows to. Each line converts on its own, as Android scales a large system font unevenly.
  */
-internal fun classTableRowNeed(scale: Float): TextUnit =
-    (classTableNameLineHeight(scale).value * 2 + classTableHintLineHeight(scale).value + ROW_PADDING).sp
+internal fun Density.classTableRowNeed(scale: Float): Dp =
+    classTableNameLineHeight(scale).toDp() * 2 + classTableHintLineHeight(scale).toDp() + ROW_PADDING

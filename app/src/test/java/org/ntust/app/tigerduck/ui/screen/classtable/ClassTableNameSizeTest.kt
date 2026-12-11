@@ -1,5 +1,7 @@
 package org.ntust.app.tigerduck.ui.screen.classtable
 
+import androidx.compose.ui.unit.Density
+import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import org.junit.Assert.assertEquals
 import org.junit.Test
@@ -35,14 +37,22 @@ class ClassTableNameSizeTest {
 
     @Test
     fun `a period's row at 1x keeps its 52 dp`() {
-        assertEquals(true, classTableRowNeed(1f).value <= 52f)
+        assertEquals(true, with(Density(2f)) { classTableRowNeed(1f) } <= 52.dp)
     }
 
     @Test
     fun `a period's row grows to two lines of name and one of hint as the scale grows`() {
         val scale = 1.6f
         val lines = classTableNameLineHeight(scale).value * 2 + classTableHintLineHeight(scale).value
-        assertEquals(true, classTableRowNeed(scale).value >= lines)
-        assertEquals(true, classTableRowNeed(scale).value > 52f)
+        val row = with(Density(2f)) { classTableRowNeed(scale) }
+        assertEquals(true, row.value >= lines)
+        assertEquals(true, row > 52.dp)
+    }
+
+    @Test
+    fun `each line converts on its own, as a large system font scales sp unevenly`() {
+        val density = Density(2f, fontScale = 1.5f)
+        val each = with(density) { classTableNameLineHeight(1f).toDp() * 2 + classTableHintLineHeight(1f).toDp() }
+        assertEquals(true, with(density) { classTableRowNeed(1f) } >= each)
     }
 }

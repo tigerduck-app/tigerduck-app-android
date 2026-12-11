@@ -32,6 +32,7 @@ import org.ntust.app.tigerduck.ui.haptics.HapticScenario
 import org.ntust.app.tigerduck.ui.haptics.Haptics
 import org.ntust.app.tigerduck.ui.theme.LocalVisualStylePolicy
 import org.ntust.app.tigerduck.ui.theme.TigerDuckTheme
+import kotlin.math.ceil
 
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
@@ -331,10 +332,11 @@ private fun CourseSlot(
  * does not push the next one down, it overlaps it. Grow the row with the system font scale
  * instead: unchanged up to ~1.3x, taller beyond, which is what someone who asked for bigger text
  * wants anyway. The same goes for a larger course name: the row fits two lines of it and the room.
+ * The settings' preview draws its cells this tall too.
  */
 @Composable
-private fun classTableCellHeight(): Dp {
-    val density = LocalDensity.current
-    val nameRow = with(density) { classTableRowNeed(TigerDuckTheme.courseNameScale).toDp() }
-    return maxOf(52.dp, (40 * density.fontScale).dp, nameRow)
+internal fun classTableCellHeight(scale: Float = TigerDuckTheme.courseNameScale): Dp = with(LocalDensity.current) {
+    val height = maxOf(52.dp, (40 * fontScale).dp, classTableRowNeed(scale))
+    // Whole pixels, so a run of stacked tiles and the rows' offsets add up alike.
+    ceil(height.toPx()).toDp()
 }

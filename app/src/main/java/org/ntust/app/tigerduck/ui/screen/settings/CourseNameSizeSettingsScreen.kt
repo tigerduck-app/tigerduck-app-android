@@ -39,6 +39,7 @@ import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import kotlin.math.roundToInt
 import org.ntust.app.tigerduck.R
 import org.ntust.app.tigerduck.data.preferences.CourseNameScale
+import org.ntust.app.tigerduck.ui.screen.classtable.classTableCellHeight
 import org.ntust.app.tigerduck.ui.screen.classtable.classTableNameFontSize
 import org.ntust.app.tigerduck.ui.screen.classtable.classTableNameLineHeight
 import org.ntust.app.tigerduck.ui.component.ContentCard
@@ -211,7 +212,8 @@ internal fun CourseNameSizeContent(
  */
 @Composable
 private fun PreviewRow(scale: Float) {
-    val cellHeight = 52.dp
+    // As tall as the table's rows at this scale, so a two-line name shows as it will there.
+    val cellHeight = classTableCellHeight(scale)
     val rowSpacing = 3.dp
     val cornerRadius = 8.dp
     // The class table's own size and line height, so the preview wraps as the table will.
