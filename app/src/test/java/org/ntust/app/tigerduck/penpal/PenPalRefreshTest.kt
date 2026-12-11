@@ -36,6 +36,7 @@ import java.time.temporal.ChronoUnit
 import java.util.UUID
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicBoolean
 import kotlin.concurrent.thread
 
 /**
@@ -599,19 +600,24 @@ class PenPalRefreshTest {
      */
     private fun <T> asTheLockIsTaken(answer: () -> T): suspend () -> T = {
         val held = CountDownLatch(1)
+        val refreshing = Thread.currentThread()
+        val answered = AtomicBoolean(false)
+        val parked = setOf(Thread.State.WAITING, Thread.State.TIMED_WAITING)
         thread {
             runBlocking {
                 list.update(signIn) { people ->
                     held.countDown()
-                    // Time for the answer's write to reach the lock and wait for it.
-                    Thread.sleep(200)
+                    // Until the answer's write waits for the lock: the refresh's thread, past the
+                    // answer, parks there, as nothing it does on the way to the lock waits.
+                    val deadline = System.currentTimeMillis() + 5_000
+                    while (!(answered.get() && refreshing.state in parked) && System.currentTimeMillis() < deadline) Thread.sleep(1)
                     tigerSync = false
                     people
                 }
             }
         }
         held.await(5, TimeUnit.SECONDS)
-        answer()
+        answer().also { answered.set(true) }
     }
 
     @Test
