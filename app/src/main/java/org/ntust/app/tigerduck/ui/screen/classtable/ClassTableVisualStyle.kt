@@ -29,6 +29,7 @@ import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.platform.LocalDensity
 import org.ntust.app.tigerduck.data.model.TimetablePeriod
 import org.ntust.app.tigerduck.ui.theme.ContentAlpha
 import org.ntust.app.tigerduck.ui.theme.LocalVisualStylePolicy
@@ -214,12 +215,14 @@ internal fun ClassTablePeriodTiles(
     isAssessment: Boolean = false,
 ) {
     val tileShape = RoundedCornerShape(PERIOD_TILE_CORNER)
-    Column(verticalArrangement = Arrangement.spacedBy(PERIOD_TILE_GAP)) {
+    // The gap in whole pixels, taken from the row's whole pixels, so each tile starts on its row.
+    val gap = with(LocalDensity.current) { PERIOD_TILE_GAP.roundToPx().toDp() }
+    Column(verticalArrangement = Arrangement.spacedBy(gap)) {
         repeat(spanCount) { index ->
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(cellHeight - PERIOD_TILE_GAP)
+                    .height(cellHeight - gap)
                     .clip(tileShape)
                     .background(fill)
                     .requiredCourseOutline(outline, tileShape),

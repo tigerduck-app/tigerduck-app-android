@@ -44,7 +44,6 @@ import androidx.compose.ui.semantics.role
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import org.ntust.app.tigerduck.R
 import org.ntust.app.tigerduck.clubs.ClubOccurrence
 import org.ntust.app.tigerduck.data.model.TimetablePeriod
@@ -52,6 +51,7 @@ import org.ntust.app.tigerduck.shared.Course
 import org.ntust.app.tigerduck.ui.screen.classtable.clubs.clubDisplayColor
 import org.ntust.app.tigerduck.ui.screen.classtable.clubs.spoken
 import org.ntust.app.tigerduck.ui.theme.LocalVisualStylePolicy
+import androidx.compose.ui.platform.LocalDensity
 import org.ntust.app.tigerduck.ui.theme.TigerDuckTheme
 
 /** The width of the club's color bar on a block's leading edge, as on the iPhone. */
@@ -162,6 +162,8 @@ private fun ClubBlock(
             },
     ) {
         Box(Modifier.width(CLUB_BAR_WIDTH).fillMaxHeight().background(light.copy(alpha = fade)))
+        // The location's line and its 2 dp off the bottom, kept clear of the name.
+        val locationSpace = with(LocalDensity.current) { classTableHintLine(TigerDuckTheme.courseNameScale) } + 2.dp
         if (block.showsName) {
             ClassTableCourseNameText(
                 text = club.clubName,
@@ -169,15 +171,15 @@ private fun ClubBlock(
                 maxLines = if (block.showsLocation) 3 else 2,
                 modifier = Modifier
                     .align(Alignment.Center)
-                    .padding(start = CLUB_BAR_WIDTH + 2.dp, end = 2.dp, bottom = if (block.showsLocation) 14.dp else 0.dp),
+                    .padding(start = CLUB_BAR_WIDTH + 2.dp, end = 2.dp, bottom = if (block.showsLocation) locationSpace else 0.dp),
             )
         }
         if (block.showsLocation && club.location.isNotEmpty()) {
             Text(
                 text = club.location,
-                style = MaterialTheme.typography.labelSmall,
+                style = MaterialTheme.typography.labelSmall.copy(lineHeight = classTableHintLineHeight(TigerDuckTheme.courseNameScale)),
                 color = style.courseSecondaryTextColor.let { it.copy(alpha = it.alpha * textFade) },
-                fontSize = 10.sp * TigerDuckTheme.courseNameScale * 0.85f,
+                fontSize = classTableHintFontSize(TigerDuckTheme.courseNameScale),
                 maxLines = 1,
                 softWrap = false,
                 overflow = TextOverflow.Ellipsis,
