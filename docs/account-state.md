@@ -430,8 +430,9 @@ are owed to the backend (`SyncPreferencePatches`, iOS `syncPreferencesPushPendin
 them whose answer was lost may have been taken or not, so they are sent again after the next
 registration with an account that lands, in this process or a later one, whoever that account is;
 a registration with no account sends nothing and leaves them owed. `reported_build` is the build
-whose version the backend holds for this device (`VersionReport`): after an update, starts report
-the new build until one report, or a registration with its version, lands.
+whose version the backend holds for this device (`VersionReport`): after an update, each start
+tries to report the new build, which goes only with a backend session, until one report, or a
+registration with its version, lands.
 
 `crash_reports` keeps, on the Play build alone, the times of the exits `ExitInfos` read last
 (`exit_info_seen`), so a native crash or an ANR is reported once. It names no account, and stays

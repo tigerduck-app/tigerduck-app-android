@@ -78,9 +78,9 @@ class CourseChangeStoreTest {
                 respond?.invoke(sent) ?: replies.removeFirstOrNull() ?: answer
             }
             whileAnswering()
-            // Past any wait of a test's own (waitFor), so a held answer never lets go before the
-            // test does, as a stalled thread under load could otherwise see.
-            reply.gate?.await(60, TimeUnit.SECONDS)
+            // Past any wait of a test's own (waitFor), and never answered unreleased: a held answer
+            // that let go by itself would let a test pass or fail on the race it holds off.
+            check(reply.gate?.await(60, TimeUnit.SECONDS) != false) { "a held answer was never released" }
             Response.Builder()
                 .request(chain.request())
                 .protocol(Protocol.HTTP_1_1)
