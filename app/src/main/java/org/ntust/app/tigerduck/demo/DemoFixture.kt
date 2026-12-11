@@ -107,6 +107,7 @@ data class DemoFixture(
         const val LANG_EN = "en"
 
         private val ZONE: ZoneId = TaipeiClock.zone
+        private val COMPACT_OFFSET = Regex("""([+-]\d{2})(\d{2})$""")
 
         /**
          * [lang] picks which half of every `{"zh": …, "en": …}` pair to read.
@@ -281,7 +282,9 @@ data class DemoFixture(
             val normalized = raw.trim().replace(' ', 'T')
             if (normalized.isEmpty()) return null
             try {
-                return Date(OffsetDateTime.parse(normalized).toInstant().toEpochMilli())
+                // A compact offset (+0800) as well as +08:00.
+                val offset = normalized.replace(COMPACT_OFFSET, "$1:$2")
+                return Date(OffsetDateTime.parse(offset).toInstant().toEpochMilli())
             } catch (_: DateTimeParseException) {
                 // A time on Taipei's clock, below.
             }

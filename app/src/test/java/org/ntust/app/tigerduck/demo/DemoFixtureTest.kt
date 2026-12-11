@@ -182,14 +182,15 @@ class DemoFixtureTest {
             {"penPal": {"studentId": "B11308966", "name": "Lin", "assignments": [
                 {"id": 910001, "courseNo": "CS3005301", "title": "HW", "due": "2026-10-15T15:59:00Z"},
                 {"id": 910002, "courseNo": "CS3005301", "title": "HW", "due": "2026-10-15T23:59:00+08:00"},
-                {"id": 910003, "courseNo": "CS3005301", "title": "HW", "due": "2026-10-15T23:59"}]},
+                {"id": 910003, "courseNo": "CS3005301", "title": "HW", "due": "2026-10-15T23:59"},
+                {"id": 910004, "courseNo": "CS3005301", "title": "HW", "due": "2026-10-15T23:59:00+0800"}]},
              "assignments": [{"id": "900001", "courseNo": "CS3005301", "title": "HW", "due": "2026-10-15T15:59:00Z"}]}
         """.trimIndent()
 
         val fixture = DemoFixture.parse(json, DemoFixture.LANG_EN)
 
         val due = Instant.parse("2026-10-15T15:59:00Z")
-        assertEquals(listOf(due, due, due), fixture.penPal!!.assignments.map { it.due })
+        assertEquals(listOf(due, due, due, due), fixture.penPal!!.assignments.map { it.due })
         assertEquals(due.toEpochMilli(), fixture.assignments!!.single().dueDate!!.time)
     }
 
