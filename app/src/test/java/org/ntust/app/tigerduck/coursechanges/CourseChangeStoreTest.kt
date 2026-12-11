@@ -78,7 +78,9 @@ class CourseChangeStoreTest {
                 respond?.invoke(sent) ?: replies.removeFirstOrNull() ?: answer
             }
             whileAnswering()
-            reply.gate?.await(5, TimeUnit.SECONDS)
+            // Past any wait of a test's own (waitFor), so a held answer never lets go before the
+            // test does, as a stalled thread under load could otherwise see.
+            reply.gate?.await(60, TimeUnit.SECONDS)
             Response.Builder()
                 .request(chain.request())
                 .protocol(Protocol.HTTP_1_1)
@@ -750,7 +752,7 @@ class CourseChangeStoreTest {
     }
 
     private fun waitFor(condition: () -> Boolean) {
-        val until = System.nanoTime() + TimeUnit.SECONDS.toNanos(5)
+        val until = System.nanoTime() + TimeUnit.SECONDS.toNanos(30)
         while (!synchronized(this) { condition() }) {
             check(System.nanoTime() < until) { "timed out" }
             Thread.sleep(5)

@@ -424,6 +424,26 @@ class PenPalRefreshTest {
     }
 
     @Test
+    fun `after the sign-out's wipe, the next account's first list read sends no ETag of the last one's`() = runBlocking {
+        listing("\"v1\"", listed())
+        backend.answer("class-table $MING") { classTable() }
+        refreshed()
+        unchanged()
+        refreshed()
+        assertEquals(listOf(null, "\"v1\""), backend.listETags)
+
+        series.end()
+        refresh.forgetAccount()
+        list.clearForSignOut()
+        series.open()
+        listing("\"v9\"")
+        refresh.refresh(series.current)
+
+        assertEquals(listOf(null, "\"v1\"", null), backend.listETags)
+        assertTrue(people.isEmpty())
+    }
+
+    @Test
     fun `a pen pal's unfinished assignments are those not done, of one course in one term, and the demo's are shown as given`() {
         val items = listOf(
             assignment(1, "CS1010001", "1151"),

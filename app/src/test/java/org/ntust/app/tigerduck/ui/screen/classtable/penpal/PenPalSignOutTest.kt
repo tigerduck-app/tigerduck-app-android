@@ -38,11 +38,13 @@ import org.ntust.app.tigerduck.data.preferences.CredentialManager
 import org.ntust.app.tigerduck.data.preferences.V3TokenStore
 import org.ntust.app.tigerduck.data.sharing.ImportedClassTableStore
 import org.ntust.app.tigerduck.network.resolveAnnouncementEndpoint
+import org.ntust.app.tigerduck.penpal.PenPalBackend
 import org.ntust.app.tigerduck.penpal.PenPalClient
 import org.ntust.app.tigerduck.penpal.PenPalCodeModel
 import org.ntust.app.tigerduck.penpal.PenPalRequestModel
 import org.ntust.app.tigerduck.penpal.PenPalRequestModel.Step
 import org.ntust.app.tigerduck.penpal.PenPalRequests
+import org.ntust.app.tigerduck.shared.account.SignIn
 import org.ntust.app.tigerduck.ui.screen.announcements.testSessions
 import org.ntust.app.tigerduck.ui.screen.classtable.sharing.ClassTableImportViewModel
 import org.ntust.app.tigerduck.util.bare
@@ -54,6 +56,7 @@ import java.time.Instant
 import java.util.concurrent.ConcurrentLinkedQueue
 import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicInteger
 
 /**
  * The school's sign-out ends the pairing code on screen and the request under way, both held at
@@ -89,8 +92,35 @@ class PenPalSignOutTest {
         }
         .build()
 
+    /**
+     * The real client, each call the models make recorded by name and counted while under way, so
+     * a test waits for every call to settle rather than for a while.
+     */
+    private class Counting(private val inner: PenPalBackend) : PenPalBackend by inner {
+        val made = CopyOnWriteArrayList<String>()
+        val out = AtomicInteger()
+
+        private suspend fun <T> call(name: String, request: suspend () -> T): T {
+            made += name
+            out.incrementAndGet()
+            try {
+                return request()
+            } finally {
+                out.decrementAndGet()
+            }
+        }
+
+        override suspend fun issueCode(signIn: SignIn) = call("issue") { inner.issueCode(signIn) }
+        override suspend fun owner(code: String, signIn: SignIn) = call("owner") { inner.owner(code, signIn) }
+        override suspend fun code(id: String, signIn: SignIn) = call("code") { inner.code(id, signIn) }
+        override suspend fun takeBack(id: String, signIn: SignIn) = call("take-back") { inner.takeBack(id, signIn) }
+        override suspend fun look(code: String, signIn: SignIn) = call("look") { inner.look(code, signIn) }
+        override suspend fun ask(code: String, signIn: SignIn) = call("ask") { inner.ask(code, signIn) }
+        override suspend fun withdraw(code: String, signIn: SignIn) = call("withdraw") { inner.withdraw(code, signIn) }
+    }
+
     private lateinit var sessions: AccountSessions
-    private lateinit var backend: PenPalClient
+    private lateinit var backend: Counting
     private lateinit var codes: PenPalCodeViewModel
     private lateinit var imports: ClassTableImportViewModel
 
@@ -102,7 +132,7 @@ class PenPalSignOutTest {
         assertTrue(resolveAnnouncementEndpoint(prefs).overrideApplied)
         val tokens = V3TokenStore(context.getSharedPreferences("v3-tokens-pen-pal-sign-out-test", Context.MODE_PRIVATE))
         tokens.save("access", "refresh", Long.MAX_VALUE)
-        backend = PenPalClient(wire, prefs, AuthTokenManager(tokens, wire, prefs, "device-1")) { false }
+        backend = Counting(PenPalClient(wire, prefs, AuthTokenManager(tokens, wire, prefs, "device-1")) { false })
 
         sessions = testSessions(context)
         sessions.school.signedInFrom(MutableStateFlow(true))
@@ -155,7 +185,7 @@ class PenPalSignOutTest {
 
     /** Waits for [condition], which a request on the I/O dispatcher meets. */
     private fun eventually(condition: () -> Boolean) {
-        val until = System.nanoTime() + TimeUnit.SECONDS.toNanos(5)
+        val until = System.nanoTime() + TimeUnit.SECONDS.toNanos(30)
         while (!condition()) {
             check(System.nanoTime() < until) { "timed out" }
             dispatcher.scheduler.runCurrent()
@@ -176,8 +206,11 @@ class PenPalSignOutTest {
         signOut()
 
         assertNull(codes.model.value)
-        model.close()?.join()
+        // Whatever the close sent for, once it has settled.
+        eventually { backend.out.get() == 0 }
+        val before = backend.made.size
         model.poll()
+        assertEquals("the sign-out closed the model: a poll asks nothing", before, backend.made.size)
         assertEquals("nothing after the sign-out", 2, sent.size)
     }
 
@@ -198,7 +231,8 @@ class PenPalSignOutTest {
         assertTrue(request.isIdle)
         request.cancel()
         request.poll()
-        Thread.sleep(50)
+        // Whatever the end and these sent for, once it has settled.
+        eventually { backend.out.get() == 0 }
         assertEquals("nothing after the sign-out", 2, sent.size)
     }
 

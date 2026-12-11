@@ -783,9 +783,6 @@ class ImportedClassTableStoreTest {
         val relaunched = store().load()
         assertTrue(relaunched.people.isEmpty())
         assertNull(relaunched.penPalsETag)
-        // The next account's first list read asks in full, with no ETag of the last one's.
-        assertEquals(ImportedClassTableChange.SAVED, store.update(signIn) { it })
-        assertNull(store.tables.value.penPalsETag)
     }
 
     @Test
