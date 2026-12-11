@@ -5,6 +5,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.test.runTest
 import okhttp3.OkHttpClient
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Assume.assumeTrue
 import org.junit.Test
 import org.ntust.app.tigerduck.academic.AcademicCalendarStore
@@ -15,11 +16,16 @@ import org.ntust.app.tigerduck.data.model.UnsentMark
 import org.ntust.app.tigerduck.data.preferences.AppPreferences
 import org.ntust.app.tigerduck.data.sharing.ClassTableShareCode
 import org.ntust.app.tigerduck.data.sharing.ImportedClassTableStore
+import org.ntust.app.tigerduck.data.sharing.ImportedPerson
+import org.ntust.app.tigerduck.penpal.PenPalAllows
+import org.ntust.app.tigerduck.penpal.PenPalPreferences
+import org.ntust.app.tigerduck.penpal.PenPalRecord
 import org.ntust.app.tigerduck.shared.Course
 import org.ntust.app.tigerduck.ui.screen.settings.SignOutLoss.IMPORTED_CLASS_TABLES
 import org.ntust.app.tigerduck.ui.screen.settings.SignOutLoss.UNSYNCED_DATA
 import org.ntust.app.tigerduck.util.JvmContext
 import org.ntust.app.tigerduck.util.testSignIn
+import java.time.Instant
 
 /**
  * Signing out deletes what exists only on the phone, so it asks first and says what goes: the
@@ -118,7 +124,8 @@ class SignOutConfirmationTest {
     private val prefs = AppPreferences(context).apply { cloudSyncEnabled = false }
     private val dataCache = DataCache(context, AcademicCalendarStore(context, OkHttpClient(), prefs))
     private val imported = ImportedClassTableStore({ ImportedClassTableStore.fileIn(context) }, { "B11300000" }, Dispatchers.Unconfined)
-    private val check = SignOutLossCheck(dataCache, prefs, imported)
+    private val penPals = PenPalPreferences(context.getSharedPreferences("pen_pals", 0), imported, covers = { false })
+    private val check = SignOutLossCheck(dataCache, prefs, imported, penPals)
 
     private fun course(no: String) = Course(courseNo = no, courseName = "Course $no")
 
@@ -157,6 +164,37 @@ class SignOutConfirmationTest {
         imported.add(code, "Ming", emptyMap())
 
         assertEquals(setOf(IMPORTED_CLASS_TABLES), check.losses())
+    }
+
+    // iOS ImportedClassTableStore.swift:248-254: a pen pal is the backend's, read again at the next sign-in.
+    @Test
+    fun `a pen pal alone is not named as an imported class table`() = runTest {
+        val signIn = testSignIn()
+        val penPal = ImportedPerson(
+            id = "6f1c2d1e-0b8a-4a57-9a8e-3c1f0e2d4b51", studentId = "B11300001", nickname = "Lin",
+            importedAt = Instant.ofEpochMilli(1_791_900_000_500), sharedAt = null,
+            terms = listOf(ImportedPerson.Term("1151", listOf("CS1010001"), emptyList())),
+            penPal = PenPalRecord(name = "Lin", pairedAt = Instant.ofEpochMilli(1_791_000_000_123), allowsMe = SHARES, iAllow = SHARES),
+        )
+        imported.update(signIn) { listOf(penPal) }
+        assertTrue(imported.load().hasPenPals)
+
+        assertEquals(emptySet<SignOutLoss>(), check.losses())
+    }
+
+    // iOS SignOutCheck.swift:14: the nicknames, sections and order of the pen pals, and the own nickname.
+    @Test
+    fun `a pen pal change the backend has not taken is asked about, whatever TigerSync keeps`() = runTest {
+        syncOn()
+        assertEquals(emptySet<SignOutLoss>(), check.losses())
+
+        penPals.setOwnNickname("小華", testSignIn())
+
+        assertEquals(setOf(UNSYNCED_DATA), check.losses())
+        assertEquals(
+            setOf(UNSYNCED_DATA),
+            signOutLosses(LocalEdits(), allSynced, hasImportedClassTables = false, unconfirmed = Unconfirmed(penPals = true)),
+        )
     }
 
     // With TigerSync on: what the server has not confirmed yet
@@ -365,5 +403,9 @@ class SignOutConfirmationTest {
         prefs.holidayOverridesAwaitingUpload = setOf(3)
 
         assertEquals(setOf(UNSYNCED_DATA), check.losses())
+    }
+
+    private companion object {
+        val SHARES = PenPalAllows(liveClassTable = true, clubs = false, assignments = false)
     }
 }

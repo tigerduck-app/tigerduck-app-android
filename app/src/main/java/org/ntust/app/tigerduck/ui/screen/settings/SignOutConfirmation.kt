@@ -5,6 +5,7 @@ import org.ntust.app.tigerduck.R
 import org.ntust.app.tigerduck.data.cache.DataCache
 import org.ntust.app.tigerduck.data.preferences.AppPreferences
 import org.ntust.app.tigerduck.data.sharing.ImportedClassTableStore
+import org.ntust.app.tigerduck.penpal.PenPalPreferences
 import org.ntust.app.tigerduck.shared.Course
 import javax.inject.Inject
 
@@ -19,7 +20,10 @@ enum class SignOutLoss(@param:StringRes val message: Int) {
      */
     UNSYNCED_DATA(R.string.settings_sign_out_unsynced_data),
 
-    /** The class tables imported from share codes, which only this phone has. Last: "…too". */
+    /**
+     * The class tables imported from share codes, which only this phone has; not a pen pal's, which
+     * the backend lists again at the next sign-in (iOS ImportedClassTableStore.swift:251). Last: "…too".
+     */
     IMPORTED_CLASS_TABLES(R.string.settings_sign_out_imported_tables),
 }
 
@@ -44,8 +48,8 @@ data class LocalEdits(
  * up (PendingCourseOverrides), a name on a course with no Moodle ID, which never goes up
  * ([holdsLocalOnlyCourseNames]), a holiday choice still waiting to go up
  * (PendingHolidayOverrides), an ignore not yet confirmed, a done or ignored mark still waiting to
- * be sent (UnsentMarks), and edits whose upload the re-enable check holds back (the sign-out
- * drops the hold).
+ * be sent (UnsentMarks), edits whose upload the re-enable check holds back (the sign-out
+ * drops the hold), and a change of the pen pals' document not yet sent (iOS SignOutCheck.swift:14).
  */
 data class Unconfirmed(
     val courses: Boolean = false,
@@ -53,6 +57,11 @@ data class Unconfirmed(
     val courseColours: Boolean = false,
     val assignments: Boolean = false,
     val holidays: Boolean = false,
+    /**
+     * A change of the `pen_pals` document the backend has not taken: a pen pal's nickname, section
+     * or place, or the student's own nickname ([PenPalPreferences.hasUnsentChanges]).
+     */
+    val penPals: Boolean = false,
 )
 
 /** What TigerSync keeps for the account; on fdroid, nothing. */
@@ -89,7 +98,7 @@ fun signOutLosses(
         (edits.ignoredCourses && !(keepsAssignments && keepsCourses)) ||
         // No switch of their own: a full sync sends and takes them with TigerSync on.
         (edits.holidays && !synced.enabled) ||
-        unconfirmed.holidays ||
+        unconfirmed.holidays || unconfirmed.penPals ||
         unconfirmed.courses || unconfirmed.courseNames || unconfirmed.courseColours || unconfirmed.assignments
     return buildSet {
         if (unsynced) add(SignOutLoss.UNSYNCED_DATA)
@@ -119,6 +128,7 @@ class SignOutLossCheck @Inject constructor(
     private val dataCache: DataCache,
     private val prefs: AppPreferences,
     private val importedClassTables: ImportedClassTableStore,
+    private val penPals: PenPalPreferences,
 ) {
     suspend fun losses(): Set<SignOutLoss> {
         val terms = dataCache.loadEveryTermCourses()
@@ -163,6 +173,7 @@ class SignOutLossCheck @Inject constructor(
                 // A mark tapped offline waits in unsent_marks.json for the next sync.
                 dataCache.loadUnsentMarks().isNotEmpty(),
             holidays = prefs.holidayOverridesAwaitingUpload.isNotEmpty(),
+            penPals = penPals.hasUnsentChanges,
         )
         return signOutLosses(edits, synced, importedClassTables.load().hasImportedClassTables, unconfirmed)
     }
