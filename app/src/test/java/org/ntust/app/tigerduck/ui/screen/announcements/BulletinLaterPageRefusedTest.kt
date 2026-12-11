@@ -1,0 +1,143 @@
+package org.ntust.app.tigerduck.ui.screen.announcements
+
+import android.app.Application
+import android.content.Context
+import androidx.lifecycle.SavedStateHandle
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.runBlocking
+import okhttp3.MediaType.Companion.toMediaType
+import okhttp3.OkHttpClient
+import okhttp3.Protocol
+import okhttp3.Response
+import okhttp3.ResponseBody.Companion.toResponseBody
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.ntust.app.tigerduck.auth.AuthTokenManager
+import org.ntust.app.tigerduck.data.BulletinReadStateStore
+import org.ntust.app.tigerduck.data.BulletinRepository
+import org.ntust.app.tigerduck.data.cache.BulletinCache
+import org.ntust.app.tigerduck.data.preferences.AppPreferences
+import org.ntust.app.tigerduck.data.preferences.V3TokenStore
+import org.ntust.app.tigerduck.mail.MainDispatcherRule
+import org.ntust.app.tigerduck.network.BulletinApiClient
+import org.ntust.app.tigerduck.network.model.BulletinSummary
+import org.ntust.app.tigerduck.ui.screen.announcements.AnnouncementsViewModel.LoadState
+import org.ntust.app.tigerduck.util.AppReturns
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.RuntimeEnvironment
+import org.robolectric.annotation.Config
+import java.util.concurrent.atomic.AtomicInteger
+
+/**
+ * F-Droid's list when the backend starts asking every reader for a session while it is being read:
+ * a later page refused, whether the walk through older pages asked for it or a scroll did, closes
+ * the feed as the first page's refusal does -- the rows and the copy on the disk go, and nothing is
+ * asked again -- rather than leaving the list as it was with a page that is refused on every scroll.
+ */
+@RunWith(RobolectricTestRunner::class)
+@Config(application = Application::class)
+class BulletinLaterPageRefusedTest {
+
+    @get:Rule val main = MainDispatcherRule()
+
+    private val context = RuntimeEnvironment.getApplication()
+    private val prefs = AppPreferences(context).apply { announcementApiBaseUrlOverride = "http://127.0.0.1:9/v3" }
+    private val cache = BulletinCache(context)
+    private val repository = BulletinRepository()
+    private val sessions = testSessions(context).also { it.school.signedInFrom(MutableStateFlow(false)) }
+
+    /** Each read of the list's pages; the first answers, every later one is refused for want of a session. */
+    private val listReads = AtomicInteger()
+
+    private val client = OkHttpClient.Builder()
+        .addInterceptor { chain ->
+            val request = chain.request()
+            val list = request.url.encodedPath.endsWith("/bulletins")
+            if (list) listReads.incrementAndGet()
+            val code = when {
+                !list -> 503
+                request.url.queryParameter("cursor") == null -> 200
+                else -> 401
+            }
+            Response.Builder()
+                .request(request)
+                .protocol(Protocol.HTTP_1_1)
+                .code(code)
+                .message("")
+                .body((if (code == 200) PAGE1 else """{"error":"missing_bearer_token"}""").toResponseBody("application/json".toMediaType()))
+                .build()
+        }
+        .build()
+
+    private fun viewModel(): AnnouncementsViewModel {
+        val tokens = V3TokenStore(context.getSharedPreferences("v3-tokens-later-page", Context.MODE_PRIVATE))
+        val api = BulletinApiClient(client, prefs, AuthTokenManager(tokens, client, prefs, "device-1"), feedsNeedSession = false)
+        return AnnouncementsViewModel(
+            SavedStateHandle(), api, cache, repository, BulletinReadStateStore(context),
+            sessions, AppReturns(now = { 0L }, register = {}),
+        )
+    }
+
+    /** The list's IO runs on real threads, so this waits for it rather than for a test clock. */
+    private fun eventually(what: String, condition: () -> Boolean) {
+        val deadline = System.currentTimeMillis() + 5_000
+        while (!condition()) {
+            check(System.currentTimeMillis() < deadline) { "never: $what" }
+            Thread.sleep(10)
+        }
+    }
+
+    /** The first page in, on screen and on the disk, the walk through older pages waiting on the test clock. */
+    private fun firstPageIn(): AnnouncementsViewModel {
+        val vm = viewModel()
+        vm.load()
+        eventually("the first page lands") { vm.state.value.loadState == LoadState.Loaded }
+        eventually("the first page is saved") {
+            repository.listSession(false) != null && runBlocking { cache.load() }.isNotEmpty()
+        }
+        assertEquals(listOf(2), vm.state.value.displayed.map { it.id })
+        return vm
+    }
+
+    private fun assertClosed(vm: AnnouncementsViewModel) {
+        assertEquals(emptyList<BulletinSummary>(), vm.state.value.items)
+        assertTrue("no filter shows", vm.state.value.feedClosed)
+        assertEquals(false, vm.state.value.isPaginating)
+        // The next visit does not paint the old list first.
+        assertEquals(emptyList<BulletinSummary>(), runBlocking { cache.load() })
+        assertEquals(0L, runBlocking { cache.loadFetchedAt() })
+    }
+
+    @Test
+    fun `an older page the walk is refused closes the feed`() {
+        val vm = firstPageIn()
+
+        eventually("the older page is refused") {
+            main.dispatcher.scheduler.advanceUntilIdle()
+            vm.state.value.loadState == LoadState.Unavailable
+        }
+
+        assertClosed(vm)
+        assertEquals(2, listReads.get())
+    }
+
+    @Test
+    fun `an older page a scroll is refused closes the feed, and scrolling asks no more`() {
+        val vm = firstPageIn()
+
+        vm.loadMoreIfNeeded(lastVisibleId = 2)
+        eventually("the older page is refused") { vm.state.value.loadState == LoadState.Unavailable }
+
+        assertClosed(vm)
+        vm.loadMoreIfNeeded(lastVisibleId = 2)
+        Thread.sleep(100)
+        assertEquals(2, listReads.get())
+    }
+
+    private companion object {
+        const val PAGE1 = """{"items":[{"id":2,"external_id":"e2","title":"Newer","posted_at":"2026-10-02T00:00:00Z"}],"next_cursor":2}"""
+    }
+}

@@ -355,6 +355,10 @@ class AnnouncementsViewModel @Inject constructor(
                     api.fetchList(owner.signIn, cursor = cursor, includeDeleted = includeDeleted)
                 } catch (e: CancellationException) {
                     throw e
+                } catch (_: BulletinsNeedSessionException) {
+                    // As the first page's refusal; nothing of the walk is saved after it.
+                    if (!droppedAfterLetGo(owner)) unavailable(owner)
+                    return@launch
                 } catch (_: Exception) {
                     break
                 }
@@ -424,6 +428,10 @@ class AnnouncementsViewModel @Inject constructor(
             } catch (e: CancellationException) {
                 _state.update { it.copy(isPaginating = false) }
                 throw e
+            } catch (_: BulletinsNeedSessionException) {
+                // As the first page's refusal, so a scroll does not ask for the refused page again.
+                _state.update { it.copy(isPaginating = false) }
+                if (!droppedAfterLetGo(owner)) unavailable(owner)
             } catch (_: Exception) {
                 _state.update { it.copy(isPaginating = false) }
             }
@@ -515,11 +523,12 @@ class AnnouncementsViewModel @Inject constructor(
 
     /**
      * F-Droid's reads refused for want of the session it never sends: the list says the feed is not
-     * available, and the cached one goes with its date, so no visit paints it first. Plan Q3.
+     * available, and the cached one goes with its date, so no visit paints it first. Plan Q3. The
+     * disk first: [startOver] cancels a later page's job, which is the one that runs this then.
      */
     private suspend fun unavailable(owner: ListOwner) {
-        startOver(LoadState.Unavailable)
         cache.saveIf(emptyList(), 0L) { keeps(owner) }
+        startOver(LoadState.Unavailable)
     }
 
     fun setOrgFilter(orgs: Set<String>) {
