@@ -156,7 +156,7 @@ class TextFieldHolderTest {
 
         val undone = composeRule.runOnUiThread {
             held.state.undoState.undo()
-            node.config[SemanticsActions.OnImeAction].action!!.invoke()
+            val _ = node.config[SemanticsActions.OnImeAction].action!!.invoke()
             held.state.text.toString()
         }
 
@@ -194,7 +194,7 @@ class TextFieldHolderTest {
     @Test
     fun `an autofilled value is the screen's`() {
         show()
-        field().performSemanticsAction(SemanticsActions.OnFillData) { it(FillableData.createFromText("B11300002")!!) }
+        field().performSemanticsAction(SemanticsActions.OnFillData) { val _ = it(FillableData.createFromText("B11300002")!!) }
         composeRule.runOnIdle { assertEquals("B11300002", text) }
         field().assert(holds("B11300002"))
     }

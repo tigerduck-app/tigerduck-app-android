@@ -14,6 +14,7 @@ import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTouchInput
+import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -64,6 +65,7 @@ import androidx.compose.ui.test.onNodeWithTag
  */
 @RunWith(RobolectricTestRunner::class)
 // A plain Application: the real one is a Hilt app these tests do not need.
+@OptIn(ExperimentalCoroutinesApi::class)
 @Config(application = Application::class, qualifiers = "en-w400dp-h600dp")
 class SchoolMailHeaderTest {
     @get:Rule val main = MainDispatcherRule()

@@ -43,7 +43,7 @@ class PeriodScheduleTest {
             val times = requireNotNull(PeriodTimes.mapping[id]) { "period $id has no time" }
             parseHm(times.first)!! to parseHm(times.second)!!
         }
-        minutes.zipWithNext { previous, current ->
+        minutes.zipWithNext().forEach { (previous, current) ->
             assertTrue("period ends before it starts", previous.first < previous.second)
             assertTrue("periods overlap or run backwards", previous.second <= current.first)
         }

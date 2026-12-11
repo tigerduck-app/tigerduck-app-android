@@ -221,7 +221,7 @@ class NotificationPermissionReportTest {
         val report = report()
         val signIn = testSignIn()
 
-        runCatching { report.registering(DeviceRegisterRequest("device-1", notificationPermission = "allowed"), signIn) { _, _ -> error("refused") } }
+        val _ = runCatching { report.registering(DeviceRegisterRequest("device-1", notificationPermission = "allowed"), signIn) { _, _ -> error("refused") } }
         report.sendIfChanged(signIn)
 
         assertEquals(listOf("allowed"), sentPermissions())

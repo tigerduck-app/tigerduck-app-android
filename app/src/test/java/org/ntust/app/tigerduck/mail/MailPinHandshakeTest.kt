@@ -247,7 +247,7 @@ private class LoopbackMailServer(private val tls: SSLContext, address: InetAddre
     fun serve(script: Conversation.() -> Unit) {
         serving = thread(isDaemon = true) {
             // A handshake the client refuses throws here, which ends the conversation.
-            runCatching { listening.accept().use { Conversation(it).script() } }
+            val _ = runCatching { listening.accept().use { Conversation(it).script() } }
         }
     }
 

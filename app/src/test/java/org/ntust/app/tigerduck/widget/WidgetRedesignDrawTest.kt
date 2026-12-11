@@ -262,8 +262,8 @@ class WidgetRedesignDrawTest {
         assertEquals(1, alarms.scheduledAlarms.size)
 
         WidgetBoundaryScheduler(app, calendar).scheduleForToday(listOf(morning), ticking = true)
-        val tick = alarms.scheduledAlarms.single { it.type == AlarmManager.RTC }
-        assertEquals(3.0, (tick.triggerAtTime - System.currentTimeMillis()) / 60_000.0, 1.0)
+        val tick = alarms.scheduledAlarms.single { it.getType() == AlarmManager.RTC }
+        assertEquals(3.0, (tick.triggerAtMs - System.currentTimeMillis()) / 60_000.0, 1.0)
     }
 
     @Test

@@ -1,6 +1,7 @@
 package org.ntust.app.tigerduck.ui.screen.home
 
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.test.currentTime
 import kotlinx.coroutines.test.runTest
 import org.junit.After
@@ -19,6 +20,7 @@ import java.net.UnknownHostException
  * selection's failure, red at once and never asked again, since it may have posted the stored
  * password. It used to leave the source as it was, with no dot for a source that failed.
  */
+@OptIn(ExperimentalCoroutinesApi::class)
 class HomeSourceRequestsTest {
 
     @After

@@ -53,7 +53,7 @@ class BrowserAddressButtonsTest {
 
     private fun assertWhole(label: String) {
         val results = mutableListOf<TextLayoutResult>()
-        composeRule.onNodeWithText(label, useUnmergedTree = true).performSemanticsAction(SemanticsActions.GetTextLayoutResult) { it(results) }
+        composeRule.onNodeWithText(label, useUnmergedTree = true).performSemanticsAction(SemanticsActions.GetTextLayoutResult) { val _ = it(results) }
         val layout = results.first()
         // One line held to less than it needs is clipped.
         val needs = layout.multiParagraph.maxIntrinsicWidth

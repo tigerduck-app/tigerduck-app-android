@@ -70,7 +70,7 @@ class PageScaffoldTest {
 
     private fun SemanticsNodeInteraction.layout(): TextLayoutResult {
         val results = mutableListOf<TextLayoutResult>()
-        fetchSemanticsNode().config[SemanticsActions.GetTextLayoutResult].action!!(results)
+        val _ = fetchSemanticsNode().config[SemanticsActions.GetTextLayoutResult].action!!(results)
         return results.single()
     }
 

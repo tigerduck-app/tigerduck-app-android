@@ -390,6 +390,7 @@ class HomeEditPageTest {
     private val accessibility get() = shadowOf(composeRule.activity.getSystemService(AccessibilityManager::class.java))
 
     /** What was said through TalkBack's announcements, with it on. */
+    @Suppress("DEPRECATION") // The app announces through announceForAccessibility: TYPE_ANNOUNCEMENT, no successor type.
     private fun announced(): List<String> = accessibility.sentAccessibilityEvents
         .filter { it.eventType == AccessibilityEvent.TYPE_ANNOUNCEMENT }
         .map { it.text.joinToString("") }

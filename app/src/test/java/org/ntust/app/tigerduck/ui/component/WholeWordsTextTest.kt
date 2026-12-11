@@ -128,7 +128,7 @@ class WholeWordsTextTest {
             .fetchSemanticsNodes()
             .single()
         val results = mutableListOf<TextLayoutResult>()
-        node.config[SemanticsActions.GetTextLayoutResult].action!!.invoke(results)
+        val _ = node.config[SemanticsActions.GetTextLayoutResult].action!!.invoke(results)
         return results.single()
     }
 }

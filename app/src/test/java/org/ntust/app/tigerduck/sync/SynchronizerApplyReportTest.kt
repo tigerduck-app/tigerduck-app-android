@@ -176,7 +176,7 @@ class SynchronizerApplyReportTest {
 
         school.open()
         stepThrows = CancellationException("left Home")
-        runCatching { sync() }
+        val _ = runCatching { sync() }
 
         assertEquals(emptyList<String?>(), posted)
     }

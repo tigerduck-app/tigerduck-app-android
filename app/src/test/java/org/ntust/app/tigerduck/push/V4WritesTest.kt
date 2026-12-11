@@ -113,7 +113,7 @@ class V4WritesTest {
     fun `a retry sends the age grown since, read again at its send`() = runTest {
         backend.answer("/v4/sync/assignments/7/override", 503, "")
 
-        runCatching { client.patchAssignmentOverrideAnswered(7, "ignored", signIn, madeAt = madeAt) }
+        val _ = runCatching { client.patchAssignmentOverrideAnswered(7, "ignored", signIn, madeAt = madeAt) }
         elapsedMs += 60_000
         nowMs -= 3_600_000
         client.patchAssignmentOverrideAnswered(7, "ignored", signIn, madeAt = madeAt)

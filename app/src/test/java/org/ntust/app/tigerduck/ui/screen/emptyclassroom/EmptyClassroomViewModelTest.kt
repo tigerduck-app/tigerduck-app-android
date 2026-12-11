@@ -4,6 +4,7 @@ import androidx.lifecycle.viewModelScope
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.Flow
@@ -44,6 +45,7 @@ import java.time.LocalDateTime
  * The finder's screen state against made-up pages: where it opens, the days it never asks the
  * site about, and what a read leaves on screen.
  */
+@OptIn(ExperimentalCoroutinesApi::class)
 class EmptyClassroomViewModelTest {
     @get:Rule val main = MainDispatcherRule()
 
