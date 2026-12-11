@@ -217,19 +217,19 @@ private class ListDrag(
         val index = left.indexOfFirst { it.key == key }
         val moved = left.getOrNull(index) as? ClassTableListRows.Person
         val stored = ClassTableListRows.of(people, pausesPenPals)
-        // Nothing to save, as the drag took no one past anyone, the order dropped is the store's
-        // already, or the person went while dragged: back to what the store holds, which may have
-        // changed under the drag, as another device's move of a pen pal does, and which a drop
-        // that changed nothing must not undo. Set here, as a list the store did not change draws
-        // nothing new.
-        if (moved == null || rows.map { it.key } == before || left.map { it.key } == stored.map { it.key }) {
+        val target = if (moved == null || rows.map { it.key } == before) null else {
+            ClassTableListRows.target(left, index) { id, placement -> people.any { it.id == id && it.placement == placement } }
+        }
+        // Nothing to save, as the drag took no one past anyone, the store holds the person where
+        // they were dropped already, or the person went while dragged: back to what the store
+        // holds, which may have changed under the drag, as another device's move of a pen pal
+        // does, and which a drop that changed nothing must not undo. Set here, as a list the store
+        // did not change draws nothing new.
+        if (moved == null || target == null || target == ClassTableListRows.target(stored, stored.indexOfFirst { it.key == key })) {
             rows = stored
             return
         }
-        val (placement, next) = ClassTableListRows.target(left, index) { id, placement ->
-            people.any { it.id == id && it.placement == placement }
-        }
-        actions.onMove(moved.person.id, placement, next)
+        actions.onMove(moved.person.id, target.first, target.second)
     }
 
     override fun cancel() {

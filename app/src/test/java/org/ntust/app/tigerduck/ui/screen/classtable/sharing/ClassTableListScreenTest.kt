@@ -336,6 +336,34 @@ class ClassTableListScreenTest {
         assertEquals(listOf("move a to rotation before d"), done)
     }
 
+    /**
+     * The store already holds the drop, another device having made the same move: nothing is
+     * saved, so the store says nothing new, and the list shows the rest of that device's change.
+     */
+    @Test
+    fun `a drop the store already holds, another device having made it meanwhile, saves nothing and shows the store's rows`() {
+        val a = person("A")
+        val b = person("B")
+        val c = person("C")
+        val d = person("D")
+        var people by mutableStateOf(listOf(a, b, c, d))
+        val actions = ClassTableListActions({}, {}, { id, placement, before -> done += "move $id to ${placement.stored} before $before" })
+        composeRule.setContent { MaterialTheme { ClassTableList(people, "B11300000", actions) } }
+        val rowHeight = composeRule.onNodeWithText("A").fetchSemanticsNode().boundsInRoot.height
+        val handle = composeRule.onNodeWithTag(classTableListHandleTag("a"), useUnmergedTree = true)
+        handle.performTouchInput {
+            down(center)
+            repeat(2) { moveBy(Offset(0f, rowHeight / 2 + 2f)) }
+        }
+        people = listOf(b, a, d, c.copy(placement = Placement.OTHER))
+        composeRule.waitForIdle()
+        handle.performTouchInput { up() }
+        composeRule.waitForIdle()
+
+        assertEquals(emptyList<String>(), done)
+        assert(top(string(R.string.class_table_list_section_other)) < top("C")) { "C is still shown in the rotation" }
+    }
+
     @Test
     fun `a handle can't take a person above the user`() {
         showList()
