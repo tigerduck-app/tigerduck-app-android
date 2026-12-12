@@ -146,8 +146,9 @@ private fun BoxScope.ReaderPhone(t: () -> Float) {
     val scanned = { span(t(), SCANNED, SCANNED + 0.015f) * (1f - span(t(), RESET, 0.99f)) }
     val penPalShown = { span(t(), PEN_PAL_TAPPED + 0.01f, PEN_PAL_TAPPED + 0.03f) * (1f - span(t(), RESET, 0.99f)) }
     PhoneHome(Modifier.graphicsLayer { alpha = 1f - scanned() })
-    PhoneClassTable(owner = null, blocks = readerBlocks, modifier = Modifier.graphicsLayer { alpha = scanned() * (1f - penPalShown()) })
-    PhoneClassTable(owner = penPalMei.resolve(), blocks = ownBlocks, modifier = Modifier.graphicsLayer { alpha = penPalShown() })
+    // Home's bar marks the tabs for the fingertips; these lie in the same place.
+    PhoneClassTable(owner = null, blocks = readerBlocks, Modifier.graphicsLayer { alpha = scanned() * (1f - penPalShown()) }, marksTabs = false)
+    PhoneClassTable(owner = penPalMei.resolve(), blocks = ownBlocks, Modifier.graphicsLayer { alpha = penPalShown() }, marksTabs = false)
     PhoneScanner(Modifier.graphicsLayer { alpha = window(t(), SCANNER_OPEN, SCANNED + 0.01f, fade = 0.02f) }, sweep = { (t() * 8f) % 1f })
     ReaderDialogs(t)
     SwitcherMenu(
@@ -257,10 +258,10 @@ private val readerBlocks = listOf(PhoneBlock(23.dp, 0.dp, 3), PhoneBlock(69.dp, 
 
 /**
  * A class table on a phone: the term and, on someone else's, the [owner]'s name beside it; its
- * courses; the bottom bar on Class table.
+ * courses; the bottom bar on Class table, whose tabs are tap targets when it [marksTabs].
  */
 @Composable
-private fun PhoneClassTable(owner: String?, blocks: List<PhoneBlock>, modifier: Modifier = Modifier) {
+private fun PhoneClassTable(owner: String?, blocks: List<PhoneBlock>, modifier: Modifier = Modifier, marksTabs: Boolean = true) {
     val colors = MaterialTheme.colorScheme
     Column(modifier.fillMaxSize().background(colors.surface)) {
         Column(Modifier.weight(1f).padding(8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -275,7 +276,7 @@ private fun PhoneClassTable(owner: String?, blocks: List<PhoneBlock>, modifier: 
             }
             Box(Modifier.fillMaxSize()) { blocks.forEach { PhoneCourse(it) } }
         }
-        MockTabBar(AppFeature.CLASS_TABLE)
+        MockTabBar(AppFeature.CLASS_TABLE, marksTargets = marksTabs)
     }
 }
 

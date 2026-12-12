@@ -218,16 +218,18 @@ internal fun MockPairingQr(side: Dp, modifier: Modifier = Modifier) {
 private const val PAIRING_SEED = 0x68E31DA4
 
 /**
- * A phone's bottom bar: Home, Class table, Mail and More, each a tap target named `tab <id>`.
+ * A phone's bottom bar: Home, Class table, Mail and More, each a tap target named `tab <id>` when it
+ * [marksTargets]: one bar of a phone's stacked scenes marks them, as one id marks one place.
  * [selected] is the tab shown.
  */
 @Composable
-internal fun MockTabBar(selected: AppFeature, modifier: Modifier = Modifier) {
+internal fun MockTabBar(selected: AppFeature, modifier: Modifier = Modifier, marksTargets: Boolean = true) {
     val colors = MaterialTheme.colorScheme
     Row(modifier.fillMaxWidth().height(34.dp).background(colors.surfaceContainer), verticalAlignment = Alignment.CenterVertically) {
         listOf(AppFeature.HOME, AppFeature.CLASS_TABLE, AppFeature.SCHOOL_MAIL, AppFeature.MORE).forEach { feature ->
             val on = feature == selected
-            Column(Modifier.weight(1f).tapTarget("tab ${feature.id}"), horizontalAlignment = Alignment.CenterHorizontally) {
+            val target = if (marksTargets) Modifier.tapTarget("tab ${feature.id}") else Modifier
+            Column(Modifier.weight(1f).then(target), horizontalAlignment = Alignment.CenterHorizontally) {
                 Box(
                     Modifier
                         .clip(RoundedCornerShape(50))
