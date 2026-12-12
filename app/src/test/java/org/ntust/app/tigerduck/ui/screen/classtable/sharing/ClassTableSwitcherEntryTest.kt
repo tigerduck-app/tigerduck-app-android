@@ -14,7 +14,7 @@ import java.time.Instant
 /**
  * The switcher's first row (#892, iOS ClassTableSwitcher.swift): the page's switcher starts with
  * Scan; the class table tab's with Share class table while there is a share to make, signed in,
- * and with no top row signed out. Each row does its own thing once chosen.
+ * and with Scan otherwise. Each row does its own thing once chosen.
  */
 class ClassTableSwitcherEntryTest {
 
@@ -31,13 +31,18 @@ class ClassTableSwitcherEntryTest {
     fun `the tab's switcher starts with Share class table, in Scan's place`() {
         assertEquals(
             listOf(listOf(ShareClassTable), rotation),
-            ClassTableSwitcherEntry.sections(tables, "B11300000", first = ShareClassTable),
+            ClassTableSwitcherEntry.sections(tables, "B11300000", first = ClassTableSwitcherEntry.tabFirst(canShare = true)),
         )
     }
 
     @Test
-    fun `with no share to make, signed out, the tab's switcher has no top row`() {
-        assertEquals(listOf(rotation), ClassTableSwitcherEntry.sections(tables, "B11300000", first = null))
+    fun `with no share to make, signed out with nobody imported, the tab's switcher keeps Scan on top`() {
+        // Home off the bar, the page's switcher hidden with nobody imported, and no share or
+        // pairing code signed out: this row is the class table's one way to the scanner.
+        assertEquals(
+            listOf(listOf(ImportClassTable), listOf(User("B11300000", isShown = true))),
+            ClassTableSwitcherEntry.sections(ImportedClassTables(), "B11300000", first = ClassTableSwitcherEntry.tabFirst(canShare = false)),
+        )
     }
 
     @Test
