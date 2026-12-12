@@ -443,7 +443,7 @@ class ClassTableListScreenTest {
             cancel()
         }
         composeRule.waitForIdle()
-        row.fetchSemanticsNode().config[SemanticsActions.OnClick].action!!.invoke()
+        val _ = row.fetchSemanticsNode().config[SemanticsActions.OnClick].action!!.invoke()
 
         assertEquals(listOf("open Lin"), done)
     }
@@ -463,8 +463,8 @@ class ClassTableListScreenTest {
         val click = composeRule.onNodeWithText("Lin").fetchSemanticsNode().config[SemanticsActions.OnClick]
         assertEquals(string(R.string.a11y_pen_pal_settings), click.label)
 
-        click.action!!.invoke()
-        actions[0].action()
+        val _ = click.action!!.invoke()
+        val _ = actions[0].action()
 
         assertEquals(listOf("open Lin", "rename Lin"), done)
     }

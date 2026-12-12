@@ -3,6 +3,7 @@ package org.ntust.app.tigerduck.penpal
 import android.app.Application
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
@@ -26,6 +27,7 @@ import org.robolectric.shadows.ShadowLog
 import java.io.IOException
 
 /** The student who read a pairing code, as iOS's PenPalRequest answers the backend (PenPalPairing.swift:224-331). */
+@OptIn(ExperimentalCoroutinesApi::class)
 class PenPalRequestModelTest {
 
     private val backend = FakePenPalBackend()
@@ -339,6 +341,7 @@ class PenPalRequestModelTest {
 /** What the requester logs: a failure's class, never the code, a secret for its 10 minutes. */
 @RunWith(RobolectricTestRunner::class)
 @Config(application = Application::class)
+@OptIn(ExperimentalCoroutinesApi::class)
 class PenPalRequestLogTest {
     @Test
     fun `a failed read or take-back logs the failure's class, never the code`() = runTest(UnconfinedTestDispatcher()) {

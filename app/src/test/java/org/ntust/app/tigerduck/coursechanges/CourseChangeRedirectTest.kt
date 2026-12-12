@@ -32,7 +32,7 @@ class CourseChangeRedirectTest {
             thread(isDaemon = true) {
                 while (true) {
                     val connection = runCatching { socket.accept() }.getOrNull() ?: break
-                    runCatching {
+                    val _ = runCatching {
                         connection.use {
                             val input = it.getInputStream().bufferedReader(Charsets.ISO_8859_1)
                             var length = 0
