@@ -1,5 +1,6 @@
 package org.ntust.app.tigerduck.data.model
 
+import org.ntust.app.tigerduck.network.moodle.MoodleSite
 import org.ntust.app.tigerduck.shared.clock.AppClock
 import java.util.Date
 
@@ -72,7 +73,7 @@ data class Assignment(
      */
     val moodleDeepLink: String?
         get() = moodleUrl?.takeIf { it.isNotBlank() }?.let {
-            val path = it.substringAfter("moodle2.ntust.edu.tw")
-            "moodlemobile://https://moodle2.ntust.edu.tw?redirect=$path"
+            val path = it.substringAfter(MoodleSite.origin)
+            "moodlemobile://${MoodleSite.origin}?redirect=$path"
         }
 }

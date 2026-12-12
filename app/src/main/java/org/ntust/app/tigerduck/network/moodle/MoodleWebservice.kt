@@ -233,6 +233,7 @@ class MoodleWebservice internal constructor(
      */
     suspend fun uploadDraft(token: String, fileName: String, mimeType: String, bytes: ByteArray): Long =
         withContext(Dispatchers.IO) {
+            checkOwned(token)
             val form = MultipartBody.Builder()
                 .setType(MultipartBody.FORM)
                 .addFormDataPart("token", token)
@@ -262,10 +263,9 @@ class MoodleWebservice internal constructor(
     }
 
     companion object {
-        const val SITE = "https://moodle2.ntust.edu.tw"
-        const val SITE_HOST = "moodle2.ntust.edu.tw"
-        const val WEBSERVICE_URL = "$SITE/webservice/rest/server.php"
-        const val UPLOAD_URL = "$SITE/webservice/upload.php"
+        /** On the site in use ([MoodleSite]), read at each request. */
+        val WEBSERVICE_URL: String get() = "${MoodleSite.origin}/webservice/rest/server.php"
+        val UPLOAD_URL: String get() = "${MoodleSite.origin}/webservice/upload.php"
         const val SITE_INFO_FUNCTION = "core_webservice_get_site_info"
 
         /**
@@ -275,13 +275,22 @@ class MoodleWebservice internal constructor(
          */
         fun url(function: String): String = "$WEBSERVICE_URL?moodlewsrestformat=json&wsfunction=$function"
 
-        /** [function]'s request under [token]: the token first in the form, then [params]. */
+        /**
+         * [function]'s request under [token]: the token first in the form, then [params]. A token of
+         * another site than the one in use throws [MoodleWebserviceError.InvalidToken] ([MoodleSite.ownsToken]).
+         */
         internal fun request(function: String, token: String, params: List<Pair<String, String>>): Request {
+            checkOwned(token)
             val form = FormBody.Builder()
                 .add("wstoken", token)
                 .apply { params.forEach { (k, v) -> add(k, v) } }
                 .build()
             return Request.Builder().url(url(function)).post(form).build()
+        }
+
+        /** A token read for one site, before a debug build's switch, goes to the other as no token. */
+        internal fun checkOwned(token: String) {
+            if (!MoodleSite.ownsToken(token)) throw MoodleWebserviceError.InvalidToken()
         }
 
         /**

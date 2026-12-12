@@ -1,0 +1,122 @@
+package org.ntust.app.tigerduck.network.moodle
+
+import okhttp3.HttpUrl.Companion.toHttpUrl
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+/** [MoodleSite]: NTUST's Moodle unless a debug build points the app at a local one. */
+class MoodleSiteTest {
+
+    @After
+    fun backToNtust() = MoodleSite.setLocalMoodle(null)
+
+    private fun local(site: String = "https://localhost:8443", token: String = "local-made-up", privateToken: String? = "private-made-up") =
+        MoodleSite.LocalMoodle.of(site, token, privateToken)!!
+
+    @Test
+    fun `by default it is NTUST's Moodle`() {
+        assertNull(MoodleSite.local)
+        assertEquals("https://moodle2.ntust.edu.tw", MoodleSite.origin)
+        assertEquals("moodle2.ntust.edu.tw", MoodleSite.host)
+        assertEquals(MoodleSite.NTUST_ORIGIN, MoodleSite.origin)
+        assertEquals(MoodleSite.NTUST_HOST, MoodleSite.host)
+        assertEquals(443, MoodleSite.port)
+        assertTrue(MoodleSite.isSite("https://moodle2.ntust.edu.tw/my/".toHttpUrl()))
+    }
+
+    @Test
+    fun `the site is https on its own host and port alone`() {
+        assertFalse(MoodleSite.isSite("http://moodle2.ntust.edu.tw/my/".toHttpUrl()))
+        assertFalse(MoodleSite.isSite("https://example.com/my/".toHttpUrl()))
+        assertFalse(MoodleSite.isSite("https://moodle2.ntust.edu.tw.example.com/".toHttpUrl()))
+        assertFalse(MoodleSite.isSite("https://moodle2.ntust.edu.tw:8443/my/".toHttpUrl()))
+        assertTrue(MoodleSite.isSite("https://MOODLE2.ntust.edu.tw:443/my/".toHttpUrl()))
+        assertFalse(MoodleSite.isSite("not a url"))
+        assertTrue(MoodleSite.isSite("https://Moodle2.NTUST.edu.tw/course/view.php?id=1"))
+    }
+
+    @Test
+    fun `a host check reads the host alone, in any case`() {
+        assertTrue(MoodleSite.isHost("MOODLE2.ntust.edu.tw"))
+        assertFalse(MoodleSite.isHost("ssoam2.ntust.edu.tw"))
+        assertFalse(MoodleSite.isHost(null))
+    }
+
+    @Test
+    fun `a local site carries its port in its origin, and only its own port is the site`() {
+        MoodleSite.setLocalMoodle(local())
+
+        assertEquals("https://localhost:8443", MoodleSite.origin)
+        assertEquals("localhost", MoodleSite.host)
+        assertEquals(8443, MoodleSite.port)
+        assertTrue(MoodleSite.isSite("https://LOCALHOST:8443/my/".toHttpUrl()))
+        assertFalse(MoodleSite.isSite("https://localhost/my/".toHttpUrl()))
+        assertFalse(MoodleSite.isSite("https://localhost:9443/my/".toHttpUrl()))
+        assertFalse(MoodleSite.isSite("http://localhost:8443/my/".toHttpUrl()))
+        assertFalse(MoodleSite.isSite("https://moodle2.ntust.edu.tw/my/".toHttpUrl()))
+        assertTrue(MoodleSite.isLocal("https://localhost:8443/course/view.php?id=2".toHttpUrl()))
+    }
+
+    @Test
+    fun `a local site on the default port has no port in its origin`() {
+        MoodleSite.setLocalMoodle(local("https://moodle-dev.example.org/"))
+
+        assertEquals("https://moodle-dev.example.org", MoodleSite.origin)
+        assertEquals(443, MoodleSite.port)
+    }
+
+    @Test
+    fun `clearing the override is NTUST's Moodle again`() {
+        MoodleSite.setLocalMoodle(local())
+        MoodleSite.setLocalMoodle(null)
+
+        assertNull(MoodleSite.local)
+        assertEquals("https://moodle2.ntust.edu.tw", MoodleSite.origin)
+        assertFalse(MoodleSite.isLocal("https://localhost:8443/my/".toHttpUrl()))
+        assertFalse(MoodleSite.isLocal("https://moodle2.ntust.edu.tw/my/".toHttpUrl()))
+    }
+
+    @Test
+    fun `a local site is an https origin with nothing after it`() {
+        assertEquals("https://localhost:8443", MoodleSite.LocalMoodle.of("https://localhost:8443/", "t", null)?.let { MoodleSite.originOf(it.origin) })
+        listOf(
+            "http://localhost:8443",
+            "https://localhost:8443/moodle",
+            "https://localhost:8443/?a=b",
+            "https://localhost:8443/#top",
+            "https://user:pass@localhost:8443",
+            "localhost:8443",
+            "",
+        ).forEach { assertNull(it, MoodleSite.LocalMoodle.of(it, "t", null)) }
+        assertNull(MoodleSite.LocalMoodle.of("https://localhost:8443", " ", null))
+    }
+
+    @Test
+    fun `a local site's tokens are never in what it says of itself`() {
+        val moodle = local(token = "secret-token", privateToken = "secret-private")
+
+        assertFalse("secret" in moodle.toString())
+        assertTrue("localhost:8443" in moodle.toString())
+    }
+
+    @Test
+    fun `a token goes only to the site it belongs to, across a switch either way`() {
+        assertTrue(MoodleSite.ownsToken("ntust-made-up"))
+
+        MoodleSite.setLocalMoodle(local(token = "local-made-up"))
+        assertTrue(MoodleSite.ownsToken("local-made-up"))
+        assertFalse(MoodleSite.ownsToken("ntust-made-up"))
+
+        MoodleSite.setLocalMoodle(null)
+        assertTrue(MoodleSite.ownsToken("ntust-made-up"))
+        assertFalse(MoodleSite.ownsToken("local-made-up"))
+
+        // Set again, it is the local site's own once more.
+        MoodleSite.setLocalMoodle(local(token = "local-made-up"))
+        assertTrue(MoodleSite.ownsToken("local-made-up"))
+    }
+}

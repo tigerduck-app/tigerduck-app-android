@@ -38,10 +38,12 @@ object MoodleFileUrls {
      * `pluginfile.php`, which no key may be sent to. With the account's private access key, a GET
      * under `tokenpluginfile.php`, as the Moodle app downloads files. Without it, a POST to the
      * web-service path with [token] in the form, never in the URL, which access logs record;
-     * Moodle reads the token from either.
+     * Moodle reads the token from either. A [token] of another site than the one in use, with the
+     * key it came with, throws [org.ntust.app.tigerduck.network.MoodleWebserviceError.InvalidToken].
      */
     fun downloadRequest(fileUrl: String, accessKey: String?, token: String): Request? {
         val url = downloadUrl(fileUrl, accessKey) ?: return null
+        MoodleWebservice.checkOwned(token)
         val request = Request.Builder().url(url)
         return if (accessKey.isNullOrEmpty()) {
             request.post(FormBody.Builder().add("token", token).build()).build()
@@ -53,7 +55,7 @@ object MoodleFileUrls {
     /** [fileUrl] on the path [downloadRequest] takes, with the key in it when there is one. */
     private fun downloadUrl(fileUrl: String, accessKey: String?): String? {
         val url = fileUrl.toHttpUrlOrNull() ?: return null
-        if (url.scheme != "https" || url.host.lowercase() != MoodleWebservice.SITE_HOST) return null
+        if (!MoodleSite.isSite(url)) return null
         val segments = url.pathSegments
         val rest: List<String> = when {
             segments.size > 2 && segments[0] == "webservice" && segments[1] == "pluginfile.php" ->

@@ -23,6 +23,7 @@ import org.ntust.app.tigerduck.auth.PasswordPosting
 import org.ntust.app.tigerduck.auth.StoredPasswordLatch
 import org.ntust.app.tigerduck.data.preferences.CredentialManager
 import org.ntust.app.tigerduck.di.ApplicationScope
+import org.ntust.app.tigerduck.network.moodle.MoodleSite
 import org.ntust.app.tigerduck.shared.CredentialPost
 import org.ntust.app.tigerduck.shared.executeCredentialPost
 import java.net.SocketTimeoutException
@@ -49,6 +50,8 @@ import javax.inject.Singleton
  *   [6] Auto-follow → launch.php?confirmed=... which emits `moodlemobile://token=BASE64`
  *   [7] Base64-decode token payload (usually
  *       `signature:::wstoken:::privatetoken`)
+ *
+ * The walk goes to NTUST's Moodle alone, whatever site the rest of the app's Moodle is on.
  */
 @Singleton
 class MoodleTokenService internal constructor(
@@ -94,12 +97,7 @@ class MoodleTokenService internal constructor(
         now = System::currentTimeMillis,
     )
 
-    private val moodleBaseUrl = "https://moodle2.ntust.edu.tw".toHttpUrl()
-
-    private val moodleUa =
-        "Mozilla/5.0 (iPhone; CPU iPhone OS 18_7 like Mac OS X) " +
-                "AppleWebKit/605.1.15 (KHTML, like Gecko) Mobile/15E148 " +
-                "MoodleMobile 5.1.1 (51100)"
+    private val moodleBaseUrl = "${MoodleSite.NTUST_ORIGIN}/".toHttpUrl()
 
     /**
      * Dedicated client that forces the Moodle Mobile UA on every hop of the
@@ -114,7 +112,7 @@ class MoodleTokenService internal constructor(
             .callTimeout(SIGN_IN_CALL_TIMEOUT_SECONDS, TimeUnit.SECONDS)
             .addNetworkInterceptor { chain ->
                 val req = chain.request().newBuilder()
-                    .header("User-Agent", moodleUa)
+                    .header("User-Agent", NtustSessionManager.MOODLE_MOBILE_UA)
                     .header(
                         "Accept",
                         "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8",
@@ -642,7 +640,7 @@ class MoodleTokenService internal constructor(
         const val MOODLE_ID_COOKIE = "MOODLEID1_"
 
         val EDITOR_BODY = Regex("""<body[^>]*\bid="page-user-edit"""", RegexOption.IGNORE_CASE)
-        val EDITOR_FORM = Regex("""<form[^>]*\baction="https://moodle2\.ntust\.edu\.tw/user/edit\.php"""", RegexOption.IGNORE_CASE)
+        val EDITOR_FORM = Regex("""<form[^>]*\baction="""" + Regex.escape("${MoodleSite.NTUST_ORIGIN}$SIGNED_IN_CHECK\""), RegexOption.IGNORE_CASE)
         val NOT_LOGGED_IN_BODY = Regex("""<body[^>]*\bclass="[^"]*\bnotloggedin\b""", RegexOption.IGNORE_CASE)
     }
 }

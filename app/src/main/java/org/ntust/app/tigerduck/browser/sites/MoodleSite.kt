@@ -1,20 +1,21 @@
 package org.ntust.app.tigerduck.browser.sites
 
-import org.ntust.app.tigerduck.network.moodle.MoodleWebservice
 import org.ntust.app.tigerduck.browser.BrowserRouting
+import org.ntust.app.tigerduck.network.moodle.MoodleSite as MoodleAddress
 
+/** The Moodle site in use ([MoodleAddress]), read each time, so a debug build's switch is followed. */
 object MoodleSite : SchoolSite {
-    override val hosts = setOf(MoodleWebservice.SITE_HOST.lowercase())
+    override val hosts: Set<String> get() = setOf(MoodleAddress.host.lowercase())
     override val logoutRules = listOf(SiteLogoutRule("/login/logout.php"), SiteLogoutRule("/auth/oidc/logout.php"))
     override val logoutSelectors: List<String> get() = listOf(LOGOUT_SELECTOR, LEFT_OVER_SELECTOR)
 
     /** Moodle's logout, by where a link or form goes: its own pages and auth_oidc's, in full as Moodle writes them, and as paths. */
-    private val LOGOUT_TARGETS = logoutRules.map { it.path }.flatMap { listOf(MoodleWebservice.SITE + it, it) }
-    private val LOGOUT_LINKS = LOGOUT_TARGETS.map { "a[href^=\"$it\"]" }
-    private val LOGOUT_FORMS = LOGOUT_TARGETS.map { "form[action^=\"$it\"]" }
+    private val LOGOUT_TARGETS: List<String> get() = logoutRules.map { it.path }.flatMap { listOf(MoodleAddress.origin + it, it) }
+    private val LOGOUT_LINKS: List<String> get() = LOGOUT_TARGETS.map { "a[href^=\"$it\"]" }
+    private val LOGOUT_FORMS: List<String> get() = LOGOUT_TARGETS.map { "form[action^=\"$it\"]" }
 
     /** Every link and form to Moodle's logout. */
-    val LOGOUT_SELECTOR: String = (LOGOUT_LINKS + LOGOUT_FORMS).joinToString(", ")
+    val LOGOUT_SELECTOR: String get() = (LOGOUT_LINKS + LOGOUT_FORMS).joinToString(", ")
 
     /**
      * What Moodle's logout leaves standing on its own: the user menu's divider right above it, the
@@ -22,7 +23,7 @@ object MoodleSite : SchoolSite {
      * `:has()` (WebView 105 and later), in a rule of its own, as a browser without it drops the
      * whole rule it is in.
      */
-    val LEFT_OVER_SELECTOR: String = (
+    val LEFT_OVER_SELECTOR: String get() = (
         LOGOUT_LINKS.map { ".dropdown-divider:has(+ $it)" } +
             LOGOUT_LINKS.map { ".logininfo:has($it)" } +
             LOGOUT_FORMS.map { ".singlebutton:has(> $it)" }
@@ -38,7 +39,7 @@ object MoodleSite : SchoolSite {
      * later is matched as well; on a WebView without `:has()`, a script does what that rule does,
      * as the page changes. The address itself is refused besides ([BrowserRouting.isMoodleLogout]).
      */
-    val HIDE_LOGOUT: String = """(function() {
+    val HIDE_LOGOUT: String get() = """(function() {
   var logout = '$LOGOUT_SELECTOR';
   var style = document.createElement('style');
   style.textContent = logout + ' { display: none !important; }\n$LEFT_OVER_SELECTOR { display: none !important; }';

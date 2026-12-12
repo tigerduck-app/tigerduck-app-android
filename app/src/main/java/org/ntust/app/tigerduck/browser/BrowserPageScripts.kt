@@ -1,10 +1,13 @@
 package org.ntust.app.tigerduck.browser
 
-import org.ntust.app.tigerduck.network.moodle.MoodleWebservice
 import org.ntust.app.tigerduck.browser.sites.MoodleSite
 import org.ntust.app.tigerduck.browser.sites.BrowserSchoolSites
+import org.ntust.app.tigerduck.network.moodle.MoodleSite as MoodleAddress
 
-/** What the browser adds to pages it shows, before the pages' own scripts run. */
+/**
+ * What the browser adds to pages it shows, before the pages' own scripts run. What names Moodle's
+ * site is read each time, as a debug build may point the app at a local Moodle ([MoodleAddress]).
+ */
 object BrowserPageScripts {
     /**
      * Lets the page pan. YUI's gesture events, which Moodle still loads (its file picker, its
@@ -21,7 +24,7 @@ object BrowserPageScripts {
 })();"""
 
     /** Where [TOUCH_PAN] goes, as WebViewCompat.addDocumentStartJavaScript's origin rules. */
-    val TOUCH_PAN_ORIGINS: Set<String> = setOf(MoodleWebservice.SITE)
+    val TOUCH_PAN_ORIGINS: Set<String> get() = setOf(MoodleAddress.origin)
 
     internal val LOGOUT_SELECTOR: String get() = MoodleSite.LOGOUT_SELECTOR
     internal val LEFT_OVER_SELECTOR: String get() = MoodleSite.LEFT_OVER_SELECTOR
@@ -43,10 +46,10 @@ object BrowserPageScripts {
 })();"""
 
     /** Where [TOUCH_FOCUS] goes, as WebViewCompat.addDocumentStartJavaScript's origin rules. */
-    val TOUCH_FOCUS_ORIGINS: Set<String> = setOf(MoodleWebservice.SITE)
+    val TOUCH_FOCUS_ORIGINS: Set<String> get() = setOf(MoodleAddress.origin)
 
-    /** Where [HIDE_LOGOUT] goes, as WebViewCompat.addDocumentStartJavaScript's origin rules. */
-    val HIDE_LOGOUT_ORIGINS: Set<String> = MoodleSite.hosts.flatMap { listOf("https://$it", "http://$it") }.toSet()
+    /** Where [HIDE_LOGOUT] goes, as WebViewCompat.addDocumentStartJavaScript's origin rules: the site's port included. */
+    val HIDE_LOGOUT_ORIGINS: Set<String> get() = MoodleAddress.origin.let { setOf(it, "http://" + it.removePrefix("https://")) }
 
     private fun jsList(items: List<String>): String = items.joinToString(", ") { "'$it'" }
 
@@ -58,8 +61,8 @@ object BrowserPageScripts {
      * an element around it. Run as the page loads and as it changes. The addresses themselves are
      * refused besides, so a control this misses signs no one out.
      */
-    val HIDE_SCHOOL_LOGOUT: String = """(function() {
-  var moodle = '${MoodleWebservice.SITE_HOST}';
+    val HIDE_SCHOOL_LOGOUT: String get() = """(function() {
+  var moodle = '${MoodleAddress.host}';
   if (location.hostname.replace(/\.$/, '').toLowerCase() === moodle) return;
   var WORDS = [${jsList(BrowserRouting.SCHOOL_LOGOUT_WORDS)}];
   var EXTENSIONS = [${jsList(BrowserRouting.SCRIPT_EXTENSIONS)}];
@@ -144,7 +147,7 @@ object BrowserPageScripts {
     val EMPTY_WINDOW_ORIGINS: Set<String> = setOf("*")
 
     /** What every WebView the browser opens in runs before a page's own scripts, each with its origins. */
-    val DOCUMENT_START: List<Pair<String, Set<String>>> = listOf(
+    val DOCUMENT_START: List<Pair<String, Set<String>>> get() = listOf(
         TOUCH_PAN to TOUCH_PAN_ORIGINS,
         HIDE_LOGOUT to HIDE_LOGOUT_ORIGINS,
         HIDE_SCHOOL_LOGOUT to HIDE_SCHOOL_LOGOUT_ORIGINS,

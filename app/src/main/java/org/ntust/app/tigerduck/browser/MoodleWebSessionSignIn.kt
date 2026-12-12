@@ -7,7 +7,7 @@ import kotlinx.coroutines.withTimeoutOrNull
 import okhttp3.Cookie
 import okhttp3.HttpUrl.Companion.toHttpUrl
 import org.ntust.app.tigerduck.auth.session.AccountSession
-import org.ntust.app.tigerduck.network.moodle.MoodleWebservice
+import org.ntust.app.tigerduck.network.moodle.MoodleSite
 import org.ntust.app.tigerduck.util.logSummary
 
 /**
@@ -52,6 +52,9 @@ class MoodleWebSessionSignIn(
     suspend fun signIn(byHand: Boolean = false): Boolean {
         if (!maySignIn(byHand)) return false
         val before = generation()
+        // Moodle's site as the run starts: its cookies are that site's alone.
+        val origin = MoodleSite.origin
+        val site = "$origin/".toHttpUrl()
         lastRun = now() to before
         val cookies = try {
             withTimeoutOrNull(timeoutMs) { run() }
@@ -62,9 +65,9 @@ class MoodleWebSessionSignIn(
             null
         } ?: return false
         if (generation() != before || !usable()) return false
-        val session = cookies.filter { it.matches(SITE) && (it.name.startsWith(SESSION) || it.name.startsWith(REMEMBERED)) }
+        val session = cookies.filter { it.matches(site) && (it.name.startsWith(SESSION) || it.name.startsWith(REMEMBERED)) }
         if (session.none { it.name.startsWith(SESSION) }) return false
-        session.forEach { writeCookie(MoodleWebservice.SITE, it.forBrowser()) }
+        session.forEach { writeCookie(origin, it.forBrowser()) }
         flush()
         return true
     }
@@ -83,6 +86,5 @@ class MoodleWebSessionSignIn(
 
         const val SESSION = "MoodleSession"
         const val REMEMBERED = "MOODLEID1_"
-        val SITE = "${MoodleWebservice.SITE}/".toHttpUrl()
     }
 }
