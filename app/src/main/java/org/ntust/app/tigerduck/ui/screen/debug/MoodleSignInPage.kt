@@ -4,6 +4,7 @@ import android.annotation.SuppressLint
 import android.content.Context
 import android.webkit.CookieManager
 import android.webkit.WebResourceRequest
+import android.webkit.WebResourceResponse
 import android.webkit.WebView
 import android.webkit.WebViewClient
 import androidx.compose.foundation.layout.Column
@@ -23,15 +24,19 @@ import androidx.compose.ui.viewinterop.AndroidView
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import okhttp3.HttpUrl
+import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import org.ntust.app.tigerduck.network.moodle.MoodleLaunchToken
 import org.ntust.app.tigerduck.network.moodle.MoodleSite
 
 /**
  * A local Moodle's `launch.php` for the Moodle app, in a page of its own over the Moodle backend
  * screen, where the developer signs in on Moodle's own form. The password goes to Moodle's page
- * alone. The Moodle app's link Moodle answers with, `moodlemobile://token=…`, is caught here and
- * read ([MoodleLaunchToken.read]): it never loads, and never leaves the app for another. Nothing
- * but https pages loads.
+ * alone. What may load as the page ([signInPageLoads]): https on the very origin entered, and
+ * nothing else; `shouldInterceptRequest`, which sees a form's POST as well as a GET, answers any
+ * other main-frame request with a refusal of its own, and `shouldOverrideUrlLoading` turns away
+ * every other scheme. The Moodle app's link Moodle answers with, `moodlemobile://token=…`, is caught
+ * there and read ([MoodleLaunchToken.read]): it never loads, and never leaves the app for another.
+ * A page's images, scripts and styles go as the page asks.
  *
  * The site's cookies go before and after: Moodle hands out the private token only right after a
  * sign-in, and the seed user's session is not left for the TigerDuck browser, which shares this
@@ -78,11 +83,22 @@ private fun signInWebView(context: Context, site: String, passport: String, onDo
                     onDone(MoodleLaunchToken.read(url, site, passport))
                     return true
                 }
-                // An https page loads here; anything else (http, intent:, another app's scheme) goes nowhere.
+                // An https page loads here, which shouldInterceptRequest holds to the site; anything
+                // else (http, intent:, another app's scheme) goes nowhere.
                 return !url.startsWith("https:", ignoreCase = true)
+            }
+
+            // Every main-frame request, POSTs included, which shouldOverrideUrlLoading is not asked about.
+            override fun shouldInterceptRequest(view: WebView, request: WebResourceRequest): WebResourceResponse? {
+                if (!request.isForMainFrame || signInPageLoads(request.url.toString(), site)) return null
+                return WebResourceResponse("text/plain", "utf-8", 403, "Forbidden", emptyMap(), "Only $site loads here.".byteInputStream())
             }
         }
     }
+
+/** Whether the sign-in page loads [url] as its page: https on [origin], as [MoodleSite.originOf] writes it, alone. */
+internal fun signInPageLoads(url: String, origin: String): Boolean =
+    url.toHttpUrlOrNull()?.takeIf { it.scheme == "https" }?.let(MoodleSite::originOf) == origin
 
 /** Expires each cookie the WebView holds for [site]: Moodle's session among them. */
 private fun forgetCookies(site: String) {

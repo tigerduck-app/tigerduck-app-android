@@ -1,5 +1,6 @@
 package org.ntust.app.tigerduck.ui.screen.debug
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -14,7 +15,6 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -30,13 +30,11 @@ import dagger.hilt.InstallIn
 import dagger.hilt.android.EntryPointAccessors
 import dagger.hilt.components.SingletonComponent
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.withTimeoutOrNull
 import okhttp3.HttpUrl
 import org.ntust.app.tigerduck.R
 import org.ntust.app.tigerduck.auth.MoodleTokenWithheldException
 import org.ntust.app.tigerduck.data.preferences.AppPreferences
 import org.ntust.app.tigerduck.network.moodle.LocalMoodleStore
-import org.ntust.app.tigerduck.network.moodle.MoodleLaunchToken
 import org.ntust.app.tigerduck.network.moodle.MoodleSite
 import org.ntust.app.tigerduck.network.resolveAnnouncementEndpoint
 import org.ntust.app.tigerduck.ui.component.FieldShape
@@ -54,7 +52,7 @@ import org.ntust.app.tigerduck.ui.screen.settings.SignOutLoss
  * debug provider applies them at start. The page shows the tokens' lengths alone, never their text.
  *
  * Debug builds only: the route is registered inside `AppNavigation`'s `BuildConfig.DEBUG` block, and
- * only the debug source set reads what it keeps. Debug UI in this app is written in English.
+ * only the debug build's provider applies what it keeps. Debug UI in this app is written in English.
  */
 @Composable
 fun MoodleBackendDebugScreen(onBack: () -> Unit) {
@@ -68,26 +66,22 @@ fun MoodleBackendDebugScreen(onBack: () -> Unit) {
     var signingIn by remember { mutableStateOf<HttpUrl?>(null) }
     var question by remember { mutableStateOf<MoodleQuestion?>(null) }
 
+    // On the application's scope, past this page: see MoodleSiteChange.switchTo.
     fun keep(target: MoodleSite.LocalMoodle?) {
         draft.busy = true
-        scope.launch {
-            if (!change.apply(target)) {
-                draft.busy = false
-                draft.error = "Could not keep the setting; nothing changed."
-                return@launch
-            }
-            // The school's sign-out, if one ran, wipes the rest on the application scope: let it.
-            withTimeoutOrNull(WIPE_WAIT_MS) { change.awaitSignOut() }
-            restartApp(context)
-        }
+        val app = context.applicationContext
+        change.switchTo(target, restart = { restartApp(app) }, failed = draft::failed)
     }
+
+    // A switch under way is not left halfway: the page stays till the app restarts.
+    BackHandler(enabled = draft.busy) {}
 
     fun ask(target: MoodleSite.LocalMoodle?) {
         if (!change.asks(target)) return keep(target)
         scope.launch { question = MoodleQuestion(target, change.losses()) }
     }
 
-    PageScaffold(title = "Moodle backend", onBack = onBack) { padding ->
+    PageScaffold(title = "Moodle backend", onBack = { if (!draft.busy) onBack() }) { padding ->
         Column(
             modifier = Modifier.padding(padding).verticalScroll(rememberScrollState()).padding(16.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
@@ -106,7 +100,7 @@ fun MoodleBackendDebugScreen(onBack: () -> Unit) {
         }
     }
     signingIn?.let { origin ->
-        MoodleSignInPage(origin, onDone = { signingIn = null; draft.signedIn(it) }, onCancel = { signingIn = null })
+        MoodleSignInPage(origin, onDone = { signingIn = null; draft.signedIn(it, MoodleSite.originOf(origin)) }, onCancel = { signingIn = null })
     }
     question?.let { asked -> MoodleSwitchQuestion(asked, onConfirm = { question = null; keep(asked.target) }, onDismiss = { question = null }) }
 }
@@ -151,7 +145,7 @@ private fun MoodleBackendInUse(kept: MoodleSite.LocalMoodle?, backend: String) {
 private fun MoodleBackendForm(draft: MoodleBackendDraft, onSignIn: () -> Unit) {
     TigerDuckTextField(
         value = draft.site,
-        onValueChange = { draft.site = it },
+        onValueChange = draft::editSite,
         label = { Text("Site address") },
         supportingText = {
             Text(
@@ -184,7 +178,7 @@ private fun MoodleBackendForm(draft: MoodleBackendDraft, onSignIn: () -> Unit) {
     )
     TigerDuckSecureTextField(
         value = draft.privateToken,
-        onValueChange = { draft.privateToken = it.trim() },
+        onValueChange = draft::typePrivateToken,
         label = { Text("Private token") },
         supportingText = { Text("${draft.privateToken.length} chars") },
         shape = FieldShape,
@@ -221,62 +215,6 @@ private fun MoodleSwitchQuestion(asked: MoodleQuestion, onConfirm: () -> Unit, o
     )
 }
 
-/** What the page holds as it is filled in: kept only by Save, and gone with the page. */
-@Stable
-private class MoodleBackendDraft(start: MoodleSite.LocalMoodle?) {
-    var site by mutableStateOf(start?.let { MoodleSite.originOf(it.origin) } ?: "")
-    var token by mutableStateOf("")
-    var privateToken by mutableStateOf("")
-    var note by mutableStateOf<String?>(null)
-    var error by mutableStateOf<String?>(null)
-    var busy by mutableStateOf(false)
-
-    val origin: HttpUrl? get() = MoodleSite.LocalMoodle.originUrl(site)
-
-    /** The token field, which also takes the token and private token pasted on one line. */
-    fun typeToken(text: String) {
-        val (first, second) = MoodleLaunchToken.pasted(text)
-        if (second == null) token = text.trim() else {
-            token = first
-            privateToken = second
-        }
-    }
-
-    fun badSite() = fail("Enter the site's https address: scheme, host and port, with nothing after.")
-
-    /** What Save keeps, or null with the reason shown: an https origin and both tokens. */
-    fun target(): MoodleSite.LocalMoodle? {
-        val origin = origin ?: return badSite()
-        if (token.isBlank() || privateToken.isBlank()) return fail("Both tokens are needed: sign in in the browser, or paste them.")
-        return MoodleSite.LocalMoodle(origin, token.trim(), privateToken.trim())
-    }
-
-    fun signedIn(launch: MoodleLaunchToken.Launch) {
-        when (launch) {
-            is MoodleLaunchToken.Launch.Tokens -> {
-                token = launch.token
-                privateToken = launch.privateToken
-                error = null
-                note = "Signed in: token ${launch.token.length} chars, private token ${launch.privateToken.length} chars. Save and restart to use them."
-            }
-            MoodleLaunchToken.Launch.NoPrivateToken -> fail(
-                "Moodle gave no private token. It gives none to a site admin, and none without a fresh sign-in: " +
-                    "sign in as a seed user who is not an admin. Both tokens are needed.",
-            )
-            MoodleLaunchToken.Launch.OtherSite -> fail(
-                "Moodle signed the token for another address: enter exactly the site's wwwroot (scheme, host and port).",
-            )
-            MoodleLaunchToken.Launch.Unreadable -> fail("Moodle's answer could not be read.")
-        }
-    }
-
-    private fun fail(message: String): MoodleSite.LocalMoodle? {
-        error = message
-        note = null
-        return null
-    }
-}
-
 private class MoodleQuestion(val target: MoodleSite.LocalMoodle?, val losses: Set<SignOutLoss>)
 
 private fun describe(moodle: MoodleSite.LocalMoodle?): String = moodle?.let {
@@ -284,9 +222,6 @@ private fun describe(moodle: MoodleSite.LocalMoodle?): String = moodle?.let {
 } ?: "NTUST's Moodle (${MoodleSite.NTUST_HOST})"
 
 private fun keyOf(moodle: MoodleSite.LocalMoodle?) = moodle?.let { MoodleSite.originOf(it.origin) to it.token }
-
-/** How long a restart waits for a sign-out's wipe; past it, the next start finishes the wipe. */
-private const val WIPE_WAIT_MS = 10_000L
 
 @EntryPoint
 @InstallIn(SingletonComponent::class)

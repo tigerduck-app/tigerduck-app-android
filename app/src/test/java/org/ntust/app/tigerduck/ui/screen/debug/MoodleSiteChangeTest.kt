@@ -1,5 +1,8 @@
 package org.ntust.app.tigerduck.ui.screen.debug
 
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.test.TestScope
+import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -12,21 +15,25 @@ import org.ntust.app.tigerduck.ui.screen.settings.SignOutLoss
  * A change of the Moodle backend, kept for the next start. A move to another site, or to another
  * account's token on the same one, signs the school account out first, so NTUST's and a local
  * site's records never mix; it asks first, as the sign-out's losses say. Anything else only keeps.
+ * The switch runs to its restart on the application's scope, whatever the page does meanwhile.
  */
+@OptIn(ExperimentalCoroutinesApi::class)
 class MoodleSiteChangeTest {
 
     private val steps = mutableListOf<String>()
     private var held = true
+    private var keeps = true
     private var applied: MoodleSite.LocalMoodle? = null
     private var kept: MoodleSite.LocalMoodle? = null
 
-    private val change = MoodleSiteChange(
+    private fun TestScope.change() = MoodleSiteChange(
         applied = { applied },
-        store = { steps += "store ${it?.let(::describe)}"; kept = it; true },
+        store = { steps += "store ${it?.let(::describe)}"; if (keeps) kept = it; keeps },
         holdsSchoolAccount = { held },
         signOutLosses = { setOf(SignOutLoss.UNSYNCED_DATA) },
         signOutSchool = { steps += "sign out" },
         awaitWipe = { steps += "await" },
+        scope = backgroundScope,
     )
 
     private fun local(site: String = "https://localhost:8443", token: String = "a", privateToken: String? = "p") =
@@ -35,7 +42,8 @@ class MoodleSiteChangeTest {
     private fun describe(moodle: MoodleSite.LocalMoodle) = "${MoodleSite.originOf(moodle.origin)} ${moodle.token}"
 
     @Test
-    fun `a move is another site, or another token on the same one`() {
+    fun `a move is another site, or another token on the same one`() = runTest {
+        val change = change()
         assertTrue(change.moves(local()))
         assertFalse(change.moves(null))
 
@@ -48,21 +56,30 @@ class MoodleSiteChangeTest {
     }
 
     @Test
-    fun `a move with a school account signs it out before it keeps the change`() = runTest {
+    fun `a move with a school account signs it out before it keeps the change, and says so`() = runTest {
+        val change = change()
         assertTrue(change.asks(local()))
         assertEquals(setOf(SignOutLoss.UNSYNCED_DATA), change.losses())
 
-        assertTrue(change.apply(local()))
+        assertEquals(MoodleSiteChange.Applied(kept = true, signedOut = true), change.apply(local()))
 
         assertEquals(listOf("sign out", "store https://localhost:8443 a"), steps)
     }
 
     @Test
+    fun `a change that could not be kept still says the account signed out`() = runTest {
+        keeps = false
+
+        assertEquals(MoodleSiteChange.Applied(kept = false, signedOut = true), change().apply(local()))
+    }
+
+    @Test
     fun `with no school account, or no move, it only keeps the change`() = runTest {
+        val change = change()
         held = false
         assertFalse(change.asks(local()))
         assertEquals(emptySet<SignOutLoss>(), change.losses())
-        change.apply(local())
+        assertEquals(MoodleSiteChange.Applied(kept = true, signedOut = false), change.apply(local()))
 
         held = true
         applied = local()
@@ -73,14 +90,26 @@ class MoodleSiteChangeTest {
     }
 
     @Test
-    fun `back to NTUST from a local site signs out too, and keeps nothing`() = runTest {
+    fun `a switch keeps, waits out the wipe and restarts, on the application's scope`() = runTest(UnconfinedTestDispatcher()) {
         applied = local()
         kept = local()
+        var failed: MoodleSiteChange.Applied? = null
 
-        change.apply(null)
-        change.awaitSignOut()
+        change().switchTo(null, restart = { steps += "restart" }, failed = { failed = it })
 
-        assertEquals(listOf("sign out", "store null", "await"), steps)
+        assertEquals(listOf("sign out", "store null", "await", "restart"), steps)
         assertEquals(null, kept)
+        assertEquals(null, failed)
+    }
+
+    @Test
+    fun `a switch that could not keep the change restarts nothing, and says what happened`() = runTest(UnconfinedTestDispatcher()) {
+        keeps = false
+        var failed: MoodleSiteChange.Applied? = null
+
+        change().switchTo(local(), restart = { steps += "restart" }, failed = { failed = it })
+
+        assertEquals(listOf("sign out", "store https://localhost:8443 a"), steps)
+        assertEquals(MoodleSiteChange.Applied(kept = false, signedOut = true), failed)
     }
 }

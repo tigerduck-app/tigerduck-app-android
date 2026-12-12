@@ -33,8 +33,10 @@ object MoodleFileUrls {
     /**
      * [url] fit to hand to another app. On Moodle's host, NTUST's or a local site's, whatever the
      * scheme or port and whether or not the app downloads it: the web path in place of the web
-     * service's, `tokenpluginfile.php/<key>` as `pluginfile.php`, and no token or user left in it.
-     * Any other address as it is. Everything the share sheet sends goes through here.
+     * service's, `tokenpluginfile.php/<key>` as `pluginfile.php`, no token or user left in it, and
+     * no one-time `key` on an `autologin.php` link. Any other address as it is. Moodle's links shared
+     * from the app ([org.ntust.app.tigerduck.ui.screen.coursemoodle.shareMoodleLink]), and the
+     * TigerDuck browser's share, copy and open-elsewhere, go through here.
      */
     fun shareable(url: String): String {
         val parsed = url.toHttpUrlOrNull() ?: return url
@@ -48,11 +50,15 @@ object MoodleFileUrls {
         }
         if (file != null) builder.encodedPath("/").addPathSegment("pluginfile.php").apply { file.forEach(::addPathSegment) }
         parsed.queryParameterNames.filter { it.lowercase() in SHARED_CREDENTIALS }.forEach(builder::removeAllQueryParameters)
+        if (parsed.encodedPath.lowercase() == AUTOLOGIN_PATH) builder.removeAllQueryParameters("key")
         return builder.build().toString()
     }
 
     /** The query items that carry a Moodle credential: the web service's token, its own name for it, the private token. */
     private val SHARED_CREDENTIALS = setOf("token", "wstoken", "privatetoken")
+
+    /** Moodle's sign-in for the app's links, whose `key` signs in once. */
+    private const val AUTOLOGIN_PATH = "/admin/tool/mobile/autologin.php"
 
     /** Whether [fileUrl] is a file the Moodle site's `pluginfile.php` serves, which takes the key. */
     fun isMoodleFile(fileUrl: String): Boolean = downloadUrl(fileUrl, accessKey = null) != null

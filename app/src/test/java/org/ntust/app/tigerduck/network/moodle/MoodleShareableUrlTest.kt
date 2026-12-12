@@ -48,6 +48,16 @@ class MoodleShareableUrlTest {
     }
 
     @Test
+    fun `an autologin link goes without its one-time key`() {
+        assertEquals(
+            "https://moodle2.ntust.edu.tw/admin/tool/mobile/autologin.php?userid=7&urltogo=https%3A%2F%2Fmoodle2.ntust.edu.tw%2Fmy%2F",
+            MoodleFileUrls.shareable("https://moodle2.ntust.edu.tw/admin/tool/mobile/autologin.php?userid=7&key=secret&urltogo=https%3A%2F%2Fmoodle2.ntust.edu.tw%2Fmy%2F"),
+        )
+        // A page that only names a key of its own keeps it.
+        assertEquals("https://moodle2.ntust.edu.tw/mod/glossary/view.php?id=3&key=k", MoodleFileUrls.shareable("https://moodle2.ntust.edu.tw/mod/glossary/view.php?id=3&key=k"))
+    }
+
+    @Test
     fun `another site's address goes as it is`() {
         listOf("https://example.com/a.pdf?token=theirs", "https://localhost:8443/pluginfile.php/1/a.pdf?token=t", "not a url").forEach {
             assertEquals(it, MoodleFileUrls.shareable(it))

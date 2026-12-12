@@ -59,6 +59,8 @@ class NtustMoodleChecksTest {
         "https://moodle2.ntust.edu.tw:8443/admin/tool/mobile/autologin.php?key=k",
         "https://moodle2.ntust.edu.tw/auth/oidc/?source=loginpage",
         "https://i.ntust.edu.tw/student",
+        "https://i.ntust.edu.tw/Logout.aspx",
+        "https://stuinfosys.ntust.edu.tw/x?action=logout",
         "https://localhost:8443/course/view.php?id=2",
         "not a url",
     )
@@ -167,7 +169,11 @@ class NtustMoodleChecksTest {
         return sent
     }
 
-    /** The checks as they were before MoodleSite, verbatim but for the constant's name. */
+    /**
+     * The checks as they were before MoodleSite (029be1e6d), as equivalent copies: verbatim but for
+     * the constants' names, except [allows], with the default allowlist's one entry written out, and
+     * [isMoodleLogout], with SchoolSite.isLogout's rule matching written out for Moodle's two rules.
+     */
     private object Old {
         const val SITE = "https://moodle2.ntust.edu.tw"
         const val SITE_HOST = "moodle2.ntust.edu.tw"
@@ -235,12 +241,32 @@ class NtustMoodleChecksTest {
             }
         }
 
-        /** Its Moodle exclusion, the one part MoodleSite touched; the rest goes through unchanged. */
         fun isSchoolLogout(url: String): Boolean {
             val parsed = url.toHttpUrlOrNull() ?: return false
-            if (parsed.host.trimEnd('.').lowercase() == SITE_HOST.lowercase()) return false
-            return BrowserRouting.isSchoolLogout(url)
+            val host = parsed.host.trimEnd('.').lowercase()
+            if (host != SCHOOL_DOMAIN && !host.endsWith(".$SCHOOL_DOMAIN")) return false
+            if (host == SITE_HOST.lowercase()) return false
+            val routed = parsed.pathSegments.map(::routeName)
+            if (routed.any { it == END_SESSION || it.isNotEmpty() && SCHOOL_LOGOUT_WORDS.any(it::endsWith) }) return true
+            return parsed.queryParameterNames.any { name ->
+                name.lowercase() in ACTION_PARAMETERS && parsed.queryParameterValues(name).any { letters(it.orEmpty()) in SCHOOL_LOGOUT_WORDS }
+            }
         }
+
+        private fun routeName(segment: String): String {
+            val path = segment.substringBefore(';')
+            val dot = path.lastIndexOf('.')
+            if (dot > 0 && path.substring(dot + 1).lowercase() !in SCRIPT_EXTENSIONS) return ""
+            return letters(if (dot > 0) path.substring(0, dot) else path)
+        }
+
+        private fun letters(text: String): String = text.lowercase().filter(Char::isLetter)
+
+        private const val SCHOOL_DOMAIN = "ntust.edu.tw"
+        private const val END_SESSION = "endsession"
+        private val SCHOOL_LOGOUT_WORDS = listOf("logout", "logoff", "signout")
+        private val SCRIPT_EXTENSIONS = listOf("aspx", "asp", "ashx", "php", "jsp", "jspx", "do", "action", "cgi", "pl", "cfm", "html", "htm", "shtml")
+        private val ACTION_PARAMETERS = listOf("action", "act", "op", "cmd", "do", "mode", "method", "task", "func")
 
         fun allows(url: String): Boolean {
             val parsed = url.toHttpUrlOrNull() ?: return false

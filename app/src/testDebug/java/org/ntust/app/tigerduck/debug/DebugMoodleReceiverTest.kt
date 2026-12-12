@@ -4,6 +4,8 @@ import android.app.Application
 import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -41,6 +43,7 @@ class DebugMoodleReceiverTest {
         signOutLosses = { emptySet() },
         signOutSchool = { steps += "sign out" },
         awaitWipe = {},
+        scope = CoroutineScope(Dispatchers.Unconfined),
     )
 
     @Before

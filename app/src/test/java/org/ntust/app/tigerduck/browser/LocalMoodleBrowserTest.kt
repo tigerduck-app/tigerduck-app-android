@@ -83,6 +83,8 @@ class LocalMoodleBrowserTest {
     @Test
     fun `a refused certificate on the local site opens at its front page on its own port`() {
         assertEquals("$LOCAL/", CertificateRefusal("$LOCAL/course/view.php?id=2&key=secret", "ab").pageToOpen)
+        // Another service of the same host opens at Moodle's front page, not its own.
+        assertEquals("$LOCAL/", CertificateRefusal("https://localhost:9443/admin?key=secret", "ab").pageToOpen)
     }
 
     @Test

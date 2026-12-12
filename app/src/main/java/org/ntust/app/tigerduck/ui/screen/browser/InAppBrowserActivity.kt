@@ -801,14 +801,14 @@ class InAppBrowserActivity : AppCompatActivity() {
         override fun findNext(forward: Boolean) = findFlow.next(forward)
         override fun endFind() = findFlow.end()
         override fun share(url: String) {
-            val send = Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, url)
+            val send = Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, org.ntust.app.tigerduck.network.moodle.MoodleFileUrls.shareable(url))
             state.title?.let { send.putExtra(Intent.EXTRA_SUBJECT, it) }
             val _ = runCatching { startActivity(Intent.createChooser(send, null)) }
         }
-        override fun copy(url: String) = copyText(url, url, R.string.browser_copied)
-        override fun openExternal(url: String) = openOutside(url)
+        override fun copy(url: String) = org.ntust.app.tigerduck.network.moodle.MoodleFileUrls.shareable(url).let { copyText(it, it, R.string.browser_copied) }
+        override fun openExternal(url: String) = openOutside(org.ntust.app.tigerduck.network.moodle.MoodleFileUrls.shareable(url))
         override fun openCurrentExternal() {
-            (loads.loadingUrl ?: state.url)?.let(::openOutside)
+            (loads.loadingUrl ?: state.url)?.let { openOutside(org.ntust.app.tigerduck.network.moodle.MoodleFileUrls.shareable(it)) }
         }
         override fun open(url: String) {
             if (!handleNavigation(url, tapped = true)) load(url)

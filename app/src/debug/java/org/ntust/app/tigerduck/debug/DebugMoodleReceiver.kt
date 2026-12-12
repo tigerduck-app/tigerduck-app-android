@@ -74,8 +74,10 @@ class DebugMoodleReceiver : BroadcastReceiver() {
                 }
             }
             val moves = change.moves(target)
-            if (!change.apply(target)) {
-                Log.e(TAG, "could not keep the Moodle backend; nothing changes")
+            val applied = change.apply(target)
+            if (!applied.kept) {
+                val after = if (applied.signedOut) "; the school account was signed out, and the app stays on the old site" else "; nothing changes"
+                Log.e(TAG, "could not keep the Moodle backend$after")
                 return false
             }
             val site = target?.let { MoodleSite.originOf(it.origin) } ?: "${MoodleSite.NTUST_ORIGIN} (NTUST's)"
