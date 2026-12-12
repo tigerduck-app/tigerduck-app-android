@@ -27,6 +27,7 @@ import org.ntust.app.tigerduck.data.preferences.AppLanguageManager
 import org.ntust.app.tigerduck.data.preferences.AppPreferences
 import org.ntust.app.tigerduck.data.sharing.ImportedClassTableStore
 import org.ntust.app.tigerduck.debug.DebugFixtureStore
+import org.ntust.app.tigerduck.penpal.playPenPalGate
 import org.ntust.app.tigerduck.penpal.quietPenPalRefresh
 import org.ntust.app.tigerduck.ui.component.ServerStatusTracker
 import org.ntust.app.tigerduck.ui.screen.announcements.testSessions
@@ -71,6 +72,7 @@ class DemoAccountTest {
         ),
         portalLinks = PortalLinksCache(context),
         penPals = { quietPenPalRefresh(store) },
+        penPalGate = playPenPalGate(),
     )
 
     @After

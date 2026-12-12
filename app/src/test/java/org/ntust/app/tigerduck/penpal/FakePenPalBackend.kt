@@ -90,6 +90,10 @@ internal fun quietPenPalRefresh(store: ImportedClassTableStore, preferences: Pen
     scope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined),
 )
 
+/** The gate of a build with pen pals, Play's, with TigerSync off, as in the demo; for a test about something else. */
+internal fun playPenPalGate(): PenPalGate =
+    PenPalGate({ SyncPolicy(cloudSync = false, flavorSyncs = true, switchedOn = emptySet(), held = emptySet()) }, { it.isDemo })
+
 /** The class table list's edits over [store], recorded in a `pen_pals` document of their own that nothing sends, for a test about something else. */
 internal fun quietListEdits(store: ImportedClassTableStore): ClassTableListEdits {
     val preferences = PenPalPreferences(

@@ -73,8 +73,11 @@ class DemoPenPalTest {
     /** TigerSync is always off in the demo; the master switch stored may still read on. */
     private var tigerSyncOn = false
 
+    /** Whether the build has TigerSync, and so pen pals: Play's does, F-Droid's does not. */
+    private var flavorSyncs = true
+
     private val gate = PenPalGate(
-        { SyncPolicy(cloudSync = tigerSyncOn, flavorSyncs = true, switchedOn = SyncCategory.entries.toSet(), held = emptySet()) },
+        { SyncPolicy(cloudSync = tigerSyncOn, flavorSyncs = flavorSyncs, switchedOn = SyncCategory.entries.toSet(), held = emptySet()) },
         demoPenPals::covers,
         demoPenPals::isSignedIn,
     )
@@ -111,6 +114,7 @@ class DemoPenPalTest {
         ),
         portalLinks = PortalLinksCache(context),
         penPals = { refresh },
+        penPalGate = gate,
     )
 
     @After
@@ -150,6 +154,20 @@ class DemoPenPalTest {
             .load().people.single { it.id == DemoPenPals.ID }
         assertEquals(record, kept.penPal)
         assertEquals(person.terms.map { it.courseNos }, kept.terms.map { it.courseNos })
+    }
+
+    /** F-Droid has no pen pals, so its demo shows none; Play's keeps its own, which store review sees. */
+    @Test
+    fun `a build without pen pals adds no demo pen pal and holds none of its assignments`() = runBlocking {
+        flavorSyncs = false
+
+        signedIn()
+        demo.reapply()
+
+        val people = store.load().people
+        assertTrue(people.none { it.penPal != null })
+        assertEquals("the classmate is still imported", 1, people.size)
+        assertTrue(refresh.assignments.value.isEmpty())
     }
 
     @Test
