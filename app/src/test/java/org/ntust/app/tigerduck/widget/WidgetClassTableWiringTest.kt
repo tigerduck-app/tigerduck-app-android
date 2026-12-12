@@ -5,6 +5,8 @@ import android.app.Application
 import android.appwidget.AppWidgetManager
 import android.appwidget.AppWidgetProviderInfo
 import android.content.ComponentName
+import android.content.ContextWrapper
+import android.content.Intent
 import android.content.pm.ActivityInfo
 import android.content.pm.PackageManager
 import android.os.Build
@@ -259,6 +261,54 @@ class WidgetClassTableWiringTest {
         assertEquals("pairing", chosen(51))
         assertEquals("pairing", chosen(52))
         assertEquals("a widget set to someone else stays", "someone", chosen(53))
+    }
+
+    /**
+     * The list change that turns a classmate into a pen pal redraws the widgets too, beside the
+     * remap: a redraw that read a widget's choice before the remap landed must not arm the class
+     * boundaries from the old id, which names no one, after the remap's own redraw armed them.
+     */
+    @Test
+    fun `a redraw arms the boundaries of the table a widget names as it arms, after a remap landed meanwhile`() = runBlocking {
+        val calendar = AcademicCalendarStore(app, OkHttpClient(), prefs)
+        val cache = DataCache(app, calendar)
+        // The user's class is Monday 10:20; the pen pal's, 08:10.
+        cache.saveCourses(listOf(Course.fromSchedule("CS1001301", "Calculus", schedule = mapOf(1 to listOf("3")))), testSignIn())
+        val semester = cache.currentSemesterCode()
+        val store = ImportedClassTableStore({ ImportedClassTableStore.fileIn(app) }, { null }, Dispatchers.IO)
+        val code = ClassTableShareCode(
+            ClassTableShareCode.Format.TIGER_DUCK, "B11300001", null, listOf(ClassTableShareCode.Term(semester, listOf("ZZ1001301"))),
+        )
+        val penPal = store.add(
+            code, "Ming", mapOf(semester to listOf(Course.fromSchedule("ZZ1001301", "Early", schedule = mapOf(1 to listOf("1"))))),
+        )!!
+        val today = AppWidgetProviderInfo().apply { provider = ComponentName(app, WidgetClassTable.receivers.first()) }
+        shadowOf(AppWidgetManager.getInstance(app)).addBoundWidget(61, today)
+        val glanceId = GlanceAppWidgetManager(app).getGlanceIdBy(61)
+        updateAppWidgetState(app, glanceId) { it[WidgetClassTable.PersonKey] = "copy" }
+        // The remap lands once this redraw has read every widget's choice, as its broadcast goes out.
+        val remapping = object : ContextWrapper(app) {
+            override fun sendBroadcast(intent: Intent) {
+                runBlocking { updateAppWidgetState(app, glanceId) { it[WidgetClassTable.PersonKey] = penPal.id } }
+                super.sendBroadcast(intent)
+            }
+        }
+        val updater = WidgetUpdater(
+            context = remapping,
+            dataCache = cache,
+            boundaryScheduler = WidgetBoundaryScheduler(app, calendar),
+            analyticsLogger = testAnalyticsLogger(app),
+            scope = scope,
+            uiLanguage = UiLanguageMonitor(emptyFlow(), Build.VERSION_CODES.R),
+            importedClassTables = store,
+        )
+        val realNow = System.currentTimeMillis()
+
+        updater.updateAll()
+
+        val boundary = shadowOf(app.getSystemService(AlarmManager::class.java)).scheduledAlarms
+            .single { it.getType() == AlarmManager.RTC_WAKEUP }
+        assertEquals("the pen pal's 08:10 class", 70.0, (boundary.triggerAtMs - realNow) / 60_000.0, 1.0)
     }
 
     private fun emptyState() = WidgetState(
