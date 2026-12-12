@@ -42,6 +42,8 @@ import org.ntust.app.tigerduck.data.preferences.V3TokenStore
 import org.ntust.app.tigerduck.debug.DebugFixtureStore
 import org.ntust.app.tigerduck.network.BulletinApiClient
 import org.ntust.app.tigerduck.notification.SystemPermissions
+import org.ntust.app.tigerduck.push.BulletinPushSwitch
+import org.ntust.app.tigerduck.push.PushApiClient
 import org.ntust.app.tigerduck.ui.component.FlashRequests
 import org.ntust.app.tigerduck.ui.component.Flashing
 import org.ntust.app.tigerduck.ui.component.LocalOpenPageSettings
@@ -81,6 +83,12 @@ class BulletinSettingsSignedInTest {
     private fun api(): BulletinApiClient {
         val tokens = V3TokenStore(context.getSharedPreferences("v3-tokens-test", Context.MODE_PRIVATE))
         return BulletinApiClient(client, prefs, AuthTokenManager(tokens, client, prefs, "device-1"))
+    }
+
+    // The device's bulletin push switch, which the busy backend here never changes.
+    private fun push(): BulletinPushSwitch {
+        val tokens = V3TokenStore(context.getSharedPreferences("v3-tokens-test", Context.MODE_PRIVATE))
+        return BulletinPushSwitch(context, { "device-1" }, PushApiClient(client, prefs, AuthTokenManager(tokens, client, prefs, "device-1")))
     }
 
     private fun announcements(signedIn: Boolean) {
@@ -124,7 +132,7 @@ class BulletinSettingsSignedInTest {
 
     private fun settingsPage(signedIn: Boolean): Int {
         var closed = 0
-        val vm = SubscriptionSettingsViewModel(api(), BulletinRepository(), SystemPermissions(context), testSessions(context).school)
+        val vm = SubscriptionSettingsViewModel(api(), BulletinRepository(), SystemPermissions(context), testSessions(context).school, push())
         composeRule.setContent {
             MaterialTheme { SubscriptionSettingsScreen(signedIn = signedIn, onBack = { closed++ }, viewModel = vm) }
         }
@@ -135,12 +143,12 @@ class BulletinSettingsSignedInTest {
     @Test
     fun `sent to the push settings by a search result, the page flashes where they are`() {
         val push = context.getString(R.string.bulletin_push_settings_header)
-        val vm = SubscriptionSettingsViewModel(api(), BulletinRepository(), SystemPermissions(context), testSessions(context).school)
+        val vm = SubscriptionSettingsViewModel(api(), BulletinRepository(), SystemPermissions(context), testSessions(context).school, push())
         composeRule.mainClock.autoAdvance = false
         FlashRequests.request(push)
         composeRule.setContent { MaterialTheme { SubscriptionSettingsScreen(signedIn = true, onBack = {}, viewModel = vm) } }
-        // The rules' header, or on F-Droid, which has no push, the notice that says so.
-        val shown = listOf(R.string.bulletin_rules_header, R.string.bulletin_fdroid_no_push_title).map(context::getString)
+        // The device's bulletin push switch, or on F-Droid, which has no push, the notice that says so.
+        val shown = listOf(R.string.bulletin_push_status_label, R.string.bulletin_fdroid_no_push_title).map(context::getString)
         var flashed = false
         repeat(15) {
             composeRule.mainClock.advanceTimeBy(100)
@@ -173,7 +181,7 @@ class BulletinSettingsSignedInTest {
     fun `signed out under another page, the push settings close once back on top`() {
         var signedIn by mutableStateOf(true)
         lateinit var nav: NavHostController
-        val vm = SubscriptionSettingsViewModel(api(), BulletinRepository(), SystemPermissions(context), testSessions(context).school)
+        val vm = SubscriptionSettingsViewModel(api(), BulletinRepository(), SystemPermissions(context), testSessions(context).school, push())
         composeRule.setContent {
             nav = rememberNavController()
             MaterialTheme {
@@ -204,7 +212,7 @@ class BulletinSettingsSignedInTest {
         var signedIn by mutableStateOf(true)
         var closes = 0
         lateinit var nav: NavHostController
-        val vm = SubscriptionSettingsViewModel(api(), BulletinRepository(), SystemPermissions(context), testSessions(context).school)
+        val vm = SubscriptionSettingsViewModel(api(), BulletinRepository(), SystemPermissions(context), testSessions(context).school, push())
         composeRule.setContent {
             nav = rememberNavController()
             MaterialTheme {

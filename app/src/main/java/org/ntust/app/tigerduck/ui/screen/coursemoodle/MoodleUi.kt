@@ -34,7 +34,6 @@ import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
-import android.content.res.Resources
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -74,7 +73,6 @@ import org.ntust.app.tigerduck.data.moodle.MoodleCourseStore
 import org.ntust.app.tigerduck.data.moodle.MoodleRefreshSchedule
 import org.ntust.app.tigerduck.network.MoodleWebserviceError
 import org.ntust.app.tigerduck.network.moodle.MoodleHtmlText
-import org.ntust.app.tigerduck.util.replaceIosArg
 import java.text.SimpleDateFormat
 import java.util.Calendar
 import java.util.Date
@@ -215,33 +213,6 @@ internal fun MoodleRefreshFailure(failure: Throwable, onRetry: () -> Unit, modif
 @Composable
 internal fun moodleErrorMessage(error: Throwable): String = moodleErrorText(LocalResources.current, error)
 
-/** [moodleErrorMessage] outside composition, as for a toast. */
-internal fun moodleErrorText(resources: Resources, error: Throwable): String {
-    if (MoodleWebserviceError.isNetwork(error)) return resources.getString(R.string.error_network_unavailable)
-    return when (error) {
-        is MoodleWebserviceError.SiteMaintenance -> resources.getString(R.string.error_moodle_site_maintenance)
-        is MoodleWebserviceError.InvalidToken -> resources.getString(R.string.error_moodle_invalid_token)
-        is MoodleWebserviceError.InvalidCredentials -> resources.getString(R.string.error_moodle_invalid_credentials)
-        is MoodleWebserviceError.MissingStoredCredentials -> resources.getString(R.string.error_moodle_missing_credentials)
-        is MoodleWebserviceError.SsoLoginRejected -> ssoRejectedText(resources, error.reason)
-        is MoodleWebserviceError.SsoLoginFormUnavailable -> ssoRejectedText(resources, error.reason)
-        is MoodleWebserviceError.AccessDenied,
-        is MoodleWebserviceError.WebserviceDisabled -> resources.getString(R.string.error_moodle_webservice_disabled)
-        is MoodleWebserviceError.HttpStatus -> resources.getString(R.string.error_moodle_http_status_format, error.code)
-        // The part this app wrote: what follows a colon quotes the server -- a sign-in page's
-        // address and the start of its HTML, a parser's message -- and stays in the log.
-        is MoodleWebserviceError.MalformedResponse ->
-            resources.getString(R.string.error_moodle_malformed_response_format)
-                .replaceIosArg(1, error.detail.substringBefore(':').trim())
-        else -> resources.getString(R.string.error_moodle_malformed_response_format)
-            .replaceIosArg(1, error.javaClass.simpleName)
-    }
-}
-
-private fun ssoRejectedText(resources: Resources, reason: String?): String =
-    reason?.takeIf { it.isNotBlank() }
-        ?.let { resources.getString(R.string.error_moodle_sso_rejected_with_reason).replaceIosArg(1, it) }
-        ?: resources.getString(R.string.error_moodle_sso_rejected)
 
 /**
  * Keeps a screen's data fresh while it shows and the app is in the foreground: a refresh as soon

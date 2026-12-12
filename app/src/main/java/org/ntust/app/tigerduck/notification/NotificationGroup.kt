@@ -13,8 +13,8 @@ import org.ntust.app.tigerduck.R
 import org.ntust.app.tigerduck.util.logSummary
 
 /**
- * The stacks TigerDuck's notifications sort into in the shade: classes about
- * to start, homework, school mail, and everything else. iOS builds the same
+ * The stacks TigerDuck's notifications sort into in the shade: homework,
+ * school mail, and everything else. iOS builds the same
  * stacks from each notification's `thread-id`.
  *
  * Android folds every notification posted without a group into a single
@@ -37,11 +37,6 @@ enum class NotificationGroup(
     /** Names the stack in its header; [OTHER] goes by the app's name alone. */
     @param:StringRes private val label: Int?,
 ) {
-    CLASS(
-        "class", 1,
-        listOf(NotificationChannels.CLASS_PREPARING),
-        R.string.notification_class_preparing_channel_name,
-    ),
     ASSIGNMENT(
         "assignment", 2,
         listOf(NotificationChannels.ASSIGNMENT_DUE),

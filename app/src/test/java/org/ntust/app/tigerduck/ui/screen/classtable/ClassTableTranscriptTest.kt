@@ -4,12 +4,14 @@ import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.async
 import kotlinx.coroutines.test.advanceUntilIdle
+import kotlinx.coroutines.test.currentTime
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Test
 import org.ntust.app.tigerduck.data.model.CourseGrade
 import org.ntust.app.tigerduck.data.model.ScoreReport
+import org.ntust.app.tigerduck.network.NtustScoreError
 import org.ntust.app.tigerduck.ui.component.ServerStatus
 
 /**
@@ -73,12 +75,29 @@ class ClassTableTranscriptTest {
 
     @Test
     fun `a failed fetch gives no transcript, is recorded, and is not asked again for the same fetch`() = runTest {
-        val transcript = transcript { throw java.io.IOException("unreachable") }
+        val transcript = transcript { throw NtustScoreError.RedirectedToSSO() }
 
         assertNull(transcript.fetched())
         assertNull(transcript.fetched())
         assertEquals(1, asks)
         assertEquals(listOf(ServerStatus.FAILED), recorded)
+    }
+
+    @Test
+    fun `a fetch that fails for a moment is asked again after 1 s, 3 s and 5 s, and recorded once`() = runTest {
+        val askedAt = mutableListOf<Long>()
+        val failing = transcript { askedAt += currentTime; throw java.net.ConnectException("unreachable") }
+
+        assertNull(failing.fetched())
+        assertEquals(listOf(0L, 1_000L, 4_000L, 9_000L), askedAt)
+        assertEquals(listOf(ServerStatus.FAILED), recorded)
+
+        recorded.clear()
+        asks = 0
+        val flaky = transcript { if (asks < 2) throw java.net.SocketTimeoutException("timeout") else report }
+        assertEquals(report, flaky.fetched())
+        assertEquals(2, asks)
+        assertEquals(listOf(ServerStatus.OK), recorded)
     }
 
     @Test

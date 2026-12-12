@@ -332,7 +332,7 @@ class DataCache @Inject constructor(
                 val legacy = File(cacheDir, "courses.json")
                 if (legacy.exists()) {
                     val target = File(cacheDir, coursesFilename(currentSemesterCode()))
-                    runCatching {
+                    val _ = runCatching {
                         if (!target.exists()) legacy.copyTo(target, overwrite = false)
                         legacy.delete()
                     }
@@ -1407,7 +1407,7 @@ class DataCache @Inject constructor(
 
     suspend fun invalidateScoreReport(studentId: String) = cacheMutex.withLock {
         withContext(Dispatchers.IO) {
-            runCatching { File(cacheDir, scoreReportFilename(studentId)).delete() }
+            val _ = runCatching { File(cacheDir, scoreReportFilename(studentId)).delete() }
             Unit
         }
     }
@@ -1478,7 +1478,7 @@ class DataCache @Inject constructor(
     /** Where files of [account]'s Moodle data that are not JSON, such as member pictures, go. */
     fun moodleFilesDir(account: String): File = File(moodleDir, moodleAccountFolder(account))
 
-    private val moodleDir: File get() = File(cacheDir, MOODLE_DIR)
+    val moodleDir: File get() = File(cacheDir, MOODLE_DIR) // Every account's records and pictures.
 
     private val folderNames = OpaqueFolderNames(context)
 
@@ -1556,9 +1556,9 @@ class DataCache @Inject constructor(
                 userDataMutex.withLock {
                     withContext(Dispatchers.IO) {
                         listOf(cacheDir, userDataDir).forEach { dir ->
-                            dir.listFiles()?.forEach { runCatching { it.deleteRecursively() } }
+                            dir.listFiles()?.forEach { val _ = runCatching { it.deleteRecursively() } }
                         }
-                        runCatching { moodleDownloadsRoot().deleteRecursively() }
+                        val _ = runCatching { moodleDownloadsRoot().deleteRecursively() }
                         // It names the downloaded files' folders, which are gone, and a fresh install has none.
                         folderNames.forgetInstallSalt()
                     }
@@ -1585,23 +1585,23 @@ class DataCache @Inject constructor(
                         "closed_assignments.json",
                         ASSIGNMENT_RECORDS_FILE,
                     ).forEach { name ->
-                        runCatching { File(cacheDir, name).delete() }
+                        val _ = runCatching { File(cacheDir, name).delete() }
                     }
                     // Drop every per-semester course bucket so historical data
                     // doesn't bleed across accounts on the same device.
-                    runCatching {
+                    val _ = runCatching {
                         cacheDir.listFiles { _, name -> name.startsWith("courses_") && name.endsWith(".json") }
                             ?.forEach { it.delete() }
                     }
-                    runCatching {
+                    val _ = runCatching {
                         cacheDir.listFiles { _, name -> name.startsWith("score_") && name.endsWith(".json") }
                             ?.forEach { it.delete() }
                     }
-                    runCatching { deleteUnfinishedWrites(cacheDir) }
+                    val _ = runCatching { deleteUnfinishedWrites(cacheDir) }
                     // Every account's Moodle copies, member pictures and downloaded files, and the
                     // opened copies earlier builds kept apart.
-                    runCatching { moodleDir.deleteRecursively() }
-                    runCatching { File(cacheDir, MOODLE_OPENED_DIR).deleteRecursively() }
+                    val _ = runCatching { moodleDir.deleteRecursively() }
+                    val _ = runCatching { File(cacheDir, MOODLE_OPENED_DIR).deleteRecursively() }
                     runCatching { moodleDownloadsRoot().deleteRecursively() }
                 }
             }
@@ -1630,10 +1630,10 @@ class DataCache @Inject constructor(
                         "semester_reset_at.json",
                         "course_rows_seen.json",
                     ).forEach { name ->
-                        runCatching { File(userDataDir, name).delete() }
+                        val _ = runCatching { File(userDataDir, name).delete() }
                     }
-                    for (clocks in listOf(QueueFile.COURSE_ADD_CLOCKS.fileName, QueueFile.COURSE_DELETE_CLOCKS.fileName)) runCatching { File(userDataDir, clocks).delete() }
-                    runCatching {
+                    for (clocks in listOf(QueueFile.COURSE_ADD_CLOCKS.fileName, QueueFile.COURSE_DELETE_CLOCKS.fileName)) { val _ = runCatching { File(userDataDir, clocks).delete() } }
+                    val _ = runCatching {
                         userDataDir.listFiles { _, name -> name.startsWith("manual_courses_") && name.endsWith(".json") }?.forEach { it.delete() }
                     }
                     runCatching { deleteUnfinishedWrites(userDataDir) }

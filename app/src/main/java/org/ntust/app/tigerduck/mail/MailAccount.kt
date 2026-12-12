@@ -28,6 +28,7 @@ import org.ntust.app.tigerduck.mail.store.MailCache
 import org.ntust.app.tigerduck.mail.store.MailCredentialStore
 import org.ntust.app.tigerduck.mail.store.MailStateStore
 import org.ntust.app.tigerduck.mail.sync.MailBackgroundScheduler
+import org.ntust.app.tigerduck.mail.sync.PendingSeenScheduler
 import org.ntust.app.tigerduck.shared.account.SignIn
 import org.ntust.app.tigerduck.shared.account.SignInSeries
 import java.util.Collections
@@ -71,9 +72,23 @@ class MailAccount @Inject constructor(
      */
     @param:MailAccountSession private val session: AccountSession =
         AccountSession(SignInSeries(), scope, account = Account.MAIL),
+    /** The run that sends the read changes queued on the phone, which a sign-out cancels with the queue (#840). */
+    private val seenScheduler: PendingSeenScheduler = PendingSeenScheduler.NONE,
 ) {
     private val signedInState = SignedInState(credentialsOrNull() != null)
     val signedIn: StateFlow<Boolean> = signedInState.signedIn.also(session::signedInFrom)
+
+    init {
+        // A queue of read changes a process that ended left on the phone: a run to send it, should
+        // the one its marks asked for be gone (#840). Off the main thread: a read of the state's file.
+        scope.launch(Dispatchers.IO) {
+            try {
+                if (state.pendingSeen().isNotEmpty()) seenScheduler.request()
+            } catch (e: Exception) {
+                // The next mark asks again.
+            }
+        }
+    }
 
     /**
      * This account's [AccountEvent]s, for cleanup that must run on every sign-out, and every time
@@ -189,6 +204,18 @@ class MailAccount @Inject constructor(
         return if (id.isNullOrBlank() || password.isNullOrEmpty()) null else MailCredentials(id, password, site.domain())
     }
 
+    /**
+     * The password the server last rejected as wrong ([MailError.AuthFailed]), so the sign-in
+     * never offers it again: repeated rejected logins lock the school account and its campus
+     * Wi-Fi (iOS ADR 0017, `MailAccountManager.lastRejectedPassword`). Only such a rejection
+     * sets it and only an accepted sign-in clears it. In memory only, never saved.
+     */
+    @Volatile
+    private var lastRejectedPassword: String? = null
+
+    /** Whether [password] is the one the server last rejected; the password itself stays here. */
+    fun isLastRejectedPassword(password: String): Boolean = lastRejectedPassword == password
+
     /** Returns null on success, or the error to show. */
     suspend fun signIn(studentId: String, password: String): MailError? = withContext(Dispatchers.IO) {
         val creds = MailCredentials(studentId.trim(), password, site.domain())
@@ -226,7 +253,9 @@ class MailAccount @Inject constructor(
                 fresh
             }
         } catch (e: Exception) {
-            return@withContext MailErrors.classify(e)
+            val error = MailErrors.classify(e)
+            if (error is MailError.AuthFailed) lastRejectedPassword = password
+            return@withContext error
         }
         save(creds, sameStudent, fill = fill)
         notifier.cancelAuthFailure()
@@ -241,6 +270,7 @@ class MailAccount @Inject constructor(
      */
     private fun leaveStudent() {
         synchronized(accountLock) { studentLeaves() }
+        MarkLedger.clear()
         session.emit(AccountEvent.StudentChanged(Account.MAIL, ownAddress))
         notifier.cancelAll()
     }
@@ -260,7 +290,7 @@ class MailAccount @Inject constructor(
         // not stop the rest of the leaving, or a sign-in: no read shows its rows to anyone but
         // their owner, and the next student's first download empties it.
         val left = departing?.lowercase()
-        runCatching { searchIndex?.clearUnless { owner -> owner != null && owner != left && owner == ownAddress?.lowercase() } }
+        val _ = runCatching { searchIndex?.clearUnless { owner -> owner != null && owner != left && owner == ownAddress?.lowercase() } }
     }
 
     /** A password typed again keeps what the student chose; see [MailStateStore.clearSignIn]. */
@@ -276,6 +306,8 @@ class MailAccount @Inject constructor(
      */
     fun signOut(reason: SignOutReason) {
         scheduler.cancel()
+        seenScheduler.cancel()
+        MarkLedger.clear()
         // Together, so a snapshot holds the departing account with its own sign-in or nothing.
         onLockWait?.invoke()
         val (departing, ended) = synchronized(accountLock) {
@@ -343,6 +375,7 @@ class MailAccount @Inject constructor(
             credentials.mailPassword = creds.password
         }
         session.cancelWork()
+        lastRejectedPassword = null
         state.authFailed = false
         _authFailed.value = false
         signedInState.set(true) { changed ->

@@ -17,16 +17,16 @@ import org.ntust.app.tigerduck.shared.account.SignIn
  *
  * One runs at a time: a press while one runs does nothing. Its rows are held in
  * [SchoolMailListViewModel.UiState.writing] from the press to their batch's end, as a delete's or
- * a move's row is, so no swipe or second press sends a STORE that crosses it. They change through
- * the repository's feed as each batch lands; a refusal ends it, said once, and leaves the rows
- * still to go as they are, on the list as on the server.
+ * a move's row is, so no swipe or second press crosses it. They change through the repository's
+ * feed as each batch is marked on the phone, which needs no network and queues it for the server
+ * (#840); a failure there ends it, said once, and leaves the rows still to go as they are.
  *
  * A row whose delete or move is under way is that write's to decide, and left out: its question on
  * the way from the server or up, or the write out. Held, its confirmed write would do nothing.
  *
  * @param hold holds the keys it is given, and answers what lets them go again.
- * @param failed what a refusal under the sign-in is told as, with the folder whose batch it ended,
- *   which the list reads again where the STORE may have marked some of its mail.
+ * @param failed what a failure under the sign-in is told as, with the folder whose batch it ended,
+ *   which the list reads again.
  */
 internal class MailMarkAllRead(
     private val scope: CoroutineScope,

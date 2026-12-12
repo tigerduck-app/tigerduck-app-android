@@ -29,6 +29,7 @@ import kotlinx.coroutines.launch
 import org.ntust.app.tigerduck.push.PushApiException
 import org.ntust.app.tigerduck.push.SyncChangesPage
 import org.ntust.app.tigerduck.shared.account.SignIn
+import org.ntust.app.tigerduck.sync.SyncApplyReport
 import org.ntust.app.tigerduck.util.logSummary
 import kotlin.math.max
 import kotlin.math.min
@@ -284,11 +285,14 @@ internal sealed interface ChangeFeedPlan {
  * full sync has set the watermark the feed cannot show what this phone lacks,
  * so the full sync runs instead. A full sync already under way takes the change
  * rather than fetch it a second time, as on a return, when the poll and Home's
- * own sync start together, and so does one, or a sign-out, that overtakes the
- * feed's read. One that did not move the watermark failed, and backs off like
+ * own sync start together, and so does one, a sign-out, or sync turned off
+ * (iOS's `mayAdvanceRevision`), that overtakes the feed's read or the send of
+ * what waits. One that did not move the watermark failed, and backs off like
  * any other failure instead of being retried every 10 seconds. A 401 that
  * outlives the poll's sign-in was the last student's: it starts no relogin and
- * stops no polling for the one here now.
+ * stops no polling for the one here now. A feed that moves the watermark is
+ * reported applied, and one that could not be read `decode` ([report]), as
+ * iOS's `ChangeFeedPull`; a feed that takes the full sync leaves the report to it.
  */
 internal suspend fun pollRevisionOnce(
     syncEnabled: () -> Boolean,
@@ -302,6 +306,7 @@ internal suspend fun pollRevisionOnce(
     fullSyncsInFlight: () -> Int,
     retryUnsent: suspend (SignIn) -> Unit,
     fullSync: suspend () -> Unit,
+    report: SyncApplyReport?,
 ): RevisionPollOutcome {
     if (!syncEnabled()) return RevisionPollOutcome.UNCHANGED
     if (!online()) return RevisionPollOutcome.OFFLINE
@@ -316,13 +321,14 @@ internal suspend fun pollRevisionOnce(
         if (since > 0) {
             // Read on the poll's own thread, with nothing suspending between the
             // check and the move, as a full sync sets the watermark.
-            fun overtaken() = lastKnownRevision() != since || !startedIn.isCurrent || fullSyncsInFlight() > 0
+            fun overtaken() = lastKnownRevision() != since || !startedIn.isCurrent || fullSyncsInFlight() > 0 || !syncEnabled()
             val page = try {
                 fetchChanges(since, startedIn)
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
                 Log.i(TAG, "[feed] read failed: ${e.logSummary()}")
+                report?.failed(e, afterRead = false, startedIn)
                 null
             }
             if (overtaken()) return RevisionPollOutcome.CHANGED
@@ -330,7 +336,10 @@ internal suspend fun pollRevisionOnce(
             Log.i(TAG, "[feed] since=$since plan=$plan")
             if (plan is ChangeFeedPlan.Advance) {
                 retryUnsent(startedIn)
-                if (!overtaken()) setLastKnownRevision(plan.to, startedIn)
+                if (!overtaken()) {
+                    setLastKnownRevision(plan.to, startedIn)
+                    report?.applied(startedIn)
+                }
                 return RevisionPollOutcome.CHANGED
             }
         }

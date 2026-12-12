@@ -14,6 +14,7 @@ import androidx.compose.ui.test.SemanticsNodeInteraction
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.longClick
+import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTouchInput
@@ -60,6 +61,20 @@ class SwipeableMailCardTest {
                 onDelete = { calls += "delete" },
             )
         }
+    }
+
+    /** The card of a mail [flagged] or not, in a folder that keeps `\Flagged` or not ([canFlag]), #860. */
+    private fun showWithFlag(flagged: Boolean = false, canFlag: Boolean = true) = composeRule.setContent {
+        SwipeableMailCard(
+            row = MailRow("INBOX", mailSummary(1).let { it.copy(flags = it.flags.copy(flagged = flagged)) }),
+            mailDomain = "mail.ntust.edu.tw",
+            writing = false,
+            onClick = { calls += "open" },
+            onToggleRead = { calls += "read" },
+            onMove = { calls += "move" },
+            onDelete = { calls += "delete" },
+            onToggleFlag = { calls += "flag" }.takeIf { canFlag },
+        )
     }
 
     private fun card(): SemanticsNodeInteraction = composeRule.onNodeWithText("subject 1")
@@ -174,5 +189,46 @@ class SwipeableMailCardTest {
         composeRule.waitForIdle()
         composeRule.onNodeWithText(text(R.string.school_mail_move_to)).assertDoesNotExist()
         assertEquals(emptyList<String>(), calls)
+    }
+
+    @Test
+    fun `where the folder keeps Flagged, a held card and TalkBack offer Flag between read and delete`() {
+        showWithFlag()
+
+        assertEquals(
+            listOf(text(R.string.school_mail_mark_read), text(R.string.school_mail_flag), text(R.string.school_mail_delete)),
+            customActions(),
+        )
+        assertEquals(listOf("flag"), pickFromMenu(R.string.school_mail_flag))
+        calls.clear()
+        performAction(text(R.string.school_mail_flag))
+        assertEquals(listOf("flag"), calls)
+    }
+
+    @Test
+    fun `a flagged mail shows its flag, and offers Unflag`() {
+        showWithFlag(flagged = true)
+
+        composeRule.onNodeWithContentDescription(text(R.string.school_mail_flagged), useUnmergedTree = true).assertExists()
+        assertTrue(text(R.string.school_mail_unflag) in customActions())
+        assertEquals(listOf("flag"), pickFromMenu(R.string.school_mail_unflag))
+    }
+
+    @Test
+    fun `where the folder keeps no Flagged, nothing offers a flag`() {
+        showWithFlag(canFlag = false)
+
+        assertEquals(listOf(text(R.string.school_mail_mark_read), text(R.string.school_mail_delete)), customActions())
+        card().performTouchInput { longClick() }
+        composeRule.waitForIdle()
+        composeRule.onNodeWithText(text(R.string.school_mail_move_to)).assertExists()
+        composeRule.onNodeWithText(text(R.string.school_mail_flag)).assertDoesNotExist()
+    }
+
+    @Test
+    fun `a mail not flagged shows no flag`() {
+        showWithFlag(flagged = false)
+
+        composeRule.onNodeWithContentDescription(text(R.string.school_mail_flagged), useUnmergedTree = true).assertDoesNotExist()
     }
 }

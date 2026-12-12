@@ -106,6 +106,11 @@ class MailAccountViewModel @Inject constructor(
      *
      * The fields themselves fill only while empty, so a correction already typed is never
      * replaced -- see [org.ntust.app.tigerduck.ui.screen.settings.signInFieldValue].
+     *
+     * And it never offers the password the server last rejected ([MailAccount.isLastRejectedPassword],
+     * iOS ADR 0017): a mismatch is the expected failure here, and offering it again walks towards
+     * the lockout. An untouched field that held it empties after the rejection, since the screens
+     * read this again as the sign-in ends, so Sign in waits for the student to type one.
      */
     val signInPrefill: MailSignInPrefill
         get() {
@@ -120,7 +125,7 @@ class MailAccountViewModel @Inject constructor(
             // that account, and the NTUST one may name a different person entirely.
             val username = studentId.orEmpty().ifEmpty { ntustId }
             val password = if (ntustId.isNotEmpty() && username.equals(ntustId, ignoreCase = true)) {
-                ntust.password.orEmpty()
+                ntust.password.orEmpty().takeUnless(account::isLastRejectedPassword).orEmpty()
             } else {
                 ""
             }

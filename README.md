@@ -2,7 +2,7 @@
 <img width="2000" src="https://github.com/user-attachments/assets/cf6a1d18-a348-4b83-adfd-81c6dc82855f" />
 <br>
 
-[![Version](https://img.shields.io/badge/Version-v4.1.0-00BB00?style=for-the-badge)](https://github.com/tigerduck-app/tigerduck-app-android/releases/tag/v4.1.0)
+[![Version](https://img.shields.io/badge/Version-v4.1.1-00BB00?style=for-the-badge)](https://github.com/tigerduck-app/tigerduck-app-android/releases/tag/v4.1.1)
 [![License](https://img.shields.io/github/license/tigerduck-app/tigerduck-app-android?style=for-the-badge)](LICENSE)
 [![Kotlin](https://img.shields.io/badge/Kotlin-2.4-7F52FF?style=for-the-badge&logo=kotlin&logoColor=white)](https://kotlinlang.org)
 [![Android](https://img.shields.io/badge/Android-10.0%2B-3DDC84?style=for-the-badge&logo=android&logoColor=white)](https://developer.android.com)
@@ -38,11 +38,13 @@ TigerDuck 是由一群學生共同開發的校園助手
 - 一眼就知道還有多少**作業沒有繳交**
 - **全自動**從 Moodle 同步作業與截止日期，再也不被教授偷襲！
 - **進行中通知**與訊息提醒，別等到最後一小時才收到 Moodle 的通知
+- Moodle 自己的通知偏好也能直接在 App 裡設定
 
 ### 📋 **課表**
 
 - 從選課系統同步，不用再**等 Moodle 延遲**
 - 互動式時間軸滑條，下一節課在哪一目了然！
+- 長按社團活動可忽略這次活動或取消訂閱；點一下教室、教師就能複製
 
 ### 📊 **歷年成績**
 
@@ -69,6 +71,7 @@ TigerDuck 是由一群學生共同開發的校園助手
 ### 📧 **校園信箱**
 
 - 直接在 App 裡收 NTUST 信箱，依資料夾瀏覽、搜尋、標記已讀
+- 長按信件可**加上旗標**；沒有網路也能標記已讀，連上網路再同步
 - 撰寫、回覆、轉寄與附件，寄件備份自動歸檔到寄件備份匣
 - 外部寄件者、連結與網址不符、釣魚字樣與高風險附件都會標示出來
 - 遠端圖片預設不載入，信件 HTML 經過淨化才顯示

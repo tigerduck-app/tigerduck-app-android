@@ -120,8 +120,15 @@ class VersionReportRegistrationTest {
                 now = System::currentTimeMillis,
                 endpoint = { resolveAnnouncementEndpoint(prefs).url },
             ),
+            permissionReport = NotificationPermissionReport(
+                { permission }, { "device-1" }, PushApiClient(client, prefs, auth), { auth.isLoggedIn }, { prefs.hasCompletedOnboarding },
+            ).also { permissionReport = it },
         )
     }
+
+    /** The notification permission as the system reports it to the last [service]; none asked for by default. */
+    private var permission: String? = null
+    private lateinit var permissionReport: NotificationPermissionReport
 
     /** Whether the report still holds an `app_version_retired` back; asked once nothing is on the wire. */
     private fun holds(): Boolean = ApiVersionGate.holdsVersionRetirement?.invoke(System.nanoTime()) == true
@@ -143,6 +150,23 @@ class VersionReportRegistrationTest {
         for (key in listOf("push_token", "device_secret", "cloud_sync_enabled", "server_push_enabled")) {
             assertFalse("$key is not the report's to send", json.has(key))
         }
+    }
+
+    /**
+     * The report carries the notification permission on either flavor (#851): F-Droid has no push,
+     * but the portal reads the field for every device. Once it lands, a return reports nothing more.
+     */
+    @OptIn(org.ntust.app.tigerduck.auth.session.StartsAccountWork::class)
+    @Test
+    fun `the report carries the notification permission, which counts as sent once it lands`() = runTest {
+        permission = "denied"
+        service().startVersionReport()
+        awaitUntil { !holds() }
+
+        permissionReport.sendIfChanged(auth.session.current)
+
+        assertEquals("denied", JSONObject(registers.single().first).getString("notification_permission"))
+        assertTrue("a return reports nothing the report sent", answered.none { it.startsWith("PATCH ") })
     }
 
     @Test

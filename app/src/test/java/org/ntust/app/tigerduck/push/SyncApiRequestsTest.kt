@@ -3,6 +3,7 @@ package org.ntust.app.tigerduck.push
 import kotlinx.coroutines.test.runTest
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
 import org.ntust.app.tigerduck.network.ApiVersionGate
@@ -70,5 +71,46 @@ class SyncApiRequestsTest {
         val failure = runCatching { client.fetchChanges(sinceRevision = 5, testSignIn()) }.exceptionOrNull()
 
         assertEquals(409, (failure as? PushApiException)?.statusCode)
+    }
+
+    @Test
+    fun `an applied answer's report is a POST of its result alone`() = runTest {
+        backend.answer("/v4/sync/applied", 204, "")
+
+        client.reportApplied(code = null, testSignIn())
+
+        assertEquals(listOf("POST", "$v4/sync/applied", bearer, """{"result":"applied"}"""), backend.sent.single().shape())
+        assertEquals("application/json; charset=utf-8", backend.sent.single().contentType)
+    }
+
+    @Test
+    fun `a failure's report carries its code`() = runTest {
+        backend.answer("/v4/sync/applied", 204, "")
+
+        client.reportApplied(code = "decode", testSignIn())
+
+        assertEquals("""{"result":"failed","code":"decode"}""", backend.sent.single().body)
+    }
+
+    @Test
+    fun `a refused report says its status, and goes once`() = runTest {
+        backend.answer("/v4/sync/applied", 429, """{"error":"too_many_sync_reports","message":"made up"}""")
+
+        val failure = runCatching { client.reportApplied(code = null, testSignIn()) }.exceptionOrNull()
+
+        assertEquals(429, (failure as? PushApiException)?.statusCode)
+        assertEquals(1, backend.sent.size)
+    }
+
+    @Test
+    fun `a snapshot or a feed page that is not JSON could not be read`() = runTest {
+        backend.answer("/v4/sync/full", 200, "<html>made up</html>")
+        backend.answer("/v4/sync", 200, "not json")
+
+        val snapshot = runCatching { client.fetchFullSync(testSignIn()) }.exceptionOrNull()
+        val feed = runCatching { client.fetchChanges(sinceRevision = 5, testSignIn()) }.exceptionOrNull()
+
+        assertTrue("the snapshot: $snapshot", snapshot is UnreadableSyncAnswerException)
+        assertTrue("the feed: $feed", feed is UnreadableSyncAnswerException)
     }
 }

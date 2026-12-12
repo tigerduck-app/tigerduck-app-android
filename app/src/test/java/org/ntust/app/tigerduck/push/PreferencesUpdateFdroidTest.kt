@@ -61,12 +61,38 @@ class PreferencesUpdateFdroidTest {
         )
     }
 
+    /** F-Droid has no push, so no bulletin push either; its page shows the notice instead of the switch. */
+    @Test
+    fun `fdroid refuses a bulletin push change`() {
+        assertTrue(
+            "fdroid can never change a sync or push preference on the backend",
+            preferencesPatchBlockedOnFdroid(
+                UpdateDevicePreferencesRequest(bulletinPushEnabled = true),
+                flavor = "fdroid",
+            ),
+        )
+    }
+
     @Test
     fun `fdroid still allows a locale-only update`() {
         assertFalse(
             "syncLocalePreference must keep working on fdroid",
             preferencesPatchBlockedOnFdroid(
                 UpdateDevicePreferencesRequest(locale = "zh-Hant-TW"),
+                flavor = "fdroid",
+            ),
+        )
+    }
+
+    /**
+     * F-Droid has no push, but the app posts its own notifications, and the portal reads the
+     * permission of every device: reporting it is no push preference.
+     */
+    @Test
+    fun `fdroid still reports the notification permission`() {
+        assertFalse(
+            preferencesPatchBlockedOnFdroid(
+                UpdateDevicePreferencesRequest(notificationPermission = "denied"),
                 flavor = "fdroid",
             ),
         )

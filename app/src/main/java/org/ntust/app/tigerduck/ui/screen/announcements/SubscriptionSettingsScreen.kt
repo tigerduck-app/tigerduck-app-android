@@ -97,6 +97,7 @@ fun SubscriptionSettingsScreen(
         return
     }
     val state by viewModel.state.collectAsStateWithLifecycle()
+    val push by viewModel.push.collectAsStateWithLifecycle()
     var editing by remember { mutableStateOf<EditingTarget?>(null) }
 
     // Inline editor route — same Composable hosts both the list and the
@@ -141,24 +142,22 @@ fun SubscriptionSettingsScreen(
                 contentPadding = PaddingValues(16.dp),
                 verticalArrangement = Arrangement.spacedBy(12.dp),
             ) {
-                // The server-push status card, opt-out toggle, and device ID
-                // live on the TigerSync settings screen now (see
-                // CloudSyncSettingsScreen) — the dedicated Server push screen
-                // (ServerPushScreen) was folded into it as part of the spec
-                // §6 restructure. This screen is for bulletin-subscription
-                // rules only.
+                // The device's bulletin push switch on top, as iOS's BulletinPushSection, and the
+                // permission and the rules below it only while it is on. The server-push opt-out
+                // and the device ID live on the TigerSync settings screen (CloudSyncSettingsScreen).
                 if (isFdroidFlavor) {
                     item { FdroidNoticeCard() }
                 }
 
-                if (!isFdroidFlavor) item { NotificationPermissionCard(viewModel.systemPermissions) }
+                if (!isFdroidFlavor) bulletinPushSection(push, viewModel.systemPermissions, viewModel::setBulletinPush)
 
-                if (!isFdroidFlavor) {
+                if (!isFdroidFlavor && push.on) item { NotificationPermissionCard(viewModel.systemPermissions) }
+
+                if (!isFdroidFlavor && push.on) {
                     item {
                         Text(
                             text = stringResource(R.string.bulletin_rules_header),
-                            // Where the push settings a search result names are: these rules.
-                            modifier = Modifier.fillMaxWidth().flashOnRequest(stringResource(R.string.bulletin_push_settings_header)),
+                            modifier = Modifier.fillMaxWidth(),
                             style = MaterialTheme.typography.titleSmall,
                             color = MaterialTheme.colorScheme.outline,
                         )

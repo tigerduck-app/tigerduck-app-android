@@ -1,6 +1,5 @@
 package org.ntust.app.tigerduck.ui.screen.settings
 
-import android.content.Context
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
@@ -59,31 +58,8 @@ import org.ntust.app.tigerduck.ui.component.flashOnRequest
 import org.ntust.app.tigerduck.ui.component.rememberHeldText
 import org.ntust.app.tigerduck.ui.component.scrollbar
 import org.ntust.app.tigerduck.ui.theme.ContentAlpha
-import org.xmlpull.v1.XmlPullParser
 import java.text.Collator
 import java.util.Locale
-
-
-internal fun supportedLanguageTagsFromLocaleConfig(context: Context): List<String> {
-    val parser = context.resources.getXml(R.xml.locales_config)
-    val tags = mutableListOf<String>()
-    parser.use {
-        while (true) {
-            when (parser.next()) {
-                XmlPullParser.END_DOCUMENT -> return tags
-                XmlPullParser.START_TAG -> {
-                    if (parser.name == "locale") {
-                        val tag = parser.getAttributeValue(
-                            "http://schemas.android.com/apk/res/android",
-                            "name",
-                        )
-                        if (!tag.isNullOrBlank()) tags.add(tag)
-                    }
-                }
-            }
-        }
-    }
-}
 
 private data class LanguageRow(
     val tag: String,
@@ -111,7 +87,7 @@ fun LanguagePickerScreen(
     var supportedTags by remember { mutableStateOf(emptyList<String>()) }
     LaunchedEffect(Unit) {
         supportedTags = withContext(Dispatchers.IO) {
-            supportedLanguageTagsFromLocaleConfig(context)
+            AppLanguageManager.offeredLanguageTags(context)
         }
     }
 

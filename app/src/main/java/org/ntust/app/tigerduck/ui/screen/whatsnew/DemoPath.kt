@@ -169,7 +169,7 @@ internal fun PathDemo(
 }
 
 /** Where [stop]'s tapped row sits once the list has scrolled, from the screen's top. */
-private fun rowCenter(stop: PathStop) =
+internal fun rowCenter(stop: PathStop) =
     (if (stop.scrolled) TitleHeight + Gap + (SectionHeight + Gap + RowHeight * 3 + Gap) * 2 - PathScroll else TitleHeight + Gap) +
         (if (stop.section != null) SectionHeight + Gap else 0.dp) + RowHeight * stop.tapped + RowHeight / 2
 
@@ -237,9 +237,12 @@ private fun MoreCards(picked: AppFeature?) {
     }
 }
 
-/** A screen on the way: its list, scrolled by [scroll] (0 to 1), its tapped row lit by [tapped]. */
+/**
+ * A screen on the way: its list, scrolled by [scroll] (0 to 1), its tapped row lit by [tapped]. A
+ * feature's scene that goes back to a screen on the way draws it with this too.
+ */
 @Composable
-private fun StopScreen(stop: PathStop, modifier: Modifier, scroll: () -> Float, tapped: () -> Float) {
+internal fun StopScreen(stop: PathStop, modifier: Modifier, scroll: () -> Float, tapped: () -> Float) {
     val colors = MaterialTheme.colorScheme
     Box(modifier.fillMaxSize().background(colors.surfaceContainerLow).clipToBounds()) {
         Column(

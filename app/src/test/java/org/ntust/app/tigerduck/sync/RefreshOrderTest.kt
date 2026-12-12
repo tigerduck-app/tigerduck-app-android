@@ -237,7 +237,7 @@ class RefreshOrderTest {
             override fun noteRevision(pass: SyncPass) = Unit
             override fun notePull(pass: SyncPass) = gate.notePull(pass.signIn)
             override fun synced() = Unit
-            override fun afterSync(pass: SyncPass) = Unit
+            override fun afterSync(pass: SyncPass): suspend () -> Boolean = { true }
             override fun failed() = Unit
         }
         val none = object : Reconciler {

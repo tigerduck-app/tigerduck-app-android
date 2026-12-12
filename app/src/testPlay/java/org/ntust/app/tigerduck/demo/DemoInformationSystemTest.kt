@@ -94,9 +94,13 @@ class DemoInformationSystemTest {
         assertEquals(on, NetworkChecker(context).isAvailable())
     }
 
-    /** The page once it shows a list and loads no more: the cache and the scrape run on threads of their own. */
+    /**
+     * The page once it shows both pages' lists and loads no more: the cache and the scrape run on
+     * threads of their own, and the cache puts the other language's list in a later update than
+     * the page's own, so a page with only its own list is not shown yet.
+     */
     private suspend fun InformationSystemViewModel.shown(): InformationSystemViewModel.State = withTimeout(10_000L) {
-        while (state.value.items.isEmpty() || state.value.loadState == LoadState.Loading) delay(20)
+        while (state.value.items.isEmpty() || state.value.otherItems.isEmpty() || state.value.loadState == LoadState.Loading) delay(20)
         state.value
     }
 

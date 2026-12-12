@@ -85,7 +85,6 @@ import org.ntust.app.tigerduck.shared.Course
 import org.ntust.app.tigerduck.ui.screen.classtable.sharing.ClassTableShareSheet
 import org.ntust.app.tigerduck.ui.screen.classtable.clubs.ClassTableClubSheetsHost
 import org.ntust.app.tigerduck.ui.screen.classtable.clubs.ClassTableClubsViewModel
-import org.ntust.app.tigerduck.ui.screen.classtable.clubs.ClubColorTarget
 import org.ntust.app.tigerduck.ui.screen.classtable.clubs.rememberClassTableClubSheets
 import org.ntust.app.tigerduck.shared.clock.AppClock
 import org.ntust.app.tigerduck.ui.component.ConflictCoursePickerSheet
@@ -586,7 +585,7 @@ fun ClassTableScreen(
                         periods = gridPeriods,
                         clubs = shownClubs,
                         onClubTap = clubSheets::tap,
-                        onPickClubColor = { clubSheets.recolor = ClubColorTarget(it.clubId, it.clubName) },
+                        clubMenu = remember(clubSheets, clubs) { clubSheets.blockMenu(clubs) },
                         // The user's assignments, so none on someone else's
                         // class table, even for a course both take.
                         courseNosWithAssignments = if (shownPerson == null) courseNosWithAssignments else emptySet(),

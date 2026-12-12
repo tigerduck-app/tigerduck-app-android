@@ -36,6 +36,12 @@ class DemoModeInterceptor @Inject constructor(
 
     override fun intercept(chain: Interceptor.Chain): Response {
         if (!fixtures.demoMode) return chain.proceed(chain.request())
-        throw IOException("demo mode: refused ${chain.request().url.host}")
+        throw DemoModeRefusedException(chain.request().url.host)
     }
 }
+
+/**
+ * The demo's refusal of a request: an `IOException`, as above, but one the retries tell apart from
+ * a dropped connection, since asking again is refused the same way (#882).
+ */
+class DemoModeRefusedException(host: String) : IOException("demo mode: refused $host")

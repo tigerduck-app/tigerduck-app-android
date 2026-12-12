@@ -24,6 +24,9 @@ class StorageViewModel @Inject constructor(
     /** Null until the first measure ends, so the rows say "…" rather than sizes not measured. */
     val sizes: StateFlow<Map<AppStorage.Kind, Long>?> = storage.sizes
 
+    /** How many clearings are asked for and not done, from any page: while any is, none starts. */
+    val clearings: StateFlow<Int> = storage.clearings
+
     fun measure() {
         viewModelScope.launch { storage.refresh() }
     }

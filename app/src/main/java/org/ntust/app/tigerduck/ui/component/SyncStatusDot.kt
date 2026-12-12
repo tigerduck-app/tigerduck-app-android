@@ -5,13 +5,14 @@
 // with the page title, three of which meant nothing to a reader who did not
 // already know which icon was Moodle and which was the backend.
 //
-// Colour is the worst known state of the sources the page depends on
-// (red > green). Grey means nothing has reported yet, and never wins: a
-// server nobody has called must not paint the header as though Moodle were
-// down. Switched off is not grey — see the TigerSync note in the composable
-// below; it is still a source with a real state. While a fetch is running the dot
-// becomes a spinning ring. Tapping it lists every source with its own state,
-// which is where the detail the three icons used to carry now lives.
+// It shows only what asks for attention (#882): the spinner while a fetch
+// runs or a failed request is being retried, and red once every attempt has
+// failed. All well, or nothing known yet, leaves the slot empty — its 28dp
+// stay, so nothing beside it moves — and says nothing to TalkBack. Red is the
+// worst known state of the sources the page depends on, and grey never wins:
+// a server nobody has called must not paint the header as though Moodle were
+// down. Tapping the red dot lists every source with its own state, which is
+// where the detail the three icons used to carry now lives (SyncStatusDetails).
 //
 // Signed out there is no dot at all — nothing is syncing, so there is no
 // state to report.
@@ -19,7 +20,8 @@
 // On a screen that pulls to refresh, the dot also carries that gesture's
 // progress: a ring closes around it as the finger travels, completing
 // exactly where a release would trigger the refresh, and handing over to
-// the spinning ring once one is running.
+// the spinning ring once one is running. A hidden dot fades in with the pull,
+// and out again with it.
 //
 // Ported from iOS SharedUI/SyncStatusDot.swift (a46c27b, ab2261f).
 
@@ -37,32 +39,16 @@ import androidx.compose.animation.scaleIn
 import androidx.compose.animation.scaleOut
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.Canvas
-import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.MenuBook
 import androidx.compose.material.icons.filled.BarChart
 import androidx.compose.material.icons.filled.Cloud
-import androidx.compose.material.icons.filled.Schedule
 import androidx.compose.material.icons.filled.School
-import androidx.compose.material.icons.filled.Sync
 import androidx.compose.material.icons.outlined.Checklist
-import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.Icon
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.State
@@ -70,7 +56,6 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -88,12 +73,11 @@ import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
 import androidx.compose.foundation.clickable
 import kotlinx.coroutines.delay
 import org.ntust.app.tigerduck.R
-import org.ntust.app.tigerduck.ui.theme.ContentAlpha
-import java.util.concurrent.TimeUnit
 
 /** A quiet second with the popover closed fades the dot. */
 private const val IDLE_DELAY_MS = 1_000L
@@ -136,6 +120,9 @@ private val PULL_RING_STROKE = 2.dp
 
 /** Below this the arc is a speck, and a round cap would draw it as a smudge. */
 private const val PULL_RING_MIN = 0.02f
+
+/** The dot's 28dp slot, which stays in the header whether or not anything shows in it. */
+internal const val SYNC_STATUS_DOT_TAG = "sync_status_dot"
 
 /**
  * @param isLoading drives the ring. Pass the page's own refresh state; the
@@ -199,7 +186,9 @@ fun SyncStatusDot(
     val notes by ServerStatusTracker.notes.collectAsState()
     // Why a source failed, where the state alone would mislead (Moodle's maintenance mode).
     val note = servers.firstNotNullOfOrNull { notes[it] }?.let { stringResource(it) }
-    SyncStatusDotBody(sources, isLoading, modifier, syncedAtMs, note)
+    // A source being retried counts as loading, whichever page's request it is (#882).
+    val retrying by ServerStatusTracker.retrying.collectAsState()
+    SyncStatusDotBody(sources, isLoading || servers.any { it in retrying }, modifier, syncedAtMs, note)
 }
 
 /**
@@ -237,14 +226,6 @@ fun SyncStatusDot(
     )
 }
 
-/** A row of the detail popup, with its status already resolved. */
-private data class DotSource(
-    val status: ServerStatus,
-    val icon: ImageVector,
-    val name: String,
-    val text: String,
-)
-
 @Composable
 private fun SyncStatusDotBody(
     sources: List<DotSource>,
@@ -254,6 +235,9 @@ private fun SyncStatusDotBody(
     note: String? = null,
 ) {
     val summary = summarize(sources.map { it.status })
+    // Red is the one state shown at rest; OK and grey leave the slot empty.
+    val failed = summary == ServerStatus.FAILED
+    val showsRed = failed && !isLoading
 
     var showDetails by remember { mutableStateOf(false) }
     var dimmed by remember { mutableStateOf(false) }
@@ -277,21 +261,26 @@ private fun SyncStatusDotBody(
     }
 
     val syncingLabel = stringResource(R.string.sync_status_syncing)
-    val summaryLabel = statusText(summary)
+    val failedLabel = statusText(ServerStatus.FAILED)
+    val color = statusColor(summary)
 
     Box(modifier = modifier) {
         Box(
             modifier = Modifier
                 .size(28.dp)
+                .testTag(SYNC_STATUS_DOT_TAG)
                 .clip(CircleShape)
-                .clickable { showDetails = true }
+                // The details open from the red dot alone; the empty slot takes no taps.
+                .then(if (showsRed) Modifier.clickable { showDetails = true } else Modifier)
                 .alpha(if (dimmed) IDLE_ALPHA else 1f)
                 // Always attach the semantics node so TalkBack sees an
                 // existing live-region whose contentDescription changes —
-                // node creation alone does not reliably announce.
+                // node creation alone does not reliably announce. A hidden
+                // dot has none, so it says nothing.
                 .semantics(mergeDescendants = true) {
                     liveRegion = LiveRegionMode.Polite
-                    contentDescription = if (isLoading) syncingLabel else summaryLabel
+                    if (isLoading) contentDescription = syncingLabel
+                    else if (failed) contentDescription = failedLabel
                 },
             contentAlignment = Alignment.Center,
         ) {
@@ -303,7 +292,9 @@ private fun SyncStatusDotBody(
                 },
                 label = "sync_status_dot",
             ) { loading ->
-                if (loading) SpinningRing(statusColor(summary)) else Dot(statusColor(summary))
+                // Not red, the dot shows only as far as a pull has come, so a
+                // finished fetch's spinner fades out to nothing.
+                if (loading) SpinningRing(color) else Dot(color, reveal = pullProgress.takeUnless { failed })
             }
 
             // Outside the dot rather than in place of it, so the status
@@ -311,115 +302,34 @@ private fun SyncStatusDotBody(
             // during a fetch: a second pull cannot trigger anything, and an
             // arc that fills without doing something is a promise the
             // gesture does not keep.
-            if (!isLoading) PullRing(statusColor(summary), pullProgress)
+            if (!isLoading) PullRing(color, pullProgress)
         }
 
-        DropdownMenu(
+        SyncStatusDetails(
             expanded = showDetails,
-            onDismissRequest = { showDetails = false },
-            shape = RoundedCornerShape(16.dp),
-        ) {
-            Column(
-                // IntrinsicSize.Max sizes the column to its widest row, which
-                // is what lets each row fillMaxWidth without the popup
-                // stretching to the window — DropdownMenu hands its content
-                // the full screen width as a max constraint.
-                modifier = Modifier
-                    .width(IntrinsicSize.Max)
-                    .padding(horizontal = 14.dp, vertical = 6.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                if (isLoading) {
-                    SourceRow(
-                        color = Color.Transparent,
-                        icon = Icons.Filled.Sync,
-                        name = syncingLabel,
-                        text = null,
-                    )
-                }
-                sources.forEach { source ->
-                    SourceRow(
-                        color = statusColor(source.status),
-                        icon = source.icon,
-                        name = source.name,
-                        text = source.text,
-                    )
-                }
-                // How old the page's data is. A source can be green and its
-                // answer still be from this morning; nothing else on the page
-                // says which.
-                if (syncedAtMs != null) {
-                    // Kept ticking while the popup is open, or "Just now"
-                    // would stay what it was when the popup opened.
-                    val nowMs by produceState(System.currentTimeMillis()) {
-                        while (true) {
-                            delay(15_000)
-                            value = System.currentTimeMillis()
-                        }
-                    }
-                    val age = dataAge(syncedAtMs, nowMs)
-                    SourceRow(
-                        color = Color.Transparent,
-                        icon = Icons.Filled.Schedule,
-                        name = stringResource(
-                            if (age == DataAge.Never) R.string.sync_status_never_updated
-                            else R.string.sync_status_last_updated
-                        ),
-                        text = dataAgeText(age),
-                    )
-                }
-                if (note != null) {
-                    Text(
-                        text = note,
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.error,
-                        modifier = Modifier.widthIn(max = 280.dp),
-                    )
-                }
-            }
-        }
+            onDismiss = { showDetails = false },
+            sources = sources,
+            isLoading = isLoading,
+            syncedAtMs = syncedAtMs,
+            note = note,
+        )
     }
-}
-
-/** How long ago a page's data was fetched, in the steps the popup names. */
-internal sealed interface DataAge {
-    data object Never : DataAge
-    data object JustNow : DataAge
-    data class Minutes(val count: Long) : DataAge
-    data class Hours(val count: Long) : DataAge
-    data class Days(val count: Long) : DataAge
 }
 
 /**
- * The age of data fetched at [syncedAtMs] (0 for never) at [nowMs]. A stamp
- * ahead of the clock reads as just now rather than as a negative age.
+ * The dot, whole, or with [reveal] only as far as that pull has come: read in the draw, so a
+ * pull repaints without recomposing.
  */
-internal fun dataAge(syncedAtMs: Long, nowMs: Long): DataAge {
-    if (syncedAtMs <= 0L) return DataAge.Never
-    val ageMs = (nowMs - syncedAtMs).coerceAtLeast(0L)
-    return when {
-        ageMs < TimeUnit.MINUTES.toMillis(1) -> DataAge.JustNow
-        ageMs < TimeUnit.HOURS.toMillis(1) -> DataAge.Minutes(TimeUnit.MILLISECONDS.toMinutes(ageMs))
-        ageMs < TimeUnit.DAYS.toMillis(1) -> DataAge.Hours(TimeUnit.MILLISECONDS.toHours(ageMs))
-        else -> DataAge.Days(TimeUnit.MILLISECONDS.toDays(ageMs))
-    }
-}
-
 @Composable
-private fun dataAgeText(age: DataAge): String? = when (age) {
-    DataAge.Never -> null
-    DataAge.JustNow -> stringResource(R.string.sync_status_just_now)
-    is DataAge.Minutes -> stringResource(R.string.sync_status_minutes_ago_short, age.count)
-    is DataAge.Hours -> stringResource(R.string.sync_status_hours_ago_short, age.count)
-    is DataAge.Days -> stringResource(R.string.sync_status_days_ago_short, age.count)
-}
-
-@Composable
-private fun Dot(color: Color) {
+private fun Dot(color: Color, reveal: State<Float>? = null) {
     Canvas(Modifier.fillMaxSize()) {
-        drawCircle(color, radius = DOT_SIZE.toPx() / 2f)
+        val alpha = reveal?.let { pullReveal(it.value) } ?: 1f
+        if (alpha > 0f) drawCircle(color, radius = DOT_SIZE.toPx() / 2f, alpha = alpha)
     }
 }
+
+/** How much of a hidden dot a pull at [progress] shows: none before its ring starts, all at the threshold. */
+internal fun pullReveal(progress: Float): Float = if (progress < PULL_RING_MIN) 0f else progress.coerceAtMost(1f)
 
 @Composable
 private fun SpinningRing(color: Color) {
@@ -473,41 +383,6 @@ private fun PullRing(color: Color, progress: State<Float>) {
 }
 
 /**
- * Dot, icon, name, state. The icon sits in a fixed-width slot so glyphs of
- * different widths still leave every name starting on one column.
- */
-@Composable
-private fun SourceRow(color: Color, icon: ImageVector, name: String, text: String?) {
-    Row(
-        modifier = Modifier.fillMaxWidth(),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
-    ) {
-        Canvas(Modifier.size(8.dp)) { drawCircle(color) }
-        Box(Modifier.width(20.dp), contentAlignment = Alignment.Center) {
-            Icon(
-                imageVector = icon,
-                contentDescription = null,
-                modifier = Modifier.size(16.dp),
-                tint = MaterialTheme.colorScheme.onSurface.copy(alpha = ContentAlpha.SECONDARY),
-            )
-        }
-        Text(name, style = MaterialTheme.typography.bodyMedium)
-        if (text != null) {
-            // Takes the slack so every state lands on the right edge, in one
-            // column. A fixed spacer left them ragged, tracking each name's
-            // length rather than the popup's edge.
-            Spacer(Modifier.weight(1f).widthIn(min = 12.dp))
-            Text(
-                text,
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurface.copy(alpha = ContentAlpha.SECONDARY),
-            )
-        }
-    }
-}
-
-/**
  * Worst-of reduction, ignoring UNKNOWN unless nothing else is known.
  *
  * Internal and pure so the rule is testable: "grey never wins" is the part
@@ -538,7 +413,7 @@ internal fun statusText(status: ServerStatus): String = stringResource(
     }
 )
 
-private fun statusColor(status: ServerStatus): Color = when (status) {
+internal fun statusColor(status: ServerStatus): Color = when (status) {
     ServerStatus.UNKNOWN -> Color.Gray
     ServerStatus.OK -> Color(0xFF34C759)
     ServerStatus.FAILED -> Color(0xFFFF3B30)

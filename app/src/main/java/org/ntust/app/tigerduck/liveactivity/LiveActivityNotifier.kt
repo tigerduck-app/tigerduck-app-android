@@ -1,7 +1,6 @@
 package org.ntust.app.tigerduck.liveactivity
 
 import android.Manifest
-import android.app.Notification
 import android.app.NotificationManager
 import android.content.Context
 import android.content.pm.PackageManager
@@ -16,11 +15,9 @@ import org.ntust.app.tigerduck.BuildConfig
 import org.ntust.app.tigerduck.R
 import org.ntust.app.tigerduck.data.preferences.AppLanguageManager
 import org.ntust.app.tigerduck.data.preferences.AppPreferences
-import org.ntust.app.tigerduck.notification.ClassPreparingNotificationReceiver
 import org.ntust.app.tigerduck.notification.DeviceSkin
 import org.ntust.app.tigerduck.notification.NotificationChannelRegistrar
 import org.ntust.app.tigerduck.notification.NotificationChannels
-import org.ntust.app.tigerduck.notification.NotificationGroup
 import org.ntust.app.tigerduck.notification.brandedNotification
 import org.ntust.app.tigerduck.openAppPendingIntent
 import org.ntust.app.tigerduck.pendingIntent
@@ -82,8 +79,9 @@ class LiveActivityNotifier @Inject constructor(
     // LiveActivitySnapshot.duringClass.
     private var lastDuringClass = false
 
-    /** Fixed for the life of the process; see [samsungNowBarExtras]. */
-    private val deviceSkin = DeviceSkin.current()
+    /** The phone, fixed for the life of the process (see [samsungNowBarExtras]); with [canPromote], a test's to stand in. */
+    internal var deviceSkin = DeviceSkin.current()
+    internal var canPromote: () -> Boolean = { NotificationManagerCompat.from(context).canPostPromotedNotifications() }
 
     // Kept between posts, which come every minute or two through a class: a
     // configuration context is a new Resources. Keyed by the setting alone:
@@ -99,7 +97,8 @@ class LiveActivityNotifier @Inject constructor(
      * Update left by an earlier process may well be showing, and with nothing
      * to compare it against every post looks like a new scenario — cancelled,
      * re-posted and chimed. A quiet one takes it for the scenario already
-     * showing instead. A real transition seen in this process still alerts.
+     * showing instead. A real transition seen in this process still alerts,
+     * except in a [late] redraw, which comes well after the change it shows.
      *
      * Returns whether a Live Update that spells its countdown out is now
      * showing — see [showsStaticCountdown] — so the caller knows to post again
@@ -107,7 +106,7 @@ class LiveActivityNotifier @Inject constructor(
      * was posted to a channel the user has turned off: no minute of that
      * needs a post of its own.
      */
-    fun apply(snapshot: LiveActivitySnapshot?, quiet: Boolean = false): Boolean {
+    fun apply(snapshot: LiveActivitySnapshot?, quiet: Boolean = false, late: Boolean = false): Boolean {
         if (snapshot == null) {
             manager.cancel(NOTIFICATION_ID)
             lastScenario = null
@@ -149,7 +148,7 @@ class LiveActivityNotifier @Inject constructor(
         val swappedInClass = lastDuringClass && snapshot.duringClass &&
             setOf(lastScenario, snapshot.scenario) ==
             setOf(LiveActivityScenario.IN_CLASS, LiveActivityScenario.ASSIGNMENT_URGENT)
-        val alerting = scenarioChanged && !(quiet && lastScenario == null) && !swappedInClass
+        val alerting = scenarioChanged && !late && !(quiet && lastScenario == null) && !swappedInClass
         val soundWanted = alerting && wantsSoundFor(snapshot.scenario)
 
         // For sound to play on a scenario transition we need to (a) drop the
@@ -202,6 +201,7 @@ class LiveActivityNotifier @Inject constructor(
             // drops a post whose `when` is weeks old: the target's real time,
             // which is the target itself unless the developer menu's clock is set.
             builder.setWhen(AppClock.realTimeFor(target))
+            liveUpdateTimeoutMs(target, now, AppClock.isFrozen())?.let(builder::setTimeoutAfter)
             if (spelledOut) {
                 builder.setShortCriticalText(
                     StaticCountdown.format(
@@ -217,9 +217,7 @@ class LiveActivityNotifier @Inject constructor(
         // The bar does not animate itself; it holds whatever fraction we last
         // posted. LiveActivityManager re-fires us periodically while a class
         // is running so it actually advances — see PROGRESS_TICK_MS there.
-        val filled = snapshot.progress?.let { fraction ->
-            (fraction * PROGRESS_MAX).roundToInt().coerceIn(0, PROGRESS_MAX)
-        }
+        val filled = snapshot.progress?.let { (it * PROGRESS_MAX).roundToInt().coerceIn(0, PROGRESS_MAX) }
         filled?.let { builder.setProgress(PROGRESS_MAX, it, false) }
 
         if (showsColorOsCard(promoted)) {
@@ -251,14 +249,6 @@ class LiveActivityNotifier @Inject constructor(
 
         notificationChannels.ensureRegistered()
         manager.notify(NOTIFICATION_ID, builder.build())
-
-        // Once the class is actually ongoing, the alarm-driven "即將上課" banner
-        // is redundant; see clearStartedClassBanners, which LiveActivityManager
-        // also runs on every refresh. Here, on the switch to "in class", it
-        // clears a banner from an older build that carries no start too.
-        if (scenarioChanged && snapshot.scenario == LiveActivityScenario.IN_CLASS) {
-            clearStartedClassBanners(AppClock.nowMillis(), includeUndated = true)
-        }
 
         lastScenario = snapshot.scenario
         lastDuringClass = snapshot.duringClass
@@ -303,13 +293,11 @@ class LiveActivityNotifier @Inject constructor(
         deviceSkin.cardHidesTextBehindClock && promoted.value
 
     /**
-     * `canPostPromotedNotifications()`, asked at most once however many of
-     * the checks above need it, and not at all when none do: it is a call
+     * `canPostPromotedNotifications()` ([canPromote]), asked at most once however
+     * many of the checks above need it, and not at all when none do: it is a call
      * into the system server, made on every post.
      */
-    private fun promotion(): Lazy<Boolean> = lazy(LazyThreadSafetyMode.NONE) {
-        NotificationManagerCompat.from(context).canPostPromotedNotifications()
-    }
+    private fun promotion(): Lazy<Boolean> = lazy(LazyThreadSafetyMode.NONE, canPromote)
 
     /**
      * The vendor code for One UI; the static countdown above is the rest.
@@ -359,31 +347,6 @@ class LiveActivityNotifier @Inject constructor(
         }
     }
 
-    /**
-     * Clears the "class starting soon" banners whose class has begun by
-     * [nowMs]; a banner for a class still to come stays. Each banner carries
-     * its class's start ([ClassPreparingNotificationReceiver.EXTRA_CLASS_START_MS]).
-     * One posted by a build before that extra counts as begun only when
-     * [includeUndated], which the switch to "in class" passes, as it used to
-     * clear every banner.
-     *
-     * The banner's own setTimeoutAfter is a best-effort hint that can lag past
-     * class start; LiveActivityManager calls this on every refresh, the one at
-     * class start included, whatever scenario is showing.
-     */
-    fun clearStartedClassBanners(nowMs: Long, includeUndated: Boolean = false) {
-        val active = runCatching { manager.activeNotifications }.getOrNull() ?: return
-        for (sbn in active) {
-            val banner = sbn.notification
-            if (banner.channelId != ClassPreparingNotificationReceiver.CHANNEL_ID) continue
-            if (banner.flags and Notification.FLAG_GROUP_SUMMARY != 0) continue
-            val startMs = banner.extras.getLong(ClassPreparingNotificationReceiver.EXTRA_CLASS_START_MS, 0L)
-            val begun = if (startMs > 0L) startMs <= nowMs else includeUndated
-            // Through the stack, so its summary goes with the last banner.
-            if (begun) NotificationGroup.CLASS.cancel(context, sbn.id, sbn.tag)
-        }
-    }
-
     fun cancel() {
         manager.cancel(NOTIFICATION_ID)
         lastScenario = null
@@ -392,12 +355,9 @@ class LiveActivityNotifier @Inject constructor(
 
     private fun wantsSoundFor(scenario: LiveActivityScenario): Boolean = when (scenario) {
         LiveActivityScenario.IN_CLASS -> preferences.soundInClass
-        // The class reminder already sounds for the coming class, so with
-        // class reminders on, the Live Update turning to the same class stays
-        // quiet rather than alerting a second time. Its own sound is for
-        // those who have class reminders off.
-        LiveActivityScenario.CLASS_PREPARING ->
-            preferences.soundClassPreparing && !appPreferences.classReminderEnabled
+        // The one announcement of a class coming, as on iOS: there is no
+        // class reminder beside it any more (tigerduck-app-android#854).
+        LiveActivityScenario.CLASS_PREPARING -> preferences.soundClassPreparing
         LiveActivityScenario.ASSIGNMENT_URGENT -> preferences.soundAssignment
     }
 

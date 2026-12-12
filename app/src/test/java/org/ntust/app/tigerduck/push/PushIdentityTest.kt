@@ -123,6 +123,21 @@ class PushIdentityTest {
     }
 
     @Test
+    fun `the stored secret is read without minting one, and is none once the backend refused it`() {
+        assertNull("none minted yet, so none the backend could have bound", launch().storedSecret())
+        assertNull(store.load())
+
+        val secret = launch().secret()
+        assertEquals(secret, launch().storedSecret())
+
+        // Refused while a session is stored, which keeps the id and the secret till it goes.
+        credentials.v3Tokens.save("access-1", "refresh-1", Long.MAX_VALUE)
+        launch().recordRefusal()
+        assertNull(launch().storedSecret())
+        assertEquals(secret, store.load())
+    }
+
+    @Test
     fun `a store that cannot be read mints nothing`() {
         store.save("kept-secret-kept-secret-kept-secret-kept-s")
         val unreadable = object : DeviceSecretStore by store {

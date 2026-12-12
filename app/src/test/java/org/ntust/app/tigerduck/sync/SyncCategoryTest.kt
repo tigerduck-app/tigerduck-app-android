@@ -80,7 +80,7 @@ class SyncCategoryTest {
     /** The JSON name of the model's field for the category's switch: `syncCourseColors` for `course_colors`. */
     private fun flagOf(model: KClass<*>, category: SyncCategory): String {
         val field = "sync" + category.stored.split('_').joinToString("") { it.replaceFirstChar(Char::uppercaseChar) }
-        return model.java.getDeclaredField(field).getAnnotation(SerializedName::class.java).value
+        return model.java.getDeclaredField(field).getAnnotation(SerializedName::class.java)!!.value
     }
 
     /** `school-prefs.txt`, the keys as an earlier build wrote them, written straight to the file. */

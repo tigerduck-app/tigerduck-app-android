@@ -24,6 +24,7 @@ import org.ntust.app.tigerduck.push.DepartingDeviceUnregister
 import org.ntust.app.tigerduck.push.FcmBootstrap
 import org.ntust.app.tigerduck.push.NotificationSettingsSync
 import org.ntust.app.tigerduck.push.OwedUnregister
+import org.ntust.app.tigerduck.push.NotificationPermissionReport
 import org.ntust.app.tigerduck.push.PushIdentity
 import org.ntust.app.tigerduck.push.PushRegistrationService
 import org.ntust.app.tigerduck.push.SettingsDocumentApiClient
@@ -81,7 +82,6 @@ internal fun backgroundSyncWorker(
         dataCache = w.dataCache,
         isSignedIn = { w.auth.authState.value },
         appPrefs = w.appPrefs,
-        classPreparingScheduler = ClassPreparingNotificationScheduler(context),
         academicCalendar = w.academicCalendar,
         boundaryScheduler = LiveActivityBoundaryScheduler(context),
         appScope = idleScope,
@@ -90,6 +90,8 @@ internal fun backgroundSyncWorker(
     val registration = PushRegistrationService(
         context, PushIdentity(w.appPrefs, context, w.credentials), w.pushApi, w.tokens, w.appPrefs, UiLanguageMonitor(w.appPrefs), idleScope,
         DepartingDeviceUnregister(OwedUnregister(w.credentials), w.pushApi, w.tokens, w.appPrefs),
+        // The notification permission, which no sync here reads.
+        NotificationPermissionReport({ null }, { "device-1" }, w.pushApi, { w.tokens.isLoggedIn }, { true }),
     )
     val factory = object : WorkerFactory() {
         override fun createWorker(appContext: Context, workerClassName: String, workerParameters: WorkerParameters): ListenableWorker =

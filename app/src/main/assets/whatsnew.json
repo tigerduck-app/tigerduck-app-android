@@ -236,5 +236,111 @@
         { "icon": "sparkles", "title": "Browser and more", "body": "Links open in the in-app browser, and dark mode covers more pages. Syncing is more reliable, with many fixes." }
       ]
     }
+  },
+  "32": {
+    "zh-Hant": {
+      "title": "4.1.1 新功能",
+      "items": [
+        {
+          "icon": "mail",
+          "title": "校園信箱",
+          "body": "長按信件可以加上旗標，列表會顯示橘色旗標。沒有網路也能標示已讀，連上網路後再同步。"
+        },
+        {
+          "icon": "classtable",
+          "title": "課表",
+          "body": "長按社團活動可以忽略這次活動或取消訂閱。點一下教室或教師就能複製，太長的地點會完整展開。"
+        },
+        {
+          "icon": "home",
+          "title": "首頁",
+          "body": "問候語會隨時段、星期與特別的日子變化。"
+        },
+        {
+          "icon": "notification",
+          "title": "Moodle 通知",
+          "body": "在 App 裡就能設定 Moodle 的通知偏好。"
+        },
+        {
+          "icon": "grades",
+          "title": "Moodle 作業",
+          "body": "不需繳交的作業（例如考試成績、線下評分）也會列在作業清單，評分後就算完成，作業頁可以看到分數與評語。"
+        },
+        {
+          "icon": "announcement",
+          "title": "公告推播",
+          "body": "公告通知頁多了推播開關，關掉就不會收到公告推播。",
+          "needs": "google_play"
+        },
+        {
+          "icon": "bug",
+          "title": "當機回報",
+          "body": "App 當機時會把當機報告傳給 TigerDuck，幫助我們修正問題；報告不含畫面內容或 App 資料。",
+          "needs": "google_play"
+        },
+        {
+          "icon": "sync",
+          "title": "同步狀態燈",
+          "body": "一切正常時不再顯示；連線短暫中斷會在 1、3、5 秒後自動重試，仍失敗才亮紅燈。"
+        },
+        {
+          "icon": "sparkles",
+          "title": "其他優化",
+          "body": "App 語言跟著手機的語言設定，首次設定的登入也更快了；修正即時更新卡住、儲存空間計算、作業重複顯示逾期、訂閱社團時鍵盤擋住搜尋欄等問題。"
+        }
+      ]
+    },
+    "en": {
+      "title": "What's new in 4.1.1",
+      "items": [
+        {
+          "icon": "mail",
+          "title": "School Mail",
+          "body": "Long-press a message to flag it, and the list shows an orange flag. Marking mail as read works offline too and syncs once you're back online."
+        },
+        {
+          "icon": "classtable",
+          "title": "Class table",
+          "body": "Long-press a club activity to ignore it or unsubscribe from the club. Tap a location or instructor to copy it; a long location opens in full."
+        },
+        {
+          "icon": "home",
+          "title": "Home",
+          "body": "The greeting changes with the time, the weekday and special days."
+        },
+        {
+          "icon": "notification",
+          "title": "Moodle notifications",
+          "body": "Set Moodle's notification preferences right in the app."
+        },
+        {
+          "icon": "grades",
+          "title": "Moodle assignments",
+          "body": "Assignments that take no submission, such as exam scores or work graded offline, now show in your lists, count as done once graded, and show their grade and feedback."
+        },
+        {
+          "icon": "announcement",
+          "title": "Bulletin push",
+          "body": "Bulletin notifications have a push switch; turn it off to stop bulletin pushes.",
+          "needs": "google_play"
+        },
+        {
+          "icon": "bug",
+          "title": "Crash reports",
+          "body": "When the app crashes, it sends TigerDuck a crash report to help us fix it. Reports never include your screen or app data.",
+          "needs": "google_play"
+        },
+        {
+          "icon": "sync",
+          "title": "Sync status dot",
+          "body": "Hidden while everything works. A brief connection drop is retried after 1, 3 and 5 seconds before the dot turns red."
+        },
+        {
+          "icon": "sparkles",
+          "title": "Other improvements",
+          "body": "The app language follows your phone's language setting, and the first-run sign-in is faster. Fixes for stuck Live Updates, storage sizes, duplicate overdue badges, the keyboard covering the club search and more."
+        }
+      ]
+    }
   }
 }

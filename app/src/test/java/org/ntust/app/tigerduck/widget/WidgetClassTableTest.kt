@@ -1,6 +1,7 @@
 package org.ntust.app.tigerduck.widget
 
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.runTest
@@ -30,6 +31,7 @@ import java.time.LocalDate
  * every holiday quiet. The widgets redraw when the imported people change
  * ([WidgetUpdater.peopleChanges]), so one set to someone deleted goes back to the user's own.
  */
+@OptIn(ExperimentalCoroutinesApi::class)
 class WidgetClassTableTest {
 
     private val holiday: LocalDate = LocalDate.parse("2026-11-11")

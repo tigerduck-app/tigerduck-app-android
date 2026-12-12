@@ -33,7 +33,7 @@ data class LocalEdits(
     val assignmentMarks: Boolean = false,
     /** Courses whose assignments are ignored, which sync only with assignments and courses both. */
     val ignoredCourses: Boolean = false,
-    /** Holidays the user kept class reminders on, which sync with TigerSync alone. */
+    /** Holidays the user kept their classes shown on, which sync with TigerSync alone. */
     val holidays: Boolean = false,
 )
 

@@ -316,7 +316,7 @@ internal fun AssignmentPageBody(
             )
         }
         SummaryCard(entry, isSubmitted, value?.groupName)
-        submission.failureBesideCopy?.let { MoodleRefreshFailure(it, onRetry) }
+        (if (record.noSubmissions) submission.failureOnceEnded else submission.failureBesideCopy)?.let { MoodleRefreshFailure(it, onRetry) }
         val description = rememberMoodleMarkdown(record.intro)
         if (!description.isNullOrBlank()) {
             PageSection(stringResource(R.string.assignment_detail_description)) {

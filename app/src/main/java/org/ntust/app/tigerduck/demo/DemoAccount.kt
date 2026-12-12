@@ -174,6 +174,12 @@ class DemoAccount @Inject constructor(
     }
 
     /**
+     * Whether the school account has Moodle notification preferences to edit: every account but
+     * the demo, which has no Moodle site to keep them, and so no page for them.
+     */
+    val hasMoodleNotifications: Boolean get() = !isActive
+
+    /**
      * The demo account's Moodle, which answers from the bundled file; null outside the demo
      * account, or for a file without a `moodle` section.
      */

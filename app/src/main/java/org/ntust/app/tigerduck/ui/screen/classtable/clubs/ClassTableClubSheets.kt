@@ -7,6 +7,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import org.ntust.app.tigerduck.clubs.ClubOccurrence
+import org.ntust.app.tigerduck.ui.screen.classtable.ClubBlockMenu
 
 /** Which of the clubs' sheets is open over the class table. */
 @Stable
@@ -26,6 +27,13 @@ internal class ClassTableClubSheets {
     fun tap(overlapping: List<ClubOccurrence>) {
         if (overlapping.size > 1) picker = overlapping else detail = overlapping.firstOrNull()
     }
+
+    /** A block's long-press menu: the club's color sheet, the activity's ignore, the club's unsubscribe. */
+    fun blockMenu(viewModel: ClassTableClubsViewModel) = ClubBlockMenu(
+        onPickColor = { recolor = ClubColorTarget(it.clubId, it.clubName) },
+        onSetIgnored = { club, ignore -> viewModel.setIgnored(ignore, club) },
+        onUnsubscribe = { viewModel.unsubscribe(it.clubId) },
+    )
 
     fun close() {
         subscribing = false

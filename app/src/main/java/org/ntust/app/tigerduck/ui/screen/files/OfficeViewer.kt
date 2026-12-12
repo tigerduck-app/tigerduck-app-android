@@ -25,6 +25,7 @@ import androidx.compose.ui.viewinterop.AndroidView
 import org.ntust.app.tigerduck.files.FileViewing
 import org.ntust.app.tigerduck.files.OfficeRequests
 import org.ntust.app.tigerduck.files.ViewerKind
+import org.ntust.app.tigerduck.ui.component.newWebViewOrNull
 import kotlinx.coroutines.delay
 import java.io.ByteArrayInputStream
 import java.io.FileNotFoundException
@@ -44,6 +45,11 @@ internal fun OfficeViewer(uri: Uri, kind: ViewerKind, onFailed: (ViewerFailure) 
     var shown by remember(uri) { mutableStateOf(false) }
     val web = remember(uri) {
         officeWebView(context, uri, kind, onShown = { shown = true }, onFailed = onFailed)
+    }
+    if (web == null) {
+        // The system's WebView would not load (#834): the viewer's own failure, not a crash.
+        LaunchedEffect(uri) { onFailed(ViewerFailure(note = "the system WebView did not load")) }
+        return
     }
     DisposableEffect(web) { onDispose { web.destroy() } }
     // A page that never says how it went (a script that never loaded, say) has failed too.
@@ -67,7 +73,8 @@ internal fun officeWebView(
     kind: ViewerKind,
     onShown: () -> Unit,
     onFailed: (ViewerFailure) -> Unit,
-): WebView = WebView(context).apply {
+    create: (Context) -> WebView = { WebView(it) },
+): WebView? = newWebViewOrNull(context, create)?.apply {
     lockDown(settings)
     val client = OfficeClient(context, uri, kind, onFailed)
     webViewClient = client

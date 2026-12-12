@@ -4,6 +4,7 @@ import android.util.Log
 import com.google.gson.JsonObject
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -108,13 +109,12 @@ class ClubSubscriptionsSyncer internal constructor(
     /**
      * After a full sync for [signIn] at [revision]: a run, unless nothing waits to go up and the
      * last run read the server's copy at this revision. Any device's write of the document moves
-     * the account's revision, so until it moves there is nothing new to read.
+     * the account's revision, so until it moves there is nothing new to read. The job is the run's,
+     * which the sync's apply report waits for before it reads [owesRun].
      */
-    fun afterFullSync(signIn: SignIn, revision: Long) {
-        scope.launch {
-            if (!subscriptions().hasUnsentChanges && !owed.value && settledAt.value == revision) return@launch
-            if (sync(signIn) == SyncOutcome.SYNCED) settledAt.set(revision, signIn)
-        }
+    fun afterFullSync(signIn: SignIn, revision: Long): Job = scope.launch {
+        if (!subscriptions().hasUnsentChanges && !owed.value && settledAt.value == revision) return@launch
+        if (sync(signIn) == SyncOutcome.SYNCED) settledAt.set(revision, signIn)
     }
 
     /** At a revision poll: a run while a change waits to go up or a run is owed, as a failed read leaves nothing unsent. */

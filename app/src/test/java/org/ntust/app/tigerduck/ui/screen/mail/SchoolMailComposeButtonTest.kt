@@ -21,6 +21,7 @@ import androidx.compose.ui.test.requestFocus
 import androidx.core.graphics.Insets
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
+import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -61,6 +62,7 @@ import org.robolectric.annotation.Config
  */
 @RunWith(RobolectricTestRunner::class)
 // A plain Application: the real one is a Hilt app these tests do not need.
+@OptIn(ExperimentalCoroutinesApi::class)
 @Config(application = Application::class, qualifiers = "en")
 class SchoolMailComposeButtonTest {
     @get:Rule val main = MainDispatcherRule()

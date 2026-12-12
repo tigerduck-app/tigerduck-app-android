@@ -11,6 +11,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.async
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.emitAll
 import kotlinx.coroutines.flow.emptyFlow
 import kotlinx.coroutines.flow.flow
@@ -24,6 +25,7 @@ import org.ntust.app.tigerduck.clubs.ClubStores
 import org.ntust.app.tigerduck.clubs.ClubSubscriptions
 import org.ntust.app.tigerduck.data.preferences.UiLanguageMonitor
 import org.ntust.app.tigerduck.shared.time.TaipeiClock
+import java.time.LocalDate
 import java.util.Date
 import javax.inject.Inject
 
@@ -59,9 +61,11 @@ interface HomeClubs {
 }
 
 /**
- * The feed filtered to the subscribed clubs, the class table's way ([ClubActivities.occurrences]).
- * A change of the feed, the subscriptions (which carry the colors and ranks), the directory (the
- * names) or the interface's [language] is a change.
+ * The feed filtered to the subscribed clubs, the class table's way ([ClubActivities.occurrences]),
+ * less the activities the student ignores, as the iPhone's time machine leaves them out; an ignore
+ * whose day has passed no longer counts ([ClubActivities.ignoredNow]). A change of the feed, the
+ * ignores, the subscriptions (which carry the colors and ranks), the directory (the names), the
+ * interface's [language] or Taipei's day, which ends the ignores of the day before, is a change.
  */
 class FeedHomeClubs(
     private val activities: ClubActivities,
@@ -70,17 +74,21 @@ class FeedHomeClubs(
     language: Flow<Unit>,
     /** The school account's [AccountSession.changes][org.ntust.app.tigerduck.auth.session.AccountSession.changes]. */
     account: Flow<Boolean> = emptyFlow(),
+    /** Taipei's day, which ends the ignores of the day before. */
+    days: Flow<LocalDate> = TaipeiClock.minuteTicks().map { it.toLocalDate() }.distinctUntilChanged(),
 ) : HomeClubs {
     override val accountChanges: Flow<Unit> = account.map { }
 
     override fun occurrences(days: Set<String>): List<ClubOccurrence> {
         val names = directory.state.value.clubs.associate { it.id to directory.displayName(it) }
-        return ClubActivities.occurrences(activities.activities.value, days, subscriptions.subscribed(), names)
+        return ClubActivities.occurrences(activities.activities.value, days, subscriptions.subscribed(), names, activities.ignoredNow())
+            .filterNot { it.isIgnored }
     }
 
     override val changes: Flow<Unit> = combine(
-        activities.activities, subscriptions.document, directory.state, language.onStart { emit(Unit) },
-    ) { _, _, _, _ -> }
+        combine(activities.activities, activities.ignored, ::Pair), subscriptions.document, directory.state,
+        language.onStart { emit(Unit) }, days,
+    ) { _, _, _, _, _ -> }
 }
 
 /**

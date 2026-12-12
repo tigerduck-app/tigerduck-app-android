@@ -75,8 +75,9 @@ class SynchronizerOrderTest {
         override fun synced() {
             note("status")
         }
-        override fun afterSync(pass: SyncPass) {
+        override fun afterSync(pass: SyncPass): suspend () -> Boolean {
             note("after-steps")
+            return { true }
         }
         override fun failed() {
             note("failed")

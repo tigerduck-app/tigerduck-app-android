@@ -81,6 +81,7 @@ Scopes:
 | Imported class tables, `noBackupFilesDir/imported_class_tables.json`, and the `.tmp` a write a process death cut short left beside it | `ImportedClassTableStore.clearForSignOut()`, first of `SchoolStores.late`, in the wipe the school's sign-out starts; another student's sign-in empties it too (`accountDidSignIn`) |
 | Which courses take Moodle's default color, `noBackupFilesDir/moodle_course_colors.json`, and the `.tmp` a write a process death cut short left beside it | `MoodleColorStore.forgetAccount()` in `AccountSessionEffects.onSignedOut`; a sign-out a process death cut short is caught at the next load, which deletes a file whose owner (a hash of the student ID kept in it) is not the student signed in, or any file while signed out (`MoodleColorStore.ensureLoaded()`) |
 | What the outbox and the pull hold in memory for the account: a parked edit's one more try in this process, and the attempts counted for this process where a queue keeps none on disk; the courses the last course upload left out as tombstoned, for the course overrides' parked changes (`CourseOverrideMemory`); each field's last acknowledged write, by the backend's clock, which a pull keeps this phone's value of over an older snapshot (`AckClock`, LWW D12); and whether this process has pulled for the sign-in (`FirstPullGate`). The edits themselves are in each queue's own file or keys, which their rows clear | `Outbox.forgetAccount()`, on `SchoolStores.late` before DataCache, whose clearing takes the queue files. The skipped courses, the acknowledgments and the gate are each in a `SignInBound`, which reads empty once its sign-in has ended |
+| The notification permission last sent to the backend for a sign-in, in memory | Nothing: `NotificationPermissionReport` keeps it with the sign-in it went under, and reports again under any other |
 | A share link held for a sign-in, in memory | Nothing: `HeldShareLink` keeps it in a `SignInBound`, which reads empty once its sign-in has ended. So does `HomeSyncState.lastKnownRevision`, the watermark of the backend's change feed |
 | An upload a school or Moodle fetch derived, waiting in memory for this process's first pull | Nothing: `SchoolUploads` waits on `FirstPullGate`, which lets go of it at the sign-out's event, its sign-in ended, and the upload is dropped. The upload ledger never recorded it, so the next sign-in's fetch sends its own |
 | The demo account | `DemoAccount.exit()` in `SignOutPlans`' school `clearAccount`, after everything that must still see the demo |
@@ -90,9 +91,11 @@ Scopes:
 | The WebView profile the links the app was handed load in (`BrowserLinksProfile`, `tigerduck-links`), one for all of them, which the app signs in to nothing but where the student may sign in by hand | Everything it keeps, in `BrowserDataCleaner.clear()` (`AndroidWebViewStorage`) after each sign-out and sign-in, and by Settings' website data (`BrowserDataCleaner.clearWebsiteData()`); a clearing that does not report keeps the browser's clearing owed (`BrowserCleanup`). The profile itself stays, under its one name |
 | Delivered notifications of the school account | `AccountNotifications.cancelAll()` in `AccountSessionEffects.onSignedOut` |
 | Assignment reminders' alarms | `AssignmentNotificationScheduler.cancelAllTracked()` in `AccountSessionEffects.onSignedOut` |
-| Class-preparing alarms and the Live Update | `LiveActivityManager.stop()` in `AccountSessionEffects.onSignedOut` |
+| The Live Update and its alarms | `LiveActivityManager.stop()` in `AccountSessionEffects.onSignedOut` |
 | Background sync work, WorkManager's `homework_refresh_periodic` and `sync_trigger` | `BackgroundSyncWorker.cancel()` in `AccountSessionEffects.onSignedOut` |
 | The backend's device registration | `PushRegistrationService.unregister()` in `SignOutPlans`' school `clearAccount`, sent with the departing session until it lands: WorkManager's `departing_device_unregister` and the `owed` rows below |
+| Crash reports not sent yet, on the Play build alone (`CrashReports`): `noBackupFilesDir/crash_reports/`, the reports waiting (`pending.json`, with its size in `pending.count`), each crash the uncaught handler wrote for the next launch (`uncaught-*.json`), and the `.tmp` a write a process death cut short left. Each report names the internal user id of the launch that crashed | `CrashReports.forgetAccount()`, one of `SchoolStores.atOnce`, so a sign-out a process death cut short clears them again at the next start (`finishOwedSignOut`), before the crash reports start. A report the start takes up afterwards that names an account no longer signed in, from a past launch's exit info, is dropped. The F-Droid build keeps none |
+| The internal user id a crash of this process names, on the Play build alone: in memory (`CrashAccount`) and kept with the process for its exit info (`ActivityManager.setProcessStateSummary`, beside the build and Android release), from the backend's access token | `V3TokenStore.clear()`, which the school's sign-out runs, tells `CrashAccount` there is none, which drops both; the exit info of a process that ended before keeps its own, which only a report of that exit reads |
 | Widgets, and the imported class table a Today or Week widget was set to show (`WidgetClassTable.PersonKey`, the person's id in the widget's Glance state) | `WidgetUpdater.updateAll()`, the last step of the wipe the school's sign-out starts, after the imported class tables are cleared, so a widget set to someone draws the user's own again. The id stays, naming no one, until the widget is removed, when Glance deletes its state |
 | The watch's schedule | `WearScheduleBridge.publish()`, which `TigerDuckApp` runs at each sign-in and sign-out and which sends no courses while no one is signed in; the library account on the watch follows the library's own sign-out |
 | School Mail's cache (`cacheDir/mail/`), the mail held to send (`noBackupFilesDir/mail_held_sends/`), its checks (WorkManager) and its notifications | `MailAccount.signOut()` |
@@ -108,12 +111,14 @@ Scopes:
 | Store | Name | Scope | Cleared in |
 |---|---|---|---|
 | prefs | `academic_calendar` | keys | |
+| prefs | `app_home` | keys | |
 | prefs | `bulletin_read_state` | school | `BulletinReadStateStore.kt` `clear` |
 | prefs | `cjk_centering` | keys | |
 | prefs | `club_activities` | school | `ClubActivities.kt` `clear` |
 | prefs | `club_directory` | keys | |
 | prefs | `club_subscriptions` | school | `ClubSubscriptions.kt` `clear` |
 | prefs | `course_changes` | keys | |
+| prefs | `crash_reports` | keys | |
 | prefs | `class_preparing_tracker` | keys | |
 | prefs | `debug_clock` | keys | |
 | prefs | `debug_fixture` | keys | |
@@ -145,9 +150,12 @@ A file listed with an account's scope is cleared whole, and its keys have no row
 The club subscriptions (`club_subscriptions`: the `club_subscriptions` settings document as this
 phone holds it, and whether a change of it has yet to reach the backend) and the club activity
 feed fetched for them (`club_activities`, with its ETag) are the school account's, and its sign-out
-drops both, as one of `SchoolStores.atOnce`. The club directory (`club_directory`, with when it
-was fetched and its `max-age`) is the school's public list of clubs, the same for every student,
-so it is the device's, as on iOS.
+drops both, as one of `SchoolStores.atOnce`. So are the activities the student ignores
+(`club_activities`' `ignoredClubActivities`, the iPhone's key and shape: a JSON object of each
+activity's id to its `yyyy-MM-dd` day), kept on this phone alone for now; an ignore whose day has
+passed stops applying and leaves the file at the class table's next opening. The club directory
+(`club_directory`, with when it was fetched and its `max-age`) is the school's public list of
+clubs, the same for every student, so it is the device's, as on iOS.
 
 ## Keys of `tigerduck_prefs`
 
@@ -169,6 +177,7 @@ the display sizes `DisplayScale` names and the device ID `PushIdentity` keeps th
 | tigerduck_prefs | `analyticsEnabled` | device | |
 | tigerduck_prefs | `announcementApiBaseUrlOverride` | device | |
 | tigerduck_prefs | `appIcon` | device | |
+| tigerduck_prefs | `appIconOrder` | device | |
 | tigerduck_prefs | `appLanguage` | device | |
 | tigerduck_prefs | `appTextScale` | device | |
 | tigerduck_prefs | `appUiScale` | device | |
@@ -182,6 +191,7 @@ the display sizes `DisplayScale` names and the device ID `PushIdentity` keeps th
 | tigerduck_prefs | `classReminderEnabled` | device | |
 | tigerduck_prefs | `classReminderLeadMinutes` | device | |
 | tigerduck_prefs | `classReminderSettingsMigrated` | device | |
+| tigerduck_prefs | `classRemindersRemoved` | device | |
 | tigerduck_prefs | `classTableSelectedSemester` | school | `AppPreferences.kt` `forgetSchoolChoices` |
 | tigerduck_prefs | `classroomMandarinDisplay` | device | |
 | tigerduck_prefs | `cloudSyncEnabled` | device | |
@@ -201,7 +211,7 @@ the display sizes `DisplayScale` names and the device ID `PushIdentity` keeps th
 | tigerduck_prefs | `hasCompletedOnboarding` | device | |
 | tigerduck_prefs | `hasPickedClassReminderLead` | device | |
 | tigerduck_prefs | `hasUnconfirmedAssignmentSyncEdit` | school | `NotificationSettingsSync.kt` `cancelPendingPushes` via `assignmentStore.hasUnconfirmedEdit = false` |
-| tigerduck_prefs | `hasUnconfirmedClassReminderSyncEdit` | school | `NotificationSettingsSync.kt` `cancelPendingPushes` via `classReminderStore.hasUnconfirmedEdit = false` |
+| tigerduck_prefs | `hasUnconfirmedClassReminderSyncEdit` | school | `AppPreferences.kt` `forgetClassReminders` |
 | tigerduck_prefs | `holidayNotifyOverrides` | school | `AppPreferences.kt` `forgetHolidayOverrides` |
 | tigerduck_prefs | `holidayOverrideEditTimes` | school | `AppPreferences.kt` `forgetHolidayOverrides` |
 | tigerduck_prefs | `holidayOverridesAwaitingUpload` | school | `AppPreferences.kt` `forgetHolidayOverrides` |
@@ -211,7 +221,7 @@ the display sizes `DisplayScale` names and the device ID `PushIdentity` keeps th
 | tigerduck_prefs | `lastSeenCoursesResetAt` | school | `AppPreferences.kt` `clearSyncStamps` |
 | tigerduck_prefs | `lastSeenWhatsNewVersionCode` | device | |
 | tigerduck_prefs | `lastSyncedAssignmentReminderSettings` | school | `NotificationSettingsSync.kt` `cancelPendingPushes` via `lastSynced.assignments = null` |
-| tigerduck_prefs | `lastSyncedClassReminderSettings` | school | `NotificationSettingsSync.kt` `cancelPendingPushes` via `lastSynced.courses = null` |
+| tigerduck_prefs | `lastSyncedClassReminderSettings` | school | `AppPreferences.kt` `forgetClassReminders` |
 | tigerduck_prefs | `lastSyncedLiveActivitySettings` | school | `NotificationSettingsSync.kt` `cancelPendingPushes` via `lastSynced.liveActivity = null` |
 | tigerduck_prefs | `lastSyncedSettingsSeedDone` | device | |
 | tigerduck_prefs | `lastUpdatePromptEpoch` | device | |
@@ -228,6 +238,7 @@ the display sizes `DisplayScale` names and the device ID `PushIdentity` keeps th
 | tigerduck_prefs | `onboardingVersion` | device | |
 | tigerduck_prefs | `outlineRequiredCourses` | device | |
 | tigerduck_prefs | `pendingConflictCategories` | school | `AppPreferences.kt` `forgetSchoolChoices` |
+| tigerduck_prefs | `perAppLocaleAdopted` | device | |
 | tigerduck_prefs | `pinMyselfInCourseMembers` | device | |
 | tigerduck_prefs | `pinTodayCoursesOnClassTable` | device | |
 | tigerduck_prefs | `previousDefaultTabsChecked` | device | |
@@ -263,6 +274,10 @@ the display sizes `DisplayScale` names and the device ID `PushIdentity` keeps th
 
 `rememberAnnouncementFilter`, `savedAnnouncementOrgs` and `libraryFeatureEnabled` are retired:
 `AppPreferences` removes the first two when it starts, and `LibraryTabKeepMigration` the third.
+The class reminders' keys are retired too (#854): `AppPreferences` removes them when it starts
+(`forgetClassReminders`). Two were the school account's, a copy of its document's `courses`
+section and an edit of it not yet sent, which nothing writes again. `classRemindersRemoved` records
+that `ClassRemindersRemoval` has taken down their alarms, banners and channel, once.
 The semester catalog is the school's own list of terms.
 
 ## Keys of `tigerduck_credentials`
@@ -317,6 +332,10 @@ into `library_password_refusals` when it opens.
 |---|---|---|---|
 | academic_calendar | `etag` | device | |
 | academic_calendar | `payload` | device | |
+| app_home | `endpoint` | device | |
+| app_home | `etag` | device | |
+| app_home | `fetchedAt` | device | |
+| app_home | `payload` | device | |
 | cjk_centering | `corrections` | device | |
 | cjk_centering | `key` | device | |
 | club_directory | `max_age` | device | |
@@ -326,9 +345,8 @@ into `library_password_refusals` when it opens.
 | course_changes | `etag` | device | |
 | course_changes | `kinds` | device | |
 | course_changes | `payload` | device | |
-| class_preparing_tracker | `next_request_code` | device | |
-| class_preparing_tracker | `scheduled_ids` | school | `ClassPreparingNotificationScheduler.kt` `cancelAllTrackedLocked` |
-| class_preparing_tracker | `slot_request_codes` | school | `ClassPreparingNotificationScheduler.kt` `cancelAllTrackedLocked` |
+| crash_reports | `exit_info_seen` | device | |
+| class_preparing_tracker | `slot_request_codes` | device | |
 | debug_clock | `frozen` | device | |
 | debug_clock | `instant_millis` | device | |
 | debug_clock | `saved_at_real_millis` | device | |
@@ -340,6 +358,7 @@ into `library_password_refusals` when it opens.
 | debug_fixture | `student_id` | device | |
 | debug_outside_apps | `missing` | device | |
 | moodle_files | `folder_salt` | device | |
+| push_diagnostics | `bulletin_push_enabled` | device | |
 | push_diagnostics | `has_token` | device | |
 | push_diagnostics | `last_error` | device | |
 | push_diagnostics | `registered` | device | |
@@ -392,11 +411,17 @@ into `library_password_refusals` when it opens.
 | wear_watch_seen | `watch_seen` | device | |
 
 `moodle_files` holds the salt that names the downloaded files' folders, which the sign-out
-deletes with DataCache's. `class_preparing_tracker`'s `next_request_code` stays so that no code an
-alarm may still hold is handed out again. `stored_password_rejected` is the refusal flag of builds
-before the count; the latch takes it up into `stored_password_refusals` when it opens. A site's
+deletes with DataCache's. `class_preparing_tracker` is where class reminders kept their alarms'
+request codes: `ClassRemindersRemoval` reads them once, to cancel the alarms an older build left,
+and deletes the file (#854). `stored_password_rejected` is the refusal flag of builds before the
+count; the latch takes it up into `stored_password_refusals` when it opens. A site's
 zoom and desktop choice go with the in-app browser's clearing (`BrowserDataCleaner.clear()`),
 which `AccountSessionEffects` runs after each sign-out and sign-in.
+
+`crash_reports` keeps, on the Play build alone, the times of the exits `ExitInfos` read last
+(`exit_info_seen`), so a native crash or an ANR is reported once. It names no account, and stays
+at a sign-out so no exit before it is read again; the reports themselves are in
+`noBackupFilesDir/crash_reports/`, which the sign-out clears.
 
 `wear_watch_seen` remembers that a Wear OS watch has been connected to this phone (`WatchSeen`),
 which Settings' Gradient on Wear OS waits for. It is the phone's, not an account's, and nothing

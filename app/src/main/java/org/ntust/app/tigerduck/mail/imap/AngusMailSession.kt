@@ -67,7 +67,7 @@ class AngusMailSessionFactory(
         try {
             store.connect(config.imap.host, config.imap.port, credentials.loginName, credentials.password)
         } catch (e: Exception) {
-            runCatching { store.close() }
+            val _ = runCatching { store.close() }
             throw MailErrors.classify(e)
         }
         return AngusMailSession(store, session)
@@ -102,7 +102,7 @@ class AngusMailSession internal constructor(
     }
 
     private fun closeOpen() {
-        openFolder?.takeIf { it.isOpen }?.let { runCatching { it.close(false) } }
+        val _ = openFolder?.takeIf { it.isOpen }?.let { runCatching { it.close(false) } }
         openFolder = null
     }
 
@@ -403,12 +403,20 @@ class AngusMailSession internal constructor(
         return true
     }
 
-    override fun setSeen(folder: String, uids: List<Long>, seen: Boolean, uidValidity: Long?) = io {
+    override fun setSeen(folder: String, uids: List<Long>, seen: Boolean, uidValidity: Long?) = store(folder, uids, uidValidity) { seenStore(it, seen) }
+
+    override fun setFlagged(folder: String, uids: List<Long>, flagged: Boolean, uidValidity: Long?) = store(folder, uids, uidValidity) { flaggedStore(it, flagged) }
+
+    /** One `UID STORE` [command] of [uids], sent with the folder selected under [uidValidity] where given. */
+    private fun store(folder: String, uids: List<Long>, uidValidity: Long?, command: (List<Long>) -> String) = io {
         if (uids.isEmpty()) return@io
         val f = folder(folder, Folder.READ_WRITE)
-        requireUidValidity(f, uidValidity)
-        f.send(seenStore(uids, seen))
+        f.requireUidValidity(uidValidity)
+        f.send(command(uids))
     }
+
+    // SELECTed, as an EXAMINE lists no PERMANENTFLAGS (RFC 3501 §6.3.2).
+    override fun storesFlagged(folder: String): Boolean = io { keepsFlagged(folder(folder, Folder.READ_WRITE).permanentFlags) }
 
     override fun setAnswered(folder: String, uid: Long) = io {
         val f = folder(folder, Folder.READ_WRITE)
@@ -419,7 +427,7 @@ class AngusMailSession internal constructor(
 
     override fun move(folder: String, uid: Long, target: String, ownedDeleted: Set<Long>, uidValidity: Long?): Boolean = io {
         val f = folder(folder, Folder.READ_WRITE)
-        requireUidValidity(f, uidValidity)
+        f.requireUidValidity(uidValidity)
         val m = message(f, uid)
         // If copyMessages throws (e.g. target doesn't exist), we return here
         // and never reach setFlag below, so uid is not left \Deleted.
@@ -430,17 +438,9 @@ class AngusMailSession internal constructor(
 
     override fun deletePermanently(folder: String, uid: Long, ownedDeleted: Set<Long>, uidValidity: Long?): Boolean = io {
         val f = folder(folder, Folder.READ_WRITE)
-        requireUidValidity(f, uidValidity)
+        f.requireUidValidity(uidValidity)
         message(f, uid).setFlag(Flags.Flag.DELETED, true)
         expungeIfOnlyOurs(f, ownedDeleted + uid)
-    }
-
-    /**
-     * The folder just selected for a write numbers its mail under [uidValidity], the one the
-     * caller read its UID under, or nothing is sent: under another the UID names another mail.
-     */
-    private fun requireUidValidity(f: IMAPFolder, uidValidity: Long?) {
-        if (uidValidity != null && f.uidValidity != uidValidity) throw MailError.FolderChanged()
     }
 
     override fun undeletedUids(folder: String): List<Long> = io {
@@ -579,7 +579,7 @@ class AngusMailSession internal constructor(
 
     override fun close() {
         closeOpen()
-        runCatching { store.close() }
+        val _ = runCatching { store.close() }
     }
 
     internal companion object {

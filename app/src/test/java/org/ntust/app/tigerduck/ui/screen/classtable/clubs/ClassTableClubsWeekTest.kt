@@ -33,7 +33,7 @@ class ClassTableClubsWeekTest {
         var chinese = true
         val language = MutableSharedFlow<Unit>(extraBufferCapacity = 1)
         val week = ClassTableClubsViewModel.week(
-            MutableStateFlow(feed), MutableStateFlow(ClubSubscriptionsDocument()), MutableStateFlow(directory),
+            MutableStateFlow(feed), MutableStateFlow(emptyMap()), MutableStateFlow(ClubSubscriptionsDocument()), MutableStateFlow(directory),
             MutableStateFlow(LocalDate.of(2026, 11, 9)), language,
             subscribed = { listOf(SubscribedClub(9001, 0x123456)) },
             name = { if (chinese) it.name else it.enName ?: it.name },
@@ -48,5 +48,27 @@ class ClassTableClubsWeekTest {
         language.emit(Unit)
 
         assertEquals(listOf("Test Chess Club"), names)
+    }
+
+    @Test
+    fun `an activity ignored on its day is marked, and only on that day`() = runTest {
+        val ignored = MutableStateFlow(mapOf(1 to "2026-11-09"))
+        val week = ClassTableClubsViewModel.week(
+            MutableStateFlow(feed), ignored, MutableStateFlow(ClubSubscriptionsDocument()), MutableStateFlow(directory),
+            MutableStateFlow(LocalDate.of(2026, 11, 9)), MutableSharedFlow(),
+            subscribed = { listOf(SubscribedClub(9001, 0x123456)) },
+            name = { it.name },
+        )
+        var marks = emptyList<Boolean>()
+        backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) {
+            week.collect { marks = it.values.flatten().map { occurrence -> occurrence.isIgnored } }
+        }
+        assertEquals(listOf(true), marks)
+
+        ignored.value = mapOf(1 to "2026-11-16")
+        assertEquals(listOf(false), marks)
+
+        ignored.value = emptyMap()
+        assertEquals(listOf(false), marks)
     }
 }

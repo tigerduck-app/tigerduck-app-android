@@ -151,4 +151,22 @@ class MoodleMemberDepartmentTest {
         composeRule.onNode(hasContentDescription("Amy")).assertExists()
         composeRule.onNode(hasContentDescription("Bob")).assertDoesNotExist()
     }
+
+    @Test
+    fun `a lowercase own idnumber displays in uppercase in both the list and the member page`() {
+        val me = student(1, "B00015001 @ Amy").copy(idNumber = "b00015001")
+        val store = MoodleCourseStore(5, emptyList(), emptyList(), api(listOf(me)), MoodleCacheContext("B1", cache, { true }), scope)
+        var pageRows: List<MemberRow> = emptyList()
+        composeRule.setContent {
+            pageRows = memberRows(me)
+            MembersList(store = store, query = "", onQueryChange = {}, onOpen = {})
+        }
+        composeRule.waitUntil(5_000) { store.members.value?.members?.size == 1 }
+        composeRule.waitForIdle()
+
+        val studentIdLabel = composeRule.activity.getString(R.string.sign_in_student_id)
+        assertEquals(MemberRow(studentIdLabel, "B00015001"), pageRows.first())
+        composeRule.onNode(hasContentDescription("Amy"))
+            .assert(stateDescription("B00015001 · Computer Science and Information Engineering"))
+    }
 }

@@ -81,7 +81,6 @@ fun EmptyClassroomScreen(
                             title = stringResource(R.string.common_not_signed_in),
                             message = stringResource(R.string.common_sign_in_required_feature),
                             modifier = Modifier.padding(top = 32.dp),
-                            onIconClick = onOpenSignInSettings,
                         )
                     }
                     item {

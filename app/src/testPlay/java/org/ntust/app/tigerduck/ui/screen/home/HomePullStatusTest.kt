@@ -93,7 +93,8 @@ class HomePullStatusTest {
     @Test
     fun `a pull that fails says so and moves nothing`() = runBlocking {
         val signIn = w.sessions.school.signIns.current
-        backend.answer("GET /sync/full", 500)
+        // A refusal, which is not asked again; a 5xx is, below (#882).
+        backend.answer("GET /sync/full", 400)
 
         rig.sync.pull(state, signIn)
 
@@ -103,9 +104,23 @@ class HomePullStatusTest {
     }
 
     @Test
+    fun `a pull whose server fails for a moment is asked again after a second, and lands`() = runBlocking {
+        val signIn = w.sessions.school.signIns.current
+        backend.answer("GET /sync/full", 503)
+        backend.answer("GET /sync/full", 200, """{"current_revision":42}""")
+
+        rig.sync.pull(state, signIn)
+
+        assertEquals(2, backend.endpoints().count { it == "GET /sync/full" })
+        assertEquals(SyncSource.BACKEND, w.appPrefs.lastSyncSource.value)
+        assertEquals(ServerStatus.OK, ServerStatusTracker.statuses.value[ServerKind.BACKEND])
+        assertEquals(42L, state.lastKnownRevision.value)
+    }
+
+    @Test
     fun `a pull that lands opens the first-pull gate for its sign-in, and one that fails does not`() = runBlocking {
         val signIn = w.sessions.school.signIns.current
-        backend.answer("GET /sync/full", 500)
+        backend.answer("GET /sync/full", 400)
         rig.sync.pull(state, signIn)
         assertFalse(rig.gate.hasPulled(signIn))
 

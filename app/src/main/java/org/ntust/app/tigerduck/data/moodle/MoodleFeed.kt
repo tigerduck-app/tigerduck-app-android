@@ -56,6 +56,9 @@ class MoodleFeed<T : Any>(
     ) {
         /** The last fetch's error while a copy shows, which stays: shown beside it with Retry. */
         val failureBesideCopy: Throwable? get() = failure.takeIf { !isRefreshing && value != null }
+
+        /** The last fetch's error with or without a copy, for a page with no first-load view to show it in. */
+        val failureOnceEnded: Throwable? get() = failure.takeIf { !isRefreshing }
     }
 
     private val _state = MutableStateFlow(State<T>())

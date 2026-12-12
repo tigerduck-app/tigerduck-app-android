@@ -283,8 +283,8 @@ class LiveActivityPreferences internal constructor(
         // dialogs were removed (spec §5). See readClampedLong's KDoc
         // for why existing out-of-range values need clamping, not just a UI
         // change, and grep these four constants before touching them again —
-        // ClassPreparingNotificationScheduler, LiveActivityResolver and
-        // LiveActivityManager all schedule/resolve off the *properties*
+        // LiveActivityResolver and LiveActivityManager both
+        // schedule/resolve off the *properties*
         // above (which apply these bounds), not off these constants
         // directly, so they pick up a changed range for free — but any new
         // caller that hardcodes an assumption about the old range wouldn't.

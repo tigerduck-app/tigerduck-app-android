@@ -9,6 +9,7 @@ import org.ntust.app.tigerduck.network.model.MoodleSubmissionLastAttempt
 import org.ntust.app.tigerduck.notification.ReminderDropReason.COURSE_IGNORED
 import org.ntust.app.tigerduck.notification.ReminderDropReason.DUE_DATE_CHANGED
 import org.ntust.app.tigerduck.notification.ReminderDropReason.EXTENDED
+import org.ntust.app.tigerduck.notification.ReminderDropReason.GRADED_ON_MOODLE
 import org.ntust.app.tigerduck.notification.ReminderDropReason.IGNORED
 import org.ntust.app.tigerduck.notification.ReminderDropReason.LOCKED
 import org.ntust.app.tigerduck.notification.ReminderDropReason.MARKED_DONE
@@ -165,6 +166,25 @@ class AssignmentReminderPolicyTest {
                 )
             ),
         )
+    }
+
+    @Test
+    fun `one taking no submission is due until Moodle shows a grade, though Moodle says it takes no submissions`() {
+        val noSubmission = due.copy(takesNoSubmission = true)
+        val ungraded = ReminderStatusAnswer.Answered(MoodleSubmissionLastAttempt(submissionsenabled = false))
+
+        assertEquals(ReminderVerdict.Show, decide(cached = noSubmission, answer = ungraded))
+        assertEquals(ReminderVerdict.Show, decide(cached = noSubmission, answer = ReminderStatusAnswer.Answered(null)))
+        assertEquals(drop(GRADED_ON_MOODLE), decide(cached = noSubmission, answer = ungraded.copy(graded = true)))
+        assertEquals(
+            drop(EXTENDED),
+            decide(
+                cached = noSubmission,
+                answer = ReminderStatusAnswer.Answered(MoodleSubmissionLastAttempt(extensionduedate = dueAtMs / 1000 + 1)),
+            ),
+        )
+        assertEquals("the cache's half still comes first", drop(SUBMITTED_IN_CACHE), decide(cached = noSubmission.copy(submitted = true)))
+        assertEquals("a grade decides nothing for one taking a submission", ReminderVerdict.Show, decide(answer = answered().copy(graded = true)))
     }
 
     @Test

@@ -115,7 +115,7 @@ class CourseService @Inject constructor(
     private var classroomNameAbbr: Map<String, ClassroomAbbrEntry> = emptyMap()
 
     suspend fun fetchEnrolledCourseNos(studentId: String, password: String): List<String> =
-        sharedCourseNos.get(studentId) {
+        sharedCourseNos.get(studentId) { org.ntust.app.tigerduck.auth.passwordAttempt { // Final once it posted (#882).
             withContext(Dispatchers.IO) {
                 // AuthService.ensureAuthenticated logs in to this very
                 // service, so a session it left is used as it is — see
@@ -133,7 +133,7 @@ class CourseService @Inject constructor(
                 )
                 courseNosInListPage(html)
             }
-        }
+        } }
 
     /** The 選課清單 page, or null when the request was bounced to SSO. */
     private fun fetchCourseListPage(): String? {

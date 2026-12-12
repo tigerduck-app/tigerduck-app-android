@@ -9,6 +9,7 @@ import org.ntust.app.tigerduck.data.moodle.AssignmentStatusWriter
 import org.ntust.app.tigerduck.data.moodle.AssignmentStatusWriter.StatusWrite
 import org.ntust.app.tigerduck.data.moodle.SubmissionStatusAnswer
 import org.ntust.app.tigerduck.auth.session.AccountSession
+import org.ntust.app.tigerduck.network.MoodleAssignmentDone
 import org.ntust.app.tigerduck.network.MoodleService
 import org.ntust.app.tigerduck.network.MoodleWebserviceError
 import org.ntust.app.tigerduck.network.SubmissionStatusProbe
@@ -63,7 +64,8 @@ class AssignmentReminderCheck internal constructor(
         var cached = cached(assignmentId)
         var decidedBy: ReminderStatusAnswer = answer
         if (moodleId != null && answer is ReminderStatusAnswer.Answered) {
-            when (val write = record(assignmentId, moodleId, answer, askedAtMs, signIn)) {
+            // As the cache has it now: a round can find it takes no submission while Moodle answers.
+            when (val write = record(assignmentId, moodleId, answer, cached?.takesNoSubmission == true, askedAtMs, signIn)) {
                 // What Moodle answered can move the student's own date. Work it says is handed
                 // in keeps the date: that is Moodle's to report, as handed in.
                 is StatusWrite.Written -> write.assignments.firstOrNull { it.assignmentId == assignmentId }
@@ -95,6 +97,7 @@ class AssignmentReminderCheck internal constructor(
             markedDone = assignmentId in dataCache.loadMarkedCompletedAssignments(),
             ignored = assignmentId in dataCache.loadIgnoredAssignments(),
             courseIgnored = assignmentId in ofIgnoredCourse,
+            takesNoSubmission = dataCache.loadAssignmentRecords().any { it.assignId.toString() == assignmentId && it.noSubmissions },
         )
     }
 
@@ -109,10 +112,13 @@ class AssignmentReminderCheck internal constructor(
         assignmentId: String,
         moodleId: Int,
         answer: ReminderStatusAnswer.Answered,
+        takesNoSubmission: Boolean,
         askedAtMs: Long,
         signIn: SignIn,
     ): StatusWrite {
-        val (submitted, submittedAt) = MoodleService.submissionState(moodleId, emptyMap(), answer.lastAttempt)
+        // Done by the rounds' and the pages' rule, or a graded one would be written back as not done.
+        val (submitted, submittedAt) =
+            MoodleAssignmentDone.state(moodleId, emptyMap(), answer.lastAttempt, answer.graded, takesNoSubmission)
         val extension = MoodleService.extensionDueDate(moodleId, asked = true, answer.lastAttempt, emptyMap())
         val status = SubmissionStatusAnswer(
             assignmentId, submitted, submittedAt?.time, askedAtMs, signIn, extensionDueMs = extension?.time,
@@ -124,7 +130,7 @@ class AssignmentReminderCheck internal constructor(
 
     private suspend fun askMoodle(moodleId: Int): ReminderStatusAnswer = try {
         statusProbe.status(moodleId)
-            ?.let { ReminderStatusAnswer.Answered(it.lastattempt) }
+            ?.let { ReminderStatusAnswer.Answered(it.lastattempt, graded = it.hasGrade) }
             ?: ReminderStatusAnswer.NoToken
     } catch (e: CancellationException) {
         throw e

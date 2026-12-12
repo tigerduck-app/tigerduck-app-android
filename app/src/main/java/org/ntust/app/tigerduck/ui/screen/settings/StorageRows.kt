@@ -70,6 +70,7 @@ internal val Kind.question: StorageQuestion?
 internal val Kind.label: Int
     get() = when (this) {
         Kind.MOODLE_FILES -> R.string.settings_downloaded_files_moodle
+        Kind.MOODLE_DATA -> R.string.settings_storage_moodle_data
         Kind.MAIL_ATTACHMENTS -> R.string.settings_downloaded_files_mail
         Kind.CLASS_TABLE_IMAGES -> R.string.settings_downloaded_files_images
         Kind.CACHED_MAIL -> R.string.school_mail_cache_size
@@ -80,16 +81,18 @@ internal val Kind.label: Int
 /**
  * [kind]'s row: its name, its size, and its button, which [onClear] answers by clearing it or by
  * asking first ([question]). The mail's cache says "Clear cache" and needs no more for TalkBack;
- * every other button says what it deletes.
+ * every other button says what it deletes. While a clearing runs ([idle] false), it waits, as
+ * iOS's do.
  */
 @Composable
-internal fun KindRow(kind: Kind, bytes: Long?, onClear: () -> Unit) {
+internal fun KindRow(kind: Kind, bytes: Long?, idle: Boolean, onClear: () -> Unit) {
     val label = stringResource(kind.label)
     when (kind) {
-        Kind.CACHED_MAIL -> SizeRow(label, bytes, action = stringResource(R.string.school_mail_clear_cache), onAction = onClear)
+        Kind.CACHED_MAIL ->
+            SizeRow(label, bytes, action = stringResource(R.string.school_mail_clear_cache), onAction = onClear, idle = idle)
         Kind.DOWNLOADED_MAIL ->
-            SizeRow(label, bytes, stringResource(R.string.school_mail_delete), deleteDescription(label), onClear)
-        else -> SizeRow(label, bytes, stringResource(R.string.action_delete), deleteDescription(label), onClear)
+            SizeRow(label, bytes, stringResource(R.string.school_mail_delete), deleteDescription(label), onClear, idle)
+        else -> SizeRow(label, bytes, stringResource(R.string.action_delete), deleteDescription(label), onClear, idle)
     }
 }
 
@@ -117,7 +120,8 @@ private fun deleteDescription(label: String): String =
 
 /**
  * A label, its size ("…" until measured), and [action] when there's one, offered only when the
- * size says there's something to clear; TalkBack hears it as [actionDescription] when given.
+ * size says there's something to clear and no clearing is under way ([idle]); TalkBack hears it
+ * as [actionDescription] when given.
  */
 @Composable
 internal fun SizeRow(
@@ -126,6 +130,7 @@ internal fun SizeRow(
     action: String? = null,
     actionDescription: String? = null,
     onAction: () -> Unit = {},
+    idle: Boolean = true,
 ) {
     val context = LocalContext.current
     Row(
@@ -145,7 +150,7 @@ internal fun SizeRow(
         if (action != null) {
             TextButton(
                 onClick = onAction,
-                enabled = (bytes ?: 0L) > 0L,
+                enabled = idle && (bytes ?: 0L) > 0L,
                 modifier = Modifier.semantics { actionDescription?.let { contentDescription = it } },
             ) {
                 Text(action)

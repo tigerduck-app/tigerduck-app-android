@@ -289,6 +289,110 @@ class LiveActivityResolverTest {
     }
 
     @Test
+    fun `a snapshot knows when what it shows began, progress ticks aside`() {
+        // 09:10–12:10 and 14:20–16:20, each shown coming 15 minutes ahead: 900 whole seconds,
+        // rounded down, so from 08:54:59.001.
+        assertEquals(thursdayAt("08:54:59.001"), resolveThursday("09:00", CourseChanges.EMPTY)?.began)
+        assertEquals("twenty minutes into the class", thursdayAt("09:10"), resolveThursday("09:30", CourseChanges.EMPTY)?.began)
+        assertEquals(thursdayAt("14:04:59.001"), resolveThursday("14:10", CourseChanges.EMPTY)?.began)
+
+        // A deadline shown over the class until it passed: the class took over at 09:20.
+        val inClass = LiveActivityResolver().resolve(
+            courses = listOf(CourseChangeFixture.course()),
+            assignments = listOf(dueAt("passed", thursdayAt("09:20"))),
+            skippedDates = emptyMap(),
+            preferences = preferences,
+            accentHex = 0,
+            now = thursdayAt("09:30"),
+            online = "Online",
+        )
+        assertEquals(LiveActivityScenario.IN_CLASS, inClass?.scenario)
+        assertEquals(thursdayAt("09:20"), inClass?.began)
+    }
+
+    @Test
+    fun `the lead window opens exactly where whole seconds rounded down first fit the lead`() {
+        val target = thursdayAt("09:10").time
+        for (lead in listOf(5 * 60L, 15 * 60L, 4 * 3600L)) {
+            val opens = leadOpensAt(target, lead)
+            // As the resolver counted it before it shared this function.
+            for (at in (opens - 2_500)..(opens + 2_500) step 7) {
+                assertEquals("lead $lead at ${opens - at} ms before it opens", (target - at) / 1000 <= lead, at >= opens)
+            }
+        }
+    }
+
+    // Whether a redraw as the screen comes on would take what it shows as long past
+    // (changedLongAgo): only what can change the pick counts, as the pick decides it.
+
+    private fun resolveWake(
+        at: Date,
+        courses: List<Course> = listOf(CourseChangeFixture.course()),
+        assignments: List<Assignment> = emptyList(),
+        changes: CourseChanges = CourseChanges.EMPTY,
+    ) = LiveActivityResolver().resolve(
+        courses = courses,
+        assignments = assignments,
+        skippedDates = emptyMap(),
+        preferences = preferences,
+        accentHex = 0,
+        now = at,
+        changes = changes,
+        online = "Online",
+    )
+
+    @Test
+    fun `a deadline the Live Update does not show changes nothing it shows`() {
+        // Assignments off: the class that started at 09:10 has shown for twenty minutes when the
+        // screen comes on at 09:30, whatever fell due at 09:29:55.
+        preferences.showAssignment = false
+        val now = thursdayAt("09:30")
+
+        val shown = resolveWake(now, assignments = listOf(dueAt("hidden", thursdayAt("09:29:55"))))
+
+        assertEquals(LiveActivityScenario.IN_CLASS, shown?.scenario)
+        assertTrue("the class start is twenty minutes old", changedLongAgo(shown, now))
+    }
+
+    @Test
+    fun `midnight is a boundary, when a class coming early today starts showing`() {
+        // A change moves Thursday's class to 01:00, shown coming two hours ahead, so from midnight
+        // on: a class tomorrow is not one to get ready for. A deadline shown until 23:50 on
+        // Wednesday is the last thing before it.
+        preferences.classPreparingLeadTimeSec = 2 * 3600
+        val wednesdayNight = Date.from(CourseChangeFixture.at("23:50", CourseChangeFixture.thursday.minusDays(1)))
+        val now = thursdayAt("00:00:05")
+
+        val shown = resolveWake(
+            now,
+            assignments = listOf(dueAt("yesterday", wednesdayNight)),
+            changes = changes(row(1, "start", periods = morning, values = mapOf("start" to "01:00"))),
+        )
+
+        assertEquals(LiveActivityScenario.CLASS_PREPARING, shown?.scenario)
+        assertFalse("five seconds into the preparing window", changedLongAgo(shown, now))
+    }
+
+    @Test
+    fun `a preparing window opens where the resolver rounds it, not on the nominal minute`() {
+        // 08:10–09:00 and 09:10–10:00, five minutes ahead: at 09:04:59.500 the resolver already
+        // counts 300 whole seconds to the class, so the window has been open half a second.
+        preferences.classPreparingLeadTimeSec = 5 * 60
+        val now = thursdayAt("09:04:59.500")
+
+        val shown = resolveWake(
+            now,
+            courses = listOf(
+                CourseChangeFixture.course(listOf("1")),
+                CourseChangeFixture.course(listOf("2")).copy(courseNo = "CC901", courseName = "Networks"),
+            ),
+        )
+
+        assertEquals(LiveActivityScenario.CLASS_PREPARING, shown?.scenario)
+        assertFalse("half a second into the preparing window", changedLongAgo(shown, now))
+    }
+
+    @Test
     fun `a class is over once the cancelled later piece of its meeting begins`() {
         val changes = changes(row(1, "cancelled", periods = listOf("4")))
 

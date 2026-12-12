@@ -9,7 +9,7 @@ data class SelectionAnswer(val courseNos: Set<String>, val atMs: Long?) {
      * Whether this answer lists [courseNo] since a roster dropped it on the server, at
      * [droppedAtMs]: then this phone's roster enrolls it again, and the drop does not take it.
      * One older than the drop says nothing of it, or an answer from before another device's
-     * roster would hold the drop off for good (the class reminders with it). An answer of no
+     * roster would hold the drop off for good (the Live Update's classes with it). An answer of no
      * known time, kept before this phone kept them, or a drop of none, is not newer.
      *
      * Newer by more than [CLOCK_MARGIN_MS]: the drop's time is the server's clock, the answer's

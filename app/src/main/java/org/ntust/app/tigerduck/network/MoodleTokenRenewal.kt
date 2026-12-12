@@ -128,8 +128,9 @@ internal class MoodleSignInGate<T : Any>(
         throw e
     } catch (e: Exception) {
         // Offline the sign-in mostly stops before the password goes out, and a pause would
-        // outlast the network coming back.
-        if (!MoodleWebserviceError.isNetwork(e)) {
+        // outlast the network coming back. Nor does a failure the status dot's retry asks again
+        // (#882), a 5xx before any password went out: an answer from memory would keep it red.
+        if (!MoodleWebserviceError.isNetwork(e) && !isTransientFailure(e)) {
             lock.withLock {
                 if (credentials()?.let(::fingerprint) == key) lastFailure = Failure(now(), e, key)
             }

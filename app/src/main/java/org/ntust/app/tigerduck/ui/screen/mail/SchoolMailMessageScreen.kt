@@ -14,7 +14,6 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -37,15 +36,11 @@ import androidx.compose.material.icons.filled.AttachFile
 import androidx.compose.material.icons.filled.Share
 import androidx.compose.material.icons.filled.WarningAmber
 import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.Checkbox
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -63,18 +58,11 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.semantics.role
-import androidx.compose.ui.semantics.selected
-import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.semantics.toggleableState
-import androidx.compose.ui.state.ToggleableState
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.core.content.FileProvider
-import org.ntust.app.tigerduck.ui.component.PageMenu
 import org.ntust.app.tigerduck.ui.component.PageScaffold
 import org.ntust.app.tigerduck.ui.openLink
 import org.ntust.app.tigerduck.util.fileProviderAuthority
@@ -123,6 +111,7 @@ fun SchoolMailMessageScreen(
     val sentCopyNotice by viewModel.sentCopyNotice.collectAsStateWithLifecycle()
     val signedIn by viewModel.signedIn.collectAsStateWithLifecycle()
     val textZoom by viewModel.textSize.flow.collectAsStateWithLifecycle()
+    val canFlag by viewModel.canFlag.collectAsStateWithLifecycle()
     val context = LocalContext.current
     var showMove by remember { mutableStateOf(false) }
     var pendingLink by rememberSaveable { mutableStateOf<Int?>(null) }
@@ -134,11 +123,10 @@ fun SchoolMailMessageScreen(
     val viewInLight = state.viewInLight
 
     val cs = MaterialTheme.colorScheme
-    // Not isSystemInDarkTheme(): that's the OS setting alone, while cs.surface/cs.onSurface
-    // below follow the app's own resolved theme (MainActivityHost's themeMode override -- "dark"
-    // or "light" -- can disagree with the OS). TigerDuckTheme.isDarkMode is the same
-    // Compose-observable value MainActivityHost mirrors that resolved theme into, so this stays
-    // in lockstep with the colors right next to it instead of just the OS half of the time.
+    // Not isSystemInDarkTheme(): that's the OS setting alone, while cs.surface/cs.onSurface below follow
+    // the app's own resolved theme (MainActivityHost's themeMode override -- "dark" or "light" -- can
+    // disagree with the OS). TigerDuckTheme.isDarkMode is the same Compose-observable value MainActivityHost
+    // mirrors that resolved theme into, so this stays in lockstep with the colors right next to it instead of just the OS half of the time.
     val isDark = TigerDuckTheme.isDarkMode
     // Remembered: building it finds the link color that reads on the surface, a search not worth
     // repeating on every recomposition.
@@ -201,7 +189,7 @@ fun SchoolMailMessageScreen(
                 // Best-effort: not every document provider supports deleting what it just
                 // handed out (some throw UnsupportedOperationException), so a partial write
                 // is cleaned up where possible and left alone otherwise.
-                runCatching { DocumentsContract.deleteDocument(context.contentResolver, uri) }
+                val _ = runCatching { DocumentsContract.deleteDocument(context.contentResolver, uri) }
             },
         )
     }
@@ -241,7 +229,8 @@ fun SchoolMailMessageScreen(
                 onMode = { close(); viewModel.selectMode(it) },
                 onViewInLight = { close(); viewModel.setViewInLight(!viewInLight) },
                 seen = ready?.summary?.flags?.seen,
-                onToggleSeen = { close(); viewModel.toggleSeen() },
+                flagged = ready?.summary?.flags?.flagged?.takeIf { canFlag },
+                onToggle = { close(); viewModel.toggle(it) },
                 onMove = { close(); showMove = true },
                 onDelete = { close(); viewModel.delete() },
             )
@@ -398,10 +387,9 @@ fun SchoolMailMessageScreen(
         }
     }
 
-    // MailWebView only calls onLink with an index it range-checked against the same
-    // document.links it was given, and the plain view's indices come from the very list it was
-    // drawn from, so a target is null only if the content changed underneath since the tap; skip
-    // the dialog rather than show one with nothing to open.
+    // MailWebView only calls onLink with an index it range-checked against the same document.links it was
+    // given, and the plain view's indices come from the very list it was drawn from, so a target is null
+    // only if the content changed underneath since the tap; skip the dialog rather than show one with nothing to open.
     val linkTarget = pendingLink?.let(viewModel::linkTarget) ?: pendingPlainLink?.let(viewModel::plainLinkTarget)
     if (linkTarget != null) {
         LinkDialog(
@@ -472,110 +460,6 @@ fun SchoolMailMessageScreen(
             }
         }
     }
-}
-
-/**
- * Whether the menu offers "View in light mode": only while the app is drawn dark -- a light app's
- * surface is already a light page -- and only over the formatted view of a mail with an HTML part,
- * the one view drawn on a page at all. Plain text and source are the app's own text, where the
- * item would change nothing on screen.
- */
-internal fun offersLightMode(isDark: Boolean, mode: ViewMode, canFormat: Boolean): Boolean =
-    isDark && canFormat && mode == ViewMode.FORMATTED
-
-/**
- * The message's ⋮. Named for every action in it, not only the view modes: it also holds mark
- * unread, move and delete.
- */
-@Composable
-internal fun messageMenu(items: @Composable ColumnScope.(close: () -> Unit) -> Unit) =
-    PageMenu(label = stringResource(R.string.school_mail_message_actions), items = items)
-
-/** What the message's ⋮ holds. Internal so [MailMessageMenuTest] can show it and read what TalkBack is told. */
-@Composable
-internal fun ColumnScope.MessageMenuItems(
-    mode: ViewMode,
-    /** The text size, whose row heads the menu over the formatted and plain views ([MailTextSizeRow]). */
-    textZoom: Int,
-    onTextZoom: (Int) -> Unit,
-    canFormat: Boolean,
-    offersLightMode: Boolean,
-    viewInLight: Boolean,
-    onMode: (ViewMode) -> Unit,
-    onViewInLight: () -> Unit,
-    /** Whether the mail is read, which decides Mark unread or Mark read; null, before it has loaded, leaves the item out. */
-    seen: Boolean?,
-    onToggleSeen: () -> Unit,
-    onMove: () -> Unit,
-    onDelete: () -> Unit,
-) {
-    if (mode != ViewMode.SOURCE) MailTextSizeRow(textZoom, onTextZoom)
-    if (canFormat) {
-        ModeItem(stringResource(R.string.school_mail_view_formatted), mode == ViewMode.FORMATTED) { onMode(ViewMode.FORMATTED) }
-    }
-    ModeItem(stringResource(R.string.school_mail_view_plain), mode == ViewMode.PLAIN) { onMode(ViewMode.PLAIN) }
-    ModeItem(stringResource(R.string.school_mail_view_source), mode == ViewMode.SOURCE) { onMode(ViewMode.SOURCE) }
-    // A checkbox item, with the views it changes: on, the HTML is redrawn on white paper;
-    // off, back on the app's surface.
-    if (offersLightMode) {
-        DropdownMenuItem(
-            text = { Text(stringResource(R.string.school_mail_view_light_mode)) },
-            onClick = onViewInLight,
-            // A Checkbox with no onCheckedChange draws its state but exposes none, so the
-            // item itself carries it: TalkBack then reads "checkbox, checked/not checked".
-            modifier = Modifier.semantics {
-                role = Role.Checkbox
-                toggleableState = ToggleableState(viewInLight)
-            },
-            leadingIcon = {
-                Checkbox(
-                    checked = viewInLight,
-                    onCheckedChange = null
-                )
-            }
-        )
-    }
-    HorizontalDivider()
-    if (seen != null) {
-        DropdownMenuItem(
-            text = { Text(stringResource(if (seen) R.string.school_mail_mark_unread else R.string.school_mail_mark_read)) },
-            onClick = onToggleSeen,
-        )
-    }
-    DropdownMenuItem(text = { Text(stringResource(R.string.school_mail_move_to)) }, onClick = onMove)
-    HorizontalDivider()
-    // Red, like deleting a course from the class table (ClassTableCourseCell) -- the one
-    // entry in this menu that loses mail should read as destructive before it is tapped,
-    // not only once the confirmation dialog is up.
-    DropdownMenuItem(
-        text = {
-            Text(
-                stringResource(R.string.school_mail_delete),
-                color = MaterialTheme.colorScheme.error,
-            )
-        },
-        onClick = onDelete,
-    )
-}
-
-@Composable
-private fun ModeItem(label: String, selected: Boolean, onClick: () -> Unit) {
-    DropdownMenuItem(
-        text = { Text(label) },
-        onClick = onClick,
-        // As with the light mode checkbox: a RadioButton with no onClick exposes no state, so the
-        // item carries it and TalkBack reads which view is the selected one.
-        modifier = Modifier.semantics {
-            role = Role.RadioButton
-            this.selected = selected
-        },
-        leadingIcon = {
-            RadioButton(
-                selected = selected,
-                onClick = null
-            )
-        }
-    )
 }
 
 /**

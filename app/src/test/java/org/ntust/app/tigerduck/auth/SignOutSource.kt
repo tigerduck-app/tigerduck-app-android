@@ -27,6 +27,9 @@ internal object SignOutSource {
 
     private val main: File get() = File(appDir, "src/main/java/org/ntust/app/tigerduck")
 
+    /** The Play build's own sources, where a store each flavor declares for itself clears something. */
+    private val play: File get() = File(appDir, "src/play/java/org/ntust/app/tigerduck")
+
     /** The source at [path] under the app's package. */
     fun source(path: String): String = File(main, path).readText()
 
@@ -40,7 +43,8 @@ internal object SignOutSource {
     fun body(source: String, declaration: String): String {
         val start = source.indexOf(declaration)
         if (start < 0) throw AssertionError("no `$declaration`")
-        val afterParameters = source.indexOf(')', start + declaration.length - 1)
+        // The parameters' own closing parenthesis: a parameter of a function type has its own.
+        val afterParameters = closingParenthesis(source, source.indexOf('(', start))
         val rest = source.substring(afterParameters + 1).substringBefore('\n')
         if (rest.contains('=') && !rest.trimEnd().endsWith("{")) {
             val indent = source.substring(source.lastIndexOf('\n', start) + 1).takeWhile { it == ' ' }.length
@@ -49,7 +53,7 @@ internal object SignOutSource {
                 .takeWhile { (index, line) -> index == 0 || line.isBlank() || line.takeWhile { it == ' ' }.length > indent }
                 .joinToString("\n") { it.value }
         }
-        val open = source.indexOf('{', start)
+        val open = source.indexOf('{', afterParameters)
         var depth = 0
         for (index in open until source.length) {
             when (source[index]) {
@@ -64,6 +68,18 @@ internal object SignOutSource {
         throw AssertionError("`$declaration` has no closing brace")
     }
 
+    /** The parenthesis that closes the one at [open] in [source]. */
+    private fun closingParenthesis(source: String, open: Int): Int {
+        var depth = 0
+        for (index in open until source.length) {
+            when (source[index]) {
+                '(' -> depth++
+                ')' -> if (--depth == 0) return index
+            }
+        }
+        throw AssertionError("no parenthesis closes the one at $open")
+    }
+
     private val stores: String get() = source("auth/session/SchoolStores.kt")
 
     /** The stores SchoolStores lists as [list], `atOnce` or `late`, in order: the name it holds each by, and its type. */
@@ -75,10 +91,12 @@ internal object SignOutSource {
             .also { assertTrue("SchoolStores lists nothing as $list", it.isNotEmpty()) }
     }
 
-    /** The source that declares [type]. */
-    private fun declaring(type: String): String = main.walkTopDown().filter { it.isFile && it.extension == "kt" }
-        .map { it.readText() }
-        .single { Regex("""\b(?:class|interface)\s+$type\b""").containsMatchIn(it) }
+    /** The source that declares [type]: in main, or for a store each flavor declares, the Play build's. */
+    private fun declaring(type: String): String = listOf(main, play).firstNotNullOf { root ->
+        root.walkTopDown().filter { it.isFile && it.extension == "kt" }
+            .map { it.readText() }
+            .singleOrNull { Regex("""\b(?:class|interface)\s+$type\b""").containsMatchIn(it) }
+    }
 
     /**
      * What each store of [list] forgets, in order: the functions of its own its `forgetAccount`

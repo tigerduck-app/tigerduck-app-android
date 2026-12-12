@@ -2,6 +2,7 @@ package org.ntust.app.tigerduck.mail
 
 import org.ntust.app.tigerduck.mail.notify.MailMuteSettings
 import org.ntust.app.tigerduck.mail.store.MailStateStore
+import org.ntust.app.tigerduck.mail.store.PendingSeenWrite
 
 class InMemoryMailStateStore : MailStateStore {
     override var displayName: String? = null
@@ -23,6 +24,9 @@ class InMemoryMailStateStore : MailStateStore {
     override var muteSettings: MailMuteSettings = MailMuteSettings()
     private val fetchedAt = mutableMapOf<String, Long>()
     private val owned = mutableMapOf<Pair<String, Long>, Set<Long>>()
+    // The queue as this process has it, and as the file on disk does: one not stored is only the first.
+    @Volatile private var pending: Set<String> = emptySet()
+    @Volatile private var pendingOnDisk: Set<String> = emptySet()
 
     override fun fetchedAt(folder: String): Long = fetchedAt[folder] ?: 0L
 
@@ -62,6 +66,30 @@ class InMemoryMailStateStore : MailStateStore {
         return true
     }
 
+    override fun pendingSeen(): Set<String> = pending
+
+    /** Set, every write of the queue fails to reach the disk, which keeps what it had; memory takes it. */
+    @Volatile var failPendingWrites = false
+
+    @Synchronized
+    override fun updatePendingSeenIf(clearsSince: Int, transform: (Set<String>) -> Set<String>): PendingSeenWrite {
+        if (clears != clearsSince) return PendingSeenWrite.CLEARED
+        val next = transform(pending).toSet()
+        if (failPendingWrites && next != pending) {
+            // In memory all the same, as Android's preferences keep a commit that failed.
+            pending = next
+            return PendingSeenWrite.NOT_STORED
+        }
+        pending = next
+        pendingOnDisk = next
+        return PendingSeenWrite.WRITTEN
+    }
+
+    /** A new process: the queue as it was last stored, nothing of what was only in memory. */
+    fun restart() {
+        pending = pendingOnDisk
+    }
+
     @Synchronized
     override fun clear() {
         clears++
@@ -75,6 +103,8 @@ class InMemoryMailStateStore : MailStateStore {
         muteSettings = MailMuteSettings()
         fetchedAt.clear()
         owned.clear()
+        pending = emptySet()
+        pendingOnDisk = emptySet()
     }
 
     @Synchronized
@@ -83,10 +113,14 @@ class InMemoryMailStateStore : MailStateStore {
         val notify = notificationsEnabled
         val mute = muteSettings
         val kept = owned.toMap()
+        val queued = pending
+        val queuedOnDisk = pendingOnDisk
         reset()
         displayName = name
         notificationsEnabled = notify
         muteSettings = mute
         owned.putAll(kept)
+        pending = queued
+        pendingOnDisk = queuedOnDisk
     }
 }

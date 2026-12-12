@@ -23,6 +23,7 @@ import org.ntust.app.tigerduck.network.BulletinApiClient
 import org.ntust.app.tigerduck.network.model.SubscriptionRule
 import org.ntust.app.tigerduck.network.model.TaxonomyResponse
 import org.ntust.app.tigerduck.notification.SystemPermissions
+import org.ntust.app.tigerduck.push.BulletinPushSwitch
 import org.ntust.app.tigerduck.shared.account.SignIn
 import java.util.concurrent.atomic.AtomicInteger
 import javax.inject.Inject
@@ -38,9 +39,9 @@ import javax.inject.Inject
  *  - The "default seed" path applies a starter rule from the taxonomy's
  *    `default_tags` when the rule list is empty and the user explicitly opts
  *    in. iOS uses the same `seedDefault(from:)` shape.
- *  - Push diagnostics (FCM token present, server registration timestamp,
- *    last error) are exposed verbatim so the screen can render the same
- *    green-tick / orange-warning status rows that iOS shows.
+ *  - The device's bulletin push switch ([push], [setBulletinPush]) sits on
+ *    top, as iOS's `BulletinPushSection`; the screen shows the rules only
+ *    while it is on.
  */
 @HiltViewModel
 class SubscriptionSettingsViewModel @Inject constructor(
@@ -48,6 +49,8 @@ class SubscriptionSettingsViewModel @Inject constructor(
     private val repository: BulletinRepository,
     val systemPermissions: SystemPermissions,
     private val session: AccountSession,
+    /** The device's bulletin push switch, on top of the page; see [setBulletinPush]. */
+    private val bulletinPush: BulletinPushSwitch,
     /**
      * The app's saves of the list, which outlive the page. The default is one of its own, for
      * tests that are not about it.
@@ -83,6 +86,17 @@ class SubscriptionSettingsViewModel @Inject constructor(
     val state: StateFlow<State> = _state.asStateFlow()
 
     /**
+     * The device's bulletin push switch as the page shows it: the switch's own state, which a change
+     * outlives the page with, so a page opened while one is out shows it under way, and the
+     * refusal that follows ([BulletinPushSwitch.State]).
+     */
+    val push: StateFlow<BulletinPushSwitch.State> = bulletinPush.state
+
+    // Whether this page showed a change the backend did not take: leaving it then counts as having
+    // seen it ([BulletinPushSwitch.failureSeen]). One that lands after the page closed shows on the next.
+    private var showedFailure = false
+
+    /**
      * The sign-in whose rules the page shows: the one its last load was read under, null until one
      * lands. An edit of them goes under it, and an answer lands only while it stands. The sign-out
      * closes the page only once it is on top, so one kept on another tab's back stack would show the
@@ -111,7 +125,12 @@ class SubscriptionSettingsViewModel @Inject constructor(
         viewModelScope.launch { listSaves.ledger.collect(::mirror) }
         // Past the state it starts from: each sign-out and sign-in, which the page read nothing under.
         viewModelScope.launch { session.changes.drop(1).collect { startOver() } }
+        viewModelScope.launch { bulletinPush.state.collect { if (it.failed) showedFailure = true } }
         load()
+    }
+
+    override fun onCleared() {
+        if (showedFailure) bulletinPush.failureSeen()
     }
 
     private suspend fun fetchTaxonomy() {
@@ -243,6 +262,26 @@ class SubscriptionSettingsViewModel @Inject constructor(
         val s = _state.value
         if (s.rules.isNotEmpty()) return
         upsertRule(s.taxonomy?.defaultRule() ?: return, replacingIndex = null)
+    }
+
+    /**
+     * Turns the device's bulletin push [on] or off, as iOS's `enablePush` and `disablePush`; the
+     * screen asks for the notification permission first where turning it on needs it. Under the
+     * sign-in that stands, the backend's preferences PATCH; one change at a time.
+     */
+    fun setBulletinPush(on: Boolean) {
+        val now = bulletinPush.state.value
+        if (now.busy || now.on == on) return
+        val signIn = signInNow()
+        viewModelScope.launch {
+            try {
+                bulletinPush.set(on, signIn)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                // Kept by the switch ([BulletinPushSwitch.State.failed]), for this page and the next.
+            }
+        }
     }
 
     fun clearSaveState() {

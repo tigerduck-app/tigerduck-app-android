@@ -197,14 +197,17 @@ class BrowserDataCleaner(
      * Storage page. The screens open close first, as for [clear], since what they show goes; the
      * downloads go on, and each site's zoom and desktop choice stay. Not an account change, so
      * nothing is marked to clear again at the next start: a clearing cut short leaves only some of
-     * the user's own sites' data.
+     * the user's own sites' data. Waits up to [SETTLE_TIMEOUT_MS] for deletions that report late,
+     * so the page measures what is left once they are done, not while they still run.
      */
     suspend fun clearWebsiteData() = lock.withLock {
         BrowserSession.setClearing(true)
         try {
             BrowserSession.end()
-            runCatching { storage.clear() }
+            val cleared = runCatching { storage.clear() }
                 .onFailure { Log.w(TAG, "browser storage not cleared: ${it.javaClass.simpleName}") }
+                .getOrNull()
+            if (cleared != null && !cleared.inTime) withTimeoutOrNull(SETTLE_TIMEOUT_MS) { cleared.settled() }
         } finally {
             BrowserSession.end()
             BrowserSession.setClearing(false)
@@ -215,6 +218,9 @@ class BrowserDataCleaner(
 
     private companion object {
         const val TAG = "BrowserData"
+
+        /** How long Storage's clearing waits for the WebView's late deletions, past their first wait. */
+        const val SETTLE_TIMEOUT_MS = 30_000L
     }
 }
 
@@ -285,11 +291,11 @@ class AndroidWebViewStorage(
         }
     }
 
-    private companion object {
-        const val TAG = "BrowserData"
-        const val CLEAR_TIMEOUT_MS = 5_000L
+    companion object {
+        private const val TAG = "BrowserData"
+        private const val CLEAR_TIMEOUT_MS = 5_000L
 
-        /** InAppBrowserActivity's, under the cache. */
+        /** InAppBrowserActivity's, under the cache; Settings' Storage counts it as website data. */
         const val UPLOADS_DIR = "browser_uploads"
     }
 }

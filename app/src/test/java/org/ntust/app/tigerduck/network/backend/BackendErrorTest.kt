@@ -170,6 +170,6 @@ class BackendErrorTest {
         assertEquals(BackendError(503, null), PushApiException("sync/full failed: HTTP 503", 503).backendError())
         assertNull(PushApiException("register failed: HTTP 401 {\"detail\":\"session_revoked\"}").backendError())
         assertNull(IOException("HTTP 401").backendError())
-        assertTrue("a BackendException is an IO failure, as the requests' own are", BackendException(BackendError(500, null), "x") is IOException)
+        assertTrue("a BackendException is an IO failure, as the requests' own are", IOException::class.java.isAssignableFrom(BackendException::class.java))
     }
 }

@@ -86,7 +86,7 @@ class UnreadFilterButtonTest {
         show(anyUnread = true)
         val actions = filter().fetchSemanticsNode().config[SemanticsActions.CustomActions]
         assertEquals(listOf("Mark all as read"), actions.map { it.label })
-        actions.single().action()
+        val _ = actions.single().action()
         assertEquals(1, marked)
         filter().assert(SemanticsMatcher.expectValue(SemanticsProperties.ContentDescription, listOf("Unread only")))
     }

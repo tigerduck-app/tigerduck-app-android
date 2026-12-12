@@ -38,7 +38,6 @@ import org.ntust.app.tigerduck.liveactivity.LiveActivitySnapshot
 import org.ntust.app.tigerduck.mail.MailRoutes
 import org.ntust.app.tigerduck.notification.AssignmentNotificationReceiver
 import org.ntust.app.tigerduck.notification.AssignmentReminderOffset
-import org.ntust.app.tigerduck.notification.ClassPreparingNotificationReceiver
 import org.ntust.app.tigerduck.notification.NotificationChannelRegistrar
 import org.ntust.app.tigerduck.notification.NotificationChannels
 import org.ntust.app.tigerduck.notification.NotificationGroup
@@ -64,24 +63,9 @@ fun NotificationDebugScreen(onBack: () -> Unit) {
     // way to check a rendering change.
     val liveNotifier = remember(deps) { deps.liveActivityNotifier() }
 
-    // Class and homework go through the code their real triggers post with,
-    // past the checks in front of it (term dates, the homework switch), so
-    // what lands in each stack is what production puts there.
-    val sendClass = {
-        deps.notificationChannels().ensureRegistered()
-        val now = System.currentTimeMillis()
-        ClassPreparingNotificationReceiver.post(
-            context,
-            deps.appPreferences().appLanguage,
-            notificationId = DEBUG_CLASS_ID_BASE + sent.incrementAndGet(),
-            courseName = "Preview Course",
-            classroom = "TR-412",
-            instructor = "Debug Menu",
-            startMs = now + 10 * 60_000L,
-            endMs = now + 60 * 60_000L,
-            leadTimeMs = 10 * 60_000L,
-        )
-    }
+    // Homework goes through the code its real trigger posts with, past the
+    // checks in front of it (the homework switch), so what lands in its stack
+    // is what production puts there.
     val sendHomework = {
         deps.notificationChannels().ensureRegistered()
         AssignmentNotificationReceiver.post(
@@ -164,10 +148,6 @@ fun NotificationDebugScreen(onBack: () -> Unit) {
                 .padding(16.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
-            Button(onClick = { send(sendClass) }) {
-                Text("Send class reminder")
-            }
-
             Button(onClick = { send(sendHomework) }) {
                 Text("Send homework reminder")
             }
@@ -227,5 +207,4 @@ internal interface NotificationDebugEntryPoint {
 private val sent = AtomicInteger()
 
 private const val TEST_NOTIFICATION_ID = 0x7F00_0001
-private const val DEBUG_CLASS_ID_BASE = 0x7F10_0000
 private const val DEBUG_MAIL_ID_BASE = 0x7F20_0000

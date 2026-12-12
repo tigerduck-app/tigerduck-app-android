@@ -20,10 +20,12 @@ import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.Response
 import okhttp3.RequestBody.Companion.toRequestBody
+import org.ntust.app.tigerduck.auth.failingAfterPost
 import org.ntust.app.tigerduck.network.MoodleTokenService
 import org.ntust.app.tigerduck.network.MoodleWebserviceError
 import org.ntust.app.tigerduck.network.NtustSessionManager
 import org.ntust.app.tigerduck.shared.executeCredentialPost
+import java.io.IOException
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicReference
 import javax.inject.Inject
@@ -56,6 +58,7 @@ class MoodleWebservice internal constructor(
         tokens = object : TokenSource {
             override fun stored(): String? = tokenService.currentToken()?.takeIf { it.isNotEmpty() }
             override suspend fun renew(rejected: String?): String = tokenService.renewToken(rejected)
+            override fun cameFromPost(token: String) = tokenService.tokenCameFromPost(token)
         },
     )
 
@@ -65,6 +68,9 @@ class MoodleWebservice internal constructor(
 
         /** A token in place of [rejected], which is null when none was stored. */
         suspend fun renew(rejected: String?): String
+
+        /** Whether [token] came from a renewal that posted the stored password; see [withToken]. */
+        fun cameFromPost(token: String): Boolean = false
     }
 
     /**
@@ -85,15 +91,20 @@ class MoodleWebservice internal constructor(
      * not allow fails the same way twice and starts no renewal.
      */
     suspend fun <T> withToken(body: suspend (token: String) -> T): T {
-        val token = tokens.stored() ?: tokens.renew(null)
-        return try {
+        var renewed: String? = null
+        // A renewal that posted the stored password makes this the last attempt, whatever fails
+        // after it: asked again, a dead new token would post the password once more (#882).
+        return failingAfterPost(posted = { renewed?.let(tokens::cameFromPost) == true }) {
+            val token = tokens.stored() ?: tokens.renew(null).also { renewed = it }
             try {
-                body(token)
-            } catch (_: MoodleWebserviceError.AccessDenied) {
-                body(token)
+                try {
+                    body(token)
+                } catch (_: MoodleWebserviceError.AccessDenied) {
+                    body(token)
+                }
+            } catch (_: MoodleWebserviceError.InvalidToken) {
+                body(tokens.renew(token).also { renewed = it })
             }
-        } catch (_: MoodleWebserviceError.InvalidToken) {
-            body(tokens.renew(token))
         }
     }
 
@@ -122,7 +133,7 @@ class MoodleWebservice internal constructor(
             val type = baseType(response.body.contentType()?.toString() ?: response.header("Content-Type"))
             if (type == "application/json") {
                 // No further than an error reply runs: a reply that never ends is not read whole.
-                MoodleWebserviceError.fromJsonBody(response.peekBody(ERROR_REPLY_LIMIT).string())?.let { throw it }
+                MoodleWebserviceError.fromJsonBody(answeredBody(response) { response.peekBody(ERROR_REPLY_LIMIT).string() })?.let { throw it }
                 throw MoodleWebserviceError.MalformedResponse("json in place of a file")
             }
             if (response.code != 200) throw MoodleWebserviceError.HttpStatus(response.code)
@@ -167,10 +178,10 @@ class MoodleWebservice internal constructor(
                     }
                     readFile(response, target, expectedMime, maxBytes, refusesPage, onProgress)
                 }
-            } catch (e: java.io.IOException) {
+            } catch (e: Exception) {
                 // The request cancelled because its caller was: that is the cancellation, not a
-                // network failure to report.
-                currentCoroutineContext().ensureActive()
+                // network failure to report, nor a status whose body the cancel broke off (#882).
+                if (e is java.io.IOException || e.cause is java.io.IOException) currentCoroutineContext().ensureActive()
                 throw e
             } finally {
                 cancelOnCancel.cancel()
@@ -189,7 +200,7 @@ class MoodleWebservice internal constructor(
         response.use {
             val type = response.body.contentType()?.toString() ?: response.header("Content-Type")
             if (baseType(type) == "application/json" || type == null) {
-                MoodleWebserviceError.fromJsonBody(response.peekBody(ERROR_REPLY_LIMIT).string())?.let { throw it }
+                MoodleWebserviceError.fromJsonBody(answeredBody(response) { response.peekBody(ERROR_REPLY_LIMIT).string() })?.let { throw it }
             }
             checkFile(response.code, type, expectedMime)
             if (refusesPage && expectedMime == null && baseType(type) in PAGE_TYPES) {
@@ -281,7 +292,9 @@ class MoodleWebservice internal constructor(
          */
         fun execute(client: OkHttpClient, request: Request): String =
             send(client, request).use { response ->
-                val body = response.body.string()
+                // Maintenance is said by the status and header, ahead of a body that may stall (#882).
+                if (response.code == 503 && response.header("Retry-After") != null) throw MoodleWebserviceError.SiteMaintenance()
+                val body = answeredBody(response) { response.body.string() }
                 checkAnswer(response.code, response.header("Retry-After"), body)
                 body
             }
@@ -324,8 +337,23 @@ class MoodleWebservice internal constructor(
             if (served != expected) throw MoodleWebserviceError.MalformedResponse(served.orEmpty())
         }
 
+        /**
+         * [response]'s body as [read] reads it, or, for a 4xx whose body breaks off, its status:
+         * Moodle's answer whatever its body does, never a dropped connection to retry (#882).
+         */
+        internal inline fun <T> answeredBody(response: Response, read: () -> T): T = try {
+            read()
+        } catch (e: IOException) {
+            if (response.code in 400..499) throw MoodleWebserviceError.HttpStatus(response.code).apply { initCause(e) }
+            throw e
+        }
+
         internal fun checkAnswer(code: Int, retryAfter: String?, body: String) {
-            MoodleWebserviceError.fromJsonBody(body)?.let { throw it }
+            MoodleWebserviceError.fromJsonBody(body)?.let { error ->
+                // An error with no case of its own in a 5xx is the server's: maintenance, or a
+                // status retried as one (#882).
+                if (error !is MoodleWebserviceError.MalformedResponse || code !in 500..599) throw error
+            }
             if (code == 503 && retryAfter != null) throw MoodleWebserviceError.SiteMaintenance()
             if (code !in 200..299) throw MoodleWebserviceError.HttpStatus(code)
         }

@@ -1,6 +1,9 @@
 package org.ntust.app.tigerduck.mail.imap
 
+import jakarta.mail.Flags
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 /** The `UID STORE` a batch of mark-reads sends: its UID set names those UIDs and no other. */
@@ -21,5 +24,21 @@ class UidStoreTest {
     fun `the command marks read with +FLAGS and unread with -FLAGS`() {
         assertEquals("UID STORE 1,3:5 +FLAGS (\\Seen)", seenStore(listOf(4L, 1L, 3L, 5L), seen = true))
         assertEquals("UID STORE 8 -FLAGS (\\Seen)", seenStore(listOf(8L), seen = false))
+    }
+
+    @Test
+    fun `the flag command flags with +FLAGS and unflags with -FLAGS`() {
+        assertEquals("UID STORE 1,3:5 +FLAGS (\\Flagged)", flaggedStore(listOf(4L, 1L, 3L, 5L), flagged = true))
+        assertEquals("UID STORE 8 -FLAGS (\\Flagged)", flaggedStore(listOf(8L), flagged = false))
+    }
+
+    /** RFC 3501 §7.1: a folder keeps a flag its PERMANENTFLAGS name, or any flag under `\*` (Angus' USER). */
+    @Test
+    fun `a folder keeps Flagged only when its PERMANENTFLAGS name it or the wildcard`() {
+        assertTrue(keepsFlagged(Flags(Flags.Flag.FLAGGED)))
+        assertTrue(keepsFlagged(Flags(Flags.Flag.USER)))
+        assertFalse("a folder that keeps only Seen and Deleted", keepsFlagged(Flags().apply { add(Flags.Flag.SEEN); add(Flags.Flag.DELETED) }))
+        assertFalse("an EXAMINE lists none", keepsFlagged(Flags()))
+        assertFalse(keepsFlagged(null))
     }
 }

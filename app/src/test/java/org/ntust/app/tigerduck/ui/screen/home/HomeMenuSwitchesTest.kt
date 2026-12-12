@@ -16,7 +16,6 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
-import org.ntust.app.tigerduck.academic.AcademicCalendar
 import org.ntust.app.tigerduck.academic.AcademicCalendarStore
 import org.ntust.app.tigerduck.data.cache.DataCache
 import org.ntust.app.tigerduck.data.preferences.AppPreferences
@@ -26,19 +25,16 @@ import org.ntust.app.tigerduck.liveactivity.LiveActivityNotifier
 import org.ntust.app.tigerduck.liveactivity.LiveActivityPreferences
 import org.ntust.app.tigerduck.notification.AssignmentNotificationScheduler
 import org.ntust.app.tigerduck.notification.AssignmentReminderOffset
-import org.ntust.app.tigerduck.notification.ClassReminderAlarms
 import org.ntust.app.tigerduck.notification.NotificationChannelRegistrar
 import org.ntust.app.tigerduck.notification.SystemPermissions
 import org.ntust.app.tigerduck.push.AssignmentReminderAlarms
 import org.ntust.app.tigerduck.push.AssignmentReminderSyncStore
-import org.ntust.app.tigerduck.push.ClassReminderSyncStore
 import org.ntust.app.tigerduck.push.LastSyncedSections
 import org.ntust.app.tigerduck.push.LastSyncedSeed
 import org.ntust.app.tigerduck.push.NotificationSettingsSync
 import org.ntust.app.tigerduck.push.SettingsDocumentEnvelope
 import org.ntust.app.tigerduck.push.SettingsDocumentTransport
 import org.ntust.app.tigerduck.push.SettingsWriteResult
-import org.ntust.app.tigerduck.shared.Course
 import org.ntust.app.tigerduck.ui.AppState
 import org.ntust.app.tigerduck.ui.AssignmentReminderSettingsState
 import org.ntust.app.tigerduck.ui.screen.settings.AssignmentReminderSettingsViewModel
@@ -81,16 +77,9 @@ class HomeMenuSwitchesTest {
             override fun cancelAll() = Unit
             override suspend fun rescheduleFromCache() = Unit
         },
-        classReminderStore = object : ClassReminderSyncStore {
-            override var enabled = true
-            override var leadMinutes = 10
-            override var hasPickedLead = false
-            override var hasUnconfirmedEdit = false
-        },
         lastSynced = object : LastSyncedSections {
             override var liveActivity: String? = null
             override var assignments: String? = null
-            override var courses: String? = null
         },
         lastSyncedSeed = object : LastSyncedSeed {
             override var done = false
@@ -191,18 +180,6 @@ class HomeMenuSwitchesTest {
         dataCache = cache,
         isSignedIn = { true },
         appPrefs = prefs,
-        classPreparingScheduler = object : ClassReminderAlarms {
-            override fun scheduleAll(
-                coursesByTerm: Map<String, List<Course>>,
-                skippedDates: Map<String, List<String>>,
-                leadTimeSec: Long,
-                calendar: AcademicCalendar,
-                optedInHolidayIds: Set<Int>,
-                startedFor: String?,
-            ): Long? = null
-
-            override fun cancelAllTracked() = Unit
-        },
         academicCalendar = calendar,
         boundaryScheduler = LiveActivityBoundaryScheduler(context),
         appScope = queue,

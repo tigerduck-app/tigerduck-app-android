@@ -46,6 +46,9 @@ class FakeMailServer {
     /** Every page a session fetched, by folder and cursor: a page answered on the phone adds nothing. */
     val pageFetches = mutableListOf<Pair<String, Int?>>()
 
+    /** Fires inside a page fetch, before it reads the folder: a test acts while a page is out. */
+    var onFetchPage: (() -> Unit)? = null
+
     /** How many times a session listed a folder's UIDs, which the search index does before it fetches. */
     var undeletedUidsCalls = 0
 
@@ -81,6 +84,21 @@ class FakeMailServer {
 
     /** Every STORE of the seen flag that landed, in order; one refused under a moved UIDVALIDITY adds nothing. */
     val seenStores = java.util.Collections.synchronizedList(mutableListOf<SeenStore>())
+
+    /** Fires inside a STORE of `\Flagged`, before it takes: a test acts while a flag is on the server. */
+    var onSetFlagged: (() -> Unit)? = null
+
+    /** Set, a STORE of `\Flagged` flags this many of the mail it names, then is refused, as [refuseSeenAfter] does for read. */
+    var refuseFlaggedAfter: Int? = null
+
+    /** Every STORE of `\Flagged` that landed, in order, its value as [SeenStore.seen]. */
+    val flagStores = java.util.Collections.synchronizedList(mutableListOf<SeenStore>())
+
+    /** Folders whose PERMANENTFLAGS leave `\Flagged` out; every other folder keeps it. */
+    val foldersWithoutFlagged = mutableSetOf<String>()
+
+    /** How many times a session was asked whether a folder keeps `\Flagged`: a cached answer adds nothing. */
+    var storesFlaggedChecks = 0
 
     /** How many times a session was actually asked for a mail's raw source -- a cache hit adds nothing here. */
     var rawSourceFetches = 0
@@ -150,7 +168,7 @@ class FakeMailServer {
         override fun createFolder(name: String) = call {
             createAttempts += name
             if (name in refuseCreate) throw MailError.Protocol("cannot create $name")
-            folders.getOrPut(name) { mutableListOf() }
+            val _ = folders.getOrPut(name) { mutableListOf() }
             Unit
         }
 
@@ -161,6 +179,7 @@ class FakeMailServer {
 
         override fun fetchPage(folder: String, beforeSeq: Int?, pageSize: Int) = call {
             pageFetches += folder to beforeSeq
+            onFetchPage?.invoke()
             val l = list(folder).sortedBy { it.summary.uid }
             val end = (beforeSeq ?: (l.size + 1)) - 1
             if (end < 1) MailPage(uidValidity, l.size, emptyList(), null) else {
@@ -201,6 +220,20 @@ class FakeMailServer {
             list(folder).filter { it.summary.uid in landed }.forEach { it.summary = it.summary.copy(flags = it.summary.flags.copy(seen = seen)) }
             if (landed.size < uids.size) throw MailError.Protocol("NO STORE refused partway")
             seenStores += SeenStore(login, folder, uids, seen)
+        }
+
+        override fun setFlagged(folder: String, uids: List<Long>, flagged: Boolean, uidValidity: Long?) = call {
+            refuseUnder(uidValidity)
+            onSetFlagged?.invoke()
+            val landed = refuseFlaggedAfter?.let { uids.take(it) } ?: uids
+            list(folder).filter { it.summary.uid in landed }.forEach { it.summary = it.summary.copy(flags = it.summary.flags.copy(flagged = flagged)) }
+            if (landed.size < uids.size) throw MailError.Protocol("NO STORE refused partway")
+            flagStores += SeenStore(login, folder, uids, flagged)
+        }
+
+        override fun storesFlagged(folder: String): Boolean = call {
+            storesFlaggedChecks++
+            folder !in foldersWithoutFlagged
         }
 
         override fun setAnswered(folder: String, uid: Long) = call {

@@ -64,6 +64,8 @@ class ServerStatusSourcesTest {
             rosterCourses = { emptyList() },
             recordStatus = { server, status -> into[server] = status },
         )
+        // An unreachable score system is recorded after the retries' waits (#882).
+        main.dispatcher.scheduler.advanceUntilIdle()
     }
 
     private companion object {

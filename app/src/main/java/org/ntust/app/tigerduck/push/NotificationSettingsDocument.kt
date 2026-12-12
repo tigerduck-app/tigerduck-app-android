@@ -15,23 +15,25 @@ import com.google.gson.annotations.SerializedName
 // `live_activity` is new in v2.1.0 — every document written before it exists
 // lacks the key entirely, so a non-null type here (even with a Kotlin
 // default) would read back null anyway via Gson's Unsafe-allocate path and
-// crash the first caller that assumes otherwise. `courses` gets the same
-// treatment: older Android builds never wrote it, and an iPhone that has not
-// opened its class reminder settings may not have either.
+// crash the first caller that assumes otherwise.
+//
+// No `courses`: class reminders are gone (tigerduck-app-android#854), as on
+// iOS. A `courses` section an older build of either app wrote stays in the
+// stored document, kept by NotificationSettingsSync's JSON-level merge, and
+// this model never decodes it.
 
 /**
  * The `notification` settings document.
  *
- * Android mutates [assignments] and [liveActivity] (each gated on its own
- * "同步內容" switch, `AppPreferences.syncAssignmentReminders` /
- * `syncLiveActivity`, plus `cloudSyncEnabled`) and [courses] (gated on
- * `cloudSyncEnabled` alone, as on iOS). See `NotificationSettingsSync` for
- * the read-modify-write cycle that keeps every key this client does not
- * own — any a newer build of either platform adds — untouched.
+ * Android mutates [assignments] and [liveActivity], each gated on its own
+ * "同步內容" switch (`AppPreferences.syncAssignmentReminders` /
+ * `syncLiveActivity`) plus `cloudSyncEnabled`. See `NotificationSettingsSync`
+ * for the read-modify-write cycle that keeps every key this client does not
+ * own — any a newer build of either platform adds, and an older build's
+ * `courses` — untouched.
  */
 data class NotificationSettingsDocument(
     @SerializedName("assignments") val assignments: AssignmentsSection? = null,
-    @SerializedName("courses") val courses: CoursesSection? = null,
     @SerializedName("live_activity") val liveActivity: LiveActivitySection? = null,
 )
 
@@ -50,17 +52,6 @@ data class NotificationSettingsDocument(
 data class AssignmentsSection(
     @SerializedName("enabled") val enabled: Boolean? = null,
     @SerializedName("reminder_offsets_hours") val reminderOffsetsHours: List<Int>? = null,
-    @SerializedName("reminder_offsets_minutes") val reminderOffsetsMinutes: List<Int>? = null,
-)
-
-/**
- * Class reminders: the switch and the one lead time, in minutes, iOS's Class
- * reminders screen sets. An absent field means the backend's default, on and
- * 10 minutes before. See `ClassReminderSyncValues.documentUpdates` for when
- * Android writes the lead time.
- */
-data class CoursesSection(
-    @SerializedName("enabled") val enabled: Boolean? = null,
     @SerializedName("reminder_offsets_minutes") val reminderOffsetsMinutes: List<Int>? = null,
 )
 

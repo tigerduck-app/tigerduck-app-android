@@ -45,11 +45,13 @@ import org.ntust.app.tigerduck.R
 import org.ntust.app.tigerduck.clubs.ClubCard
 import org.ntust.app.tigerduck.clubs.ClubDirectoryState
 import org.ntust.app.tigerduck.ui.component.DetentSheet
+import org.ntust.app.tigerduck.ui.component.DetentSheetState
 import org.ntust.app.tigerduck.ui.component.EmptyStateView
 import org.ntust.app.tigerduck.ui.component.FieldShape
 import org.ntust.app.tigerduck.ui.component.SearchFieldIcon
 import org.ntust.app.tigerduck.ui.component.TigerDuckTextField
 import org.ntust.app.tigerduck.ui.component.rememberDetentSheetState
+import org.ntust.app.tigerduck.ui.component.rememberExpandOnKeyboard
 import org.ntust.app.tigerduck.ui.theme.ContentAlpha
 
 /** A club whose color the color sheet is open for. */
@@ -58,8 +60,9 @@ internal data class ClubColorTarget(val id: Int, val name: String)
 @Composable
 internal fun ClubSubscribeSheet(viewModel: ClassTableClubsViewModel, onDismiss: () -> Unit) {
     var colorTarget by remember { mutableStateOf<ClubColorTarget?>(null) }
-    DetentSheet(onDismissed = onDismiss, state = rememberDetentSheetState(), halfHeight = true) {
-        ClubSubscribeContent(viewModel, onClose = onDismiss, onPickColor = { colorTarget = it })
+    val sheetState = rememberDetentSheetState()
+    DetentSheet(onDismissed = onDismiss, state = sheetState, halfHeight = true) {
+        ClubSubscribeContent(viewModel, sheetState, onClose = onDismiss, onPickColor = { colorTarget = it })
     }
     colorTarget?.let { target ->
         ClubColorSheet(
@@ -74,6 +77,7 @@ internal fun ClubSubscribeSheet(viewModel: ClassTableClubsViewModel, onDismiss: 
 @Composable
 private fun ClubSubscribeContent(
     viewModel: ClassTableClubsViewModel,
+    sheetState: DetentSheetState,
     onClose: () -> Unit,
     onPickColor: (ClubColorTarget) -> Unit,
 ) {
@@ -107,7 +111,8 @@ private fun ClubSubscribeContent(
             leadingIcon = { SearchFieldIcon(searching = loading && query.isNotEmpty()) },
             singleLine = true,
             shape = FieldShape,
-            modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp),
+            // Up in full as it takes the keyboard, as Add course's field: at half height the keyboard covers it.
+            modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp).then(rememberExpandOnKeyboard(sheetState)),
         )
         LazyColumn(
             modifier = Modifier.weight(1f).fillMaxWidth(),

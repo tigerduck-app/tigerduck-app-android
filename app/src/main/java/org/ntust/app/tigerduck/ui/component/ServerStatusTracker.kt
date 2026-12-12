@@ -98,6 +98,12 @@ object ServerStatusTracker {
     }
 
     /**
+     * The source [noteBackendReachable] reports for: TigerSync with sync off, and none while the
+     * sync's own result stands. A retry of the public call spins that dot alone (#882).
+     */
+    fun reachabilitySource(): ServerKind? = ServerKind.BACKEND.takeUnless { _cloudSyncEnabled.value }
+
+    /**
      * Whether an NTUST account is signed in.
      *
      * Mirrored from `AuthService.authState` for the same reason as
@@ -138,6 +144,12 @@ object ServerStatusTracker {
         _notes.value = emptyMap()
     }
 
+    /**
+     * Whether a failed request or a missing network may be waited out (#882): never under the
+     * demo, whose requests are refused as offline, so a wait only adds 9 s to every refresh.
+     */
+    internal val mayWait: Boolean get() = !demoMode
+
     /** Sign-out: drop the held OKs so real results fill the dots in again. */
     fun exitDemoMode() {
         demoMode = false
@@ -166,6 +178,26 @@ object ServerStatusTracker {
             ServerKind.MOODLE,
             note = if (error is MoodleWebserviceError.SiteMaintenance) R.string.error_moodle_site_maintenance else null,
         )
+    }
+
+    /**
+     * The sources a request is being retried for, each with how many such requests are out: from
+     * a request's first transient failure until its last attempt ends ([retryingTransient]), or
+     * while a refresh waits for the network ([NetworkWait]). Their dots spin as for a load, since
+     * red waits for the last attempt (#882). No status changes meanwhile.
+     */
+    private val _retrying = MutableStateFlow<Map<ServerKind, Int>>(emptyMap())
+    val retrying: StateFlow<Map<ServerKind, Int>> = _retrying.asStateFlow()
+
+    internal fun retryStarted(server: ServerKind) {
+        _retrying.update { it + (server to (it[server] ?: 0) + 1) }
+    }
+
+    internal fun retryEnded(server: ServerKind) {
+        _retrying.update {
+            val left = (it[server] ?: return@update it) - 1
+            if (left > 0) it + (server to left) else it - server
+        }
     }
 
     fun status(server: ServerKind): ServerStatus =

@@ -66,8 +66,26 @@ sealed interface MailChange {
      */
     val signIn: SignIn
 
+    /** [flag] of the mail [uid] is now [on], which [applyTo] puts on a row of it. */
+    sealed interface Marked : MailChange {
+        val uid: Long
+        val flag: MarkFlag
+        val on: Boolean
+
+        fun applyTo(summary: MailSummary): MailSummary = flag.set(summary, on)
+    }
+
     /** The mail's read flag is now [seen]. */
-    data class Seen(override val folder: String, val uid: Long, val seen: Boolean, override val signIn: SignIn) : MailChange
+    data class Seen(override val folder: String, override val uid: Long, val seen: Boolean, override val signIn: SignIn) : Marked {
+        override val flag get() = MarkFlag.SEEN
+        override val on get() = seen
+    }
+
+    /** The mail's `\Flagged` is now [flagged] (#860). */
+    data class Flagged(override val folder: String, override val uid: Long, val flagged: Boolean, override val signIn: SignIn) : Marked {
+        override val flag get() = MarkFlag.FLAGGED
+        override val on get() = flagged
+    }
 
     /** The mail left [folder]: moved elsewhere, deleted, or a draft discarded. */
     data class Removed(override val folder: String, val uid: Long, override val signIn: SignIn) : MailChange
@@ -140,19 +158,61 @@ interface SchoolMailRepository {
     suspend fun summary(folder: String, uid: Long): MailSummary?
     suspend fun body(folder: String, uid: Long): MailBody
 
-    /** [uid] alone, for the student signed in now, by [setSeen]'s batch with no UIDVALIDITY to check. */
-    suspend fun setSeen(folder: String, uid: Long, seen: Boolean)
+    /** [uid] alone, for the student signed in now, by [setSeen]'s batch, under the version the phone read it in. */
+    suspend fun setSeen(folder: String, uid: Long, seen: Boolean) = mark(folder, uid, MarkFlag.SEEN, seen)
+
+    /** [setSeen] of one mail for any [flag]: [mark] for the student signed in now. */
+    suspend fun mark(folder: String, uid: Long, flag: MarkFlag, on: Boolean)
 
     /**
-     * Marks [uids] of [folder] read or unread in one `UID STORE`, as the account of [signIn], the
-     * sign-in the caller read the mail under. The credentials it is sent with are read together
-     * with their sign-in ([MailAccount.snapshot]) and must be [signIn]'s, and [signIn] is asked
-     * again with the session held, right before the STORE: once another student has signed in,
-     * nothing is sent and [MailError.Abandoned] is thrown, since the folder and UIDs would name
-     * mail of theirs. [uidValidity] as on [move]: under another, nothing is sent and
-     * [MailError.FolderChanged] is thrown, and the folder's list is told to read it again.
+     * Marks [uids] of [folder] read or unread for the student of [signIn], the sign-in the caller
+     * read the mail under, as Thunderbird for Android marks them (#840): on the phone at once --
+     * the cache, the search index and the lists ([changes]) -- with no network, and queued for the
+     * server, which takes it in `UID STORE`s of at most [MailRepository.SEEN_STORE_UIDS] mail
+     * whenever a connection is there ([sendPendingSeen]). Nothing the server says later fails it:
+     * a change it cannot take is dropped, and the lists read its mail's flags or the folder again.
+     * Once another student has signed in, nothing changes and [MailError.Abandoned] is thrown,
+     * since the folder and UIDs would name mail of theirs; nor does a queued change ever go out as
+     * anyone but its own student. [uidValidity] as on [move]: once the server's folder has another,
+     * the queued change is dropped unsent and the folder's list is told to read it again; one
+     * older than the newest the phone knows changes nothing, tells the list so, and throws
+     * [MailError.FolderChanged]. A change of a folder the phone knows no version of cannot be
+     * queued: it goes to the server at once, as before, and changes the phone only once it has
+     * landed, throwing whatever stopped it. Marks land on the phone in the order they were made.
      */
-    suspend fun setSeen(signIn: SignIn, folder: String, uidValidity: Long?, uids: List<Long>, seen: Boolean)
+    suspend fun setSeen(signIn: SignIn, folder: String, uidValidity: Long?, uids: List<Long>, seen: Boolean) =
+        mark(signIn, folder, uidValidity, uids, MarkFlag.SEEN, seen)
+
+    /**
+     * [setSeen] for any [flag]: `\Flagged` goes the same way as read and unread (#860), on the phone
+     * at once and through the same queue to the server, each flag of a mail queued apart.
+     */
+    suspend fun mark(signIn: SignIn, folder: String, uidValidity: Long?, uids: List<Long>, flag: MarkFlag, on: Boolean)
+
+    /** Flags or unflags one mail for the student signed in now ([mark]). */
+    suspend fun setFlagged(folder: String, uid: Long, flagged: Boolean) = mark(folder, uid, MarkFlag.FLAGGED, flagged)
+
+    /**
+     * Whether [folder] keeps `\Flagged` (its PERMANENTFLAGS name it, or `\*`), which Flag and
+     * Unflag are offered only for, as on the iPhone. Asked of the server once per folder and
+     * sign-in; the demo mailbox keeps every flag. Throws whatever stopped the question.
+     */
+    suspend fun storesFlagged(folder: String): Boolean
+
+    /**
+     * Sends the read changes queued on the phone ([setSeen]) for the student signed in now, and
+     * says whether some are left for a later try: the network or the server out of reach. None for
+     * the demo mailbox, nor while a rejected password or certificate stops every request; those
+     * wait for the next sign-in. Every request to the server sends them first anyway.
+     */
+    suspend fun sendPendingSeen(): Boolean = false
+
+    /**
+     * What a send of the queue on a connection of its own -- the background check's -- found the
+     * server could not take ([drops]), for [owner]'s account: told to the lists, and a refused
+     * STORE's mail read back into the phone's copy, as for a send of the repository's own.
+     */
+    suspend fun settlePendingSeen(owner: MailAccount.Snapshot, drops: PendingSeenDrops) = Unit
 
     /**
      * [stillWanted] as on [loadPage], for the COPY and STORE the move sends: a move confirmed for
@@ -248,8 +308,9 @@ interface SchoolMailRepository {
     /**
      * Every write made through the repository, as it lands: what the message and compose screens
      * do to a mail reaches the list that stays behind them, the way the iPhone's list is told
-     * (`markSeenLocally` / `removeLocally` there). Only for a write that succeeded, and only to
-     * whoever is collecting at the time -- nothing is replayed to a list that loads afresh anyway.
+     * (`markSeenLocally` / `removeLocally` there). Only for a write that succeeded, a read change
+     * once it is on the phone ([setSeen]), and only to whoever is collecting at the time --
+     * nothing is replayed to a list that loads afresh anyway.
      */
     val changes: SharedFlow<MailChange>
 }

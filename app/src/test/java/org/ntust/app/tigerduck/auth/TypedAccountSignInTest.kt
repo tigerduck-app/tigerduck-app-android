@@ -4,6 +4,7 @@ import android.content.Context
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.async
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.cancelAndJoin
@@ -67,6 +68,15 @@ class TypedAccountSignInTest {
     /** The sign-in [prepare] ran under. */
     private var preparedUnder: SignIn? = null
 
+    /** What runs once the account shows: the Moodle token and the backend login. */
+    private var rest: suspend () -> Unit = {}
+
+    /** How often the sign-in said the account shows as signed in. */
+    private var told = 0
+
+    /** The steps done when it said so, the first time. */
+    private var toldAfter: List<String>? = null
+
     /** Runs as the demo account signs in on the device, before it goes on. */
     private var onDemo: () -> Unit = {}
 
@@ -84,6 +94,15 @@ class TypedAccountSignInTest {
 
     /** Runs as the stored account is signed out, in place of the wipe it starts. */
     private var onLeave: () -> Unit = { session.open() }
+
+    /** Runs as the sign-out of the stored account reaches the main thread, before it asks anything. */
+    private var beforeLeave: () -> Unit = {}
+
+    /** Runs as the sign-in asks whether these are the demo account's credentials. */
+    private var onDemoCheck: () -> Unit = {}
+
+    /** Whether each clearing the sign-in owed was marked under the lock a sign-out ends it under. */
+    private val owedUnderLock = mutableListOf<Boolean>()
 
     /** What AuthService.logout does to what the sign-in reads and writes. */
     private fun signOut() {
@@ -121,19 +140,31 @@ class TypedAccountSignInTest {
             steps += "store"
         },
         latch = latch,
-        leaveStoredAccount = {
-            steps += "leave"
-            synchronized(accountLock) { session.signIns.end() }
-            signOut()
-            onLeave()
+        // As AuthService's: asked on the main thread, where every sign-out runs.
+        leaveStoredAccount = { signIn ->
+            beforeLeave()
+            signIn.isCurrent.also { stands ->
+                if (stands) {
+                    steps += "leave"
+                    synchronized(accountLock) { session.signIns.end() }
+                    signOut()
+                    onLeave()
+                }
+            }
         },
-        isDemoAccount = { _, password -> password == DEMO_PASSWORD },
+        isDemoAccount = { _, password ->
+            onDemoCheck()
+            password == DEMO_PASSWORD
+        },
         enterDemo = { from ->
             steps += "demo"
             onDemo()
             session.startDemo(from) {}.also { onDemoWrite() }
         },
-        accountChanging = { steps += "owed" },
+        accountChanging = {
+            steps += "owed"
+            owedUnderLock += Thread.holdsLock(accountLock)
+        },
         markSignedIn = { signIn ->
             shownUnderLock = Thread.holdsLock(accountLock)
             if (signIn.isCurrent) {
@@ -152,9 +183,81 @@ class TypedAccountSignInTest {
             preparedUnder = signIn
             prepare()
         },
+        onShown = {
+            told++
+            if (toldAfter == null) toldAfter = steps.toList()
+        },
     ) { _, _ ->
         steps += "rest"
+        rest()
         SignInAttempt.SIGNED_IN
+    }
+
+    // The page moves on when told, while the rest of the sign-in still runs.
+
+    @Test
+    fun `the sign-in says the account shows before the rest of it runs, and says it once`() = runTest {
+        val restStarted = CompletableDeferred<Unit>()
+        val restGoesOn = CompletableDeferred<Unit>()
+        // The Moodle token's harvest, stalled.
+        rest = {
+            restStarted.complete(Unit)
+            restGoesOn.await()
+        }
+        val signingIn = async { signIn() }
+        restStarted.await()
+
+        assertEquals("told while the rest is stalled", 1, told)
+        assertEquals(listOf("owed", "store", "prepare", "shown"), toldAfter)
+        assertTrue(signedIn)
+
+        restGoesOn.complete(Unit)
+        assertEquals(TypedAccountSignIn.Outcome.SIGNED_IN, signingIn.await())
+        assertEquals(1, told)
+    }
+
+    @Test
+    fun `a sign-in the school refuses never says it signed in`() = runTest {
+        accepts = false
+
+        val _ = runCatching { signIn() }
+
+        assertEquals(0, told)
+    }
+
+    @Test
+    fun `a sign-out as the school answers keeps the sign-in from saying it signed in`() = runTest {
+        onPost = { signOut() }
+
+        assertEquals(TypedAccountSignIn.Outcome.NOT_SIGNED_IN, signIn())
+
+        assertEquals(0, told)
+    }
+
+    @Test
+    fun `a sign-out before the account shows keeps the sign-in from saying it signed in`() = runTest {
+        prepare = { signOut() }
+
+        assertEquals(TypedAccountSignIn.Outcome.NOT_SIGNED_IN, signIn())
+
+        assertEquals(0, told)
+    }
+
+    @Test
+    fun `the demo account says it signed in once, as it shows`() = runTest {
+        assertEquals(TypedAccountSignIn.Outcome.DEMO, signIn(password = DEMO_PASSWORD))
+
+        assertEquals(1, told)
+        assertEquals(listOf("owed", "demo", "store", "prepare", "shown"), toldAfter)
+    }
+
+    @Test
+    fun `a sign-out while the demo account signs in keeps it from saying it signed in`() = runTest {
+        onDemo = { signOut() }
+
+        assertEquals(TypedAccountSignIn.Outcome.NOT_SIGNED_IN, signIn(password = DEMO_PASSWORD))
+
+        assertEquals(0, told)
     }
 
     @Test
@@ -244,6 +347,59 @@ class TypedAccountSignInTest {
         assertTrue("the second student shows", signedIn)
         assertEquals(false, sameStudentSeen)
         assertEquals(listOf("school", "leave", "owed", "store", "prepare", "shown"), steps)
+    }
+
+    @Test
+    fun `a sign-out reaching the main thread before the stored student is left stops the sign-in`() = runTest {
+        stored = OTHER_STUDENT to OLD_PASSWORD
+        // The user signs out, and its wipe is done, as this sign-in's sign-out waits its turn.
+        beforeLeave = {
+            signOut()
+            session.open()
+        }
+
+        assertEquals(TypedAccountSignIn.Outcome.NOT_SIGNED_IN, signIn())
+
+        assertEquals("nothing stored", null, stored)
+        assertEquals("the sign-out that came first, and no other", 1, signOuts)
+        assertEquals(0, told)
+        assertFalse(signedIn)
+    }
+
+    @Test
+    fun `a sign-out reaching the main thread before the stored student is left keeps the demo from owing a clearing`() = runTest {
+        stored = OTHER_STUDENT to OLD_PASSWORD
+        beforeLeave = {
+            signOut()
+            session.open()
+        }
+
+        assertEquals(TypedAccountSignIn.Outcome.NOT_SIGNED_IN, signIn(password = DEMO_PASSWORD))
+
+        // A clearing owed by a sign-in that went nowhere is one no clearing ever settles.
+        assertEquals(emptyList<String>(), steps)
+        assertEquals(1, signOuts)
+    }
+
+    @Test
+    fun `the demo owes its clearing under the lock a sign-out ends it under, as the school sign-in does`() = runTest {
+        // Off the main thread, a sign-out ending the sign-in between a look and the mark would
+        // leave a mark newer than its own clearing, which settles only the marks made before it.
+        assertEquals(TypedAccountSignIn.Outcome.DEMO, signIn(password = DEMO_PASSWORD))
+        assertEquals(TypedAccountSignIn.Outcome.SIGNED_IN, signIn())
+
+        assertEquals(listOf(true, true), owedUnderLock)
+    }
+
+    @Test
+    fun `a sign-out before the demo sign-in looks at the stored student keeps it from owing a clearing`() = runTest {
+        stored = OTHER_STUDENT to OLD_PASSWORD
+        onDemoCheck = { signOut() }
+
+        assertEquals(TypedAccountSignIn.Outcome.NOT_SIGNED_IN, signIn(password = DEMO_PASSWORD))
+
+        assertEquals(emptyList<String>(), steps)
+        assertEquals(null, stored)
     }
 
     @Test

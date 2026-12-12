@@ -46,6 +46,8 @@ import org.ntust.app.tigerduck.ui.component.ColorPickerSheet
 import org.ntust.app.tigerduck.ui.component.DetentSheet
 import org.ntust.app.tigerduck.ui.component.colorPickerOffersDarkPalette
 import org.ntust.app.tigerduck.ui.screen.classtable.EmphasisCard
+import org.ntust.app.tigerduck.ui.screen.classtable.LocationCard
+import org.ntust.app.tigerduck.ui.screen.classtable.LocationCardHost
 import org.ntust.app.tigerduck.ui.screen.classtable.InfoRow
 import org.ntust.app.tigerduck.ui.screen.classtable.SideBySideOrStacked
 import org.ntust.app.tigerduck.ui.theme.ContentAlpha
@@ -60,6 +62,13 @@ internal fun clubTimeRange(start: Int, end: Int): String = "%02d:%02d - %02d:%02
 /** The activity's name, time and location, as the picker's row and the block's spoken label give them. */
 internal val ClubOccurrence.details: List<String>
     get() = listOf(name, clubTimeRange(start, end), location).filter { it.isNotEmpty() }
+
+/**
+ * What TalkBack reads for an activity, its block's and its row in 選擇社團: the club's name, then
+ * [ignored] ("Ignored") for an ignored one, as iOS `ClubOccurrence.spokenDetails`, then [details].
+ */
+internal fun ClubOccurrence.spoken(ignored: String): String =
+    (listOf(clubName) + listOfNotNull(ignored.takeIf { isIgnored }) + details).joinToString(", ")
 
 /** [rgb] as the club's color shows: the palette's dark variant where the class table draws one. */
 @Composable
@@ -85,7 +94,7 @@ internal fun ClubPickerSheet(clubs: List<ClubOccurrence>, onPick: (ClubOccurrenc
             Spacer(Modifier.height(4.dp))
             clubs.forEachIndexed { index, club ->
                 if (index > 0) HorizontalDivider(modifier = Modifier.padding(horizontal = 16.dp))
-                val spoken = (listOf(club.clubName) + club.details).joinToString(", ")
+                val spoken = club.spoken(stringResource(R.string.a11y_class_table_club_ignored))
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -121,35 +130,41 @@ internal fun ClubPickerSheet(clubs: List<ClubOccurrence>, onPick: (ClubOccurrenc
 @Composable
 internal fun ClubActivityDetailSheet(club: ClubOccurrence, onDismiss: () -> Unit) {
     DetentSheet(onDismissed = onDismiss, halfHeight = true, containerColor = MaterialTheme.colorScheme.background) {
-        Column(
-            modifier = Modifier
-                .verticalScroll(rememberScrollState())
-                .fillMaxWidth()
-                .padding(horizontal = 16.dp)
-                .padding(top = 4.dp, bottom = 32.dp),
-            verticalArrangement = Arrangement.spacedBy(20.dp),
-        ) {
-            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                Text(
-                    club.clubName,
-                    style = MaterialTheme.typography.headlineSmall,
-                    color = MaterialTheme.colorScheme.onSurface,
-                    modifier = Modifier.semantics { heading() },
-                )
-                if (club.name.isNotEmpty()) {
-                    Text(club.name, style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                }
-                Box(Modifier.fillMaxWidth().height(6.dp).clip(RoundedCornerShape(3.dp)).background(clubDisplayColor(club.color)))
+        LocationCardHost { host -> ClubActivityDetailContent(club, host) }
+    }
+}
+
+/** The detail sheet's content, scrolling, with [modifier] (a [LocationCardHost]'s) on its column. */
+@Composable
+internal fun ClubActivityDetailContent(club: ClubOccurrence, modifier: Modifier = Modifier) {
+    Column(
+        modifier = modifier
+            .verticalScroll(rememberScrollState())
+            .fillMaxWidth()
+            .padding(horizontal = 16.dp)
+            .padding(top = 4.dp, bottom = 32.dp),
+        verticalArrangement = Arrangement.spacedBy(20.dp),
+    ) {
+        Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            Text(
+                club.clubName,
+                style = MaterialTheme.typography.headlineSmall,
+                color = MaterialTheme.colorScheme.onSurface,
+                modifier = Modifier.semantics { heading() },
+            )
+            if (club.name.isNotEmpty()) {
+                Text(club.name, style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
-            SideBySideOrStacked(gap = 12.dp) {
-                EmphasisCard(stringResource(R.string.class_table_club_location_label), club.location.ifEmpty { "—" })
-                EmphasisCard(stringResource(R.string.class_table_club_time_label), clubTimeRange(club.start, club.end))
-            }
-            InfoRow(stringResource(R.string.class_table_club_activity_type_label), kindText(club.kind))
-            if (club.content.isNotEmpty()) {
-                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-                Text(club.content, style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurface)
-            }
+            Box(Modifier.fillMaxWidth().height(6.dp).clip(RoundedCornerShape(3.dp)).background(clubDisplayColor(club.color)))
+        }
+        SideBySideOrStacked(gap = 12.dp) {
+            LocationCard(stringResource(R.string.class_table_club_location_label), club.location)
+            EmphasisCard(stringResource(R.string.class_table_club_time_label), clubTimeRange(club.start, club.end))
+        }
+        InfoRow(stringResource(R.string.class_table_club_activity_type_label), kindText(club.kind))
+        if (club.content.isNotEmpty()) {
+            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+            Text(club.content, style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurface)
         }
     }
 }

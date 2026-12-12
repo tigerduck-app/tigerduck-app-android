@@ -27,7 +27,6 @@ import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
-import org.ntust.app.tigerduck.academic.AcademicCalendar
 import org.ntust.app.tigerduck.academic.AcademicCalendarStore
 import org.ntust.app.tigerduck.auth.AuthService
 import org.ntust.app.tigerduck.auth.AuthTokenManager
@@ -51,7 +50,6 @@ import org.ntust.app.tigerduck.liveactivity.LiveActivityPreferences
 import org.ntust.app.tigerduck.network.CourseService
 import org.ntust.app.tigerduck.network.NetworkChecker
 import org.ntust.app.tigerduck.notification.AssignmentNotificationScheduler
-import org.ntust.app.tigerduck.notification.ClassReminderAlarms
 import org.ntust.app.tigerduck.notification.NotificationChannelRegistrar
 import org.ntust.app.tigerduck.data.model.Assignment
 import org.ntust.app.tigerduck.push.BackendSyncResult
@@ -138,17 +136,6 @@ class HomeViewModelTest {
             dataCache = cache,
             isSignedIn = { true },
             appPrefs = prefs,
-            classPreparingScheduler = object : ClassReminderAlarms {
-                override fun scheduleAll(
-                    coursesByTerm: Map<String, List<Course>>,
-                    skippedDates: Map<String, List<String>>,
-                    leadTimeSec: Long,
-                    calendar: AcademicCalendar,
-                    optedInHolidayIds: Set<Int>,
-                    startedFor: String?,
-                ): Long? = null
-                override fun cancelAllTracked() = Unit
-            },
             academicCalendar = calendar,
             boundaryScheduler = LiveActivityBoundaryScheduler(context),
             appScope = CoroutineScope(SupervisorJob() + StandardTestDispatcher()),
@@ -379,7 +366,7 @@ class HomeViewModelTest {
             override fun noteRevision(pass: SyncPass) = error("not reached")
             override fun notePull(pass: SyncPass) = error("not reached")
             override fun synced() = error("not reached")
-            override fun afterSync(pass: SyncPass) = error("not reached")
+            override fun afterSync(pass: SyncPass): suspend () -> Boolean = error("not reached")
             override fun failed() = error("not reached")
         }
 

@@ -6,16 +6,20 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import org.json.JSONObject
 import org.ntust.app.tigerduck.BuildConfig
+import org.ntust.app.tigerduck.appicon.AppIcon
 import org.ntust.app.tigerduck.network.backend.backendError
 import org.ntust.app.tigerduck.util.logSummary
 
 /**
  * The device's requests that carry its secret, as iOS's `PushDeviceRequests`: the anonymous
  * registration, `POST /devices/anonymous`, which the announce and the signed-out push opt-out send,
- * and the account's, `POST /devices/register`, by whose secret the backend links the two.
+ * and the account's, `POST /devices/register`, by whose secret the backend links the two. The
+ * account's carry the notification permission as [notificationPermission] reads it as each is made
+ * ([NotificationPermissionReport.current]).
  */
 internal class DeviceRequests(
     private val identity: PushIdentity,
+    private val notificationPermission: () -> String?,
     private val sendAnonymous: suspend (AnonymousDeviceRequest) -> Unit,
 ) {
     /**
@@ -101,7 +105,9 @@ internal class DeviceRequests(
     /**
      * The account's registration of this device's version and facts alone, in the app's language
      * [locale], as [VersionReport] sends it. No token, secret or switch: the backend leaves what it
-     * is not sent as it is, so this changes nothing a registration with them decides.
+     * is not sent as it is, so this changes nothing a registration with them decides. The icons the
+     * build ships go with the version, as the iPhone sends them with every registration, and so does
+     * the notification permission, a device fact like the version.
      */
     fun versionRequest(locale: String?) = DeviceRegisterRequest(
         clientDeviceId = identity.uuid(),
@@ -111,6 +117,8 @@ internal class DeviceRequests(
         osVersion = osVersion(),
         deviceModel = currentDeviceModel(),
         locale = locale,
+        appIcons = AppIcon.shippedNames,
+        notificationPermission = notificationPermission(),
     )
 
     private companion object {

@@ -57,4 +57,14 @@ class AppIconChoicesTest {
         choices[3].assertIsSelected()
         choices[0].assertIsNotSelected()
     }
+
+    /** As the iPhone's, Default is drawn as what it shows: the portal's order's icon, else the build's own. */
+    @Test
+    fun `Default is drawn as the icon it shows, every other icon as itself`() {
+        assertEquals(AppIcon.TIGER_DUCK_CHRISTMAS, previewOf(AppIcon.DEFAULT, defaultShows = AppIcon.TIGER_DUCK_CHRISTMAS))
+        assertEquals(AppIcon.DEFAULT, previewOf(AppIcon.DEFAULT, defaultShows = AppIcon.DEFAULT))
+        AppIcon.entries.filter { it != AppIcon.DEFAULT }.forEach {
+            assertEquals(it, previewOf(it, defaultShows = AppIcon.TIGER_DUCK_CHRISTMAS))
+        }
+    }
 }

@@ -12,7 +12,8 @@ import java.util.Date
  * Which assignments a round asks Moodle about. Every one not confirmed
  * submitted was asked, without a due date or taking no submissions included,
  * every 15 minutes from the worker (tigerduck-app-android#221). One Moodle
- * says the student can no longer hand in is closed for a day.
+ * says the student can no longer hand in is closed for a day, but never one
+ * taking no submission, whose grade only a round's question brings (#891).
  */
 class MoodleSubmissionChecksTest {
 
@@ -39,7 +40,7 @@ class MoodleSubmissionChecksTest {
         )
 
     @Test
-    fun `no submissions and a confirmed submission are not asked about, no due date is`() {
+    fun `a confirmed submission is not asked about, no due date and no submissions are`() {
         val asked = MoodleService.assignmentsToAsk(
             listOf(node(1), node(2, due = 0), node(3, noSubmissions = true), node(4)),
             confirmed = mapOf(4 to Date(now)),
@@ -47,8 +48,34 @@ class MoodleSubmissionChecksTest {
             nowMs = now,
         )
 
-        // Listed like any other since tigerduck-app#1029, so its submission is asked about too.
-        assertEquals(listOf(1, 2), asked.map { it.id })
+        // Listed like any other since tigerduck-app#1029 and #891, so their status is asked about too.
+        assertEquals(listOf(1, 2, 3), asked.map { it.id })
+    }
+
+    @Test
+    fun `one taking no submission is asked about though a closure was kept for it`() {
+        // Closed while it took submissions, before the teacher turned them off.
+        val asked = MoodleService.assignmentsToAsk(
+            listOf(node(1, noSubmissions = true), node(2)),
+            confirmed = emptyMap(),
+            closed = mapOf(1 to now - hour, 2 to now - hour),
+            nowMs = now,
+        )
+
+        assertEquals(listOf(1), asked.map { it.id })
+    }
+
+    @Test
+    fun `a cutoff never closes one taking no submission, and a closure kept for it goes`() {
+        val closed = MoodleService.closedUnsubmitted(
+            listOf(node(1, noSubmissions = true), node(2, noSubmissions = true)),
+            // Moodle says no student can hand anything in to one taking no submission.
+            statuses = mapOf(1 to status(canEdit = false)),
+            askedAtMs = now,
+            kept = mapOf(2 to now - hour),
+        )
+
+        assertEquals(emptyMap<Int, Long>(), closed)
     }
 
     @Test

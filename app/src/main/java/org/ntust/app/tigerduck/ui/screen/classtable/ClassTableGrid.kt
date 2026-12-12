@@ -31,6 +31,8 @@ import org.ntust.app.tigerduck.shared.Course
 import org.ntust.app.tigerduck.ui.haptics.HapticScenario
 import org.ntust.app.tigerduck.ui.haptics.Haptics
 import org.ntust.app.tigerduck.ui.theme.LocalVisualStylePolicy
+import org.ntust.app.tigerduck.ui.theme.TigerDuckTheme
+import kotlin.math.ceil
 
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
@@ -73,7 +75,7 @@ internal fun TimetableGrid(
     /** The subscribed clubs' activities by weekday, drawn where the courses leave room; none in an exported image. */
     clubs: Map<Int, List<ClubOccurrence>> = emptyMap(),
     onClubTap: (List<ClubOccurrence>) -> Unit = {},
-    onPickClubColor: (ClubOccurrence) -> Unit = {},
+    clubMenu: ClubBlockMenu? = null,
 ) {
     val context = androidx.compose.ui.platform.LocalContext.current
     // The app's own long-press vibration, through the Vibration setting; none without a menu.
@@ -92,15 +94,8 @@ internal fun TimetableGrid(
         stringResource(R.string.weekday_sat_short),
         stringResource(R.string.weekday_sun_short),
     )
-    // The period column stacks three lines (start / 節 / end) totalling 36sp
-    // of line height. That leaves comfortable slack in a 52dp row at the
-    // default font scale, but the rows are placed at absolute
-    // `cellHeight * index` offsets — so once the text outgrows the row it
-    // does not push the next one down, it overlaps it. Grow the row with the
-    // system font scale instead: unchanged up to ~1.3x, taller beyond, which
-    // is what someone who asked for bigger text wants anyway.
     val fontScale = LocalDensity.current.fontScale
-    val cellHeight = maxOf(52.dp, (40 * fontScale).dp)
+    val cellHeight = classTableCellHeight()
     val style = LocalVisualStylePolicy.current
     val periodColWidth = style.classTablePeriodColumnWidth(fontScale)
 
@@ -199,7 +194,7 @@ internal fun TimetableGrid(
                 }
 
                 // The clubs' activities, in what room the courses and higher clubs leave them.
-                val clubActions = ClubBlockActions(onClubTap, onPickClubColor.takeIf { editable }, onLongPress)
+                val clubActions = ClubBlockActions(onClubTap, clubMenu.takeIf { editable }, onLongPress)
                 weekdays.forEachIndexed { dayIndex, weekday ->
                     clubs[weekday]?.let { day ->
                         ClassTableClubColumn(day, courses, weekday, periods, periodColWidth + dayColWidth * dayIndex, dayColWidth, cellHeight, clubActions)
@@ -330,3 +325,18 @@ private fun CourseSlot(
     }
 }
 
+/**
+ * A period's row height. The period column stacks three lines (start / 節 / end) totalling 36sp
+ * of line height. That leaves comfortable slack in a 52dp row at the default font scale, but the
+ * rows are placed at absolute `cellHeight * index` offsets — so once the text outgrows the row it
+ * does not push the next one down, it overlaps it. Grow the row with the system font scale
+ * instead: unchanged up to ~1.3x, taller beyond, which is what someone who asked for bigger text
+ * wants anyway. The same goes for a larger course name: the row fits two lines of it and the room.
+ * The settings' preview draws its cells this tall too.
+ */
+@Composable
+internal fun classTableCellHeight(scale: Float = TigerDuckTheme.courseNameScale): Dp = with(LocalDensity.current) {
+    val height = maxOf(52.dp, (40 * fontScale).dp, classTableRowNeed(scale))
+    // Whole pixels, so a run of stacked tiles and the rows' offsets add up alike.
+    ceil(height.toPx()).toDp()
+}

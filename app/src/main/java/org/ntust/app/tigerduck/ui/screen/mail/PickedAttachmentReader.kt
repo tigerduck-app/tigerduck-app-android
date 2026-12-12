@@ -74,7 +74,7 @@ class ContentResolverAttachmentReader @Inject constructor(
         val resolver = context.contentResolver
         var name: String? = null
         var queriedSize: Long? = null
-        runCatching {
+        val _ = runCatching {
             resolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME, OpenableColumns.SIZE), null, null, null)?.use { c ->
                 if (c.moveToFirst()) {
                     name = c.getString(0)

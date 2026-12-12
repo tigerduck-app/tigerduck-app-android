@@ -1,12 +1,14 @@
-// Writes this device's Live Update preferences, its assignment-reminder
-// settings AND its class-reminder settings into the `notification`
-// settings-document namespace (`GET/PUT /v3/settings/notification`, design
-// spec §4.6), and reads them back. Android owns three keys in that document:
-// `live_activity` and `assignments`, each gated on its own "同步內容" switch
-// (`syncLiveActivity` / `syncAssignmentReminders`) plus `cloudSyncEnabled`,
-// and `courses`, gated on `cloudSyncEnabled` alone as on iOS. Whatever
-// section a newer build of either platform adds to the same namespace this
-// file only ever round-trips unchanged.
+// Writes this device's Live Update preferences AND its assignment-reminder
+// settings into the `notification` settings-document namespace
+// (`GET/PUT /v3/settings/notification`, design spec §4.6), and reads them
+// back. Android owns two keys in that document, `live_activity` and
+// `assignments`, each gated on its own "同步內容" switch (`syncLiveActivity` /
+// `syncAssignmentReminders`) plus `cloudSyncEnabled`. Whatever other section
+// the namespace holds this file only ever round-trips unchanged: one a newer
+// build of either platform adds, and `courses`, the class reminders' settings
+// an older build of either app wrote. Class reminders are gone
+// (tigerduck-app-android#854), and as on iOS nothing reads, writes or
+// deletes that section; the backend accepts and ignores it.
 //
 // The read half ([pullLiveActivitySettings], [pullAssignmentSettings]) is
 // what makes this sync rather than one-way replication: without it, an
@@ -70,7 +72,6 @@ import android.util.Log
 import com.google.gson.Gson
 import com.google.gson.JsonArray
 import com.google.gson.JsonElement
-import com.google.gson.JsonNull
 import com.google.gson.JsonObject
 import com.google.gson.JsonParseException
 import com.google.gson.JsonParser
@@ -96,7 +97,6 @@ import org.ntust.app.tigerduck.liveactivity.LiveActivitySyncUpdate
 import org.ntust.app.tigerduck.liveactivity.LiveActivitySyncValues
 import org.ntust.app.tigerduck.notification.AssignmentNotificationScheduler
 import org.ntust.app.tigerduck.notification.AssignmentReminderOffset
-import org.ntust.app.tigerduck.notification.ClassReminders
 import org.ntust.app.tigerduck.shared.account.SignIn
 import org.ntust.app.tigerduck.util.logSummary
 import java.util.concurrent.atomic.AtomicInteger
@@ -261,12 +261,11 @@ internal fun recordedSection(text: String?): JsonObject? {
  *
  * Encoded from [NotificationSettingsDocument] rather than assembled from
  * string literals so the wire keys come from one place, the model's
- * `@SerializedName`s. `assignments` and `courses` are left null and Gson
- * omits nulls, which is what keeps this object to `live_activity` alone:
- * `assignments` and `courses`, which Android also owns, go out in pushes of
- * their own ([AssignmentSyncValues.documentUpdates],
- * [ClassReminderSyncValues.documentUpdates]), so neither appears in these
- * `updates` and this merge cannot touch them.
+ * `@SerializedName`s. `assignments` is left null and Gson omits nulls, which
+ * is what keeps this object to `live_activity` alone: `assignments`, which
+ * Android also owns, goes out in a push of its own
+ * ([AssignmentSyncValues.documentUpdates]), so it does not appear in these
+ * `updates` and this merge cannot touch it.
  *
  * Field-by-field mapping — the fixed set of five (do not add or infer
  * fields beyond these):
@@ -954,234 +953,6 @@ internal suspend fun pullAssignmentSettingsCatching(
     null
 }
 
-// ──────────────────────────── Courses section ─────────────────────────────
-//
-// Class reminders: `courses.enabled` and `courses.reminder_offsets_minutes`,
-// which iOS writes from its Class reminders screen and the backend reads to
-// push class reminders to iPhones and iPads (`server/push/course_reminders.py`,
-// `_course_prefs`). This phone posts its own reminders, so a value adopted
-// here is what arms them. Same push/pull shape as `assignments`, gated on
-// cloud sync and the session only: iOS has no 同步內容 switch for it either,
-// and syncs it whenever cloud sync is on.
-//
-// As for the other sections, a pull adopts a `courses` section the document
-// holds, and a push goes out only for an edit made on this device; nothing
-// here seeds a missing section. So the first pull after the update that
-// brought class reminders may adopt an iPhone's settings over the ones
-// `ClassReminders.migrateIfNeeded` carried over from the Live Update, and
-// those carried-over values never overwrite the iPhone's.
-
-private const val COURSES_SECTION_KEY = "courses"
-private const val COURSES_ENABLED_KEY = "enabled"
-
-/**
- * The class reminder values the `courses` section carries, plus
- * [hasPickedLead], which decides whether a push writes the lead time. The
- * local half of the mapping, as [AssignmentSyncValues] is for `assignments`;
- * iOS's `isClassReminderEnabled` / `classReminderLeadMinutes` /
- * `hasPickedClassReminderLead`. Not persisted, never Gson-deserialized.
- */
-internal data class ClassReminderSyncValues(
-    val enabled: Boolean,
-    val leadMinutes: Int,
-    val hasPickedLead: Boolean,
-)
-
-/**
- * The lead time to hold for the document's `courses.reminder_offsets_minutes`
- * ([documentMinutes]), and whether it still counts as picked here. Mirrors
- * iOS's `resolveClassReminderLead`:
- *
- * - no list: the document says nothing, so nothing changes;
- * - a list: its smallest value when that is one of
- *   [ClassReminders.LEAD_CHOICES_MINUTES], the current lead time otherwise.
- *   Either way the pick is cleared, as the list is now this device's last
- *   pick or another client's choice, and a push leaves it alone.
- */
-internal fun resolveClassReminderLead(
-    documentMinutes: List<Int>?,
-    currentMinutes: Int,
-    currentPicked: Boolean,
-): Pair<Int, Boolean> {
-    if (documentMinutes == null) return currentMinutes to currentPicked
-    val smallest = documentMinutes.minOrNull()?.takeIf { it in ClassReminders.LEAD_CHOICES_MINUTES }
-    return (smallest ?: currentMinutes) to false
-}
-
-/**
- * The `courses` section update, ready to splice over [existing] via
- * [merging]: `enabled` always, and `reminder_offsets_minutes` as the one
- * lead time only when the user picked it here since the document's list was
- * adopted, or the document has no list. iOS's `coursesSection`.
- *
- * Left out otherwise, so the merge keeps the server's list, which may hold a
- * value this build has no choice for. Also left out for a lead time carried
- * over from the Live Update that is none of the choices: an iPhone would not
- * adopt it and would show a different lead time from the one the backend
- * then reminds it at.
- */
-internal fun ClassReminderSyncValues.documentUpdates(existing: JsonObject): JsonObject {
-    val existingOffsets = existing.get(COURSES_SECTION_KEY)
-        ?.takeIf { it.isJsonObject }
-        ?.asJsonObject
-        ?.get(REMINDER_OFFSETS_MINUTES_KEY)
-        .asValidatedIntListOrNull()
-
-    val section = JsonObject()
-    section.addProperty(COURSES_ENABLED_KEY, enabled)
-    if (writesLead(listHeld = existingOffsets != null)) {
-        section.add(REMINDER_OFFSETS_MINUTES_KEY, JsonArray().apply { add(leadMinutes) })
-    }
-
-    val root = JsonObject()
-    root.add(COURSES_SECTION_KEY, section)
-    return root
-}
-
-/** Whether a push writes the lead time over a document that holds a list ([listHeld]) or none; see [documentUpdates]. */
-private fun ClassReminderSyncValues.writesLead(listHeld: Boolean): Boolean =
-    (hasPickedLead || !listHeld) && leadMinutes in ClassReminders.LEAD_CHOICES_MINUTES
-
-/**
- * These values as the `courses` section holds them: what
- * [LastSyncedSections.courses] records, and what a push compares with it
- * field by field ([keepingOwnChanges]). The lead time is the one
- * [documentUpdates] writes over a document that holds a list: the lead time
- * when it was picked here, and JSON null when it was not, which is how iOS's
- * `before` leaves the minutes out of a copy with no pick. So a lead time
- * picked after the document's list was adopted counts as changed even when it
- * is the one the screen already showed, and goes up over a list this device
- * did not pick (`[7]`, `[10, 30]`), as on iOS. Null rather than left out: a
- * field the record does not hold counts as unchanged. Over a document with no
- * list the lead time goes up regardless, as a field the document lacks.
- */
-internal fun ClassReminderSyncValues.syncedSection(): JsonObject = JsonObject().apply {
-    addProperty(COURSES_ENABLED_KEY, enabled)
-    add(
-        REMINDER_OFFSETS_MINUTES_KEY,
-        if (writesLead(listHeld = true)) JsonArray().apply { add(leadMinutes) } else JsonNull.INSTANCE,
-    )
-}
-
-/**
- * Read-modify-write cycle for the document's `courses` section — the
- * [pushAssignmentSettings] of this section, with the same 409 handling,
- * generation checks and field-by-field merge, and the update recomputed from
- * each document it is merged over. Gated on [cloudSyncEnabled] and
- * [isLoggedIn] only.
- */
-internal suspend fun pushClassReminderSettings(
-    local: ClassReminderSyncValues,
-    transport: SettingsDocumentTransport,
-    cloudSyncEnabled: Boolean,
-    isLoggedIn: Boolean,
-    isCurrentGeneration: () -> Boolean = { true },
-    lastSynced: JsonObject? = JsonObject(),
-): Boolean {
-    if (!cloudSyncEnabled || !isLoggedIn) return false
-    if (!isCurrentGeneration()) return false
-
-    val current = transport.read()
-    if (!isCurrentGeneration()) return false
-    var existing = current?.document ?: JsonObject()
-    var baseRevision = current?.revision
-
-    val own = local.syncedSection()
-    var conflicts = 0
-    while (true) {
-        val merged = merging(
-            keepingOwnChanges(local.documentUpdates(existing), COURSES_SECTION_KEY, own, lastSynced, existing),
-            into = existing,
-        )
-        if (merged == existing) return true
-        val result = transport.write(merged, baseRevision, isCurrentGeneration)
-        when (result) {
-            is SettingsWriteResult.Written -> return true
-            SettingsWriteResult.Abandoned -> return false
-            is SettingsWriteResult.Conflict -> {
-                conflicts++
-                if (conflicts > 1) {
-                    throw SettingsDocumentApiException(
-                        "write $NOTIFICATION_SETTINGS_NAMESPACE: still conflicting after one rebase"
-                    )
-                }
-                existing = result.server.document
-                baseRevision = result.server.revision
-            }
-        }
-    }
-}
-
-/**
- * Read half of the `courses` section — the [pullAssignmentSettings] of this
- * section, returning the values to apply or null when there is nothing to
- * apply, for the same reasons. `enabled` keeps [current]'s value unless the
- * document holds a real boolean; the lead time goes through
- * [resolveClassReminderLead].
- */
-internal suspend fun pullClassReminderSettings(
-    current: ClassReminderSyncValues,
-    transport: SettingsDocumentTransport,
-    cloudSyncEnabled: Boolean,
-    isLoggedIn: Boolean,
-    isLocalDirty: () -> Boolean = { false },
-    onLocalDirty: () -> Unit = {},
-    isCurrentGeneration: () -> Boolean = { true },
-): ClassReminderSyncValues? {
-    if (!cloudSyncEnabled || !isLoggedIn) return null
-    if (!isCurrentGeneration()) return null
-
-    val section = transport.read()?.document
-        ?.get(COURSES_SECTION_KEY)
-        ?.takeIf { it.isJsonObject }
-        ?.asJsonObject
-
-    if (!isCurrentGeneration()) return null
-    if (isLocalDirty()) {
-        onLocalDirty()
-        return null
-    }
-    if (section == null) return null
-
-    val (leadMinutes, picked) = resolveClassReminderLead(
-        documentMinutes = section.get(REMINDER_OFFSETS_MINUTES_KEY).asValidatedIntListOrNull(),
-        currentMinutes = current.leadMinutes,
-        currentPicked = current.hasPickedLead,
-    )
-    return ClassReminderSyncValues(
-        enabled = section.get(COURSES_ENABLED_KEY).asValidatedBooleanOrNull() ?: current.enabled,
-        leadMinutes = leadMinutes,
-        hasPickedLead = picked,
-    )
-}
-
-/** [pullClassReminderSettings], with a transport failure reported through [onFailure] instead of thrown. */
-internal suspend fun pullClassReminderSettingsCatching(
-    current: ClassReminderSyncValues,
-    transport: SettingsDocumentTransport,
-    cloudSyncEnabled: Boolean,
-    isLoggedIn: Boolean,
-    isLocalDirty: () -> Boolean = { false },
-    onLocalDirty: () -> Unit = {},
-    isCurrentGeneration: () -> Boolean = { true },
-    onFailure: (Throwable) -> Unit = {},
-): ClassReminderSyncValues? = try {
-    pullClassReminderSettings(
-        current,
-        transport,
-        cloudSyncEnabled,
-        isLoggedIn,
-        isLocalDirty,
-        onLocalDirty,
-        isCurrentGeneration,
-    )
-} catch (e: CancellationException) {
-    throw e
-} catch (e: Exception) {
-    onFailure(e)
-    null
-}
-
 /**
  * How many additional attempts [NotificationSettingsSync]'s coalesced push
  * loop makes after a push fails, before giving up until the next trigger:
@@ -1247,7 +1018,7 @@ internal fun pushRetryBackoffMillis(consecutiveFailures: Int): Long =
  *
  * Every push is queued through one of two kinds of entry point, and which
  * one a caller uses is the protocol: [markUnconfirmedAndPush] /
- * [markAssignmentUnconfirmedAndPush] / [markClassReminderUnconfirmedAndPush]
+ * [markAssignmentUnconfirmedAndPush]
  * for a change this device made, which the other devices must now see, and
  * [pushIfUnconfirmed] for everything that only wants a change still pending
  * delivered, for any section.
@@ -1272,29 +1043,13 @@ internal interface AssignmentReminderSyncStore {
 }
 
 /**
- * The class reminder values [NotificationSettingsSync] reads and writes, the
- * `courses` section's [AssignmentReminderSyncStore]. Backed by
- * [org.ntust.app.tigerduck.data.preferences.AppPreferences], whose writes to
- * [enabled] and [leadMinutes] signal LiveActivityManager to re-arm the
- * reminders, a pull's included.
- */
-internal interface ClassReminderSyncStore {
-    var enabled: Boolean
-    var leadMinutes: Int
-    var hasPickedLead: Boolean
-
-    /** The courses-section mirror of `LiveActivityPreferences.hasUnconfirmedSyncEdit`. */
-    var hasUnconfirmedEdit: Boolean
-}
-
-/**
  * Each section of the `notification` document this device owns, as it last
  * synced it: the values it last wrote there or took from there, as JSON in
- * the document's own keys ([LiveActivitySyncValues.syncedSection],
- * [AssignmentSyncValues.syncedSection], [ClassReminderSyncValues.syncedSection]),
- * or null when nothing is recorded. The base of the field-by-field merge: a
- * field whose local value still equals the recorded one is not this device's
- * change, so a push leaves the document's value alone ([keepingOwnChanges]).
+ * the document's own keys ([LiveActivitySyncValues.syncedSection] and
+ * [AssignmentSyncValues.syncedSection]), or null when nothing is recorded.
+ * The base of the field-by-field merge: a field whose local value still
+ * equals the recorded one is not this device's change, so a push leaves the
+ * document's value alone ([keepingOwnChanges]).
  * The rules are iOS 2.9.2's:
  *
  * - A sign-in with nothing recorded starts the record from this device's
@@ -1315,7 +1070,7 @@ internal interface ClassReminderSyncStore {
  *   departing account's document.
  *
  * Backed by [org.ntust.app.tigerduck.data.preferences.AppPreferences], beside
- * the assignments and courses flags rather than in the Live Update's own
+ * the assignments flags rather than in the Live Update's own
  * file, which "reset to defaults" wipes: that reset is an edit to send, and
  * it would find nothing to compare against. Plain JSON text read back by
  * [recordedSection], never bound to a class by Gson, so a field is never
@@ -1328,7 +1083,6 @@ internal interface ClassReminderSyncStore {
 internal interface LastSyncedSections {
     var liveActivity: String?
     var assignments: String?
-    var courses: String?
 }
 
 /**
@@ -1382,7 +1136,6 @@ class NotificationSettingsSync internal constructor(
     private val liveActivityPreferences: LiveActivityPreferences,
     private val assignmentStore: AssignmentReminderSyncStore,
     private val assignmentAlarms: AssignmentReminderAlarms,
-    private val classReminderStore: ClassReminderSyncStore,
     private val lastSynced: LastSyncedSections,
     private val lastSyncedSeed: LastSyncedSeed,
     private val cloudSyncEnabled: () -> Boolean,
@@ -1453,20 +1206,6 @@ class NotificationSettingsSync internal constructor(
                 )
             }
         },
-        classReminderStore = object : ClassReminderSyncStore {
-            override var enabled: Boolean
-                get() = appPreferences.classReminderEnabled
-                set(value) { appPreferences.classReminderEnabled = value }
-            override var leadMinutes: Int
-                get() = appPreferences.classReminderLeadMinutes
-                set(value) { appPreferences.classReminderLeadMinutes = value }
-            override var hasPickedLead: Boolean
-                get() = appPreferences.hasPickedClassReminderLead
-                set(value) { appPreferences.hasPickedClassReminderLead = value }
-            override var hasUnconfirmedEdit: Boolean
-                get() = appPreferences.hasUnconfirmedClassReminderSyncEdit
-                set(value) { appPreferences.hasUnconfirmedClassReminderSyncEdit = value }
-        },
         lastSynced = object : LastSyncedSections {
             override var liveActivity: String?
                 get() = appPreferences.lastSyncedLiveActivitySettings
@@ -1474,9 +1213,6 @@ class NotificationSettingsSync internal constructor(
             override var assignments: String?
                 get() = appPreferences.lastSyncedAssignmentReminderSettings
                 set(value) { appPreferences.lastSyncedAssignmentReminderSettings = value }
-            override var courses: String?
-                get() = appPreferences.lastSyncedClassReminderSettings
-                set(value) { appPreferences.lastSyncedClassReminderSettings = value }
         },
         lastSyncedSeed = object : LastSyncedSeed {
             override var done: Boolean
@@ -1580,7 +1316,7 @@ class NotificationSettingsSync internal constructor(
      * values at that turn-on the record; an older push putting back what it
      * sent would make an edit made while the switch was off read as this
      * device's change, and the next push would send it instead of taking the
-     * account's value. The `courses` section has no switch, so no count.
+     * account's value.
      *
      * In memory only: a count has only to outlast a push that is on the wire,
      * and a process death ends that push too, before its landing records
@@ -1601,13 +1337,16 @@ class NotificationSettingsSync internal constructor(
     private var consecutiveFailures = 0
 
     /**
-     * The sign-in ([generation]) under which [pullNow] left a section to an
-     * unconfirmed edit's push, and so runs again once a push lands with
-     * nothing left to send ([takeOwedPull]); null when no pull is owed.
-     * Dropped at sign-out.
+     * The sign-in ([generation]) under which [pullNow] left a section to an unconfirmed edit's push,
+     * and so runs again once a push lands with nothing left to send ([takeOwedPull]); null when no
+     * pull is owed. Dropped at sign-out.
      */
     @Volatile
     private var owedPull: Int? = null
+
+    /** Whether this sign-in's last [pullNow] failed to read the document, as iOS's `owesReconcile`. */
+    val owesPull: Boolean get() = pullFailed.value
+    private val pullFailed = org.ntust.app.tigerduck.shared.account.SignInBound(false)
 
     init {
         startRecordsOnUpdate()
@@ -1620,7 +1359,7 @@ class NotificationSettingsSync internal constructor(
                 delay(DEBOUNCE_MS)
                 // Queued before a logout: it belongs to the account that left.
                 if (queuedGeneration != generation.get()) continue
-                runCatching { documentLock.withLock { pushNow(queuedGeneration, documents(currentSignIn())) } }.fold(
+                val _ = runCatching { documentLock.withLock { pushNow(queuedGeneration, documents(currentSignIn())) } }.fold(
                     onSuccess = { succeeded ->
                         // A `false` here means nothing was sent, on purpose:
                         // no section had an unconfirmed edit, every dirty
@@ -1785,8 +1524,7 @@ class NotificationSettingsSync internal constructor(
     private fun hasEditLeftToSend(): Boolean {
         if (!cloudSyncEnabled() || !isLoggedIn()) return false
         return liveActivityPreferences.hasUnconfirmedSyncEdit && syncLiveActivity() ||
-            assignmentStore.hasUnconfirmedEdit && syncAssignmentReminders() ||
-            classReminderStore.hasUnconfirmedEdit
+            assignmentStore.hasUnconfirmedEdit && syncAssignmentReminders()
     }
 
     /**
@@ -1832,19 +1570,7 @@ class NotificationSettingsSync internal constructor(
     }
 
     /**
-     * The courses-section mirror of [markUnconfirmedAndPush]: marks
-     * [ClassReminderSyncStore.hasUnconfirmedEdit] and queues a push. Called
-     * only for an edit to the class reminder's switch or lead time
-     * ([org.ntust.app.tigerduck.ui.screen.settings.ClassReminderSettingsViewModel]).
-     */
-    fun markClassReminderUnconfirmedAndPush() {
-        classReminderStore.hasUnconfirmedEdit = true
-        consecutiveFailures = 0
-        pending.trySend(generation.get())
-    }
-
-    /**
-     * Queues a push only if an earlier edit, to any of the three sections,
+     * Queues a push only if an earlier edit, to either section,
      * is still unconfirmed, and never marks anything: with nothing
      * pending it does nothing at all, and the next pull is free to adopt
      * what another device wrote.
@@ -1883,10 +1609,7 @@ class NotificationSettingsSync internal constructor(
         synchronized(recordLock) {
             if (isLoggedIn()) startRecordsWhereMissing(sendEveryFieldOfAPendingEdit = false)
         }
-        if (!liveActivityPreferences.hasUnconfirmedSyncEdit &&
-            !assignmentStore.hasUnconfirmedEdit &&
-            !classReminderStore.hasUnconfirmedEdit
-        ) return
+        if (!liveActivityPreferences.hasUnconfirmedSyncEdit && !assignmentStore.hasUnconfirmedEdit) return
         consecutiveFailures = 0
         pending.trySend(generation.get())
     }
@@ -1925,11 +1648,9 @@ class NotificationSettingsSync internal constructor(
             generation.incrementAndGet()
             lastSynced.liveActivity = null
             lastSynced.assignments = null
-            lastSynced.courses = null
         }
         liveActivityPreferences.hasUnconfirmedSyncEdit = false
         assignmentStore.hasUnconfirmedEdit = false
-        classReminderStore.hasUnconfirmedEdit = false
         owedPull = null
     }
 
@@ -1943,7 +1664,7 @@ class NotificationSettingsSync internal constructor(
      * (offline, a non-2xx/404 status) is caught and logged rather than
      * thrown for either — see [pullLiveActivitySettingsCatching] /
      * [pullAssignmentSettingsCatching] — so this can never be the thing that
-     * crashes the caller.
+     * crashes the caller; it sets [owesPull] until a pull reads the document.
      *
      * Runs under [documentLock], so a queued push cannot land between a read
      * here and the apply that follows it: a push that comes due while this
@@ -2014,33 +1735,29 @@ class NotificationSettingsSync internal constructor(
         requireMainThread()
         var assignmentsChanged = false
         val attempted = documentLock.withLock {
-            // The account this pull belongs to, captured alongside the local
-            // snapshot below and re-checked once each read comes back. A
-            // logout bumps it, so a response that arrives after one is
-            // abandoned instead of applied — see pullLiveActivitySettings.
+            // The account this pull belongs to, captured alongside the local snapshot below and
+            // re-checked once each read comes back. A logout bumps it, so a response that arrives
+            // after one is abandoned instead of applied — see pullLiveActivitySettings.
             val pulledGeneration = generation.get()
             val isCurrentGeneration = { pulledGeneration == generation.get() }
-            // A section with an edit this must not overwrite is left to that
-            // edit's push, and this pull runs again once it lands.
+            // A section with an edit this must not overwrite is left to its push; this pull runs again once that lands.
             val deferToPush = {
                 owedPull = pulledGeneration
                 pushIfUnconfirmed()
             }
             recordCleanSectionsAsSynced()
-            // One GET for both sections; see SingleReadTransport. None at a
-            // revision a pull already found no document at: any device's write
-            // of one moves the revision (missingAt).
+            // One GET for both sections; see SingleReadTransport. None at a revision a pull
+            // already found no document at: any device's write of one moves the revision (missingAt).
             val missingHere = knownRevision?.let { pulledGeneration to it }
+            val signIn = currentSignIn()
             val pullTransport = SingleReadTransport(
-                documents(currentSignIn()),
+                documents(signIn),
                 knownMissing = missingHere != null && missingHere == missingAt,
                 onMissing = { if (missingHere != null && isCurrentGeneration()) missingAt = missingHere },
             )
-            // Snapshotted before any read goes out, not between the two: what
-            // it is for is catching an edit that lands while one is on the
-            // wire, and a snapshot taken after the read already contains it.
+            // Snapshotted before any read goes out, not between the two: what it is for is catching
+            // an edit that lands while one is on the wire, and a snapshot after the read contains it.
             val expected = assignmentValues()
-            val expectedClassReminder = classReminderValues()
 
             val liveActivityAttempted = pullLiveActivitySettingsCatching(
                 preferences = liveActivityPreferences,
@@ -2078,41 +1795,14 @@ class NotificationSettingsSync internal constructor(
                 assignmentsChanged = true
             }
 
-            // Class reminders: the same guards as assignments. What is
-            // applied re-arms the reminders through AppPreferences' change
-            // signal, which LiveActivityManager follows.
-            var classReminderReadFailed = false
-            val pulledClassReminder = pullClassReminderSettingsCatching(
-                current = expectedClassReminder,
-                transport = pullTransport,
-                cloudSyncEnabled = cloudSync,
-                isLoggedIn = loggedIn,
-                isLocalDirty = {
-                    classReminderStore.hasUnconfirmedEdit || classReminderValues() != expectedClassReminder
-                },
-                onLocalDirty = deferToPush,
-                isCurrentGeneration = isCurrentGeneration,
-                onFailure = { e ->
-                    classReminderReadFailed = true
-                    Log.w(TAG, "pulling class reminder settings failed: ${e.logSummary()}")
-                },
-            )
-            if (pulledClassReminder != null && pulledClassReminder != expectedClassReminder) {
-                classReminderStore.enabled = pulledClassReminder.enabled
-                classReminderStore.leadMinutes = pulledClassReminder.leadMinutes
-                classReminderStore.hasPickedLead = pulledClassReminder.hasPickedLead
-            }
-            val classReminderAttempted =
-                cloudSync && loggedIn && !classReminderReadFailed && isCurrentGeneration()
-
-            // A response the account guard abandoned is not an applied read,
-            // whatever the gates said when it went out — and the alarm work
-            // below hangs off assignmentsChanged, which that abandon leaves
-            // false, so a logout's cancelled reminders stay cancelled.
+            // A response the account guard abandoned is not an applied read, whatever the gates said
+            // when it went out — and the alarm work below hangs off assignmentsChanged, which that
+            // abandon leaves false, so a logout's cancelled reminders stay cancelled.
             val assignmentsAttempted =
                 cloudSync && assignmentsSynced && loggedIn && !assignmentReadFailed && isCurrentGeneration()
             if (isCurrentGeneration()) recordCleanSectionsAsSynced()
-            liveActivityAttempted || assignmentsAttempted || classReminderAttempted
+            pullFailed.set(pullTransport.failed, signIn)
+            liveActivityAttempted || assignmentsAttempted
         }
 
         // Outside the lock: local work that no push has to wait for.
@@ -2124,12 +1814,6 @@ class NotificationSettingsSync internal constructor(
 
     private fun assignmentValues() =
         AssignmentSyncValues(enabled = assignmentStore.enabled, offsets = assignmentStore.offsets)
-
-    private fun classReminderValues() = ClassReminderSyncValues(
-        enabled = classReminderStore.enabled,
-        leadMinutes = classReminderStore.leadMinutes,
-        hasPickedLead = classReminderStore.hasPickedLead,
-    )
 
     /**
      * Records each section with no unconfirmed edit as synced at the values
@@ -2145,7 +1829,6 @@ class NotificationSettingsSync internal constructor(
             lastSynced.liveActivity = liveActivityPreferences.syncSnapshot().syncedSection().toString()
         }
         if (!assignmentStore.hasUnconfirmedEdit) lastSynced.assignments = assignmentValues().syncedSection().toString()
-        if (!classReminderStore.hasUnconfirmedEdit) lastSynced.courses = classReminderValues().syncedSection().toString()
     }
 
     /**
@@ -2197,9 +1880,6 @@ class NotificationSettingsSync internal constructor(
         started(lastSynced.assignments, assignmentStore.hasUnconfirmedEdit) {
             assignmentValues().syncedSection()
         }?.let { lastSynced.assignments = it }
-        started(lastSynced.courses, classReminderStore.hasUnconfirmedEdit) {
-            classReminderValues().syncedSection()
-        }?.let { lastSynced.courses = it }
     }
 
     /**
@@ -2232,18 +1912,18 @@ class NotificationSettingsSync internal constructor(
     }
 
     /**
-     * Pushes whichever of the three sections this class owns is actually
+     * Pushes whichever of the two sections this class owns is actually
      * unconfirmed, sequentially under the one queued trigger: live_activity
-     * first (unchanged from before assignments existed), then assignments,
-     * then courses. Sequential, not concurrent, so each push's own read sees
+     * first (unchanged from before assignments existed), then assignments.
+     * Sequential, not concurrent, so each push's own read sees
      * whatever the one before it just wrote rather than racing it into an
      * avoidable 409.
      *
      * Each is gated on its own unconfirmed-edit flag *in addition to* its
      * own gates: every path that enqueues a push — [markUnconfirmedAndPush],
-     * [markAssignmentUnconfirmedAndPush], [markClassReminderUnconfirmedAndPush],
-     * [pushIfUnconfirmed] and the failure handler's own re-`trySend` — sets
-     * or requires at least one of the three flags first, so this never skips
+     * [markAssignmentUnconfirmedAndPush], [pushIfUnconfirmed] and the failure
+     * handler's own re-`trySend` — sets or requires at least one of the two
+     * flags first, so this never skips
      * a push that was actually asked for. A 同步內容 switch turned back on
      * queues none: it pulls instead ([restartRecord]). What it does prevent:
      * one section's trigger (an assignments edit, say) re-sending another
@@ -2268,8 +1948,7 @@ class NotificationSettingsSync internal constructor(
      * restart count together, goes on only while the count stands (read with
      * its gates after), and records only if it has not moved, both under [recordLock], so no restart lands between
      * those reads or between the check and the write. Nor does a sign-out:
-     * its bump and clears take the same lock, in every section, courses
-     * included.
+     * its bump and clears take the same lock, in every section.
      *
      * Returns `true` if any section's push landed (a push whose change the
      * document already held counts as landed), so the retry loop above only
@@ -2341,30 +2020,7 @@ class NotificationSettingsSync internal constructor(
             }
         }
 
-        var classReminderSucceeded = false
-        if (classReminderStore.hasUnconfirmedEdit) {
-            val sentClassReminder = classReminderValues()
-            classReminderSucceeded = pushClassReminderSettings(
-                local = sentClassReminder,
-                transport = transport,
-                cloudSyncEnabled = cloudSyncEnabled(),
-                isLoggedIn = isLoggedIn(),
-                isCurrentGeneration = { queuedGeneration == generation.get() },
-                lastSynced = recordedSection(lastSynced.courses),
-            )
-            // No switch restarts this section, but a sign-out can clear its
-            // record, so the check and the write are one step all the same.
-            if (classReminderSucceeded) synchronized(recordLock) {
-                if (queuedGeneration == generation.get()) {
-                    lastSynced.courses = sentClassReminder.syncedSection().toString()
-                }
-            }
-            if (classReminderSucceeded && classReminderValues() == sentClassReminder) synchronized(recordLock) {
-                if (queuedGeneration == generation.get()) classReminderStore.hasUnconfirmedEdit = false
-            }
-        }
-
-        return liveActivitySucceeded || assignmentsSucceeded || classReminderSucceeded
+        return liveActivitySucceeded || assignmentsSucceeded
     }
 
     private companion object {

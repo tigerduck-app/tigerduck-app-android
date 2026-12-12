@@ -2,6 +2,7 @@ package org.ntust.app.tigerduck.sync.outbox
 
 import android.content.SharedPreferences
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.asCoroutineDispatcher
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
@@ -25,6 +26,7 @@ import java.util.concurrent.Executors
  * it is known to have existed, `min(its file's time, this build's first run)`, else 0; filled as
  * the lane first reads it, and written back before anything else writes the file.
  */
+@OptIn(ExperimentalCoroutinesApi::class)
 class OldEntryTimeTest {
 
     private val prefs = JvmContext().getSharedPreferences("tigerduck_outbox", 0)

@@ -24,12 +24,31 @@ class LiveActivityBoundaryReceiver : BroadcastReceiver() {
         val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
         scope.launch {
             try {
-                withTimeout(10_000) { liveActivityManager.refreshAndWait() }
-            } catch (t: Throwable) {
-                android.util.Log.w("LiveActivityBoundary", "boundary refresh failed: ${t.logSummary()}")
+                runBoundaryRefresh(
+                    refresh = liveActivityManager::refreshAndWait,
+                    onFailure = liveActivityManager::scheduleRetryAfterFailure,
+                )
             } finally {
                 pending.finish()
                 scope.cancel()
+            }
+        }
+    }
+
+    internal companion object {
+        private const val TAG = "LiveActivityBoundary"
+        internal const val REFRESH_TIMEOUT_MS = 10_000L
+
+        internal suspend fun runBoundaryRefresh(
+            timeoutMs: Long = REFRESH_TIMEOUT_MS,
+            refresh: suspend () -> Unit,
+            onFailure: () -> Unit,
+        ) {
+            try {
+                withTimeout(timeoutMs) { refresh() }
+            } catch (t: Throwable) {
+                android.util.Log.w(TAG, "boundary refresh failed: ${t.logSummary()}")
+                val _ = runCatching { onFailure() }
             }
         }
     }

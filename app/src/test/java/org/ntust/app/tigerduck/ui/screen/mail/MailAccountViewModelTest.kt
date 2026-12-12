@@ -190,6 +190,68 @@ class MailAccountViewModelTest {
         assertEquals("sso-secret", prefill.password)
     }
 
+    /**
+     * iOS ADR 0017: a Mail2000 password need not match the SSO one, so a rejection of the
+     * offered one is the expected failure, and offering it again walks towards the lockout of
+     * the school account and its Wi-Fi.
+     */
+    @Test
+    fun `a rejected NTUST password is no longer offered`() {
+        val vm = viewModel(ntust = withNtustAccount())
+        val offered = vm.signInPrefill
+        vm.signIn(offered.username, offered.password)
+        vm.await()
+        assertTrue(vm.error.value is MailError.AuthFailed)
+
+        val prefill = vm.signInPrefill
+        assertEquals("the ID is no secret and stays", "B10000001", prefill.username)
+        assertEquals("", prefill.password)
+    }
+
+    @Test
+    fun `an accepted sign-in offers the NTUST password again`() {
+        val vm = viewModel(ntust = withNtustAccount())
+        vm.signIn("b10000001", "sso-secret")
+        vm.await()
+        vm.signIn("b10000001", "pw")
+        vm.await()
+        assertNull(vm.error.value)
+
+        assertEquals("sso-secret", vm.signInPrefill.password)
+    }
+
+    @Test
+    fun `a network error is no rejection of the offered password`() {
+        val vm = viewModel(ntust = withNtustAccount())
+        server.openError = MailError.Network()
+        vm.signIn("b10000001", "sso-secret")
+        vm.await()
+        assertTrue(vm.error.value is MailError.Network)
+
+        assertEquals("sso-secret", vm.signInPrefill.password)
+    }
+
+    /** Only the password the server turned down is held back, as on iOS. */
+    @Test
+    fun `a typed password the server rejected leaves the NTUST one on offer`() {
+        val vm = viewModel(ntust = withNtustAccount())
+        vm.signIn("b10000001", "typo")
+        vm.await()
+
+        assertEquals("sso-secret", vm.signInPrefill.password)
+    }
+
+    @Test
+    fun `under the override a rejection still leaves nothing of the school's on offer`() {
+        val vm = viewModel(overriddenSite("probe.example"), withNtustAccount())
+        vm.signIn("someone@probe.example", "sso-secret")
+        vm.await()
+
+        val prefill = vm.signInPrefill
+        assertEquals("@probe.example", prefill.username)
+        assertEquals("", prefill.password)
+    }
+
     /** A password must not be able to reach a log line through a stray string interpolation. */
     @Test
     fun `the prefill does not print its password`() {

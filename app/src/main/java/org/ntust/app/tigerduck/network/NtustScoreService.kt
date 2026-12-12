@@ -1,13 +1,21 @@
 package org.ntust.app.tigerduck.network
 
+import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import org.ntust.app.tigerduck.data.cache.DataCache
 import org.ntust.app.tigerduck.data.model.ScoreReport
 import org.ntust.app.tigerduck.data.preferences.CredentialManager
+import org.ntust.app.tigerduck.auth.passwordAttempt
+import org.ntust.app.tigerduck.di.ApplicationScope
 import org.ntust.app.tigerduck.shared.account.SignIn
+import org.ntust.app.tigerduck.util.SharedFetch
 import javax.inject.Inject
 import javax.inject.Singleton
 
@@ -31,6 +39,10 @@ class NtustScoreService internal constructor(
     private val isSignedInAs: (studentId: String) -> Boolean,
     /** The school's page parsed, signing in to the score system first when the session is stale. */
     private val download: suspend (studentId: String, password: String) -> ScoreReport,
+    /** Where a download runs, so one that callers share outlives whichever of them asked first. */
+    scope: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.IO),
+    /** Where the cache is read and the answer kept: the IO dispatcher, a test's own in tests. */
+    private val io: CoroutineDispatcher = Dispatchers.IO,
 ) {
     @Inject
     constructor(
@@ -38,18 +50,34 @@ class NtustScoreService internal constructor(
         ssoLoginService: SsoLoginService,
         dataCache: DataCache,
         credentials: CredentialManager,
+        @ApplicationScope appScope: CoroutineScope,
     ) : this(
         dataCache = dataCache,
         isSignedInAs = { credentials.ntustStudentId == it },
         download = SchoolScorePage(sessionManager, ssoLoginService)::download,
+        scope = appScope,
     )
+
+    /**
+     * The download out for each student's sign-in, which a request asked for meanwhile joins
+     * (#882): the class table's fetch, the warm of its other terms and the score page each ask,
+     * and a pull ends every retry's wait at once, so two would otherwise go side by side. Nothing
+     * is kept once it lands; the day-long cache below is what keeps answers.
+     */
+    private val downloads = SharedFetch<Pair<String, SignIn>, ScoreReport>(scope, windowMs = 0L, now = System::currentTimeMillis)
+
+    /**
+     * Cancels every download still out, for a school sign-out, before its session goes: one that
+     * went on would make its next request under whoever signs in next's cookies.
+     */
+    fun cancelSharedFetches() = downloads.cancelAll()
 
     suspend fun fetchScoreReport(
         studentId: String,
         password: String,
         signIn: SignIn,
         forceRefresh: Boolean = false
-    ): ScoreReport = withContext(Dispatchers.IO) {
+    ): ScoreReport = withContext(io) {
         if (!forceRefresh) {
             val cached = dataCache.loadScoreReport(studentId)
             // Both fields nullable (Gson Unsafe defense) — treat a snapshot
@@ -61,7 +89,9 @@ class NtustScoreService internal constructor(
             ) return@withContext cachedReport
         }
 
-        val report = download(studentId, password)
+        // Per sign-in: one after a sign-out never takes what the one before it was downloading.
+        // One attempt for every caller: once it posted the password, its failure is final (#882).
+        val report = downloads.get(studentId to signIn) { passwordAttempt { download(studentId, password) } }
 
         // A successful fetch that parses to a fully empty report usually
         // means the HTML was actually the SSO page disguised as a 200 —
@@ -116,7 +146,9 @@ private class SchoolScorePage(
         return retryHtml
     }
 
-    private fun get(url: String): Pair<String, String> {
+    private suspend fun get(url: String): Pair<String, String> {
+        // A sign-out cancels the download: no request of it goes out after that (#882).
+        currentCoroutineContext().ensureActive()
         val request = Request.Builder().url(url).get().build()
         client.newCall(request).execute().use { response ->
             if (!response.isSuccessful) throw NtustScoreError.InvalidResponse()

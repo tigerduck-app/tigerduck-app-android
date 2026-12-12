@@ -83,8 +83,7 @@ class DebugClockController @Inject constructor(
         // widgets must repaint right now or they'd still show the time
         // before the override until the next alarm fires.
         widgetUpdater.updateAll()
-        // Re-arms the class reminders from their own settings, and the Live
-        // Update; see BootReceiver.
+        // Re-arms the Live Update's boundaries; see BootReceiver.
         liveActivityManager.refreshAndWait()
     }
 

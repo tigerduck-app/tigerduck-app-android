@@ -38,10 +38,14 @@ object HomeAssignmentFilters {
             all.filter { !isDone(it, markedCompletedIds) && it.assignmentId !in ignoredIds }
                 .sortedByDueDate()
 
-        // 全部 deliberately includes ignored and done items, matching iOS
-        // allCandidates(). Future first (soonest on top), then past (most
-        // recently due first), then the undated.
-        AssignmentFilter.ALL -> all.partitionedByDueDate(now)
+        // 全部 keeps done items, Moodle's or marked locally, but leaves out an
+        // ignored item until Moodle reports it submitted: it shows only under
+        // 已忽略 until then, as iOS allCandidates() (!isArchived || isCompleted).
+        // Future first (soonest on top), then past (most recently due first),
+        // then the undated.
+        AssignmentFilter.ALL ->
+            all.filter { it.assignmentId !in ignoredIds || it.isCompleted }
+                .partitionedByDueDate(now)
 
         AssignmentFilter.IGNORED ->
             all.filter { it.assignmentId in ignoredIds }.sortedByDueDate()

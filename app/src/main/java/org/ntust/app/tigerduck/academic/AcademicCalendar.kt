@@ -51,8 +51,8 @@ data class Holiday(
  * predicate here is written so that state behaves exactly like the app did
  * before this feature existed: nothing is suppressed and the term falls back
  * to the month heuristic. Failing open matters more than failing safe —
- * silencing every class reminder because a server was unreachable would be a
- * far worse bug than ringing on one holiday.
+ * hiding every class from the Live Update because a server was unreachable
+ * would be a far worse bug than showing one on a holiday.
  */
 data class AcademicCalendar(
     val revision: Long,
@@ -124,8 +124,7 @@ data class AcademicCalendar(
     fun holidaysOn(date: LocalDate): List<Holiday> = holidays.filter { it.contains(date) }
 
     /**
-     * Whether class reminders, the live chip and the next-class widgets stay
-     * quiet on [date].
+     * Whether the live chip and the next-class widgets stay quiet on [date].
      *
      * [optedInHolidayIds] are the holidays this user asked to keep hearing
      * about. Opting in to *any* holiday covering the day un-suppresses it:

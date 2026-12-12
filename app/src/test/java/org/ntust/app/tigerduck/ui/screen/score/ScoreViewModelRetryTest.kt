@@ -1,0 +1,169 @@
+@file:OptIn(ExperimentalCoroutinesApi::class)
+
+package org.ntust.app.tigerduck.ui.screen.score
+
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.test.StandardTestDispatcher
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Rule
+import org.junit.Test
+import org.ntust.app.tigerduck.data.model.CourseGrade
+import org.ntust.app.tigerduck.data.model.ScoreReport
+import org.ntust.app.tigerduck.mail.MainDispatcherRule
+import org.ntust.app.tigerduck.network.NtustScoreError
+import org.ntust.app.tigerduck.network.SsoLoginError
+import org.ntust.app.tigerduck.ui.component.RetryWaits
+import org.ntust.app.tigerduck.ui.component.ServerKind
+import org.ntust.app.tigerduck.ui.component.ServerStatus
+import org.ntust.app.tigerduck.ui.component.ServerStatusTracker
+import org.ntust.app.tigerduck.util.testSession
+import java.net.SocketTimeoutException
+
+/**
+ * The score system's request, asked again after 1 s, 3 s and 5 s while it fails for a moment, with
+ * the page refreshing the whole time and its status recorded once, after the last attempt (#882).
+ */
+class ScoreViewModelRetryTest {
+    @get:Rule val main = MainDispatcherRule(StandardTestDispatcher())
+
+    private val scheduler get() = main.dispatcher.scheduler
+
+    private val recorded = mutableListOf<Pair<ServerKind, ServerStatus>>()
+    private val attemptsAt = mutableListOf<Long>()
+    private var online = true
+
+    /** How many times the school fails before it answers, and with what. */
+    private var failures = 0
+    private var failure: () -> Exception = { SocketTimeoutException("timeout") }
+
+    @After
+    fun tearDown() = ServerStatusTracker.reset()
+
+    private fun viewModel() = ScoreViewModel(
+        authState = MutableStateFlow(true),
+        accountChanges = MutableStateFlow(true),
+        storedStudentId = { STUDENT },
+        storedPassword = { "not-a-password" },
+        cachedSnapshot = { null },
+        fetchReport = { _, _, _ ->
+            attemptsAt += scheduler.currentTime
+            if (attemptsAt.size <= failures) throw failure()
+            ScoreReport.EMPTY.copy(student = STUDENT, courses = listOf(CourseGrade(term = "1141", code = "CS1001301", name = "Course")))
+        },
+        isOnline = { online },
+        session = testSession(),
+        strings = { "string $it" },
+        rosterCourses = { emptyList() },
+        recordStatus = { server, status -> recorded += server to status },
+    )
+
+    @Test
+    fun `a transcript that fails for a moment is asked again and recorded once, as OK`() {
+        failures = 2
+        val vm = viewModel()
+
+        scheduler.runCurrent()
+        assertTrue("the page shows it is refreshing through the wait", vm.isRefreshing.value)
+        assertEquals(emptyList<Pair<ServerKind, ServerStatus>>(), recorded)
+
+        scheduler.advanceUntilIdle()
+
+        assertEquals(listOf(0L, 1_000L, 4_000L), attemptsAt)
+        assertEquals(listOf(ServerKind.SCORE_SYSTEM to ServerStatus.OK), recorded)
+        assertEquals(STUDENT, vm.report.value.student)
+        assertFalse(vm.isRefreshing.value)
+    }
+
+    @Test
+    fun `still failing after the last retry, it is recorded as failed, once`() {
+        failures = Int.MAX_VALUE
+        val vm = viewModel()
+
+        scheduler.advanceUntilIdle()
+
+        assertEquals(listOf(0L, 1_000L, 4_000L, 9_000L), attemptsAt)
+        assertEquals(listOf(ServerKind.SCORE_SYSTEM to ServerStatus.FAILED), recorded)
+        assertFalse(vm.isRefreshing.value)
+    }
+
+    @Test
+    fun `a sign-in the school sent back to SSO is failed at once and never asked again`() {
+        failures = Int.MAX_VALUE
+        failure = { NtustScoreError.RedirectedToSSO() }
+        viewModel()
+
+        scheduler.advanceUntilIdle()
+
+        assertEquals(listOf(0L), attemptsAt)
+        assertEquals(listOf(ServerKind.SCORE_SYSTEM to ServerStatus.FAILED), recorded)
+    }
+
+    @Test
+    fun `a rejected password is failed at once and not sent again`() {
+        failures = Int.MAX_VALUE
+        failure = { SsoLoginError.LoginFailed("wrong password") }
+        viewModel()
+
+        scheduler.advanceUntilIdle()
+
+        assertEquals(listOf(0L), attemptsAt)
+        assertEquals(listOf(ServerKind.SCORE_SYSTEM to ServerStatus.FAILED), recorded)
+    }
+
+    @Test
+    fun `a pull during a wait asks again at once, with no second request beside it`() {
+        failures = 1
+        val vm = viewModel()
+        scheduler.advanceTimeBy(500)
+        assertEquals(listOf(0L), attemptsAt)
+
+        // What a pull does: TigerPullToRefresh ends the waits, then asks the page to refresh.
+        RetryWaits.hurry()
+        vm.triggerRefresh()
+        scheduler.advanceUntilIdle()
+
+        assertEquals(listOf(0L, 500L), attemptsAt)
+        assertEquals(listOf(ServerKind.SCORE_SYSTEM to ServerStatus.OK), recorded)
+    }
+
+    @Test
+    fun `offline, it looks again after each wait and says so only when the network never came`() {
+        online = false
+        val vm = viewModel()
+        val events = mutableListOf<Unit>()
+        val collector = CoroutineScope(main.dispatcher).launch { vm.noNetworkEvent.collect { events += it } }
+
+        scheduler.advanceTimeBy(8_000)
+        assertTrue(vm.isRefreshing.value)
+        assertEquals(emptyList<Unit>(), events)
+
+        scheduler.advanceUntilIdle()
+        assertEquals(1, events.size)
+        assertEquals(emptyList<Long>(), attemptsAt)
+        assertFalse(vm.isRefreshing.value)
+        collector.cancel()
+    }
+
+    @Test
+    fun `a network that comes back during the waits goes on to the refresh`() {
+        online = false
+        val vm = viewModel()
+        scheduler.advanceTimeBy(2_000)
+
+        online = true
+        scheduler.advanceUntilIdle()
+
+        assertEquals(listOf(4_000L), attemptsAt)
+        assertEquals(STUDENT, vm.report.value.student)
+    }
+
+    private companion object {
+        const val STUDENT = "TEST00001"
+    }
+}

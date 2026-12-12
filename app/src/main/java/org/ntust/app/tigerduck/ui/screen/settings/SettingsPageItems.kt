@@ -51,7 +51,6 @@ internal val SettingsRow.itemsOn: SettingsDestination?
         SettingsRow.NOTIFICATION_LIVE_ACTIVITY, SettingsRow.LIVE_ACTIVITY -> SettingsDestination.Link(SettingsLink.LIVE_ACTIVITY)
         SettingsRow.NOTIFICATION_ASSIGNMENT_REMINDERS, SettingsRow.ASSIGNMENT_REMINDERS ->
             SettingsDestination.Link(SettingsLink.ASSIGNMENT_REMINDERS)
-        SettingsRow.NOTIFICATION_CLASS_REMINDERS, SettingsRow.CLASS_REMINDERS -> SettingsDestination.Link(SettingsLink.CLASS_REMINDERS)
         SettingsRow.NOTIFICATION_MAIL, SettingsRow.MAIL_NOTIFICATIONS -> SettingsDestination.Link(SettingsLink.MAIL_NOTIFICATIONS)
         SettingsRow.TIGERSYNC -> SettingsDestination.Link(SettingsLink.CLOUD_SYNC)
         SettingsRow.LANGUAGE -> SettingsDestination.Link(SettingsLink.LANGUAGE)
@@ -76,6 +75,8 @@ internal val SettingsRow.itemsOn: SettingsDestination?
         SettingsRow.ENGLISH_CLASSROOM_NAMES, SettingsRow.MANDARIN_CLASSROOM_NAMES, SettingsRow.REASSIGN_COURSE_COLORS,
         SettingsRow.BULLETIN_PUSH, SettingsRow.MAIL_DISPLAY_NAME, SettingsRow.FLIP_TO_LIBRARY, SettingsRow.LINK_OPENING_METHOD,
         SettingsRow.MOODLE_OPEN_IN, SettingsRow.PIN_MYSELF -> null
+        // Moodle's notifications: every name on the page is the server's, which search cannot know.
+        SettingsRow.NOTIFICATION_MOODLE, SettingsRow.MOODLE_NOTIFICATIONS -> null
     }
 
 /** What the page holds beyond the catalog's rows, in its order: its items and section headers. */
@@ -129,7 +130,6 @@ private fun SettingsLink.titles(state: SettingsState): List<Int> = when (this) {
         listOf(R.string.live_activity_settings_section_system_permissions) + AppPermission.entries.map(SystemPermissions::displayNameResId)
     SettingsLink.ASSIGNMENT_REMINDERS ->
         listOf(R.string.live_activity_settings_assignment_notification_header) + AssignmentReminderOffset.entries.map { it.labelRes }
-    SettingsLink.CLASS_REMINDERS -> listOf(R.string.settings_class_reminder_lead_time)
     SettingsLink.CLOUD_SYNC -> tigerSyncItems(state)
     SettingsLink.LANGUAGE -> listOf(R.string.settings_language_follow_system)
     SettingsLink.APP_ICON -> AppIcon.entries.map { it.title }
@@ -148,6 +148,7 @@ private fun SettingsLink.titles(state: SettingsState): List<Int> = when (this) {
         R.string.settings_font_size_reset_button,
     )
     SettingsLink.GRADIENT_USAGE, SettingsLink.NOTIFICATION_SWITCHES, SettingsLink.OTHER_SETTINGS, SettingsLink.LICENSES,
+    SettingsLink.MOODLE_NOTIFICATIONS,
     SettingsLink.SOURCE_CODE, SettingsLink.DEBUG_TIME, SettingsLink.DEBUG_NOTIFICATION, SettingsLink.DEBUG_TRIGGERS,
     SettingsLink.DEBUG_SERVER_FAILURE, SettingsLink.DEBUG_OUTSIDE_APPS, SettingsLink.DEBUG_MAIL_SERVER,
     SettingsLink.DEBUG_BROWSER_ALLOWLIST, SettingsLink.DEBUG_VIEWER_SAMPLES -> emptyList()

@@ -1,6 +1,7 @@
 package org.ntust.app.tigerduck.network.model
 
 import org.ntust.app.tigerduck.network.MoodleCourseIds
+import org.ntust.app.tigerduck.network.moodle.MoodleHtmlText
 
 data class MoodleEnrolledCourse(
     val id: Int,
@@ -96,8 +97,36 @@ data class MoodleAssignmentFileNode(
 // mod_assign_get_submission_status
 
 data class MoodleSubmissionStatusEnvelope(
-    val lastattempt: MoodleSubmissionLastAttempt? = null
-)
+    val lastattempt: MoodleSubmissionLastAttempt? = null,
+    /** What Moodle shows the student of the grading; null until it shows any. */
+    val feedback: MoodleSubmissionFeedback? = null,
+) {
+    /**
+     * Whether Moodle shows the student a grade, which makes one taking no submission done
+     * (#891). Not `gradingstatus`: a grade entered in the gradebook shows while it says `notgraded`.
+     */
+    val hasGrade: Boolean get() = feedback?.shownGrade != null
+}
+
+/** The `feedback` of a `mod_assign_get_submission_status` answer, as far as a round reads it. */
+data class MoodleSubmissionFeedback(
+    /** HTML, such as "81.00&nbsp;/&nbsp;100.00"; null before a grade, and "-" for none. */
+    val gradefordisplay: String? = null,
+) {
+    // Computed only, like MoodleSubmissionLastAttempt's: Gson leaves a backing field null.
+
+    /** The grade as the student reads it; null for none. */
+    val shownGrade: String? get() = shownGrade(gradefordisplay)
+
+    companion object {
+        /**
+         * Moodle's `gradefordisplay` as text, as an assignment's page and a round both read it;
+         * null for none: missing, empty, or "-".
+         */
+        fun shownGrade(gradeForDisplay: String?): String? =
+            MoodleHtmlText.plainText(gradeForDisplay.orEmpty()).takeUnless { it.isEmpty() || it == "-" }
+    }
+}
 
 data class MoodleSubmissionLastAttempt(
     val submission: MoodleSubmission? = null,

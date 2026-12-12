@@ -123,15 +123,19 @@ private fun ClubsDemo(animate: Boolean) {
 /**
  * The club's activity on Wednesday's column, as the real block draws one: the course block's fill
  * of the club's color, a 3dp bar of it on the leading edge, the name and, this tall, the place.
+ * 4.1.1's long-press demo marks it with [modifier] for its fingertip, and fades it as ignored.
  */
 @Composable
-private fun ClubBlock(modifier: Modifier) {
+internal fun ClubBlock(modifier: Modifier) {
     val style = LocalVisualStylePolicy.current
     val light = Color(0xFF000000.toInt() or CLUB_RGB)
     val fill = style.classTableCourseFill(light, clubDisplayColor(CLUB_RGB), TigerDuckTheme.isDarkMode)
     Box(
-        modifier
+        // [modifier] after the cell's offset: a layer before it would fade the block outside its
+        // own bounds, which a layer with any alpha cuts off.
+        Modifier
             .mockClassTableCell(day = 2, row = 4, rows = 2)
+            .then(modifier)
             .clip(mockBlockShape())
             .background(MaterialTheme.colorScheme.background)
             .background(fill),

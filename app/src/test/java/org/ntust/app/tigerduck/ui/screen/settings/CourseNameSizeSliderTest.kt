@@ -45,7 +45,7 @@ class CourseNameSizeSliderTest {
     }
 
     private fun slideTo(value: Float) {
-        composeRule.onNode(SemanticsMatcher.keyIsDefined(SemanticsActions.SetProgress)).performSemanticsAction(SemanticsActions.SetProgress) { it(value) }
+        composeRule.onNode(SemanticsMatcher.keyIsDefined(SemanticsActions.SetProgress)).performSemanticsAction(SemanticsActions.SetProgress) { val _ = it(value) }
         composeRule.waitForIdle()
     }
 
@@ -83,7 +83,7 @@ class CourseNameSizeSliderTest {
         }
         val styles = composeRule.onAllNodesWithText("A").fetchSemanticsNodes().map { node ->
             val results = mutableListOf<TextLayoutResult>()
-            node.config[SemanticsActions.GetTextLayoutResult].action!!(results)
+            val _ = node.config[SemanticsActions.GetTextLayoutResult].action!!(results)
             results.single().layoutInput.style
         }
         assertEquals(listOf(13.sp, 24.sp), styles.map { it.fontSize })

@@ -120,12 +120,13 @@ class AppState @Inject constructor(
     private val widgetUpdater: org.ntust.app.tigerduck.widget.WidgetUpdater,
     private val pushRegistration: org.ntust.app.tigerduck.push.PushRegistrationService,
     private val demoAccount: org.ntust.app.tigerduck.demo.DemoAccount,
-    session: org.ntust.app.tigerduck.auth.session.AccountSession,
+    private val session: org.ntust.app.tigerduck.auth.session.AccountSession,
     private val signOutPlans: org.ntust.app.tigerduck.auth.session.SignOutPlans,
     val librarySession: LibrarySession,
     private val wearBridge: org.ntust.app.tigerduck.wear.WearScheduleBridge,
     private val browserData: org.ntust.app.tigerduck.browser.BrowserDataCleaner,
     private val courseChangeStore: org.ntust.app.tigerduck.coursechanges.CourseChangeStore,
+    private val crashReports: org.ntust.app.tigerduck.crash.CrashReports,
 ) {
     /**
      * Whether the demo account was signed in when this process started. Sampled once, for what
@@ -206,7 +207,7 @@ class AppState @Inject constructor(
      */
     val needsOnboardingRerun: Boolean
         get() = hasCompletedOnboardingState && !demoMode &&
-            onboardingVersionState < AppPreferences.ONBOARDING_VERSION
+            !org.ntust.app.tigerduck.data.preferences.isCurrentOnboarding(onboardingVersionState)
 
     /** Whether the wizard owns the screen: never seen, or seen too long ago. */
     val showOnboarding: Boolean
@@ -399,7 +400,10 @@ class AppState @Inject constructor(
 
     private var appLanguageState by mutableStateOf(prefs.appLanguage)
 
-    /** One of "system", "zh-Hant", "en". */
+    // A pick in the phone's own Settings reaches the setting too (AppLanguageSync), and the row follows it.
+    init { scope.launch { prefs.appLanguageChanged.collect { appLanguageState = prefs.appLanguage } } }
+
+    /** "system", or a tag the language picker offers. */
     var appLanguage: String
         get() = appLanguageState
         set(value) {
@@ -595,21 +599,20 @@ class AppState @Inject constructor(
     /** Whether a library account is signed in, as Settings shows it; see [LibrarySession]. */
     val isLibraryLoggedIn: Boolean get() = librarySession.signedIn.value
 
+    @OptIn(org.ntust.app.tigerduck.auth.session.StartsAccountWork::class)
     fun completeOnboarding() {
         hasCompletedOnboarding = true
-        // Stamped only on the way out, so a wizard abandoned halfway — killed
-        // from the recents list, say — is offered again on the next launch
-        // rather than being recorded as confirmed.
+        // Stamped only on the way out, so a wizard abandoned halfway — killed from the recents
+        // list, say — is offered again on the next launch rather than being recorded as confirmed.
         onboardingVersionState = AppPreferences.ONBOARDING_VERSION
         prefs.onboardingVersion = AppPreferences.ONBOARDING_VERSION
-        // Push registration is held back until this point so no device
-        // identity reaches the backend before the privacy page has been
-        // seen. Consent has landed, so release the token that arrived
-        // during onboarding — nothing else would re-trigger a register for
-        // a user who never signs in.
+        // Push registration is held back until this point so no device identity reaches the backend
+        // before the privacy page has been seen. Consent has landed, so release the token that arrived
+        // during onboarding — nothing else would re-trigger a register for a user who never signs in.
         scope.launch { pushRegistration.onOnboardingCompleted() }
-        // Asked nothing until now, and no return to the app comes at the wizard's end.
+        // Asked nothing until now, and no return to the app comes at the wizard's end; nor are crash reports sent before it.
         scope.launch { courseChangeStore.refresh() }
+        scope.launch { crashReports.send(session.current) }
     }
 
     /**
@@ -637,9 +640,8 @@ class AppState @Inject constructor(
      */
     fun performFullReset() {
         fullReset.start(scope) {
-            // The mutableState caches above were seeded from prefs at init
-            // time. Re-read so the UI shows defaults instead of ghost values
-            // from the wiped store.
+            // The mutableState caches above were seeded from prefs at init time. Re-read so the
+            // UI shows defaults instead of ghost values from the wiped store.
             hasCompletedOnboardingState = prefs.hasCompletedOnboarding
             onboardingVersionState = prefs.onboardingVersion
             accentSetting.reload()
@@ -657,9 +659,7 @@ class AppState @Inject constructor(
             themeModeState = prefs.themeMode
             appLanguageState = prefs.appLanguage
             invertSliderDirectionState = prefs.invertSliderDirection
-            courseNameScaleState = prefs.courseNameScale.also {
-                TigerDuckTheme.setCourseNameScale(it)
-            }
+            courseNameScaleState = prefs.courseNameScale.also { TigerDuckTheme.setCourseNameScale(it) }
             rotationModeState = prefs.rotationMode
             displayScaleSetting.reload()
             assignmentReminderSettings.reload()

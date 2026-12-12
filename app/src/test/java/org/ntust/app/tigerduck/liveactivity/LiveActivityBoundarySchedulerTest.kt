@@ -1,7 +1,8 @@
-// Pins how the Live Update's two alarms reach AlarmManager. BoundaryTriggerTest
+// Pins how the Live Update's alarms reach AlarmManager. BoundaryTriggerTest
 // pins when they fire; this pins what kind of alarm each one is, which no
 // trigger time shows: the state alarm wakes the phone and gets through Doze,
-// with exact-alarm access or without it, and the minute alarm never wakes it.
+// with exact-alarm access or without it, the minute alarm never wakes it, and
+// the retry after a failed refresh is a wake-up alarm beside the state alarm.
 
 package org.ntust.app.tigerduck.liveactivity
 
@@ -122,10 +123,29 @@ class LiveActivityBoundarySchedulerTest {
     }
 
     @Test
-    fun `cancel clears both alarms`() {
+    fun `a retry wakes the phone beside the state alarm, never in its place`() {
+        ShadowAlarmManager.setCanScheduleExactAlarms(true)
+        scheduler.scheduleAt(STATE_AT)
+        scheduler.scheduleRetryAt(RETRY_AT)
+
+        val retry = alarmFor(RETRY_AT)
+        assertEquals(AlarmManager.RTC_WAKEUP, retry.getType())
+        assertTrue("held back by Doze", retry.isAllowWhileIdle)
+        assertEquals(AlarmManager.RTC_WAKEUP, alarmFor(STATE_AT).getType())
+        assertEquals(2, scheduled().size)
+
+        // And the state alarm armed again leaves the retry be.
+        scheduler.scheduleAt(STATE_AT + 60_000L)
+        alarmFor(RETRY_AT)
+        assertEquals(2, scheduled().size)
+    }
+
+    @Test
+    fun `cancel clears every alarm, a retry's too`() {
         ShadowAlarmManager.setCanScheduleExactAlarms(true)
         scheduler.scheduleAt(STATE_AT)
         scheduler.scheduleMinuteChangeAt(MINUTE_AT)
+        scheduler.scheduleRetryAt(RETRY_AT)
 
         scheduler.cancel()
 
@@ -154,6 +174,7 @@ class LiveActivityBoundarySchedulerTest {
         // Far enough ahead that nothing treats either as already due.
         const val STATE_AT = 4_102_444_800_000L
         const val MINUTE_AT = STATE_AT + 37_000L
+        const val RETRY_AT = STATE_AT + 120_000L
 
         /** `AlarmManager.WINDOW_EXACT`, which the SDK hides. */
         const val EXACT = 0L

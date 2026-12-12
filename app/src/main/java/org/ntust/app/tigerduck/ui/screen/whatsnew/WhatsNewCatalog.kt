@@ -2,6 +2,7 @@ package org.ntust.app.tigerduck.ui.screen.whatsnew
 
 import org.ntust.app.tigerduck.data.model.AppFeature
 import org.ntust.app.tigerduck.ui.AppState
+import org.ntust.app.tigerduck.update.WhatsNewRepository
 import org.ntust.app.tigerduck.wear.WearCompanion
 
 /**
@@ -35,6 +36,7 @@ object WhatsNewCatalog {
             markMailBarQuestionAsked = { appState.prefs.mailBarQuestionAsked = true },
         ),
         31 to release410Pages(hasWatch = WearCompanion.SHIPS),
+        32 to release411Pages(hasPush = WhatsNewRepository.ON_GOOGLE_PLAY),
     )
 }
 
@@ -84,4 +86,15 @@ internal fun release410Pages(hasWatch: Boolean): List<WhatsNewPage> = listOf(
     settingsSearchPage(),
     appIconPage(),
     mailTextSizePage(),
+)
+
+/**
+ * 4.1.1's pages: flags in School Mail, the class table's long presses and location card, then the
+ * notification settings. [hasPush] is whether this build has push: without it the last page shows
+ * only Moodle's notifications.
+ */
+internal fun release411Pages(hasPush: Boolean): List<WhatsNewPage> = listOf(
+    mailFlagPage(),
+    classTableLongPressPage(),
+    notificationSettingsPage(hasPush = hasPush),
 )

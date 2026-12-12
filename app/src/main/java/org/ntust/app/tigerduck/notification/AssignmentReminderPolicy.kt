@@ -10,11 +10,14 @@ data class CachedReminderAssignment(
     val markedDone: Boolean,
     val ignored: Boolean,
     val courseIgnored: Boolean,
+    /** An assignment that takes no submission (Moodle's `nosubmissions`), done once graded (#891). */
+    val takesNoSubmission: Boolean = false,
 )
 
 /** Moodle's answer to the status call made for a reminder, or why there is none. */
 sealed interface ReminderStatusAnswer {
-    data class Answered(val lastAttempt: MoodleSubmissionLastAttempt?) : ReminderStatusAnswer
+    /** [graded] when Moodle shows the student a grade, which decides one taking no submission. */
+    data class Answered(val lastAttempt: MoodleSubmissionLastAttempt?, val graded: Boolean = false) : ReminderStatusAnswer
     data object NoToken : ReminderStatusAnswer
     data object TokenRejected : ReminderStatusAnswer
 
@@ -37,6 +40,9 @@ enum class ReminderDropReason {
     TOKEN_REJECTED,
     NO_ANSWER,
     SUBMITTED_ON_MOODLE,
+
+    /** One taking no submission that Moodle shows a grade for: done (#891). */
+    GRADED_ON_MOODLE,
 
     /** No lastattempt, or submission records none of which is new, a draft or reopened. */
     UNKNOWN_STATUS,
@@ -98,18 +104,32 @@ object AssignmentReminderPolicy {
         cacheDrop(cached, armedDueAtMs)?.let { return ReminderVerdict.Drop(it) }
         // Past the cache's half, the cache has a due date, the one the alarm was armed for.
         val dueAtMs = cached.dueAtMs ?: return ReminderVerdict.Drop(ReminderDropReason.DUE_DATE_CHANGED)
-        val reason = answerDrop(answer, dueAtMs)
+        val reason = answerDrop(answer, dueAtMs, cached.takesNoSubmission)
         return if (reason == null) ReminderVerdict.Show else ReminderVerdict.Drop(reason)
     }
 
-    private fun answerDrop(answer: ReminderStatusAnswer, dueAtMs: Long): ReminderDropReason? =
+    private fun answerDrop(answer: ReminderStatusAnswer, dueAtMs: Long, takesNoSubmission: Boolean): ReminderDropReason? =
         when (answer) {
             ReminderStatusAnswer.NoToken -> ReminderDropReason.NO_TOKEN
             ReminderStatusAnswer.TokenRejected -> ReminderDropReason.TOKEN_REJECTED
             ReminderStatusAnswer.NoAnswer -> ReminderDropReason.NO_ANSWER
             ReminderStatusAnswer.Superseded -> ReminderDropReason.SUPERSEDED
-            is ReminderStatusAnswer.Answered -> attemptDrop(answer.lastAttempt, dueAtMs)
+            is ReminderStatusAnswer.Answered ->
+                if (takesNoSubmission) gradeDrop(answer, dueAtMs) else attemptDrop(answer.lastAttempt, dueAtMs)
         }
+
+    /**
+     * One taking no submission has nothing to hand in, and Moodle says it takes no submissions:
+     * it stays due until Moodle shows a grade for it, as iOS reminds of it (tigerduck-app#1137).
+     */
+    private fun gradeDrop(answer: ReminderStatusAnswer.Answered, dueAtMs: Long): ReminderDropReason? {
+        val extendedToMs = (answer.lastAttempt?.extensionduedate ?: 0L) * 1000
+        return when {
+            answer.graded -> ReminderDropReason.GRADED_ON_MOODLE
+            extendedToMs > dueAtMs -> ReminderDropReason.EXTENDED
+            else -> null
+        }
+    }
 
     private fun attemptDrop(attempt: MoodleSubmissionLastAttempt?, dueAtMs: Long): ReminderDropReason? {
         if (attempt == null) return ReminderDropReason.UNKNOWN_STATUS

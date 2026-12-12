@@ -12,6 +12,7 @@ import org.ntust.app.tigerduck.auth.AuthService
 import org.ntust.app.tigerduck.auth.session.AccountSessions
 import org.ntust.app.tigerduck.data.sharing.ImportedClassTableStore
 import org.ntust.app.tigerduck.data.sharing.ImportedClassTables
+import org.ntust.app.tigerduck.demo.DemoAccount
 import org.ntust.app.tigerduck.library.LibrarySession
 import org.ntust.app.tigerduck.mail.MailAccount
 import org.ntust.app.tigerduck.mail.store.MailStateStore
@@ -40,6 +41,7 @@ class SettingsGatesViewModel @Inject constructor(
     watch: WatchSeen,
     val appState: AppState,
     private val mailState: MailStateStore,
+    private val demoAccount: DemoAccount,
 ) : ViewModel() {
     /** Whose class tables are imported: the class table's page lists them while there is anyone. */
     val importedTables: StateFlow<ImportedClassTables> = importedClassTables.tables
@@ -49,6 +51,9 @@ class SettingsGatesViewModel @Inject constructor(
      * Settings opens, which it does again on the way back from the mail's notification settings.
      */
     fun mailQuietHoursOn(): Boolean = mailState.muteSettings.quietHours.enabled
+
+    /** Whether Moodle's notification preferences can be edited here: not the demo account's. */
+    fun hasMoodleNotifications(): Boolean = demoAccount.hasMoodleNotifications
 
     /** Whether a Wear OS watch has been seen on this phone: looked for again each time Settings opens. */
     val watchSeen: StateFlow<Boolean> = watch.seen

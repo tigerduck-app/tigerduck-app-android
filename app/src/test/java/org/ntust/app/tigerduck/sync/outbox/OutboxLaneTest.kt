@@ -4,6 +4,7 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.cancelAndJoin
@@ -31,6 +32,7 @@ import java.util.concurrent.TimeUnit
  * in flight, never cut short by its caller, what each answer does to the edit, and the sign-in
  * guard (Review Focus 5).
  */
+@OptIn(ExperimentalCoroutinesApi::class)
 class OutboxLaneTest {
 
     private val series = SignInSeries()

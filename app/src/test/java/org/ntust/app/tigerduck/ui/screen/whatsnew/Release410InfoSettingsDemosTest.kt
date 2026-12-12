@@ -31,7 +31,6 @@ import org.ntust.app.tigerduck.ui.screen.informationsystem.PortalSearch
 import org.ntust.app.tigerduck.ui.screen.settings.SettingsRow
 import org.ntust.app.tigerduck.ui.screen.settings.SettingsSearch
 import org.ntust.app.tigerduck.ui.screen.settings.SettingsState
-import org.ntust.app.tigerduck.ui.screen.settings.supportedLanguageTagsFromLocaleConfig
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 import java.util.Locale
@@ -188,7 +187,7 @@ class Release410InfoSettingsDemosTest {
 
     @Test
     fun `the Settings demo finds Display and text size first in every language the app ships`() {
-        val tags = supportedLanguageTagsFromLocaleConfig(ApplicationProvider.getApplicationContext())
+        val tags = org.ntust.app.tigerduck.data.preferences.AppLanguageManager.offeredLanguageTags(ApplicationProvider.getApplicationContext())
         // Among them, languages whose own words for it hold neither query's.
         assertTrue("$tags", listOf("ja", "ko", "de", "fr", "it", "vi").all { it in tags })
         // The languages whose demo lists something else first, or nothing.

@@ -46,6 +46,8 @@ import org.ntust.app.tigerduck.util.AppReturns
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
 import org.robolectric.annotation.Config
+import org.ntust.app.tigerduck.ui.component.SYNC_STATUS_DOT_TAG
+import androidx.compose.ui.test.onNodeWithTag
 
 /**
  * The header in a chrome overlay, above the list rather than in it: the title, the dot, the
@@ -117,9 +119,8 @@ class AnnouncementsHeaderTest {
         val title = text(R.string.feature_announcements)
         composeRule.title(title).assertIsDisplayed()
         composeRule.assertHeaderAtTop(title, density)
-        val dot = composeRule.onNode(hasContentDescription(text(R.string.bulletin_push_status_unknown)) or
-            hasContentDescription(text(R.string.sync_status_failed)) or hasContentDescription(text(R.string.sync_status_syncing)) or
-            hasContentDescription(text(R.string.sync_status_ok))).assertIsDisplayed()
+        // Shown or not, the dot's slot keeps its place (#882).
+        val dot = composeRule.onNodeWithTag(SYNC_STATUS_DOT_TAG).assertIsDisplayed()
         val filter = composeRule.onNodeWithContentDescription(text(R.string.bulletin_show_unread_only_action)).assertIsDisplayed()
         val menu = composeRule.onNodeWithContentDescription(text(R.string.action_more_actions)).assertIsDisplayed()
         composeRule.assertSitsLeftOf(composeRule.title(title), dot)

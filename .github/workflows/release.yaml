@@ -351,18 +351,20 @@ jobs:
           git_user_signingkey: true
           git_tag_gpgsign: true
 
-      # The six files the build's three legs uploaded, side by side in dist/.
+      # The six files the build's three legs uploaded, side by side in dist/,
+      # with the Play build's and the watch's R8 mappings.
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           pattern: release-*
           path: dist
           merge-multiple: true
 
-      - name: Check the six files are there
+      - name: Check the eight files are there
         run: |
           set -euo pipefail
           ls -l dist
-          for f in TigerDuck.apk TigerDuck.aab TigerDuck-fdroid.apk TigerDuck-fdroid.aab TigerDuck-Wear.apk TigerDuck-Wear.aab; do
+          for f in TigerDuck.apk TigerDuck.aab TigerDuck-fdroid.apk TigerDuck-fdroid.aab TigerDuck-Wear.apk TigerDuck-Wear.aab \
+            TigerDuck-mapping.txt TigerDuck-Wear-mapping.txt; do
             if [ ! -s "dist/$f" ]; then
               echo "::error::dist/$f is missing or empty." >&2
               exit 1
@@ -498,7 +500,7 @@ jobs:
 
       - name: Create GitHub Release
         if: env.FULL_RELEASE == 'true'
-        uses: softprops/action-gh-release@8a0cd651e5b2365bd640854a3fa5dfc70e4875f3 # v3.0.4
+        uses: softprops/action-gh-release@88b783939ccdbabad21b9a37510aed7fad5f2e60 # v3.0.5
         with:
           tag_name: ${{ needs.check.outputs.tag }}
           name: TigerDuck Android ${{ needs.check.outputs.tag }}
@@ -506,6 +508,7 @@ jobs:
           files: |
             dist/*.apk
             dist/*.aab
+            dist/*-mapping.txt
 
       # Last, after the F-Droid pin, so dev gets that back too. The Releaser
       # App's token opens it, so its CI runs; a refusal only warns, since the

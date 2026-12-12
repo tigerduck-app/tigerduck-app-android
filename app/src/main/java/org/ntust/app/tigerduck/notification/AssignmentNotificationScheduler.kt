@@ -26,7 +26,7 @@ class AssignmentNotificationScheduler @Inject constructor(
     // scheduleAll() concurrently right after boot. Without a lock the two
     // read-cancel-rewrite passes over `scheduled_ids` interleave: the second
     // write overwrites the first, orphaning PendingIntents that are then
-    // never cancelled. Same pattern as ClassPreparingNotificationScheduler.
+    // never cancelled.
     private val schedulerLock = Any()
 
     /**

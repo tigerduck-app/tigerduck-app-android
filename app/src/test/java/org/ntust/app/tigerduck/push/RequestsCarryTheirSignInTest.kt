@@ -106,7 +106,7 @@ class RequestsCarryTheirSignInTest {
         val requests = requests()
 
         // A reply a request cannot read is not what this asks: each is on the wire by then.
-        for (request in requests.values) runCatching { request(manager.session.signIns.current) }
+        for (request in requests.values) { val _ = runCatching { request(manager.session.signIns.current) } }
 
         assertEquals(requests.keys.toString(), requests.size, backend.endpoints().size)
         val sentWith = backend.endpoints().distinct().flatMap(backend::received).map { it.authorization }.toSet()

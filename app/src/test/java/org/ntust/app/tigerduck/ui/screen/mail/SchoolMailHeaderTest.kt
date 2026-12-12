@@ -14,6 +14,7 @@ import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTouchInput
+import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -55,6 +56,8 @@ import org.ntust.app.tigerduck.ui.screen.TabHeaderChecks.title
 import org.ntust.app.tigerduck.ui.theme.TigerDuckAppTheme
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
+import org.ntust.app.tigerduck.ui.component.SYNC_STATUS_DOT_TAG
+import androidx.compose.ui.test.onNodeWithTag
 
 /**
  * The header in a chrome overlay, which Announcements shares: above the list rather than in it,
@@ -62,6 +65,7 @@ import org.robolectric.annotation.Config
  */
 @RunWith(RobolectricTestRunner::class)
 // A plain Application: the real one is a Hilt app these tests do not need.
+@OptIn(ExperimentalCoroutinesApi::class)
 @Config(application = Application::class, qualifiers = "en-w400dp-h600dp")
 class SchoolMailHeaderTest {
     @get:Rule val main = MainDispatcherRule()
@@ -128,7 +132,8 @@ class SchoolMailHeaderTest {
         val title = text(R.string.feature_school_mail)
         composeRule.title(title).assertIsDisplayed()
         composeRule.assertHeaderAtTop(title, density)
-        val dot = composeRule.onNodeWithContentDescription(text(R.string.sync_status_ok)).assertIsDisplayed()
+        // All well, the dot's slot is empty but keeps its place (#882).
+        val dot = composeRule.onNodeWithTag(SYNC_STATUS_DOT_TAG).assertIsDisplayed()
         val filter = composeRule.onNodeWithContentDescription(text(R.string.school_mail_unread_only)).assertIsDisplayed()
         val menu = menuButton().assertIsDisplayed()
         composeRule.assertSitsLeftOf(composeRule.title(title), dot)

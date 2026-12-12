@@ -16,6 +16,7 @@ import org.ntust.app.tigerduck.data.preferences.AppPreferences
 import org.ntust.app.tigerduck.data.preferences.CredentialManager
 import org.ntust.app.tigerduck.debug.DemoModeInterceptor
 import org.ntust.app.tigerduck.network.ApiVersionInterceptor
+import org.ntust.app.tigerduck.network.AppStateHeaderInterceptor
 import org.ntust.app.tigerduck.network.tls.PinManager
 import org.ntust.app.tigerduck.push.DepartingUnregisterWorker
 import org.ntust.app.tigerduck.push.OwedUnregister
@@ -41,10 +42,10 @@ object NetworkModule {
     fun providePinnedTls(pins: PinManager): PinnedTls = PinnedTls.forPlatform(pins.state, pins::onMismatch, pins)
 
     /**
-     * The [ApiVersionInterceptor] sits on the shared client so every call to
-     * our backend is seen, whichever service made it. It filters by host, so
-     * the NTUST / Moodle / library traffic that shares this client is
-     * unaffected.
+     * The [ApiVersionInterceptor] and the [AppStateHeaderInterceptor] sit on the
+     * shared client so every call to our backend is seen, whichever service made
+     * it. They filter by host, so the NTUST / Moodle / library traffic that
+     * shares this client is unaffected.
      */
     @Provides
     @Singleton
@@ -61,6 +62,7 @@ object NetworkModule {
             // interceptor gets to stamp headers on a request that is not
             // going anywhere.
             .addInterceptor(demoMode)
+            .addInterceptor(AppStateHeaderInterceptor(prefs))
             .addInterceptor(ApiVersionInterceptor(prefs))
             .build()
 

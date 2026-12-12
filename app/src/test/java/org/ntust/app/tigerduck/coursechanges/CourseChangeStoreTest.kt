@@ -1,5 +1,6 @@
 package org.ntust.app.tigerduck.coursechanges
 
+import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.async
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.runCurrent
@@ -19,6 +20,7 @@ import org.ntust.app.tigerduck.shared.timeline.CourseChanges
 import org.ntust.app.tigerduck.util.JvmContext
 
 /** Ported from iOS `CourseChangesTests`' store cases. */
+@OptIn(ExperimentalCoroutinesApi::class)
 class CourseChangeStoreTest {
 
     private val prefs = JvmContext().getSharedPreferences("course_changes_test", 0).also { it.edit().clear().commit() }

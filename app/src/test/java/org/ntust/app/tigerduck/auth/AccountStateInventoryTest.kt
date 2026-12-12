@@ -456,7 +456,7 @@ class AccountStateInventoryTest {
 
     @Test
     fun `a temporary file the sign-out stops deleting fails`() {
-        val problems = edited("DataCache.kt", "                runCatching { deleteUnfinishedWrites(cacheDir) }\n", "")
+        val problems = edited("DataCache.kt", "                    val _ = runCatching { deleteUnfinishedWrites(cacheDir) }\n", "")
             .let { AccountStateInventory(it.sources + (path("DataCache.kt") to it.sources.getValue(path("DataCache.kt"))
                 .replace("                runCatching { deleteUnfinishedWrites(userDataDir) }\n", "")), app.text) }
             .problems()

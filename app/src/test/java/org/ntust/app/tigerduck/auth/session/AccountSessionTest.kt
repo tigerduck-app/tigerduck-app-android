@@ -240,7 +240,7 @@ class AccountSessionTest {
         storedStudentId = { stored?.first },
         writeAccount = { studentId, password -> stored = studentId to password },
         latch = InMemoryStoredPasswordLatch(),
-        leaveStoredAccount = {},
+        leaveStoredAccount = { true },
         isDemoAccount = { _, _ -> false },
         enterDemo = { it },
         accountChanging = {},

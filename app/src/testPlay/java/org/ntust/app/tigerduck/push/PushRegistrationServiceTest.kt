@@ -9,6 +9,7 @@ import androidx.work.testing.SynchronousExecutor
 import androidx.work.testing.WorkManagerTestInitHelper
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeout
@@ -34,6 +35,7 @@ import org.junit.runner.RunWith
 import org.ntust.app.tigerduck.auth.AuthTokenManager
 import org.ntust.app.tigerduck.auth.AuthTokenManager.SignInAttempt
 import org.ntust.app.tigerduck.auth.DepartingSession
+import org.ntust.app.tigerduck.auth.followTypedSignIn
 import org.ntust.app.tigerduck.data.preferences.AppPreferences
 import org.ntust.app.tigerduck.data.preferences.CredentialManager
 import org.ntust.app.tigerduck.data.preferences.PendingUnregisterPrefs
@@ -59,6 +61,7 @@ import java.util.concurrent.TimeUnit
  * https://github.com/tigerduck-app/tigerduck-app-android/issues/194. Play only, as fdroid has
  * no FCM token and never registers.
  */
+@OptIn(ExperimentalCoroutinesApi::class)
 @RunWith(RobolectricTestRunner::class)
 @Config(application = Application::class)
 class PushRegistrationServiceTest {
@@ -129,8 +132,15 @@ class PushRegistrationServiceTest {
                 now = System::currentTimeMillis,
                 endpoint = { resolveAnnouncementEndpoint(prefs).url },
             ),
+            permissionReport = NotificationPermissionReport(
+                { permission }, { "device-1" }, PushApiClient(backend.client, prefs, auth), { auth.isLoggedIn }, { prefs.hasCompletedOnboarding },
+            ).also { permissionReport = it },
         )
     }
+
+    /** The notification permission as the system reports it to the last [service]; none asked for by default. */
+    private var permission: String? = null
+    private lateinit var permissionReport: NotificationPermissionReport
 
     /** The unregister a sign-out owes, kept in memory. */
     private val owed = object : PendingUnregisterStore {
@@ -152,6 +162,24 @@ class PushRegistrationServiceTest {
         update("fcm-1")
         awaitRegistrations()
         assertNotNull("the registration failed", diagnostic.value.lastError)
+    }
+
+    /**
+     * A registration carries the notification permission (#851), as iOS's register does, and once it
+     * lands the permission counts as sent: a return to the app after it reports nothing.
+     */
+    @OptIn(org.ntust.app.tigerduck.auth.session.StartsAccountWork::class)
+    @Test
+    fun `a registration carries the notification permission, and a return after it reports none`() = runTest {
+        permission = "allowed"
+        val service = service()
+
+        service.update("fcm-1")
+        service.awaitRegistrations()
+        permissionReport.sendIfChanged(auth.session.current)
+
+        assertEquals("allowed", JSONObject(backend.received(REGISTER).single().body).getString("notification_permission"))
+        assertEquals(emptyList<Any>(), backend.received(PREFERENCES))
     }
 
     // Which sign-in a request goes under
@@ -213,7 +241,7 @@ class PushRegistrationServiceTest {
         val onTheWire = backend.hold(PREFERENCES)
         val first = launch { service.updateCloudSyncEnabled(false) }
         onTheWire.arrived.await()
-        val second = launch { runCatching { service.updateCloudSyncEnabled(true) } }
+        val second = launch { val _ = runCatching { service.updateCloudSyncEnabled(true) } }
         testScheduler.runCurrent()
 
         nextStudentSignsIn()
@@ -266,7 +294,7 @@ class PushRegistrationServiceTest {
         // What the TigerSync switch does: the preference first, then the PATCH, which finds no row.
         prefs.cloudSyncEnabled = true
         backend.answer(PREFERENCES, 404)
-        runCatching { service.updateCloudSyncEnabled(true) }
+        val _ = runCatching { service.updateCloudSyncEnabled(true) }
         held.release(200)
         service.awaitRegistrations()
 
@@ -390,6 +418,75 @@ class PushRegistrationServiceTest {
         assertEquals(1, backend.received(LOGIN).size)
         assertEquals(listOf<String?>(null), backend.received(ANNOUNCE).map { it.authorization })
         assertEquals("Bearer access-2", backend.received(REGISTER).single().authorization)
+        assertTrue(service.diagnostic.value.isRegistered)
+    }
+
+    // The first-run page moves on as the account shows, before the typed sign-in's Moodle token
+    // and backend login are back, so the wizard can end, and release the registration it held,
+    // while they are still out. The registration announces the device, waits for that sign-in
+    // instead of making one of its own, and registers the account once its login lands.
+
+    @Test
+    fun `onboarding ending during the typed sign-in's Moodle token registers the account once its login lands`() = runTest {
+        onboardingEndsDuringTypedSignIn(loginOut = false)
+    }
+
+    @Test
+    fun `onboarding ending while the typed sign-in's backend login is out registers the account once it lands`() = runTest {
+        onboardingEndsDuringTypedSignIn(loginOut = true)
+    }
+
+    private suspend fun TestScope.onboardingEndsDuringTypedSignIn(loginOut: Boolean) {
+        prefs.hasCompletedOnboarding = false
+        val service = service(signedIn = false)
+        // AuthService's automatic sign-in, which a registration finding no session makes unless
+        // a sign-in is under way; this one must wait for the typed one instead.
+        var automaticSignIns = 0
+        auth.signInWithStoredAccount = {
+            automaticSignIns++
+            SignInAttempt.FAILED
+        }
+        // The token arrives during the wizard, and nothing leaves the device yet.
+        service.update("fcm-1")
+        service.awaitRegistrations()
+        assertEquals(emptyList<FakeBackend.Received>(), backend.received(ANNOUNCE))
+        // The typed sign-in past the account showing, as AuthService.login runs it: the Moodle
+        // token's harvest, then the backend login, each held.
+        val underWay = CompletableDeferred<Unit>()
+        val harvest = CompletableDeferred<Unit>()
+        val login = backend.hold(LOGIN)
+        val typed = launch(Dispatchers.Default) {
+            auth.signInInteractively { signIn ->
+                underWay.complete(Unit)
+                harvest.await()
+                runCatching { auth.login("B00000000", "moodle", moodlePrivateToken = null, signIn = signIn) }
+                    .fold(onSuccess = { SignInAttempt.SIGNED_IN }, onFailure = { SignInAttempt.FAILED })
+            }
+            followTypedSignIn(startSettingsCopy = {}, register = service::onSignedIn)
+        }
+        underWay.await()
+        if (loginOut) {
+            harvest.complete(Unit)
+            login.arrived.await()
+        }
+
+        prefs.hasCompletedOnboarding = true
+        service.onOnboardingCompleted()
+        awaitUntil { backend.received(ANNOUNCE).isNotEmpty() }
+        // Time for the pass to reach its session check past the announce, the sign-in still out.
+        withContext(Dispatchers.Default) { delay(300) }
+        assertEquals("no account registration before its login lands", emptyList<FakeBackend.Received>(), backend.received(REGISTER))
+
+        harvest.complete(Unit)
+        login.release(200)
+        typed.join()
+        service.awaitRegistrations()
+
+        assertEquals("the registration waited for the sign-in's login", 1, backend.received(LOGIN).size)
+        assertEquals(0, automaticSignIns)
+        val registrations = backend.received(REGISTER)
+        assertEquals("registered the account once", 1, registrations.size)
+        assertEquals("Bearer access-2", registrations.single().authorization)
         assertTrue(service.diagnostic.value.isRegistered)
     }
 
