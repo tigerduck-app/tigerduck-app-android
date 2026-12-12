@@ -318,13 +318,11 @@ class AuthService @Inject constructor(
      * a fresh SSO login, and with a backend session the moment one is gained ([backendSignIns]),
      * both before the registration's network call, so leaving the page during it tells them still.
      */
-    private suspend fun afterTypedSignIn() {
-        followTypedSignIn(
-            startSettingsCopy = notificationSettingsSync::pushIfUnconfirmed,
-            gained = { if (authTokenManager.isLoggedIn) _backendSignIns.tryEmit(Unit) },
-            register = pushRegistration::onSignedIn,
-        )
-    }
+    private suspend fun afterTypedSignIn() = followTypedSignIn(
+        startSettingsCopy = notificationSettingsSync::pushIfUnconfirmed,
+        gained = { if (authTokenManager.isLoggedIn) _backendSignIns.tryEmit(Unit) },
+        register = pushRegistration::onSignedIn,
+    )
 
     /**
      * The try [StoredPasswordRetry] makes once a refusal of the stored password has waited its
