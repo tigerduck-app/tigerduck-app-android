@@ -303,6 +303,18 @@ class CourseChangeStoreTest {
         assertNull(prefs.getString("payload", null))
     }
 
+    /** Signed in as the app started, then signed out before the first read and before the store forgot the account. */
+    @Test
+    fun `a copy with no account is dropped when its account signed out before the first read`() = runTest {
+        oldBuildCopy()
+        signedIn = true
+        val store = play()
+        signedIn = false
+
+        assertEquals(CourseChanges.EMPTY, store.current())
+        assertNull(prefs.getString("payload", null))
+    }
+
     @Test
     fun `another endpoint's copy with no account is dropped, signed in or not`() = runTest {
         oldBuildCopy(endpoint = "https://other.example.test/v4")
