@@ -139,7 +139,7 @@ internal fun ClassTableShareSheet(
                     },
                     modifier = Modifier.size(HEADER_BUTTON_SIZE),
                 ) {
-                    Icon(Icons.Filled.QrCodeScanner, contentDescription = stringResource(R.string.class_table_import))
+                    Icon(Icons.Filled.QrCodeScanner, contentDescription = stringResource(R.string.action_scan))
                 }
                 Text(
                     text = stringResource(if (share.exported) R.string.class_table_export else R.string.class_table_share),

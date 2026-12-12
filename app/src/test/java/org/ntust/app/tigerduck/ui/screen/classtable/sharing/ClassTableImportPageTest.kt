@@ -121,6 +121,16 @@ class ClassTableImportPageTest {
         assertEquals(28f * app.resources.displayMetrics.density, close.center.y, 1f)
     }
 
+    /** A link's page has no camera: titled as 4.1.1 titled it, and as the iPhone titles a link's import. */
+    @Test
+    fun `a link's page is titled as the import, not Scan`() {
+        composeRule.setContent {
+            ClassTableImportPage(linkedModel(), onClose = {}, onFinished = {}, onPickPicture = {})
+        }
+        composeRule.onNodeWithText(app.getString(R.string.class_table_import)).assertExists()
+        composeRule.onNodeWithText(app.getString(R.string.action_scan)).assertDoesNotExist()
+    }
+
     @Test
     fun `a code from a newer app says the app needs an update, under the import's failure title`() {
         composeRule.setContent {

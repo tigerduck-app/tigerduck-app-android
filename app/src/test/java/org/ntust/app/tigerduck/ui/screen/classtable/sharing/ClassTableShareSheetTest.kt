@@ -87,7 +87,8 @@ class ClassTableShareSheetTest {
         composeRule.setContent {
             ClassTableShareSheet(share, labelFor = { it }, onDismiss = { calls += "dismiss" }, onScan = { calls += "scan" })
         }
-        composeRule.onNodeWithContentDescription(app.getString(R.string.class_table_import))
+        // Read as Scan, the page it opens, as iOS labels the button.
+        composeRule.onNodeWithContentDescription(app.getString(R.string.action_scan))
             .assertWidthIsAtLeast(48.dp)
             .performClick()
         composeRule.waitForIdle()
@@ -111,7 +112,7 @@ class ClassTableShareSheetTest {
         }
         composeRule.waitForIdle()
         composeRule.mainClock.autoAdvance = false
-        composeRule.onNodeWithContentDescription(app.getString(R.string.class_table_import)).performClick()
+        composeRule.onNodeWithContentDescription(app.getString(R.string.action_scan)).performClick()
         composeRule.mainClock.advanceTimeBy(96)
         // A finger catches the sheet by its handle on the way down and pulls it back up.
         composeRule.onNodeWithContentDescription(app.getString(M3R.string.m3c_bottom_sheet_drag_handle_description)).performTouchInput {
@@ -138,7 +139,7 @@ class ClassTableShareSheetTest {
         }
         composeRule.waitForIdle()
         composeRule.mainClock.autoAdvance = false
-        val scanner = composeRule.onNodeWithContentDescription(app.getString(R.string.class_table_import))
+        val scanner = composeRule.onNodeWithContentDescription(app.getString(R.string.action_scan))
         scanner.performSemanticsAction(SemanticsActions.OnClick)
         composeRule.mainClock.advanceTimeBy(48)
         scanner.performSemanticsAction(SemanticsActions.OnClick)
@@ -157,7 +158,7 @@ class ClassTableShareSheetTest {
         }
         composeRule.waitForIdle()
         composeRule.mainClock.autoAdvance = false
-        composeRule.onNodeWithContentDescription(app.getString(R.string.class_table_import)).performClick()
+        composeRule.onNodeWithContentDescription(app.getString(R.string.action_scan)).performClick()
         composeRule.mainClock.advanceTimeByFrame()
 
         // A link closed it meanwhile.
@@ -202,7 +203,7 @@ class ClassTableShareSheetTest {
     @Test
     fun `the scanner button sits at the top start, and Copy link beside Done at the top end`() {
         composeRule.setContent { ClassTableShareSheet(share, labelFor = { it }, onDismiss = {}, onScan = {}) }
-        val scan = composeRule.onNodeWithContentDescription(app.getString(R.string.class_table_import)).getUnclippedBoundsInRoot()
+        val scan = composeRule.onNodeWithContentDescription(app.getString(R.string.action_scan)).getUnclippedBoundsInRoot()
         val title = composeRule.onNodeWithText(app.getString(R.string.class_table_share)).getUnclippedBoundsInRoot()
         val copy = composeRule.onNodeWithContentDescription(copyLink).getUnclippedBoundsInRoot()
         val done = composeRule.onNodeWithText(app.getString(R.string.action_done)).getUnclippedBoundsInRoot()
