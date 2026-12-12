@@ -36,7 +36,7 @@ class NtustSessionPinRetryTest {
         thread(isDaemon = true) {
             while (!server.isClosed) {
                 val socket = runCatching { server.accept() }.getOrNull() ?: break
-                runCatching {
+                val _ = runCatching {
                     socket.use {
                         it.soTimeout = 5_000
                         it.getInputStream().bufferedReader().readLine() ?: return@use

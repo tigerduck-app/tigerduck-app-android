@@ -3,6 +3,7 @@ package org.ntust.app.tigerduck.appicon
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.cancelAndJoin
@@ -34,6 +35,7 @@ import java.util.concurrent.atomic.AtomicReference
  * MOCK-SPEC 3.5), as on the iPhone (`AppIconOrderTests`): the first icon of the order this build
  * ships, else the build's own; taken up once per changed order, and never over a pick.
  */
+@OptIn(ExperimentalCoroutinesApi::class)
 class DefaultIconTest {
 
     private val file = JvmContext().getSharedPreferences("tigerduck_prefs", 0)

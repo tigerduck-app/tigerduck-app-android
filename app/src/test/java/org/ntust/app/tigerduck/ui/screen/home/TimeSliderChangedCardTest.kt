@@ -70,7 +70,7 @@ class TimeSliderChangedCardTest {
     private fun decorationOf(text: String): TextDecoration? {
         val node = composeRule.onAllNodesWithText(text).onFirst().fetchSemanticsNode()
         val layouts = mutableListOf<TextLayoutResult>()
-        node.config[SemanticsActions.GetTextLayoutResult].action?.invoke(layouts)
+        val _ = node.config[SemanticsActions.GetTextLayoutResult].action?.invoke(layouts)
         return layouts.first().layoutInput.style.textDecoration
     }
 

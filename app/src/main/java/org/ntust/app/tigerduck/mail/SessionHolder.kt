@@ -196,7 +196,7 @@ class SessionHolder(
     }
 
     private fun closeLocked() {
-        session?.let { runCatching { it.close() } }
+        val _ = session?.let { runCatching { it.close() } }
         session = null
         owner = null
     }

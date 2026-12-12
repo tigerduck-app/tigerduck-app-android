@@ -312,7 +312,7 @@ class MediaStoreDownloadTransfer(
             resolver.update(uri, ContentValues().apply { put(MediaStore.Downloads.IS_PENDING, 0) }, null, null)
             return uri
         } catch (e: Throwable) {
-            runCatching { resolver.delete(uri, null, null) }
+            val _ = runCatching { resolver.delete(uri, null, null) }
             throw e
         }
     }

@@ -173,7 +173,7 @@ class StoredPasswordLatchTest {
     fun `a refusal from a harvest that posted no password latches nothing`() = runTest {
         val latch = latch()
 
-        runCatching {
+        val _ = runCatching {
             latch.guardAutomaticHarvest("B00000000", "old-password") { _ ->
                 throw MoodleWebserviceError.SsoLoginRejected("Wrong password")
             }
@@ -186,7 +186,7 @@ class StoredPasswordLatchTest {
     fun `an automatic harvest that fails for another reason latches nothing`() = runTest {
         val latch = latch()
 
-        runCatching {
+        val _ = runCatching {
             latch.guardAutomaticHarvest("B00000000", "old-password") { _ ->
                 throw MoodleWebserviceError.TransientNetwork("timeout")
             }

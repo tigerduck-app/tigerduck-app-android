@@ -1,6 +1,7 @@
 package org.ntust.app.tigerduck.network
 
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.async
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
@@ -19,6 +20,7 @@ import java.io.IOException
  * its fields trimmed, the grading and teaching shares drawn from them, and one fetch per term,
  * course and language. Fixtures are made up.
  */
+@OptIn(ExperimentalCoroutinesApi::class)
 class CourseSyllabusTest {
 
     private val labels = CourseSyllabusBreakdown.TeachingLabels(

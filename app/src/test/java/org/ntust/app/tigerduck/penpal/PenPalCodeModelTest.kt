@@ -2,6 +2,7 @@ package org.ntust.app.tigerduck.penpal
 
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
@@ -26,6 +27,7 @@ import java.time.Duration
 import java.time.Instant
 
 /** The student showing a pairing code, as iOS's PenPalCodeModel answers the backend (PenPalPairing.swift:87-219). */
+@OptIn(ExperimentalCoroutinesApi::class)
 class PenPalCodeModelTest {
 
     private val backend = FakePenPalBackend()

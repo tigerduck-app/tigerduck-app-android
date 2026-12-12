@@ -123,7 +123,7 @@ class OpenLinkTest {
             "a clearing owed" to { BrowserCleanup(context).markPending() },
         ).forEach { (why, cannotOpen) ->
             linksBrowserCanOpen()
-            cannotOpen()
+            val _ = cannotOpen()
             assertTrue(why, openLink(context, url, BrowserPreference.IN_APP))
             val intent = started()!!
             assertEquals(why, Intent.ACTION_VIEW, intent.action)

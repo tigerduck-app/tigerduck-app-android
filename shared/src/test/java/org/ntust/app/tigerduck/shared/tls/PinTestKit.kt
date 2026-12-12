@@ -156,7 +156,7 @@ class LocalTlsServer(
             while (!socket.isClosed) {
                 val client = runCatching { socket.accept() as SSLSocket }.getOrNull() ?: break
                 connections.incrementAndGet()
-                thread(isDaemon = true) { runCatching { client.use(::serve) } }
+                thread(isDaemon = true) { val _ = runCatching { client.use(::serve) } }
             }
         }
     }

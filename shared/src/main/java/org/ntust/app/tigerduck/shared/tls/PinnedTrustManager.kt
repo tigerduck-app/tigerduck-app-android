@@ -179,7 +179,7 @@ class PinnedTrustManager(
         at: Instant,
     ): PinMismatch? {
         val decision = rules.decide(set, spkis, at) as? PinDecision.Mismatch ?: return null
-        return PinMismatch(decision.set.id, host, decision.set.domains, validated, spkis).also { runCatching { onMismatch(it) } }
+        return PinMismatch(decision.set.id, host, decision.set.domains, validated, spkis).also { val _ = runCatching { onMismatch(it) } }
     }
 
     private companion object {

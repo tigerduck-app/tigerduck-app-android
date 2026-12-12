@@ -125,7 +125,7 @@ fun SchoolMailNotificationSettingsScreen(
                                 modifier = Modifier.weight(1f),
                             )
                             TextButton(onClick = {
-                                runCatching {
+                                val _ = runCatching {
                                     context.startActivity(
                                         Intent(Settings.ACTION_REQUEST_SCHEDULE_EXACT_ALARM, Uri.parse("package:${context.packageName}")),
                                     )

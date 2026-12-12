@@ -210,7 +210,7 @@ class PendingSeenQueueTest {
             queue.add(me, state.clears, "INBOX", server.uidValidity, listOf(a), on = false)
             second = thread { PendingSeenQueue(state).sendOn(session(), me, state.clears, PendingSeenDrops()) }
             // Time for a second sender that does not wait for the first to send everything.
-            second!!.join(500)
+            second.join(500)
         }
 
         queue.sendOn(session(), me, state.clears, PendingSeenDrops())

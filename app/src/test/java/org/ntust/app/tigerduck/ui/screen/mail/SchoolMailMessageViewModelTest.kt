@@ -1,6 +1,7 @@
 package org.ntust.app.tigerduck.ui.screen.mail
 
 import androidx.lifecycle.SavedStateHandle
+import kotlinx.coroutines.ExperimentalCoroutinesApi
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -77,6 +78,7 @@ internal class HeldDispatcher : CoroutineDispatcher() {
     fun runNext() = queued.removeFirst().run()
 }
 
+@OptIn(ExperimentalCoroutinesApi::class)
 class SchoolMailMessageViewModelTest {
     @get:Rule val main = MainDispatcherRule()
     @get:Rule val tmp = TemporaryFolder()

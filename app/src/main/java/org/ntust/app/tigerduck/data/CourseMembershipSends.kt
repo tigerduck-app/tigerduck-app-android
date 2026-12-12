@@ -94,7 +94,9 @@ internal class CourseAddSends(
         done.forEach { add -> (results[add] as SendResult.Sent).serverClockUs?.let { outbox.ack.acknowledged(add.field, it, signIn) } }
         // Only an add still as it was sent: one added again meanwhile has a newer moment, which
         // this answer, to the older add, does not settle.
-        if (done.isNotEmpty()) settle(signIn) { adds -> adds.filterNot { add -> done.any(add::isSameEdit) } }
+        if (done.isNotEmpty()) {
+            val _ = settle(signIn) { adds -> adds.filterNot { add -> done.any(add::isSameEdit) } }
+        }
         return results
     }
 

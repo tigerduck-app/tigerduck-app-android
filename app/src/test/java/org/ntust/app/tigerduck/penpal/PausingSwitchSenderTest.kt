@@ -6,6 +6,7 @@ import androidx.work.Configuration
 import androidx.work.testing.SynchronousExecutor
 import androidx.work.testing.WorkManagerTestInitHelper
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.async
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -68,6 +69,7 @@ import java.util.concurrent.TimeUnit
  */
 @RunWith(RobolectricTestRunner::class)
 @Config(application = Application::class)
+@OptIn(ExperimentalCoroutinesApi::class)
 class PausingSwitchSenderTest {
 
     private lateinit var context: Application
@@ -260,7 +262,7 @@ class PausingSwitchSenderTest {
         prefs.syncAssignmentReminders = true
         prefs.syncLiveActivity = false
         failing = true
-        runCatching { sender(service()).confirmOff(PenPalPausingSwitch.COURSES, testSignIn()) }
+        val _ = runCatching { sender(service()).confirmOff(PenPalPausingSwitch.COURSES, testSignIn()) }
         failing = false
         patches.clear()
 
@@ -358,7 +360,7 @@ class PausingSwitchSenderTest {
         val signIn = testSignIn()
 
         failing = true
-        runCatching { service.updateCloudSyncEnabled(true, signIn) }
+        val _ = runCatching { service.updateCloudSyncEnabled(true, signIn) }
         failing = false
         service.updateCloudSyncEnabled(false, signIn)
         assertTrue("neither a failure nor a turn-off", told.isEmpty())
@@ -382,7 +384,7 @@ class PausingSwitchSenderTest {
         val signIn = testSignIn()
 
         failing = true
-        runCatching { service.updateCloudSyncEnabled(true, signIn) }
+        val _ = runCatching { service.updateCloudSyncEnabled(true, signIn) }
         failing = false
         assertTrue(told.isEmpty())
         service.update("fcm-1")
@@ -393,7 +395,7 @@ class PausingSwitchSenderTest {
 
         // Refused again, then turned off: the next registration carries it off, and nothing is told.
         failing = true
-        runCatching { service.updateCloudSyncEnabled(true, signIn) }
+        val _ = runCatching { service.updateCloudSyncEnabled(true, signIn) }
         failing = false
         prefs.cloudSyncEnabled = false
         service.updateCloudSyncEnabled(false, signIn)
@@ -446,8 +448,8 @@ class PausingSwitchSenderTest {
         backgroundScope.launch(Dispatchers.Unconfined) { service.cloudSyncTakenOn.collect { events += "told" } }
         val signIn = testSignIn()
         failing = true
-        runCatching { sender(service).confirmOff(PenPalPausingSwitch.COURSES, signIn) }
-        runCatching { service.updateCloudSyncEnabled(true, signIn) }
+        val _ = runCatching { sender(service).confirmOff(PenPalPausingSwitch.COURSES, signIn) }
+        val _ = runCatching { service.updateCloudSyncEnabled(true, signIn) }
         failing = false
         events.clear()
 
@@ -468,7 +470,7 @@ class PausingSwitchSenderTest {
         assumePlay()
         val service = service()
         failing = true
-        runCatching { sender(service).confirmOff(PenPalPausingSwitch.COURSES, testSignIn()) }
+        val _ = runCatching { sender(service).confirmOff(PenPalPausingSwitch.COURSES, testSignIn()) }
         failing = false
         events.clear()
         val resend = CompletableFuture<Unit>().also { heldPatch = it }
@@ -498,7 +500,7 @@ class PausingSwitchSenderTest {
         backgroundScope.launch(Dispatchers.Unconfined) { service.cloudSyncTakenOn.collect { events += "told" } }
         val signIn = testSignIn()
         failing = true
-        runCatching { sender(service).confirmOff(PenPalPausingSwitch.COURSES, signIn) }
+        val _ = runCatching { sender(service).confirmOff(PenPalPausingSwitch.COURSES, signIn) }
         failing = false
         events.clear()
         val resend = CompletableFuture<Unit>().also { heldPatch = it }
@@ -525,7 +527,7 @@ class PausingSwitchSenderTest {
         backgroundScope.launch(Dispatchers.Unconfined) { service.cloudSyncTakenOn.collect { told += it } }
         val signIn = testSignIn()
         failing = true
-        runCatching { sender(service).confirmOff(PenPalPausingSwitch.COURSES, signIn) }
+        val _ = runCatching { sender(service).confirmOff(PenPalPausingSwitch.COURSES, signIn) }
         failing = false
         events.clear()
         val resend = CompletableFuture<Unit>().also { heldPatch = it }
@@ -602,7 +604,7 @@ class PausingSwitchSenderTest {
         val ended = SignInSeries().also { it.end() }.current
 
         for (which in PenPalPausingSwitch.entries) {
-            runCatching { sender.confirmOff(which, ended) }
+            val _ = runCatching { sender.confirmOff(which, ended) }
             sender.confirmOff(which, SignInSeries(demo = true).current)
         }
 

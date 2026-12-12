@@ -79,7 +79,7 @@ class MarkLedgerTest {
 
     @Test
     fun `a read that throws or is cancelled lets go all the same, and later marks are not kept`() {
-        runCatching { MarkLedger.reading { throw IllegalStateException("the read failed") } }
+        val _ = runCatching { MarkLedger.reading { throw IllegalStateException("the read failed") } }
         assertEquals(0, MarkLedger.readsUnderWay)
 
         runBlocking {

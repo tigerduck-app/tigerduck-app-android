@@ -1,5 +1,6 @@
 package org.ntust.app.tigerduck.penpal
 
+import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
@@ -14,6 +15,7 @@ import org.ntust.app.tigerduck.sync.SyncCategory
 import org.ntust.app.tigerduck.sync.SyncPolicy
 
 /** Whether this device may read its pen pals or pair, as iOS's PenPalRefresh and PenPalPairingWorld decide. */
+@OptIn(ExperimentalCoroutinesApi::class)
 class PenPalGateTest {
 
     private var tigerSync = true

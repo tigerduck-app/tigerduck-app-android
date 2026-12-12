@@ -1,6 +1,7 @@
 package org.ntust.app.tigerduck.data
 
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.launch
@@ -43,6 +44,7 @@ import java.io.File
  * and one the backend refused, the course being added since elsewhere, lifts this phone's hide
  * unless the course was deleted again.
  */
+@OptIn(ExperimentalCoroutinesApi::class)
 class CourseDeletesChannelTest {
 
     private val context = JvmContext()

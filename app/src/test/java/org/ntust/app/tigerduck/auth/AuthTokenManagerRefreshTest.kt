@@ -1447,7 +1447,7 @@ private class LoopbackBackend(
             while (true) {
                 val socket = runCatching { server.accept() }.getOrNull() ?: break
                 // A client that timed out may reset the connection under the read.
-                thread(isDaemon = true) { runCatching { serve(socket) } }
+                thread(isDaemon = true) { val _ = runCatching { serve(socket) } }
             }
         }
     }

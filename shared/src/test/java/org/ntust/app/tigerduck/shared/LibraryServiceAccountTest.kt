@@ -165,7 +165,7 @@ class LibraryServiceAccountTest {
             assertTrue(store.saveLibrarySignIn(store.libraryAccountGeneration, "B10000002", "other", "theirs", Long.MAX_VALUE, byUser = true))
         }
 
-        runCatching { service.ensureToken() }
+        val _ = runCatching { service.ensureToken() }
 
         assertEquals("B10000002", store.libraryUsername)
         assertEquals("theirs", store.libraryToken)
@@ -223,7 +223,7 @@ class LibraryServiceAccountTest {
             asked.countDown()
             answer.await(5, TimeUnit.SECONDS)
         }
-        val request = launch(Dispatchers.Default) { runCatching { service.generateQRCode() } }
+        val request = launch(Dispatchers.Default) { val _ = runCatching { service.generateQRCode() } }
         assertTrue(asked.await(5, TimeUnit.SECONDS))
 
         request.cancel()
@@ -250,7 +250,7 @@ class LibraryServiceAccountTest {
             }
         }
         try {
-            val page = launch(Dispatchers.Default) { runCatching { service.ensureToken() } }
+            val page = launch(Dispatchers.Default) { val _ = runCatching { service.ensureToken() } }
             assertTrue(asked.await(5, TimeUnit.SECONDS))
 
             store.handOver("B10000002", "theirs")
@@ -276,7 +276,7 @@ class LibraryServiceAccountTest {
             }
         }
         try {
-            val page = launch(Dispatchers.Default) { runCatching { service.ensureToken() } }
+            val page = launch(Dispatchers.Default) { val _ = runCatching { service.ensureToken() } }
             assertTrue(asked.await(5, TimeUnit.SECONDS))
             page.cancel()
             page.join()
@@ -330,7 +330,7 @@ class LibraryServiceAccountTest {
             }
         }
         try {
-            val page = launch(Dispatchers.Default) { runCatching { service.ensureToken() } }
+            val page = launch(Dispatchers.Default) { val _ = runCatching { service.ensureToken() } }
             assertTrue(asked.await(5, TimeUnit.SECONDS))
             page.cancel()
             page.join()

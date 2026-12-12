@@ -157,7 +157,7 @@ class CourseUploadGateTest {
     @Test
     fun `a sign-out before the upload's answer leaves no record, so the next account's same list goes`() = runTest {
         val held = backend.hold(UPLOAD)
-        val departing = launch { runCatching { api.uploadCourses(roster("CS1"), "1151", signIn) } }
+        val departing = launch { val _ = runCatching { api.uploadCourses(roster("CS1"), "1151", signIn) } }
         held.arrived.await()
 
         // AuthService.logout: the sign-in ends, then the stamps go, and the wipe opens the next.

@@ -1,5 +1,6 @@
 package org.ntust.app.tigerduck.sync
 
+import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.runTest
@@ -11,6 +12,7 @@ import org.ntust.app.tigerduck.sync.SyncCategory.COURSES
 import org.ntust.app.tigerduck.util.JvmContext
 
 /** [changes]: a reading of the switches as it is collected, and another after each write to them. */
+@OptIn(ExperimentalCoroutinesApi::class)
 class SyncPolicyChangesTest {
 
     private val context = JvmContext()

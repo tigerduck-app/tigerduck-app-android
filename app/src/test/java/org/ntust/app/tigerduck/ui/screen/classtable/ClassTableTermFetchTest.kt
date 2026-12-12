@@ -679,7 +679,7 @@ class ClassTableTermFetchTest {
 
         assertEquals(listOf("XF0000006"), saved!!.map { it.courseNo })
         assertEquals(emptyList<String>(), recorded!!.roster)
-        assertEquals(setOf("XW0000023"), recorded!!.dropped)
+        assertEquals(setOf("XW0000023"), recorded.dropped)
     }
 
     @Test

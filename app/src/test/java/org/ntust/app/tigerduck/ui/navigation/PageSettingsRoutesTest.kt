@@ -51,7 +51,7 @@ class PageSettingsRoutesTest {
     }
 
     @Test
-    fun `School Mail's "Use another app" guide has no page to open`() {
+    fun `School Mail's 'Use another app' guide has no page to open`() {
         assertTrue(SettingsLink.entries.none { it.name.contains("GUIDE") })
         assertTrue(Screen::class.java.declaredClasses.none { it.simpleName.contains("Guide") })
         assertTrue(MailRoutes::class.java.declaredFields.none { it.name.contains("GUIDE") })

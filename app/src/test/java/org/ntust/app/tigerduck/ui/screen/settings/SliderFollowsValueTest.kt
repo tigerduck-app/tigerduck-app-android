@@ -83,7 +83,7 @@ class SliderFollowsValueTest {
         composeRule.onNodeWithText(composeRule.activity.getString(R.string.vibration_settings_revert)).performClick()
         assertEquals(70f, slider.thumb())
 
-        slider.performSemanticsAction(SemanticsActions.SetProgress) { it(25f) }
+        slider.performSemanticsAction(SemanticsActions.SetProgress) { val _ = it(25f) }
         assertEquals(25f, slider.thumb())
         assertEquals(listOf(30, 25), stored)
     }

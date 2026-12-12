@@ -132,7 +132,7 @@ class WriteSpansTest {
         // its own, its age read after the new token.
         backend.answer("/v4/sync/assignments/7/override", 401, """{"detail":{"code":"invalid_token"}}""")
         val age = secondAge(
-            first = { runCatching { client.patchAssignmentOverrideAnswered(7, "ignored", signIn, madeAt = null) } },
+            first = { val _ = runCatching { client.patchAssignmentOverrideAnswered(7, "ignored", signIn, madeAt = null) } },
             second = { client.patchAssignmentOverrideAnswered(7, "none", signIn, madeAt = it) },
         )
 
@@ -214,7 +214,7 @@ class WriteSpansTest {
     fun `a refused write, and the oldest value's, end no span`() = runTest {
         backend.answer("/v4/sync/assignments/7/override", 422, """{"detail":{"code":"bad_status"}}""")
         val refused = secondAge(
-            first = { runCatching { client.patchAssignmentOverrideAnswered(7, "bogus", signIn, madeAt = null) } },
+            first = { val _ = runCatching { client.patchAssignmentOverrideAnswered(7, "bogus", signIn, madeAt = null) } },
             second = { client.patchAssignmentOverrideAnswered(7, "none", signIn, madeAt = it) },
         )
         val oldest = secondAge(

@@ -59,7 +59,7 @@ class PortalLinksCache @Inject constructor(@ApplicationContext context: Context)
     private val clearOwed = File(dir, "clear_owed")
 
     init {
-        if (clearOwed.exists() && deleteAll().isEmpty()) runCatching { clearOwed.delete() }
+        if (clearOwed.exists() && deleteAll().isEmpty()) { val _ = runCatching { clearOwed.delete() } }
     }
 
     private fun fileFor(lang: String) = File(dir, "links_$lang.json")
@@ -111,7 +111,7 @@ class PortalLinksCache @Inject constructor(@ApplicationContext context: Context)
      * none lands in the files it clears, and a sign-in right after cannot lose what it saves.
      */
     fun clearIn(scope: CoroutineScope) {
-        runCatching { clearOwed.createNewFile() }
+        val _ = runCatching { clearOwed.createNewFile() }
         synchronized(this) {
             // After the one before, so it never removes what is written after this one.
             val before = clearing
