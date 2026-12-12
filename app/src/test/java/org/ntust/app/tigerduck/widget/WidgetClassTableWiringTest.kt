@@ -23,11 +23,13 @@ import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.async
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.emptyFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
+import kotlinx.coroutines.withTimeoutOrNull
 import okhttp3.OkHttpClient
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -48,12 +50,16 @@ import org.ntust.app.tigerduck.data.sharing.ImportedClassTableStore
 import org.ntust.app.tigerduck.shared.Course
 import org.ntust.app.tigerduck.shared.clock.AppClock
 import org.ntust.app.tigerduck.shared.clock.ClockOverride
+import org.ntust.app.tigerduck.shared.timeline.CourseChanges
 import org.ntust.app.tigerduck.util.testSignIn
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 import java.time.ZonedDateTime
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicInteger
 
 /**
  * The class table choice as the system sees it: which widgets offer the configuration, which
@@ -305,6 +311,64 @@ class WidgetClassTableWiringTest {
         val realNow = System.currentTimeMillis()
 
         updater.updateAll()
+
+        val boundary = shadowOf(app.getSystemService(AlarmManager::class.java)).scheduledAlarms
+            .single { it.getType() == AlarmManager.RTC_WAKEUP }
+        assertEquals("the pen pal's 08:10 class", 70.0, (boundary.triggerAtMs - realNow) / 60_000.0, 1.0)
+    }
+
+    /**
+     * An arming that read the old id and is still arming when the remap's own arming comes must
+     * finish first: the other then reads the new id, and arms last.
+     */
+    @Test
+    fun `an arming that read a widget's old id never arms after one that read the new id`() = runBlocking {
+        val calendar = AcademicCalendarStore(app, OkHttpClient(), prefs)
+        val cache = DataCache(app, calendar)
+        cache.saveCourses(listOf(Course.fromSchedule("CS1001301", "Calculus", schedule = mapOf(1 to listOf("3")))), testSignIn())
+        val semester = cache.currentSemesterCode()
+        val store = ImportedClassTableStore({ ImportedClassTableStore.fileIn(app) }, { null }, Dispatchers.IO)
+        val code = ClassTableShareCode(
+            ClassTableShareCode.Format.TIGER_DUCK, "B11300001", null, listOf(ClassTableShareCode.Term(semester, listOf("ZZ1001301"))),
+        )
+        val penPal = store.add(
+            code, "Ming", mapOf(semester to listOf(Course.fromSchedule("ZZ1001301", "Early", schedule = mapOf(1 to listOf("1"))))),
+        )!!
+        val today = AppWidgetProviderInfo().apply { provider = ComponentName(app, WidgetClassTable.receivers.first()) }
+        shadowOf(AppWidgetManager.getInstance(app)).addBoundWidget(71, today)
+        val glanceId = GlanceAppWidgetManager(app).getGlanceIdBy(71)
+        updateAppWidgetState(app, glanceId) { it[WidgetClassTable.PersonKey] = "copy" }
+        // The first arming is held inside the scheduler, after it read the widget's choice.
+        val holding = CountDownLatch(1)
+        val release = CountDownLatch(1)
+        val armings = AtomicInteger()
+        val scheduler = WidgetBoundaryScheduler(app, calendar) {
+            if (armings.getAndIncrement() == 0) {
+                holding.countDown()
+                check(release.await(30, TimeUnit.SECONDS)) { "the held arming was never released" }
+            }
+            CourseChanges.EMPTY
+        }
+        val updater = WidgetUpdater(
+            context = app,
+            dataCache = cache,
+            boundaryScheduler = scheduler,
+            analyticsLogger = testAnalyticsLogger(app),
+            scope = scope,
+            uiLanguage = UiLanguageMonitor(emptyFlow(), Build.VERSION_CODES.R),
+            importedClassTables = store,
+        )
+        val realNow = System.currentTimeMillis()
+
+        val stale = async(Dispatchers.Default) { updater.armBoundaries() }
+        assertTrue(holding.await(30, TimeUnit.SECONDS))
+        updateAppWidgetState(app, glanceId) { it[WidgetClassTable.PersonKey] = penPal.id }
+        val fresh = async(Dispatchers.Default) { updater.armBoundaries() }
+        // Unheld, it would arm now; it waits for the held one instead.
+        withTimeoutOrNull(1_000) { fresh.await() }
+        release.countDown()
+        stale.await()
+        fresh.await()
 
         val boundary = shadowOf(app.getSystemService(AlarmManager::class.java)).scheduledAlarms
             .single { it.getType() == AlarmManager.RTC_WAKEUP }

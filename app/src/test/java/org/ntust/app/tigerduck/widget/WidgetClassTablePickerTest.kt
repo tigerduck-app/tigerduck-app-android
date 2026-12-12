@@ -4,7 +4,9 @@ import android.app.Application
 import androidx.activity.ComponentActivity
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performTouchInput
 import kotlinx.coroutines.flow.MutableStateFlow
 import org.junit.Assert.assertEquals
 import org.junit.Rule
@@ -39,5 +41,23 @@ class WidgetClassTablePickerTest {
         composeRule.onNodeWithText("Ming").performClick()
 
         assertEquals(listOf<String?>("pairing"), picked)
+    }
+
+    /** Each row is its person's: one that takes another's place under a press does not take the press with it. */
+    @Test
+    fun `a row pressed as someone else takes its place picks no one`() {
+        val ming = ImportedPerson("ming", "B11234567", "Ming", Instant.EPOCH, null, emptyList())
+        val jia = ImportedPerson("jia", "B11234568", "Jia", Instant.EPOCH, null, emptyList())
+        val tables = MutableStateFlow(ImportedClassTables(listOf(ming)))
+        val picked = mutableListOf<String?>()
+        composeRule.setContent { WidgetClassTablePicker(tables, chosen = null, onChoose = { picked += it }, onBack = {}) }
+
+        composeRule.onNodeWithText("Ming").performTouchInput { down(center) }
+        composeRule.runOnIdle { tables.value = ImportedClassTables(listOf(jia)) }
+        composeRule.waitForIdle()
+        composeRule.onRoot().performTouchInput { up() }
+        composeRule.waitForIdle()
+
+        assertEquals(emptyList<String?>(), picked)
     }
 }

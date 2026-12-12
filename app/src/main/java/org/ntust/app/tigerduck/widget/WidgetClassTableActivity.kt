@@ -26,6 +26,7 @@ import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
@@ -174,7 +175,10 @@ internal fun WidgetClassTableScreen(
             ContentCard {
                 Column(Modifier.selectableGroup()) {
                     options.forEachIndexed { index, (id, name) ->
-                        ClassTableChoiceRow(name, selected = id == chosen, onClick = { onChoose(id) })
+                        // Keyed by whose it is, so a row someone else takes the place of drops a press on it.
+                        key(id) {
+                            ClassTableChoiceRow(name, selected = id == chosen, onClick = { onChoose(id) })
+                        }
                         if (index < options.lastIndex) HorizontalDivider(Modifier.padding(start = 56.dp))
                     }
                 }
