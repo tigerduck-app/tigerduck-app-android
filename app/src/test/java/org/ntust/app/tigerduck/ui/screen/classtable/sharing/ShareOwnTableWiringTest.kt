@@ -26,22 +26,29 @@ class ShareOwnTableWiringTest {
         throw AssertionError("Could not locate $rel from ${File("").absolutePath}")
     }
 
-    /** [name]'s body, from its declaration to the next one at the same indent, without comments. */
+    /**
+     * [name]'s body, its first declaration's, without comments: up to the next line at its indent
+     * that isn't its closing brace, or the enclosing class's closing brace.
+     */
     private fun body(rel: String, name: String): String {
         val lines = source(rel).lines()
         val start = lines.indexOfFirst { Regex("""\bfun $name\(""").containsMatchIn(it) }
         assertTrue("$rel no longer declares $name", start >= 0)
-        val indent = lines[start].takeWhile { it == ' ' }
+        val indent = lines[start].takeWhile { it == ' ' }.length
         val end = (start + 1 until lines.size).firstOrNull { i ->
             val line = lines[i]
-            line.isNotBlank() && line.takeWhile { it == ' ' }.length <= indent.length && !line.trimStart().startsWith("}")
+            val at = line.takeWhile { it == ' ' }.length
+            line.isNotBlank() && (at < indent || (at == indent && !line.trimStart().startsWith("}")))
         } ?: lines.size
         return lines.subList(start, end).joinToString("\n")
             .replace(Regex("""/\*[\s\S]*?\*/"""), "")
             .replace(Regex("""(?<!:)//.*"""), "")
     }
 
-    private val othersTable = listOf("shownTable", "shownPerson", "importedTables", "displayed")
+    /** What someone else's class table is read from: the table on screen, or the store of imported ones. */
+    private val othersTable = listOf(
+        "shownTable", "shownPerson", "importedTables", "displayed", "drawnTables", "importedClassTableStore",
+    )
 
     @Test
     fun `the share code's terms are read from the user's own courses, never the table on screen`() {
