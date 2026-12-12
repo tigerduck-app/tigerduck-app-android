@@ -50,7 +50,7 @@ import javax.inject.Singleton
  * answer is kept only for the sign-in, list and endpoint it was asked for; a request for another
  * drops the one out, and a sign-out drops the copy ([forgetAccount]). A failure keeps the copy. A
  * copy kept with no account, as 4.1.x kept one for the device, is the school account's signed in
- * at the first read, and dropped then with no one signed in ([readCourseChanges]).
+ * as the app starts and at the first read, and dropped then otherwise ([readCourseChanges]).
  */
 @Singleton
 class CourseChangeStore internal constructor(
@@ -118,6 +118,10 @@ class CourseChangeStore internal constructor(
 
     /** Bumped at each drop; an answer to a request made before the last is not kept. */
     private var requestNumber = 0
+
+    // As the app starts, before any sign-in it could make: a first read put off past one never
+    // keeps a 4.1.x copy for a student that build never showed it to.
+    private val signedInAtStart = signedIn()
 
     // Lazy, so injecting the store on the app's start costs no disk read.
     private val _changes: MutableStateFlow<CourseChanges> by lazy { MutableStateFlow(loadFromDisk()) }
@@ -355,7 +359,7 @@ class CourseChangeStore internal constructor(
         prefs.edit().clear().apply()
     }
 
-    private fun loadFromDisk(): CourseChanges = prefs.readCourseChanges(endpoint(), signedIn)
+    private fun loadFromDisk(): CourseChanges = prefs.readCourseChanges(endpoint()) { signedInAtStart && signedIn() }
 
     /** A request: for whom, which list, its [number], to which backend, and its answer. */
     private class Asking(val signIn: SignIn, val list: CourseChangeList, val number: Int, val base: String) {

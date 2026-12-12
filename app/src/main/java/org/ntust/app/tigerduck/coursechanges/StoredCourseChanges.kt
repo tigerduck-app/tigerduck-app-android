@@ -16,12 +16,13 @@ import org.ntust.app.tigerduck.util.logSummary
  * endpoint's is dropped, not shown, and so is one this build cannot read.
  *
  * A copy with no account is a build before 4.2.0's: the public feed of the whole term, which that
- * build showed whoever was signed in and dropped at no sign-out. While a school account is signed
- * in ([signedIn]), which that build last showed it to, it becomes that account's, so its sign-out
- * drops it, and stays until the first answer replaces it; its ETag goes, so that answer is the
- * whole term. An update starts the app in the background, and nothing asks until it is opened:
- * meanwhile the widgets, the watch, the Live Update and the alarms read it. With no one signed in
- * it is dropped: nothing shows signed out, and whoever signs in next may be another student.
+ * build showed whoever was signed in and dropped at no sign-out. While the school account signed in
+ * as the app started is still ([signedIn]), which that build last showed it to, it becomes that
+ * account's, so its sign-out drops it, and stays until the first answer replaces it; its ETag
+ * goes, so that answer is the whole term. An update starts the app in the background, and nothing
+ * asks until it is opened: meanwhile the widgets, the watch, the Live Update and the alarms read
+ * it. Otherwise it is dropped: nothing shows signed out, and whoever signs in next may be another
+ * student.
  */
 internal fun SharedPreferences.readCourseChanges(endpoint: String, signedIn: () -> Boolean): CourseChanges {
     val raw = getString(KEY_PAYLOAD, null) ?: return CourseChanges.EMPTY

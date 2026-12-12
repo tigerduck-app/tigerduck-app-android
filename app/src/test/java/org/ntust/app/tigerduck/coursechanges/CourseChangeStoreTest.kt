@@ -292,6 +292,17 @@ class CourseChangeStoreTest {
         assertNull(prefs.getString("payload", null))
     }
 
+    /** A first read put off past a sign-in this process made would show 4.1.x's copy to a student it never showed it to. */
+    @Test
+    fun `a copy with no account is dropped when nobody was signed in as the store was built, whoever signs in before the first read`() = runTest {
+        oldBuildCopy()
+        val store = play()
+        signedIn = true
+
+        assertEquals(CourseChanges.EMPTY, store.current())
+        assertNull(prefs.getString("payload", null))
+    }
+
     @Test
     fun `another endpoint's copy with no account is dropped, signed in or not`() = runTest {
         oldBuildCopy(endpoint = "https://other.example.test/v4")
