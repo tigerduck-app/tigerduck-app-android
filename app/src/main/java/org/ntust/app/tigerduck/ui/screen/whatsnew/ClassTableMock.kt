@@ -22,7 +22,6 @@ import androidx.compose.material.icons.filled.CalendarMonth
 import androidx.compose.material.icons.filled.Groups
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.QrCode
-import androidx.compose.material.icons.filled.QrCodeScanner
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.Share
 import androidx.compose.material.icons.filled.Sync
@@ -214,7 +213,8 @@ private class MenuEntry(val id: String, val icon: ImageVector, val label: Int, v
 /** The own table's ⋮ menu in the real order, a divider after each group's last item. */
 private val menuGroups = listOf(
     listOf(MenuEntry("add", Icons.Filled.Add, R.string.add_course_title), MenuEntry("clubs", Icons.Filled.Groups, R.string.class_table_subscribe_clubs)),
-    listOf(MenuEntry("share", Icons.Filled.QrCode, R.string.class_table_share), MenuEntry("import", Icons.Filled.QrCodeScanner, R.string.class_table_import)),
+    // Add class table left the menu in 4.2.0: the scanner is the Home tab's long press, and the pairing code's.
+    listOf(MenuEntry("share", Icons.Filled.QrCode, R.string.class_table_share)),
     listOf(MenuEntry("screenshot", Icons.Filled.Share, R.string.class_table_export_screenshot), MenuEntry("ics", Icons.Filled.CalendarMonth, R.string.class_table_export_ics)),
     listOf(MenuEntry("settings", Icons.Filled.Settings, R.string.action_settings), MenuEntry("reset", Icons.Filled.Sync, R.string.class_table_reset_title, danger = true)),
 )
