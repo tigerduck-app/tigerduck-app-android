@@ -27,6 +27,7 @@ import org.ntust.app.tigerduck.auth.retryingAfterRelogin
 import org.ntust.app.tigerduck.auth.session.AccountScoped
 import org.ntust.app.tigerduck.coursechanges.CourseChangeAnswer as Answer
 import org.ntust.app.tigerduck.data.preferences.AppPreferences
+import org.ntust.app.tigerduck.data.preferences.CredentialManager
 import org.ntust.app.tigerduck.di.ApplicationScope
 import org.ntust.app.tigerduck.network.BackendServices
 import org.ntust.app.tigerduck.network.resolveAnnouncementEndpoint
@@ -48,7 +49,8 @@ import javax.inject.Singleton
  * Nothing is asked before onboarding ends or with no course to ask for, as while signed out. An
  * answer is kept only for the sign-in, list and endpoint it was asked for; a request for another
  * drops the one out, and a sign-out drops the copy ([forgetAccount]). A failure keeps the copy. A
- * copy kept with no account, as 4.1.x kept one for the device, is dropped at the first read.
+ * copy kept with no account, as 4.1.x kept one for the device, is the school account's signed in
+ * at the first read, and dropped then with no one signed in ([readCourseChanges]).
  */
 @Singleton
 class CourseChangeStore internal constructor(
@@ -62,6 +64,8 @@ class CourseChangeStore internal constructor(
     private val session: Session? = null,
     /** Where a request runs, apart from its callers: one that goes away leaves it, and the others their answer. */
     private val scope: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.IO),
+    /** Whether a school account is signed in ([CredentialManager.ntustStudentId]), which keeps a 4.1.x copy. */
+    private val signedIn: () -> Boolean = { false },
 ) : AccountScoped {
     @Inject constructor(
         @ApplicationContext context: Context,
@@ -71,6 +75,7 @@ class CourseChangeStore internal constructor(
         authTokenManager: AuthTokenManager,
         policies: SyncPolicies,
         @ApplicationScope scope: CoroutineScope,
+        credentials: CredentialManager,
     ) : this(
         context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE),
         // The session guard sends the header only to the backend that issued it.
@@ -82,6 +87,7 @@ class CourseChangeStore internal constructor(
         Session(authTokenManager::requireAuthHeader, authTokenManager::signInAgain)
             .takeIf { policies.current.flavorSyncs },
         scope,
+        { credentials.ntustStudentId != null },
     )
 
     /** A request's [header] for a sign-in, and [relogin], once after the backend refused the session. */
@@ -349,22 +355,7 @@ class CourseChangeStore internal constructor(
         prefs.edit().clear().apply()
     }
 
-    private fun loadFromDisk(): CourseChanges {
-        val raw = prefs.getString(KEY_PAYLOAD, null) ?: return CourseChanges.EMPTY
-        // A copy with no account was a build before 4.2.0's, the device's, whoever signed in; and
-        // another endpoint's is not shown. Each is dropped.
-        if (prefs.getString(KEY_ACCOUNT, null) != ACCOUNT || prefs.getString(KEY_ENDPOINT, null) != endpoint()) {
-            clearFile()
-            return CourseChanges.EMPTY
-        }
-        return runCatching { CourseChanges.decode(raw) }.getOrElse {
-            // A feed this build cannot read would stay forever behind its ETag or version: dropped,
-            // the next refresh asks for it whole.
-            Log.w(TAG, "stored course changes unreadable; discarding: ${it.logSummary()}")
-            clearFile()
-            CourseChanges.EMPTY
-        }
-    }
+    private fun loadFromDisk(): CourseChanges = prefs.readCourseChanges(endpoint(), signedIn)
 
     /** A request: for whom, which list, its [number], to which backend, and its answer. */
     private class Asking(val signIn: SignIn, val list: CourseChangeList, val number: Int, val base: String) {
@@ -378,14 +369,14 @@ class CourseChangeStore internal constructor(
         /** The kinds beyond `cancelled`, `room`, `start`, `end` and `note` this build reads. */
         internal const val KINDS = "assessment,online"
 
-        private const val TAG = "CourseChanges"
+        internal const val TAG = "CourseChanges"
         private const val PREFS_NAME = "course_changes"
-        private const val KEY_PAYLOAD = "payload"
+        internal const val KEY_PAYLOAD = "payload"
 
         /** Whose copy it is: always the school account's, which a build before 4.2.0's copy lacks. */
-        private const val KEY_ACCOUNT = "account"
-        private const val ACCOUNT = "school"
-        private const val KEY_ENDPOINT = "endpoint"
+        internal const val KEY_ACCOUNT = "account"
+        internal const val ACCOUNT = "school"
+        internal const val KEY_ENDPOINT = "endpoint"
 
         /** The [CourseChangeList.key] of the list the copy answers. */
         private const val KEY_LIST = "list"
@@ -394,7 +385,7 @@ class CourseChangeStore internal constructor(
         private const val KEY_VERSION = "version"
 
         /** The GET's ETag of the copy, and the kinds it was asked for. */
-        private const val KEY_ETAG = "etag"
+        internal const val KEY_ETAG = "etag"
         private const val KEY_KINDS = "kinds"
     }
 }

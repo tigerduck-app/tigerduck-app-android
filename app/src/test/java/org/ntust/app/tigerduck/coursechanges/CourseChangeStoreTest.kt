@@ -100,14 +100,19 @@ class CourseChangeStoreTest {
     private var relogins = 0
     private var relogin = false
 
+    /** Whether a school account is signed in as a store first reads its copy, which keeps a 4.1.x one. */
+    private var signedIn = false
+
     /** The Play build's store, which asks with the session. */
     private fun play() = CourseChangeStore(
         prefs, client, { base }, { onboarded }, { listReads.incrementAndGet(); list },
         CourseChangeStore.Session(header = { header() }, relogin = { relogins++; relogin }),
+        signedIn = { signedIn },
     )
 
     /** F-Droid's, which never sends a session. */
-    private fun fdroid() = CourseChangeStore(prefs, client, { base }, { onboarded }, { listReads.incrementAndGet(); list })
+    private fun fdroid() =
+        CourseChangeStore(prefs, client, { base }, { onboarded }, { listReads.incrementAndGet(); list }, signedIn = { signedIn })
 
     private fun posted(rows: String, version: String, unchanged: Boolean = false) =
         """{"term":"1151","version":"$version","unchanged":$unchanged,"changes":[$rows]}"""
@@ -215,19 +220,85 @@ class CourseChangeStoreTest {
         assertFalse(sent(1).has("version"))
     }
 
-    /** 4.1.x kept one copy for the device, of the whole term, whoever was signed in. */
+    /** 4.1.x's copy: one for the device, of the whole term, whoever was signed in, with no account. */
+    private fun oldBuildCopy(endpoint: String = base) {
+        prefs.edit().clear().putString("payload", FEED).putString("etag", "W/\"old\"").putString("endpoint", endpoint)
+            .putString("kinds", "assessment,online").commit()
+    }
+
+    /**
+     * Upgraded in the background, nothing asks until the app opens: the widgets, the watch and the
+     * Live Update read the copy 4.1.x kept meanwhile, the public feed of the whole term.
+     */
     @Test
-    fun `a copy kept with no account is dropped at the first read`() = runTest {
-        prefs.edit().putString("payload", FEED).putString("etag", "W/\"old\"").putString("endpoint", base).putString("kinds", "assessment,online").commit()
+    fun `a copy kept with no account stays for the account signed in at the first read, until the first answer replaces it`() = runTest {
+        oldBuildCopy()
+        signedIn = true
+        val store = play()
+
+        assertEquals(CourseChanges.decode(FEED), store.current())
+        assertEquals("theirs from now on", "school", prefs.getString("account", null))
+        assertEquals("a new store reads it too", CourseChanges.decode(FEED), play().current())
+
+        answer = Reply(200, posted(ROW_2, "a"))
+        assertTrue(store.refresh(signIn))
+        assertFalse("asked in full", sent(0).has("version"))
+        assertEquals(listOf(2), storedIds(store))
+        assertEquals(list.key, prefs.getString("list", null))
+    }
+
+    @Test
+    fun `F-Droid keeps a copy with no account while signed in, and asks for the whole term without its ETag`() = runTest {
+        oldBuildCopy()
+        signedIn = true
+        val store = fdroid()
+        assertEquals(CourseChanges.decode(FEED), store.current())
+
+        answer = Reply(200, OTHER_FEED, "W/\"2\"")
+        assertTrue(store.refresh(signIn))
+
+        assertNull("its ETag is not sent", requests.single().header("If-None-Match"))
+        assertEquals(CourseChanges.decode(OTHER_FEED), store.current())
+    }
+
+    @Test
+    fun `a copy with no account kept for an account goes at its sign-out, and the next account never sees it`() = runTest {
+        oldBuildCopy()
+        signedIn = true
+        val store = play()
+        assertEquals(CourseChanges.decode(FEED), store.current())
+
+        store.forgetAccount()
+
+        assertEquals(CourseChanges.EMPTY, store.current())
+        assertEquals("the next account signed in", CourseChanges.EMPTY, play().current())
+        assertNull(prefs.getString("payload", null))
+    }
+
+    /** Nothing shows signed out, and whoever signs in next may be another student than 4.1.x's. */
+    @Test
+    fun `a copy kept with no account is dropped at the first read with nobody signed in`() = runTest {
+        oldBuildCopy()
 
         assertEquals(CourseChanges.EMPTY, play().current())
         assertNull(prefs.getString("payload", null))
         assertNull(prefs.getString("etag", null))
+        signedIn = true
+        assertEquals("a sign-in after it finds nothing", CourseChanges.EMPTY, play().current())
 
-        prefs.edit().putString("payload", FEED).putString("etag", "W/\"old\"").putString("endpoint", base).putString("kinds", "assessment,online").commit()
-        answer = Reply(304, "")
-        fdroid().refresh(signIn)
-        assertNull("its ETag is not sent either", requests.last().header("If-None-Match"))
+        oldBuildCopy()
+        signedIn = false
+        assertEquals(CourseChanges.EMPTY, fdroid().current())
+        assertNull(prefs.getString("payload", null))
+    }
+
+    @Test
+    fun `another endpoint's copy with no account is dropped, signed in or not`() = runTest {
+        oldBuildCopy(endpoint = "https://other.example.test/v4")
+        signedIn = true
+
+        assertEquals(CourseChanges.EMPTY, play().current())
+        assertNull(prefs.getString("payload", null))
     }
 
     @Test
