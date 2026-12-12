@@ -94,9 +94,14 @@ class PenPalClient internal constructor(
     private val baseUrl: String
         get() = resolveAnnouncementEndpoint(prefs).url.trimEnd('/')
 
-    // Past any HTTP cache, which could answer the list's revalidation itself and hide the 304.
+    // Past any HTTP cache, which could answer the list's revalidation itself and hide the 304. No
+    // redirect is followed, as by the course-change store: a 307 or 308 to another host would take
+    // a POST's pairing code there. OkHttp drops the session's header on the way, and the session
+    // guard checks only a request that carries one, as the code's owner never does. A 3xx fails.
     private val client = baseClient.newBuilder()
         .cache(null)
+        .followRedirects(false)
+        .followSslRedirects(false)
         .addInterceptor { chain -> chain.proceed(chain.request().newBuilder().header("Accept", "application/json").build()) }
         .guardedBy(authTokenManager)
         .build()

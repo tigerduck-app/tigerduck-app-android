@@ -34,10 +34,10 @@ import org.ntust.app.tigerduck.data.sharing.ImportedPerson.Placement
 
 /**
  * One row of the class table switcher, which the Class Table tab's menu and the class table's
- * credits label both list, as on the iPhone: Scan on the page's, Share class table on the tab's;
- * the user's own class table under their student ID, then the people in the double tap's
- * rotation; the people of the long-press menu; then an Other submenu. A check marks the one shown,
- * and a group with no one in it is left out.
+ * credits label both list, as on the iPhone: Scan on the page's, Share class table on the tab's
+ * while there is one to make, else Scan; the user's own class table under their student ID, then
+ * the people in the double tap's rotation; the people of the long-press menu; then an Other
+ * submenu. A check marks the one shown, and a group with no one in it is left out.
  */
 sealed interface ClassTableSwitcherEntry {
     /** A row that picks something when chosen ([choose]). */
@@ -45,7 +45,7 @@ sealed interface ClassTableSwitcherEntry {
 
     data object ImportClassTable : Choice
 
-    /** Share class table, the class table tab's first row in Scan's place (#892). */
+    /** Share class table, the class table tab's first row in Scan's place while there is a share to make (#892). */
     data object ShareClassTable : Choice
 
     data class Person(val id: String, val nickname: String, val isShown: Boolean) : Choice
@@ -58,24 +58,32 @@ sealed interface ClassTableSwitcherEntry {
     companion object {
         /**
          * The sections in the order a menu opening down the screen lists them, led by [first]: Scan
-         * on the page's switcher, Share class table on the tab's, and nothing there while it has no
-         * share to make, signed out (iOS ClassTableSwitcher.swift).
+         * on the page's switcher, and on the tab's [tabFirst] (iOS ClassTableSwitcher.swift).
          */
         fun sections(
             tables: ImportedClassTables,
             userName: String,
-            first: Choice? = ImportClassTable,
+            first: Choice = ImportClassTable,
         ): List<List<ClassTableSwitcherEntry>> {
             fun people(placement: Placement) = tables.people.filter { it.placement == placement }
                 .map { Person(it.id, it.nickname, it.id == tables.shownPersonId) }
             val others = people(Placement.OTHER)
             return listOf(
-                listOfNotNull(first),
+                listOf(first),
                 listOf(User(userName, tables.shownPersonId == null)) + people(Placement.ROTATION),
                 people(Placement.LONG_PRESS_MENU),
                 if (others.isEmpty()) emptyList() else listOf(Others(others)),
             ).filter { it.isNotEmpty() }
         }
+
+        /**
+         * The class table tab's first row: Share class table while there is a share to make (#892),
+         * else Scan. Signed out, with nobody imported and Home off the bar, it is the one way to the
+         * scanner: the page's switcher shows only with someone imported, and the share and the
+         * pairing code, whose QR buttons scan, need a sign-in. iOS's tab shows no row then
+         * (ClassTableTabBarGestures.swift:259-261).
+         */
+        fun tabFirst(canShare: Boolean): Choice = if (canShare) ShareClassTable else ImportClassTable
     }
 }
 
