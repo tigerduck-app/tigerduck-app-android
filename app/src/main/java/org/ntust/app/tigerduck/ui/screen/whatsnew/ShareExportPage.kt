@@ -44,8 +44,8 @@ internal fun shareAndExportPage() = WhatsNewPage.Feature(
 )
 
 private val shareExportDemoDescription = WhatsNewText(
-    en = "Demo: More actions on the class table, then Share class table, shows your pen pal QR code. Then More actions, Settings, and Export class table at the top of the class table's settings shows the share code, with the semester and Compatible with TAT.",
-    zhHant = "示範：在課表點「更多操作」、「分享課表」，顯示你的筆友 QR Code。接著點「更多操作」、「設定」，課表設定最上面的「匯出課表」會顯示分享碼，可以選學期、打開「相容於 TAT」。",
+    en = "Demo: More actions on the class table, then Share class table, shows your pen pal QR code. Then More actions, Settings, and Export class table at the top of the class table's settings shows the share code, with the semester it carries.",
+    zhHant = "示範：在課表點「更多操作」、「分享課表」，顯示你的筆友 QR Code。接著點「更多操作」、「設定」，課表設定最上面的「匯出課表」會顯示分享碼，可以選學期。",
 )
 private val shareCaption = WhatsNewText(en = "Share class table: your pen pal QR code", zhHant = "分享課表：筆友 QR Code")
 private val exportCaption = WhatsNewText(en = "Export class table: the share code", zhHant = "匯出課表：原本的分享碼")
@@ -124,7 +124,7 @@ private fun BoxScope.ShareExportScenes(t: () -> Float) {
 
 /**
  * The share sheet Export class table opens, titled so: Scan, the title and Done along its top, the
- * share code, the semester it carries and Compatible with TAT.
+ * share code, the semester it carries and the share code's compatibility switch.
  */
 @Composable
 private fun ExportSheet(modifier: Modifier) {
