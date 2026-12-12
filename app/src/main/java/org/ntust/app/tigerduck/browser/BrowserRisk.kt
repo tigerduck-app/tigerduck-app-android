@@ -2,6 +2,7 @@ package org.ntust.app.tigerduck.browser
 
 import okhttp3.HttpUrl
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
+import org.ntust.app.tigerduck.network.moodle.MoodleSite
 import org.ntust.app.tigerduck.shared.tls.pinHostName
 import java.security.MessageDigest
 
@@ -25,7 +26,8 @@ data class CertificateRefusal(val url: String, val leaf: String) {
         get() {
             val page = url.toHttpUrlOrNull() ?: return null
             val host = pinHostName(page.host)
-            if (host in BrowserSignInHosts) return "https://$host/"
+            // A local Moodle's front page is on its own port (MoodleSite.isLocalHost); NTUST's hosts keep the default.
+            if (host in BrowserSignInHosts) return if (MoodleSite.isLocalHost(host)) "${HttpUrl.Builder().scheme("https").host(host).port(page.port).build()}" else "https://$host/"
             val path = page.encodedPathSegments.joinToString("/", prefix = "/") { it.substringBefore(';') }
             // One piece of the encoded query per item, as OkHttp splits it; an empty one says nothing.
             val kept = page.encodedQuery?.split('&').orEmpty()

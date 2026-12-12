@@ -265,7 +265,7 @@ object MoodleJson {
      */
     fun isOwnPicture(url: String): Boolean {
         val uri = runCatching { java.net.URI(url) }.getOrNull() ?: return false
-        if (!MoodleSite.isSite(url)) return false
+        if (!MoodleSite.isOnSite(uri.scheme, uri.host, uri.port)) return false
         val path = uri.rawPath.orEmpty()
         return (path.startsWith("/pluginfile.php/") || path.startsWith("/webservice/pluginfile.php/")) &&
             path.contains("/user/icon/")

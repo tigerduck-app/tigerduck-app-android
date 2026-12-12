@@ -39,19 +39,13 @@ class LocalMoodleSiteTest {
     }
 
     @Test
-    fun `a token of the other site is refused before it goes out, as an invalid one`() {
+    fun `a token not the local site's own is refused before it goes out, as an invalid one`() {
         assertThrows(MoodleWebserviceError.InvalidToken::class.java) { MoodleWebservice.request("f", NTUST_TOKEN, emptyList()) }
         assertThrows(MoodleWebserviceError.InvalidToken::class.java) {
             MoodleFileUrls.downloadRequest("$LOCAL/pluginfile.php/1/a.pdf", accessKey = null, token = NTUST_TOKEN)
         }
 
-        MoodleSite.setLocalMoodle(null)
-
-        assertThrows(MoodleWebserviceError.InvalidToken::class.java) { MoodleWebservice.request("f", TOKEN, emptyList()) }
-        assertThrows(MoodleWebserviceError.InvalidToken::class.java) {
-            MoodleFileUrls.downloadRequest("https://moodle2.ntust.edu.tw/pluginfile.php/1/a.pdf", accessKey = null, token = TOKEN)
-        }
-        assertNotNull(MoodleWebservice.request("f", NTUST_TOKEN, emptyList()))
+        assertNotNull(MoodleWebservice.request("f", TOKEN, emptyList()))
     }
 
     @Test

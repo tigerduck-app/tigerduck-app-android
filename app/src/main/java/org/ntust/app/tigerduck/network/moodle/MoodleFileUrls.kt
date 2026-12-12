@@ -30,6 +30,30 @@ object MoodleFileUrls {
         return builder.build().toString()
     }
 
+    /**
+     * [url] fit to hand to another app. On Moodle's host, NTUST's or a local site's, whatever the
+     * scheme or port and whether or not the app downloads it: the web path in place of the web
+     * service's, `tokenpluginfile.php/<key>` as `pluginfile.php`, and no token or user left in it.
+     * Any other address as it is. Everything the share sheet sends goes through here.
+     */
+    fun shareable(url: String): String {
+        val parsed = url.toHttpUrlOrNull() ?: return url
+        if (!parsed.host.equals(MoodleSite.NTUST_HOST, ignoreCase = true) && !MoodleSite.isHost(parsed.host)) return url
+        val builder = parsed.newBuilder().username("").password("")
+        val segments = parsed.pathSegments
+        val file = when {
+            segments.size > 2 && segments[0] == "webservice" && segments[1] == "pluginfile.php" -> segments.drop(2)
+            segments.size > 2 && segments[0] == "tokenpluginfile.php" -> segments.drop(2)
+            else -> null
+        }
+        if (file != null) builder.encodedPath("/").addPathSegment("pluginfile.php").apply { file.forEach(::addPathSegment) }
+        parsed.queryParameterNames.filter { it.lowercase() in SHARED_CREDENTIALS }.forEach(builder::removeAllQueryParameters)
+        return builder.build().toString()
+    }
+
+    /** The query items that carry a Moodle credential: the web service's token, its own name for it, the private token. */
+    private val SHARED_CREDENTIALS = setOf("token", "wstoken", "privatetoken")
+
     /** Whether [fileUrl] is a file the Moodle site's `pluginfile.php` serves, which takes the key. */
     fun isMoodleFile(fileUrl: String): Boolean = downloadUrl(fileUrl, accessKey = null) != null
 
@@ -55,7 +79,7 @@ object MoodleFileUrls {
     /** [fileUrl] on the path [downloadRequest] takes, with the key in it when there is one. */
     private fun downloadUrl(fileUrl: String, accessKey: String?): String? {
         val url = fileUrl.toHttpUrlOrNull() ?: return null
-        if (!MoodleSite.isSite(url)) return null
+        if (!MoodleSite.isOnSite(url)) return null
         val segments = url.pathSegments
         val rest: List<String> = when {
             segments.size > 2 && segments[0] == "webservice" && segments[1] == "pluginfile.php" ->

@@ -23,6 +23,7 @@ import org.ntust.app.tigerduck.mail.resolveAttachmentMimeType
 import org.ntust.app.tigerduck.network.moodle.MoodleAutologin
 import org.ntust.app.tigerduck.files.FileViewer
 import org.ntust.app.tigerduck.network.moodle.SHARED_NOT_VIEWED_EXTENSIONS
+import org.ntust.app.tigerduck.network.moodle.MoodleFileUrls
 import org.ntust.app.tigerduck.network.moodle.MoodleSite
 import org.ntust.app.tigerduck.ui.AppProcessing
 import org.ntust.app.tigerduck.ui.openLink
@@ -313,11 +314,11 @@ fun launchMoodleFile(context: Context, file: File, mimeType: String, share: Bool
     false
 }
 
-/** A link from a course's materials in the share sheet, as text. It never carries a key. */
+/** A link from a course's materials in the share sheet, as text. It never carries a key ([MoodleFileUrls.shareable]). */
 fun shareMoodleLink(context: Context, title: String, url: String) {
     val send = Intent(Intent.ACTION_SEND)
         .setType("text/plain")
-        .putExtra(Intent.EXTRA_TEXT, url)
+        .putExtra(Intent.EXTRA_TEXT, MoodleFileUrls.shareable(url))
         .putExtra(Intent.EXTRA_TITLE, title)
     runCatching { context.startActivity(Intent.createChooser(send, null)) }
         .onFailure { Log.w(TAG, "link not shared: ${it.logSummary()}") }

@@ -96,11 +96,12 @@ class NtustSessionManager @Inject constructor(
         .addInterceptor { chain ->
             val req = chain.request()
             // Pose as the Moodle Mobile App for any request to Moodle's
-            // host (MoodleSite) — the NTUST edge (Citrix NetScaler) serves an
+            // host (MoodleSite.takesMoodleAppAgent: any host ending in NTUST's,
+            // a local site's own) — the NTUST edge (Citrix NetScaler) serves an
             // anti-bot JS challenge page to generic Android/Chrome UAs
             // when hitting /my/ directly, which breaks our sesskey scrape.
             // The Moodle app UA is on the allow-list and gets through.
-            val ua = if (MoodleSite.isHost(req.url.host)) {
+            val ua = if (MoodleSite.takesMoodleAppAgent(req.url.host)) {
                 MOODLE_MOBILE_UA
             } else {
                 "Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Mobile Safari/537.36"

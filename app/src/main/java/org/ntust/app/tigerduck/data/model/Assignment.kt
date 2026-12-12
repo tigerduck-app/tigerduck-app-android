@@ -73,7 +73,8 @@ data class Assignment(
      */
     val moodleDeepLink: String?
         get() = moodleUrl?.takeIf { it.isNotBlank() }?.let {
-            val path = it.substringAfter(MoodleSite.origin)
+            // After the host, whatever the scheme or port, as NTUST's was always read; a local site's and its port.
+            val path = it.substringAfter(MoodleSite.authority)
             "moodlemobile://${MoodleSite.origin}?redirect=$path"
         }
 }

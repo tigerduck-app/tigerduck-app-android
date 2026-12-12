@@ -104,19 +104,28 @@ class MoodleSiteTest {
     }
 
     @Test
-    fun `a token goes only to the site it belongs to, across a switch either way`() {
+    fun `a local site takes its own token alone, NTUST's any`() {
         assertTrue(MoodleSite.ownsToken("ntust-made-up"))
 
         MoodleSite.setLocalMoodle(local(token = "local-made-up"))
         assertTrue(MoodleSite.ownsToken("local-made-up"))
         assertFalse(MoodleSite.ownsToken("ntust-made-up"))
+    }
 
-        MoodleSite.setLocalMoodle(null)
-        assertTrue(MoodleSite.ownsToken("ntust-made-up"))
-        assertFalse(MoodleSite.ownsToken("local-made-up"))
+    @Test
+    fun `on the site is NTUST's host on any port, or a local site's exact origin`() {
+        assertTrue(MoodleSite.isOnSite("https://moodle2.ntust.edu.tw:8443/my/"))
+        assertTrue(MoodleSite.isOnSite("https", "MOODLE2.ntust.edu.tw", -1))
+        assertFalse(MoodleSite.isOnSite("http://moodle2.ntust.edu.tw/my/"))
+        assertFalse(MoodleSite.isOnSite("https://example.com/my/"))
+        assertEquals("moodle2.ntust.edu.tw", MoodleSite.authority)
 
-        // Set again, it is the local site's own once more.
-        MoodleSite.setLocalMoodle(local(token = "local-made-up"))
-        assertTrue(MoodleSite.ownsToken("local-made-up"))
+        MoodleSite.setLocalMoodle(local())
+        assertTrue(MoodleSite.isOnSite("https://localhost:8443/my/"))
+        assertFalse(MoodleSite.isOnSite("https://localhost/my/"))
+        assertFalse(MoodleSite.isOnSite("https", "localhost", -1))
+        assertTrue(MoodleSite.isOnSite("https", "localhost", 8443))
+        assertFalse(MoodleSite.isOnSite("https://moodle2.ntust.edu.tw/my/"))
+        assertEquals("localhost:8443", MoodleSite.authority)
     }
 }

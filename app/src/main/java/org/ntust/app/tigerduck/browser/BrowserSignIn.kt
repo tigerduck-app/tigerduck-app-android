@@ -117,7 +117,7 @@ class MoodleBrowserSignIn(
      * Moodle's own, a local Moodle's in a debug build pointed at one: another site sending the browser
      * to Moodle's sign-in gets the sign-in screen, and the student's Retry.
      */
-    override fun signsInFrom(page: String?): Boolean = page == null || SchoolBrowserSignIn.isSchool(page) || isMoodle(page)
+    override fun signsInFrom(page: String?): Boolean = page == null || SchoolBrowserSignIn.isSchool(page) || MoodleSite.isLocal(page)
 
     override fun isReturnPage(url: String): Boolean = isMoodleReturnPage(url)
 
@@ -141,8 +141,8 @@ class MoodleBrowserSignIn(
         fun isMoodleSignInLink(url: String): Boolean =
             isMoodle(url) && url.toHttpUrlOrNull()?.encodedPath?.lowercase()?.startsWith("/admin/tool/mobile/") == true
 
-        /** On Moodle's site: https, its host and its port ([MoodleSite.isSite]). */
-        fun isMoodle(url: String): Boolean = MoodleSite.isSite(url)
+        /** Https on Moodle's site ([MoodleSite.isOnSite]): NTUST's host on any port, a local site's own port. */
+        fun isMoodle(url: String): Boolean = MoodleSite.isOnSite(url)
 
         fun hasMoodleSession(cookieHeader: String?): Boolean =
             cookieHeader != null && SESSION_COOKIE.findAll(cookieHeader).any { it.groupValues[1].isNotBlank() }

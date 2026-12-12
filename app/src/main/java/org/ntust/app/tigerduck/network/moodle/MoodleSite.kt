@@ -3,20 +3,20 @@ package org.ntust.app.tigerduck.network.moodle
 import okhttp3.HttpUrl
 import okhttp3.HttpUrl.Companion.toHttpUrl
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
-import java.util.concurrent.ConcurrentHashMap
 
 /**
  * Where Moodle is, the one home of its address: NTUST's site, which a release build always uses,
  * or, in a debug build, a developer's own Moodle ([local]), with the web service token and private
- * token injected for it. Only the debug source set points the app elsewhere (its
- * `DebugMoodleReceiver`, applied at each start by `DebugMoodleSiteProvider`); a release build has
- * no caller of the switch, which `MoodleSiteSwitchSourcesTest` holds.
+ * token kept for it ([LocalMoodleStore], written by Settings › Developer › Moodle backend or
+ * `DebugMoodleReceiver`). The debug source set's `DebugMoodleSiteProvider` applies it once, as the
+ * process starts and before anything reads Moodle; a release build has no caller of the switch,
+ * which `MoodleSiteSwitchSourcesTest` holds, so [local] is null there for the life of the process.
  *
- * A token goes to its own site alone. Whatever attaches a token or a private key reads the whole
- * origin with [isSite] (scheme, host and port), so neither goes to another port or service of the
- * same host; and a request carries a token only while it is the site's own ([ownsToken]), so a
- * switch while a call is under way sends neither site the other's. [isHost] reads a host alone,
- * for where only a host is at hand, and decides no more than where a page opens.
+ * With no local Moodle, every check answers as the NTUST check it replaced did, alternate ports
+ * included where that check took them (`NtustMoodleChecksTest`). A local site is matched by its
+ * exact origin (https, host and port) wherever a token, key or credential goes, so none goes to
+ * another port or service of the same host, and a request carries only its own token
+ * ([ownsToken]). [isHost] reads a host alone, and decides no more than where a page opens.
  */
 object MoodleSite {
     const val NTUST_ORIGIN = "https://moodle2.ntust.edu.tw"
@@ -24,8 +24,8 @@ object MoodleSite {
 
     /**
      * A developer's local Moodle: its [origin], an https address with nothing after the host and
-     * port, and the [token] and [privateToken] injected for it. Both are secrets, so [toString]
-     * names the site alone.
+     * port, and the [token] and [privateToken] kept for it. Both are secrets, so [toString] names
+     * the site alone.
      */
     class LocalMoodle(val origin: HttpUrl, val token: String, val privateToken: String?) {
         init {
@@ -38,10 +38,13 @@ object MoodleSite {
         companion object {
             /** [site] with its tokens, or null when [site] is not an https origin or [token] is blank. */
             fun of(site: String, token: String, privateToken: String?): LocalMoodle? {
-                val origin = site.trim().toHttpUrlOrNull()?.takeIf(::isOrigin) ?: return null
+                val origin = originUrl(site) ?: return null
                 if (token.isBlank()) return null
-                return LocalMoodle(origin, token, privateToken?.takeIf { it.isNotBlank() })
+                return LocalMoodle(origin, token.trim(), privateToken?.trim()?.takeIf { it.isNotEmpty() })
             }
+
+            /** [site] as a local Moodle's origin: https, with no user, path, query or fragment; else null. */
+            fun originUrl(site: String): HttpUrl? = site.trim().toHttpUrlOrNull()?.takeIf(::isOrigin)
 
             private fun isOrigin(url: HttpUrl): Boolean =
                 url.scheme == "https" && url.username.isEmpty() && url.password.isEmpty() &&
@@ -54,14 +57,11 @@ object MoodleSite {
     var local: LocalMoodle? = null
         private set
 
-    /** Local tokens this process held before a switch away from them: no site takes one again. */
-    private val retired: MutableSet<String> = ConcurrentHashMap.newKeySet()
-
-    /** Points the app at [moodle], or back at NTUST's with null. Debug builds only; see the class. */
-    @Synchronized
+    /**
+     * Points the app at [moodle], or at NTUST's with null. Called once, as the process starts, by
+     * the debug build's provider (and by tests); see the class.
+     */
     internal fun setLocalMoodle(moodle: LocalMoodle?) {
-        local?.token?.takeIf { it != moodle?.token }?.let(retired::add)
-        moodle?.token?.let(retired::remove)
         local = moodle
     }
 
@@ -72,6 +72,9 @@ object MoodleSite {
     /** `https://` and the host, with the port when it is not 443; no trailing slash. */
     val origin: String get() = originOf(site)
 
+    /** The host, with `:port` when it is not 443: what follows `https://` in [origin]. */
+    val authority: String get() = origin.removePrefix("https://")
+
     val host: String get() = site.host
 
     val port: Int get() = site.port
@@ -80,10 +83,25 @@ object MoodleSite {
     fun originOf(url: HttpUrl): String =
         HttpUrl.Builder().scheme("https").host(url.host).port(url.port).build().toString().removeSuffix("/")
 
-    /** Whether [url] is on the site: https, its host in any case, and its port. */
+    /** Whether [url] is the site's very origin: https, its host in any case, and its port (443 for NTUST's). */
     fun isSite(url: HttpUrl): Boolean = url.scheme == "https" && url.host.equals(host, ignoreCase = true) && url.port == port
 
     fun isSite(url: String): Boolean = url.toHttpUrlOrNull()?.let(::isSite) == true
+
+    /**
+     * Whether [url] is https on the site: on NTUST's host at any port, as the NTUST checks took it;
+     * on a local site's exact origin.
+     */
+    fun isOnSite(url: HttpUrl): Boolean = isOnSite(url.scheme, url.host, url.port)
+
+    fun isOnSite(url: String): Boolean = url.toHttpUrlOrNull()?.let(::isOnSite) == true
+
+    /** [isOnSite] by parts, as `java.net.URI` gives them: [port] -1 for the scheme's own. */
+    fun isOnSite(scheme: String?, host: String?, port: Int): Boolean {
+        if (scheme?.lowercase() != "https" || host?.lowercase() != this.host) return false
+        val local = local ?: return true
+        return (if (port == -1) 443 else port) == local.origin.port
+    }
 
     /** Whether [host] is the site's host, whatever the scheme and port. Never for sending a token. */
     fun isHost(host: String?): Boolean = host != null && host.equals(this.host, ignoreCase = true)
@@ -91,10 +109,17 @@ object MoodleSite {
     /** Whether [url] is on a local Moodle the app is pointed at. */
     fun isLocal(url: HttpUrl): Boolean = local != null && isSite(url)
 
+    fun isLocal(url: String): Boolean = url.toHttpUrlOrNull()?.let(::isLocal) == true
+
+    /** Whether [host] is a local Moodle's host, whatever the port. */
+    fun isLocalHost(host: String?): Boolean = local != null && isHost(host)
+
     /**
-     * Whether [token] may go to the site now: on a local site its own token alone; on NTUST's any
-     * token but one a local site held. A token read before a switch is refused after it, as an
-     * invalid one, which the caller renews for the site it now goes to.
+     * Whether a request to [host] goes as the Moodle app: NTUST's by the host's ending, as it always
+     * went; a local site's by its host alone.
      */
-    fun ownsToken(token: String): Boolean = local.let { if (it != null) token == it.token else token !in retired }
+    fun takesMoodleAppAgent(host: String): Boolean = if (local != null) isHost(host) else host.endsWith(NTUST_HOST)
+
+    /** Whether [token] may go to the site: on a local site its own token alone; on NTUST's any. */
+    fun ownsToken(token: String): Boolean = local?.let { token == it.token } ?: true
 }
