@@ -124,6 +124,7 @@ Scopes:
 | prefs | `class_preparing_tracker` | keys | |
 | prefs | `debug_clock` | keys | |
 | prefs | `debug_fixture` | keys | |
+| prefs | `debug_moodle` | keys | |
 | prefs | `debug_outside_apps` | keys | |
 | prefs | `moodle_files` | keys | |
 | prefs | `notification_tracker` | school | `AssignmentNotificationScheduler.kt` `cancelAllTracked` |
@@ -360,6 +361,9 @@ into `library_password_refusals` when it opens.
 | debug_fixture | `library_qr_fake_signed_in` | device | |
 | debug_fixture | `library_username` | device | |
 | debug_fixture | `student_id` | device | |
+| debug_moodle | `private_token` | device | |
+| debug_moodle | `site` | device | |
+| debug_moodle | `token` | device | |
 | debug_outside_apps | `missing` | device | |
 | moodle_files | `folder_salt` | device | |
 | push_diagnostics | `bulletin_push_enabled` | device | |

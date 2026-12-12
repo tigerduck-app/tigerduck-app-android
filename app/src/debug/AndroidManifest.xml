@@ -35,6 +35,31 @@
             </intent-filter>
         </receiver>
 
+        <!--
+            Lets `adb shell am broadcast` point Moodle at a developer's own Moodle, with tokens
+            injected for it; see DebugMoodleReceiver's KDoc for why the exposure is acceptable in
+            a debug build.
+        -->
+        <receiver
+            android:name="org.ntust.app.tigerduck.debug.DebugMoodleReceiver"
+            android:enabled="true"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="org.ntust.app.tigerduck.debug.SET_MOODLE" />
+                <action android:name="org.ntust.app.tigerduck.debug.CLEAR_MOODLE" />
+            </intent-filter>
+        </receiver>
+
+        <!--
+            Applies the local Moodle DebugMoodleReceiver kept, at each start, before
+            Application.onCreate; ahead of the other providers (initOrder). Serves nothing.
+        -->
+        <provider
+            android:name="org.ntust.app.tigerduck.debug.DebugMoodleSiteProvider"
+            android:authorities="${applicationId}.debug-moodle-site"
+            android:exported="false"
+            android:initOrder="1000" />
+
     </application>
 
 </manifest>

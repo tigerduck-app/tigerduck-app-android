@@ -1,0 +1,34 @@
+package org.ntust.app.tigerduck.network.moodle
+
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import java.io.File
+
+/**
+ * Only a debug build may point the app at a local Moodle: no source a release build compiles
+ * (main and the two flavors) names [MoodleSite]'s switch, `setLocalMoodle`, but its own declaration, and the debug
+ * source set does, so the check reads where the switch is.
+ */
+class MoodleSiteSwitchSourcesTest {
+
+    private val switch = Regex("""\bsetLocalMoodle\b""")
+
+    private fun uses(dir: String): List<String> = File(dir).walk()
+        .filter { it.isFile && it.extension == "kt" }
+        .flatMap { file -> file.readLines().mapIndexedNotNull { i, line -> if (switch.containsMatchIn(line)) "${file.path}:${i + 1}: ${line.trim()}" else null } }
+        .toList()
+
+    @Test
+    fun `release sources name the switch only where it is declared`() {
+        val shipped = listOf("src/main/java", "src/play/java", "src/fdroid/java").flatMap(::uses)
+
+        assertEquals(1, shipped.size)
+        assertTrue(shipped.single(), shipped.single().contains("MoodleSite.kt") && shipped.single().contains("fun setLocalMoodle("))
+    }
+
+    @Test
+    fun `the debug source set flips the switch`() {
+        assertTrue(uses("src/debug/java").isNotEmpty())
+    }
+}
