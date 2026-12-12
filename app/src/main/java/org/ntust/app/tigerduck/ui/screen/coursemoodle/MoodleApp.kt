@@ -65,7 +65,7 @@ fun rememberMoodleAppInstalled(): Boolean {
         }
         // The system's broadcasts still reach a receiver no other app may send to.
         ContextCompat.registerReceiver(context, receiver, filter, ContextCompat.RECEIVER_NOT_EXPORTED)
-        onDispose { runCatching { context.unregisterReceiver(receiver) } }
+        onDispose { val _ = runCatching { context.unregisterReceiver(receiver) } }
     }
     return installed
 }

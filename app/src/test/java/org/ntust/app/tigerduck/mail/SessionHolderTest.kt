@@ -106,7 +106,7 @@ class SessionHolderTest {
         holder.use(creds) { it.listFolders() }
         // null lets the liveness probe through; the actual block gets the Protocol error.
         server.queueCallErrors(null, MailError.Protocol("no"))
-        runCatching { holder.use(creds) { it.listFolders() } }
+        val _ = runCatching { holder.use(creds) { it.listFolders() } }
         assertEquals(1, server.openSessions)
         assertEquals(1, server.opens)
     }
@@ -120,7 +120,7 @@ class SessionHolderTest {
         // error, which never closes the connection (see the test above) -- the
         // idle close cancelled to run this call must still get re-armed.
         server.queueCallErrors(null, MailError.Protocol("folder changed"))
-        runCatching { holder.use(creds) { it.listFolders() } }
+        val _ = runCatching { holder.use(creds) { it.listFolders() } }
         assertEquals(1, server.openSessions)
         advanceTimeBy(1_000); runCurrent()
         assertEquals(0, server.openSessions)

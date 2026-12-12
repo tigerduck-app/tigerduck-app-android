@@ -164,9 +164,9 @@ class DemoStaysOnTheDeviceTest {
         repository.folders()
         repository.loadPage("INBOX", null)
         repository.inboxStatus()
-        runCatching { repository.body("INBOX", uid) }
+        val _ = runCatching { repository.body("INBOX", uid) }
         repository.search("INBOX", "a")
-        runCatching { repository.move("INBOX", uid, "回收筒") }
+        val _ = runCatching { repository.move("INBOX", uid, "回收筒") }
         repository.send(demoMail(repository), null)
 
         assertEquals(opens, server.opens)

@@ -67,7 +67,7 @@ class AngusMailSessionFactory(
         try {
             store.connect(config.imap.host, config.imap.port, credentials.loginName, credentials.password)
         } catch (e: Exception) {
-            runCatching { store.close() }
+            val _ = runCatching { store.close() }
             throw MailErrors.classify(e)
         }
         return AngusMailSession(store, session)
@@ -102,7 +102,7 @@ class AngusMailSession internal constructor(
     }
 
     private fun closeOpen() {
-        openFolder?.takeIf { it.isOpen }?.let { runCatching { it.close(false) } }
+        val _ = openFolder?.takeIf { it.isOpen }?.let { runCatching { it.close(false) } }
         openFolder = null
     }
 
@@ -579,7 +579,7 @@ class AngusMailSession internal constructor(
 
     override fun close() {
         closeOpen()
-        runCatching { store.close() }
+        val _ = runCatching { store.close() }
     }
 
     internal companion object {

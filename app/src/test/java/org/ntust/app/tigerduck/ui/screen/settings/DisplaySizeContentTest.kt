@@ -62,7 +62,7 @@ class DisplaySizeContentTest {
         )[index]
 
     private fun slideTo(node: SemanticsNodeInteraction, step: Int) {
-        node.performSemanticsAction(SemanticsActions.SetProgress) { it(step.toFloat()) }
+        node.performSemanticsAction(SemanticsActions.SetProgress) { val _ = it(step.toFloat()) }
         composeRule.waitForIdle()
     }
 

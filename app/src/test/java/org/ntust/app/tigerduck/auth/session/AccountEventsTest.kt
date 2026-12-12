@@ -4,6 +4,7 @@ import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.ExperimentalForInheritanceCoroutinesApi
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.currentCoroutineContext
@@ -258,6 +259,7 @@ class AccountEventsTest {
     }
 
     /** The state of [flag], which runs [atRead] just after each read: what lands around a collector's first look. */
+    @OptIn(ExperimentalForInheritanceCoroutinesApi::class)
     private class Landing(private val flag: StateFlow<Boolean>, private val atRead: () -> Unit) : StateFlow<Boolean> by flag {
         override val value: Boolean
             get() = flag.value.also { atRead() }

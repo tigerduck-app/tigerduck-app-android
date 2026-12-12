@@ -1,0 +1,8 @@
+• School Mail: flag messages; mark as read offline.
+• Class table: ignore a club activity, copy a location.
+• Home greetings change with the time and the day.
+• Moodle notification preferences in the app.
+• Moodle assignments without a submission show, done once graded.
+• Bulletin push switch and crash reports (Google Play).
+• The sync dot shows only when something is wrong.
+• Faster first-run sign-in; app language follows your phone; fixes.

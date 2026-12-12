@@ -2,7 +2,7 @@
 <img width="2000" src="https://github.com/user-attachments/assets/cf6a1d18-a348-4b83-adfd-81c6dc82855f" />
 <br>
 
-[![Version](https://img.shields.io/badge/Version-v4.1.0-00BB00?style=for-the-badge)](https://github.com/tigerduck-app/tigerduck-app-android/releases/tag/v4.1.0)
+[![Version](https://img.shields.io/badge/Version-v4.1.1-00BB00?style=for-the-badge)](https://github.com/tigerduck-app/tigerduck-app-android/releases/tag/v4.1.1)
 [![License](https://img.shields.io/github/license/tigerduck-app/tigerduck-app-android?style=for-the-badge)](LICENSE)
 [![Kotlin](https://img.shields.io/badge/Kotlin-2.4-7F52FF?style=for-the-badge&logo=kotlin&logoColor=white)](https://kotlinlang.org)
 [![Android](https://img.shields.io/badge/Android-10.0%2B-3DDC84?style=for-the-badge&logo=android&logoColor=white)](https://developer.android.com)
@@ -39,11 +39,13 @@ unintuitive interfaces.
 - See how many **assignments are still due** at a glance
 - **Fully automatic** sync of assignments and deadlines from Moodle — no more surprise due dates!
 - **Ongoing notifications** and push alerts — don't wait until the last hour for Moodle's reminder
+- Set Moodle's own notification preferences right in the app
 
 ### 📋 **Class Table**
 
 - Synced directly from the course enrollment system — no more **Moodle delay**
 - Interactive Time Slider — see exactly where your next class is
+- Long-press a club activity to ignore it or unsubscribe; tap a location or instructor to copy it
 
 ### 📊 **GPA & Rankings**
 
@@ -70,6 +72,7 @@ unintuitive interfaces.
 ### 📧 **School Mail**
 
 - Read your NTUST mailbox in the app — browse by folder, search, toggle read state
+- Long-press a message to **flag** it; marking mail as read works offline and syncs once you're back online
 - Compose, reply, forward and attach files; the sent copy is filed to the sent folder
 - External senders, mismatched links, password bait and risky attachments are flagged
 - Remote images are held back by default and mail HTML is sanitized before it renders

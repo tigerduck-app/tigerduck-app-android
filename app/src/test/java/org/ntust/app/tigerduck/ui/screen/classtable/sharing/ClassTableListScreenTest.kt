@@ -392,9 +392,9 @@ class ClassTableListScreenTest {
             ),
             actions.map { it.label },
         )
-        actions[0].action()
-        actions[2].action()
-        actions[3].action()
+        val _ = actions[0].action()
+        val _ = actions[2].action()
+        val _ = actions[3].action()
 
         assertEquals(listOf("rename Wen", "move wen to other before null", "delete Wen"), done)
     }

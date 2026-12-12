@@ -81,6 +81,7 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 import org.ntust.app.tigerduck.BuildConfig
 import org.ntust.app.tigerduck.AppUrls
@@ -106,8 +107,10 @@ fun OnboardingScreen(
     val pagerState = rememberPagerState(pageCount = { pageCount })
     val scope = rememberCoroutineScope()
     val isLoggingIn by viewModel.isLoggingIn.collectAsStateWithLifecycle()
+    val moveOwed by viewModel.moveOwed.collectAsStateWithLifecycle()
     val loginError by viewModel.loginError.collectAsStateWithLifecycle()
-    val isSignedIn by viewModel.isSignedIn.collectAsStateWithLifecycle()
+    // Shown signed in once the page has moved on: until then the form keeps its spinner.
+    val isSignedIn = viewModel.isSignedIn.collectAsStateWithLifecycle().value && !isLoggingIn
 
     var studentId by remember { mutableStateOf("") }
     var password by remember { mutableStateOf("") }
@@ -150,7 +153,7 @@ fun OnboardingScreen(
         return true
     }
 
-    fun goToPage(page: Int) {
+    fun goToPage(page: Int): Job {
         // Mask any revealed password before the scroll animation starts.
         // animateScrollToPage flips pagerState.currentPage while the login
         // page (3) is still partly visible, so gating FLAG_SECURE on
@@ -158,7 +161,7 @@ fun OnboardingScreen(
         // plaintext to a screenshot (issue #88). Hiding the password first
         // means there is nothing sensitive on screen once the flag drops.
         passwordVisible = false
-        scope.launch { pagerState.animateScrollToPage(page) }
+        return scope.launch { pagerState.animateScrollToPage(page) }
     }
 
     // System back on page 0, where OnboardingStepNavigation hands it over
@@ -231,6 +234,8 @@ fun OnboardingScreen(
         val flavorPageIndex = if (showSyncPage) 3 else 2
         val permissionsPageIndex = if (showSyncPage) 5 else 4
         val readyPageIndex = if (showSyncPage) 6 else 5
+        // A sign-in's move on, made by whichever page is here once the account shows.
+        OwedMoveOn(moveOwed, viewModel::moveOn) { password = ""; goToPage(permissionsPageIndex) }
 
         HorizontalPager(
             state = pagerState,
@@ -438,10 +443,7 @@ fun OnboardingScreen(
                                 onSkip = { goToPage(permissionsPageIndex) },
                                 onSignIn = {
                                     focusManager.clearFocus()
-                                    viewModel.login(studentId, password) {
-                                        password = ""
-                                        goToPage(permissionsPageIndex)
-                                    }
+                                    viewModel.login(studentId, password)
                                 },
                                 onNext = { goToPage(permissionsPageIndex) },
                             )
@@ -494,10 +496,7 @@ fun OnboardingScreen(
                                         onDone = {
                                             focusManager.clearFocus()
                                             if (studentId.isNotBlank() && password.isNotBlank() && !isLoggingIn) {
-                                                viewModel.login(studentId, password) {
-                                                    password = ""
-                                                    goToPage(permissionsPageIndex)
-                                                }
+                                                viewModel.login(studentId, password)
                                             }
                                         }
                                     ),
@@ -621,7 +620,7 @@ fun OnboardingScreen(
  * The sign-in page's buttons: Next once signed in, else the way out of a
  * failing sign-in and the sign-in itself. Neither Next nor Skip while a
  * sign-in runs: it cannot be stopped, so a student who skipped would be
- * signed in anyway, and its completion would page the wizard on from
+ * signed in anyway, and its success would page the wizard on from
  * wherever they had gone. The Settings sign-in sheet cannot be closed
  * meanwhile either.
  */
@@ -641,9 +640,9 @@ internal fun SignInPageActions(
         // page is a confirmation rather than a form —
         // an upgrading user is never asked to type a
         // password they already gave this install. A sign-in
-        // here shows it too, once the school takes the password
-        // and while the rest of the sign-in, which then pages on
-        // by itself, still runs.
+        // here shows it once it has paged on, which it does as
+        // the school takes the password: back on this page, the
+        // rest of the sign-in may still be running.
         Button(
             onClick = onNext,
             enabled = !isLoggingIn,

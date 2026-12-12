@@ -180,7 +180,7 @@ class LargeSizeWordBreakTest {
 
     private fun SemanticsNode.textLayout(): TextLayoutResult {
         val results = mutableListOf<TextLayoutResult>()
-        config[SemanticsActions.GetTextLayoutResult].action!!.invoke(results)
+        val _ = config[SemanticsActions.GetTextLayoutResult].action!!.invoke(results)
         return results.single()
     }
 

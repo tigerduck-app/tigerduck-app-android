@@ -332,7 +332,7 @@ class MoodleTokenServiceLatchTest {
         assertEquals(PASSWORD, tokens.password)
 
         // The next open's fetch posts nothing until the password changes.
-        runCatching { service.fetchPrivateToken() }
+        val _ = runCatching { service.fetchPrivateToken() }
         assertEquals(1, posts.size)
     }
 

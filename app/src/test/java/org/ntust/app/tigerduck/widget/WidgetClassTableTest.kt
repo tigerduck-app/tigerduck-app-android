@@ -2,6 +2,7 @@ package org.ntust.app.tigerduck.widget
 
 import androidx.compose.ui.graphics.Color
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
@@ -36,6 +37,7 @@ import java.time.LocalDate
  * every holiday quiet. The widgets redraw when the imported people change
  * ([WidgetUpdater.peopleChanges]), so one set to someone deleted goes back to the user's own.
  */
+@OptIn(ExperimentalCoroutinesApi::class)
 class WidgetClassTableTest {
 
     /** The sign-in the list is edited under. */

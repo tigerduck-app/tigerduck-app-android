@@ -308,8 +308,8 @@ class AppStorage internal constructor(
         private fun delete(entry: File) {
             walk(
                 entry,
-                visit = { path, attrs -> if (!attrs.isDirectory) runCatching { Files.delete(path) } },
-                leave = { dir -> runCatching { Files.delete(dir) } },
+                visit = { path, attrs -> if (!attrs.isDirectory) { val _ = runCatching { Files.delete(path) } } },
+                leave = { dir -> val _ = runCatching { Files.delete(dir) } },
             )
         }
     }

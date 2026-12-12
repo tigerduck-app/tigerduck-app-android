@@ -140,7 +140,7 @@ class CredentialPostRulesTest {
                         socket.use { answerUnavailable(it, posts) }
                     }
                 }
-                val url = HttpUrl.Builder().scheme("http").host(server.inetAddress.hostAddress).port(server.localPort)
+                val url = HttpUrl.Builder().scheme("http").host(server.inetAddress.hostAddress!!).port(server.localPort)
                     .encodedPath("/account/login").build().toString()
 
                 OkHttpClient.Builder().build().executeCredentialPost(post(url), retryOnConnectionFailure = retry)!!.use {

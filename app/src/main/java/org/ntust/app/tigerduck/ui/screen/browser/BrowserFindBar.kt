@@ -54,7 +54,7 @@ import org.ntust.app.tigerduck.ui.component.FieldShape
 @Composable
 internal fun FindBar(find: FindState, usable: Boolean, actions: BrowserActions) {
     val focus = remember { FocusRequester() }
-    LaunchedEffect(Unit) { runCatching { focus.requestFocus() } }
+    LaunchedEffect(Unit) { val _ = runCatching { focus.requestFocus() } }
     LaunchedEffect(usable) { if (!usable) actions.endFind() }
     Row(
         Modifier.fillMaxWidth().height(56.dp).padding(horizontal = 4.dp),

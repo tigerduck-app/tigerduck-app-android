@@ -3,6 +3,7 @@ package org.ntust.app.tigerduck.coursechanges
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.async
 import kotlinx.coroutines.launch
@@ -38,6 +39,7 @@ import kotlin.coroutines.CoroutineContext
  * Ported from iOS `CourseChangeStoreTests` (the Play build's POST with the session) and its
  * `CourseChangesTests`' store cases (F-Droid's GET, which goes without one, plan Q3).
  */
+@OptIn(ExperimentalCoroutinesApi::class)
 class CourseChangeStoreTest {
 
     private val prefs = JvmContext().getSharedPreferences("course_changes_test", 0).also { it.edit().clear().commit() }

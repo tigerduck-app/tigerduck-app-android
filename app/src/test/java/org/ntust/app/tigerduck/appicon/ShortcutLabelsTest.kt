@@ -6,6 +6,7 @@ import android.content.Context
 import android.content.res.Configuration
 import android.os.LocaleList
 import androidx.core.content.pm.ShortcutManagerCompat
+import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
@@ -49,6 +50,7 @@ abstract class ShortcutLabelsCase {
         ShortcutManagerCompat.getDynamicShortcuts(context).single { it.id == LibraryQrShortcut.ID }.shortLabel.toString()
 }
 
+@OptIn(ExperimentalCoroutinesApi::class)
 @Config(sdk = [33], application = Application::class)
 class ShortcutLabelsTest : ShortcutLabelsCase() {
 
@@ -76,6 +78,7 @@ class ShortcutLabelsTest : ShortcutLabelsCase() {
 }
 
 /** Below Android 13 the app's own setting decides, as AppCompat applies it to the Activities alone. */
+@OptIn(ExperimentalCoroutinesApi::class)
 @Config(sdk = [30], application = Application::class)
 class ShortcutLabelsBeforeApi33Test : ShortcutLabelsCase() {
 

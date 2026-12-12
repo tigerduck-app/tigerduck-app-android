@@ -89,7 +89,7 @@ internal object PackedClassTableCode {
         if (regular) {
             w.gamma(when (d) { 0L -> 1L; -1L -> 2L; 1L -> 3L; else -> d + 2 })
             w.put(KINDS.indexOf(order[0].semester[3]).toLong(), 2)
-            order.zipWithNext { newer, older -> w.gamma((slot(newer.semester) - slot(older.semester)).toLong()) }
+            order.zipWithNext().forEach { (newer, older) -> w.gamma((slot(newer.semester) - slot(older.semester)).toLong()) }
         } else {
             order.forEach { w.put(year(it.semester).toLong(), 10); w.put(A36.indexOf(it.semester[3]).toLong(), 6) }
         }

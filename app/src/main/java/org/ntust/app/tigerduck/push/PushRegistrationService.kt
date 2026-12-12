@@ -829,7 +829,7 @@ class PushRegistrationService @Inject constructor(
         val signIn = signInNow()
         if (!authTokenManager.isLoggedIn) return
         val token = storedToken() ?: return
-        runCatching { api.updateCredentials(token, signIn) }
+        val _ = runCatching { api.updateCredentials(token, signIn) }
     }
 
     /**

@@ -133,7 +133,7 @@ class MoodleTokenCoordinatorTest {
         tokens.token = "dead"
         val coordinator = coordinator()
         login = { _, _ -> throw MoodleWebserviceError.SsoLoginRejected("wrong password") }
-        runCatching { coordinator.renew("dead") }
+        val _ = runCatching { coordinator.renew("dead") }
         assertTrue(runCatching { coordinator.renew("dead") }.exceptionOrNull() is MoodleWebserviceError.SsoLoginRejected)
         assertEquals("refused credentials are not sent twice", 1, logins.size)
 
@@ -165,7 +165,7 @@ class MoodleTokenCoordinatorTest {
         tokens.token = "dead"
         val coordinator = coordinator()
         login = { _, _ -> throw MoodleWebserviceError.SsoLoginRejected("wrong password") }
-        runCatching { coordinator.renew("dead") }
+        val _ = runCatching { coordinator.renew("dead") }
 
         assertTrue(runCatching { coordinator.renew("dead") }.exceptionOrNull() is MoodleWebserviceError.SsoLoginRejected)
         assertEquals("the refused password is not sent again", 1, logins.size)
@@ -176,7 +176,7 @@ class MoodleTokenCoordinatorTest {
         tokens.token = "dead"
         val coordinator = coordinator()
         login = { _, _ -> throw MoodleWebserviceError.SiteMaintenance() }
-        runCatching { coordinator.renew("dead") }
+        val _ = runCatching { coordinator.renew("dead") }
 
         assertTrue(runCatching { coordinator.renew("dead") }.exceptionOrNull() is MoodleWebserviceError.SiteMaintenance)
         assertEquals(1, logins.size)
@@ -191,7 +191,7 @@ class MoodleTokenCoordinatorTest {
     fun `refusals are kept in the app-wide latch, which a sign-in by hand lifts`() = runTest(UnconfinedTestDispatcher()) {
         tokens.token = "dead"
         val first = MoodleTokenCoordinator(tokens, { id, _, posting -> logins += id; posting.post { throw MoodleWebserviceError.SsoLoginRejected("wrong") } }, backgroundScope, { now }, 300_000L, latch)
-        runCatching { first.renew("dead") }
+        val _ = runCatching { first.renew("dead") }
         assertEquals("wrong", latch.rejection.value?.reason)
 
         // Another coordinator over the same latch, as after the app restarts with the persisted one.
@@ -274,7 +274,7 @@ class MoodleTokenCoordinatorTest {
         }
         val coordinator = MoodleTokenCoordinator(racing, { id, _, _ -> logins += id; loggedIn = true; "departing" }, backgroundScope, { now }, 300_000L, latch)
 
-        runCatching { coordinator.renew(null) }
+        val _ = runCatching { coordinator.renew(null) }
         if (!signedOut) racing.signOut()
 
         assertNull("the departing account's token stays out of the store", racing.token)

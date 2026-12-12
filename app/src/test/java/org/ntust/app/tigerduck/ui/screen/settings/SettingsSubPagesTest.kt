@@ -163,7 +163,7 @@ class SettingsSubPagesTest {
         }
 
         val layout = mutableListOf<TextLayoutResult>()
-        composeRule.onNodeWithText(appearance).fetchSemanticsNode().config.getOrNull(SemanticsActions.GetTextLayoutResult)?.action?.invoke(layout)
+        val _ = composeRule.onNodeWithText(appearance).fetchSemanticsNode().config.getOrNull(SemanticsActions.GetTextLayoutResult)?.action?.invoke(layout)
         assertEquals(24f, layout.single().layoutInput.style.fontSize.value, 0f)
 
         val density = composeRule.density.density

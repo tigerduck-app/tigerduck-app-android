@@ -2,9 +2,11 @@
 
 package org.ntust.app.tigerduck.mail
 
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.cancel
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
@@ -145,7 +147,7 @@ class MailRepositorySeenBatchTest {
         // Five of the older mail, of which the server marks the first two before it refuses.
         val batch = uids.take(5)
         server.refuseSeenAfter = 2
-        runCatching { repo.setSeen(account.signInNow, "INBOX", server.uidValidity, batch, seen = true) }
+        val _ = runCatching { repo.setSeen(account.signInNow, "INBOX", server.uidValidity, batch, seen = true) }
         repo.lastMarkSent()
         server.refuseSeenAfter = null
         val fetched = server.pageFetches.size
@@ -167,10 +169,10 @@ class MailRepositorySeenBatchTest {
         val batch = uids.take(5)
         // The student switches tabs while the STORE is on the server, which marks two and refuses:
         // the list's scope is cancelled with the Mail entry.
-        val listScope = Job()
+        val listScope = CoroutineScope(coroutineContext + Job())
         server.refuseSeenAfter = 2
         server.onSetSeen = { listScope.cancel() }
-        launch(listScope) { repo.setSeen(account.signInNow, "INBOX", server.uidValidity, batch, seen = true) }.join()
+        listScope.launch { repo.setSeen(account.signInNow, "INBOX", server.uidValidity, batch, seen = true) }.join()
         repo.lastMarkSent()
         server.refuseSeenAfter = null
         server.onSetSeen = null

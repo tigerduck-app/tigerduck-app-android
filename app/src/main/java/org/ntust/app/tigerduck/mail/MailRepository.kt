@@ -1019,7 +1019,7 @@ class MailRepository @Inject constructor(
             // The CREATE's own answer is deliberately ignored -- a refusal because the folder
             // already exists is a success -- so it is the LIST below, and only the LIST, that
             // decides. A LIST that never completes is not an answer and is not swallowed here.
-            runCatching { session.createFolder(role.decodedName) }
+            val _ = runCatching { session.createFolder(role.decodedName) }
             MailFolders.resolve(session.listFolders())
         }.also { if (signIn.isCurrent) resolved = Resolved(signIn, it) }.nameOf(role)
     }

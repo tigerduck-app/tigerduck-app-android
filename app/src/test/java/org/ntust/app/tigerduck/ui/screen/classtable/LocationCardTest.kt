@@ -134,7 +134,7 @@ class LocationCardTest {
     private fun lines(value: String): TextLayoutResult {
         val node = composeRule.onNode(hasText(value), useUnmergedTree = true).fetchSemanticsNode()
         val results = mutableListOf<TextLayoutResult>()
-        node.config[SemanticsActions.GetTextLayoutResult].action?.invoke(results)
+        val _ = node.config[SemanticsActions.GetTextLayoutResult].action?.invoke(results)
         return results.single()
     }
 

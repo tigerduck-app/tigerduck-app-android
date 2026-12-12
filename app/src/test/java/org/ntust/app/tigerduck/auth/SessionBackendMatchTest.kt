@@ -138,7 +138,7 @@ class SessionBackendMatchTest {
         val unversioned = MemoryStore(debtTo("https://api.example.test"))
 
         listOf(sameBackend, otherHost, otherPrefix, unversioned).forEach { store ->
-            OwedUnregister(store).signingIn(STUDENT, "https://api.example.test/v3") { Unit }
+            OwedUnregister(store).signingIn(STUDENT, "https://api.example.test/v3") {}
         }
 
         assertNull(sameBackend.pending)

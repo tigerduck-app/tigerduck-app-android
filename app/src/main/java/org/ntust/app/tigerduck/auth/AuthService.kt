@@ -3,6 +3,7 @@ package org.ntust.app.tigerduck.auth
 import android.content.Context
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.channels.BufferOverflow
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -12,6 +13,7 @@ import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
 import org.ntust.app.tigerduck.auth.session.AccountSessions
 import org.ntust.app.tigerduck.auth.session.SignOutPlans
 import org.ntust.app.tigerduck.auth.session.SignOutReason
@@ -185,7 +187,14 @@ class AuthService @Inject constructor(
             credentials.ntustPassword = password
         },
         latch = storedPasswordLatch,
-        leaveStoredAccount = { signOutPlans.get().signOut(SignOutReason.SCHOOL) },
+        // On the main thread, as every sign-out (NotificationSettingsSync's records rely on it),
+        // though the first-run page signs in off it. Asked there whether the sign-in stands: one
+        // that reached it first has ended the sign-in, which then stops, signing nobody else out.
+        leaveStoredAccount = { signIn ->
+            withContext(Dispatchers.Main.immediate) {
+                signIn.isCurrent.also { if (it) signOutPlans.get().signOut(SignOutReason.SCHOOL) }
+            }
+        },
         // The store-review account signs in without a server — see DemoAccount.
         isDemoAccount = demoAccount::matches,
         enterDemo = demoAccount::enter,
@@ -207,7 +216,13 @@ class AuthService @Inject constructor(
     internal val storedPassword: String? get() = credentials.ntustPassword
     val storedMoodleToken: String? get() = credentials.moodleToken
 
-    suspend fun login(studentId: String, password: String): Boolean = loginMutex.withLock {
+    /**
+     * The sign-in with credentials the user typed; true once signed in. [onSignedIn] is told once,
+     * the moment the account shows as signed in, before the fresh Moodle token and the backend
+     * login, which never change that; never when this returns false. It runs on this call's
+     * thread, which need not be the main one, and must neither throw nor block.
+     */
+    suspend fun login(studentId: String, password: String, onSignedIn: () -> Unit = {}): Boolean = loginMutex.withLock {
         _isLoggingIn.value = true
         _loginError.value = null
 
@@ -231,6 +246,7 @@ class AuthService @Inject constructor(
                     // After the store knows who signed in, which empties another account's leftovers.
                     if (signIn.isDemo) demoAccount.signedIn(signIn)
                 },
+                onShown = onSignedIn,
             ) { signIn, sameStudent ->
                 // Best-effort: v3 JWT login failures must not block the SSO session. The automatic
                 // sign-in tries again later; this one never waits for its pause.
@@ -250,9 +266,8 @@ class AuthService @Inject constructor(
                     stillCurrent = stillCurrent,
                 )
                 if (moodleToken.isNullOrEmpty()) {
-                    // A backend login without one could only be refused, and
-                    // would count against the login limit. The automatic
-                    // sign-in tries again.
+                    // A backend login without one could only be refused, and would count against
+                    // the login limit. The automatic sign-in tries again.
                     android.util.Log.w("AuthService", "v3 login skipped: no Moodle token")
                     return@signIn SignInAttempt.FAILED
                 }

@@ -87,11 +87,11 @@ class BulletinPushSwitchTest {
         backend.answer(preferences, 200, """{"device_id":"device-1"}""")
         val switch = switch()
 
-        runCatching { switch.set(false, testSignIn()) }
+        val _ = runCatching { switch.set(false, testSignIn()) }
         val refused = switch.state.value
         switch.set(false, testSignIn())
         val taken = switch.state.value
-        runCatching { switch.set(true, testSignIn()) }
+        val _ = runCatching { switch.set(true, testSignIn()) }
         switch.failureSeen()
 
         assertEquals(BulletinPushSwitch.State(on = true, busy = false, failed = true), refused)

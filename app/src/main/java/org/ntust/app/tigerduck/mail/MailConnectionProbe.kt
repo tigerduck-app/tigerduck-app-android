@@ -169,7 +169,7 @@ class SocketMailConnectionProbe(
                 steps
             }
         } finally {
-            runCatching { socket.close() }
+            val _ = runCatching { socket.close() }
         }
     }
 
@@ -340,11 +340,11 @@ class SocketMailConnectionProbe(
         }
         val endpoint = leg.endpoint(config)
         try {
-            closingOnCancel(Closeable { runCatching { service.close() } }) {
+            closingOnCancel(Closeable { val _ = runCatching { service.close() } }) {
                 service.connect(endpoint.host, endpoint.port, loginName, password)
             }
         } finally {
-            runCatching { service.close() }
+            val _ = runCatching { service.close() }
         }
     }
 
@@ -379,7 +379,7 @@ class SocketMailConnectionProbe(
      * something that happens now rather than when the timeout runs out.
      */
     private suspend fun <T> closingOnCancel(closeable: Closeable, block: () -> T): T {
-        val handle = currentCoroutineContext().job.invokeOnCompletion { runCatching { closeable.close() } }
+        val handle = currentCoroutineContext().job.invokeOnCompletion { val _ = runCatching { closeable.close() } }
         return try {
             block()
         } finally {

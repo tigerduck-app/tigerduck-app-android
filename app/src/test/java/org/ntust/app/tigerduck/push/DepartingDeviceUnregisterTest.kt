@@ -445,7 +445,7 @@ class DepartingDeviceUnregisterTest {
     fun `a sign-in that fails leaves the debt`() = runTest {
         owe()
 
-        runCatching { owed.signingIn(STUDENT, BACKEND) { throw IllegalStateException("login refused") } }
+        val _ = runCatching { owed.signingIn(STUDENT, BACKEND) { throw IllegalStateException("login refused") } }
 
         assertEquals("device-1", store.pending?.deviceId)
     }

@@ -3,10 +3,12 @@ package org.ntust.app.tigerduck.ui.screen.onboarding
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import dagger.hilt.android.lifecycle.HiltViewModel
-import kotlinx.coroutines.launch
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.flow.StateFlow
 import org.ntust.app.tigerduck.analytics.AnalyticsLogger
 import org.ntust.app.tigerduck.auth.AuthService
 import org.ntust.app.tigerduck.data.preferences.AppPreferences
+import org.ntust.app.tigerduck.di.ApplicationScope
 import org.ntust.app.tigerduck.ui.AppState
 import javax.inject.Inject
 
@@ -16,9 +18,18 @@ class OnboardingViewModel @Inject constructor(
     private val authService: AuthService,
     private val analyticsLogger: AnalyticsLogger,
     val prefs: AppPreferences,
+    @ApplicationScope appScope: CoroutineScope,
 ) : ViewModel() {
 
-    val isLoggingIn = authService.isLoggingIn
+    // On the application's scope, off the main thread and past the wizard: see OnboardingSignIn.
+    private val signIn = OnboardingSignIn(appScope, viewModelScope, authService::login)
+
+    /**
+     * The sign-in page's spinner and locks: on from the tap until the page has moved on, or until
+     * the sign-in ends without signing in. Not [AuthService.isLoggingIn], which stays on while the
+     * Moodle token and the backend login finish after the page has moved on.
+     */
+    val isLoggingIn: StateFlow<Boolean> = signIn.busy
     val loginError = authService.loginError
     val isSignedIn = authService.authState
 
@@ -31,12 +42,19 @@ class OnboardingViewModel @Inject constructor(
         get() = authService.storedStudentId
     val systemPermissions = appState.systemPermissions
 
-    fun login(studentId: String, password: String, onSuccess: () -> Unit) {
-        viewModelScope.launch {
-            val success = authService.login(studentId, password)
-            if (success) onSuccess()
-        }
+    /**
+     * On once the account shows as signed in, until the page has moved on ([moveOn]): owed to
+     * whichever page is there then, one made again meanwhile included.
+     */
+    val moveOwed: StateFlow<Boolean> = signIn.moveOwed
+
+    /** Signs in; once the account shows as signed in, [moveOwed] turns on. */
+    fun login(studentId: String, password: String) {
+        signIn.start(studentId, password)
     }
+
+    /** The page's move on with [scroll], on the main thread, while [moveOwed]; see OnboardingSignIn. */
+    suspend fun moveOn(scroll: suspend () -> Unit) = signIn.moveOn(scroll)
 
     fun setAnalyticsEnabled(enabled: Boolean) {
         prefs.analyticsEnabled = enabled

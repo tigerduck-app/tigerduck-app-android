@@ -58,7 +58,7 @@ class PasswordSentFailureTest {
 
     @Test
     fun `a sign-in stopped before the password went out is no post`() = runBlocking {
-        val failure = failureOf { post(generation = latch.generation + 1) { "never runs" } }
+        val failure = failureOf { post(generation = latch.generation + 1) { fail("never runs") } }
 
         assertEquals("stale", failure.message)
     }

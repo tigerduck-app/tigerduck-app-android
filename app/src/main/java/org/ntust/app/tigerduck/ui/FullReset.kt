@@ -50,8 +50,8 @@ internal class FullReset(
     }
 
     private suspend fun wipeStores() {
-        runCatching { clearCaches() }
-        runCatching { clearBrowser() }
+        val _ = runCatching { clearCaches() }
+        val _ = runCatching { clearBrowser() }
         credentials.clearAll(SignOutReason.FULL_RESET)
         // Then the watch, so a library account of another student, which the
         // school sign-out before keeps, does not stay on it.

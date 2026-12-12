@@ -189,7 +189,7 @@ fun SchoolMailMessageScreen(
                 // Best-effort: not every document provider supports deleting what it just
                 // handed out (some throw UnsupportedOperationException), so a partial write
                 // is cleaned up where possible and left alone otherwise.
-                runCatching { DocumentsContract.deleteDocument(context.contentResolver, uri) }
+                val _ = runCatching { DocumentsContract.deleteDocument(context.contentResolver, uri) }
             },
         )
     }
