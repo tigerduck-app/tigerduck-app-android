@@ -14,6 +14,7 @@ import org.ntust.app.tigerduck.network.EmptyBody
 import org.ntust.app.tigerduck.network.backend.BackendError
 import org.ntust.app.tigerduck.network.backend.BackendException
 import org.ntust.app.tigerduck.auth.AuthTokenManager
+import org.ntust.app.tigerduck.auth.MoodleTokenWithheldException
 import org.ntust.app.tigerduck.auth.NotSignedInException
 import org.ntust.app.tigerduck.auth.guardedBy
 import org.ntust.app.tigerduck.network.resolveAnnouncementEndpoint
@@ -224,6 +225,7 @@ class PushApiClient @Inject constructor(
         signIn: SignIn,
         moodlePrivateToken: String? = null,
     ) = withContext(Dispatchers.IO) {
+        MoodleTokenWithheldException.check(baseUrl)
         val payload = mapOf(
             "moodle_token" to moodleToken,
             "moodle_private_token" to moodlePrivateToken.takeUnless { resolveAnnouncementEndpoint(prefs).overrideApplied },
