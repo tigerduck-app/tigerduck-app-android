@@ -61,8 +61,11 @@ class PenPalRefreshTest {
     private var clock = NOW
     private val series = SignInSeries()
     private val signIn = series.current
+    /** What the widgets were told, each time imported class tables turned into pen pals in their place. */
+    private val replacedPeople = mutableListOf<Map<String, String>>()
     private val refresh = PenPalRefresh(
         list, { preferences }, backend, gate, { documentSyncs += it }, { clock }, CoroutineScope(SupervisorJob() + Dispatchers.Unconfined),
+        peopleReplaced = { replacedPeople += it },
     )
 
     private val people get() = list.tables.value.people
@@ -311,6 +314,24 @@ class PenPalRefreshTest {
         runBlocking { preferences.adopt(PenPalsDocument(penPals = mapOf(MING to PenPalsDocument.Entry(nickname = Stamped("小明", later)))), signIn) }
         assertEquals("小明", people[1].nickname)
         assertEquals(Placement.OTHER, people[1].placement)
+    }
+
+    /** A Today or Week widget set to the copy follows it to the pen pal, rather than fall back to the user's own. */
+    @Test
+    fun `the widgets are told each imported class table that became a pen pal, its id to the pairing's`() {
+        val copy = imported("B11234567", "阿明")
+        holding(imported("B11300001", "First"), copy)
+        listing("\"v1\"", listed(studentId = "B11234567"))
+        backend.answer("class-table $MING") { classTable() }
+
+        refreshed()
+
+        assertEquals(listOf(mapOf(copy.id to MING)), replacedPeople)
+
+        // A list that turns no one into a pen pal tells them nothing.
+        listing("\"v2\"", listed(studentId = "B11234567"))
+        refreshed()
+        assertEquals(1, replacedPeople.size)
     }
 
     @Test

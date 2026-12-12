@@ -12,9 +12,11 @@ import androidx.datastore.preferences.core.preferencesOf
 import androidx.glance.ExperimentalGlanceApi
 import androidx.glance.appwidget.GlanceAppWidgetManager
 import androidx.glance.appwidget.GlanceAppWidgetReceiver
+import androidx.glance.appwidget.state.getAppWidgetState
 import androidx.glance.appwidget.state.updateAppWidgetState
 import androidx.glance.appwidget.SizeMode
 import androidx.glance.appwidget.runComposition
+import androidx.glance.state.PreferencesGlanceStateDefinition
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -222,6 +224,41 @@ class WidgetClassTableWiringTest {
         // And the class hours' redraws, a class widget being placed: from 08:00, the hour Ming's class starts in.
         val tick = alarms.single { it.getType() == AlarmManager.RTC }
         assertEquals(60.0, (tick.triggerAtMs - realNow) / 60_000.0, 1.0)
+    }
+
+    /**
+     * A classmate imported, then paired with in place, keeps the widget set to them: their entry
+     * now has the pairing's id, which the widget's stored choice must name too.
+     */
+    @Test
+    fun `a widget set to an imported class table that became a pen pal is set to the pen pal`() = runBlocking {
+        val calendar = AcademicCalendarStore(app, OkHttpClient(), prefs)
+        val today = AppWidgetProviderInfo().apply { provider = ComponentName(app, WidgetClassTable.receivers.first()) }
+        val week = AppWidgetProviderInfo().apply { provider = ComponentName(app, WidgetClassTable.receivers.last()) }
+        val host = shadowOf(AppWidgetManager.getInstance(app))
+        host.addBoundWidget(51, today)
+        host.addBoundWidget(52, week)
+        host.addBoundWidget(53, today)
+        val glance = GlanceAppWidgetManager(app)
+        updateAppWidgetState(app, glance.getGlanceIdBy(51)) { it[WidgetClassTable.PersonKey] = "copy" }
+        updateAppWidgetState(app, glance.getGlanceIdBy(52)) { it[WidgetClassTable.PersonKey] = "copy" }
+        updateAppWidgetState(app, glance.getGlanceIdBy(53)) { it[WidgetClassTable.PersonKey] = "someone" }
+        val updater = WidgetUpdater(
+            context = app,
+            dataCache = DataCache(app, calendar),
+            boundaryScheduler = WidgetBoundaryScheduler(app, calendar),
+            analyticsLogger = testAnalyticsLogger(app),
+            scope = scope,
+            uiLanguage = UiLanguageMonitor(emptyFlow(), Build.VERSION_CODES.R),
+        )
+        suspend fun chosen(id: Int) =
+            getAppWidgetState(app, PreferencesGlanceStateDefinition, glance.getGlanceIdBy(id))[WidgetClassTable.PersonKey]
+
+        updater.followReplaced(mapOf("copy" to "pairing"))
+
+        assertEquals("pairing", chosen(51))
+        assertEquals("pairing", chosen(52))
+        assertEquals("a widget set to someone else stays", "someone", chosen(53))
     }
 
     private fun emptyState() = WidgetState(

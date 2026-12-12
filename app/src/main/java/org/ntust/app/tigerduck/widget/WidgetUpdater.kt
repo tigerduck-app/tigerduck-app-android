@@ -119,7 +119,19 @@ class WidgetUpdater internal constructor(
         }
     }
 
-    suspend fun updateAll() {
+    suspend fun updateAll() = redraw(emptyMap())
+
+    /**
+     * For imported class tables that turned into pen pals in their place, each id to the pairing's
+     * ([org.ntust.app.tigerduck.penpal.PenPalRefresh]): a Today or Week widget set to one is set to
+     * the pen pal, then every widget redraws. It would otherwise name no one, and draw the user's own
+     * class table without a word. iOS cannot rewrite a widget's choice, and falls back so.
+     */
+    suspend fun followReplaced(replaced: Map<String, String>) {
+        if (replaced.isNotEmpty()) redraw(replaced)
+    }
+
+    private suspend fun redraw(replaced: Map<String, String>) {
         // Bump the per-widget tick BEFORE asking Glance to recompose. The
         // composable reads this tick via currentState(), so observing a new
         // value forces its LaunchedEffect to re-run and reload from disk.
@@ -165,6 +177,7 @@ class WidgetUpdater internal constructor(
                             updateAppWidgetState(context, id) { prefs ->
                                 prefs[WidgetState.TickKey] = now
                                 if ((widget as? BaseClassTableWidget)?.showsChosenTable == true) {
+                                    prefs[WidgetClassTable.PersonKey]?.let(replaced::get)?.let { prefs[WidgetClassTable.PersonKey] = it }
                                     prefs[WidgetClassTable.PersonKey]?.let(chosen::add)
                                 }
                             }

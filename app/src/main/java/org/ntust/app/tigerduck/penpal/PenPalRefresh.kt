@@ -22,6 +22,7 @@ import org.ntust.app.tigerduck.di.IoDispatcher
 import org.ntust.app.tigerduck.shared.account.SignIn
 import org.ntust.app.tigerduck.shared.clock.AppClock
 import org.ntust.app.tigerduck.util.logSummary
+import org.ntust.app.tigerduck.widget.WidgetUpdater
 import java.time.Instant
 import java.time.temporal.ChronoUnit
 import java.util.concurrent.ConcurrentHashMap
@@ -55,6 +56,11 @@ class PenPalRefresh internal constructor(
     private val scope: CoroutineScope,
     /** Looks up the details of the courses a pen pal's current term lists, after each run; none in a test about something else. */
     private val lookups: PenPalCourseLookups? = null,
+    /**
+     * Told, on [scope], each imported class table that turned into a pen pal in its place, its id to
+     * the pairing's, so a widget set to it follows ([WidgetUpdater.followReplaced]).
+     */
+    private val peopleReplaced: suspend (Map<String, String>) -> Unit = {},
 ) : AccountScoped {
     @Inject constructor(
         store: ImportedClassTableStore,
@@ -65,7 +71,12 @@ class PenPalRefresh internal constructor(
         @IoDispatcher io: CoroutineDispatcher,
         @ApplicationScope scope: CoroutineScope,
         lookups: PenPalCourseLookups,
-    ) : this(store, { withContext(io) { preferences.get() } }, backend, gate, documents::requestSync, AppClock::instant, scope, lookups)
+        // Lazy: the widgets are drawn only after a conversion, not as the read loop is built.
+        widgets: dagger.Lazy<WidgetUpdater>,
+    ) : this(
+        store, { withContext(io) { preferences.get() } }, backend, gate, documents::requestSync, AppClock::instant, scope, lookups,
+        { widgets.get().followReplaced(it) },
+    )
 
     /** A pen pal's assignments as last read, with the version their answer named; "" for the demo's. */
     data class HeldAssignments(val version: String, val items: List<PenPalAssignment>) {
@@ -177,6 +188,9 @@ class PenPalRefresh internal constructor(
         }
         if (stamped) requestDocumentSync(signIn)
         if (change != ImportedClassTableChange.SAVED) return false
+        // After the save, so a widget never names a pairing id the list does not hold.
+        val moved = replaced
+        if (moved.isNotEmpty()) scope.launch { peopleReplaced(moved) }
         // Before anything that suspends: a run called off from here on has dropped what the list no longer allows.
         signIn.ifCurrent { _assignments.update { held -> held.filterKeys { record(it)?.mayRead(PenPalShared.ASSIGNMENTS) == true } } }
         giveHeldNames(penPals.mapTo(HashSet()) { it.id }, signIn)
