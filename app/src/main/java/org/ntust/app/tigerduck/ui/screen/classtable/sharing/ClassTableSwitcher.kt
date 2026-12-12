@@ -45,7 +45,7 @@ sealed interface ClassTableSwitcherEntry {
 
     data object ImportClassTable : Choice
 
-    /** Share class table, the class table tab's first row in Scan's place while there is a share to make (#892). */
+    /** Share class table, the class table tab's first row in Scan's place while there is a share to make (#892, #913). */
     data object ShareClassTable : Choice
 
     data class Person(val id: String, val nickname: String, val isShown: Boolean) : Choice
@@ -77,13 +77,16 @@ sealed interface ClassTableSwitcherEntry {
         }
 
         /**
-         * The class table tab's first row: Share class table while there is a share to make (#892),
-         * else Scan. Signed out, with nobody imported and Home off the bar, it is the one way to the
-         * scanner: the page's switcher shows only with someone imported, and the share and the
-         * pairing code, whose QR buttons scan, need a sign-in. iOS's tab shows no row then
-         * (ClassTableTabBarGestures.swift:259-261).
+         * The class table tab's first row: Share class table while there is a share to make (#892)
+         * and the user's own class table is shown, else Scan. Over someone else's, a pen pal's or an
+         * imported one, Scan takes its place, as that class table is never passed on (#913); the
+         * scanner's own Share still shares the user's. Signed out, with nobody imported and Home off
+         * the bar, Scan is the one way to the scanner: the page's switcher shows only with someone
+         * imported, and the share and the pairing code, whose QR buttons scan, need a sign-in. iOS's
+         * tab shows no row then (ClassTableTabBarGestures.swift:259-261).
          */
-        fun tabFirst(canShare: Boolean): Choice = if (canShare) ShareClassTable else ImportClassTable
+        fun tabFirst(canShare: Boolean, tables: ImportedClassTables): Choice =
+            if (canShare && tables.shownPerson == null) ShareClassTable else ImportClassTable
     }
 }
 

@@ -409,14 +409,17 @@ fun MainNavigation(
                         textAlign = TextAlign.Center
                     )
                 }
-                // Share class table leads the tab's switcher, in Scan's place, while there is one (#892);
-                // else Scan, the class table's one way to the scanner signed out with nobody imported.
+                // Share class table leads the tab's switcher, in Scan's place, while there is one over
+                // the user's own class table (#892); else Scan: over someone else's class table, which is
+                // never passed on (#913), and signed out with nobody imported, the class table's one way
+                // to the scanner.
                 val classTableShare = classTableSheets.ownShare(classTableExportable, signedIn)
                 BottomTabBar(
                     navController = navController,
                     tabs = bottomItems,
                     switcher = ClassTableSwitcherEntry.sections(
-                        importedTables, switcherUserName, first = ClassTableSwitcherEntry.tabFirst(canShare = classTableShare != null),
+                        importedTables, switcherUserName,
+                        first = ClassTableSwitcherEntry.tabFirst(canShare = classTableShare != null, importedTables),
                     ),
                     switcherOpen = showClassTableSwitcher,
                     leaveGuard = leaveGuard,
