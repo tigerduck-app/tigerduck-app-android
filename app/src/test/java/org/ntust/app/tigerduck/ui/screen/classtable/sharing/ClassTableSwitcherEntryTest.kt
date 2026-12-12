@@ -12,9 +12,10 @@ import org.ntust.app.tigerduck.ui.screen.classtable.sharing.ClassTableSwitcherEn
 import java.time.Instant
 
 /**
- * The switcher's first row (#892, iOS ClassTableSwitcher.swift): the page's switcher starts with
- * Scan; the class table tab's with Share class table while there is a share to make, signed in,
- * and with Scan otherwise. Each row does its own thing once chosen.
+ * The switcher's first row (#892, #913, iOS ClassTableSwitcher.swift): the page's switcher starts
+ * with Scan; the class table tab's with Share class table while there is a share to make, signed
+ * in, on the user's own class table, and with Scan otherwise. Each row does its own thing once
+ * chosen.
  */
 class ClassTableSwitcherEntryTest {
 
@@ -31,8 +32,25 @@ class ClassTableSwitcherEntryTest {
     fun `the tab's switcher starts with Share class table, in Scan's place`() {
         assertEquals(
             listOf(listOf(ShareClassTable), rotation),
-            ClassTableSwitcherEntry.sections(tables, "B11300000", first = ClassTableSwitcherEntry.tabFirst(canShare = true)),
+            ClassTableSwitcherEntry.sections(tables, "B11300000", first = ClassTableSwitcherEntry.tabFirst(canShare = true, tables)),
         )
+    }
+
+    @Test
+    fun `while someone else's class table is shown, the tab's switcher starts with Scan`() {
+        // A pen pal's or an imported class table is never passed on (#913): Scan takes Share's
+        // place, and the scanner's own Share still shares the user's table.
+        val mingShown = tables.copy(shownPersonId = "ming")
+        assertEquals(
+            listOf(listOf(ImportClassTable), listOf(User("B11300000", isShown = false), Person("ming", "Ming", isShown = true))),
+            ClassTableSwitcherEntry.sections(mingShown, "B11300000", first = ClassTableSwitcherEntry.tabFirst(canShare = true, mingShown)),
+        )
+    }
+
+    @Test
+    fun `a shown person no longer imported leaves the user's own table on screen, so Share stays`() {
+        val gone = tables.copy(shownPersonId = "someone-removed")
+        assertEquals(ShareClassTable, ClassTableSwitcherEntry.tabFirst(canShare = true, gone))
     }
 
     @Test
@@ -41,7 +59,7 @@ class ClassTableSwitcherEntryTest {
         // pairing code signed out: this row is the class table's one way to the scanner.
         assertEquals(
             listOf(listOf(ImportClassTable), listOf(User("B11300000", isShown = true))),
-            ClassTableSwitcherEntry.sections(ImportedClassTables(), "B11300000", first = ClassTableSwitcherEntry.tabFirst(canShare = false)),
+            ClassTableSwitcherEntry.sections(ImportedClassTables(), "B11300000", first = ClassTableSwitcherEntry.tabFirst(canShare = false, ImportedClassTables())),
         )
     }
 
