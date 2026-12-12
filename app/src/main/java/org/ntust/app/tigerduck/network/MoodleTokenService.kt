@@ -51,7 +51,8 @@ import javax.inject.Singleton
  *   [7] Base64-decode token payload (usually
  *       `signature:::wstoken:::privatetoken`)
  *
- * The walk goes to NTUST's Moodle alone, whatever site the rest of the app's Moodle is on.
+ * The walk goes to NTUST's Moodle alone. A debug build pointed at a local Moodle ([MoodleSite.local])
+ * gets its injected tokens: nothing walks, posts a password or touches the stored NTUST pair then.
  */
 @Singleton
 class MoodleTokenService internal constructor(
@@ -124,13 +125,13 @@ class MoodleTokenService internal constructor(
             .build()
     }
 
-    fun currentToken(): String? = tokens.token
+    fun currentToken(): String? = MoodleSite.local?.token ?: tokens.token
 
     /** The private token is kept beside the wstoken it came with; see [MoodleTokenPairs]. */
     private val tokens = MoodleTokenPairs(tokenStore)
 
     /** The stored private token, which only asks Moodle for an autologin key. Never logged. */
-    fun currentPrivateToken(): String? = tokens.privateToken
+    fun currentPrivateToken(): String? = MoodleSite.local.let { if (it != null) it.privateToken else tokens.privateToken }
 
     /**
      * Signs in again for the private token the stored wstoken came without, as 2.3.1 and earlier
@@ -169,7 +170,7 @@ class MoodleTokenService internal constructor(
      * Concurrent callers share one SSO sign-in, a failed one pauses the next, and credentials SSO
      * refused are not sent again until they change; see [MoodleTokenRenewal].
      */
-    suspend fun renewToken(rejected: String?): String = coordinator.renew(rejected)
+    suspend fun renewToken(rejected: String?): String = MoodleSite.local?.token ?: coordinator.renew(rejected)
     fun tokenCameFromPost(token: String): Boolean = coordinator.cameFromPost(token) // A renewal that posted the password (#882).
 
     /**
@@ -179,14 +180,15 @@ class MoodleTokenService internal constructor(
      * is filled into a page: SSO asking for one ends it ([SsoSessionMissing]). Throws when no
      * session can be had; a sign-out meanwhile leaves none of it.
      */
-    suspend fun signInToWebsite(): List<Cookie> = withContext(Dispatchers.IO) { walkWebsiteSignIn(RunningCalls()) }
+    suspend fun signInToWebsite(): List<Cookie> =
+        if (MoodleSite.local != null) throw SsoSessionMissing() else withContext(Dispatchers.IO) { walkWebsiteSignIn(RunningCalls()) }
 
     /**
      * Fetch a fresh token using the supplied credentials (first-time login). It is stored only
      * while [studentId] is still the stored account, so a sign-out during the sign-in leaves none
      * of the departing student's; then this throws.
      */
-    suspend fun obtainToken(studentId: String, password: String): String = coordinator.obtain(studentId, password)
+    suspend fun obtainToken(studentId: String, password: String): String = MoodleSite.local?.token ?: coordinator.obtain(studentId, password)
 
     private data class TokenTriple(
         val signature: String,
