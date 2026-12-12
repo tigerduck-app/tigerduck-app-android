@@ -19,7 +19,7 @@ import org.ntust.app.tigerduck.ui.screen.mail.WEBMAIL_URL
  * at its front page ([CertificateRefusal.pageToOpen]).
  *
  * The iPhone's browser checks TLS pins for these hosts. Android's WebView has no way to refuse a
- * chain the system trusts, so here the list decides only that. Read each time: Moodle's is the
+ * chain the system trusts, so here the list decides only that. Moodle's is the
  * site in use ([MoodleSite]).
  */
 object BrowserSignInHosts {

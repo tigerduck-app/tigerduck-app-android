@@ -1,15 +1,16 @@
-package org.ntust.app.tigerduck.debug
+package org.ntust.app.tigerduck.network.moodle
 
 import android.content.Context
-import org.ntust.app.tigerduck.network.moodle.MoodleSite
 
 /**
- * The local Moodle a debug build is pointed at, kept across starts in a preferences file of its
- * own, apart from every account's, so NTUST's stored tokens are never written. Its tokens are a
- * developer's own Moodle's, kept as plainly as the rest of the debug tools' state: this file is
- * in `app/src/debug` alone, and no release build has it.
+ * The local Moodle a debug build is to use from its next start, in a preferences file of its own,
+ * apart from every account's, so NTUST's stored tokens are never written. Settings › Developer ›
+ * Moodle backend and `DebugMoodleReceiver` write it (through `MoodleSiteChange`); only the debug
+ * build's `DebugMoodleSiteProvider` reads it, at start, and hands it to [MoodleSite]. A release
+ * build shows neither writer and has no reader, so nothing here reaches it. The tokens are a
+ * developer's own Moodle's, kept as plainly as the rest of the debug tools' state.
  */
-internal object DebugMoodleStore {
+object LocalMoodleStore {
     const val FILE = "debug_moodle"
 
     private fun prefs(context: Context) = context.getSharedPreferences(FILE, Context.MODE_PRIVATE)
@@ -32,7 +33,7 @@ internal object DebugMoodleStore {
             editor.putString(KEY_TOKEN, moodle.token)
             editor.putString(KEY_PRIVATE_TOKEN, moodle.privateToken)
         }
-        // At once: the process may be stopped right after a broadcast, and the next start reads it.
+        // At once: the process stops right after, and the next start reads it.
         return editor.commit()
     }
 

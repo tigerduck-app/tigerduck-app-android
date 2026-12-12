@@ -5,8 +5,8 @@ import org.ntust.app.tigerduck.browser.sites.BrowserSchoolSites
 import org.ntust.app.tigerduck.network.moodle.MoodleSite as MoodleAddress
 
 /**
- * What the browser adds to pages it shows, before the pages' own scripts run. What names Moodle's
- * site is read each time, as a debug build may point the app at a local Moodle ([MoodleAddress]).
+ * What the browser adds to pages it shows, before the pages' own scripts run. Moodle's site is the
+ * one in use ([MoodleAddress]): NTUST's, or the local one a debug build was started with.
  */
 object BrowserPageScripts {
     /**

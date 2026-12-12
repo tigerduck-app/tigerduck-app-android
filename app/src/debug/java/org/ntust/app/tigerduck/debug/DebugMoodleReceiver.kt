@@ -3,58 +3,51 @@ package org.ntust.app.tigerduck.debug
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
+import android.os.Process
 import android.util.Log
+import dagger.hilt.EntryPoint
+import dagger.hilt.InstallIn
+import dagger.hilt.android.EntryPointAccessors
+import dagger.hilt.components.SingletonComponent
 import org.ntust.app.tigerduck.network.moodle.MoodleSite
+import org.ntust.app.tigerduck.ui.screen.debug.MoodleSiteChange
 
 /**
- * Points a debug build's Moodle at a developer's own Moodle over `adb shell am broadcast`, such as
- * the moodle-selfhost one at `https://localhost:8443`, with Moodle's own sign-in form in place of
- * NTUST's SSO:
+ * Points a debug build's Moodle at a developer's own Moodle over `adb shell am broadcast`, for
+ * scripts such as moodle-selfhost's `./moodle app android`; Settings › Developer › Moodle backend is
+ * the same by hand. The site uses Moodle's own sign-in form, not NTUST's SSO.
  *
  * - `SET_MOODLE`: `site`, the site's https origin (no path, query or fragment), `token`, a web
  *   service token for the `moodle_mobile_app` service, and optionally `privatetoken`, the private
  *   token the browser's autologin key is asked with;
  * - `CLEAR_MOODLE`: back to NTUST's site.
  *
- * The site is kept ([DebugMoodleStore]) and applied to [MoodleSite] at once; [DebugMoodleSiteProvider]
- * applies it again at each start, before anything reads Moodle. Every Moodle call then goes to that
- * site with the token given; no Moodle token is harvested, no password is posted anywhere for one,
- * and the stored NTUST pair is left as it is, current again after a clear. A page or data already
- * loaded stays as it was: force-stop the app for a clean switch. The log names the site alone,
- * never a token.
+ * It only keeps the setting ([MoodleSiteChange]: a move to another site or token signs the school
+ * account out first, so NTUST's and the local site's records never mix) and then stops the process.
+ * Nothing changes in the running process: [DebugMoodleSiteProvider] applies the setting at the next
+ * start, before anything reads Moodle, so no request, cache, cooldown or page of the old site lives
+ * on into the new one. A sign-out the stop cuts short is finished at that start, as any is. The log
+ * names the site alone, never a token.
  *
- * **Debug builds only**, as [DebugClockReceiver] is. The `<receiver>` is declared in
- * `app/src/debug/AndroidManifest.xml`, so `playRelease` and `fdroidRelease` have no such component
- * and no code that switches Moodle's site. It is exported, because a broadcast from the `shell` uid
- * cannot reach an unexported receiver; on a debug build that also means any app on the device
- * could point Moodle elsewhere, an accepted trade for a build that already ships a developer menu.
+ * **Debug builds only**, as [DebugClockReceiver] is: declared in `app/src/debug/AndroidManifest.xml`,
+ * so no release build has it. It is exported, as a broadcast from the `shell` uid cannot reach an
+ * unexported receiver, but only to a sender holding `android.permission.DUMP`. The shell holds it
+ * (`com.android.shell` is granted DUMP), so `adb shell am broadcast` reaches it. DUMP is
+ * signature|privileged|development (protectionLevel 0x32 in the framework manifest): an app is never
+ * granted it at install, only by a `pm grant` from adb, so no app on the device can point Moodle,
+ * and the tokens the app sends it, elsewhere on its own.
  */
 class DebugMoodleReceiver : BroadcastReceiver() {
 
+    @EntryPoint
+    @InstallIn(SingletonComponent::class)
+    internal interface Deps {
+        fun moodleSiteChange(): MoodleSiteChange
+    }
+
     override fun onReceive(context: Context, intent: Intent) {
-        val app = context.applicationContext ?: context
-        when (intent.action) {
-            ACTION_CLEAR -> {
-                if (!DebugMoodleStore.save(app, null)) Log.w(TAG, "could not forget the local Moodle; it may come back at the next start")
-                MoodleSite.setLocalMoodle(null)
-                Log.i(TAG, "Moodle -> ${MoodleSite.origin} (NTUST's)")
-            }
-
-            ACTION_SET -> {
-                val moodle = intent.getStringExtra(EXTRA_SITE)?.let { site ->
-                    MoodleSite.LocalMoodle.of(site, intent.getStringExtra(EXTRA_TOKEN).orEmpty(), intent.getStringExtra(EXTRA_PRIVATE_TOKEN))
-                }
-                if (moodle == null) {
-                    Log.e(TAG, "ignoring SET_MOODLE: pass --es site https://host[:port] (no path or query) and --es token <wstoken>")
-                    return
-                }
-                if (!DebugMoodleStore.save(app, moodle)) Log.w(TAG, "could not keep the local Moodle; it applies until the app stops")
-                MoodleSite.setLocalMoodle(moodle)
-                Log.i(TAG, "Moodle -> ${MoodleSite.origin} (token ${moodle.token.length} chars, private token ${moodle.privateToken?.let { "${it.length} chars" } ?: "none"})")
-            }
-
-            else -> Log.w(TAG, "unknown action ${intent.action}")
-        }
+        val change = EntryPointAccessors.fromApplication(context.applicationContext, Deps::class.java).moodleSiteChange()
+        if (handle(intent, change)) Process.killProcess(Process.myPid())
     }
 
     internal companion object {
@@ -64,5 +57,31 @@ class DebugMoodleReceiver : BroadcastReceiver() {
         const val EXTRA_SITE = "site"
         const val EXTRA_TOKEN = "token"
         const val EXTRA_PRIVATE_TOKEN = "privatetoken"
+
+        /** Keeps what [intent] asks through [change]; true once kept, when the process is to stop. */
+        fun handle(intent: Intent, change: MoodleSiteChange): Boolean {
+            val target = when (intent.action) {
+                ACTION_CLEAR -> null
+                ACTION_SET -> intent.getStringExtra(EXTRA_SITE)?.let { site ->
+                    MoodleSite.LocalMoodle.of(site, intent.getStringExtra(EXTRA_TOKEN).orEmpty(), intent.getStringExtra(EXTRA_PRIVATE_TOKEN))
+                } ?: run {
+                    Log.e(TAG, "ignoring SET_MOODLE: pass --es site https://host[:port] (no path or query) and --es token <wstoken>")
+                    return false
+                }
+                else -> {
+                    Log.w(TAG, "unknown action ${intent.action}")
+                    return false
+                }
+            }
+            val moves = change.moves(target)
+            if (!change.apply(target)) {
+                Log.e(TAG, "could not keep the Moodle backend; nothing changes")
+                return false
+            }
+            val site = target?.let { MoodleSite.originOf(it.origin) } ?: "${MoodleSite.NTUST_ORIGIN} (NTUST's)"
+            val tokens = target?.let { " (token ${it.token.length} chars, private token ${it.privateToken?.let { p -> "${p.length} chars" } ?: "none"})" }.orEmpty()
+            Log.i(TAG, "Moodle -> $site$tokens from the next start${if (moves) "; the school account signs out if one is signed in" else ""}; stopping the app")
+            return true
+        }
     }
 }

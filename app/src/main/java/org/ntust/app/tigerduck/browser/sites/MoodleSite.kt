@@ -3,7 +3,7 @@ package org.ntust.app.tigerduck.browser.sites
 import org.ntust.app.tigerduck.browser.BrowserRouting
 import org.ntust.app.tigerduck.network.moodle.MoodleSite as MoodleAddress
 
-/** The Moodle site in use ([MoodleAddress]), read each time, so a debug build's switch is followed. */
+/** The Moodle site in use ([MoodleAddress]): NTUST's, or the local one a debug build was started with. */
 object MoodleSite : SchoolSite {
     override val hosts: Set<String> get() = setOf(MoodleAddress.host.lowercase())
     override val logoutRules = listOf(SiteLogoutRule("/login/logout.php"), SiteLogoutRule("/auth/oidc/logout.php"))

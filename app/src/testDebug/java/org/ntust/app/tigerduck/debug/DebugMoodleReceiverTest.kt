@@ -1,16 +1,20 @@
 package org.ntust.app.tigerduck.debug
 
 import android.app.Application
+import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
+import org.ntust.app.tigerduck.network.moodle.LocalMoodleStore
 import org.ntust.app.tigerduck.network.moodle.MoodleSite
+import org.ntust.app.tigerduck.ui.screen.debug.MoodleSiteChange
 import org.robolectric.Robolectric
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
@@ -19,80 +23,92 @@ import java.io.File
 
 /**
  * Pointing a debug build at a local Moodle over `adb shell am broadcast`: the receiver checks the
- * site, keeps it in the debug build's own preferences and applies it at once; the start-up provider
- * applies what was kept before anything reads Moodle; clearing goes back to NTUST's site.
+ * site and keeps it, signing the school account out on a move, and the process then stops; nothing
+ * changes in the running process. The start-up provider applies what was kept before anything reads
+ * Moodle. The merged manifest declares both, the receiver behind DUMP, which only the shell holds.
  */
 @RunWith(RobolectricTestRunner::class)
 @Config(application = Application::class)
 class DebugMoodleReceiverTest {
 
     private val context: Context = RuntimeEnvironment.getApplication()
+    private val steps = mutableListOf<String>()
+
+    private val change = MoodleSiteChange(
+        applied = { MoodleSite.local },
+        store = { LocalMoodleStore.save(context, it) },
+        holdsSchoolAccount = { true },
+        signOutLosses = { emptySet() },
+        signOutSchool = { steps += "sign out" },
+        awaitWipe = {},
+    )
 
     @Before
     fun setUp() {
-        context.getSharedPreferences(DebugMoodleStore.FILE, Context.MODE_PRIVATE).edit().clear().commit()
+        context.getSharedPreferences(LocalMoodleStore.FILE, Context.MODE_PRIVATE).edit().clear().commit()
         MoodleSite.setLocalMoodle(null)
     }
 
     @After
     fun backToNtust() = MoodleSite.setLocalMoodle(null)
 
-    private fun set(site: String?, token: String? = TOKEN, privateToken: String? = PRIVATE) =
-        DebugMoodleReceiver().onReceive(
-            context,
+    private fun set(site: String?, token: String? = TOKEN, privateToken: String? = PRIVATE): Boolean =
+        DebugMoodleReceiver.handle(
             Intent(DebugMoodleReceiver.ACTION_SET).apply {
                 site?.let { putExtra("site", it) }
                 token?.let { putExtra("token", it) }
                 privateToken?.let { putExtra("privatetoken", it) }
             },
+            change,
         )
 
-    private fun clear() = DebugMoodleReceiver().onReceive(context, Intent(DebugMoodleReceiver.ACTION_CLEAR))
+    private fun clear() = DebugMoodleReceiver.handle(Intent(DebugMoodleReceiver.ACTION_CLEAR), change)
 
     @Test
-    fun `a set points the app at the local site at once and keeps it`() {
-        set("https://localhost:8443/")
+    fun `a set keeps the local site for the next start, and changes nothing now`() {
+        assertTrue("the process stops", set("https://localhost:8443/"))
 
-        assertEquals("https://localhost:8443", MoodleSite.origin)
-        assertEquals(TOKEN, MoodleSite.local?.token)
-        assertEquals(PRIVATE, MoodleSite.local?.privateToken)
-        assertEquals("https://localhost:8443", DebugMoodleStore.load(context)?.let { MoodleSite.originOf(it.origin) })
+        assertNull(MoodleSite.local)
+        val kept = LocalMoodleStore.load(context)!!
+        assertEquals("https://localhost:8443", MoodleSite.originOf(kept.origin))
+        assertEquals(TOKEN, kept.token)
+        assertEquals(PRIVATE, kept.privateToken)
+        assertEquals(listOf("sign out"), steps)
     }
 
     @Test
     fun `the private token may be left out`() {
         set("https://localhost:8443", privateToken = null)
 
-        assertEquals(TOKEN, MoodleSite.local?.token)
-        assertNull(MoodleSite.local?.privateToken)
+        assertNull(LocalMoodleStore.load(context)?.privateToken)
     }
 
     @Test
-    fun `a site that is not an https origin, or a set with no token, changes nothing`() {
-        set("https://localhost:8443")
-        listOf("http://localhost:8443", "https://localhost:8443/moodle", "https://localhost:8443/?a=b", "not a site").forEach { set(it, token = "other") }
-        set(null)
-        set("https://example.org", token = null)
+    fun `a site that is not an https origin, or a set with no token, keeps nothing and stops nothing`() {
+        listOf("http://localhost:8443", "https://localhost:8443/moodle", "https://localhost:8443/?a=b", "not a site").forEach {
+            assertFalse(it, set(it))
+        }
+        assertFalse(set(null))
+        assertFalse(set("https://example.org", token = null))
 
-        assertEquals("https://localhost:8443", MoodleSite.origin)
-        assertEquals(TOKEN, MoodleSite.local?.token)
-        assertEquals(TOKEN, DebugMoodleStore.load(context)?.token)
+        assertNull(LocalMoodleStore.load(context))
+        assertEquals(emptyList<String>(), steps)
     }
 
     @Test
-    fun `a clear goes back to NTUST's site and keeps nothing`() {
-        set("https://localhost:8443")
-        clear()
+    fun `a clear keeps nothing, signing a local site's account out`() {
+        MoodleSite.setLocalMoodle(MoodleSite.LocalMoodle.of("https://localhost:8443", TOKEN, PRIVATE))
+        LocalMoodleStore.save(context, MoodleSite.local)
 
-        assertNull(MoodleSite.local)
-        assertEquals(MoodleSite.NTUST_ORIGIN, MoodleSite.origin)
-        assertNull(DebugMoodleStore.load(context))
+        assertTrue(clear())
+
+        assertNull(LocalMoodleStore.load(context))
+        assertEquals(listOf("sign out"), steps)
     }
 
     @Test
     fun `at start the provider applies what was kept, before anything reads Moodle`() {
         set("https://localhost:8443")
-        MoodleSite.setLocalMoodle(null)
 
         Robolectric.buildContentProvider(DebugMoodleSiteProvider::class.java).create()
 
@@ -108,14 +124,29 @@ class DebugMoodleReceiverTest {
     }
 
     @Test
-    fun `the debug manifest declares the receiver, exported, and the provider, not exported`() {
-        val manifest = File("src/debug/AndroidManifest.xml").readText()
+    fun `the merged debug manifest declares the receiver behind DUMP and the provider first in line`() {
+        val packages = context.packageManager
+        val receiver = packages.getReceiverInfo(ComponentName(context, DebugMoodleReceiver::class.java), 0)
+        val provider = packages.getProviderInfo(ComponentName(context, DebugMoodleSiteProvider::class.java), 0)
 
-        assertTrue(manifest.contains("org.ntust.app.tigerduck.debug.DebugMoodleReceiver"))
-        assertTrue(manifest.contains(DebugMoodleReceiver.ACTION_SET))
-        assertTrue(manifest.contains(DebugMoodleReceiver.ACTION_CLEAR))
-        assertTrue(manifest.contains("org.ntust.app.tigerduck.debug.DebugMoodleSiteProvider"))
-        assertTrue(listOf("src/main/AndroidManifest.xml", "src/play/AndroidManifest.xml", "src/fdroid/AndroidManifest.xml").none { File(it).takeIf(File::exists)?.readText()?.contains("DebugMoodle") == true })
+        assertTrue(receiver.exported)
+        assertEquals("android.permission.DUMP", receiver.permission)
+        assertFalse(provider.exported)
+        assertEquals(1000, provider.initOrder)
+    }
+
+    /**
+     * The release manifests can't be read from a debug unit test, so their sources are: only
+     * `src/debug` declares either; `src/main`, `src/play` and `src/fdroid` name neither.
+     */
+    @Test
+    fun `no release source manifest declares either`() {
+        val release = listOf("src/main/AndroidManifest.xml", "src/play/AndroidManifest.xml", "src/fdroid/AndroidManifest.xml")
+            .map(::File).filter(File::exists)
+
+        assertTrue(release.isNotEmpty())
+        release.forEach { assertFalse(it.path, it.readText().contains("DebugMoodle")) }
+        assertTrue(File("src/debug/AndroidManifest.xml").readText().contains("DebugMoodleSiteProvider"))
     }
 
     private companion object {

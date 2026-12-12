@@ -52,7 +52,7 @@ import javax.inject.Singleton
  *       `signature:::wstoken:::privatetoken`)
  *
  * The walk goes to NTUST's Moodle alone. A debug build pointed at a local Moodle ([MoodleSite.local])
- * gets its injected tokens: nothing walks, posts a password or touches the stored NTUST pair then.
+ * gets the tokens kept for it: nothing walks, posts a password or touches the stored NTUST pair then.
  */
 @Singleton
 class MoodleTokenService internal constructor(
@@ -130,7 +130,7 @@ class MoodleTokenService internal constructor(
     /** The private token is kept beside the wstoken it came with; see [MoodleTokenPairs]. */
     private val tokens = MoodleTokenPairs(tokenStore)
 
-    /** The stored private token, which only asks Moodle for an autologin key. Never logged. */
+    /** The private token, the stored one or a local Moodle's, which only asks Moodle for an autologin key. Never logged. */
     fun currentPrivateToken(): String? = MoodleSite.local.let { if (it != null) it.privateToken else tokens.privateToken }
 
     /**
@@ -139,7 +139,7 @@ class MoodleTokenService internal constructor(
      * under way and holds back as every renewal does: after one that failed for a reason other
      * than the network, and while the stored password is refused, posting nothing. A failure
      * leaves the stored token as it was. True once a private token is stored; false with no
-     * wstoken stored, or when Moodle hands the pair over without a private token.
+     * wstoken stored, or when Moodle hands the pair over without one. A local Moodle's answers at once, asking nothing.
      */
     suspend fun fetchPrivateToken(): Boolean {
         if (currentPrivateToken() != null) return true
@@ -168,7 +168,7 @@ class MoodleTokenService internal constructor(
      * found its token dead. The stored token is replaced only once a new one is in hand, so a
      * renewal that fails, as during Moodle maintenance, leaves the old one rather than none.
      * Concurrent callers share one SSO sign-in, a failed one pauses the next, and credentials SSO
-     * refused are not sent again until they change; see [MoodleTokenRenewal].
+     * refused are not sent again until they change; see [MoodleTokenRenewal]. A local Moodle's token comes back as it is.
      */
     suspend fun renewToken(rejected: String?): String = MoodleSite.local?.token ?: coordinator.renew(rejected)
     fun tokenCameFromPost(token: String): Boolean = coordinator.cameFromPost(token) // A renewal that posted the password (#882).
@@ -178,7 +178,7 @@ class MoodleTokenService internal constructor(
      * iPhone's browser does, and hands back the session's cookies: Moodle's alone, for the
      * TigerDuck browser when Moodle has no autologin key for it. No password is posted, and none
      * is filled into a page: SSO asking for one ends it ([SsoSessionMissing]). Throws when no
-     * session can be had; a sign-out meanwhile leaves none of it.
+     * session can be had; a sign-out meanwhile leaves none of it. A local Moodle has no SSO: it throws at once.
      */
     suspend fun signInToWebsite(): List<Cookie> =
         if (MoodleSite.local != null) throw SsoSessionMissing() else withContext(Dispatchers.IO) { walkWebsiteSignIn(RunningCalls()) }
@@ -186,7 +186,7 @@ class MoodleTokenService internal constructor(
     /**
      * Fetch a fresh token using the supplied credentials (first-time login). It is stored only
      * while [studentId] is still the stored account, so a sign-out during the sign-in leaves none
-     * of the departing student's; then this throws.
+     * of the departing student's; then this throws. A local Moodle's token comes back as it is, nothing stored.
      */
     suspend fun obtainToken(studentId: String, password: String): String = MoodleSite.local?.token ?: coordinator.obtain(studentId, password)
 

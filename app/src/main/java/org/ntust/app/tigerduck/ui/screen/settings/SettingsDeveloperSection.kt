@@ -46,6 +46,9 @@ internal fun DeveloperSection(viewModel: SettingsViewModel, open: (SettingsLink)
                 // feature can be exercised without a real school mailbox.
                 SettingsLinkRow("Email") { open(SettingsLink.DEBUG_MAIL_SERVER) }
                 HorizontalDivider()
+                // Points Moodle at a developer's own (moodle-selfhost), from the next start.
+                SettingsLinkRow("Moodle backend") { open(SettingsLink.DEBUG_MOODLE_BACKEND) }
+                HorizontalDivider()
                 // Video, audio, images, documents and archives of every kind the
                 // viewer takes, and a file picked on the phone, opened as Moodle's are.
                 SettingsLinkRow("File viewer samples") { open(SettingsLink.DEBUG_VIEWER_SAMPLES) }

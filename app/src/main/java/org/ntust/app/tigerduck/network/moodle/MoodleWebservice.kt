@@ -288,7 +288,7 @@ class MoodleWebservice internal constructor(
             return Request.Builder().url(url(function)).post(form).build()
         }
 
-        /** A token read for one site, before a debug build's switch, goes to the other as no token. */
+        /** A token not a local site's own, which only a debug build has, goes as no token ([MoodleSite.ownsToken]). */
         internal fun checkOwned(token: String) {
             if (!MoodleSite.ownsToken(token)) throw MoodleWebserviceError.InvalidToken()
         }

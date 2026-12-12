@@ -157,6 +157,7 @@ sealed class Screen(val route: String) {
     object BrowserAllowlistDebug : Screen("browserAllowlistDebug")
     object OutsideAppsDebug : Screen("outsideAppsDebug")
     object ViewerSamplesDebug : Screen("viewerSamplesDebug")
+    object MoodleBackendDebug : Screen("moodleBackendDebug")
 }
 
 @Composable
@@ -623,6 +624,9 @@ fun MainNavigation(
                     org.ntust.app.tigerduck.ui.screen.debug.MailDevServerDebugScreen(
                         onBack = { navController.popBackStack() },
                     )
+                }
+                page(Screen.MoodleBackendDebug.route) {
+                    org.ntust.app.tigerduck.ui.screen.debug.MoodleBackendDebugScreen(onBack = { navController.popBackStack() })
                 }
                 page(Screen.BrowserAllowlistDebug.route) {
                     org.ntust.app.tigerduck.ui.screen.debug.BrowserAllowlistDebugScreen(
