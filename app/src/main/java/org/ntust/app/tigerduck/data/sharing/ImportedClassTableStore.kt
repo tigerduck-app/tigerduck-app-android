@@ -22,11 +22,15 @@ import javax.inject.Inject
 import javax.inject.Singleton
 
 /**
- * The class tables imported from share codes, kept on this device only: never in TigerSync, the
- * backend or the watch's data, and in the no-backup folder, away from backups. The user's sign-out
- * empties it, and so does another student ID signing in; a renewed session and TigerSync turned
- * off leave it alone. See [ClassTableShareCode] for the format. Pen pals share the list and the
- * file: [update] writes them, and only ending the pairing removes one.
+ * The class tables imported from share codes, kept on this device: never in TigerSync or the
+ * watch's data, and in the no-backup folder, away from backups. Their course numbers do leave it:
+ * the school's course query looks up their details ([ImportedCourseLookup]), and the Play build
+ * lists them with the student's session when it asks the backend for course changes, TigerSync on
+ * or off, as the iPhone does ([org.ntust.app.tigerduck.coursechanges.CourseChangeList]); F-Droid's
+ * asks for the whole term and sends none. The user's sign-out empties it, and so does another
+ * student ID signing in; a renewed session and TigerSync turned off leave it alone. See
+ * [ClassTableShareCode] for the format. Pen pals share the list and the file: [update] writes them,
+ * and only ending the pairing removes one.
  */
 @Singleton
 class ImportedClassTableStore internal constructor(

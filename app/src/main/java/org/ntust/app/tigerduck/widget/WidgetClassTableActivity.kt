@@ -25,6 +25,8 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
@@ -36,13 +38,16 @@ import androidx.glance.appwidget.GlanceAppWidgetManager
 import androidx.glance.appwidget.state.getAppWidgetState
 import androidx.glance.appwidget.state.updateAppWidgetState
 import androidx.glance.state.PreferencesGlanceStateDefinition
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.lifecycleScope
 import dagger.hilt.android.AndroidEntryPoint
 import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.ntust.app.tigerduck.R
 import org.ntust.app.tigerduck.data.sharing.ImportedClassTableStore
+import org.ntust.app.tigerduck.data.sharing.ImportedClassTables
 import org.ntust.app.tigerduck.data.sharing.ImportedPerson
 import org.ntust.app.tigerduck.ui.AppScale
 import org.ntust.app.tigerduck.ui.AppState
@@ -108,7 +113,7 @@ class WidgetClassTableActivity : AppCompatActivity() {
                     useDynamicColor = appState.usesWallpaperColors,
                     visualPreset = appState.visualPreset,
                 ) {
-                    WidgetClassTableScreen(people, chosen, onChoose = { choose(glanceId, it) }, onBack = ::finish)
+                    WidgetClassTablePicker(importedClassTables.drawnTables, chosen, onChoose = { choose(glanceId, it) }, onBack = ::finish)
                 }
             }
         }
@@ -130,6 +135,22 @@ class WidgetClassTableActivity : AppCompatActivity() {
     }
 
     private fun result() = Intent().putExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, appWidgetId)
+}
+
+/**
+ * [WidgetClassTableScreen] over the people [tables] draws while it is open: a pen pal list read
+ * meanwhile, which opening this from the home screen can start, may turn a classmate into their pen
+ * pal in place, under the pairing's id, and a pick must name the id the list holds now.
+ */
+@Composable
+internal fun WidgetClassTablePicker(
+    tables: StateFlow<ImportedClassTables>,
+    chosen: String?,
+    onChoose: (String?) -> Unit,
+    onBack: () -> Unit,
+) {
+    val drawn by tables.collectAsStateWithLifecycle()
+    WidgetClassTableScreen(drawn.people, chosen, onChoose, onBack)
 }
 
 /** The class tables a widget can show, the user's own first, with [chosen] (null for the user's own) marked. */
@@ -154,7 +175,10 @@ internal fun WidgetClassTableScreen(
             ContentCard {
                 Column(Modifier.selectableGroup()) {
                     options.forEachIndexed { index, (id, name) ->
-                        ClassTableChoiceRow(name, selected = id == chosen, onClick = { onChoose(id) })
+                        // Keyed by whose it is, so a row someone else takes the place of drops a press on it.
+                        key(id) {
+                            ClassTableChoiceRow(name, selected = id == chosen, onClick = { onChoose(id) })
+                        }
                         if (index < options.lastIndex) HorizontalDivider(Modifier.padding(start = 56.dp))
                     }
                 }
