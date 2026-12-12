@@ -40,6 +40,7 @@ import org.ntust.app.tigerduck.ui.component.DetentSheetValue
 import org.ntust.app.tigerduck.ui.component.rememberDetentSheetState
 import org.ntust.app.tigerduck.ui.screen.classtable.ClassTableViewModel
 import org.ntust.app.tigerduck.ui.screen.classtable.CourseDetailSheetPage
+import org.ntust.app.tigerduck.ui.screen.classtable.LocalOwnerCourseColors
 import org.ntust.app.tigerduck.ui.screen.coursemoodle.MoodleRoutes
 
 /** What the course sheet does as the app's navigation moves. */
@@ -130,6 +131,9 @@ private fun CourseDetailSheet(
     onClosed: () -> Unit,
 ) {
     val sheetState = rememberDetentSheetState()
+    // A pen pal's course in the colors they gave it; one opened from Home is the user's own.
+    val shown by classTable.shownTable.collectAsStateWithLifecycle()
+    val owner = shown.ownerColors.takeIf { classTable.selectedCourseIsSomeoneElses }
     LaunchedEffect(sheetState) {
         snapshotFlow { sheetState.currentValue }.collect {
             if (it != DetentSheetValue.Hidden) place.expanded = it == DetentSheetValue.Full
@@ -148,7 +152,7 @@ private fun CourseDetailSheet(
     ) {
         // A navigation of the course detail alone: its entry gives the page's view models a home
         // in [models], which goes with the sheet's course.
-        CompositionLocalProvider(LocalViewModelStoreOwner provides models) {
+        CompositionLocalProvider(LocalViewModelStoreOwner provides models, LocalOwnerCourseColors provides owner) {
             NavHost(
                 navController = place.navController,
                 startDestination = MoodleRoutes.COURSE_DETAIL,

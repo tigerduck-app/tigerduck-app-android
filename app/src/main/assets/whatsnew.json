@@ -342,5 +342,87 @@
         }
       ]
     }
+  },
+  "33": {
+    "zh-Hant": {
+      "title": "4.2.0 新功能",
+      "items": [
+        {
+          "icon": "qr",
+          "title": "筆友",
+          "body": "互相掃描 QR Code 就能成為筆友，彼此的課表會一直保持最新，也看得到對方分享的社團和未完成的作業。",
+          "needs": "google_play"
+        },
+        {
+          "icon": "privacy",
+          "title": "分享什麼由你決定",
+          "body": "在課表清單點筆友旁的資訊按鈕，可以分別開關即時課表、社團和作業，也能移除筆友；點筆友的名字可以改暱稱。",
+          "needs": "google_play"
+        },
+        {
+          "icon": "share",
+          "title": "分享與匯出課表",
+          "body": "「分享課表」改成顯示筆友 QR Code，原本的分享碼移到課表設定的「匯出課表」。",
+          "needs": "google_play"
+        },
+        {
+          "icon": "announcement",
+          "title": "公告與課程異動",
+          "body": "登入後才會讀取，課程異動也會涵蓋你匯入的課表和筆友的課。",
+          "needs": "google_play"
+        },
+        {
+          "icon": "layout",
+          "title": "分頁長按",
+          "body": "長按「首頁」可以掃描，長按「更多」會打開設定；課表分頁選單的第一項改成「分享課表」。"
+        },
+        {
+          "icon": "sparkles",
+          "title": "其他優化",
+          "body": "同步內容全部關閉時，TigerSync 不會再自動關閉，筆友也不會因此被隱藏。",
+          "needs": "google_play"
+        }
+      ]
+    },
+    "en": {
+      "title": "What's new in 4.2.0",
+      "items": [
+        {
+          "icon": "qr",
+          "title": "Pen pals",
+          "body": "Scan each other's QR code to become pen pals. Your class tables stay up to date for each other, along with the clubs and unfinished assignments you share.",
+          "needs": "google_play"
+        },
+        {
+          "icon": "privacy",
+          "title": "You choose what to share",
+          "body": "In the class table list, tap the info button beside a pen pal to turn your live class table, clubs and assignments on or off for them, or remove them. Tap their name to rename them.",
+          "needs": "google_play"
+        },
+        {
+          "icon": "share",
+          "title": "Share and export",
+          "body": "Share class table now shows your pen pal QR code. The share code moved to Export class table in class table settings.",
+          "needs": "google_play"
+        },
+        {
+          "icon": "announcement",
+          "title": "Bulletins and course changes",
+          "body": "They now load with your sign-in, and course changes cover your imported class tables and pen pals' courses too.",
+          "needs": "google_play"
+        },
+        {
+          "icon": "layout",
+          "title": "Tab shortcuts",
+          "body": "Long-press Home to scan or More to open Settings. The class table tab's menu now starts with Share class table."
+        },
+        {
+          "icon": "sparkles",
+          "title": "Other improvements",
+          "body": "TigerSync no longer turns itself off when every synced content switch is off, so your pen pals stay visible.",
+          "needs": "google_play"
+        }
+      ]
+    }
   }
 }

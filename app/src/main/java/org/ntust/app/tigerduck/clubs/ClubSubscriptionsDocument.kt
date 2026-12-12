@@ -1,11 +1,9 @@
 package org.ntust.app.tigerduck.clubs
 
+import org.ntust.app.tigerduck.push.DocumentStamp
+import org.ntust.app.tigerduck.push.Stamped
+import org.ntust.app.tigerduck.push.later
 import java.time.Instant
-import java.time.OffsetDateTime
-import java.time.ZoneOffset
-import java.time.format.DateTimeFormatter
-import java.time.format.DateTimeParseException
-import java.time.temporal.ChronoUnit
 
 /**
  * The `club_subscriptions` settings document, which the Apple and Android apps write: for each
@@ -17,33 +15,6 @@ data class ClubSubscriptionsDocument(
     val clubs: Map<Int, Club> = emptyMap(),
     val order: Stamped<List<Int>>? = null,
 ) {
-    /** When a value was set: the text as written, which a write sends back unchanged, and its time. */
-    class Stamp private constructor(val text: String, val instant: Instant) {
-        override fun equals(other: Any?): Boolean = other is Stamp && other.text == text && other.instant == instant
-        override fun hashCode(): Int = text.hashCode()
-        override fun toString(): String = text
-
-        companion object {
-            /** In UTC to the millisecond with a `Z`, as the app's other sync stamps are written. */
-            private val written = DateTimeFormatter.ofPattern("yyyy-MM-dd'T'HH:mm:ss.SSS'Z'").withZone(ZoneOffset.UTC)
-
-            /** [text] as an ISO 8601 time with any offset and precision; null for one that is not. */
-            fun read(text: String): Stamp? = try {
-                Stamp(text, OffsetDateTime.parse(text, DateTimeFormatter.ISO_OFFSET_DATE_TIME).toInstant())
-            } catch (e: DateTimeParseException) {
-                null
-            }
-
-            /** [instant] to the millisecond, as written. */
-            fun of(instant: Instant): Stamp {
-                val millis = instant.truncatedTo(ChronoUnit.MILLIS)
-                return Stamp(written.format(millis), millis)
-            }
-        }
-    }
-
-    data class Stamped<T>(val value: T, val at: Stamp)
-
     data class Club(val subscribed: Stamped<Boolean>? = null, val color: Stamped<Int>? = null)
 
     /**
@@ -69,14 +40,11 @@ data class ClubSubscriptionsDocument(
      * when that is later, so a value another device stamped ahead by a wrong clock cannot outlast
      * the edits made after it.
      */
-    fun stamp(now: Instant): Stamp {
-        val latest = (clubs.values.flatMap { listOfNotNull(it.subscribed?.at, it.color?.at) } + listOfNotNull(order?.at))
-            .maxOfOrNull { it.instant } ?: return Stamp.of(now)
-        return Stamp.of(maxOf(now, latest.plusMillis(1)))
-    }
+    fun stamp(now: Instant): DocumentStamp =
+        DocumentStamp.after(clubs.values.flatMap { listOfNotNull(it.subscribed?.at, it.color?.at) } + listOfNotNull(order?.at), now)
 
     /** Puts the club last; it keeps the color it had, and one never given a color gets [defaultColor], stamped. */
-    fun subscribe(id: Int, defaultColor: Int, at: Stamp): ClubSubscriptionsDocument {
+    fun subscribe(id: Int, defaultColor: Int, at: DocumentStamp): ClubSubscriptionsDocument {
         if (isSubscribed(id)) return this
         val club = clubs[id] ?: Club()
         val next = club.copy(subscribed = Stamped(true, at), color = club.color ?: Stamped(defaultColor, at))
@@ -85,20 +53,20 @@ data class ClubSubscriptionsDocument(
     }
 
     /** Keeps the club's color for a later subscription. */
-    fun unsubscribe(id: Int, at: Stamp): ClubSubscriptionsDocument {
+    fun unsubscribe(id: Int, at: DocumentStamp): ClubSubscriptionsDocument {
         val club = clubs[id]?.takeIf { isSubscribed(id) } ?: return this
         return copy(clubs = clubs + (id to club.copy(subscribed = Stamped(false, at))))
     }
 
     /** [ids] is the subscribed clubs in their new order; ids of other clubs are left out. */
-    fun reorder(ids: List<Int>, at: Stamp): ClubSubscriptionsDocument {
+    fun reorder(ids: List<Int>, at: DocumentStamp): ClubSubscriptionsDocument {
         val kept = LinkedHashSet<Int>().apply { ids.forEach { if (isSubscribed(it)) add(it) } }.toList()
         if (kept == subscribedIds) return this
         return copy(order = Stamped(kept, at))
     }
 
     /** [color] is `0xRRGGBB`; higher bits are dropped, as `#RRGGBB` cannot carry them. */
-    fun setColor(color: Int, id: Int, at: Stamp): ClubSubscriptionsDocument {
+    fun setColor(color: Int, id: Int, at: DocumentStamp): ClubSubscriptionsDocument {
         val rgb = color and 0xFFFFFF
         val club = clubs[id] ?: Club()
         if (club.color?.value == rgb) return this
@@ -114,11 +82,6 @@ data class ClubSubscriptionsDocument(
                 clubs[id] = Club(later(mine.subscribed, theirs?.subscribed), later(mine.color, theirs?.color))
             }
             return ClubSubscriptionsDocument(clubs, later(local.order, server.order))
-        }
-
-        private fun <T> later(local: Stamped<T>?, server: Stamped<T>?): Stamped<T>? {
-            if (local == null || server == null) return local ?: server
-            return if (local.at.instant.isAfter(server.at.instant)) local else server
         }
     }
 }

@@ -16,7 +16,6 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -24,7 +23,6 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.MenuBook
 import androidx.compose.material.icons.filled.ArrowDropDown
-import androidx.compose.material.icons.filled.UnfoldMore
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
@@ -35,6 +33,7 @@ import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import org.ntust.app.tigerduck.ui.component.CurrentClassCardWidth
 import org.ntust.app.tigerduck.ui.component.CourseCardWidth
 import org.ntust.app.tigerduck.ui.component.CourseCardGap
@@ -59,7 +58,6 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
@@ -70,19 +68,15 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import org.ntust.app.tigerduck.AppConstants
 import org.ntust.app.tigerduck.R
 import org.ntust.app.tigerduck.data.sharing.ClassTableShare
-import org.ntust.app.tigerduck.data.sharing.ImportedClassTables
 import org.ntust.app.tigerduck.ui.component.DetentSheet
 import org.ntust.app.tigerduck.ui.component.PageHeaderPosition
 import org.ntust.app.tigerduck.ui.component.PageMenu
 import org.ntust.app.tigerduck.ui.component.PageScaffold
 import org.ntust.app.tigerduck.ui.component.rememberDetentSheetState
 import org.ntust.app.tigerduck.data.sharing.ImportedPerson
-import org.ntust.app.tigerduck.ui.screen.classtable.sharing.ClassTableSwitcherEntry
-import org.ntust.app.tigerduck.ui.screen.classtable.sharing.ClassTableSwitcherMenuItems
 import org.ntust.app.tigerduck.ui.screen.classtable.sharing.ImportedPersonDeleteDialog
 import org.ntust.app.tigerduck.ui.screen.classtable.sharing.ImportedPersonRenameDialog
 import org.ntust.app.tigerduck.shared.Course
-import org.ntust.app.tigerduck.ui.screen.classtable.sharing.ClassTableShareSheet
 import org.ntust.app.tigerduck.ui.screen.classtable.clubs.ClassTableClubSheetsHost
 import org.ntust.app.tigerduck.ui.screen.classtable.clubs.ClassTableClubsViewModel
 import org.ntust.app.tigerduck.ui.screen.classtable.clubs.rememberClassTableClubSheets
@@ -96,14 +90,14 @@ import org.ntust.app.tigerduck.ui.component.ServerKind
 import org.ntust.app.tigerduck.ui.component.SyncStatusDot
 import org.ntust.app.tigerduck.ui.component.TigerPullToRefresh
 import org.ntust.app.tigerduck.ui.component.PageLeftEffect
-import org.ntust.app.tigerduck.ui.theme.ContentAlpha
-import org.ntust.app.tigerduck.util.formatCredits
 
 private data class ConflictPickerTarget(
     val courseA: Course,
     val courseB: Course,
     val weekday: Int,
     val periodId: String,
+    /** Whose class table the two courses are of: null for the user's own. */
+    val personId: String?,
 )
 
 /** The carousel's start/end inset, inside the scrollable content. */
@@ -147,11 +141,14 @@ fun ClassTableScreen(
     onOpenSignInSettings: () -> Unit = {},
     /** Opens the class table import, which the navigation host presents over every page. */
     onRequestImport: () -> Unit = {},
+    /** Shares the user's class table: the pairing code, which the navigation host presents too; null with nothing to share. */
+    onShare: (() -> Unit)? = null,
 ) {
     val courses by viewModel.courses.collectAsStateWithLifecycle()
     // What the page draws: the user's own class table, or someone else's, read-only.
     val shown by viewModel.shownTable.collectAsStateWithLifecycle()
     val importedTables by viewModel.importedTables.collectAsStateWithLifecycle()
+    val ownName by viewModel.ownName.collectAsStateWithLifecycle()
     val isRefreshingShownPerson by viewModel.isRefreshingShownPerson.collectAsStateWithLifecycle()
     val shownPerson = shown.person
     val shownCourses = shown.courses
@@ -166,7 +163,7 @@ fun ClassTableScreen(
     // fetch completes after the courses fetch — a raw read registers no
     // Compose dependency, leaving badges stale until the next courses update.
     val outstandingAssignments by viewModel.outstandingAssignments.collectAsStateWithLifecycle()
-    val courseNosWithAssignments by viewModel.courseNosWithAssignments.collectAsStateWithLifecycle()
+    val courseNosWithAssignments = viewModel.shownCourseNosWithAssignments.collectAsStateWithLifecycle().value.on(shown)
     val courseNosIgnoringAssignments by viewModel.courseNosIgnoringAssignments.collectAsStateWithLifecycle()
     val canIgnoreAssignments by viewModel.canIgnoreAssignments.collectAsStateWithLifecycle()
     // Hoisted alongside the other top-level subscriptions: a second
@@ -194,12 +191,13 @@ fun ClassTableScreen(
         ClassTableCellLayout.activePeriods(shownCourses, showAllPeriods = alwaysShowAllPeriods)
     }
     val activeWeekdays = remember(shownCourses) { ClassTableCellLayout.activeWeekdays(shownCourses) }
-    // The subscribed clubs' week, only on the user's own table for the newest term, as on iOS; the
-    // export leaves them out and keeps the table's own rows.
+    // The subscribed clubs' week on the user's own table, and a pen pal's shared clubs on theirs, for
+    // the newest term alone, as on iOS; the export leaves them out and keeps the table's own rows.
     val clubs: ClassTableClubsViewModel = hiltViewModel()
     val clubWeek by clubs.week.collectAsStateWithLifecycle()
+    val penPalClubWeek by remember(clubs, viewModel) { clubs.penPalWeek(viewModel.shownTable) }.collectAsStateWithLifecycle()
     val clubSheets = rememberClassTableClubSheets()
-    val shownClubs = if (shownPerson == null && shown.semester == shown.semesters.firstOrNull()) clubWeek else emptyMap()
+    val shownClubs = if (shownPerson != null) penPalClubWeek.on(shown) else if (shown.onClubTerm) clubWeek else emptyMap()
     val gridPeriods = remember(activePeriods, shownClubs) { ClassTableClubLayout.activePeriods(activePeriods, shownClubs) }
     val gridWeekdays = remember(activeWeekdays, shownClubs) { ClassTableClubLayout.activeWeekdays(activeWeekdays, shownClubs) }
     // Someone else's class table is kept on the device, so no sign-in stands in front of it.
@@ -209,16 +207,14 @@ fun ClassTableScreen(
     val showClassroomInClassTable by viewModel.showClassroomInClassTable.collectAsStateWithLifecycle()
     val pinTodayCoursesOnClassTable by viewModel.pinTodayCoursesOnClassTable.collectAsStateWithLifecycle()
     val outlineRequiredCourses by viewModel.outlineRequiredCourses.collectAsStateWithLifecycle()
-    // Whose class table it is, for the credits label and the exported image: the student ID,
-    // or the nickname of someone else's.
-    val owner = shownPerson?.nickname ?: viewModel.studentId
+    // Whose class table it is, for the credits label and the exported image: the own nickname or
+    // the student ID, or the nickname of someone else's.
+    val owner = shownPerson?.nickname ?: ownName
     var showAddCourse by remember { mutableStateOf(false) }
     var showResetConfirm by remember { mutableStateOf(false) }
     // The term whose reset the backend could not take.
     var resetFailedSemester by remember { mutableStateOf<String?>(null) }
     var exporting by remember { mutableStateOf(false) }
-    var sharing by remember { mutableStateOf<ClassTableShare?>(null) }
-    val shareTerms by viewModel.shareTerms.collectAsStateWithLifecycle()
     var courseToRename by remember { mutableStateOf<Course?>(null) }
     var courseToRecolor by remember { mutableStateOf<Course?>(null) }
     var conflictPicker by remember { mutableStateOf<ConflictPickerTarget?>(null) }
@@ -239,11 +235,11 @@ fun ClassTableScreen(
     val exportFailedMessage = stringResource(R.string.class_table_export_failed)
     val calendarExport: ClassTableCalendarExportViewModel = hiltViewModel()
     val academicCalendar by calendarExport.calendar.collectAsStateWithLifecycle()
-    // Off while an export is in flight. The screenshot only while the grid below is drawn, as
-    // anything else would export a header over nothing; the ICS file only with a class to put in it.
+    // Off while an export is in flight. The screenshot only while the grid below is drawn with a
+    // course, as anything else would export a header over nothing; the ICS file only with a class to put in it.
     fun exports(close: () -> Unit) = (exporting || calendarExport.isExporting).let { busy ->
         ClassTableExports(
-            onScreenshot = { close(); exporting = true }.takeIf { hasGrid && !busy },
+            onScreenshot = { close(); exporting = true }.takeIf { hasGrid && shown.exportsPicture && !busy },
             onCalendar = {
                 close()
                 calendarExport.shareOn(scope, context, shown, viewModel::displayLabel) { snackbarHostState.showSnackbar(exportFailedMessage) }
@@ -296,16 +292,16 @@ fun ClassTableScreen(
         viewModel.resetFailedEvent.collect { resetFailedSemester = it }
     }
     // The tab's menu, a double tap or a deletion can switch class tables while one of the
-    // user's own edits is open, and it must not save into someone else's.
+    // user's own edits is open, and it must not save into someone else's. The conflict picker
+    // lists the courses of the class table it was opened on, so any switch closes it (iOS).
     LaunchedEffect(shownPerson?.id) {
+        conflictPicker = null
         if (shownPerson == null) return@LaunchedEffect
         showAddCourse = false
         clubSheets.close()
         showResetConfirm = false
         courseToRename = null
         courseToRecolor = null
-        conflictPicker = null
-        sharing = null
     }
 
     PageScaffold(
@@ -325,34 +321,25 @@ fun ClassTableScreen(
         menu = PageMenu(
             label = stringResource(R.string.class_table_more_actions),
             enabled = showsTable,
+            // What a build without pairing shares, its share code, needs the terms it can carry.
             onOpen = { viewModel.refreshShareTerms() },
         ) { close ->
             if (shownPerson != null) {
-                // Someone else's class table is read-only: export and import
-                // as on the user's own, then what applies to the person.
+                // Someone else's class table is read-only: export as on the user's own, then what
+                // applies to the person; a pen pal is not deleted here.
                 PersonClassTableMenuItems(
                     exports = exports(close),
-                    onImport = { close(); onRequestImport() },
                     onRename = { close(); renamingPerson = shownPerson },
-                    onDelete = { close(); deletingPerson = shownPerson },
+                    onDelete = { close(); deletingPerson = shownPerson }.takeIf { shownPerson.penPal == null },
                     close = close,
                 )
             } else {
                 OwnClassTableMenuItems(
                     onAddCourse = { close(); showAddCourse = true },
                     onSubscribeClubs = { close(); clubSheets.subscribing = true },
-                    // Held off with an export, whose chooser would
-                    // open behind the sheet.
-                    shareEnabled = !exporting && shareTerms.isNotEmpty() &&
-                        ClassTableShare.canName(viewModel.studentId),
-                    onShare = {
-                        close()
-                        val id = viewModel.studentId
-                        if (id != null && shareTerms.isNotEmpty()) {
-                            sharing = ClassTableShare(id, shareTerms)
-                        }
-                    },
-                    onImport = { close(); onRequestImport() },
+                    // Held off with an export, whose chooser would open behind the sheet.
+                    shareEnabled = !exporting && onShare != null && ClassTableShare.canName(viewModel.studentId),
+                    onShare = { close(); onShare?.invoke() },
                     exports = exports(close),
                     onReset = { close(); showResetConfirm = true },
                     close = close,
@@ -540,19 +527,13 @@ fun ClassTableScreen(
                         onPick = { viewModel.setSemester(it) }
                     )
                     Spacer(Modifier.weight(1f))
-                    // "B11315000 · 20 credits", or the nickname on someone
-                    // else's: whose timetable it is leads, so a shared
-                    // screenshot shows it. The owner is dropped rather than
-                    // left as a stray separator when there is none.
-                    val credits = stringResource(
-                        R.string.class_table_total_credits_value,
-                        shownCourses.fold(0f) { acc, c -> acc + c.credits }.formatCredits()
-                    )
+                    // "B11315000 · 20 credits", or the nickname and a pen pal's mark on someone else's.
                     ClassTableOwnerLabel(
-                        text = owner?.takeIf { it.isNotBlank() }?.let { "$it · $credits" } ?: credits,
+                        owner = owner,
+                        credits = shownCourses.fold(0f) { acc, c -> acc + c.credits },
+                        mark = shownPerson?.listMark(ownSyncOff = false),
                         tables = importedTables,
-                        userName = viewModel.studentId?.takeIf { it.isNotBlank() }
-                            ?: stringResource(R.string.common_not_signed_in),
+                        userName = ownName ?: stringResource(R.string.common_not_signed_in),
                         onImport = onRequestImport,
                         onShow = viewModel::showTable,
                     )
@@ -577,7 +558,7 @@ fun ClassTableScreen(
 
                 // Timetable
                 if (!hasGrid) lastRowTops[0] = null
-                if (hasGrid) {
+                if (hasGrid) CompositionLocalProvider(LocalOwnerCourseColors provides shown.ownerColors) {
                     TimetableGrid(
                         courses = shownCourses,
                         showRoomHints = showClassroomInClassTable,
@@ -586,9 +567,9 @@ fun ClassTableScreen(
                         clubs = shownClubs,
                         onClubTap = clubSheets::tap,
                         clubMenu = remember(clubSheets, clubs) { clubSheets.blockMenu(clubs) },
-                        // The user's assignments, so none on someone else's
-                        // class table, even for a course both take.
-                        courseNosWithAssignments = if (shownPerson == null) courseNosWithAssignments else emptySet(),
+                        // The user's on their own class table and a pen pal's on theirs, so none of
+                        // the user's on someone else's, even for a course both take.
+                        courseNosWithAssignments = courseNosWithAssignments,
                         courseNosIgnoringAssignments =
                             if (shownPerson == null) courseNosIgnoringAssignments else emptySet(),
                         outlineRequiredCourses = outlineRequiredCourses,
@@ -635,7 +616,7 @@ fun ClassTableScreen(
                             null
                         },
                         onPickConflict = { a, b, weekday, periodId ->
-                            conflictPicker = ConflictPickerTarget(a, b, weekday, periodId)
+                            conflictPicker = ConflictPickerTarget(a, b, weekday, periodId, shown.person?.id)
                         },
                     )
                 }
@@ -676,6 +657,7 @@ fun ClassTableScreen(
                 weekdays = activeWeekdays,
                 periods = activePeriods,
                 outlineRequiredCourses = outlineRequiredCourses,
+                ownerColors = shown.ownerColors,
             )
         }
     }
@@ -692,20 +674,25 @@ fun ClassTableScreen(
         )
     }
 
+    // In the colors the grid drew the two courses in, a pen pal's on theirs.
     conflictPicker?.let { target ->
-        ConflictCoursePickerSheet(
-            courseA = target.courseA,
-            courseB = target.courseB,
-            weekday = target.weekday,
-            periodId = target.periodId,
-            onPick = { picked ->
-                viewModel.selectCourse(
-                    picked, target.weekday, target.periodId, date = viewModel.thisWeek.value?.date(target.weekday),
-                )
-                conflictPicker = null
-            },
-            onDismiss = { conflictPicker = null },
-        )
+        CompositionLocalProvider(LocalOwnerCourseColors provides shown.ownerColors) {
+            ConflictCoursePickerSheet(
+                courseA = target.courseA,
+                courseB = target.courseB,
+                weekday = target.weekday,
+                periodId = target.periodId,
+                onPick = { picked ->
+                    // Never as a course of a class table switched to before the picker closed, by the
+                    // store, which the page follows.
+                    if (viewModel.importedTables.value.shownPersonId == target.personId) {
+                        viewModel.selectCourse(picked, target.weekday, target.periodId, date = viewModel.thisWeek.value?.date(target.weekday))
+                    }
+                    conflictPicker = null
+                },
+                onDismiss = { conflictPicker = null },
+            )
+        }
     }
 
     tripleConflictError?.let { err ->
@@ -779,17 +766,9 @@ fun ClassTableScreen(
         )
     }
 
-    sharing?.let { share ->
-        ClassTableShareSheet(
-            share = share,
-            labelFor = viewModel::displayLabel,
-            onDismiss = { sharing = null },
-            onScan = onRequestImport,
-        )
-    }
     ClassTableClubSheetsHost(clubSheets, clubs)
-    // A sign-out closes the sheets: the code names the account that left, and the clubs are its.
-    LaunchedEffect(isLoggedIn) { if (!isLoggedIn) { sharing = null; clubSheets.close() } }
+    // A sign-out closes the club sheets: the clubs are the account's that left.
+    LaunchedEffect(isLoggedIn) { if (!isLoggedIn) clubSheets.close() }
 
     if (showAddCourse) {
         val addCourseSheetState = rememberDetentSheetState()
@@ -867,69 +846,3 @@ private fun SemesterPicker(
         }
     }
 }
-
-/**
- * "B11315000 · 20 credits". Plain text until someone's class table has been imported, then the
- * class table switcher's menu: the tab's long press reaches no class table under More or with
- * TalkBack, so this does.
- */
-@Composable
-private fun ClassTableOwnerLabel(
-    text: String,
-    tables: ImportedClassTables,
-    userName: String,
-    onImport: () -> Unit,
-    onShow: (personId: String?) -> Unit,
-) {
-    if (!tables.hasImportedClassTables) {
-        Text(
-            text = text,
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurface.copy(alpha = ContentAlpha.SECONDARY),
-        )
-        return
-    }
-    var expanded by remember { mutableStateOf(false) }
-    val switchLabel = stringResource(R.string.a11y_class_table_switch)
-    Box {
-        Row(
-            verticalAlignment = Alignment.CenterVertically,
-            modifier = Modifier
-                .clip(RoundedCornerShape(8.dp))
-                .semantics(mergeDescendants = true) {
-                    role = Role.DropdownList
-                    contentDescription = switchLabel
-                    stateDescription = text
-                }
-                .clickable { expanded = true }
-                .padding(start = 8.dp, top = 4.dp, bottom = 4.dp),
-        ) {
-            Text(
-                text = text,
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.primary,
-            )
-            Icon(
-                imageVector = Icons.Filled.UnfoldMore,
-                contentDescription = null,
-                tint = MaterialTheme.colorScheme.primary,
-                modifier = Modifier.size(18.dp),
-            )
-        }
-        DropdownMenu(
-            expanded = expanded,
-            onDismissRequest = { expanded = false },
-            shape = RoundedCornerShape(12.dp),
-        ) {
-            ClassTableSwitcherMenuItems(ClassTableSwitcherEntry.sections(tables, userName)) { entry ->
-                expanded = false
-                when (entry) {
-                    ClassTableSwitcherEntry.ImportClassTable -> onImport()
-                    is ClassTableSwitcherEntry.Person -> onShow(entry.id)
-                    is ClassTableSwitcherEntry.User -> onShow(null)
-                }
-            }
-        }
-    }
-}
-

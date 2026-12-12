@@ -175,8 +175,9 @@ class PushApiClient @Inject constructor(
         notificationPermission: String? = null,
         locale: String? = null,
         bulletinPushEnabled: Boolean? = null,
-    ): DevicePreferencesResponse = withContext(Dispatchers.IO) {
-        val payload = UpdateDevicePreferencesRequest(
+    ): DevicePreferencesResponse = updateDevicePreferences(
+        deviceId, signIn,
+        UpdateDevicePreferencesRequest(
             serverPushEnabled = serverPushEnabled,
             syncCourses = syncCourses,
             syncCourseColors = syncCourseColors,
@@ -188,7 +189,15 @@ class PushApiClient @Inject constructor(
             notificationPermission = notificationPermission,
             locale = locale,
             bulletinPushEnabled = bulletinPushEnabled,
-        )
+        ),
+    )
+
+    /** Sends [payload], a body built whole, as [COURSE_SYNC_OFF] is; the guard and the answer are the same. */
+    suspend fun updateDevicePreferences(
+        deviceId: String,
+        signIn: SignIn,
+        payload: UpdateDevicePreferencesRequest,
+    ): DevicePreferencesResponse = withContext(Dispatchers.IO) {
         // Guards updateCloudSyncEnabled and updateSyncPreferences, which
         // have no fdroid check of their own — see preferencesPatchBlockedOnFdroid.
         // Never trips for the locale-only call (syncLocalePreference), the notification

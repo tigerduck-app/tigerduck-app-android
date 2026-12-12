@@ -241,7 +241,7 @@ internal fun settingsState(hasWhatsNew: Boolean = false, gates: SettingsGatesVie
         hasUpdateCheck = !BuildConfig.FLAVOR.equals("fdroid", ignoreCase = true),
         hasWhatsNew = hasWhatsNew,
         hasMoodleApp = hasMoodleApp,
-        hasImportedClassTables = importedTables.hasImportedClassTables,
+        hasImportedClassTables = importedTables.hasPeople,
         mailQuietHoursOn = remember(gates) { gates.mailQuietHoursOn() },
         // Read again at each composition: the demo's sign-in and its exit each come with a change of [accounts].
         hasMoodleNotifications = gates.hasMoodleNotifications(),

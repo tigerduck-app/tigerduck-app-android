@@ -75,6 +75,8 @@ internal val SettingsRow.itemsOn: SettingsDestination?
         SettingsRow.ENGLISH_CLASSROOM_NAMES, SettingsRow.MANDARIN_CLASSROOM_NAMES, SettingsRow.REASSIGN_COURSE_COLORS,
         SettingsRow.BULLETIN_PUSH, SettingsRow.MAIL_DISPLAY_NAME, SettingsRow.FLIP_TO_LIBRARY, SettingsRow.LINK_OPENING_METHOD,
         SettingsRow.MOODLE_OPEN_IN, SettingsRow.PIN_MYSELF -> null
+        // The share sheet, no page.
+        SettingsRow.CLASS_TABLE_EXPORT -> null
         // Moodle's notifications: every name on the page is the server's, which search cannot know.
         SettingsRow.NOTIFICATION_MOODLE, SettingsRow.MOODLE_NOTIFICATIONS -> null
     }

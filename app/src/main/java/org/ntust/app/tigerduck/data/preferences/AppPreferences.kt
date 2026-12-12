@@ -1198,7 +1198,7 @@ class AppPreferences @Inject constructor(@ApplicationContext context: Context) :
     }
 
     companion object {
-        private const val PREFS_FILE = "tigerduck_prefs"
+        internal const val PREFS_FILE = "tigerduck_prefs"
 
         /**
          * [scale] as stored, read straight from the file: for

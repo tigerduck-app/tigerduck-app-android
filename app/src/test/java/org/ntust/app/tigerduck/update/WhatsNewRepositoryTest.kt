@@ -137,6 +137,25 @@ class WhatsNewRepositoryTest {
     }
 
     @Test
+    fun `the shipped 4_2_0 summary shows F-Droid only the tab long presses`() {
+        val shipped = File("src/main/assets/whatsnew.json").readText()
+        for (tag in listOf("en-US", "zh-Hant-TW")) {
+            val play = WhatsNewRepository.parse(shipped, 33, tag, onGooglePlay = true)?.items.orEmpty()
+            assertEquals(listOf("qr", "privacy", "share", "announcement", "layout", "sparkles"), play.map { it.icon })
+            for (row in play) {
+                val text = "${row.title} ${row.body}"
+                assertFalse(text, text.contains("friend", ignoreCase = true) || text.contains("朋友") || text.contains("好友"))
+            }
+            val fdroid = WhatsNewRepository.parse(shipped, 33, tag, onGooglePlay = false)?.items.orEmpty()
+            assertEquals(listOf("layout"), fdroid.map { it.icon })
+            for (row in fdroid) {
+                val text = "${row.title} ${row.body}"
+                assertFalse(text, listOf("pen pal", "筆友", "TigerSync", "QR").any { text.contains(it, ignoreCase = true) })
+            }
+        }
+    }
+
+    @Test
     fun `the shipped 4_1_0 summary names the watch only in rows that need it`() {
         val shipped = File("src/main/assets/whatsnew.json").readText()
         for (tag in listOf("en-US", "zh-Hant-TW")) {

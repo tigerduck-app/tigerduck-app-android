@@ -7,6 +7,7 @@ import dagger.hilt.android.lifecycle.HiltViewModel
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.channels.BufferOverflow
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -163,34 +164,25 @@ class SettingsViewModel @Inject constructor(
             }
         } else {
             // Fail open, and synchronously rather than inside the launch:
-            // viewModelScope may be cancelled before the coroutine runs
-            // (toggle off, then leave the screen), and a preference left true
-            // would silently re-activate sync on the next launch.
+            // a preference left true would silently re-activate sync on the
+            // next launch.
             prefs.cloudSyncEnabled = false
             // The tracker was already told at the top of this function, which
             // is what makes the row match the switch immediately rather than
             // at the next pull — and dropped the now-meaningless full-sync
             // reading as it flipped. The next public GET fills the row back
-            // in as Minimal.
-            viewModelScope.launch {
+            // in as Minimal. The PATCH goes past this screen, which a pen
+            // pal's question may have outlived, numbered at once (SwitchPatches)
+            // and on the main thread, where every flip checks and records.
+            appScope.launch(Dispatchers.Main.immediate) {
                 runCatching { pushRegistration.updateCloudSyncEnabled(false) }
                     .onFailure { Log.w(TAG, "disabling cloud sync: server update failed (non-fatal): ${it.logSummary()}") }
             }
         }
     }
 
-    fun pushSyncPreferences() {
-        viewModelScope.launch {
-            pushRegistration.updateSyncPreferences(
-                syncCourses = prefs.syncCourses,
-                syncCourseColors = prefs.syncCourseColors,
-                syncCourseNames = prefs.syncCourseNames,
-                syncAssignments = prefs.syncAssignments,
-                syncAssignmentReminders = prefs.syncAssignmentReminders,
-                syncLiveActivity = prefs.syncLiveActivity,
-            )
-        }
-    }
+    /** Sends every 同步內容 switch as stored now; the PATCH, for what waits on it (SyncOffQuestion.readPenPals). */
+    fun pushSyncPreferences(): Job = pushRegistration.updateSyncPreferences()
 
     data class ReenableConflict(
         val categories: List<String>,

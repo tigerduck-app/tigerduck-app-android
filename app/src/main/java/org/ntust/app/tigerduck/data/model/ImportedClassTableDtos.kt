@@ -1,10 +1,12 @@
 package org.ntust.app.tigerduck.data.model
 
+import com.google.gson.JsonElement
 import org.ntust.app.tigerduck.shared.Course
 
 // The file ImportedClassTableStore keeps. Reference fields are nullable and the rest primitive:
 // Gson's Unsafe path skips Kotlin defaults, so a key missing from a file reads as null or zero.
-// R8 keeps these through the existing `data.model.**` keep rule.
+// R8 keeps these through the existing `data.model.**` keep rule. Keys added since 4.1.x are null
+// when absent and left out when null, so an older file reads, and is written back, as it was.
 
 /** [version] guards a later layout: a file of another version is kept as it is, not read. */
 data class ImportedClassTablesFileDto(
@@ -12,6 +14,8 @@ data class ImportedClassTablesFileDto(
     /** The student ID signed in when the people were imported. */
     val owner: String?,
     val people: List<ImportedPersonDto?>?,
+    /** The ETag of the pen pal list the pen pals were last read from; none before pen pals. */
+    val penPalsETag: String?,
 )
 
 data class ImportedPersonDto(
@@ -27,6 +31,12 @@ data class ImportedPersonDto(
      * stays readable by an older one, which ignores the key and drops it on its next save.
      */
     val placement: String?,
+    /**
+     * A pen pal's record, read from Gson's tree by `ImportedClassTableFile` rather than by
+     * reflection, so that one value of a shape this build cannot read reads as absent, as iOS's
+     * decode does. None, or JSON null, for an imported class table, as in every file before pen pals.
+     */
+    val penPal: JsonElement?,
 )
 
 data class ImportedTermDto(

@@ -1,6 +1,7 @@
 package org.ntust.app.tigerduck.ui.screen.whatsnew
 
 import org.ntust.app.tigerduck.data.model.AppFeature
+import org.ntust.app.tigerduck.data.preferences.effectiveCloudSyncEnabled
 import org.ntust.app.tigerduck.ui.AppState
 import org.ntust.app.tigerduck.update.WhatsNewRepository
 import org.ntust.app.tigerduck.wear.WearCompanion
@@ -37,6 +38,8 @@ object WhatsNewCatalog {
         ),
         31 to release410Pages(hasWatch = WearCompanion.SHIPS),
         32 to release411Pages(hasPush = WhatsNewRepository.ON_GOOGLE_PLAY),
+        // Pen pals ride on TigerSync, which only the Play build has (PenPalGate.buildPairs).
+        33 to release420Pages(hasPenPals = effectiveCloudSyncEnabled(storedValue = true)),
     )
 }
 
@@ -98,3 +101,11 @@ internal fun release411Pages(hasPush: Boolean): List<WhatsNewPage> = listOf(
     classTableLongPressPage(),
     notificationSettingsPage(hasPush = hasPush),
 )
+
+/**
+ * 4.2.0's pages: pairing with a pen pal, what each pen pal sees and their nickname, then where
+ * Share class table and Export class table are now. [hasPenPals] is whether this build pairs: one
+ * without (F-Droid's) has no pages, only the summary's rows that are its own.
+ */
+internal fun release420Pages(hasPenPals: Boolean): List<WhatsNewPage> =
+    if (!hasPenPals) emptyList() else listOf(penPalsPage(), penPalSharingPage(), shareAndExportPage())

@@ -14,6 +14,7 @@ import kotlinx.coroutines.withContext
 import org.ntust.app.tigerduck.data.sharing.ClassTableShareCode
 import org.ntust.app.tigerduck.data.sharing.ClassTableShareCodeError
 import org.ntust.app.tigerduck.data.sharing.ImportedClassTableStore
+import org.ntust.app.tigerduck.penpal.PenPalLink
 import org.ntust.app.tigerduck.shared.Course
 import org.ntust.app.tigerduck.util.logSummary
 
@@ -35,6 +36,11 @@ class ClassTableImportModel(
     private val lookup: suspend (semester: String, courseNos: List<String>) -> List<Course>,
     private val scope: CoroutineScope,
     /**
+     * Takes a pairing code read ([PenPalLink]) to the request, which pairs outside the import: the
+     * import is done with as it hands one over, and closes, as iOS's scanner does.
+     */
+    private val onPairing: (code: String) -> Unit,
+    /**
      * Opened by a link rather than the import menu: the page shows no camera or photo button, as
      * no one came to scan, and closes once the link's code is done with, saved or not.
      */
@@ -54,6 +60,9 @@ class ClassTableImportModel(
         data object NeedsUpdate : Prompt
 
         data object OwnCode : Prompt
+
+        /** The code's student is a pen pal already ([id]): nothing is saved, and the pen pal is shown (plan Q6). */
+        data class AlreadyPenPal(val id: String) : Prompt
 
         /** The code's student ID is imported already; updating keeps that person's nickname. */
         data class Replace(val job: ImportJob) : Prompt
@@ -120,11 +129,11 @@ class ClassTableImportModel(
     private var imageJob: Job? = null
 
     /**
-     * The code the import is busy with, as the camera read it and as decoded, for [scan]'s
-     * [ScanAnswer.HOLDING]; read only while the import is not idle.
+     * The code the import is busy with, as the camera read it and as decoded, a share code or a
+     * pairing code, for [scan]'s [ScanAnswer.HOLDING]; read only while the import is not idle.
      */
     private var heldText: String? = null
-    private var heldCode: ClassTableShareCode? = null
+    private var heldReading: Reading? = null
 
     // --- Reading a code ---
 
@@ -141,17 +150,18 @@ class ClassTableImportModel(
         val reading = reading(text, log = idle)
         if (reading == Reading.NotShareCode) return ScanAnswer.NOT_SHARE_CODE
         if (!idle) {
-            val held = text == heldText || (reading is Reading.Code && reading.code == heldCode)
+            val held = text == heldText || (reading.isCode && reading == heldReading)
             return if (held) ScanAnswer.HOLDING else ScanAnswer.BUSY
         }
         when (reading) {
             Reading.Invalid -> _state.update { it.copy(prompt = Prompt.Invalid) }
             Reading.NeedsUpdate -> _state.update { it.copy(prompt = Prompt.NeedsUpdate) }
             is Reading.Code -> open(reading.code)
+            is Reading.Pairing -> pair(reading.code)
             Reading.NotShareCode -> Unit
         }
         heldText = text
-        heldCode = (reading as? Reading.Code)?.code
+        heldReading = reading.takeIf { it.isCode }
         _state.update { it.copy(tookCode = true) }
         return ScanAnswer.TAKEN
     }
@@ -167,17 +177,19 @@ class ClassTableImportModel(
 
     /**
      * The QR codes found in a picture, or the one a scanner that stops after one code read: the
-     * first share code, or a prompt when there is none.
+     * first share code, else the first pairing code, or a prompt when there is neither.
      */
     fun imageRead(payloads: List<String>) {
         if (!_state.value.isIdle) return
         val readings = payloads.map { reading(it) }
-        val code = readings.firstNotNullOfOrNull { (it as? Reading.Code)?.code }
+        val code = readings.firstOrNull { it is Reading.Code } ?: readings.firstOrNull { it is Reading.Pairing }
         // The picture's code is the one held now; none the camera read before.
         heldText = null
-        heldCode = code
-        if (code != null) {
-            open(code)
+        heldReading = code
+        if (code is Reading.Code) {
+            open(code.code)
+        } else if (code is Reading.Pairing) {
+            pair(code.code)
         } else {
             // A newer app's code is one this one could read once updated, so that comes first.
             val prompt = when {
@@ -196,7 +208,7 @@ class ClassTableImportModel(
     fun readImage(read: suspend () -> List<String>?) {
         if (!_state.value.isIdle) return
         heldText = null
-        heldCode = null
+        heldReading = null
         _state.update { it.copy(isReadingImage = true) }
         imageJob = scope.launch {
             val payloads = try {
@@ -227,11 +239,18 @@ class ClassTableImportModel(
             }
             val person = store.tables.value.person(studentId)
             if (person != null) {
-                _state.update { it.copy(prompt = Prompt.Replace(ImportJob(code, person.nickname))) }
+                val prompt = if (person.penPal != null) Prompt.AlreadyPenPal(person.id) else Prompt.Replace(ImportJob(code, person.nickname))
+                _state.update { it.copy(prompt = prompt) }
                 return
             }
         }
         _state.update { it.copy(pending = code, nickname = studentId.orEmpty()) }
+    }
+
+    /** A pairing code goes to the request, and the import is done with. */
+    private fun pair(code: String) {
+        onPairing(code)
+        _state.update { it.copy(isFinished = true) }
     }
 
     // --- Importing ---
@@ -290,9 +309,16 @@ class ClassTableImportModel(
         null
     }
 
-    /** Cancel on a failed lookup's prompt leaves the confirm screen as it was. */
+    /**
+     * Cancel on a failed lookup's prompt leaves the confirm screen as it was. A pen pal's code is
+     * done with once its prompt is: the import closes on that pen pal's class table, unless the
+     * device's own sync pauses its pen pals, so none is drawn, and the scanner stays.
+     */
     fun dismissPrompt() {
-        _state.update { it.copy(prompt = null) }
+        val penPal = (_state.value.prompt as? Prompt.AlreadyPenPal)
+            ?.takeIf { shown -> store.drawnTables.value.people.any { it.id == shown.id } }
+        penPal?.let { store.show(it.id) }
+        _state.update { it.copy(prompt = null, isFinished = it.isFinished || penPal != null) }
     }
 
     /**
@@ -331,10 +357,25 @@ class ClassTableImportModel(
         data object NeedsUpdate : Reading
 
         data class Code(val code: ClassTableShareCode) : Reading
+
+        /** A pairing link's code, upper-cased. */
+        data class Pairing(val code: String) : Reading {
+            // A secret for its 10 minutes: never in a log line.
+            override fun toString(): String = "Pairing"
+        }
+
+        /** A code the import can take, held by what it is rather than how the camera read it. */
+        val isCode: Boolean get() = this is Code || this is Pairing
     }
 
-    /** [text] as the import reads it; [log] a refused code, though not one read again while the import is busy. */
-    private fun reading(text: String, log: Boolean = true): Reading = try {
+    /**
+     * [text] as the import reads it: a pairing link first, whose damaged code is a damaged code,
+     * then a share code (iOS ShareCodeReading.swift:15-30). [log] a refused code, though not one
+     * read again while the import is busy.
+     */
+    private fun reading(text: String, log: Boolean = true): Reading = if (PenPalLink.isOne(text)) {
+        PenPalLink.code(text)?.let(Reading::Pairing) ?: Reading.Invalid
+    } else try {
         Reading.Code(ClassTableShareCode.decode(text))
     } catch (_: ClassTableShareCodeError.UnknownPrefix) {
         Reading.NotShareCode
