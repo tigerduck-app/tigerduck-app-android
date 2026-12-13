@@ -159,8 +159,8 @@ class MailStoredFoldersTest {
             server.onListFolders = null
             runBlocking { phone.account.signIn("b10000002", "pw") }
         }
-        // The first student's LIST was sent, and comes back for nobody.
-        runBlocking { repo.folders() }
+        // The first student's LIST was sent, and comes back for nobody: its caller is let go.
+        assertTrue(runCatching { runBlocking { repo.folders() } }.exceptionOrNull() is MailError.Abandoned)
         assertFalse(first.isCurrent)
 
         assertNull(stored(repo))

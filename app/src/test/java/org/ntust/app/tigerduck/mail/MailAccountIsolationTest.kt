@@ -204,4 +204,53 @@ class MailAccountIsolationTest {
         assertEquals(true, endedFirst)
         assertTrue("open again after", account.currentSignIn.isCurrent)
     }
+
+    @Test
+    fun `a LIST of the student who left gives their caller nothing of the next one's`() {
+        runBlocking { account.signIn("b10000001", "pw") }
+        val out = CountDownLatch(1)
+        val answer = CountDownLatch(1)
+        server.onListFolders = {
+            server.onListFolders = null
+            out.countDown()
+            answer.await(5, TimeUnit.SECONDS)
+        }
+        var first: Result<Any>? = null
+        val listing = thread { first = runCatching { runBlocking { repo.folders() } } }
+        assertTrue(out.await(5, TimeUnit.SECONDS))
+        assertNull(signInTheNextStudent())
+
+        answer.countDown()
+        listing.join(5_000)
+
+        assertTrue("abandoned, not the next student's folders: $first", first?.exceptionOrNull() is MailError.Abandoned)
+    }
+
+    /**
+     * A reader of the first student's asks for a mail by folder and UID after the next student has
+     * signed in, whose phone has a mail under that same UID: nothing comes back, from the phone or the
+     * server.
+     */
+    @Test
+    fun `a summary, body or source asked under a sign-in that has ended reads nothing of the next student's`() {
+        runBlocking { account.signIn("b10000001", "pw") }
+        val first = account.signInNow
+        assertNull(signInTheNextStudent())
+        val uid = server.deliver("the next student's mail")
+        runBlocking {
+            repo.loadPage("INBOX", null)
+            repo.body("INBOX", uid)
+        }
+        val fetches = server.bodyFetches
+
+        for (read in listOf<suspend () -> Any?>(
+            { repo.summary("INBOX", uid, first) },
+            { repo.body("INBOX", uid, first) },
+            { repo.rawSource("INBOX", uid, first) },
+        )) {
+            assertTrue(runCatching { runBlocking { read() } }.exceptionOrNull() is MailError.Abandoned)
+        }
+        assertEquals(fetches, server.bodyFetches)
+        assertEquals(0, server.rawSourceFetches)
+    }
 }

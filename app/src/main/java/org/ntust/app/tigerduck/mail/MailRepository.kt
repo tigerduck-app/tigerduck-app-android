@@ -139,6 +139,11 @@ class MailRepository @Inject constructor(
         scope.follow(account.demoMoves) { numberings.clear(); lastWhole = null; coverage.clearAll(); demoMail.clear() }
     }
 
+    /** Throws [MailError.Abandoned] once [signIn] has ended: what was read under it is no longer its account's to give. */
+    private fun readUnder(signIn: SignIn) {
+        if (!signIn.isCurrent) throw MailError.Abandoned()
+    }
+
     /**
      * Empties the search index after [departing] left, unless it is by now the mail of whoever
      * signed in since: this runs some time after the account changed, and their download may have
@@ -357,31 +362,32 @@ class MailRepository @Inject constructor(
 
     override suspend fun <T> ahead(block: suspend () -> T): T = holder.ahead(block)
 
-    override suspend fun summary(folder: String, uid: Long): MailSummary? {
-        cachedPage(folder)?.messages?.firstOrNull { it.uid == uid }?.let { return it }
+    override suspend fun summary(folder: String, uid: Long, signIn: SignIn?): MailSummary? {
+        // Read under [signIn], read before anything is: once it has ended, nothing, from the phone or the server.
+        val asked = signIn ?: account.currentSignIn
+        cachedPage(folder).also { readUnder(asked) }?.messages?.firstOrNull { it.uid == uid }?.let { return it }
         if (account.isDemo) return null
-        // Not sent once its account has left; begun before it asks: a mark made since stands over the server's answer (#840).
-        val signIn = account.currentSignIn
-        return MarkLedger.reading { since -> withSession({ signIn.isCurrent }) { s -> seenSync.asOnThePhone(folder, since, { s.uidValidity(folder) }, s.fetchByUids(folder, listOf(uid))) } }.firstOrNull()
+        // Begun before it asks: a mark made since stands over the server's answer (#840).
+        return MarkLedger.reading { since -> withSession({ asked.isCurrent }) { s -> seenSync.asOnThePhone(folder, since, { s.uidValidity(folder) }, s.fetchByUids(folder, listOf(uid))) } }.firstOrNull()
     }
 
-    override suspend fun body(folder: String, uid: Long): MailBody {
+    override suspend fun body(folder: String, uid: Long, signIn: SignIn?): MailBody {
         if (account.isDemo) return demoMail.list(folder).firstOrNull { it.summary.uid == uid }?.body ?: throw MailError.Protocol("gone")
-        // The account it is fetched and kept for: not sent once it has left, nor kept once it lands after.
-        val signIn = account.currentSignIn
+        // The account it is read and kept for, as [summary]'s: not read once it has left, nor kept once it lands after.
+        val asked = signIn ?: account.currentSignIn
         // Cache-first, keyed by the cached page's own validity -- a hit never touches the server.
         val cachedValidity = cachedPage(folder)?.uidValidity
         if (cachedValidity != null) {
-            withContext(Dispatchers.IO) { cache.loadBody(folder, uid, cachedValidity) }?.let { return it }
+            withContext(Dispatchers.IO) { cache.loadBody(folder, uid, cachedValidity) }?.let { readUnder(asked); return it }
         }
         // A miss (or no cached page at all) means the body is genuinely
         // uncached: fetch it, reading the server's *current* UIDVALIDITY in
         // the same held connection so the save is keyed by that, never by
         // whatever the (possibly stale) cached page believed.
-        val (validity, body) = withSession({ signIn.isCurrent }) { session ->
+        val (validity, body) = withSession({ asked.isCurrent }) { session ->
             session.status(folder).uidValidity to session.fetchBody(folder, uid)
         }
-        withContext(Dispatchers.IO) { cache.saveBodyIf(folder, uid, validity, body) { signIn.isCurrent } }
+        withContext(Dispatchers.IO) { cache.saveBodyIf(folder, uid, validity, body) { asked.isCurrent } }
         return body
     }
 
@@ -668,16 +674,16 @@ class MailRepository @Inject constructor(
      * The save is keyed by the UIDVALIDITY read in the same held connection as the fetch, never
      * by whatever the (possibly stale) cached page believed.
      */
-    override suspend fun rawSource(folder: String, uid: Long): String {
+    override suspend fun rawSource(folder: String, uid: Long, signIn: SignIn?): String {
         if (account.isDemo) {
             val mail = demoMail.list(folder).firstOrNull { it.summary.uid == uid } ?: throw MailError.Protocol("gone")
             return "From: ${mail.summary.from?.address}\r\nSubject: ${mail.summary.subject}\r\n\r\n${mail.body.plain.orEmpty()}"
         }
-        // As [body]'s: fetched and kept for the account it was asked for alone.
-        val signIn = account.currentSignIn
+        // As [body]'s: read and kept for the account it was asked for alone.
+        val asked = signIn ?: account.currentSignIn
         val cachedValidity = cachedPage(folder)?.uidValidity
         if (cachedValidity != null) {
-            withContext(Dispatchers.IO) { cache.loadSource(folder, uid, cachedValidity) }?.let { return it }
+            withContext(Dispatchers.IO) { cache.loadSource(folder, uid, cachedValidity) }?.let { readUnder(asked); return it }
         }
         // Checked before a byte is fetched. The source is buffered whole and then decoded into a
         // String, so a mail at the server's own 50 MB SMTP SIZE limit would cost ~150 MB resident
@@ -685,16 +691,16 @@ class MailRepository @Inject constructor(
         // OutOfMemoryError is an Error, which neither the session's `io` nor the view model's
         // `act` catches, so it would take the process with it. The size is the server's own
         // RFC822.SIZE, the same number the list shows.
-        val size = summary(folder, uid)?.sizeBytes ?: 0L
+        val size = summary(folder, uid, asked)?.sizeBytes ?: 0L
         if (size > MailLimits.SOURCE_BYTES) throw MailError.TooLarge(size, MailLimits.SOURCE_BYTES)
         val out = ByteArrayOutputStream()
-        val validity = withSession({ signIn.isCurrent }) { session ->
+        val validity = withSession({ asked.isCurrent }) { session ->
             val uidValidity = session.status(folder).uidValidity
             session.writeRawSource(folder, uid, out)
             uidValidity
         }
         val source = MailCharsets.decode(out.toByteArray(), null)
-        withContext(Dispatchers.IO) { cache.saveSourceIf(folder, uid, validity, source) { signIn.isCurrent } }
+        withContext(Dispatchers.IO) { cache.saveSourceIf(folder, uid, validity, source) { asked.isCurrent } }
         return source
     }
 

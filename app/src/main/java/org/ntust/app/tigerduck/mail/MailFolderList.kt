@@ -43,7 +43,8 @@ internal class MailFolderList(private val account: MailAccount, private val cach
      * the phone after a CREATE's own LIST must not put back the folders from before. Another student
      * can sign in over this one with no sign-out for the repository to see; a LIST already out then
      * comes back under their sign-in, and must be neither what their own first request finds
-     * resolved nor what their next run of the app shows. Gives the newest folders [signIn] has.
+     * resolved nor what their next run of the app shows. Gives the newest folders [signIn] has, its own
+     * and never the next one's; throws [MailError.Abandoned] once [signIn] has ended.
      */
     suspend fun keep(signIn: SignIn, listed: Listed): ResolvedFolders {
         synchronized(this) {
@@ -59,7 +60,8 @@ internal class MailFolderList(private val account: MailAccount, private val cach
                 (signIn.isCurrent && listed.order > keptOnPhone).also { if (it) keptOnPhone = listed.order }
             }
         }
-        return current() ?: listed.folders
+        if (!signIn.isCurrent) throw MailError.Abandoned()
+        return resolved?.takeIf { it.signIn == signIn }?.folders ?: listed.folders
     }
 
     /** Forgets this run's resolution; what is on the phone goes with the departing account's mail ([MailAccount.signOut]). */

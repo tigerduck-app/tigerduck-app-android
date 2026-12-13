@@ -146,6 +146,22 @@ class SchoolMailAppDemoTest {
     }
 
     @Test
+    fun `opening a demo inbox mail leaves the real account's notifications alone`() {
+        enterTheDemo()
+        val notifier = RecordingNotifier()
+        val reader = SchoolMailMessageViewModel(
+            SavedStateHandle(mapOf("folder" to "INBOX", "uid" to 1001L)), repo, account, notifier, cache, schoolMailSite(),
+            SentCopyNotices(account, appScope), main.dispatcher, MailBodyImages({ error("no fetch here") }, cache, main.dispatcher),
+            AppPreferences(JvmContext()).mailTextSize,
+        )
+
+        reader.load()
+        waitFor { reader.state.value.content is SchoolMailMessageViewModel.Content.Ready }
+
+        assertEquals(emptyList<Long>(), notifier.cancelledUids)
+    }
+
+    @Test
     fun `the search download's progress is not shown in the demo, and the real index stays`() {
         repeat(MailRepository.SEARCH_CATCH_UP + 2) { server.deliver("信 $it") }
         runBlocking { repo.search("INBOX", "信") }

@@ -7,6 +7,7 @@ import kotlinx.coroutines.launch
 import org.ntust.app.tigerduck.mail.MailAccount
 import org.ntust.app.tigerduck.mail.MailError
 import org.ntust.app.tigerduck.mail.SchoolMailRepository
+import org.ntust.app.tigerduck.mail.readsRealMail
 import org.ntust.app.tigerduck.mail.imap.SpecialFolder
 import org.ntust.app.tigerduck.mail.notify.MailNotifier
 import org.ntust.app.tigerduck.shared.account.SignIn
@@ -48,7 +49,7 @@ internal class OpenMailFolders(
                 if (!signIn.isCurrent) return@launch
                 state.update { it.copy(folders = folders) }
                 // Known for an inbox mail only now, when neither the phone nor its name said: its notification goes now.
-                cancelNotification()
+                cancelNotification(signIn)
             } catch (e: MailError) {
                 if (e is MailError.AuthFailed) account.onAuthFailure(signIn)
             }
@@ -62,8 +63,9 @@ internal class OpenMailFolders(
      * a different, unread inbox mail that happens to share the number -- reachable from Sent directly,
      * and one tap away in All mail.
      */
-    fun cancelNotification() {
-        if (notificationCanceled || state.value.folderKind != SpecialFolder.INBOX) return
+    fun cancelNotification(signIn: SignIn) {
+        // Only for the real account's mail it was read for: a demo mail's UID names a real one's notification too.
+        if (notificationCanceled || state.value.folderKind != SpecialFolder.INBOX || !account.readsRealMail(signIn)) return
         notificationCanceled = true
         notifier.cancelMessage(uid)
     }

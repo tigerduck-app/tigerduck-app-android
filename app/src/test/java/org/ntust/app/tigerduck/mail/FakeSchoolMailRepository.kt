@@ -285,6 +285,9 @@ class FakeSchoolMailRepository : SchoolMailRepository {
         return page
     }
 
+    /** Tells [change] as the repository's feed would: a read-back the server answered meanwhile. */
+    fun tell(change: MailChange) = _changes.tryEmit(change)
+
     /** Simulates the repository dropping a folder's cache once [MailError.FolderChanged] fires for it, and saying so. */
     fun dropCache(folder: String) {
         cachedPages.remove(folder)
@@ -383,11 +386,11 @@ class FakeSchoolMailRepository : SchoolMailRepository {
         }
     }
 
-    override suspend fun summary(folder: String, uid: Long) = touching(folder) {
+    override suspend fun summary(folder: String, uid: Long, signIn: SignIn?) = touching(folder) {
         if (aheadDepth > 0) askedAhead += "summary"
         sorted(folder).firstOrNull { it.uid == uid }
     }
-    override suspend fun body(folder: String, uid: Long): MailBody {
+    override suspend fun body(folder: String, uid: Long, signIn: SignIn?): MailBody {
         foldersTouched += folder
         bodyCalls += folder to uid
         if (aheadDepth > 0) askedAhead += "body"
@@ -642,7 +645,7 @@ class FakeSchoolMailRepository : SchoolMailRepository {
     /** Fires inside [rawSource], before [rawSourceError]: a test acts while the fetch is out. */
     var onRawSource: (() -> Unit)? = null
 
-    override suspend fun rawSource(folder: String, uid: Long): String {
+    override suspend fun rawSource(folder: String, uid: Long, signIn: SignIn?): String {
         foldersTouched += folder
         rawSourceCalls++
         onRawSource?.invoke()

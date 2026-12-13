@@ -2,6 +2,7 @@ package org.ntust.app.tigerduck.ui.screen.mail
 
 import androidx.lifecycle.SavedStateHandle
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -20,6 +21,7 @@ import org.ntust.app.tigerduck.mail.InMemoryCredentialStore
 import org.ntust.app.tigerduck.mail.InMemoryMailStateStore
 import org.ntust.app.tigerduck.mail.MailAccount
 import org.ntust.app.tigerduck.mail.MailBodyImages
+import org.ntust.app.tigerduck.mail.MailChange
 import org.ntust.app.tigerduck.mail.MailError
 import org.ntust.app.tigerduck.mail.MainDispatcherRule
 import org.ntust.app.tigerduck.mail.RecordingNotifier
@@ -31,6 +33,7 @@ import org.ntust.app.tigerduck.mail.mailSummary
 import org.ntust.app.tigerduck.mail.model.MailBody
 import org.ntust.app.tigerduck.mail.notify.MailNotifier
 import org.ntust.app.tigerduck.mail.schoolMailSite
+import org.ntust.app.tigerduck.mail.signInNow
 import org.ntust.app.tigerduck.mail.store.MailCache
 import org.ntust.app.tigerduck.mail.testApplicationScope
 import org.ntust.app.tigerduck.ui.screen.mail.SchoolMailMessageViewModel.Content
@@ -234,5 +237,45 @@ class SchoolMailMessageFoldersTest {
 
         assertTrue(vm.state.value.content is Content.Ready)
         assertEquals(SpecialFolder.DRAFTS, vm.state.value.folderKind)
+    }
+
+    @Test
+    fun `a read-back after the same student typed the password again reaches the open mail`() {
+        assertNull(runBlocking { account.signIn("b10000001", "pw") })
+        val vm = vm()
+        vm.load()
+        assertTrue((vm.state.value.content as Content.Ready).summary.flags.seen)
+
+        assertNull(runBlocking { account.signIn("b10000001", "pw") })
+        repo.tell(MailChange.Seen("INBOX", 5, false, account.signInNow))
+
+        assertFalse("as the server has it", (vm.state.value.content as Content.Ready).summary.flags.seen)
+    }
+
+    @Test
+    fun `a closed reader asks for no source`() {
+        val vm = vm()
+        vm.load()
+        account.signOut(SignOutReason.MAIL)
+        assertTrue(vm.state.value.closed)
+
+        vm.selectMode(SchoolMailMessageViewModel.ViewMode.SOURCE)
+
+        assertEquals(0, repo.rawSourceCalls)
+        assertNull(vm.state.value.source)
+        assertNull(vm.state.value.sourceError)
+    }
+
+    @Test
+    fun `a source that lands after the account left does not fill the closed reader`() {
+        val vm = vm()
+        vm.load()
+        repo.onRawSource = { account.signOut(SignOutReason.MAIL) }
+
+        vm.selectMode(SchoolMailMessageViewModel.ViewMode.SOURCE)
+
+        assertTrue(vm.state.value.closed)
+        assertNull(vm.state.value.source)
+        assertNull(vm.state.value.sourceError)
     }
 }

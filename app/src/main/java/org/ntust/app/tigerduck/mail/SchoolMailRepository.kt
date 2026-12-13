@@ -163,8 +163,15 @@ interface SchoolMailRepository {
      */
     suspend fun <T> ahead(block: suspend () -> T): T = block()
 
-    suspend fun summary(folder: String, uid: Long): MailSummary?
-    suspend fun body(folder: String, uid: Long): MailBody
+    /**
+     * The mail's summary, from the phone or the server, read under [signIn] (the current sign-in when
+     * null): once it has ended nothing is read and [MailError.Abandoned] is thrown, so a reader of the
+     * student who left never gets the next one's mail under the same folder and UID.
+     */
+    suspend fun summary(folder: String, uid: Long, signIn: SignIn? = null): MailSummary?
+
+    /** As [summary]'s, cache-first, and kept on the phone only while [signIn] still stands. */
+    suspend fun body(folder: String, uid: Long, signIn: SignIn? = null): MailBody
 
     /** [uid] alone, for the student signed in now, by [setSeen]'s batch, under the version the phone read it in. */
     suspend fun setSeen(folder: String, uid: Long, seen: Boolean) = mark(folder, uid, MarkFlag.SEEN, seen)
@@ -287,8 +294,8 @@ interface SchoolMailRepository {
      */
     suspend fun searchPage(folder: String, uids: List<Long>, stillWanted: () -> Boolean = { true }): SearchPage
 
-    /** Cache-first like [body], so revisiting a mail's source never re-downloads it. */
-    suspend fun rawSource(folder: String, uid: Long): String
+    /** Cache-first like [body], so revisiting a mail's source never re-downloads it; read under [signIn] as [body] is. */
+    suspend fun rawSource(folder: String, uid: Long, signIn: SignIn? = null): String
     suspend fun writeAttachment(folder: String, uid: Long, partId: String, out: OutputStream)
     /**
      * Sends [mail]. Throws only when the mail did not go out; what became of the student's own

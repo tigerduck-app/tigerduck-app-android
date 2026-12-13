@@ -17,6 +17,7 @@ import org.ntust.app.tigerduck.mail.model.MailBody
 import org.ntust.app.tigerduck.mail.model.MailFlags
 import org.ntust.app.tigerduck.mail.model.MailPage
 import org.ntust.app.tigerduck.mail.model.MailSummary
+import org.ntust.app.tigerduck.shared.account.SignIn
 import java.time.Instant
 import java.time.OffsetDateTime
 import javax.inject.Inject
@@ -254,3 +255,10 @@ internal class DemoMailFolders(private val demo: MailDemoGate) {
         const val FIRST_COMPOSED_UID = 9_000L
     }
 }
+
+/**
+ * Whether what was read under [signIn] is the real account's mail: the sign-in still stands, and
+ * neither the demo mailbox nor the app-wide demo is in place. A demo mail's UID can name a real
+ * mail's notification too, which only the real account's own mail may take down.
+ */
+internal fun MailAccount.readsRealMail(signIn: SignIn): Boolean = signIn.isCurrent && !isDemo

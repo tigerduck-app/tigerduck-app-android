@@ -47,6 +47,7 @@ import org.ntust.app.tigerduck.mail.store.MailCache
 import org.ntust.app.tigerduck.mail.warning.LinkVerdict
 import org.ntust.app.tigerduck.mail.warning.MailWarning
 import org.ntust.app.tigerduck.mail.warning.MailWarnings
+import org.ntust.app.tigerduck.shared.account.SignIn
 import java.io.File
 import java.io.OutputStream
 import java.util.UUID
@@ -171,14 +172,14 @@ class SchoolMailMessageViewModel @Inject constructor(
     private val _state = MutableStateFlow(UiState(folder = folder, viewInLight = viewInLight == true))
     val state: StateFlow<UiState> = _state.asStateFlow()
 
+    /** The sign-in the mail is read under; the student who opened it leaving empties and closes the reader. */
+    private val reader = OpenMailReader(viewModelScope, account) { update { UiState(folder = folder, closed = true) } }
+
     /** The read state and flag shown, as each mark settles (one the server refuses later is read back), and [canFlag]. */
-    private val openSeen = OpenMailSeen(viewModelScope, repository, folder, uid, account.currentSignIn, _state, ::showSeen)
+    private val openSeen = OpenMailSeen(viewModelScope, repository, folder, uid, reader::signIn, _state, ::showSeen)
 
     /** The mail's folder's kind, and where the menu moves it: the phone's at once, the server's once the mail is in hand. */
     private val openFolders = OpenMailFolders(viewModelScope, repository, account, notifier, folder, uid, _state)
-
-    /** The sign-in the mail is read under; the student who opened it leaving empties and closes the reader. */
-    private val reader = OpenMailReader(viewModelScope, account) { update { UiState(folder = folder, closed = true) } }
 
     /** The mail's folder keeps `\Flagged`: the menu offers Flag or Unflag (#860). */
     val canFlag: StateFlow<Boolean> get() = openSeen.canFlag
@@ -282,7 +283,7 @@ class SchoolMailMessageViewModel @Inject constructor(
      * left to reload them. A retry after [Content.Failed] still reloads.
      */
     fun load() {
-        if (_state.value.content is Content.Ready) return
+        if (_state.value.content is Content.Ready || _state.value.closed) return
         viewModelScope.launch {
             // The sign-in the mail is read under ([OpenMailReader]), and so the one a rejection is
             // for: one that has left is not the next one's (spec §7.4). From no folders, as a load
@@ -296,16 +297,16 @@ class SchoolMailMessageViewModel @Inject constructor(
                 val (summary, body) = repository.ahead {
                     // The folder list only once the mail is on screen ([OpenMailFolders]): a cold start offline never got past it.
                     openFolders.fromPhone(signIn)
-                    val summary = repository.summary(folder, uid).also { reader.ensure(signIn) } ?: throw MailError.Protocol("message is gone")
+                    val summary = repository.summary(folder, uid, signIn).also { reader.ensure(signIn) } ?: throw MailError.Protocol("message is gone")
                     update { it.copy(content = Content.LoadingBody(summary)) }
                     // A body we cannot parse is still readable as its source (spec §9.1): null.
-                    summary to try { repository.body(folder, uid) } catch (e: MailError.Protocol) { null }
+                    summary to try { repository.body(folder, uid, signIn) } catch (e: MailError.Protocol) { null }
                 }
                 reader.ensure(signIn)
                 if (body == null) {
                     update { it.copy(content = Content.Ready(summary, EMPTY_BODY, null, null, "", emptyList()), parseFailed = true) }
                     openFolders.fromServer(signIn)
-                    markSeen(summary)
+                    markSeen(summary, signIn)
                     selectMode(ViewMode.SOURCE)
                     resolvePendingSave()
                     return@launch
@@ -328,10 +329,12 @@ class SchoolMailMessageViewModel @Inject constructor(
                 // The app's theme, or the reader's page, moved while this was built.
                 if (ready.document != null && page != rendered.page) rebuildDocument(page)
                 openFolders.fromServer(signIn)
-                markSeen(summary)
+                markSeen(summary, signIn)
                 resolvePendingSave()
             } catch (e: MailError) {
                 if (e is MailError.AuthFailed) account.onAuthFailure(signIn)
+                // A reader its student's leaving closed keeps nothing.
+                if (_state.value.closed) return@launch
                 update { it.copy(content = Content.Failed(e)) }
                 resolvePendingSave()
             }
@@ -373,8 +376,8 @@ class SchoolMailMessageViewModel @Inject constructor(
         }
     }
 
-    private suspend fun markSeen(summary: MailSummary) {
-        openFolders.cancelNotification()
+    private suspend fun markSeen(summary: MailSummary, signIn: SignIn) {
+        openFolders.cancelNotification(signIn)
         if (!summary.flags.seen) {
             try {
                 // Shown, so the menu offers Mark unread for the mail it now is.
@@ -449,14 +452,17 @@ class SchoolMailMessageViewModel @Inject constructor(
     }
 
     private suspend fun loadSource() {
-        // As in [load]: the sign-in a rejection is for.
-        val signIn = account.currentSignIn
+        // As in [load]: the sign-in the mail is read under, which a rejection is for too; and a
+        // reader its student's leaving closed asks for nothing, nor keeps what lands.
+        val signIn = reader.signIn()
+        if (_state.value.closed) return
         update { it.copy(sourceLoading = true, sourceError = null) }
         try {
-            val raw = repository.rawSource(folder, uid)
+            val raw = repository.rawSource(folder, uid, signIn).also { reader.ensure(signIn) }
             update { it.copy(source = TextCleaning.stripBidi(raw), sourceLoading = false) }
         } catch (e: MailError) {
             if (e is MailError.AuthFailed) account.onAuthFailure(signIn)
+            if (_state.value.closed) return
             // In place of the source, not as a toast: a toast left a blank view behind it, and
             // the way back was to switch views and back again.
             update { it.copy(sourceLoading = false, sourceError = e) }
