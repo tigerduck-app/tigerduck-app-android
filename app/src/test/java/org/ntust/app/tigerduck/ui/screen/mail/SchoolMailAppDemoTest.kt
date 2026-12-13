@@ -1,5 +1,6 @@
 package org.ntust.app.tigerduck.ui.screen.mail
 
+import androidx.lifecycle.SavedStateHandle
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.runBlocking
 import org.junit.After
@@ -13,12 +14,14 @@ import org.junit.rules.TemporaryFolder
 import org.ntust.app.tigerduck.auth.session.Account
 import org.ntust.app.tigerduck.auth.session.AccountSession
 import org.ntust.app.tigerduck.auth.session.StartsAccountWork
+import org.ntust.app.tigerduck.data.preferences.AppPreferences
 import org.ntust.app.tigerduck.mail.DEMO_FOLDERS
 import org.ntust.app.tigerduck.mail.FakeDemoGate
 import org.ntust.app.tigerduck.mail.FakeMailServer
 import org.ntust.app.tigerduck.mail.InMemoryCredentialStore
 import org.ntust.app.tigerduck.mail.InMemoryMailStateStore
 import org.ntust.app.tigerduck.mail.MailAccount
+import org.ntust.app.tigerduck.mail.MailBodyImages
 import org.ntust.app.tigerduck.mail.MailRepository
 import org.ntust.app.tigerduck.mail.MainDispatcherRule
 import org.ntust.app.tigerduck.mail.RecordingNotifier
@@ -36,6 +39,7 @@ import org.ntust.app.tigerduck.mail.sync.MailChecker
 import org.ntust.app.tigerduck.mail.testApplicationScope
 import org.ntust.app.tigerduck.shared.account.SignInSeries
 import org.ntust.app.tigerduck.ui.screen.mail.SchoolMailListViewModel.LoadState
+import org.ntust.app.tigerduck.util.JvmContext
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 
@@ -58,20 +62,22 @@ class SchoolMailAppDemoTest {
 
     /** The school's session, which mail counts as the demo with. */
     private val school = AccountSession(SignInSeries(), appScope)
+    private val searchIndex = InMemoryMailSearchIndex()
+    private lateinit var cache: MailCache
     private lateinit var account: MailAccount
     private lateinit var repo: MailRepository
     private lateinit var vm: SchoolMailListViewModel
 
     @Before
     fun setUp() {
-        val cache = MailCache(tmp.root)
+        cache = MailCache(tmp.root)
         account = MailAccount(
             InMemoryCredentialStore(), state, server.factory(), cache, FakeDemoGate(), schoolMailSite(), RecordingScheduler(), RecordingNotifier(),
             appScope, session = AccountSession(SignInSeries(), appScope, alsoDemoWhile = school, account = Account.MAIL),
         )
         repo = MailRepository(
             account, server.factory(), cache, state, MailSender(MessageBuilder(), MailTransport { _, _ -> }, pause = {}),
-            MessageBuilder(), FakeDemoGate(), InMemoryMailSearchIndex(), RecordingIndexScheduler(), appScope,
+            MessageBuilder(), FakeDemoGate(), searchIndex, RecordingIndexScheduler(), appScope,
         )
         runBlocking { account.signIn("b10000001", "pw") }
         server.deliver("the student's own mail")
@@ -137,5 +143,22 @@ class SchoolMailAppDemoTest {
         main.dispatcher.scheduler.advanceUntilIdle()
 
         assertEquals(SchoolMailListViewModel.UiState(), vm.state.value)
+    }
+
+    @Test
+    fun `the search download's progress is not shown in the demo, and the real index stays`() {
+        repeat(MailRepository.SEARCH_CATCH_UP + 2) { server.deliver("信 $it") }
+        runBlocking { repo.search("INBOX", "信") }
+        assertTrue("the catch-up left mail out", repo.searchIndexProgress.value != null)
+
+        enterTheDemo()
+
+        // The repository hears of the move on its own scope.
+        val deadline = System.currentTimeMillis() + 10_000
+        while (repo.searchIndexProgress.value != null) {
+            check(System.currentTimeMillis() < deadline) { "the progress stayed on screen in the demo" }
+            Thread.sleep(10)
+        }
+        assertTrue("the real index stays", searchIndex.allMail("b10000001@mail.ntust.edu.tw").isNotEmpty())
     }
 }

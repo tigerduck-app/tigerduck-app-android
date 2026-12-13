@@ -135,6 +135,8 @@ class MailRepository @Inject constructor(
                 is AccountEvent.SignedIn -> Unit
             }
         }
+        // The app-wide demo moved, the student staying: their index stays, its progress is not shown.
+        scope.follow(account.demoMoves) { numberings.clear(); lastWhole = null; coverage.clearAll(); demoMail.clear() }
     }
 
     /**

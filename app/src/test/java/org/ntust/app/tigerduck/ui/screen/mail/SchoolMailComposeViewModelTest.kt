@@ -28,6 +28,7 @@ import org.junit.Test
 import org.junit.rules.TemporaryFolder
 import org.ntust.app.tigerduck.auth.session.Account
 import org.ntust.app.tigerduck.auth.session.AccountSession
+import org.ntust.app.tigerduck.auth.session.StartsAccountWork
 import org.ntust.app.tigerduck.auth.session.SignOutReason
 import org.ntust.app.tigerduck.mail.ComposeMode
 import org.ntust.app.tigerduck.mail.FakeDemoGate
@@ -909,6 +910,25 @@ class SchoolMailComposeViewModelTest {
 
         assertEquals(owner, account.heldMailOwner)
         assertEquals("Hi", reopened("m1").state.value.subject)
+    }
+
+    /**
+     * The school's demo beginning while a send is held moves mail's sign-in, the student staying:
+     * the send stops, and the mail stays kept for them to send again.
+     */
+    @OptIn(StartsAccountWork::class)
+    @Test
+    fun `a send held as the school's demo begins does not go out, and stays kept for the student`() {
+        val school = demoOverRealMail()
+        val vm = heldVm()
+        vm.send()
+
+        school.startDemo(school.current) {}
+        runOutTheHold()
+
+        assertTrue(repo.sent.isEmpty())
+        assertFalse(vm.state.value.sending)
+        assertNotNull("kept for the student", afterRestart().orphan(owner))
     }
 
     @Test

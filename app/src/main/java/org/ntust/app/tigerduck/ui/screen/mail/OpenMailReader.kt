@@ -26,6 +26,7 @@ internal class OpenMailReader(scope: CoroutineScope, private val account: MailAc
         scope.launch(start = CoroutineStart.UNDISPATCHED) {
             account.events.collect { if (it !is AccountEvent.SignedIn) onLeft() }
         }
+        scope.launch(start = CoroutineStart.UNDISPATCHED) { account.demoMoves.collect { onLeft() } }
     }
 
     /** The sign-in a load reads the mail under: the one it opened under, or the next one of the same student. */

@@ -4,8 +4,11 @@ import androidx.annotation.VisibleForTesting
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.filter
 import kotlinx.coroutines.launch
@@ -31,8 +34,6 @@ import org.ntust.app.tigerduck.mail.sync.MailBackgroundScheduler
 import org.ntust.app.tigerduck.mail.sync.PendingSeenScheduler
 import org.ntust.app.tigerduck.shared.account.SignIn
 import org.ntust.app.tigerduck.shared.account.SignInSeries
-import java.util.Collections
-import java.util.WeakHashMap
 import javax.inject.Inject
 import javax.inject.Singleton
 
@@ -88,17 +89,6 @@ class MailAccount @Inject constructor(
                 // The next mark asks again.
             }
         }
-        session.followDemo(::appDemoMoved)
-    }
-
-    /**
-     * The app-wide demo began or ended, which moves where mail goes under a sign-in that stands: it
-     * ends, and the screens drop what they show as for another student, so nothing lands across.
-     */
-    private fun appDemoMoved() {
-        synchronized(accountLock) { moveSignIn(ownDemo = null) }
-        session.cancelWork()
-        session.emit(AccountEvent.StudentChanged(Account.MAIL, address = null))
     }
 
     /**
@@ -118,18 +108,31 @@ class MailAccount @Inject constructor(
     // reads them, so a reader never pairs one account with the other's sign-in.
     private val accountLock = Any()
 
+    /** The sign-ins it moves, under [accountLock]: mail has no wipe to wait for, so the series is closed only for a step. */
+    private val signInMoves = MailSignIns(session)
+
+    private val _demoMoves = MutableSharedFlow<Unit>(extraBufferCapacity = Int.MAX_VALUE)
+
     /**
-     * The next sign-in, under [accountLock]. Ended and opened in one hold: mail has no wipe to wait
-     * for, so its series stays closed only while a student change clears the departing mail first
-     * ([leaveMailOf]). [ownDemo] says whether it is the demo mailbox's, which the series answers from
-     * here on; null leaves that as it is.
+     * Told each time the app-wide demo began or ended over this account, the student staying: where
+     * mail goes moved under the sign-in, which has moved too. The mail screens drop what they show and
+     * the search index hides its progress; nothing of the student's goes, unlike a student change.
+     * Replays nothing.
      */
-    private fun moveSignIn(ownDemo: Boolean? = false): SignIn {
-        val ended = session.signIns.end()
-        ownDemo?.let { if (it) session.signIns.startDemo() else session.signIns.leaveDemo() }
-        session.open()
-        present += session.current
-        return ended
+    val demoMoves: SharedFlow<Unit> = _demoMoves.asSharedFlow()
+
+    init {
+        // Here, once the lock and the sign-ins exist: a demo move can come from another thread at once.
+        // Closed before the school's demo moves where mail goes, open after, so no request of one mode
+        // lands in the other's screens.
+        session.followDemo(
+            closing = { synchronized(accountLock) { signInMoves.closeForDemo() } },
+            opening = { moved ->
+                synchronized(accountLock) { signInMoves.openAfterDemo() }
+                session.cancelWork()
+                if (moved) _demoMoves.tryEmit(Unit)
+            },
+        )
     }
 
     /**
@@ -157,27 +160,13 @@ class MailAccount @Inject constructor(
     @StartsAccountWork
     val currentSignIn: SignIn get() = session.current
 
-    // Under [accountLock]: the sign-ins of the student here now, the current one and those a
-    // password typed again ended.
-    private var present: Set<SignIn> = setOf(session.current)
-
-    // The sign-ins of students who have left, while anything still holds one to ask about. Added
-    // to only as one leaves, so a sign-in just opened is never in it, whoever reads it without the lock.
-    private val gone: MutableSet<SignIn> = Collections.synchronizedSet(Collections.newSetFromMap(WeakHashMap()))
-
-    /** The student here now leaves, under [accountLock]. */
-    private fun studentLeaves() {
-        gone += present
-        present = emptySet()
-    }
-
     /**
      * Whether [signIn]'s student has left, by a sign-out or another student signing in: not what
      * [SignIn.isCurrent] says. A password typed again ends a sign-in with the student still here,
      * whose held mail and notices stay theirs; and a student change is told before it ends the
      * sign-in, so whoever hears of it finds the student gone already. Asked of what outlives a request.
      */
-    fun hasLeft(signIn: SignIn): Boolean = signIn in gone
+    fun hasLeft(signIn: SignIn): Boolean = signInMoves.hasLeft(signIn)
 
     /**
      * The signed-in account and its sign-in, read together; null while signed out. [clears] is the
@@ -281,7 +270,7 @@ class MailAccount @Inject constructor(
      * next student's mail with this one's UIDs.
      */
     private fun leaveStudent() {
-        synchronized(accountLock) { studentLeaves() }
+        synchronized(accountLock) { signInMoves.studentLeaves() }
         MarkLedger.clear()
         session.emit(AccountEvent.StudentChanged(Account.MAIL, ownAddress))
         notifier.cancelAll()
@@ -295,7 +284,7 @@ class MailAccount @Inject constructor(
      * [endFirst] for a sign-in in its place: its sign-in ends before the clear, so a write still out for it lands nowhere.
      */
     private fun leaveMailOf(departing: String?, ended: (SignIn) -> Boolean = { true }, endFirst: Boolean = false) {
-        if (endFirst) { onLockWait?.invoke(); synchronized(accountLock) { session.signIns.end() } }
+        if (endFirst) { onLockWait?.invoke(); synchronized(accountLock) { signInMoves.closeForReplacement() } }
         cache.clearAll()
         heldSends?.clear(departing, ended)
         // Kept only when it is no longer the departing student's but the one signed in now, as
@@ -326,8 +315,8 @@ class MailAccount @Inject constructor(
         onLockWait?.invoke()
         val (departing, ended) = synchronized(accountLock) {
             val address = ownAddress
-            studentLeaves()
-            val ended = moveSignIn()
+            signInMoves.studentLeaves()
+            val ended = signInMoves.move()
             credentials.clearMailCredentials()
             address to ended
         }
@@ -384,7 +373,7 @@ class MailAccount @Inject constructor(
         synchronized(accountLock) {
             resetState(sameStudent)
             fill()
-            moveSignIn(ownDemo)
+            signInMoves.move(ownDemo)
             credentials.mailStudentId = creds.studentId
             credentials.mailPassword = creds.password
         }

@@ -54,9 +54,7 @@ sealed interface AccountEvent {
 
     /**
      * Another student took [account]'s place with no sign-out in between, leaving [address]. Told
-     * once the student who left counts as gone, and before the sign-in ends. With no [address], for
-     * School Mail: the app-wide demo began or ended over the account, whose screens drop what they
-     * show as for another student, while its student stays ([org.ntust.app.tigerduck.mail.MailAccount]).
+     * once the student who left counts as gone, and before the sign-in ends.
      */
     data class StudentChanged(override val account: Account, val address: String?) : AccountEvent
 }

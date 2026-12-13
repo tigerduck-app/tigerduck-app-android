@@ -406,6 +406,8 @@ class SchoolMailListViewModel @Inject constructor(
         viewModelScope.launch(start = CoroutineStart.UNDISPATCHED) {
             account.events.collect { if (it !is AccountEvent.SignedIn) forgetAccount() }
         }
+        // Nor may the real account's mail stay on screen in the app-wide demo, nor the demo's after it.
+        viewModelScope.launch(start = CoroutineStart.UNDISPATCHED) { account.demoMoves.collect { forgetAccount() } }
     }
 
     private fun forgetAccount() {
@@ -418,6 +420,7 @@ class SchoolMailListViewModel @Inject constructor(
         prefetchJob = null
         prefetchDone = false
         forgetSearch(); submittedQuery = null
+        foldersListed = false
         lookedAt = null
         staleFolders.clear()
         cachePainted.clear()

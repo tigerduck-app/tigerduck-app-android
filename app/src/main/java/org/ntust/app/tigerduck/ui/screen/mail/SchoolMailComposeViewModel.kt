@@ -598,7 +598,7 @@ class SchoolMailComposeViewModel @Inject constructor(
             val goes = withTimeoutOrNull(holdMs) { answer.await() } ?: true
             heldSend = null
             if (!goes || !confirmedUnder.isCurrent) {
-                withContext(io) { heldSends.forget(id) }
+                if (!goes || account.hasLeft(confirmedUnder)) withContext(io) { heldSends.forget(id) } // else kept: the student is here
                 _state.update { it.copy(sending = false, holding = false, undone = !goes) }
                 return@launch
             }

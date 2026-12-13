@@ -133,33 +133,37 @@ class AccountSession(
      * sign-out's wipe holds closed stays closed.
      */
     fun startDemo(from: SignIn, prepare: () -> Unit): SignIn? {
-        val was = signIns.isDemo
-        return from.ifCurrent {
+        val moving = !signIns.isDemo
+        if (moving) demoFollowers.forEach { it.closing() }
+        val started = from.ifCurrent {
             prepare()
             signIns.startDemo()
             signIns.current
-        }?.also {
-            cancelWork()
-            if (!was) demoFollowers.forEach { it() }
-        }
+        }?.also { cancelWork() }
+        if (moving) demoFollowers.forEach { it.opening(started != null) }
+        return started
     }
 
     /** The next [open] starts a plain sign-in; the sessions that follow this one's demo hear of it ([followDemo]). */
     fun leaveDemo() {
-        val was = signIns.isDemo
+        val moving = signIns.isDemo
+        if (moving) demoFollowers.forEach { it.closing() }
         signIns.leaveDemo()
-        if (was) demoFollowers.forEach { it() }
+        if (moving) demoFollowers.forEach { it.opening(true) }
     }
 
-    // Told as this session enters or leaves the demo: what follows it ([followDemo]).
-    private val demoFollowers = CopyOnWriteArrayList<() -> Unit>()
+    /** A session that follows this one's demo ([followDemo]): told before the demo moves, and after, whether it did. */
+    private class DemoFollower(val closing: () -> Unit, val opening: (moved: Boolean) -> Unit)
+
+    private val demoFollowers = CopyOnWriteArrayList<DemoFollower>()
 
     /**
-     * Runs [moved] each time the session this one follows ([alsoDemoWhile]) enters or leaves the
-     * demo, after it has: this one's answer to [isDemo] moves with it, under a sign-in of this one's.
+     * Follows the demo of the session this one follows ([alsoDemoWhile]): [closing] runs before it
+     * enters or leaves the demo, which moves this one's answer to [isDemo], and [opening] after, told
+     * whether it moved, so no work of this account's straddles the move.
      */
-    fun followDemo(moved: () -> Unit) {
-        alsoDemoWhile?.demoFollowers?.add(moved)
+    fun followDemo(closing: () -> Unit, opening: (moved: Boolean) -> Unit) {
+        alsoDemoWhile?.demoFollowers?.add(DemoFollower(closing, opening))
     }
 
     /** Cancels what [launch] started. Called after the sign-in ended, and after the sign-in lock is released. */
