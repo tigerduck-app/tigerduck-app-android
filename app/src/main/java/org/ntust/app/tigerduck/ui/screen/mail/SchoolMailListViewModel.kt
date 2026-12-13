@@ -46,7 +46,6 @@ import org.ntust.app.tigerduck.mail.sync.MailChecker
 import org.ntust.app.tigerduck.mail.sync.MailClock
 import org.ntust.app.tigerduck.shared.account.SignIn
 import javax.inject.Inject
-import kotlin.coroutines.coroutineContext
 
 @OptIn(StartsAccountWork::class)
 @HiltViewModel
@@ -234,7 +233,11 @@ class SchoolMailListViewModel @Inject constructor(
     /** The sign-in that [loadJob] loads for; null until the first [load]. */
     private var loadSignIn: SignIn? = null
 
-    /** Whether the last [load]'s folder list answered; until it has, [refresh] starts over from it. */
+    /**
+     * Whether the last [load]'s folder list answered. Until it has, no page is asked for under the
+     * phone's folders ([fetchFirstPage], [paginate]): a chip shows its cached rows, and Retry, a pull
+     * and the minute's look go through the load again ([refresh], [poll]).
+     */
     private var foldersListed = false
 
     /**
@@ -551,7 +554,6 @@ class SchoolMailListViewModel @Inject constructor(
             val stored = repository.storedFolders()
             if (!signIn.isCurrent) return@launch loadDropped()
             stored?.let { showFolders(it) }
-            val painted = _state.value.selected
             try {
                 // The first request of the load, and asked the same question as the rest (see
                 // fetchFirstPage): a folder list that waited for the session across a sign-out
@@ -561,11 +563,9 @@ class SchoolMailListViewModel @Inject constructor(
                 // under their sign-in. No sign-out reset the screen, so it is refused here;
                 // their own load resolves their folders.
                 if (!signIn.isCurrent) return@launch loadDropped()
-                val picked = _state.value.selected
+                // A chip tapped meanwhile painted its cached rows; its page, of the folders as listed, is this one.
                 if (folders != stored) showFolders(folders)
                 foldersListed = true
-                // A chip tapped meanwhile fetches its own page, unless this LIST took its folder away.
-                if (picked != painted && _state.value.selected == picked) return@launch
             } catch (e: MailError) {
                 // Over rows the phone painted, they stay, and the sync dot says the refresh failed.
                 return@launch if (dropped(e, signIn)) loadDropped() else fail(e, signIn)
@@ -683,7 +683,7 @@ class SchoolMailListViewModel @Inject constructor(
             }
             return
         }
-        if (s.cursors.isEmpty()) return
+        if (s.cursors.isEmpty() || !foldersListed) return
         viewModelScope.launch { paginate() }
     }
 
@@ -988,6 +988,7 @@ class SchoolMailListViewModel @Inject constructor(
      * selection changed before it landed and the page was dropped.
      */
     private suspend fun fetchFirstPage(discard: Set<String> = emptySet()): Boolean {
+        if (!foldersListed) return false
         val selection = _state.value.selected
         val targets = _state.value.targets
         if (targets.isEmpty()) {
@@ -1495,6 +1496,8 @@ class SchoolMailListViewModel @Inject constructor(
     private suspend fun poll() {
         val s = _state.value
         if (s.targets.isEmpty() || s.searchResults != null) return
+        // Under folders the server never gave, the look is the load's own LIST again, which fails quietly.
+        if (!foldersListed) return load()
         val selection = s.selected
         val signIn = account.currentSignIn
         try {
@@ -1509,7 +1512,7 @@ class SchoolMailListViewModel @Inject constructor(
                     // that left is not refetched for it.
                     if (!stillCurrent(selection, signIn)) return
                     fetchFirstPage()
-                    prefetchArrivedBodies(newest)
+                    prefetchArrivedBodies(repository, _state.value, newest)
                     return
                 }
                 checker.noteSeenByPage(status, signIn)
@@ -1547,52 +1550,6 @@ class SchoolMailListViewModel @Inject constructor(
             // interception case worth interrupting for, and a toast that fades after a few
             // seconds every sixtieth second is something a user can miss indefinitely (§12.3).
             if (e is MailError.Certificate) fail(e, signIn) else actionFail(e, signIn)
-        }
-    }
-
-    /**
-     * Spec §5's body prefetch, on the foreground poll's path.
-     *
-     * [MailChecker] pulls a new mail's body down on the connection its check already holds, so
-     * tapping the notification opens a mail that is already there rather than a spinner. The poll
-     * never goes through [MailChecker.check]: it calls [fetchFirstPage] itself. So in the one case
-     * where the mail is certain to be tapped within seconds -- the app open on this very list --
-     * the row appeared within the minute and opening it still spun.
-     *
-     * Same constraints as the checker's version. Bounded to [BODY_PREFETCH_LIMIT] and newest
-     * first, because a burst of mail must not turn one poll into a long one. Sequential, on the
-     * connection the page already holds: Mail2000 caps connections and answers "server busy"
-     * under load. Silent -- it touches neither [UiState.loadState] nor [UiState.actionError], so
-     * nothing here can change what the poll reports; a body that will not come down means only
-     * that opening that mail is as slow as it used to be.
-     *
-     * No second connection and no change to the read path a tap takes:
-     * [SchoolMailRepository.body] is already cache-first and already writes what it fetches back
-     * to the cache, which is exactly the pair of calls the checker makes by hand.
-     *
-     * [previousNewest] is the highest inbox UID the list held *before* this poll's fetch, so the
-     * arrivals are precisely the rows that fetch brought in -- never the page the user has been
-     * looking at all along.
-     */
-    private suspend fun prefetchArrivedBodies(previousNewest: Long) {
-        val s = _state.value
-        if (s.loadState !is LoadState.Loaded) return
-        val inbox = s.inboxFolder ?: return
-        val arrivals = s.messages
-            .filter { it.folder == inbox && it.uid > previousNewest }
-            .sortedByDescending { it.uid }
-            .take(BODY_PREFETCH_LIMIT)
-        for (row in arrivals) {
-            if (!coroutineContext.isActive) return
-            try {
-                repository.body(inbox, row.uid)
-            } catch (e: CancellationException) {
-                // A cancelled prefetch must actually stop, for the same reason as [startPrefetch]:
-                // the page has gone away, or the user has asked for something else.
-                throw e
-            } catch (e: Throwable) {
-                // Silent by design (see the doc above).
-            }
         }
     }
 

@@ -5,6 +5,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Rule
@@ -192,17 +193,86 @@ class SchoolMailListColdStartTest {
     }
 
     @Test
-    fun `a chip tapped while the folder list is out fetches its own page, once`() {
-        repo.foldersGate = CompletableDeferred()
+    fun `a chip tapped while the folder list is out paints its cached rows, and its page follows the list`() {
+        repo.foldersAnswerGate = CompletableDeferred()
         vm.load()
+        assertEquals("the LIST is out", 1, repo.foldersSent)
         vm.selectFolder(FolderSelection.Real("寄件備份匣"))
         assertEquals(listOf(3L), vm.state.value.displayed.map { it.uid })
+        assertEquals("no page before the folder list answers", emptyList<String>(), repo.loadsSent)
 
-        repo.foldersGate!!.complete(Unit)
+        repo.foldersAnswerGate!!.complete(Unit)
 
         assertEquals(listOf("寄件備份匣"), repo.loadsSent)
         assertEquals(FolderSelection.Real("寄件備份匣"), vm.state.value.selected)
         assertTrue(vm.state.value.loadState is LoadState.Loaded)
+    }
+
+    @Test
+    fun `All mail tapped while the folder list is out is fetched for the folders the list answers with`() {
+        // A load that got through, and the inbox picked; then the same student's password typed again.
+        repo.stored = ResolvedFolders(repo.resolved.special, emptyList())
+        repo.resolved = repo.stored!!
+        vm.load()
+        vm.selectFolder(FolderSelection.Real("INBOX"))
+        runBlocking { account.signIn("b10000001", "pw") }
+        repo.loadsSent.clear()
+        // The server has a folder of the student's own since.
+        repo.resolved = ResolvedFolders(repo.resolved.special, listOf("專題"))
+        repo.foldersAnswerGate = CompletableDeferred()
+        vm.loadIfNeeded()
+        vm.selectFolder(FolderSelection.AllMail)
+
+        repo.foldersAnswerGate!!.complete(Unit)
+
+        assertEquals(listOf("INBOX", "寄件備份匣", "草稿匣", "專題"), repo.loadsSent)
+        assertTrue(vm.state.value.loadState is LoadState.Loaded)
+    }
+
+    @Test
+    fun `a chip tapped after the folder list failed paints its cached rows, asks for no page, and stays failed`() {
+        repo.foldersError = MailError.Network()
+        vm.load()
+
+        vm.selectFolder(FolderSelection.Real("寄件備份匣"))
+
+        assertEquals(listOf(3L), vm.state.value.displayed.map { it.uid })
+        assertEquals(emptyList<String>(), repo.loadsSent)
+        assertTrue(vm.state.value.loadState is LoadState.Failed)
+    }
+
+    @Test
+    fun `no older page is asked for before the folder list answers`() {
+        repo.pageSize = 1
+        repo.cachePage("INBOX")
+        repo.foldersAnswerGate = CompletableDeferred()
+        vm.load()
+        assertTrue(vm.state.value.cursors.isNotEmpty())
+
+        vm.loadMoreIfNeeded(vm.state.value.displayed.last())
+
+        assertEquals(emptyList<String>(), repo.loadsSent)
+    }
+
+    @Test
+    fun `the minute's look after the folder list failed asks for the folder list again, quietly`() {
+        repo.foldersError = MailError.Network()
+        vm.load()
+        vm.startPolling()
+
+        main.dispatcher.scheduler.advanceTimeBy(SchoolMailListViewModel.POLL_MS + 1)
+
+        assertEquals("no look at the inbox under folders the server never gave", 0, repo.statusCalls)
+        assertNull(vm.state.value.actionError)
+        assertEquals("the load's own LIST again", 2, repo.foldersSent)
+        assertTrue(vm.state.value.loadState is LoadState.Failed)
+
+        // The network back: the next minute's LIST answers, and the list loads.
+        repo.foldersError = null
+        main.dispatcher.scheduler.advanceTimeBy(SchoolMailListViewModel.POLL_MS)
+
+        assertTrue(vm.state.value.loadState is LoadState.Loaded)
+        vm.stopPolling()
     }
 
     @Test
