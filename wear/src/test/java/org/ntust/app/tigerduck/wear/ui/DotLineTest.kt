@@ -1,10 +1,25 @@
 package org.ntust.app.tigerduck.wear.ui
 
+import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Before
 import org.junit.Test
+import java.util.Locale
 
 /** A line of a class's parts between dots, with no dot left over for a part the class lacks. */
 class DotLineTest {
+
+    private var formatLocale: Locale = Locale.getDefault(Locale.Category.FORMAT)
+
+    /** The times are formatted with the default locale: ASCII digits whatever the machine's. */
+    @Before
+    fun pinFormatLocale() {
+        formatLocale = Locale.getDefault(Locale.Category.FORMAT)
+        Locale.setDefault(Locale.Category.FORMAT, Locale.US)
+    }
+
+    @After
+    fun restoreFormatLocale() = Locale.setDefault(Locale.Category.FORMAT, formatLocale)
 
     @Test
     fun `a room and an instructor are joined by a dot`() {
