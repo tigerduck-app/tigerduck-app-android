@@ -140,9 +140,29 @@ class HeldSendStoreTest {
         val store = store()
         store.keep("m1", me, fields, emptyList(), openSignIn())
 
-        assertTrue(store.markSending("m1"))
+        assertNotNull(store.markSending("m1"))
         File(root, "m1").deleteRecursively()
-        assertFalse(store.markSending("m1"))
+        assertNull(store.markSending("m1"))
+    }
+
+    @Test
+    fun `a mark taken back puts the marker before it back, and only on the record it marked`() {
+        var now = 1_000L
+        val store = HeldSendStore(root, clock = { now })
+        store.keep("m1", me, fields, emptyList(), openSignIn())
+        // An earlier attempt that may have gone out.
+        now = 2_000L
+        store.markSending("m1")
+        now = 3_000L
+        val retry = checkNotNull(store.markSending("m1"))
+
+        assertTrue(store.unmarkSending("m1", retry))
+        assertEquals("still says it may have gone out", 2_000L, HeldSendStore(root).orphan(me)?.sendingSinceMs)
+        // Marked again since: a stale mark puts nothing back.
+        now = 4_000L
+        store.markSending("m1")
+        assertFalse(store.unmarkSending("m1", retry))
+        assertEquals(4_000L, HeldSendStore(root).orphan(me)?.sendingSinceMs)
     }
 
     @Test

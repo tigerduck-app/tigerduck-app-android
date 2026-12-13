@@ -339,13 +339,13 @@ class SchoolMailComposeViewModel @Inject constructor(
         }
         if (mode == ComposeMode.NEW || sourceUid < 0) return
         viewModelScope.launch {
-            // The sign-in a rejection is for: one that comes back once it has left is not the next
-            // one's (spec §7.4), as the repository's own record of it already holds.
+            // Both parts read under one sign-in, the one a rejection is for too (spec §7.4): a read let go once
+            // it has ended is a load discarded, no error of the mail's, and one of a student who left is not the next one's.
             val signIn = account.currentSignIn
             _state.update { it.copy(loading = true, loadError = null) }
             try {
-                val original = repository.summary(sourceFolder, sourceUid) ?: throw MailError.Protocol("message is gone")
-                val body = repository.body(sourceFolder, sourceUid)
+                val original = repository.summary(sourceFolder, sourceUid, signIn) ?: throw MailError.Protocol("message is gone")
+                val body = repository.body(sourceFolder, sourceUid, signIn)
                 // Two full jsoup passes (sanitize, then plainText) over whatever the original
                 // sender sent. viewModelScope resumes on Main.immediate, so left here it quoted a
                 // large HTML mail by janking the compose screen; it belongs on [io] like every
@@ -398,7 +398,7 @@ class SchoolMailComposeViewModel @Inject constructor(
                 }
             } catch (e: MailError) {
                 if (e is MailError.AuthFailed) account.onAuthFailure(signIn)
-                _state.update { it.copy(loading = false, loadError = e) }
+                _state.update { it.copy(loading = false, loadError = e.takeUnless { it is MailError.Abandoned }) }
             }
         }
     }
@@ -602,14 +602,15 @@ class SchoolMailComposeViewModel @Inject constructor(
                 return@launch
             }
             // From here the mail may reach the server: after a restart it says it may have gone out.
-            // Unmarked, it is not kept at all, rather than offered again as unsent.
-            withContext(io) { if (!heldSends.markSending(id)) heldSends.forget(id) }
-            // The sign-in again, after that write: the mail is the confirming student's alone, kept unsent while they are here.
+            val mark = withContext(io) { heldSends.markSending(id) }
+            // The sign-in again, after that write: the mail is the confirming student's alone, kept as it was while they are here.
             if (!confirmedUnder.isCurrent) {
-                withContext(io) { if (account.hasLeft(confirmedUnder)) heldSends.forget(id) else heldSends.unmarkSending(id) }
+                withContext(io) { if (account.hasLeft(confirmedUnder)) heldSends.forget(id) else mark?.let { heldSends.unmarkSending(id, it) } }
                 _state.update { it.copy(sending = false, holding = false) }
                 return@launch
             }
+            // Unmarked, it is not kept at all, rather than offered again as unsent.
+            if (mark == null) withContext(io) { heldSends.forget(id) }
             _state.update { it.copy(holding = false) }
             ship(s, confirmedUnder)
         }

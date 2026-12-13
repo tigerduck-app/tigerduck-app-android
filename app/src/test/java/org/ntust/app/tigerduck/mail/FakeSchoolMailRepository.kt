@@ -386,11 +386,16 @@ class FakeSchoolMailRepository : SchoolMailRepository {
         }
     }
 
+    /** The sign-in each summary and body read was asked under, in order: null for the current one. */
+    val readSignIns = mutableListOf<SignIn?>()
+
     override suspend fun summary(folder: String, uid: Long, signIn: SignIn?) = touching(folder) {
+        readSignIns += signIn
         if (aheadDepth > 0) askedAhead += "summary"
         sorted(folder).firstOrNull { it.uid == uid }
     }
     override suspend fun body(folder: String, uid: Long, signIn: SignIn?): MailBody {
+        readSignIns += signIn
         foldersTouched += folder
         bodyCalls += folder to uid
         if (aheadDepth > 0) askedAhead += "body"

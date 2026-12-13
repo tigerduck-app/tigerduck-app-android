@@ -21,6 +21,7 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Rule
@@ -1122,8 +1123,9 @@ class SchoolMailComposeViewModelTest {
     @Test
     fun `a mail whose student leaves as it is marked sending is not kept for them`() {
         val server = FakeMailServer().apply { passwords["B10000002"] = "pw" }
+        // No store of the account's: the student change clears nothing here, so only the composer's own cleanup can.
         account = MailAccount(InMemoryCredentialStore(), InMemoryMailStateStore(), server.factory(), cache, FakeDemoGate(), schoolMailSite(),
-            RecordingScheduler(), RecordingNotifier(), appScope, heldSends = heldSends)
+            RecordingScheduler(), RecordingNotifier(), appScope)
         notices = SentCopyNotices(account, appScope)
         signedIn()
         val io = HeldDispatcher()
@@ -1141,6 +1143,47 @@ class SchoolMailComposeViewModelTest {
 
         assertTrue(repo.sent.isEmpty())
         assertNull(afterRestart().orphan(owner))
+    }
+
+    @Test
+    fun `a mail whose sign-in ends as its marking fails stays kept for the student still here`() {
+        signedIn()
+        var stamps = 0
+        // Kept at the first reading of the clock; the mark, at the second, cannot be written.
+        heldSends = HeldSendStore(heldRoot, clock = { if (++stamps == 2) throw java.io.IOException("disk") else 1_000L })
+        val io = HeldDispatcher()
+        val vm = SchoolMailComposeViewModel(handle(ComposeMode.NEW), repo, account, cache, noPicks, notices, io, heldSends)
+            .also { it.prefill(labels); it.setTo("amy@mail.ntust.edu.tw"); it.setSubject("Hi") }
+        vm.send()
+        io.drain()
+        runOutTheHold()
+
+        typeThePasswordAgain()
+        repeat(3) {
+            io.drain()
+            main.dispatcher.scheduler.runCurrent()
+        }
+
+        assertEquals("the mark was tried", 2, stamps)
+        assertTrue(repo.sent.isEmpty())
+        val kept = afterRestart().orphan(owner)
+        assertNotNull("kept for the student", kept)
+        assertNull(kept?.sendingSinceMs)
+    }
+
+    @Test
+    fun `a prefill whose read is let go shows no error, and reads both parts under one sign-in`() {
+        signedIn()
+        repo.add("INBOX", mailSummary(5))
+        repo.bodyError = MailError.Abandoned()
+
+        val vm = vm(ComposeMode.REPLY, "INBOX", 5)
+
+        assertNull(vm.state.value.loadError)
+        assertFalse(vm.state.value.loading)
+        assertEquals(2, repo.readSignIns.size)
+        assertNotNull(repo.readSignIns[0])
+        assertSame(repo.readSignIns[0], repo.readSignIns[1])
     }
 
     @OptIn(StartsAccountWork::class)
