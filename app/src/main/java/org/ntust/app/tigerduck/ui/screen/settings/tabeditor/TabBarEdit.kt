@@ -103,3 +103,18 @@ fun targetAt(point: Offset, cells: Map<DropTarget, Rect>, reach: Float): DropTar
     val barTop = cells.values.minOf { it.top }
     return if (point.y < barTop - reach) DropTarget.Grid else null
 }
+
+/**
+ * The target a drag holds at [point], given [at] ([targetAt]) and the bar target it [held]: it
+ * keeps that tab or slot through the gaps between the bar's cells, over More and below the bar,
+ * and until the finger is [slack] further above the bar than [reach], so a finger on a border
+ * doesn't flick the bar's preview back and forth.
+ */
+fun heldTarget(at: DropTarget?, held: DropTarget?, point: Offset, cells: Map<DropTarget, Rect>, reach: Float, slack: Float): DropTarget? {
+    if (held == null || held == DropTarget.Grid) return at
+    return when (at) {
+        null -> held
+        DropTarget.Grid -> if (point.y >= cells.values.minOf { it.top } - reach - slack) held else at
+        else -> at
+    }
+}

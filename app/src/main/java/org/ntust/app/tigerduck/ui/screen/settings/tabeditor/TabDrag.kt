@@ -75,7 +75,7 @@ internal class TabDrag {
  * once ([TabDrag.preview]), kept only when the finger lifts there. A tap selects, or puts the selection where it was
  * tapped ([TabBarEdit.tap]); none while something is lifted. [onHaptic] marks the
  * lift, each new target, and a tap that changed the bar. [reach] is how far above the bar a target
- * still answers ([targetAt]).
+ * still answers ([targetAt]), and [slack] how much further a held one lasts ([heldTarget]).
  */
 internal class TabEditorGestures(
     val drag: TabDrag,
@@ -84,6 +84,7 @@ internal class TabEditorGestures(
     private val onHaptic: () -> Unit,
     private val scope: CoroutineScope,
     private val reach: Float,
+    private val slack: Float,
 ) {
     /** Lifts [lift], the finger [moved] from where it took it so far (the drag's slop). */
     fun lift(lift: Lift, moved: Offset = Offset.Zero) {
@@ -97,7 +98,7 @@ internal class TabEditorGestures(
     fun move(by: Offset) {
         val lift = drag.lifted ?: return
         drag.pointer += by
-        val at = targetAt(drag.pointer, drag.frozen, reach)
+        val at = heldTarget(targetAt(drag.pointer, drag.frozen, reach), drag.target, drag.pointer, drag.frozen, reach, slack)
         val over = at?.takeIf { edit().canDrop(lift.feature, it) }
         val refused = lift.fromBar && at == DropTarget.Grid && over == null
         if (refused != drag.refused) {

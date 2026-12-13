@@ -45,9 +45,11 @@ internal fun TabBarEditor(
     val latestOnEdit by rememberUpdatedState(onEdit)
     val latestOnHaptic by rememberUpdatedState(onHaptic)
     val scope = rememberCoroutineScope()
-    val reach = with(LocalDensity.current) { 24.dp.toPx() }
-    val gestures = remember(drag, scope, reach) {
-        TabEditorGestures(drag, { latestEdit }, { latestOnEdit(it) }, { latestOnHaptic() }, scope, reach)
+    val density = LocalDensity.current
+    val reach = with(density) { 24.dp.toPx() }
+    val slack = with(density) { 16.dp.toPx() }
+    val gestures = remember(drag, scope, reach, slack) {
+        TabEditorGestures(drag, { latestEdit }, { latestOnEdit(it) }, { latestOnHaptic() }, scope, reach, slack)
     }
     val origin = remember { arrayOf(Offset.Zero) }
     val example = remember { TabEditorExample() }

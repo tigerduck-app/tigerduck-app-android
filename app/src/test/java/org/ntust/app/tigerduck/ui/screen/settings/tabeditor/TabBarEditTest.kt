@@ -238,4 +238,36 @@ class TabBarEditTest {
         assertEquals(edit.available.size + 1, grid.size)
         assertEquals(preview.available, preview.gridKeeping(null))
     }
+
+    // The bar's cells with an 8-wide gap between each, as NavigationBar spaces its items.
+    private val gapped = mapOf<DropTarget, Rect>(
+        Tab(HOME) to Rect(0f, 1000f, 96f, 1080f),
+        Tab(CLASS_TABLE) to Rect(104f, 1000f, 200f, 1080f),
+    )
+
+    private fun held(at: Offset, holding: DropTarget?) =
+        heldTarget(targetAt(at, gapped, reach = 40f), holding, at, gapped, reach = 40f, slack = 16f)
+
+    @Test
+    fun `a drag keeps the tab it is over through the gap to the next, over More and below the bar`() {
+        assertEquals(Tab(HOME), held(Offset(100f, 1040f), holding = Tab(HOME)))
+        assertEquals(Tab(CLASS_TABLE), held(Offset(300f, 1040f), holding = Tab(CLASS_TABLE)))
+        assertEquals(Tab(HOME), held(Offset(50f, 1200f), holding = Tab(HOME)))
+        // Into the next cell, it takes that one.
+        assertEquals(Tab(CLASS_TABLE), held(Offset(150f, 1040f), holding = Tab(HOME)))
+    }
+
+    @Test
+    fun `a drag leaves the bar for the grid only past the slack above the reach`() {
+        // The reach ends at 960: up to 16 above that it still holds the tab.
+        assertEquals(Tab(HOME), held(Offset(50f, 950f), holding = Tab(HOME)))
+        assertEquals(Grid, held(Offset(50f, 940f), holding = Tab(HOME)))
+    }
+
+    @Test
+    fun `with nothing held, a drag takes what is under the finger`() {
+        assertNull(held(Offset(100f, 1040f), holding = null))
+        assertEquals(Grid, held(Offset(50f, 950f), holding = null))
+        assertNull(held(Offset(100f, 1040f), holding = Grid))
+    }
 }

@@ -13,6 +13,7 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTouchInput
 import androidx.test.platform.app.InstrumentationRegistry
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -142,6 +143,29 @@ class TabBarEditorTest {
         assertEquals(libraryAt.left, boundsOf(BAR_TAG + SCHOOL_MAIL.id).left, 1f)
         assertEquals(emptyList<List<AppFeature>>(), stored)
 
+        rule.onNodeWithTag(BAR_TAG + LIBRARY.id).performTouchInput { up() }
+        rule.waitForIdle()
+        assertEquals(listOf(HOME, LIBRARY, CLASS_TABLE, SCHOOL_MAIL), tabs())
+    }
+
+    @Test
+    fun aTabHeldInTheGapBetweenTwoTabsKeepsWhatItShows() {
+        show(HOME, CLASS_TABLE, SCHOOL_MAIL, LIBRARY)
+        val homeAt = boundsOf(BAR_TAG + HOME.id)
+        val classAt = boundsOf(BAR_TAG + CLASS_TABLE.id)
+        val mailAt = boundsOf(BAR_TAG + SCHOOL_MAIL.id)
+        val libraryAt = boundsOf(BAR_TAG + LIBRARY.id)
+        assertTrue("the bar spaces its tabs", homeAt.right < classAt.left)
+        hold(BAR_TAG + LIBRARY.id, classAt.center)
+
+        // On to the gap between Home and Class table: the preview stays as it was.
+        rule.onNodeWithTag(BAR_TAG + LIBRARY.id).performTouchInput {
+            moveTo(Offset((homeAt.right + classAt.left) / 2, classAt.center.y) - libraryAt.topLeft)
+        }
+        rule.waitForIdle()
+
+        assertEquals(classAt.left, boundsOf(BAR_TAG + LIBRARY.id).left, 1f)
+        assertEquals(mailAt.left, boundsOf(BAR_TAG + CLASS_TABLE.id).left, 1f)
         rule.onNodeWithTag(BAR_TAG + LIBRARY.id).performTouchInput { up() }
         rule.waitForIdle()
         assertEquals(listOf(HOME, LIBRARY, CLASS_TABLE, SCHOOL_MAIL), tabs())
