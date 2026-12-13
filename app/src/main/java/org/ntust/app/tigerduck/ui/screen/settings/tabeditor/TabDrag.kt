@@ -21,7 +21,7 @@ import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.input.pointer.AwaitPointerEventScope
 import androidx.compose.ui.input.pointer.PointerId
 import androidx.compose.ui.input.pointer.pointerInput
-import androidx.compose.ui.input.pointer.positionChange
+import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.unit.toSize
 import androidx.compose.ui.layout.onGloballyPositioned
@@ -62,6 +62,9 @@ internal class TabDrag {
      * the example's preview may still be up for a frame.
      */
     var frozen: Map<DropTarget, Rect>? = null
+
+    /** Where the bar was ([bar]'s corner) as [frozen] was taken: the bar may move as a whole after (the page sliding in). */
+    var frozenAt = Offset.Zero
 
     /**
      * The bar as it would be if the feature were let go now, shown live while a drag (or the
@@ -133,9 +136,14 @@ internal class TabEditorGestures(
     fun move(lift: Lift, by: Offset) {
         if (drag.held !== lift) return
         drag.pointer += by
-        if (drag.frozen == null && drag.cellsTabs == edit().tabs) drag.frozen = drag.cells.toMap()
+        if (drag.frozen == null && drag.cellsTabs == edit().tabs) {
+            drag.frozen = drag.cells.toMap()
+            drag.frozenAt = drag.bar.topLeft
+        }
         val frozen = drag.frozen ?: return
-        val at = heldTarget(targetAt(drag.pointer, frozen, reach), drag.target, drag.pointer, frozen, reach, slack)
+        // The finger on the bar as it was when its places were taken, however far the whole bar has moved since.
+        val on = drag.pointer - (drag.bar.topLeft - drag.frozenAt)
+        val at = heldTarget(targetAt(on, frozen, reach), drag.target, on, frozen, reach, slack)
         val over = at?.takeIf { edit().canDrop(lift.feature, it) }
         val refused = lift.fromBar && at == DropTarget.Grid && over == null
         if (refused != drag.refused) {
@@ -193,7 +201,8 @@ internal class TabEditorGestures(
     }
 
     private fun tapped(change: (TabBarEdit) -> TabBarEdit) {
-        if (drag.lifted != null) return
+        // Not while a finger holds a drag; one let go may still glide back.
+        if (drag.held != null) return
         val before = edit()
         val after = change(before)
         onEdit(after)
@@ -228,10 +237,14 @@ internal fun Modifier.liftable(
     scrollsUp: () -> Boolean = { false },
 ): Modifier {
     val bounds = remember { arrayOf(Rect.Zero) }
+    val place = remember { arrayOfNulls<LayoutCoordinates>(1) }
     val latest by rememberUpdatedState(gestures)
     val pageScrollsUp by rememberUpdatedState(scrollsUp)
     // Its whole bounds where it is in the root, also while a scrolled page clips part of it.
-    return onGloballyPositioned { bounds[0] = Rect(it.positionInRoot(), it.size.toSize()) }
+    return onGloballyPositioned {
+        place[0] = it
+        bounds[0] = Rect(it.positionInRoot(), it.size.toSize())
+    }
         .pointerInput(feature, fromBar) {
             // What this node's finger lifted, if it took one: only that is moved, let go or cancelled here.
             var mine: Lift? = null
@@ -245,14 +258,22 @@ internal fun Modifier.liftable(
                         if (change.id == down.id && !(up && latest.drag.held == null && pageScrollsUp())) change.consume()
                     } ?: return@awaitEachGesture
                     if (slop.id != down.id) return@awaitEachGesture
-                    val lift = Lift(feature, fromBar, bounds[0], down.position)
-                    if (!latest.lift(lift, slop.position - down.position)) {
+                    // The finger in the root's coordinates: the node itself may be growing in or sliding over.
+                    val root = { local: Offset -> place[0]?.takeIf { it.isAttached }?.localToRoot(local) ?: (bounds[0].topLeft + local) }
+                    val downAt = root(down.position)
+                    var last = root(slop.position)
+                    val lift = Lift(feature, fromBar, bounds[0], downAt - bounds[0].topLeft)
+                    if (!latest.lift(lift, last - downAt)) {
                         // Another finger holds one: this one's moves are still the drag's, not the page's.
                         follow(down.id) {}
                         return@awaitEachGesture
                     }
                     mine = lift
-                    val lifted = follow(down.id) { latest.move(lift, it) }
+                    val lifted = follow(down.id) { at ->
+                        val now = root(at)
+                        if (now != last) latest.move(lift, now - last)
+                        last = now
+                    }
                     mine = null
                     if (lifted) latest.release(lift) else latest.cancel(lift)
                 }
@@ -265,14 +286,13 @@ internal fun Modifier.liftable(
 
 /**
  * Follows the finger [id] alone until it lifts (true) or another takes its moves (false), each of
- * its moves to [onMove], the one it makes as it lifts included.
+ * its places (in this node's coordinates) to [onMove], the one where it lifts included.
  */
 private suspend fun AwaitPointerEventScope.follow(id: PointerId, onMove: (Offset) -> Unit): Boolean {
     while (true) {
         val change = awaitPointerEvent().changes.firstOrNull { it.id == id } ?: return false
         if (change.isConsumed) return false
-        val by = change.positionChange()
-        if (by != Offset.Zero) onMove(by)
+        onMove(change.position)
         change.consume()
         if (!change.pressed) return true
     }

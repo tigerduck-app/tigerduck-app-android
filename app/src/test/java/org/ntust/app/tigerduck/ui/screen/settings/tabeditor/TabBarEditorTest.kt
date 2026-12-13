@@ -563,6 +563,53 @@ class TabBarEditorTest {
     }
 
     @Test
+    fun aTileStillMovingIntoItsPlaceFollowsTheFingerExactly() {
+        show(HOME, CLASS_TABLE, SCHOOL_MAIL, LIBRARY)
+        val library = boundsOf(BAR_TAG + LIBRARY.id).center
+        // Calendar takes Mail's place (the bar keeps its places); Mail's tile grows into the grid
+        // from half its size, the tiles after it sliding over.
+        holdCalendarOver(BAR_TAG + SCHOOL_MAIL.id)
+        rule.mainClock.autoAdvance = false
+        rule.onRoot().performTouchInput { up(0) }
+        rule.waitForIdle()
+        rule.mainClock.advanceTimeBy(32L)
+        rule.waitForIdle()
+        val tile = boundsOf(TILE_TAG + SCHOOL_MAIL.id).center
+
+        rule.onRoot().performTouchInput {
+            down(tile)
+            repeat(STEPS) { step -> moveTo(tile + (library - tile) * ((step + 1f) / STEPS)) }
+            up()
+        }
+        rule.mainClock.advanceTimeBy(1_000L)
+
+        // Whichever tile was under the finger (growing or sliding), it lands on Library, where the finger lifted.
+        val after = tabs()
+        assertEquals(listOf(HOME, CLASS_TABLE, CALENDAR), after.take(3))
+        assertTrue("landed on Library: $after", after[3] != LIBRARY)
+    }
+
+    @Test
+    fun aTapAsALetGoTileGlidesBackIsTaken() {
+        show(HOME, CLASS_TABLE, SCHOOL_MAIL, LIBRARY)
+        val calendar = boundsOf(TILE_TAG + CALENDAR.id).center
+        val score = boundsOf(TILE_TAG + SCORE.id).center
+        rule.mainClock.autoAdvance = false
+        rule.onRoot().performTouchInput {
+            down(calendar)
+            repeat(STEPS) { step -> moveTo(calendar + (score - calendar) * ((step + 1f) / STEPS)) }
+            up()
+        }
+        rule.mainClock.advanceTimeByFrame()
+
+        // Calendar glides back to its place; no finger holds it.
+        rule.onNodeWithTag(TILE_TAG + SCORE.id).performClick()
+        rule.mainClock.advanceTimeByFrame()
+
+        rule.runOnIdle { assertEquals(SCORE, edit.selected) }
+    }
+
+    @Test
     fun theSystemBackDuringADragEndsTheDragFirst() {
         show(HOME, CLASS_TABLE, SCHOOL_MAIL, LIBRARY)
         holdCalendarOver(BAR_TAG + LIBRARY.id)

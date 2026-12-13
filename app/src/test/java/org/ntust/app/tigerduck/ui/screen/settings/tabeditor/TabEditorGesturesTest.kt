@@ -70,4 +70,22 @@ class TabEditorGesturesTest {
         gestures.release(lift)
         assertEquals(listOf(HOME, CLASS_TABLE, AppFeature.SCORE, LIBRARY), edit.tabs)
     }
+
+    @Test
+    fun aBarThatMovesAsAWholeAfterTheDragTookItsPlacesIsMatchedWhereItIsNow() {
+        // The page still sliding in: the bar 300 to the right of where it settles.
+        layOut(HOME, CLASS_TABLE, SCHOOL_MAIL, LIBRARY)
+        drag.cells.replaceAll { _, cell -> cell.translate(300f, 0f) }
+        drag.bar = Rect(300f, 1000f, 700f, 1080f)
+        val scoreAt = Rect(0f, 500f, 100f, 600f)
+        val lift = Lift(AppFeature.SCORE, fromBar = false, bounds = scoreAt, grab = scoreAt.center - scoreAt.topLeft)
+        gestures.lift(lift)
+
+        // Settled: the bar and its places 300 to the left. The finger goes to Mail where it is now.
+        layOut(HOME, CLASS_TABLE, SCHOOL_MAIL, LIBRARY)
+        drag.bar = Rect(0f, 1000f, 400f, 1080f)
+        gestures.move(lift, Offset(200f, 490f))
+
+        assertEquals(Tab(SCHOOL_MAIL), drag.target)
+    }
 }
