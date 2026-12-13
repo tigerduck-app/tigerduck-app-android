@@ -14,9 +14,9 @@ import org.ntust.app.tigerduck.data.model.AppFeature.SCHOOL_MAIL
 import org.ntust.app.tigerduck.ui.screen.settings.tabeditor.DropTarget.Tab
 
 /**
- * The tab editor's gestures on a bar laid out by hand: the places a drag hits stay the bar's as
- * stored for the whole drag, also for the frame after a preview leaves, when the layout still
- * shows it.
+ * The tab editor's gestures on a bar laid out by hand: the places a drag hits are the bar's as
+ * stored, for the whole drag: not a preview's left on the layout for a frame, as one leaves or as
+ * the example ends.
  */
 class TabEditorGesturesTest {
 
@@ -24,13 +24,16 @@ class TabEditorGesturesTest {
     private var edit = TabBarEdit(listOf(HOME, CLASS_TABLE, SCHOOL_MAIL, LIBRARY))
     private val gestures = TabEditorGestures(drag, { edit }, { edit = it }, {}, TestScope(), reach = 40f, slack = 16f)
 
-    /** [tabs] in a row of 100-wide places on the bar, from x = 0. */
-    private fun laidOut(vararg tabs: AppFeature): Map<DropTarget, Rect> =
-        tabs.mapIndexed { i, tab -> Tab(tab) to Rect(i * 100f, 1000f, i * 100f + 100f, 1080f) }.toMap()
+    /** The bar laid out as [tabs], each in a 100-wide place from x = 0, as the bar's layout tells the drag. */
+    private fun layOut(vararg tabs: AppFeature) {
+        drag.cells.clear()
+        tabs.forEachIndexed { i, tab -> drag.cells[Tab(tab)] = Rect(i * 100f, 1000f, i * 100f + 100f, 1080f) }
+        drag.cellsTabs = tabs.toList()
+    }
 
     @Test
     fun aDragBackOnItsOwnPlaceHitsTheStoredBarNotTheLastPreviewsLayout() {
-        drag.cells.putAll(laidOut(HOME, CLASS_TABLE, SCHOOL_MAIL, LIBRARY))
+        layOut(HOME, CLASS_TABLE, SCHOOL_MAIL, LIBRARY)
         val libraryAt = drag.cells.getValue(Tab(LIBRARY))
         val lift = Lift(LIBRARY, fromBar = true, bounds = libraryAt, grab = libraryAt.center - libraryAt.topLeft)
         gestures.lift(lift)
@@ -38,8 +41,7 @@ class TabEditorGesturesTest {
         // Library over Class table: the preview [Home, Library, Class table, Mail], laid out as such.
         gestures.move(lift, Offset(-200f, 0f))
         assertEquals(Tab(CLASS_TABLE), drag.target)
-        drag.cells.clear()
-        drag.cells.putAll(laidOut(HOME, LIBRARY, CLASS_TABLE, SCHOOL_MAIL))
+        layOut(HOME, LIBRARY, CLASS_TABLE, SCHOOL_MAIL)
 
         // Back on its own place: no target, so no preview, while the layout is a frame behind.
         gestures.move(lift, Offset(200f, 0f))
@@ -49,5 +51,23 @@ class TabEditorGesturesTest {
 
         assertNull(drag.target)
         assertNull(drag.preview)
+    }
+
+    @Test
+    fun aDragBegunWhileThePlacesAreAPreviewsHitsNothingUntilTheBarIsLaidOutAsStored() {
+        // The example's preview [Home, Class table, Calendar, Library] is still laid out.
+        layOut(HOME, CLASS_TABLE, AppFeature.CALENDAR, LIBRARY)
+        val scoreAt = Rect(0f, 500f, 100f, 600f)
+        val lift = Lift(AppFeature.SCORE, fromBar = false, bounds = scoreAt, grab = scoreAt.center - scoreAt.topLeft)
+        gestures.lift(lift)
+
+        // Onto Mail's place, where the preview has Calendar.
+        gestures.move(lift, Offset(200f, 490f))
+        assertNull(drag.target)
+
+        // A frame on, the bar is laid out as stored; the finger lifts where it is.
+        layOut(HOME, CLASS_TABLE, SCHOOL_MAIL, LIBRARY)
+        gestures.release(lift)
+        assertEquals(listOf(HOME, CLASS_TABLE, AppFeature.SCORE, LIBRARY), edit.tabs)
     }
 }

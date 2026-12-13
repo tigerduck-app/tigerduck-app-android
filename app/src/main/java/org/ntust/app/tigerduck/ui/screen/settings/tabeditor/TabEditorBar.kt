@@ -26,6 +26,7 @@ import androidx.compose.material3.NavigationBarItem
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
@@ -80,6 +81,8 @@ internal fun TabEditorBar(edit: TabBarEdit, gestures: TabEditorGestures) {
     // A tab that joins once the editor is on screen grows into its place; the first ones are there.
     var settled by remember { mutableStateOf(false) }
     LaunchedEffect(Unit) { settled = true }
+    // Laid out in this same frame: a drag reads the cells as this bar's.
+    SideEffect { gestures.drag.cellsTabs = edit.tabs }
     Column {
         CurrentTabsHeader()
         NavigationBar(Modifier.onGloballyPositioned { gestures.drag.bar = it.boundsInRoot() }) {

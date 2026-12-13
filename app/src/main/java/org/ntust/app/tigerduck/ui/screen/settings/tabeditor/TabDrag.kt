@@ -43,7 +43,7 @@ internal data class Lift(val feature: AppFeature, val fromBar: Boolean, val boun
  */
 @Stable
 internal class TabDrag {
-    var lifted by mutableStateOf<Lift?>(null)
+    var lifted by mutableStateOf<Lift?>(null, referentialEqualityPolicy())
     var pointer by mutableStateOf(Offset.Zero)
     var target by mutableStateOf<DropTarget?>(null)
     val cells = mutableMapOf<DropTarget, Rect>()
@@ -52,17 +52,16 @@ internal class TabDrag {
     val tiles = mutableMapOf<AppFeature, Rect>()
     var bar = Rect.Zero
 
-    /**
-     * The bar's places as they were when the drag began, which the finger is matched against
-     * while the preview moves the tabs about under it, so a swap shown never undoes itself.
-     */
-    var frozen: Map<DropTarget, Rect> = emptyMap()
+    /** The tabs the bar showed in the layout that gave [cells]: the stored bar's, or a preview's. */
+    var cellsTabs: List<AppFeature>? = null
 
     /**
-     * Whether this drag has shown a preview: once it has, [cells] may be a frame behind the bar as
-     * stored, and [frozen] is no longer taken again.
+     * The bar's places as stored, taken once in a drag from [cells] laid out for the stored bar,
+     * which the finger is matched against while the preview moves the tabs about under it, so a
+     * swap shown never undoes itself. Null until the bar is laid out as stored: as a drag begins,
+     * the example's preview may still be up for a frame.
      */
-    var previewed = false
+    var frozen: Map<DropTarget, Rect>? = null
 
     /**
      * The bar as it would be if the feature were let go now, shown live while a drag (or the
@@ -117,17 +116,14 @@ internal class TabEditorGestures(
      */
     fun lift(lift: Lift, moved: Offset = Offset.Zero): Boolean {
         if (drag.held != null || !asStored(lift.feature, lift.fromBar)) return false
-        // The places are the example's for a frame yet: the next move finds the target.
-        val examplesPlaces = drag.preview != null
         drag.held = lift
-        drag.previewed = false
         drag.lifted = lift
         drag.pointer = lift.bounds.topLeft + lift.grab + moved
         drag.target = null
         drag.previewDrop(edit(), lift.feature, null)
-        drag.frozen = drag.cells.toMap()
+        drag.frozen = null
         onHaptic()
-        if (!examplesPlaces) move(lift, Offset.Zero)
+        move(lift, Offset.Zero)
         return true
     }
 
@@ -137,10 +133,9 @@ internal class TabEditorGestures(
     fun move(lift: Lift, by: Offset) {
         if (drag.held !== lift) return
         drag.pointer += by
-        // Until its first target, the bar is as stored: take its places again, as a preview that
-        // was on it when the drag began (the example's) may have moved them for a frame.
-        if (!drag.previewed && drag.target == null && drag.preview == null) drag.frozen = drag.cells.toMap()
-        val at = heldTarget(targetAt(drag.pointer, drag.frozen, reach), drag.target, drag.pointer, drag.frozen, reach, slack)
+        if (drag.frozen == null && drag.cellsTabs == edit().tabs) drag.frozen = drag.cells.toMap()
+        val frozen = drag.frozen ?: return
+        val at = heldTarget(targetAt(drag.pointer, frozen, reach), drag.target, drag.pointer, frozen, reach, slack)
         val over = at?.takeIf { edit().canDrop(lift.feature, it) }
         val refused = lift.fromBar && at == DropTarget.Grid && over == null
         if (refused != drag.refused) {
@@ -150,12 +145,13 @@ internal class TabEditorGestures(
         if (over == drag.target) return
         drag.target = over
         drag.previewDrop(edit(), lift.feature, over)
-        if (drag.preview != null) drag.previewed = true
         if (over != null) onHaptic()
     }
 
     fun release(lift: Lift) {
         if (drag.held !== lift) return
+        // A finger that has not moved since the bar was laid out as stored is matched now.
+        if (drag.target == null) move(lift, Offset.Zero)
         drag.held = null
         val target = drag.target
         drag.target = null
@@ -190,9 +186,10 @@ internal class TabEditorGestures(
     /** The selected tab's remove button: [feature] off the bar, as a drag up into the grid. */
     fun remove(feature: AppFeature) = tapped { it.drop(feature, DropTarget.Grid) }
 
-    /** TalkBack's actions: [feature] put on [target] at once. */
+    /** TalkBack's actions: [feature] put on [target] at once, from where it stands as stored. */
     fun put(feature: AppFeature, target: DropTarget) {
-        onEdit(edit().drop(feature, target))
+        // Remove takes a tab into the grid, Add a tile onto the bar; not a preview's.
+        if (asStored(feature, onBar = target == DropTarget.Grid)) onEdit(edit().drop(feature, target))
     }
 
     private fun tapped(change: (TabBarEdit) -> TabBarEdit) {

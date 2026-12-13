@@ -29,6 +29,7 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.round
@@ -38,6 +39,8 @@ import org.ntust.app.tigerduck.ui.navigation.TabBarLabel
 import kotlin.math.roundToInt
 
 private const val LIFTED_SCALE = 1.08f
+
+internal const val LIFTED_TAG = "tab_editor_lifted"
 
 /**
  * The lifted feature, drawn over the whole editor ([origin] is the editor's place in the root), a
@@ -92,7 +95,8 @@ internal fun LiftedFeature(lift: Lift, drag: TabDrag, origin: Offset) {
                 shape = TileShape
                 clip = true
             }
-            .drawBehind { drawRect(lerp(chipColor, colors.surfaceContainer, docked.value)) },
+            .drawBehind { drawRect(lerp(chipColor, colors.surfaceContainer, docked.value)) }
+            .testTag(LIFTED_TAG),
     ) {
         if (!lift.fromBar) {
             Column(

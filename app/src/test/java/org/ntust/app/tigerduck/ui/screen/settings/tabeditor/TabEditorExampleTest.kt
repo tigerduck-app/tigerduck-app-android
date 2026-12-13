@@ -50,6 +50,7 @@ class TabEditorExampleTest {
 
     private var edit by mutableStateOf(TabBarEdit(emptyList()))
     private val stored = mutableListOf<List<AppFeature>>()
+    private var haptics = 0
 
     private fun show(vararg tabs: AppFeature) {
         edit = TabBarEdit(tabs.toList())
@@ -62,7 +63,7 @@ class TabEditorExampleTest {
                         edit = next
                         stored += next.tabs
                     },
-                    onHaptic = {},
+                    onHaptic = { haptics++ },
                     onBack = {},
                 )
             }
@@ -222,8 +223,29 @@ class TabEditorExampleTest {
         }
         advance(600L)
 
+        // It never lifted: no tick, nothing on the bar changed.
+        assertEquals(0, haptics)
         assertEquals(listOf(HOME, CLASS_TABLE, SCHOOL_MAIL, LIBRARY), rule.runOnIdle { edit.tabs })
         assertEquals(emptyList<List<AppFeature>>(), stored)
+    }
+
+    @Test
+    fun aTileTakenAsTheExampleEndsLandsOnTheTabUnderTheFinger() {
+        show(HOME, CLASS_TABLE, SCHOOL_MAIL, LIBRARY)
+        advance(toRest)
+        val score = boundsOf(TILE_TAG + SCORE.id).center
+        val library = boundsOf(BAR_TAG + LIBRARY.id).center
+
+        // One move onto Library while the bar is still the example's; the finger lifts a frame on, still.
+        rule.onRoot().performTouchInput {
+            down(score)
+            moveTo(library, delayMillis = 0L)
+        }
+        advance(32L)
+        rule.onRoot().performTouchInput { up() }
+        advance(600L)
+
+        assertEquals(listOf(HOME, CLASS_TABLE, SCHOOL_MAIL, SCORE), rule.runOnIdle { edit.tabs })
     }
 
     @Test

@@ -505,6 +505,49 @@ class TabBarEditorTest {
     }
 
     @Test
+    fun aTileTakenAgainAsItGlidesBackStaysLifted() {
+        show(HOME, CLASS_TABLE, SCHOOL_MAIL, LIBRARY)
+        val calendar = boundsOf(TILE_TAG + CALENDAR.id).center
+        val score = boundsOf(TILE_TAG + SCORE.id).center
+        val mail = boundsOf(BAR_TAG + SCHOOL_MAIL.id).center
+        rule.mainClock.autoAdvance = false
+        rule.onRoot().performTouchInput {
+            down(calendar)
+            repeat(STEPS) { step -> moveTo(calendar + (score - calendar) * ((step + 1f) / STEPS)) }
+            up()
+        }
+        rule.mainClock.advanceTimeByFrame()
+
+        // Taken again just where it was first taken, while the first one glides back.
+        rule.onRoot().performTouchInput {
+            down(calendar)
+            moveTo(calendar + Offset(0f, 60f))
+        }
+        rule.mainClock.advanceTimeBy(1_000L)
+        rule.onNodeWithTag(LIFTED_TAG).assertExists()
+
+        rule.onRoot().performTouchInput {
+            val from = calendar + Offset(0f, 60f)
+            repeat(STEPS) { step -> moveTo(from + (mail - from) * ((step + 1f) / STEPS)) }
+            up()
+        }
+        rule.mainClock.advanceTimeBy(1_000L)
+        assertEquals(listOf(HOME, CLASS_TABLE, CALENDAR, LIBRARY), tabs())
+    }
+
+    @Test
+    fun talkBacksAddOnATileOnlyADragsPreviewShowsChangesNothing() {
+        show(HOME, CLASS_TABLE, SCHOOL_MAIL)
+        holdCalendarOver(BAR_TAG + HOME.id)
+        // Home's tile is the preview's: Home is still the bar's first tab as stored.
+        customAction(TILE_TAG + HOME.id, text(R.string.action_add))
+
+        assertEquals(emptyList<List<AppFeature>>(), stored)
+        rule.onRoot().performTouchInput { up(0) }
+        rule.waitForIdle()
+    }
+
+    @Test
     fun theSystemBackDuringADragEndsTheDragFirst() {
         show(HOME, CLASS_TABLE, SCHOOL_MAIL, LIBRARY)
         holdCalendarOver(BAR_TAG + LIBRARY.id)
