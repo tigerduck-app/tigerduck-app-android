@@ -348,4 +348,32 @@ class MailCacheTest {
         assertNull(cache.loadFolderList("me@x.tw"))
         assertFalse(file.exists())
     }
+
+    @Test
+    fun `a folder list naming a folder twice is none`() {
+        val cache = MailCache(tmp.root)
+        cache.saveFolderListIf("me@x.tw", folders) { true }
+        val file = tmp.root.listFiles()!!.single { it.isFile }
+        // A role's folder among the others too: All mail would read its page twice.
+        file.writeText("""{"version":${MailCache.VERSION},"owner":"me@x.tw","special":{"INBOX":"INBOX","SENT":"寄件備份匣"},"others":["寄件備份匣"]}""")
+        assertNull(cache.loadFolderList("me@x.tw"))
+        file.writeText("""{"version":${MailCache.VERSION},"owner":"me@x.tw","special":{"INBOX":"INBOX"},"others":["專題","專題"]}""")
+        assertNull(cache.loadFolderList("me@x.tw"))
+        file.writeText("""{"version":${MailCache.VERSION},"owner":"me@x.tw","special":{"INBOX":"INBOX","TRASH":"INBOX"},"others":[]}""")
+        assertNull(cache.loadFolderList("me@x.tw"))
+    }
+
+    @Test
+    fun `the cached lists Storage counts and clears include the folder list`() {
+        val cache = MailCache(tmp.root)
+        cache.saveFolder("INBOX", MailPage(1, 0, emptyList(), null))
+        val pages = cache.listsBytes()
+        cache.saveFolderListIf("me@x.tw", folders) { true }
+        assertTrue(cache.listsBytes() > pages)
+
+        cache.clearLists()
+
+        assertEquals(0L, cache.listsBytes())
+        assertNull(cache.loadFolderList("me@x.tw"))
+    }
 }

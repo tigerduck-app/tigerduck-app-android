@@ -20,7 +20,6 @@ import org.ntust.app.tigerduck.di.ApplicationScope
 import org.ntust.app.tigerduck.mail.compose.MessageBuilder
 import org.ntust.app.tigerduck.mail.compose.OutgoingMail
 import org.ntust.app.tigerduck.mail.imap.AppendFlag
-import org.ntust.app.tigerduck.mail.imap.MailFolders
 import org.ntust.app.tigerduck.mail.imap.MailSession
 import org.ntust.app.tigerduck.mail.imap.MailSessionFactory
 import org.ntust.app.tigerduck.mail.imap.ResolvedFolders
@@ -275,9 +274,9 @@ class MailRepository @Inject constructor(
     override suspend fun folders(stillWanted: () -> Boolean): ResolvedFolders {
         demoFolderList()?.let { return it }
         folderList.current()?.let { return it }
-        // Kept for the account that asked alone ([MailFolderList.keep]).
+        // Kept for the account that asked alone, in the order the server answered ([MailFolderList.keep]).
         val signIn = account.currentSignIn
-        return withSession(stillWanted) { MailFolders.resolve(it.listFolders()) }.also { folderList.keep(signIn, it) }
+        return folderList.keep(signIn, withSession(stillWanted) { folderList.list(it) })
     }
 
     override suspend fun storedFolders(): ResolvedFolders? = demoFolderList() ?: folderList.stored()
@@ -977,8 +976,8 @@ class MailRepository @Inject constructor(
             // already exists is a success -- so it is the LIST below, and only the LIST, that
             // decides. A LIST that never completes is not an answer and is not swallowed here.
             val _ = runCatching { session.createFolder(role.decodedName) }
-            MailFolders.resolve(session.listFolders())
-        }.also { folderList.keep(signIn, it) }.nameOf(role)
+            folderList.list(session)
+        }.let { folderList.keep(signIn, it) }.nameOf(role)
     }
 
     /**

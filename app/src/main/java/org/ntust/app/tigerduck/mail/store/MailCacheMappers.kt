@@ -104,9 +104,14 @@ fun BodyCacheDto.toModel() = MailBody(
 
 fun ResolvedFolders.toDto(version: Int, owner: String) = FolderListCacheDto(version, owner, special.mapKeys { it.key.name }, others)
 
-/** Every field is nullable on disk: a role this build does not know, or a missing name, is left out. */
-fun FolderListCacheDto.toModel(): ResolvedFolders {
+/**
+ * Every field is nullable on disk: a role this build does not know, or a missing name, is left out.
+ * Null for a list naming one folder twice, which no LIST resolves: All mail would read it twice.
+ */
+fun FolderListCacheDto.toModel(): ResolvedFolders? {
     val roles = SpecialFolder.entries.associateBy { it.name }
     val special = special.orEmpty().mapNotNull { (role, name) -> roles[role]?.let { kind -> name?.let { kind to it } } }.toMap()
-    return ResolvedFolders(special, others.orEmpty().filterNotNull())
+    val others = others.orEmpty().filterNotNull()
+    val names = special.values + others
+    return ResolvedFolders(special, others).takeIf { names.size == names.toSet().size }
 }

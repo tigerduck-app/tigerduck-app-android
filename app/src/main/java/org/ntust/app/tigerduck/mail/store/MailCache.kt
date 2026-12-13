@@ -188,14 +188,15 @@ class MailCache(
         root.deleteRecursively()
     }
 
-    /** The cached folder pages: what [clearLists] deletes. As iOS's `MailCache.Part.lists`. */
+    /** The cached folder pages and the folder list: what [clearLists] deletes. As iOS's `MailCache.Part.lists`. */
     @Synchronized
-    fun listsBytes(): Long = foldersDir.walkTopDown().filter { it.isFile }.sumOf { it.length() }
+    fun listsBytes(): Long = foldersDir.walkTopDown().filter { it.isFile }.sumOf { it.length() } + folderListFile.length()
 
-    /** Deletes the cached folder pages, which fetch again as a folder opens. Nothing else goes. */
+    /** Deletes the cached folder pages and the folder list, which fetch again as the list opens. Nothing else goes. */
     @Synchronized
     fun clearLists() {
         foldersDir.deleteRecursively()
+        folderListFile.delete()
     }
 
     /**

@@ -1,6 +1,12 @@
+@file:OptIn(ExperimentalCoroutinesApi::class)
+
 package org.ntust.app.tigerduck.mail
 
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.async
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.test.StandardTestDispatcher
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -176,5 +182,37 @@ class MailStoredFoldersTest {
         assertEquals(runBlocking { phone.repo.folders() }, stored(phone.repo))
         assertFalse("私人資料夾" in stored(phone.repo)!!.others)
         assertFalse("nor on the next run of the app", "私人資料夾" in stored(Phone().repo)!!.others)
+    }
+
+    /**
+     * Two LISTs whose answers reach the phone in the other order than the server gave them: the
+     * later answer is the folders as they are, and the earlier one must not stand in for it, here
+     * or on the next run of the app.
+     */
+    @Test
+    fun `a LIST answered before a later CREATE and LIST does not replace what that one found`() {
+        server.folders.remove("回收筒")
+        val phone = Phone()
+        val repo = phone.signedIn()
+        // The first LIST's answer, held on its way back to the caller.
+        val paused = StandardTestDispatcher()
+        val first = CoroutineScope(paused).async { repo.folders() }
+        paused.scheduler.runCurrent()
+        val deadline = System.currentTimeMillis() + 5_000
+        while (server.listCalls < 1) {
+            check(System.currentTimeMillis() < deadline) { "the first LIST never went out" }
+            Thread.sleep(5)
+        }
+        // A delete creates the trash, and lists the folders again, after the first LIST.
+        assertFalse(runBlocking { repo.deletesPermanently("INBOX") })
+        while (!first.isCompleted) {
+            check(System.currentTimeMillis() < deadline + 5_000) { "the first LIST never came back" }
+            paused.scheduler.runCurrent()
+            Thread.sleep(5)
+        }
+
+        assertEquals("回收筒", stored(repo)?.nameOf(SpecialFolder.TRASH))
+        offline = true
+        assertEquals("回收筒", stored(Phone().repo)?.nameOf(SpecialFolder.TRASH))
     }
 }

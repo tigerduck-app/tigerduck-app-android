@@ -2,9 +2,12 @@ package org.ntust.app.tigerduck.mail
 
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import org.ntust.app.tigerduck.mail.imap.MailFolders
+import org.ntust.app.tigerduck.mail.imap.MailSession
 import org.ntust.app.tigerduck.mail.imap.ResolvedFolders
 import org.ntust.app.tigerduck.mail.store.MailCache
 import org.ntust.app.tigerduck.shared.account.SignIn
+import java.util.concurrent.atomic.AtomicLong
 
 /**
  * The signed-in account's folders: resolved by one LIST per sign-in, and kept on the phone with the
@@ -22,20 +25,41 @@ internal class MailFolderList(private val account: MailAccount, private val cach
     /** What a LIST of this run resolved for the signed-in account; null sends the next request to the server. */
     fun current(): ResolvedFolders? = resolved?.takeIf { it.signIn.isCurrent }?.folders
 
+    /** A LIST's folders, numbered in the order the server answered ([list]). */
+    class Listed(val folders: ResolvedFolders, val order: Long)
+
+    private val answers = AtomicLong()
+
+    // The newest answer kept here, under this object's lock, and on the phone, under the cache's.
+    private var keptHere = 0L
+    private var keptOnPhone = 0L
+
+    /** [session]'s folders, resolved: called holding the connection, so the numbers run in the server's order. */
+    fun list(session: MailSession): Listed = Listed(MailFolders.resolve(session.listFolders()), answers.incrementAndGet())
+
     /**
-     * [folders], as a LIST that [signIn] asked for resolved them: kept for that sign-in alone, here
-     * and on the phone. Another student can sign in over this one with no sign-out for the
-     * repository to see; a LIST already out then comes back under their sign-in, and must be
-     * neither what their own first request finds resolved nor what their next run of the app shows.
+     * [listed], a LIST that [signIn] asked for, kept for that sign-in alone, here and on the phone,
+     * unless an answer the server gave after it is kept already: a plain LIST whose answer reaches
+     * the phone after a CREATE's own LIST must not put back the folders from before. Another student
+     * can sign in over this one with no sign-out for the repository to see; a LIST already out then
+     * comes back under their sign-in, and must be neither what their own first request finds
+     * resolved nor what their next run of the app shows. Gives the newest folders [signIn] has.
      */
-    suspend fun keep(signIn: SignIn, folders: ResolvedFolders) {
-        if (!signIn.isCurrent) return
-        resolved = Resolved(signIn, folders)
+    suspend fun keep(signIn: SignIn, listed: Listed): ResolvedFolders {
+        synchronized(this) {
+            if (signIn.isCurrent && listed.order > keptHere) {
+                keptHere = listed.order
+                resolved = Resolved(signIn, listed.folders)
+            }
+        }
         // Under the address read with that sign-in: a read of the encrypted store, so on IO.
         withContext(Dispatchers.IO) {
             val owner = account.snapshot()?.takeIf { it.signIn == signIn } ?: return@withContext
-            cache.saveFolderListIf(owner.credentials.address, folders) { signIn.isCurrent }
+            cache.saveFolderListIf(owner.credentials.address, listed.folders) {
+                (signIn.isCurrent && listed.order > keptOnPhone).also { if (it) keptOnPhone = listed.order }
+            }
         }
+        return current() ?: listed.folders
     }
 
     /** Forgets this run's resolution; what is on the phone goes with the departing account's mail ([MailAccount.signOut]). */
