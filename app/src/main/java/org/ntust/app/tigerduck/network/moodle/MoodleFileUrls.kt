@@ -50,15 +50,22 @@ object MoodleFileUrls {
         }
         if (file != null) builder.encodedPath("/").addPathSegment("pluginfile.php").apply { file.forEach(::addPathSegment) }
         parsed.queryParameterNames.filter { it.lowercase() in SHARED_CREDENTIALS }.forEach(builder::removeAllQueryParameters)
-        if (parsed.encodedPath.lowercase() == AUTOLOGIN_PATH) builder.removeAllQueryParameters("key")
+        if (isAutologin(parsed)) builder.removeAllQueryParameters("key")
         return builder.build().toString()
     }
 
     /** The query items that carry a Moodle credential: the web service's token, its own name for it, the private token. */
     private val SHARED_CREDENTIALS = setOf("token", "wstoken", "privatetoken")
 
-    /** Moodle's sign-in for the app's links, whose `key` signs in once. */
-    private const val AUTOLOGIN_PATH = "/admin/tool/mobile/autologin.php"
+    /**
+     * Whether [url] is Moodle's sign-in for the app's links, whose `key` signs in once, as the server
+     * reads its path: each segment decoded, empty ones and `;` parameters dropped, in any case, with
+     * any path info after, as `SiteLogoutRule` reads a logout's.
+     */
+    private fun isAutologin(url: HttpUrl): Boolean =
+        url.pathSegments.filter { it.isNotEmpty() }.map { it.substringBefore(';').lowercase() }.take(AUTOLOGIN.size) == AUTOLOGIN
+
+    private val AUTOLOGIN = listOf("admin", "tool", "mobile", "autologin.php")
 
     /** Whether [fileUrl] is a file the Moodle site's `pluginfile.php` serves, which takes the key. */
     fun isMoodleFile(fileUrl: String): Boolean = downloadUrl(fileUrl, accessKey = null) != null

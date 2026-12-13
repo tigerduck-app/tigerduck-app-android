@@ -2,7 +2,9 @@ package org.ntust.app.tigerduck.ui.screen.debug
 
 import android.annotation.SuppressLint
 import android.content.Context
+import android.net.http.SslError
 import android.webkit.CookieManager
+import android.webkit.SslErrorHandler
 import android.webkit.WebResourceRequest
 import android.webkit.WebResourceResponse
 import android.webkit.WebView
@@ -27,6 +29,7 @@ import okhttp3.HttpUrl
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import org.ntust.app.tigerduck.network.moodle.MoodleLaunchToken
 import org.ntust.app.tigerduck.network.moodle.MoodleSite
+import org.ntust.app.tigerduck.shared.tls.UnverifiedOrigin
 
 /**
  * A local Moodle's `launch.php` for the Moodle app, in a page of its own over the Moodle backend
@@ -36,7 +39,13 @@ import org.ntust.app.tigerduck.network.moodle.MoodleSite
  * other main-frame request with a refusal of its own, and `shouldOverrideUrlLoading` turns away
  * every other scheme. The Moodle app's link Moodle answers with, `moodlemobile://token=…`, is caught
  * there and read ([MoodleLaunchToken.read]): it never loads, and never leaves the app for another.
- * A page's images, scripts and styles go as the page asks.
+ * A page's images, scripts and styles go as the page asks. As in the TigerDuck browser, a POST's
+ * 307 or 308 redirect reaches no callback before it goes: such a form could post on to another
+ * address. Here that is the developer's own Moodle and password.
+ *
+ * The site's certificate is not verified, at the very origin entered alone, as for a debug build's
+ * local Moodle everywhere ([MoodleSite.mayProceedPast]), so a new site on an IP address can be signed
+ * in to before it is saved; any other certificate error is cancelled, as WebView does by itself.
  *
  * The site's cookies go before and after: Moodle hands out the private token only right after a
  * sign-in, and the seed user's session is not left for the TigerDuck browser, which shares this
@@ -57,7 +66,8 @@ internal fun MoodleSignInPage(origin: HttpUrl, onDone: (MoodleLaunchToken.Launch
                     modifier = Modifier.fillMaxSize(),
                     factory = { context ->
                         forgetCookies(site)
-                        signInWebView(context, site, passport, onDone).apply { loadUrl(MoodleLaunchToken.launchUrl(origin, passport)) }
+                        val unverified = UnverifiedOrigin(origin.host, origin.port)
+                        signInWebView(context, site, passport, unverified, onDone).apply { loadUrl(MoodleLaunchToken.launchUrl(origin, passport)) }
                     },
                     onRelease = { web ->
                         web.stopLoading()
@@ -71,7 +81,7 @@ internal fun MoodleSignInPage(origin: HttpUrl, onDone: (MoodleLaunchToken.Launch
 }
 
 @SuppressLint("SetJavaScriptEnabled")
-private fun signInWebView(context: Context, site: String, passport: String, onDone: (MoodleLaunchToken.Launch) -> Unit): WebView =
+private fun signInWebView(context: Context, site: String, passport: String, unverified: UnverifiedOrigin, onDone: (MoodleLaunchToken.Launch) -> Unit): WebView =
     WebView(context).apply {
         // Moodle's sign-in and launch pages run scripts; the page is the developer's own Moodle.
         settings.javaScriptEnabled = true
@@ -86,6 +96,10 @@ private fun signInWebView(context: Context, site: String, passport: String, onDo
                 // An https page loads here, which shouldInterceptRequest holds to the site; anything
                 // else (http, intent:, another app's scheme) goes nowhere.
                 return !url.startsWith("https:", ignoreCase = true)
+            }
+
+            override fun onReceivedSslError(view: WebView, handler: SslErrorHandler, error: SslError) {
+                if (MoodleSite.mayProceedPast(error.url, unverified)) handler.proceed() else handler.cancel()
             }
 
             // Every main-frame request, POSTs included, which shouldOverrideUrlLoading is not asked about.

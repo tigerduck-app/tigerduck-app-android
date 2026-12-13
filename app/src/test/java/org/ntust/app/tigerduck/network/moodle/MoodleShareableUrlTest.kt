@@ -2,6 +2,7 @@ package org.ntust.app.tigerduck.network.moodle
 
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Test
 
 /**
@@ -53,6 +54,13 @@ class MoodleShareableUrlTest {
             "https://moodle2.ntust.edu.tw/admin/tool/mobile/autologin.php?userid=7&urltogo=https%3A%2F%2Fmoodle2.ntust.edu.tw%2Fmy%2F",
             MoodleFileUrls.shareable("https://moodle2.ntust.edu.tw/admin/tool/mobile/autologin.php?userid=7&key=secret&urltogo=https%3A%2F%2Fmoodle2.ntust.edu.tw%2Fmy%2F"),
         )
+        // As the server reads the path: a doubled slash, %-encoding, a path parameter or path info.
+        listOf(
+            "https://moodle2.ntust.edu.tw//admin/tool/mobile/autologin.php?key=secret",
+            "https://moodle2.ntust.edu.tw/admin/tool/mobile/%61utologin.php?key=secret",
+            "https://moodle2.ntust.edu.tw/admin/tool/mobile/autologin.php;x/more?key=secret",
+            "https://moodle2.ntust.edu.tw/ADMIN/tool/mobile/autologin.php?key=secret",
+        ).forEach { assertFalse(it, MoodleFileUrls.shareable(it).contains("secret")) }
         // A page that only names a key of its own keeps it.
         assertEquals("https://moodle2.ntust.edu.tw/mod/glossary/view.php?id=3&key=k", MoodleFileUrls.shareable("https://moodle2.ntust.edu.tw/mod/glossary/view.php?id=3&key=k"))
     }

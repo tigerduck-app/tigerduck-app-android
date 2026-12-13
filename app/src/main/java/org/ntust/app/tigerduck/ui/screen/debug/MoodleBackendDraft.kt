@@ -58,7 +58,7 @@ internal class MoodleBackendDraft(start: MoodleSite.LocalMoodle?) {
         privateToken = text.trim()
     }
 
-    fun badSite() = fail("Enter the site's https address: scheme, host and port, with nothing after.")
+    fun badSite() = fail("Enter the site's https address: scheme, host and port, with nothing after, and not NTUST's or TigerDuck's.")
 
     /** What Save keeps, or null with the reason shown: an https origin and both tokens, signed for it. */
     fun target(): MoodleSite.LocalMoodle? {

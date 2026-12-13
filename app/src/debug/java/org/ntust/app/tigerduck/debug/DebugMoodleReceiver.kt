@@ -22,6 +22,10 @@ import org.ntust.app.tigerduck.ui.screen.debug.MoodleSiteChange
  *   token the browser's autologin key is asked with;
  * - `CLEAR_MOODLE`: back to NTUST's site.
  *
+ * The site's TLS certificate is not verified, at its exact origin alone (`MoodleSite.unverifiedOrigin`),
+ * so no CA or pin is needed: a `certsha256` an older script sends is ignored. NTUST's and TigerDuck's
+ * hosts are never a site.
+ *
  * It only keeps the setting ([MoodleSiteChange]: a move to another site or token signs the school
  * account out first, so NTUST's and the local site's records never mix) and then stops the process.
  * Nothing changes in the running process: [DebugMoodleSiteProvider] applies the setting at the next

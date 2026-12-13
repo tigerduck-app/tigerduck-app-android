@@ -3,6 +3,10 @@ package org.ntust.app.tigerduck.network.moodle
 import okhttp3.HttpUrl
 import okhttp3.HttpUrl.Companion.toHttpUrl
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
+import org.ntust.app.tigerduck.shared.tls.BuiltInPins
+import org.ntust.app.tigerduck.shared.tls.UnverifiedOrigin
+import org.ntust.app.tigerduck.shared.tls.matching
+import org.ntust.app.tigerduck.shared.tls.pinHostName
 
 /**
  * Where Moodle is, the one home of its address: NTUST's site, which a release build always uses,
@@ -17,6 +21,11 @@ import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
  * exact origin (https, host and port) wherever a token, key or credential goes, so none goes to
  * another port or service of the same host, and a request carries only its own token
  * ([ownsToken]). [isHost] reads a host alone, and decides no more than where a page opens.
+ *
+ * A local site's TLS certificate is not verified, at its exact origin alone ([unverifiedOrigin],
+ * which a debug build's TLS and its WebViews read): one it made itself on an IP address needs no CA.
+ * NTUST's hosts, TigerDuck's and any host a built-in pin set covers are never a local site
+ * ([LocalMoodle.takesSite]). Null in a release build.
  */
 object MoodleSite {
     const val NTUST_ORIGIN = "https://moodle2.ntust.edu.tw"
@@ -30,6 +39,7 @@ object MoodleSite {
     class LocalMoodle(val origin: HttpUrl, val token: String, val privateToken: String?) {
         init {
             require(isOrigin(origin)) { "not an https origin" }
+            require(takesSite(origin.host)) { "NTUST's, TigerDuck's or a pinned host" }
             require(token.isNotBlank()) { "no token" }
         }
 
@@ -43,8 +53,23 @@ object MoodleSite {
                 return LocalMoodle(origin, token.trim(), privateToken?.trim()?.takeIf { it.isNotEmpty() })
             }
 
-            /** [site] as a local Moodle's origin: https, with no user, path, query or fragment; else null. */
-            fun originUrl(site: String): HttpUrl? = site.trim().toHttpUrlOrNull()?.takeIf(::isOrigin)
+            /**
+             * [site] as a local Moodle's origin: https, with no user, path, query or fragment, on a host
+             * that may be one ([takesSite]); else null.
+             */
+            fun originUrl(site: String): HttpUrl? = site.trim().toHttpUrlOrNull()?.takeIf { isOrigin(it) && takesSite(it.host) }
+
+            /**
+             * Whether [host] may be a local Moodle's, whose certificate goes unverified: not NTUST's, not
+             * TigerDuck's (the backend and the pin document among them), and no built-in pin set's.
+             */
+            fun takesSite(host: String): Boolean {
+                val name = pinHostName(host)
+                if (REFUSED_DOMAINS.any { name == it || name.endsWith(".$it") }) return false
+                return BuiltInPins.sets.matching(name) == null
+            }
+
+            private val REFUSED_DOMAINS = listOf("ntust.edu.tw", "tigerduck.app")
 
             private fun isOrigin(url: HttpUrl): Boolean =
                 url.scheme == "https" && url.username.isEmpty() && url.password.isEmpty() &&
@@ -119,6 +144,19 @@ object MoodleSite {
      * went; a local site's by its host alone.
      */
     fun takesMoodleAppAgent(host: String): Boolean = if (local != null) isHost(host) else host.endsWith(NTUST_HOST)
+
+    /** The applied local site's origin, whose certificate goes unverified; null without one, and in a release build. */
+    fun unverifiedOrigin(): UnverifiedOrigin? = local?.let { UnverifiedOrigin(it.origin.host, it.origin.port) }
+
+    /**
+     * Whether a WebView may go past a certificate error at [url]: https at [origin]'s very host and
+     * port. [origin] is the applied site's ([unverifiedOrigin]), or the one the Moodle backend page's
+     * sign-in opens before it is applied.
+     */
+    fun mayProceedPast(url: String?, origin: UnverifiedOrigin? = unverifiedOrigin()): Boolean {
+        val page = url?.toHttpUrlOrNull()?.takeIf { it.scheme == "https" } ?: return false
+        return origin?.matches(page.host, page.port) == true
+    }
 
     /** Whether [token] may go to the site: on a local site its own token alone; on NTUST's any. */
     fun ownsToken(token: String): Boolean = local?.let { token == it.token } ?: true

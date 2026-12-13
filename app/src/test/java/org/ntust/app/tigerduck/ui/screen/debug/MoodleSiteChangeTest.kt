@@ -1,6 +1,12 @@
 package org.ntust.app.tigerduck.ui.screen.debug
 
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.runTest
@@ -100,6 +106,28 @@ class MoodleSiteChangeTest {
         assertEquals(listOf("sign out", "store null", "await", "restart"), steps)
         assertEquals(null, kept)
         assertEquals(null, failed)
+    }
+
+    @Test
+    fun `a switch runs on to its restart when the page that started it goes during the wait`() = runTest(UnconfinedTestDispatcher()) {
+        val wiped = CompletableDeferred<Unit>()
+        val change = MoodleSiteChange(
+            applied = { applied },
+            store = { steps += "store ${it?.let(::describe)}"; true },
+            holdsSchoolAccount = { held },
+            signOutLosses = { emptySet() },
+            signOutSchool = { steps += "sign out" },
+            awaitWipe = { steps += "await"; wiped.await() },
+            scope = backgroundScope,
+        )
+        val page = CoroutineScope(Job() + Dispatchers.Unconfined)
+
+        page.launch { change.switchTo(local(), restart = { steps += "restart" }, failed = {}) }
+        assertEquals(listOf("sign out", "store https://localhost:8443 a", "await"), steps)
+        page.cancel()
+        wiped.complete(Unit)
+
+        assertEquals(listOf("sign out", "store https://localhost:8443 a", "await", "restart"), steps)
     }
 
     @Test

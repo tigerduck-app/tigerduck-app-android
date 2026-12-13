@@ -17,6 +17,7 @@ import org.ntust.app.tigerduck.data.preferences.CredentialManager
 import org.ntust.app.tigerduck.debug.DemoModeInterceptor
 import org.ntust.app.tigerduck.network.ApiVersionInterceptor
 import org.ntust.app.tigerduck.network.AppStateHeaderInterceptor
+import org.ntust.app.tigerduck.network.moodle.MoodleSite
 import org.ntust.app.tigerduck.network.tls.PinManager
 import org.ntust.app.tigerduck.push.DepartingUnregisterWorker
 import org.ntust.app.tigerduck.push.OwedUnregister
@@ -39,7 +40,9 @@ object NetworkModule {
      */
     @Provides
     @Singleton
-    fun providePinnedTls(pins: PinManager): PinnedTls = PinnedTls.forPlatform(pins.state, pins::onMismatch, pins)
+    // A debug build's local Moodle origin goes unverified (MoodleSite.unverifiedOrigin); a release build gives no source at all.
+    fun providePinnedTls(pins: PinManager): PinnedTls =
+        PinnedTls.forPlatform(pins.state, pins::onMismatch, pins, unverifiedOrigin = if (BuildConfig.DEBUG) MoodleSite::unverifiedOrigin else null)
 
     /**
      * The [ApiVersionInterceptor] and the [AppStateHeaderInterceptor] sit on the

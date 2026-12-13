@@ -99,6 +99,24 @@ class DebugMoodleReceiverTest {
     }
 
     @Test
+    fun `a certificate pin from an older script is ignored, the site kept`() {
+        val intent = Intent(DebugMoodleReceiver.ACTION_SET).putExtra("site", "https://192.168.1.20:8443")
+            .putExtra("token", TOKEN).putExtra("privatetoken", PRIVATE).putExtra("certsha256", "ab".repeat(32))
+
+        assertTrue(DebugMoodleReceiver.handle(intent, change))
+        assertEquals("https://192.168.1.20:8443", LocalMoodleStore.load(context)?.let { MoodleSite.originOf(it.origin) })
+    }
+
+    @Test
+    fun `NTUST's or TigerDuck's site is never kept`() {
+        assertFalse(set("https://moodle2.ntust.edu.tw"))
+        assertFalse(set("https://api.tigerduck.app"))
+
+        assertNull(LocalMoodleStore.load(context))
+        assertEquals(emptyList<String>(), steps)
+    }
+
+    @Test
     fun `a clear keeps nothing, signing a local site's account out`() {
         MoodleSite.setLocalMoodle(MoodleSite.LocalMoodle.of("https://localhost:8443", TOKEN, PRIVATE))
         LocalMoodleStore.save(context, MoodleSite.local)

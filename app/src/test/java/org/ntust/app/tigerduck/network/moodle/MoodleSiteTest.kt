@@ -4,9 +4,11 @@ import okhttp3.HttpUrl.Companion.toHttpUrl
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import org.ntust.app.tigerduck.shared.tls.UnverifiedOrigin
 
 /** [MoodleSite]: NTUST's Moodle unless a debug build points the app at a local one. */
 class MoodleSiteTest {
@@ -101,6 +103,51 @@ class MoodleSiteTest {
 
         assertFalse("secret" in moodle.toString())
         assertTrue("localhost:8443" in moodle.toString())
+    }
+
+    @Test
+    fun `NTUST's, TigerDuck's and pinned hosts are never a local site`() {
+        listOf(
+            "https://moodle2.ntust.edu.tw",
+            "https://x.ntust.edu.tw:8443",
+            "https://NTUST.edu.tw",
+            "https://api.tigerduck.app",
+            "https://tigerduck.app:8443",
+        ).forEach { site ->
+            assertNull(site, MoodleSite.LocalMoodle.of(site, "t", "p"))
+            assertNull(site, MoodleSite.LocalMoodle.originUrl(site))
+        }
+        assertNotNull(MoodleSite.LocalMoodle.of("https://192.168.1.20:8443", "t", "p"))
+    }
+
+    @Test
+    fun `the unverified origin is the applied local site's, its host and port`() {
+        assertNull(MoodleSite.unverifiedOrigin())
+
+        MoodleSite.setLocalMoodle(local("https://192.168.1.20:8443"))
+
+        val origin = MoodleSite.unverifiedOrigin()!!
+        assertEquals("192.168.1.20", origin.host)
+        assertEquals(8443, origin.port)
+    }
+
+    @Test
+    fun `a WebView goes past a certificate error at the local origin alone`() {
+        val site = "https://192.168.1.20:8443"
+        assertFalse("no local Moodle, as in a release build", MoodleSite.mayProceedPast("$site/login/index.php"))
+
+        MoodleSite.setLocalMoodle(local(site))
+
+        assertTrue(MoodleSite.mayProceedPast("$site/login/index.php"))
+        assertTrue(MoodleSite.mayProceedPast("https://192.168.1.20:8443"))
+        assertFalse(MoodleSite.mayProceedPast("https://192.168.1.20/login/index.php"))
+        assertFalse(MoodleSite.mayProceedPast("https://192.168.1.20:9443/"))
+        assertFalse(MoodleSite.mayProceedPast("http://192.168.1.20:8443/"))
+        assertFalse(MoodleSite.mayProceedPast("https://192.168.1.21:8443/"))
+        assertFalse(MoodleSite.mayProceedPast("https://moodle2.ntust.edu.tw/"))
+        assertFalse(MoodleSite.mayProceedPast(null))
+        // The sign-in page's origin, before it is applied.
+        assertTrue(MoodleSite.mayProceedPast("https://10.0.2.2:8443/login/index.php", UnverifiedOrigin("10.0.2.2", 8443)))
     }
 
     @Test

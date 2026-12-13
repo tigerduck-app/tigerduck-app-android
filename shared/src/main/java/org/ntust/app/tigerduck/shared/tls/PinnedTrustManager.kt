@@ -78,6 +78,11 @@ fun interface ChainValidator {
  *   platform failed, never as a mismatch. A validated chain is allowed when its set has expired
  *   or any of its SPKIs is an effective pin; otherwise [onMismatch] hears of it and
  *   [PinMismatchException] fails the handshake.
+ *
+ * One exception, a debug build's alone: the [UnverifiedOrigin] [unverifiedOrigin] gives, a local
+ * Moodle's, takes any chain the platform refused, for a host no pin set covers, at that very host
+ * and port. A call naming no host or port never takes it. A release build gives no source, so none
+ * of this exists there, nor the [hostnameVerifier] that goes with it.
  */
 class PinnedTrustManager(
     private val platform: X509ExtendedTrustManager,
@@ -85,15 +90,25 @@ class PinnedTrustManager(
     private val policy: () -> PinPolicy,
     private val onMismatch: (PinMismatch) -> Unit,
     private val now: () -> Instant = Instant::now,
+    private val unverifiedOrigin: (() -> UnverifiedOrigin?)? = null,
 ) : X509ExtendedTrustManager() {
 
-    override fun checkServerTrusted(chain: Array<X509Certificate>, authType: String, socket: Socket?) =
-        check(chain, authType, (socket as? SSLSocket)?.handshakeSession?.peerHost) {
+    /**
+     * The name check for every client of this trust: null, OkHttp's own, without an origin source;
+     * one instance otherwise, so the clients share connections as before.
+     */
+    val hostnameVerifier: UnverifiedOriginHostnameVerifier? =
+        unverifiedOrigin?.let { origin -> UnverifiedOriginHostnameVerifier(origin) { host -> policy().setFor(host, now()) != null } }
+
+    override fun checkServerTrusted(chain: Array<X509Certificate>, authType: String, socket: Socket?) {
+        val session = (socket as? SSLSocket)?.handshakeSession
+        check(chain, authType, session?.peerHost, session?.peerPort ?: -1) {
             platform.checkServerTrusted(chain, authType, socket)
         }
+    }
 
     override fun checkServerTrusted(chain: Array<X509Certificate>, authType: String, engine: SSLEngine?) =
-        check(chain, authType, engine?.handshakeSession?.peerHost ?: engine?.peerHost) {
+        check(chain, authType, engine?.handshakeSession?.peerHost ?: engine?.peerHost, engine?.handshakeSession?.peerPort ?: engine?.peerPort ?: -1) {
             platform.checkServerTrusted(chain, authType, engine)
         }
 
@@ -150,13 +165,19 @@ class PinnedTrustManager(
         return entry
     }
 
-    private fun check(chain: Array<X509Certificate>, authType: String, host: String?, unpinned: () -> Unit) {
+    private fun check(chain: Array<X509Certificate>, authType: String, host: String?, port: Int, unpinned: () -> Unit) {
         CompromisedCertificates.check(chain.asList())
         val rules = policy()
         val at = now()
         val set = host?.let { rules.setFor(it, at) }
         if (host == null || set == null) {
-            unpinned()
+            try {
+                unpinned()
+            } catch (e: CertificateException) {
+                // A debug build's local Moodle, whose certificate goes unverified: this host and port alone.
+                if (unverifiedOrigin?.invoke()?.matches(host, port) == true) return
+                throw e
+            }
             // The platform may have completed the chain with an intermediate the server left out:
             // built here as it would be, so that one is checked too. A call with no host has no
             // chain to build, and only the one served is checked.
@@ -237,11 +258,13 @@ class PinnedTls(
             state: PinState,
             onMismatch: (PinMismatch) -> Unit,
             resolver: PinMismatchResolver,
+            /** A debug build's local Moodle origin, the one exception; null, as a release build gives, for none. */
+            unverifiedOrigin: (() -> UnverifiedOrigin?)? = null,
         ): PinnedTls {
             val platform = platformTrust()
             val extensions = X509TrustManagerExtensions(platform)
             val validator = ChainValidator { chain, authType, host -> extensions.checkServerTrusted(chain, authType, host) }
-            return PinnedTls(PinnedTrustManager(platform, validator, { state.policy }, onMismatch), resolver, state)
+            return PinnedTls(PinnedTrustManager(platform, validator, { state.policy }, onMismatch, unverifiedOrigin = unverifiedOrigin), resolver, state)
         }
 
         /** The platform's default trust manager: on Android, the one network_security_config.xml configures. */

@@ -73,6 +73,17 @@ class MoodleBackendDraftTest {
     }
 
     @Test
+    fun `NTUST's or TigerDuck's site is no local Moodle to save`() {
+        val draft = MoodleBackendDraft(null).apply {
+            editSite("https://moodle2.ntust.edu.tw")
+            typeToken("t p")
+        }
+
+        assertNull(draft.target())
+        assertTrue(draft.error.orEmpty(), draft.error.orEmpty().contains("not NTUST's"))
+    }
+
+    @Test
     fun `a sign-in without a private token says why, and keeps no token`() {
         val draft = MoodleBackendDraft(null).apply {
             editSite(site)

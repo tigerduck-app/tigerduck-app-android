@@ -151,12 +151,17 @@ private fun MoodleBackendForm(draft: MoodleBackendDraft, onSignIn: () -> Unit) {
             Text(
                 "Exactly Moodle's wwwroot, https only, e.g. https://moodle-sam.samloc.org:8443. A LAN name or IP works " +
                     "directly from the emulator, no adb reverse needed; localhost needs adb reverse tcp:8443 tcp:8443 " +
-                    "first. Trust a local CA on the device: ./moodle trust android.",
+                    "first.",
             )
         },
         singleLine = true, shape = FieldShape,
         keyboardOptions = KeyboardOptions(autoCorrectEnabled = false, keyboardType = KeyboardType.Uri),
         modifier = Modifier.fillMaxWidth(),
+    )
+    Text(
+        "Debug builds don't verify this site's TLS certificate: any certificate is accepted for exactly this address and port.",
+        style = MaterialTheme.typography.bodySmall,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
     )
     Text("1. Sign in in the browser", style = MaterialTheme.typography.titleSmall)
     Text(
