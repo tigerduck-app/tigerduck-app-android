@@ -246,6 +246,42 @@ class TabBarEditorTest {
     }
 
     @Test
+    fun aSecondFingerOnTheDraggedFeaturesTabDoesNotTakeOverTheDrag() {
+        show(HOME, CLASS_TABLE, SCHOOL_MAIL, LIBRARY)
+        val calendar = boundsOf(TILE_TAG + CALENDAR.id).center
+        val mail = boundsOf(BAR_TAG + SCHOOL_MAIL.id).center
+        val library = boundsOf(BAR_TAG + LIBRARY.id).center
+        rule.onRoot().performTouchInput {
+            down(0, calendar)
+            repeat(STEPS) { step -> moveTo(0, calendar + (mail - calendar) * ((step + 1f) / STEPS)) }
+        }
+        rule.waitForIdle()
+
+        // A second finger drags Calendar's tab, there while the first one holds it over Mail.
+        val shown = boundsOf(BAR_TAG + CALENDAR.id)
+        val second = Offset(shown.center.x, shown.top + shown.height / 4)
+        rule.onRoot().performTouchInput {
+            down(1, second)
+            repeat(STEPS) { step -> moveTo(1, second + (library - second) * ((step + 1f) / STEPS)) }
+            up(1)
+        }
+        rule.waitForIdle()
+        assertEquals(emptyList<List<AppFeature>>(), stored)
+
+        // The first finger goes on: over the grid, where the tab the second one touched goes away, then onto Library.
+        val score = boundsOf(TILE_TAG + SCORE.id).center
+        rule.onRoot().performTouchInput { repeat(STEPS) { step -> moveTo(0, mail + (score - mail) * ((step + 1f) / STEPS)) } }
+        rule.waitForIdle()
+        rule.onNodeWithTag(BAR_TAG + CALENDAR.id).assertDoesNotExist()
+        rule.onRoot().performTouchInput {
+            repeat(STEPS) { step -> moveTo(0, score + (library - score) * ((step + 1f) / STEPS)) }
+            up(0)
+        }
+        rule.waitForIdle()
+        assertEquals(listOf(HOME, CLASS_TABLE, SCHOOL_MAIL, CALENDAR), tabs())
+    }
+
+    @Test
     @Config(qualifiers = "w640dp-h360dp")
     fun onASmallLandscapeScreenTheTilesCanBeScrolledTo() {
         show(HOME, CLASS_TABLE)

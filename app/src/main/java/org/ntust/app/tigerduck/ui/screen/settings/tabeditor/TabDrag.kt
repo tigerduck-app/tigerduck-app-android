@@ -69,10 +69,11 @@ internal class TabDrag {
     var refused by mutableStateOf(false)
 
     /**
-     * The feature a finger holds now, from its lift to its release: one at a time, so a second
-     * finger neither lifts another nor moves this one. [lifted] outlasts it while it glides back.
+     * The lift a finger holds now, from its lift to its release: one at a time, so a second finger
+     * neither lifts another nor moves, lets go or cancels this one, not even from another place of
+     * the same feature (its tile and its tab in the preview). [lifted] outlasts it while it glides back.
      */
-    var held: AppFeature? = null
+    var held: Lift? = null
 }
 
 /**
@@ -96,22 +97,23 @@ internal class TabEditorGestures(
 ) {
     /**
      * Lifts [lift], the finger [moved] from where it took it so far (the drag's slop), unless
-     * another finger already holds one. A preview left on the bar (the example's) goes first.
+     * another finger already holds one: true when it took it, for this finger's [move], [release]
+     * and [cancel] to name. A preview left on the bar (the example's) goes first.
      */
-    fun lift(lift: Lift, moved: Offset = Offset.Zero) {
-        if (drag.held != null) return
-        drag.held = lift.feature
+    fun lift(lift: Lift, moved: Offset = Offset.Zero): Boolean {
+        if (drag.held != null) return false
+        drag.held = lift
         drag.lifted = lift
         drag.pointer = lift.bounds.topLeft + lift.grab + moved
         drag.target = null
         drag.previewDrop(edit(), lift.feature, null)
         drag.frozen = drag.cells.toMap()
         onHaptic()
+        return true
     }
 
-    fun move(feature: AppFeature, by: Offset) {
-        if (drag.held != feature) return
-        val lift = drag.lifted ?: return
+    fun move(lift: Lift, by: Offset) {
+        if (drag.held !== lift) return
         drag.pointer += by
         // Until it is over a target, the bar is as stored: take its places again, as a preview
         // that was on it when the drag began (the example's) may have moved them for a frame.
@@ -129,26 +131,24 @@ internal class TabEditorGestures(
         if (over != null) onHaptic()
     }
 
-    fun release(feature: AppFeature) {
-        if (drag.held != feature) return
+    fun release(lift: Lift) {
+        if (drag.held !== lift) return
         drag.held = null
-        val lift = drag.lifted?.takeIf { it.feature == feature } ?: return
         val target = drag.target
         drag.target = null
         drag.refused = false
-        drag.previewDrop(edit(), feature, null)
+        drag.previewDrop(edit(), lift.feature, null)
         if (target == null) return goBack(lift)
-        onEdit(edit().drop(feature, target))
+        onEdit(edit().drop(lift.feature, target))
         drag.lifted = null
     }
 
-    fun cancel(feature: AppFeature) {
-        if (drag.held != feature) return
+    fun cancel(lift: Lift) {
+        if (drag.held !== lift) return
         drag.held = null
-        val lift = drag.lifted?.takeIf { it.feature == feature } ?: return
         drag.target = null
         drag.refused = false
-        drag.previewDrop(edit(), feature, null)
+        drag.previewDrop(edit(), lift.feature, null)
         goBack(lift)
     }
 
@@ -194,23 +194,26 @@ internal fun Modifier.liftable(feature: AppFeature, fromBar: Boolean, gestures: 
     // Its whole bounds where it is in the root, also while a scrolled page clips part of it.
     return onGloballyPositioned { bounds[0] = Rect(it.positionInRoot(), it.size.toSize()) }
         .pointerInput(feature, fromBar) {
+            // What this node's finger lifted, if it took one: only that is moved, let go or cancelled here.
+            var mine: Lift? = null
             try {
                 detectDragGestures(
                     orientationLock = null,
                     // Taken where the finger first came down; onDrag then adds the move past the slop.
                     onDragStart = { down, slopReached, overSlop ->
-                        latest.lift(Lift(feature, fromBar, bounds[0], down.position), slopReached.position - overSlop - down.position)
+                        val lift = Lift(feature, fromBar, bounds[0], down.position)
+                        mine = lift.takeIf { latest.lift(it, slopReached.position - overSlop - down.position) }
                     },
                     onDrag = { change, by ->
                         change.consume()
-                        latest.move(feature, by)
+                        mine?.let { latest.move(it, by) }
                     },
-                    onDragEnd = { _ -> latest.release(feature) },
-                    onDragCancel = { latest.cancel(feature) },
+                    onDragEnd = { _ -> mine?.let(latest::release); mine = null },
+                    onDragCancel = { mine?.let(latest::cancel); mine = null },
                 )
             } finally {
                 // A node that goes away mid-drag hears neither its end nor its cancel.
-                latest.cancel(feature)
+                mine?.let(latest::cancel)
             }
         }
 }
