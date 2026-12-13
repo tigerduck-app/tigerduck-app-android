@@ -225,4 +225,32 @@ class SchoolMailAppDemoTest {
 
         assertSame("not the demo's sign-in", opened, reader.signIn())
     }
+
+    private fun reader(uid: Long) = SchoolMailMessageViewModel(
+        SavedStateHandle(mapOf("folder" to "INBOX", "uid" to uid)), repo, account, RecordingNotifier(), cache, schoolMailSite(),
+        SentCopyNotices(account, appScope), main.dispatcher, MailBodyImages({ error("no fetch here") }, cache, main.dispatcher),
+        AppPreferences(JvmContext()).mailTextSize,
+    )
+
+    @Test
+    fun `a demo start whose preparing throws leaves an open mail readable, its source and a retry included`() {
+        val open = reader(1)
+        open.load()
+        waitFor { open.state.value.content is SchoolMailMessageViewModel.Content.Ready }
+        val second = server.deliver("another of the student's own")
+        server.failBodyFetch = true
+        val failed = reader(second)
+        failed.load()
+        waitFor { failed.state.value.content is SchoolMailMessageViewModel.Content.Failed }
+        server.failBodyFetch = false
+
+        assertTrue(runCatching { school.startDemo(school.current) { throw IllegalStateException("could not prepare") } }.isFailure)
+
+        open.selectMode(SchoolMailMessageViewModel.ViewMode.SOURCE)
+        waitFor { open.state.value.source != null || open.state.value.mode != SchoolMailMessageViewModel.ViewMode.SOURCE }
+        assertTrue("the source read", open.state.value.source != null)
+        failed.load()
+        waitFor { failed.state.value.content !is SchoolMailMessageViewModel.Content.Loading && failed.state.value.content !is SchoolMailMessageViewModel.Content.LoadingBody }
+        assertTrue("Retry read the mail", failed.state.value.content is SchoolMailMessageViewModel.Content.Ready)
+    }
 }

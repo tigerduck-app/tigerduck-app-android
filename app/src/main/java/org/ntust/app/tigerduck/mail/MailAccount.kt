@@ -133,7 +133,7 @@ class MailAccount @Inject constructor(
         session.followDemo(
             closing = { synchronized(accountLock) { signInMoves.closeForDemo() } },
             opening = { moved ->
-                synchronized(accountLock) { signInMoves.openAfterDemo() }
+                synchronized(accountLock) { signInMoves.openAfterDemo(moved) }
                 session.cancelWork()
                 if (moved) {
                     _demoMoves.tryEmit(Unit)
