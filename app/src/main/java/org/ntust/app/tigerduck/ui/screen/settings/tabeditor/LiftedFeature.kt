@@ -3,6 +3,7 @@ package org.ntust.app.tigerduck.ui.screen.settings.tabeditor
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.keyframes
 import androidx.compose.animation.core.spring
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -11,6 +12,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Block
 import androidx.compose.material.icons.filled.RemoveCircle
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -43,7 +45,7 @@ private const val LIFTED_SCALE = 1.08f
  * tab's icon and label. Over a tab or the slot it would land on, it turns into a tab of the
  * bar's size and rises to just above the bar, following the finger across, so the whole bar and
  * the target's indicator show under it. Over the grid, a tab that would leave the bar shows the
- * remove mark.
+ * remove mark; the bar's last tab, which may not, shakes once and shows a block mark.
  */
 @Composable
 internal fun LiftedFeature(lift: Lift, drag: TabDrag, origin: Offset) {
@@ -51,6 +53,23 @@ internal fun LiftedFeature(lift: Lift, drag: TabDrag, origin: Offset) {
     LaunchedEffect(lift) { lifting.animateTo(LIFTED_SCALE, spring(stiffness = Spring.StiffnessMediumLow)) }
     val overBar = drag.target.let { it is DropTarget.Tab || it == DropTarget.Slot }
     val docked = animateFloatAsState(if (overBar) 1f else 0f, spring(stiffness = Spring.StiffnessMedium), label = "docked")
+    // A short shake as the bar refuses it (its last tab over the grid).
+    val shake = remember(lift) { Animatable(0f) }
+    LaunchedEffect(drag.refused) {
+        if (drag.refused) {
+            shake.animateTo(
+                0f,
+                keyframes {
+                    durationMillis = 360
+                    -8f at 60
+                    8f at 120
+                    -6f at 180
+                    6f at 240
+                    -3f at 300
+                },
+            )
+        }
+    }
     val colors = MaterialTheme.colorScheme
     val chipColor = if (lift.fromBar) colors.surfaceContainer else colors.surface
     Box(
@@ -68,6 +87,7 @@ internal fun LiftedFeature(lift: Lift, drag: TabDrag, origin: Offset) {
             .graphicsLayer {
                 scaleX = lifting.value
                 scaleY = lifting.value
+                translationX = shake.value.dp.toPx()
                 shadowElevation = 8.dp.toPx()
                 shape = TileShape
                 clip = true
@@ -92,9 +112,9 @@ internal fun LiftedFeature(lift: Lift, drag: TabDrag, origin: Offset) {
             TabBarIcon(lift.feature)
             TabBarLabel(stringResource(lift.feature.shortDisplayNameRes))
         }
-        if (drag.target == DropTarget.Grid) {
+        if (drag.target == DropTarget.Grid || drag.refused) {
             Icon(
-                Icons.Filled.RemoveCircle,
+                if (drag.refused) Icons.Filled.Block else Icons.Filled.RemoveCircle,
                 contentDescription = null,
                 tint = colors.error,
                 modifier = Modifier.align(Alignment.TopEnd).padding(4.dp).size(20.dp),

@@ -46,6 +46,9 @@ internal class TabDrag {
 
     /** The target the example points at, which shows the bar's indicator as a drag's would. */
     var hint by mutableStateOf<DropTarget?>(null)
+
+    /** A tab that may not leave the bar (the last one) is held over the grid, where it would. */
+    var refused by mutableStateOf(false)
 }
 
 /**
@@ -75,7 +78,13 @@ internal class TabEditorGestures(
     fun move(by: Offset) {
         val lift = drag.lifted ?: return
         drag.pointer += by
-        val over = targetAt(drag.pointer, drag.cells, reach)?.takeIf { edit().canDrop(lift.feature, it) }
+        val at = targetAt(drag.pointer, drag.cells, reach)
+        val over = at?.takeIf { edit().canDrop(lift.feature, it) }
+        val refused = lift.fromBar && at == DropTarget.Grid && over == null
+        if (refused != drag.refused) {
+            drag.refused = refused
+            if (refused) onHaptic()
+        }
         if (over == drag.target) return
         drag.target = over
         if (over != null) onHaptic()
@@ -85,6 +94,7 @@ internal class TabEditorGestures(
         val lift = drag.lifted?.takeIf { it.feature == feature } ?: return
         val target = drag.target
         drag.target = null
+        drag.refused = false
         if (target == null) return goBack(lift)
         onEdit(edit().drop(feature, target))
         drag.lifted = null
@@ -93,6 +103,7 @@ internal class TabEditorGestures(
     fun cancel(feature: AppFeature) {
         val lift = drag.lifted?.takeIf { it.feature == feature } ?: return
         drag.target = null
+        drag.refused = false
         goBack(lift)
     }
 

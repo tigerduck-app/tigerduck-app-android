@@ -148,6 +148,27 @@ class TabBarEditorTest {
     }
 
     @Test
+    fun theLastTabHeldOverTheGridSaysTheBarNeedsOneAndStays() {
+        show(LIBRARY)
+        val start = boundsOf(BAR_TAG + LIBRARY.id)
+        val grid = boundsOf(TILE_TAG + CALENDAR.id).center
+        rule.onNodeWithTag(REFUSAL_TAG).assertDoesNotExist()
+
+        rule.onNodeWithTag(BAR_TAG + LIBRARY.id).performTouchInput {
+            down(center)
+            val end = grid - start.topLeft
+            repeat(STEPS) { step -> moveTo(center + (end - center) * ((step + 1f) / STEPS)) }
+        }
+        rule.waitForIdle()
+        rule.onNodeWithTag(REFUSAL_TAG).assertExists()
+
+        rule.onNodeWithTag(BAR_TAG + LIBRARY.id).performTouchInput { up() }
+        rule.waitForIdle()
+        assertEquals(listOf(LIBRARY), tabs())
+        assertEquals(emptyList<List<AppFeature>>(), stored)
+    }
+
+    @Test
     fun aTileTappedThenATabSwapsWithoutADrag() {
         show(HOME, CLASS_TABLE, SCHOOL_MAIL, LIBRARY)
 

@@ -4,6 +4,7 @@ import androidx.compose.animation.animateColorAsState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Spacer
@@ -50,6 +51,7 @@ import org.ntust.app.tigerduck.ui.navigation.icon
 import org.ntust.app.tigerduck.ui.theme.ContentAlpha
 
 internal const val TILE_TAG = "tab_editor_tile_"
+internal const val REFUSAL_TAG = "tab_editor_refusal"
 
 internal val TileShape = RoundedCornerShape(16.dp)
 
@@ -59,7 +61,8 @@ private const val SELECTED_TINT_ALPHA = 0.16f
 /**
  * How to use the editor ([TabEditorHowTo], with Show me as [onShowExample]), then the features to
  * add, above the bar, each a tile to lift onto it or to tap. While a tab dragged up here would
- * leave the bar, the area takes a faint tint of the error color.
+ * leave the bar, the area takes a faint tint of the error color; the bar's last tab held here
+ * says the bar needs one ([RefusalNote]).
  */
 @Composable
 internal fun TabEditorGrid(
@@ -73,7 +76,15 @@ internal fun TabEditorGrid(
         if (removing) MaterialTheme.colorScheme.error.copy(alpha = 0.08f) else Color.Transparent,
         label = "remove_tint",
     )
-    Column(modifier.fillMaxSize().background(tint).padding(top = 12.dp)) {
+    Box(modifier.fillMaxSize()) {
+        GridColumn(edit, gestures, onShowExample, tint)
+        RefusalNote(gestures.drag.refused, Modifier.align(Alignment.BottomCenter).padding(16.dp))
+    }
+}
+
+@Composable
+private fun GridColumn(edit: TabBarEdit, gestures: TabEditorGestures, onShowExample: (() -> Unit)?, tint: Color) {
+    Column(Modifier.fillMaxSize().background(tint).padding(top = 12.dp)) {
         TabEditorHowTo(onShowExample, Modifier.padding(bottom = 12.dp))
         SectionHeader(title = stringResource(R.string.tab_editor_section_available_tabs))
         LazyVerticalGrid(
