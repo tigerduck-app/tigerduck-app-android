@@ -1,6 +1,9 @@
 package org.ntust.app.tigerduck.wear.tile
 
 import android.app.Application
+import android.content.Context
+import android.content.ContextWrapper
+import android.content.res.Configuration
 import androidx.wear.protolayout.LayoutElementBuilders
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -102,6 +105,25 @@ class TileLayoutTest {
             layout.lines(),
         )
         assertEquals("14:20 開始", tileText(context, snapshot(languageTag = "zh-TW"), monday, 12 * 60 + 30).label)
+    }
+
+    /** Counts the configuration contexts made from it: each one a new set of resources. */
+    private class CountingContext(base: Context) : ContextWrapper(base) {
+        var configurationContexts = 0
+
+        override fun createConfigurationContext(overrideConfiguration: Configuration): Context =
+            super.createConfigurationContext(overrideConfiguration).also { configurationContexts++ }
+    }
+
+    @Test
+    fun `the timeline words every entry in the synced language, resolved once for all of them`() {
+        val service = CountingContext(context)
+        val timeline = tileTimeline(service, snapshot(languageTag = "zh-TW"), monday.atTime(9, 0))
+        // Now, then each start and end today: 10:20, 12:10, 14:20 and 16:20.
+        val labels = timeline.timelineEntries.map { it.layout!!.lines().first() }
+        assertEquals(5, labels.size)
+        assertEquals(listOf("10:20 開始", "現在 · 12:10 結束", "14:20 開始", "現在 · 16:20 結束"), labels.take(4))
+        assertEquals(1, service.configurationContexts)
     }
 
     @Test
