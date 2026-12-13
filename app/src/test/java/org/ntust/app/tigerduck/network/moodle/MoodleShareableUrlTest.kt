@@ -95,7 +95,18 @@ class MoodleShareableUrlTest {
             "https://moodle2.ntust.edu.tw/pluginfile.php/1/a%20b.pdf?forcedownload=1",
             "http://moodle2.ntust.edu.tw./my/",
             "https://old.example/webservice/rest/server.php?wsfunction=f",
+            // What OkHttp would write otherwise on a rebuild: raw non-ASCII and quotes in the query.
+            "https://moodle2.ntust.edu.tw:8443/search/index.php?q=中&x='y'",
+            "https://moodle2.ntust.edu.tw/mod/forum/search.php?search=\"a b\"&id=2",
         ).forEach { assertEquals(it, it, MoodleFileUrls.shareable(it)) }
+    }
+
+    @Test
+    fun `a bare tokenpluginfile path, as Moodle writes it without slash arguments, loses its token on any host`() {
+        assertEquals(
+            "https://192.168.1.20:8443/tokenpluginfile.php?file=%2F1%2Fuser%2Ficon%2Ff1",
+            MoodleFileUrls.shareable("https://192.168.1.20:8443/tokenpluginfile.php?file=%2F1%2Fuser%2Ficon%2Ff1&token=SECRET"),
+        )
     }
 
     @Test

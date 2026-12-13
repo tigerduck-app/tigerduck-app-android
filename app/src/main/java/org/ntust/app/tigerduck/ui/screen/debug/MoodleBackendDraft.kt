@@ -12,8 +12,9 @@ import org.ntust.app.tigerduck.network.moodle.MoodleSite
  * What the Moodle backend page ([MoodleBackendDebugScreen]) holds as it is filled in: kept only by
  * Save, and gone with the page. Each token the browser sign-in got belongs to the site it was signed
  * for, on its own: editing the site to another one drops a token still bound to the old one, and
- * Save refuses one bound elsewhere. A token typed or pasted is the developer's to pair with a site,
- * and only that field leaves its binding; the other keeps its own.
+ * Save refuses one bound elsewhere. A field holds its binding while its value is the one the browser
+ * issued, spaces aside, however it got there again; another value, typed or pasted, is the
+ * developer's to pair with a site. Each field answers for itself.
  */
 @Stable
 internal class MoodleBackendDraft(start: MoodleSite.LocalMoodle?) {
@@ -32,6 +33,14 @@ internal class MoodleBackendDraft(start: MoodleSite.LocalMoodle?) {
 
     /** The origin the browser sign-in signed [privateToken] for; null for a typed or pasted one. */
     private var privateTokenSignedFor: String? = null
+
+    /**
+     * The pair the last browser sign-in issued, and the origin it was signed for: a field holding
+     * its issued value, however it got there again, is bound to that origin.
+     */
+    private var issuedToken: String? = null
+    private var issuedPrivateToken: String? = null
+    private var issuedFor: String? = null
 
     val origin: HttpUrl? get() = MoodleSite.LocalMoodle.originUrl(site)
 
@@ -61,17 +70,15 @@ internal class MoodleBackendDraft(start: MoodleSite.LocalMoodle?) {
 
     fun typePrivateToken(text: String) = replacePrivateToken(text.trim())
 
-    // A value left as it was, spaces aside, keeps the site the browser signed it for.
+    // A field holding the browser's issued value, spaces aside, is bound to the site it was signed for.
     private fun replaceToken(value: String) {
-        if (value == token) return
         token = value
-        tokenSignedFor = null
+        tokenSignedFor = issuedFor.takeIf { value == issuedToken }
     }
 
     private fun replacePrivateToken(value: String) {
-        if (value == privateToken) return
         privateToken = value
-        privateTokenSignedFor = null
+        privateTokenSignedFor = issuedFor.takeIf { value == issuedPrivateToken }
     }
 
     fun badSite() = fail("Enter the site's https address: scheme, host and port, with nothing after, and not NTUST's or TigerDuck's.")
@@ -90,10 +97,11 @@ internal class MoodleBackendDraft(start: MoodleSite.LocalMoodle?) {
     fun signedIn(launch: MoodleLaunchToken.Launch, signedFor: String) {
         when (launch) {
             is MoodleLaunchToken.Launch.Tokens -> {
-                token = launch.token
-                privateToken = launch.privateToken
-                tokenSignedFor = signedFor
-                privateTokenSignedFor = signedFor
+                issuedToken = launch.token
+                issuedPrivateToken = launch.privateToken
+                issuedFor = signedFor
+                replaceToken(launch.token)
+                replacePrivateToken(launch.privateToken)
                 error = null
                 note = "Signed in: token ${launch.token.length} chars, private token ${launch.privateToken.length} chars. Save and restart to use them."
             }

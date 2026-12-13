@@ -52,7 +52,9 @@ object MoodleFileUrls {
         val keyInPath = path.firstOrNull() == "tokenpluginfile.php" && path.size >= 2
         val file = if (keyInPath || path.take(2) == WEB_SERVICE_FILE) segments.drop(2) else null
         val autologin = path.take(AUTOLOGIN.size) == AUTOLOGIN
-        if (!isSiteHost(parsed.host) && file == null && !autologin && path.take(REST.size) != REST) return url
+        // `tokenpluginfile.php` with its key in the query, as Moodle writes it without slash arguments, too.
+        val credentialPath = file != null || autologin || path.firstOrNull() == "tokenpluginfile.php" || path.take(REST.size) == REST
+        if (!isSiteHost(parsed.host) && !credentialPath) return url
         val credentials = (0 until parsed.querySize).filter { i ->
             parsed.queryParameterName(i).lowercase().let { it in SHARED_CREDENTIALS || autologin && it == "key" }
         }.toSet()

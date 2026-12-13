@@ -84,6 +84,20 @@ class MoodleBackendDraftTest {
     }
 
     @Test
+    fun `a token typed back to the one the browser issued is bound to its site again`() {
+        val draft = signedIn()
+        draft.typeToken("browser-tokenx")
+        draft.typeToken("browser-token")
+
+        assertEquals("browser-token", draft.token)
+        assertNotNull("the same site still takes it", draft.target())
+
+        draft.editSite("https://192.168.1.20:8443")
+        assertEquals("", draft.token)
+        assertNull(draft.target())
+    }
+
+    @Test
     fun `a paste of both values as they were keeps both bindings`() {
         val draft = signedIn()
         draft.typeToken("browser-token browser-private")
