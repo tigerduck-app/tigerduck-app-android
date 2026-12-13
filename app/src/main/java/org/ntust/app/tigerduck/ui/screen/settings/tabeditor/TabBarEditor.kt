@@ -26,7 +26,7 @@ import org.ntust.app.tigerduck.ui.component.flashOnRequest
 
 /**
  * The bottom bar editor: the features to add as tiles above, the bar itself below. A tile or a tab
- * long-pressed lifts and follows the finger onto a tab, which it swaps with, or onto the empty
+ * dragged lifts at once and follows the finger onto a tab, which it swaps with, or onto the empty
  * slot; a tab dragged up into the grid leaves the bar. A tile tapped, then a tab, does the same
  * without a drag. Each change goes to [onEdit] at once; [onHaptic] is felt on a lift and on each
  * new target. As it opens, and on Show me, it plays an example of a drag onto the bar and back,

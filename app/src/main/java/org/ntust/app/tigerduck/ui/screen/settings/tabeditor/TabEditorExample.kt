@@ -51,7 +51,7 @@ internal const val SHOW_EXAMPLE_TAG = "tab_editor_show_example"
  */
 internal const val EXAMPLE_START_MS = 600L
 internal const val EXAMPLE_REPLAY_START_MS = 150L
-internal const val EXAMPLE_HOLD_MS = 450L
+internal const val EXAMPLE_HOLD_MS = 250L
 internal const val EXAMPLE_GLIDE_MS = 1000
 internal const val EXAMPLE_REST_MS = 600L
 internal const val EXAMPLE_RETURN_MS = 900

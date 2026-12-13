@@ -88,7 +88,7 @@ internal fun TabEditorGrid(
             }
         }
         Text(
-            stringResource(R.string.tab_editor_max_items_hint, AppFeature.MAX_CUSTOM_TABS + 1),
+            stringResource(R.string.tab_editor_max_items_note, AppFeature.MAX_CUSTOM_TABS + 1),
             style = MaterialTheme.typography.labelSmall,
             color = MaterialTheme.colorScheme.onSurface.copy(alpha = ContentAlpha.SECONDARY),
             modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp),

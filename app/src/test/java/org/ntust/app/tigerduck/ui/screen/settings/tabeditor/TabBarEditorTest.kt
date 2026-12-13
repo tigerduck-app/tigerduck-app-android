@@ -28,7 +28,7 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 
 /**
- * The tab editor on screen: a tile long-pressed and dragged onto a tab swaps in, a tab dragged onto
+ * The tab editor on screen: a tile dragged onto a tab swaps in, at once or after a hold, a tab dragged onto
  * another swaps places and one dragged up into the grid leaves the bar, never the last; a tile
  * tapped, then a tab, swaps without a drag; TalkBack's actions add and remove. Every change reaches
  * the store as it is made.
@@ -66,7 +66,7 @@ class TabBarEditorTest {
 
     private fun boundsOf(tag: String) = rule.onNodeWithTag(tag).fetchSemanticsNode().boundsInRoot
 
-    /** Long-presses [from]'s node, drags to [to] (in the root's coordinates), and lets go there. */
+    /** Holds [from]'s node a while, drags to [to] (in the root's coordinates), and lets go there. */
     private fun drag(from: String, to: Offset) {
         val start = boundsOf(from)
         rule.onNodeWithTag(from).performTouchInput {
@@ -97,6 +97,23 @@ class TabBarEditorTest {
         rule.onNodeWithTag(TILE_TAG + SCHOOL_MAIL.id).fetchSemanticsNode()
         // The lift and the target it was let go over.
         assertEquals(2, haptics)
+    }
+
+    @Test
+    fun aTileDraggedAtOnceWithNoLongPressTakesItsPlace() {
+        show(HOME, CLASS_TABLE, SCHOOL_MAIL, LIBRARY)
+        val start = boundsOf(TILE_TAG + CALENDAR.id)
+        val to = boundsOf(BAR_TAG + SCHOOL_MAIL.id).center
+
+        rule.onNodeWithTag(TILE_TAG + CALENDAR.id).performTouchInput {
+            down(center)
+            val end = to - start.topLeft
+            repeat(STEPS) { step -> moveTo(center + (end - center) * ((step + 1f) / STEPS)) }
+            up()
+        }
+        rule.waitForIdle()
+
+        assertEquals(listOf(HOME, CLASS_TABLE, CALENDAR, LIBRARY), tabs())
     }
 
     @Test

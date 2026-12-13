@@ -4,7 +4,7 @@ import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.VectorConverter
 import androidx.compose.animation.core.animate
 import androidx.compose.animation.core.spring
-import androidx.compose.foundation.gestures.detectDragGesturesAfterLongPress
+import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
@@ -23,7 +23,7 @@ import kotlinx.coroutines.launch
 import org.ntust.app.tigerduck.data.model.AppFeature
 
 /**
- * A feature the long press lifted: from the bar or the grid ([fromBar]), its place there
+ * A feature a drag lifted: from the bar or the grid ([fromBar]), its place there
  * ([bounds], in the root's coordinates) and where on it the finger took it ([grab]).
  */
 internal data class Lift(val feature: AppFeature, val fromBar: Boolean, val bounds: Rect, val grab: Offset)
@@ -49,10 +49,10 @@ internal class TabDrag {
 }
 
 /**
- * The tab editor's gestures, on [edit] as it is now, each change through [onEdit]: a long press
- * lifts a feature, which follows the finger and, let go over a target, lands there, else goes back
- * to its place. A tap selects, or puts the selection where it was tapped ([TabBarEdit.tap]); none
- * while something is lifted, as letting go of a long press would be one. [onHaptic] marks the
+ * The tab editor's gestures, on [edit] as it is now, each change through [onEdit]: a drag lifts
+ * a feature as soon as the finger moves, which then follows the finger and, let go over a target,
+ * lands there, else goes back to its place. A tap selects, or puts the selection where it was
+ * tapped ([TabBarEdit.tap]); none while something is lifted. [onHaptic] marks the
  * lift, each new target, and a tap that changed the bar. [reach] is how far above the bar a target
  * still answers ([targetAt]).
  */
@@ -64,9 +64,10 @@ internal class TabEditorGestures(
     private val scope: CoroutineScope,
     private val reach: Float,
 ) {
-    fun lift(lift: Lift) {
+    /** Lifts [lift], the finger [moved] from where it took it so far (the drag's slop). */
+    fun lift(lift: Lift, moved: Offset = Offset.Zero) {
         drag.lifted = lift
-        drag.pointer = lift.bounds.topLeft + lift.grab
+        drag.pointer = lift.bounds.topLeft + lift.grab + moved
         drag.target = null
         onHaptic()
     }
@@ -127,8 +128,8 @@ internal class TabEditorGestures(
 }
 
 /**
- * Lifts [feature] on a long press and drags it through [gestures]: from the bar when [fromBar],
- * else from the grid.
+ * Lifts [feature] once the finger moves past the touch slop, with no hold first, and drags it
+ * through [gestures]: from the bar when [fromBar], else from the grid.
  */
 @Composable
 internal fun Modifier.liftable(feature: AppFeature, fromBar: Boolean, gestures: TabEditorGestures): Modifier {
@@ -136,13 +137,17 @@ internal fun Modifier.liftable(feature: AppFeature, fromBar: Boolean, gestures: 
     val latest by rememberUpdatedState(gestures)
     return onGloballyPositioned { bounds[0] = it.boundsInRoot() }
         .pointerInput(feature, fromBar) {
-            detectDragGesturesAfterLongPress(
-                onDragStart = { at -> latest.lift(Lift(feature, fromBar, bounds[0], at)) },
+            detectDragGestures(
+                orientationLock = null,
+                // Taken where the finger first came down; onDrag then adds the move past the slop.
+                onDragStart = { down, slopReached, overSlop ->
+                    latest.lift(Lift(feature, fromBar, bounds[0], down.position), slopReached.position - overSlop - down.position)
+                },
                 onDrag = { change, by ->
                     change.consume()
                     latest.move(by)
                 },
-                onDragEnd = { latest.release(feature) },
+                onDragEnd = { _ -> latest.release(feature) },
                 onDragCancel = { latest.cancel(feature) },
             )
         }
