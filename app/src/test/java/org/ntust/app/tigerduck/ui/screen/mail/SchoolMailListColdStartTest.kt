@@ -289,4 +289,39 @@ class SchoolMailListColdStartTest {
         assertEquals(0, repo.foldersSent)
         assertTrue(vm.state.value.loadState !is LoadState.Loading)
     }
+
+    @Test
+    fun `the minute's look asks for a first folder list that failed with nothing on the phone again`() {
+        repo.stored = null
+        repo.foldersError = MailError.Network()
+        vm.load()
+        assertEquals(emptyList<SchoolMailListViewModel.FolderChip>(), vm.state.value.chips)
+        vm.startPolling()
+
+        repo.foldersError = null
+        main.dispatcher.scheduler.advanceTimeBy(SchoolMailListViewModel.POLL_MS + 1)
+
+        assertEquals(2, repo.foldersSent)
+        assertTrue(vm.state.value.loadState is LoadState.Loaded)
+        assertEquals(listOf(3L, 2L, 1L), vm.state.value.displayed.map { it.uid })
+        vm.stopPolling()
+    }
+
+    @Test
+    fun `an older page asked for before the folder list answered is asked for once it has`() {
+        repo.pageSize = 1
+        repo.cachePage("INBOX")
+        repo.foldersAnswerGate = CompletableDeferred()
+        vm.load()
+        val last = vm.state.value.displayed.last()
+        vm.loadMoreIfNeeded(last)
+        assertEquals(emptyList<String>(), repo.loadsSent)
+
+        repo.foldersAnswerGate!!.complete(Unit)
+
+        // The first pages, then the older inbox page the end of the list asked for: the same last row,
+        // which the screen does not ask about twice.
+        assertEquals(2, repo.loadsSent.count { it == "INBOX" })
+        assertEquals(listOf(3L, 2L, 1L), vm.state.value.displayed.map { it.uid })
+    }
 }

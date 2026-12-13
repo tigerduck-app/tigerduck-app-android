@@ -42,7 +42,7 @@ internal suspend fun prefetchArrivedBodies(repository: SchoolMailRepository, s: 
         try {
             repository.body(inbox, row.uid)
         } catch (e: CancellationException) {
-            // A cancelled prefetch must actually stop, for the same reason as the warm (`startPrefetch`):
+            // A canceled prefetch must actually stop, for the same reason as the warm (`startPrefetch`):
             // the page has gone away, or the user has asked for something else.
             throw e
         } catch (e: Throwable) {

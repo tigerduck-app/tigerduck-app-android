@@ -146,6 +146,29 @@ class SchoolMailAppDemoTest {
     }
 
     @Test
+    fun `the list left blank as the demo begins fills with the demo's mail at the minute's look`() {
+        vm.load()
+        waitFor { vm.state.value.loadState is LoadState.Loaded }
+        vm.startPolling()
+        // Not to the end of the queue, which the minute's poll keeps going for good.
+        school.startDemo(school.current) {}
+        main.dispatcher.scheduler.runCurrent()
+        assertTrue(vm.state.value.displayed.isEmpty())
+
+        main.dispatcher.scheduler.advanceTimeBy(SchoolMailListViewModel.POLL_MS + 1)
+        val deadline = System.currentTimeMillis() + 10_000
+        while (vm.state.value.loadState !is LoadState.Loaded) {
+            check(System.currentTimeMillis() < deadline) { "the demo's list never loaded" }
+            main.dispatcher.scheduler.runCurrent()
+            Thread.sleep(10)
+        }
+
+        assertTrue(vm.state.value.displayed.isNotEmpty())
+        assertTrue(vm.state.value.displayed.all { it.uid >= 1_000 })
+        vm.stopPolling()
+    }
+
+    @Test
     fun `opening a demo inbox mail leaves the real account's notifications alone`() {
         enterTheDemo()
         val notifier = RecordingNotifier()

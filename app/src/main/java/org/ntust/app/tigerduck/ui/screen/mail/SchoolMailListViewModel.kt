@@ -240,6 +240,9 @@ class SchoolMailListViewModel @Inject constructor(
      */
     private var foldersListed = false
 
+    // The last row an older page was asked for at before the folder list answered, asked again once it has ([load]).
+    private var pageAskedBeforeList: MailRow? = null
+
     /**
      * Per folder, [changeSeq] as of the last change that left this list's rows of it in doubt: a
      * write made on another screen that only a fetch can show ([MailChange.Changed]), or any
@@ -420,7 +423,7 @@ class SchoolMailListViewModel @Inject constructor(
         prefetchJob = null
         prefetchDone = false
         forgetSearch(); submittedQuery = null
-        foldersListed = false
+        foldersListed = false; pageAskedBeforeList = null
         lookedAt = null
         staleFolders.clear()
         cachePainted.clear()
@@ -575,6 +578,8 @@ class SchoolMailListViewModel @Inject constructor(
             }
             fetchFirstPage()
             if (_state.value.loadState is LoadState.Loaded) startPrefetch()
+            // The screen asks at a last row once; one it asked at meanwhile is asked again here.
+            pageAskedBeforeList?.let { pageAskedBeforeList = null; loadMoreIfNeeded(it) }
         }
     }
 
@@ -686,7 +691,11 @@ class SchoolMailListViewModel @Inject constructor(
             }
             return
         }
-        if (s.cursors.isEmpty() || !foldersListed) return
+        if (s.cursors.isEmpty()) return
+        if (!foldersListed) {
+            pageAskedBeforeList = last
+            return
+        }
         viewModelScope.launch { paginate() }
     }
 
@@ -1497,10 +1506,11 @@ class SchoolMailListViewModel @Inject constructor(
      * background [MailChecker] stays the inbox's alone: it is for notifications.
      */
     private suspend fun poll() {
+        // With no folders the server gave -- a first LIST that failed with nothing on the phone, a list
+        // the demo moving emptied -- the look is the load's own LIST again, which fails quietly.
+        if (!foldersListed) return load()
         val s = _state.value
         if (s.targets.isEmpty() || s.searchResults != null) return
-        // Under folders the server never gave, the look is the load's own LIST again, which fails quietly.
-        if (!foldersListed) return load()
         val selection = s.selected
         val signIn = account.currentSignIn
         try {
