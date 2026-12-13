@@ -29,17 +29,17 @@ internal class OpenMailFolders(
     private val state: MutableStateFlow<SchoolMailMessageViewModel.UiState>,
 ) {
     // Main thread: whether this mail's notification has been taken down ([cancelNotification]).
-    private var notificationCancelled = false
+    private var notificationCanceled = false
 
-    /** The folders the last LIST left on the phone, with no request. */
-    suspend fun fromPhone() {
-        repository.storedFolders()?.let { folders -> state.update { it.copy(folders = folders) } }
+    /** The folders the last LIST left on the phone, with no request, while [signIn] stands. */
+    suspend fun fromPhone(signIn: SignIn) {
+        repository.storedFolders()?.takeIf { signIn.isCurrent }?.let { folders -> state.update { it.copy(folders = folders) } }
     }
 
     /**
-     * The server's folders, asked ahead of the background download as the mail was, for [signIn],
-     * the sign-in the mail opened under: one that answers after it ended is nobody's, and so is its
-     * failure. A rejected password still reaches the account (spec §7.4).
+     * The server's folders, asked ahead of the background download as the mail was, once the mail is
+     * on screen, for [signIn], the sign-in it was read under: one that answers after it ended is
+     * nobody's, and so is its failure. A rejected password still reaches the account (spec §7.4).
      */
     fun fromServer(signIn: SignIn) {
         scope.launch {
@@ -47,7 +47,7 @@ internal class OpenMailFolders(
                 val folders = repository.ahead { repository.folders { signIn.isCurrent } }
                 if (!signIn.isCurrent) return@launch
                 state.update { it.copy(folders = folders) }
-                // Known for an inbox mail only now, when the phone had no folders: its notification goes now.
+                // Known for an inbox mail only now, when neither the phone nor its name said: its notification goes now.
                 cancelNotification()
             } catch (e: MailError) {
                 if (e is MailError.AuthFailed) account.onAuthFailure(signIn)
@@ -58,13 +58,13 @@ internal class OpenMailFolders(
     /**
      * Takes down the mail's notification, once, once its folder is known to be the inbox.
      * Notification ids are derived from the UID alone, and only the inbox ever posts one. A UID is
-     * unique only within its folder, so cancelling from anywhere else would clear the notification of
+     * unique only within its folder, so canceling from anywhere else would clear the notification of
      * a different, unread inbox mail that happens to share the number -- reachable from Sent directly,
      * and one tap away in All mail.
      */
     fun cancelNotification() {
-        if (notificationCancelled || state.value.folderKind != SpecialFolder.INBOX) return
-        notificationCancelled = true
+        if (notificationCanceled || state.value.folderKind != SpecialFolder.INBOX) return
+        notificationCanceled = true
         notifier.cancelMessage(uid)
     }
 

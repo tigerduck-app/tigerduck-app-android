@@ -29,6 +29,7 @@ import org.ntust.app.tigerduck.mail.SchoolMailRepository
 import org.ntust.app.tigerduck.mail.SentCopyNotice
 import org.ntust.app.tigerduck.mail.SentCopyNotices
 import org.ntust.app.tigerduck.mail.SentCopyOrigin
+import org.ntust.app.tigerduck.mail.imap.MailFolders
 import org.ntust.app.tigerduck.mail.imap.ResolvedFolders
 import org.ntust.app.tigerduck.mail.imap.SpecialFolder
 import org.ntust.app.tigerduck.mail.mime.TextCleaning
@@ -148,7 +149,8 @@ class SchoolMailMessageViewModel @Inject constructor(
          */
         val viewInLight: Boolean = false,
     ) {
-        val folderKind: SpecialFolder? get() = folders?.kindOf(folder)
+        /** The folder's role, from its name alone while no folder list is in hand: Reply stays off a draft. */
+        val folderKind: SpecialFolder? get() = if (folders != null) folders.kindOf(folder) else MailFolders.kindByName(folder)
     }
 
     /**
@@ -174,6 +176,9 @@ class SchoolMailMessageViewModel @Inject constructor(
 
     /** The mail's folder's kind, and where the menu moves it: the phone's at once, the server's once the mail is in hand. */
     private val openFolders = OpenMailFolders(viewModelScope, repository, account, notifier, folder, uid, _state)
+
+    /** The sign-in the mail is read under; the student who opened it leaving empties and closes the reader. */
+    private val reader = OpenMailReader(viewModelScope, account) { update { UiState(folder = folder, closed = true) } }
 
     /** The mail's folder keeps `\Flagged`: the menu offers Flag or Unflag (#860). */
     val canFlag: StateFlow<Boolean> get() = openSeen.canFlag
@@ -279,24 +284,27 @@ class SchoolMailMessageViewModel @Inject constructor(
     fun load() {
         if (_state.value.content is Content.Ready) return
         viewModelScope.launch {
-            // The sign-in a rejection is for: one that has left is not the next one's (spec §7.4).
-            val signIn = account.currentSignIn
-            update { it.copy(content = Content.Loading) }
+            // The sign-in the mail is read under ([OpenMailReader]), and so the one a rejection is
+            // for: one that has left is not the next one's (spec §7.4). From no folders, as a load
+            // that failed may have had another sign-in's.
+            val signIn = reader.signIn()
+            update { it.copy(content = Content.Loading, folders = null) }
             try {
                 // Ahead of the background download: otherwise one of its batches went before the
                 // summary and another between the summary and the body, seconds of waiting while
                 // the first download of a mailbox ran.
                 val (summary, body) = repository.ahead {
-                    // The folder list only once the mail is in hand ([OpenMailFolders]): a cold start offline never got past it.
-                    openFolders.fromPhone()
-                    val summary = repository.summary(folder, uid) ?: throw MailError.Protocol("message is gone")
+                    // The folder list only once the mail is on screen ([OpenMailFolders]): a cold start offline never got past it.
+                    openFolders.fromPhone(signIn)
+                    val summary = repository.summary(folder, uid).also { reader.ensure(signIn) } ?: throw MailError.Protocol("message is gone")
                     update { it.copy(content = Content.LoadingBody(summary)) }
                     // A body we cannot parse is still readable as its source (spec §9.1): null.
                     summary to try { repository.body(folder, uid) } catch (e: MailError.Protocol) { null }
                 }
-                openFolders.fromServer(signIn)
+                reader.ensure(signIn)
                 if (body == null) {
                     update { it.copy(content = Content.Ready(summary, EMPTY_BODY, null, null, "", emptyList()), parseFailed = true) }
+                    openFolders.fromServer(signIn)
                     markSeen(summary)
                     selectMode(ViewMode.SOURCE)
                     resolvePendingSave()
@@ -307,6 +315,7 @@ class SchoolMailMessageViewModel @Inject constructor(
                 // flag is already true (in principle reachable from a future retry path) never
                 // silently re-blocks images the user already opted into.
                 val rendered = render(summary, body, allowRemote = _state.value.remoteImagesAllowed)
+                reader.ensure(signIn)
                 val ready = rendered.content
                 if (viewInLight == null) rendered.viewInLight?.let { viewInLight = it }
                 update {
@@ -318,6 +327,7 @@ class SchoolMailMessageViewModel @Inject constructor(
                 }
                 // The app's theme, or the reader's page, moved while this was built.
                 if (ready.document != null && page != rendered.page) rebuildDocument(page)
+                openFolders.fromServer(signIn)
                 markSeen(summary)
                 resolvePendingSave()
             } catch (e: MailError) {

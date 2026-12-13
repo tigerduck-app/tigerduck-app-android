@@ -29,6 +29,7 @@ import org.ntust.app.tigerduck.mail.cancelAndJoinBlocking
 import org.ntust.app.tigerduck.mail.imap.SpecialFolder
 import org.ntust.app.tigerduck.mail.mailSummary
 import org.ntust.app.tigerduck.mail.model.MailBody
+import org.ntust.app.tigerduck.mail.notify.MailNotifier
 import org.ntust.app.tigerduck.mail.schoolMailSite
 import org.ntust.app.tigerduck.mail.store.MailCache
 import org.ntust.app.tigerduck.mail.testApplicationScope
@@ -63,8 +64,8 @@ class SchoolMailMessageFoldersTest {
         repo.bodies[5] = MailBody(null, "hello", emptyList(), emptyMap())
     }
 
-    private fun vm() = SchoolMailMessageViewModel(
-        SavedStateHandle(mapOf("folder" to "INBOX", "uid" to 5L)), repo, account, notifier, cache, schoolMailSite(),
+    private fun vm(notifier: MailNotifier = this.notifier, folder: String = "INBOX", uid: Long = 5L) = SchoolMailMessageViewModel(
+        SavedStateHandle(mapOf("folder" to folder, "uid" to uid)), repo, account, notifier, cache, schoolMailSite(),
         SentCopyNotices(account, appScope), main.dispatcher, MailBodyImages({ error("no fetch here") }, cache, main.dispatcher),
         AppPreferences(JvmContext()).mailTextSize,
     )
@@ -79,14 +80,15 @@ class SchoolMailMessageFoldersTest {
 
         assertTrue(vm.state.value.content is Content.Ready)
         assertEquals("nowhere to move it yet", emptyList<String>(), vm.moveTargets())
-        assertNull(vm.state.value.folderKind)
+        // The inbox by its name, and its notification goes as the mail shows.
+        assertEquals(SpecialFolder.INBOX, vm.state.value.folderKind)
+        assertEquals(listOf(5L), notifier.cancelledUids)
 
         repo.foldersGate!!.complete(Unit)
 
         assertEquals(SpecialFolder.INBOX, vm.state.value.folderKind)
         assertEquals(serverTargets, vm.moveTargets())
-        // Known to be the inbox's only now, its notification goes now: once.
-        assertEquals(listOf(5L), notifier.cancelledUids)
+        assertEquals("once", listOf(5L), notifier.cancelledUids)
     }
 
     @Test
@@ -132,10 +134,105 @@ class SchoolMailMessageFoldersTest {
         val vm = vm()
         vm.load()
         account.signOut(SignOutReason.MAIL)
+        repo.foldersAnswerGate!!.complete(Unit)
+
+        assertNull(vm.state.value.folders)
+    }
+
+    @Test
+    fun `a rejected password the folder list meets after the account left is not the next sign-in's`() {
+        repo.foldersAnswerGate = CompletableDeferred()
+        val vm = vm()
+        vm.load()
+        account.signOut(SignOutReason.MAIL)
         repo.foldersError = MailError.AuthFailed()
         repo.foldersAnswerGate!!.complete(Unit)
 
         assertNull(vm.state.value.folders)
         assertFalse("the old password's rejection marked the next sign-in rejected", account.authFailed.value)
+    }
+
+    @Test
+    fun `the inbox mail's notification goes only once the mail is on screen`() {
+        var shownAtCancel: Boolean? = null
+        lateinit var vm: SchoolMailMessageViewModel
+        val watching = object : MailNotifier by notifier {
+            override fun cancelMessage(uid: Long) {
+                shownAtCancel = vm.state.value.content is Content.Ready
+                notifier.cancelMessage(uid)
+            }
+        }
+        vm = vm(watching)
+        vm.load()
+
+        assertEquals(listOf(5L), notifier.cancelledUids)
+        assertEquals(true, shownAtCancel)
+    }
+
+    @Test
+    fun `a mail whose account left while it loaded shows nothing of it, marks nothing, and closes`() {
+        repo.onBody = { account.signOut(SignOutReason.MAIL) }
+        val vm = vm()
+        vm.load()
+
+        assertFalse(vm.state.value.content is Content.Ready)
+        assertTrue(vm.state.value.closed)
+        assertEquals(emptyList<Any>(), repo.seenCalls)
+        assertEquals(emptyList<Long>(), notifier.cancelledUids)
+    }
+
+    @Test
+    fun `an open mail whose account leaves is emptied and closed`() {
+        val vm = vm()
+        vm.load()
+        assertTrue(vm.state.value.content is Content.Ready)
+
+        account.signOut(SignOutReason.MAIL)
+
+        assertFalse(vm.state.value.content is Content.Ready)
+        assertNull(vm.state.value.folders)
+        assertTrue(vm.state.value.closed)
+    }
+
+    @Test
+    fun `folders read from the phone after the account left are not the mail's`() {
+        repo.stored = repo.resolved
+        repo.storedGate = CompletableDeferred()
+        val vm = vm()
+        vm.load()
+        account.signOut(SignOutReason.MAIL)
+        repo.storedGate!!.complete(Unit)
+
+        assertNull(vm.state.value.folders)
+    }
+
+    @Test
+    fun `Retry starts from no folders, not the ones the failed load had`() {
+        repo.stored = repo.resolved
+        repo.bodyError = MailError.Network()
+        val vm = vm()
+        vm.load()
+        assertTrue(vm.state.value.content is Content.Failed)
+        assertEquals(serverTargets, vm.moveTargets())
+
+        repo.stored = null
+        repo.bodyError = null
+        repo.foldersGate = CompletableDeferred()
+        vm.load()
+
+        assertTrue(vm.state.value.content is Content.Ready)
+        assertNull(vm.state.value.folders)
+    }
+
+    @Test
+    fun `a draft opened before any folder list is known is known as a draft by its name`() {
+        repo.add("草稿匣", mailSummary(7))
+        repo.bodies[7] = MailBody(null, "draft", emptyList(), emptyMap())
+        repo.foldersGate = CompletableDeferred()
+        val vm = vm(folder = "草稿匣", uid = 7)
+        vm.load()
+
+        assertTrue(vm.state.value.content is Content.Ready)
+        assertEquals(SpecialFolder.DRAFTS, vm.state.value.folderKind)
     }
 }

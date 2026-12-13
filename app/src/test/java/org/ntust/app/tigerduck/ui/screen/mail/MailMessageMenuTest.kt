@@ -4,6 +4,7 @@ import android.app.Application
 import androidx.activity.ComponentActivity
 import androidx.annotation.StringRes
 import androidx.compose.foundation.layout.Column
+import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
@@ -29,7 +30,7 @@ class MailMessageMenuTest {
 
     private val toggled = mutableListOf<MarkFlag>()
 
-    private fun show(flagged: Boolean?) = composeRule.setContent {
+    private fun show(flagged: Boolean?, onMove: (() -> Unit)? = {}) = composeRule.setContent {
         Column {
             MessageMenuItems(
                 mode = ViewMode.PLAIN,
@@ -43,7 +44,7 @@ class MailMessageMenuTest {
                 seen = true,
                 flagged = flagged,
                 onToggle = { toggled += it },
-                onMove = {},
+                onMove = onMove,
                 onDelete = {},
             )
         }
@@ -73,5 +74,12 @@ class MailMessageMenuTest {
         composeRule.onNodeWithText(text(R.string.school_mail_flag)).assertDoesNotExist()
         composeRule.onNodeWithText(text(R.string.school_mail_unflag)).assertDoesNotExist()
         composeRule.onNodeWithText(text(R.string.school_mail_move_to)).assertExists()
+    }
+
+    @Test
+    fun `Move shows disabled while there is nowhere to move the mail`() {
+        show(flagged = null, onMove = null)
+
+        composeRule.onNodeWithText(text(R.string.school_mail_move_to)).assertIsNotEnabled()
     }
 }

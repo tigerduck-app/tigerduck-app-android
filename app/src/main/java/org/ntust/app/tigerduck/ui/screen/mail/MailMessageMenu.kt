@@ -59,7 +59,8 @@ internal fun ColumnScope.MessageMenuItems(
     flagged: Boolean?,
     /** Mark read or unread ([MarkFlag.SEEN]), or flag or unflag ([MarkFlag.FLAGGED]). */
     onToggle: (MarkFlag) -> Unit,
-    onMove: () -> Unit,
+    /** Null while there is nowhere to move the mail yet, no folder list in hand: the item shows disabled. */
+    onMove: (() -> Unit)?,
     onDelete: () -> Unit,
 ) {
     if (mode != ViewMode.SOURCE) MailTextSizeRow(textZoom, onTextZoom)
@@ -101,7 +102,7 @@ internal fun ColumnScope.MessageMenuItems(
             onClick = { onToggle(MarkFlag.FLAGGED) },
         )
     }
-    DropdownMenuItem(text = { Text(stringResource(R.string.school_mail_move_to)) }, onClick = onMove)
+    DropdownMenuItem(text = { Text(stringResource(R.string.school_mail_move_to)) }, onClick = { onMove?.invoke() }, enabled = onMove != null)
     HorizontalDivider()
     // Red, like deleting a course from the class table (ClassTableCourseCell) -- the one
     // entry in this menu that loses mail should read as destructive before it is tapped,
