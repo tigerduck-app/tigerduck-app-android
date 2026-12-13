@@ -174,6 +174,9 @@ class SchoolMailMessageViewModel @Inject constructor(
     /** The read state and flag shown, as each mark settles (one the server refuses later is read back), and [canFlag]. */
     private val openSeen = OpenMailSeen(viewModelScope, repository, folder, uid, account.currentSignIn, _state, ::showSeen)
 
+    /** The mail's folder's kind, and where the menu moves it: the phone's at once, the server's once the mail is in hand. */
+    private val openFolders = OpenMailFolders(viewModelScope, repository, account, notifier, folder, uid, _state)
+
     /** The mail's folder keeps `\Flagged`: the menu offers Flag or Unflag (#860). */
     val canFlag: StateFlow<Boolean> get() = openSeen.canFlag
 
@@ -286,13 +289,14 @@ class SchoolMailMessageViewModel @Inject constructor(
                 // summary and another between the summary and the body, seconds of waiting while
                 // the first download of a mailbox ran.
                 val (summary, body) = repository.ahead {
-                    val folders = repository.folders()
-                    update { it.copy(folders = folders) }
+                    // The folder list only once the mail is in hand ([OpenMailFolders]): a cold start offline never got past it.
+                    openFolders.fromPhone()
                     val summary = repository.summary(folder, uid) ?: throw MailError.Protocol("message is gone")
                     update { it.copy(content = Content.LoadingBody(summary)) }
                     // A body we cannot parse is still readable as its source (spec §9.1): null.
                     summary to try { repository.body(folder, uid) } catch (e: MailError.Protocol) { null }
                 }
+                openFolders.fromServer(signIn)
                 if (body == null) {
                     update { it.copy(content = Content.Ready(summary, EMPTY_BODY, null, null, "", emptyList()), parseFailed = true) }
                     markSeen(summary)
@@ -362,11 +366,7 @@ class SchoolMailMessageViewModel @Inject constructor(
     }
 
     private suspend fun markSeen(summary: MailSummary) {
-        // Notification ids are derived from the UID alone, and only the inbox ever posts one.
-        // A UID is unique only within its folder, so cancelling from anywhere else would clear
-        // the notification of a different, unread inbox mail that happens to share the number --
-        // reachable from Sent directly, and one tap away in All mail.
-        if (_state.value.folderKind == SpecialFolder.INBOX) notifier.cancelMessage(uid)
+        openFolders.cancelNotification()
         if (!summary.flags.seen) {
             try {
                 // Shown, so the menu offers Mark unread for the mail it now is.
@@ -678,10 +678,7 @@ class SchoolMailMessageViewModel @Inject constructor(
     }
     private fun showSeen(flag: MarkFlag, on: Boolean) = update { st -> (st.content as? Content.Ready)?.let { st.copy(content = it.copy(summary = flag.set(it.summary, on))) } ?: st }
 
-    fun moveTargets(): List<String> {
-        val folders = _state.value.folders ?: return emptyList()
-        return (SpecialFolder.entries.mapNotNull { folders.nameOf(it) } + folders.others).filter { it != folder }
-    }
+    fun moveTargets(): List<String> = openFolders.moveTargets()
 
     /**
      * [MailError.FolderChanged] (the folder's UIDVALIDITY moved server-side; the repository has
