@@ -23,6 +23,7 @@ import org.ntust.app.tigerduck.auth.PasswordPosting
 import org.ntust.app.tigerduck.auth.StoredPasswordLatch
 import org.ntust.app.tigerduck.data.preferences.CredentialManager
 import org.ntust.app.tigerduck.di.ApplicationScope
+import org.ntust.app.tigerduck.network.moodle.MoodleSite
 import org.ntust.app.tigerduck.shared.CredentialPost
 import org.ntust.app.tigerduck.shared.executeCredentialPost
 import java.net.SocketTimeoutException
@@ -49,6 +50,9 @@ import javax.inject.Singleton
  *   [6] Auto-follow → launch.php?confirmed=... which emits `moodlemobile://token=BASE64`
  *   [7] Base64-decode token payload (usually
  *       `signature:::wstoken:::privatetoken`)
+ *
+ * The walk goes to NTUST's Moodle alone. A debug build pointed at a local Moodle ([MoodleSite.local])
+ * gets the tokens kept for it: nothing walks, posts a password or touches the stored NTUST pair then.
  */
 @Singleton
 class MoodleTokenService internal constructor(
@@ -94,12 +98,7 @@ class MoodleTokenService internal constructor(
         now = System::currentTimeMillis,
     )
 
-    private val moodleBaseUrl = "https://moodle2.ntust.edu.tw".toHttpUrl()
-
-    private val moodleUa =
-        "Mozilla/5.0 (iPhone; CPU iPhone OS 18_7 like Mac OS X) " +
-                "AppleWebKit/605.1.15 (KHTML, like Gecko) Mobile/15E148 " +
-                "MoodleMobile 5.1.1 (51100)"
+    private val moodleBaseUrl = "${MoodleSite.NTUST_ORIGIN}/".toHttpUrl()
 
     /**
      * Dedicated client that forces the Moodle Mobile UA on every hop of the
@@ -114,7 +113,7 @@ class MoodleTokenService internal constructor(
             .callTimeout(SIGN_IN_CALL_TIMEOUT_SECONDS, TimeUnit.SECONDS)
             .addNetworkInterceptor { chain ->
                 val req = chain.request().newBuilder()
-                    .header("User-Agent", moodleUa)
+                    .header("User-Agent", NtustSessionManager.MOODLE_MOBILE_UA)
                     .header(
                         "Accept",
                         "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8",
@@ -126,13 +125,13 @@ class MoodleTokenService internal constructor(
             .build()
     }
 
-    fun currentToken(): String? = tokens.token
+    fun currentToken(): String? = MoodleSite.local?.token ?: tokens.token
 
     /** The private token is kept beside the wstoken it came with; see [MoodleTokenPairs]. */
     private val tokens = MoodleTokenPairs(tokenStore)
 
-    /** The stored private token, which only asks Moodle for an autologin key. Never logged. */
-    fun currentPrivateToken(): String? = tokens.privateToken
+    /** The private token, the stored one or a local Moodle's, which only asks Moodle for an autologin key. Never logged. */
+    fun currentPrivateToken(): String? = MoodleSite.local.let { if (it != null) it.privateToken else tokens.privateToken }
 
     /**
      * Signs in again for the private token the stored wstoken came without, as 2.3.1 and earlier
@@ -140,7 +139,7 @@ class MoodleTokenService internal constructor(
      * under way and holds back as every renewal does: after one that failed for a reason other
      * than the network, and while the stored password is refused, posting nothing. A failure
      * leaves the stored token as it was. True once a private token is stored; false with no
-     * wstoken stored, or when Moodle hands the pair over without a private token.
+     * wstoken stored, or when Moodle hands the pair over without one. A local Moodle's answers at once, asking nothing.
      */
     suspend fun fetchPrivateToken(): Boolean {
         if (currentPrivateToken() != null) return true
@@ -169,9 +168,9 @@ class MoodleTokenService internal constructor(
      * found its token dead. The stored token is replaced only once a new one is in hand, so a
      * renewal that fails, as during Moodle maintenance, leaves the old one rather than none.
      * Concurrent callers share one SSO sign-in, a failed one pauses the next, and credentials SSO
-     * refused are not sent again until they change; see [MoodleTokenRenewal].
+     * refused are not sent again until they change; see [MoodleTokenRenewal]. A local Moodle's token comes back as it is.
      */
-    suspend fun renewToken(rejected: String?): String = coordinator.renew(rejected)
+    suspend fun renewToken(rejected: String?): String = MoodleSite.local?.token ?: coordinator.renew(rejected)
     fun tokenCameFromPost(token: String): Boolean = coordinator.cameFromPost(token) // A renewal that posted the password (#882).
 
     /**
@@ -179,16 +178,17 @@ class MoodleTokenService internal constructor(
      * iPhone's browser does, and hands back the session's cookies: Moodle's alone, for the
      * TigerDuck browser when Moodle has no autologin key for it. No password is posted, and none
      * is filled into a page: SSO asking for one ends it ([SsoSessionMissing]). Throws when no
-     * session can be had; a sign-out meanwhile leaves none of it.
+     * session can be had; a sign-out meanwhile leaves none of it. A local Moodle has no SSO: it throws at once.
      */
-    suspend fun signInToWebsite(): List<Cookie> = withContext(Dispatchers.IO) { walkWebsiteSignIn(RunningCalls()) }
+    suspend fun signInToWebsite(): List<Cookie> =
+        if (MoodleSite.local != null) throw SsoSessionMissing() else withContext(Dispatchers.IO) { walkWebsiteSignIn(RunningCalls()) }
 
     /**
      * Fetch a fresh token using the supplied credentials (first-time login). It is stored only
      * while [studentId] is still the stored account, so a sign-out during the sign-in leaves none
-     * of the departing student's; then this throws.
+     * of the departing student's; then this throws. A local Moodle's token comes back as it is, nothing stored.
      */
-    suspend fun obtainToken(studentId: String, password: String): String = coordinator.obtain(studentId, password)
+    suspend fun obtainToken(studentId: String, password: String): String = MoodleSite.local?.token ?: coordinator.obtain(studentId, password)
 
     private data class TokenTriple(
         val signature: String,
@@ -642,7 +642,7 @@ class MoodleTokenService internal constructor(
         const val MOODLE_ID_COOKIE = "MOODLEID1_"
 
         val EDITOR_BODY = Regex("""<body[^>]*\bid="page-user-edit"""", RegexOption.IGNORE_CASE)
-        val EDITOR_FORM = Regex("""<form[^>]*\baction="https://moodle2\.ntust\.edu\.tw/user/edit\.php"""", RegexOption.IGNORE_CASE)
+        val EDITOR_FORM = Regex("""<form[^>]*\baction="""" + Regex.escape("${MoodleSite.NTUST_ORIGIN}$SIGNED_IN_CHECK\""), RegexOption.IGNORE_CASE)
         val NOT_LOGGED_IN_BODY = Regex("""<body[^>]*\bclass="[^"]*\bnotloggedin\b""", RegexOption.IGNORE_CASE)
     }
 }

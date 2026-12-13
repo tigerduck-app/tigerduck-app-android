@@ -502,7 +502,7 @@ class AuthTokenManager(
         platform: String,
         signIn: SignIn,
     ): LoginResult {
-        if (moodleToken.isBlank()) throw AuthException("no Moodle token")
+        if (moodleToken.isBlank()) throw AuthException("no Moodle token") else MoodleTokenWithheldException.check(issuer)
         val json = JSONObject().apply {
             put("student_id", studentId)
             put("moodle_token", moodleToken)

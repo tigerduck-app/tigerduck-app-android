@@ -64,7 +64,7 @@ import org.ntust.app.tigerduck.network.model.moodle.MoodleAssignmentSubmission
 import org.ntust.app.tigerduck.network.model.moodle.MoodleFile
 import org.ntust.app.tigerduck.network.model.moodle.MoodleSubmissionComment
 import org.ntust.app.tigerduck.network.moodle.MoodleFileUrls
-import org.ntust.app.tigerduck.network.moodle.MoodleWebservice
+import org.ntust.app.tigerduck.network.moodle.MoodleSite
 import org.ntust.app.tigerduck.shared.clock.AppClock
 import org.ntust.app.tigerduck.ui.component.PageScaffold
 import org.ntust.app.tigerduck.ui.component.rememberAppClockVersion
@@ -79,8 +79,8 @@ internal object AssignmentPageRules {
      */
     fun moodlePath(entry: MoodleAssignmentEntry): String? {
         if (entry.record.cmid > 0) return MoodlePage.assignment(entry.record.cmid)
-        val url = entry.listed?.moodleUrl?.takeIf { it.startsWith(MoodleWebservice.SITE + "/") } ?: return null
-        return url.removePrefix(MoodleWebservice.SITE)
+        val url = entry.listed?.moodleUrl?.takeIf { it.startsWith(MoodleSite.origin + "/") } ?: return null
+        return url.removePrefix(MoodleSite.origin)
     }
 
     /**

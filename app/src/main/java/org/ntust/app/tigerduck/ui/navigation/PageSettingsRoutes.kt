@@ -59,6 +59,7 @@ internal val SettingsLink.route: String
         SettingsLink.DEBUG_MAIL_SERVER -> Screen.MailDevServerDebug.route
         SettingsLink.DEBUG_BROWSER_ALLOWLIST -> Screen.BrowserAllowlistDebug.route
         SettingsLink.DEBUG_VIEWER_SAMPLES -> Screen.ViewerSamplesDebug.route
+        SettingsLink.DEBUG_MOODLE_BACKEND -> Screen.MoodleBackendDebug.route
     }
 
 /**

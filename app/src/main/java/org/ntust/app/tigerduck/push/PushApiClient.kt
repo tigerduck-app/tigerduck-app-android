@@ -14,6 +14,7 @@ import org.ntust.app.tigerduck.network.EmptyBody
 import org.ntust.app.tigerduck.network.backend.BackendError
 import org.ntust.app.tigerduck.network.backend.BackendException
 import org.ntust.app.tigerduck.auth.AuthTokenManager
+import org.ntust.app.tigerduck.auth.MoodleTokenWithheldException
 import org.ntust.app.tigerduck.auth.NotSignedInException
 import org.ntust.app.tigerduck.auth.guardedBy
 import org.ntust.app.tigerduck.network.resolveAnnouncementEndpoint
@@ -72,6 +73,7 @@ class PushApiClient @Inject constructor(
 
     // The endpoints, each sent through the client its call went through before Retrofit.
     private val api = BackendServices(PushApi::class.java, client)
+    private val noRedirects by lazy { BackendServices(PushApi::class.java, client.newBuilder().followRedirects(false).followSslRedirects(false).build()) }
     private val deletes by lazy { BackendServices(PushApi::class.java, deleteClient) }
     private val uploads = BackendServices(PushApi::class.java) { request -> uploadCall(request) }
 
@@ -224,14 +226,15 @@ class PushApiClient @Inject constructor(
         signIn: SignIn,
         moodlePrivateToken: String? = null,
     ) = withContext(Dispatchers.IO) {
+        val backend = baseUrl.also(MoodleTokenWithheldException::check) // One backend, checked and sent to.
         val payload = mapOf(
             "moodle_token" to moodleToken,
             "moodle_private_token" to moodlePrivateToken.takeUnless { resolveAnnouncementEndpoint(prefs).overrideApplied },
         )
-        val service = api.at(baseUrl)
+        val service = (if (MoodleTokenWithheldException.followsNoRedirect) noRedirects else api).at(backend)
         service.credentials(authHeader(signIn), payload).execute().use { response ->
             if (!response.isSuccessful) {
-                throw PushApiException("updateCredentials failed: HTTP ${response.code}")
+                throw PushApiException("updateCredentials failed: HTTP ${response.code}", response.code)
             }
         }
     }

@@ -12,6 +12,7 @@ import org.ntust.app.tigerduck.auth.session.AccountSession
 import org.ntust.app.tigerduck.auth.session.StartsAccountWork
 import org.ntust.app.tigerduck.data.preferences.AppPreferences
 import org.ntust.app.tigerduck.debug.DemoModeInterceptor
+import org.ntust.app.tigerduck.network.moodle.MoodleSite
 import org.ntust.app.tigerduck.shared.account.SignInSeries
 import org.ntust.app.tigerduck.shared.tls.PinnedTls
 import org.ntust.app.tigerduck.shared.tls.pinnedClientBuilder
@@ -94,15 +95,14 @@ class NtustSessionManager @Inject constructor(
         .followSslRedirects(true)
         .addInterceptor { chain ->
             val req = chain.request()
-            // Pose as the Moodle Mobile App for any moodle2.ntust.edu.tw
-            // request — the NTUST edge (Citrix NetScaler) serves an
+            // Pose as the Moodle Mobile App for any request to Moodle's
+            // host (MoodleSite.takesMoodleAppAgent: any host ending in NTUST's,
+            // a local site's own) — the NTUST edge (Citrix NetScaler) serves an
             // anti-bot JS challenge page to generic Android/Chrome UAs
             // when hitting /my/ directly, which breaks our sesskey scrape.
             // The Moodle app UA is on the allow-list and gets through.
-            val ua = if (req.url.host.endsWith("moodle2.ntust.edu.tw")) {
-                "Mozilla/5.0 (iPhone; CPU iPhone OS 18_7 like Mac OS X) " +
-                        "AppleWebKit/605.1.15 (KHTML, like Gecko) Mobile/15E148 " +
-                        "MoodleMobile 5.1.1 (51100)"
+            val ua = if (MoodleSite.takesMoodleAppAgent(req.url.host)) {
+                MOODLE_MOBILE_UA
             } else {
                 "Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Mobile Safari/537.36"
             }
@@ -124,6 +124,12 @@ class NtustSessionManager @Inject constructor(
 
     companion object {
         private const val COOKIE_TTL_MS = 3600_000L // 1 hour
+
+        /** The Moodle Mobile app's user agent, which Moodle's requests and the OIDC walk go as. */
+        const val MOODLE_MOBILE_UA =
+            "Mozilla/5.0 (iPhone; CPU iPhone OS 18_7 like Mac OS X) " +
+                "AppleWebKit/605.1.15 (KHTML, like Gecko) Mobile/15E148 " +
+                "MoodleMobile 5.1.1 (51100)"
 
         private val SENSITIVE_PARAM_REGEX =
             Regex("""\b(wstoken|passport|token|code|state|password|Password)=([^&\s"]+)""")

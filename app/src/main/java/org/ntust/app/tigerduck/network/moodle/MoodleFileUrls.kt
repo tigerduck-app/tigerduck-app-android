@@ -4,6 +4,7 @@ import okhttp3.FormBody
 import okhttp3.HttpUrl
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import okhttp3.Request
+import org.ntust.app.tigerduck.shared.tls.pinHostName
 
 /**
  * Where a file a Moodle answer lists downloads from, as the Moodle app fetches it: under
@@ -30,6 +31,60 @@ object MoodleFileUrls {
         return builder.build().toString()
     }
 
+    /**
+     * [url] fit to hand to another app, as written unless it carries a credential: a link with
+     * nothing to strip comes back byte for byte, its port, case, encoding and fragment untouched.
+     *
+     * What goes, on Moodle's host (NTUST's or a local site's, either spelled with or without a
+     * trailing dot), whatever the scheme or port: a query entry whose decoded name is `token`,
+     * `wstoken` or `privatetoken`, and a user. On Moodle's own credential paths, on any host, which
+     * covers links from a site the app used before: the same, the key of `tokenpluginfile.php/<key>`
+     * (the path then `pluginfile.php`'s), the web service's `pluginfile.php` path for the web one once
+     * its token goes, and an `autologin.php` link's one-time `key`; the REST script,
+     * `webservice/rest/server.php`, is one too. A path is read as the server reads it ([serverPath]).
+     * Moodle's links shared from the app ([org.ntust.app.tigerduck.ui.screen.coursemoodle.shareMoodleLink]),
+     * and the TigerDuck browser's share, copy, open-elsewhere and leave-for, go through here.
+     */
+    fun shareable(url: String): String {
+        val parsed = url.toHttpUrlOrNull() ?: return url
+        val segments = parsed.pathSegments.filter { it.isNotEmpty() }
+        val path = serverPath(parsed)
+        val keyInPath = path.firstOrNull() == "tokenpluginfile.php" && path.size >= 2
+        val file = if (keyInPath || path.take(2) == WEB_SERVICE_FILE) segments.drop(2) else null
+        val autologin = path.take(AUTOLOGIN.size) == AUTOLOGIN
+        // `tokenpluginfile.php` with its key in the query, as Moodle writes it without slash arguments, too.
+        val credentialPath = file != null || autologin || path.firstOrNull() == "tokenpluginfile.php" || path.take(REST.size) == REST
+        if (!isSiteHost(parsed.host) && !credentialPath) return url
+        val credentials = (0 until parsed.querySize).filter { i ->
+            parsed.queryParameterName(i).lowercase().let { it in SHARED_CREDENTIALS || autologin && it == "key" }
+        }.toSet()
+        if (credentials.isEmpty() && !keyInPath && parsed.username.isEmpty() && parsed.password.isEmpty()) return url
+        val builder = parsed.newBuilder().username("").password("")
+        if (file != null) builder.encodedPath("/").addPathSegment("pluginfile.php").apply { file.forEach(::addPathSegment) }
+        // The entries kept as they were written: one encoded piece per entry, as OkHttp splits them.
+        val kept = parsed.encodedQuery?.split('&')?.filterIndexed { i, _ -> i !in credentials }
+        return builder.encodedQuery(kept?.takeIf { it.isNotEmpty() }?.joinToString("&")).build().toString()
+    }
+
+    /** Whether [host] is Moodle's, NTUST's or the site in use, each a trailing dot aside, in any case. */
+    private fun isSiteHost(host: String): Boolean = pinHostName(host).let { it == MoodleSite.NTUST_HOST || it == pinHostName(MoodleSite.host) }
+
+    /** The query items that carry a Moodle credential: the web service's token, its own name for it, the private token. */
+    private val SHARED_CREDENTIALS = setOf("token", "wstoken", "privatetoken")
+
+    /**
+     * [url]'s path as the server reads it: each segment decoded, empty ones and `;` parameters
+     * dropped, in any case; any path info after a script stays, as `SiteLogoutRule` reads a logout's.
+     */
+    private fun serverPath(url: HttpUrl): List<String> =
+        url.pathSegments.filter { it.isNotEmpty() }.map { it.substringBefore(';').lowercase() }
+
+    private val WEB_SERVICE_FILE = listOf("webservice", "pluginfile.php")
+    private val REST = listOf("webservice", "rest", "server.php")
+
+    /** Moodle's sign-in for the app's links, whose `key` signs in once. */
+    private val AUTOLOGIN = listOf("admin", "tool", "mobile", "autologin.php")
+
     /** Whether [fileUrl] is a file the Moodle site's `pluginfile.php` serves, which takes the key. */
     fun isMoodleFile(fileUrl: String): Boolean = downloadUrl(fileUrl, accessKey = null) != null
 
@@ -38,10 +93,12 @@ object MoodleFileUrls {
      * `pluginfile.php`, which no key may be sent to. With the account's private access key, a GET
      * under `tokenpluginfile.php`, as the Moodle app downloads files. Without it, a POST to the
      * web-service path with [token] in the form, never in the URL, which access logs record;
-     * Moodle reads the token from either.
+     * Moodle reads the token from either. A [token] of another site than the one in use, with the
+     * key it came with, throws [org.ntust.app.tigerduck.network.MoodleWebserviceError.InvalidToken].
      */
     fun downloadRequest(fileUrl: String, accessKey: String?, token: String): Request? {
         val url = downloadUrl(fileUrl, accessKey) ?: return null
+        MoodleWebservice.checkOwned(token)
         val request = Request.Builder().url(url)
         return if (accessKey.isNullOrEmpty()) {
             request.post(FormBody.Builder().add("token", token).build()).build()
@@ -53,7 +110,7 @@ object MoodleFileUrls {
     /** [fileUrl] on the path [downloadRequest] takes, with the key in it when there is one. */
     private fun downloadUrl(fileUrl: String, accessKey: String?): String? {
         val url = fileUrl.toHttpUrlOrNull() ?: return null
-        if (url.scheme != "https" || url.host.lowercase() != MoodleWebservice.SITE_HOST) return null
+        if (!MoodleSite.isOnSite(url)) return null
         val segments = url.pathSegments
         val rest: List<String> = when {
             segments.size > 2 && segments[0] == "webservice" && segments[1] == "pluginfile.php" ->

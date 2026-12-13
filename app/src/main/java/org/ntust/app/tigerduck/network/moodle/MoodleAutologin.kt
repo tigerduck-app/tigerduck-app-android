@@ -234,8 +234,7 @@ class MoodleAutologin internal constructor(
          */
         fun isSignInTarget(url: String): Boolean {
             val parsed = url.toHttpUrlOrNull() ?: return false
-            if (parsed.scheme != "https" || parsed.port != 443) return false
-            if (!parsed.host.equals(MoodleWebservice.SITE_HOST, ignoreCase = true)) return false
+            if (!MoodleSite.isSite(parsed)) return false
             if (parsed.username.isNotEmpty() || parsed.password.isNotEmpty()) return false
             val path = parsed.encodedPath.lowercase()
             return UNSIGNED_PATHS.none { path.startsWith(it) }
@@ -246,11 +245,12 @@ class MoodleAutologin internal constructor(
 
         /**
          * The `autologin.php` link from [key] with the account, the key and the page to go on to,
-         * or null when that link is not https on the Moodle site, so the key never goes elsewhere.
+         * or null when that link is not https on the Moodle site ([MoodleSite.isOnSite]: a local
+         * site's own port alone), so the key never goes elsewhere.
          */
         fun signedInUrl(key: Key, url: String): String? {
             val link = key.autologinUrl.toHttpUrlOrNull() ?: return null
-            if (link.scheme != "https" || !link.host.equals(MoodleWebservice.SITE_HOST, ignoreCase = true)) return null
+            if (!MoodleSite.isOnSite(link)) return null
             return link.newBuilder()
                 .query(null)
                 .addQueryParameter("userid", key.userId.toString())

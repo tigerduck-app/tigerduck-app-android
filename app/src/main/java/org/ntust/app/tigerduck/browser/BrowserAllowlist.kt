@@ -1,6 +1,7 @@
 package org.ntust.app.tigerduck.browser
 
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
+import org.ntust.app.tigerduck.network.moodle.MoodleSite
 
 /**
  * One line of the TigerDuck browser's allowlist: a host on its own
@@ -64,7 +65,8 @@ sealed interface AllowlistEntry {
  * its HTTPS port differs from the default. An unrestricted launch lets in every HTTPS page
  * ([anyHttpsPage]), while HTTP pages still open outside. A school site's logout is refused
  * ([refusesLogouts]) but in the links browser, which holds no session of the app's: one the
- * student made there by hand is theirs to end.
+ * student made there by hand is theirs to end. A debug build pointed at a local Moodle lets in
+ * that site, on its own port ([MoodleSite.isLocal]).
  */
 class BrowserAllowlist(
     val entries: List<AllowlistEntry>,
@@ -78,8 +80,9 @@ class BrowserAllowlist(
     fun allows(url: String): Boolean {
         val parsed = url.toHttpUrlOrNull() ?: return false
         if (anyPage || anyHttpsPage && parsed.isHttps || parsed.toString() == firstPage) return true
-        if (parsed.scheme != "https" || parsed.port != 443) return false
         if (parsed.username.isNotEmpty() || parsed.password.isNotEmpty()) return false
+        if (MoodleSite.isLocal(parsed)) return true
+        if (parsed.scheme != "https" || parsed.port != 443) return false
         if (allowEverySite) return true
         val host = parsed.host.lowercase()
         return entries.any { it.matches(host) }

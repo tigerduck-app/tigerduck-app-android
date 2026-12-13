@@ -153,7 +153,7 @@ private fun SettingsLink.titles(state: SettingsState): List<Int> = when (this) {
     SettingsLink.MOODLE_NOTIFICATIONS,
     SettingsLink.SOURCE_CODE, SettingsLink.DEBUG_TIME, SettingsLink.DEBUG_NOTIFICATION, SettingsLink.DEBUG_TRIGGERS,
     SettingsLink.DEBUG_SERVER_FAILURE, SettingsLink.DEBUG_OUTSIDE_APPS, SettingsLink.DEBUG_MAIL_SERVER,
-    SettingsLink.DEBUG_BROWSER_ALLOWLIST, SettingsLink.DEBUG_VIEWER_SAMPLES -> emptyList()
+    SettingsLink.DEBUG_BROWSER_ALLOWLIST, SettingsLink.DEBUG_VIEWER_SAMPLES, SettingsLink.DEBUG_MOODLE_BACKEND -> emptyList()
 }
 
 /** The wallpaper's colors, before Android 12 not offered, the presets by name, and the custom gradient. */

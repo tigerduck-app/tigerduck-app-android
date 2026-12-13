@@ -801,14 +801,14 @@ class InAppBrowserActivity : AppCompatActivity() {
         override fun findNext(forward: Boolean) = findFlow.next(forward)
         override fun endFind() = findFlow.end()
         override fun share(url: String) {
-            val send = Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, url)
+            val send = Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, org.ntust.app.tigerduck.network.moodle.MoodleFileUrls.shareable(url))
             state.title?.let { send.putExtra(Intent.EXTRA_SUBJECT, it) }
             val _ = runCatching { startActivity(Intent.createChooser(send, null)) }
         }
-        override fun copy(url: String) = copyText(url, url, R.string.browser_copied)
-        override fun openExternal(url: String) = openOutside(url)
+        override fun copy(url: String) = org.ntust.app.tigerduck.network.moodle.MoodleFileUrls.shareable(url).let { copyText(it, it, R.string.browser_copied) }
+        override fun openExternal(url: String) = openOutside(org.ntust.app.tigerduck.network.moodle.MoodleFileUrls.shareable(url))
         override fun openCurrentExternal() {
-            (loads.loadingUrl ?: state.url)?.let(::openOutside)
+            (loads.loadingUrl ?: state.url)?.let { openOutside(org.ntust.app.tigerduck.network.moodle.MoodleFileUrls.shareable(it)) }
         }
         override fun open(url: String) {
             if (!handleNavigation(url, tapped = true)) load(url)
@@ -861,7 +861,7 @@ class InAppBrowserActivity : AppCompatActivity() {
         override fun leaveFor(url: String) {
             state.outsideUrl = null
             // As the student's setting opens a link: in app, that is the links browser, signed in to nothing.
-            openLink(this@InAppBrowserActivity, url, appState.browserPreference)
+            openLink(this@InAppBrowserActivity, org.ntust.app.tigerduck.network.moodle.MoodleFileUrls.shareable(url), appState.browserPreference)
         }
         override fun stayHere() { state.outsideUrl = null }
         override fun closeLinkMenu() { state.linkMenuUrl = null }
@@ -930,14 +930,14 @@ class InAppBrowserActivity : AppCompatActivity() {
         }
 
         override fun onReceivedSslError(view: WebView, handler: SslErrorHandler, error: SslError) {
-            // Never past a bad certificate, but at risk, for the host and the leaf accepted. This is asked
-            // about an image or a script too, and does not say which; the page's own is told by its address
-            // (BrowserLoads.certificateFailed). The one it cannot tell is a POST's 307/308 redirect, which no
-            // callback names before it starts (see shouldInterceptRequest): refused all the same, it is
-            // cancelled without the certificate page.
+            // Never past a bad certificate, but at risk, for the host and the leaf accepted, or at a debug build's
+            // local Moodle origin, whose certificate goes unverified (MoodleSite.mayProceedPast). This is asked about
+            // an image or a script too, and does not say which; the page's own is told by its address
+            // (BrowserLoads.certificateFailed). The one it cannot tell is a POST's 307/308 redirect, which no callback
+            // names before it starts (see shouldInterceptRequest): refused all the same, it is cancelled without the page.
             val url = error.url
             val leaf = runCatching { error.certificate?.x509Certificate?.encoded }.getOrNull()?.let(CertificateRefusal::leafOf)
-            if (risk?.allows(url, leaf) == true) return handler.proceed()
+            if (risk?.allows(url, leaf) == true || org.ntust.app.tigerduck.network.moodle.MoodleSite.run { mayProceedPast(url, unverifiedOrigin()) { pinManager.state.policy.setFor(it, java.time.Instant.now()) != null } }) return handler.proceed()
             handler.cancel()
             val refused = runCatching { error.certificate?.let(CertificateInfo::of) }.getOrNull()
             val refusal = if (url != null && leaf != null && InAppBrowser.riskProfiles.supported()) CertificateRefusal(url, leaf) else null

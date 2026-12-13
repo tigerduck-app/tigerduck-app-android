@@ -26,6 +26,7 @@ import org.ntust.app.tigerduck.network.model.MoodleSubmissionLastAttempt
 import org.ntust.app.tigerduck.network.model.MoodleSubmissionStatusEnvelope
 import org.ntust.app.tigerduck.network.model.moodle.MoodleAssignmentRecord
 import org.ntust.app.tigerduck.network.model.moodle.MoodleFile
+import org.ntust.app.tigerduck.network.moodle.MoodleSite
 import org.ntust.app.tigerduck.network.moodle.MoodleWebservice
 import org.ntust.app.tigerduck.shared.account.SignIn
 import org.ntust.app.tigerduck.util.MAX_CONCURRENT_SCHOOL_REQUESTS
@@ -394,7 +395,7 @@ class MoodleService @Inject constructor(
                 title = a.name.decodeHtmlEntities(),
                 dueDate = a.duedate.takeIf { it > 0 }?.let { Date(it * 1000) },
                 isCompleted = submitted,
-                moodleUrl = "https://moodle2.ntust.edu.tw/mod/assign/view.php?id=${a.cmid}",
+                moodleUrl = "${MoodleSite.origin}/mod/assign/view.php?id=${a.cmid}",
                 cutoffDate = a.cutoffdate?.takeIf { it > 0 && !takesNoSubmission }?.let { Date(it * 1000) },
                 submittedAt = submittedAt,
                 semester = semester,
