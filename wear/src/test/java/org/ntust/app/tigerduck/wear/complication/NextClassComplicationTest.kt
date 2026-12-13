@@ -101,6 +101,21 @@ class NextClassComplicationTest {
     }
 
     @Test
+    fun `the class going on is headed with the word given for now, then its name cut short`() {
+        assertEquals("現在" to "現在 · 微積分", ongoingTitles("現在", "微積分"))
+        assertEquals("MAINTENANT" to "MAINTENANT · Databas", ongoingTitles("MAINTENANT", "Databases"))
+    }
+
+    @Test
+    @Config(qualifiers = "zh-rTW")
+    fun `the class going on is headed now in the watch's language`() {
+        val short = data(ComplicationType.SHORT_TEXT, at(monday, 11, 15)) as ShortTextComplicationData
+        assertEquals("現在", short.title.read())
+        val long = data(ComplicationType.LONG_TEXT, at(monday, 11, 15)) as LongTextComplicationData
+        assertEquals("現在 · Databas", long.title.read())
+    }
+
+    @Test
     fun `long text without a room is the range alone`() {
         val next = data(ComplicationType.LONG_TEXT, at(monday, 12, 30)) as LongTextComplicationData
         assertEquals("Artificial Intelligence", next.title.read())

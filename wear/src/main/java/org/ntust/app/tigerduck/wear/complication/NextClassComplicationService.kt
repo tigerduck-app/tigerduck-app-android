@@ -123,9 +123,10 @@ internal fun complicationAt(
             val elapsed = Duration.between(start, at.atZone(TaipeiClock.zone)).seconds.toInt().coerceIn(0, seconds)
             val realStart = Instant.ofEpochMilli(AppClock.realTimeFor(start.toInstant().toEpochMilli()))
             val span = ClassSpan(realStart.takeUnless { AppClock.isFrozen() }, seconds, elapsed)
+            val (short, long) = ongoingTitles(context.getString(R.string.watch_now), r.course.displayName)
             classComplication(
                 context, r.course, r.classroom, r.change?.room != null, r.startMinute, r.endMinute, daysAhead = 0,
-                weekday = r.weekday, shortTitle = "NOW", longTitle = "NOW · ${truncate(r.course.displayName, 7)}", span = span,
+                weekday = r.weekday, shortTitle = short, longTitle = long, span = span,
             )
         }
 
@@ -144,6 +145,13 @@ internal fun complicationAt(
     }
     return content.dataFor(type, tap)
 }
+
+/**
+ * The titles of the class going on: [now], the watch's word for it, alone for the short text,
+ * and before the class's [courseName], cut to seven, for the long, "NOW · Databas".
+ */
+internal fun ongoingTitles(now: String, courseName: String): Pair<String, String> =
+    now to "$now · ${truncate(courseName, 7)}"
 
 /**
  * The day of a class after today before [time], its start or its range, as the phone's Next class
