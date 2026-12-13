@@ -20,19 +20,18 @@ object LocalMoodleStore {
         val prefs = prefs(context)
         val site = prefs.getString(KEY_SITE, null) ?: return null
         val token = prefs.getString(KEY_TOKEN, null) ?: return null
-        return MoodleSite.LocalMoodle.of(site, token, prefs.getString(KEY_PRIVATE_TOKEN, null), prefs.getString(KEY_CERT_SHA256, null))
+        return MoodleSite.LocalMoodle.of(site, token, prefs.getString(KEY_PRIVATE_TOKEN, null))
     }
 
     /** Keeps [moodle], or with null keeps nothing; true once it is on disk. */
     fun save(context: Context, moodle: MoodleSite.LocalMoodle?): Boolean {
         val editor = prefs(context).edit()
         if (moodle == null) {
-            editor.remove(KEY_SITE).remove(KEY_TOKEN).remove(KEY_PRIVATE_TOKEN).remove(KEY_CERT_SHA256)
+            editor.remove(KEY_SITE).remove(KEY_TOKEN).remove(KEY_PRIVATE_TOKEN)
         } else {
             editor.putString(KEY_SITE, MoodleSite.originOf(moodle.origin))
             editor.putString(KEY_TOKEN, moodle.token)
             editor.putString(KEY_PRIVATE_TOKEN, moodle.privateToken)
-            editor.putString(KEY_CERT_SHA256, moodle.certSha256)
         }
         // At once: the process stops right after, and the next start reads it.
         return editor.commit()
@@ -41,5 +40,4 @@ object LocalMoodleStore {
     private const val KEY_SITE = "site"
     private const val KEY_TOKEN = "token"
     private const val KEY_PRIVATE_TOKEN = "private_token"
-    private const val KEY_CERT_SHA256 = "cert_sha256"
 }

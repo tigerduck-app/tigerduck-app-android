@@ -55,13 +55,12 @@ class DebugMoodleReceiverTest {
     @After
     fun backToNtust() = MoodleSite.setLocalMoodle(null)
 
-    private fun set(site: String?, token: String? = TOKEN, privateToken: String? = PRIVATE, pin: String? = null): Boolean =
+    private fun set(site: String?, token: String? = TOKEN, privateToken: String? = PRIVATE): Boolean =
         DebugMoodleReceiver.handle(
             Intent(DebugMoodleReceiver.ACTION_SET).apply {
                 site?.let { putExtra("site", it) }
                 token?.let { putExtra("token", it) }
                 privateToken?.let { putExtra("privatetoken", it) }
-                pin?.let { putExtra("certsha256", it) }
             },
             change,
         )
@@ -94,23 +93,6 @@ class DebugMoodleReceiverTest {
         }
         assertFalse(set(null))
         assertFalse(set("https://example.org", token = null))
-
-        assertNull(LocalMoodleStore.load(context))
-        assertEquals(emptyList<String>(), steps)
-    }
-
-    @Test
-    fun `a certificate pin is kept with the site`() {
-        assertTrue(set("https://192.168.1.20:8443", pin = PIN))
-
-        assertEquals(PIN, LocalMoodleStore.load(context)?.certSha256)
-    }
-
-    @Test
-    fun `a malformed pin, or one for NTUST's site, keeps nothing and stops nothing`() {
-        assertFalse(set("https://192.168.1.20:8443", pin = PIN.uppercase()))
-        assertFalse(set("https://192.168.1.20:8443", pin = PIN.drop(2)))
-        assertFalse(set("https://moodle2.ntust.edu.tw", pin = PIN))
 
         assertNull(LocalMoodleStore.load(context))
         assertEquals(emptyList<String>(), steps)
@@ -173,6 +155,5 @@ class DebugMoodleReceiverTest {
     private companion object {
         const val TOKEN = "local-made-up"
         const val PRIVATE = "local-private-made-up"
-        val PIN = "ab".repeat(32)
     }
 }

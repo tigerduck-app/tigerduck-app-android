@@ -930,14 +930,14 @@ class InAppBrowserActivity : AppCompatActivity() {
         }
 
         override fun onReceivedSslError(view: WebView, handler: SslErrorHandler, error: SslError) {
-            // Never past a bad certificate, but at risk, for the host and the leaf accepted, or at a debug build's
-            // pinned local Moodle, for its leaf (MoodleSite.mayProceedPast). This is asked about an image or a script
-            // too, and does not say which; the page's own is told by its address (BrowserLoads.certificateFailed).
-            // The one it cannot tell is a POST's 307/308 redirect, which no callback names before it starts (see
-            // shouldInterceptRequest): refused all the same, it is cancelled without the certificate page.
+            // Never past a bad certificate, but at risk, for the host and the leaf accepted. This is asked
+            // about an image or a script too, and does not say which; the page's own is told by its address
+            // (BrowserLoads.certificateFailed). The one it cannot tell is a POST's 307/308 redirect, which no
+            // callback names before it starts (see shouldInterceptRequest): refused all the same, it is
+            // cancelled without the certificate page.
             val url = error.url
             val leaf = runCatching { error.certificate?.x509Certificate?.encoded }.getOrNull()?.let(CertificateRefusal::leafOf)
-            if (risk?.allows(url, leaf) == true || org.ntust.app.tigerduck.network.moodle.MoodleSite.mayProceedPast(url, error.certificate?.x509Certificate)) return handler.proceed()
+            if (risk?.allows(url, leaf) == true) return handler.proceed()
             handler.cancel()
             val refused = runCatching { error.certificate?.let(CertificateInfo::of) }.getOrNull()
             val refusal = if (url != null && leaf != null && InAppBrowser.riskProfiles.supported()) CertificateRefusal(url, leaf) else null

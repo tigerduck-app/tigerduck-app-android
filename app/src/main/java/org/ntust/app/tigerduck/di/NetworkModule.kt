@@ -17,7 +17,6 @@ import org.ntust.app.tigerduck.data.preferences.CredentialManager
 import org.ntust.app.tigerduck.debug.DemoModeInterceptor
 import org.ntust.app.tigerduck.network.ApiVersionInterceptor
 import org.ntust.app.tigerduck.network.AppStateHeaderInterceptor
-import org.ntust.app.tigerduck.network.moodle.MoodleSite
 import org.ntust.app.tigerduck.network.tls.PinManager
 import org.ntust.app.tigerduck.push.DepartingUnregisterWorker
 import org.ntust.app.tigerduck.push.OwedUnregister
@@ -40,8 +39,7 @@ object NetworkModule {
      */
     @Provides
     @Singleton
-    // A debug build's pinned local Moodle leaf is the one exception (MoodleSite.trustedLeaf), null in a release build.
-    fun providePinnedTls(pins: PinManager): PinnedTls = PinnedTls.forPlatform(pins.state, pins::onMismatch, pins, localLeaf = MoodleSite::trustedLeaf)
+    fun providePinnedTls(pins: PinManager): PinnedTls = PinnedTls.forPlatform(pins.state, pins::onMismatch, pins)
 
     /**
      * The [ApiVersionInterceptor] and the [AppStateHeaderInterceptor] sit on the

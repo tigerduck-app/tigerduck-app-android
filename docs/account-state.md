@@ -361,7 +361,6 @@ into `library_password_refusals` when it opens.
 | debug_fixture | `library_qr_fake_signed_in` | device | |
 | debug_fixture | `library_username` | device | |
 | debug_fixture | `student_id` | device | |
-| debug_moodle | `cert_sha256` | device | |
 | debug_moodle | `private_token` | device | |
 | debug_moodle | `site` | device | |
 | debug_moodle | `token` | device | |

@@ -59,7 +59,6 @@ fun MoodleBackendDebugScreen(onBack: () -> Unit) {
     val context = LocalContext.current
     val entry = remember(context) { EntryPointAccessors.fromApplication(context.applicationContext, MoodleBackendEntryPoint::class.java) }
     val change = remember(entry) { entry.moodleSiteChange() }
-    val probe = remember(entry) { entry.certificateProbe() }
     val backend = remember(entry) { resolveAnnouncementEndpoint(entry.appPreferences()).url }
     val kept = remember { LocalMoodleStore.load(context) }
     val draft = remember { MoodleBackendDraft(kept ?: MoodleSite.local) }
@@ -90,7 +89,7 @@ fun MoodleBackendDebugScreen(onBack: () -> Unit) {
             MoodleBackendIntro()
             MoodleBackendInUse(kept, backend)
             HorizontalDivider()
-            MoodleBackendForm(draft, probe, onSignIn = { draft.origin?.let { signingIn = it } ?: draft.badSite() })
+            MoodleBackendForm(draft, onSignIn = { draft.origin?.let { signingIn = it } ?: draft.badSite() })
             HorizontalDivider()
             MoodleBackendActions(
                 draft,
@@ -101,7 +100,7 @@ fun MoodleBackendDebugScreen(onBack: () -> Unit) {
         }
     }
     signingIn?.let { origin ->
-        MoodleSignInPage(origin, draft.pin, onDone = { signingIn = null; draft.signedIn(it, MoodleSite.originOf(origin)) }, onCancel = { signingIn = null })
+        MoodleSignInPage(origin, onDone = { signingIn = null; draft.signedIn(it, MoodleSite.originOf(origin)) }, onCancel = { signingIn = null })
     }
     question?.let { asked -> MoodleSwitchQuestion(asked, onConfirm = { question = null; keep(asked.target) }, onDismiss = { question = null }) }
 }
@@ -143,7 +142,7 @@ private fun MoodleBackendInUse(kept: MoodleSite.LocalMoodle?, backend: String) {
 }
 
 @Composable
-private fun MoodleBackendForm(draft: MoodleBackendDraft, probe: MoodleCertificateProbe, onSignIn: () -> Unit) {
+private fun MoodleBackendForm(draft: MoodleBackendDraft, onSignIn: () -> Unit) {
     TigerDuckTextField(
         value = draft.site,
         onValueChange = draft::editSite,
@@ -152,14 +151,13 @@ private fun MoodleBackendForm(draft: MoodleBackendDraft, probe: MoodleCertificat
             Text(
                 "Exactly Moodle's wwwroot, https only, e.g. https://moodle-sam.samloc.org:8443. A LAN name or IP works " +
                     "directly from the emulator, no adb reverse needed; localhost needs adb reverse tcp:8443 tcp:8443 " +
-                    "first. Trust a local CA on the device (./moodle trust android), or check the certificate below and pin it.",
+                    "first. Trust a local CA on the device: ./moodle trust android.",
             )
         },
         singleLine = true, shape = FieldShape,
         keyboardOptions = KeyboardOptions(autoCorrectEnabled = false, keyboardType = KeyboardType.Uri),
         modifier = Modifier.fillMaxWidth(),
     )
-    MoodleCertificateSection(draft, probe)
     Text("1. Sign in in the browser", style = MaterialTheme.typography.titleSmall)
     Text(
         "Opens the site's sign-in for the Moodle app in a page of the app's. Sign in on Moodle's own form as a seed " +
@@ -220,8 +218,7 @@ private fun MoodleSwitchQuestion(asked: MoodleQuestion, onConfirm: () -> Unit, o
 private class MoodleQuestion(val target: MoodleSite.LocalMoodle?, val losses: Set<SignOutLoss>)
 
 private fun describe(moodle: MoodleSite.LocalMoodle?): String = moodle?.let {
-    "${MoodleSite.originOf(it.origin)} (token ${it.token.length} chars, private token ${it.privateToken?.let { p -> "${p.length} chars" } ?: "none"}, " +
-        "${if (it.certSha256 != null) "certificate pinned" else "no pin"})"
+    "${MoodleSite.originOf(it.origin)} (token ${it.token.length} chars, private token ${it.privateToken?.let { p -> "${p.length} chars" } ?: "none"})"
 } ?: "NTUST's Moodle (${MoodleSite.NTUST_HOST})"
 
 private fun keyOf(moodle: MoodleSite.LocalMoodle?) = moodle?.let { MoodleSite.originOf(it.origin) to it.token }
@@ -231,5 +228,4 @@ private fun keyOf(moodle: MoodleSite.LocalMoodle?) = moodle?.let { MoodleSite.or
 private interface MoodleBackendEntryPoint {
     fun appPreferences(): AppPreferences
     fun moodleSiteChange(): MoodleSiteChange
-    fun certificateProbe(): MoodleCertificateProbe
 }

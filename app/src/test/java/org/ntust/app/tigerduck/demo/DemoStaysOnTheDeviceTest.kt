@@ -398,15 +398,13 @@ class DemoStaysOnTheDeviceTest {
         val BUILDER = setOf("org/ntust/app/tigerduck/shared/tls/PinnedHttp.kt")
 
         /**
-         * The HTTPS clients that do not carry it: the public pin document's fetch, and the in-app
-         * browser's downloads, which a person asks for by hand; they stay until Sam decides (phase 2
-         * plan, T2.20). And the debug Moodle backend page's certificate check, a TLS handshake and a
-         * HEAD a developer asks for by hand, with no cookie, token or credential. None holds an account.
+         * The two HTTPS clients that do not carry it: the public pin document's fetch, and the
+         * in-app browser's downloads, which a person asks for by hand. Neither holds an account.
+         * They stay until Sam decides (phase 2 plan, T2.20).
          */
         val WITHOUT = setOf(
             "org/ntust/app/tigerduck/network/tls/PinDocumentClient.kt",
             "org/ntust/app/tigerduck/browser/BrowserDownloads.kt",
-            "org/ntust/app/tigerduck/ui/screen/debug/MoodleCertificateProbe.kt",
         )
     }
 }

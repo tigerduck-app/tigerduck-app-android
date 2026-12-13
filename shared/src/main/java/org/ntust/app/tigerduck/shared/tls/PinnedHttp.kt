@@ -27,11 +27,7 @@ fun pinnedClientBuilder(tls: PinnedTls?): OkHttpClient.Builder {
         // First, so a retry passes through every interceptor the client adds after it. One that
         // marks a call for its whole life, as AccountSessionGuard's does, goes ahead of it.
         builder.addInterceptor(retry)
-        (tls.trustManager as? PinnedTrustManager)?.let {
-            builder.addNetworkInterceptor(ConnectionPins(it))
-            // OkHttp's name check, and past it a debug build's pinned local Moodle leaf, at its host and port alone.
-            builder.hostnameVerifier(TrustedLeafHostnameVerifier(it.localLeaf))
-        }
+        (tls.trustManager as? PinnedTrustManager)?.let { builder.addNetworkInterceptor(ConnectionPins(it)) }
         // Once the connection's pins are met: only then is a hop on its way out.
         builder.addNetworkInterceptor(retry.noteSent)
     }

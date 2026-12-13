@@ -10,7 +10,6 @@ import dagger.hilt.InstallIn
 import dagger.hilt.android.EntryPointAccessors
 import dagger.hilt.components.SingletonComponent
 import org.ntust.app.tigerduck.network.moodle.MoodleSite
-import org.ntust.app.tigerduck.shared.tls.TrustedLeaf
 import org.ntust.app.tigerduck.ui.screen.debug.MoodleSiteChange
 
 /**
@@ -19,10 +18,8 @@ import org.ntust.app.tigerduck.ui.screen.debug.MoodleSiteChange
  * the same by hand. The site uses Moodle's own sign-in form, not NTUST's SSO.
  *
  * - `SET_MOODLE`: `site`, the site's https origin (no path, query or fragment), `token`, a web
- *   service token for the `moodle_mobile_app` service, optionally `privatetoken`, the private
- *   token the browser's autologin key is asked with, and optionally `certsha256`, the SHA-256 of
- *   the leaf certificate the site serves (64 lowercase hex), trusted for that origin alone when the
- *   device does not trust it; refused for NTUST's, TigerDuck's or a pinned host;
+ *   service token for the `moodle_mobile_app` service, and optionally `privatetoken`, the private
+ *   token the browser's autologin key is asked with;
  * - `CLEAR_MOODLE`: back to NTUST's site.
  *
  * It only keeps the setting ([MoodleSiteChange]: a move to another site or token signs the school
@@ -60,24 +57,16 @@ class DebugMoodleReceiver : BroadcastReceiver() {
         const val EXTRA_SITE = "site"
         const val EXTRA_TOKEN = "token"
         const val EXTRA_PRIVATE_TOKEN = "privatetoken"
-        const val EXTRA_CERT_SHA256 = "certsha256"
 
         /** Keeps what [intent] asks through [change]; true once kept, when the process is to stop. */
         fun handle(intent: Intent, change: MoodleSiteChange): Boolean {
             val target = when (intent.action) {
                 ACTION_CLEAR -> null
-                ACTION_SET -> {
-                    val pin = intent.getStringExtra(EXTRA_CERT_SHA256)
-                    if (pin != null && !TrustedLeaf.isSha256(pin)) {
-                        Log.e(TAG, "ignoring SET_MOODLE: --es certsha256 takes the leaf's SHA-256 as 64 lowercase hex")
-                        return false
-                    }
-                    intent.getStringExtra(EXTRA_SITE)?.let { site ->
-                        MoodleSite.LocalMoodle.of(site, intent.getStringExtra(EXTRA_TOKEN).orEmpty(), intent.getStringExtra(EXTRA_PRIVATE_TOKEN), pin)
-                    } ?: run {
-                        Log.e(TAG, "ignoring SET_MOODLE: pass --es site https://host[:port] (no path or query) and --es token <wstoken>; no certsha256 for NTUST's or TigerDuck's hosts")
-                        return false
-                    }
+                ACTION_SET -> intent.getStringExtra(EXTRA_SITE)?.let { site ->
+                    MoodleSite.LocalMoodle.of(site, intent.getStringExtra(EXTRA_TOKEN).orEmpty(), intent.getStringExtra(EXTRA_PRIVATE_TOKEN))
+                } ?: run {
+                    Log.e(TAG, "ignoring SET_MOODLE: pass --es site https://host[:port] (no path or query) and --es token <wstoken>")
+                    return false
                 }
                 else -> {
                     Log.w(TAG, "unknown action ${intent.action}")
@@ -92,9 +81,7 @@ class DebugMoodleReceiver : BroadcastReceiver() {
                 return false
             }
             val site = target?.let { MoodleSite.originOf(it.origin) } ?: "${MoodleSite.NTUST_ORIGIN} (NTUST's)"
-            val tokens = target?.let {
-                " (token ${it.token.length} chars, private token ${it.privateToken?.let { p -> "${p.length} chars" } ?: "none"}, ${if (it.certSha256 != null) "pinned" else "no pin"})"
-            }.orEmpty()
+            val tokens = target?.let { " (token ${it.token.length} chars, private token ${it.privateToken?.let { p -> "${p.length} chars" } ?: "none"})" }.orEmpty()
             Log.i(TAG, "Moodle -> $site$tokens from the next start${if (moves) "; the school account signs out if one is signed in" else ""}; stopping the app")
             return true
         }

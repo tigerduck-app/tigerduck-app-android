@@ -3,11 +3,6 @@ package org.ntust.app.tigerduck.network.moodle
 import okhttp3.HttpUrl
 import okhttp3.HttpUrl.Companion.toHttpUrl
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
-import org.ntust.app.tigerduck.shared.tls.BuiltInPins
-import org.ntust.app.tigerduck.shared.tls.TrustedLeaf
-import org.ntust.app.tigerduck.shared.tls.matching
-import org.ntust.app.tigerduck.shared.tls.pinHostName
-import java.security.cert.X509Certificate
 
 /**
  * Where Moodle is, the one home of its address: NTUST's site, which a release build always uses,
@@ -22,11 +17,6 @@ import java.security.cert.X509Certificate
  * exact origin (https, host and port) wherever a token, key or credential goes, so none goes to
  * another port or service of the same host, and a request carries only its own token
  * ([ownsToken]). [isHost] reads a host alone, and decides no more than where a page opens.
- *
- * A local site may keep the SHA-256 of its own leaf certificate ([LocalMoodle.certSha256]), trusted
- * on first use: the one exception to certificate trust, for that origin and that leaf alone
- * ([trustedLeaf], which the app's TLS and its WebViews read). Never for NTUST's hosts, TigerDuck's,
- * or a host a built-in pin set covers ([LocalMoodle.of] refuses it). Null in a release build.
  */
 object MoodleSite {
     const val NTUST_ORIGIN = "https://moodle2.ntust.edu.tw"
@@ -34,41 +24,24 @@ object MoodleSite {
 
     /**
      * A developer's local Moodle: its [origin], an https address with nothing after the host and
-     * port, the [token] and [privateToken] kept for it, and the SHA-256 of the leaf certificate it
-     * serves, when the developer chose to trust it ([certSha256], 64 lowercase hex). The tokens are
-     * secrets, so [toString] names the site alone.
+     * port, and the [token] and [privateToken] kept for it. Both are secrets, so [toString] names
+     * the site alone.
      */
-    class LocalMoodle(val origin: HttpUrl, val token: String, val privateToken: String?, val certSha256: String? = null) {
+    class LocalMoodle(val origin: HttpUrl, val token: String, val privateToken: String?) {
         init {
             require(isOrigin(origin)) { "not an https origin" }
             require(token.isNotBlank()) { "no token" }
-            require(certSha256 == null || TrustedLeaf.isSha256(certSha256) && takesPin(origin.host)) { "not a pin this site may keep" }
         }
 
         override fun toString(): String = "LocalMoodle(${originOf(origin)})"
 
         companion object {
-            /**
-             * [site] with its tokens and [certSha256], or null when [site] is not an https origin,
-             * [token] is blank, or [certSha256] is not 64 lowercase hex or names a site no pin is
-             * taken for ([takesPin]).
-             */
-            fun of(site: String, token: String, privateToken: String?, certSha256: String? = null): LocalMoodle? {
+            /** [site] with its tokens, or null when [site] is not an https origin or [token] is blank. */
+            fun of(site: String, token: String, privateToken: String?): LocalMoodle? {
                 val origin = originUrl(site) ?: return null
                 if (token.isBlank()) return null
-                if (certSha256 != null && !(TrustedLeaf.isSha256(certSha256) && takesPin(origin.host))) return null
-                return LocalMoodle(origin, token.trim(), privateToken?.trim()?.takeIf { it.isNotEmpty() }, certSha256)
+                return LocalMoodle(origin, token.trim(), privateToken?.trim()?.takeIf { it.isNotEmpty() })
             }
-
-            /** Whether [host] may have a pinned leaf: not NTUST's, not TigerDuck's, and no built-in pin set's. */
-            fun takesPin(host: String): Boolean {
-                val name = pinHostName(host)
-                if (NO_PIN_DOMAINS.any { name == it || name.endsWith(".$it") }) return false
-                return BuiltInPins.sets.matching(name) == null
-            }
-
-            /** NTUST's hosts, and TigerDuck's own, the backend among them. */
-            private val NO_PIN_DOMAINS = listOf("ntust.edu.tw", "tigerduck.app")
 
             /** [site] as a local Moodle's origin: https, with no user, path, query or fragment; else null. */
             fun originUrl(site: String): HttpUrl? = site.trim().toHttpUrlOrNull()?.takeIf(::isOrigin)
@@ -146,19 +119,6 @@ object MoodleSite {
      * went; a local site's by its host alone.
      */
     fun takesMoodleAppAgent(host: String): Boolean = if (local != null) isHost(host) else host.endsWith(NTUST_HOST)
-
-    /** The applied local site's pinned leaf, at its host and port; null without one, and in a release build. */
-    fun trustedLeaf(): TrustedLeaf? = local?.let { moodle -> moodle.certSha256?.let { TrustedLeaf(moodle.origin.host, moodle.origin.port, it) } }
-
-    /**
-     * Whether a WebView may go past a certificate error at [url] served with [leaf]: https at
-     * [trusted]'s very host and port, and [leaf] its pinned one. [trusted] is the applied site's
-     * ([trustedLeaf]), or a pin the Moodle backend page's sign-in has before it is applied.
-     */
-    fun mayProceedPast(url: String?, leaf: X509Certificate?, trusted: TrustedLeaf? = trustedLeaf()): Boolean {
-        val page = url?.toHttpUrlOrNull()?.takeIf { it.scheme == "https" } ?: return false
-        return trusted?.trusts(page.host, page.port, leaf) == true
-    }
 
     /** Whether [token] may go to the site: on a local site its own token alone; on NTUST's any. */
     fun ownsToken(token: String): Boolean = local?.let { token == it.token } ?: true
