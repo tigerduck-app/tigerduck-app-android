@@ -35,6 +35,8 @@ internal fun rememberExamplesOn(): Boolean {
         }
         val scale = Settings.Global.getUriFor(Settings.Global.ANIMATOR_DURATION_SCALE)
         context.contentResolver.registerContentObserver(scale, false, animations)
+        // Read again now both listen: a change between the first read and here is not missed.
+        on = examplesOn(context)
         onDispose {
             accessibility?.removeTouchExplorationStateChangeListener(exploring)
             context.contentResolver.unregisterContentObserver(animations)
