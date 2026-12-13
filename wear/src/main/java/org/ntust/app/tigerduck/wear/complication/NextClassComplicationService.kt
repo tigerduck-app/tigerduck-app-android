@@ -25,6 +25,7 @@ import org.ntust.app.tigerduck.wear.MainActivity
 import org.ntust.app.tigerduck.wear.R
 import org.ntust.app.tigerduck.wear.data.SchedulePersistenceHolder
 import org.ntust.app.tigerduck.wear.data.WatchSnapshot
+import org.ntust.app.tigerduck.wear.inLanguage
 import org.ntust.app.tigerduck.wear.ui.clockText
 import org.ntust.app.tigerduck.wear.ui.weekdayCaptionRes
 import java.time.Duration
@@ -89,7 +90,9 @@ internal fun complicationTimeline(
     now: LocalDateTime,
     tap: PendingIntent?,
 ): ComplicationDataTimeline {
-    val current = complicationAt(context, snapshot, type, now, tap)
+    // Once for every entry; each one's [complicationAt] then keeps it as it is.
+    val words = context.inLanguage(snapshot.languageTag)
+    val current = complicationAt(words, snapshot, type, now, tap)
     // An entry must be of the type the timeline is; with nothing to show now, the next update fills
     // it. A debug clock held still holds the app's "now" still, which the real clock wouldn't.
     if (current is NoDataComplicationData || AppClock.isFrozen()) return ComplicationDataTimeline(current, emptyList())
@@ -101,13 +104,16 @@ internal fun complicationTimeline(
         val start = Instant.ofEpochMilli(AppClock.realTimeFor(at.toEpochMilli()))
         val end = Instant.ofEpochMilli(AppClock.realTimeFor(until.toEpochMilli()))
         if (start >= end) return@mapIndexedNotNull null
-        val data = complicationAt(context, snapshot, type, LocalDateTime.ofInstant(at, TaipeiClock.zone), tap)
+        val data = complicationAt(words, snapshot, type, LocalDateTime.ofInstant(at, TaipeiClock.zone), tap)
         TimelineEntry(TimeInterval(start, end), data)
     }
     return ComplicationDataTimeline(current, entries)
 }
 
-/** What the complication shows at [at] on the app clock: the class going on, else the next one. */
+/**
+ * What the complication shows at [at] on the app clock: the class going on, else the next one, in
+ * the language the phone synced ([inLanguage]).
+ */
 internal fun complicationAt(
     context: Context,
     snapshot: WatchSnapshot,
@@ -116,6 +122,7 @@ internal fun complicationAt(
     tap: PendingIntent?,
 ): ComplicationData {
     if (snapshot.syncedAtMs == null || snapshot.courses.isEmpty()) return NoDataComplicationData()
+    val words = context.inLanguage(snapshot.languageTag)
     val content = when (val r = snapshot.nextClass(at.toLocalDate(), at.hour * 60 + at.minute)) {
         is NextClassResult.Ongoing -> {
             val start = at.toLocalDate().atStartOfDay(TaipeiClock.zone).plusMinutes(r.startMinute.toLong())
@@ -123,20 +130,21 @@ internal fun complicationAt(
             val elapsed = Duration.between(start, at.atZone(TaipeiClock.zone)).seconds.toInt().coerceIn(0, seconds)
             val realStart = Instant.ofEpochMilli(AppClock.realTimeFor(start.toInstant().toEpochMilli()))
             val span = ClassSpan(realStart.takeUnless { AppClock.isFrozen() }, seconds, elapsed)
+            val (short, long) = ongoingTitles(words.getString(R.string.watch_now), r.course.displayName)
             classComplication(
-                context, r.course, r.classroom, r.change?.room != null, r.startMinute, r.endMinute, daysAhead = 0,
-                weekday = r.weekday, shortTitle = "NOW", longTitle = "NOW · ${truncate(r.course.displayName, 7)}", span = span,
+                words, r.course, r.classroom, r.change?.room != null, r.startMinute, r.endMinute, daysAhead = 0,
+                weekday = r.weekday, shortTitle = short, longTitle = long, span = span,
             )
         }
 
         is NextClassResult.NextToday -> classComplication(
-            context, r.course, r.classroom, r.change?.room != null, r.startMinute, r.endMinute, daysAhead = 0,
+            words, r.course, r.classroom, r.change?.room != null, r.startMinute, r.endMinute, daysAhead = 0,
             weekday = r.weekday, shortTitle = clockText(r.startMinute), longTitle = r.course.displayName,
         )
 
         is NextClassResult.NextFuture -> classComplication(
-            context, r.course, r.classroom, r.change?.room != null, r.startMinute, r.endMinute, r.daysAhead, r.weekday,
-            shortTitle = laterDayTitle(context, r.daysAhead, r.weekday, clockText(r.startMinute)),
+            words, r.course, r.classroom, r.change?.room != null, r.startMinute, r.endMinute, r.daysAhead, r.weekday,
+            shortTitle = laterDayTitle(words, r.daysAhead, r.weekday, clockText(r.startMinute)),
             longTitle = r.course.displayName,
         )
 
@@ -144,6 +152,13 @@ internal fun complicationAt(
     }
     return content.dataFor(type, tap)
 }
+
+/**
+ * The titles of the class going on: [now], the watch's word for it, alone for the short text,
+ * and before the class's [courseName], cut to seven, for the long, "NOW · Databas".
+ */
+internal fun ongoingTitles(now: String, courseName: String): Pair<String, String> =
+    now to "$now · ${truncate(courseName, 7)}"
 
 /**
  * The day of a class after today before [time], its start or its range, as the phone's Next class
