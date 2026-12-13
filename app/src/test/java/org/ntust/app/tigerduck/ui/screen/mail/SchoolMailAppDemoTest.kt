@@ -3,9 +3,11 @@ package org.ntust.app.tigerduck.ui.screen.mail
 import androidx.lifecycle.SavedStateHandle
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.test.StandardTestDispatcher
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Rule
@@ -26,9 +28,11 @@ import org.ntust.app.tigerduck.mail.MailRepository
 import org.ntust.app.tigerduck.mail.MainDispatcherRule
 import org.ntust.app.tigerduck.mail.RecordingNotifier
 import org.ntust.app.tigerduck.mail.RecordingScheduler
+import org.ntust.app.tigerduck.mail.SchoolMailRepository
 import org.ntust.app.tigerduck.mail.SentCopyNotices
 import org.ntust.app.tigerduck.mail.cancelAndJoinBlocking
 import org.ntust.app.tigerduck.mail.compose.MessageBuilder
+import org.ntust.app.tigerduck.mail.imap.ResolvedFolders
 import org.ntust.app.tigerduck.mail.index.InMemoryMailSearchIndex
 import org.ntust.app.tigerduck.mail.index.RecordingIndexScheduler
 import org.ntust.app.tigerduck.mail.schoolMailSite
@@ -172,16 +176,24 @@ class SchoolMailAppDemoTest {
     fun `opening a demo inbox mail leaves the real account's notifications alone`() {
         enterTheDemo()
         val notifier = RecordingNotifier()
+        // The server's folder list, told apart from the one the phone kept: what only the reader's LIST puts on screen.
+        var served: ResolvedFolders? = null
+        val watched = object : SchoolMailRepository by repo {
+            override suspend fun folders(stillWanted: () -> Boolean) =
+                repo.folders(stillWanted).let { it.copy(others = it.others + "伺服器") }.also { served = it }
+        }
         val reader = SchoolMailMessageViewModel(
-            SavedStateHandle(mapOf("folder" to "INBOX", "uid" to 1001L)), repo, account, notifier, cache, schoolMailSite(),
+            SavedStateHandle(mapOf("folder" to "INBOX", "uid" to 1001L)), watched, account, notifier, cache, schoolMailSite(),
             SentCopyNotices(account, appScope), main.dispatcher, MailBodyImages({ error("no fetch here") }, cache, main.dispatcher),
             AppPreferences(JvmContext()).mailTextSize,
         )
 
         reader.load()
-        // Read, the mail having been unread: past both of the reader's paths to its notification.
+        // Read, the mail having been unread: past the reader's own path to its notification.
         waitFor { (reader.state.value.content as? SchoolMailMessageViewModel.Content.Ready)?.summary?.flags?.seen == true }
-        waitFor { reader.state.value.folders != null }
+        // And the server's folders on screen: past the other path.
+        waitFor { served != null && reader.state.value.folders == served }
+        main.dispatcher.scheduler.advanceUntilIdle()
 
         assertEquals(emptyList<Long>(), notifier.cancelledUids)
     }
@@ -201,5 +213,16 @@ class SchoolMailAppDemoTest {
             Thread.sleep(10)
         }
         assertTrue("the real index stays", searchIndex.allMail("b10000001@mail.ntust.edu.tw").isNotEmpty())
+    }
+
+    @Test
+    fun `the reader does not follow mail into the demo before it hears the demo began`() {
+        // A scope that never runs: the reader has not heard of the move yet.
+        val reader = OpenMailReader(CoroutineScope(StandardTestDispatcher()), account) {}
+        val opened = reader.signIn()
+
+        school.startDemo(school.current) {}
+
+        assertSame("not the demo's sign-in", opened, reader.signIn())
     }
 }

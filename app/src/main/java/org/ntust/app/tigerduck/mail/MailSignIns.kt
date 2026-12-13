@@ -30,6 +30,11 @@ internal class MailSignIns(private val session: AccountSession) {
     // exit can overlap, and one must not open mail while the other is still moving where mail goes.
     private var demoMoves = 0
 
+    // Which mailbox, real or the demo's, each sign-in was opened in: the count of demo moves begun
+    // before it. A move begun takes mail to another, whatever sign-ins follow; a password typed again does not.
+    @Volatile private var mailbox = 0
+    private val mailboxOf: MutableMap<SignIn, Int> = Collections.synchronizedMap(WeakHashMap<SignIn, Int>().apply { put(session.signIns.current, 0) })
+
     /** The student here now leaves. */
     fun studentLeaves() {
         gone += present
@@ -48,6 +53,9 @@ internal class MailSignIns(private val session: AccountSession) {
 
     /** Whether [signIn]'s student has left ([MailAccount.hasLeft]); without the account's lock. */
     fun hasLeft(signIn: SignIn): Boolean = signIn in gone
+
+    /** Whether mail is still in the mailbox [signIn] was opened in ([MailAccount.inMailboxOf]); without the account's lock. */
+    fun inMailbox(signIn: SignIn): Boolean = mailboxOf[signIn] == mailbox
 
     /**
      * Ends the sign-in and starts the next, a student change done by now: [ownDemo] says whether it is
@@ -72,6 +80,7 @@ internal class MailSignIns(private val session: AccountSession) {
     /** The app-wide demo is about to move: closed until this move's [openAfterDemo]. */
     fun closeForDemo() {
         demoMoves++
+        mailbox++
         session.signIns.end()
     }
 
@@ -84,5 +93,6 @@ internal class MailSignIns(private val session: AccountSession) {
     private fun open() {
         session.open()
         present += session.signIns.current
+        mailboxOf[session.signIns.current] = mailbox
     }
 }

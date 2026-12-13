@@ -29,9 +29,13 @@ internal class OpenMailReader(scope: CoroutineScope, private val account: MailAc
         scope.launch(start = CoroutineStart.UNDISPATCHED) { account.demoMoves.collect { onLeft() } }
     }
 
-    /** The sign-in a load reads the mail under: the one it opened under, or the next one of the same student. */
+    /**
+     * The sign-in a load reads the mail under: the one it opened under, or the next one of the same
+     * student in the same mailbox. Never one an app-wide demo move led to: that is another mailbox,
+     * whose mail of the same UID is not this one, even before the reader hears of the move.
+     */
     fun signIn(): SignIn {
-        if (!opened.isCurrent && !account.hasLeft(opened)) opened = account.currentSignIn
+        if (!opened.isCurrent && !account.hasLeft(opened) && account.inMailboxOf(opened)) opened = account.currentSignIn
         return opened
     }
 

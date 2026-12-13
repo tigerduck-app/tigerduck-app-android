@@ -438,6 +438,7 @@ class SchoolMailMessageViewModel @Inject constructor(
      * caches it alongside the body, so there is nothing left to warn about.
      */
     fun selectMode(mode: ViewMode) {
+        if (mode == ViewMode.SOURCE && _state.value.mode != ViewMode.SOURCE) viewBeforeSource = _state.value.mode
         update { it.copy(mode = mode) }
         val s = _state.value
         if (mode != ViewMode.SOURCE || s.source != null || s.sourceLoading) return
@@ -469,11 +470,16 @@ class SchoolMailMessageViewModel @Inject constructor(
         } catch (e: MailError) {
             if (e is MailError.AuthFailed) account.onAuthFailure(signIn)
             if (_state.value.closed) return
+            // A read let go twice is no error of the mail's: back to the view before, where Source can be asked for again.
+            if (e is MailError.Abandoned) return update { it.copy(sourceLoading = false, mode = viewBeforeSource) }
             // In place of the source, not as a toast: a toast left a blank view behind it, and
-            // the way back was to switch views and back again. A read let go is no error of the mail's.
-            update { it.copy(sourceLoading = false, sourceError = e.takeUnless { it is MailError.Abandoned }) }
+            // the way back was to switch views and back again.
+            update { it.copy(sourceLoading = false, sourceError = e) }
         }
     }
+
+    // The view before Source, which a source read let go twice goes back to; main thread.
+    private var viewBeforeSource = ViewMode.FORMATTED
 
     /**
      * [index] is `n` from a tapped `https://link.invalid/<n>` ([MailWebView] range-checks it), addressing

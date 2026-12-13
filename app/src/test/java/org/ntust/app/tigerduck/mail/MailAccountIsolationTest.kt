@@ -310,27 +310,50 @@ class MailAccountIsolationTest {
         val endClosing = CountDownLatch(1)
         val endGoesOn = CountDownLatch(1)
         var ending: Thread? = null
+        var ended: Result<Unit>? = null
         AccountSession(SignInSeries(), appScope, alsoDemoWhile = school).followDemo(closing = {}, opening = {
             if (entering.getAndSet(false)) {
-                ending = thread { school.leaveDemo() }
-                assertTrue(endClosing.await(5, TimeUnit.SECONDS))
+                ending = thread { ended = runCatching { school.leaveDemo() } }
+                check(endClosing.await(10, TimeUnit.SECONDS)) { "the end never closed mail" }
             }
         })
         runBlocking { account.signIn("b10000001", "pw") }
         AccountSession(SignInSeries(), appScope, alsoDemoWhile = school).followDemo(closing = {
             if (!entering.get()) {
                 endClosing.countDown()
-                endGoesOn.await(5, TimeUnit.SECONDS)
+                // Held here by the test alone, never let go by a timeout: one that runs out fails the end.
+                check(endGoesOn.await(10, TimeUnit.SECONDS)) { "the test never let the end go on" }
             }
         }, opening = {})
 
         school.startDemo(school.current) {}
         val openWhileTheEndIsOut = account.currentSignIn.isCurrent
         endGoesOn.countDown()
-        ending!!.join(5_000)
+        val end = checkNotNull(ending) { "the end never started" }
+        end.join(10_000)
+        check(!end.isAlive) { "the end never finished" }
+        checkNotNull(ended) { "the end gave no result" }.getOrThrow()
 
         assertEquals(false, openWhileTheEndIsOut)
         assertTrue("open once both are through", account.currentSignIn.isCurrent)
+    }
+
+    @Test
+    fun `a student change whose notification cleanup fails still puts the next student in place, and mail opens`() {
+        runBlocking { account.signIn("b10000001", "pw") }
+        onCancelAll = {
+            onCancelAll = null
+            throw IllegalStateException("notifications")
+        }
+
+        val replaced = runCatching { signInTheNextStudent() }
+
+        assertNull(replaced.getOrThrow())
+        assertEquals(next, account.ownAddress)
+        assertTrue(account.currentSignIn.isCurrent)
+        // Nor does a demo move afterwards find mail held closed.
+        school.startDemo(school.current) {}
+        assertTrue(account.currentSignIn.isCurrent)
     }
 
     @Test

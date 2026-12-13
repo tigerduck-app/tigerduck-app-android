@@ -157,4 +157,22 @@ class SentCopyNoticesTest {
 
         assertNull(notices.posted)
     }
+
+    /** A send begun before the school's demo moved mail elsewhere posts nothing on the other side's screens. */
+    @OptIn(StartsAccountWork::class)
+    @Test
+    fun `a send begun before the school's demo moved posts no notice after`() {
+        val school = AccountSession(SignInSeries(), appScope)
+        val account = MailAccount(InMemoryCredentialStore(), InMemoryMailStateStore(), server.factory(), MailCache(tmp.newFolder("moved")),
+            FakeDemoGate(), schoolMailSite(), RecordingScheduler(), RecordingNotifier(), appScope,
+            session = AccountSession(SignInSeries(), appScope, alsoDemoWhile = school, account = Account.MAIL))
+        runBlocking { account.signIn("b10000001", "pw") }
+        val notices = SentCopyNotices(account, CoroutineScope(SupervisorJob() + Dispatchers.Unconfined))
+        val sentUnder = account.signInNow
+
+        school.startDemo(school.current) {}
+        notices.report(SentCopyNotice.NoFolder, SentCopyOrigin.List, sentUnder)
+
+        assertNull(notices.posted)
+    }
 }

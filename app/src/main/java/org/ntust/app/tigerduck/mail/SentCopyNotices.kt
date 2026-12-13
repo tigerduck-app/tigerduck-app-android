@@ -85,13 +85,13 @@ class SentCopyNotices @Inject constructor(
     internal var onReportChecked: (() -> Unit)? = null
 
     /**
-     * Posts [notice] for [origin], unless the student the send began under, as [signIn], has left:
-     * a send they left during reports nothing to the next one. A password typed again leaves them
-     * here, and their notice with them.
+     * Posts [notice] for [origin], unless the student the send began under, as [signIn], has left,
+     * or the app-wide demo has moved mail to another mailbox since: a send begun on one side reports
+     * nothing on the other's screens. A password typed again leaves them here, and their notice with them.
      */
     fun report(notice: SentCopyNotice, origin: SentCopyOrigin, signIn: SignIn) {
         posting.update { current ->
-            if (account.hasLeft(signIn)) return@update current
+            if (account.hasLeft(signIn) || !account.inMailboxOf(signIn)) return@update current
             onReportChecked?.invoke()
             // Published only if nothing moved [posting] since [current] was read; an account that
             // changed meanwhile fails this compare-and-set, and the next pass finds them gone.

@@ -143,10 +143,7 @@ class MailAccount @Inject constructor(
         )
     }
 
-    /**
-     * Runs right before a sign-in or a sign-out waits for the account's lock: a test's way of
-     * knowing one has got there while something else holds it. Null in the app.
-     */
+    /** Runs right before a sign-in or a sign-out waits for the account's lock: a test's way of knowing one has got there. Null in the app. */
     @VisibleForTesting
     @Volatile
     internal var onLockWait: (() -> Unit)? = null
@@ -175,6 +172,9 @@ class MailAccount @Inject constructor(
      * sign-in, so whoever hears of it finds the student gone already. Asked of what outlives a request.
      */
     fun hasLeft(signIn: SignIn): Boolean = signInMoves.hasLeft(signIn)
+
+    /** Whether mail is still in [signIn]'s mailbox, real or the demo's: no app-wide demo move since, whatever sign-ins followed. */
+    fun inMailboxOf(signIn: SignIn): Boolean = signInMoves.inMailbox(signIn)
 
     /**
      * The signed-in account and its sign-in, read together; null while signed out. [clears] is the
@@ -282,7 +282,8 @@ class MailAccount @Inject constructor(
         MarkLedger.clear()
         session.emit(AccountEvent.StudentChanged(Account.MAIL, ownAddress))
         _screensClear.tryEmit(Unit)
-        notifier.cancelAll()
+        // Best effort: a failure here must not stop the replacement short of [save], or its hold keeps mail closed.
+        val _ = runCatching { notifier.cancelAll() }
     }
 
     /**
@@ -295,7 +296,7 @@ class MailAccount @Inject constructor(
     private fun leaveMailOf(departing: String?, ended: (SignIn) -> Boolean = { true }, endFirst: Boolean = false) {
         if (endFirst) { onLockWait?.invoke(); synchronized(accountLock) { signInMoves.closeForReplacement() } }
         cache.clearAll()
-        heldSends?.clear(departing, ended)
+        val _ = runCatching { heldSends?.clear(departing, ended) } // best effort, as the index's below: the sign-in must reach [save]
         // Kept only when it is no longer the departing student's but the one signed in now, as
         // the repository's own clearing keeps it: by now the next student may have downloaded
         // mail of theirs. An index that can't be emptied now (a full disk fails the VACUUM) must

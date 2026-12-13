@@ -2,12 +2,15 @@ package org.ntust.app.tigerduck.ui.screen.mail
 
 import androidx.lifecycle.SavedStateHandle
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.test.StandardTestDispatcher
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Rule
@@ -310,5 +313,18 @@ class SchoolMailMessageFoldersTest {
         assertNull(vm.state.value.source)
         assertNull(vm.state.value.sourceError)
         assertFalse(vm.state.value.sourceLoading)
+        assertEquals("back on the view before, not a blank source", SchoolMailMessageViewModel.ViewMode.PLAIN, vm.state.value.mode)
+    }
+
+    @Test
+    fun `the reader follows the same student's next sign-in after a password typed again`() {
+        assertNull(runBlocking { account.signIn("b10000001", "pw") })
+        val reader = OpenMailReader(CoroutineScope(StandardTestDispatcher()), account) {}
+        val opened = reader.signIn()
+
+        assertNull(runBlocking { account.signIn("b10000001", "pw") })
+
+        assertSame(account.signInNow, reader.signIn())
+        assertFalse(opened.isCurrent)
     }
 }
