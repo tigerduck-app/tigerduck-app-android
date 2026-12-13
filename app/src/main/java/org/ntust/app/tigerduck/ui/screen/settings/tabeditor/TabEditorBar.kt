@@ -54,6 +54,7 @@ import org.ntust.app.tigerduck.ui.component.flashOnRequest
 import org.ntust.app.tigerduck.ui.navigation.TabBarIcon
 import org.ntust.app.tigerduck.ui.navigation.TabBarLabel
 import org.ntust.app.tigerduck.ui.navigation.icon
+import kotlin.math.min
 
 internal const val BAR_TAG = "tab_editor_bar_"
 internal const val SLOT_TAG = "tab_editor_bar_slot"
@@ -88,8 +89,9 @@ private fun RowScope.EditorTab(feature: AppFeature, edit: TabBarEdit, gestures: 
     DisposableEffect(target) { onDispose { drag.cells.remove(target) } }
     val remove = stringResource(R.string.action_remove)
     val canRemove = edit.canDrop(feature, DropTarget.Grid)
+    val chosen = drag.target == target || drag.hint == target || edit.selected == feature
     NavigationBarItem(
-        selected = drag.target == target || drag.hint == target || edit.selected == feature,
+        selected = chosen,
         onClick = { gestures.tap(feature) },
         icon = { TabBarIcon(feature) },
         label = { TabBarLabel(stringResource(feature.shortDisplayNameRes)) },
@@ -98,6 +100,7 @@ private fun RowScope.EditorTab(feature: AppFeature, edit: TabBarEdit, gestures: 
             .onGloballyPositioned { drag.cells[target] = it.boundsInRoot() }
             .animatePlacement()
             .arrival(settled)
+            .placeFrame(if (chosen) PlaceFrame.Chosen else PlaceFrame.Open)
             .graphicsLayer { alpha = if (drag.lifted?.feature == feature) LIFTED_PLACE_ALPHA else 1f }
             .flashOnRequest(stringResource(feature.displayNameRes))
             .liftable(feature, fromBar = true, gestures)
@@ -113,47 +116,31 @@ private fun RowScope.EditorTab(feature: AppFeature, edit: TabBarEdit, gestures: 
 }
 
 /**
- * The empty slot: a dashed outline where the bar's indicator would be, named as the add it does,
- * in the accent while a selection is [waiting] to be tapped into it.
+ * The empty slot: a plus in its dashed place, named as the add it does, in the accent while a
+ * selection is [waiting] to be tapped into it or a drag is over it.
  */
 @Composable
 private fun RowScope.EditorSlot(gestures: TabEditorGestures, settled: Boolean, waiting: Boolean) {
     val drag = gestures.drag
     DisposableEffect(Unit) { onDispose { drag.cells.remove(DropTarget.Slot) } }
-    val colors = MaterialTheme.colorScheme
-    val outline = if (waiting) colors.primary else colors.onSurfaceVariant.copy(alpha = 0.6f)
     val add = stringResource(R.string.action_add)
+    val over = drag.target == DropTarget.Slot || drag.hint == DropTarget.Slot
     NavigationBarItem(
-        selected = drag.target == DropTarget.Slot || drag.hint == DropTarget.Slot,
+        selected = over,
         onClick = { gestures.tapSlot() },
-        icon = {
-            Icon(
-                Icons.Filled.Add,
-                contentDescription = null,
-                modifier = Modifier.drawBehind {
-                    // The bar's indicator is 64 by 32 around the icon.
-                    val pill = Size(64.dp.toPx(), 32.dp.toPx())
-                    drawRoundRect(
-                        color = outline,
-                        topLeft = Offset((size.width - pill.width) / 2, (size.height - pill.height) / 2),
-                        size = pill,
-                        cornerRadius = CornerRadius(pill.height / 2),
-                        style = Stroke(1.5.dp.toPx(), pathEffect = PathEffect.dashPathEffect(floatArrayOf(6.dp.toPx(), 4.dp.toPx()))),
-                    )
-                },
-            )
-        },
+        icon = { Icon(Icons.Filled.Add, contentDescription = null) },
         label = { TabBarLabel(add) },
         alwaysShowLabel = true,
         modifier = Modifier
             .onGloballyPositioned { drag.cells[DropTarget.Slot] = it.boundsInRoot() }
             .animatePlacement()
             .arrival(settled)
+            .placeFrame(if (over || waiting) PlaceFrame.Chosen else PlaceFrame.Open)
             .testTag(SLOT_TAG),
     )
 }
 
-/** More, which never moves and takes nothing: dimmed, with a lock. */
+/** More, which never moves and takes nothing: dimmed, with a lock, in a faint frame. */
 @Composable
 private fun RowScope.LockedMore() {
     NavigationBarItem(
@@ -175,8 +162,36 @@ private fun RowScope.LockedMore() {
         },
         label = { TabBarLabel(stringResource(AppFeature.MORE.shortDisplayNameRes)) },
         alwaysShowLabel = true,
-        modifier = Modifier.animatePlacement(),
+        modifier = Modifier.animatePlacement().placeFrame(PlaceFrame.Locked),
     )
+}
+
+/** How a place in the bar's frame looks: open for a tile, chosen as the target, or locked (More). */
+internal enum class PlaceFrame { Open, Chosen, Locked }
+
+/**
+ * A dashed square around a place in the bar, with a tile's corners ([TileShape]), so each tab
+ * reads as a place a tile from the grid fits into.
+ */
+@Composable
+private fun Modifier.placeFrame(frame: PlaceFrame): Modifier {
+    val colors = MaterialTheme.colorScheme
+    val color = when (frame) {
+        PlaceFrame.Open -> colors.onSurfaceVariant.copy(alpha = 0.5f)
+        PlaceFrame.Chosen -> colors.primary
+        PlaceFrame.Locked -> colors.onSurfaceVariant.copy(alpha = 0.2f)
+    }
+    return drawBehind {
+        val inset = 3.dp.toPx()
+        val side = min(size.width, size.height) - 2 * inset
+        drawRoundRect(
+            color = color,
+            topLeft = Offset((size.width - side) / 2, (size.height - side) / 2),
+            size = Size(side, side),
+            cornerRadius = CornerRadius(16.dp.toPx()),
+            style = Stroke(1.5.dp.toPx(), pathEffect = PathEffect.dashPathEffect(floatArrayOf(6.dp.toPx(), 4.dp.toPx()))),
+        )
+    }
 }
 
 /** Slides to a new place in the bar from the old one, rather than jumping there. */
