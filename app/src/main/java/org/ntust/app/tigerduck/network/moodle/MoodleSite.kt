@@ -117,16 +117,13 @@ object MoodleSite {
      * Whether [url] is https on the site: on NTUST's host at any port, as the NTUST checks took it;
      * on a local site's exact origin.
      */
-    fun isOnSite(url: HttpUrl): Boolean = isOnSite(url.scheme, url.host, url.port)
+    fun isOnSite(url: HttpUrl): Boolean {
+        if (url.scheme != "https" || url.host.lowercase() != host) return false
+        val local = local ?: return true
+        return url.port == local.origin.port
+    }
 
     fun isOnSite(url: String): Boolean = url.toHttpUrlOrNull()?.let(::isOnSite) == true
-
-    /** [isOnSite] by parts, as `java.net.URI` gives them: [port] -1 for the scheme's own. */
-    fun isOnSite(scheme: String?, host: String?, port: Int): Boolean {
-        if (scheme?.lowercase() != "https" || host?.lowercase() != this.host) return false
-        val local = local ?: return true
-        return (if (port == -1) 443 else port) == local.origin.port
-    }
 
     /** Whether [host] is the site's host, whatever the scheme and port. Never for sending a token. */
     fun isHost(host: String?): Boolean = host != null && host.equals(this.host, ignoreCase = true)
@@ -150,12 +147,16 @@ object MoodleSite {
 
     /**
      * Whether a WebView may go past a certificate error at [url]: https at [origin]'s very host and
-     * port. [origin] is the applied site's ([unverifiedOrigin]), or the one the Moodle backend page's
-     * sign-in opens before it is applied.
+     * port, a host no pin set in force covers ([pinned]: the built-in sets and a signed document's,
+     * as the app's TLS reads them). [origin] is the applied site's ([unverifiedOrigin]), or the one the
+     * Moodle backend page's sign-in opens before it is applied.
+     *
+     * WebView remembers a certificate it went past by host, not by port, so the same certificate on
+     * another port of that host is accepted there too without asking again.
      */
-    fun mayProceedPast(url: String?, origin: UnverifiedOrigin? = unverifiedOrigin()): Boolean {
+    fun mayProceedPast(url: String?, origin: UnverifiedOrigin?, pinned: (host: String) -> Boolean): Boolean {
         val page = url?.toHttpUrlOrNull()?.takeIf { it.scheme == "https" } ?: return false
-        return origin?.matches(page.host, page.port) == true
+        return origin?.matches(page.host, page.port) == true && !pinned(page.host)
     }
 
     /** Whether [token] may go to the site: on a local site its own token alone; on NTUST's any. */

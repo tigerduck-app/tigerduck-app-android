@@ -861,7 +861,7 @@ class InAppBrowserActivity : AppCompatActivity() {
         override fun leaveFor(url: String) {
             state.outsideUrl = null
             // As the student's setting opens a link: in app, that is the links browser, signed in to nothing.
-            openLink(this@InAppBrowserActivity, url, appState.browserPreference)
+            openLink(this@InAppBrowserActivity, org.ntust.app.tigerduck.network.moodle.MoodleFileUrls.shareable(url), appState.browserPreference)
         }
         override fun stayHere() { state.outsideUrl = null }
         override fun closeLinkMenu() { state.linkMenuUrl = null }
@@ -937,7 +937,7 @@ class InAppBrowserActivity : AppCompatActivity() {
             // names before it starts (see shouldInterceptRequest): refused all the same, it is cancelled without the page.
             val url = error.url
             val leaf = runCatching { error.certificate?.x509Certificate?.encoded }.getOrNull()?.let(CertificateRefusal::leafOf)
-            if (risk?.allows(url, leaf) == true || org.ntust.app.tigerduck.network.moodle.MoodleSite.mayProceedPast(url)) return handler.proceed()
+            if (risk?.allows(url, leaf) == true || org.ntust.app.tigerduck.network.moodle.MoodleSite.run { mayProceedPast(url, unverifiedOrigin()) { pinManager.state.policy.setFor(it, java.time.Instant.now()) != null } }) return handler.proceed()
             handler.cancel()
             val refused = runCatching { error.certificate?.let(CertificateInfo::of) }.getOrNull()
             val refusal = if (url != null && leaf != null && InAppBrowser.riskProfiles.supported()) CertificateRefusal(url, leaf) else null

@@ -13,9 +13,12 @@ import javax.net.ssl.SSLSession
  *
  * [PinnedTrustManager] takes it only where the platform refused the chain and no pin set covers the
  * host, and [UnverifiedOriginHostnameVerifier] only where OkHttp's name check failed and no pin set
- * covers the host: each at this host and port alone. The port is the TCP peer's, as the TLS session
- * gives it, not the URL's: behind an HTTP proxy it is the proxy's, and the exception does not apply,
- * so the connection fails closed there.
+ * covers the host: each at this host and port. The port is the TCP peer's, as the TLS session gives
+ * it, not the URL's: behind an HTTP proxy the check sees the proxy's port, so it fails closed there,
+ * unless the proxy's port is the site's, when every port of that host through the proxy passes.
+ *
+ * WebView (`MoodleSite.mayProceedPast`) remembers a certificate it went past by host, not by port,
+ * so the same certificate on another port of that host is accepted there too.
  */
 class UnverifiedOrigin(host: String, val port: Int) {
     /** As the pin matcher names hosts: lower case, no trailing dot. */

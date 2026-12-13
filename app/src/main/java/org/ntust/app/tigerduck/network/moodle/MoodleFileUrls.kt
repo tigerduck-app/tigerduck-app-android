@@ -31,23 +31,28 @@ object MoodleFileUrls {
     }
 
     /**
-     * [url] fit to hand to another app. On Moodle's host, NTUST's or a local site's, whatever the
-     * scheme or port and whether or not the app downloads it: the web path in place of the web
-     * service's, `tokenpluginfile.php/<key>` as `pluginfile.php`, no token or user left in it, and
-     * no one-time `key` on an `autologin.php` link. Any other address as it is. Moodle's links shared
-     * from the app ([org.ntust.app.tigerduck.ui.screen.coursemoodle.shareMoodleLink]), and the
-     * TigerDuck browser's share, copy and open-elsewhere, go through here.
+     * [url] fit to hand to another app. On Moodle's host, NTUST's or a local site's, a trailing dot
+     * or not, whatever the scheme or port and whether or not the app downloads it: the web path in
+     * place of the web service's, `tokenpluginfile.php/<key>` as `pluginfile.php`, no token or user
+     * left in it, and no one-time `key` on an `autologin.php` link. On any other host the same, but on
+     * Moodle's own credential paths alone (`/webservice/pluginfile.php`, `/tokenpluginfile.php/`,
+     * `/admin/tool/mobile/autologin.php`), which covers links from a site the app used before. Any
+     * other address as it is. Moodle's links shared from the app
+     * ([org.ntust.app.tigerduck.ui.screen.coursemoodle.shareMoodleLink]), and the TigerDuck browser's
+     * share, copy, open-elsewhere and leave-for, go through here.
      */
     fun shareable(url: String): String {
         val parsed = url.toHttpUrlOrNull() ?: return url
-        if (!parsed.host.equals(MoodleSite.NTUST_HOST, ignoreCase = true) && !MoodleSite.isHost(parsed.host)) return url
-        val builder = parsed.newBuilder().username("").password("")
+        val host = parsed.host.trimEnd('.')
         val segments = parsed.pathSegments
         val file = when {
             segments.size > 2 && segments[0] == "webservice" && segments[1] == "pluginfile.php" -> segments.drop(2)
             segments.size > 2 && segments[0] == "tokenpluginfile.php" -> segments.drop(2)
             else -> null
         }
+        val moodleHost = host.equals(MoodleSite.NTUST_HOST, ignoreCase = true) || MoodleSite.isHost(host)
+        if (!moodleHost && file == null && !isAutologin(parsed)) return url
+        val builder = parsed.newBuilder().username("").password("")
         if (file != null) builder.encodedPath("/").addPathSegment("pluginfile.php").apply { file.forEach(::addPathSegment) }
         parsed.queryParameterNames.filter { it.lowercase() in SHARED_CREDENTIALS }.forEach(builder::removeAllQueryParameters)
         if (isAutologin(parsed)) builder.removeAllQueryParameters("key")

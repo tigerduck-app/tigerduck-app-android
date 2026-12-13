@@ -10,9 +10,10 @@ import org.ntust.app.tigerduck.network.moodle.MoodleSite
 
 /**
  * What the Moodle backend page ([MoodleBackendDebugScreen]) holds as it is filled in: kept only by
- * Save, and gone with the page. Tokens the browser sign-in got belong to the site they were signed
- * for ([signedFor]): editing the site to another one drops them, and Save refuses them elsewhere.
- * Tokens typed or pasted are the developer's to pair with a site.
+ * Save, and gone with the page. Each token the browser sign-in got belongs to the site it was signed
+ * for, on its own: editing the site to another one drops a token still bound to the old one, and
+ * Save refuses one bound elsewhere. A token typed or pasted is the developer's to pair with a site,
+ * and only that field leaves its binding; the other keeps its own.
  */
 @Stable
 internal class MoodleBackendDraft(start: MoodleSite.LocalMoodle?) {
@@ -26,35 +27,42 @@ internal class MoodleBackendDraft(start: MoodleSite.LocalMoodle?) {
     var error by mutableStateOf<String?>(null)
     var busy by mutableStateOf(false)
 
-    /** The origin the browser sign-in signed [token] and [privateToken] for; null for typed ones. */
-    private var signedFor: String? = null
+    /** The origin the browser sign-in signed [token] for; null for a typed or pasted one. */
+    private var tokenSignedFor: String? = null
+
+    /** The origin the browser sign-in signed [privateToken] for; null for a typed or pasted one. */
+    private var privateTokenSignedFor: String? = null
 
     val origin: HttpUrl? get() = MoodleSite.LocalMoodle.originUrl(site)
 
     private val originText: String? get() = origin?.let(MoodleSite::originOf)
 
-    /** The site field: another site than the browser's tokens were signed for drops them. */
+    /** The site field: another site than a browser-issued token was signed for drops that token. */
     fun editSite(text: String) {
         site = text
-        if (signedFor != null && originText != signedFor) {
+        if (tokenSignedFor != null && originText != tokenSignedFor) {
             token = ""
+            tokenSignedFor = null
+        }
+        if (privateTokenSignedFor != null && originText != privateTokenSignedFor) {
             privateToken = ""
-            signedFor = null
+            privateTokenSignedFor = null
         }
     }
 
     /** The token field, which also takes the token and private token pasted on one line. */
     fun typeToken(text: String) {
-        signedFor = null
+        tokenSignedFor = null
         val (first, second) = MoodleLaunchToken.pasted(text)
         if (second == null) token = text.trim() else {
             token = first
             privateToken = second
+            privateTokenSignedFor = null
         }
     }
 
     fun typePrivateToken(text: String) {
-        signedFor = null
+        privateTokenSignedFor = null
         privateToken = text.trim()
     }
 
@@ -64,7 +72,7 @@ internal class MoodleBackendDraft(start: MoodleSite.LocalMoodle?) {
     fun target(): MoodleSite.LocalMoodle? {
         val origin = origin ?: return badSite()
         if (token.isBlank() || privateToken.isBlank()) return fail("Both tokens are needed: sign in in the browser, or paste them.")
-        signedFor?.takeIf { it != MoodleSite.originOf(origin) }?.let { other ->
+        listOfNotNull(tokenSignedFor, privateTokenSignedFor).firstOrNull { it != MoodleSite.originOf(origin) }?.let { other ->
             return fail("These tokens were signed for $other, not this site: sign in again here, or paste its tokens.")
         }
         return MoodleSite.LocalMoodle(origin, token.trim(), privateToken.trim())
@@ -76,7 +84,8 @@ internal class MoodleBackendDraft(start: MoodleSite.LocalMoodle?) {
             is MoodleLaunchToken.Launch.Tokens -> {
                 token = launch.token
                 privateToken = launch.privateToken
-                this.signedFor = signedFor
+                tokenSignedFor = signedFor
+                privateTokenSignedFor = signedFor
                 error = null
                 note = "Signed in: token ${launch.token.length} chars, private token ${launch.privateToken.length} chars. Save and restart to use them."
             }

@@ -31,12 +31,14 @@ import dagger.hilt.android.EntryPointAccessors
 import dagger.hilt.components.SingletonComponent
 import kotlinx.coroutines.launch
 import okhttp3.HttpUrl
+import java.time.Instant
 import org.ntust.app.tigerduck.R
 import org.ntust.app.tigerduck.auth.MoodleTokenWithheldException
 import org.ntust.app.tigerduck.data.preferences.AppPreferences
 import org.ntust.app.tigerduck.network.moodle.LocalMoodleStore
 import org.ntust.app.tigerduck.network.moodle.MoodleSite
 import org.ntust.app.tigerduck.network.resolveAnnouncementEndpoint
+import org.ntust.app.tigerduck.network.tls.PinManager
 import org.ntust.app.tigerduck.ui.component.FieldShape
 import org.ntust.app.tigerduck.ui.component.PageScaffold
 import org.ntust.app.tigerduck.ui.component.TigerDuckDialog
@@ -59,6 +61,7 @@ fun MoodleBackendDebugScreen(onBack: () -> Unit) {
     val context = LocalContext.current
     val entry = remember(context) { EntryPointAccessors.fromApplication(context.applicationContext, MoodleBackendEntryPoint::class.java) }
     val change = remember(entry) { entry.moodleSiteChange() }
+    val pins = remember(entry) { entry.pinManager() }
     val backend = remember(entry) { resolveAnnouncementEndpoint(entry.appPreferences()).url }
     val kept = remember { LocalMoodleStore.load(context) }
     val draft = remember { MoodleBackendDraft(kept ?: MoodleSite.local) }
@@ -100,7 +103,12 @@ fun MoodleBackendDebugScreen(onBack: () -> Unit) {
         }
     }
     signingIn?.let { origin ->
-        MoodleSignInPage(origin, onDone = { signingIn = null; draft.signedIn(it, MoodleSite.originOf(origin)) }, onCancel = { signingIn = null })
+        MoodleSignInPage(
+            origin,
+            pinned = { host -> pins.state.policy.setFor(host, Instant.now()) != null },
+            onDone = { signingIn = null; draft.signedIn(it, MoodleSite.originOf(origin)) },
+            onCancel = { signingIn = null },
+        )
     }
     question?.let { asked -> MoodleSwitchQuestion(asked, onConfirm = { question = null; keep(asked.target) }, onDismiss = { question = null }) }
 }
@@ -233,4 +241,5 @@ private fun keyOf(moodle: MoodleSite.LocalMoodle?) = moodle?.let { MoodleSite.or
 private interface MoodleBackendEntryPoint {
     fun appPreferences(): AppPreferences
     fun moodleSiteChange(): MoodleSiteChange
+    fun pinManager(): PinManager
 }

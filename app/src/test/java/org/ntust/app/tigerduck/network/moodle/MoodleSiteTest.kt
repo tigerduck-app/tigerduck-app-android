@@ -134,21 +134,32 @@ class MoodleSiteTest {
     @Test
     fun `a WebView goes past a certificate error at the local origin alone`() {
         val site = "https://192.168.1.20:8443"
-        assertFalse("no local Moodle, as in a release build", MoodleSite.mayProceedPast("$site/login/index.php"))
+        assertFalse("no local Moodle, as in a release build", mayProceedPast("$site/login/index.php"))
 
         MoodleSite.setLocalMoodle(local(site))
 
-        assertTrue(MoodleSite.mayProceedPast("$site/login/index.php"))
-        assertTrue(MoodleSite.mayProceedPast("https://192.168.1.20:8443"))
-        assertFalse(MoodleSite.mayProceedPast("https://192.168.1.20/login/index.php"))
-        assertFalse(MoodleSite.mayProceedPast("https://192.168.1.20:9443/"))
-        assertFalse(MoodleSite.mayProceedPast("http://192.168.1.20:8443/"))
-        assertFalse(MoodleSite.mayProceedPast("https://192.168.1.21:8443/"))
-        assertFalse(MoodleSite.mayProceedPast("https://moodle2.ntust.edu.tw/"))
-        assertFalse(MoodleSite.mayProceedPast(null))
+        assertTrue(mayProceedPast("$site/login/index.php"))
+        assertTrue(mayProceedPast("https://192.168.1.20:8443"))
+        assertFalse(mayProceedPast("https://192.168.1.20/login/index.php"))
+        assertFalse(mayProceedPast("https://192.168.1.20:9443/"))
+        assertFalse(mayProceedPast("http://192.168.1.20:8443/"))
+        assertFalse(mayProceedPast("https://192.168.1.21:8443/"))
+        assertFalse(mayProceedPast("https://moodle2.ntust.edu.tw/"))
+        assertFalse(mayProceedPast(null))
         // The sign-in page's origin, before it is applied.
-        assertTrue(MoodleSite.mayProceedPast("https://10.0.2.2:8443/login/index.php", UnverifiedOrigin("10.0.2.2", 8443)))
+        assertTrue(mayProceedPast("https://10.0.2.2:8443/login/index.php", UnverifiedOrigin("10.0.2.2", 8443)))
     }
+
+    @Test
+    fun `a host the pins in force cover, a signed document's too, is never gone past`() {
+        MoodleSite.setLocalMoodle(local("https://192.168.1.20:8443"))
+
+        assertFalse(MoodleSite.mayProceedPast("https://192.168.1.20:8443/", MoodleSite.unverifiedOrigin(), pinned = { it == "192.168.1.20" }))
+    }
+
+    /** As the TigerDuck browser asks, with no pin set over the host. */
+    private fun mayProceedPast(url: String?, origin: UnverifiedOrigin? = MoodleSite.unverifiedOrigin()) =
+        MoodleSite.mayProceedPast(url, origin, pinned = { false })
 
     @Test
     fun `a local site takes its own token alone, NTUST's any`() {
@@ -162,7 +173,6 @@ class MoodleSiteTest {
     @Test
     fun `on the site is NTUST's host on any port, or a local site's exact origin`() {
         assertTrue(MoodleSite.isOnSite("https://moodle2.ntust.edu.tw:8443/my/"))
-        assertTrue(MoodleSite.isOnSite("https", "MOODLE2.ntust.edu.tw", -1))
         assertFalse(MoodleSite.isOnSite("http://moodle2.ntust.edu.tw/my/"))
         assertFalse(MoodleSite.isOnSite("https://example.com/my/"))
         assertEquals("moodle2.ntust.edu.tw", MoodleSite.authority)
@@ -170,8 +180,6 @@ class MoodleSiteTest {
         MoodleSite.setLocalMoodle(local())
         assertTrue(MoodleSite.isOnSite("https://localhost:8443/my/"))
         assertFalse(MoodleSite.isOnSite("https://localhost/my/"))
-        assertFalse(MoodleSite.isOnSite("https", "localhost", -1))
-        assertTrue(MoodleSite.isOnSite("https", "localhost", 8443))
         assertFalse(MoodleSite.isOnSite("https://moodle2.ntust.edu.tw/my/"))
         assertEquals("localhost:8443", MoodleSite.authority)
     }

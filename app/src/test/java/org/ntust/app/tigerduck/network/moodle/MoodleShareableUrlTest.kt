@@ -66,6 +66,27 @@ class MoodleShareableUrlTest {
     }
 
     @Test
+    fun `NTUST's host spelled with its trailing dot loses its credentials too`() {
+        assertEquals(
+            "https://moodle2.ntust.edu.tw./pluginfile.php/1/a.pdf",
+            MoodleFileUrls.shareable("https://moodle2.ntust.edu.tw./webservice/pluginfile.php/1/a.pdf?token=secret"),
+        )
+    }
+
+    @Test
+    fun `Moodle's own credential paths lose their credentials on any host, a former local site's among them`() {
+        assertEquals(
+            "https://192.168.1.20:8443/pluginfile.php/1/a.pdf?forcedownload=1",
+            MoodleFileUrls.shareable("https://192.168.1.20:8443/webservice/pluginfile.php/1/a.pdf?token=secret&forcedownload=1"),
+        )
+        assertEquals("https://old.example/pluginfile.php/1/a.pdf", MoodleFileUrls.shareable("https://old.example/tokenpluginfile.php/secretkey/1/a.pdf"))
+        assertEquals(
+            "https://old.example/admin/tool/mobile/autologin.php?userid=7",
+            MoodleFileUrls.shareable("https://old.example/admin/tool/mobile/autologin.php?userid=7&key=secret"),
+        )
+    }
+
+    @Test
     fun `another site's address goes as it is`() {
         listOf("https://example.com/a.pdf?token=theirs", "https://localhost:8443/pluginfile.php/1/a.pdf?token=t", "not a url").forEach {
             assertEquals(it, MoodleFileUrls.shareable(it))

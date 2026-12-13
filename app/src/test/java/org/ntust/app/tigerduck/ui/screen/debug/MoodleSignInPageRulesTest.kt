@@ -24,4 +24,18 @@ class MoodleSignInPageRulesTest {
             "about:blank" to false,
         ).forEach { (url, loads) -> assertEquals(url, loads, signInPageLoads(url, origin)) }
     }
+
+    @Test
+    fun `a page navigation goes to the entered origin alone, a redirect's too`() {
+        mapOf(
+            "https://localhost:8443/login/index.php" to true,
+            "https://example.org/login/index.php" to false,
+            "https://localhost:9443/" to false,
+            "http://localhost:8443/" to false,
+            "intent://scan/#Intent;end" to false,
+        ).forEach { (url, goes) -> assertEquals(url, goes, signInPageGoes(url, mainFrame = true, origin)) }
+        // A frame inside the page loads any https page, as before; no other scheme.
+        assertEquals(true, signInPageGoes("https://example.org/frame", mainFrame = false, origin))
+        assertEquals(false, signInPageGoes("intent://scan/#Intent;end", mainFrame = false, origin))
+    }
 }

@@ -63,13 +63,23 @@ class MoodleBackendDraftTest {
     }
 
     @Test
-    fun `a token edited by hand belongs to no site of the browser's`() {
+    fun `a token edited by hand stays with a new site, the browser's private token does not`() {
         val draft = signedIn()
         draft.typeToken("edited-token")
         draft.editSite("https://192.168.1.20:8443")
 
         assertEquals("edited-token", draft.token)
-        assertEquals("browser-private", draft.privateToken)
+        assertEquals("", draft.privateToken)
+    }
+
+    @Test
+    fun `a private token edited by hand stays with a new site, the browser's token does not`() {
+        val draft = signedIn()
+        draft.typePrivateToken("edited-private")
+        draft.editSite("https://192.168.1.20:8443")
+
+        assertEquals("", draft.token)
+        assertEquals("edited-private", draft.privateToken)
     }
 
     @Test

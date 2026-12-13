@@ -90,6 +90,14 @@ class LocalMoodleSiteTest {
     }
 
     @Test
+    fun `a member's own picture on an IPv6 local site is its own too`() {
+        MoodleSite.setLocalMoodle(MoodleSite.LocalMoodle.of("https://[::1]:8443", TOKEN, PRIVATE))
+
+        assertTrue(MoodleJson.isOwnPicture("https://[::1]:8443/pluginfile.php/5/user/icon/boost/f1"))
+        assertFalse(MoodleJson.isOwnPicture("https://[::1]/pluginfile.php/5/user/icon/boost/f1"))
+    }
+
+    @Test
     fun `a member's own picture is one on the local site`() {
         assertTrue(MoodleJson.isOwnPicture("$LOCAL/pluginfile.php/5/user/icon/boost/f1"))
         assertFalse(MoodleJson.isOwnPicture("https://localhost/pluginfile.php/5/user/icon/boost/f1"))
