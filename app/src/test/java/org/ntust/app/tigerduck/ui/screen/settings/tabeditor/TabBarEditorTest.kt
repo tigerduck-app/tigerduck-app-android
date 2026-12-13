@@ -58,6 +58,7 @@ class TabBarEditorTest {
                     },
                     onHaptic = { haptics++ },
                     onBack = {},
+                    showExample = false,
                 )
             }
         }

@@ -6,37 +6,42 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicText
+import androidx.compose.foundation.text.TextAutoSize
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.layout.boundsInRoot
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.CustomAccessibilityAction
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.customActions
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import org.ntust.app.tigerduck.R
 import org.ntust.app.tigerduck.data.model.AppFeature
 import org.ntust.app.tigerduck.ui.component.SectionHeader
@@ -65,7 +70,7 @@ internal fun TabEditorGrid(edit: TabBarEdit, gestures: TabEditorGestures, modifi
     Column(modifier.fillMaxSize().background(tint).padding(top = 12.dp)) {
         SectionHeader(title = stringResource(R.string.tab_editor_section_available_tabs))
         LazyVerticalGrid(
-            columns = GridCells.Adaptive(minSize = 152.dp),
+            columns = GridCells.Adaptive(minSize = TILE_MIN_SIZE),
             modifier = Modifier.weight(1f, fill = false),
             contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp),
             horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -90,9 +95,12 @@ private fun EditorTile(feature: AppFeature, edit: TabBarEdit, gestures: TabEdito
     val colors = MaterialTheme.colorScheme
     val add = stringResource(R.string.action_add)
     val canAdd = edit.canDrop(feature, DropTarget.Slot)
-    Row(
+    val tiles = gestures.drag.tiles
+    DisposableEffect(feature) { onDispose { tiles.remove(feature) } }
+    Column(
         modifier = modifier
-            .heightIn(min = 56.dp)
+            .aspectRatio(1f)
+            .onGloballyPositioned { tiles[feature] = it.boundsInRoot() }
             .graphicsLayer { alpha = if (gestures.drag.lifted?.feature == feature) LIFTED_PLACE_ALPHA else 1f }
             .clip(TileShape)
             .background(colors.surface)
@@ -109,25 +117,36 @@ private fun EditorTile(feature: AppFeature, edit: TabBarEdit, gestures: TabEdito
                 }
             }
             .testTag(TILE_TAG + feature.id)
-            .padding(horizontal = 12.dp, vertical = 8.dp),
-        verticalAlignment = Alignment.CenterVertically,
+            .padding(TILE_PADDING),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.Center,
     ) {
         TileFace(feature)
     }
 }
 
-/** A tile's icon and name, in a row: in its place in the grid and lifted under the finger alike. */
+/** A tile's least width: four across on a phone, its height the same, so each tile is a square. */
+private val TILE_MIN_SIZE = 80.dp
+
+internal val TILE_PADDING = 8.dp
+
+/**
+ * A tile's icon over its short name, the bar's, centered in a square: in its place in the grid and
+ * lifted under the finger alike.
+ */
 @Composable
-internal fun RowScope.TileFace(feature: AppFeature) {
+internal fun TileFace(feature: AppFeature) {
     val colors = MaterialTheme.colorScheme
-    Icon(feature.icon, contentDescription = null, tint = colors.primary, modifier = Modifier.size(24.dp))
-    Spacer(Modifier.width(12.dp))
-    Text(
-        stringResource(feature.displayNameRes),
-        style = MaterialTheme.typography.bodyMedium,
-        color = colors.onSurface,
-        maxLines = 2,
+    Icon(feature.icon, contentDescription = null, tint = colors.primary, modifier = Modifier.size(28.dp))
+    Spacer(Modifier.height(6.dp))
+    // The name the bar shows, on one line, a little smaller rather than broken inside a word.
+    val style = MaterialTheme.typography.labelMedium
+    BasicText(
+        stringResource(feature.shortDisplayNameRes),
+        style = style.copy(color = colors.onSurface, textAlign = TextAlign.Center),
+        maxLines = 1,
+        softWrap = false,
         overflow = TextOverflow.Ellipsis,
-        modifier = Modifier.weight(1f),
+        autoSize = TextAutoSize.StepBased(minFontSize = style.fontSize * 0.75f, maxFontSize = style.fontSize, stepSize = 0.5.sp),
     )
 }

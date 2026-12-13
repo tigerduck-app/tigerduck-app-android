@@ -39,6 +39,13 @@ internal class TabDrag {
     var pointer by mutableStateOf(Offset.Zero)
     var target by mutableStateOf<DropTarget?>(null)
     val cells = mutableMapOf<DropTarget, Rect>()
+
+    /** The grid's tiles by their bounds, and the whole bar's, where the example starts and lands. */
+    val tiles = mutableMapOf<AppFeature, Rect>()
+    var bar = Rect.Zero
+
+    /** The target the example points at, which shows the bar's indicator as a drag's would. */
+    var hint by mutableStateOf<DropTarget?>(null)
 }
 
 /**

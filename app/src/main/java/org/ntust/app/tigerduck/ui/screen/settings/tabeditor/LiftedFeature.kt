@@ -7,7 +7,6 @@ import androidx.compose.animation.core.spring
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -76,9 +75,10 @@ internal fun LiftedFeature(lift: Lift, drag: TabDrag, origin: Offset) {
             .drawBehind { drawRect(lerp(chipColor, colors.surfaceContainer, docked.value)) },
     ) {
         if (!lift.fromBar) {
-            Row(
-                Modifier.fillMaxSize().graphicsLayer { alpha = 1f - docked.value }.padding(horizontal = 12.dp, vertical = 8.dp),
-                verticalAlignment = Alignment.CenterVertically,
+            Column(
+                Modifier.fillMaxSize().graphicsLayer { alpha = 1f - docked.value }.padding(TILE_PADDING),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.Center,
             ) { TileFace(lift.feature) }
         }
         Column(

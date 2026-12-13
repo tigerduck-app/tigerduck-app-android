@@ -29,7 +29,8 @@ import org.ntust.app.tigerduck.ui.component.flashOnRequest
  * long-pressed lifts and follows the finger onto a tab, which it swaps with, or onto the empty
  * slot; a tab dragged up into the grid leaves the bar. A tile tapped, then a tab, does the same
  * without a drag. Each change goes to [onEdit] at once; [onHaptic] is felt on a lift and on each
- * new target.
+ * new target. As it opens it plays an example of a drag onto the bar, unless [showExample] is off
+ * ([TabEditorExampleOverlay]); a touch ends it.
  */
 @Composable
 internal fun TabBarEditor(
@@ -37,6 +38,7 @@ internal fun TabBarEditor(
     onEdit: (TabBarEdit) -> Unit,
     onHaptic: () -> Unit,
     onBack: () -> Unit,
+    showExample: Boolean = true,
 ) {
     val drag = remember { TabDrag() }
     val latestEdit by rememberUpdatedState(edit)
@@ -48,7 +50,13 @@ internal fun TabBarEditor(
         TabEditorGestures(drag, { latestEdit }, { latestOnEdit(it) }, { latestOnHaptic() }, scope, reach)
     }
     val origin = remember { arrayOf(Offset.Zero) }
-    Box(Modifier.fillMaxSize().onGloballyPositioned { origin[0] = it.positionInRoot() }) {
+    val example = remember { TabEditorExample() }
+    Box(
+        Modifier
+            .fillMaxSize()
+            .onGloballyPositioned { origin[0] = it.positionInRoot() }
+            .endsExampleOnTouch(example),
+    ) {
         val reset = stringResource(R.string.tab_editor_reset_default)
         PageScaffold(
             title = stringResource(R.string.tab_editor_title),
@@ -65,5 +73,6 @@ internal fun TabBarEditor(
             TabEditorGrid(edit, gestures, Modifier.padding(padding))
         }
         drag.lifted?.let { LiftedFeature(it, drag, origin[0]) }
+        if (showExample) TabEditorExampleOverlay(example, edit, drag, origin[0])
     }
 }

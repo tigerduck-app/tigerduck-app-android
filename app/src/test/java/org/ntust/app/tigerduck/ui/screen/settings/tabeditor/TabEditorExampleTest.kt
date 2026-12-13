@@ -1,0 +1,105 @@
+package org.ntust.app.tigerduck.ui.screen.settings.tabeditor
+
+import android.app.Application
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.test.assertIsNotSelected
+import androidx.compose.ui.test.assertIsSelected
+import androidx.compose.ui.test.junit4.v2.createComposeRule
+import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.performTouchInput
+import org.junit.Assert.assertEquals
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.ntust.app.tigerduck.data.model.AppFeature
+import org.ntust.app.tigerduck.data.model.AppFeature.CLASS_TABLE
+import org.ntust.app.tigerduck.data.model.AppFeature.HOME
+import org.ntust.app.tigerduck.data.model.AppFeature.LIBRARY
+import org.ntust.app.tigerduck.data.model.AppFeature.SCHOOL_MAIL
+import org.ntust.app.tigerduck.data.model.AppFeature.SCORE
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+
+/**
+ * The example the editor plays as it opens: a feature lifts from the grid onto the bar's middle,
+ * whose indicator shows, then it fades, the bar as it was; a touch ends it at once.
+ */
+@RunWith(RobolectricTestRunner::class)
+@Config(application = Application::class, qualifiers = "w411dp-h891dp")
+class TabEditorExampleTest {
+
+    @get:Rule
+    val rule = createComposeRule()
+
+    private var edit by mutableStateOf(TabBarEdit(emptyList()))
+    private val stored = mutableListOf<List<AppFeature>>()
+
+    private fun show(vararg tabs: AppFeature) {
+        edit = TabBarEdit(tabs.toList())
+        rule.mainClock.autoAdvance = false
+        rule.setContent {
+            MaterialTheme {
+                TabBarEditor(
+                    edit = edit,
+                    onEdit = { next ->
+                        edit = next
+                        stored += next.tabs
+                    },
+                    onHaptic = {},
+                    onBack = {},
+                )
+            }
+        }
+    }
+
+    private fun advance(ms: Long) {
+        rule.mainClock.advanceTimeBy(ms)
+        rule.waitForIdle()
+    }
+
+    /** From the editor's opening to the example resting on its target. */
+    private val toRest = EXAMPLE_START_MS + EXAMPLE_HOLD_MS + EXAMPLE_GLIDE_MS + 100L
+
+    @Test
+    fun theExampleLiftsAFeatureOntoTheBarsMiddleAndChangesNothing() {
+        show(HOME, CLASS_TABLE, SCHOOL_MAIL, LIBRARY)
+
+        advance(EXAMPLE_START_MS + 100L)
+        rule.onNodeWithTag(EXAMPLE_TAG).assertExists()
+
+        advance(toRest - EXAMPLE_START_MS - 100L)
+        rule.onNodeWithTag(BAR_TAG + SCHOOL_MAIL.id).assertIsSelected()
+
+        advance(EXAMPLE_REST_MS + EXAMPLE_FADE_MS + 200L)
+        rule.onNodeWithTag(EXAMPLE_TAG).assertDoesNotExist()
+        rule.onNodeWithTag(BAR_TAG + SCHOOL_MAIL.id).assertIsNotSelected()
+        assertEquals(listOf(HOME, CLASS_TABLE, SCHOOL_MAIL, LIBRARY), rule.runOnIdle { edit.tabs })
+        assertEquals(emptyList<List<AppFeature>>(), stored)
+    }
+
+    @Test
+    fun aTouchEndsTheExampleAtOnce() {
+        show(HOME, CLASS_TABLE, SCHOOL_MAIL, LIBRARY)
+        advance(toRest)
+        rule.onNodeWithTag(BAR_TAG + SCHOOL_MAIL.id).assertIsSelected()
+
+        rule.onNodeWithTag(TILE_TAG + SCORE.id).performTouchInput { down(center) }
+        advance(32L)
+
+        rule.onNodeWithTag(EXAMPLE_TAG).assertDoesNotExist()
+        rule.onNodeWithTag(BAR_TAG + SCHOOL_MAIL.id).assertIsNotSelected()
+    }
+
+    @Test
+    fun theExamplePlaysOncePerVisit() {
+        show(HOME, CLASS_TABLE, SCHOOL_MAIL, LIBRARY)
+        advance(toRest + EXAMPLE_REST_MS + EXAMPLE_FADE_MS + 200L)
+
+        advance(toRest)
+
+        rule.onNodeWithTag(EXAMPLE_TAG).assertDoesNotExist()
+    }
+}

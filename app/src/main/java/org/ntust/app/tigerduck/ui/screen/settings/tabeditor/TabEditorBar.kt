@@ -50,7 +50,6 @@ import androidx.compose.ui.unit.round
 import kotlinx.coroutines.launch
 import org.ntust.app.tigerduck.R
 import org.ntust.app.tigerduck.data.model.AppFeature
-import org.ntust.app.tigerduck.ui.component.SectionHeader
 import org.ntust.app.tigerduck.ui.component.flashOnRequest
 import org.ntust.app.tigerduck.ui.navigation.TabBarIcon
 import org.ntust.app.tigerduck.ui.navigation.TabBarLabel
@@ -73,8 +72,8 @@ internal fun TabEditorBar(edit: TabBarEdit, gestures: TabEditorGestures) {
     var settled by remember { mutableStateOf(false) }
     LaunchedEffect(Unit) { settled = true }
     Column {
-        SectionHeader(title = stringResource(R.string.tab_editor_section_current_tabs))
-        NavigationBar {
+        CurrentTabsHeader()
+        NavigationBar(Modifier.onGloballyPositioned { gestures.drag.bar = it.boundsInRoot() }) {
             edit.tabs.forEach { feature -> key(feature) { EditorTab(feature, edit, gestures, settled) } }
             if (edit.hasRoom) key(DropTarget.Slot) { EditorSlot(gestures, settled, waiting = edit.selected != null) }
             LockedMore()
@@ -90,7 +89,7 @@ private fun RowScope.EditorTab(feature: AppFeature, edit: TabBarEdit, gestures: 
     val remove = stringResource(R.string.action_remove)
     val canRemove = edit.canDrop(feature, DropTarget.Grid)
     NavigationBarItem(
-        selected = drag.target == target || edit.selected == feature,
+        selected = drag.target == target || drag.hint == target || edit.selected == feature,
         onClick = { gestures.tap(feature) },
         icon = { TabBarIcon(feature) },
         label = { TabBarLabel(stringResource(feature.shortDisplayNameRes)) },
@@ -125,7 +124,7 @@ private fun RowScope.EditorSlot(gestures: TabEditorGestures, settled: Boolean, w
     val outline = if (waiting) colors.primary else colors.onSurfaceVariant.copy(alpha = 0.6f)
     val add = stringResource(R.string.action_add)
     NavigationBarItem(
-        selected = drag.target == DropTarget.Slot,
+        selected = drag.target == DropTarget.Slot || drag.hint == DropTarget.Slot,
         onClick = { gestures.tapSlot() },
         icon = {
             Icon(
