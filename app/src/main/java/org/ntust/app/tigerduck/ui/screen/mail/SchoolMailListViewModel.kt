@@ -36,6 +36,7 @@ import org.ntust.app.tigerduck.mail.SentCopyNotices
 import org.ntust.app.tigerduck.mail.SentCopyOrigin
 import org.ntust.app.tigerduck.mail.matchesLoadedMail
 import org.ntust.app.tigerduck.mail.imap.FolderSelection
+import org.ntust.app.tigerduck.mail.imap.ResolvedFolders
 import org.ntust.app.tigerduck.mail.imap.SpecialFolder
 import org.ntust.app.tigerduck.mail.index.MailIndexProgress
 import org.ntust.app.tigerduck.mail.model.MailPage
@@ -91,7 +92,7 @@ class SchoolMailListViewModel @Inject constructor(
         val others: List<String> = emptyList(),
         /**
          * Defaults to All mail: it is not a real folder name, so this can never spuriously match
-         * a chip [load] resolves and get "kept" by accident (see [load]'s `keep`) -- it only ever
+         * a chip [load] resolves and get "kept" by accident (see [withFolders]' `keep`) -- it only ever
          * survives past the first [load] when the merge actually exists. When it doesn't, `keep`
          * falls through to the real Inbox folder, same as before All mail existed.
          */
@@ -232,6 +233,9 @@ class SchoolMailListViewModel @Inject constructor(
 
     /** The sign-in that [loadJob] loads for; null until the first [load]. */
     private var loadSignIn: SignIn? = null
+
+    /** Whether the last [load]'s folder list answered; until it has, [refresh] starts over from it. */
+    private var foldersListed = false
 
     /**
      * Per folder, [changeSeq] as of the last change that left this list's rows of it in doubt: a
@@ -536,10 +540,18 @@ class SchoolMailListViewModel @Inject constructor(
         showFetchedAt()
         val signIn = account.currentSignIn
         loadSignIn = signIn
+        foldersListed = false
         // At once, not when the first page is asked for: the folder list comes first, and a failed
         // state left up meanwhile is a Retry button that starts a second load.
         _state.update { it.copy(loadState = LoadState.Loading) }
         loadJob = viewModelScope.launch {
+            // The folders the last LIST left on the phone, and their pages, at once, as Thunderbird reads the
+            // account's own store first: a cold start on a bad network showed nothing until the LIST answered.
+            // Never another account's ([SchoolMailRepository.storedFolders]), nor one that left meanwhile.
+            val stored = repository.storedFolders()
+            if (!signIn.isCurrent) return@launch loadDropped()
+            stored?.let { showFolders(it) }
+            val painted = _state.value.selected
             try {
                 // The first request of the load, and asked the same question as the rest (see
                 // fetchFirstPage): a folder list that waited for the session across a sign-out
@@ -548,38 +560,29 @@ class SchoolMailListViewModel @Inject constructor(
                 // A LIST already out when another student signed in over this one comes back
                 // under their sign-in. No sign-out reset the screen, so it is refused here;
                 // their own load resolves their folders.
-                if (!signIn.isCurrent) {
-                    loadDropped()
-                    return@launch
-                }
-                val merged = FolderSelection.AllMail.foldersIn(folders)
-                val real = SpecialFolder.entries.mapNotNull { kind ->
-                    folders.nameOf(kind)?.let { FolderChip(FolderSelection.Real(it), kind) }
-                }
-                // All mail only earns a chip when there are at least two folders to merge;
-                // otherwise it would just be a second name for the one that resolved. It leads
-                // the row -- it is the default view, not an extra one tacked on at the end.
-                val chips = if (merged.size > 1) listOf(FolderChip(FolderSelection.AllMail, null)) + real else real
-                // Fallback once All mail isn't available (or the previous selection no longer
-                // resolves): the real Inbox folder, same as the default before All mail existed.
-                val inbox = FolderSelection.Real(folders.nameOf(SpecialFolder.INBOX) ?: "INBOX")
-                val current = _state.value.selected
-                val keep = when {
-                    chips.any { it.selection == current } -> current
-                    current is FolderSelection.Real && current.name in folders.others -> current
-                    else -> inbox
-                }
-                _state.update { it.copy(chips = chips, others = folders.others, selected = keep, mergedFolders = merged) }
-                // The folders on screen are known now, and so is their date.
-                showFetchedAt()
+                if (!signIn.isCurrent) return@launch loadDropped()
+                val picked = _state.value.selected
+                if (folders != stored) showFolders(folders)
+                foldersListed = true
+                // A chip tapped meanwhile fetches its own page, unless this LIST took its folder away.
+                if (picked != painted && _state.value.selected == picked) return@launch
             } catch (e: MailError) {
-                if (dropped(e, signIn)) loadDropped() else fail(e, signIn)
-                return@launch
+                // Over rows the phone painted, they stay, and the sync dot says the refresh failed.
+                return@launch if (dropped(e, signIn)) loadDropped() else fail(e, signIn)
             }
-            showCached()
             fetchFirstPage()
             if (_state.value.loadState is LoadState.Loaded) startPrefetch()
         }
+    }
+
+    /** [folders] on screen ([withFolders]) and dated; when that moves the folders on screen, their cached pages are painted. */
+    private suspend fun showFolders(folders: ResolvedFolders) {
+        val before = _state.value.targets
+        _state.update { it.withFolders(folders) }
+        showFetchedAt()
+        if (_state.value.targets == before) return
+        listGeneration++
+        showCached()
     }
 
     fun refresh() {
@@ -588,9 +591,8 @@ class SchoolMailListViewModel @Inject constructor(
         // background run's retry; as the iPhone's (tigerduck-app#894). A pull after the folder
         // list failed too.
         repository.downloadNow()
-        // A load that failed at the folder list resolved nothing: there is no page to fetch yet,
-        // so Retry and a pull start over from the folder list.
-        if (_state.value.chips.isEmpty()) {
+        // With no folder list from the server yet, the phone's painted or not, Retry and a pull start over from it.
+        if (_state.value.chips.isEmpty() || !foldersListed) {
             load()
             return
         }
@@ -791,9 +793,7 @@ class SchoolMailListViewModel @Inject constructor(
             try {
                 val folders = repository.folders { signIn.isCurrent }
                 if (!signIn.isCurrent) return@launch
-                val targets = SpecialFolder.entries.mapNotNull { kind -> folders.nameOf(kind)?.let { MoveTarget(it, kind) } } +
-                    folders.others.map { MoveTarget(it, null) }
-                _state.update { it.copy(pendingMove = PendingMove(row, targets.filter { t -> t.folder != row.folder }, signIn)) }
+                _state.update { it.copy(pendingMove = PendingMove(row, moveTargetsIn(folders).filter { t -> t.folder != row.folder }, signIn)) }
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {

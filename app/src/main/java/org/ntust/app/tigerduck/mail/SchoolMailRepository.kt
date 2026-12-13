@@ -109,6 +109,14 @@ interface SchoolMailRepository {
     /** The server's folders, resolved once per sign-in; [stillWanted] as on [loadPage], for the LIST a first call sends. */
     suspend fun folders(stillWanted: () -> Boolean = { true }): ResolvedFolders
 
+    /**
+     * The signed-in account's folders as the phone has them, with no request: [folders]' answer
+     * when it has one, else the last LIST of this account kept on disk, which outlives the
+     * process. Null when there is none, or when what is kept is another account's: a screen then
+     * waits for [folders].
+     */
+    suspend fun storedFolders(): ResolvedFolders?
+
     /** The folder's last saved page, read from disk on the IO dispatcher. */
     suspend fun cachedPage(folder: String): MailPage?
 

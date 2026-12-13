@@ -90,10 +90,8 @@ class MailRepository @Inject constructor(
         override fun stillIndexOwner(owner: MailIndexer.Owner) = this@MailRepository.stillIndexOwner(owner)
     })
 
-    /** The server's folders as resolved for one account: [signIn] is the one that asked, and the list is nobody else's. */
-    private class Resolved(val signIn: SignIn, val folders: ResolvedFolders)
-
-    @Volatile private var resolved: Resolved? = null
+    /** The server's folders for the signed-in account: this run's LIST, and the last one on the phone. */
+    private val folderList = MailFolderList(account, cache)
     private val demoFolders = mutableMapOf<String, MutableList<DemoMail>>()
 
     // Buffered so a write never waits on the list applying what it did. The list applies each
@@ -128,7 +126,7 @@ class MailRepository @Inject constructor(
                         holder.closeNow()
                         clearIndexOf(event.address)
                     }
-                    resolved = null
+                    folderList.forget()
                     synchronized(demoFolders) { demoFolders.clear(); demoUidSeq = 9_000L }
                 }
                 // No mail of this one's to search. The index refuses a run's write, and starts over.
@@ -312,16 +310,17 @@ class MailRepository @Inject constructor(
     // --- folders & lists -----------------------------------------------------------
 
     override suspend fun folders(stillWanted: () -> Boolean): ResolvedFolders {
-        if (account.isDemo) return DEMO_FOLDERS
+        demoFolderList()?.let { return it }
+        folderList.current()?.let { return it }
+        // Kept for the account that asked alone ([MailFolderList.keep]).
         val signIn = account.currentSignIn
-        resolved?.takeIf { it.signIn.isCurrent }?.let { return it.folders }
-        val folders = withSession(stillWanted) { MailFolders.resolve(it.listFolders()) }
-        // Kept for the account that asked alone. Another student can sign in over this one with
-        // no sign-out for the collector above to see; a LIST already out then comes back under
-        // their sign-in, and must not be what their own first request finds resolved.
-        if (signIn.isCurrent) resolved = Resolved(signIn, folders)
-        return folders
+        return withSession(stillWanted) { MailFolders.resolve(it.listFolders()) }.also { folderList.keep(signIn, it) }
     }
+
+    override suspend fun storedFolders(): ResolvedFolders? = demoFolderList() ?: folderList.stored()
+
+    /** The demo mailbox's folders, which no server and nothing on the phone has; null for a real account. */
+    private fun demoFolderList(): ResolvedFolders? = DEMO_FOLDERS.takeIf { account.isDemo }
 
     override suspend fun cachedPage(folder: String): MailPage? = withContext(Dispatchers.IO) {
         if (account.isDemo) return@withContext demoPage(folder)
@@ -481,7 +480,7 @@ class MailRepository @Inject constructor(
      * permanent: either [folder] *is* the trash, or the account has none and the server
      * would not create one.
      *
-     * [deletesPermanently] normally runs first and leaves a created folder in [resolved],
+     * [deletesPermanently] normally runs first and leaves a created folder in [folderList],
      * so the [delete] that follows costs no second CREATE. When the first attempt was
      * refused this does try again, which can only turn a permanent delete into a move to
      * trash — the safer of the two, and never the other way round.
@@ -1021,7 +1020,7 @@ class MailRepository @Inject constructor(
             // decides. A LIST that never completes is not an answer and is not swallowed here.
             val _ = runCatching { session.createFolder(role.decodedName) }
             MailFolders.resolve(session.listFolders())
-        }.also { if (signIn.isCurrent) resolved = Resolved(signIn, it) }.nameOf(role)
+        }.also { folderList.keep(signIn, it) }.nameOf(role)
     }
 
     /**

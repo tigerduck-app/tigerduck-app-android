@@ -255,6 +255,27 @@ class FakeSchoolMailRepository : SchoolMailRepository {
         foldersError?.let { throw it }
         return resolved
     }
+
+    /** What [storedFolders] answers: the folders a LIST before this run left on the phone, or none (a first run). */
+    var stored: ResolvedFolders? = null
+
+    /** Set, [storedFolders] waits on it first: the disk read held while the test acts. */
+    var storedGate: CompletableDeferred<Unit>? = null
+
+    override suspend fun storedFolders(): ResolvedFolders? {
+        storedGate?.await()
+        return stored
+    }
+
+    /**
+     * A first page of [folder] on the phone, as a run before this one left it, with no request
+     * counted: what a cold start paints.
+     */
+    fun cachePage(folder: String) {
+        val all = sorted(folder)
+        val chunk = all.take(pageSize)
+        cachedPages[folder] = MailPage(pageValidity, all.size, chunk, chunk.size.takeIf { it < all.size })
+    }
     /** Set, [cachedPage] waits on it with the page already read: the disk read held while the test acts, as a write that lands meanwhile is not in what it read. */
     var cachedGate: CompletableDeferred<Unit>? = null
 

@@ -9,6 +9,8 @@ import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
 import org.ntust.app.tigerduck.data.model.mail.MailAddressDto
+import org.ntust.app.tigerduck.mail.imap.ResolvedFolders
+import org.ntust.app.tigerduck.mail.imap.SpecialFolder
 import org.ntust.app.tigerduck.mail.model.InlineImage
 import org.ntust.app.tigerduck.mail.model.MailAddress
 import org.ntust.app.tigerduck.mail.model.MailAttachment
@@ -294,5 +296,56 @@ class MailCacheTest {
         assertTrue(staging.exists())
         assertFalse(opened.exists())
         cache.withSettledAttachments { assertEquals(emptyList<File>(), it) }
+    }
+
+    private val folders = ResolvedFolders(
+        mapOf(SpecialFolder.INBOX to "INBOX", SpecialFolder.SENT to "寄件備份匣", SpecialFolder.TRASH to "回收筒"),
+        listOf("Moodle 課程討論區", "專題"),
+    )
+
+    @Test
+    fun `the folder list is kept for the account whose LIST resolved it, and for nobody else`() {
+        val cache = MailCache(tmp.root)
+        assertNull(cache.loadFolderList("b10000001@mail.ntust.edu.tw"))
+        assertTrue(cache.saveFolderListIf("B10000001@mail.ntust.edu.tw", folders) { true })
+        assertEquals(folders, cache.loadFolderList("b10000001@mail.ntust.edu.tw"))
+        assertNull(cache.loadFolderList("b10000002@mail.ntust.edu.tw"))
+        // Not saved for an account that has left; what was kept stays as it was.
+        assertFalse(cache.saveFolderListIf("b10000002@mail.ntust.edu.tw", ResolvedFolders(emptyMap(), emptyList())) { false })
+        assertEquals(folders, cache.loadFolderList("b10000001@mail.ntust.edu.tw"))
+        // One account's list replaces another's.
+        assertTrue(cache.saveFolderListIf("b10000002@mail.ntust.edu.tw", folders) { true })
+        assertNull(cache.loadFolderList("b10000001@mail.ntust.edu.tw"))
+
+        cache.clearAll()
+        assertNull(cache.loadFolderList("b10000002@mail.ntust.edu.tw"))
+    }
+
+    @Test
+    fun `a folder list that cannot be read is none, and what a newer build wrote is read as far as this one knows`() {
+        val cache = MailCache(tmp.root)
+        cache.saveFolderListIf("me@x.tw", folders) { true }
+        val file = tmp.root.listFiles()!!.single { it.isFile }
+        file.writeText("{ not json")
+        assertNull(cache.loadFolderList("me@x.tw"))
+        assertFalse(file.exists())
+
+        // No owner (a file from before owners were written, or damaged): nobody's.
+        file.writeText("""{"version":${MailCache.VERSION},"special":{"INBOX":"INBOX"},"others":[]}""")
+        assertNull(cache.loadFolderList("me@x.tw"))
+
+        // A role this build does not know and a null name are left out, not thrown on.
+        file.writeText(
+            """{"version":${MailCache.VERSION},"owner":"me@x.tw","special":{"INBOX":"INBOX","ARCHIVE":"封存","SENT":null},"others":["專題",null]}""",
+        )
+        assertEquals(ResolvedFolders(mapOf(SpecialFolder.INBOX to "INBOX"), listOf("專題")), cache.loadFolderList("me@x.tw"))
+
+        // Fields missing altogether: no folders at all, which no LIST resolves, so none.
+        file.writeText("""{"version":${MailCache.VERSION},"owner":"me@x.tw"}""")
+        assertNull(cache.loadFolderList("me@x.tw"))
+
+        file.writeText("""{"version":999,"owner":"me@x.tw","special":{},"others":[]}""")
+        assertNull(cache.loadFolderList("me@x.tw"))
+        assertFalse(file.exists())
     }
 }

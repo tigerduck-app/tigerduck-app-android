@@ -2,9 +2,12 @@ package org.ntust.app.tigerduck.mail.store
 
 import org.ntust.app.tigerduck.data.model.mail.AttachmentDto
 import org.ntust.app.tigerduck.data.model.mail.BodyCacheDto
+import org.ntust.app.tigerduck.data.model.mail.FolderListCacheDto
 import org.ntust.app.tigerduck.data.model.mail.InlineImageDto
 import org.ntust.app.tigerduck.data.model.mail.MailAddressDto
 import org.ntust.app.tigerduck.data.model.mail.MailSummaryDto
+import org.ntust.app.tigerduck.mail.imap.ResolvedFolders
+import org.ntust.app.tigerduck.mail.imap.SpecialFolder
 import org.ntust.app.tigerduck.mail.model.InlineImage
 import org.ntust.app.tigerduck.mail.model.MailAddress
 import org.ntust.app.tigerduck.mail.model.MailAttachment
@@ -98,3 +101,12 @@ fun BodyCacheDto.toModel() = MailBody(
         cid to InlineImage(i.contentType ?: "application/octet-stream", bytes)
     }.toMap(),
 )
+
+fun ResolvedFolders.toDto(version: Int, owner: String) = FolderListCacheDto(version, owner, special.mapKeys { it.key.name }, others)
+
+/** Every field is nullable on disk: a role this build does not know, or a missing name, is left out. */
+fun FolderListCacheDto.toModel(): ResolvedFolders {
+    val roles = SpecialFolder.entries.associateBy { it.name }
+    val special = special.orEmpty().mapNotNull { (role, name) -> roles[role]?.let { kind -> name?.let { kind to it } } }.toMap()
+    return ResolvedFolders(special, others.orEmpty().filterNotNull())
+}
