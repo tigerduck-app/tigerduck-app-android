@@ -108,9 +108,9 @@ class MailAccount @Inject constructor(
     private val accountLock = Any()
 
     /**
-     * The next sign-in, under [accountLock]. Ended and opened in one hold: mail has no wipe to
-     * wait for, its cleanup has its own guards, and so its series never stays closed. [ownDemo]
-     * says whether it is the demo mailbox's, which the series answers from here on.
+     * The next sign-in, under [accountLock]. Ended and opened in one hold: mail has no wipe to wait
+     * for, so its series stays closed only while a student change clears the departing mail first
+     * ([leaveMailOf]). [ownDemo] says whether it is the demo mailbox's, which the series answers from here on.
      */
     private fun moveSignIn(ownDemo: Boolean = false): SignIn {
         val ended = session.signIns.end()
@@ -225,8 +225,8 @@ class MailAccount @Inject constructor(
         val replacing = !sameStudent && !credentials.mailStudentId.isNullOrBlank()
 
         if (demo.matches(creds.studentId, password)) {
-            if (!sameStudent) leaveMailOf(ownAddress)
             if (replacing) leaveStudent()
+            if (!sameStudent) leaveMailOf(ownAddress, endFirst = true)
             save(creds, sameStudent, ownDemo = true) {
                 state.demoMailbox = true
                 state.displayName = keptName ?: demo.mailbox().displayName
@@ -243,8 +243,6 @@ class MailAccount @Inject constructor(
                 val name = folders.nameOf(SpecialFolder.SENT)?.let { sent ->
                     runCatching { session.newestSenderName(sent, creds.address, window = 20) }.getOrNull()
                 }
-                if (!sameStudent) leaveMailOf(ownAddress)
-                if (replacing) leaveStudent()
                 val fresh: () -> Unit = {
                     state.inboxUidValidity = status.uidValidity
                     state.inboxSeenUidNext = status.uidNext
@@ -257,6 +255,8 @@ class MailAccount @Inject constructor(
             if (error is MailError.AuthFailed) lastRejectedPassword = password
             return@withContext error
         }
+        if (replacing) leaveStudent()
+        if (!sameStudent) leaveMailOf(ownAddress, endFirst = true)
         save(creds, sameStudent, fill = fill)
         notifier.cancelAuthFailure()
         scheduler.schedule()
@@ -280,8 +280,10 @@ class MailAccount @Inject constructor(
      * held to send under a sign-in [ended] says is over. Only its own held mail: a sign-out's
      * cleanup runs some time after it, and the next student may have mail of their own held by
      * then. A read of the encrypted store when the caller reads [departing]: for the IO dispatcher.
+     * [endFirst] for a sign-in in its place: its sign-in ends before the clear, so a write still out for it lands nowhere.
      */
-    private fun leaveMailOf(departing: String?, ended: (SignIn) -> Boolean = { true }) {
+    private fun leaveMailOf(departing: String?, ended: (SignIn) -> Boolean = { true }, endFirst: Boolean = false) {
+        if (endFirst) { onLockWait?.invoke(); synchronized(accountLock) { session.signIns.end() } }
         cache.clearAll()
         heldSends?.clear(departing, ended)
         // Kept only when it is no longer the departing student's but the one signed in now, as

@@ -359,12 +359,15 @@ class MailRepository @Inject constructor(
     override suspend fun summary(folder: String, uid: Long): MailSummary? {
         cachedPage(folder)?.messages?.firstOrNull { it.uid == uid }?.let { return it }
         if (account.isDemo) return null
-        // Begun before it asks: a mark made since stands over the server's answer (#840).
-        return MarkLedger.reading { since -> withSession { s -> seenSync.asOnThePhone(folder, since, { s.uidValidity(folder) }, s.fetchByUids(folder, listOf(uid))) } }.firstOrNull()
+        // Not sent once its account has left; begun before it asks: a mark made since stands over the server's answer (#840).
+        val signIn = account.currentSignIn
+        return MarkLedger.reading { since -> withSession({ signIn.isCurrent }) { s -> seenSync.asOnThePhone(folder, since, { s.uidValidity(folder) }, s.fetchByUids(folder, listOf(uid))) } }.firstOrNull()
     }
 
     override suspend fun body(folder: String, uid: Long): MailBody {
         if (account.isDemo) return demoMail.list(folder).firstOrNull { it.summary.uid == uid }?.body ?: throw MailError.Protocol("gone")
+        // The account it is fetched and kept for: not sent once it has left, nor kept once it lands after.
+        val signIn = account.currentSignIn
         // Cache-first, keyed by the cached page's own validity -- a hit never touches the server.
         val cachedValidity = cachedPage(folder)?.uidValidity
         if (cachedValidity != null) {
@@ -374,10 +377,10 @@ class MailRepository @Inject constructor(
         // uncached: fetch it, reading the server's *current* UIDVALIDITY in
         // the same held connection so the save is keyed by that, never by
         // whatever the (possibly stale) cached page believed.
-        val (validity, body) = withSession { session ->
+        val (validity, body) = withSession({ signIn.isCurrent }) { session ->
             session.status(folder).uidValidity to session.fetchBody(folder, uid)
         }
-        withContext(Dispatchers.IO) { cache.saveBody(folder, uid, validity, body) }
+        withContext(Dispatchers.IO) { cache.saveBodyIf(folder, uid, validity, body) { signIn.isCurrent } }
         return body
     }
 
@@ -669,6 +672,8 @@ class MailRepository @Inject constructor(
             val mail = demoMail.list(folder).firstOrNull { it.summary.uid == uid } ?: throw MailError.Protocol("gone")
             return "From: ${mail.summary.from?.address}\r\nSubject: ${mail.summary.subject}\r\n\r\n${mail.body.plain.orEmpty()}"
         }
+        // As [body]'s: fetched and kept for the account it was asked for alone.
+        val signIn = account.currentSignIn
         val cachedValidity = cachedPage(folder)?.uidValidity
         if (cachedValidity != null) {
             withContext(Dispatchers.IO) { cache.loadSource(folder, uid, cachedValidity) }?.let { return it }
@@ -682,13 +687,13 @@ class MailRepository @Inject constructor(
         val size = summary(folder, uid)?.sizeBytes ?: 0L
         if (size > MailLimits.SOURCE_BYTES) throw MailError.TooLarge(size, MailLimits.SOURCE_BYTES)
         val out = ByteArrayOutputStream()
-        val validity = withSession { session ->
+        val validity = withSession({ signIn.isCurrent }) { session ->
             val uidValidity = session.status(folder).uidValidity
             session.writeRawSource(folder, uid, out)
             uidValidity
         }
         val source = MailCharsets.decode(out.toByteArray(), null)
-        withContext(Dispatchers.IO) { cache.saveSource(folder, uid, validity, source) }
+        withContext(Dispatchers.IO) { cache.saveSourceIf(folder, uid, validity, source) { signIn.isCurrent } }
         return source
     }
 

@@ -167,6 +167,14 @@ class MailCache(
         saveBounded(File(bodiesDir, key(sourceKey(folder, uid))), SourceCacheDto(VERSION, uidValidity, uid, source))
     }
 
+    /** [saveSource] while [stillCurrent] says the source is still the signed-in account's, as [saveBodyIf] asks. */
+    @Synchronized
+    fun saveSourceIf(folder: String, uid: Long, uidValidity: Long, source: String, stillCurrent: () -> Boolean): Boolean {
+        if (!stillCurrent()) return false
+        saveSource(folder, uid, uidValidity, source)
+        return true
+    }
+
     /**
      * Every byte under the cache root — folders, bodies, sources and downloaded attachments
      * alike, since that is what actually occupies the disk. Walking the tree is real IO, so
