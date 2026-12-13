@@ -68,8 +68,11 @@ class TabBarEditTest {
     }
 
     @Test
-    fun `a tab dropped on another tab swaps places with it`() {
-        assertEquals(listOf(LIBRARY, CLASS_TABLE, SCHOOL_MAIL, HOME), full.drop(HOME, Tab(LIBRARY)).tabs)
+    fun `a tab dropped on another tab moves to its place, the tabs between shifting over`() {
+        // [A B C D], D dragged back two onto B: [A D B C].
+        assertEquals(listOf(HOME, LIBRARY, CLASS_TABLE, SCHOOL_MAIL), full.drop(LIBRARY, Tab(CLASS_TABLE)).tabs)
+        assertEquals(listOf(CLASS_TABLE, SCHOOL_MAIL, LIBRARY, HOME), full.drop(HOME, Tab(LIBRARY)).tabs)
+        // Neighbors trade places.
         assertEquals(listOf(HOME, SCHOOL_MAIL, CLASS_TABLE, LIBRARY), full.drop(SCHOOL_MAIL, Tab(CLASS_TABLE)).tabs)
     }
 
@@ -154,10 +157,10 @@ class TabBarEditTest {
     }
 
     @Test
-    fun `a selected tab tapped onto another tab swaps places with it`() {
+    fun `a selected tab tapped onto another tab moves to its place`() {
         val edited = full.tap(HOME).tap(SCHOOL_MAIL)
 
-        assertEquals(listOf(SCHOOL_MAIL, CLASS_TABLE, HOME, LIBRARY), edited.tabs)
+        assertEquals(listOf(CLASS_TABLE, SCHOOL_MAIL, HOME, LIBRARY), edited.tabs)
         assertNull(edited.selected)
     }
 

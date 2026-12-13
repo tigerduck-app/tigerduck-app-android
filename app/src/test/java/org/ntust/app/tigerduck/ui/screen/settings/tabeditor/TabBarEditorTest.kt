@@ -29,7 +29,7 @@ import org.robolectric.annotation.Config
 
 /**
  * The tab editor on screen: a tile dragged onto a tab swaps in, at once or after a hold, a tab dragged onto
- * another swaps places and one dragged up into the grid leaves the bar, never the last; a tile
+ * another moves to its place and one dragged up into the grid leaves the bar, never the last; a tile
  * tapped, then a tab, swaps without a drag; TalkBack's actions add and remove. Every change reaches
  * the store as it is made.
  */
@@ -128,19 +128,23 @@ class TabBarEditorTest {
     }
 
     @Test
-    fun aTabHeldOverAnotherSwapsWithItAtOnceAndLettingGoKeepsIt() {
+    fun aTabHeldOverAnotherMovesThereAtOnceAndTheTabsBetweenShift() {
         show(HOME, CLASS_TABLE, SCHOOL_MAIL, LIBRARY)
-        val homeAt = boundsOf(BAR_TAG + HOME.id)
+        val classAt = boundsOf(BAR_TAG + CLASS_TABLE.id)
+        val mailAt = boundsOf(BAR_TAG + SCHOOL_MAIL.id)
+        val libraryAt = boundsOf(BAR_TAG + LIBRARY.id)
 
-        hold(BAR_TAG + HOME.id, boundsOf(BAR_TAG + LIBRARY.id).center)
+        hold(BAR_TAG + LIBRARY.id, classAt.center)
 
-        // Library has slid into Home's place before the finger lifts; nothing is stored yet.
-        assertEquals(homeAt.left, boundsOf(BAR_TAG + LIBRARY.id).left, 1f)
+        // [A B C D], D back two onto B: [A D B C] before the finger lifts; nothing is stored yet.
+        assertEquals(classAt.left, boundsOf(BAR_TAG + LIBRARY.id).left, 1f)
+        assertEquals(mailAt.left, boundsOf(BAR_TAG + CLASS_TABLE.id).left, 1f)
+        assertEquals(libraryAt.left, boundsOf(BAR_TAG + SCHOOL_MAIL.id).left, 1f)
         assertEquals(emptyList<List<AppFeature>>(), stored)
 
-        rule.onNodeWithTag(BAR_TAG + HOME.id).performTouchInput { up() }
+        rule.onNodeWithTag(BAR_TAG + LIBRARY.id).performTouchInput { up() }
         rule.waitForIdle()
-        assertEquals(listOf(LIBRARY, CLASS_TABLE, SCHOOL_MAIL, HOME), tabs())
+        assertEquals(listOf(HOME, LIBRARY, CLASS_TABLE, SCHOOL_MAIL), tabs())
     }
 
     @Test
@@ -181,12 +185,12 @@ class TabBarEditorTest {
     }
 
     @Test
-    fun aTabDraggedOntoAnotherSwapsPlaces() {
+    fun aTabDraggedOntoAnotherMovesToItsPlace() {
         show(HOME, CLASS_TABLE, SCHOOL_MAIL, LIBRARY)
 
         drag(BAR_TAG + HOME.id, boundsOf(BAR_TAG + LIBRARY.id).center)
 
-        assertEquals(listOf(LIBRARY, CLASS_TABLE, SCHOOL_MAIL, HOME), tabs())
+        assertEquals(listOf(CLASS_TABLE, SCHOOL_MAIL, LIBRARY, HOME), tabs())
     }
 
     @Test

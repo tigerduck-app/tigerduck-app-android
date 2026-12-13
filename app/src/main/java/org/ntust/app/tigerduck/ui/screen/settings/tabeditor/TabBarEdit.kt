@@ -20,7 +20,7 @@ sealed interface DropTarget {
  * The bottom bar as the tab editor changes it: [tabs] in order, More after them and never among
  * them, each from [pool], at most [max]; and the feature a tap has [selected], for the next tap to
  * put somewhere. A feature dropped on a tab takes its place, and that tab goes back to the grid; a
- * tab dropped on another swaps places with it; the empty slot adds a feature at the bar's end; a
+ * tab dropped on another moves into its place, the tabs between shifting over one; the empty slot adds a feature at the bar's end; a
  * tab dropped on the grid leaves the bar, but never the last one. A change that can't be made
  * returns this same edit, so [canDrop] is whether one would.
  */
@@ -55,7 +55,7 @@ data class TabBarEdit(
     /**
      * A tap on [feature], a tab or one in the grid: with nothing selected it selects it, and a
      * second tap lets it go. With something selected, a tab puts the selection there (the one in
-     * the grid takes its place, another tab swaps with it); in the grid, another feature takes the
+     * the grid takes its place, another tab moves into it); in the grid, another feature takes the
      * selection over from one in the grid, and takes a selected tab's place.
      */
     fun tap(feature: AppFeature): TabBarEdit {
@@ -79,10 +79,10 @@ data class TabBarEdit(
     }
 
     private fun moveTab(feature: AppFeature, target: DropTarget): List<AppFeature>? = when (target) {
+        // Into the other tab's place, the tabs between shifting over one: [A B C D], D onto B, is [A D B C].
         is DropTarget.Tab -> {
-            val from = tabs.indexOf(feature)
             val to = tabs.indexOf(target.feature)
-            if (to < 0) null else tabs.toMutableList().apply { this[from] = this[to]; this[to] = feature }
+            if (to < 0) null else (tabs - feature).toMutableList().apply { add(to, feature) }
         }
         DropTarget.Slot -> if (hasRoom) tabs - feature + feature else null
         DropTarget.Grid -> if (tabs.size > 1) tabs - feature else null
