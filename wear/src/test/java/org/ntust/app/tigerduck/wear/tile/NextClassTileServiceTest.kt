@@ -26,6 +26,14 @@ class NextClassTileServiceTest {
     }
 
     @Test
+    fun `a class's body is its name over its room and instructor, with no dot for one it lacks`() {
+        assertEquals("Calculus\nTR-313 · Prof. Lin", tileClassBody("Calculus", "TR-313", "Prof. Lin"))
+        assertEquals("Calculus\nProf. Lin", tileClassBody("Calculus", "", "Prof. Lin"))
+        assertEquals("Calculus\nTR-313", tileClassBody("Calculus", "TR-313", ""))
+        assertEquals("Calculus", tileClassBody("Calculus", "", ""))
+    }
+
+    @Test
     fun `the next transition after 12-09 is 12-10, not 12-11`() {
         assertEquals(listOf(12 * 60 + 10, 14 * 60 + 20, 16 * 60 + 20), transitions(12 * 60 + 9))
     }

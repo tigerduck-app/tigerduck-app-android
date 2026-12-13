@@ -26,9 +26,14 @@ import org.ntust.app.tigerduck.wear.MainActivity
 import org.ntust.app.tigerduck.wear.R
 import org.ntust.app.tigerduck.wear.data.SchedulePersistenceHolder
 import org.ntust.app.tigerduck.wear.data.WatchSnapshot
+import org.ntust.app.tigerduck.wear.ui.dotLine
 import org.ntust.app.tigerduck.wear.ui.weekdayCaptionRes
 import java.time.LocalDate
 import kotlin.coroutines.cancellation.CancellationException
+
+/** A class's body on the tile: its [name], then its [classroom] and [instructor] ([dotLine]), the name alone with neither. */
+internal fun tileClassBody(name: String, classroom: String, instructor: String): String =
+    dotLine(classroom, instructor).let { if (it.isEmpty()) name else "$name\n$it" }
 
 /**
  * The minutes after [minuteOfDay] at which the tile's state changes, earliest first: each block's
@@ -162,7 +167,7 @@ class NextClassTileService : TileService() {
             else -> when (val r = snapshot.nextClass(today, minuteOfDay)) {
                 is NextClassResult.Ongoing -> Triple(
                     getString(R.string.watch_now_ends_at, formatHm(r.endMinute)),
-                    "${r.course.displayName}\n${r.classroom} · ${r.course.instructor}",
+                    tileClassBody(r.course.displayName, r.classroom, r.course.instructor),
                     r.nextToday?.let {
                         getString(
                             R.string.watch_next_label,
@@ -174,7 +179,7 @@ class NextClassTileService : TileService() {
 
                 is NextClassResult.NextToday -> Triple(
                     getString(R.string.watch_starts_at, formatHm(r.startMinute)),
-                    "${r.course.displayName}\n${r.classroom} · ${r.course.instructor}",
+                    tileClassBody(r.course.displayName, r.classroom, r.course.instructor),
                     "",
                 )
 
@@ -188,7 +193,7 @@ class NextClassTileService : TileService() {
                             formatHm(r.startMinute),
                         )
                     },
-                    "${r.course.displayName}\n${r.classroom} · ${r.course.instructor}",
+                    tileClassBody(r.course.displayName, r.classroom, r.course.instructor),
                     "",
                 )
 
