@@ -43,13 +43,19 @@ import org.ntust.app.tigerduck.ui.component.FlashHighlight
 import kotlin.math.abs
 
 internal const val EXAMPLE_TAG = "tab_editor_example"
+internal const val SHOW_EXAMPLE_TAG = "tab_editor_show_example"
 
-/** The example's beats: the wait for the screen to be seen, the lift held, the glide, the rest on the target, the fade. */
+/**
+ * The example's beats: the wait for the screen to be seen (shorter for Show me), the lift held,
+ * the glide down, the rest on the target, the glide back to its place, the fade.
+ */
 internal const val EXAMPLE_START_MS = 600L
+internal const val EXAMPLE_REPLAY_START_MS = 150L
 internal const val EXAMPLE_HOLD_MS = 450L
 internal const val EXAMPLE_GLIDE_MS = 1000
-internal const val EXAMPLE_REST_MS = 700L
-internal const val EXAMPLE_FADE_MS = 300
+internal const val EXAMPLE_REST_MS = 600L
+internal const val EXAMPLE_RETURN_MS = 900
+internal const val EXAMPLE_FADE_MS = 250
 
 /** The finger the example draws under what it drags. */
 private val FINGER_SIZE = 36.dp
@@ -66,21 +72,31 @@ internal fun exampleTarget(feature: AppFeature, edit: TabBarEdit, cells: Map<Dro
 }
 
 /**
- * The example the editor plays once as it opens: the grid's first feature lifts, glides onto the
- * bar's middle ([exampleTarget]) as a drag would, shows the bar's indicator there, and fades, the
- * bar left as it was. It draws with a drag of its own ([drag]); the editor's shows only its [TabDrag.hint].
+ * The example the editor plays as it opens, and again on Show me ([replay]): the grid's first
+ * feature lifts, glides onto the bar's middle ([exampleTarget]) as a drag would, shows the bar's
+ * indicator there, and is dragged back to its place, the bar left as it was. It draws with a drag
+ * of its own ([drag]); the editor's shows only its [TabDrag.hint].
  */
 @Stable
 internal class TabEditorExample {
     val drag = TabDrag()
     var alpha by mutableFloatStateOf(1f)
 
-    /** Played, or ended by a touch ([stop]): it does not play again this visit. */
+    /** Played, or ended by a touch ([stop]): it waits for [replay]. */
     var over by mutableStateOf(false)
+        private set
+
+    /** Whether Show me asked for it, which starts it sooner than as the editor opens. */
+    var replayed = false
         private set
 
     fun stop() {
         over = true
+    }
+
+    fun replay() {
+        replayed = true
+        over = false
     }
 
     suspend fun play(edit: TabBarEdit, bar: TabDrag) {
@@ -90,21 +106,28 @@ internal class TabEditorExample {
         val to = bar.cells[target] ?: return stop()
         drag.cells.putAll(bar.cells)
         drag.pointer = from.center
+        alpha = 1f
         drag.lifted = Lift(feature, fromBar = false, bounds = from, grab = from.center - from.topLeft)
         try {
             delay(EXAMPLE_HOLD_MS)
-            animate(Offset.VectorConverter, from.center, to.center, animationSpec = tween(EXAMPLE_GLIDE_MS, easing = FastOutSlowInEasing)) { at, _ ->
-                drag.pointer = at
-                drag.target = targetAt(at, drag.cells, 0f)?.takeIf { it == target }
-                bar.hint = drag.target
-            }
+            glide(from.center, to.center, EXAMPLE_GLIDE_MS, target, bar)
             delay(EXAMPLE_REST_MS)
+            glide(to.center, from.center, EXAMPLE_RETURN_MS, target, bar)
             animate(1f, 0f, animationSpec = tween(EXAMPLE_FADE_MS)) { value, _ -> alpha = value }
         } finally {
             drag.lifted = null
             drag.target = null
             bar.hint = null
             stop()
+        }
+    }
+
+    /** The finger moves [from] → [to]; over [target], the bar shows its indicator, as for a drag. */
+    private suspend fun glide(from: Offset, to: Offset, millis: Int, target: DropTarget, bar: TabDrag) {
+        animate(Offset.VectorConverter, from, to, animationSpec = tween(millis, easing = FastOutSlowInEasing)) { at, _ ->
+            drag.pointer = at
+            drag.target = targetAt(at, drag.cells, 0f)?.takeIf { it == target }
+            bar.hint = drag.target
         }
     }
 }
@@ -118,19 +141,22 @@ internal fun Modifier.endsExampleOnTouch(example: TabEditorExample): Modifier = 
 }
 
 /**
- * Plays [example] over the editor ([origin] is its place in the root), on the [bar]'s drag state,
- * unless the system plays no animations or TalkBack explores by touch, where it would only get
- * in the way.
+ * Whether the editor shows its example: not with the system playing no animations, nor with
+ * TalkBack exploring by touch, where it would only get in the way.
  */
 @Composable
-internal fun TabEditorExampleOverlay(example: TabEditorExample, edit: TabBarEdit, bar: TabDrag, origin: Offset) {
+internal fun rememberExamplesOn(): Boolean {
     val context = LocalContext.current
-    val wanted = remember(context) { FlashHighlight.animationsOn(context) && !exploringByTouch(context) }
+    return remember(context) { FlashHighlight.animationsOn(context) && !exploringByTouch(context) }
+}
+
+/** Plays [example] over the editor ([origin] is its place in the root), on the [bar]'s drag state. */
+@Composable
+internal fun TabEditorExampleOverlay(example: TabEditorExample, edit: TabBarEdit, bar: TabDrag, origin: Offset) {
     val latestEdit by rememberUpdatedState(edit)
     LaunchedEffect(example, example.over) {
-        if (!wanted) return@LaunchedEffect example.stop()
         if (example.over) return@LaunchedEffect
-        delay(EXAMPLE_START_MS)
+        delay(if (example.replayed) EXAMPLE_REPLAY_START_MS else EXAMPLE_START_MS)
         if (bar.lifted == null) example.play(latestEdit, bar) else example.stop()
     }
     val lift = example.drag.lifted ?: return

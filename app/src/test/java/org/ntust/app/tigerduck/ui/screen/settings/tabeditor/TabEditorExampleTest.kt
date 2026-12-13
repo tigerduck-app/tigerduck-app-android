@@ -9,6 +9,7 @@ import androidx.compose.ui.test.assertIsNotSelected
 import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTouchInput
 import org.junit.Assert.assertEquals
 import org.junit.Rule
@@ -25,7 +26,8 @@ import org.robolectric.annotation.Config
 
 /**
  * The example the editor plays as it opens: a feature lifts from the grid onto the bar's middle,
- * whose indicator shows, then it fades, the bar as it was; a touch ends it at once.
+ * whose indicator shows, and is dragged back to its place, the bar as it was; a touch ends it at
+ * once, and Show me plays it again.
  */
 @RunWith(RobolectricTestRunner::class)
 @Config(application = Application::class, qualifiers = "w411dp-h891dp")
@@ -63,8 +65,11 @@ class TabEditorExampleTest {
     /** From the editor's opening to the example resting on its target. */
     private val toRest = EXAMPLE_START_MS + EXAMPLE_HOLD_MS + EXAMPLE_GLIDE_MS + 100L
 
+    /** From the example on its target to the end of it: the rest, the way back and the fade. */
+    private val toEnd = EXAMPLE_REST_MS + EXAMPLE_RETURN_MS + EXAMPLE_FADE_MS + 200L
+
     @Test
-    fun theExampleLiftsAFeatureOntoTheBarsMiddleAndChangesNothing() {
+    fun theExampleDragsAFeatureOntoTheBarsMiddleAndBackAndChangesNothing() {
         show(HOME, CLASS_TABLE, SCHOOL_MAIL, LIBRARY)
 
         advance(EXAMPLE_START_MS + 100L)
@@ -73,9 +78,13 @@ class TabEditorExampleTest {
         advance(toRest - EXAMPLE_START_MS - 100L)
         rule.onNodeWithTag(BAR_TAG + SCHOOL_MAIL.id).assertIsSelected()
 
-        advance(EXAMPLE_REST_MS + EXAMPLE_FADE_MS + 200L)
-        rule.onNodeWithTag(EXAMPLE_TAG).assertDoesNotExist()
+        // On its way back up, the bar's indicator goes with it.
+        advance(EXAMPLE_REST_MS + EXAMPLE_RETURN_MS / 2L)
+        rule.onNodeWithTag(EXAMPLE_TAG).assertExists()
         rule.onNodeWithTag(BAR_TAG + SCHOOL_MAIL.id).assertIsNotSelected()
+
+        advance(EXAMPLE_RETURN_MS / 2L + EXAMPLE_FADE_MS + 200L)
+        rule.onNodeWithTag(EXAMPLE_TAG).assertDoesNotExist()
         assertEquals(listOf(HOME, CLASS_TABLE, SCHOOL_MAIL, LIBRARY), rule.runOnIdle { edit.tabs })
         assertEquals(emptyList<List<AppFeature>>(), stored)
     }
@@ -94,12 +103,20 @@ class TabEditorExampleTest {
     }
 
     @Test
-    fun theExamplePlaysOncePerVisit() {
+    fun theExamplePlaysOnceAVisitUntilShowMeIsTapped() {
         show(HOME, CLASS_TABLE, SCHOOL_MAIL, LIBRARY)
-        advance(toRest + EXAMPLE_REST_MS + EXAMPLE_FADE_MS + 200L)
+        advance(toRest + toEnd)
 
         advance(toRest)
-
         rule.onNodeWithTag(EXAMPLE_TAG).assertDoesNotExist()
+
+        rule.onNodeWithTag(SHOW_EXAMPLE_TAG).performClick()
+        advance(EXAMPLE_REPLAY_START_MS + EXAMPLE_HOLD_MS + EXAMPLE_GLIDE_MS + 100L)
+        rule.onNodeWithTag(EXAMPLE_TAG).assertExists()
+        rule.onNodeWithTag(BAR_TAG + SCHOOL_MAIL.id).assertIsSelected()
+
+        advance(toEnd)
+        rule.onNodeWithTag(EXAMPLE_TAG).assertDoesNotExist()
+        assertEquals(emptyList<List<AppFeature>>(), stored)
     }
 }

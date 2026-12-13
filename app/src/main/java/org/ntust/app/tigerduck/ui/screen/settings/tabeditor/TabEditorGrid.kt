@@ -57,17 +57,24 @@ internal val TileShape = RoundedCornerShape(16.dp)
 private const val SELECTED_TINT_ALPHA = 0.16f
 
 /**
- * The features to add, above the bar, each a tile to lift onto it or to tap. While a tab dragged
- * up here would leave the bar, the area takes a faint tint of the error color.
+ * How to use the editor ([TabEditorHowTo], with Show me as [onShowExample]), then the features to
+ * add, above the bar, each a tile to lift onto it or to tap. While a tab dragged up here would
+ * leave the bar, the area takes a faint tint of the error color.
  */
 @Composable
-internal fun TabEditorGrid(edit: TabBarEdit, gestures: TabEditorGestures, modifier: Modifier = Modifier) {
+internal fun TabEditorGrid(
+    edit: TabBarEdit,
+    gestures: TabEditorGestures,
+    onShowExample: (() -> Unit)?,
+    modifier: Modifier = Modifier,
+) {
     val removing = gestures.drag.target == DropTarget.Grid
     val tint by animateColorAsState(
         if (removing) MaterialTheme.colorScheme.error.copy(alpha = 0.08f) else Color.Transparent,
         label = "remove_tint",
     )
     Column(modifier.fillMaxSize().background(tint).padding(top = 12.dp)) {
+        TabEditorHowTo(onShowExample, Modifier.padding(bottom = 12.dp))
         SectionHeader(title = stringResource(R.string.tab_editor_section_available_tabs))
         LazyVerticalGrid(
             columns = GridCells.Adaptive(minSize = TILE_MIN_SIZE),
