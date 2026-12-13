@@ -37,14 +37,14 @@ import org.ntust.app.tigerduck.shared.tls.UnverifiedOrigin
  * with, `moodlemobile://token=…`, is caught and read ([MoodleLaunchToken.read]): it never loads, and
  * never leaves the app for another.
  *
- * What may load as the page is https on the very origin entered, and nothing else
- * ([signInPageGoes]): `shouldOverrideUrlLoading` refuses any other main-frame navigation, a GET's
- * redirect included, and `shouldInterceptRequest` answers any other main-frame request, a form's
- * POST included, with a refusal of its own. What WebView tells neither of: a POST's 307 or 308
- * redirect, which goes on with its body. So the password reaches the entered origin first, and
- * goes further only if that server itself redirects its sign-in form elsewhere; it is the
- * developer's own Moodle and password. A frame inside the page, and the page's images, scripts
- * and styles, load as the page asks, over https.
+ * The app keeps the page itself on the site: what loads at the top is https on the very origin
+ * entered, and nothing else ([signInPageGoes]). `shouldOverrideUrlLoading` refuses any other
+ * top-level navigation, a GET's redirect included, and `shouldInterceptRequest` answers any other
+ * top-level request, a form's POST included, with a refusal of its own. The password itself goes
+ * wherever the developer's own Moodle's sign-in page sends it: its scripts, its frames (any https
+ * page), and a POST's 307 or 308 redirect, which reaches no WebView callback, are beyond the app's
+ * checks. It is the developer's own Moodle and password. The page's images, scripts and styles
+ * load as the page asks.
  *
  * The site's certificate is not verified, at the origin entered ([MoodleSite.mayProceedPast]), so a
  * new site on an IP address can be signed in to before it is saved; never where a pin set in force

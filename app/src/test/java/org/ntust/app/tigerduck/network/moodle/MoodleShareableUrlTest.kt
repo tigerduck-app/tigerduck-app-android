@@ -87,6 +87,44 @@ class MoodleShareableUrlTest {
     }
 
     @Test
+    fun `a link with nothing to strip comes back byte for byte, its port, case, encoding and fragment as written`() {
+        listOf(
+            "https://moodle2.ntust.edu.tw:8443/course/view.php?id=2&q=%7e#section-3",
+            "https://MOODLE2.ntust.edu.tw:443/mod/forum/discuss.php?d=5#p12",
+            "https://moodle2.ntust.edu.tw/webservice/pluginfile.php/1/a.pdf",
+            "https://moodle2.ntust.edu.tw/pluginfile.php/1/a%20b.pdf?forcedownload=1",
+            "http://moodle2.ntust.edu.tw./my/",
+            "https://old.example/webservice/rest/server.php?wsfunction=f",
+        ).forEach { assertEquals(it, it, MoodleFileUrls.shareable(it)) }
+    }
+
+    @Test
+    fun `a credential goes by its decoded name, and the web service's REST script is a credential path`() {
+        assertEquals(
+            "https://moodle2.ntust.edu.tw/mod/url/view.php?id=3",
+            MoodleFileUrls.shareable("https://moodle2.ntust.edu.tw/mod/url/view.php?id=3&w%73token=secret"),
+        )
+        assertEquals(
+            "https://old.example/webservice/rest/server.php?wsfunction=f",
+            MoodleFileUrls.shareable("https://old.example/webservice/rest/server.php?wstoken=secret&wsfunction=f"),
+        )
+        listOf(
+            "https://old.example/tokenpluginfile.php/secretkey",
+            "https://old.example/tokenpluginfile.php/secretkey/",
+            "https://old.example//webservice/pluginfile.php/1/a.pdf?token=secret",
+            "https://old.example/WEBSERVICE/pluginfile.php/1/a.pdf?TOKEN=secret",
+        ).forEach { assertFalse(it, MoodleFileUrls.shareable(it).contains("secret")) }
+    }
+
+    @Test
+    fun `a dotted local site's own links lose their credentials, dotted or not`() {
+        MoodleSite.setLocalMoodle(MoodleSite.LocalMoodle.of("https://moodle.local.:8443", "local-made-up", null)!!)
+
+        assertEquals("https://moodle.local:8443/mod/url/view.php?id=3", MoodleFileUrls.shareable("https://moodle.local:8443/mod/url/view.php?id=3&token=x"))
+        assertEquals("https://moodle.local.:8443/mod/url/view.php?id=3", MoodleFileUrls.shareable("https://moodle.local.:8443/mod/url/view.php?id=3&token=x"))
+    }
+
+    @Test
     fun `another site's address goes as it is`() {
         listOf("https://example.com/a.pdf?token=theirs", "https://localhost:8443/pluginfile.php/1/a.pdf?token=t", "not a url").forEach {
             assertEquals(it, MoodleFileUrls.shareable(it))

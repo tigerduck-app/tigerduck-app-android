@@ -85,10 +85,13 @@ default is silently dropped and the field is null at runtime.
   `:shared`'s `UnverifiedOrigin`) has its certificate unverified at its exact
   origin, host and port; only debug code sets it, a release build hands
   `PinnedTls` no source (and keeps OkHttp's own hostname verifier), and it is
-  never NTUST's, TigerDuck's or a host a pin set in force covers. Two edges:
-  WebView remembers a certificate it went past by host, not port, so that
-  certificate passes on another port of the host too; behind an HTTP proxy the
-  check sees the proxy's port and fails closed, unless that port is the site's.
+  never NTUST's, TigerDuck's or a host a built-in pin set covers. OkHttp reads
+  the pins in force at each handshake; a WebView reads them at each fresh
+  certificate callback, and may reuse a decision it made before a pin update.
+  WebView also remembers a certificate it went past by host, not port, so that
+  certificate passes on another port of the host too. Behind an HTTP proxy the
+  OkHttp check sees the proxy's port and fails closed, unless that port is the
+  site's.
 - **The Open-source licences lists are committed, not built.** Two
   generated files per flavor: `res/raw/aboutlibraries.json` (libraries and
   their licences, from the AboutLibraries plugin) and

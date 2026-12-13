@@ -58,6 +58,15 @@ class DebugTrustAnchorsTest {
     }
 
     @Test
+    fun `a debug build's NTUST domain-configs cover their subdomains, Moodle's among them`() {
+        val domains = config("tigerduck.nsc.debug").getElementsByTagName("domain")
+        val scope = (0 until domains.length).map { domains.item(it) as Element }
+            .associate { it.textContent.trim() to it.getAttribute("includeSubdomains") }
+
+        assertEquals(mapOf("ntust.edu.tw" to "true", "api.lib.ntust.edu.tw" to "true"), scope)
+    }
+
+    @Test
     fun `a release build trusts no user CA anywhere`() {
         val anchors = config("tigerduck.nsc.release").allCertificates().map { it.getAttribute("src") }
 

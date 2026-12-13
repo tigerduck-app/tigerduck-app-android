@@ -73,6 +73,27 @@ class MoodleBackendDraftTest {
     }
 
     @Test
+    fun `an edit that leaves a browser-issued value as it was keeps its binding`() {
+        val draft = signedIn()
+        draft.typeToken(" browser-token ")
+        draft.typePrivateToken("browser-private\n")
+        draft.editSite("https://192.168.1.20:8443")
+
+        assertEquals("", draft.token)
+        assertEquals("", draft.privateToken)
+    }
+
+    @Test
+    fun `a paste of both values as they were keeps both bindings`() {
+        val draft = signedIn()
+        draft.typeToken("browser-token browser-private")
+        draft.editSite("https://192.168.1.20:8443")
+
+        assertEquals("", draft.token)
+        assertEquals("", draft.privateToken)
+    }
+
+    @Test
     fun `a private token edited by hand stays with a new site, the browser's token does not`() {
         val draft = signedIn()
         draft.typePrivateToken("edited-private")

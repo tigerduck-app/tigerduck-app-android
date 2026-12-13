@@ -603,7 +603,7 @@ private fun AssignmentFileRows(
                 }
             },
             onShare = {
-                if (opener != null) opener.share(ref) else shareMoodleLink(context, file.name, MoodleFileUrls.shareable(file.url))
+                if (opener != null) opener.share(ref) else shareMoodleLink(context, file.name, MoodleFileUrls.webUrl(file.url) ?: file.url)
             },
             onOpenInMoodle = openInMoodle,
         )

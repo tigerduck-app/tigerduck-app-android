@@ -52,18 +52,26 @@ internal class MoodleBackendDraft(start: MoodleSite.LocalMoodle?) {
 
     /** The token field, which also takes the token and private token pasted on one line. */
     fun typeToken(text: String) {
-        tokenSignedFor = null
         val (first, second) = MoodleLaunchToken.pasted(text)
-        if (second == null) token = text.trim() else {
-            token = first
-            privateToken = second
-            privateTokenSignedFor = null
+        if (second == null) replaceToken(text.trim()) else {
+            replaceToken(first)
+            replacePrivateToken(second)
         }
     }
 
-    fun typePrivateToken(text: String) {
+    fun typePrivateToken(text: String) = replacePrivateToken(text.trim())
+
+    // A value left as it was, spaces aside, keeps the site the browser signed it for.
+    private fun replaceToken(value: String) {
+        if (value == token) return
+        token = value
+        tokenSignedFor = null
+    }
+
+    private fun replacePrivateToken(value: String) {
+        if (value == privateToken) return
+        privateToken = value
         privateTokenSignedFor = null
-        privateToken = text.trim()
     }
 
     fun badSite() = fail("Enter the site's https address: scheme, host and port, with nothing after, and not NTUST's or TigerDuck's.")

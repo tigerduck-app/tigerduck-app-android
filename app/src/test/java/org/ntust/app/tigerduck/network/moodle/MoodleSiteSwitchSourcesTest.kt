@@ -34,6 +34,9 @@ class MoodleSiteSwitchSourcesTest {
     @Test
     fun `the debug source set flips the switch in its code`() {
         assertTrue(uses("src/debug/java").isNotEmpty())
+        // A call, in the provider that applies the setting at start: not a mention, a string or an import.
+        val provider = File("src/debug/java/org/ntust/app/tigerduck/debug/DebugMoodleSiteProvider.kt").readText()
+        assertTrue(Regex("""\bMoodleSite\s*\.\s*setLocalMoodle\s*\(""").containsMatchIn(withoutStrings(withoutComments(provider))))
     }
 
     @Test
@@ -44,6 +47,10 @@ class MoodleSiteSwitchSourcesTest {
     }
 
     private companion object {
+        /** [text], comments already taken out, with each string literal's content blanked. */
+        fun withoutStrings(text: String): String =
+            Regex("\"\"\"[\\s\\S]*?\"\"\"|\"(?:\\\\.|[^\"\\\\\\n])*\"").replace(text, "\"\"")
+
         /**
          * [text] with its line and block comments taken out, the newlines inside them kept so line
          * numbers hold, and its string and character literals left as they are.

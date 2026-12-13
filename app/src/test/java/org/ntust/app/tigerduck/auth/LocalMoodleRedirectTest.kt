@@ -13,6 +13,7 @@ import org.ntust.app.tigerduck.data.preferences.AppPreferences
 import org.ntust.app.tigerduck.data.preferences.V3TokenStore
 import org.ntust.app.tigerduck.network.moodle.MoodleSite
 import org.ntust.app.tigerduck.push.PushApiClient
+import org.ntust.app.tigerduck.push.PushApiException
 import org.ntust.app.tigerduck.util.JvmContext
 import java.net.InetAddress
 import java.net.InetSocketAddress
@@ -28,6 +29,11 @@ class LocalMoodleRedirectTest {
 
     private val loopback = InetAddress.getLoopbackAddress()
     private val atProduction = CopyOnWriteArrayList<String>()
+    private val atDevelopment = CopyOnWriteArrayList<String>()
+
+    /** What the development backend answers the update with. */
+    @Volatile
+    private var redirect = 307
 
     private val production = HttpServer.create(InetSocketAddress(loopback, 0), 0).apply {
         createContext("/") { exchange ->
@@ -40,9 +46,9 @@ class LocalMoodleRedirectTest {
 
     private val development = HttpServer.create(InetSocketAddress(loopback, 0), 0).apply {
         createContext("/") { exchange ->
-            exchange.requestBody.readBytes()
+            atDevelopment += "${exchange.requestMethod} ${exchange.requestURI.path} ${exchange.requestBody.readBytes().decodeToString()}"
             exchange.responseHeaders.add("Location", "http://api.tigerduck.app:${production.address.port}${exchange.requestURI}")
-            exchange.sendResponseHeaders(307, -1)
+            exchange.sendResponseHeaders(redirect, -1)
             exchange.close()
         }
         start()
@@ -58,29 +64,44 @@ class LocalMoodleRedirectTest {
         development.stop(0)
     }
 
-    private fun update() = runTest {
+    /** The update's failure, or null once it went through. */
+    private fun update(): Throwable? = runTestAnswer {
         val context = JvmContext()
         val prefs = AppPreferences(context).apply { announcementApiBaseUrlOverride = "http://127.0.0.1:${development.address.port}/v3" }
         val tokens = V3TokenStore(context.getSharedPreferences("v3-tokens-redirect-test", Context.MODE_PRIVATE))
         tokens.clear()
         tokens.save("access-1", "refresh-1", expiresAt = Long.MAX_VALUE)
         val manager = AuthTokenManager(tokens, client, prefs, "device-1")
-        runCatching { PushApiClient(client, prefs, manager).updateCredentials(TOKEN, manager.session.signIns.current) }
+        runCatching { PushApiClient(client, prefs, manager).updateCredentials(TOKEN, manager.session.signIns.current) }.exceptionOrNull()
+    }
+
+    private fun <T> runTestAnswer(body: suspend () -> T): T {
+        var answer: Result<T>? = null
+        runTest { answer = runCatching { body() } }
+        return answer!!.getOrThrow()
     }
 
     @Test
-    fun `with a local Moodle a redirect carries no Moodle token on to production`() {
+    fun `with a local Moodle a 307 or a 308 fails the update, and carries no Moodle token on to production`() {
         MoodleSite.setLocalMoodle(MoodleSite.LocalMoodle.of("https://192.168.1.20:8443", TOKEN, "local-private"))
 
-        update()
+        listOf(307, 308).forEach { status ->
+            redirect = status
+            atDevelopment.clear()
 
-        assertEquals(emptyList<String>(), atProduction)
+            val failure = update()
+
+            assertEquals("$status", status, (failure as? PushApiException)?.statusCode)
+            assertTrue("$status: ${atDevelopment.toList()}", atDevelopment.single().startsWith("PATCH ") && TOKEN in atDevelopment.single())
+            assertEquals("$status", emptyList<String>(), atProduction)
+        }
     }
 
     @Test
     fun `with NTUST's Moodle the update follows a redirect as it always did`() {
-        update()
+        assertEquals(null, update())
 
+        assertTrue(atDevelopment.toString(), atDevelopment.single().startsWith("PATCH "))
         assertTrue(atProduction.toString(), atProduction.single().contains(TOKEN))
     }
 

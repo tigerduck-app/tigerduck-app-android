@@ -125,6 +125,14 @@ object MoodleSite {
 
     fun isOnSite(url: String): Boolean = url.toHttpUrlOrNull()?.let(::isOnSite) == true
 
+    /**
+     * [isOnSite] for [url], which `java.net.URI` read as [uri]: on NTUST's site by the URI's own
+     * scheme and host, as a release build has always read a member's picture; on a local site by
+     * OkHttp's reading, the site's own, whose IPv6 host is unbracketed.
+     */
+    fun isOnSite(uri: java.net.URI, url: String): Boolean =
+        if (local == null) uri.scheme?.lowercase() == "https" && uri.host?.lowercase() == NTUST_HOST else isOnSite(url)
+
     /** Whether [host] is the site's host, whatever the scheme and port. Never for sending a token. */
     fun isHost(host: String?): Boolean = host != null && host.equals(this.host, ignoreCase = true)
 

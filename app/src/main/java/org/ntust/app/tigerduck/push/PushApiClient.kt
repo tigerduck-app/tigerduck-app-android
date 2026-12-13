@@ -234,7 +234,7 @@ class PushApiClient @Inject constructor(
         val service = (if (MoodleTokenWithheldException.followsNoRedirect) noRedirects else api).at(backend)
         service.credentials(authHeader(signIn), payload).execute().use { response ->
             if (!response.isSuccessful) {
-                throw PushApiException("updateCredentials failed: HTTP ${response.code}")
+                throw PushApiException("updateCredentials failed: HTTP ${response.code}", response.code)
             }
         }
     }

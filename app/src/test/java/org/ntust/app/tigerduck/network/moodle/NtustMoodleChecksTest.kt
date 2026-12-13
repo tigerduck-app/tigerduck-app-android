@@ -43,6 +43,7 @@ class NtustMoodleChecksTest {
         "https://MOODLE2.ntust.edu.tw/pluginfile.php/5/user/icon/boost/f1",
         "https://moodle2.ntust.edu.tw:8443/pluginfile.php/5/user/icon/boost/f1",
         "https://moodle2.ntust.edu.tw/webservice/pluginfile.php/5/user/icon/f1",
+        "https://moodle2%2Entust.edu.tw/pluginfile.php/5/user/icon/f1",
         "https://moodle2.ntust.edu.tw/theme/image.php/moove/core/1/u/f1",
         "http://moodle2.ntust.edu.tw/pluginfile.php/1/a.pdf",
         "http://moodle2.ntust.edu.tw/course/view.php?id=2",

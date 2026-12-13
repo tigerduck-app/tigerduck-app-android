@@ -4,6 +4,7 @@ import okhttp3.FormBody
 import okhttp3.HttpUrl
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import okhttp3.Request
+import org.ntust.app.tigerduck.shared.tls.pinHostName
 
 /**
  * Where a file a Moodle answer lists downloads from, as the Moodle app fetches it: under
@@ -31,45 +32,55 @@ object MoodleFileUrls {
     }
 
     /**
-     * [url] fit to hand to another app. On Moodle's host, NTUST's or a local site's, a trailing dot
-     * or not, whatever the scheme or port and whether or not the app downloads it: the web path in
-     * place of the web service's, `tokenpluginfile.php/<key>` as `pluginfile.php`, no token or user
-     * left in it, and no one-time `key` on an `autologin.php` link. On any other host the same, but on
-     * Moodle's own credential paths alone (`/webservice/pluginfile.php`, `/tokenpluginfile.php/`,
-     * `/admin/tool/mobile/autologin.php`), which covers links from a site the app used before. Any
-     * other address as it is. Moodle's links shared from the app
-     * ([org.ntust.app.tigerduck.ui.screen.coursemoodle.shareMoodleLink]), and the TigerDuck browser's
-     * share, copy, open-elsewhere and leave-for, go through here.
+     * [url] fit to hand to another app, as written unless it carries a credential: a link with
+     * nothing to strip comes back byte for byte, its port, case, encoding and fragment untouched.
+     *
+     * What goes, on Moodle's host (NTUST's or a local site's, either spelled with or without a
+     * trailing dot), whatever the scheme or port: a query entry whose decoded name is `token`,
+     * `wstoken` or `privatetoken`, and a user. On Moodle's own credential paths, on any host, which
+     * covers links from a site the app used before: the same, the key of `tokenpluginfile.php/<key>`
+     * (the path then `pluginfile.php`'s), the web service's `pluginfile.php` path for the web one once
+     * its token goes, and an `autologin.php` link's one-time `key`; the REST script,
+     * `webservice/rest/server.php`, is one too. A path is read as the server reads it ([serverPath]).
+     * Moodle's links shared from the app ([org.ntust.app.tigerduck.ui.screen.coursemoodle.shareMoodleLink]),
+     * and the TigerDuck browser's share, copy, open-elsewhere and leave-for, go through here.
      */
     fun shareable(url: String): String {
         val parsed = url.toHttpUrlOrNull() ?: return url
-        val host = parsed.host.trimEnd('.')
-        val segments = parsed.pathSegments
-        val file = when {
-            segments.size > 2 && segments[0] == "webservice" && segments[1] == "pluginfile.php" -> segments.drop(2)
-            segments.size > 2 && segments[0] == "tokenpluginfile.php" -> segments.drop(2)
-            else -> null
-        }
-        val moodleHost = host.equals(MoodleSite.NTUST_HOST, ignoreCase = true) || MoodleSite.isHost(host)
-        if (!moodleHost && file == null && !isAutologin(parsed)) return url
+        val segments = parsed.pathSegments.filter { it.isNotEmpty() }
+        val path = serverPath(parsed)
+        val keyInPath = path.firstOrNull() == "tokenpluginfile.php" && path.size >= 2
+        val file = if (keyInPath || path.take(2) == WEB_SERVICE_FILE) segments.drop(2) else null
+        val autologin = path.take(AUTOLOGIN.size) == AUTOLOGIN
+        if (!isSiteHost(parsed.host) && file == null && !autologin && path.take(REST.size) != REST) return url
+        val credentials = (0 until parsed.querySize).filter { i ->
+            parsed.queryParameterName(i).lowercase().let { it in SHARED_CREDENTIALS || autologin && it == "key" }
+        }.toSet()
+        if (credentials.isEmpty() && !keyInPath && parsed.username.isEmpty() && parsed.password.isEmpty()) return url
         val builder = parsed.newBuilder().username("").password("")
         if (file != null) builder.encodedPath("/").addPathSegment("pluginfile.php").apply { file.forEach(::addPathSegment) }
-        parsed.queryParameterNames.filter { it.lowercase() in SHARED_CREDENTIALS }.forEach(builder::removeAllQueryParameters)
-        if (isAutologin(parsed)) builder.removeAllQueryParameters("key")
-        return builder.build().toString()
+        // The entries kept as they were written: one encoded piece per entry, as OkHttp splits them.
+        val kept = parsed.encodedQuery?.split('&')?.filterIndexed { i, _ -> i !in credentials }
+        return builder.encodedQuery(kept?.takeIf { it.isNotEmpty() }?.joinToString("&")).build().toString()
     }
+
+    /** Whether [host] is Moodle's, NTUST's or the site in use, each a trailing dot aside, in any case. */
+    private fun isSiteHost(host: String): Boolean = pinHostName(host).let { it == MoodleSite.NTUST_HOST || it == pinHostName(MoodleSite.host) }
 
     /** The query items that carry a Moodle credential: the web service's token, its own name for it, the private token. */
     private val SHARED_CREDENTIALS = setOf("token", "wstoken", "privatetoken")
 
     /**
-     * Whether [url] is Moodle's sign-in for the app's links, whose `key` signs in once, as the server
-     * reads its path: each segment decoded, empty ones and `;` parameters dropped, in any case, with
-     * any path info after, as `SiteLogoutRule` reads a logout's.
+     * [url]'s path as the server reads it: each segment decoded, empty ones and `;` parameters
+     * dropped, in any case; any path info after a script stays, as `SiteLogoutRule` reads a logout's.
      */
-    private fun isAutologin(url: HttpUrl): Boolean =
-        url.pathSegments.filter { it.isNotEmpty() }.map { it.substringBefore(';').lowercase() }.take(AUTOLOGIN.size) == AUTOLOGIN
+    private fun serverPath(url: HttpUrl): List<String> =
+        url.pathSegments.filter { it.isNotEmpty() }.map { it.substringBefore(';').lowercase() }
 
+    private val WEB_SERVICE_FILE = listOf("webservice", "pluginfile.php")
+    private val REST = listOf("webservice", "rest", "server.php")
+
+    /** Moodle's sign-in for the app's links, whose `key` signs in once. */
     private val AUTOLOGIN = listOf("admin", "tool", "mobile", "autologin.php")
 
     /** Whether [fileUrl] is a file the Moodle site's `pluginfile.php` serves, which takes the key. */
