@@ -96,6 +96,7 @@ private fun RowScope.EditorTab(feature: AppFeature, edit: TabBarEdit, gestures: 
     val target = DropTarget.Tab(feature)
     DisposableEffect(target) { onDispose { drag.cells.remove(target) } }
     val remove = stringResource(R.string.action_remove)
+    val cancel = stringResource(R.string.action_cancel)
     val canRemove = edit.canDrop(feature, DropTarget.Grid)
     val chosen = drag.landing == feature || edit.selected == feature
     NavigationBarItem(
@@ -119,11 +120,11 @@ private fun RowScope.EditorTab(feature: AppFeature, edit: TabBarEdit, gestures: 
             .flashOnRequest(stringResource(feature.displayNameRes))
             .liftable(feature, fromBar = true, gestures)
             .semantics {
-                customActions = if (canRemove) {
-                    listOf(CustomAccessibilityAction(remove) { gestures.put(feature, DropTarget.Grid); true })
-                } else {
-                    emptyList()
-                }
+                // A selected Tab offers TalkBack no click, so Cancel lets go of it.
+                customActions = listOfNotNull(
+                    CustomAccessibilityAction(remove) { gestures.put(feature, DropTarget.Grid); true }.takeIf { canRemove },
+                    CustomAccessibilityAction(cancel) { gestures.tap(feature); true }.takeIf { edit.selected == feature },
+                )
             }
             .testTag(BAR_TAG + feature.id),
     )

@@ -399,6 +399,19 @@ class TabBarEditorTest {
     }
 
     @Test
+    fun talkBackCanLetGoOfASelectedTab() {
+        show(HOME, CLASS_TABLE)
+        rule.onNodeWithTag(BAR_TAG + HOME.id).performClick()
+        rule.runOnIdle { assertEquals(HOME, edit.selected) }
+
+        // A selected tab is a selected Tab to TalkBack, which then offers no click on it.
+        customAction(BAR_TAG + HOME.id, text(R.string.action_cancel))
+
+        rule.runOnIdle { assertEquals(null, edit.selected) }
+        assertEquals(listOf(HOME, CLASS_TABLE), tabs())
+    }
+
+    @Test
     fun talkBackAddsATileAndRemovesATab() {
         show(HOME, CLASS_TABLE)
         val add = text(R.string.action_add)
