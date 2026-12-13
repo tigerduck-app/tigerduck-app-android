@@ -179,7 +179,9 @@ class SchoolMailAppDemoTest {
         )
 
         reader.load()
-        waitFor { reader.state.value.content is SchoolMailMessageViewModel.Content.Ready }
+        // Read, the mail having been unread: past both of the reader's paths to its notification.
+        waitFor { (reader.state.value.content as? SchoolMailMessageViewModel.Content.Ready)?.summary?.flags?.seen == true }
+        waitFor { reader.state.value.folders != null }
 
         assertEquals(emptyList<Long>(), notifier.cancelledUids)
     }

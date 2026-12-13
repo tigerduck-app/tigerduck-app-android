@@ -367,14 +367,16 @@ class MailRepository @Inject constructor(
         val asked = signIn ?: account.currentSignIn
         cachedPage(folder).also { readUnder(asked) }?.messages?.firstOrNull { it.uid == uid }?.let { return it }
         if (account.isDemo) return null
-        // Begun before it asks: a mark made since stands over the server's answer (#840).
-        return MarkLedger.reading { since -> withSession({ asked.isCurrent }) { s -> seenSync.asOnThePhone(folder, since, { s.uidValidity(folder) }, s.fetchByUids(folder, listOf(uid))) } }.firstOrNull()
+        // Begun before it asks: a mark made since stands over the server's answer (#840). Given only while [asked] stands.
+        return MarkLedger.reading { since -> withSession({ asked.isCurrent }) { s -> seenSync.asOnThePhone(folder, since, { s.uidValidity(folder) }, s.fetchByUids(folder, listOf(uid))) } }.firstOrNull().also { readUnder(asked) }
     }
 
     override suspend fun body(folder: String, uid: Long, signIn: SignIn?): MailBody {
-        if (account.isDemo) return demoMail.list(folder).firstOrNull { it.summary.uid == uid }?.body ?: throw MailError.Protocol("gone")
-        // The account it is read and kept for, as [summary]'s: not read once it has left, nor kept once it lands after.
+        // The account it is read and kept for, as [summary]'s: not read once it has left, nor kept or
+        // given once it lands after. Asked first: a sign-in that stands is of the mode, demo or real, now.
         val asked = signIn ?: account.currentSignIn
+        readUnder(asked)
+        if (account.isDemo) return (demoMail.list(folder).firstOrNull { it.summary.uid == uid }?.body ?: throw MailError.Protocol("gone")).also { readUnder(asked) }
         // Cache-first, keyed by the cached page's own validity -- a hit never touches the server.
         val cachedValidity = cachedPage(folder)?.uidValidity
         if (cachedValidity != null) {
@@ -388,7 +390,7 @@ class MailRepository @Inject constructor(
             session.status(folder).uidValidity to session.fetchBody(folder, uid)
         }
         withContext(Dispatchers.IO) { cache.saveBodyIf(folder, uid, validity, body) { asked.isCurrent } }
-        return body
+        return body.also { readUnder(asked) }
     }
 
     // --- actions -----------------------------------------------------------------------
@@ -675,12 +677,13 @@ class MailRepository @Inject constructor(
      * by whatever the (possibly stale) cached page believed.
      */
     override suspend fun rawSource(folder: String, uid: Long, signIn: SignIn?): String {
+        // As [body]'s: read, kept and given for the account it was asked for alone, in its mode.
+        val asked = signIn ?: account.currentSignIn
+        readUnder(asked)
         if (account.isDemo) {
             val mail = demoMail.list(folder).firstOrNull { it.summary.uid == uid } ?: throw MailError.Protocol("gone")
-            return "From: ${mail.summary.from?.address}\r\nSubject: ${mail.summary.subject}\r\n\r\n${mail.body.plain.orEmpty()}"
+            return "From: ${mail.summary.from?.address}\r\nSubject: ${mail.summary.subject}\r\n\r\n${mail.body.plain.orEmpty()}".also { readUnder(asked) }
         }
-        // As [body]'s: read and kept for the account it was asked for alone.
-        val asked = signIn ?: account.currentSignIn
         val cachedValidity = cachedPage(folder)?.uidValidity
         if (cachedValidity != null) {
             withContext(Dispatchers.IO) { cache.loadSource(folder, uid, cachedValidity) }?.let { readUnder(asked); return it }
@@ -701,7 +704,7 @@ class MailRepository @Inject constructor(
         }
         val source = MailCharsets.decode(out.toByteArray(), null)
         withContext(Dispatchers.IO) { cache.saveSourceIf(folder, uid, validity, source) { asked.isCurrent } }
-        return source
+        return source.also { readUnder(asked) }
     }
 
     override suspend fun writeAttachment(folder: String, uid: Long, partId: String, out: OutputStream) {

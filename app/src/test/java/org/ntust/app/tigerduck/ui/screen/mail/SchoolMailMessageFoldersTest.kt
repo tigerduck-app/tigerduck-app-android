@@ -6,6 +6,7 @@ import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
@@ -277,5 +278,37 @@ class SchoolMailMessageFoldersTest {
         assertTrue(vm.state.value.closed)
         assertNull(vm.state.value.source)
         assertNull(vm.state.value.sourceError)
+    }
+
+    @Test
+    fun `a source read across the same student's password typed again is read again under the next sign-in`() {
+        assertNull(runBlocking { account.signIn("b10000001", "pw") })
+        val vm = vm()
+        vm.load()
+        repo.onRawSource = {
+            repo.onRawSource = null
+            assertNull(runBlocking { account.signIn("b10000001", "pw") })
+        }
+
+        vm.selectMode(SchoolMailMessageViewModel.ViewMode.SOURCE)
+
+        assertEquals(2, repo.rawSourceCalls)
+        assertNotNull(vm.state.value.source)
+        assertNull(vm.state.value.sourceError)
+    }
+
+    @Test
+    fun `a source whose read is let go twice shows no error`() {
+        assertNull(runBlocking { account.signIn("b10000001", "pw") })
+        val vm = vm()
+        vm.load()
+        repo.onRawSource = { assertNull(runBlocking { account.signIn("b10000001", "pw") }) }
+
+        vm.selectMode(SchoolMailMessageViewModel.ViewMode.SOURCE)
+
+        assertEquals("read again once, not more", 2, repo.rawSourceCalls)
+        assertNull(vm.state.value.source)
+        assertNull(vm.state.value.sourceError)
+        assertFalse(vm.state.value.sourceLoading)
     }
 }

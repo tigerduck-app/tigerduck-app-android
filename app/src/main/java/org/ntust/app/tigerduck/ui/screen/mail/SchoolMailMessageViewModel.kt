@@ -454,18 +454,24 @@ class SchoolMailMessageViewModel @Inject constructor(
     private suspend fun loadSource() {
         // As in [load]: the sign-in the mail is read under, which a rejection is for too; and a
         // reader its student's leaving closed asks for nothing, nor keeps what lands.
-        val signIn = reader.signIn()
+        var signIn = reader.signIn()
         if (_state.value.closed) return
         update { it.copy(sourceLoading = true, sourceError = null) }
         try {
-            val raw = repository.rawSource(folder, uid, signIn).also { reader.ensure(signIn) }
+            val raw = try {
+                repository.rawSource(folder, uid, signIn).also { reader.ensure(signIn) }
+            } catch (e: MailError.Abandoned) {
+                // The same student typed the password again meanwhile: once more, under the next sign-in.
+                signIn = reader.signIn().takeIf { it != signIn && !_state.value.closed } ?: throw e
+                repository.rawSource(folder, uid, signIn).also { reader.ensure(signIn) }
+            }
             update { it.copy(source = TextCleaning.stripBidi(raw), sourceLoading = false) }
         } catch (e: MailError) {
             if (e is MailError.AuthFailed) account.onAuthFailure(signIn)
             if (_state.value.closed) return
             // In place of the source, not as a toast: a toast left a blank view behind it, and
-            // the way back was to switch views and back again.
-            update { it.copy(sourceLoading = false, sourceError = e) }
+            // the way back was to switch views and back again. A read let go is no error of the mail's.
+            update { it.copy(sourceLoading = false, sourceError = e.takeUnless { it is MailError.Abandoned }) }
         }
     }
 

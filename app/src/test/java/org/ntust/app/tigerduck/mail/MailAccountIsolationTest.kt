@@ -349,4 +349,33 @@ class MailAccountIsolationTest {
         assertEquals(false, openInTheGap)
         assertTrue(account.currentSignIn.isCurrent)
     }
+
+    @Test
+    fun `a read asked under a real sign-in the demo has ended gives no demo mail`() {
+        runBlocking { account.signIn("b10000001", "pw") }
+        val real = account.signInNow
+        school.startDemo(school.current) {}
+
+        for (read in listOf<suspend () -> Any?>(
+            { repo.summary("INBOX", 1001, real) },
+            { repo.body("INBOX", 1001, real) },
+            { repo.rawSource("INBOX", 1001, real) },
+        )) {
+            assertTrue(runCatching { runBlocking { read() } }.exceptionOrNull() is MailError.Abandoned)
+        }
+    }
+
+    @Test
+    fun `a read the server answers after its sign-in ended gives nothing`() {
+        runBlocking { account.signIn("b10000001", "pw") }
+        val uid = server.deliver("mail")
+        onFetchByUids = { onFetchByUids = null; typeThePasswordAgain() }
+        assertTrue(runCatching { runBlocking { repo.summary("INBOX", uid, account.signInNow) } }.exceptionOrNull() is MailError.Abandoned)
+
+        server.onFetchBody = { server.onFetchBody = null; typeThePasswordAgain() }
+        assertTrue(runCatching { runBlocking { repo.body("INBOX", uid, account.signInNow) } }.exceptionOrNull() is MailError.Abandoned)
+
+        onRawSource = { onRawSource = null; typeThePasswordAgain() }
+        assertTrue(runCatching { runBlocking { repo.rawSource("INBOX", uid, account.signInNow) } }.exceptionOrNull() is MailError.Abandoned)
+    }
 }
