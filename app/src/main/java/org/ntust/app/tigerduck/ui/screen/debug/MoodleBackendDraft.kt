@@ -12,7 +12,8 @@ import org.ntust.app.tigerduck.network.moodle.MoodleSite
  * What the Moodle backend page ([MoodleBackendDebugScreen]) holds as it is filled in: kept only by
  * Save, and gone with the page. Tokens the browser sign-in got belong to the site they were signed
  * for ([signedFor]): editing the site to another one drops them, and Save refuses them elsewhere.
- * Tokens typed or pasted are the developer's to pair with a site.
+ * Tokens typed or pasted are the developer's to pair with a site. A certificate pin ([pin]) and
+ * the last certificate check belong to the site too, and go with it.
  */
 @Stable
 internal class MoodleBackendDraft(start: MoodleSite.LocalMoodle?) {
@@ -26,6 +27,13 @@ internal class MoodleBackendDraft(start: MoodleSite.LocalMoodle?) {
     var error by mutableStateOf<String?>(null)
     var busy by mutableStateOf(false)
 
+    /** The SHA-256 of the leaf the developer chose to trust for this site, kept with it at Save. */
+    var pin by mutableStateOf(start?.certSha256)
+        private set
+
+    /** The last certificate check of this site, or null before one. */
+    var check by mutableStateOf<CertificateCheck?>(null)
+
     /** The origin the browser sign-in signed [token] and [privateToken] for; null for typed ones. */
     private var signedFor: String? = null
 
@@ -35,7 +43,12 @@ internal class MoodleBackendDraft(start: MoodleSite.LocalMoodle?) {
 
     /** The site field: another site than the browser's tokens were signed for drops them. */
     fun editSite(text: String) {
+        val before = originText
         site = text
+        if (originText != before) {
+            pin = null
+            check = null
+        }
         if (signedFor != null && originText != signedFor) {
             token = ""
             privateToken = ""
@@ -58,6 +71,19 @@ internal class MoodleBackendDraft(start: MoodleSite.LocalMoodle?) {
         privateToken = text.trim()
     }
 
+    /** Pins [sha256], the leaf a check found, for this site; refused where no pin is taken. */
+    fun trust(sha256: String) {
+        if (origin?.let { MoodleSite.LocalMoodle.takesPin(it.host) } != true) {
+            fail("No certificate pin is taken for NTUST's or TigerDuck's hosts, or a host with built-in pins.")
+            return
+        }
+        pin = sha256
+    }
+
+    fun forgetPin() {
+        pin = null
+    }
+
     fun badSite() = fail("Enter the site's https address: scheme, host and port, with nothing after.")
 
     /** What Save keeps, or null with the reason shown: an https origin and both tokens, signed for it. */
@@ -67,7 +93,8 @@ internal class MoodleBackendDraft(start: MoodleSite.LocalMoodle?) {
         signedFor?.takeIf { it != MoodleSite.originOf(origin) }?.let { other ->
             return fail("These tokens were signed for $other, not this site: sign in again here, or paste its tokens.")
         }
-        return MoodleSite.LocalMoodle(origin, token.trim(), privateToken.trim())
+        val pin = pin?.takeIf { MoodleSite.LocalMoodle.takesPin(origin.host) }
+        return MoodleSite.LocalMoodle(origin, token.trim(), privateToken.trim(), pin)
     }
 
     /** What the browser sign-in for [signedFor], the origin its page was opened for, gave. */

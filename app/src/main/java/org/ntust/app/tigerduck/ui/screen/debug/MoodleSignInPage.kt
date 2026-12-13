@@ -2,7 +2,9 @@ package org.ntust.app.tigerduck.ui.screen.debug
 
 import android.annotation.SuppressLint
 import android.content.Context
+import android.net.http.SslError
 import android.webkit.CookieManager
+import android.webkit.SslErrorHandler
 import android.webkit.WebResourceRequest
 import android.webkit.WebResourceResponse
 import android.webkit.WebView
@@ -27,6 +29,7 @@ import okhttp3.HttpUrl
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import org.ntust.app.tigerduck.network.moodle.MoodleLaunchToken
 import org.ntust.app.tigerduck.network.moodle.MoodleSite
+import org.ntust.app.tigerduck.shared.tls.TrustedLeaf
 
 /**
  * A local Moodle's `launch.php` for the Moodle app, in a page of its own over the Moodle backend
@@ -38,12 +41,15 @@ import org.ntust.app.tigerduck.network.moodle.MoodleSite
  * there and read ([MoodleLaunchToken.read]): it never loads, and never leaves the app for another.
  * A page's images, scripts and styles go as the page asks.
  *
+ * A certificate error goes past only for [pin], the leaf the page's check pinned, at the very
+ * origin entered ([MoodleSite.mayProceedPast]); any other is cancelled, as WebView does by itself.
+ *
  * The site's cookies go before and after: Moodle hands out the private token only right after a
  * sign-in, and the seed user's session is not left for the TigerDuck browser, which shares this
  * WebView's cookies.
  */
 @Composable
-internal fun MoodleSignInPage(origin: HttpUrl, onDone: (MoodleLaunchToken.Launch) -> Unit, onCancel: () -> Unit) {
+internal fun MoodleSignInPage(origin: HttpUrl, pin: String?, onDone: (MoodleLaunchToken.Launch) -> Unit, onCancel: () -> Unit) {
     val passport = remember { MoodleLaunchToken.newPassport() }
     val site = remember(origin) { MoodleSite.originOf(origin) }
     Dialog(onDismissRequest = onCancel, properties = DialogProperties(usePlatformDefaultWidth = false)) {
@@ -57,7 +63,8 @@ internal fun MoodleSignInPage(origin: HttpUrl, onDone: (MoodleLaunchToken.Launch
                     modifier = Modifier.fillMaxSize(),
                     factory = { context ->
                         forgetCookies(site)
-                        signInWebView(context, site, passport, onDone).apply { loadUrl(MoodleLaunchToken.launchUrl(origin, passport)) }
+                        val trusted = pin?.let { TrustedLeaf(origin.host, origin.port, it) }
+                        signInWebView(context, site, passport, trusted, onDone).apply { loadUrl(MoodleLaunchToken.launchUrl(origin, passport)) }
                     },
                     onRelease = { web ->
                         web.stopLoading()
@@ -71,7 +78,7 @@ internal fun MoodleSignInPage(origin: HttpUrl, onDone: (MoodleLaunchToken.Launch
 }
 
 @SuppressLint("SetJavaScriptEnabled")
-private fun signInWebView(context: Context, site: String, passport: String, onDone: (MoodleLaunchToken.Launch) -> Unit): WebView =
+private fun signInWebView(context: Context, site: String, passport: String, trusted: TrustedLeaf?, onDone: (MoodleLaunchToken.Launch) -> Unit): WebView =
     WebView(context).apply {
         // Moodle's sign-in and launch pages run scripts; the page is the developer's own Moodle.
         settings.javaScriptEnabled = true
@@ -86,6 +93,10 @@ private fun signInWebView(context: Context, site: String, passport: String, onDo
                 // An https page loads here, which shouldInterceptRequest holds to the site; anything
                 // else (http, intent:, another app's scheme) goes nowhere.
                 return !url.startsWith("https:", ignoreCase = true)
+            }
+
+            override fun onReceivedSslError(view: WebView, handler: SslErrorHandler, error: SslError) {
+                if (MoodleSite.mayProceedPast(error.url, error.certificate?.x509Certificate, trusted)) handler.proceed() else handler.cancel()
             }
 
             // Every main-frame request, POSTs included, which shouldOverrideUrlLoading is not asked about.

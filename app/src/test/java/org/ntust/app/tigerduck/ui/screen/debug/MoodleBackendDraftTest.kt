@@ -73,6 +73,30 @@ class MoodleBackendDraftTest {
     }
 
     @Test
+    fun `a trusted certificate's pin goes with the site to Save, until the site changes or it is forgotten`() {
+        val pin = "ab".repeat(32)
+        val draft = signedIn().apply { trust(pin) }
+
+        assertEquals(pin, draft.target()?.certSha256)
+
+        draft.forgetPin()
+        assertEquals(null, draft.target()?.certSha256)
+
+        draft.trust(pin)
+        draft.editSite("https://LOCALHOST:8443")
+        assertEquals("the same site keeps it", pin, draft.pin)
+        draft.editSite("https://192.168.1.20:8443")
+        assertEquals(null, draft.pin)
+    }
+
+    @Test
+    fun `a kept site's pin comes back with it`() {
+        val kept = MoodleSite.LocalMoodle.of("https://192.168.1.20:8443", "t", "p", "cd".repeat(32))
+
+        assertEquals("cd".repeat(32), MoodleBackendDraft(kept).pin)
+    }
+
+    @Test
     fun `a sign-in without a private token says why, and keeps no token`() {
         val draft = MoodleBackendDraft(null).apply {
             editSite(site)

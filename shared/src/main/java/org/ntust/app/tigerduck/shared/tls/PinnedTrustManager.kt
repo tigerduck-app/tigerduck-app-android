@@ -78,6 +78,13 @@ fun interface ChainValidator {
  *   platform failed, never as a mismatch. A validated chain is allowed when its set has expired
  *   or any of its SPKIs is an effective pin; otherwise [onMismatch] hears of it and
  *   [PinMismatchException] fails the handshake.
+ *
+ * One exception, a debug build's alone: the [TrustedLeaf] [localLeaf] gives, a local Moodle's own
+ * certificate, is taken where the platform refused the chain of a host no pin set covers, at that
+ * very host and port and for that leaf alone ([TrustedLeaf.trusts]). A call naming no host, or no
+ * port, never takes it. A release build's [localLeaf] is always null. [served] hears of every
+ * handshake's chain with its host and port, a refused one too: a probe's record of what a server
+ * shows, which trusts nothing.
  */
 class PinnedTrustManager(
     private val platform: X509ExtendedTrustManager,
@@ -85,15 +92,19 @@ class PinnedTrustManager(
     private val policy: () -> PinPolicy,
     private val onMismatch: (PinMismatch) -> Unit,
     private val now: () -> Instant = Instant::now,
+    internal val localLeaf: () -> TrustedLeaf? = { null },
+    private val served: (host: String, port: Int, chain: List<X509Certificate>) -> Unit = { _, _, _ -> },
 ) : X509ExtendedTrustManager() {
 
-    override fun checkServerTrusted(chain: Array<X509Certificate>, authType: String, socket: Socket?) =
-        check(chain, authType, (socket as? SSLSocket)?.handshakeSession?.peerHost) {
+    override fun checkServerTrusted(chain: Array<X509Certificate>, authType: String, socket: Socket?) {
+        val session = (socket as? SSLSocket)?.handshakeSession
+        check(chain, authType, session?.peerHost, session?.peerPort ?: -1) {
             platform.checkServerTrusted(chain, authType, socket)
         }
+    }
 
     override fun checkServerTrusted(chain: Array<X509Certificate>, authType: String, engine: SSLEngine?) =
-        check(chain, authType, engine?.handshakeSession?.peerHost ?: engine?.peerHost) {
+        check(chain, authType, engine?.handshakeSession?.peerHost ?: engine?.peerHost, engine?.handshakeSession?.peerPort ?: engine?.peerPort ?: -1) {
             platform.checkServerTrusted(chain, authType, engine)
         }
 
@@ -150,13 +161,20 @@ class PinnedTrustManager(
         return entry
     }
 
-    private fun check(chain: Array<X509Certificate>, authType: String, host: String?, unpinned: () -> Unit) {
+    private fun check(chain: Array<X509Certificate>, authType: String, host: String?, port: Int, unpinned: () -> Unit) {
         CompromisedCertificates.check(chain.asList())
+        if (host != null) served(host, port, chain.asList())
         val rules = policy()
         val at = now()
         val set = host?.let { rules.setFor(it, at) }
         if (host == null || set == null) {
-            unpinned()
+            try {
+                unpinned()
+            } catch (e: CertificateException) {
+                // A debug build's local Moodle, by its pinned leaf: this host and port, that leaf.
+                if (localLeaf()?.trusts(host, port, chain.firstOrNull()) == true) return
+                throw e
+            }
             // The platform may have completed the chain with an intermediate the server left out:
             // built here as it would be, so that one is checked too. A call with no host has no
             // chain to build, and only the one served is checked.
@@ -237,11 +255,15 @@ class PinnedTls(
             state: PinState,
             onMismatch: (PinMismatch) -> Unit,
             resolver: PinMismatchResolver,
+            /** A debug build's local Moodle leaf, the one exception; see [PinnedTrustManager]. */
+            localLeaf: () -> TrustedLeaf? = { null },
+            /** Told of every handshake's chain; see [PinnedTrustManager]. */
+            served: (host: String, port: Int, chain: List<X509Certificate>) -> Unit = { _, _, _ -> },
         ): PinnedTls {
             val platform = platformTrust()
             val extensions = X509TrustManagerExtensions(platform)
             val validator = ChainValidator { chain, authType, host -> extensions.checkServerTrusted(chain, authType, host) }
-            return PinnedTls(PinnedTrustManager(platform, validator, { state.policy }, onMismatch), resolver, state)
+            return PinnedTls(PinnedTrustManager(platform, validator, { state.policy }, onMismatch, localLeaf = localLeaf, served = served), resolver, state)
         }
 
         /** The platform's default trust manager: on Android, the one network_security_config.xml configures. */

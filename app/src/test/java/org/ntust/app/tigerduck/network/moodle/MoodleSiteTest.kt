@@ -1,12 +1,15 @@
 package org.ntust.app.tigerduck.network.moodle
 
 import okhttp3.HttpUrl.Companion.toHttpUrl
+import okhttp3.tls.HeldCertificate
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import org.ntust.app.tigerduck.shared.tls.TrustedLeaf
 
 /** [MoodleSite]: NTUST's Moodle unless a debug build points the app at a local one. */
 class MoodleSiteTest {
@@ -101,6 +104,65 @@ class MoodleSiteTest {
 
         assertFalse("secret" in moodle.toString())
         assertTrue("localhost:8443" in moodle.toString())
+    }
+
+    @Test
+    fun `a local site may keep the SHA-256 of its own leaf, in lowercase hex alone`() {
+        val pin = "ab".repeat(32)
+
+        assertEquals(pin, MoodleSite.LocalMoodle.of("https://192.168.1.20:8443", "t", "p", pin)?.certSha256)
+        assertNull(MoodleSite.LocalMoodle.of("https://192.168.1.20:8443", "t", "p", null)?.certSha256)
+        assertNull(MoodleSite.LocalMoodle.of("https://192.168.1.20:8443", "t", "p", "AB".repeat(32)))
+        assertNull(MoodleSite.LocalMoodle.of("https://192.168.1.20:8443", "t", "p", "ab".repeat(31)))
+    }
+
+    @Test
+    fun `no pin is taken for NTUST's, TigerDuck's or a pinned host, which stay as they were without one`() {
+        val pin = "ab".repeat(32)
+        listOf(
+            "https://moodle2.ntust.edu.tw",
+            "https://x.ntust.edu.tw:8443",
+            "https://NTUST.edu.tw",
+            "https://api.tigerduck.app",
+            "https://tigerduck.app:8443",
+        ).forEach { site ->
+            assertNull(site, MoodleSite.LocalMoodle.of(site, "t", "p", pin))
+            assertNotNull(site, MoodleSite.LocalMoodle.of(site, "t", "p", null))
+        }
+    }
+
+    @Test
+    fun `the trusted leaf is the applied local site's pin, at its host and port`() {
+        assertNull(MoodleSite.trustedLeaf())
+        MoodleSite.setLocalMoodle(local("https://192.168.1.20:8443"))
+        assertNull(MoodleSite.trustedLeaf())
+
+        MoodleSite.setLocalMoodle(MoodleSite.LocalMoodle.of("https://192.168.1.20:8443", "t", "p", "ab".repeat(32)))
+        val leaf = MoodleSite.trustedLeaf()!!
+        assertEquals("192.168.1.20", leaf.host)
+        assertEquals(8443, leaf.port)
+        assertEquals("ab".repeat(32), leaf.sha256)
+    }
+
+    @Test
+    fun `a WebView goes past a certificate error at the pinned origin alone, for the pinned leaf alone`() {
+        val leaf = HeldCertificate.Builder().commonName("moodle-dev").build().certificate
+        val other = HeldCertificate.Builder().commonName("moodle-other").build().certificate
+        val site = "https://192.168.1.20:8443"
+        assertFalse("no local Moodle, as in a release build", MoodleSite.mayProceedPast("$site/login/index.php", leaf))
+
+        MoodleSite.setLocalMoodle(MoodleSite.LocalMoodle.of(site, "t", "p", TrustedLeaf.sha256Of(leaf)))
+
+        assertTrue(MoodleSite.mayProceedPast("$site/login/index.php", leaf))
+        assertFalse(MoodleSite.mayProceedPast("https://192.168.1.20/login/index.php", leaf))
+        assertFalse(MoodleSite.mayProceedPast("https://192.168.1.20:9443/", leaf))
+        assertFalse(MoodleSite.mayProceedPast("http://192.168.1.20:8443/", leaf))
+        assertFalse(MoodleSite.mayProceedPast("https://192.168.1.21:8443/", leaf))
+        assertFalse(MoodleSite.mayProceedPast("$site/", other))
+        assertFalse(MoodleSite.mayProceedPast("$site/", null))
+        assertFalse(MoodleSite.mayProceedPast(null, leaf))
+        // The sign-in page's pin, before it is applied.
+        assertTrue(MoodleSite.mayProceedPast("https://10.0.2.2:8443/", other, TrustedLeaf("10.0.2.2", 8443, TrustedLeaf.sha256Of(other))))
     }
 
     @Test
