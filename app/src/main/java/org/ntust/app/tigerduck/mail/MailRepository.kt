@@ -62,7 +62,7 @@ class MailRepository @Inject constructor(
     private val state: MailStateStore,
     private val sender: MailSender,
     private val builder: MessageBuilder,
-    private val demo: MailDemoGate,
+    demo: MailDemoGate,
     private val searchIndex: MailSearchIndex,
     private val indexScheduler: MailIndexScheduler,
     @ApplicationScope private val scope: CoroutineScope,
@@ -92,18 +92,15 @@ class MailRepository @Inject constructor(
 
     /** The server's folders for the signed-in account: this run's LIST, and the last one on the phone. */
     private val folderList = MailFolderList(account, cache)
-    private val demoFolders = mutableMapOf<String, MutableList<DemoMail>>()
+
+    /** The demo mailbox, which has no server: its folders as this run has changed them. */
+    private val demoMail = DemoMailFolders(demo)
 
     // Buffered so a write never waits on the list applying what it did. The list applies each
     // change in one step on the main thread, so the buffer stays all but empty and nothing is
     // ever dropped to make room.
     private val _changes = MutableSharedFlow<MailChange>(extraBufferCapacity = 64)
     override val changes: SharedFlow<MailChange> = _changes.asSharedFlow()
-
-    /** Next UID handed to a demo message composed in this session (draft save, or a sent copy) --
-     *  guarded by [demoFolders]'s monitor alongside every other demo mutation. Well above the
-     *  fixture's own `1_000 + index` range so the two never collide. */
-    private var demoUidSeq = 9_000L
 
     init {
         // A signed-out account must never keep an authenticated socket open,
@@ -127,7 +124,7 @@ class MailRepository @Inject constructor(
                         clearIndexOf(event.address)
                     }
                     folderList.forget()
-                    synchronized(demoFolders) { demoFolders.clear(); demoUidSeq = 9_000L }
+                    demoMail.clear()
                 }
                 // No mail of this one's to search. The index refuses a run's write, and starts over.
                 is AccountEvent.StudentChanged -> {
@@ -273,40 +270,6 @@ class MailRepository @Inject constructor(
         }
     }
 
-    // --- demo -------------------------------------------------------------------
-
-    /** Seeds every folder the fixture names (spec §7.6's reviewer mailbox) from [MailDemoGate],
-     *  not just INBOX -- so Drafts and Sent show their demo content instead of starting empty. */
-    private fun ensureDemoSeeded() {
-        if (demoFolders.isNotEmpty()) return
-        val messages = demo.mailbox().messages
-        SpecialFolder.entries.forEach { special ->
-            val name = DEMO_FOLDERS.nameOf(special) ?: return@forEach
-            demoFolders[name] = messages.filter { it.folder == special }.toMutableList()
-        }
-    }
-
-    /** A synchronized snapshot of [folder]'s demo mail; mutate only via [demoMutate] or the dedicated `synchronized` blocks below. */
-    private fun demoList(folder: String): List<DemoMail> = synchronized(demoFolders) {
-        ensureDemoSeeded()
-        demoFolders.getOrPut(folder) { mutableListOf() }.toList()
-    }
-
-    private fun <T> demoMutate(folder: String, action: (MutableList<DemoMail>) -> T): T = synchronized(demoFolders) {
-        ensureDemoSeeded()
-        action(demoFolders.getOrPut(folder) { mutableListOf() })
-    }
-
-    private fun demoPage(folder: String) = demoList(folder).let { list -> MailPage(1, list.size, list.map { it.summary }, null) }
-
-    private fun demoUpdate(folder: String, uid: Long, transform: (MailSummary) -> MailSummary) = demoMutate(folder) { list ->
-        val i = list.indexOfFirst { it.summary.uid == uid }
-        if (i >= 0) list[i] = list[i].copy(summary = transform(list[i].summary))
-    }
-
-    /** [outgoingDemoMail] under a fresh [demoUidSeq] UID. */
-    private fun demoOutgoingMail(mail: OutgoingMail, draft: Boolean) = outgoingDemoMail(mail, draft, synchronized(demoFolders) { demoUidSeq++ })
-
     // --- folders & lists -----------------------------------------------------------
 
     override suspend fun folders(stillWanted: () -> Boolean): ResolvedFolders {
@@ -323,7 +286,7 @@ class MailRepository @Inject constructor(
     private fun demoFolderList(): ResolvedFolders? = DEMO_FOLDERS.takeIf { account.isDemo }
 
     override suspend fun cachedPage(folder: String): MailPage? = withContext(Dispatchers.IO) {
-        if (account.isDemo) return@withContext demoPage(folder)
+        if (account.isDemo) return@withContext demoMail.page(folder)
         val dto = cache.loadFolder(folder) ?: return@withContext null
         seenSync.overlay(folder, MailPage(dto.uidValidity, dto.totalMessages, dto.messages.orEmpty().map { it.toModel() }, dto.nextBeforeSeq.takeIf { it > 0 }))
     }
@@ -345,7 +308,7 @@ class MailRepository @Inject constructor(
      * replaces one from an older mailbox generation, where the cached page is worthless anyway.
      */
     override suspend fun loadPage(folder: String, beforeSeq: Int?, limit: Int, background: Boolean, stillWanted: () -> Boolean): MailPage {
-        if (account.isDemo) return demoPage(folder)
+        if (account.isDemo) return demoMail.page(folder)
         // The account the page is fetched for. A fetch is blocking I/O that a sign-out cannot
         // cancel, so a page that lands after one is kept out of the cache the sign-out emptied,
         // or whoever signs in next would open on it; asked under the cache's lock, which that
@@ -375,19 +338,19 @@ class MailRepository @Inject constructor(
     }
 
     override suspend fun inboxStatus(stillWanted: () -> Boolean): FolderStatus {
-        if (account.isDemo) return FolderStatus(1, 2_000, demoList("INBOX").size, 0)
+        if (account.isDemo) return FolderStatus(1, 2_000, demoMail.list("INBOX").size, 0)
         // The folder list is a request of this call's too, when nothing has resolved it yet.
         val inbox = folders(stillWanted).nameOf(SpecialFolder.INBOX) ?: "INBOX"
         return withSession(stillWanted) { it.status(inbox) }
     }
 
     override suspend fun status(folder: String, stillWanted: () -> Boolean): FolderStatus {
-        if (account.isDemo) return FolderStatus(1, 2_000, demoList(folder).size, 0)
+        if (account.isDemo) return FolderStatus(1, 2_000, demoMail.list(folder).size, 0)
         return withSession(stillWanted) { it.status(folder) }
     }
 
     override suspend fun refreshFlags(folder: String, uids: List<Long>): Map<Long, MailFlags> {
-        if (account.isDemo) return demoList(folder).filter { it.summary.uid in uids }.associate { it.summary.uid to it.summary.flags }
+        if (account.isDemo) return demoMail.list(folder).filter { it.summary.uid in uids }.associate { it.summary.uid to it.summary.flags }
         return seenSync.refreshFlags(folder, uids)
     }
 
@@ -401,7 +364,7 @@ class MailRepository @Inject constructor(
     }
 
     override suspend fun body(folder: String, uid: Long): MailBody {
-        if (account.isDemo) return demoList(folder).firstOrNull { it.summary.uid == uid }?.body ?: throw MailError.Protocol("gone")
+        if (account.isDemo) return demoMail.list(folder).firstOrNull { it.summary.uid == uid }?.body ?: throw MailError.Protocol("gone")
         // Cache-first, keyed by the cached page's own validity -- a hit never touches the server.
         val cachedValidity = cachedPage(folder)?.uidValidity
         if (cachedValidity != null) {
@@ -427,7 +390,7 @@ class MailRepository @Inject constructor(
         if (!account.isDemo) return seenSync.mark(signIn, folder, uidValidity, uids.distinct(), on, flag)
         if (!signIn.isCurrent) throw MailError.Abandoned()
         uids.distinct().forEach { uid ->
-            demoUpdate(folder, uid) { flag.set(it, on) }
+            demoMail.update(folder, uid) { flag.set(it, on) }
             changed(flag.change(folder, uid, on, signIn))
         }
     }
@@ -441,14 +404,7 @@ class MailRepository @Inject constructor(
     override suspend fun move(folder: String, uid: Long, target: String, uidValidity: Long?, stillWanted: () -> Boolean) {
         val signIn = account.currentSignIn
         if (account.isDemo) {
-            synchronized(demoFolders) {
-                ensureDemoSeeded()
-                val list = demoFolders.getOrPut(folder) { mutableListOf() }
-                list.firstOrNull { it.summary.uid == uid }?.let {
-                    list.remove(it)
-                    demoFolders.getOrPut(target) { mutableListOf() }.add(0, it)
-                }
-            }
+            demoMail.move(folder, uid, target)
         } else {
             runExpunging(folder, uid, stillWanted) { session, owned -> session.move(folder, uid, target, owned, uidValidity) }
             removeCached(folder, uid, stillWanted)
@@ -497,7 +453,7 @@ class MailRepository @Inject constructor(
         val signIn = account.currentSignIn
         trashFor(folder, stillWanted)?.let { return move(folder, uid, it, uidValidity, stillWanted) }
         if (account.isDemo) {
-            demoMutate(folder) { it.removeAll { m -> m.summary.uid == uid } }
+            demoMail.mutate(folder) { it.removeAll { m -> m.summary.uid == uid } }
         } else {
             runExpunging(folder, uid, stillWanted) { session, owned -> session.deletePermanently(folder, uid, owned, uidValidity) }
             removeCached(folder, uid, stillWanted)
@@ -507,7 +463,7 @@ class MailRepository @Inject constructor(
 
     override suspend fun search(folder: String, query: String, stillWanted: () -> Boolean): SearchOutcome {
         val q = query.trim()
-        if (account.isDemo) return demoPage(folder).let { page -> SearchOutcome.LoadedOnly(page.messages.filter { matchesLoadedMail(it, q) }, page.uidValidity) }
+        if (account.isDemo) return demoMail.page(folder).let { page -> SearchOutcome.LoadedOnly(page.messages.filter { matchesLoadedMail(it, q) }, page.uidValidity) }
         val asked = indexEpoch.get()
         val signIn = account.currentSignIn
         val whole = indexer.update(folder, limit = SEARCH_CATCH_UP, newOnly = true, stillWanted = stillWanted)
@@ -710,7 +666,7 @@ class MailRepository @Inject constructor(
      */
     override suspend fun rawSource(folder: String, uid: Long): String {
         if (account.isDemo) {
-            val mail = demoList(folder).firstOrNull { it.summary.uid == uid } ?: throw MailError.Protocol("gone")
+            val mail = demoMail.list(folder).firstOrNull { it.summary.uid == uid } ?: throw MailError.Protocol("gone")
             return "From: ${mail.summary.from?.address}\r\nSubject: ${mail.summary.subject}\r\n\r\n${mail.body.plain.orEmpty()}"
         }
         val cachedValidity = cachedPage(folder)?.uidValidity
@@ -738,7 +694,7 @@ class MailRepository @Inject constructor(
 
     override suspend fun writeAttachment(folder: String, uid: Long, partId: String, out: OutputStream) {
         if (account.isDemo) {
-            withContext(Dispatchers.IO) { out.write(demoList(folder).firstOrNull { it.summary.uid == uid }?.attachmentBytes?.get(partId) ?: "TigerDuck demo attachment".toByteArray()) }
+            withContext(Dispatchers.IO) { out.write(demoMail.list(folder).firstOrNull { it.summary.uid == uid }?.attachmentBytes?.get(partId) ?: "TigerDuck demo attachment".toByteArray()) }
             return
         }
         withSession { it.writeAttachment(folder, uid, partId, out) }
@@ -748,8 +704,8 @@ class MailRepository @Inject constructor(
         val signIn = account.currentSignIn
         if (account.isDemo) {
             val demoSent = folders().nameOf(SpecialFolder.SENT)
-            demoSent?.let { sent -> demoMutate(sent) { it.add(0, demoOutgoingMail(mail, draft = false)) } }
-            answered?.let { (folder, uid) -> demoUpdate(folder, uid) { s -> s.copy(flags = s.flags.copy(answered = true)) } }
+            demoSent?.let { sent -> demoMail.mutate(sent) { it.add(0, demoMail.outgoing(mail, draft = false)) } }
+            answered?.let { (folder, uid) -> demoMail.update(folder, uid) { s -> s.copy(flags = s.flags.copy(answered = true)) } }
             demoSent?.let { changed(MailChange.Changed(it, signIn)) }
             return if (demoSent != null) SentCopy.Filed else SentCopy.NotAttempted
         }
@@ -800,10 +756,10 @@ class MailRepository @Inject constructor(
         val signIn = account.currentSignIn
         if (account.isDemo) {
             val drafts = folders().nameOf(SpecialFolder.DRAFTS) ?: return
-            val entry = demoOutgoingMail(mail, draft = true)
+            val entry = demoMail.outgoing(mail, draft = true)
             // Like the real append-then-delete-old below, saving over a draft is a fresh UID, not
             // an in-place edit -- so this matches what re-fetching from the server would show.
-            demoMutate(drafts) { list ->
+            demoMail.mutate(drafts) { list ->
                 if (replacingUid != null) list.removeAll { it.summary.uid == replacingUid }
                 list.add(0, entry)
             }
@@ -830,7 +786,7 @@ class MailRepository @Inject constructor(
         val signIn = account.currentSignIn
         if (account.isDemo) {
             val drafts = folders().nameOf(SpecialFolder.DRAFTS) ?: return
-            demoMutate(drafts) { it.removeAll { m -> m.summary.uid == uid } }
+            demoMail.mutate(drafts) { it.removeAll { m -> m.summary.uid == uid } }
             changed(MailChange.Removed(drafts, uid, signIn))
             return
         }
@@ -853,10 +809,7 @@ class MailRepository @Inject constructor(
 
     override suspend fun correspondence(): List<MailSummary> = withContext(Dispatchers.IO) {
         if (account.isDemo) {
-            return@withContext synchronized(demoFolders) {
-                ensureDemoSeeded()
-                demoFolders.values.flatten().map { it.summary }
-            }
+            return@withContext demoMail.all()
         }
         // The address with the sign-in it belongs to, read together: a sign-in ends the last one
         // before it puts the next student's address in place.
