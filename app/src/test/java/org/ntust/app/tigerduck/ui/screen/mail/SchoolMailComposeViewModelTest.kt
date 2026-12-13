@@ -128,6 +128,25 @@ class SchoolMailComposeViewModelTest {
     }
 
     @Test
+    fun `a prefill whose sign-in ends while its HTML is turned into text fills nothing`() {
+        signedIn()
+        repo.add("INBOX", mailSummary(5, subject = "期中考"))
+        repo.bodies[5] = MailBody("<p>line1</p>", null, emptyList(), emptyMap())
+        val io = HeldDispatcher()
+        val vm = SchoolMailComposeViewModel(handle(ComposeMode.REPLY, "INBOX", 5), repo, account, cache, noPicks, notices, io, heldSends).also { it.sendHoldMs = 0 }
+        vm.prefill(labels)
+        assertTrue("the HTML still to turn into text", vm.state.value.loading)
+
+        account.signOut(SignOutReason.MAIL)
+        io.drain()
+
+        assertFalse(vm.state.value.loading)
+        assertNull(vm.state.value.loadError)
+        assertEquals("", vm.state.value.subject)
+        assertEquals("", vm.state.value.body)
+    }
+
+    @Test
     fun `a recipient field suggests the people in the mail on the phone, and a pick becomes a bubble`() {
         val teacher = MailAddress("王大明", "wang@example.com")
         repo.correspondence = listOf(mailSummary(1, from = teacher))
