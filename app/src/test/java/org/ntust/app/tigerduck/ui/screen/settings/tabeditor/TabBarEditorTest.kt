@@ -16,6 +16,7 @@ import androidx.compose.ui.test.assertIsFocused
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.hasScrollAction
 import androidx.compose.ui.test.hasTestTag
+import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performScrollToNode
@@ -289,6 +290,108 @@ class TabBarEditorTest {
         }
         rule.waitForIdle()
         assertEquals(listOf(HOME, CLASS_TABLE, SCHOOL_MAIL, CALENDAR), tabs())
+    }
+
+    @Test
+    fun aSecondFingerOnTheSameTileDoesNotCarryTheDragOn() {
+        show(HOME, CLASS_TABLE, SCHOOL_MAIL, LIBRARY)
+        val calendar = boundsOf(TILE_TAG + CALENDAR.id).center
+        val mail = boundsOf(BAR_TAG + SCHOOL_MAIL.id).center
+
+        rule.onRoot().performTouchInput {
+            down(0, calendar)
+            down(1, calendar + Offset(12f, 12f))
+            moveTo(0, calendar + Offset(0f, 80f))
+            up(0)
+            repeat(STEPS) { step -> moveTo(1, calendar + (mail - calendar) * ((step + 1f) / STEPS)) }
+            up(1)
+        }
+        rule.waitForIdle()
+
+        assertEquals(listOf(HOME, CLASS_TABLE, SCHOOL_MAIL, LIBRARY), tabs())
+        assertEquals(emptyList<List<AppFeature>>(), stored)
+    }
+
+    @Test
+    fun aTileLandsWhereTheFingerLiftsNotWhereItLastMoved() {
+        show(HOME, CLASS_TABLE, SCHOOL_MAIL, LIBRARY)
+        val calendar = boundsOf(TILE_TAG + CALENDAR.id).center
+        val mail = boundsOf(BAR_TAG + SCHOOL_MAIL.id).center
+        val library = boundsOf(BAR_TAG + LIBRARY.id).center
+
+        rule.onRoot().performTouchInput {
+            down(calendar)
+            repeat(STEPS) { step -> moveTo(calendar + (mail - calendar) * ((step + 1f) / STEPS)) }
+            // The finger lifts over Library, a move the up carries with no move of its own before it.
+            updatePointerTo(0, library)
+            up()
+        }
+        rule.waitForIdle()
+
+        assertEquals(listOf(HOME, CLASS_TABLE, SCHOOL_MAIL, CALENDAR), tabs())
+    }
+
+    @Test
+    fun resetDuringADragEndsTheDragFirst() {
+        show(HOME, CLASS_TABLE, SCORE, LIBRARY)
+        val reset = boundsOf(RESET_TAG).center
+        holdCalendarOver(BAR_TAG + LIBRARY.id)
+
+        rule.onRoot().performTouchInput {
+            down(1, reset)
+            up(1)
+        }
+        rule.waitForIdle()
+        rule.onRoot().performTouchInput { up(0) }
+        rule.waitForIdle()
+
+        assertEquals(AppFeature.defaultTabs, tabs())
+    }
+
+    @Test
+    fun backDuringADragEndsTheDragFirst() {
+        show(HOME, CLASS_TABLE, SCHOOL_MAIL, LIBRARY)
+        val back = rule.onNodeWithContentDescription(text(R.string.action_back)).fetchSemanticsNode().boundsInRoot.center
+        holdCalendarOver(BAR_TAG + LIBRARY.id)
+
+        rule.onRoot().performTouchInput {
+            down(1, back)
+            up(1)
+        }
+        rule.waitForIdle()
+        rule.onRoot().performTouchInput { up(0) }
+        rule.waitForIdle()
+
+        assertEquals(emptyList<List<AppFeature>>(), stored)
+    }
+
+    /** Finger 0 lifts Calendar's tile and holds it over [tag]'s node, still down. */
+    private fun holdCalendarOver(tag: String) {
+        val calendar = boundsOf(TILE_TAG + CALENDAR.id).center
+        val to = boundsOf(tag).center
+        rule.onRoot().performTouchInput {
+            down(0, calendar)
+            repeat(STEPS) { step -> moveTo(0, calendar + (to - calendar) * ((step + 1f) / STEPS)) }
+        }
+        rule.waitForIdle()
+    }
+
+    @Test
+    @Config(qualifiers = "w640dp-h360dp")
+    fun onASmallLandscapeScreenASwipeUpOnATileScrollsThePage() {
+        show(HOME, CLASS_TABLE)
+        rule.onNode(hasScrollAction()).performScrollToNode(hasTestTag(TILE_TAG + CALENDAR.id))
+        val before = boundsOf(TILE_TAG + CALENDAR.id)
+
+        rule.onNodeWithTag(TILE_TAG + CALENDAR.id).performTouchInput {
+            down(center)
+            repeat(STEPS) { step -> moveTo(center - Offset(0f, 160f * (step + 1f) / STEPS)) }
+            up()
+        }
+        rule.waitForIdle()
+
+        assertTrue("the page scrolled", boundsOf(TILE_TAG + CALENDAR.id).top < before.top - 50f)
+        assertEquals(emptyList<List<AppFeature>>(), stored)
     }
 
     @Test

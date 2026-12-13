@@ -4,7 +4,9 @@ import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.VectorConverter
 import androidx.compose.animation.core.animate
 import androidx.compose.animation.core.spring
-import androidx.compose.foundation.gestures.detectDragGestures
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.awaitTouchSlopOrCancellation
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
@@ -15,13 +17,17 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.input.pointer.AwaitPointerEventScope
+import androidx.compose.ui.input.pointer.PointerId
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.input.pointer.positionChange
 import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.unit.toSize
 import androidx.compose.ui.layout.onGloballyPositioned
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.launch
 import org.ntust.app.tigerduck.data.model.AppFeature
+import kotlin.math.abs
 
 /**
  * A feature a drag lifted: from the bar or the grid ([fromBar]), its place there
@@ -50,6 +56,12 @@ internal class TabDrag {
      * while the preview moves the tabs about under it, so a swap shown never undoes itself.
      */
     var frozen: Map<DropTarget, Rect> = emptyMap()
+
+    /**
+     * Whether this drag has shown a preview: once it has, [cells] may be a frame behind the bar as
+     * stored, and [frozen] is no longer taken again.
+     */
+    var previewed = false
 
     /**
      * The bar as it would be if the feature were let go now, shown live while a drag (or the
@@ -103,6 +115,7 @@ internal class TabEditorGestures(
     fun lift(lift: Lift, moved: Offset = Offset.Zero): Boolean {
         if (drag.held != null) return false
         drag.held = lift
+        drag.previewed = false
         drag.lifted = lift
         drag.pointer = lift.bounds.topLeft + lift.grab + moved
         drag.target = null
@@ -115,9 +128,9 @@ internal class TabEditorGestures(
     fun move(lift: Lift, by: Offset) {
         if (drag.held !== lift) return
         drag.pointer += by
-        // Until it is over a target, the bar is as stored: take its places again, as a preview
-        // that was on it when the drag began (the example's) may have moved them for a frame.
-        if (drag.target == null && drag.preview == null) drag.frozen = drag.cells.toMap()
+        // Until its first target, the bar is as stored: take its places again, as a preview that
+        // was on it when the drag began (the example's) may have moved them for a frame.
+        if (!drag.previewed && drag.target == null && drag.preview == null) drag.frozen = drag.cells.toMap()
         val at = heldTarget(targetAt(drag.pointer, drag.frozen, reach), drag.target, drag.pointer, drag.frozen, reach, slack)
         val over = at?.takeIf { edit().canDrop(lift.feature, it) }
         val refused = lift.fromBar && at == DropTarget.Grid && over == null
@@ -128,6 +141,7 @@ internal class TabEditorGestures(
         if (over == drag.target) return
         drag.target = over
         drag.previewDrop(edit(), lift.feature, over)
+        if (drag.preview != null) drag.previewed = true
         if (over != null) onHaptic()
     }
 
@@ -150,6 +164,11 @@ internal class TabEditorGestures(
         drag.refused = false
         drag.previewDrop(edit(), lift.feature, null)
         goBack(lift)
+    }
+
+    /** Ends the drag a finger holds, if one does, as if it went back: before Reset or Back acts. */
+    fun letGo() {
+        drag.held?.let(::cancel)
     }
 
     fun tap(feature: AppFeature) = tapped { it.tap(feature) }
@@ -187,8 +206,9 @@ internal class TabEditorGestures(
 }
 
 /**
- * Lifts [feature] once the finger moves past the touch slop, with no hold first, and drags it
- * through [gestures]: from the bar when [fromBar], else from the grid.
+ * Lifts [feature] once its finger moves past the touch slop, with no hold first, and drags it
+ * through [gestures] with that finger alone, to where it lifts: from the bar when [fromBar], else
+ * from the grid, where a swipe up (away from the bar) is left to the page to scroll.
  */
 @Composable
 internal fun Modifier.liftable(feature: AppFeature, fromBar: Boolean, gestures: TabEditorGestures): Modifier {
@@ -200,23 +220,41 @@ internal fun Modifier.liftable(feature: AppFeature, fromBar: Boolean, gestures: 
             // What this node's finger lifted, if it took one: only that is moved, let go or cancelled here.
             var mine: Lift? = null
             try {
-                detectDragGestures(
-                    orientationLock = null,
-                    // Taken where the finger first came down; onDrag then adds the move past the slop.
-                    onDragStart = { down, slopReached, overSlop ->
-                        val lift = Lift(feature, fromBar, bounds[0], down.position)
-                        mine = lift.takeIf { latest.lift(it, slopReached.position - overSlop - down.position) }
-                    },
-                    onDrag = { change, by ->
-                        change.consume()
-                        mine?.let { latest.move(it, by) }
-                    },
-                    onDragEnd = { _ -> mine?.let(latest::release); mine = null },
-                    onDragCancel = { mine?.let(latest::cancel); mine = null },
-                )
+                awaitEachGesture {
+                    val down = awaitFirstDown(requireUnconsumed = false)
+                    val slop = awaitTouchSlopOrCancellation(down.id) { change, _ ->
+                        val moved = change.position - down.position
+                        if (fromBar || moved.y >= 0f || abs(moved.x) >= abs(moved.y)) change.consume()
+                    } ?: return@awaitEachGesture
+                    val lift = Lift(feature, fromBar, bounds[0], down.position)
+                    if (!latest.lift(lift, slop.position - down.position)) {
+                        // Another finger holds one: this one's moves are still the drag's, not the page's.
+                        follow(down.id) {}
+                        return@awaitEachGesture
+                    }
+                    mine = lift
+                    val lifted = follow(down.id) { latest.move(lift, it) }
+                    mine = null
+                    if (lifted) latest.release(lift) else latest.cancel(lift)
+                }
             } finally {
                 // A node that goes away mid-drag hears neither its end nor its cancel.
                 mine?.let(latest::cancel)
             }
         }
+}
+
+/**
+ * Follows the finger [id] alone until it lifts (true) or another takes its moves (false), each of
+ * its moves to [onMove], the one it makes as it lifts included.
+ */
+private suspend fun AwaitPointerEventScope.follow(id: PointerId, onMove: (Offset) -> Unit): Boolean {
+    while (true) {
+        val change = awaitPointerEvent().changes.firstOrNull { it.id == id } ?: return false
+        if (change.isConsumed) return false
+        val by = change.positionChange()
+        if (by != Offset.Zero) onMove(by)
+        change.consume()
+        if (!change.pressed) return true
+    }
 }

@@ -17,12 +17,15 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import org.ntust.app.tigerduck.R
 import org.ntust.app.tigerduck.data.model.AppFeature
 import org.ntust.app.tigerduck.ui.component.PageScaffold
 import org.ntust.app.tigerduck.ui.component.flashOnRequest
+
+internal const val RESET_TAG = "tab_editor_reset"
 
 /**
  * The bottom bar editor: the features to add as tiles above, the bar itself below. A tile or a tab
@@ -31,6 +34,7 @@ import org.ntust.app.tigerduck.ui.component.flashOnRequest
  * without a drag. Each change goes to [onEdit] at once; [onHaptic] is felt on a lift and on each
  * new target. As it opens, and on Show me, it plays an example of a drag onto the bar and back,
  * unless [showExample] is off or the system wants none ([rememberExamplesOn]); a touch ends it.
+ * Reset and Back end a drag first, so nothing a finger still holds lands after them.
  */
 @Composable
 internal fun TabBarEditor(
@@ -63,11 +67,17 @@ internal fun TabBarEditor(
         val reset = stringResource(R.string.tab_editor_reset_default)
         PageScaffold(
             title = stringResource(R.string.tab_editor_title),
-            onBack = onBack,
+            onBack = {
+                gestures.letGo()
+                onBack()
+            },
             actions = {
                 TextButton(
-                    onClick = { onEdit(TabBarEdit(AppFeature.defaultTabs)) },
-                    modifier = Modifier.flashOnRequest(reset, shape = ButtonDefaults.textShape),
+                    onClick = {
+                        gestures.letGo()
+                        onEdit(TabBarEdit(AppFeature.defaultTabs))
+                    },
+                    modifier = Modifier.flashOnRequest(reset, shape = ButtonDefaults.textShape).testTag(RESET_TAG),
                 ) { Text(reset) }
             },
             bottomBar = { TabEditorBar(drag.preview ?: edit, gestures) },
