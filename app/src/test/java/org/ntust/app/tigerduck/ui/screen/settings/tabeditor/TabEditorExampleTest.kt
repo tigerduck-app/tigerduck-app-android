@@ -1,6 +1,9 @@
 package org.ntust.app.tigerduck.ui.screen.settings.tabeditor
 
 import android.app.Application
+import android.os.Looper
+import android.provider.Settings
+import android.view.accessibility.AccessibilityManager
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -14,6 +17,7 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.test.platform.app.InstrumentationRegistry
 import org.ntust.app.tigerduck.R
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTouchInput
 import org.junit.Assert.assertEquals
 import org.junit.Rule
@@ -27,12 +31,14 @@ import org.ntust.app.tigerduck.data.model.AppFeature.LIBRARY
 import org.ntust.app.tigerduck.data.model.AppFeature.SCHOOL_MAIL
 import org.ntust.app.tigerduck.data.model.AppFeature.SCORE
 import org.robolectric.RobolectricTestRunner
+import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 
 /**
  * The example the editor plays as it opens: a feature lifts from the grid onto the bar's middle,
  * whose indicator shows, and is dragged back to its place, the bar as it was; a touch ends it at
- * once, and Show me plays it again.
+ * once, and Show me plays it again, from the start if it is playing; it stops once the system wants
+ * none (animations off, TalkBack exploring by touch).
  */
 @RunWith(RobolectricTestRunner::class)
 @Config(application = Application::class, qualifiers = "w411dp-h891dp")
@@ -61,6 +67,8 @@ class TabEditorExampleTest {
             }
         }
     }
+
+    private val context get() = InstrumentationRegistry.getInstrumentation().targetContext
 
     private fun boundsOf(tag: String) = rule.onNodeWithTag(tag).fetchSemanticsNode().boundsInRoot
 
@@ -129,6 +137,54 @@ class TabEditorExampleTest {
         advance(toEnd)
         rule.onNodeWithTag(EXAMPLE_TAG).assertDoesNotExist()
         assertEquals(emptyList<List<AppFeature>>(), stored)
+    }
+
+    @Test
+    fun showMeWhileItPlaysStartsItOver() {
+        show(HOME, CLASS_TABLE, SCHOOL_MAIL, LIBRARY)
+        advance(toRest)
+        rule.onNodeWithTag(BAR_TAG + CALENDAR.id).assertIsSelected()
+
+        // By keyboard or TalkBack, with no touch to end the run first.
+        rule.onNodeWithTag(SHOW_EXAMPLE_TAG).performSemanticsAction(SemanticsActions.OnClick)
+        advance(EXAMPLE_REPLAY_START_MS + 50L)
+
+        // Begun again: lifted from its place, not on the bar yet.
+        rule.onNodeWithTag(EXAMPLE_TAG).assertExists()
+        rule.onNodeWithTag(BAR_TAG + CALENDAR.id).assertDoesNotExist()
+    }
+
+    @Test
+    fun theExampleStopsOnceTalkBackExploresByTouch() {
+        show(HOME, CLASS_TABLE, SCHOOL_MAIL, LIBRARY)
+        advance(EXAMPLE_START_MS + 100L)
+        rule.onNodeWithTag(EXAMPLE_TAG).assertExists()
+
+        val manager = context.getSystemService(AccessibilityManager::class.java)
+        rule.runOnIdle { shadowOf(manager).setTouchExplorationEnabled(true) }
+        advance(32L)
+
+        rule.onNodeWithTag(EXAMPLE_TAG).assertDoesNotExist()
+        rule.onNodeWithTag(SHOW_EXAMPLE_TAG).assertDoesNotExist()
+        rule.onNodeWithTag(BAR_TAG + CALENDAR.id).assertDoesNotExist()
+    }
+
+    @Test
+    fun theExampleStopsOnceAnimationsAreTurnedOff() {
+        show(HOME, CLASS_TABLE, SCHOOL_MAIL, LIBRARY)
+        advance(EXAMPLE_START_MS + 100L)
+        rule.onNodeWithTag(EXAMPLE_TAG).assertExists()
+
+        val resolver = context.contentResolver
+        rule.runOnIdle {
+            Settings.Global.putFloat(resolver, Settings.Global.ANIMATOR_DURATION_SCALE, 0f)
+            resolver.notifyChange(Settings.Global.getUriFor(Settings.Global.ANIMATOR_DURATION_SCALE), null)
+        }
+        shadowOf(Looper.getMainLooper()).idle()
+        advance(32L)
+
+        rule.onNodeWithTag(EXAMPLE_TAG).assertDoesNotExist()
+        rule.onNodeWithTag(SHOW_EXAMPLE_TAG).assertDoesNotExist()
     }
 
     @Test

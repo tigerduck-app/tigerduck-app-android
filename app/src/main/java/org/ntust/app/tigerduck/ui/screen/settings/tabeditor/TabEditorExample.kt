@@ -1,7 +1,5 @@
 package org.ntust.app.tigerduck.ui.screen.settings.tabeditor
 
-import android.content.Context
-import android.view.accessibility.AccessibilityManager
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.VectorConverter
 import androidx.compose.animation.core.animate
@@ -21,8 +19,8 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
@@ -31,7 +29,6 @@ import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.testTag
 import androidx.compose.ui.unit.dp
@@ -39,7 +36,6 @@ import androidx.compose.ui.unit.round
 import androidx.compose.ui.zIndex
 import kotlinx.coroutines.delay
 import org.ntust.app.tigerduck.data.model.AppFeature
-import org.ntust.app.tigerduck.ui.component.FlashHighlight
 import kotlin.math.abs
 
 internal const val EXAMPLE_TAG = "tab_editor_example"
@@ -90,6 +86,10 @@ internal class TabEditorExample {
     var replayed = false
         private set
 
+    /** Show me's count: each press starts it over, also while it plays. */
+    var replays by mutableIntStateOf(0)
+        private set
+
     fun stop() {
         over = true
     }
@@ -97,6 +97,7 @@ internal class TabEditorExample {
     fun replay() {
         replayed = true
         over = false
+        replays++
     }
 
     suspend fun play(edit: TabBarEdit, bar: TabDrag) {
@@ -104,6 +105,7 @@ internal class TabEditorExample {
         val from = bar.tiles[feature] ?: return stop()
         val target = exampleTarget(feature, edit, bar.cells, bar.bar) ?: return stop()
         val to = bar.cells[target] ?: return stop()
+        val run = replays
         drag.cells.clear()
         drag.cells.putAll(bar.cells)
         drag.pointer = from.center
@@ -120,7 +122,8 @@ internal class TabEditorExample {
             drag.target = null
             // A real drag that began over the swap has cleared it already, and may show its own.
             if (bar.lifted == null) bar.previewDrop(edit, feature, null)
-            stop()
+            // Cut short by Show me, the next run plays on.
+            if (replays == run) stop()
         }
     }
 
@@ -147,21 +150,11 @@ internal fun Modifier.endsExampleOnTouch(example: TabEditorExample): Modifier = 
     }
 }
 
-/**
- * Whether the editor shows its example: not with the system playing no animations, nor with
- * TalkBack exploring by touch, where it would only get in the way.
- */
-@Composable
-internal fun rememberExamplesOn(): Boolean {
-    val context = LocalContext.current
-    return remember(context) { FlashHighlight.animationsOn(context) && !exploringByTouch(context) }
-}
-
 /** Plays [example] over the editor ([origin] is its place in the root), on the [bar]'s drag state. */
 @Composable
 internal fun TabEditorExampleOverlay(example: TabEditorExample, edit: TabBarEdit, bar: TabDrag, origin: Offset) {
     val latestEdit by rememberUpdatedState(edit)
-    LaunchedEffect(example, example.over) {
+    LaunchedEffect(example, example.over, example.replays) {
         if (example.over) return@LaunchedEffect
         delay(if (example.replayed) EXAMPLE_REPLAY_START_MS else EXAMPLE_START_MS)
         if (bar.lifted == null) example.play(latestEdit, bar) else example.stop()
@@ -189,9 +182,6 @@ internal fun TabEditorExampleOverlay(example: TabEditorExample, edit: TabBarEdit
         )
     }
 }
-
-private fun exploringByTouch(context: Context): Boolean =
-    (context.getSystemService(Context.ACCESSIBILITY_SERVICE) as? AccessibilityManager)?.isTouchExplorationEnabled == true
 
 /**
  * Where the arrow under the bar's title runs: from just after the title ([titleEnd], at
