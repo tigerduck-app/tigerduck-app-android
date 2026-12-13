@@ -150,8 +150,8 @@ internal class TabEditorGestures(
 
     fun release(lift: Lift) {
         if (drag.held !== lift) return
-        // A finger that has not moved since the bar was laid out as stored is matched now.
-        if (drag.target == null) move(lift, Offset.Zero)
+        // A drag that never had the bar's places (the example's were up) is matched once now.
+        if (drag.frozen == null) move(lift, Offset.Zero)
         drag.held = null
         val target = drag.target
         drag.target = null

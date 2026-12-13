@@ -9,6 +9,7 @@ import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -59,6 +60,8 @@ internal fun TabBarEditor(
     val origin = remember { arrayOf(Offset.Zero) }
     val example = remember { TabEditorExample() }
     val examplesOn = showExample && rememberExamplesOn()
+    // A bar changed from elsewhere (another device, TalkBack) ends a drag matched against the old one.
+    LaunchedEffect(edit.tabs) { gestures.letGo() }
     // The system's Back too ends a drag before the page goes; once the finger is off, it is the page's.
     BackHandler(enabled = drag.held != null) {
         gestures.letGo()

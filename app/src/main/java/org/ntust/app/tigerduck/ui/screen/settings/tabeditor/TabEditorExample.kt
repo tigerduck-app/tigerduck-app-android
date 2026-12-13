@@ -134,10 +134,12 @@ internal class TabEditorExample {
     private suspend fun glide(from: Offset, to: Offset, millis: Int, glide: Glide, bar: TabDrag) {
         animate(Offset.VectorConverter, from, to, animationSpec = tween(millis, easing = FastOutSlowInEasing)) { at, _ ->
             drag.pointer = at
-            val over = targetAt(at, drag.cells, 0f)?.takeIf { it == glide.target }
-            if (over == drag.target) return@animate
-            drag.target = over
-            bar.previewDrop(glide.edit, glide.feature, over)
+            // Stopped, or a finger holds a drag of its own: the bar's preview is no longer the example's.
+            if (over || bar.held != null) return@animate
+            val onTarget = targetAt(at, drag.cells, 0f)?.takeIf { it == glide.target }
+            if (onTarget == drag.target) return@animate
+            drag.target = onTarget
+            bar.previewDrop(glide.edit, glide.feature, onTarget)
         }
     }
 }

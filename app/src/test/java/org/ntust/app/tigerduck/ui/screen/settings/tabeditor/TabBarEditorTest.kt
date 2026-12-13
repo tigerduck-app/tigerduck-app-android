@@ -548,6 +548,21 @@ class TabBarEditorTest {
     }
 
     @Test
+    fun aBarChangedFromElsewhereMidDragEndsTheDrag() {
+        show(HOME, CLASS_TABLE, SCHOOL_MAIL, LIBRARY)
+        holdCalendarOver(BAR_TAG + LIBRARY.id)
+
+        // Library leaves the bar from elsewhere (another device, TalkBack) while the drag shows it.
+        rule.runOnIdle { edit = TabBarEdit(listOf(HOME, CLASS_TABLE, SCHOOL_MAIL)) }
+        rule.waitForIdle()
+        rule.onRoot().performTouchInput { up(0) }
+        rule.waitForIdle()
+
+        assertEquals(emptyList<List<AppFeature>>(), stored)
+        assertEquals(listOf(HOME, CLASS_TABLE, SCHOOL_MAIL), tabs())
+    }
+
+    @Test
     fun theSystemBackDuringADragEndsTheDragFirst() {
         show(HOME, CLASS_TABLE, SCHOOL_MAIL, LIBRARY)
         holdCalendarOver(BAR_TAG + LIBRARY.id)
