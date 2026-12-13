@@ -231,7 +231,7 @@ fun SchoolMailMessageScreen(
                 seen = ready?.summary?.flags?.seen,
                 flagged = ready?.summary?.flags?.flagged?.takeIf { canFlag },
                 onToggle = { close(); viewModel.toggle(it) },
-                onMove = { close(); showMove = true },
+                onMove = { close(); showMove = true }.takeIf { viewModel.moveTargets().isNotEmpty() },
                 onDelete = { close(); viewModel.delete() },
             )
         },

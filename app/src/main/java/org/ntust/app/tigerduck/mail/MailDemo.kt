@@ -15,7 +15,9 @@ import org.ntust.app.tigerduck.mail.model.MailAddress
 import org.ntust.app.tigerduck.mail.model.MailAttachment
 import org.ntust.app.tigerduck.mail.model.MailBody
 import org.ntust.app.tigerduck.mail.model.MailFlags
+import org.ntust.app.tigerduck.mail.model.MailPage
 import org.ntust.app.tigerduck.mail.model.MailSummary
+import org.ntust.app.tigerduck.shared.account.SignIn
 import java.time.Instant
 import java.time.OffsetDateTime
 import javax.inject.Inject
@@ -180,3 +182,83 @@ internal fun outgoingDemoMail(mail: OutgoingMail, draft: Boolean, uid: Long): De
     val body = MailBody(html = null, plain = mail.body, attachments = attachments, inlineImages = emptyMap())
     return DemoMail(summary, body, if (draft) SpecialFolder.DRAFTS else SpecialFolder.SENT)
 }
+
+/**
+ * The demo mailbox's folders as this run has changed them, seeded from the fixture on first use and
+ * emptied when the account signs out: what [MailRepository] reads and writes in the demo, where no
+ * socket opens. Every read and write holds the one lock.
+ */
+internal class DemoMailFolders(private val demo: MailDemoGate) {
+    private val folders = mutableMapOf<String, MutableList<DemoMail>>()
+
+    /** Next UID handed to a demo message composed in this session (draft save, or a sent copy) --
+     *  guarded by [folders]' monitor alongside every other demo mutation. Well above the
+     *  fixture's own `1_000 + index` range so the two never collide. */
+    private var uidSeq = FIRST_COMPOSED_UID
+
+    /** Seeds every folder the fixture names (spec §7.6's reviewer mailbox) from [MailDemoGate],
+     *  not just INBOX -- so Drafts and Sent show their demo content instead of starting empty. */
+    private fun ensureSeeded() {
+        if (folders.isNotEmpty()) return
+        val messages = demo.mailbox().messages
+        SpecialFolder.entries.forEach { special ->
+            val name = DEMO_FOLDERS.nameOf(special) ?: return@forEach
+            folders[name] = messages.filter { it.folder == special }.toMutableList()
+        }
+    }
+
+    /** A snapshot of [folder]'s demo mail; changed only through [mutate] and the calls below. */
+    fun list(folder: String): List<DemoMail> = synchronized(folders) {
+        ensureSeeded()
+        folders.getOrPut(folder) { mutableListOf() }.toList()
+    }
+
+    fun <T> mutate(folder: String, action: (MutableList<DemoMail>) -> T): T = synchronized(folders) {
+        ensureSeeded()
+        action(folders.getOrPut(folder) { mutableListOf() })
+    }
+
+    fun page(folder: String) = list(folder).let { list -> MailPage(1, list.size, list.map { it.summary }, null) }
+
+    fun update(folder: String, uid: Long, transform: (MailSummary) -> MailSummary) = mutate(folder) { list ->
+        val i = list.indexOfFirst { it.summary.uid == uid }
+        if (i >= 0) list[i] = list[i].copy(summary = transform(list[i].summary))
+    }
+
+    /** [outgoingDemoMail] under a fresh [uidSeq] UID. */
+    fun outgoing(mail: OutgoingMail, draft: Boolean) = outgoingDemoMail(mail, draft, synchronized(folders) { uidSeq++ })
+
+    /** The mail [uid] out of [folder] and on top of [target]. */
+    fun move(folder: String, uid: Long, target: String) {
+        synchronized(folders) {
+            ensureSeeded()
+            val list = folders.getOrPut(folder) { mutableListOf() }
+            list.firstOrNull { it.summary.uid == uid }?.let {
+                list.remove(it)
+                folders.getOrPut(target) { mutableListOf() }.add(0, it)
+            }
+        }
+    }
+
+    /** Every folder's demo mail. */
+    fun all(): List<MailSummary> = synchronized(folders) {
+        ensureSeeded()
+        folders.values.flatten().map { it.summary }
+    }
+
+    fun clear() = synchronized(folders) {
+        folders.clear()
+        uidSeq = FIRST_COMPOSED_UID
+    }
+
+    private companion object {
+        const val FIRST_COMPOSED_UID = 9_000L
+    }
+}
+
+/**
+ * Whether what was read under [signIn] is the real account's mail: the sign-in still stands, and
+ * neither the demo mailbox nor the app-wide demo is in place. A demo mail's UID can name a real
+ * mail's notification too, which only the real account's own mail may take down.
+ */
+internal fun MailAccount.readsRealMail(signIn: SignIn): Boolean = signIn.isCurrent && !isDemo

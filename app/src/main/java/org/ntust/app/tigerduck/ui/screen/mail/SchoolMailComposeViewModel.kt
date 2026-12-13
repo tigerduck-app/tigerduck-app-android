@@ -19,7 +19,6 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
-import org.ntust.app.tigerduck.auth.session.AccountEvent
 import org.ntust.app.tigerduck.auth.session.StartsAccountWork
 import org.ntust.app.tigerduck.di.IoDispatcher
 import org.ntust.app.tigerduck.mail.ComposeMode
@@ -228,19 +227,19 @@ class SchoolMailComposeViewModel @Inject constructor(
     val state: StateFlow<UiState> = _state.asStateFlow()
 
     /**
-     * Moved by every sign-out and every student signing in over another, on the main thread: a
-     * load of the contacts lands only while it has not moved since the load began. The sign-in
-     * is not enough, as a student change is told before the next sign-in ends it.
+     * Moved by every sign-out, every student signing in over another and every move of the app-wide
+     * demo ([MailAccount.screensClear]), on the main thread: a load of the contacts lands only while it
+     * has not moved since the load began. The sign-in is not enough, as a student change is told before
+     * the next sign-in ends it.
      */
     private var contactsTicket = 0
 
     init {
-        // Kept on the phone for the account they came from alone (tigerduck-app#552). Subscribed
-        // before this constructor returns, as the repository subscribes, so no change can come
-        // between the load starting and the screen hearing of it: the stream replays nothing.
+        // Kept on the phone for the account they came from alone (tigerduck-app#552), and not shown in the
+        // demo. Subscribed before this constructor returns, as the repository subscribes, so no change can
+        // come between the load starting and the screen hearing of it: the stream replays nothing.
         viewModelScope.launch(start = CoroutineStart.UNDISPATCHED) {
-            account.events.collect { event ->
-                if (event is AccountEvent.SignedIn) return@collect
+            account.screensClear.collect {
                 contactsTicket++
                 _state.update { it.copy(contacts = emptyList()) }
             }
@@ -340,21 +339,21 @@ class SchoolMailComposeViewModel @Inject constructor(
         }
         if (mode == ComposeMode.NEW || sourceUid < 0) return
         viewModelScope.launch {
-            // The sign-in a rejection is for: one that comes back once it has left is not the next
-            // one's (spec §7.4), as the repository's own record of it already holds.
+            // Both parts read under one sign-in, the one a rejection is for too (spec §7.4): a read let go once
+            // it has ended is a load discarded, no error of the mail's, and one of a student who left is not the next one's.
             val signIn = account.currentSignIn
             _state.update { it.copy(loading = true, loadError = null) }
             try {
-                val original = repository.summary(sourceFolder, sourceUid) ?: throw MailError.Protocol("message is gone")
-                val body = repository.body(sourceFolder, sourceUid)
+                val original = repository.summary(sourceFolder, sourceUid, signIn) ?: throw MailError.Protocol("message is gone")
+                val body = repository.body(sourceFolder, sourceUid, signIn)
                 // Two full jsoup passes (sanitize, then plainText) over whatever the original
                 // sender sent. viewModelScope resumes on Main.immediate, so left here it quoted a
-                // large HTML mail by janking the compose screen; it belongs on [io] like every
-                // other non-trivial piece of work this view model does.
-                val text = body.plain
-                    ?: withContext(io) {
-                        body.html?.let { HtmlSanitizer.plainText(HtmlSanitizer.sanitize(it, allowRemoteImages = false).html) }.orEmpty()
-                    }
+                // large HTML mail by janking the compose screen; it belongs on [io] like every other
+                // non-trivial piece of work here. The sign-in is asked again after: an account that moved meanwhile gets nothing.
+                val text = body.plain ?: withContext(io) {
+                    body.html?.let { HtmlSanitizer.plainText(HtmlSanitizer.sanitize(it, allowRemoteImages = false).html) }.orEmpty()
+                }
+                if (!signIn.isCurrent) throw MailError.Abandoned()
                 val self = repository.selfAddress().address
                 val draft = when (mode) {
                     ComposeMode.REPLY -> ComposePrefill.reply(original, text, all = false, selfAddress = self, labels = labels)
@@ -399,7 +398,7 @@ class SchoolMailComposeViewModel @Inject constructor(
                 }
             } catch (e: MailError) {
                 if (e is MailError.AuthFailed) account.onAuthFailure(signIn)
-                _state.update { it.copy(loading = false, loadError = e) }
+                _state.update { it.copy(loading = false, loadError = e.takeUnless { it is MailError.Abandoned }) }
             }
         }
     }
@@ -598,19 +597,20 @@ class SchoolMailComposeViewModel @Inject constructor(
             val goes = withTimeoutOrNull(holdMs) { answer.await() } ?: true
             heldSend = null
             if (!goes || !confirmedUnder.isCurrent) {
-                withContext(io) { heldSends.forget(id) }
+                if (!goes || account.hasLeft(confirmedUnder)) withContext(io) { heldSends.forget(id) } // else kept: the student is here
                 _state.update { it.copy(sending = false, holding = false, undone = !goes) }
                 return@launch
             }
             // From here the mail may reach the server: after a restart it says it may have gone out.
-            // Unmarked, it is not kept at all, rather than offered again as unsent.
-            withContext(io) { if (!heldSends.markSending(id)) heldSends.forget(id) }
-            // The sign-in again, after that write: the mail is the confirming student's alone.
+            val mark = withContext(io) { heldSends.markSending(id) }
+            // The sign-in again, after that write: the mail is the confirming student's alone, kept as it was while they are here.
             if (!confirmedUnder.isCurrent) {
-                withContext(io) { heldSends.forget(id) }
+                withContext(io) { if (account.hasLeft(confirmedUnder)) heldSends.forget(id) else mark?.let { heldSends.unmarkSending(id, it) } }
                 _state.update { it.copy(sending = false, holding = false) }
                 return@launch
             }
+            // Unmarked, it is not kept at all, rather than offered again as unsent.
+            if (mark == null) withContext(io) { heldSends.forget(id) }
             _state.update { it.copy(holding = false) }
             ship(s, confirmedUnder)
         }

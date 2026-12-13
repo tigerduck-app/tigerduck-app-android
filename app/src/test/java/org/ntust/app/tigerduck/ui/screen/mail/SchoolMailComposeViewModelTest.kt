@@ -21,6 +21,7 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Rule
@@ -28,6 +29,7 @@ import org.junit.Test
 import org.junit.rules.TemporaryFolder
 import org.ntust.app.tigerduck.auth.session.Account
 import org.ntust.app.tigerduck.auth.session.AccountSession
+import org.ntust.app.tigerduck.auth.session.StartsAccountWork
 import org.ntust.app.tigerduck.auth.session.SignOutReason
 import org.ntust.app.tigerduck.mail.ComposeMode
 import org.ntust.app.tigerduck.mail.FakeDemoGate
@@ -123,6 +125,25 @@ class SchoolMailComposeViewModelTest {
         io.drain()
         assertFalse(vm.state.value.loading)
         assertTrue(vm.state.value.body.contains("line1"))
+    }
+
+    @Test
+    fun `a prefill whose sign-in ends while its HTML is turned into text fills nothing`() {
+        signedIn()
+        repo.add("INBOX", mailSummary(5, subject = "期中考"))
+        repo.bodies[5] = MailBody("<p>line1</p>", null, emptyList(), emptyMap())
+        val io = HeldDispatcher()
+        val vm = SchoolMailComposeViewModel(handle(ComposeMode.REPLY, "INBOX", 5), repo, account, cache, noPicks, notices, io, heldSends).also { it.sendHoldMs = 0 }
+        vm.prefill(labels)
+        assertTrue("the HTML still to turn into text", vm.state.value.loading)
+
+        account.signOut(SignOutReason.MAIL)
+        io.drain()
+
+        assertFalse(vm.state.value.loading)
+        assertNull(vm.state.value.loadError)
+        assertEquals("", vm.state.value.subject)
+        assertEquals("", vm.state.value.body)
     }
 
     @Test
@@ -911,6 +932,25 @@ class SchoolMailComposeViewModelTest {
         assertEquals("Hi", reopened("m1").state.value.subject)
     }
 
+    /**
+     * The school's demo beginning while a send is held moves mail's sign-in, the student staying:
+     * the send stops, and the mail stays kept for them to send again.
+     */
+    @OptIn(StartsAccountWork::class)
+    @Test
+    fun `a send held as the school's demo begins does not go out, and stays kept for the student`() {
+        val school = demoOverRealMail()
+        val vm = heldVm()
+        vm.send()
+
+        school.startDemo(school.current) {}
+        runOutTheHold()
+
+        assertTrue(repo.sent.isEmpty())
+        assertFalse(vm.state.value.sending)
+        assertNotNull("kept for the student", afterRestart().orphan(owner))
+    }
+
     @Test
     fun `a demo mailbox of its own keeps its mail as any account does`() {
         val server = FakeMailServer()
@@ -1076,7 +1116,7 @@ class SchoolMailComposeViewModelTest {
     }
 
     @Test
-    fun `a mail whose sign-in ends as it is marked sending does not go out, and reports no failure`() {
+    fun `a mail whose sign-in ends as it is marked sending does not go out, and stays kept unsent for the student still here`() {
         signedIn()
         val io = HeldDispatcher()
         val vm = SchoolMailComposeViewModel(handle(ComposeMode.NEW), repo, account, cache, noPicks, notices, io, heldSends)
@@ -1094,7 +1134,89 @@ class SchoolMailComposeViewModelTest {
         assertTrue(repo.sent.isEmpty())
         assertNull(vm.state.value.error)
         assertFalse(vm.state.value.sending)
+        val kept = afterRestart().orphan(owner)
+        assertNotNull("kept for the student", kept)
+        assertNull("not as one that may have gone out", kept?.sendingSinceMs)
+    }
+
+    @Test
+    fun `a mail whose student leaves as it is marked sending is not kept for them`() {
+        val server = FakeMailServer().apply { passwords["B10000002"] = "pw" }
+        // No store of the account's: the student change clears nothing here, so only the composer's own cleanup can.
+        account = MailAccount(InMemoryCredentialStore(), InMemoryMailStateStore(), server.factory(), cache, FakeDemoGate(), schoolMailSite(),
+            RecordingScheduler(), RecordingNotifier(), appScope)
+        notices = SentCopyNotices(account, appScope)
+        signedIn()
+        val io = HeldDispatcher()
+        val vm = SchoolMailComposeViewModel(handle(ComposeMode.NEW), repo, account, cache, noPicks, notices, io, heldSends)
+            .also { it.prefill(labels); it.setTo("amy@mail.ntust.edu.tw"); it.setSubject("Hi") }
+        vm.send()
+        io.drain()
+        runOutTheHold()
+
+        assertNull(runBlocking { account.signIn("b10000002", "pw") })
+        repeat(3) {
+            io.drain()
+            main.dispatcher.scheduler.runCurrent()
+        }
+
+        assertTrue(repo.sent.isEmpty())
         assertNull(afterRestart().orphan(owner))
+    }
+
+    @Test
+    fun `a mail whose sign-in ends as its marking fails stays kept for the student still here`() {
+        signedIn()
+        var stamps = 0
+        // Kept at the first reading of the clock; the mark, at the second, cannot be written.
+        heldSends = HeldSendStore(heldRoot, clock = { if (++stamps == 2) throw java.io.IOException("disk") else 1_000L })
+        val io = HeldDispatcher()
+        val vm = SchoolMailComposeViewModel(handle(ComposeMode.NEW), repo, account, cache, noPicks, notices, io, heldSends)
+            .also { it.prefill(labels); it.setTo("amy@mail.ntust.edu.tw"); it.setSubject("Hi") }
+        vm.send()
+        io.drain()
+        runOutTheHold()
+
+        typeThePasswordAgain()
+        repeat(3) {
+            io.drain()
+            main.dispatcher.scheduler.runCurrent()
+        }
+
+        assertEquals("the mark was tried", 2, stamps)
+        assertTrue(repo.sent.isEmpty())
+        val kept = afterRestart().orphan(owner)
+        assertNotNull("kept for the student", kept)
+        assertNull(kept?.sendingSinceMs)
+    }
+
+    @Test
+    fun `a prefill whose read is let go shows no error, and reads both parts under one sign-in`() {
+        signedIn()
+        repo.add("INBOX", mailSummary(5))
+        repo.bodyError = MailError.Abandoned()
+
+        val vm = vm(ComposeMode.REPLY, "INBOX", 5)
+
+        assertNull(vm.state.value.loadError)
+        assertFalse(vm.state.value.loading)
+        assertEquals(2, repo.readSignIns.size)
+        assertNotNull(repo.readSignIns[0])
+        assertSame(repo.readSignIns[0], repo.readSignIns[1])
+    }
+
+    @OptIn(StartsAccountWork::class)
+    @Test
+    fun `the real student's contacts are not suggested once the school's demo begins`() {
+        val school = demoOverRealMail()
+        repo.correspondence = listOf(mailSummary(1, from = MailAddress("王大明", "wang@example.com")))
+        val vm = vm(ComposeMode.NEW)
+        vm.updateRecipients(RecipientSlot.TO) { it.typed(emptyList(), "wang") }
+        assertEquals(listOf("wang@example.com"), vm.state.value.suggestions(RecipientSlot.TO).map { it.address })
+
+        school.startDemo(school.current) {}
+
+        assertEquals(emptyList<MailAddress>(), vm.state.value.suggestions(RecipientSlot.TO))
     }
 
     @Test
