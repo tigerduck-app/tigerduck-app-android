@@ -15,6 +15,7 @@ import androidx.wear.watchface.complications.data.PlainComplicationText
 import androidx.wear.watchface.complications.data.RangedValueComplicationData
 import androidx.wear.watchface.complications.data.ShortTextComplicationData
 import org.ntust.app.tigerduck.shared.Course
+import org.ntust.app.tigerduck.wear.ui.dotLine
 import org.ntust.app.tigerduck.wear.ui.rangeText
 import org.ntust.app.tigerduck.wear.ui.roomText
 import org.ntust.app.tigerduck.wear.ui.spokenRange
@@ -113,10 +114,10 @@ internal fun classComplication(
         shortText = room ?: truncate(name, 7),
         shortTitle = shortTitle,
         longTitle = longTitle,
-        longText = listOfNotNull(
+        longText = dotLine(
             room?.let { roomText(it, moved) },
             dayCaption(context, daysAhead, weekday, rangeText(startMinute, endMinute)),
-        ).joinToString(" · "),
+        ),
         description = "${room ?: name}, $spoken",
         longDescription = listOfNotNull(name, room, spoken).joinToString(", "),
         span = span,
