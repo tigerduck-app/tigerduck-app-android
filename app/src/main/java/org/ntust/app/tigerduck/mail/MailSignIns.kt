@@ -25,12 +25,25 @@ internal class MailSignIns(private val session: AccountSession) {
     private val gone: MutableSet<SignIn> = Collections.synchronizedSet(Collections.newSetFromMap(WeakHashMap()))
 
     private var replacing = false
-    private var demoMoving = false
+
+    // The demo moves under way, each holding the series closed until its own end: an entry and an
+    // exit can overlap, and one must not open mail while the other is still moving where mail goes.
+    private var demoMoves = 0
 
     /** The student here now leaves. */
     fun studentLeaves() {
         gone += present
         present = emptySet()
+    }
+
+    /**
+     * The student here now leaves for another, in one step with holding the series closed: no sign-in
+     * of the departing student can open between their leaving and their sign-in's end
+     * ([closeForReplacement]), where [hasLeft] would not know it.
+     */
+    fun studentReplaced() {
+        studentLeaves()
+        replacing = true
     }
 
     /** Whether [signIn]'s student has left ([MailAccount.hasLeft]); without the account's lock. */
@@ -46,7 +59,7 @@ internal class MailSignIns(private val session: AccountSession) {
         val ended = session.signIns.end()
         ownDemo?.let { if (it) session.signIns.startDemo() else session.signIns.leaveDemo() }
         // The demo mailbox's start opens the series itself.
-        if (demoMoving) session.signIns.end() else open()
+        if (demoMoves > 0) session.signIns.end() else open()
         return ended
     }
 
@@ -56,16 +69,16 @@ internal class MailSignIns(private val session: AccountSession) {
         session.signIns.end()
     }
 
-    /** The app-wide demo is about to move: closed until [openAfterDemo]. */
+    /** The app-wide demo is about to move: closed until this move's [openAfterDemo]. */
     fun closeForDemo() {
-        demoMoving = true
+        demoMoves++
         session.signIns.end()
     }
 
-    /** The app-wide demo has moved: open, unless a student change still holds the series closed. */
+    /** One demo move is done: open, unless another move or a student change still holds the series closed. */
     fun openAfterDemo() {
-        demoMoving = false
-        if (!replacing) open()
+        demoMoves = (demoMoves - 1).coerceAtLeast(0)
+        if (demoMoves == 0 && !replacing) open()
     }
 
     private fun open() {

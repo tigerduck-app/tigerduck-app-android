@@ -133,23 +133,49 @@ class AccountSession(
      * sign-out's wipe holds closed stays closed.
      */
     fun startDemo(from: SignIn, prepare: () -> Unit): SignIn? {
-        val moving = !signIns.isDemo
-        if (moving) demoFollowers.forEach { it.closing() }
-        val started = from.ifCurrent {
-            prepare()
-            signIns.startDemo()
-            signIns.current
-        }?.also { cancelWork() }
-        if (moving) demoFollowers.forEach { it.opening(started != null) }
+        // An attempt a sign-out has ended already moves nothing, and holds no follower closed.
+        if (!from.isCurrent) return null
+        var started: SignIn? = null
+        movingDemo(entering = true) {
+            started = from.ifCurrent {
+                prepare()
+                signIns.startDemo()
+                signIns.current
+            }?.also { cancelWork() }
+            started != null
+        }
         return started
     }
 
     /** The next [open] starts a plain sign-in; the sessions that follow this one's demo hear of it ([followDemo]). */
     fun leaveDemo() {
-        val moving = signIns.isDemo
-        if (moving) demoFollowers.forEach { it.closing() }
-        signIns.leaveDemo()
-        if (moving) demoFollowers.forEach { it.opening(true) }
+        movingDemo(entering = false) {
+            signIns.leaveDemo()
+            true
+        }
+    }
+
+    /**
+     * Runs [move], which says whether the demo moved, inside its followers' closing and opening
+     * when it is a move at all ([entering] the demo while not in it, or leaving it while in it).
+     * Each follower closed is opened again whatever [move] throws, so none stays closed.
+     */
+    private inline fun movingDemo(entering: Boolean, move: () -> Boolean) {
+        if (signIns.isDemo == entering) {
+            move()
+            return
+        }
+        val closed = mutableListOf<DemoFollower>()
+        var moved = false
+        try {
+            demoFollowers.forEach {
+                it.closing()
+                closed += it
+            }
+            moved = move()
+        } finally {
+            closed.forEach { it.opening(moved) }
+        }
     }
 
     /** A session that follows this one's demo ([followDemo]): told before the demo moves, and after, whether it did. */

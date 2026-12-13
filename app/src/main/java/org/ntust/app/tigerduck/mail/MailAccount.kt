@@ -270,7 +270,7 @@ class MailAccount @Inject constructor(
      * next student's mail with this one's UIDs.
      */
     private fun leaveStudent() {
-        synchronized(accountLock) { signInMoves.studentLeaves() }
+        synchronized(accountLock) { signInMoves.studentReplaced() }
         MarkLedger.clear()
         session.emit(AccountEvent.StudentChanged(Account.MAIL, ownAddress))
         notifier.cancelAll()

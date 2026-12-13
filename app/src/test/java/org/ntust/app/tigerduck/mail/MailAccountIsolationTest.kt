@@ -4,6 +4,7 @@ import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -17,6 +18,8 @@ import org.ntust.app.tigerduck.mail.imap.MailSessionFactory
 import org.ntust.app.tigerduck.mail.index.InMemoryMailSearchIndex
 import org.ntust.app.tigerduck.mail.index.MailSearchIndex
 import org.ntust.app.tigerduck.mail.index.RecordingIndexScheduler
+import org.ntust.app.tigerduck.mail.model.MailSummary
+import org.ntust.app.tigerduck.mail.notify.MailNotifier
 import org.ntust.app.tigerduck.mail.smtp.MailSender
 import org.ntust.app.tigerduck.mail.smtp.MailTransport
 import org.ntust.app.tigerduck.mail.store.MailCache
@@ -24,6 +27,7 @@ import org.ntust.app.tigerduck.shared.account.SignInSeries
 import java.io.OutputStream
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicBoolean
 import kotlin.concurrent.thread
 
 /**
@@ -51,6 +55,18 @@ class MailAccountIsolationTest {
     /** Fires as a student change empties the search index, once the cache is cleared: a test acts after the clear. */
     @Volatile private var onCleared: (() -> Unit)? = null
 
+    /** Fires inside a fetch of mail by UID, once the server has answered: a test acts while a summary is out. */
+    @Volatile private var onFetchByUids: (() -> Unit)? = null
+
+    /** Fires as a student change takes the departing student's notifications down, once they are told gone. */
+    @Volatile private var onCancelAll: (() -> Unit)? = null
+
+    private val notifier = object : MailNotifier by RecordingNotifier() {
+        override fun cancelAll() {
+            onCancelAll?.invoke()
+        }
+    }
+
     private val sessions = MailSessionFactory { creds ->
         val session = server.factory().open(creds)
         object : MailSession by session {
@@ -58,6 +74,9 @@ class MailAccountIsolationTest {
                 session.writeRawSource(folder, uid, out)
                 onRawSource?.invoke()
             }
+
+            override fun fetchByUids(folder: String, uids: List<Long>): List<MailSummary> =
+                session.fetchByUids(folder, uids).also { onFetchByUids?.invoke() }
         }
     }
 
@@ -76,7 +95,7 @@ class MailAccountIsolationTest {
     private val cache by lazy { MailCache(tmp.root) }
     private val account by lazy {
         MailAccount(
-            credentials, state, server.factory(), cache, FakeDemoGate(), schoolMailSite(), RecordingScheduler(), RecordingNotifier(), appScope,
+            credentials, state, server.factory(), cache, FakeDemoGate(), schoolMailSite(), RecordingScheduler(), notifier, appScope,
             searchIndex = clearWatched, session = AccountSession(SignInSeries(), appScope, alsoDemoWhile = school, account = Account.MAIL),
         )
     }
@@ -252,5 +271,82 @@ class MailAccountIsolationTest {
         }
         assertEquals(fetches, server.bodyFetches)
         assertEquals(0, server.rawSourceFetches)
+    }
+
+    private fun typeThePasswordAgain() = assertNull(runBlocking { account.signIn("b10000001", "pw") })
+
+    @Test
+    fun `a demo start whose preparing throws leaves mail open`() {
+        runBlocking { account.signIn("b10000001", "pw") }
+
+        val failed = runCatching { school.startDemo(school.current) { throw IllegalStateException("could not prepare") } }
+
+        assertTrue(failed.exceptionOrNull() is IllegalStateException)
+        assertTrue(account.currentSignIn.isCurrent)
+    }
+
+    @Test
+    fun `a demo attempt a sign-out already ended leaves mail's sign-in as it was`() {
+        runBlocking { account.signIn("b10000001", "pw") }
+        val before = account.signInNow
+        val attempt = school.current
+        // The school's sign-out came first.
+        school.signIns.end()
+
+        assertNull(school.startDemo(attempt) {})
+
+        assertSame(before, account.signInNow)
+        assertTrue(before.isCurrent)
+    }
+
+    /**
+     * The demo's end begins while its start is still telling mail it may open: mail stays closed
+     * until the end has moved where mail goes too. Held there by two followers of the school's demo
+     * of the test's own, one told before mail and one after.
+     */
+    @Test
+    fun `the demo's start and end overlapping keep mail closed until both are through`() {
+        val entering = AtomicBoolean(true)
+        val endClosing = CountDownLatch(1)
+        val endGoesOn = CountDownLatch(1)
+        var ending: Thread? = null
+        AccountSession(SignInSeries(), appScope, alsoDemoWhile = school).followDemo(closing = {}, opening = {
+            if (entering.getAndSet(false)) {
+                ending = thread { school.leaveDemo() }
+                assertTrue(endClosing.await(5, TimeUnit.SECONDS))
+            }
+        })
+        runBlocking { account.signIn("b10000001", "pw") }
+        AccountSession(SignInSeries(), appScope, alsoDemoWhile = school).followDemo(closing = {
+            if (!entering.get()) {
+                endClosing.countDown()
+                endGoesOn.await(5, TimeUnit.SECONDS)
+            }
+        }, opening = {})
+
+        school.startDemo(school.current) {}
+        val openWhileTheEndIsOut = account.currentSignIn.isCurrent
+        endGoesOn.countDown()
+        ending!!.join(5_000)
+
+        assertEquals(false, openWhileTheEndIsOut)
+        assertTrue("open once both are through", account.currentSignIn.isCurrent)
+    }
+
+    @Test
+    fun `the demo ending between a student change's telling and its clear opens no sign-in of the departing student`() {
+        runBlocking { account.signIn("b10000001", "pw") }
+        school.startDemo(school.current) {}
+        var openInTheGap: Boolean? = null
+        onCancelAll = {
+            onCancelAll = null
+            school.leaveDemo()
+            openInTheGap = account.currentSignIn.isCurrent
+        }
+
+        assertNull(runBlocking { account.signIn("B10000099", "demo") })
+
+        assertEquals(false, openInTheGap)
+        assertTrue(account.currentSignIn.isCurrent)
     }
 }
