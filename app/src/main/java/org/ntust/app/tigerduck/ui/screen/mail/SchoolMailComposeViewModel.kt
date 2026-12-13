@@ -19,7 +19,6 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
-import org.ntust.app.tigerduck.auth.session.AccountEvent
 import org.ntust.app.tigerduck.auth.session.StartsAccountWork
 import org.ntust.app.tigerduck.di.IoDispatcher
 import org.ntust.app.tigerduck.mail.ComposeMode
@@ -228,19 +227,19 @@ class SchoolMailComposeViewModel @Inject constructor(
     val state: StateFlow<UiState> = _state.asStateFlow()
 
     /**
-     * Moved by every sign-out and every student signing in over another, on the main thread: a
-     * load of the contacts lands only while it has not moved since the load began. The sign-in
-     * is not enough, as a student change is told before the next sign-in ends it.
+     * Moved by every sign-out, every student signing in over another and every move of the app-wide
+     * demo ([MailAccount.screensClear]), on the main thread: a load of the contacts lands only while it
+     * has not moved since the load began. The sign-in is not enough, as a student change is told before
+     * the next sign-in ends it.
      */
     private var contactsTicket = 0
 
     init {
-        // Kept on the phone for the account they came from alone (tigerduck-app#552). Subscribed
-        // before this constructor returns, as the repository subscribes, so no change can come
-        // between the load starting and the screen hearing of it: the stream replays nothing.
+        // Kept on the phone for the account they came from alone (tigerduck-app#552), and not shown in the
+        // demo. Subscribed before this constructor returns, as the repository subscribes, so no change can
+        // come between the load starting and the screen hearing of it: the stream replays nothing.
         viewModelScope.launch(start = CoroutineStart.UNDISPATCHED) {
-            account.events.collect { event ->
-                if (event is AccountEvent.SignedIn) return@collect
+            account.screensClear.collect {
                 contactsTicket++
                 _state.update { it.copy(contacts = emptyList()) }
             }
@@ -605,9 +604,9 @@ class SchoolMailComposeViewModel @Inject constructor(
             // From here the mail may reach the server: after a restart it says it may have gone out.
             // Unmarked, it is not kept at all, rather than offered again as unsent.
             withContext(io) { if (!heldSends.markSending(id)) heldSends.forget(id) }
-            // The sign-in again, after that write: the mail is the confirming student's alone.
+            // The sign-in again, after that write: the mail is the confirming student's alone, kept unsent while they are here.
             if (!confirmedUnder.isCurrent) {
-                withContext(io) { heldSends.forget(id) }
+                withContext(io) { if (account.hasLeft(confirmedUnder)) heldSends.forget(id) else heldSends.unmarkSending(id) }
                 _state.update { it.copy(sending = false, holding = false) }
                 return@launch
             }

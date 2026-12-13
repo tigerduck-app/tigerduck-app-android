@@ -7,7 +7,6 @@ import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
-import org.ntust.app.tigerduck.auth.session.AccountEvent
 import org.ntust.app.tigerduck.auth.session.follow
 import org.ntust.app.tigerduck.di.ApplicationScope
 import org.ntust.app.tigerduck.mail.smtp.SentCopy
@@ -74,8 +73,9 @@ class SentCopyNotices @Inject constructor(
     val posted: PostedSentCopyNotice? get() = posting.value.notice
 
     init {
-        // Subscribed before this returns, as the repository's own sign-out collector is.
-        scope.follow(account.events) { if (it !is AccountEvent.SignedIn) posting.value = Posting(null) }
+        // Subscribed before this returns, as the repository's own sign-out collector is. A sign-out,
+        // another student or the app-wide demo moving: a notice of one side is not the other's.
+        scope.follow(account.screensClear) { posting.value = Posting(null) }
     }
 
     /**

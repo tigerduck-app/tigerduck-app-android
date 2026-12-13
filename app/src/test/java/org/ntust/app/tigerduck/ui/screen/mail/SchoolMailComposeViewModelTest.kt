@@ -1096,7 +1096,7 @@ class SchoolMailComposeViewModelTest {
     }
 
     @Test
-    fun `a mail whose sign-in ends as it is marked sending does not go out, and reports no failure`() {
+    fun `a mail whose sign-in ends as it is marked sending does not go out, and stays kept unsent for the student still here`() {
         signedIn()
         val io = HeldDispatcher()
         val vm = SchoolMailComposeViewModel(handle(ComposeMode.NEW), repo, account, cache, noPicks, notices, io, heldSends)
@@ -1114,7 +1114,47 @@ class SchoolMailComposeViewModelTest {
         assertTrue(repo.sent.isEmpty())
         assertNull(vm.state.value.error)
         assertFalse(vm.state.value.sending)
+        val kept = afterRestart().orphan(owner)
+        assertNotNull("kept for the student", kept)
+        assertNull("not as one that may have gone out", kept?.sendingSinceMs)
+    }
+
+    @Test
+    fun `a mail whose student leaves as it is marked sending is not kept for them`() {
+        val server = FakeMailServer().apply { passwords["B10000002"] = "pw" }
+        account = MailAccount(InMemoryCredentialStore(), InMemoryMailStateStore(), server.factory(), cache, FakeDemoGate(), schoolMailSite(),
+            RecordingScheduler(), RecordingNotifier(), appScope, heldSends = heldSends)
+        notices = SentCopyNotices(account, appScope)
+        signedIn()
+        val io = HeldDispatcher()
+        val vm = SchoolMailComposeViewModel(handle(ComposeMode.NEW), repo, account, cache, noPicks, notices, io, heldSends)
+            .also { it.prefill(labels); it.setTo("amy@mail.ntust.edu.tw"); it.setSubject("Hi") }
+        vm.send()
+        io.drain()
+        runOutTheHold()
+
+        assertNull(runBlocking { account.signIn("b10000002", "pw") })
+        repeat(3) {
+            io.drain()
+            main.dispatcher.scheduler.runCurrent()
+        }
+
+        assertTrue(repo.sent.isEmpty())
         assertNull(afterRestart().orphan(owner))
+    }
+
+    @OptIn(StartsAccountWork::class)
+    @Test
+    fun `the real student's contacts are not suggested once the school's demo begins`() {
+        val school = demoOverRealMail()
+        repo.correspondence = listOf(mailSummary(1, from = MailAddress("王大明", "wang@example.com")))
+        val vm = vm(ComposeMode.NEW)
+        vm.updateRecipients(RecipientSlot.TO) { it.typed(emptyList(), "wang") }
+        assertEquals(listOf("wang@example.com"), vm.state.value.suggestions(RecipientSlot.TO).map { it.address })
+
+        school.startDemo(school.current) {}
+
+        assertEquals(emptyList<MailAddress>(), vm.state.value.suggestions(RecipientSlot.TO))
     }
 
     @Test

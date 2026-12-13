@@ -7,13 +7,18 @@ import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.test.StandardTestDispatcher
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
+import org.ntust.app.tigerduck.auth.session.Account
+import org.ntust.app.tigerduck.auth.session.AccountSession
 import org.ntust.app.tigerduck.auth.session.SignOutReason
+import org.ntust.app.tigerduck.auth.session.StartsAccountWork
 import org.ntust.app.tigerduck.mail.store.MailCache
+import org.ntust.app.tigerduck.shared.account.SignInSeries
 
 class SentCopyNoticesTest {
     @get:Rule val tmp = TemporaryFolder()
@@ -132,6 +137,24 @@ class SentCopyNoticesTest {
             account.signOut(SignOutReason.MAIL)
         }
         report()
+        assertNull(notices.posted)
+    }
+
+    /** The school's demo beginning or ending: a notice of one side is not shown on the other's screens. */
+    @OptIn(StartsAccountWork::class)
+    @Test
+    fun `the school's demo moving takes the notice with it`() {
+        val school = AccountSession(SignInSeries(), appScope)
+        val account = MailAccount(InMemoryCredentialStore(), InMemoryMailStateStore(), server.factory(), MailCache(tmp.newFolder("demo")),
+            FakeDemoGate(), schoolMailSite(), RecordingScheduler(), RecordingNotifier(), appScope,
+            session = AccountSession(SignInSeries(), appScope, alsoDemoWhile = school, account = Account.MAIL))
+        runBlocking { account.signIn("b10000001", "pw") }
+        val notices = SentCopyNotices(account, CoroutineScope(SupervisorJob() + Dispatchers.Unconfined))
+        notices.report(SentCopyNotice.NoFolder, SentCopyOrigin.List, account.signInNow)
+        assertNotNull(notices.posted)
+
+        school.startDemo(school.current) {}
+
         assertNull(notices.posted)
     }
 }

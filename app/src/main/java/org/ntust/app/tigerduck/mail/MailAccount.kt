@@ -121,6 +121,11 @@ class MailAccount @Inject constructor(
      */
     val demoMoves: SharedFlow<Unit> = _demoMoves.asSharedFlow()
 
+    private val _screensClear = MutableSharedFlow<Unit>(extraBufferCapacity = Int.MAX_VALUE)
+
+    /** What a mail screen holds of the account is no longer its to show: a sign-out, another student, or a demo move. Replays nothing. */
+    val screensClear: SharedFlow<Unit> = _screensClear.asSharedFlow()
+
     init {
         // Here, once the lock and the sign-ins exist: a demo move can come from another thread at once.
         // Closed before the school's demo moves where mail goes, open after, so no request of one mode
@@ -130,7 +135,10 @@ class MailAccount @Inject constructor(
             opening = { moved ->
                 synchronized(accountLock) { signInMoves.openAfterDemo() }
                 session.cancelWork()
-                if (moved) _demoMoves.tryEmit(Unit)
+                if (moved) {
+                    _demoMoves.tryEmit(Unit)
+                    _screensClear.tryEmit(Unit)
+                }
             },
         )
     }
@@ -273,6 +281,7 @@ class MailAccount @Inject constructor(
         synchronized(accountLock) { signInMoves.studentReplaced() }
         MarkLedger.clear()
         session.emit(AccountEvent.StudentChanged(Account.MAIL, ownAddress))
+        _screensClear.tryEmit(Unit)
         notifier.cancelAll()
     }
 
@@ -325,6 +334,7 @@ class MailAccount @Inject constructor(
         signedInState.set(false) {
             _authFailed.value = false
             session.emit(AccountEvent.SignedOut(Account.MAIL, reason, ended, departing))
+            _screensClear.tryEmit(Unit)
         }
         scope.launch(Dispatchers.IO) {
             // Only the mail of the sign-ins that left: by now the same student may have signed in

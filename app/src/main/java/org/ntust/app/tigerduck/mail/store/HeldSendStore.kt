@@ -166,6 +166,18 @@ class HeldSendStore(
     }
 
     /**
+     * Mail [id] is held again, as kept before [markSending]: its send stopped before it reached the
+     * server, the sign-in having moved under a student who is still here, and a restart offers it as
+     * unsent. Says whether it did.
+     */
+    @Synchronized
+    fun unmarkSending(id: String): Boolean {
+        val dir = File(root, id)
+        val record = read(dir) ?: return false
+        return runCatching { write(dir, record.copy(sendingSinceMillis = 0)) }.isSuccess
+    }
+
+    /**
      * Mail [id] is no longer kept, taken back or failed for sure, while its composer still reads
      * the copies, which go once it lets go ([release]).
      */
