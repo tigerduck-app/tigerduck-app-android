@@ -39,10 +39,12 @@ class TileLayoutTest {
     private fun snapshot(languageTag: String? = null) =
         WatchSnapshot(listOf(db, ai), SchedulePersistence.DEFAULT_ACCENT, 1_000L, true, languageTag, emptySet())
 
-    private fun LayoutElementBuilders.Layout.lines(): List<String> {
+    private fun LayoutElementBuilders.Layout.texts(): List<LayoutElementBuilders.Text> {
         val column = (root as LayoutElementBuilders.Box).contents.single() as LayoutElementBuilders.Column
-        return column.contents.map { (it as LayoutElementBuilders.Text).text!!.value }
+        return column.contents.map { it as LayoutElementBuilders.Text }
     }
+
+    private fun LayoutElementBuilders.Layout.lines(): List<String> = texts().map { it.text!!.value }
 
     private var formatLocale: Locale = Locale.getDefault(Locale.Category.FORMAT)
 
@@ -63,6 +65,17 @@ class TileLayoutTest {
             listOf("NOW · Ends 12:10", "Databases", "TR-412 · Prof. Lin", "Next: Artificial Intelligence · 14:20"),
             tileLayout(text, "org.example").lines(),
         )
+    }
+
+    @Test
+    @Suppress("DEPRECATION") // TEXT_OVERFLOW_ELLIPSIZE_END, as TileLayout.kt's textPart says why.
+    fun `the label, name and details wrap to two lines and the next class keeps one, each cut with an ellipsis`() {
+        val text = TileText(
+            "MAINTENANT · Fin 12:10", "Databases", "TR-412 · Prof. Lin", "Suivant : Artificial Intelligence · 14:20",
+        )
+        val texts = tileLayout(text, "org.example").texts()
+        assertEquals(listOf(2, 2, 2, 1), texts.map { it.maxLines?.value })
+        assertEquals(List(4) { LayoutElementBuilders.TEXT_OVERFLOW_ELLIPSIZE_END }, texts.map { it.overflow?.value })
     }
 
     @Test

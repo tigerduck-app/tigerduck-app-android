@@ -60,16 +60,17 @@ private fun tileTextIn(context: Context, snapshot: WatchSnapshot, today: LocalDa
 }
 
 /**
- * The tile's layout of [text], each part a line of its own: the label and the name, then the
- * details and the next class where there are any. A [LayoutElementBuilders.Text] shows one line,
- * so a part after a line break in the same text would not show. A tap opens the app, [packageName]'s.
+ * The tile's layout of [text], each part a text of its own: the label and the name, then the
+ * details and the next class where there are any. The label, the name and the details wrap to two
+ * lines, so a longer language's label ("MAINTENANT · Fin 12:10") keeps its time at a large font
+ * size; the next class keeps one. A tap opens the app, [packageName]'s.
  */
 internal fun tileLayout(text: TileText, packageName: String): LayoutElementBuilders.Layout {
     val column = LayoutElementBuilders.Column.Builder()
-        .addContent(textLine(text.label))
-        .addContent(textLine(text.name))
-        .apply { if (text.details.isNotBlank()) addContent(textLine(text.details)) }
-        .apply { if (text.next.isNotBlank()) addContent(textLine(text.next)) }
+        .addContent(textPart(text.label, WRAPPED_LINES))
+        .addContent(textPart(text.name, WRAPPED_LINES))
+        .apply { if (text.details.isNotBlank()) addContent(textPart(text.details, WRAPPED_LINES)) }
+        .apply { if (text.next.isNotBlank()) addContent(textPart(text.next, maxLines = 1)) }
         .build()
 
     val launchClick = ModifiersBuilders.Clickable.Builder()
@@ -93,8 +94,19 @@ internal fun tileLayout(text: TileText, packageName: String): LayoutElementBuild
     return LayoutElementBuilders.Layout.Builder().setRoot(root).build()
 }
 
-/** One line of the tile's text: ProtoLayout's [LayoutElementBuilders.Text] shows a single line. */
-private fun textLine(text: String): LayoutElementBuilders.LayoutElement =
+/** The lines the label, the name and the details may take. */
+private const val WRAPPED_LINES = 2
+
+/**
+ * One part of the tile's text, in a [LayoutElementBuilders.Text] of its own: a line break inside
+ * one would not show past its [maxLines], which is one unless set. Longer, it is cut with an
+ * ellipsis at the end. TEXT_OVERFLOW_ELLIPSIZE, which replaces the deprecated ELLIPSIZE_END, needs
+ * renderer schema 1.300 and a parent of a set size; this column wraps its content.
+ */
+@Suppress("DEPRECATION")
+private fun textPart(text: String, maxLines: Int): LayoutElementBuilders.LayoutElement =
     LayoutElementBuilders.Text.Builder()
         .setText(TypeBuilders.StringProp.Builder(text).build())
+        .setMaxLines(maxLines)
+        .setOverflow(LayoutElementBuilders.TEXT_OVERFLOW_ELLIPSIZE_END)
         .build()
