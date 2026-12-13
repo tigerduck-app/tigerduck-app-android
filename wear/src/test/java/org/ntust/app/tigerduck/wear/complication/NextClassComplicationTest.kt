@@ -46,8 +46,11 @@ class NextClassComplicationTest {
     private val ai = Course.fromSchedule("AI", "Artificial Intelligence", schedule = mapOf(1 to listOf("7", "8")))         // 14:20-16:20, no room
     private val os = Course.fromSchedule("OS", "Systems", classroom = "T2-103", schedule = mapOf(3 to listOf("1")))       // 08:10-09:00
 
-    private fun snapshot(courses: List<Course> = listOf(db, ai, os), changes: WatchCourseChanges = WatchCourseChanges.EMPTY) =
-        WatchSnapshot(courses, SchedulePersistence.DEFAULT_ACCENT, 1_000L, true, null, emptySet(), courseChanges = changes)
+    private fun snapshot(
+        courses: List<Course> = listOf(db, ai, os),
+        changes: WatchCourseChanges = WatchCourseChanges.EMPTY,
+        languageTag: String? = null,
+    ) = WatchSnapshot(courses, SchedulePersistence.DEFAULT_ACCENT, 1_000L, true, languageTag, emptySet(), courseChanges = changes)
 
     private fun at(day: LocalDate, h: Int, m: Int) = day.atTime(h, m)
 
@@ -98,6 +101,33 @@ class NextClassComplicationTest {
         assertEquals("Systems", later.title.read())
         assertEquals("T2-103 · Wed 08:10–09:00", later.text.read())
         assertEquals("Systems, T2-103, Wed 08:10 to 09:00", later.contentDescription.read())
+    }
+
+    @Test
+    fun `the class going on is headed with the word given for now, then its name cut short`() {
+        assertEquals("現在" to "現在 · 微積分", ongoingTitles("現在", "微積分"))
+        assertEquals("MAINTENANT" to "MAINTENANT · Databas", ongoingTitles("MAINTENANT", "Databases"))
+    }
+
+    @Test
+    @Config(qualifiers = "zh-rTW")
+    fun `the class going on is headed now in the watch's language`() {
+        val short = data(ComplicationType.SHORT_TEXT, at(monday, 11, 15)) as ShortTextComplicationData
+        assertEquals("現在", short.title.read())
+        val long = data(ComplicationType.LONG_TEXT, at(monday, 11, 15)) as LongTextComplicationData
+        assertEquals("現在 · Databas", long.title.read())
+    }
+
+    @Test
+    fun `the class going on is headed now in the language the phone synced, whatever the service's`() {
+        // The service's own configuration is English here, as it stays on a watch before API 33.
+        val synced = snapshot(languageTag = "zh-Hant-TW")
+        val short = data(ComplicationType.SHORT_TEXT, at(monday, 11, 15), synced) as ShortTextComplicationData
+        assertEquals("現在", short.title.read())
+        val long = data(ComplicationType.LONG_TEXT, at(monday, 11, 15), synced) as LongTextComplicationData
+        assertEquals("現在 · Databas", long.title.read())
+        val timeline = complicationTimeline(context, synced, ComplicationType.SHORT_TEXT, at(monday, 11, 15), tap = null)
+        assertEquals("現在", (timeline.defaultComplicationData as ShortTextComplicationData).title.read())
     }
 
     @Test

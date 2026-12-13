@@ -21,14 +21,8 @@ class MainActivity : ComponentActivity() {
         // locale persistence, settings UI surface).
         val tag =
             runCatching { SchedulePersistenceHolder.get(newBase).readLanguageTagBlocking() }.getOrNull()
-        if (tag.isNullOrBlank()) {
-            super.attachBaseContext(newBase)
-            return
-        }
-        val locale = java.util.Locale.forLanguageTag(tag)
-        val config = android.content.res.Configuration(newBase.resources.configuration)
-        config.setLocale(locale)
-        super.attachBaseContext(newBase.createConfigurationContext(config))
+        super.attachBaseContext(newBase.inLanguage(tag))
+        if (tag.isNullOrBlank()) return
 
         // Persist the per-app locale with the platform too so the system
         // settings ("App languages") reflect it and survive process death.

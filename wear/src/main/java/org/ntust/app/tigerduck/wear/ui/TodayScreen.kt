@@ -113,11 +113,7 @@ private fun TodayRow(entry: TodayClassEntry, style: WatchCardStyle, onClick: () 
             Text(text = entry.course.displayName, color = colors.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
             Text(
                 color = colors.secondaryText,
-                text = "${entry.classroom} · ${formatHm(entry.startMinute)}–${
-                    formatHm(
-                        entry.endMinute
-                    )
-                }",
+                text = todayLine(entry.classroom, entry.startMinute, entry.endMinute),
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )
@@ -125,5 +121,6 @@ private fun TodayRow(entry: TodayClassEntry, style: WatchCardStyle, onClick: () 
     }
 }
 
-private fun formatHm(minuteOfDay: Int): String =
-    "%02d:%02d".format(minuteOfDay / 60, minuteOfDay % 60)
+/** A Today row's line under the name: the class's [classroom], then its range, "TR-313 · 10:20–12:10"; the range alone with no room. */
+internal fun todayLine(classroom: String, startMinute: Int, endMinute: Int): String =
+    dotLine(classroom, rangeText(startMinute, endMinute))
