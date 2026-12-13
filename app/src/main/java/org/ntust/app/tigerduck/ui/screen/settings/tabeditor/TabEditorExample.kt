@@ -104,6 +104,7 @@ internal class TabEditorExample {
         val from = bar.tiles[feature] ?: return stop()
         val target = exampleTarget(feature, edit, bar.cells, bar.bar) ?: return stop()
         val to = bar.cells[target] ?: return stop()
+        drag.cells.clear()
         drag.cells.putAll(bar.cells)
         drag.pointer = from.center
         alpha = 1f
@@ -117,7 +118,8 @@ internal class TabEditorExample {
         } finally {
             drag.lifted = null
             drag.target = null
-            bar.previewDrop(edit, feature, null)
+            // A real drag that began over the swap has cleared it already, and may show its own.
+            if (bar.lifted == null) bar.previewDrop(edit, feature, null)
             stop()
         }
     }

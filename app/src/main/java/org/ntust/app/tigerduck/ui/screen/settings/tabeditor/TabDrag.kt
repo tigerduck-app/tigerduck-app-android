@@ -16,7 +16,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.input.pointer.pointerInput
-import androidx.compose.ui.layout.boundsInRoot
+import androidx.compose.ui.layout.positionInRoot
+import androidx.compose.ui.unit.toSize
 import androidx.compose.ui.layout.onGloballyPositioned
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.launch
@@ -66,14 +67,21 @@ internal class TabDrag {
 
     /** A tab that may not leave the bar (the last one) is held over the grid, where it would. */
     var refused by mutableStateOf(false)
+
+    /**
+     * The feature a finger holds now, from its lift to its release: one at a time, so a second
+     * finger neither lifts another nor moves this one. [lifted] outlasts it while it glides back.
+     */
+    var held: AppFeature? = null
 }
 
 /**
  * The tab editor's gestures, on [edit] as it is now, each change through [onEdit]: a drag lifts
  * a feature as soon as the finger moves, which then follows the finger and, let go over a target,
  * lands there, else goes back to its place. Over a tab or the slot, the bar shows the change at
- * once ([TabDrag.preview]), kept only when the finger lifts there. A tap selects, or puts the selection where it was
- * tapped ([TabBarEdit.tap]); none while something is lifted. [onHaptic] marks the
+ * once ([TabDrag.preview]), kept only when the finger lifts there. One finger drags at a time
+ * ([TabDrag.held]). A tap selects, or puts the selection where it was tapped ([TabBarEdit.tap]);
+ * none while something is lifted. [onHaptic] marks the
  * lift, each new target, and a tap that changed the bar. [reach] is how far above the bar a target
  * still answers ([targetAt]), and [slack] how much further a held one lasts ([heldTarget]).
  */
@@ -86,18 +94,28 @@ internal class TabEditorGestures(
     private val reach: Float,
     private val slack: Float,
 ) {
-    /** Lifts [lift], the finger [moved] from where it took it so far (the drag's slop). */
+    /**
+     * Lifts [lift], the finger [moved] from where it took it so far (the drag's slop), unless
+     * another finger already holds one. A preview left on the bar (the example's) goes first.
+     */
     fun lift(lift: Lift, moved: Offset = Offset.Zero) {
+        if (drag.held != null) return
+        drag.held = lift.feature
         drag.lifted = lift
         drag.pointer = lift.bounds.topLeft + lift.grab + moved
         drag.target = null
+        drag.previewDrop(edit(), lift.feature, null)
         drag.frozen = drag.cells.toMap()
         onHaptic()
     }
 
-    fun move(by: Offset) {
+    fun move(feature: AppFeature, by: Offset) {
+        if (drag.held != feature) return
         val lift = drag.lifted ?: return
         drag.pointer += by
+        // Until it is over a target, the bar is as stored: take its places again, as a preview
+        // that was on it when the drag began (the example's) may have moved them for a frame.
+        if (drag.target == null && drag.preview == null) drag.frozen = drag.cells.toMap()
         val at = heldTarget(targetAt(drag.pointer, drag.frozen, reach), drag.target, drag.pointer, drag.frozen, reach, slack)
         val over = at?.takeIf { edit().canDrop(lift.feature, it) }
         val refused = lift.fromBar && at == DropTarget.Grid && over == null
@@ -112,6 +130,8 @@ internal class TabEditorGestures(
     }
 
     fun release(feature: AppFeature) {
+        if (drag.held != feature) return
+        drag.held = null
         val lift = drag.lifted?.takeIf { it.feature == feature } ?: return
         val target = drag.target
         drag.target = null
@@ -123,6 +143,8 @@ internal class TabEditorGestures(
     }
 
     fun cancel(feature: AppFeature) {
+        if (drag.held != feature) return
+        drag.held = null
         val lift = drag.lifted?.takeIf { it.feature == feature } ?: return
         drag.target = null
         drag.refused = false
@@ -169,20 +191,26 @@ internal class TabEditorGestures(
 internal fun Modifier.liftable(feature: AppFeature, fromBar: Boolean, gestures: TabEditorGestures): Modifier {
     val bounds = remember { arrayOf(Rect.Zero) }
     val latest by rememberUpdatedState(gestures)
-    return onGloballyPositioned { bounds[0] = it.boundsInRoot() }
+    // Its whole bounds where it is in the root, also while a scrolled page clips part of it.
+    return onGloballyPositioned { bounds[0] = Rect(it.positionInRoot(), it.size.toSize()) }
         .pointerInput(feature, fromBar) {
-            detectDragGestures(
-                orientationLock = null,
-                // Taken where the finger first came down; onDrag then adds the move past the slop.
-                onDragStart = { down, slopReached, overSlop ->
-                    latest.lift(Lift(feature, fromBar, bounds[0], down.position), slopReached.position - overSlop - down.position)
-                },
-                onDrag = { change, by ->
-                    change.consume()
-                    latest.move(by)
-                },
-                onDragEnd = { _ -> latest.release(feature) },
-                onDragCancel = { latest.cancel(feature) },
-            )
+            try {
+                detectDragGestures(
+                    orientationLock = null,
+                    // Taken where the finger first came down; onDrag then adds the move past the slop.
+                    onDragStart = { down, slopReached, overSlop ->
+                        latest.lift(Lift(feature, fromBar, bounds[0], down.position), slopReached.position - overSlop - down.position)
+                    },
+                    onDrag = { change, by ->
+                        change.consume()
+                        latest.move(feature, by)
+                    },
+                    onDragEnd = { _ -> latest.release(feature) },
+                    onDragCancel = { latest.cancel(feature) },
+                )
+            } finally {
+                // A node that goes away mid-drag hears neither its end nor its cancel.
+                latest.cancel(feature)
+            }
         }
 }

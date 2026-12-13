@@ -196,7 +196,7 @@ private fun Modifier.placeFrame(frame: PlaceFrame): Modifier {
 
 /** Slides to a new place in the bar from the old one, rather than jumping there. */
 @Composable
-private fun Modifier.animatePlacement(): Modifier {
+internal fun Modifier.animatePlacement(): Modifier {
     val scope = rememberCoroutineScope()
     var target by remember { mutableStateOf<IntOffset?>(null) }
     val moving = remember { arrayOfNulls<Animatable<IntOffset, AnimationVector2D>>(1) }
@@ -213,7 +213,7 @@ private fun Modifier.animatePlacement(): Modifier {
 
 /** Grows in, with a little spring, unless the bar was [settled] not yet: the first tabs are just there. */
 @Composable
-private fun Modifier.arrival(settled: Boolean): Modifier {
+internal fun Modifier.arrival(settled: Boolean): Modifier {
     val shown = remember { Animatable(if (settled) 0f else 1f) }
     LaunchedEffect(Unit) {
         shown.animateTo(1f, spring(dampingRatio = Spring.DampingRatioMediumBouncy, stiffness = Spring.StiffnessMediumLow))

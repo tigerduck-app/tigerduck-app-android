@@ -8,7 +8,11 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.test.assertIsNotSelected
 import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.junit4.v2.createComposeRule
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.onNodeWithTag
+import androidx.test.platform.app.InstrumentationRegistry
+import org.ntust.app.tigerduck.R
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTouchInput
 import org.junit.Assert.assertEquals
@@ -57,6 +61,8 @@ class TabEditorExampleTest {
             }
         }
     }
+
+    private fun boundsOf(tag: String) = rule.onNodeWithTag(tag).fetchSemanticsNode().boundsInRoot
 
     private fun advance(ms: Long) {
         rule.mainClock.advanceTimeBy(ms)
@@ -123,5 +129,45 @@ class TabEditorExampleTest {
         advance(toEnd)
         rule.onNodeWithTag(EXAMPLE_TAG).assertDoesNotExist()
         assertEquals(emptyList<List<AppFeature>>(), stored)
+    }
+
+    @Test
+    fun showMeAfterATabLeftTheBarLandsOnTheNewMiddle() {
+        show(HOME, CLASS_TABLE, SCHOOL_MAIL, LIBRARY)
+        advance(toRest + toEnd)
+
+        // Mail leaves the bar: Home, Class table, Library, the slot and More, Library in the middle.
+        val remove = InstrumentationRegistry.getInstrumentation().targetContext.getString(R.string.action_remove)
+        val actions = rule.onNodeWithTag(BAR_TAG + SCHOOL_MAIL.id).fetchSemanticsNode().config[SemanticsActions.CustomActions]
+        rule.runOnIdle { actions.single { it.label == remove }.action() }
+        advance(100L)
+        rule.onNodeWithTag(SHOW_EXAMPLE_TAG).performClick()
+        advance(EXAMPLE_REPLAY_START_MS + EXAMPLE_HOLD_MS + EXAMPLE_GLIDE_MS + 100L)
+
+        rule.onNodeWithTag(BAR_TAG + CALENDAR.id).assertIsSelected()
+        rule.onNodeWithTag(TILE_TAG + LIBRARY.id).assertExists()
+    }
+
+    @Test
+    fun aDragStartedOverTheExamplesSwapLandsOnTheRealBar() {
+        show(HOME, CLASS_TABLE, SCHOOL_MAIL, LIBRARY)
+        advance(toRest)
+        // Calendar rests in Mail's place; the finger goes for that place with Score.
+        val place = boundsOf(BAR_TAG + CALENDAR.id).center
+        val start = boundsOf(TILE_TAG + SCORE.id)
+
+        rule.onNodeWithTag(TILE_TAG + SCORE.id).performTouchInput {
+            down(center)
+            moveTo(center + Offset(0f, 80f))
+        }
+        advance(48L)
+        rule.onNodeWithTag(TILE_TAG + SCORE.id).performTouchInput {
+            val end = place - start.topLeft
+            repeat(8) { step -> moveTo(center + (end - center) * ((step + 1f) / 8)) }
+            up()
+        }
+        advance(600L)
+
+        assertEquals(listOf(HOME, CLASS_TABLE, SCORE, LIBRARY), rule.runOnIdle { edit.tabs })
     }
 }

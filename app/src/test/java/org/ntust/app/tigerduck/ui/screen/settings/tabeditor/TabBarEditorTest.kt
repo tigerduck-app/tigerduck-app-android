@@ -8,7 +8,12 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.junit4.v2.createComposeRule
+import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.hasScrollAction
+import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onRoot
+import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTouchInput
 import androidx.test.platform.app.InstrumentationRegistry
@@ -196,6 +201,58 @@ class TabBarEditorTest {
         rule.onNodeWithTag(TILE_TAG + SCHOOL_MAIL.id).assertDoesNotExist()
         rule.onNodeWithTag(BAR_TAG + CALENDAR.id).assertDoesNotExist()
         assertEquals(emptyList<List<AppFeature>>(), stored)
+    }
+
+    @Test
+    fun aTileWhoseItemGoesAwayMidDragLetsTheEditorGoOn() {
+        show(HOME, CLASS_TABLE, SCHOOL_MAIL, LIBRARY)
+        rule.onNodeWithTag(TILE_TAG + CALENDAR.id).performTouchInput {
+            down(center)
+            moveTo(center + Offset(0f, 120f))
+        }
+        rule.waitForIdle()
+
+        // The bar changes under the drag, from elsewhere: Calendar's tile leaves the grid.
+        rule.runOnIdle { edit = TabBarEdit(listOf(HOME, CLASS_TABLE, SCHOOL_MAIL, CALENDAR)) }
+        rule.waitForIdle()
+        rule.onRoot().performTouchInput { up() }
+        rule.waitForIdle()
+
+        rule.onNodeWithTag(TILE_TAG + SCORE.id).performClick()
+        rule.runOnIdle { assertEquals(SCORE, edit.selected) }
+    }
+
+    @Test
+    fun aSecondFingerDoesNotTakeOverTheDrag() {
+        show(HOME, CLASS_TABLE, SCHOOL_MAIL, LIBRARY)
+        val calendar = boundsOf(TILE_TAG + CALENDAR.id).center
+        val score = boundsOf(TILE_TAG + SCORE.id).center
+        val mail = boundsOf(BAR_TAG + SCHOOL_MAIL.id).center
+
+        rule.onRoot().performTouchInput {
+            down(0, calendar)
+            moveTo(0, calendar + Offset(0f, 80f))
+            down(1, score)
+            moveTo(1, score + Offset(0f, 80f))
+            repeat(STEPS) { step -> moveTo(1, score + (mail - score) * ((step + 1f) / STEPS)) }
+            up(1)
+            moveTo(0, calendar)
+            up(0)
+        }
+        rule.waitForIdle()
+
+        assertEquals(listOf(HOME, CLASS_TABLE, SCHOOL_MAIL, LIBRARY), tabs())
+        assertEquals(emptyList<List<AppFeature>>(), stored)
+    }
+
+    @Test
+    @Config(qualifiers = "w640dp-h360dp")
+    fun onASmallLandscapeScreenTheTilesCanBeScrolledTo() {
+        show(HOME, CLASS_TABLE)
+
+        rule.onNode(hasScrollAction()).performScrollToNode(hasTestTag(TILE_TAG + SCORE.id))
+
+        rule.onNodeWithTag(TILE_TAG + SCORE.id).assertIsDisplayed()
     }
 
     @Test
