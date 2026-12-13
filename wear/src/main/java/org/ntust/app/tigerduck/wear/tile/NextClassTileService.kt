@@ -2,12 +2,9 @@ package org.ntust.app.tigerduck.wear.tile
 
 import android.content.Context
 import androidx.concurrent.futures.CallbackToFutureAdapter
-import androidx.wear.protolayout.ActionBuilders
 import androidx.wear.protolayout.LayoutElementBuilders
-import androidx.wear.protolayout.ModifiersBuilders
 import androidx.wear.protolayout.ResourceBuilders
 import androidx.wear.protolayout.TimelineBuilders
-import androidx.wear.protolayout.TypeBuilders
 import androidx.wear.tiles.RequestBuilders
 import androidx.wear.tiles.TileBuilders
 import androidx.wear.tiles.TileService
@@ -18,22 +15,13 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
-import org.ntust.app.tigerduck.shared.NextClassResult
 import org.ntust.app.tigerduck.shared.TodayClassEntry
 import org.ntust.app.tigerduck.shared.clock.AppClock
 import org.ntust.app.tigerduck.shared.time.TaipeiClock
-import org.ntust.app.tigerduck.wear.MainActivity
-import org.ntust.app.tigerduck.wear.R
 import org.ntust.app.tigerduck.wear.data.SchedulePersistenceHolder
 import org.ntust.app.tigerduck.wear.data.WatchSnapshot
-import org.ntust.app.tigerduck.wear.ui.dotLine
-import org.ntust.app.tigerduck.wear.ui.weekdayCaptionRes
 import java.time.LocalDate
 import kotlin.coroutines.cancellation.CancellationException
-
-/** A class's body on the tile: its [name], then its [classroom] and [instructor] ([dotLine]), the name alone with neither. */
-internal fun tileClassBody(name: String, classroom: String, instructor: String): String =
-    dotLine(classroom, instructor).let { if (it.isEmpty()) name else "$name\n$it" }
 
 /**
  * The minutes after [minuteOfDay] at which the tile's state changes, earliest first: each block's
@@ -150,93 +138,8 @@ class NextClassTileService : TileService() {
         }
     }
 
-    private fun layoutFor(
-        snapshot: WatchSnapshot,
-        today: LocalDate,
-        minuteOfDay: Int,
-    ): LayoutElementBuilders.Layout {
-        val (label, body, sub) = when {
-            snapshot.syncedAtMs == null -> Triple(
-                getString(R.string.watch_open_phone_to_sync), "", ""
-            )
-
-            snapshot.courses.isEmpty() -> Triple(
-                getString(R.string.watch_no_courses_synced), "", ""
-            )
-
-            else -> when (val r = snapshot.nextClass(today, minuteOfDay)) {
-                is NextClassResult.Ongoing -> Triple(
-                    getString(R.string.watch_now_ends_at, formatHm(r.endMinute)),
-                    tileClassBody(r.course.displayName, r.classroom, r.course.instructor),
-                    r.nextToday?.let {
-                        getString(
-                            R.string.watch_next_label,
-                            it.course.displayName,
-                            formatHm(it.startMinute)
-                        )
-                    } ?: "",
-                )
-
-                is NextClassResult.NextToday -> Triple(
-                    getString(R.string.watch_starts_at, formatHm(r.startMinute)),
-                    tileClassBody(r.course.displayName, r.classroom, r.course.instructor),
-                    "",
-                )
-
-                is NextClassResult.NextFuture -> Triple(
-                    if (r.daysAhead == 1) {
-                        getString(R.string.watch_tomorrow_at, formatHm(r.startMinute))
-                    } else {
-                        getString(
-                            R.string.watch_weekday_at,
-                            getString(weekdayCaptionRes(r.weekday)),
-                            formatHm(r.startMinute),
-                        )
-                    },
-                    tileClassBody(r.course.displayName, r.classroom, r.course.instructor),
-                    "",
-                )
-
-                NextClassResult.Empty -> Triple(
-                    getString(R.string.watch_no_upcoming_classes), "", ""
-                )
-            }
-        }
-
-        val column = LayoutElementBuilders.Column.Builder()
-            .addContent(textLine(label))
-            .addContent(textLine(body))
-            .apply { if (sub.isNotEmpty()) addContent(textLine(sub)) }
-            .build()
-
-        val launchClick = ModifiersBuilders.Clickable.Builder()
-            .setOnClick(
-                ActionBuilders.LaunchAction.Builder()
-                    .setAndroidActivity(
-                        ActionBuilders.AndroidActivity.Builder()
-                            .setClassName(MainActivity::class.java.name)
-                            .setPackageName(packageName)
-                            .build()
-                    )
-                    .build()
-            )
-            .build()
-
-        val root = LayoutElementBuilders.Box.Builder()
-            .addContent(column)
-            .setModifiers(ModifiersBuilders.Modifiers.Builder().setClickable(launchClick).build())
-            .build()
-
-        return LayoutElementBuilders.Layout.Builder().setRoot(root).build()
-    }
-
-    private fun textLine(text: String): LayoutElementBuilders.LayoutElement =
-        LayoutElementBuilders.Text.Builder()
-            .setText(TypeBuilders.StringProp.Builder(text).build())
-            .build()
-
-    private fun formatHm(minuteOfDay: Int): String =
-        "%02d:%02d".format(minuteOfDay / 60, minuteOfDay % 60)
+    private fun layoutFor(snapshot: WatchSnapshot, today: LocalDate, minuteOfDay: Int): LayoutElementBuilders.Layout =
+        tileLayout(tileText(this, snapshot, today, minuteOfDay), packageName)
 
     companion object {
         private const val RESOURCES_VERSION = "1"
