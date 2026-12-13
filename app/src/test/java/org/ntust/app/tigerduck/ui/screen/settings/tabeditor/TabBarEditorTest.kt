@@ -6,8 +6,13 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.input.InputMode
+import androidx.compose.ui.input.InputModeManager
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.platform.LocalInputModeManager
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.junit4.v2.createComposeRule
+import androidx.compose.ui.test.assertIsFocused
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.hasScrollAction
 import androidx.compose.ui.test.hasTestTag
@@ -15,6 +20,9 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performKeyInput
+import androidx.compose.ui.test.pressKey
+import androidx.compose.ui.test.requestFocus
 import androidx.compose.ui.test.performTouchInput
 import androidx.test.platform.app.InstrumentationRegistry
 import org.junit.Assert.assertEquals
@@ -36,7 +44,7 @@ import org.robolectric.annotation.Config
 /**
  * The tab editor on screen: a tile dragged onto a tab swaps in, at once or after a hold, a tab dragged onto
  * another moves to its place and one dragged up into the grid leaves the bar, never the last; a tile
- * tapped, then a tab, swaps without a drag; TalkBack's actions add and remove. Every change reaches
+ * tapped, then a tab, swaps without a drag; a selected tab has a remove button; TalkBack's actions add and remove. Every change reaches
  * the store as it is made.
  */
 @RunWith(RobolectricTestRunner::class)
@@ -49,12 +57,14 @@ class TabBarEditorTest {
     private var edit by mutableStateOf(TabBarEdit(emptyList()))
     private val stored = mutableListOf<List<AppFeature>>()
     private var haptics = 0
+    private lateinit var inputMode: InputModeManager
 
     private fun text(id: Int) = InstrumentationRegistry.getInstrumentation().targetContext.getString(id)
 
     private fun show(vararg tabs: AppFeature) {
         edit = TabBarEdit(tabs.toList())
         rule.setContent {
+            inputMode = LocalInputModeManager.current
             MaterialTheme {
                 TabBarEditor(
                     edit = edit,
@@ -363,6 +373,29 @@ class TabBarEditorTest {
         rule.onNodeWithTag(SLOT_TAG).performClick()
 
         assertEquals(listOf(HOME, CLASS_TABLE, SCORE), tabs())
+    }
+
+    @Test
+    fun aSelectedTabHasARemoveButtonForAKeyboardButNotTheLastTab() {
+        show(HOME, LIBRARY)
+        rule.onNodeWithTag(REMOVE_TAG + HOME.id, useUnmergedTree = true).assertDoesNotExist()
+
+        rule.runOnIdle { inputMode.requestInputMode(InputMode.Keyboard) }
+
+        // By keyboard alone: Enter on Home selects it, then Enter on its remove button. The bar item
+        // hides its icon from TalkBack, which has the tab's own Remove action instead.
+        rule.onNodeWithTag(BAR_TAG + HOME.id).requestFocus().assertIsFocused().performKeyInput { pressKey(Key.Enter) }
+        rule.runOnIdle { assertEquals(HOME, edit.selected) }
+        rule.onNodeWithTag(REMOVE_TAG + HOME.id, useUnmergedTree = true)
+            .requestFocus()
+            .assertIsFocused()
+            .performKeyInput { pressKey(Key.Enter) }
+        assertEquals(listOf(LIBRARY), tabs())
+        rule.runOnIdle { assertEquals(null, edit.selected) }
+
+        rule.onNodeWithTag(BAR_TAG + LIBRARY.id).performClick()
+        rule.runOnIdle { assertEquals(LIBRARY, edit.selected) }
+        rule.onNodeWithTag(REMOVE_TAG + LIBRARY.id, useUnmergedTree = true).assertDoesNotExist()
     }
 
     @Test

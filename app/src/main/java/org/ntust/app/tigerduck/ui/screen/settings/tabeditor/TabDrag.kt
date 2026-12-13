@@ -156,6 +156,9 @@ internal class TabEditorGestures(
 
     fun tapSlot() = tapped { it.tapSlot() }
 
+    /** The selected tab's remove button: [feature] off the bar, as a drag up into the grid. */
+    fun remove(feature: AppFeature) = tapped { it.drop(feature, DropTarget.Grid) }
+
     /** TalkBack's actions: [feature] put on [target] at once. */
     fun put(feature: AppFeature, target: DropTarget) {
         onEdit(edit().drop(feature, target))

@@ -5,13 +5,18 @@ import androidx.compose.animation.core.AnimationVector2D
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.VectorConverter
 import androidx.compose.animation.core.spring
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Lock
+import androidx.compose.material.icons.filled.Remove
 import androidx.compose.material3.Badge
 import androidx.compose.material3.BadgedBox
 import androidx.compose.material3.Icon
@@ -28,6 +33,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
@@ -42,6 +48,7 @@ import androidx.compose.ui.layout.positionInParent
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.CustomAccessibilityAction
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.customActions
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.IntOffset
@@ -58,6 +65,7 @@ import kotlin.math.min
 
 internal const val BAR_TAG = "tab_editor_bar_"
 internal const val SLOT_TAG = "tab_editor_bar_slot"
+internal const val REMOVE_TAG = "tab_editor_remove_"
 
 /** How faint a feature's place stays while it is lifted. */
 internal const val LIFTED_PLACE_ALPHA = 0.35f
@@ -65,7 +73,7 @@ internal const val LIFTED_PLACE_ALPHA = 0.35f
 /**
  * The bar as the app draws it, at the foot of the editor: [edit]'s tabs, the empty slot while there
  * is room, and More, locked, last. The tab or slot a drag is over, or the tab a tap selected, shows
- * the bar's own indicator.
+ * the bar's own indicator; a selected tab that may leave the bar also has a remove button.
  */
 @Composable
 internal fun TabEditorBar(edit: TabBarEdit, gestures: TabEditorGestures) {
@@ -93,7 +101,13 @@ private fun RowScope.EditorTab(feature: AppFeature, edit: TabBarEdit, gestures: 
     NavigationBarItem(
         selected = chosen,
         onClick = { gestures.tap(feature) },
-        icon = { TabBarIcon(feature) },
+        icon = {
+            if (edit.selected == feature && canRemove) {
+                BadgedBox(badge = { RemoveBadge(feature) { gestures.remove(feature) } }) { TabBarIcon(feature) }
+            } else {
+                TabBarIcon(feature)
+            }
+        },
         label = { TabBarLabel(stringResource(feature.shortDisplayNameRes)) },
         alwaysShowLabel = true,
         modifier = Modifier
@@ -112,6 +126,28 @@ private fun RowScope.EditorTab(feature: AppFeature, edit: TabBarEdit, gestures: 
                 }
             }
             .testTag(BAR_TAG + feature.id),
+    )
+}
+
+/**
+ * On the selected tab, while it may leave the bar: a minus that takes it off, as a drag up into
+ * the grid does, for a keyboard (it takes focus) or a tap.
+ */
+@Composable
+private fun RemoveBadge(feature: AppFeature, onRemove: () -> Unit) {
+    val colors = MaterialTheme.colorScheme
+    Icon(
+        Icons.Filled.Remove,
+        contentDescription = stringResource(R.string.action_remove),
+        tint = colors.onError,
+        modifier = Modifier
+            .offset(x = 6.dp)
+            .size(20.dp)
+            .clip(CircleShape)
+            .background(colors.error)
+            .clickable(role = Role.Button, onClick = onRemove)
+            .padding(3.dp)
+            .testTag(REMOVE_TAG + feature.id),
     )
 }
 
