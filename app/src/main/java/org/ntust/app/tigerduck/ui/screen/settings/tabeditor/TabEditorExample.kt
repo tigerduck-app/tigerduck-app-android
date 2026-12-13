@@ -75,7 +75,7 @@ internal fun exampleTarget(feature: AppFeature, edit: TabBarEdit, cells: Map<Dro
  * The example the editor plays as it opens, and again on Show me ([replay]): the grid's first
  * feature lifts, glides onto the bar's middle ([exampleTarget]) as a drag would, shows the bar's
  * indicator there, and is dragged back to its place, the bar left as it was. It draws with a drag
- * of its own ([drag]); the editor's shows only its [TabDrag.hint].
+ * of its own ([drag]); the editor's shows its preview of the swap ([TabDrag.preview]).
  */
 @Stable
 internal class TabEditorExample {
@@ -110,24 +110,29 @@ internal class TabEditorExample {
         drag.lifted = Lift(feature, fromBar = false, bounds = from, grab = from.center - from.topLeft)
         try {
             delay(EXAMPLE_HOLD_MS)
-            glide(from.center, to.center, EXAMPLE_GLIDE_MS, target, bar)
+            glide(from.center, to.center, EXAMPLE_GLIDE_MS, Glide(edit, feature, target), bar)
             delay(EXAMPLE_REST_MS)
-            glide(to.center, from.center, EXAMPLE_RETURN_MS, target, bar)
+            glide(to.center, from.center, EXAMPLE_RETURN_MS, Glide(edit, feature, target), bar)
             animate(1f, 0f, animationSpec = tween(EXAMPLE_FADE_MS)) { value, _ -> alpha = value }
         } finally {
             drag.lifted = null
             drag.target = null
-            bar.hint = null
+            bar.previewDrop(edit, feature, null)
             stop()
         }
     }
 
-    /** The finger moves [from] → [to]; over [target], the bar shows its indicator, as for a drag. */
-    private suspend fun glide(from: Offset, to: Offset, millis: Int, target: DropTarget, bar: TabDrag) {
+    /** What a glide carries: [feature] from [edit], and the [target] it shows the swap on. */
+    private class Glide(val edit: TabBarEdit, val feature: AppFeature, val target: DropTarget)
+
+    /** The finger moves [from] → [to]; over the glide's target, the bar shows the swap, as for a drag. */
+    private suspend fun glide(from: Offset, to: Offset, millis: Int, glide: Glide, bar: TabDrag) {
         animate(Offset.VectorConverter, from, to, animationSpec = tween(millis, easing = FastOutSlowInEasing)) { at, _ ->
             drag.pointer = at
-            drag.target = targetAt(at, drag.cells, 0f)?.takeIf { it == target }
-            bar.hint = drag.target
+            val over = targetAt(at, drag.cells, 0f)?.takeIf { it == glide.target }
+            if (over == drag.target) return@animate
+            drag.target = over
+            bar.previewDrop(glide.edit, glide.feature, over)
         }
     }
 }

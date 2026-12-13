@@ -16,6 +16,7 @@ import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.ntust.app.tigerduck.data.model.AppFeature
+import org.ntust.app.tigerduck.data.model.AppFeature.CALENDAR
 import org.ntust.app.tigerduck.data.model.AppFeature.CLASS_TABLE
 import org.ntust.app.tigerduck.data.model.AppFeature.HOME
 import org.ntust.app.tigerduck.data.model.AppFeature.LIBRARY
@@ -75,12 +76,15 @@ class TabEditorExampleTest {
         advance(EXAMPLE_START_MS + 100L)
         rule.onNodeWithTag(EXAMPLE_TAG).assertExists()
 
+        // On the bar's middle, the swap shows at once: Calendar in Mail's place, Mail back in the grid.
         advance(toRest - EXAMPLE_START_MS - 100L)
-        rule.onNodeWithTag(BAR_TAG + SCHOOL_MAIL.id).assertIsSelected()
+        rule.onNodeWithTag(BAR_TAG + CALENDAR.id).assertIsSelected()
+        rule.onNodeWithTag(TILE_TAG + SCHOOL_MAIL.id).assertExists()
 
-        // On its way back up, the bar's indicator goes with it.
+        // On its way back up, the bar is as it was.
         advance(EXAMPLE_REST_MS + EXAMPLE_RETURN_MS / 2L)
         rule.onNodeWithTag(EXAMPLE_TAG).assertExists()
+        rule.onNodeWithTag(BAR_TAG + CALENDAR.id).assertDoesNotExist()
         rule.onNodeWithTag(BAR_TAG + SCHOOL_MAIL.id).assertIsNotSelected()
 
         advance(EXAMPLE_RETURN_MS / 2L + EXAMPLE_FADE_MS + 200L)
@@ -93,12 +97,13 @@ class TabEditorExampleTest {
     fun aTouchEndsTheExampleAtOnce() {
         show(HOME, CLASS_TABLE, SCHOOL_MAIL, LIBRARY)
         advance(toRest)
-        rule.onNodeWithTag(BAR_TAG + SCHOOL_MAIL.id).assertIsSelected()
+        rule.onNodeWithTag(BAR_TAG + CALENDAR.id).assertIsSelected()
 
         rule.onNodeWithTag(TILE_TAG + SCORE.id).performTouchInput { down(center) }
         advance(32L)
 
         rule.onNodeWithTag(EXAMPLE_TAG).assertDoesNotExist()
+        rule.onNodeWithTag(BAR_TAG + CALENDAR.id).assertDoesNotExist()
         rule.onNodeWithTag(BAR_TAG + SCHOOL_MAIL.id).assertIsNotSelected()
     }
 
@@ -113,7 +118,7 @@ class TabEditorExampleTest {
         rule.onNodeWithTag(SHOW_EXAMPLE_TAG).performClick()
         advance(EXAMPLE_REPLAY_START_MS + EXAMPLE_HOLD_MS + EXAMPLE_GLIDE_MS + 100L)
         rule.onNodeWithTag(EXAMPLE_TAG).assertExists()
-        rule.onNodeWithTag(BAR_TAG + SCHOOL_MAIL.id).assertIsSelected()
+        rule.onNodeWithTag(BAR_TAG + CALENDAR.id).assertIsSelected()
 
         advance(toEnd)
         rule.onNodeWithTag(EXAMPLE_TAG).assertDoesNotExist()

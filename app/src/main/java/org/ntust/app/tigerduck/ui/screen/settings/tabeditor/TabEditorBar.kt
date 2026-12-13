@@ -89,7 +89,7 @@ private fun RowScope.EditorTab(feature: AppFeature, edit: TabBarEdit, gestures: 
     DisposableEffect(target) { onDispose { drag.cells.remove(target) } }
     val remove = stringResource(R.string.action_remove)
     val canRemove = edit.canDrop(feature, DropTarget.Grid)
-    val chosen = drag.target == target || drag.hint == target || edit.selected == feature
+    val chosen = drag.landing == feature || edit.selected == feature
     NavigationBarItem(
         selected = chosen,
         onClick = { gestures.tap(feature) },
@@ -101,7 +101,7 @@ private fun RowScope.EditorTab(feature: AppFeature, edit: TabBarEdit, gestures: 
             .animatePlacement()
             .arrival(settled)
             .placeFrame(if (chosen) PlaceFrame.Chosen else PlaceFrame.Open)
-            .graphicsLayer { alpha = if (drag.lifted?.feature == feature) LIFTED_PLACE_ALPHA else 1f }
+            .graphicsLayer { alpha = if (drag.lifted?.feature == feature || drag.landing == feature) LIFTED_PLACE_ALPHA else 1f }
             .flashOnRequest(stringResource(feature.displayNameRes))
             .liftable(feature, fromBar = true, gestures)
             .semantics {
@@ -117,16 +117,16 @@ private fun RowScope.EditorTab(feature: AppFeature, edit: TabBarEdit, gestures: 
 
 /**
  * The empty slot: a plus in its dashed place, named as the add it does, in the accent while a
- * selection is [waiting] to be tapped into it or a drag is over it.
+ * selection is [waiting] to be tapped into it. A drag over it shows the feature joining the bar
+ * there ([TabDrag.preview]) instead.
  */
 @Composable
 private fun RowScope.EditorSlot(gestures: TabEditorGestures, settled: Boolean, waiting: Boolean) {
     val drag = gestures.drag
     DisposableEffect(Unit) { onDispose { drag.cells.remove(DropTarget.Slot) } }
     val add = stringResource(R.string.action_add)
-    val over = drag.target == DropTarget.Slot || drag.hint == DropTarget.Slot
     NavigationBarItem(
-        selected = over,
+        selected = false,
         onClick = { gestures.tapSlot() },
         icon = { Icon(Icons.Filled.Add, contentDescription = null) },
         label = { TabBarLabel(add) },
@@ -135,7 +135,7 @@ private fun RowScope.EditorSlot(gestures: TabEditorGestures, settled: Boolean, w
             .onGloballyPositioned { drag.cells[DropTarget.Slot] = it.boundsInRoot() }
             .animatePlacement()
             .arrival(settled)
-            .placeFrame(if (over || waiting) PlaceFrame.Chosen else PlaceFrame.Open)
+            .placeFrame(if (waiting) PlaceFrame.Chosen else PlaceFrame.Open)
             .testTag(SLOT_TAG),
     )
 }

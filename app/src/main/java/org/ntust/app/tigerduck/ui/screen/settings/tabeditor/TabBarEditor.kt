@@ -68,10 +68,16 @@ internal fun TabBarEditor(
                     modifier = Modifier.flashOnRequest(reset, shape = ButtonDefaults.textShape),
                 ) { Text(reset) }
             },
-            bottomBar = { TabEditorBar(edit, gestures) },
+            bottomBar = { TabEditorBar(drag.preview ?: edit, gestures) },
             contentWindowInsets = WindowInsets(0, 0, 0, 0),
         ) { padding ->
-            TabEditorGrid(edit, gestures, onShowExample = if (examplesOn) example::replay else null, modifier = Modifier.padding(padding))
+            TabEditorGrid(
+                edit = drag.preview ?: edit,
+                committed = edit,
+                gestures = gestures,
+                onShowExample = if (examplesOn) example::replay else null,
+                modifier = Modifier.padding(padding),
+            )
         }
         drag.lifted?.let { LiftedFeature(it, drag, origin[0]) }
         if (examplesOn) TabEditorExampleOverlay(example, edit, drag, origin[0])

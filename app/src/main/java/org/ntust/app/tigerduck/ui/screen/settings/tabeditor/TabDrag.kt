@@ -44,8 +44,25 @@ internal class TabDrag {
     val tiles = mutableMapOf<AppFeature, Rect>()
     var bar = Rect.Zero
 
-    /** The target the example points at, which shows the bar's indicator as a drag's would. */
-    var hint by mutableStateOf<DropTarget?>(null)
+    /**
+     * The bar's places as they were when the drag began, which the finger is matched against
+     * while the preview moves the tabs about under it, so a swap shown never undoes itself.
+     */
+    var frozen: Map<DropTarget, Rect> = emptyMap()
+
+    /**
+     * The bar as it would be if the feature were let go now, shown live while a drag (or the
+     * example) is over a tab or the slot, and [landing], the feature whose place in it shows the
+     * bar's indicator; null with nowhere to land.
+     */
+    var preview by mutableStateOf<TabBarEdit?>(null)
+    var landing by mutableStateOf<AppFeature?>(null)
+
+    /** Shows [over], [feature] let go there, or nothing with no target. */
+    fun previewDrop(edit: TabBarEdit, feature: AppFeature, over: DropTarget?) {
+        preview = over?.takeIf { it != DropTarget.Grid }?.let { edit.drop(feature, it) }
+        landing = if (preview != null) feature else null
+    }
 
     /** A tab that may not leave the bar (the last one) is held over the grid, where it would. */
     var refused by mutableStateOf(false)
@@ -54,7 +71,8 @@ internal class TabDrag {
 /**
  * The tab editor's gestures, on [edit] as it is now, each change through [onEdit]: a drag lifts
  * a feature as soon as the finger moves, which then follows the finger and, let go over a target,
- * lands there, else goes back to its place. A tap selects, or puts the selection where it was
+ * lands there, else goes back to its place. Over a tab or the slot, the bar shows the change at
+ * once ([TabDrag.preview]), kept only when the finger lifts there. A tap selects, or puts the selection where it was
  * tapped ([TabBarEdit.tap]); none while something is lifted. [onHaptic] marks the
  * lift, each new target, and a tap that changed the bar. [reach] is how far above the bar a target
  * still answers ([targetAt]).
@@ -72,13 +90,14 @@ internal class TabEditorGestures(
         drag.lifted = lift
         drag.pointer = lift.bounds.topLeft + lift.grab + moved
         drag.target = null
+        drag.frozen = drag.cells.toMap()
         onHaptic()
     }
 
     fun move(by: Offset) {
         val lift = drag.lifted ?: return
         drag.pointer += by
-        val at = targetAt(drag.pointer, drag.cells, reach)
+        val at = targetAt(drag.pointer, drag.frozen, reach)
         val over = at?.takeIf { edit().canDrop(lift.feature, it) }
         val refused = lift.fromBar && at == DropTarget.Grid && over == null
         if (refused != drag.refused) {
@@ -87,6 +106,7 @@ internal class TabEditorGestures(
         }
         if (over == drag.target) return
         drag.target = over
+        drag.previewDrop(edit(), lift.feature, over)
         if (over != null) onHaptic()
     }
 
@@ -95,6 +115,7 @@ internal class TabEditorGestures(
         val target = drag.target
         drag.target = null
         drag.refused = false
+        drag.previewDrop(edit(), feature, null)
         if (target == null) return goBack(lift)
         onEdit(edit().drop(feature, target))
         drag.lifted = null
@@ -104,6 +125,7 @@ internal class TabEditorGestures(
         val lift = drag.lifted?.takeIf { it.feature == feature } ?: return
         drag.target = null
         drag.refused = false
+        drag.previewDrop(edit(), feature, null)
         goBack(lift)
     }
 

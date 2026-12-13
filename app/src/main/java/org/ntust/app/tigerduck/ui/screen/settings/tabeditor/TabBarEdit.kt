@@ -33,6 +33,12 @@ data class TabBarEdit(
     /** The grid: every feature of [pool] not on the bar, in its order, so a tab that leaves goes back to its place. */
     val available: List<AppFeature> get() = pool.filter { it !in tabs }
 
+    /**
+     * The grid while this edit is a drag's preview: [available], with [kept] still in its place,
+     * a feature from the grid the preview put on the bar, whose tile the drag still holds.
+     */
+    fun gridKeeping(kept: AppFeature?): List<AppFeature> = pool.filter { it !in tabs || it == kept }
+
     /** Whether the bar shows its empty slot. */
     val hasRoom: Boolean get() = tabs.size < max
 

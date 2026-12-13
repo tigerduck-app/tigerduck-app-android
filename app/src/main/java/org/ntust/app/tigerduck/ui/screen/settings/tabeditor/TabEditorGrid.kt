@@ -67,6 +67,7 @@ private const val SELECTED_TINT_ALPHA = 0.16f
 @Composable
 internal fun TabEditorGrid(
     edit: TabBarEdit,
+    committed: TabBarEdit,
     gestures: TabEditorGestures,
     onShowExample: (() -> Unit)?,
     modifier: Modifier = Modifier,
@@ -77,13 +78,13 @@ internal fun TabEditorGrid(
         label = "remove_tint",
     )
     Box(modifier.fillMaxSize()) {
-        GridColumn(edit, gestures, onShowExample, tint)
+        GridColumn(edit, committed, gestures, onShowExample, tint)
         RefusalNote(gestures.drag.refused, Modifier.align(Alignment.BottomCenter).padding(16.dp))
     }
 }
 
 @Composable
-private fun GridColumn(edit: TabBarEdit, gestures: TabEditorGestures, onShowExample: (() -> Unit)?, tint: Color) {
+private fun GridColumn(edit: TabBarEdit, committed: TabBarEdit, gestures: TabEditorGestures, onShowExample: (() -> Unit)?, tint: Color) {
     Column(Modifier.fillMaxSize().background(tint).padding(top = 12.dp)) {
         TabEditorHowTo(onShowExample, Modifier.padding(bottom = 12.dp))
         SectionHeader(title = stringResource(R.string.tab_editor_section_available_tabs))
@@ -94,7 +95,9 @@ private fun GridColumn(edit: TabBarEdit, gestures: TabEditorGestures, onShowExam
             horizontalArrangement = Arrangement.spacedBy(8.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
-            items(edit.available, key = { it.id }) { feature ->
+            // A tile the bar's preview took stays in its place, as the drag still holds it.
+            val kept = gestures.drag.landing?.takeIf { it !in committed.tabs }
+            items(edit.gridKeeping(kept), key = { it.id }) { feature ->
                 EditorTile(feature, edit, gestures, Modifier.animateItem())
             }
         }
@@ -119,7 +122,10 @@ private fun EditorTile(feature: AppFeature, edit: TabBarEdit, gestures: TabEdito
         modifier = modifier
             .aspectRatio(1f)
             .onGloballyPositioned { tiles[feature] = it.boundsInRoot() }
-            .graphicsLayer { alpha = if (gestures.drag.lifted?.feature == feature) LIFTED_PLACE_ALPHA else 1f }
+            .graphicsLayer {
+                val drag = gestures.drag
+                alpha = if (drag.lifted?.feature == feature || drag.landing == feature) LIFTED_PLACE_ALPHA else 1f
+            }
             .clip(TileShape)
             .background(colors.surface)
             .then(if (selected) Modifier.background(colors.primary.copy(alpha = SELECTED_TINT_ALPHA)) else Modifier)

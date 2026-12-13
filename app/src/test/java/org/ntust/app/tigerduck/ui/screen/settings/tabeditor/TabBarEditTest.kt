@@ -222,4 +222,17 @@ class TabBarEditTest {
         assertNull(targetAt(Offset(50f, 1200f), cells, reach = 40f))
         assertNull(targetAt(Offset(50f, 500f), emptyMap(), reach = 40f))
     }
+
+    @Test
+    fun `the grid keeps a feature from it in its place while a preview has it on the bar`() {
+        val edit = TabBarEdit(listOf(AppFeature.HOME, AppFeature.SCHOOL_MAIL))
+        val preview = edit.drop(AppFeature.CALENDAR, DropTarget.Tab(AppFeature.SCHOOL_MAIL))
+
+        val grid = preview.gridKeeping(AppFeature.CALENDAR)
+
+        assertTrue(AppFeature.CALENDAR in grid)
+        assertTrue(AppFeature.SCHOOL_MAIL in grid)
+        assertEquals(edit.available.size + 1, grid.size)
+        assertEquals(preview.available, preview.gridKeeping(null))
+    }
 }

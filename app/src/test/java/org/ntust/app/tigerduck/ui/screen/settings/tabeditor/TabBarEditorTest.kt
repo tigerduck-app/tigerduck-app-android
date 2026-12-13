@@ -116,6 +116,60 @@ class TabBarEditorTest {
         assertEquals(listOf(HOME, CLASS_TABLE, CALENDAR, LIBRARY), tabs())
     }
 
+    /** Puts a finger down on [from]'s node and drags it to [to] (in the root's coordinates), still down. */
+    private fun hold(from: String, to: Offset) {
+        val start = boundsOf(from)
+        rule.onNodeWithTag(from).performTouchInput {
+            down(center)
+            val end = to - start.topLeft
+            repeat(STEPS) { step -> moveTo(center + (end - center) * ((step + 1f) / STEPS)) }
+        }
+        rule.waitForIdle()
+    }
+
+    @Test
+    fun aTabHeldOverAnotherSwapsWithItAtOnceAndLettingGoKeepsIt() {
+        show(HOME, CLASS_TABLE, SCHOOL_MAIL, LIBRARY)
+        val homeAt = boundsOf(BAR_TAG + HOME.id)
+
+        hold(BAR_TAG + HOME.id, boundsOf(BAR_TAG + LIBRARY.id).center)
+
+        // Library has slid into Home's place before the finger lifts; nothing is stored yet.
+        assertEquals(homeAt.left, boundsOf(BAR_TAG + LIBRARY.id).left, 1f)
+        assertEquals(emptyList<List<AppFeature>>(), stored)
+
+        rule.onNodeWithTag(BAR_TAG + HOME.id).performTouchInput { up() }
+        rule.waitForIdle()
+        assertEquals(listOf(LIBRARY, CLASS_TABLE, SCHOOL_MAIL, HOME), tabs())
+    }
+
+    @Test
+    fun aTileHeldOverATabTakesItsPlaceAtOnceAndMovingAwayPutsItBack() {
+        show(HOME, CLASS_TABLE, SCHOOL_MAIL, LIBRARY)
+        rule.onNodeWithTag(TILE_TAG + SCHOOL_MAIL.id).assertDoesNotExist()
+        val mailAt = boundsOf(BAR_TAG + SCHOOL_MAIL.id)
+        val start = boundsOf(TILE_TAG + CALENDAR.id)
+        val grid = boundsOf(TILE_TAG + SCORE.id).center
+
+        hold(TILE_TAG + CALENDAR.id, mailAt.center)
+
+        // Calendar shows in Mail's place on the bar, Mail is back in the grid, Calendar's tile stays.
+        assertEquals(mailAt.left, boundsOf(BAR_TAG + CALENDAR.id).left, 1f)
+        rule.onNodeWithTag(TILE_TAG + SCHOOL_MAIL.id).assertExists()
+        rule.onNodeWithTag(TILE_TAG + CALENDAR.id).assertExists()
+        assertEquals(emptyList<List<AppFeature>>(), stored)
+
+        rule.onNodeWithTag(TILE_TAG + CALENDAR.id).performTouchInput {
+            moveTo(grid - start.topLeft)
+            up()
+        }
+        rule.waitForIdle()
+        assertEquals(listOf(HOME, CLASS_TABLE, SCHOOL_MAIL, LIBRARY), tabs())
+        rule.onNodeWithTag(TILE_TAG + SCHOOL_MAIL.id).assertDoesNotExist()
+        rule.onNodeWithTag(BAR_TAG + CALENDAR.id).assertDoesNotExist()
+        assertEquals(emptyList<List<AppFeature>>(), stored)
+    }
+
     @Test
     fun aTileLetGoOverNoTargetGoesBack() {
         show(HOME, CLASS_TABLE, SCHOOL_MAIL, LIBRARY)
