@@ -101,7 +101,7 @@ private fun RowScope.EditorTab(feature: AppFeature, edit: TabBarEdit, gestures: 
     val chosen = drag.landing == feature || edit.selected == feature
     NavigationBarItem(
         selected = chosen,
-        onClick = { gestures.tap(feature) },
+        onClick = { gestures.tap(feature, onBar = true) },
         icon = {
             if (edit.selected == feature && canRemove) {
                 BadgedBox(badge = { RemoveBadge(feature) { gestures.remove(feature) } }) { TabBarIcon(feature) }
@@ -123,7 +123,7 @@ private fun RowScope.EditorTab(feature: AppFeature, edit: TabBarEdit, gestures: 
                 // A selected Tab offers TalkBack no click, so Cancel lets go of it.
                 customActions = listOfNotNull(
                     CustomAccessibilityAction(remove) { gestures.put(feature, DropTarget.Grid); true }.takeIf { canRemove },
-                    CustomAccessibilityAction(cancel) { gestures.tap(feature); true }.takeIf { edit.selected == feature },
+                    CustomAccessibilityAction(cancel) { gestures.tap(feature, onBar = true); true }.takeIf { edit.selected == feature },
                 )
             }
             .testTag(BAR_TAG + feature.id),

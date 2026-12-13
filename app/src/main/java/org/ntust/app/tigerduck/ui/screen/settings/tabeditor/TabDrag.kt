@@ -11,6 +11,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.referentialEqualityPolicy
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
@@ -85,7 +86,7 @@ internal class TabDrag {
      * neither lifts another nor moves, lets go or cancels this one, not even from another place of
      * the same feature (its tile and its tab in the preview). [lifted] outlasts it while it glides back.
      */
-    var held: Lift? = null
+    var held by mutableStateOf<Lift?>(null, referentialEqualityPolicy())
 }
 
 /**
@@ -110,11 +111,14 @@ internal class TabEditorGestures(
     /**
      * Lifts [lift], the finger [moved] from where it took it so far (the drag's slop), unless
      * another finger already holds one: true when it took it, for this finger's [move], [release]
-     * and [cancel] to name. A preview left on the bar (the example's) goes first, and what is under
-     * the finger is its target at once, for a finger already there.
+     * and [cancel] to name; nor a place only a preview shows (the example's), whose feature is not
+     * where it stands on the bar as stored. A preview left on the bar (the example's) goes first;
+     * with none, what is under the finger is its target at once, for a finger already there.
      */
     fun lift(lift: Lift, moved: Offset = Offset.Zero): Boolean {
-        if (drag.held != null) return false
+        if (drag.held != null || !asStored(lift.feature, lift.fromBar)) return false
+        // The places are the example's for a frame yet: the next move finds the target.
+        val examplesPlaces = drag.preview != null
         drag.held = lift
         drag.previewed = false
         drag.lifted = lift
@@ -123,9 +127,12 @@ internal class TabEditorGestures(
         drag.previewDrop(edit(), lift.feature, null)
         drag.frozen = drag.cells.toMap()
         onHaptic()
-        move(lift, Offset.Zero)
+        if (!examplesPlaces) move(lift, Offset.Zero)
         return true
     }
+
+    /** Whether [feature] stands on the bar ([onBar]) or in the grid as stored, not only in a preview. */
+    private fun asStored(feature: AppFeature, onBar: Boolean) = (feature in edit().tabs) == onBar
 
     fun move(lift: Lift, by: Offset) {
         if (drag.held !== lift) return
@@ -173,7 +180,10 @@ internal class TabEditorGestures(
         drag.held?.let(::cancel)
     }
 
-    fun tap(feature: AppFeature) = tapped { it.tap(feature) }
+    /** A tap on [feature]'s tab ([onBar]) or tile, unless that place is only a preview's. */
+    fun tap(feature: AppFeature, onBar: Boolean) {
+        if (asStored(feature, onBar)) tapped { it.tap(feature) }
+    }
 
     fun tapSlot() = tapped { it.tapSlot() }
 
@@ -186,8 +196,7 @@ internal class TabEditorGestures(
     }
 
     private fun tapped(change: (TabBarEdit) -> TabBarEdit) {
-        // Nor while a preview shows: what was tapped may be only the preview's (the example's).
-        if (drag.lifted != null || drag.preview != null) return
+        if (drag.lifted != null) return
         val before = edit()
         val after = change(before)
         onEdit(after)

@@ -142,7 +142,7 @@ private fun EditorTile(feature: AppFeature, edit: TabBarEdit, gestures: TabEdito
             .then(if (selected) Modifier.border(2.dp, colors.primary, TileShape) else Modifier)
             .flashOnRequest(stringResource(feature.displayNameRes), shape = TileShape)
             .liftable(feature, fromBar = false, gestures, scrollsUp)
-            .selectable(selected = selected, role = Role.Button, onClick = { gestures.tap(feature) })
+            .selectable(selected = selected, role = Role.Button, onClick = { gestures.tap(feature, onBar = false) })
             .semantics {
                 customActions = if (canAdd) {
                     listOf(CustomAccessibilityAction(add) { gestures.put(feature, DropTarget.Slot); true })

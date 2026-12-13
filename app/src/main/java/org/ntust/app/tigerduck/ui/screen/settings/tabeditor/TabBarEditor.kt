@@ -59,8 +59,8 @@ internal fun TabBarEditor(
     val origin = remember { arrayOf(Offset.Zero) }
     val example = remember { TabEditorExample() }
     val examplesOn = showExample && rememberExamplesOn()
-    // The system's Back too ends a drag before the page goes.
-    BackHandler(enabled = drag.lifted != null) {
+    // The system's Back too ends a drag before the page goes; once the finger is off, it is the page's.
+    BackHandler(enabled = drag.held != null) {
         gestures.letGo()
         onBack()
     }

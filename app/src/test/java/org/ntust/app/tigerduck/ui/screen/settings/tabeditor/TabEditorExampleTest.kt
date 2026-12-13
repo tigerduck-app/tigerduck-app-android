@@ -14,6 +14,7 @@ import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onRoot
 import androidx.test.platform.app.InstrumentationRegistry
 import org.ntust.app.tigerduck.R
 import androidx.compose.ui.test.performClick
@@ -204,6 +205,39 @@ class TabEditorExampleTest {
 
         assertEquals(listOf(HOME, CLASS_TABLE, SCHOOL_MAIL, LIBRARY), rule.runOnIdle { edit.tabs })
         assertEquals(emptyList<List<AppFeature>>(), stored.filter { it != listOf(HOME, CLASS_TABLE, SCHOOL_MAIL, LIBRARY) })
+    }
+
+    @Test
+    fun aTileTheExampleShowsCannotBeDraggedOffTheBar() {
+        show(HOME, CLASS_TABLE, SCHOOL_MAIL, LIBRARY)
+        advance(toRest)
+        // Mail's tile is the example's: Mail is still on the bar as stored.
+        val mail = boundsOf(TILE_TAG + SCHOOL_MAIL.id).center
+        val score = boundsOf(TILE_TAG + SCORE.id).center
+
+        rule.onRoot().performTouchInput {
+            down(mail)
+            moveTo(score)
+            up()
+        }
+        advance(600L)
+
+        assertEquals(listOf(HOME, CLASS_TABLE, SCHOOL_MAIL, LIBRARY), rule.runOnIdle { edit.tabs })
+        assertEquals(emptyList<List<AppFeature>>(), stored)
+    }
+
+    @Test
+    fun aQuickTapOnARealTabWhileTheExampleShowsSelectsIt() {
+        show(HOME, CLASS_TABLE, SCHOOL_MAIL, LIBRARY)
+        advance(toRest)
+
+        rule.onNodeWithTag(BAR_TAG + CLASS_TABLE.id).performTouchInput {
+            down(center)
+            up()
+        }
+        advance(100L)
+
+        rule.runOnIdle { assertEquals(CLASS_TABLE, edit.selected) }
     }
 
     @Test

@@ -484,6 +484,27 @@ class TabBarEditorTest {
     }
 
     @Test
+    fun theSystemBackAsALetGoTileGlidesBackIsThePages() {
+        show(HOME, CLASS_TABLE, SCHOOL_MAIL, LIBRARY)
+        val calendar = boundsOf(TILE_TAG + CALENDAR.id).center
+        val score = boundsOf(TILE_TAG + SCORE.id).center
+        rule.onRoot().performTouchInput {
+            down(calendar)
+            repeat(STEPS) { step -> moveTo(calendar + (score - calendar) * ((step + 1f) / STEPS)) }
+        }
+        rule.waitForIdle()
+
+        // Let go over no target: it glides back, and no finger holds anything.
+        rule.mainClock.autoAdvance = false
+        rule.onRoot().performTouchInput { up() }
+        rule.mainClock.advanceTimeByFrame()
+        rule.runOnIdle { backPress.onBackPressed() }
+
+        // The editor did not take it: the page's own handler (here none) would have.
+        assertEquals(0, backs)
+    }
+
+    @Test
     fun theSystemBackDuringADragEndsTheDragFirst() {
         show(HOME, CLASS_TABLE, SCHOOL_MAIL, LIBRARY)
         holdCalendarOver(BAR_TAG + LIBRARY.id)
