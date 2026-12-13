@@ -88,6 +88,17 @@ class MailAccount @Inject constructor(
                 // The next mark asks again.
             }
         }
+        session.followDemo(::appDemoMoved)
+    }
+
+    /**
+     * The app-wide demo began or ended, which moves where mail goes under a sign-in that stands: it
+     * ends, and the screens drop what they show as for another student, so nothing lands across.
+     */
+    private fun appDemoMoved() {
+        synchronized(accountLock) { moveSignIn(ownDemo = null) }
+        session.cancelWork()
+        session.emit(AccountEvent.StudentChanged(Account.MAIL, address = null))
     }
 
     /**
@@ -110,11 +121,12 @@ class MailAccount @Inject constructor(
     /**
      * The next sign-in, under [accountLock]. Ended and opened in one hold: mail has no wipe to wait
      * for, so its series stays closed only while a student change clears the departing mail first
-     * ([leaveMailOf]). [ownDemo] says whether it is the demo mailbox's, which the series answers from here on.
+     * ([leaveMailOf]). [ownDemo] says whether it is the demo mailbox's, which the series answers from
+     * here on; null leaves that as it is.
      */
-    private fun moveSignIn(ownDemo: Boolean = false): SignIn {
+    private fun moveSignIn(ownDemo: Boolean? = false): SignIn {
         val ended = session.signIns.end()
-        if (ownDemo) session.signIns.startDemo() else session.signIns.leaveDemo()
+        ownDemo?.let { if (it) session.signIns.startDemo() else session.signIns.leaveDemo() }
         session.open()
         present += session.current
         return ended

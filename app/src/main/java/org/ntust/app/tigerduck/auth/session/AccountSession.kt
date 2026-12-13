@@ -14,6 +14,7 @@ import kotlinx.coroutines.launch
 import org.ntust.app.tigerduck.shared.account.SignIn
 import org.ntust.app.tigerduck.shared.account.SignInSeries
 import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.CopyOnWriteArrayList
 
 /**
  * Marks the calls that start account work. The work reads its [SignIn] where it starts and
@@ -131,11 +132,35 @@ class AccountSession(
      * ends the demo sign-in and undoes [prepare] after. Null when it came first. A session a
      * sign-out's wipe holds closed stays closed.
      */
-    fun startDemo(from: SignIn, prepare: () -> Unit): SignIn? = from.ifCurrent {
-        prepare()
-        signIns.startDemo()
-        signIns.current
-    }?.also { cancelWork() }
+    fun startDemo(from: SignIn, prepare: () -> Unit): SignIn? {
+        val was = signIns.isDemo
+        return from.ifCurrent {
+            prepare()
+            signIns.startDemo()
+            signIns.current
+        }?.also {
+            cancelWork()
+            if (!was) demoFollowers.forEach { it() }
+        }
+    }
+
+    /** The next [open] starts a plain sign-in; the sessions that follow this one's demo hear of it ([followDemo]). */
+    fun leaveDemo() {
+        val was = signIns.isDemo
+        signIns.leaveDemo()
+        if (was) demoFollowers.forEach { it() }
+    }
+
+    // Told as this session enters or leaves the demo: what follows it ([followDemo]).
+    private val demoFollowers = CopyOnWriteArrayList<() -> Unit>()
+
+    /**
+     * Runs [moved] each time the session this one follows ([alsoDemoWhile]) enters or leaves the
+     * demo, after it has: this one's answer to [isDemo] moves with it, under a sign-in of this one's.
+     */
+    fun followDemo(moved: () -> Unit) {
+        alsoDemoWhile?.demoFollowers?.add(moved)
+    }
 
     /** Cancels what [launch] started. Called after the sign-in ended, and after the sign-in lock is released. */
     fun cancelWork() {

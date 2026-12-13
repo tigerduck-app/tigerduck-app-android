@@ -1,0 +1,141 @@
+package org.ntust.app.tigerduck.ui.screen.mail
+
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.runBlocking
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Before
+import org.junit.Rule
+import org.junit.Test
+import org.junit.rules.TemporaryFolder
+import org.ntust.app.tigerduck.auth.session.Account
+import org.ntust.app.tigerduck.auth.session.AccountSession
+import org.ntust.app.tigerduck.auth.session.StartsAccountWork
+import org.ntust.app.tigerduck.mail.DEMO_FOLDERS
+import org.ntust.app.tigerduck.mail.FakeDemoGate
+import org.ntust.app.tigerduck.mail.FakeMailServer
+import org.ntust.app.tigerduck.mail.InMemoryCredentialStore
+import org.ntust.app.tigerduck.mail.InMemoryMailStateStore
+import org.ntust.app.tigerduck.mail.MailAccount
+import org.ntust.app.tigerduck.mail.MailRepository
+import org.ntust.app.tigerduck.mail.MainDispatcherRule
+import org.ntust.app.tigerduck.mail.RecordingNotifier
+import org.ntust.app.tigerduck.mail.RecordingScheduler
+import org.ntust.app.tigerduck.mail.SentCopyNotices
+import org.ntust.app.tigerduck.mail.cancelAndJoinBlocking
+import org.ntust.app.tigerduck.mail.compose.MessageBuilder
+import org.ntust.app.tigerduck.mail.index.InMemoryMailSearchIndex
+import org.ntust.app.tigerduck.mail.index.RecordingIndexScheduler
+import org.ntust.app.tigerduck.mail.schoolMailSite
+import org.ntust.app.tigerduck.mail.smtp.MailSender
+import org.ntust.app.tigerduck.mail.smtp.MailTransport
+import org.ntust.app.tigerduck.mail.store.MailCache
+import org.ntust.app.tigerduck.mail.sync.MailChecker
+import org.ntust.app.tigerduck.mail.testApplicationScope
+import org.ntust.app.tigerduck.shared.account.SignInSeries
+import org.ntust.app.tigerduck.ui.screen.mail.SchoolMailListViewModel.LoadState
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
+
+/**
+ * The app-wide demo begins over a real School Mail account: what the mail list shows of the real
+ * account goes, and nothing of it still on its way lands in the demo's list.
+ */
+@OptIn(StartsAccountWork::class)
+class SchoolMailAppDemoTest {
+    @get:Rule val main = MainDispatcherRule()
+    @get:Rule val tmp = TemporaryFolder()
+
+    private val appScope = testApplicationScope()
+
+    @After
+    fun stopTheAppScope() = appScope.cancelAndJoinBlocking()
+
+    private val server = FakeMailServer().apply { folders["私人資料夾"] = mutableListOf() }
+    private val state = InMemoryMailStateStore()
+
+    /** The school's session, which mail counts as the demo with. */
+    private val school = AccountSession(SignInSeries(), appScope)
+    private lateinit var account: MailAccount
+    private lateinit var repo: MailRepository
+    private lateinit var vm: SchoolMailListViewModel
+
+    @Before
+    fun setUp() {
+        val cache = MailCache(tmp.root)
+        account = MailAccount(
+            InMemoryCredentialStore(), state, server.factory(), cache, FakeDemoGate(), schoolMailSite(), RecordingScheduler(), RecordingNotifier(),
+            appScope, session = AccountSession(SignInSeries(), appScope, alsoDemoWhile = school, account = Account.MAIL),
+        )
+        repo = MailRepository(
+            account, server.factory(), cache, state, MailSender(MessageBuilder(), MailTransport { _, _ -> }, pause = {}),
+            MessageBuilder(), FakeDemoGate(), InMemoryMailSearchIndex(), RecordingIndexScheduler(), appScope,
+        )
+        runBlocking { account.signIn("b10000001", "pw") }
+        server.deliver("the student's own mail")
+        val checker = MailChecker(account, state, server.factory(), RecordingNotifier(), cache) { 0L }
+        vm = SchoolMailListViewModel(repo, account, checker, schoolMailSite(), { 0L }, SentCopyNotices(account, CoroutineScope(main.dispatcher)))
+    }
+
+    /** Runs the main dispatcher until [done], which the repository's own threads bring about; fails after ten seconds. */
+    private fun waitFor(done: () -> Boolean) {
+        val deadline = System.currentTimeMillis() + 10_000
+        while (!done()) {
+            check(System.currentTimeMillis() < deadline) { "never happened" }
+            main.dispatcher.scheduler.advanceUntilIdle()
+            Thread.sleep(10)
+        }
+    }
+
+    private fun enterTheDemo() {
+        school.startDemo(school.current) {}
+        main.dispatcher.scheduler.advanceUntilIdle()
+    }
+
+    @Test
+    fun `the real account's mail on the list goes as the demo begins`() {
+        vm.load()
+        waitFor { vm.state.value.loadState is LoadState.Loaded }
+        assertTrue(vm.state.value.displayed.isNotEmpty())
+
+        enterTheDemo()
+
+        assertEquals(SchoolMailListViewModel.UiState(), vm.state.value)
+    }
+
+    @Test
+    fun `a folder list of the real account still out as the demo begins lands nowhere`() {
+        val out = CountDownLatch(1)
+        val answer = CountDownLatch(1)
+        server.onListFolders = {
+            server.onListFolders = null
+            out.countDown()
+            answer.await(5, TimeUnit.SECONDS)
+        }
+        vm.load()
+        assertTrue(out.await(5, TimeUnit.SECONDS))
+
+        enterTheDemo()
+        answer.countDown()
+        waitFor { vm.state.value.loadState !is LoadState.Loading }
+
+        assertFalse("私人資料夾" in vm.state.value.others)
+        assertEquals(emptyList<SchoolMailListViewModel.FolderChip>(), vm.state.value.chips)
+        assertEquals(DEMO_FOLDERS, runBlocking { repo.storedFolders() })
+    }
+
+    @Test
+    fun `the demo's mail on the list goes as the demo ends, and no later answer of the demo lands`() {
+        enterTheDemo()
+        vm.load()
+        waitFor { vm.state.value.loadState is LoadState.Loaded }
+        assertTrue(vm.state.value.displayed.isNotEmpty())
+
+        school.leaveDemo()
+        main.dispatcher.scheduler.advanceUntilIdle()
+
+        assertEquals(SchoolMailListViewModel.UiState(), vm.state.value)
+    }
+}
