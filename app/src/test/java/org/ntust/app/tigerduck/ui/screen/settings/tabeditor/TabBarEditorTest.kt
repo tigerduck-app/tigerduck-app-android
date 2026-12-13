@@ -1,6 +1,8 @@
 package org.ntust.app.tigerduck.ui.screen.settings.tabeditor
 
 import android.app.Application
+import androidx.activity.OnBackPressedDispatcher
+import androidx.activity.compose.LocalOnBackPressedDispatcherOwner
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -11,6 +13,7 @@ import androidx.compose.ui.input.InputModeManager
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.platform.LocalInputModeManager
 import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.assertIsFocused
 import androidx.compose.ui.test.assertIsDisplayed
@@ -58,7 +61,9 @@ class TabBarEditorTest {
     private var edit by mutableStateOf(TabBarEdit(emptyList()))
     private val stored = mutableListOf<List<AppFeature>>()
     private var haptics = 0
+    private var backs = 0
     private lateinit var inputMode: InputModeManager
+    private lateinit var backPress: OnBackPressedDispatcher
 
     private fun text(id: Int) = InstrumentationRegistry.getInstrumentation().targetContext.getString(id)
 
@@ -66,6 +71,7 @@ class TabBarEditorTest {
         edit = TabBarEdit(tabs.toList())
         rule.setContent {
             inputMode = LocalInputModeManager.current
+            backPress = checkNotNull(LocalOnBackPressedDispatcherOwner.current).onBackPressedDispatcher
             MaterialTheme {
                 TabBarEditor(
                     edit = edit,
@@ -74,7 +80,7 @@ class TabBarEditorTest {
                         stored += next.tabs
                     },
                     onHaptic = { haptics++ },
-                    onBack = {},
+                    onBack = { backs++ },
                     showExample = false,
                 )
             }
@@ -376,21 +382,117 @@ class TabBarEditorTest {
         rule.waitForIdle()
     }
 
+    /** The page's scroll now, and how far it goes. */
+    private fun scroll() = rule.onNode(hasScrollAction()).fetchSemanticsNode().config[SemanticsProperties.VerticalScrollAxisRange]
+        .let { it.value() to it.maxValue() }
+
     @Test
-    @Config(qualifiers = "w640dp-h360dp")
-    fun onASmallLandscapeScreenASwipeUpOnATileScrollsThePage() {
+    @Config(qualifiers = "w480dp-h320dp")
+    fun onASmallScreenASwipeUpOnATileScrollsThePage() {
         show(HOME, CLASS_TABLE)
         rule.onNode(hasScrollAction()).performScrollToNode(hasTestTag(TILE_TAG + CALENDAR.id))
-        val before = boundsOf(TILE_TAG + CALENDAR.id)
+        val (before, most) = scroll()
+        assertTrue("the page has further to scroll", before < most)
 
         rule.onNodeWithTag(TILE_TAG + CALENDAR.id).performTouchInput {
             down(center)
-            repeat(STEPS) { step -> moveTo(center - Offset(0f, 160f * (step + 1f) / STEPS)) }
+            repeat(STEPS) { step -> moveTo(center - Offset(0f, 120f * (step + 1f) / STEPS)) }
             up()
         }
         rule.waitForIdle()
 
-        assertTrue("the page scrolled", boundsOf(TILE_TAG + CALENDAR.id).top < before.top - 50f)
+        assertTrue("the page scrolled", scroll().first > before)
+        assertEquals(emptyList<List<AppFeature>>(), stored)
+    }
+
+    @Test
+    @Config(qualifiers = "w480dp-h320dp")
+    fun whileATabIsHeldASecondFingerOnATileDoesNotScrollThePage() {
+        show(HOME, CLASS_TABLE)
+        rule.onNode(hasScrollAction()).performScrollToNode(hasTestTag(TILE_TAG + CALENDAR.id))
+        val calendar = boundsOf(TILE_TAG + CALENDAR.id).center
+        val home = boundsOf(BAR_TAG + HOME.id).center
+        val classes = boundsOf(BAR_TAG + CLASS_TABLE.id).center
+        val (before, _) = scroll()
+
+        rule.onRoot().performTouchInput {
+            down(0, classes)
+            repeat(STEPS) { step -> moveTo(0, classes + (home - classes) * ((step + 1f) / STEPS)) }
+            down(1, calendar)
+            repeat(STEPS) { step -> moveTo(1, calendar - Offset(0f, 120f * (step + 1f) / STEPS)) }
+            up(1)
+        }
+        rule.waitForIdle()
+
+        assertEquals(before, scroll().first, 0.5f)
+        rule.onRoot().performTouchInput { up(0) }
+        rule.waitForIdle()
+        assertEquals(listOf(CLASS_TABLE, HOME), tabs())
+    }
+
+    @Test
+    fun onAPageThatCannotScrollAMoveUpFirstStillLiftsATile() {
+        show(HOME, CLASS_TABLE, SCHOOL_MAIL, LIBRARY)
+        val calendar = boundsOf(TILE_TAG + CALENDAR.id).center
+        val mail = boundsOf(BAR_TAG + SCHOOL_MAIL.id).center
+        val up = calendar - Offset(0f, 60f)
+
+        rule.onRoot().performTouchInput {
+            down(calendar)
+            repeat(STEPS) { step -> moveTo(calendar + (up - calendar) * ((step + 1f) / STEPS)) }
+            repeat(STEPS) { step -> moveTo(up + (mail - up) * ((step + 1f) / STEPS)) }
+            up()
+        }
+        rule.waitForIdle()
+
+        assertEquals(listOf(HOME, CLASS_TABLE, CALENDAR, LIBRARY), tabs())
+    }
+
+    @Test
+    fun aFirstFingerThatLiftsBeforeMovingHandsNoDragToTheSecond() {
+        show(HOME, CLASS_TABLE, SCHOOL_MAIL, LIBRARY)
+        val calendar = boundsOf(TILE_TAG + CALENDAR.id).center
+        val second = calendar + Offset(12f, 12f)
+
+        rule.onRoot().performTouchInput {
+            down(0, calendar)
+            down(1, second)
+            up(0)
+            repeat(STEPS) { step -> moveTo(1, second + Offset(0f, 200f * (step + 1f) / STEPS)) }
+            up(1)
+        }
+        rule.waitForIdle()
+
+        assertEquals(0, haptics)
+        assertEquals(emptyList<List<AppFeature>>(), stored)
+    }
+
+    @Test
+    fun aTileFlungOntoATabInOneMoveLandsThere() {
+        show(HOME, CLASS_TABLE, SCHOOL_MAIL, LIBRARY)
+        val calendar = boundsOf(TILE_TAG + CALENDAR.id).center
+        val mail = boundsOf(BAR_TAG + SCHOOL_MAIL.id).center
+
+        rule.onRoot().performTouchInput {
+            down(calendar)
+            moveTo(mail)
+            up()
+        }
+        rule.waitForIdle()
+
+        assertEquals(listOf(HOME, CLASS_TABLE, CALENDAR, LIBRARY), tabs())
+    }
+
+    @Test
+    fun theSystemBackDuringADragEndsTheDragFirst() {
+        show(HOME, CLASS_TABLE, SCHOOL_MAIL, LIBRARY)
+        holdCalendarOver(BAR_TAG + LIBRARY.id)
+
+        rule.runOnIdle { backPress.onBackPressed() }
+        rule.onRoot().performTouchInput { up(0) }
+        rule.waitForIdle()
+
+        assertEquals(1, backs)
         assertEquals(emptyList<List<AppFeature>>(), stored)
     }
 

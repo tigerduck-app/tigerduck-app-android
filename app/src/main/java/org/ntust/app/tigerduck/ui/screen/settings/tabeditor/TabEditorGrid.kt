@@ -101,13 +101,14 @@ private fun GridColumn(edit: TabBarEdit, committed: TabBarEdit, gestures: TabEdi
     // A tile that joins once the page is on screen grows into its place; the first ones are there.
     var settled by remember { mutableStateOf(false) }
     LaunchedEffect(Unit) { settled = true }
-    Column(Modifier.fillMaxSize().background(tint).verticalScroll(rememberScrollState()).padding(top = 12.dp)) {
+    val scroll = rememberScrollState()
+    Column(Modifier.fillMaxSize().background(tint).verticalScroll(scroll).padding(top = 12.dp)) {
         TabEditorHowTo(onShowExample, Modifier.padding(bottom = 12.dp))
         SectionHeader(title = stringResource(R.string.tab_editor_section_available_tabs))
         // A tile the bar's preview took stays in its place, as the drag still holds it.
         val kept = gestures.drag.landing?.takeIf { it !in committed.tabs }
         TileGrid(edit.gridKeeping(kept), Modifier.padding(horizontal = 16.dp, vertical = 8.dp)) { feature ->
-            EditorTile(feature, edit, gestures, Modifier.animatePlacement().arrival(settled))
+            EditorTile(feature, edit, gestures, { scroll.canScrollForward }, Modifier.animatePlacement().arrival(settled))
         }
         Text(
             stringResource(R.string.tab_editor_max_items_note, AppFeature.MAX_CUSTOM_TABS + 1),
@@ -119,7 +120,7 @@ private fun GridColumn(edit: TabBarEdit, committed: TabBarEdit, gestures: TabEdi
 }
 
 @Composable
-private fun EditorTile(feature: AppFeature, edit: TabBarEdit, gestures: TabEditorGestures, modifier: Modifier) {
+private fun EditorTile(feature: AppFeature, edit: TabBarEdit, gestures: TabEditorGestures, scrollsUp: () -> Boolean, modifier: Modifier) {
     val selected = edit.selected == feature
     val colors = MaterialTheme.colorScheme
     val add = stringResource(R.string.action_add)
@@ -140,7 +141,7 @@ private fun EditorTile(feature: AppFeature, edit: TabBarEdit, gestures: TabEdito
             .then(if (selected) Modifier.background(colors.primary.copy(alpha = SELECTED_TINT_ALPHA)) else Modifier)
             .then(if (selected) Modifier.border(2.dp, colors.primary, TileShape) else Modifier)
             .flashOnRequest(stringResource(feature.displayNameRes), shape = TileShape)
-            .liftable(feature, fromBar = false, gestures)
+            .liftable(feature, fromBar = false, gestures, scrollsUp)
             .selectable(selected = selected, role = Role.Button, onClick = { gestures.tap(feature) })
             .semantics {
                 customActions = if (canAdd) {

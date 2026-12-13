@@ -1,5 +1,6 @@
 package org.ntust.app.tigerduck.ui.screen.settings.tabeditor
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
@@ -58,6 +59,11 @@ internal fun TabBarEditor(
     val origin = remember { arrayOf(Offset.Zero) }
     val example = remember { TabEditorExample() }
     val examplesOn = showExample && rememberExamplesOn()
+    // The system's Back too ends a drag before the page goes.
+    BackHandler(enabled = drag.lifted != null) {
+        gestures.letGo()
+        onBack()
+    }
     Box(
         Modifier
             .fillMaxSize()

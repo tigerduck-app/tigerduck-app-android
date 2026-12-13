@@ -188,6 +188,25 @@ class TabEditorExampleTest {
     }
 
     @Test
+    fun aTapOnATabTheExampleShowsChangesNothing() {
+        show(HOME, CLASS_TABLE, SCHOOL_MAIL, LIBRARY)
+        // Home selected without a touch, which would end the example.
+        rule.onNodeWithTag(BAR_TAG + HOME.id).performSemanticsAction(SemanticsActions.OnClick)
+        advance(toRest)
+        rule.onNodeWithTag(BAR_TAG + CALENDAR.id).assertIsSelected()
+
+        // Down and up before the example's swap leaves the bar: a tap on its Calendar, not the bar's.
+        rule.onNodeWithTag(BAR_TAG + CALENDAR.id).performTouchInput {
+            down(center)
+            up()
+        }
+        advance(600L)
+
+        assertEquals(listOf(HOME, CLASS_TABLE, SCHOOL_MAIL, LIBRARY), rule.runOnIdle { edit.tabs })
+        assertEquals(emptyList<List<AppFeature>>(), stored.filter { it != listOf(HOME, CLASS_TABLE, SCHOOL_MAIL, LIBRARY) })
+    }
+
+    @Test
     fun showMeAfterATabLeftTheBarLandsOnTheNewMiddle() {
         show(HOME, CLASS_TABLE, SCHOOL_MAIL, LIBRARY)
         advance(toRest + toEnd)

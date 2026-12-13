@@ -110,7 +110,8 @@ internal class TabEditorGestures(
     /**
      * Lifts [lift], the finger [moved] from where it took it so far (the drag's slop), unless
      * another finger already holds one: true when it took it, for this finger's [move], [release]
-     * and [cancel] to name. A preview left on the bar (the example's) goes first.
+     * and [cancel] to name. A preview left on the bar (the example's) goes first, and what is under
+     * the finger is its target at once, for a finger already there.
      */
     fun lift(lift: Lift, moved: Offset = Offset.Zero): Boolean {
         if (drag.held != null) return false
@@ -122,6 +123,7 @@ internal class TabEditorGestures(
         drag.previewDrop(edit(), lift.feature, null)
         drag.frozen = drag.cells.toMap()
         onHaptic()
+        move(lift, Offset.Zero)
         return true
     }
 
@@ -184,7 +186,8 @@ internal class TabEditorGestures(
     }
 
     private fun tapped(change: (TabBarEdit) -> TabBarEdit) {
-        if (drag.lifted != null) return
+        // Nor while a preview shows: what was tapped may be only the preview's (the example's).
+        if (drag.lifted != null || drag.preview != null) return
         val before = edit()
         val after = change(before)
         onEdit(after)
@@ -208,12 +211,19 @@ internal class TabEditorGestures(
 /**
  * Lifts [feature] once its finger moves past the touch slop, with no hold first, and drags it
  * through [gestures] with that finger alone, to where it lifts: from the bar when [fromBar], else
- * from the grid, where a swipe up (away from the bar) is left to the page to scroll.
+ * from the grid. A swipe up (away from the bar) is left to the page while [scrollsUp] and no drag
+ * is held.
  */
 @Composable
-internal fun Modifier.liftable(feature: AppFeature, fromBar: Boolean, gestures: TabEditorGestures): Modifier {
+internal fun Modifier.liftable(
+    feature: AppFeature,
+    fromBar: Boolean,
+    gestures: TabEditorGestures,
+    scrollsUp: () -> Boolean = { false },
+): Modifier {
     val bounds = remember { arrayOf(Rect.Zero) }
     val latest by rememberUpdatedState(gestures)
+    val pageScrollsUp by rememberUpdatedState(scrollsUp)
     // Its whole bounds where it is in the root, also while a scrolled page clips part of it.
     return onGloballyPositioned { bounds[0] = Rect(it.positionInRoot(), it.size.toSize()) }
         .pointerInput(feature, fromBar) {
@@ -224,8 +234,11 @@ internal fun Modifier.liftable(feature: AppFeature, fromBar: Boolean, gestures: 
                     val down = awaitFirstDown(requireUnconsumed = false)
                     val slop = awaitTouchSlopOrCancellation(down.id) { change, _ ->
                         val moved = change.position - down.position
-                        if (fromBar || moved.y >= 0f || abs(moved.x) >= abs(moved.y)) change.consume()
+                        val up = moved.y < 0f && abs(moved.y) > abs(moved.x)
+                        // Its own finger only: one that took over as the first lifted is not this drag's.
+                        if (change.id == down.id && !(up && latest.drag.held == null && pageScrollsUp())) change.consume()
                     } ?: return@awaitEachGesture
+                    if (slop.id != down.id) return@awaitEachGesture
                     val lift = Lift(feature, fromBar, bounds[0], down.position)
                     if (!latest.lift(lift, slop.position - down.position)) {
                         // Another finger holds one: this one's moves are still the drag's, not the page's.
