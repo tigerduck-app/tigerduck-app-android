@@ -3,7 +3,9 @@ package org.ntust.app.tigerduck.mail.store
 import com.google.gson.Gson
 import org.ntust.app.tigerduck.data.model.mail.BodyCacheDto
 import org.ntust.app.tigerduck.data.model.mail.FolderCacheDto
+import org.ntust.app.tigerduck.data.model.mail.FolderListCacheDto
 import org.ntust.app.tigerduck.data.model.mail.SourceCacheDto
+import org.ntust.app.tigerduck.mail.imap.ResolvedFolders
 import org.ntust.app.tigerduck.mail.model.MailBody
 import org.ntust.app.tigerduck.mail.model.MailPage
 import java.io.File
@@ -22,6 +24,7 @@ class MailCache(
 ) {
     private val foldersDir get() = File(root, "folders")
     private val bodiesDir get() = File(root, "bodies")
+    private val folderListFile get() = File(root, "folder_list.json")
     val attachmentsDir: File get() = File(root, "attachments")
 
     /**
@@ -62,6 +65,31 @@ class MailCache(
     fun saveFolderIf(folder: String, page: MailPage, stillCurrent: () -> Boolean): Boolean {
         if (!stillCurrent()) return false
         saveFolder(folder, page)
+        return true
+    }
+
+    /**
+     * The folders [owner]'s last LIST resolved ([saveFolderListIf]): null when none is kept, when
+     * the one kept is another account's, or when it cannot be read or names no folder at all.
+     */
+    @Synchronized
+    fun loadFolderList(owner: String): ResolvedFolders? {
+        val dto = read(folderListFile, FolderListCacheDto::class.java) ?: return null
+        if (dto.version != VERSION) {
+            folderListFile.delete(); return null
+        }
+        return dto.takeIf { it.owner == owner.lowercase() }?.toModel()?.takeIf { it.special.isNotEmpty() || it.others.isNotEmpty() }
+    }
+
+    /**
+     * Keeps [folders] as [owner]'s, the account whose LIST resolved them, in place of any kept
+     * before, while [stillCurrent] says that is still the signed-in account: asked under the lock
+     * [clearAll] takes, as [saveFolderIf] asks. Says whether it kept them.
+     */
+    @Synchronized
+    fun saveFolderListIf(owner: String, folders: ResolvedFolders, stillCurrent: () -> Boolean): Boolean {
+        if (!stillCurrent()) return false
+        write(folderListFile, folders.toDto(VERSION, owner.lowercase()))
         return true
     }
 
@@ -139,6 +167,14 @@ class MailCache(
         saveBounded(File(bodiesDir, key(sourceKey(folder, uid))), SourceCacheDto(VERSION, uidValidity, uid, source))
     }
 
+    /** [saveSource] while [stillCurrent] says the source is still the signed-in account's, as [saveBodyIf] asks. */
+    @Synchronized
+    fun saveSourceIf(folder: String, uid: Long, uidValidity: Long, source: String, stillCurrent: () -> Boolean): Boolean {
+        if (!stillCurrent()) return false
+        saveSource(folder, uid, uidValidity, source)
+        return true
+    }
+
     /**
      * Every byte under the cache root — folders, bodies, sources and downloaded attachments
      * alike, since that is what actually occupies the disk. Walking the tree is real IO, so
@@ -152,14 +188,15 @@ class MailCache(
         root.deleteRecursively()
     }
 
-    /** The cached folder pages: what [clearLists] deletes. As iOS's `MailCache.Part.lists`. */
+    /** The cached folder pages and the folder list: what [clearLists] deletes. As iOS's `MailCache.Part.lists`. */
     @Synchronized
-    fun listsBytes(): Long = foldersDir.walkTopDown().filter { it.isFile }.sumOf { it.length() }
+    fun listsBytes(): Long = foldersDir.walkTopDown().filter { it.isFile }.sumOf { it.length() } + folderListFile.length()
 
-    /** Deletes the cached folder pages, which fetch again as a folder opens. Nothing else goes. */
+    /** Deletes the cached folder pages and the folder list, which fetch again as the list opens. Nothing else goes. */
     @Synchronized
     fun clearLists() {
         foldersDir.deleteRecursively()
+        folderListFile.delete()
     }
 
     /**
