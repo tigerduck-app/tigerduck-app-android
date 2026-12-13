@@ -1,0 +1,69 @@
+package org.ntust.app.tigerduck.ui.screen.settings.tabeditor
+
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.padding
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionInRoot
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.unit.dp
+import org.ntust.app.tigerduck.R
+import org.ntust.app.tigerduck.data.model.AppFeature
+import org.ntust.app.tigerduck.ui.component.PageScaffold
+import org.ntust.app.tigerduck.ui.component.flashOnRequest
+
+/**
+ * The bottom bar editor: the features to add as tiles above, the bar itself below. A tile or a tab
+ * long-pressed lifts and follows the finger onto a tab, which it swaps with, or onto the empty
+ * slot; a tab dragged up into the grid leaves the bar. A tile tapped, then a tab, does the same
+ * without a drag. Each change goes to [onEdit] at once; [onHaptic] is felt on a lift and on each
+ * new target.
+ */
+@Composable
+internal fun TabBarEditor(
+    edit: TabBarEdit,
+    onEdit: (TabBarEdit) -> Unit,
+    onHaptic: () -> Unit,
+    onBack: () -> Unit,
+) {
+    val drag = remember { TabDrag() }
+    val latestEdit by rememberUpdatedState(edit)
+    val latestOnEdit by rememberUpdatedState(onEdit)
+    val latestOnHaptic by rememberUpdatedState(onHaptic)
+    val scope = rememberCoroutineScope()
+    val reach = with(LocalDensity.current) { 24.dp.toPx() }
+    val gestures = remember(drag, scope, reach) {
+        TabEditorGestures(drag, { latestEdit }, { latestOnEdit(it) }, { latestOnHaptic() }, scope, reach)
+    }
+    val origin = remember { arrayOf(Offset.Zero) }
+    Box(Modifier.fillMaxSize().onGloballyPositioned { origin[0] = it.positionInRoot() }) {
+        val reset = stringResource(R.string.tab_editor_reset_default)
+        PageScaffold(
+            title = stringResource(R.string.tab_editor_title),
+            onBack = onBack,
+            actions = {
+                TextButton(
+                    onClick = { onEdit(TabBarEdit(AppFeature.defaultTabs)) },
+                    modifier = Modifier.flashOnRequest(reset, shape = ButtonDefaults.textShape),
+                ) { Text(reset) }
+            },
+            bottomBar = { TabEditorBar(edit, gestures) },
+            contentWindowInsets = WindowInsets(0, 0, 0, 0),
+        ) { padding ->
+            TabEditorGrid(edit, gestures, Modifier.padding(padding))
+        }
+        drag.lifted?.let { LiftedFeature(it, drag, origin[0]) }
+    }
+}

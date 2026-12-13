@@ -1,0 +1,142 @@
+package org.ntust.app.tigerduck.ui.screen.settings.tabeditor
+
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.VectorConverter
+import androidx.compose.animation.core.animate
+import androidx.compose.animation.core.spring
+import androidx.compose.foundation.gestures.detectDragGesturesAfterLongPress
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.Stable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.boundsInRoot
+import androidx.compose.ui.layout.onGloballyPositioned
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.launch
+import org.ntust.app.tigerduck.data.model.AppFeature
+
+/**
+ * A feature the long press lifted: from the bar or the grid ([fromBar]), its place there
+ * ([bounds], in the root's coordinates) and where on it the finger took it ([grab]).
+ */
+internal data class Lift(val feature: AppFeature, val fromBar: Boolean, val bounds: Rect, val grab: Offset)
+
+/**
+ * What the tab editor's drag shows: the feature [lifted], the finger at [pointer] (both in the
+ * root's coordinates), and the [target] it would land on, only ever one it can land on. [cells]
+ * are the bar's targets by their bounds, which each tab and the slot keep up to date.
+ */
+@Stable
+internal class TabDrag {
+    var lifted by mutableStateOf<Lift?>(null)
+    var pointer by mutableStateOf(Offset.Zero)
+    var target by mutableStateOf<DropTarget?>(null)
+    val cells = mutableMapOf<DropTarget, Rect>()
+}
+
+/**
+ * The tab editor's gestures, on [edit] as it is now, each change through [onEdit]: a long press
+ * lifts a feature, which follows the finger and, let go over a target, lands there, else goes back
+ * to its place. A tap selects, or puts the selection where it was tapped ([TabBarEdit.tap]); none
+ * while something is lifted, as letting go of a long press would be one. [onHaptic] marks the
+ * lift, each new target, and a tap that changed the bar. [reach] is how far above the bar a target
+ * still answers ([targetAt]).
+ */
+internal class TabEditorGestures(
+    val drag: TabDrag,
+    private val edit: () -> TabBarEdit,
+    private val onEdit: (TabBarEdit) -> Unit,
+    private val onHaptic: () -> Unit,
+    private val scope: CoroutineScope,
+    private val reach: Float,
+) {
+    fun lift(lift: Lift) {
+        drag.lifted = lift
+        drag.pointer = lift.bounds.topLeft + lift.grab
+        drag.target = null
+        onHaptic()
+    }
+
+    fun move(by: Offset) {
+        val lift = drag.lifted ?: return
+        drag.pointer += by
+        val over = targetAt(drag.pointer, drag.cells, reach)?.takeIf { edit().canDrop(lift.feature, it) }
+        if (over == drag.target) return
+        drag.target = over
+        if (over != null) onHaptic()
+    }
+
+    fun release(feature: AppFeature) {
+        val lift = drag.lifted?.takeIf { it.feature == feature } ?: return
+        val target = drag.target
+        drag.target = null
+        if (target == null) return goBack(lift)
+        onEdit(edit().drop(feature, target))
+        drag.lifted = null
+    }
+
+    fun cancel(feature: AppFeature) {
+        val lift = drag.lifted?.takeIf { it.feature == feature } ?: return
+        drag.target = null
+        goBack(lift)
+    }
+
+    fun tap(feature: AppFeature) = tapped { it.tap(feature) }
+
+    fun tapSlot() = tapped { it.tapSlot() }
+
+    /** TalkBack's actions: [feature] put on [target] at once. */
+    fun put(feature: AppFeature, target: DropTarget) {
+        onEdit(edit().drop(feature, target))
+    }
+
+    private fun tapped(change: (TabBarEdit) -> TabBarEdit) {
+        if (drag.lifted != null) return
+        val before = edit()
+        val after = change(before)
+        onEdit(after)
+        if (after.tabs != before.tabs) onHaptic()
+    }
+
+    /** The lifted feature, let go over no target, glides back to its place before it settles there. */
+    private fun goBack(lift: Lift) {
+        scope.launch {
+            animate(
+                typeConverter = Offset.VectorConverter,
+                initialValue = drag.pointer,
+                targetValue = lift.bounds.topLeft + lift.grab,
+                animationSpec = spring(stiffness = Spring.StiffnessMediumLow),
+            ) { value, _ -> if (drag.lifted === lift) drag.pointer = value }
+            if (drag.lifted === lift) drag.lifted = null
+        }
+    }
+}
+
+/**
+ * Lifts [feature] on a long press and drags it through [gestures]: from the bar when [fromBar],
+ * else from the grid.
+ */
+@Composable
+internal fun Modifier.liftable(feature: AppFeature, fromBar: Boolean, gestures: TabEditorGestures): Modifier {
+    val bounds = remember { arrayOf(Rect.Zero) }
+    val latest by rememberUpdatedState(gestures)
+    return onGloballyPositioned { bounds[0] = it.boundsInRoot() }
+        .pointerInput(feature, fromBar) {
+            detectDragGesturesAfterLongPress(
+                onDragStart = { at -> latest.lift(Lift(feature, fromBar, bounds[0], at)) },
+                onDrag = { change, by ->
+                    change.consume()
+                    latest.move(by)
+                },
+                onDragEnd = { latest.release(feature) },
+                onDragCancel = { latest.cancel(feature) },
+            )
+        }
+}

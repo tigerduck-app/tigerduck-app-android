@@ -1,0 +1,170 @@
+package org.ntust.app.tigerduck.ui.screen.settings.tabeditor
+
+import android.app.Application
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.test.junit4.v2.createComposeRule
+import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performTouchInput
+import androidx.test.platform.app.InstrumentationRegistry
+import org.junit.Assert.assertEquals
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.ntust.app.tigerduck.R
+import org.ntust.app.tigerduck.data.model.AppFeature
+import org.ntust.app.tigerduck.data.model.AppFeature.CALENDAR
+import org.ntust.app.tigerduck.data.model.AppFeature.CLASS_TABLE
+import org.ntust.app.tigerduck.data.model.AppFeature.HOME
+import org.ntust.app.tigerduck.data.model.AppFeature.LIBRARY
+import org.ntust.app.tigerduck.data.model.AppFeature.SCHOOL_MAIL
+import org.ntust.app.tigerduck.data.model.AppFeature.SCORE
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+
+/**
+ * The tab editor on screen: a tile long-pressed and dragged onto a tab swaps in, a tab dragged onto
+ * another swaps places and one dragged up into the grid leaves the bar, never the last; a tile
+ * tapped, then a tab, swaps without a drag; TalkBack's actions add and remove. Every change reaches
+ * the store as it is made.
+ */
+@RunWith(RobolectricTestRunner::class)
+@Config(application = Application::class, qualifiers = "w411dp-h891dp")
+class TabBarEditorTest {
+
+    @get:Rule
+    val rule = createComposeRule()
+
+    private var edit by mutableStateOf(TabBarEdit(emptyList()))
+    private val stored = mutableListOf<List<AppFeature>>()
+    private var haptics = 0
+
+    private fun text(id: Int) = InstrumentationRegistry.getInstrumentation().targetContext.getString(id)
+
+    private fun show(vararg tabs: AppFeature) {
+        edit = TabBarEdit(tabs.toList())
+        rule.setContent {
+            MaterialTheme {
+                TabBarEditor(
+                    edit = edit,
+                    onEdit = { next ->
+                        edit = next
+                        stored += next.tabs
+                    },
+                    onHaptic = { haptics++ },
+                    onBack = {},
+                )
+            }
+        }
+    }
+
+    private fun boundsOf(tag: String) = rule.onNodeWithTag(tag).fetchSemanticsNode().boundsInRoot
+
+    /** Long-presses [from]'s node, drags to [to] (in the root's coordinates), and lets go there. */
+    private fun drag(from: String, to: Offset) {
+        val start = boundsOf(from)
+        rule.onNodeWithTag(from).performTouchInput {
+            down(center)
+            advanceEventTime(viewConfiguration.longPressTimeoutMillis + 100)
+            val end = to - start.topLeft
+            repeat(STEPS) { step -> moveTo(center + (end - center) * ((step + 1f) / STEPS)) }
+            up()
+        }
+        rule.waitForIdle()
+    }
+
+    private fun tabs() = rule.runOnIdle { edit.tabs }
+
+    private fun customAction(tag: String, label: String) {
+        val actions = rule.onNodeWithTag(tag).fetchSemanticsNode().config[SemanticsActions.CustomActions]
+        rule.runOnIdle { actions.single { it.label == label }.action() }
+    }
+
+    @Test
+    fun aTileDraggedOntoATabTakesItsPlace() {
+        show(HOME, CLASS_TABLE, SCHOOL_MAIL, LIBRARY)
+
+        drag(TILE_TAG + CALENDAR.id, boundsOf(BAR_TAG + SCHOOL_MAIL.id).center)
+
+        assertEquals(listOf(HOME, CLASS_TABLE, CALENDAR, LIBRARY), tabs())
+        assertEquals(listOf(HOME, CLASS_TABLE, CALENDAR, LIBRARY), stored.last())
+        rule.onNodeWithTag(TILE_TAG + SCHOOL_MAIL.id).fetchSemanticsNode()
+        // The lift and the target it was let go over.
+        assertEquals(2, haptics)
+    }
+
+    @Test
+    fun aTileLetGoOverNoTargetGoesBack() {
+        show(HOME, CLASS_TABLE, SCHOOL_MAIL, LIBRARY)
+
+        drag(TILE_TAG + CALENDAR.id, boundsOf(TILE_TAG + SCORE.id).center)
+
+        assertEquals(listOf(HOME, CLASS_TABLE, SCHOOL_MAIL, LIBRARY), tabs())
+        assertEquals(emptyList<List<AppFeature>>(), stored)
+    }
+
+    @Test
+    fun aTabDraggedOntoAnotherSwapsPlaces() {
+        show(HOME, CLASS_TABLE, SCHOOL_MAIL, LIBRARY)
+
+        drag(BAR_TAG + HOME.id, boundsOf(BAR_TAG + LIBRARY.id).center)
+
+        assertEquals(listOf(LIBRARY, CLASS_TABLE, SCHOOL_MAIL, HOME), tabs())
+    }
+
+    @Test
+    fun aTabDraggedUpIntoTheGridLeavesTheBarButNeverTheLast() {
+        show(HOME, LIBRARY)
+        val grid = boundsOf(TILE_TAG + CALENDAR.id).center
+
+        drag(BAR_TAG + HOME.id, grid)
+        assertEquals(listOf(LIBRARY), tabs())
+
+        drag(BAR_TAG + LIBRARY.id, grid)
+        assertEquals(listOf(LIBRARY), tabs())
+    }
+
+    @Test
+    fun aTileTappedThenATabSwapsWithoutADrag() {
+        show(HOME, CLASS_TABLE, SCHOOL_MAIL, LIBRARY)
+
+        rule.onNodeWithTag(TILE_TAG + SCORE.id).performClick()
+        rule.runOnIdle { assertEquals(SCORE, edit.selected) }
+        rule.onNodeWithTag(BAR_TAG + CLASS_TABLE.id).performClick()
+
+        assertEquals(listOf(HOME, SCORE, SCHOOL_MAIL, LIBRARY), tabs())
+        rule.runOnIdle { assertEquals(null, edit.selected) }
+    }
+
+    @Test
+    fun aTileTappedThenTheEmptySlotJoinsTheBar() {
+        show(HOME, CLASS_TABLE)
+
+        rule.onNodeWithTag(TILE_TAG + SCORE.id).performClick()
+        rule.onNodeWithTag(SLOT_TAG).performClick()
+
+        assertEquals(listOf(HOME, CLASS_TABLE, SCORE), tabs())
+    }
+
+    @Test
+    fun talkBackAddsATileAndRemovesATab() {
+        show(HOME, CLASS_TABLE)
+        val add = text(R.string.action_add)
+        val remove = text(R.string.action_remove)
+
+        customAction(TILE_TAG + SCORE.id, add)
+        assertEquals(listOf(HOME, CLASS_TABLE, SCORE), tabs())
+
+        customAction(BAR_TAG + HOME.id, remove)
+        assertEquals(listOf(CLASS_TABLE, SCORE), tabs())
+    }
+
+    private companion object {
+        const val STEPS = 8
+    }
+}
