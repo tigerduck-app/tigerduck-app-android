@@ -9,6 +9,7 @@ import org.ntust.app.tigerduck.shared.NextClassResult
 import org.ntust.app.tigerduck.wear.MainActivity
 import org.ntust.app.tigerduck.wear.R
 import org.ntust.app.tigerduck.wear.data.WatchSnapshot
+import org.ntust.app.tigerduck.wear.inLanguage
 import org.ntust.app.tigerduck.wear.ui.clockText
 import org.ntust.app.tigerduck.wear.ui.dotLine
 import org.ntust.app.tigerduck.wear.ui.weekdayCaptionRes
@@ -20,8 +21,11 @@ import java.time.LocalDate
  */
 internal data class TileText(val label: String, val name: String = "", val details: String = "", val next: String = "")
 
-/** What the tile says at [minuteOfDay] on [today], in [context]'s words. */
-internal fun tileText(context: Context, snapshot: WatchSnapshot, today: LocalDate, minuteOfDay: Int): TileText = when {
+/** What the tile says at [minuteOfDay] on [today], in the language the phone synced ([inLanguage]). */
+internal fun tileText(context: Context, snapshot: WatchSnapshot, today: LocalDate, minuteOfDay: Int): TileText =
+    tileTextIn(context.inLanguage(snapshot.languageTag), snapshot, today, minuteOfDay)
+
+private fun tileTextIn(context: Context, snapshot: WatchSnapshot, today: LocalDate, minuteOfDay: Int): TileText = when {
     snapshot.syncedAtMs == null -> TileText(context.getString(R.string.watch_open_phone_to_sync))
     snapshot.courses.isEmpty() -> TileText(context.getString(R.string.watch_no_courses_synced))
     else -> when (val r = snapshot.nextClass(today, minuteOfDay)) {
