@@ -263,6 +263,22 @@ class TabEditorExampleTest {
     }
 
     @Test
+    fun resetByKeyboardWhileTheExampleShowsItsSwapShowsTheDefaultsAtOnce() {
+        show(HOME, CLASS_TABLE, SCORE, LIBRARY)
+        advance(toRest)
+        rule.onNodeWithTag(BAR_TAG + CALENDAR.id).assertIsSelected()
+
+        // No touch: the example is not ended by one.
+        rule.onNodeWithTag(RESET_TAG).performSemanticsAction(SemanticsActions.OnClick)
+        advance(100L)
+
+        assertEquals(AppFeature.defaultTabs, rule.runOnIdle { edit.tabs })
+        rule.onNodeWithTag(BAR_TAG + CALENDAR.id).assertDoesNotExist()
+        rule.onNodeWithTag(BAR_TAG + SCHOOL_MAIL.id).assertExists()
+        rule.onNodeWithTag(EXAMPLE_TAG).assertDoesNotExist()
+    }
+
+    @Test
     fun showMeAfterATabLeftTheBarLandsOnTheNewMiddle() {
         show(HOME, CLASS_TABLE, SCHOOL_MAIL, LIBRARY)
         advance(toRest + toEnd)

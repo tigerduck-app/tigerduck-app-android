@@ -60,8 +60,15 @@ internal fun TabBarEditor(
     val origin = remember { arrayOf(Offset.Zero) }
     val example = remember { TabEditorExample() }
     val examplesOn = showExample && rememberExamplesOn()
-    // A bar changed from elsewhere (another device, TalkBack) ends a drag matched against the old one.
-    LaunchedEffect(edit.tabs) { gestures.letGo() }
+    // The stored tabs changed (Reset, a tap, TalkBack, another device): a drag matched against the
+    // old bar ends, and so does the example showing its swap on it.
+    val before = remember { arrayOf(edit.tabs) }
+    LaunchedEffect(edit.tabs) {
+        if (edit.tabs == before[0]) return@LaunchedEffect
+        before[0] = edit.tabs
+        gestures.letGo()
+        example.stop()
+    }
     // The system's Back too ends a drag before the page goes; once the finger is off, it is the page's.
     BackHandler(enabled = drag.held != null) {
         gestures.letGo()
