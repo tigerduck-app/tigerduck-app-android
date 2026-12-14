@@ -63,6 +63,7 @@ class LiveActivityPromotionTest {
     @After
     fun tearDown() {
         manager.cancel(LiveActivityNotifier.NOTIFICATION_ID)
+        manager.cancel(VivoSuperX.TAG, LiveActivityNotifier.NOTIFICATION_ID)
     }
 
     @Test
