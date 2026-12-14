@@ -27,9 +27,11 @@ object LiveActivityPermissions {
      * [LiveActivityBoundaryScheduler] already falls back to an inexact alarm
      * when exact alarms are denied — the Live Update still shows, its scenario
      * boundary can just drift under Doze — and background restriction is an
-     * app-wide background-work state nothing in the Live Update path consults.
-     * Both keep their rows on 通知權限設定, alongside the reminders that do
-     * depend on them.
+     * app-wide background-work state. Both keep their rows on 通知權限設定,
+     * alongside the reminders that do depend on them. The one exception is
+     * overseas vivo and OPPO, whose own battery managers stall a Live Update:
+     * there LiveActivityManager turns it off and its settings page closes the
+     * switch, with the way to the setting (liveUpdatesBlockedByBackground).
      */
     val REQUIRED: List<AppPermission> = listOf(
         AppPermission.NOTIFICATIONS,
