@@ -3066,8 +3066,8 @@
             ]
         },
         {
-            "uniqueId": "com.github.tigerduck-app:live-updates-compat",
-            "artifactVersion": "v0.2.0",
+            "uniqueId": "app.tigerduck:live-updates-compat",
+            "artifactVersion": "0.3.0",
             "name": "live-updates-compat",
             "description": "One Android Live Update (a promoted ongoing notification) that shows correctly on every major Android skin.",
             "website": "https://github.com/tigerduck-app/live-updates-compat",
