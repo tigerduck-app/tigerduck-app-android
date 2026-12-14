@@ -71,6 +71,13 @@ data class DeviceSkin(
      * overseas code paths. False everywhere else, including China vivo.
      */
     val vivoOverseas: Boolean,
+    /**
+     * `ro.vivo.os.version`, the ROM version vivo's own apps read
+     * (`VRomVersionUtils.getCurrentRomVersion`): 7.0 on the overseas OriginOS 6
+     * of a V60 Lite. Null when absent or unreadable, which includes every
+     * non-vivo device.
+     */
+    val vivoOsVersion: Float? = null,
 ) {
     val isSamsung: Boolean get() = matches("samsung")
 
@@ -155,6 +162,21 @@ data class DeviceSkin(
      */
     val chipShowsStaticText: Boolean
         get() = (isXiaomi || isOplus || isVivo) && hasChip
+
+    /**
+     * Whether the island runs a countdown itself when handed vivo's SuperX extras, as vivo's
+     * clock sends them (see `liveactivity.VivoSuperX`).
+     *
+     * Overseas vivo only, on the ROM versions the clock sends them on there: 7.0 or later
+     * (BBKTimer, `RomVersionUtils`); the overseas OriginOS 6 of a V60 Lite reads 7.0, and
+     * counted down by itself. Mainland China ROMs go through a separate approval channel for
+     * these surfaces and were never tested, so they keep the static countdown. Only where there
+     * is an island at all, so Android 16 on. The clock also checks a per-scene switch
+     * (`NotificationManager.getSceneStatus(pkg, "TIMER")`), but that list holds vivo's own
+     * apps alone, and IslandCheck's SuperX post went up without one.
+     */
+    val islandRunsSuperXCountdown: Boolean
+        get() = isVivo && vivoOverseas && hasChip && (vivoOsVersion ?: 0f) >= SUPERX_ROM_OVERSEAS
 
     /**
      * Whether the Live Update's card shows the countdown in place of the
@@ -273,6 +295,9 @@ data class DeviceSkin(
         /** First HyperOS whose island shows promoted notifications. */
         const val HYPER_OS_3 = 3
 
+        /** The overseas ROM version vivo's clock first sends SuperX on. */
+        const val SUPERX_ROM_OVERSEAS = 7.0f
+
         /**
          * Read once per process and shared: the inputs cannot change while the
          * app is alive, and every miss costs up to three reflective property reads.
@@ -285,6 +310,7 @@ data class DeviceSkin(
                 oneUiVersion = systemProperty("ro.build.version.oneui")?.toIntOrNull(),
                 hyperOsVersion = systemProperty("ro.mi.os.version.code")?.toIntOrNull(),
                 vivoOverseas = systemProperty("ro.vivo.product.overseas") == "yes",
+                vivoOsVersion = systemProperty("ro.vivo.os.version")?.toFloatOrNull(),
             )
         }
 
