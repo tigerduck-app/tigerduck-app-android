@@ -9,6 +9,8 @@
 package org.ntust.app.tigerduck.notification
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class StatusBarChipSupportTest {
@@ -296,6 +298,24 @@ class StatusBarChipSupportTest {
         assertEquals(
             StatusBarChipSupport.PLATFORM_DECIDES,
             skin(manufacturer = "", brand = "").chipSupport,
+        )
+    }
+
+    @Test
+    fun `SuperX runs on the vivo ROMs the vivo clock posts it on`() {
+        fun vivo(sdk: Int = 36, overseas: Boolean, version: Float?) =
+            DeviceSkin(sdk, "vivo", "vivo", null, null, vivoOverseas = overseas, vivoOsVersion = version)
+
+        // The clock (BBKTimer, RomVersionUtils): 7.0 or later overseas, 15.0 or later in China.
+        assertTrue(vivo(overseas = true, version = 7.0f).islandRunsSuperXCountdown)
+        assertFalse(vivo(overseas = true, version = 6.9f).islandRunsSuperXCountdown)
+        assertTrue(vivo(overseas = false, version = 15.0f).islandRunsSuperXCountdown)
+        assertFalse(vivo(overseas = false, version = 14.0f).islandRunsSuperXCountdown)
+        assertFalse("no ROM version read", vivo(overseas = true, version = null).islandRunsSuperXCountdown)
+        assertFalse("no island below Android 16", vivo(sdk = 35, overseas = true, version = 7.0f).islandRunsSuperXCountdown)
+        assertFalse(
+            "only vivo reads SuperX",
+            DeviceSkin(36, "OPPO", "OPPO", null, null, vivoOverseas = false, vivoOsVersion = 16.0f).islandRunsSuperXCountdown,
         )
     }
 }

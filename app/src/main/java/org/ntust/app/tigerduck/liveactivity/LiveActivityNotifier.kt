@@ -1,7 +1,9 @@
 package org.ntust.app.tigerduck.liveactivity
 
 import android.Manifest
+import android.app.Notification
 import android.app.NotificationManager
+import android.app.PendingIntent
 import android.content.Context
 import android.content.pm.PackageManager
 import android.os.Build
@@ -19,6 +21,7 @@ import org.ntust.app.tigerduck.notification.DeviceSkin
 import org.ntust.app.tigerduck.notification.NotificationChannelRegistrar
 import org.ntust.app.tigerduck.notification.NotificationChannels
 import org.ntust.app.tigerduck.notification.brandedNotification
+import org.ntust.app.tigerduck.notification.notificationSmallIcon
 import org.ntust.app.tigerduck.openAppPendingIntent
 import org.ntust.app.tigerduck.pendingIntent
 import org.ntust.app.tigerduck.shared.clock.AppClock
@@ -58,8 +61,8 @@ import kotlin.math.roundToInt
  * and with it the chip on any OEM whose answer is wrong. The capability is a
  * diagnostic for the settings screen, never a precondition for posting.
  *
- * Some vendors do need code: see [samsungNowBarExtras], the static countdown
- * below, and [showsColorOsCard].
+ * Some vendors do need code: see [samsungNowBarExtras], [VivoSuperX], the
+ * static countdown below, and [showsColorOsCard].
  */
 @Singleton
 class LiveActivityNotifier @Inject constructor(
@@ -108,7 +111,7 @@ class LiveActivityNotifier @Inject constructor(
      */
     fun apply(snapshot: LiveActivitySnapshot?, quiet: Boolean = false, late: Boolean = false): Boolean {
         if (snapshot == null) {
-            manager.cancel(NOTIFICATION_ID)
+            cancelPosts()
             lastScenario = null
             lastDuringClass = false
             return false
@@ -155,7 +158,7 @@ class LiveActivityNotifier @Inject constructor(
         // prior notification so the system re-arms alert-once, and (b) not
         // call setSilent(true). Same-scenario updates skip the cancel and stay
         // silent regardless of pref — the chronometer tick shouldn't chime.
-        if (alerting) manager.cancel(NOTIFICATION_ID)
+        if (alerting) cancelPosts()
 
         // The injected context is the application's, which below API 33 never
         // sees the in-app language, so the status line came out in the
@@ -177,7 +180,6 @@ class LiveActivityNotifier @Inject constructor(
             .setOngoing(true)
             .setOnlyAlertOnce(true)
             .setCategory(NotificationCompat.CATEGORY_STATUS)
-            .setRequestPromotedOngoing(true)
             .setVisibility(visibility)
             .apply { if (!soundWanted) setSilent(true) }
 
@@ -193,7 +195,11 @@ class LiveActivityNotifier @Inject constructor(
         val target = snapshot.countdownTarget?.time ?: 0L
         val now = AppClock.nowMillis()
         val countingDown = target > now
-        val spelledOut = countingDown && showsStaticCountdown(promoted)
+        // On vivo the countdown goes to SuperX instead, which runs it itself;
+        // asking for promotion as well would send it down the AOSP path.
+        val superX = countingDown && deviceSkin.islandRunsSuperXCountdown
+        builder.setRequestPromotedOngoing(!superX)
+        val spelledOut = countingDown && !superX && showsStaticCountdown(promoted)
         if (countingDown) {
             builder.setUsesChronometer(true)
             builder.setChronometerCountDown(true)
@@ -220,35 +226,13 @@ class LiveActivityNotifier @Inject constructor(
         val filled = snapshot.progress?.let { (it * PROGRESS_MAX).roundToInt().coerceIn(0, PROGRESS_MAX) }
         filled?.let { builder.setProgress(PROGRESS_MAX, it, false) }
 
-        if (showsColorOsCard(promoted)) {
-            // ProgressStyle is promotable like BigTextStyle, and the island
-            // reads neither, so it looks the same. No big text: the card
-            // never shows it, and a row that did would repeat the sub text.
-            filled?.let {
-                builder.setStyle(
-                    NotificationCompat.ProgressStyle()
-                        .setProgressSegments(LiveUpdateSegments.of(snapshot, PROGRESS_MAX))
-                        .setProgress(it)
-                )
-            }
-            // Without a running countdown the card shows the content text,
-            // which already ends with the subtitle.
-            val cardLines = LiveUpdateDetails.lines(snapshot, withSubtitle = countingDown)
-            if (cardLines.isNotEmpty()) builder.setSubText(cardLines.joinToString(" · "))
-        } else {
-            val expandedLines = LiveUpdateDetails.lines(snapshot)
-            if (expandedLines.isNotEmpty()) {
-                builder.setStyle(
-                    NotificationCompat.BigTextStyle()
-                        .bigText(expandedLines.joinToString("\n"))
-                )
-            }
-        }
+        applyStyle(builder, snapshot, filled, countingDown, promoted)
 
-        samsungNowBarExtras()?.let { builder.addExtras(it) }
+        samsungNowBarExtras(context, deviceSkin)?.let { builder.addExtras(it) }
+        if (superX) builder.addExtras(superXExtras(snapshot, localized, target - now, contentIntent))
 
         notificationChannels.ensureRegistered()
-        manager.notify(NOTIFICATION_ID, builder.build())
+        post(builder.build(), superX)
 
         lastScenario = snapshot.scenario
         lastDuringClass = snapshot.duringClass
@@ -300,55 +284,73 @@ class LiveActivityNotifier @Inject constructor(
     private fun promotion(): Lazy<Boolean> = lazy(LazyThreadSafetyMode.NONE, canPromote)
 
     /**
-     * The vendor code for One UI; the static countdown above is the rest.
-     *
-     * Samsung's Now Bar (即時通知) runs a pipeline that predates AOSP Live
-     * Updates and ignores a plain promoted notification, so on One UI the chip
-     * stays absent however correct the AOSP side of the builder is. A single
-     * extra opens it. From decompiled One UI 8.5 SystemUI:
-     *
-     * ```
-     * NotificationEntry.isPromotedState() =
-     *     (isDevelopRonTestAllowed() || isAutomation()
-     *      || !AllowedOngoingActivityListManager.isAllowListUsing) && mIsRon
-     * NotificationEntry.isAutomation() =
-     *     extras.getBoolean("android.ongoingActivityNoti.automation")
-     * mIsRon = notification.hasPromotableCharacteristics()
-     * ```
-     *
-     * So `automation` short-circuits Samsung's allowlist, provided the
-     * notification already passes AOSP's promotable checks — which this one
-     * does. Verified on One UI 8.5 (A26, S26 Ultra) and 9.0 (A07). It is inert
-     * on 8.0 and below, where the platform promotes nothing at all, and inert
-     * on a package in Samsung's `blockedRONAppList`, which is checked before
-     * any of this.
-     *
-     * Deliberately just the one key. `android.ongoingActivityNoti.style` >= 1
-     * sends `isOngoingActivity()` down Samsung's private-card lane, which sets
-     * `mIsRon = false` and so cancels this bypass: the two most widely
-     * documented extras undo each other, and the decorative ones (chipIcon,
-     * chipBgColor, primaryInfo …) are useless without the style that breaks it.
-     *
-     * Scoped to Samsung because no other OEM reads these keys, and a
-     * notification carrying vendor extras it does not need is one more thing
-     * for the next OEM's parser to disagree with.
-     *
-     * Worth knowing when testing by hand: the entry sits in the controller's
-     * Pending list while TigerDuck itself is in the foreground, and only moves
-     * to Showing once the app is backgrounded with the screen on and unlocked.
-     * That is the normal state for a class countdown, but it makes the chip
-     * look broken if you watch for it without leaving the app.
+     * The expanded layout: on ColorOS's Live Alerts card the bar as a ProgressStyle and the
+     * details as sub text, elsewhere the details as big text. [filled] is the bar's fill.
      */
-    private fun samsungNowBarExtras(): Bundle? {
-        if (!deviceSkin.isSamsung) return null
-        return Bundle(2).apply {
-            putBoolean(SAMSUNG_AUTOMATION, true)
-            putString(SAMSUNG_AUTOMATION_PACKAGE, context.packageName)
+    private fun applyStyle(
+        builder: NotificationCompat.Builder,
+        snapshot: LiveActivitySnapshot,
+        filled: Int?,
+        countingDown: Boolean,
+        promoted: Lazy<Boolean>,
+    ) {
+        if (showsColorOsCard(promoted)) {
+            // ProgressStyle is promotable like BigTextStyle, and the island
+            // reads neither, so it looks the same. No big text: the card
+            // never shows it, and a row that did would repeat the sub text.
+            filled?.let {
+                builder.setStyle(
+                    NotificationCompat.ProgressStyle()
+                        .setProgressSegments(LiveUpdateSegments.of(snapshot, PROGRESS_MAX))
+                        .setProgress(it)
+                )
+            }
+            // Without a running countdown the card shows the content text,
+            // which already ends with the subtitle.
+            val cardLines = LiveUpdateDetails.lines(snapshot, withSubtitle = countingDown)
+            if (cardLines.isNotEmpty()) builder.setSubText(cardLines.joinToString(" · "))
+        } else {
+            val expandedLines = LiveUpdateDetails.lines(snapshot)
+            if (expandedLines.isNotEmpty()) {
+                builder.setStyle(
+                    NotificationCompat.BigTextStyle()
+                        .bigText(expandedLines.joinToString("\n"))
+                )
+            }
         }
     }
 
-    fun cancel() {
+    /**
+     * Posts [notification], under [VivoSuperX.TAG] when it is a SuperX one, and takes down the
+     * post under the other tag: the two are one Live Update, and only one may be up.
+     */
+    private fun post(notification: Notification, superX: Boolean) {
+        manager.cancel(if (superX) null else VivoSuperX.TAG, NOTIFICATION_ID)
+        manager.notify(if (superX) VivoSuperX.TAG else null, NOTIFICATION_ID, notification)
+    }
+
+    /**
+     * The SuperX extras for a countdown [remainingMs] long. vivo draws a SuperX post as its own
+     * card, the countdown over one line, so the line says what the countdown is for, and where.
+     */
+    private fun superXExtras(
+        snapshot: LiveActivitySnapshot,
+        localized: Context,
+        remainingMs: Long,
+        contentIntent: PendingIntent,
+    ): Bundle {
+        val line = listOfNotNull(liveUpdateStatus(snapshot, localized), liveUpdateTitle(snapshot, localized), snapshot.locationText)
+        return VivoSuperX.extras(context, remainingMs, line.joinToString(" · "), deviceSkin.notificationSmallIcon, contentIntent)
+    }
+
+    /** Takes the Live Update down, whichever tag it went up under. */
+    private fun cancelPosts() {
         manager.cancel(NOTIFICATION_ID)
+        manager.cancel(VivoSuperX.TAG, NOTIFICATION_ID)
+    }
+
+    fun cancel() {
+        cancelPosts()
         lastScenario = null
         lastDuringClass = false
     }
@@ -377,15 +379,7 @@ class LiveActivityNotifier @Inject constructor(
     }
 
     private fun statusLine(snapshot: LiveActivitySnapshot, localized: Context): String {
-        val prefix = when (snapshot.scenario) {
-            LiveActivityScenario.IN_CLASS ->
-                localized.getString(R.string.live_activity_status_in_class)
-            LiveActivityScenario.CLASS_PREPARING ->
-                localized.getString(R.string.live_activity_status_class_preparing)
-
-            LiveActivityScenario.ASSIGNMENT_URGENT ->
-                localized.getString(R.string.live_activity_status_assignment_urgent)
-        }
+        val prefix = liveUpdateStatus(snapshot, localized)
         return if (snapshot.subtitle.isNotBlank()) "$prefix · ${snapshot.subtitle}" else prefix
     }
 
@@ -396,10 +390,6 @@ class LiveActivityNotifier @Inject constructor(
         /** Denominator for [NotificationCompat.Builder.setProgress]; percent reads well enough. */
         private const val PROGRESS_MAX = 100
 
-        /** Samsung's undocumented Now Bar allowlist bypass; see [samsungNowBarExtras]. */
-        private const val SAMSUNG_AUTOMATION = "android.ongoingActivityNoti.automation"
-        private const val SAMSUNG_AUTOMATION_PACKAGE =
-            "android.ongoingActivityNoti.automationPackage"
         const val NOTIFICATION_ID = 42_001
     }
 }

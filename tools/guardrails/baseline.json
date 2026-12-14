@@ -119,14 +119,9 @@
   },
   {
     "path": "app/src/main/java/org/ntust/app/tigerduck/liveactivity/LiveActivityNotifier.kt",
-    "kind": "long-file",
-    "count": 405
-  },
-  {
-    "path": "app/src/main/java/org/ntust/app/tigerduck/liveactivity/LiveActivityNotifier.kt",
     "kind": "long-function",
     "name": "LiveActivityNotifier.apply(LiveActivitySnapshot?, Boolean, Boolean)",
-    "lines": 150
+    "lines": 134
   },
   {
     "path": "app/src/main/java/org/ntust/app/tigerduck/mail/MailAccount.kt",
