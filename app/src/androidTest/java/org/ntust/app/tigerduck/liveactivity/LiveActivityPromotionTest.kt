@@ -5,6 +5,7 @@ import android.app.NotificationManager
 import android.content.Context
 import android.content.pm.PackageManager
 import android.os.Build
+import android.service.notification.StatusBarNotification
 import androidx.core.app.NotificationManagerCompat
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
@@ -63,6 +64,7 @@ class LiveActivityPromotionTest {
     @After
     fun tearDown() {
         manager.cancel(LiveActivityNotifier.NOTIFICATION_ID)
+        manager.cancel(VivoSuperX.TAG, LiveActivityNotifier.NOTIFICATION_ID)
     }
 
     @Test
@@ -75,12 +77,13 @@ class LiveActivityPromotionTest {
             "The user must allow promoted notifications for this app",
             NotificationManagerCompat.from(context).canPostPromotedNotifications(),
         )
+        assumeTrue("vivo's SuperX island takes the countdown unpromoted; covered below", !expectsSuperX())
 
         postInClass()
 
         // Promotion is decided during ranking, a step or two after the post
         // itself lands, so read until the flag settles rather than once.
-        val promoted = awaitPosted { it.flags and FLAG_PROMOTED_ONGOING != 0 } != null
+        val promoted = awaitPosted { it.notification.flags and FLAG_PROMOTED_ONGOING != 0 } != null
 
         assertTrue(
             "Live Update was posted but the system declined to promote it; " +
@@ -89,6 +92,23 @@ class LiveActivityPromotionTest {
                 "platform will not promote.",
             promoted,
         )
+    }
+
+    /**
+     * On a vivo whose island runs SuperX, the countdown goes there instead, as vivo's own clock
+     * sends it: unpromoted, since a promoted post takes the AOSP path, which shows the title.
+     */
+    @Test
+    fun superXIslandsGetTheCountdownUnpromoted() {
+        assumeTrue("Only a vivo whose island runs SuperX", expectsSuperX())
+
+        // Under vivo's tag; the post before it, under none, can still be listed a moment after
+        // its cancel. The SuperX extras themselves are not handed back to the app (the system's
+        // record has them, with the framework's SUPERX_VALUE): the unit test covers those.
+        val extras = postInClass { it.tag == VivoSuperX.TAG }.extras
+
+        assertTrue("a SuperX post asks for no promotion", !extras.getBoolean(REQUEST_PROMOTED))
+        assertNull(extras.getString(SHORT_CRITICAL_TEXT))
     }
 
     /**
@@ -214,6 +234,8 @@ class LiveActivityPromotionTest {
 
     private fun expectsStaticCountdown(): Boolean = newNotifier().showsStaticCountdown()
 
+    private fun expectsSuperX(): Boolean = newNotifier().runsSuperXCountdown()
+
     private fun newNotifier(): LiveActivityNotifier {
         val prefs = AppPreferences(context)
         // Its own registrar, which has not registered yet: the notifier
@@ -227,7 +249,7 @@ class LiveActivityPromotionTest {
         )
     }
 
-    private fun postInClass(): Notification {
+    private fun postInClass(posted: (StatusBarNotification) -> Boolean = { true }): Notification {
         newNotifier().apply(
             LiveActivitySnapshot(
                 scenario = LiveActivityScenario.IN_CLASS,
@@ -244,7 +266,7 @@ class LiveActivityPromotionTest {
                 sourceId = "promotion-test",
             )
         )
-        return requireNotNull(awaitPosted { true }) { "Live Update was not posted at all" }
+        return requireNotNull(awaitPosted(posted)?.notification) { "Live Update was not posted at all" }
     }
 
     /**
@@ -252,13 +274,11 @@ class LiveActivityPromotionTest {
      * returns, so the notification is not in `activeNotifications` the instant
      * we ask. Poll instead of sleeping a magic number.
      */
-    private fun awaitPosted(predicate: (Notification) -> Boolean): Notification? {
+    private fun awaitPosted(predicate: (StatusBarNotification) -> Boolean): StatusBarNotification? {
         val deadline = System.currentTimeMillis() + POST_TIMEOUT_MS
         while (System.currentTimeMillis() < deadline) {
             manager.activeNotifications
-                .firstOrNull { it.id == LiveActivityNotifier.NOTIFICATION_ID }
-                ?.notification
-                ?.takeIf(predicate)
+                .firstOrNull { it.id == LiveActivityNotifier.NOTIFICATION_ID && predicate(it) }
                 ?.let { return it }
             Thread.sleep(POLL_INTERVAL_MS)
         }
@@ -272,6 +292,8 @@ class LiveActivityPromotionTest {
         const val SAMSUNG_AUTOMATION = "android.ongoingActivityNoti.automation"
         const val SAMSUNG_AUTOMATION_PACKAGE = "android.ongoingActivityNoti.automationPackage"
         const val SAMSUNG_STYLE = "android.ongoingActivityNoti.style"
+        /** `Notification.EXTRA_REQUEST_PROMOTED_ONGOING`, API 36. */
+        const val REQUEST_PROMOTED = "android.requestPromotedOngoing"
         /** `Notification.EXTRA_SHORT_CRITICAL_TEXT`, API 36. */
         const val SHORT_CRITICAL_TEXT = "android.shortCriticalText"
         /** `Notification.ProgressStyle`'s template name, as a string so API 35 never loads it. */

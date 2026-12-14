@@ -22,3 +22,22 @@ internal fun liveUpdateTitle(snapshot: LiveActivitySnapshot, localized: Context)
         setSpan(TtsSpan.TextBuilder(spoken).build(), 0, length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
     }
 }
+
+/** What the Live Update is counting to, as the status line and vivo's SuperX card begin. */
+internal fun liveUpdateStatus(snapshot: LiveActivitySnapshot, localized: Context): String = when (snapshot.scenario) {
+    LiveActivityScenario.IN_CLASS -> localized.getString(R.string.live_activity_status_in_class)
+    LiveActivityScenario.CLASS_PREPARING -> localized.getString(R.string.live_activity_status_class_preparing)
+    LiveActivityScenario.ASSIGNMENT_URGENT -> localized.getString(R.string.live_activity_status_assignment_urgent)
+}
+
+/**
+ * The one line vivo's SuperX card shows under its countdown: what the countdown is for, and where.
+ * Plain text, which drops the title's assessment underline, so an assessment is named after the
+ * title instead.
+ */
+internal fun superXLine(snapshot: LiveActivitySnapshot, localized: Context): String = listOfNotNull(
+    liveUpdateStatus(snapshot, localized),
+    snapshot.title,
+    localized.getString(R.string.course_change_assessment).takeIf { snapshot.assessment },
+    snapshot.locationText,
+).joinToString(" · ")

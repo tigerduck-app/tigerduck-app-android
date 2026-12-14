@@ -62,7 +62,8 @@ class MailMessageMenuTest {
                         onMode = {},
                         onViewInLight = { viewInLight = !viewInLight },
                         seen = true,
-                        onToggleSeen = {},
+                        flagged = false,
+                        onToggle = {},
                         onMove = {},
                         onDelete = {},
                     )
