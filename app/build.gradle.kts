@@ -594,6 +594,10 @@ dependencies {
     // declare it directly instead of leaning on firebase-messaging's transitive edge.
     "playImplementation"(libs.kotlinx.coroutines.play.services)
     implementation(libs.androidx.core.ktx)
+    // The Live Update, posted the way each phone's skin needs it, and the skin table behind the
+    // permission rows: tigerduck-app/live-updates-compat, which IslandCheck measures with. From
+    // Maven Central, signed, under the app.tigerduck namespace only tigerduck-app can publish to.
+    implementation(libs.live.updates.compat)
     implementation(libs.androidx.lifecycle.runtime.ktx)
     implementation(libs.androidx.lifecycle.viewmodel.compose)
     implementation(libs.androidx.lifecycle.runtime.compose)

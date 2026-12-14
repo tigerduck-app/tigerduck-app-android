@@ -10,6 +10,7 @@ package org.ntust.app.tigerduck.notification
 
 import android.app.Application
 import androidx.core.content.ContextCompat
+import app.tigerduck.liveupdates.DeviceSkin
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull

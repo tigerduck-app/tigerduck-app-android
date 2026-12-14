@@ -10,6 +10,7 @@ import androidx.core.app.NotificationManagerCompat
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
+import app.tigerduck.liveupdates.DeviceSkin
 import org.junit.After
 import org.junit.Before
 import org.junit.Assert.assertEquals
@@ -64,7 +65,7 @@ class LiveActivityPromotionTest {
     @After
     fun tearDown() {
         manager.cancel(LiveActivityNotifier.NOTIFICATION_ID)
-        manager.cancel(VivoSuperX.TAG, LiveActivityNotifier.NOTIFICATION_ID)
+        manager.cancel(SUPERX_TAG, LiveActivityNotifier.NOTIFICATION_ID)
     }
 
     @Test
@@ -105,7 +106,7 @@ class LiveActivityPromotionTest {
         // Under vivo's tag; the post before it, under none, can still be listed a moment after
         // its cancel. The SuperX extras themselves are not handed back to the app (the system's
         // record has them, with the framework's SUPERX_VALUE): the unit test covers those.
-        val extras = postInClass { it.tag == VivoSuperX.TAG }.extras
+        val extras = postInClass { it.tag == SUPERX_TAG }.extras
 
         assertTrue("a SuperX post asks for no promotion", !extras.getBoolean(REQUEST_PROMOTED))
         assertNull(extras.getString(SHORT_CRITICAL_TEXT))
@@ -230,11 +231,17 @@ class LiveActivityPromotionTest {
         assertNull(extras.getCharSequence(Notification.EXTRA_SUB_TEXT))
     }
 
-    private fun expectsColorOsCard(): Boolean = newNotifier().showsColorOsCard()
+    // What live-updates-compat decides for this phone, from the same flags and the platform's
+    // own answer on promotion; the library posts, this checks what the phone was sent.
+    private val skin = DeviceSkin.current()
 
-    private fun expectsStaticCountdown(): Boolean = newNotifier().showsStaticCountdown()
+    private fun promoted(): Boolean = NotificationManagerCompat.from(context).canPostPromotedNotifications()
 
-    private fun expectsSuperX(): Boolean = newNotifier().runsSuperXCountdown()
+    private fun expectsColorOsCard(): Boolean = skin.cardHidesTextBehindClock && promoted()
+
+    private fun expectsSuperX(): Boolean = skin.islandRunsSuperXCountdown && !AppClock.isFrozen()
+
+    private fun expectsStaticCountdown(): Boolean = !expectsSuperX() && skin.chipShowsStaticText && promoted()
 
     private fun newNotifier(): LiveActivityNotifier {
         val prefs = AppPreferences(context)
@@ -292,6 +299,9 @@ class LiveActivityPromotionTest {
         const val SAMSUNG_AUTOMATION = "android.ongoingActivityNoti.automation"
         const val SAMSUNG_AUTOMATION_PACKAGE = "android.ongoingActivityNoti.automationPackage"
         const val SAMSUNG_STYLE = "android.ongoingActivityNoti.style"
+
+        /** The tag live-updates-compat posts a SuperX countdown under. */
+        const val SUPERX_TAG = "VIVO_SUPERX_TAG"
         /** `Notification.EXTRA_REQUEST_PROMOTED_ONGOING`, API 36. */
         const val REQUEST_PROMOTED = "android.requestPromotedOngoing"
         /** `Notification.EXTRA_SHORT_CRITICAL_TEXT`, API 36. */

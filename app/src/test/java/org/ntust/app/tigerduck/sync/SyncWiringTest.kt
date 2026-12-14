@@ -203,7 +203,7 @@ class SyncWiringTest {
     /** The notifier cannot be held open here: one step with the sign-in's end, by reading it. */
     @Test
     fun `the Live Update's post lands in one step with the sign-in's end`() {
-        assertCalls("liveactivity/LiveActivityManager.kt", "refreshLocked", "signIn.ifCurrent { notifier.apply(snapshot, quiet, afterWake && changedLongAgo(snapshot, now)) }")
+        assertCalls("liveactivity/LiveActivityManager.kt", "refreshLocked", "signIn.ifCurrent { notifier.apply(snapshot, quiet) }")
     }
 
     /**

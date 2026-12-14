@@ -118,12 +118,6 @@
     "count": 1
   },
   {
-    "path": "app/src/main/java/org/ntust/app/tigerduck/liveactivity/LiveActivityNotifier.kt",
-    "kind": "long-function",
-    "name": "LiveActivityNotifier.apply(LiveActivitySnapshot?, Boolean, Boolean)",
-    "lines": 131
-  },
-  {
     "path": "app/src/main/java/org/ntust/app/tigerduck/mail/MailAccount.kt",
     "kind": "demo-check",
     "count": 3
@@ -236,7 +230,7 @@
   {
     "path": "app/src/main/java/org/ntust/app/tigerduck/notification/SystemPermissions.kt",
     "kind": "long-file",
-    "count": 454
+    "count": 421
   },
   {
     "path": "app/src/main/java/org/ntust/app/tigerduck/notification/TermCourseSync.kt",

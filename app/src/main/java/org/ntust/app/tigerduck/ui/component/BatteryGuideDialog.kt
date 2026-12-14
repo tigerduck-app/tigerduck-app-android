@@ -2,7 +2,7 @@
 // the switch that lets an app run in the background: App info opens with its battery row
 // flashing, and the rest is up to the user. So before opening it the app says where to
 // tap, in a dialog, and names the first tap once more in a toast as the page opens. The labels are the
-// phone's own, in its system language (VendorSettingsSteps.kt).
+// phone's own, in its system language (live-updates-compat's backgroundSettingsSteps).
 
 package org.ntust.app.tigerduck.ui.component
 

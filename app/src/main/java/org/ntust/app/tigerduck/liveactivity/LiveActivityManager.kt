@@ -60,7 +60,6 @@ class LiveActivityManager internal constructor(
     /** The school session, which a refresh runs on. The default is one of its own, for tests not about it. */
     private val session: AccountSession = AccountSession(SignInSeries(), appScope),
     private val accentChanges: Flow<Unit> = LiveUpdateSegments.accentChanges,
-    private val wakeMonitor: LiveUpdateWakeObserver = LiveUpdateWakeObserver.NO_OP,
     /** vivo's or OPPO's own battery manager holding the app back, where that was measured to stall it. */
     private val heldBackInBackground: () -> Boolean = { false },
 ) {
@@ -80,7 +79,6 @@ class LiveActivityManager internal constructor(
         @ApplicationScope appScope: CoroutineScope,
         courseChangeStore: CourseChangeStore,
         sessions: AccountSessions,
-        wakeMonitor: LiveUpdateWakeMonitor,
         systemPermissions: SystemPermissions,
     ) : this(
         preferences = preferences,
@@ -97,7 +95,6 @@ class LiveActivityManager internal constructor(
         // on the app's scope, not as the manager is injected on the main thread.
         courseChangesUpdated = flow { emitAll(courseChangeStore.changes) },
         session = sessions.school,
-        wakeMonitor = wakeMonitor,
         heldBackInBackground = systemPermissions::liveUpdatesBlockedByBackground,
     )
 
@@ -135,17 +132,12 @@ class LiveActivityManager internal constructor(
      * [quiet] is for a redraw nobody should hear, such as a change of
      * language; see [LiveActivityNotifier.apply].
      *
-     * [afterWake] is for the redraw as the screen comes on ([LiveUpdateWakeMonitor]).
-     * A change of scenario it finds whose new scenario began over a minute ago
-     * ([changedLongAgo]) happened while the screen was off, and it posts that without a
-     * chime. One only just crossed still sounds, as the boundary alarm itself would.
-     *
      * On the session, so the sign-in's end stops it. Nothing shows while the session is closed
      * and [stop] has taken it all down, so a refresh then has nothing to do and does not run.
      */
-    fun refresh(quiet: Boolean = false, afterWake: Boolean = false) {
+    fun refresh(quiet: Boolean = false) {
         refreshJob?.cancel()
-        refreshJob = session.launch { refreshInternal(quiet, afterWake) }
+        refreshJob = session.launch { refreshInternal(quiet) }
     }
 
     /**
@@ -164,7 +156,6 @@ class LiveActivityManager internal constructor(
      * still running takes down what it armed as it ends.
      */
     fun stop() {
-        wakeMonitor.setActive(false)
         boundaryScheduler.cancel()
         notifier.cancel()
         refresh()
@@ -181,18 +172,15 @@ class LiveActivityManager internal constructor(
         boundaryScheduler.scheduleRetryAt(AppClock.nowMillis() + LIVE_UPDATE_RETRY_DELAY_MS)
     }
 
-    private suspend fun refreshInternal(quiet: Boolean = false, afterWake: Boolean = false) = refreshLock.withLock {
+    private suspend fun refreshInternal(quiet: Boolean = false) = refreshLock.withLock {
         // Before the state: a sign-out in between ends what this refresh would post.
         val signIn = session.current
         try {
             // A retry left by an earlier failure goes once the Live Update and its boundary are back.
-            if (refreshLocked(signIn, quiet, afterWake)) boundaryScheduler.cancelRetry() else scheduleRetryAfterFailure()
+            if (refreshLocked(signIn, quiet)) boundaryScheduler.cancelRetry() else scheduleRetryAfterFailure()
         } finally {
             // What it armed past the sign-out's stop. The next sign-in's refresh waits for this lock.
-            if (!signIn.isCurrent) {
-                wakeMonitor.setActive(false)
-                boundaryScheduler.cancel()
-            }
+            if (!signIn.isCurrent) boundaryScheduler.cancel()
         }
     }
 
@@ -200,7 +188,7 @@ class LiveActivityManager internal constructor(
      * Whether the Live Update is as the settings want it: posted with its next boundary armed, or
      * taken down. False only when the sign-in ended before the post, which leaves no retry.
      */
-    private suspend fun refreshLocked(signIn: SignIn, quiet: Boolean, afterWake: Boolean): Boolean {
+    private suspend fun refreshLocked(signIn: SignIn, quiet: Boolean): Boolean {
         // authState, not a session-liveness check: everything below reads local JSON and the
         // academic calendar, so what matters is whether a user is signed in at all. The cookie
         // jar is in-memory: gating on it stopped the Live Update after every reboot or kill.
@@ -225,7 +213,6 @@ class LiveActivityManager internal constructor(
             if (BuildConfig.DEBUG) {
                 Log.d(TAG, "no live update: enabled=${preferences.isEnabled} signedIn=$signedIn heldBack=${heldBackInBackground()}")
             }
-            wakeMonitor.setActive(false)
             notifier.cancel()
             // With no Live Update to follow, nothing needs waking for.
             boundaryScheduler.cancel()
@@ -258,15 +245,15 @@ class LiveActivityManager internal constructor(
             Log.d(TAG, "no live update at $now: courses=${courses.size} assignments=${assignments.size} quietToday=$quietToday")
         }
         // In one step with the sign-in's end: nothing goes up after it, or the sign-out's stop follows.
-        val spelledOut = signIn.ifCurrent { notifier.apply(snapshot, quiet, afterWake && changedLongAgo(snapshot, now)) } ?: return false
+        signIn.ifCurrent { notifier.apply(snapshot, quiet) } ?: return false
 
-        scheduleBoundaryRefresh(snapshot, courses, assignments, skipped, changes, now, spelledOut, calendar.termFlipMillis())
+        scheduleBoundaryRefresh(snapshot, courses, assignments, skipped, changes, now, calendar.termFlipMillis())
         return true
     }
 
     /**
-     * [spelledOut] is [LiveActivityNotifier.apply]'s answer: a countdown is
-     * showing as text, which nothing redraws until it is posted again.
+     * Arms the next scenario boundary. The minutes some islands show as text are
+     * live-updates-compat's to redraw as they change, not a boundary of ours.
      */
     private fun scheduleBoundaryRefresh(
         snapshot: LiveActivitySnapshot?,
@@ -275,24 +262,8 @@ class LiveActivityManager internal constructor(
         skippedDates: Map<String, List<String>>,
         changes: CourseChanges,
         now: Date,
-        spelledOut: Boolean,
         termFlips: List<Long>,
     ) {
-        // Some islands show the countdown as text they never redraw — see
-        // LiveActivityNotifier.showsStaticCountdown — so there each change of
-        // the displayed minute needs a post of its own. Other chips tick alone.
-        // A frozen debug clock never reaches the next minute: every post
-        // would arm the same few seconds ahead again, in a loop. The screen
-        // coming on can redraw the text sooner, when the process is up to hear
-        // it; LiveUpdateWakeMonitor has when it is not.
-        val target = snapshot?.countdownTarget?.time
-        val watchStaticClock = spelledOut && !AppClock.isFrozen()
-        wakeMonitor.setActive(watchStaticClock) { refresh(quiet = true, afterWake = true) }
-        boundaryScheduler.scheduleMinuteChangeAt(
-            target?.takeIf { watchStaticClock && it > now.time }
-                ?.let { minuteChangeTriggerAt(it, now.time) }
-        )
-
         val candidates = boundaryCandidates(
             snapshot = snapshot,
             firstSlot = resolver.todaySlotsAfter(courses, now, skippedDates, changes).firstOrNull(),
