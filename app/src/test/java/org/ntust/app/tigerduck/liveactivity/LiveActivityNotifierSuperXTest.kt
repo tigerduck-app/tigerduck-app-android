@@ -142,6 +142,37 @@ class LiveActivityNotifierSuperXTest {
         assertNull(superX())
     }
 
+    @Test
+    fun `a class with an assessment says so on the SuperX card, which takes plain text`() {
+        notifier.apply(inClass(endsInMs = 20 * MINUTE_MS).copy(assessment = true))
+
+        val inClass = notifier.localizedContext().getString(R.string.live_activity_status_in_class)
+        val assessment = notifier.localizedContext().getString(R.string.course_change_assessment)
+        assertEquals(
+            "$inClass · Operating Systems · $assessment · TR-614",
+            superX()?.extras?.getBundle("notification.superx.baseInfos")?.getString("notification.superx.baseInfos.content"),
+        )
+    }
+
+    @Test
+    fun `a held debug clock keeps the static countdown, which a SuperX countdown would run past`() {
+        val now = System.currentTimeMillis()
+        AppClock.setOverride(ClockOverride(now, frozen = true, savedAtRealMillis = now))
+
+        val spelledOut = notifier.apply(inClass(endsInMs = 20 * MINUTE_MS))
+
+        assertNull(superX())
+        val posted = requireNotNull(untagged())
+        assertEquals("20m", posted.extras.getCharSequence(SHORT_CRITICAL_TEXT)?.toString())
+        assertTrue(spelledOut)
+    }
+
+    @Test
+    fun `where SuperX runs, a countdown is not spelled out`() {
+        assertFalse(notifier.showsStaticCountdown())
+        assertTrue(notifier.runsSuperXCountdown())
+    }
+
     private fun vivo(osVersion: Float) = DeviceSkin(
         36, "vivo", "vivo", oneUiVersion = null, hyperOsVersion = null, vivoOverseas = true, vivoOsVersion = osVersion,
     )

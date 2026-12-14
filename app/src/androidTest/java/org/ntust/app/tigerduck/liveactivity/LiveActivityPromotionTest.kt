@@ -76,6 +76,7 @@ class LiveActivityPromotionTest {
             "The user must allow promoted notifications for this app",
             NotificationManagerCompat.from(context).canPostPromotedNotifications(),
         )
+        assumeTrue("vivo's SuperX island takes the countdown unpromoted; covered below", !expectsSuperX())
 
         postInClass()
 
@@ -90,6 +91,22 @@ class LiveActivityPromotionTest {
                 "platform will not promote.",
             promoted,
         )
+    }
+
+    /**
+     * On a vivo whose island runs SuperX, the countdown goes there instead, as vivo's own clock
+     * sends it: unpromoted, since a promoted post takes the AOSP path, which shows the title.
+     */
+    @Test
+    fun superXIslandsGetTheCountdownUnpromoted() {
+        assumeTrue("Only a vivo whose island runs SuperX", expectsSuperX())
+
+        val extras = postInClass().extras
+
+        assertTrue(extras.getBundle(SUPERX_SHORT_INFOS)?.getString("$SUPERX_SHORT_INFOS.coreInfoShort") != null)
+        assertEquals(4, extras.getInt("notification.superx.template", -1))
+        assertTrue("a SuperX post asks for no promotion", !extras.getBoolean(REQUEST_PROMOTED))
+        assertNull(extras.getString(SHORT_CRITICAL_TEXT))
     }
 
     /**
@@ -215,6 +232,8 @@ class LiveActivityPromotionTest {
 
     private fun expectsStaticCountdown(): Boolean = newNotifier().showsStaticCountdown()
 
+    private fun expectsSuperX(): Boolean = newNotifier().runsSuperXCountdown()
+
     private fun newNotifier(): LiveActivityNotifier {
         val prefs = AppPreferences(context)
         // Its own registrar, which has not registered yet: the notifier
@@ -273,6 +292,9 @@ class LiveActivityPromotionTest {
         const val SAMSUNG_AUTOMATION = "android.ongoingActivityNoti.automation"
         const val SAMSUNG_AUTOMATION_PACKAGE = "android.ongoingActivityNoti.automationPackage"
         const val SAMSUNG_STYLE = "android.ongoingActivityNoti.style"
+        const val SUPERX_SHORT_INFOS = "notification.superx.shortInfos"
+        /** `Notification.EXTRA_REQUEST_PROMOTED_ONGOING`, API 36. */
+        const val REQUEST_PROMOTED = "android.requestPromotedOngoing"
         /** `Notification.EXTRA_SHORT_CRITICAL_TEXT`, API 36. */
         const val SHORT_CRITICAL_TEXT = "android.shortCriticalText"
         /** `Notification.ProgressStyle`'s template name, as a string so API 35 never loads it. */

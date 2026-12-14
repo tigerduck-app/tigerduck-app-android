@@ -197,7 +197,7 @@ class LiveActivityNotifier @Inject constructor(
         val countingDown = target > now
         // On vivo the countdown goes to SuperX instead, which runs it itself;
         // asking for promotion as well would send it down the AOSP path.
-        val superX = countingDown && deviceSkin.islandRunsSuperXCountdown
+        val superX = countingDown && runsSuperXCountdown()
         builder.setRequestPromotedOngoing(!superX)
         val spelledOut = countingDown && !superX && showsStaticCountdown(promoted)
         if (countingDown) {
@@ -256,7 +256,15 @@ class LiveActivityNotifier @Inject constructor(
      * [apply] answers this for the post it makes, from the same reading of
      * the platform; this asks afresh, for tests.
      */
-    fun showsStaticCountdown(): Boolean = showsStaticCountdown(promotion())
+    fun showsStaticCountdown(): Boolean = !runsSuperXCountdown() && showsStaticCountdown(promotion())
+
+    /**
+     * Whether a countdown goes to vivo's SuperX island, which runs it in real time by itself
+     * ([DeviceSkin.islandRunsSuperXCountdown]). Not on a held debug clock: the app's time stands
+     * still there, and SuperX would count past the end to a zero that no timeout takes down, so
+     * it keeps the minutes as text.
+     */
+    internal fun runsSuperXCountdown(): Boolean = deviceSkin.islandRunsSuperXCountdown && !AppClock.isFrozen()
 
     private fun showsStaticCountdown(promoted: Lazy<Boolean>): Boolean =
         deviceSkin.chipShowsStaticText && promoted.value
@@ -329,19 +337,14 @@ class LiveActivityNotifier @Inject constructor(
         manager.notify(if (superX) VivoSuperX.TAG else null, NOTIFICATION_ID, notification)
     }
 
-    /**
-     * The SuperX extras for a countdown [remainingMs] long. vivo draws a SuperX post as its own
-     * card, the countdown over one line, so the line says what the countdown is for, and where.
-     */
+    /** The SuperX extras for a countdown [remainingMs] long, with [superXLine] under it. */
     private fun superXExtras(
         snapshot: LiveActivitySnapshot,
         localized: Context,
         remainingMs: Long,
         contentIntent: PendingIntent,
-    ): Bundle {
-        val line = listOfNotNull(liveUpdateStatus(snapshot, localized), liveUpdateTitle(snapshot, localized), snapshot.locationText)
-        return VivoSuperX.extras(context, remainingMs, line.joinToString(" · "), deviceSkin.notificationSmallIcon, contentIntent)
-    }
+    ): Bundle =
+        VivoSuperX.extras(context, remainingMs, superXLine(snapshot, localized), deviceSkin.notificationSmallIcon, contentIntent)
 
     /** Takes the Live Update down, whichever tag it went up under. */
     private fun cancelPosts() {
