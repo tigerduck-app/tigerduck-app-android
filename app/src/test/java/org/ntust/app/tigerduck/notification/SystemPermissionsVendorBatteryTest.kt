@@ -50,7 +50,7 @@ class SystemPermissionsVendorBatteryTest {
 
     @Test
     fun `on vivo the row gives vivo's advice where the platform says allowed`() {
-        systemPermissions.deviceSkin = skin("vivo")
+        systemPermissions.deviceSkin = { skin("vivo") }
         restrictBackground(false)
 
         val state = systemPermissions.state(AppPermission.BATTERY_OPTIMIZATION)
@@ -61,7 +61,7 @@ class SystemPermissionsVendorBatteryTest {
     @Test
     fun `on OPPO, OnePlus and realme the row gives their advice`() {
         for (vendor in listOf("OPPO", "OnePlus", "realme")) {
-            systemPermissions.deviceSkin = skin(vendor)
+            systemPermissions.deviceSkin = { skin(vendor) }
             restrictBackground(false)
 
             assertEquals(
@@ -74,7 +74,7 @@ class SystemPermissionsVendorBatteryTest {
 
     @Test
     fun `a restriction the platform does see stays a plain not allowed`() {
-        systemPermissions.deviceSkin = skin("vivo")
+        systemPermissions.deviceSkin = { skin("vivo") }
         restrictBackground(true)
 
         val state = systemPermissions.state(AppPermission.BATTERY_OPTIMIZATION)
@@ -85,11 +85,11 @@ class SystemPermissionsVendorBatteryTest {
 
     @Test
     fun `elsewhere, and on the other rows, there is no vendor advice`() {
-        systemPermissions.deviceSkin = skin("samsung")
+        systemPermissions.deviceSkin = { skin("samsung") }
         restrictBackground(false)
         assertNull(systemPermissions.state(AppPermission.BATTERY_OPTIMIZATION).vendorAdvice)
 
-        systemPermissions.deviceSkin = skin("vivo")
+        systemPermissions.deviceSkin = { skin("vivo") }
         for (p in AppPermission.entries - AppPermission.BATTERY_OPTIMIZATION) {
             assertNull(p.name, systemPermissions.state(p).vendorAdvice)
         }
@@ -97,7 +97,7 @@ class SystemPermissionsVendorBatteryTest {
 
     @Test
     fun `on OPPO the row opens the app's own page, which has Battery usage`() {
-        systemPermissions.deviceSkin = skin("OPPO")
+        systemPermissions.deviceSkin = { skin("OPPO") }
         handled(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS)
         handled(Settings.ACTION_APPLICATION_DETAILS_SETTINGS)
 
@@ -108,7 +108,7 @@ class SystemPermissionsVendorBatteryTest {
 
     @Test
     fun `on vivo the row opens the battery list, which vivo fills with its own background power page`() {
-        systemPermissions.deviceSkin = skin("vivo")
+        systemPermissions.deviceSkin = { skin("vivo") }
         handled(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS)
         handled(Settings.ACTION_APPLICATION_DETAILS_SETTINGS)
 

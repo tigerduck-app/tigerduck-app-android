@@ -98,11 +98,11 @@ class SystemPermissions @Inject constructor(
      */
     private val chipSupport: StatusBarChipSupport by lazy { DeviceSkin.current().chipSupport }
 
-    /** The phone, for the rows whose answer depends on it; a test's to stand in. */
-    internal var deviceSkin: DeviceSkin = DeviceSkin.current()
+    /** The phone, read at each use and not as Hilt builds this at launch; a test's to stand in. */
+    internal var deviceSkin: () -> DeviceSkin = DeviceSkin::current
 
     @StringRes
-    internal fun vendorAdvice(p: AppPermission, granted: Boolean): Int? = vendorBatteryAdvice(p, granted, deviceSkin)
+    internal fun vendorAdvice(p: AppPermission, granted: Boolean): Int? = vendorBatteryAdvice(p, granted, deviceSkin())
 
     /** True if the permission is granted right now. Returns true when not applicable. */
     fun isGranted(p: AppPermission): Boolean = when (p) {
@@ -321,7 +321,7 @@ class SystemPermissions @Inject constructor(
             } else null
         }
 
-        AppPermission.BATTERY_OPTIMIZATION -> batterySettingsIntents(context, deviceSkin).firstOrNull()
+        AppPermission.BATTERY_OPTIMIZATION -> batterySettingsIntents(context, deviceSkin()).firstOrNull()
 
         AppPermission.PROMOTED_NOTIFICATIONS -> {
             // isApplicable, not the API level: on a skin with no chip surface
@@ -345,7 +345,7 @@ class SystemPermissions @Inject constructor(
         // Battery optimization / background restriction screens vary a lot by Android version/OEM.
         // We only link to non-restricted settings pages.
         if (p == AppPermission.BATTERY_OPTIMIZATION) {
-            for (intent in batterySettingsIntents(context, deviceSkin)) {
+            for (intent in batterySettingsIntents(context, deviceSkin())) {
                 if (tryStartActivity(intent)) return true
             }
             return false
