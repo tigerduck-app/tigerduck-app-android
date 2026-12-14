@@ -1213,12 +1213,6 @@
     "count": 21
   },
   {
-    "path": "app/src/main/java/org/ntust/app/tigerduck/ui/screen/settings/TabEditorScreen.kt",
-    "kind": "long-function",
-    "name": "TabEditorScreen(AppState, ()->Unit)",
-    "lines": 194
-  },
-  {
     "path": "app/src/main/java/org/ntust/app/tigerduck/ui/screen/settings/VibrationSettingsScreen.kt",
     "kind": "long-function",
     "name": "ScenarioCard(String, Int, Int, (Int)->Unit, (Int)->Unit, (Int,Int)->Unit, ()->Unit)",
