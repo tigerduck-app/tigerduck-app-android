@@ -33,6 +33,7 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
 import org.ntust.app.tigerduck.R
 import org.ntust.app.tigerduck.notification.AppPermission
 import org.ntust.app.tigerduck.notification.SystemPermissions
+import org.ntust.app.tigerduck.notification.vendorAdvice
 import org.ntust.app.tigerduck.ui.theme.ContentAlpha
 
 /**
@@ -64,6 +65,9 @@ fun PermissionWarningDialogHost(systemPermissions: SystemPermissions) {
         lifecycleOwner.lifecycle.addObserver(observer)
         onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
     }
+
+    // Before the return below, so a guide opened from the popup outlives it.
+    val openSettings = rememberPermissionSettingsOpener(systemPermissions)
 
     if (revoked.isEmpty()) return
 
@@ -109,7 +113,7 @@ fun PermissionWarningDialogHost(systemPermissions: SystemPermissions) {
                         // Android answers the prompt with a silent denial (a
                         // dead button) while HyperOS shows it all over again.
                         // ON_RESUME re-checks once they come back.
-                        onOpenSettings = { systemPermissions.openSettings(p) },
+                        onOpenSettings = { openSettings(p) },
                         onMute = {
                             systemPermissions.setMuted(p, true)
                             revoked = systemPermissions.revokedOrDeclinedUnmuted()
@@ -134,8 +138,10 @@ private fun RevokedPermissionItem(
             stringResource(SystemPermissions.displayNameResId(permission)),
             style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Medium),
         )
+        // Every row here is off, so on vivo or ColorOS the battery row says what to set there.
+        val advice = systemPermissions.vendorAdvice(permission, granted = false)
         Text(
-            stringResource(SystemPermissions.descriptionResId(permission)),
+            if (advice != null) stringResource(advice.text, advice.brand) else stringResource(SystemPermissions.descriptionResId(permission)),
             style = MaterialTheme.typography.labelSmall,
             color = MaterialTheme.colorScheme.onSurface.copy(alpha = ContentAlpha.SECONDARY),
             modifier = Modifier.padding(top = 2.dp),

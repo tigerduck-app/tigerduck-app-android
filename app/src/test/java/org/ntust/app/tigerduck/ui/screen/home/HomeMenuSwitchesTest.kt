@@ -2,6 +2,7 @@ package org.ntust.app.tigerduck.ui.screen.home
 
 import android.app.Application
 import android.os.Looper
+import android.os.PowerManager
 import androidx.compose.runtime.mutableStateOf
 import com.google.gson.JsonObject
 import kotlinx.coroutines.CoroutineScope
@@ -25,6 +26,7 @@ import org.ntust.app.tigerduck.liveactivity.LiveActivityNotifier
 import org.ntust.app.tigerduck.liveactivity.LiveActivityPreferences
 import org.ntust.app.tigerduck.notification.AssignmentNotificationScheduler
 import org.ntust.app.tigerduck.notification.AssignmentReminderOffset
+import org.ntust.app.tigerduck.notification.DeviceSkin
 import org.ntust.app.tigerduck.notification.NotificationChannelRegistrar
 import org.ntust.app.tigerduck.notification.SystemPermissions
 import org.ntust.app.tigerduck.push.AssignmentReminderAlarms
@@ -107,7 +109,8 @@ class HomeMenuSwitchesTest {
     private val reminders = AssignmentReminderSwitch(appState, AssignmentNotificationScheduler(context), cache, sync)
     private val liveUpdatePrefs = LiveActivityPreferences(context)
     private val manager = liveActivityManager()
-    private val liveUpdates = LiveUpdatesSwitch(liveUpdatePrefs, manager)
+    private val systemPermissions = SystemPermissions(context)
+    private val liveUpdates = LiveUpdatesSwitch(liveUpdatePrefs, manager, systemPermissions)
     private val menu = HomeMenuViewModel(appState, reminders, liveUpdates)
 
     @After
@@ -150,6 +153,22 @@ class HomeMenuSwitchesTest {
 
         page.setEnabled(true)
         assertEquals(true, menu.switches().liveUpdates)
+    }
+
+    @Test
+    fun `where vivo holds the app back, the menu reads Live Updates off and dims them, keeping what was stored`() {
+        liveUpdatePrefs.isEnabled = true
+        systemPermissions.deviceSkin = { DeviceSkin(36, "vivo", "vivo", null, null, vivoOverseas = true) }
+        val power = shadowOf(context.getSystemService(PowerManager::class.java))
+
+        power.setIgnoringBatteryOptimizations(context.packageName, false)
+        assertFalse(menu.switches().liveUpdates)
+        assertTrue(menu.switches().liveUpdatesHeldBack)
+        assertTrue("the stored switch waits for the background one", liveUpdatePrefs.isEnabled)
+
+        power.setIgnoringBatteryOptimizations(context.packageName, true)
+        assertTrue(menu.switches().liveUpdates)
+        assertFalse(menu.switches().liveUpdatesHeldBack)
     }
 
     @Test

@@ -15,6 +15,8 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.plus
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import org.ntust.app.tigerduck.notification.SystemPermissions
+import org.ntust.app.tigerduck.notification.liveUpdatesBlockedByBackground
 import org.ntust.app.tigerduck.BuildConfig
 import org.ntust.app.tigerduck.auth.AuthService
 import org.ntust.app.tigerduck.auth.session.AccountSession
@@ -59,6 +61,8 @@ class LiveActivityManager internal constructor(
     private val session: AccountSession = AccountSession(SignInSeries(), appScope),
     private val accentChanges: Flow<Unit> = LiveUpdateSegments.accentChanges,
     private val wakeMonitor: LiveUpdateWakeObserver = LiveUpdateWakeObserver.NO_OP,
+    /** vivo's or OPPO's own battery manager holding the app back, where that was measured to stall it. */
+    private val heldBackInBackground: () -> Boolean = { false },
 ) {
     // The real entry point, which Hilt calls. The primary constructor takes
     // the sign-in state as a plain type, so LiveActivityManagerTest and
@@ -77,6 +81,7 @@ class LiveActivityManager internal constructor(
         courseChangeStore: CourseChangeStore,
         sessions: AccountSessions,
         wakeMonitor: LiveUpdateWakeMonitor,
+        systemPermissions: SystemPermissions,
     ) : this(
         preferences = preferences,
         notifier = notifier,
@@ -93,6 +98,7 @@ class LiveActivityManager internal constructor(
         courseChangesUpdated = flow { emitAll(courseChangeStore.changes) },
         session = sessions.school,
         wakeMonitor = wakeMonitor,
+        heldBackInBackground = systemPermissions::liveUpdatesBlockedByBackground,
     )
 
     private val resolver = LiveActivityResolver()
@@ -210,11 +216,15 @@ class LiveActivityManager internal constructor(
         val skipped = emptyMap<String, List<String>>()
         // val skipped = dataCache.loadSkippedDates()
 
-        if (!preferences.isEnabled || !signedIn) {
+        // Held back in the background on vivo or OPPO, its alarms would be deleted or late and
+        // the Live Update would stop where it stood; its settings page says why it is off.
+        if (!preferences.isEnabled || !signedIn || heldBackInBackground()) {
             // The other silent way to get no Live Update. Signing out stops it
             // just as completely as the feature toggle, and neither says so
             // anywhere.
-            if (BuildConfig.DEBUG) Log.d(TAG, "no live update: enabled=${preferences.isEnabled} signedIn=$signedIn")
+            if (BuildConfig.DEBUG) {
+                Log.d(TAG, "no live update: enabled=${preferences.isEnabled} signedIn=$signedIn heldBack=${heldBackInBackground()}")
+            }
             wakeMonitor.setActive(false)
             notifier.cancel()
             // With no Live Update to follow, nothing needs waking for.

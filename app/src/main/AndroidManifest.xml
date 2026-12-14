@@ -33,6 +33,11 @@
          And the Moodle app, which Settings offers the Open Moodle in setting for only while it is
          installed (ui/screen/coursemoodle/MoodleApp.kt). -->
     <queries>
+        <!-- The battery guide reads where to tap from these settings apps' own strings
+             (notification/VendorSettingsSteps.kt). -->
+        <package android:name="com.android.settings" />
+        <package android:name="com.iqoo.powersaving" />
+        <package android:name="com.oplus.battery" />
         <intent>
             <action android:name="android.intent.action.VIEW" />
             <category android:name="android.intent.category.BROWSABLE" />

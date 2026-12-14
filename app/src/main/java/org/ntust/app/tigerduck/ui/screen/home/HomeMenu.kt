@@ -22,12 +22,16 @@ import org.ntust.app.tigerduck.ui.screen.settings.AssignmentReminderSwitch
 import org.ntust.app.tigerduck.ui.screen.settings.LiveUpdatesSwitch
 import javax.inject.Inject
 
-/** Home's four switches as the ⋮ shows them, read where their settings rows read them. */
+/**
+ * Home's four switches as the ⋮ shows them, read as their settings rows show them: Live Updates
+ * held back by the phone ([LiveUpdatesSwitch.isHeldBack]) read off and dimmed in both.
+ */
 internal data class HomeMenuSwitches(
     val fullDueDate: Boolean,
     val invertSlider: Boolean,
     val assignmentReminders: Boolean,
     val liveUpdates: Boolean,
+    val liveUpdatesHeldBack: Boolean = false,
 )
 
 /**
@@ -37,7 +41,9 @@ internal data class HomeMenuSwitches(
  *
  * None of the four waits for TigerSync on this phone, unlike iOS, where the backend sends the
  * reminders and the Live Activity: Android arms its own reminders and posts its own Live Update,
- * both pages work with TigerSync off, and fdroid has no TigerSync to turn on. So none is dimmed.
+ * both pages work with TigerSync off, and fdroid has no TigerSync to turn on. So none is dimmed
+ * for it. Live Updates are dimmed only where the phone holds them back, as on their own page,
+ * which says why and links to the setting.
  */
 @HiltViewModel
 class HomeMenuViewModel @Inject constructor(
@@ -50,6 +56,7 @@ class HomeMenuViewModel @Inject constructor(
         invertSlider = appState.invertSliderDirection,
         assignmentReminders = assignmentReminders.isOn,
         liveUpdates = liveUpdates.isOn,
+        liveUpdatesHeldBack = liveUpdates.isHeldBack,
     )
 
     fun setFullDueDate(on: Boolean) {
@@ -103,7 +110,10 @@ internal fun homeMenu(
     PageMenuSwitch(
         stringResource(R.string.settings_assignment_due_reminder), on.assignmentReminders, closing(onAssignmentReminders),
     )
-    PageMenuSwitch(stringResource(R.string.live_activity_channel_name), on.liveUpdates, closing(onLiveUpdates))
+    PageMenuSwitch(
+        stringResource(R.string.live_activity_channel_name), on.liveUpdates, closing(onLiveUpdates),
+        enabled = !on.liveUpdatesHeldBack,
+    )
     HorizontalDivider()
     PageSettingsItem(PageSettings.HOME, close)
 }

@@ -1,7 +1,6 @@
 package org.ntust.app.tigerduck.notification
 
 import android.Manifest
-import android.app.ActivityManager
 import android.app.AlarmManager
 import android.app.NotificationManager
 import android.content.ActivityNotFoundException
@@ -52,11 +51,13 @@ data class PermissionState(
     val permission: AppPermission,
     val granted: Boolean,
     val applicable: Boolean,
+    /** What to set where the battery row is off on vivo or ColorOS; see [SystemPermissions.vendorAdvice]. */
+    val vendorAdvice: VendorAdvice? = null,
 )
 
 @Singleton
 class SystemPermissions @Inject constructor(
-    @param:ApplicationContext private val context: Context,
+    @param:ApplicationContext internal val context: Context,
 ) {
     /**
      * Opened on first use rather than when Hilt builds this class, which is
@@ -96,6 +97,12 @@ class SystemPermissions @Inject constructor(
      */
     private val chipSupport: StatusBarChipSupport by lazy { DeviceSkin.current().chipSupport }
 
+    /** The phone, read at each use and not as Hilt builds this at launch; a test's to stand in. */
+    internal var deviceSkin: () -> DeviceSkin = DeviceSkin::current
+
+    /** A settings label as the phone shows it (VendorSettingsSteps.kt); a test's to stand in. */
+    internal var readSettingsLabel: (SettingsLabel) -> String? = { context.readInSystemLanguage(it) }
+
     /** True if the permission is granted right now. Returns true when not applicable. */
     fun isGranted(p: AppPermission): Boolean = when (p) {
         AppPermission.NOTIFICATIONS -> {
@@ -113,13 +120,7 @@ class SystemPermissions @Inject constructor(
             }
         }
 
-        AppPermission.BATTERY_OPTIMIZATION -> {
-            // The user-facing "Restricted/Optimized/Unrestricted" toggle
-            // maps more closely to background restriction than Doze allowlisting.
-            val activityManager =
-                context.getSystemService(Context.ACTIVITY_SERVICE) as ActivityManager
-            activityManager.isBackgroundRestricted.not()
-        }
+        AppPermission.BATTERY_OPTIMIZATION -> backgroundAllowed(context, deviceSkin())
 
         AppPermission.PROMOTED_NOTIFICATIONS -> when (chipSupport) {
             // No chip surface on this device. isApplicable reports false and
@@ -146,8 +147,10 @@ class SystemPermissions @Inject constructor(
             chipSupport != StatusBarChipSupport.UNSUPPORTED
     }
 
-    fun state(p: AppPermission): PermissionState =
-        PermissionState(p, isGranted(p), isApplicable(p))
+    fun state(p: AppPermission): PermissionState {
+        val granted = isGranted(p)
+        return PermissionState(p, granted, isApplicable(p), vendorAdvice(p, granted))
+    }
 
     fun states(): List<PermissionState> =
         AppPermission.entries.map { state(it) }
@@ -311,7 +314,7 @@ class SystemPermissions @Inject constructor(
             } else null
         }
 
-        AppPermission.BATTERY_OPTIMIZATION -> batterySettingsIntents().firstOrNull()
+        AppPermission.BATTERY_OPTIMIZATION -> batterySettingsIntents(context, deviceSkin()).firstOrNull()
 
         AppPermission.PROMOTED_NOTIFICATIONS -> {
             // isApplicable, not the API level: on a skin with no chip surface
@@ -335,7 +338,7 @@ class SystemPermissions @Inject constructor(
         // Battery optimization / background restriction screens vary a lot by Android version/OEM.
         // We only link to non-restricted settings pages.
         if (p == AppPermission.BATTERY_OPTIMIZATION) {
-            for (intent in batterySettingsIntents()) {
+            for (intent in batterySettingsIntents(context, deviceSkin())) {
                 if (tryStartActivity(intent)) return true
             }
             return false
@@ -363,18 +366,7 @@ class SystemPermissions @Inject constructor(
         }
     }
 
-    private fun batterySettingsIntents(): List<Intent> {
-        val pkgUri = "package:${context.packageName}".toUri()
-        val candidates = mutableListOf<Intent>()
-        // Prefer the global battery-optimization app list first (user can find TigerDuck there).
-        candidates += Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS)
-        candidates += Intent("android.settings.APP_BATTERY_SETTINGS").apply {
-            putExtra(Settings.EXTRA_APP_PACKAGE, context.packageName)
-            data = pkgUri
-        }
-        candidates += Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS).apply { data = pkgUri }
-        return candidates
-    }
+
 
     private fun keyMuted(p: AppPermission) = "muted_${p.name}"
     private fun keyDeclined(p: AppPermission) = "declined_${p.name}"
@@ -458,5 +450,5 @@ private fun Intent.highlighting(packageName: String, skin: DeviceSkin): Intent =
     skin.promotionSettingsHighlightKey?.let { putExtra(EXTRA_FRAGMENT_ARG_KEY, it) }
 }
 
-/** AOSP Settings' extra naming the preference to highlight, which ColorOS also reads. */
-private const val EXTRA_FRAGMENT_ARG_KEY = ":settings:fragment_args_key"
+/** AOSP Settings' extra naming the preference to highlight, which ColorOS's notification page also reads. */
+internal const val EXTRA_FRAGMENT_ARG_KEY = ":settings:fragment_args_key"
