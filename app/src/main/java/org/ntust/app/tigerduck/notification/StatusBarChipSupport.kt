@@ -167,16 +167,16 @@ data class DeviceSkin(
      * Whether the island runs a countdown itself when handed vivo's SuperX extras, as vivo's
      * clock sends them (see `liveactivity.VivoSuperX`).
      *
-     * The clock sends them on a ROM version of 7.0 or later overseas and 15.0 or later in
-     * China (BBKTimer, `RomVersionUtils`), the two numbering schemes vivo keeps; the overseas
-     * OriginOS 6 of a V60 Lite reads 7.0, and counted down by itself. Only where there is an
-     * island at all, so Android 16 on. The clock also checks a per-scene switch
+     * Overseas vivo only, on the ROM versions the clock sends them on there: 7.0 or later
+     * (BBKTimer, `RomVersionUtils`); the overseas OriginOS 6 of a V60 Lite reads 7.0, and
+     * counted down by itself. Mainland China ROMs go through a separate approval channel for
+     * these surfaces and were never tested, so they keep the static countdown. Only where there
+     * is an island at all, so Android 16 on. The clock also checks a per-scene switch
      * (`NotificationManager.getSceneStatus(pkg, "TIMER")`), but that list holds vivo's own
      * apps alone, and IslandCheck's SuperX post went up without one.
      */
     val islandRunsSuperXCountdown: Boolean
-        get() = isVivo && hasChip &&
-            (vivoOsVersion ?: 0f) >= if (vivoOverseas) SUPERX_ROM_OVERSEAS else SUPERX_ROM_CHINA
+        get() = isVivo && vivoOverseas && hasChip && (vivoOsVersion ?: 0f) >= SUPERX_ROM_OVERSEAS
 
     /**
      * Whether the Live Update's card shows the countdown in place of the
@@ -295,9 +295,8 @@ data class DeviceSkin(
         /** First HyperOS whose island shows promoted notifications. */
         const val HYPER_OS_3 = 3
 
-        /** The ROM versions vivo's clock first sends SuperX on, overseas and in China. */
+        /** The overseas ROM version vivo's clock first sends SuperX on. */
         const val SUPERX_ROM_OVERSEAS = 7.0f
-        const val SUPERX_ROM_CHINA = 15.0f
 
         /**
          * Read once per process and shared: the inputs cannot change while the
