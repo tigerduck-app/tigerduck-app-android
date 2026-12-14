@@ -38,7 +38,6 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.DisposableEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -48,11 +47,9 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
-import androidx.lifecycle.Lifecycle
-import androidx.lifecycle.LifecycleEventObserver
-import androidx.lifecycle.compose.LocalLifecycleOwner
+import org.ntust.app.tigerduck.ui.component.rememberPermissionSettingsOpener
+import org.ntust.app.tigerduck.notification.AppPermission
 import org.ntust.app.tigerduck.R
-import org.ntust.app.tigerduck.liveactivity.LiveActivityPermissions
 import org.ntust.app.tigerduck.ui.component.ContentCard
 import org.ntust.app.tigerduck.ui.component.PageScaffold
 import org.ntust.app.tigerduck.ui.component.TigerDuckDialog
@@ -72,25 +69,10 @@ fun LiveActivitySettingsScreen(
     var showResetConfirm by remember { mutableStateOf(false) }
 
     val systemPermissions = viewModel.systemPermissions
-    var missingPermissions by remember {
-        mutableStateOf(LiveActivityPermissions.missing(systemPermissions.states()))
-    }
-
-    // Same ON_RESUME re-read NotificationPermissionSettingsScreen does, for the
-    // same reason: the user leaves to grant something and comes back, and the
-    // row has to have noticed. Read-only on purpose — recordCurrentGrants()
-    // belongs to the screen that actually asks for a permission, so the
-    // revocation warning keeps its single writer.
-    val lifecycleOwner = LocalLifecycleOwner.current
-    DisposableEffect(lifecycleOwner) {
-        val observer = LifecycleEventObserver { _, event ->
-            if (event == Lifecycle.Event.ON_RESUME) {
-                missingPermissions = LiveActivityPermissions.missing(systemPermissions.states())
-            }
-        }
-        lifecycleOwner.lifecycle.addObserver(observer)
-        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
-    }
+    val gaps = rememberLiveUpdateGaps(systemPermissions)
+    val openSettings = rememberPermissionSettingsOpener(systemPermissions)
+    // Off while the phone holds the app back, whatever is stored, so the rows below dim with it.
+    val on = state.enabled && gaps.heldBackBy == null
 
     PageScaffold(
         title = stringResource(R.string.live_activity_channel_name),
@@ -101,7 +83,7 @@ fun LiveActivitySettingsScreen(
             modifier = Modifier.fillMaxSize().padding(scaffoldPadding),
             contentPadding = PaddingValues(top = 12.dp, bottom = 32.dp),
         ) {
-            if (missingPermissions.isNotEmpty()) {
+            if (gaps.missing.isNotEmpty()) {
                 item {
                     ContentCard {
                         PermissionGapLinkRow(
@@ -111,11 +93,8 @@ fun LiveActivitySettingsScreen(
                 }
             }
             item {
-                ContentCard {
-                    SettingsToggleRow(
-                        stringResource(R.string.live_activity_settings_enable),
-                        state.enabled
-                    ) { viewModel.setEnabled(it) }
+                LiveUpdateEnableCard(state.enabled, gaps.heldBackBy, viewModel::setEnabled) {
+                    openSettings(AppPermission.BATTERY_OPTIMIZATION)
                 }
             }
             item {
@@ -134,19 +113,19 @@ fun LiveActivitySettingsScreen(
                         SettingsToggleRow(
                             stringResource(R.string.live_activity_status_in_class),
                             state.showInClass,
-                            enabled = state.enabled,
+                            enabled = on,
                         ) { viewModel.setShowInClass(it) }
                         HorizontalDivider()
                         SettingsToggleRow(
                             stringResource(R.string.live_activity_status_class_preparing),
                             state.showClassPreparing,
-                            enabled = state.enabled,
+                            enabled = on,
                         ) { viewModel.setShowClassPreparing(it) }
                         HorizontalDivider()
                         SettingsToggleRow(
                             stringResource(R.string.home_section_upcoming_assignments),
                             state.showAssignment,
-                            enabled = state.enabled,
+                            enabled = on,
                         ) { viewModel.setShowAssignment(it) }
                     }
                 }
@@ -159,19 +138,19 @@ fun LiveActivitySettingsScreen(
                         SettingsToggleRow(
                             stringResource(R.string.live_activity_settings_sound_in_class),
                             state.soundInClass,
-                            enabled = state.enabled && state.showInClass,
+                            enabled = on && state.showInClass,
                         ) { viewModel.setSoundInClass(it) }
                         HorizontalDivider()
                         SettingsToggleRow(
                             stringResource(R.string.live_activity_settings_sound_class_preparing),
                             state.soundClassPreparing,
-                            enabled = state.enabled && state.showClassPreparing,
+                            enabled = on && state.showClassPreparing,
                         ) { viewModel.setSoundClassPreparing(it) }
                         HorizontalDivider()
                         SettingsToggleRow(
                             stringResource(R.string.live_activity_settings_sound_assignment),
                             state.soundAssignment,
-                            enabled = state.enabled && state.showAssignment,
+                            enabled = on && state.showAssignment,
                         ) { viewModel.setSoundAssignment(it) }
                     }
                 }
@@ -191,7 +170,7 @@ fun LiveActivitySettingsScreen(
                     SettingsToggleRow(
                         stringResource(R.string.live_activity_settings_show_on_lock_screen),
                         state.showOnLockScreen,
-                        enabled = state.enabled,
+                        enabled = on,
                     ) { viewModel.setShowOnLockScreen(it) }
                 }
             }
@@ -219,7 +198,7 @@ fun LiveActivitySettingsScreen(
                             // size ever changes — don't just eyeball a new number.
                             range = 60f..480f,
                             steps = 13,
-                            enabled = state.enabled,
+                            enabled = on,
                             onValueChange = { viewModel.setAssignmentLeadMinutes(it.toInt()) },
                         )
                         HorizontalDivider()
@@ -235,7 +214,7 @@ fun LiveActivitySettingsScreen(
                             // segments, so steps = 47 - 1 = 46.
                             range = 5f..240f,
                             steps = 46,
-                            enabled = state.enabled,
+                            enabled = on,
                             onValueChange = { viewModel.setClassLeadMinutes(it.toInt()) },
                         )
                     }

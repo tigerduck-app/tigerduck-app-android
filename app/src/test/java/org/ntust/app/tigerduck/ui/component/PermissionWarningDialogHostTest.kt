@@ -19,6 +19,8 @@ import androidx.activity.ComponentActivity
 import androidx.annotation.StringRes
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
+import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onLast
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.lifecycle.Lifecycle
@@ -139,6 +141,22 @@ class PermissionWarningDialogHostTest {
         leaveAndReturn()
 
         popup().assertIsDisplayed()
-        composeRule.onNodeWithText(text(R.string.permission_battery_optimization_description_vivo)).assertIsDisplayed()
+        composeRule.onNodeWithText(context.getString(R.string.permission_battery_optimization_description_vivo, "vivo"))
+            .assertIsDisplayed()
+    }
+
+    @Test
+    fun `on vivo, going to the battery settings says where to tap first`() {
+        systemPermissions.deviceSkin = { DeviceSkin(36, "vivo", "vivo", null, null, vivoOverseas = true) }
+        shadowOf(context.getSystemService(PowerManager::class.java)).setIgnoringBatteryOptimizations(context.packageName, false)
+        leaveAndReturn()
+
+        composeRule.onNodeWithText(text(R.string.action_go_to_settings)).performClick()
+        composeRule.onNodeWithText(text(R.string.permission_battery_guide_title)).assertIsDisplayed()
+        assertEquals(null, shadowOf(context).nextStartedActivity)
+
+        // The guide's own button goes on to App info.
+        composeRule.onAllNodesWithText(text(R.string.action_go_to_settings)).onLast().performClick()
+        assertEquals(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, shadowOf(context).nextStartedActivity?.action)
     }
 }

@@ -37,6 +37,7 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
+import org.ntust.app.tigerduck.ui.component.rememberPermissionSettingsOpener
 import org.ntust.app.tigerduck.R
 import org.ntust.app.tigerduck.notification.AppPermission
 import org.ntust.app.tigerduck.notification.PermissionState
@@ -56,6 +57,7 @@ fun NotificationSetupContent(
     onFinish: () -> Unit,
 ) {
     var states by remember { mutableStateOf(systemPermissions.states()) }
+    val openSettings = rememberPermissionSettingsOpener(systemPermissions)
 
     val allowNotifications = rememberAllowNotificationsAction(systemPermissions) {
         states = systemPermissions.states()
@@ -93,7 +95,7 @@ fun NotificationSetupContent(
                         AppPermission.NOTIFICATIONS -> allowNotifications()
 
                         else -> {
-                            systemPermissions.openSettings(s.permission)
+                            openSettings(s.permission)
                         }
                     }
                 },
@@ -142,7 +144,8 @@ private fun PermissionCard(state: PermissionState, onClick: () -> Unit) {
                     style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
                 )
                 Text(
-                    stringResource(state.vendorAdvice ?: SystemPermissions.descriptionResId(state.permission)),
+                    state.vendorAdvice?.let { stringResource(it.text, it.brand) }
+                        ?: stringResource(SystemPermissions.descriptionResId(state.permission)),
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurface.copy(alpha = ContentAlpha.SECONDARY),
                     modifier = Modifier.padding(top = 4.dp),

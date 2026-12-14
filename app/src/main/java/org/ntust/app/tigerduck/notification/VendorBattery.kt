@@ -3,6 +3,7 @@ package org.ntust.app.tigerduck.notification
 import android.app.ActivityManager
 import android.content.Context
 import android.content.Intent
+import android.os.Build
 import android.os.PowerManager
 import android.provider.Settings
 import androidx.annotation.StringRes
@@ -43,13 +44,59 @@ internal fun backgroundAllowed(context: Context, skin: DeviceSkin): Boolean {
     return !restricted && (whitelisted || !skin.batteryManagerHoldsBackground)
 }
 
+/** What to set where the battery row is off on vivo or ColorOS: [text] formatted with the phone's [brand]. */
+data class VendorAdvice(@StringRes val text: Int, val brand: String)
+
 /** What to set where the battery row is off on a phone with its own battery manager, or null. */
-@StringRes
-internal fun vendorBatteryAdvice(p: AppPermission, granted: Boolean, skin: DeviceSkin): Int? = when {
+internal fun vendorBatteryAdvice(p: AppPermission, granted: Boolean, skin: DeviceSkin): VendorAdvice? = when {
     p != AppPermission.BATTERY_OPTIMIZATION || granted -> null
-    skin.isVivo -> R.string.permission_battery_optimization_description_vivo
-    skin.isOplus -> R.string.permission_battery_optimization_description_oplus
+    skin.isVivo -> VendorAdvice(R.string.permission_battery_optimization_description_vivo, skin.displayBrand)
+    skin.isOplus -> VendorAdvice(R.string.permission_battery_optimization_description_oplus, skin.displayBrand)
     else -> null
+}
+
+/**
+ * The phone's brand as its maker writes it. OPPO, OnePlus and realme share a ROM, and
+ * iQOO phones report vivo as their manufacturer, but each owner knows the phone by the
+ * name on it.
+ */
+internal val DeviceSkin.displayBrand: String
+    get() = BRAND_NAMES[brand.lowercase()] ?: BRAND_NAMES[manufacturer.lowercase()] ?: brand.ifBlank { manufacturer }
+
+private val BRAND_NAMES = mapOf(
+    "oppo" to "OPPO",
+    "oneplus" to "OnePlus",
+    "realme" to "realme",
+    "vivo" to "vivo",
+    "iqoo" to "iQOO",
+)
+
+/**
+ * Whether Live Updates were measured to stall here unless the app may run in the
+ * background: overseas vivo and OPPO on Android 16 (vivo V60 Lite, OriginOS 6; OPPO
+ * Reno 11, ColorOS 16.0.5, tigerduck-app-android#921). OnePlus, realme, China vivo and
+ * older ROMs were not measured, and are only advised, so a phone whose switch does not
+ * reach the whitelist never has its Live Updates locked away.
+ */
+internal val DeviceSkin.liveUpdatesNeedBackgroundSwitch: Boolean
+    get() = sdkInt >= Build.VERSION_CODES.BAKLAVA &&
+        ((isVivo && vivoOverseas) || manufacturer.equals("oppo", ignoreCase = true) || brand.equals("oppo", ignoreCase = true))
+
+/** Whether the Live Update is off because this phone holds the app back in the background. */
+internal fun SystemPermissions.liveUpdatesBlockedByBackground(): Boolean =
+    deviceSkin().liveUpdatesNeedBackgroundSwitch && !isGranted(AppPermission.BATTERY_OPTIMIZATION)
+
+/**
+ * What the battery guide shows: the phone's [brand], the [steps] to tap, or null when the phone's
+ * settings apps do not have them, and the [advice] it falls back on then.
+ */
+data class BatteryGuide(val brand: String, val steps: List<String>?, val advice: VendorAdvice?)
+
+/** The guide to show before opening [p]'s settings, or null to open them straight away. */
+internal fun SystemPermissions.batteryGuide(p: AppPermission): BatteryGuide? {
+    val skin = deviceSkin()
+    if (p != AppPermission.BATTERY_OPTIMIZATION || !skin.batteryManagerHoldsBackground) return null
+    return BatteryGuide(skin.displayBrand, backgroundSettingsSteps(skin), vendorBatteryAdvice(p, granted = false, skin))
 }
 
 /** The pages the battery row opens, best first, for [skin]. */

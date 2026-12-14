@@ -44,6 +44,7 @@ import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import dagger.hilt.android.lifecycle.HiltViewModel
+import org.ntust.app.tigerduck.ui.component.rememberPermissionSettingsOpener
 import org.ntust.app.tigerduck.R
 import org.ntust.app.tigerduck.notification.AppPermission
 import org.ntust.app.tigerduck.notification.SystemPermissions
@@ -67,6 +68,7 @@ fun NotificationPermissionSettingsScreen(
 ) {
     val systemPermissions = viewModel.systemPermissions
     var permissions by remember { mutableStateOf(systemPermissions.states()) }
+    val openSettings = rememberPermissionSettingsOpener(systemPermissions)
     // Saved, so the arrival prompt is asked once per visit: uiMode, fontScale
     // and density are not in the manifest's configChanges, so a dark-mode
     // switch recreates the Activity and re-runs the LaunchedEffect below —
@@ -123,15 +125,13 @@ fun NotificationPermissionSettingsScreen(
                     Column {
                         permissions.forEachIndexed { idx, ps ->
                             if (idx > 0) HorizontalDivider()
-                            // Straight to the settings page, even for
-                            // notifications: the LaunchedEffect above already
-                            // asked on arrival if it still could, so a prompt
-                            // here could only repeat it — and the OS may
-                            // answer a repeat with a silent denial, leaving
-                            // the tap dead.
+                            // Straight to the settings page, even for notifications: the
+                            // LaunchedEffect above already asked on arrival if it still could,
+                            // so a prompt here could only repeat it, and the OS may answer a
+                            // repeat with a silent denial, leaving the tap dead.
                             PermissionRow(
                                 state = ps,
-                                onClick = { systemPermissions.openSettings(ps.permission) },
+                                onClick = { openSettings(ps.permission) },
                             )
                         }
                     }

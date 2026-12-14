@@ -121,7 +121,7 @@
     "path": "app/src/main/java/org/ntust/app/tigerduck/liveactivity/LiveActivityNotifier.kt",
     "kind": "long-function",
     "name": "LiveActivityNotifier.apply(LiveActivitySnapshot?, Boolean, Boolean)",
-    "lines": 134
+    "lines": 131
   },
   {
     "path": "app/src/main/java/org/ntust/app/tigerduck/mail/MailAccount.kt",
@@ -1106,7 +1106,7 @@
     "path": "app/src/main/java/org/ntust/app/tigerduck/ui/screen/settings/LiveActivitySettingsScreen.kt",
     "kind": "long-function",
     "name": "LiveActivitySettingsScreen(()->Unit, ()->Unit, LiveActivitySettingsViewModel)",
-    "lines": 212
+    "lines": 194
   },
   {
     "path": "app/src/main/java/org/ntust/app/tigerduck/ui/screen/settings/LoginSheet.kt",
@@ -1118,7 +1118,7 @@
     "path": "app/src/main/java/org/ntust/app/tigerduck/ui/screen/settings/NotificationPermissionSettingsScreen.kt",
     "kind": "long-function",
     "name": "NotificationPermissionSettingsScreen(()->Unit, NotificationPermissionSettingsViewModel)",
-    "lines": 87
+    "lines": 86
   },
   {
     "path": "app/src/main/java/org/ntust/app/tigerduck/ui/screen/settings/OpenSourceLicensesScreen.kt",

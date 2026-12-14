@@ -64,7 +64,7 @@ class SystemPermissionsVendorBatteryTest {
 
         whitelist(false)
         assertFalse(battery().granted)
-        assertEquals(R.string.permission_battery_optimization_description_vivo, battery().vendorAdvice)
+        assertEquals(VendorAdvice(R.string.permission_battery_optimization_description_vivo, "vivo"), battery().vendorAdvice)
 
         whitelist(true)
         assertTrue(battery().granted)
@@ -79,7 +79,8 @@ class SystemPermissionsVendorBatteryTest {
 
             whitelist(false)
             assertFalse(vendor, battery().granted)
-            assertEquals(vendor, R.string.permission_battery_optimization_description_oplus, battery().vendorAdvice)
+            // Each phone named by its own brand, though the three share a ROM.
+            assertEquals(vendor, VendorAdvice(R.string.permission_battery_optimization_description_oplus, vendor), battery().vendorAdvice)
 
             whitelist(true)
             assertTrue(vendor, battery().granted)
@@ -148,5 +149,51 @@ class SystemPermissionsVendorBatteryTest {
                 if (action == Settings.ACTION_APPLICATION_DETAILS_SETTINGS) addDataScheme("package")
             },
         )
+    }
+
+    @Test
+    fun `each phone is named by its own brand`() {
+        fun brandOf(manufacturer: String, brand: String) =
+            DeviceSkin(36, manufacturer, brand, oneUiVersion = null, hyperOsVersion = null, vivoOverseas = true).displayBrand
+        assertEquals("OPPO", brandOf("OPPO", "OPPO"))
+        assertEquals("OnePlus", brandOf("OnePlus", "OnePlus"))
+        assertEquals("realme", brandOf("realme", "realme"))
+        assertEquals("vivo", brandOf("vivo", "vivo"))
+        // iQOO phones report vivo as their manufacturer.
+        assertEquals("iQOO", brandOf("vivo", "iQOO"))
+        assertEquals("OnePlus", brandOf("oneplus", "oneplus"))
+    }
+
+    @Test
+    fun `Live Updates are held back only where the stall was measured, and only while the switch is off`() {
+        fun blocked(skin: DeviceSkin, whitelisted: Boolean): Boolean {
+            systemPermissions.deviceSkin = { skin }
+            restrictBackground(false)
+            whitelist(whitelisted)
+            return systemPermissions.liveUpdatesBlockedByBackground()
+        }
+        val vivo = DeviceSkin(36, "vivo", "vivo", null, null, vivoOverseas = true)
+        assertTrue(blocked(vivo, whitelisted = false))
+        assertFalse(blocked(vivo, whitelisted = true))
+        assertTrue(blocked(skin("OPPO"), whitelisted = false))
+        // Unmeasured: they get the advice, but keep their Live Updates.
+        assertFalse("OnePlus", blocked(skin("OnePlus"), whitelisted = false))
+        assertFalse("realme", blocked(skin("realme"), whitelisted = false))
+        assertFalse("China vivo", blocked(DeviceSkin(36, "vivo", "vivo", null, null, vivoOverseas = false), whitelisted = false))
+        assertFalse("Android 15", blocked(DeviceSkin(35, "OPPO", "OPPO", null, null, vivoOverseas = false), whitelisted = false))
+        assertFalse("samsung", blocked(skin("samsung"), whitelisted = false))
+    }
+
+    @Test
+    fun `the battery row on vivo and ColorOS comes with a guide, the others go straight to settings`() {
+        systemPermissions.deviceSkin = { skin("vivo") }
+        val guide = systemPermissions.batteryGuide(AppPermission.BATTERY_OPTIMIZATION)
+        assertEquals("vivo", guide?.brand)
+        // No vivo settings apps here to read the labels from.
+        assertNull(guide?.steps)
+        assertNull(systemPermissions.batteryGuide(AppPermission.EXACT_ALARM))
+
+        systemPermissions.deviceSkin = { skin("samsung") }
+        assertNull(systemPermissions.batteryGuide(AppPermission.BATTERY_OPTIMIZATION))
     }
 }

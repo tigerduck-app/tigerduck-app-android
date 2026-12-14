@@ -52,12 +52,12 @@ data class PermissionState(
     val granted: Boolean,
     val applicable: Boolean,
     /** What to set where the battery row is off on vivo or ColorOS; see [SystemPermissions.vendorAdvice]. */
-    @StringRes val vendorAdvice: Int? = null,
+    val vendorAdvice: VendorAdvice? = null,
 )
 
 @Singleton
 class SystemPermissions @Inject constructor(
-    @param:ApplicationContext private val context: Context,
+    @param:ApplicationContext internal val context: Context,
 ) {
     /**
      * Opened on first use rather than when Hilt builds this class, which is
@@ -100,8 +100,8 @@ class SystemPermissions @Inject constructor(
     /** The phone, read at each use and not as Hilt builds this at launch; a test's to stand in. */
     internal var deviceSkin: () -> DeviceSkin = DeviceSkin::current
 
-    @StringRes
-    internal fun vendorAdvice(p: AppPermission, granted: Boolean): Int? = vendorBatteryAdvice(p, granted, deviceSkin())
+    internal fun vendorAdvice(p: AppPermission, granted: Boolean): VendorAdvice? =
+        vendorBatteryAdvice(p, granted, deviceSkin())
 
     /** True if the permission is granted right now. Returns true when not applicable. */
     fun isGranted(p: AppPermission): Boolean = when (p) {

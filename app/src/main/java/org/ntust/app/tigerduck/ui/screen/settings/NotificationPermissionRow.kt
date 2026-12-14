@@ -193,7 +193,7 @@ internal fun PermissionRow(
             // Off on vivo or ColorOS: the row says what to set in their own battery manager.
             state.vendorAdvice?.let {
                 Text(
-                    stringResource(it),
+                    stringResource(it.text, it.brand),
                     style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.onSurface.copy(alpha = ContentAlpha.SECONDARY),
                     modifier = Modifier.padding(top = 2.dp),
