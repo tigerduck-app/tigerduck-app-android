@@ -135,7 +135,8 @@ private fun RevokedPermissionItem(
             style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Medium),
         )
         Text(
-            stringResource(SystemPermissions.descriptionResId(permission)),
+            // Every row here is off, so on vivo or ColorOS the battery row says what to set there.
+            stringResource(systemPermissions.vendorAdvice(permission, granted = false) ?: SystemPermissions.descriptionResId(permission)),
             style = MaterialTheme.typography.labelSmall,
             color = MaterialTheme.colorScheme.onSurface.copy(alpha = ContentAlpha.SECONDARY),
             modifier = Modifier.padding(top = 2.dp),

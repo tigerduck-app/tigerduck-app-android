@@ -13,6 +13,7 @@ package org.ntust.app.tigerduck.ui.component
 import android.Manifest
 import android.app.Application
 import android.os.Build
+import android.os.PowerManager
 import android.provider.Settings
 import androidx.activity.ComponentActivity
 import androidx.annotation.StringRes
@@ -28,6 +29,7 @@ import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.ntust.app.tigerduck.R
+import org.ntust.app.tigerduck.notification.DeviceSkin
 import org.ntust.app.tigerduck.notification.SystemPermissions
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
@@ -127,5 +129,16 @@ class PermissionWarningDialogHostTest {
         shadowOf(context).grantPermissions(Manifest.permission.POST_NOTIFICATIONS)
         leaveAndReturn()
         popup().assertDoesNotExist()
+    }
+
+    @Test
+    fun `a battery row vivo turned off says what to set in vivo's own battery manager`() {
+        // The launch banked the battery as allowed; vivo's default mode leaves the app off the whitelist.
+        systemPermissions.deviceSkin = { DeviceSkin(36, "vivo", "vivo", null, null, vivoOverseas = true) }
+        shadowOf(context.getSystemService(PowerManager::class.java)).setIgnoringBatteryOptimizations(context.packageName, false)
+        leaveAndReturn()
+
+        popup().assertIsDisplayed()
+        composeRule.onNodeWithText(text(R.string.permission_battery_optimization_description_vivo)).assertIsDisplayed()
     }
 }

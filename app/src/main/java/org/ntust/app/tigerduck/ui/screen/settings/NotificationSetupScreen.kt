@@ -130,7 +130,6 @@ private fun PermissionCard(state: PermissionState, onClick: () -> Unit) {
                     .background(
                         when {
                             !state.applicable -> Color(0xFFB0B0B0)
-                            state.vendorAdvice != null -> VendorAdviceDotColor
                             state.granted -> Color(0xFF34C759)
                             else -> Color(0xFFFF3B30)
                         }
@@ -157,8 +156,7 @@ private fun PermissionCard(state: PermissionState, onClick: () -> Unit) {
                     color = MaterialTheme.colorScheme.onSurface.copy(alpha = ContentAlpha.SECONDARY),
                 )
 
-                // Not a check: the platform's "allowed" is no answer on this phone.
-                state.granted && state.vendorAdvice == null -> Icon(
+                state.granted -> Icon(
                     Icons.Filled.Check,
                     contentDescription = stringResource(R.string.permission_granted),
                     tint = Color(0xFF34C759),

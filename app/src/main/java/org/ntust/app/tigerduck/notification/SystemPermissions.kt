@@ -1,7 +1,6 @@
 package org.ntust.app.tigerduck.notification
 
 import android.Manifest
-import android.app.ActivityManager
 import android.app.AlarmManager
 import android.app.NotificationManager
 import android.content.ActivityNotFoundException
@@ -52,7 +51,7 @@ data class PermissionState(
     val permission: AppPermission,
     val granted: Boolean,
     val applicable: Boolean,
-    /** Set where the platform's answer cannot be believed; see [SystemPermissions.vendorAdvice]. */
+    /** What to set where the battery row is off on vivo or ColorOS; see [SystemPermissions.vendorAdvice]. */
     @StringRes val vendorAdvice: Int? = null,
 )
 
@@ -121,13 +120,7 @@ class SystemPermissions @Inject constructor(
             }
         }
 
-        AppPermission.BATTERY_OPTIMIZATION -> {
-            // The user-facing "Restricted/Optimized/Unrestricted" toggle
-            // maps more closely to background restriction than Doze allowlisting.
-            val activityManager =
-                context.getSystemService(Context.ACTIVITY_SERVICE) as ActivityManager
-            activityManager.isBackgroundRestricted.not()
-        }
+        AppPermission.BATTERY_OPTIMIZATION -> backgroundAllowed(context, deviceSkin())
 
         AppPermission.PROMOTED_NOTIFICATIONS -> when (chipSupport) {
             // No chip surface on this device. isApplicable reports false and
@@ -457,5 +450,5 @@ private fun Intent.highlighting(packageName: String, skin: DeviceSkin): Intent =
     skin.promotionSettingsHighlightKey?.let { putExtra(EXTRA_FRAGMENT_ARG_KEY, it) }
 }
 
-/** AOSP Settings' extra naming the preference to highlight, which ColorOS also reads. */
-private const val EXTRA_FRAGMENT_ARG_KEY = ":settings:fragment_args_key"
+/** AOSP Settings' extra naming the preference to highlight, which ColorOS's notification page also reads. */
+internal const val EXTRA_FRAGMENT_ARG_KEY = ":settings:fragment_args_key"
