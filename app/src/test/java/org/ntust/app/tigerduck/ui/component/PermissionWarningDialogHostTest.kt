@@ -24,6 +24,7 @@ import androidx.compose.ui.test.onLast
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.lifecycle.Lifecycle
+import app.tigerduck.liveupdates.DeviceSkin
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Before
@@ -31,7 +32,6 @@ import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.ntust.app.tigerduck.R
-import org.ntust.app.tigerduck.notification.DeviceSkin
 import org.ntust.app.tigerduck.notification.SystemPermissions
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
@@ -149,12 +149,10 @@ class PermissionWarningDialogHostTest {
     @Test
     fun `on vivo, going to the battery settings lists where to tap, and names the first tap again`() {
         systemPermissions.deviceSkin = { DeviceSkin(36, "vivo", "vivo", null, null, vivoOverseas = true) }
-        val labels = mapOf(
-            "vivo_power_usage_summary_title" to "Battery",
-            "background_power_manage" to "Background power consumption management",
-            "allow_background_power_consumption" to "Allow background power consumption",
-        )
-        systemPermissions.readSettingsLabel = { labels[it.name] }
+        // As live-updates-compat reads them from vivo's settings apps, which Robolectric has none of.
+        systemPermissions.backgroundSteps = {
+            listOf("Battery", "Background power consumption management", "Allow background power consumption")
+        }
         shadowOf(context.getSystemService(PowerManager::class.java)).setIgnoringBatteryOptimizations(context.packageName, false)
         leaveAndReturn()
 

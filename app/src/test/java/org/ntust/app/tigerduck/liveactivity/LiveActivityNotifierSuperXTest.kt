@@ -5,6 +5,7 @@ import android.app.Application
 import android.app.Notification
 import android.app.NotificationManager
 import android.os.SystemClock
+import app.tigerduck.liveupdates.DeviceSkin
 import org.json.JSONObject
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -17,7 +18,6 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import org.ntust.app.tigerduck.R
 import org.ntust.app.tigerduck.data.preferences.AppPreferences
-import org.ntust.app.tigerduck.notification.DeviceSkin
 import org.ntust.app.tigerduck.notification.NotificationChannelRegistrar
 import org.ntust.app.tigerduck.shared.clock.AppClock
 import org.ntust.app.tigerduck.shared.clock.ClockOverride
@@ -30,6 +30,10 @@ import java.util.Date
 /**
  * On a vivo whose island runs SuperX, a countdown goes to that island as vivo's own clock sends
  * it, so the island counts it down itself instead of showing a minute frozen between posts.
+ * live-updates-compat builds that post, whatever the platform says of promotion; this pins what
+ * TigerDuck hands it: the line under the countdown, the real end, and a held debug clock kept
+ * off the island. The minutes spelled out elsewhere need a promoted post, which Robolectric
+ * never makes, and are the library's to test.
  */
 @RunWith(RobolectricTestRunner::class)
 @Config(application = Application::class)
@@ -50,7 +54,6 @@ class LiveActivityNotifierSuperXTest {
             NotificationChannelRegistrar(context, appPreferences),
         )
         notifier.deviceSkin = vivo(osVersion = 7.0f)
-        notifier.canPromote = { true }
         val now = System.currentTimeMillis()
         AppClock.setOverride(ClockOverride(now, frozen = false, savedAtRealMillis = now))
     }
@@ -62,9 +65,8 @@ class LiveActivityNotifierSuperXTest {
 
     @Test
     fun `on a vivo that runs SuperX the countdown goes to its island, which counts it down itself`() {
-        val spelledOut = notifier.apply(inClass(endsInMs = 20 * MINUTE_MS))
+        notifier.apply(inClass(endsInMs = 20 * MINUTE_MS))
 
-        assertFalse("a SuperX countdown needs no post each minute", spelledOut)
         assertNull("the promoted post is left up beside it", untagged())
         val posted = requireNotNull(superX()) { "nothing under the SuperX tag" }
         assertFalse("asks for promotion, which sends it down the AOSP path", posted.extras.getBoolean(REQUEST_PROMOTED))
@@ -92,23 +94,20 @@ class LiveActivityNotifierSuperXTest {
         )
         // The island stops at zero but the post stays: the timeout still takes it down.
         assertEquals(
-            (20 * MINUTE_MS + LIVE_UPDATE_TIMEOUT_GRACE_MS).toDouble(),
+            (20 * MINUTE_MS + EXPIRY_GRACE_MS).toDouble(),
             posted.timeoutAfter.toDouble(),
             2_000.0,
         )
     }
 
     @Test
-    fun `a vivo below the ROM SuperX came in keeps the static countdown`() {
+    fun `a vivo below the ROM SuperX came in keeps the promoted post`() {
         notifier.deviceSkin = vivo(osVersion = 6.0f)
 
-        val spelledOut = notifier.apply(inClass(endsInMs = 20 * MINUTE_MS))
+        notifier.apply(inClass(endsInMs = 20 * MINUTE_MS))
 
-        assertTrue(spelledOut)
         assertNull(superX())
-        val posted = requireNotNull(untagged())
-        assertTrue(posted.extras.getBoolean(REQUEST_PROMOTED))
-        assertEquals("20m", posted.extras.getCharSequence(SHORT_CRITICAL_TEXT)?.toString())
+        assertTrue(requireNotNull(untagged()).extras.getBoolean(REQUEST_PROMOTED))
     }
 
     @Test
@@ -155,22 +154,14 @@ class LiveActivityNotifierSuperXTest {
     }
 
     @Test
-    fun `a held debug clock keeps the static countdown, which a SuperX countdown would run past`() {
+    fun `a held debug clock keeps the countdown off the island, which would run past it`() {
         val now = System.currentTimeMillis()
         AppClock.setOverride(ClockOverride(now, frozen = true, savedAtRealMillis = now))
 
-        val spelledOut = notifier.apply(inClass(endsInMs = 20 * MINUTE_MS))
+        notifier.apply(inClass(endsInMs = 20 * MINUTE_MS))
 
         assertNull(superX())
-        val posted = requireNotNull(untagged())
-        assertEquals("20m", posted.extras.getCharSequence(SHORT_CRITICAL_TEXT)?.toString())
-        assertTrue(spelledOut)
-    }
-
-    @Test
-    fun `where SuperX runs, a countdown is not spelled out`() {
-        assertFalse(notifier.showsStaticCountdown())
-        assertTrue(notifier.runsSuperXCountdown())
+        assertTrue(requireNotNull(untagged()).extras.getBoolean(REQUEST_PROMOTED))
     }
 
     private fun vivo(osVersion: Float) = DeviceSkin(
@@ -190,7 +181,7 @@ class LiveActivityNotifierSuperXTest {
     )
 
     private fun superX(): Notification? =
-        shadowOf(manager).getNotification(VivoSuperX.TAG, LiveActivityNotifier.NOTIFICATION_ID)
+        shadowOf(manager).getNotification(SUPERX_TAG, LiveActivityNotifier.NOTIFICATION_ID)
 
     private fun untagged(): Notification? =
         shadowOf(manager).getNotification(null, LiveActivityNotifier.NOTIFICATION_ID)
@@ -199,5 +190,11 @@ class LiveActivityNotifierSuperXTest {
         const val MINUTE_MS = 60_000L
         const val REQUEST_PROMOTED = "android.requestPromotedOngoing"
         const val SHORT_CRITICAL_TEXT = "android.shortCriticalText"
+
+        /** The tag live-updates-compat posts a SuperX countdown under. */
+        const val SUPERX_TAG = "VIVO_SUPERX_TAG"
+
+        /** How long live-updates-compat leaves a countdown up past its end, at most, if no update comes. */
+        const val EXPIRY_GRACE_MS = 10_000L
     }
 }

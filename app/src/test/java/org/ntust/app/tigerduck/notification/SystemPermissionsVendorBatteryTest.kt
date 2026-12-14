@@ -17,6 +17,7 @@ import android.content.Intent
 import android.content.IntentFilter
 import android.os.PowerManager
 import android.provider.Settings
+import app.tigerduck.liveupdates.DeviceSkin
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -211,27 +212,20 @@ class SystemPermissionsVendorBatteryTest {
     }
 
     @Test
-    fun `the guide's steps are the phone's own labels, in the order they are tapped`() {
+    fun `the guide's steps are the ones read for this phone's skin`() {
         restrictBackground(false)
         whitelist(false)
-        val labels = mapOf(
-            "vivo_power_usage_summary_title" to "Battery",
-            "background_power_manage" to "Background power consumption management",
-            "allow_background_power_consumption" to "Allow background power consumption",
-            "power_management" to "Battery usage",
-            "power_control_allow_15" to "Allow background activity",
-        )
-        systemPermissions.readSettingsLabel = { labels[it.name] }
+        // live-updates-compat reads them from the vendor's settings apps, which Robolectric has none of.
+        systemPermissions.backgroundSteps = { skin ->
+            if (skin.isVivo) listOf("Battery", "Background power control", "Allow background power usage") else listOf("Battery usage")
+        }
 
         systemPermissions.deviceSkin = { skin("vivo") }
         assertEquals(
-            listOf("Battery", "Background power consumption management", "Allow background power consumption"),
+            listOf("Battery", "Background power control", "Allow background power usage"),
             systemPermissions.batteryGuide(AppPermission.BATTERY_OPTIMIZATION)?.steps,
         )
         systemPermissions.deviceSkin = { skin("OPPO") }
-        assertEquals(
-            listOf("Battery usage", "Allow background activity"),
-            systemPermissions.batteryGuide(AppPermission.BATTERY_OPTIMIZATION)?.steps,
-        )
+        assertEquals(listOf("Battery usage"), systemPermissions.batteryGuide(AppPermission.BATTERY_OPTIMIZATION)?.steps)
     }
 }

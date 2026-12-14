@@ -13,60 +13,14 @@ internal const val PROGRESS_TICK_MS = 2 * 60_000L
 
 /**
  * Minimum delay enforced by [boundaryTriggerAt] so a near-instant boundary
- * does not wake the phone in a tight loop.
+ * does not wake the phone in a tight loop. live-updates-compat leaves a post
+ * counting down the same 30 s at least before its timeout may take it down,
+ * so the refresh that replaces it comes first.
  */
 internal const val BOUNDARY_FLOOR_MS = 30_000L
 
-/**
- * How long a Live Update counting down is left up past the later of its end
- * and the 30s floor on the refresh that replaces it ([BOUNDARY_FLOOR_MS])
- * before Android's NotificationManagerService drops it on its own;
- * [liveUpdateTimeoutMs] has what that comes to past the countdown's end.
- * Normally the boundary alarm transitions or cancels first; this only fires
- * when an OEM process freezer defers the alarm, preventing an ongoing
- * chronometer from counting into negative hours indefinitely.
- */
-internal const val LIVE_UPDATE_TIMEOUT_GRACE_MS = 10_000L
-
 /** Fallback alarm delay when a boundary refresh fails or times out. */
 internal const val LIVE_UPDATE_RETRY_DELAY_MS = 60_000L
-
-/**
- * How long before a redraw as the screen comes on what it shows has to have
- * begun for it to post that without a chime; see [changedLongAgo].
- */
-internal const val MISSED_CHANGE_MS = 60_000L
-
-/**
- * Whether what [snapshot] shows began more than [MISSED_CHANGE_MS] before
- * [now], going by its [LiveActivitySnapshot.began]: a change of scenario
- * a redraw finds then happened while the phone slept, and a chime for it would
- * announce nothing. One only just crossed is not: Android 14 and newer hold a
- * screen-on for a cached process, and it can land seconds after a class started
- * with the screen on. False when that is not known, so a change of unknown age
- * still sounds rather than going by unheard.
- */
-internal fun changedLongAgo(snapshot: LiveActivitySnapshot?, now: Date): Boolean {
-    val since = snapshot?.began ?: return false
-    return now.time - since.time > MISSED_CHANGE_MS
-}
-
-/**
- * Value for `NotificationCompat.Builder.setTimeoutAfter` on a Live Update
- * counting down to [targetMs], or null when no timeout should be set (target
- * already passed, or the debug clock is frozen so real wall time should not
- * dismiss a held preview).
- *
- * The post expires at `max(target, now + 30s) + 10s`: 10s past the countdown's
- * end when posted 30s or more before it, and up to 40s past it when posted
- * later, since [boundaryTriggerAt] floors the refresh that replaces it at 30s
- * ([BOUNDARY_FLOOR_MS]) and expiring before that would leave the island blank
- * until it fires. Either way it expires 9 to 10s after that refresh's alarm.
- */
-internal fun liveUpdateTimeoutMs(targetMs: Long, nowMs: Long, frozen: Boolean): Long? {
-    if (frozen || targetMs <= nowMs) return null
-    return maxOf(targetMs - nowMs, BOUNDARY_FLOOR_MS) + LIVE_UPDATE_TIMEOUT_GRACE_MS
-}
 
 /**
  * Collects the upcoming timestamps the Live Update boundary alarm needs to
@@ -115,13 +69,3 @@ internal fun boundaryTriggerAt(nowMs: Long, candidates: List<Long>, termFlips: L
     val nextFlip = termFlips.filter { it > nowMs }.minOrNull()?.plus(1_000L) ?: nextBoundary
     return minOf(nextBoundary, nextFlip).coerceAtLeast(nowMs + BOUNDARY_FLOOR_MS)
 }
-
-/**
- * When the minute alarm fires for a countdown to [targetMs]: just after its
- * minute next changes, padded like the boundaries above. No floor: a post
- * landing just before the change would otherwise leave the island a minute
- * behind for up to half a minute, and a running clock brings the change
- * round only once a minute.
- */
-internal fun minuteChangeTriggerAt(targetMs: Long, nowMs: Long): Long =
-    StaticCountdown.nextChangeAt(targetMs, nowMs) + 1_000L
