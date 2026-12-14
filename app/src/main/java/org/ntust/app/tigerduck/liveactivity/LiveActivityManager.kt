@@ -222,7 +222,9 @@ class LiveActivityManager internal constructor(
             // The other silent way to get no Live Update. Signing out stops it
             // just as completely as the feature toggle, and neither says so
             // anywhere.
-            if (BuildConfig.DEBUG) Log.d(TAG, "no live update: enabled=${preferences.isEnabled} signedIn=$signedIn")
+            if (BuildConfig.DEBUG) {
+                Log.d(TAG, "no live update: enabled=${preferences.isEnabled} signedIn=$signedIn heldBack=${heldBackInBackground()}")
+            }
             wakeMonitor.setActive(false)
             notifier.cancel()
             // With no Live Update to follow, nothing needs waking for.

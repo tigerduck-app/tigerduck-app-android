@@ -40,8 +40,9 @@ internal data class LiveUpdateGaps(val missing: List<AppPermission>, val heldBac
 /**
  * [LiveUpdateGaps], read again at each ON_RESUME, as NotificationPermissionSettingsScreen
  * does: the user leaves to grant something and comes back, and the page has to have
- * noticed. Read-only on purpose: recordCurrentGrants() belongs to the screen that
- * actually asks for a permission, so the revocation warning keeps its single writer.
+ * noticed. Read-only on purpose: recordCurrentGrants() stays with 通知權限設定 and
+ * the warning popup's own ON_RESUME, so the revocation warning keeps its writers
+ * where they are, though the battery card here opens a setting too.
  */
 @Composable
 internal fun rememberLiveUpdateGaps(systemPermissions: SystemPermissions): LiveUpdateGaps {

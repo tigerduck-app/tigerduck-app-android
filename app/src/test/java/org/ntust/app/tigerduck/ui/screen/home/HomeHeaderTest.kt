@@ -8,6 +8,7 @@ import androidx.compose.material3.Text
 import androidx.compose.ui.Modifier
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertIsOff
 import androidx.compose.ui.test.assertIsOn
 import androidx.compose.ui.test.hasText
@@ -179,6 +180,16 @@ class HomeHeaderTest {
         )
         val tops = order.map { item(it).assertIsDisplayed().fetchSemanticsNode().boundsInRoot.top }
         assertEquals(tops.sorted(), tops)
+    }
+
+    @Test
+    fun `Live Updates held back by the phone read off and cannot be turned from the menu`() {
+        show(isEditing = false, switches = HomeMenuSwitches(false, false, false, false, liveUpdatesHeldBack = true))
+        menuButton().performClick()
+
+        composeRule.onNode(hasText(text(R.string.live_activity_channel_name)) and isToggleable())
+            .assertIsOff()
+            .assertIsNotEnabled()
     }
 
     @Test

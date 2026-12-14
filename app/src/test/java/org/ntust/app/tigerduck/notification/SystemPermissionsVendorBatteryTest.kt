@@ -186,14 +186,52 @@ class SystemPermissionsVendorBatteryTest {
 
     @Test
     fun `the battery row on vivo and ColorOS comes with a guide, the others go straight to settings`() {
-        systemPermissions.deviceSkin = { skin("vivo") }
-        val guide = systemPermissions.batteryGuide(AppPermission.BATTERY_OPTIMIZATION)
-        assertEquals("vivo", guide?.brand)
-        // No vivo settings apps here to read the labels from.
-        assertNull(guide?.steps)
+        restrictBackground(false)
+        whitelist(false)
+        for (vendor in listOf("vivo", "OPPO", "OnePlus", "realme")) {
+            systemPermissions.deviceSkin = { skin(vendor) }
+            val guide = systemPermissions.batteryGuide(AppPermission.BATTERY_OPTIMIZATION)
+            assertEquals(vendor, vendor, guide?.brand)
+            // No vendor settings apps here to read the labels from: the advice stands in.
+            assertNull(vendor, guide?.steps)
+            assertEquals(vendor, vendor, guide?.advice?.brand)
+        }
         assertNull(systemPermissions.batteryGuide(AppPermission.EXACT_ALARM))
 
         systemPermissions.deviceSkin = { skin("samsung") }
         assertNull(systemPermissions.batteryGuide(AppPermission.BATTERY_OPTIMIZATION))
+    }
+
+    @Test
+    fun `an allowed battery row opens its page with no guide, where it can be turned off`() {
+        restrictBackground(false)
+        whitelist(true)
+        systemPermissions.deviceSkin = { skin("vivo") }
+        assertNull(systemPermissions.batteryGuide(AppPermission.BATTERY_OPTIMIZATION))
+    }
+
+    @Test
+    fun `the guide's steps are the phone's own labels, in the order they are tapped`() {
+        restrictBackground(false)
+        whitelist(false)
+        val labels = mapOf(
+            "vivo_power_usage_summary_title" to "Battery",
+            "background_power_manage" to "Background power consumption management",
+            "allow_background_power_consumption" to "Allow background power consumption",
+            "power_management" to "Battery usage",
+            "power_control_allow_15" to "Allow background activity",
+        )
+        systemPermissions.readSettingsLabel = { labels[it.name] }
+
+        systemPermissions.deviceSkin = { skin("vivo") }
+        assertEquals(
+            listOf("Battery", "Background power consumption management", "Allow background power consumption"),
+            systemPermissions.batteryGuide(AppPermission.BATTERY_OPTIMIZATION)?.steps,
+        )
+        systemPermissions.deviceSkin = { skin("OPPO") }
+        assertEquals(
+            listOf("Battery usage", "Allow background activity"),
+            systemPermissions.batteryGuide(AppPermission.BATTERY_OPTIMIZATION)?.steps,
+        )
     }
 }

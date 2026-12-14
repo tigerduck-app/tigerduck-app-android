@@ -20,7 +20,9 @@
 // off, is a single link row back to that screen, so a user whose notifications
 // are denied isn't left with a page of settings that cannot produce anything
 // and nowhere to go. Which permissions count is LiveActivityPermissions'
-// decision, not this screen's.
+// decision, not this screen's. The one exception is the battery on overseas
+// vivo and OPPO, which closes the switch itself: the switch's card says why and
+// opens that setting (LiveUpdateGate.kt).
 
 package org.ntust.app.tigerduck.ui.screen.settings
 

@@ -92,12 +92,27 @@ internal fun SystemPermissions.liveUpdatesBlockedByBackground(): Boolean =
  */
 data class BatteryGuide(val brand: String, val steps: List<String>?, val advice: VendorAdvice?)
 
-/** The guide to show before opening [p]'s settings, or null to open them straight away. */
+/**
+ * Whether [p]'s settings open through the battery guide: the battery row on vivo or ColorOS,
+ * while the app is not allowed to run in the background. Once it is, the row opens App info
+ * straight away, where the user may take that back, and a guide to allowing it would mislead.
+ */
+internal fun SystemPermissions.needsBatteryGuide(p: AppPermission): Boolean =
+    p == AppPermission.BATTERY_OPTIMIZATION && deviceSkin().batteryManagerHoldsBackground && !isGranted(p)
+
+/**
+ * The guide to show before opening [p]'s settings, or null to open them straight away. It reads
+ * the phone's settings apps for the steps, so it belongs off the main thread.
+ */
 internal fun SystemPermissions.batteryGuide(p: AppPermission): BatteryGuide? {
+    if (!needsBatteryGuide(p)) return null
     val skin = deviceSkin()
-    if (p != AppPermission.BATTERY_OPTIMIZATION || !skin.batteryManagerHoldsBackground) return null
     return BatteryGuide(skin.displayBrand, backgroundSettingsSteps(skin), vendorBatteryAdvice(p, granted = false, skin))
 }
+
+/** [vendorBatteryAdvice] for [p] on this phone. */
+internal fun SystemPermissions.vendorAdvice(p: AppPermission, granted: Boolean): VendorAdvice? =
+    vendorBatteryAdvice(p, granted, deviceSkin())
 
 /** The pages the battery row opens, best first, for [skin]. */
 internal fun batterySettingsIntents(context: Context, skin: DeviceSkin): List<Intent> {

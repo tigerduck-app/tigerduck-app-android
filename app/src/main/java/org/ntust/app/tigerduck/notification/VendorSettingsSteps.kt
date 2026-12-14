@@ -52,7 +52,7 @@ internal fun settingsSteps(path: List<SettingsLabel>, read: (SettingsLabel) -> S
 
 /** The labels to tap on this phone, in its system language, or null when any cannot be read. */
 internal fun SystemPermissions.backgroundSettingsSteps(skin: DeviceSkin): List<String>? =
-    skin.backgroundSwitchPath?.let { path -> settingsSteps(path) { context.readInSystemLanguage(it) } }
+    skin.backgroundSwitchPath?.let { path -> settingsSteps(path, readSettingsLabel) }
 
 /**
  * [label] as its own package shows it in the system language, or null when the package, the
@@ -60,7 +60,7 @@ internal fun SystemPermissions.backgroundSettingsSteps(skin: DeviceSkin): List<S
  */
 // By name on purpose: another package's ids are not ours to compile against.
 @SuppressLint("DiscouragedApi")
-private fun Context.readInSystemLanguage(label: SettingsLabel): String? = try {
+internal fun Context.readInSystemLanguage(label: SettingsLabel): String? = try {
     val other = createPackageContext(label.packageName, 0)
     val config = Configuration(other.resources.configuration)
     ConfigurationCompat.setLocales(config, systemLocales())

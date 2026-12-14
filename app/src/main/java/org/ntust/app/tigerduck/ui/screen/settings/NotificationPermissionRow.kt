@@ -102,8 +102,10 @@ internal fun rememberAllowNotificationsAction(
  * ones and why.
  *
  * It is a way in to 通知權限設定, not a second permission list: the states,
- * the runtime prompt and the settings deep links all stay on that screen, so
- * there is only ever one place that asks for a permission. The red dot is
+ * the runtime prompt and the settings deep links stay on that screen. The one
+ * other way to a setting from the Live Updates screen is the battery's, on a
+ * phone that holds them back (LiveUpdateEnableCard), since there it is why
+ * the switch is closed. The red dot is
  * [PermissionRow]'s, the chevron [SettingsLinkRow]'s — the row reads as both
  * a warning and a destination because it is both.
  */

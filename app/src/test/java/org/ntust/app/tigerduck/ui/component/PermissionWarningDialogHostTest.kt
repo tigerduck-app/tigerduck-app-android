@@ -36,6 +36,7 @@ import org.ntust.app.tigerduck.notification.SystemPermissions
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
 import org.robolectric.Shadows.shadowOf
+import org.robolectric.shadows.ShadowToast
 import org.robolectric.annotation.Config
 
 @RunWith(RobolectricTestRunner::class)
@@ -146,17 +147,39 @@ class PermissionWarningDialogHostTest {
     }
 
     @Test
-    fun `on vivo, going to the battery settings says where to tap first`() {
+    fun `on vivo, going to the battery settings lists where to tap, and names the first tap again`() {
         systemPermissions.deviceSkin = { DeviceSkin(36, "vivo", "vivo", null, null, vivoOverseas = true) }
+        val labels = mapOf(
+            "vivo_power_usage_summary_title" to "Battery",
+            "background_power_manage" to "Background power consumption management",
+            "allow_background_power_consumption" to "Allow background power consumption",
+        )
+        systemPermissions.readSettingsLabel = { labels[it.name] }
         shadowOf(context.getSystemService(PowerManager::class.java)).setIgnoringBatteryOptimizations(context.packageName, false)
         leaveAndReturn()
 
         composeRule.onNodeWithText(text(R.string.action_go_to_settings)).performClick()
-        composeRule.onNodeWithText(text(R.string.permission_battery_guide_title)).assertIsDisplayed()
+        // The labels are read off the main thread.
+        composeRule.waitUntil(5_000) {
+            composeRule.onAllNodesWithText(text(R.string.permission_battery_guide_title)).fetchSemanticsNodes().isNotEmpty()
+        }
+        composeRule.onNodeWithText(context.getString(R.string.permission_battery_guide_intro, "vivo")).assertIsDisplayed()
+        composeRule.onNodeWithText("1. " + context.getString(R.string.permission_battery_guide_step_first, "Battery"))
+            .assertIsDisplayed()
+        composeRule.onNodeWithText(
+            "2. " + context.getString(R.string.permission_battery_guide_step, "Background power consumption management"),
+        ).assertIsDisplayed()
+        composeRule.onNodeWithText(
+            "3. " + context.getString(R.string.permission_battery_guide_step_last, "Allow background power consumption"),
+        ).assertIsDisplayed()
         assertEquals(null, shadowOf(context).nextStartedActivity)
 
-        // The guide's own button goes on to App info.
+        // The guide's own button goes on to App info, naming the first tap as it opens.
         composeRule.onAllNodesWithText(text(R.string.action_go_to_settings)).onLast().performClick()
         assertEquals(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, shadowOf(context).nextStartedActivity?.action)
+        assertEquals(
+            context.getString(R.string.permission_battery_guide_step_first, "Battery"),
+            ShadowToast.getTextOfLatestToast(),
+        )
     }
 }

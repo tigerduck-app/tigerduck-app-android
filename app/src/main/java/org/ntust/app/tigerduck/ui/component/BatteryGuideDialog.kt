@@ -16,20 +16,26 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import org.ntust.app.tigerduck.R
 import org.ntust.app.tigerduck.notification.AppPermission
 import org.ntust.app.tigerduck.notification.BatteryGuide
 import org.ntust.app.tigerduck.notification.SystemPermissions
 import org.ntust.app.tigerduck.notification.batteryGuide
+import org.ntust.app.tigerduck.notification.needsBatteryGuide
 
 /**
  * Opens a permission's settings page, as [SystemPermissions.openSettings] does. For the battery
- * row on vivo or ColorOS it shows the guide first, and opens the page from the guide's button.
+ * row on vivo or ColorOS, while the app is not allowed, it shows the guide first, and opens the
+ * page from the guide's button.
  */
 @Composable
 fun rememberPermissionSettingsOpener(systemPermissions: SystemPermissions): (AppPermission) -> Unit {
@@ -51,10 +57,19 @@ fun rememberPermissionSettingsOpener(systemPermissions: SystemPermissions): (App
             onDismiss = { guide = null },
         )
     }
-    return remember(systemPermissions) {
+    val scope = rememberCoroutineScope()
+    return remember(systemPermissions, scope) {
         { permission: AppPermission ->
-            val next = systemPermissions.batteryGuide(permission)
-            if (next != null) guide = next else systemPermissions.openSettings(permission)
+            if (!systemPermissions.needsBatteryGuide(permission)) {
+                systemPermissions.openSettings(permission)
+            } else {
+                // The steps come from the phone's settings apps, each loaded for a label or two:
+                // not work for the tap's frame.
+                scope.launch {
+                    val next = withContext(Dispatchers.IO) { systemPermissions.batteryGuide(permission) }
+                    if (next != null) guide = next else systemPermissions.openSettings(permission)
+                }
+            }
         }
     }
 }

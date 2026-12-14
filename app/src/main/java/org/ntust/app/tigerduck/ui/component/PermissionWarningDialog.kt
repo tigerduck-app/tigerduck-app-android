@@ -33,6 +33,7 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
 import org.ntust.app.tigerduck.R
 import org.ntust.app.tigerduck.notification.AppPermission
 import org.ntust.app.tigerduck.notification.SystemPermissions
+import org.ntust.app.tigerduck.notification.vendorAdvice
 import org.ntust.app.tigerduck.ui.theme.ContentAlpha
 
 /**

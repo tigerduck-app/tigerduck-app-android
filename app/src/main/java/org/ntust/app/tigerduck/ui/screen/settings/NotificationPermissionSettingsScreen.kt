@@ -125,10 +125,10 @@ fun NotificationPermissionSettingsScreen(
                     Column {
                         permissions.forEachIndexed { idx, ps ->
                             if (idx > 0) HorizontalDivider()
-                            // Straight to the settings page, even for notifications: the
-                            // LaunchedEffect above already asked on arrival if it still could,
-                            // so a prompt here could only repeat it, and the OS may answer a
-                            // repeat with a silent denial, leaving the tap dead.
+                            // To the settings page, even for notifications (vivo's and ColorOS's battery
+                            // row by way of its guide): the LaunchedEffect above already asked on arrival
+                            // if it still could, so a prompt here could only repeat it, and the OS may
+                            // answer a repeat with a silent denial, leaving the tap dead.
                             PermissionRow(
                                 state = ps,
                                 onClick = { openSettings(ps.permission) },

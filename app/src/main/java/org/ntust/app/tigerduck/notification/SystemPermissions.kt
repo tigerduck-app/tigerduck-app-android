@@ -100,8 +100,8 @@ class SystemPermissions @Inject constructor(
     /** The phone, read at each use and not as Hilt builds this at launch; a test's to stand in. */
     internal var deviceSkin: () -> DeviceSkin = DeviceSkin::current
 
-    internal fun vendorAdvice(p: AppPermission, granted: Boolean): VendorAdvice? =
-        vendorBatteryAdvice(p, granted, deviceSkin())
+    /** A settings label as the phone shows it (VendorSettingsSteps.kt); a test's to stand in. */
+    internal var readSettingsLabel: (SettingsLabel) -> String? = { context.readInSystemLanguage(it) }
 
     /** True if the permission is granted right now. Returns true when not applicable. */
     fun isGranted(p: AppPermission): Boolean = when (p) {
