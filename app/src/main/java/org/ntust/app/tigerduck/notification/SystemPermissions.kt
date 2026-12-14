@@ -52,6 +52,8 @@ data class PermissionState(
     val permission: AppPermission,
     val granted: Boolean,
     val applicable: Boolean,
+    /** Set where the platform's answer cannot be believed; see [SystemPermissions.vendorAdvice]. */
+    @StringRes val vendorAdvice: Int? = null,
 )
 
 @Singleton
@@ -95,6 +97,12 @@ class SystemPermissions @Inject constructor(
      * every ON_RESUME re-read of the permission rows.
      */
     private val chipSupport: StatusBarChipSupport by lazy { DeviceSkin.current().chipSupport }
+
+    /** The phone, for the rows whose answer depends on it; a test's to stand in. */
+    internal var deviceSkin: DeviceSkin = DeviceSkin.current()
+
+    @StringRes
+    internal fun vendorAdvice(p: AppPermission, granted: Boolean): Int? = vendorBatteryAdvice(p, granted, deviceSkin)
 
     /** True if the permission is granted right now. Returns true when not applicable. */
     fun isGranted(p: AppPermission): Boolean = when (p) {
@@ -146,8 +154,10 @@ class SystemPermissions @Inject constructor(
             chipSupport != StatusBarChipSupport.UNSUPPORTED
     }
 
-    fun state(p: AppPermission): PermissionState =
-        PermissionState(p, isGranted(p), isApplicable(p))
+    fun state(p: AppPermission): PermissionState {
+        val granted = isGranted(p)
+        return PermissionState(p, granted, isApplicable(p), vendorAdvice(p, granted))
+    }
 
     fun states(): List<PermissionState> =
         AppPermission.entries.map { state(it) }
@@ -311,7 +321,7 @@ class SystemPermissions @Inject constructor(
             } else null
         }
 
-        AppPermission.BATTERY_OPTIMIZATION -> batterySettingsIntents().firstOrNull()
+        AppPermission.BATTERY_OPTIMIZATION -> batterySettingsIntents(context, deviceSkin).firstOrNull()
 
         AppPermission.PROMOTED_NOTIFICATIONS -> {
             // isApplicable, not the API level: on a skin with no chip surface
@@ -335,7 +345,7 @@ class SystemPermissions @Inject constructor(
         // Battery optimization / background restriction screens vary a lot by Android version/OEM.
         // We only link to non-restricted settings pages.
         if (p == AppPermission.BATTERY_OPTIMIZATION) {
-            for (intent in batterySettingsIntents()) {
+            for (intent in batterySettingsIntents(context, deviceSkin)) {
                 if (tryStartActivity(intent)) return true
             }
             return false
@@ -363,18 +373,7 @@ class SystemPermissions @Inject constructor(
         }
     }
 
-    private fun batterySettingsIntents(): List<Intent> {
-        val pkgUri = "package:${context.packageName}".toUri()
-        val candidates = mutableListOf<Intent>()
-        // Prefer the global battery-optimization app list first (user can find TigerDuck there).
-        candidates += Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS)
-        candidates += Intent("android.settings.APP_BATTERY_SETTINGS").apply {
-            putExtra(Settings.EXTRA_APP_PACKAGE, context.packageName)
-            data = pkgUri
-        }
-        candidates += Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS).apply { data = pkgUri }
-        return candidates
-    }
+
 
     private fun keyMuted(p: AppPermission) = "muted_${p.name}"
     private fun keyDeclined(p: AppPermission) = "declined_${p.name}"

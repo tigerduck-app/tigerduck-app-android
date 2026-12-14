@@ -61,6 +61,9 @@ import org.ntust.app.tigerduck.ui.theme.ContentAlpha
 /** iOS systemRed, the "off" dot on every permission surface in the app. */
 private val NotGrantedDotColor = Color(0xFFFF3B30)
 
+/** iOS systemOrange: a setting the app cannot read, which the row explains instead. */
+internal val VendorAdviceDotColor = Color(0xFFFF9500)
+
 /**
  * What an "allow notifications" button does, for the surfaces that offer one
  * (onboarding, 公告訂閱). One prompt per visit, and only while
@@ -170,6 +173,7 @@ internal fun PermissionRow(
                 .background(
                     when {
                         !state.applicable -> Color(0xFFB0B0B0)
+                        state.vendorAdvice != null -> VendorAdviceDotColor
                         state.granted -> Color(0xFF34C759)
                         else -> NotGrantedDotColor
                     }
@@ -184,12 +188,22 @@ internal fun PermissionRow(
             Text(
                 when {
                     !state.applicable -> stringResource(R.string.permission_not_applicable)
+                    state.vendorAdvice != null -> stringResource(R.string.permission_battery_vendor_check)
                     state.granted -> stringResource(R.string.permission_granted)
                     else -> stringResource(R.string.permission_not_granted_tap_settings)
                 },
                 style = MaterialTheme.typography.labelSmall,
                 color = MaterialTheme.colorScheme.onSurface.copy(alpha = ContentAlpha.SECONDARY),
             )
+            // The platform's "allowed" is no answer on this phone, so the row says what to set.
+            state.vendorAdvice?.let {
+                Text(
+                    stringResource(it),
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurface.copy(alpha = ContentAlpha.SECONDARY),
+                    modifier = Modifier.padding(top = 2.dp),
+                )
+            }
         }
     }
 }
