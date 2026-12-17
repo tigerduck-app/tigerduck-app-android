@@ -44,7 +44,7 @@ class SchoolEvaluationSiteTest {
     private var serve: (Request) -> Served = { Served(it.url.toString(), 404, "") }
     private var signIns = 0
     private val series = SignInSeries()
-    private val memory = EvaluationMemory(JvmContext())
+    private var memory = EvaluationMemory(JvmContext())
 
     private val client = OkHttpClient.Builder().addInterceptor { chain ->
         val request = chain.request()
@@ -167,6 +167,24 @@ class SchoolEvaluationSiteTest {
         assertTrue("OkHttp never sends the body again", post.body!!.isOneShot())
         assertEquals(origin + EvaluationTerm.FINAL.formPath, post.header("Referer"))
         assertTrue(memory.unsure.value.isEmpty())
+    }
+
+    @Test
+    fun `the unsure mark is on disk before the post leaves, so a process killed meanwhile still holds the course`() = runTest {
+        val prefs = RecordingPreferences()
+        memory = EvaluationMemory(prefs)
+        val form = EvaluationFixtures.form("CourseEvaluationFormA")
+        var heldOnDisk: Set<String>? = null
+        serve = {
+            if (it.method == "POST") {
+                // What the next start would read, were the process killed as the post goes.
+                heldOnDisk = EvaluationMemory(prefs.disk).unsure.value
+                throw IOException("connection reset")
+            }
+            Served(listUrl, 200, page("CourseEvaluationList"))
+        }
+        site().submit("x=1", form, list)
+        assertEquals(setOf(form.courseNo), heldOnDisk)
     }
 
     @Test

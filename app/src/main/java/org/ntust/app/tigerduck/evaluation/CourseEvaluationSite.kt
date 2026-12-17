@@ -171,7 +171,8 @@ internal class SchoolEvaluationSite(
         // while it is posted. A form read before the app's language changed is not posted.
         if (!signIn.isCurrent || form.isEnglish != english) return SubmitAnswer(EvaluationOutcome.Unknown, null, now())
         val wasUnsure = form.courseNo in memory.unsure.value
-        memory.markUnsure(form.courseNo, signIn)
+        // On disk before the post goes (EvaluationMemory.markUnsure), off the caller's thread.
+        withContext(Dispatchers.IO) { memory.markUnsure(form.courseNo, signIn) }
         val posted = try {
             page(posting(form.term.submitPath, body, referer = form.term.formPath), postClient)
         } catch (e: CancellationException) {

@@ -111,7 +111,12 @@ class EvaluationMemory internal constructor(private val prefs: SharedPreferences
         }
     }
 
-    fun markUnsure(courseNo: String, signIn: SignIn) = editUnsure(signIn) { it + courseNo }
+    /**
+     * Marks [courseNo] unsure, right before its post: written to disk before this returns
+     * (`commit`), so a process killed while the post is out still holds the course at its next
+     * start, and one tap never posts it again.
+     */
+    fun markUnsure(courseNo: String, signIn: SignIn) = editUnsure(signIn, durable = true) { it + courseNo }
 
     fun clearUnsure(courseNo: String, signIn: SignIn) = editUnsure(signIn) { it - courseNo }
 
@@ -124,12 +129,13 @@ class EvaluationMemory internal constructor(private val prefs: SharedPreferences
         editUnsure(signIn) { it - done }
     }
 
-    private fun editUnsure(signIn: SignIn, change: (Set<String>) -> Set<String>) {
+    private fun editUnsure(signIn: SignIn, durable: Boolean = false, change: (Set<String>) -> Set<String>) {
         signIn.ifCurrent {
             synchronized(lock) {
                 val next = change(_unsure.value)
                 if (next == _unsure.value) return@ifCurrent
-                prefs.edit().putStringSet(KEY_UNSURE, next).apply()
+                val edit = prefs.edit().putStringSet(KEY_UNSURE, next)
+                if (durable) edit.commit() else edit.apply()
                 _unsure.value = next
             }
         }
