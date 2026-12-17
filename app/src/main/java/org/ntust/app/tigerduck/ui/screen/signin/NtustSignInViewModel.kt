@@ -55,16 +55,19 @@ internal fun signInSheetClosesForLink(open: Boolean, signingIn: Boolean): Boolea
 /**
  * Whether the TigerSync status asks the user to sign in again, in place of the latest error: sync
  * is on, the school account is signed in with credentials to read, the device has no TigerSync
- * session, and the last sign-in that had something to send failed, so none came. Not while
- * another is under way, which may yet succeed ([AuthTokenManager.lastSignInFailed] reads false
- * then). Mirrors iOS's `AuthService.asksToSignInAgain`.
+ * session, the last sign-in that had something to send failed, so none came, and the school calls
+ * the stored password wrong ([StoredPasswordLatch.rejection]). After any other failure the
+ * automatic sign-in tries again by itself, and signing in again is not the user's to do (#928).
+ * Not while another is under way, which may yet succeed ([AuthTokenManager.lastSignInFailed]
+ * reads false then). Mirrors iOS's `AuthService.asksToSignInAgain`.
  */
 internal fun asksToSignInAgain(
     syncEnabled: Boolean,
     credentialsReadable: Boolean,
     hasBackendSession: Boolean,
     lastSignInFailed: Boolean,
-): Boolean = syncEnabled && credentialsReadable && !hasBackendSession && lastSignInFailed
+    passwordIsWrong: Boolean,
+): Boolean = syncEnabled && credentialsReadable && !hasBackendSession && lastSignInFailed && passwordIsWrong
 
 /**
  * "Sign in again" after the automatic sign-in failed: the banner on Home, the class table and
@@ -96,14 +99,15 @@ class NtustSignInViewModel @Inject constructor(
     val dismissedRejection: StoredPasswordLatch.Rejection?
         get() = appState.dismissedPasswordRejection
 
-    /** [asksToSignInAgain] for this device now, after [lastSignInFailed]. */
-    fun asksToSignInAgain(syncEnabled: Boolean, lastSignInFailed: Boolean): Boolean =
+    /** [asksToSignInAgain] for this device now, after [lastSignInFailed], while [rejection] holds. */
+    fun asksToSignInAgain(syncEnabled: Boolean, lastSignInFailed: Boolean, rejection: StoredPasswordLatch.Rejection?): Boolean =
         asksToSignInAgain(
             syncEnabled = syncEnabled,
             credentialsReadable = authService.storedStudentId != null &&
                 authService.storedPassword != null,
             hasBackendSession = authTokenManager.isLoggedIn,
             lastSignInFailed = lastSignInFailed,
+            passwordIsWrong = rejection != null,
     )
 
     fun requestSignIn() {
