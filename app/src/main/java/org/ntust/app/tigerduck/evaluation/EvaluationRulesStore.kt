@@ -1,10 +1,17 @@
 package org.ntust.app.tigerduck.evaluation
 
+import android.content.Context
 import android.content.SharedPreferences
 import android.util.Log
+import dagger.hilt.android.qualifiers.ApplicationContext
+import javax.inject.Inject
+import javax.inject.Singleton
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.withTimeoutOrNull
+import org.ntust.app.tigerduck.data.preferences.AppPreferences
+import org.ntust.app.tigerduck.di.ApplicationScope
+import org.ntust.app.tigerduck.network.resolveAnnouncementEndpoint
 import org.ntust.app.tigerduck.util.SharedFetch
 
 /** The rules and the ETag they came with, null for the built-in copy. */
@@ -25,12 +32,25 @@ sealed interface RulesAnswer {
  * stays. Another endpoint's copy is not used, nor its ETag sent (the debug endpoint override). As
  * the iPhone's `CourseEvaluationRulesStore`.
  */
+@Singleton
 class EvaluationRulesStore internal constructor(
     private val prefs: SharedPreferences,
     private val endpoint: () -> String,
     private val fetch: suspend (base: String, etag: String?) -> RulesAnswer,
     scope: CoroutineScope,
 ) {
+    @Inject constructor(
+        @ApplicationContext context: Context,
+        appPreferences: AppPreferences,
+        backend: EvaluationBackend,
+        @ApplicationScope scope: CoroutineScope,
+    ) : this(
+        context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE),
+        { resolveAnnouncementEndpoint(appPreferences).url },
+        backend::rules,
+        scope,
+    )
+
     private val lock = Any()
 
     /** The stored copy decoded, by what it was decoded from, so each read does not decode it again. */
@@ -100,7 +120,7 @@ class EvaluationRulesStore internal constructor(
         const val TIMEOUT_MS = 5_000L
 
         private const val TAG = "EvaluationRules"
-        const val PREFS_NAME = "course_evaluation_rules"
+        private const val PREFS_NAME = "course_evaluation_rules"
         private const val KEY_PAYLOAD = "payload"
         private const val KEY_ETAG = "etag"
         private const val KEY_ENDPOINT = "endpoint"
