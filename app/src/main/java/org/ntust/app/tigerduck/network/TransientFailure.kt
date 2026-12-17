@@ -6,6 +6,7 @@ import okhttp3.internal.http2.StreamResetException
 import org.ntust.app.tigerduck.auth.PasswordSentFailure
 import org.ntust.app.tigerduck.auth.SessionNotForThisBackend
 import org.ntust.app.tigerduck.debug.DemoModeRefusedException
+import org.ntust.app.tigerduck.evaluation.CourseEvaluationError
 import org.ntust.app.tigerduck.network.backend.BackendException
 import org.ntust.app.tigerduck.push.PushApiException
 import org.ntust.app.tigerduck.ui.component.SimulatedHttpFailure
@@ -33,7 +34,8 @@ private const val MAX_CAUSES = 16
  *
  * Anything else is an answer, and asking again only repeats it: a password or token refused, a
  * session to sign in to again, a CAPTCHA, any 4xx, Moodle's maintenance, an answer that could not
- * be read (a school page's 5xx, whose body is HTML, among them), the demo's refusal. Asking again
+ * be read (a school page's 5xx, whose body is HTML, among them, but for the course evaluation's,
+ * which says so itself), the demo's refusal. Asking again
  * after a refused sign-in would send the stored password or token to the school once more, which
  * can lock the account or bring up a CAPTCHA. A TLS failure (a certificate or a pin not met) is
  * final wherever it sits among the causes, and a cancellation is no failure at all.
@@ -47,6 +49,8 @@ fun isTransientFailure(error: Throwable): Boolean {
         is BackendException -> error.error.status in SERVER_ERRORS
         is PushApiException -> error.statusCode?.let { it in SERVER_ERRORS } == true
         is SimulatedHttpFailure -> error.status in SERVER_ERRORS
+        // The course evaluation's entry and list answering 5xx: a passing server error (#926).
+        is CourseEvaluationError.ServerError -> true
         // Moodle's sign-in's TransientNetwork among them, by the IOException it keeps underneath.
         else -> error.causes().any { it.isTransport() }
     }

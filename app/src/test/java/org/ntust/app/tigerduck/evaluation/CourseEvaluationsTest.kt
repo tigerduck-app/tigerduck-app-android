@@ -1,0 +1,237 @@
+package org.ntust.app.tigerduck.evaluation
+
+import kotlinx.coroutines.async
+import kotlinx.coroutines.test.TestScope
+import kotlinx.coroutines.test.runCurrent
+import kotlinx.coroutines.test.runTest
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import org.ntust.app.tigerduck.demo.DemoEvaluations
+import org.ntust.app.tigerduck.shared.account.SignIn
+import org.ntust.app.tigerduck.shared.account.SignInSeries
+import org.ntust.app.tigerduck.util.JvmContext
+
+/** The list page's model, one tap included, against a school that is a fake: nothing is posted anywhere. */
+class CourseEvaluationsTest {
+
+    /** The school as one tap meets it: every post goes into [posted], and [outcomes] answers each in turn. */
+    private inner class FakeSite(override val signIn: SignIn, override val studentId: String = "B11015000") : EvaluationSite {
+        override val english = false
+        var shown = EvaluationFixtures.list()
+        val posted = mutableListOf<String>()
+        val outcomes = ArrayDeque<EvaluationOutcome>()
+        var captchas = 0
+
+        override suspend fun openList() = shown
+        override suspend fun list(term: EvaluationTerm) = shown
+        override suspend fun form(course: EvaluationCourse, list: EvaluationList) = formA.copy(courseNo = course.courseNo)
+        override suspend fun forms(courses: List<EvaluationCourse>, list: EvaluationList) =
+            courses.associate { it.courseNo to form(it, list) }
+
+        override suspend fun captcha(): ByteArray {
+            captchas++
+            return byteArrayOf(1, 2, 3)
+        }
+
+        override suspend fun submit(body: String, form: EvaluationForm, before: EvaluationList): SubmitAnswer {
+            posted += form.courseNo
+            val outcome = outcomes.removeFirstOrNull() ?: EvaluationOutcome.Accepted
+            if (outcome == EvaluationOutcome.Accepted) {
+                shown = shown.copy(courses = shown.courses.map { if (it.courseNo == form.courseNo) it.copy(isDone = true, opening = null) else it })
+            }
+            return SubmitAnswer(outcome, shown, 0L)
+        }
+    }
+
+    private class Reader(var code: String? = "1234") : EvaluationBackend {
+        override suspend fun readCaptcha(png: ByteArray, signIn: SignIn) = code
+        override suspend fun rules(base: String, etag: String?): RulesAnswer = error("not here")
+        override suspend fun report(report: EvaluationReport, signIn: SignIn) = error("not here")
+    }
+
+    private val formA = EvaluationFixtures.form("CourseEvaluationFormA")
+    private val series = SignInSeries()
+    private val memory = EvaluationMemory(JvmContext())
+    private val claims = EvaluationClaims()
+    private val reader = Reader()
+    private var site = FakeSite(series.current)
+    private var demo: DemoEvaluations? = null
+
+    private fun TestScope.model(): CourseEvaluations {
+        val reminder = EvaluationReminder(
+            memory, claims, credentials = { null }, sites = { _, _, _ -> site }, mayStart = { true }, inDemo = { false },
+            online = { true }, scope = backgroundScope,
+        )
+        return CourseEvaluations(
+            EvaluationPorts(
+                reminder = reminder, claims = claims, memory = memory, captchaReader = reader, sites = { _, _, _ -> site },
+                demoList = { done -> demo?.list(done) }, demoForm = { demo!!.form(it) }, layoutsKnown = { true },
+                retrying = { it() }, sleep = {},
+            ),
+        )
+    }
+
+    private suspend fun CourseEvaluations.loaded() = also { load("B11015000", "not-a-password", series.current) }
+
+    @Test
+    fun `one tap posts every pending course of the section once, each confirmed before the next`() = runTest {
+        val model = model().loaded()
+        assertEquals(9, model.fillable(EvaluationSection.GENERAL).size)
+        model.fillAll(EvaluationSection.GENERAL)
+        assertEquals(EvaluationFixtures.list().courses.map { it.courseNo }, site.posted)
+        assertTrue(model.courses(EvaluationSection.GENERAL).all { it.isDone })
+        assertNull(model.state.value.batchSent)
+        assertFalse(model.isBusy)
+        assertEquals(1, site.captchas)
+    }
+
+    @Test
+    fun `an unclear outcome stops one tap, and the rest are left for the student`() = runTest {
+        val model = model().loaded()
+        site.outcomes += EvaluationOutcome.Accepted
+        site.outcomes += EvaluationOutcome.Unknown
+        model.fillAll(EvaluationSection.GENERAL)
+        assertEquals(2, site.posted.size)
+        assertEquals(1, model.state.value.batchSent)
+        val left = model.courses(EvaluationSection.GENERAL).filter { !it.isDone }
+        assertEquals(8, left.size)
+        assertTrue(left.all { model.state(it) == CourseEvaluations.RowState.NEEDS_HAND })
+        assertFalse(model.isBusy)
+    }
+
+    @Test
+    fun `a captcha refused is read again at most twice`() = runTest {
+        val model = model().loaded()
+        repeat(3) { site.outcomes += EvaluationOutcome.Rejected(captcha = true) }
+        model.fillAll(EvaluationSection.GENERAL)
+        assertEquals(3, site.posted.size)
+        assertEquals(setOf("CC9901101"), site.posted.toSet())
+        assertEquals(0, model.state.value.batchSent)
+    }
+
+    @Test
+    fun `a captcha the backend cannot read is asked of the student, and a cancel stops one tap with nothing to report`() = runTest {
+        reader.code = null
+        val model = model().loaded()
+        model.codeRequest.show()
+        val run = async { model.fillAll(EvaluationSection.GENERAL) }
+        runCurrent()
+        assertTrue(model.codeRequest.prompt.value != null)
+        model.codeRequest.reply(null)
+        run.await()
+        assertTrue(site.posted.isEmpty())
+        assertNull(model.state.value.batchSent)
+        assertFalse(model.isBusy)
+    }
+
+    @Test
+    fun `a course posted with no known outcome is held from one tap until the list shows it done`() = runTest {
+        memory.markUnsure("CC9901101", series.current)
+        val model = model().loaded()
+        val course = model.courses(EvaluationSection.GENERAL).first()
+        assertEquals(CourseEvaluations.RowState.NEEDS_HAND, model.state(course))
+        model.fillAll(EvaluationSection.GENERAL)
+        assertFalse("CC9901101" in site.posted)
+        assertEquals(8, site.posted.size)
+    }
+
+    @Test
+    fun `a withdrawn course is listed, dimmed and never filled`() = runTest {
+        val withdrawn = EvaluationCourse("CC9901199", "", "", EvaluationSection.GENERAL, isDone = false, opening = null)
+        val model = model()
+        model.apply(EvaluationList(EvaluationTerm.FINAL, listOf(withdrawn), "t"))
+        assertEquals(CourseEvaluations.RowState.WITHDRAWN, model.state(withdrawn))
+        assertTrue(model.fillable(EvaluationSection.GENERAL).isEmpty())
+    }
+
+    @Test
+    fun `one post at a time, a course held for its form keeps one tap out until released`() = runTest {
+        val model = model().loaded()
+        val first = model.fillable(EvaluationSection.GENERAL).first()
+        assertTrue(model.hold(first.courseNo))
+        assertFalse(model.hold(first.courseNo))
+        assertEquals(CourseEvaluations.RowState.SENDING, model.state(first))
+        model.fillAll(EvaluationSection.GENERAL)
+        assertTrue(site.posted.isEmpty())
+        model.release(first.courseNo)
+        assertFalse(model.isBusy)
+    }
+
+    @Test
+    fun `the demo lists made-up courses, and its one tap and its form mark them done on the device alone`() = runTest {
+        demo = DemoEvaluations.parse(DEMO, "zh")
+        val model = model().loaded()
+        assertTrue(model.inDemo)
+        assertEquals(3, model.courses(EvaluationSection.GENERAL).size)
+        assertEquals(2, model.fillable(EvaluationSection.GENERAL).size)
+        val course = model.fillable(EvaluationSection.GENERAL).first()
+        val draft = EvaluationDraft(course, model)
+        draft.load()
+        assertFalse(draft.state.value.canSend)
+        assertTrue(draft.state.value.canFillBest)
+        draft.fillBest()
+        assertTrue(draft.state.value.canSend)
+        assertTrue(draft.send())
+        assertEquals(CourseEvaluations.RowState.DONE, model.state(model.courses(EvaluationSection.GENERAL).first { it.courseNo == course.courseNo }))
+        model.fillAll(EvaluationSection.GENERAL)
+        assertTrue(model.courses(EvaluationSection.GENERAL).all { it.isDone })
+        assertTrue(site.posted.isEmpty())
+    }
+
+    @Test
+    fun `the shipped demo has its evaluation in either language`() {
+        val shipped = java.io.File("src/main/assets/demo.json").readText()
+        for (lang in listOf("zh", "en")) {
+            val demo = DemoEvaluations.parse(shipped, lang)!!
+            assertEquals(3, demo.courses.size)
+            assertEquals(1, demo.courses.count { it.done })
+            val form = demo.form(demo.list(emptySet()).courses.first())
+            assertTrue(form.hasBestAnswers && form.unknown.isEmpty())
+        }
+    }
+
+    @Test
+    fun `a newer code request answers the earlier one with nothing, and a hidden page ends the one it showed`() = runTest {
+        val request = EvaluationCodeRequest()
+        assertNull(request.ask(byteArrayOf(0)))
+        request.show()
+        val first = async { request.ask(byteArrayOf(1)) }
+        runCurrent()
+        val second = async { request.ask(byteArrayOf(2)) }
+        runCurrent()
+        assertNull(first.await())
+        request.reply("1234")
+        assertEquals("1234", second.await())
+        val third = async { request.ask(byteArrayOf(3)) }
+        runCurrent()
+        request.hide()
+        assertNull(third.await())
+        assertNull(request.prompt.value)
+    }
+
+    @Test
+    fun `the code box takes four digits and nothing else`() {
+        assertTrue(CaptchaDigits.accepts("1234"))
+        assertTrue(CaptchaDigits.accepts(""))
+        for (refused in listOf("12345", "a", "-", " ", "５", "١", "1.", "+1")) assertFalse(refused, CaptchaDigits.accepts(refused))
+    }
+
+    private companion object {
+        val DEMO = """
+            {"courseEvaluations": {
+              "courses": [
+                {"courseNo": "CS2008302", "name": {"zh": "計算機組織與結構", "en": "Computer Organization"}, "teacher": "林建宏"},
+                {"courseNo": "CS3014301", "name": "Python", "teacher": "張雅婷"},
+                {"courseNo": "GE3601301", "name": "科技與社會", "teacher": "陳思妤", "done": true}
+              ],
+              "questions": [
+                {"section": "一、課程與教學", "title": "1. 教師授課準備充分。", "options": ["優", "良", "可", "不佳", "差"]},
+                {"section": "二、建議", "title": "請寫下您對這門課的建議。"}
+              ]
+            }}
+        """.trimIndent()
+    }
+}

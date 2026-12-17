@@ -1,0 +1,153 @@
+package org.ntust.app.tigerduck.evaluation
+
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
+
+/**
+ * One course's form page: the form read, the student's answers, and the one post. As the iPhone's
+ * `CourseEvaluationDraft`. Main-thread confined, as its page is.
+ */
+class EvaluationDraft(val course: EvaluationCourse, private val owner: CourseEvaluations) {
+    sealed interface Phase {
+        data object Loading : Phase
+        data class Ready(val form: EvaluationForm) : Phase
+        data object Failed : Phase
+    }
+
+    data class State(
+        val phase: Phase = Phase.Loading,
+        val answers: EvaluationAnswers = EvaluationAnswers(),
+        val isSending: Boolean = false,
+        /** Shown once the backend could not read the captcha: the student types it. */
+        val captchaImage: ByteArray? = null,
+        val captchaCode: String = "",
+    ) {
+        val form: EvaluationForm? get() = (phase as? Phase.Ready)?.form
+
+        val canSend: Boolean
+            get() {
+                val form = form ?: return false
+                return !isSending && form.isComplete(answers) && (captchaImage == null || captchaCode.length == CaptchaDigits.LENGTH)
+            }
+
+        val canFillBest: Boolean get() = form?.hasBestAnswers == true
+    }
+
+    private val _state = MutableStateFlow(State())
+    val state: StateFlow<State> = _state.asStateFlow()
+
+    /** The site the form was opened for; a post goes only to it. */
+    private var site: EvaluationSite? = null
+
+    suspend fun load() {
+        if (_state.value.form != null) return
+        val site = owner.site
+        if (site == null) {
+            _state.update { it.copy(phase = if (owner.inDemo) Phase.Ready(owner.ports.demoForm(course)) else Phase.Failed) }
+            return
+        }
+        this.site = site
+        val current = owner.list
+        val form = current?.let { list -> orNull { site.form(course, list) } }
+        _state.update { it.copy(phase = if (form != null && owner.owns(site)) Phase.Ready(form) else Phase.Failed) }
+    }
+
+    fun answer(change: (EvaluationAnswers) -> EvaluationAnswers) = _state.update { it.copy(answers = change(it.answers)) }
+
+    fun typeCode(code: String) {
+        if (CaptchaDigits.accepts(code)) _state.update { it.copy(captchaCode = code) }
+    }
+
+    /** The best answers, and `無` (`None` on an English form) in each comment box, on a known form. */
+    fun fillBest() {
+        val form = _state.value.form ?: return
+        answer { form.bestAnswers(if (form.isEnglish) "None" else "無", it) }
+    }
+
+    /** Sends the answers once. True when the course is done or left for the student and the page can close; false while a typed code is still needed. */
+    suspend fun send(): Boolean {
+        val form = _state.value.form
+        if (form == null || !_state.value.canSend || !owner.hold(course.courseNo)) return false
+        _state.update { it.copy(isSending = true) }
+        try {
+            val site = site
+            if (site == null) {
+                if (owner.inDemo) owner.markDoneInDemo(course.courseNo)
+                return true
+            }
+            return post(site, form)
+        } finally {
+            _state.update { it.copy(isSending = false) }
+            owner.release(course.courseNo)
+        }
+    }
+
+    private suspend fun post(site: EvaluationSite, form: EvaluationForm): Boolean {
+        if (!owner.owns(site)) return true
+        val before = orNull { owner.ports.reminder.list(form.term, site) }
+        if (!owner.owns(site)) return true
+        if (before == null) {
+            owner.markNeedsHand(course.courseNo)
+            return true
+        }
+        owner.apply(before)
+        if (!owner.isPending(course.courseNo, before)) return true
+        var code: String? = null
+        if (form.hasCaptcha) {
+            if (_state.value.captchaImage != null) {
+                code = _state.value.captchaCode
+            } else {
+                val solved = EvaluationCaptchaSolver(site, owner.ports.captchaReader).solve()
+                if (!owner.owns(site)) return true
+                when (solved) {
+                    is EvaluationCaptchaSolver.Solved.Code -> code = solved.code
+                    is EvaluationCaptchaSolver.Solved.Typed -> {
+                        // The backend could not read it: the student types it, and sends again.
+                        _state.update { it.copy(captchaImage = solved.image) }
+                        return false
+                    }
+                    null -> return false
+                }
+            }
+        }
+        val body = if (owner.owns(site)) form.body(_state.value.answers, code) else null
+        if (body == null) return false
+        val answer = owner.ports.reminder.submit(body, form, before, site)
+        if (!owner.owns(site)) return true
+        answer.list?.let(owner::apply)
+        return when (val outcome = answer.outcome) {
+            EvaluationOutcome.Accepted -> true
+            is EvaluationOutcome.Rejected -> if (outcome.captcha) {
+                val image = orNull { site.captcha() }
+                _state.update { it.copy(captchaCode = "", captchaImage = image) }
+                if (image == null && owner.owns(site)) owner.markNeedsHand(course.courseNo)
+                image == null
+            } else {
+                owner.markNeedsHand(course.courseNo)
+                true
+            }
+            EvaluationOutcome.Unknown -> {
+                owner.markNeedsHand(course.courseNo)
+                true
+            }
+        }
+    }
+
+    suspend fun newCaptchaImage() {
+        val site = site ?: return
+        if (!owner.owns(site)) return
+        val image = orNull { site.captcha() } ?: return
+        if (owner.owns(site)) _state.update { it.copy(captchaImage = image, captchaCode = "") }
+    }
+
+    private suspend fun <T> orNull(block: suspend () -> T): T? = try {
+        block()
+    } catch (e: CancellationException) {
+        throw e
+    } catch (_: Exception) {
+        null
+    }
+}

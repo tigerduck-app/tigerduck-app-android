@@ -59,14 +59,60 @@ class NtustSessionManager @Inject constructor(
             // lock on different instances for the same host.
             val hostCookies = cookieStore.computeIfAbsent(host) { CopyOnWriteArrayList() }
             synchronized(hostCookies) {
-                hostCookies.removeAll { existing -> cookies.any { it.name == existing.name } }
+                hostCookies.removeAll { existing -> cookies.any { it.replaces(existing) } }
                 hostCookies.addAll(cookies)
             }
         }
 
+        // The language cookie goes only where its path reaches: ours for one service's path
+        // stays off the host's other services (useLanguage).
         override fun loadForRequest(url: HttpUrl): List<Cookie> =
-            cookieStore[url.host]?.toList() ?: emptyList()
+            cookieStore[url.host]?.filter { it.name != LANGUAGE_COOKIE || it.matches(url) } ?: emptyList()
     }
+
+    /** A cookie of a response takes the place of one of the same name; a language cookie, of the same domain and path only. */
+    private fun Cookie.replaces(existing: Cookie): Boolean =
+        name == existing.name && (name != LANGUAGE_COOKIE || sameSlot(existing))
+
+    private fun Cookie.sameSlot(other: Cookie): Boolean = domain == other.domain && path == other.path && hostOnly == other.hostOnly
+
+    /**
+     * NTUST serves a site in the language of its `ntustLan` cookie, and a site's own pages set one
+     * for every NTUST host (domain `.ntust.edu.tw`, path `/`), which the readers of the other sites
+     * still read as Chinese. A service read in English ([english]) therefore gets a cookie of its
+     * host and path alone, [service]'s, and every other language cookie goes so that it is the only
+     * one sent; Chinese needs none, and keeps only a site-wide Chinese one. A cookie already in
+     * place stays, so a request sent meanwhile never goes without it. Never `?ntustLan=en-US`,
+     * which sets the site-wide cookie and turns the transcript English. As the iPhone's
+     * `NTUSTSessionManager.useLanguage` (tigerduck-app-android#926).
+     */
+    fun useLanguage(english: Boolean, service: HttpUrl) {
+        val scoped = if (english) {
+            Cookie.Builder().name(LANGUAGE_COOKIE).value(ENGLISH).hostOnlyDomain(service.host)
+                .path(service.encodedPath.trimEnd('/').ifEmpty { "/" }).build()
+        } else {
+            null
+        }
+        editLanguageCookies { cookie -> (scoped == null || !cookie.same(scoped)) && (english || !cookie.isSiteWideChinese()) }
+        if (scoped != null) {
+            val hostCookies = cookieStore.computeIfAbsent(service.host) { CopyOnWriteArrayList() }
+            synchronized(hostCookies) { if (hostCookies.none { it.same(scoped) }) hostCookies.add(scoped) }
+        }
+    }
+
+    /** Drops a language cookie for every NTUST host other than Chinese, which a service may set; after each request of one read in English. */
+    fun keepSitesChinese() = editLanguageCookies { !it.hostOnly && !it.isSiteWideChinese() }
+
+    /** Removes every language cookie [drops] says goes, from every host's cookies. */
+    private fun editLanguageCookies(drops: (Cookie) -> Boolean) {
+        for (hostCookies in cookieStore.values) {
+            synchronized(hostCookies) { hostCookies.removeAll { it.name == LANGUAGE_COOKIE && drops(it) } }
+        }
+    }
+
+    private fun Cookie.same(other: Cookie): Boolean = name == other.name && value == other.value && sameSlot(other)
+
+    private fun Cookie.isSiteWideChinese(): Boolean = !hostOnly && value == CHINESE
 
     // Default OkHttp caps parallelism at 5 requests per host, which
     // serialized the tail of lookupCourse (typical 7–10 enrolled courses)
@@ -124,6 +170,11 @@ class NtustSessionManager @Inject constructor(
 
     companion object {
         private const val COOKIE_TTL_MS = 3600_000L // 1 hour
+
+        /** The cookie NTUST's sites read their language from, and its two values. */
+        private const val LANGUAGE_COOKIE = "ntustLan"
+        private const val ENGLISH = "en-US"
+        private const val CHINESE = "zh-TW"
 
         /** The Moodle Mobile app's user agent, which Moodle's requests and the OIDC walk go as. */
         const val MOODLE_MOBILE_UA =

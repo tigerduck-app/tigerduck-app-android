@@ -122,6 +122,7 @@ Scopes:
 | prefs | `course_changes` | school | `CourseChangeStore.kt` `clearFile` |
 | prefs | `course_evaluation_reports` | keys | |
 | prefs | `course_evaluation_rules` | keys | |
+| prefs | `course_evaluations` | school | `EvaluationMemory.kt` `clear` |
 | prefs | `crash_reports` | keys | |
 | prefs | `class_preparing_tracker` | keys | |
 | prefs | `debug_clock` | keys | |

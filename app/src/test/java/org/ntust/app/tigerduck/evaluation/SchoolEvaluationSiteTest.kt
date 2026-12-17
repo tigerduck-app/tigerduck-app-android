@@ -1,0 +1,243 @@
+package org.ntust.app.tigerduck.evaluation
+
+import kotlinx.coroutines.test.TestScope
+import kotlinx.coroutines.test.runTest
+import okhttp3.HttpUrl
+import okhttp3.MediaType.Companion.toMediaType
+import okhttp3.OkHttpClient
+import okhttp3.Protocol
+import okhttp3.Request
+import okhttp3.Response
+import okhttp3.ResponseBody.Companion.toResponseBody
+import okio.Buffer
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import org.ntust.app.tigerduck.evaluation.EvaluationFixtures.page
+import org.ntust.app.tigerduck.network.isTransientFailure
+import org.ntust.app.tigerduck.shared.account.SignInSeries
+import org.ntust.app.tigerduck.util.JvmContext
+import java.io.IOException
+import java.util.concurrent.CopyOnWriteArrayList
+
+/**
+ * [SchoolEvaluationSite] against the school's pages served by an interceptor: nothing leaves the
+ * JVM, and above all no evaluation is posted anywhere.
+ */
+class SchoolEvaluationSiteTest {
+
+    private class Served(
+        val url: String,
+        val code: Int,
+        val body: String,
+        val type: String = "text/html",
+        val location: String? = null,
+        val bytes: ByteArray? = null,
+    )
+
+    private val origin = EvaluationTerm.ORIGIN
+    private val requests = CopyOnWriteArrayList<Request>()
+    private val bodies = CopyOnWriteArrayList<String>()
+    private val events = CopyOnWriteArrayList<String>()
+    private val reports = CopyOnWriteArrayList<Pair<EvaluationReport.Kind, List<String>>>()
+    private var serve: (Request) -> Served = { Served(it.url.toString(), 404, "") }
+    private var signIns = 0
+    private val series = SignInSeries()
+    private val memory = EvaluationMemory(JvmContext())
+
+    private val client = OkHttpClient.Builder().addInterceptor { chain ->
+        val request = chain.request()
+        requests += request
+        bodies += request.body?.let { Buffer().also(it::writeTo).readUtf8() }.orEmpty()
+        val served = serve(request)
+        Response.Builder()
+            .request(request.newBuilder().url(served.url).build())
+            .protocol(Protocol.HTTP_1_1)
+            .code(served.code)
+            .message("")
+            .apply { served.location?.let { header("Location", it) } }
+            .body(served.bytes?.toResponseBody(served.type.toMediaType()) ?: served.body.toResponseBody(served.type.toMediaType()))
+            .build()
+    }.build()
+
+    private fun TestScope.site(english: Boolean = false) = SchoolEvaluationSite(
+        school = SchoolSession(
+            client = client,
+            sessionWarm = { true },
+            useLanguage = { en, service: HttpUrl -> events += "language ${if (en) "en" else "zh"} ${service.encodedPath}" },
+            keepSitesChinese = { events += "keep chinese" },
+            dropCookies = { events += "drop $it" },
+            signIn = { _, _, _, _ -> signIns++.let { true } },
+        ),
+        signIn = series.current,
+        studentId = "B11015000",
+        password = "not-a-password",
+        english = english,
+        rules = EvaluationRulesStore(JvmContext().getSharedPreferences("r", 0), { "http://127.0.0.1:9/api" }, { _, _ -> RulesAnswer.NotModified }, backgroundScope),
+        report = { kind, _, problems, _, _ -> reports += kind to problems },
+        memory = memory,
+        sleep = { events += "wait $it" },
+    )
+
+    private val listUrl = origin + EvaluationTerm.FINAL.listPath
+    private val list get() = EvaluationFixtures.list()
+
+    /** The list with [courseNo] done, as the school shows it after a saved post. */
+    private fun listWithDone(courseNo: String): String {
+        val page = page("CourseEvaluationList")
+        val row = Regex("""<tr>\s*<td class="center">$courseNo</td>.*?</tr>""", RegexOption.DOT_MATCHES_ALL).find(page)!!
+        val done = row.value.replace(Regex("<a .*?</a>", RegexOption.DOT_MATCHES_ALL), "").replace("type=\"checkbox\"", "type=\"checkbox\" checked=\"checked\"")
+        return page.replaceRange(row.range, done)
+    }
+
+    private fun posts() = requests.filter { it.method == "POST" && it.url.encodedPath == EvaluationTerm.FINAL.submitPath }
+
+    @Test
+    fun `the entry page sends an open evaluation to its term's list, read in the site's language`() = runTest {
+        serve = { if (it.url.encodedPath == "/JudgeCourseServ/") Served(listUrl, 200, page("CourseEvaluationList")) else error("unexpected $it") }
+        val read = site(english = true).openList()
+        assertEquals(list, read)
+        assertEquals(listOf("language en /JudgeCourseServ/", "keep chinese"), events)
+    }
+
+    @Test
+    fun `an entry page elsewhere means no evaluation is open, and a 5xx is a passing failure`() = runTest {
+        serve = { Served("$origin/JudgeCourseServ/Home/Index", 200, "<html></html>") }
+        assertNull(site().openList())
+        serve = { Served("$origin/JudgeCourseServ/", 503, "busy") }
+        val failure = runCatching { site().openList() }.exceptionOrNull()
+        assertTrue(failure is CourseEvaluationError.ServerError)
+        assertTrue(isTransientFailure(failure!!))
+        assertTrue(reports.isEmpty())
+    }
+
+    @Test
+    fun `a list that changed is reported only when it came back 2xx`() = runTest {
+        val changed = page("CourseEvaluationList").replace("[一般課程]", "[一般]")
+        serve = { Served(listUrl, 200, changed) }
+        assertTrue(runCatching { site().list(EvaluationTerm.FINAL) }.exceptionOrNull() is CourseEvaluationError.PageChanged)
+        assertEquals(EvaluationReport.Kind.LIST, reports.single().first)
+        serve = { Served(listUrl, 404, changed) }
+        assertTrue(runCatching { site().list(EvaluationTerm.FINAL) }.exceptionOrNull() is CourseEvaluationError.PageChanged)
+        assertEquals(1, reports.size)
+    }
+
+    @Test
+    fun `a page that bounced to SSO signs the service in again once`() = runTest {
+        var bounced = false
+        serve = {
+            if (!bounced) {
+                bounced = true
+                Served("https://ssoam2.ntust.edu.tw/account/login", 200, "<form id=\"loginForm\"></form>")
+            } else {
+                Served(listUrl, 200, page("CourseEvaluationList"))
+            }
+        }
+        assertEquals(list, site().list(EvaluationTerm.FINAL))
+        assertEquals(1, signIns)
+        assertTrue("drop ${EvaluationTerm.HOST}" in events)
+    }
+
+    @Test
+    fun `a form opens as the list's link posts it, and a form the rules do not fully list is reported`() = runTest {
+        val course = list.courses.first()
+        serve = { Served(origin + EvaluationTerm.FINAL.formPath, 200, page("CourseEvaluationFormA").replace("★特別注意：", "★ Notes:")) }
+        val form = site().form(course, list)
+        assertEquals(course.courseNo, form.courseNo)
+        val request = requests.single()
+        assertEquals("POST", request.method)
+        assertEquals(origin, request.header("Origin"))
+        assertEquals(origin + EvaluationTerm.FINAL.listPath, request.header("Referer"))
+        assertEquals("courseNo=CC9901101&subKind=0&givelessonteach=T002&__RequestVerificationToken=REDACTED-1", bodies.single())
+        assertEquals(EvaluationReport.Kind.UNKNOWN_FORM, reports.single().first)
+    }
+
+    @Test
+    fun `a post goes once, unfollowed, and is judged on the list read after it`() = runTest {
+        val form = EvaluationFixtures.form("CourseEvaluationFormA")
+        serve = {
+            if (it.method == "POST") Served(origin + EvaluationTerm.FINAL.submitPath, 302, "", location = EvaluationTerm.FINAL.listPath)
+            else Served(listUrl, 200, listWithDone(form.courseNo))
+        }
+        val answer = site().submit("x=1", form, list)
+        assertEquals(EvaluationOutcome.Accepted, answer.outcome)
+        assertTrue(answer.list!!.courses.single { it.courseNo == form.courseNo }.isDone)
+        val post = posts().single()
+        assertTrue("OkHttp never sends the body again", post.body!!.isOneShot())
+        assertEquals(origin + EvaluationTerm.FINAL.formPath, post.header("Referer"))
+        assertTrue(memory.unsure.value.isEmpty())
+    }
+
+    @Test
+    fun `a post whose answer was lost is unsure, never sent again, and the course stays held`() = runTest {
+        val form = EvaluationFixtures.form("CourseEvaluationFormA")
+        serve = { if (it.method == "POST") throw IOException("connection reset") else Served(listUrl, 200, page("CourseEvaluationList")) }
+        val answer = site().submit("x=1", form, list)
+        assertEquals(EvaluationOutcome.Unknown, answer.outcome)
+        assertEquals(1, posts().size)
+        assertEquals(setOf(form.courseNo), memory.unsure.value)
+    }
+
+    @Test
+    fun `a post the list does not show done, with no rejection to read, stays unsure`() = runTest {
+        val form = EvaluationFixtures.form("CourseEvaluationFormA")
+        serve = {
+            if (it.method == "POST") Served(origin + EvaluationTerm.FINAL.submitPath, 302, "", location = EvaluationTerm.FINAL.listPath)
+            else Served(listUrl, 200, page("CourseEvaluationList"))
+        }
+        assertEquals(EvaluationOutcome.Unknown, site().submit("x=1", form, list).outcome)
+        assertEquals(setOf(form.courseNo), memory.unsure.value)
+        assertEquals(1, posts().size)
+    }
+
+    @Test
+    fun `a rejection counts once a later read still shows the course pending`() = runTest {
+        // The school's refusal serves the course's own form again, CS9902202's here.
+        val form = EvaluationFixtures.form("CourseEvaluationFormB")
+        val rejected = page("CourseEvaluationRejectCaptcha")
+        serve = {
+            if (it.method == "POST") Served(origin + EvaluationTerm.FINAL.submitPath, 200, rejected)
+            else Served(listUrl, 200, page("CourseEvaluationList"))
+        }
+        val answer = site().submit("x=1", form, list)
+        assertEquals(EvaluationOutcome.Rejected(captcha = true), answer.outcome)
+        assertTrue("wait 3000" in events)
+        assertTrue(memory.unsure.value.isEmpty())
+        assertEquals(1, posts().size)
+    }
+
+    @Test
+    fun `a refusal page naming another course is no refusal of this one`() = runTest {
+        val form = EvaluationFixtures.form("CourseEvaluationFormA")
+        serve = {
+            if (it.method == "POST") Served(origin + EvaluationTerm.FINAL.submitPath, 200, page("CourseEvaluationRejectCaptcha"))
+            else Served(listUrl, 200, page("CourseEvaluationList"))
+        }
+        assertEquals(EvaluationOutcome.Unknown, site().submit("x=1", form, list).outcome)
+        assertEquals(setOf(form.courseNo), memory.unsure.value)
+    }
+
+    @Test
+    fun `a form read in another language than the site's, or under a sign-in that ended, is not posted`() = runTest {
+        val form = EvaluationFixtures.form("CourseEvaluationFormA")
+        assertEquals(EvaluationOutcome.Unknown, site(english = true).submit("x=1", form, list).outcome)
+        val site = site()
+        series.end()
+        assertEquals(EvaluationOutcome.Unknown, site.submit("x=1", form, list).outcome)
+        assertTrue(requests.isEmpty())
+        assertTrue(memory.unsure.value.isEmpty())
+    }
+
+    @Test
+    fun `a captcha is a small PNG or nothing`() = runTest {
+        val png = byteArrayOf(0x89.toByte(), 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A, 1, 2, 3)
+        serve = { Served(it.url.toString(), 200, "", type = "image/png", bytes = png) }
+        assertTrue(site().captcha().contentEquals(png))
+        assertEquals("/JudgeCourseServ/Captcha/GenerateCaptcha", requests.single().url.encodedPath)
+        serve = { Served(it.url.toString(), 200, "", type = "image/png", bytes = ByteArray(64 * 1024 + 1) { i -> png.getOrElse(i) { 0 } }) }
+        assertTrue(runCatching { site().captcha() }.exceptionOrNull() is CourseEvaluationError.InvalidResponse)
+        serve = { Served(it.url.toString(), 200, "<html>", type = "text/html") }
+        assertTrue(runCatching { site().captcha() }.exceptionOrNull() is CourseEvaluationError.InvalidResponse)
+    }
+}

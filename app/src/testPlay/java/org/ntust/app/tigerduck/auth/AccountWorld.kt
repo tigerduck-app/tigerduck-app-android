@@ -48,6 +48,7 @@ import org.ntust.app.tigerduck.debug.DebugFixtureStore
 import org.ntust.app.tigerduck.debug.DemoModeInterceptor
 import org.ntust.app.tigerduck.demo.DemoAccount
 import org.ntust.app.tigerduck.demo.DemoPenPals
+import org.ntust.app.tigerduck.evaluation.EvaluationMemory
 import org.ntust.app.tigerduck.emptyclassroom.ClassroomDemoData
 import org.ntust.app.tigerduck.emptyclassroom.ClassroomUsageService
 import org.ntust.app.tigerduck.liveactivity.LiveActivityBoundaryScheduler
@@ -263,7 +264,7 @@ internal fun accountWorld(
                 { BulletinReadStateStore(context) }, { appPrefs }, { latch }, { demoShows.clubSubscriptions },
                 { demoShows.clubActivities }, { demoShows.courseChanges }, { PenPalPreferences(context, imported, DemoPenPals()) },
                 { penPalRefresh }, { imported }, { outbox },
-                { dataCache }, { crashReports },
+                { dataCache }, { crashReports }, { EvaluationMemory(context) },
             ),
             pushRegistration = pushRegistration,
             demoAccount = demoAccount,
