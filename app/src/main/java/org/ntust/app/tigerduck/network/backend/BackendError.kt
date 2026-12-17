@@ -1,6 +1,7 @@
 package org.ntust.app.tigerduck.network.backend
 
 import okhttp3.Response
+import org.ntust.app.tigerduck.network.retryAfterMs
 import org.json.JSONObject
 import org.ntust.app.tigerduck.push.PushApiException
 import java.io.IOException
@@ -14,9 +15,10 @@ import java.io.IOException
  * validation errors or plain text; its change feed and settings conflict already carry `error`.
  * So the code is `error`, else `detail`, each only when it is one word of `[a-z_]`, else null.
  * Prose is never a code, so a proxy's page or a sentence says nothing a reader can branch on,
- * whichever version answered.
+ * whichever version answered. [retryAfterMs] is what its `Retry-After` asks to wait, when it says,
+ * which a 429 is asked again after no sooner (#928).
  */
-data class BackendError(val status: Int, val code: String?) {
+data class BackendError(val status: Int, val code: String?, val retryAfterMs: Long? = null) {
 
     /**
      * The change feed no longer keeps the changes after the revision it was asked for, and only
@@ -63,8 +65,11 @@ data class BackendError(val status: Int, val code: String?) {
         private const val PEEKED_BYTES = 4_096L
 
         /** [response]'s status and code. Its body is peeked, so the caller can still read it. */
-        fun of(response: Response): BackendError =
-            BackendError(response.code, codeIn(runCatching { response.peekBody(PEEKED_BYTES).string() }.getOrNull()))
+        fun of(response: Response): BackendError = BackendError(
+            response.code,
+            codeIn(runCatching { response.peekBody(PEEKED_BYTES).string() }.getOrNull()),
+            response.retryAfterMs(),
+        )
 
         /** The code [body] names, by the rule above; null for a body that is no JSON object. */
         internal fun codeIn(body: String?): String? {

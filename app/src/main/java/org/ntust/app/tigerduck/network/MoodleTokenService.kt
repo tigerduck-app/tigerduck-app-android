@@ -491,7 +491,7 @@ class MoodleTokenService internal constructor(
     private fun readBody(response: Response): Pair<String, HttpUrl> {
         response.use { r ->
             if (r.code == 503 && r.header("Retry-After") != null) throw MoodleWebserviceError.SiteMaintenance() // As MoodleWebservice reads it (#882).
-            if (!r.isSuccessful) throw MoodleWebserviceError.HttpStatus(r.code)
+            if (!r.isSuccessful) throw MoodleWebserviceError.HttpStatus(r.code, r.retryAfterMs())
             val body = r.body.string()
             return body to r.request.url
         }

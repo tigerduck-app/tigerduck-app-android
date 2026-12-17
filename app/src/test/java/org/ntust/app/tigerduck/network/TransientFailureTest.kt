@@ -1,7 +1,9 @@
 package org.ntust.app.tigerduck.network
 
 import kotlinx.coroutines.CancellationException
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.ntust.app.tigerduck.auth.AuthTokenManager
@@ -119,6 +121,10 @@ class TransientFailureTest {
         final(MoodleWebserviceError.SsoLoginRejected("wrong password"))
         final(MoodleWebserviceError.SsoLoginFormUnavailable("locked"))
         final(SsoLoginError.LoginFailed("wrong password"))
+        final(SsoLoginError.SignInNotAccepted("captcha"))
+        final(SsoLoginError.SignInWaiting())
+        final(MoodleWebserviceError.SignInNotAccepted("captcha"))
+        final(MoodleWebserviceError.SignInWaiting())
         final(SsoLoginError.LoginFormNotFound())
         final(SsoLoginError.InteractiveLoginRequired())
         final(SsoLoginError.SessionMissing())
@@ -134,15 +140,70 @@ class TransientFailureTest {
     }
 
     @Test
-    fun `Moodle's maintenance and an answer that cannot be read are not retried`() {
+    fun `Moodle's maintenance, an answer Moodle sent on purpose and a bug are not retried`() {
         final(MoodleWebserviceError.SiteMaintenance())
         final(MoodleWebserviceError.MalformedResponse("decode failed"))
         final(MoodleWebserviceError.WebserviceDisabled())
-        final(NtustScoreError.ParseFailed())
         final(NtustScoreError.InvalidResponse())
+        final(NtustScoreError.InvalidResponse(404))
         final(CourseServiceError.NoCourseData())
-        final(UnreadableSyncAnswerException(JSONException("bad")))
         final(IllegalStateException("bug"))
+    }
+
+    /** A maintenance page, a captive portal, a page cut off: temporarily unavailable (#928). */
+    @Test
+    fun `a 200 the app cannot read is retried, however it is wrapped`() {
+        transient(UnreadableAnswerException("Moodle answered a page"))
+        transient(MoodleWebserviceError.TransientNetwork("page").apply { initCause(UnreadableAnswerException("page")) })
+        transient(SsoLoginError.NetworkError(UnreadableAnswerException("page")))
+        transient(NtustScoreError.ParseFailed())
+        transient(UnreadableSyncAnswerException(JSONException("bad")))
+    }
+
+    /** The status first: a 5xx, a 408 or a 429 says "not now", whatever the body (#928). */
+    @Test
+    fun `a request timeout and too many requests are retried, from any server`() {
+        listOf(408, 429, 500, 503).forEach { code ->
+            transient(MoodleWebserviceError.HttpStatus(code))
+            transient(SsoLoginError.HttpStatus(code))
+            transient(BackendException(BackendError(code, null), "refused"))
+            transient(PushApiException("HTTP $code", code))
+            transient(NtustScoreError.InvalidResponse(code))
+            transient(SimulatedHttpFailure(code, ServerKind.MOODLE))
+        }
+        final(SsoLoginError.HttpStatus(400))
+        final(SsoLoginError.HttpStatus(404))
+    }
+
+    @Test
+    fun `a 429's Retry-After is read from the failure, and nothing else's`() {
+        assertEquals(30_000L, retryAfterMs(MoodleWebserviceError.HttpStatus(429, retryAfterMs = 30_000L)))
+        assertEquals(2_000L, retryAfterMs(SsoLoginError.HttpStatus(429, retryAfterMs = 2_000L)))
+        assertEquals(5_000L, retryAfterMs(BackendException(BackendError(429, null, retryAfterMs = 5_000L), "slow down")))
+        assertNull(retryAfterMs(MoodleWebserviceError.HttpStatus(429)))
+        assertNull(retryAfterMs(MoodleWebserviceError.HttpStatus(503, retryAfterMs = 30_000L)))
+        assertNull(retryAfterMs(SocketTimeoutException("timeout")))
+    }
+
+    /** OkHttp's own when a call is cancelled under it: no failure, as a coroutine's cancellation. */
+    @Test
+    fun `a call cancelled underneath is a cancellation, however it is wrapped`() {
+        assertTrue(isCancellation(IOException("Canceled")))
+        assertTrue(isCancellation(CancellationException("left the page")))
+        assertTrue(isCancellation(SsoLoginError.NetworkError(IOException("Canceled"))))
+        assertTrue(isCancellation(MoodleWebserviceError.TransientNetwork("io").apply { initCause(IOException("Canceled")) }))
+        assertFalse(isCancellation(SocketTimeoutException("Canceled")))
+        assertFalse(isCancellation(IOException("Connection reset")))
+        assertFalse(isCancellation(SsoLoginError.LoginFailed("Canceled")))
+    }
+
+    @Test
+    fun `a failure before anything left the device is known apart from one after`() {
+        assertTrue(neverLeftTheDevice(UnknownHostException("ssoam2.ntust.edu.tw")))
+        assertTrue(neverLeftTheDevice(SsoLoginError.NetworkError(ConnectException("refused"))))
+        assertTrue(neverLeftTheDevice(MoodleWebserviceError.TransientNetwork("io").apply { initCause(NoRouteToHostException("no route")) }))
+        assertFalse(neverLeftTheDevice(SsoLoginError.NetworkError(SocketTimeoutException("read timed out"))))
+        assertFalse(neverLeftTheDevice(SocketException("Connection reset")))
     }
 
     @Test

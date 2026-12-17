@@ -17,27 +17,6 @@ import javax.inject.Singleton
 /** What a sign-in for the TigerDuck browser hands it: its site's cookies, whether SSO signed the site in, and the app's SSO session ([sso]). */
 data class BrowserSiteSession(val cookies: List<Cookie>, val signedIn: Boolean, val sso: List<Cookie> = emptyList())
 
-sealed class SsoLoginError : Exception() {
-    class LoginFormNotFound : SsoLoginError()
-
-    /** The school kept the sign-in on its form. [reason] is its message, when the page had one. */
-    class LoginFailed(val reason: String? = null) : SsoLoginError()
-    class InvalidResponse : SsoLoginError()
-    data class NetworkError(val cause_: Exception) : SsoLoginError()
-
-    /**
-     * An automatic sign-in's credentials stopped being the stored account's while it ran, as a
-     * sign-in by hand stored another password or the account signed out, so it posted nothing.
-     */
-    class AccountChanged : SsoLoginError()
-
-    /** The service bounced to a login page OkHttp cannot complete (ssoam's NetIQ form, gated
-     *  by a click-only reCAPTCHA). No session was established — only a WebView can finish it. */
-    class InteractiveLoginRequired : SsoLoginError()
-
-    /** SSO asked for the password where a sign-in for the browser posts none: the app holds no SSO session it can use. */
-    class SessionMissing : SsoLoginError()
-}
 
 /**
  * A page behind NTUST SSO, fetched with the session already held when
@@ -373,7 +352,10 @@ class SsoLoginService internal constructor(
             }.build()
             val request = Request.Builder().url(url).post(body).build()
             val response = client.executeSignInFormPost(request) ?: throw SsoLoginError.InvalidResponse()
-            response.use { return it.body.string() to it.request.url }
+            response.use {
+                SsoLoginError.checkStatus(it)
+                return it.body.string() to it.request.url
+            }
         } catch (e: SsoLoginError) {
             throw e
         } catch (e: java.io.IOException) {
