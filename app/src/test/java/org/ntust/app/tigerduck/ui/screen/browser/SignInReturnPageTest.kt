@@ -24,7 +24,10 @@ class SignInReturnPageTest {
     )
 
     /** A school page off SSO, or a Moodle page, as the browser's two providers take them. */
-    private val returnPage = SignInReturnPage { url -> MoodleBrowserSignIn.isMoodleReturnPage(url) || school.isReturnPage(url) }
+    private val returnPage = SignInReturnPage(
+        isReturnPage = { url -> MoodleBrowserSignIn.isMoodleReturnPage(url) || school.isReturnPage(url) },
+        isSignInLink = MoodleBrowserSignIn::isMoodleSignInLink,
+    )
 
     @Test
     fun `a sign-in goes back to the page asked for, not to the site's sign-in route it was redirected through`() {
@@ -59,7 +62,7 @@ class SignInReturnPageTest {
         returnPage.started(STUDENT_INFO)
         returnPage.started(LIST)
         // The replaced navigation's cancellation comes after the new one has started.
-        returnPage.ended(STUDENT_INFO)
+        returnPage.failed(STUDENT_INFO)
         returnPage.redirected(LIST_LOGIN)
         returnPage.redirected(SSO_FORM)
 
@@ -81,11 +84,15 @@ class SignInReturnPageTest {
     fun `a navigation that failed or turned into a download leaves nothing for the next`() {
         returnPage.started(LIST)
         returnPage.redirected(LIST_LOGIN)
-        returnPage.ended(LIST_LOGIN)
+        returnPage.failed(LIST_LOGIN)
 
         assertNull(returnPage.page)
         returnPage.redirected(STUDENT_INFO)
         assertEquals(STUDENT_INFO, returnPage.page)
+
+        returnPage.started(LIST)
+        returnPage.downloaded(LIST)
+        assertNull(returnPage.page)
     }
 
     @Test
@@ -127,6 +134,54 @@ class SignInReturnPageTest {
         assertNull(returnPage.page)
     }
 
+    // --- the page a sign-in under way goes on to ---
+
+    @Test
+    fun `a sign-in's target holds through its own loads, its page and the site's sign-in links, and their redirects`() {
+        returnPage.signInTarget = COURSE
+        returnPage.started(SIGNED_IN)
+        returnPage.redirected(MOODLE_SIGN_IN)
+        returnPage.started(COURSE)
+        returnPage.requested(COURSE)
+        returnPage.redirected(MOODLE_SIGN_IN)
+
+        assertEquals(COURSE, returnPage.signInTarget)
+    }
+
+    @Test
+    fun `any other navigation drops a sign-in's target, one the browser was not asked about included`() {
+        returnPage.signInTarget = COURSE
+        returnPage.started(STUDENT_INFO)
+        assertNull(returnPage.signInTarget)
+
+        returnPage.signInTarget = COURSE
+        returnPage.started(COURSE)
+        // Back, a reload or a form's POST: only its request comes.
+        returnPage.requested(LIST)
+        assertNull(returnPage.signInTarget)
+    }
+
+    @Test
+    fun `a sign-in whose navigation turned into a download is done, and one that failed is kept for Retry`() {
+        returnPage.signInTarget = FILE
+        returnPage.started(FILE)
+        returnPage.failed(FILE)
+        assertEquals(FILE, returnPage.signInTarget)
+
+        returnPage.started(FILE)
+        returnPage.downloaded(FILE)
+        assertNull(returnPage.signInTarget)
+    }
+
+    @Test
+    fun `a download that is not the navigation under way leaves the sign-in's target`() {
+        returnPage.signInTarget = COURSE
+        returnPage.started(SIGNED_IN)
+        returnPage.downloaded(FILE)
+
+        assertEquals(COURSE, returnPage.signInTarget)
+    }
+
     private companion object {
         const val LIST = "https://stuinfosys.ntust.edu.tw/JudgeCourseServ/"
         const val LIST_LOGIN = "https://stuinfosys.ntust.edu.tw/JudgeCourseServ/Home/Login?ReturnUrl=%2fJudgeCourseServ%2f"
@@ -135,5 +190,7 @@ class SignInReturnPageTest {
         const val STUDENT_INFO = "https://stuinfosys.ntust.edu.tw/StudentInformation/"
         const val COURSE = "https://moodle2.ntust.edu.tw/course/view.php?id=2"
         const val MOODLE_SIGN_IN = "https://moodle2.ntust.edu.tw/login/index.php"
+        const val SIGNED_IN = "https://moodle2.ntust.edu.tw/admin/tool/mobile/autologin.php?key=k&urltogo=x"
+        const val FILE = "https://moodle2.ntust.edu.tw/pluginfile.php/1/mod_resource/content/1/week3.pdf"
     }
 }

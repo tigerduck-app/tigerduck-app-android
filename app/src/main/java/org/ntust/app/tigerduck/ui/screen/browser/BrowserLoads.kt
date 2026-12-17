@@ -22,8 +22,15 @@ internal class BrowserLoads(private val state: BrowserPageState, private val sig
     /** The page loaded, or loading, last, as the WebView names it. */
     private var current: String? = null
 
-    /** The page a sign-in under way goes on to; null once a page of its site shows. */
-    var signInTarget: String? = null
+    /**
+     * The page a sign-in under way goes on to; null once a page of its site shows, and once another
+     * navigation starts or its own turns into a download (see [SignInReturnPage.signInTarget]).
+     */
+    var signInTarget: String?
+        get() = returnPage.signInTarget
+        set(value) {
+            returnPage.signInTarget = value
+        }
 
     private var startedUrl: String? = null
 
@@ -34,8 +41,11 @@ internal class BrowserLoads(private val state: BrowserPageState, private val sig
     /** A page whose error came before the page started. */
     private var failedBeforeStart: String? = null
 
-    /** The page the navigation under way asked for, through the redirects on its way to a sign-in page. */
-    private val returnPage = SignInReturnPage { url -> signIns.forUrl(url)?.isReturnPage(url) == true }
+    /** The pages a sign-in goes back to: the navigation's, through its redirects to a sign-in page, and the sign-in's own. */
+    private val returnPage = SignInReturnPage(
+        isReturnPage = { url -> signIns.forUrl(url)?.isReturnPage(url) == true },
+        isSignInLink = { url -> signIns.forUrl(url)?.isSignInLink(url) == true },
+    )
 
     /**
      * A main-frame navigation to [url] the browser is asked about, whether it lets it go or not: a
@@ -103,17 +113,17 @@ internal class BrowserLoads(private val state: BrowserPageState, private val sig
     fun failed(url: String?, error: BrowserError) {
         state.error = error
         if (url == null) return
-        returnPage.ended(url)
+        returnPage.failed(url)
         current = url
         failedBeforeStart = if (url == startedUrl) null else url
     }
 
     /**
-     * The main-frame navigation to [url] turned into a download: the page shown stays, and the file's
-     * address is no page to load again or to go back to.
+     * The main-frame navigation to [url] turned into a download: the page shown stays, the file's
+     * address is no page to load again or to go back to, and a sign-in it was for is done.
      */
     fun downloaded(url: String) {
-        returnPage.ended(url)
+        returnPage.downloaded(url)
         if (url == current) current = null
     }
 
