@@ -168,6 +168,9 @@ class HomeViewModel @Inject constructor(
     private val courseKeys = HomeCourseKeys(dataCache)
     private val ignoredCourseKeys = courseKeys.edits.keys
 
+    // What a pull wrote of them (IgnoresReconciler): Home reads the file again on it, its taps on top.
+    private val pulledCourseKeys = MutableStateFlow<Set<String>>(emptySet())
+
     /** Assignments ignored along with their whole course. */
     val courseIgnoredIds: StateFlow<Set<String>> = combine(
         _allAssignments,
@@ -187,6 +190,7 @@ class HomeViewModel @Inject constructor(
     private val syncState = HomeSyncState(
         ignoredAssignmentIds = _ignoredAssignmentIds,
         markedCompletedIds = _markedCompletedIds,
+        ignoredCourseKeys = pulledCourseKeys,
         allAssignments = _allAssignments,
         allCourses = _allCourses,
         conflicts = MutableStateFlow(emptyList()),
@@ -451,7 +455,8 @@ class HomeViewModel @Inject constructor(
         viewModelScope.launch {
             // Only the ignored courses: Home writes the other two sets itself,
             // and reading them back here could undo a newer swipe.
-            dataCache.assignmentMarksVersion.drop(1).collect { if (authService.authState.value) courseKeys.reload(signInNow()) }
+            merge(dataCache.assignmentMarksVersion.drop(1), pulledCourseKeys.drop(1))
+                .collect { if (authService.authState.value) courseKeys.reload(signInNow()) }
         }
         viewModelScope.launch {
             // Abbreviation toggles + Mandarin classroom display picker — pure
