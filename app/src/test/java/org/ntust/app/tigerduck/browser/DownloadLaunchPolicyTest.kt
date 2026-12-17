@@ -45,7 +45,7 @@ class DownloadLaunchPolicyTest {
     )
 
     private fun plan(policy: BrowserAllowlist): DownloadPlan.Save = BrowserDownloadPlans.plan(
-        "https://first.example/a.pdf", null, "application/pdf", policy, { _, _, _ -> "a.pdf" }, { null },
+        "https://first.example/a.pdf", null, "application/pdf", allowlist = policy, guessFileName = { _, _, _ -> "a.pdf" }, mimeOfExtension = { null },
     ) as DownloadPlan.Save
 
     @Test

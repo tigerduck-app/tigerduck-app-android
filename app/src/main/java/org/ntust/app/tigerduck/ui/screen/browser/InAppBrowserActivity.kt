@@ -465,7 +465,7 @@ class InAppBrowserActivity : AppCompatActivity() {
         }
         webViewClient = Client()
         webChromeClient = Chrome()
-        setDownloadListener { url, _, contentDisposition, mimeType, _ -> onDownload(url, contentDisposition, mimeType) }
+        setDownloadListener { url, _, contentDisposition, mimeType, length -> onDownload(url, contentDisposition, mimeType, length) }
         setOnLongClickListener { onLongPress() }
         setOnScrollChangeListener { _, _, scrollY, _, _ ->
             chrome.scrolled(scrollY, leftBelow = scrollLeftBelow, contentWidth = contentWidth)
@@ -641,12 +641,13 @@ class InAppBrowserActivity : AppCompatActivity() {
         return true
     }
 
-    private fun onDownload(url: String, contentDisposition: String?, mimeType: String?) {
+    private fun onDownload(url: String, contentDisposition: String?, mimeType: String?, length: Long) {
         loads.downloaded(url)
         val plan = BrowserDownloadPlans.plan(
             url = url,
             contentDisposition = contentDisposition,
             mimeType = mimeType,
+            contentLength = length,
             allowlist = allowlist,
             guessFileName = URLUtil::guessFileName,
             mimeOfExtension = { MimeTypeMap.getSingleton().getMimeTypeFromExtension(it) },
@@ -655,6 +656,7 @@ class InAppBrowserActivity : AppCompatActivity() {
             // The page's own session: a page from before a clearing, not yet gone, starts nothing. Off the app's own profile, it waits for Save.
             is DownloadPlan.Save -> loadedSession?.let { session -> dialogs.offerDownload(plan.copy(withCookies = risk == null, cookies = opening.downloadCookies(webView)), asks = opening.asksBeforeDownloads) { downloads.start(it, session) } }
             DownloadPlan.Refused -> Toast.makeText(this, R.string.browser_download_refused, Toast.LENGTH_SHORT).show()
+            DownloadPlan.Empty -> Unit
         }
     }
 
