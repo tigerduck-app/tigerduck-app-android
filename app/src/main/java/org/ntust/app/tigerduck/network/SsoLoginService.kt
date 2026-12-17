@@ -243,14 +243,15 @@ class SsoLoginService internal constructor(
         // The credentials go to the school's sign-in host and nowhere else, whatever the page
         // names as the form's action. As on the iPhone (ssoActionHostAllowlist).
         if (!isSignInHost(actionUrl)) throw SsoLoginError.InvalidResponse()
-        if (typed) return@withContext submitLoginForm(actionUrl, fields)
+        if (typed) return@withContext finishSignIn(answerToPassword(actionUrl, fields))
         // Under the lock every automatic post of the stored password takes, with the refusals and
         // the stored account checked again right before the password goes out: a refusal
         // another sign-in got, the Moodle token renewal's included, has landed by then, and
-        // none lands while this one is posting. The school taking it ends the refusals; the
-        // returns above, which a live session let through without a post, leave them. Only the
-        // school's word that the password is wrong is a LoginFailed here (#928).
-        passwordLatch.postAutomatically(
+        // none lands while this one is posting. Only the post and SSO's answer to it: any answer
+        // but its form took the password and ends the refusals, whatever the service does next,
+        // and only its word that the password is wrong is a LoginFailed (#928). The returns
+        // above, which a live session let through without a post, leave them.
+        val answer = passwordLatch.postAutomatically(
             generation = latchGeneration,
             studentId = studentId,
             password = password,
@@ -258,8 +259,7 @@ class SsoLoginService internal constructor(
             stale = { SsoLoginError.AccountChanged() },
         ) {
             try {
-                submitLoginForm(actionUrl, fields).also { signedIn ->
-                    if (!signedIn) return@also
+                answerToPassword(actionUrl, fields).also {
                     if (accepted != null) accepted() else passwordLatch.markAccepted(latchGeneration, studentId, password)
                 }
             } catch (e: SsoLoginError.LoginFailed) {
@@ -267,6 +267,7 @@ class SsoLoginService internal constructor(
                 throw if (failure is PostFailure.WrongPassword) e else SsoLoginError.SignInNotAccepted(e.reason)
             }
         }
+        finishSignIn(answer)
     }
 
     /**
@@ -320,23 +321,26 @@ class SsoLoginService internal constructor(
     }
 
     /**
-     * Steps 5 to 7: posts the sign-in form's [fields] to [actionUrl] and follows the answer. Throws
-     * [SsoLoginError.LoginFailed] with the school's message when the school kept the sign-in on its
-     * form, whatever the message says, and for nothing else; [logIn] tells a wrong password apart.
+     * Step 5: posts the sign-in form's [fields] to [actionUrl] and reads SSO's answer to it, its
+     * redirect followed. Throws [SsoLoginError.LoginFailed] with the school's message when SSO kept
+     * the sign-in on its form, whatever the message says, and for no other answer; [logIn] tells a
+     * wrong password apart. Any other page, the bridge on to the service above all, is SSO taking
+     * the password.
      */
-    private fun submitLoginForm(actionUrl: HttpUrl, fields: List<Pair<String, String>>): Boolean {
-        var (html, url) = postLoginForm(actionUrl, fields)
+    private fun answerToPassword(actionUrl: HttpUrl, fields: List<Pair<String, String>>): Pair<String, HttpUrl> {
+        val (html, url) = postLoginForm(actionUrl, fields)
+        if (HtmlParser.isSSOLoginPage(html, url)) throw SsoLoginError.LoginFailed(HtmlParser.loginErrorMessage(html))
+        return html to url
+    }
 
-        // Step 6: Resolve OIDC bridge forms after login
-        val afterLogin = pages.resolveOIDCBridgeForms(html, url)
-        html = afterLogin.first
-        url = afterLogin.second
-
-        // Step 7: Check if still on SSO page
-        if (HtmlParser.isSSOLoginPage(html, url)) {
-            throw SsoLoginError.LoginFailed(HtmlParser.loginErrorMessage(html))
-        }
-
+    /**
+     * Steps 6 and 7, once SSO took the password: the bridge forms on to the service, which signs the
+     * session in. What fails from here, the service's own 5xx say, is the service's, never the
+     * password's, and SSO's form again is the service sending the sign-in back, not a refusal.
+     */
+    private fun finishSignIn(answer: Pair<String, HttpUrl>): Boolean {
+        val (html, url) = pages.resolveOIDCBridgeForms(answer.first, answer.second)
+        if (HtmlParser.isSSOLoginPage(html, url)) throw SsoLoginError.InvalidResponse()
         sessionManager.markLoginSuccess()
         return true
     }

@@ -464,6 +464,32 @@ class SsoLoginLatchTest {
         assertNull(latch.rejection.value)
     }
 
+    /**
+     * SSO took the password and handed the sign-in on; the service itself then failed. That is the
+     * service's failure, not the password's: nothing is counted, a wait from before ends, and no
+     * retry of the stored password follows to post it again while the service is down.
+     */
+    @Test
+    fun `a service that fails after SSO took the password counts nothing, and ends the wait before`() = runTest {
+        latch.markFailed(latch.generation, STUDENT, PASSWORD, PostFailure.NoAnswer())
+        clock = latch.retryAt()!!
+        onPost = { request ->
+            request.received()
+            if (request.url.host == SSO_HOST) {
+                respond(request, CALLBACK_URL, BRIDGE_PAGE)
+            } else {
+                respond(request, request.url.toString(), "<html>Service Unavailable</html>", code = 503)
+            }
+        }
+
+        val failure = runCatching { service.ensureServiceLogin(SERVICE, STUDENT, PASSWORD) }.exceptionOrNull()
+
+        assertEquals(SsoLoginError.HttpStatus(503), failure)
+        assertEquals(listOf(LOGIN_POST, BRIDGE_TARGET), posts.toList())
+        assertEquals(0, latch.refusals.value)
+        assertFalse(latch.postMustWait())
+    }
+
     @Test
     fun `a server error answering the password is counted as a lost answer`() = runTest {
         onPost = { request -> request.received().let { respond(request, request.url.toString(), "<html>Service Unavailable</html>", code = 503) } }
@@ -560,6 +586,21 @@ class SsoLoginLatchTest {
         )
 
         const val SSO_ROOT = "https://ssoam2.ntust.edu.tw/"
+        const val SSO_HOST = "ssoam2.ntust.edu.tw"
+        const val LOGIN_POST = "https://ssoam2.ntust.edu.tw/account/login"
+        const val CALLBACK_URL = "https://ssoam2.ntust.edu.tw/connect/authorize/callback?client_id=courseselection"
+        const val BRIDGE_TARGET = "https://courseselection.ntust.edu.tw/signin-oidc"
+
+        /** SSO's answer to a password it took: the form that hands the sign-in on to the service. */
+        val BRIDGE_PAGE = """
+            <html><body onload="document.forms[0].submit()">
+            <form method="post" action="$BRIDGE_TARGET">
+              <input type="hidden" name="code" value="made-up-code" />
+              <input type="hidden" name="state" value="made-up-state" />
+              <input type="hidden" name="iss" value="https://ssoam2.ntust.edu.tw" />
+            </form>
+            </body></html>
+        """.trimIndent()
 
         const val SERVICE_PAGE = "<html><body>Course selection</body></html>"
     }
