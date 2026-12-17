@@ -1,7 +1,8 @@
 package org.ntust.app.tigerduck.ui.component
 
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.IntrinsicSize
@@ -27,6 +28,9 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
+import androidx.compose.ui.semantics.text
+import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -34,9 +38,7 @@ import kotlinx.coroutines.flow.update
 import org.ntust.app.tigerduck.AppConstants
 import org.ntust.app.tigerduck.R
 import org.ntust.app.tigerduck.data.model.Assignment
-import org.ntust.app.tigerduck.data.model.AssignmentStatus
 import org.ntust.app.tigerduck.shared.Course
-import org.ntust.app.tigerduck.data.model.status
 import org.ntust.app.tigerduck.shared.clock.AppClock
 import org.ntust.app.tigerduck.shared.time.TaipeiClock
 import org.ntust.app.tigerduck.ui.theme.ContentAlpha
@@ -49,11 +51,22 @@ import java.util.Locale
 import java.util.concurrent.atomic.AtomicBoolean
 import kotlin.math.abs
 
-// iOS-matched semantic colors so home status reads the same on both
-// platforms regardless of Material theme tint.
-private val BadgeGreen = Color(0xFF34C759)
-private val BadgeOrange = Color(0xFFFF9500)
-private val BadgeRed = Color(0xFFFF3B30)
+// iOS-matched semantic colors so a row's state reads the same on both
+// platforms regardless of Material theme tint: iOS's green, orange, red and
+// systemGray, as the row's swipes already show the gray.
+private val DueGreen = Color(0xFF34C759)
+private val DueOrange = Color(0xFFFF9500)
+private val DueRed = Color(0xFFFF3B30)
+private val IgnoredGray = Color(0xFF8E8E93)
+
+/** [tone]'s color, [primary] being the title's. */
+internal fun dueTimeColor(tone: DueTimeTone, primary: Color): Color = when (tone) {
+    DueTimeTone.PRIMARY -> primary
+    DueTimeTone.GREEN -> DueGreen
+    DueTimeTone.ORANGE -> DueOrange
+    DueTimeTone.RED, DueTimeTone.RED_BOLD -> DueRed
+    DueTimeTone.GRAY -> IgnoredGray
+}
 
 /**
  * The font scale, the app's own text size included, from which a row stacks:
@@ -62,37 +75,39 @@ private val BadgeRed = Color(0xFFFF3B30)
  */
 internal const val STACKED_ROW_FONT_SCALE = 1.5f
 
+/**
+ * A Home assignment row (tigerduck-app-android#930): its title and course, and its time, whose
+ * color says its state ([AssignmentRowState]), as no word does any more. [markedCompleted] and
+ * [isIgnored] are the assignment's own marks, [isCourseIgnored] its course's ignore. A long press
+ * is [onLongClick]'s, which Home opens the row's menu on.
+ */
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun AssignmentItem(
     assignment: Assignment,
     modifier: Modifier = Modifier,
     course: Course? = null,
-    showAbsoluteTime: Boolean = false,
     markedCompleted: Boolean = false,
     isIgnored: Boolean = false,
-    onClick: (() -> Unit)? = null
+    isCourseIgnored: Boolean = false,
+    onClick: (() -> Unit)? = null,
+    onLongClick: (() -> Unit)? = null,
 ) {
     val courseColor = TigerDuckTheme.courseColorVibrant(assignment.courseNo).let {
         LocalVisualStylePolicy.current.courseAccentColor(it, tint = it)
     }
     // Subscribe to AppClock changes so toggling the debug clock (forward,
-    // back, or off) re-evaluates status — otherwise the badge would stay
+    // back, or off) re-evaluates the state — otherwise the time would stay
     // pinned to whatever "now" was the first time this row composed.
     val clockVersion by rememberAppClockVersion()
-    // Of the assignment and the clock alone.
-    val status = remember(assignment, clockVersion) { assignment.status() }
+    val state = remember(assignment, isIgnored, markedCompleted, isCourseIgnored, clockVersion) {
+        AssignmentRowState.of(assignment, isIgnored, markedCompleted, isCourseIgnored, Date(AppClock.nowMillis()))
+    }
     val stacked = LocalDensity.current.fontScale >= STACKED_ROW_FONT_SCALE
+    val spokenState = state.spokenState?.let { stringResource(it) }
 
     @Composable
-    fun trailing(alignment: Alignment.Horizontal) = AssignmentTrailing(
-        assignment = assignment,
-        status = status,
-        showAbsoluteTime = showAbsoluteTime,
-        markedCompleted = markedCompleted,
-        isIgnored = isIgnored,
-        clockVersion = clockVersion,
-        alignment = alignment,
-    )
+    fun trailing(alignment: Alignment.Horizontal) = AssignmentTrailing(assignment, state, clockVersion, alignment)
 
     Row(
         modifier = modifier
@@ -100,9 +115,12 @@ fun AssignmentItem(
             // Without a tap the row still reads to TalkBack as one element,
             // as the click merges it, so the actions a caller puts on
             // [modifier] stay with its text.
-            .let { base ->
-                if (onClick != null) base.clickable { onClick() } else base.semantics(mergeDescendants = true) {}
-            }
+            .then(
+                if (onClick != null) Modifier.combinedClickable(onLongClick = onLongClick, onClick = onClick)
+                else Modifier.semantics(mergeDescendants = true) {}
+            )
+            // The state the time's color shows, said in words.
+            .semantics { spokenState?.let { stateDescription = it } }
             .padding(horizontal = 16.dp, vertical = 8.dp)
             // As tall as its texts, so the bar can span them.
             .then(if (stacked) Modifier.height(IntrinsicSize.Min) else Modifier),
@@ -121,7 +139,8 @@ fun AssignmentItem(
             Text(
                 text = assignment.title,
                 style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurface,
+                // An ignored one grays its title with its time.
+                color = if (state.isIgnored) IgnoredGray else MaterialTheme.colorScheme.onSurface,
             )
             Text(
                 text = courseLineLabel(assignment, course),
@@ -141,113 +160,37 @@ fun AssignmentItem(
     }
 }
 
+/**
+ * The row's time ([DueLabel]): how long until it over when it is, when it was, or a dash; each line
+ * in the state's color, with a `*` for a state set by hand. TalkBack reads each line without its
+ * `*`, the row's state being said in words, and skips the dash.
+ */
 @Composable
 private fun AssignmentTrailing(
     assignment: Assignment,
-    status: AssignmentStatus,
-    showAbsoluteTime: Boolean,
-    markedCompleted: Boolean,
-    isIgnored: Boolean,
+    state: AssignmentRowState,
     clockVersion: Long,
     alignment: Alignment.Horizontal,
 ) {
-    val isOverdue = status == AssignmentStatus.OVERDUE_ACCEPTABLE ||
-            status == AssignmentStatus.OVERDUE_REJECTED
-    val emphasise = status == AssignmentStatus.OVERDUE_REJECTED
-
     val now = remember(clockVersion) { Date(AppClock.nowMillis()) }
-    val due = assignment.studentDueDate
-    val pastDue = due?.before(now) == true
-
-    val badges = resolveAssignmentBadges(
-        status = status,
-        markedCompleted = markedCompleted,
-        isIgnored = isIgnored,
+    val label = DueLabel.of(assignment, state, now)
+    val lines = when (label) {
+        is DueLabel.Upcoming -> listOf(formatRelative(label.relative), formatAbsolute(label.at))
+        is DueLabel.At -> listOf(formatAbsolute(label.at))
+        DueLabel.None -> listOf(NO_DUE_DATE)
+    }
+    val tone = state.dueTimeTone
+    val color = dueTimeColor(tone, MaterialTheme.colorScheme.onSurface)
+    val style = MaterialTheme.typography.labelSmall.copy(
+        fontWeight = if (tone == DueTimeTone.RED_BOLD) FontWeight.Bold else FontWeight.Normal,
     )
-
     Column(horizontalAlignment = alignment) {
-        if (badges.isNotEmpty()) {
-            Column(horizontalAlignment = alignment) {
-                badges.forEach { badge ->
-                    val (label, color) = badgePresentation(badge)
-                    Text(
-                        text = label,
-                        style = MaterialTheme.typography.labelSmall.copy(
-                            fontWeight = if (badge == AssignmentBadge.OVERDUE_REJECTED) FontWeight.Bold
-                            else FontWeight.SemiBold,
-                        ),
-                        color = color,
-                    )
-                }
+        lines.forEach { line ->
+            Box(Modifier.clearAndSetSemantics { if (label != DueLabel.None) text = AnnotatedString(line) }) {
+                Text(text = withHandMark(line, state), style = style, color = color)
             }
         }
-
-        // The student's own date, an extension included, as everything here judges by; a dash without one.
-        val timeText = when {
-            due == null -> NO_DUE_DATE
-            usesAbsoluteDueTime(showAbsoluteTime, due, now) -> formatAbsolute(due)
-            else -> formatRelative(due, now)
-        }
-        val timeColor = if (isOverdue || ((isIgnored || markedCompleted) && pastDue)) BadgeRed
-        else MaterialTheme.colorScheme.onSurface.copy(alpha = ContentAlpha.SECONDARY)
-        val timeWeight = if (emphasise) FontWeight.Bold else FontWeight.Normal
-        SkippedByTalkBack(hidden = due == null) {
-            Text(text = timeText, style = MaterialTheme.typography.labelSmall.copy(fontWeight = timeWeight), color = timeColor)
-        }
     }
-}
-
-internal enum class AssignmentBadge {
-    SUBMITTED,
-    SUBMITTED_LATE,
-    OVERDUE,
-    OVERDUE_REJECTED,
-    MARKED_COMPLETED,
-    IGNORED,
-}
-
-/**
- * Orders the trailing status badges for a Home assignment row.
- * When Moodle already reports an overdue status, it sits at the top above
- * any local mark/ignore badge — never duplicated. When Moodle reports a submission,
- * a local mark/ignore badge stacks above it.
- */
-internal fun resolveAssignmentBadges(
-    status: AssignmentStatus,
-    markedCompleted: Boolean,
-    isIgnored: Boolean,
-): List<AssignmentBadge> {
-    val moodle = when (status) {
-        AssignmentStatus.PENDING -> null
-        AssignmentStatus.SUBMITTED -> AssignmentBadge.SUBMITTED
-        AssignmentStatus.SUBMITTED_LATE -> AssignmentBadge.SUBMITTED_LATE
-        AssignmentStatus.OVERDUE_ACCEPTABLE -> AssignmentBadge.OVERDUE
-        AssignmentStatus.OVERDUE_REJECTED -> AssignmentBadge.OVERDUE_REJECTED
-    }
-    val isSubmitted = status == AssignmentStatus.SUBMITTED || status == AssignmentStatus.SUBMITTED_LATE
-    val secondary = when {
-        isSubmitted && markedCompleted -> AssignmentBadge.MARKED_COMPLETED
-        isSubmitted && isIgnored -> AssignmentBadge.IGNORED
-        else -> null
-    }
-    return listOfNotNull(
-        secondary,
-        moodle,
-        AssignmentBadge.IGNORED.takeIf { isIgnored && secondary != AssignmentBadge.IGNORED },
-        AssignmentBadge.MARKED_COMPLETED.takeIf { markedCompleted && secondary != AssignmentBadge.MARKED_COMPLETED },
-    )
-}
-
-@Composable
-private fun badgePresentation(badge: AssignmentBadge): Pair<String, Color> = when (badge) {
-    AssignmentBadge.SUBMITTED -> stringResource(R.string.assignment_status_submitted) to BadgeGreen
-    AssignmentBadge.SUBMITTED_LATE -> stringResource(R.string.assignment_status_submitted_late) to BadgeOrange
-    AssignmentBadge.OVERDUE -> stringResource(R.string.assignment_status_overdue) to BadgeRed
-    AssignmentBadge.OVERDUE_REJECTED -> stringResource(R.string.assignment_status_overdue_rejected) to BadgeRed
-    AssignmentBadge.MARKED_COMPLETED -> stringResource(R.string.assignment_mark_complete) to BadgeGreen
-    AssignmentBadge.IGNORED ->
-        stringResource(R.string.assignment_filter_ignored) to
-            MaterialTheme.colorScheme.onSurface.copy(alpha = ContentAlpha.SECONDARY)
 }
 
 /**
@@ -308,15 +251,6 @@ internal fun SkippedByTalkBack(hidden: Boolean, content: @Composable () -> Unit)
     Box(if (hidden) Modifier.clearAndSetSemantics {} else Modifier) { content() }
 }
 
-/**
- * Whether a row's due time reads as the date and time rather than how long until it: when asked
- * to, and for any due time already past, submitted or not, as iOS `SDAssignment.dueLabel`
- * (`absolute || dueDate < now`). The overdue badge above it already says it is late. Past only
- * once the due time is, as [AssignmentStatus] has it: at the due time itself it still counts down.
- */
-internal fun usesAbsoluteDueTime(showAbsoluteTime: Boolean, due: Date, now: Date): Boolean =
-    showAbsoluteTime || due.before(now)
-
 internal fun formatAbsolute(date: Date): String {
     val seconds = Calendar.getInstance(AppConstants.TAIPEI_TZ).apply { time = date }.get(Calendar.SECOND)
     val pattern = if (seconds == 0) "M/d HH:mm" else "M/d HH:mm:ss"
@@ -365,12 +299,11 @@ internal fun resolveRelativeTime(date: Date, now: Date): RelativeTime {
 /**
  * Port of iOS `Date.relativeTimeString(from:)`. Steps units naturally so the
  * reader can see how soon something is due at a glance. The row hands it only
- * due times still to come: a past one reads as the date and time
- * ([usesAbsoluteDueTime]), so its "ago" wording is kept only as the port's.
+ * due times still to come: a past one reads as the date and time alone
+ * ([DueLabel.At]), so its "ago" wording is kept only as the port's.
  */
 @Composable
-private fun formatRelative(date: Date, now: Date): String {
-    val relative = resolveRelativeTime(date, now)
+private fun formatRelative(relative: RelativeTime): String {
     val suffix = if (relative.isPast) stringResource(R.string.assignment_time_suffix_ago)
     else stringResource(R.string.assignment_time_suffix_later)
     val resId = when (relative.unit) {

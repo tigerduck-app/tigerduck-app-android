@@ -225,7 +225,6 @@ fun HomeScreen(
                 isLoading = isLoading,
                 initialLoadComplete = initialLoadComplete,
                 hasUnfinishedAssignment = hasUnfinishedAssignment,
-                showAbsoluteTime = appState.showAbsoluteAssignmentTime,
                 invertDirection = appState.invertSliderDirection,
                 // Composed only while browsing (HomePage draws an arranged
                 // section as its outline), so none of these checks for editing.

@@ -168,7 +168,6 @@ class HomeEditPageTest {
             isLoading = false,
             initialLoadComplete = true,
             hasUnfinishedAssignment = { false },
-            showAbsoluteTime = false,
             invertDirection = false,
             onCourseClick = {},
             onAssignmentClick = {},

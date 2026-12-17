@@ -292,7 +292,6 @@ internal fun HomeSectionContent(
     isLoading: Boolean,
     initialLoadComplete: Boolean,
     hasUnfinishedAssignment: (String) -> Boolean,
-    showAbsoluteTime: Boolean,
     invertDirection: Boolean,
     onCourseClick: (CourseTimeSlot) -> Unit,
     onAssignmentClick: (Assignment) -> Unit,
@@ -373,7 +372,6 @@ internal fun HomeSectionContent(
                                     isMarkedCompleted = !ignoredWithCourse &&
                                         assignment.assignmentId in markedCompletedIds,
                                     swipeEnabled = !ignoredWithCourse,
-                                    showAbsoluteTime = showAbsoluteTime,
                                     onClick = { onAssignmentClick(assignment) },
                                     onToggleIgnore = { onToggleIgnore(assignment) },
                                     onMarkCompleted = { onMarkCompleted(assignment) },

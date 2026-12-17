@@ -186,7 +186,6 @@ internal fun SwipeableAssignmentRow(
     isIgnored: Boolean,
     isMarkedCompleted: Boolean,
     swipeEnabled: Boolean,
-    showAbsoluteTime: Boolean,
     onClick: () -> Unit,
     onToggleIgnore: () -> Unit,
     onMarkCompleted: () -> Unit,
@@ -326,7 +325,6 @@ internal fun SwipeableAssignmentRow(
                 // the single element TalkBack focuses.
                 modifier = Modifier.semantics { customActions = swipeActions },
                 course = course,
-                showAbsoluteTime = showAbsoluteTime,
                 markedCompleted = isMarkedCompleted,
                 isIgnored = isIgnored,
                 onClick = onClick,

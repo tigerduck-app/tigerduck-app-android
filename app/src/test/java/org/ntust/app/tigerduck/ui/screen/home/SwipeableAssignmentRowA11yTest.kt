@@ -58,7 +58,6 @@ class SwipeableAssignmentRowA11yTest {
                 isIgnored = isIgnored,
                 isMarkedCompleted = isMarkedCompleted,
                 swipeEnabled = swipeEnabled,
-                showAbsoluteTime = false,
                 onClick = {},
                 onToggleIgnore = { ignored++ },
                 onMarkCompleted = { marked++ },
