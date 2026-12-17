@@ -5,7 +5,9 @@ import android.content.SharedPreferences
 import android.util.Log
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
@@ -38,6 +40,7 @@ class EvaluationReports internal constructor(
     private val prefs: SharedPreferences,
     private val scope: CoroutineScope,
     private val appVersion: String,
+    private val work: CoroutineDispatcher = Dispatchers.Default,
 ) {
     @Inject constructor(
         backend: EvaluationBackend,
@@ -55,7 +58,8 @@ class EvaluationReports internal constructor(
 
     /**
      * Sends [page] as [kind], on the app's scope, under [signIn]; nothing when the page names no
-     * student, when it is too long, or when it went before. Returns the job, or null for none.
+     * student, when it is too long, or when it went before. The page is read, redacted and digested
+     * in the job, on [work], never on the caller's thread. Returns the job, or null for none.
      */
     fun send(
         kind: EvaluationReport.Kind,
@@ -67,21 +71,23 @@ class EvaluationReports internal constructor(
         signIn: SignIn,
     ): Job? {
         if (!signIn.isCurrent || studentId in refused) return null
-        val name = EvaluationRedaction.studentName(page) ?: return null
-        val redacted = EvaluationRedaction.redacted(page, studentId, name)
-        if (redacted.codePointCount(0, redacted.length) > MAX_PAGE_LENGTH) return null
-        val digest = sha256(redacted)
-        if (digest in reported()) return null
-        val report = EvaluationReport(
-            kind = kind,
-            term = term,
-            problems = EvaluationRedaction.lines(problems.map { EvaluationRedaction.redacted(it, studentId, name, source = page) }),
-            page = redacted,
-            rulesEtag = rulesEtag,
-            platform = PLATFORM,
-            appVersion = appVersion,
-        )
-        return scope.launch { deliver(report, digest, studentId, signIn) }
+        return scope.launch(work) {
+            val name = EvaluationRedaction.studentName(page) ?: return@launch
+            val redacted = EvaluationRedaction.redacted(page, studentId, name)
+            if (redacted.codePointCount(0, redacted.length) > MAX_PAGE_LENGTH) return@launch
+            val digest = sha256(redacted)
+            if (digest in reported()) return@launch
+            val report = EvaluationReport(
+                kind = kind,
+                term = term,
+                problems = EvaluationRedaction.lines(problems.map { EvaluationRedaction.redacted(it, studentId, name, source = page) }),
+                page = redacted,
+                rulesEtag = rulesEtag,
+                platform = PLATFORM,
+                appVersion = appVersion,
+            )
+            deliver(report, digest, studentId, signIn)
+        }
     }
 
     private suspend fun deliver(report: EvaluationReport, digest: String, studentId: String, signIn: SignIn) {
