@@ -208,6 +208,58 @@ class TransientRetryTest {
 
     // --- the stored password (#882): a sign-in that sent it ends the retries ----------------
 
+    /** OkHttp's own when a call is cancelled under the request: no failure, nothing recorded (#928). */
+    @Test
+    fun `or null hears nothing of a call cancelled underneath, and asks it no more`() = runTest {
+        var heard = 0
+        var attempts = 0
+
+        val answer = retryingOrNull<String>(ServerKind.MOODLE, failed = { heard++ }) {
+            attempts++
+            throw java.io.IOException("Canceled")
+        }
+
+        assertNull(answer)
+        assertEquals(0, heard)
+        assertEquals(1, attempts)
+    }
+
+    /** The server said when to come back: never sooner (#928). */
+    @Test
+    fun `a 429 is asked again no sooner than its Retry-After`() = runTest {
+        val flaky = Flaky(failures = 1) { MoodleWebserviceError.HttpStatus(429, retryAfterMs = 4_000L) }
+
+        assertEquals("answer", retryingTransient { flaky.attempt(currentTime) })
+
+        assertEquals(listOf(0L, 4_000L), flaky.attemptsAt)
+    }
+
+    @Test
+    fun `a 429 that asks for longer than the retries wait ends them at once`() = runTest {
+        val flaky = Flaky(failures = Int.MAX_VALUE) {
+            BackendException(BackendError(429, null, retryAfterMs = 60_000L), "slow down")
+        }
+
+        val failure = runCatching { retryingTransient(ServerKind.BACKEND) { flaky.attempt(currentTime) } }.exceptionOrNull()
+
+        assertTrue("got $failure", failure is BackendException)
+        assertEquals(listOf(0L), flaky.attemptsAt)
+        assertEquals(0L, currentTime)
+    }
+
+    @Test
+    fun `a 429 that says no time, and a 408, wait as any transient failure`() = runTest {
+        val tooMany = Flaky(failures = 1) { MoodleWebserviceError.HttpStatus(429) }
+        val timedOut = Flaky(failures = 1) { MoodleWebserviceError.HttpStatus(408) }
+
+        retryingTransient { tooMany.attempt(currentTime) }
+        val start = currentTime
+        retryingTransient { timedOut.attempt(currentTime - start) }
+
+        assertEquals(listOf(0L, 1_000L), tooMany.attemptsAt)
+        assertEquals(listOf(0L, 1_000L), timedOut.attemptsAt)
+    }
+
     @Test
     fun `a failure after the stored password went out is the last, whatever failed`() = runTest {
         var attempts = 0

@@ -8,6 +8,7 @@ import androidx.annotation.StringRes
 import org.ntust.app.tigerduck.BuildConfig
 import org.ntust.app.tigerduck.R
 import org.ntust.app.tigerduck.network.MoodleWebserviceError
+import org.ntust.app.tigerduck.network.isCancellation
 
 enum class ServerKind {
     MOODLE,
@@ -171,8 +172,12 @@ object ServerStatusTracker {
         _notes.update { if (note == null) it - server else it + (server to note) }
     }
 
-    /** Moodle failed with [error]; its maintenance mode is said in words, as iOS does. */
+    /**
+     * Moodle failed with [error]; its maintenance mode is said in words, as iOS does. A call
+     * cancelled underneath ([isCancellation]) is no failure, and leaves the status (#928).
+     */
     fun moodleFailed(error: Throwable) {
+        if (isCancellation(error)) return
         set(
             ServerStatus.FAILED,
             ServerKind.MOODLE,
