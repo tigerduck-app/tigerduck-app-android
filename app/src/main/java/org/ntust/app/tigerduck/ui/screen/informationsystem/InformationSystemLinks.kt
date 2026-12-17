@@ -1,6 +1,9 @@
 package org.ntust.app.tigerduck.ui.screen.informationsystem
 
 import android.content.Context
+import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
+import org.ntust.app.tigerduck.browser.sites.StudentInformationSite
+import org.ntust.app.tigerduck.network.model.PortalLink
 import org.ntust.app.tigerduck.ui.openLink
 import org.ntust.app.tigerduck.ui.screen.browser.InAppBrowser
 
@@ -11,3 +14,15 @@ import org.ntust.app.tigerduck.ui.screen.browser.InAppBrowser
 internal fun openInformationSystemLink(context: Context, url: String, browserPreference: () -> String) {
     if (!InAppBrowser.open(context, url, allowlist = null)) openLink(context, url, browserPreference())
 }
+
+/**
+ * False for the graduates' leaving form (`SAGraduatesServ`), whose sign-in through ssoam's NetIQ
+ * page does not finish: the list shows it as disabled and does not open it. The iPhone's
+ * `PortalLink.opens` (tigerduck-app 7e75845a).
+ */
+internal val PortalLink.opens: Boolean
+    get() {
+        val address = url.toHttpUrlOrNull() ?: return true
+        return address.host !in StudentInformationSite.hosts ||
+            !address.pathSegments.first().equals("SAGraduatesServ", ignoreCase = true)
+    }
