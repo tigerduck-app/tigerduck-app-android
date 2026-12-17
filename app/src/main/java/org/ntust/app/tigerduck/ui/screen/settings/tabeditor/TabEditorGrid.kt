@@ -68,7 +68,8 @@ private const val SELECTED_TINT_ALPHA = 0.16f
 
 /**
  * How to use the editor ([TabEditorHowTo], with Show me as [onShowExample]), then the features to
- * add, above the bar, each a tile to lift onto it or to tap. While a tab dragged up here would
+ * add, above the bar, each a tile to lift onto it or to tap: [committed]'s, as stored, whatever a
+ * drag's preview ([edit]) shows on the bar. While a tab dragged up here would
  * leave the bar, the area takes a faint tint of the error color; the bar's last tab held here
  * says the bar needs one ([RefusalNote]).
  */
@@ -105,9 +106,9 @@ private fun GridColumn(edit: TabBarEdit, committed: TabBarEdit, gestures: TabEdi
     Column(Modifier.fillMaxSize().background(tint).verticalScroll(scroll).padding(top = 12.dp)) {
         TabEditorHowTo(onShowExample, Modifier.padding(bottom = 12.dp))
         SectionHeader(title = stringResource(R.string.tab_editor_section_available_tabs))
-        // A tile the bar's preview took stays in its place, as the drag still holds it.
-        val kept = gestures.drag.landing?.takeIf { it !in committed.tabs }
-        TileGrid(edit.gridKeeping(kept), Modifier.padding(horizontal = 16.dp, vertical = 8.dp)) { feature ->
+        // The grid as stored: a preview changes the bar alone. A tile it put on the bar stays, as the
+        // drag still holds it, and the tab it took the place of joins only once the tile lands there.
+        TileGrid(committed.available, Modifier.padding(horizontal = 16.dp, vertical = 8.dp)) { feature ->
             EditorTile(feature, edit, gestures, { scroll.canScrollForward }, Modifier.animatePlacement().arrival(settled))
         }
         Text(

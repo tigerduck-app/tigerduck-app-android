@@ -9,7 +9,6 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.test.assertIsNotSelected
-import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.semantics.SemanticsActions
@@ -37,7 +36,7 @@ import org.robolectric.annotation.Config
 
 /**
  * The example the editor plays as it opens: a feature lifts from the grid onto the bar's middle,
- * whose indicator shows, and is dragged back to its place, the bar as it was; a touch ends it at
+ * where the swap shows, and is dragged back to its place, the bar as it was; a touch ends it at
  * once, and Show me plays it again, from the start if it is playing; it stops once the system wants
  * none (animations off, TalkBack exploring by touch).
  */
@@ -92,10 +91,12 @@ class TabEditorExampleTest {
         advance(EXAMPLE_START_MS + 100L)
         rule.onNodeWithTag(EXAMPLE_TAG).assertExists()
 
-        // On the bar's middle, the swap shows at once: Calendar in Mail's place, Mail back in the grid.
+        // On the bar's middle, the swap shows at once: Calendar in Mail's place, in its frame but not
+        // the bar's selected tab. Mail stays out of the grid, as nothing lands.
         advance(toRest - EXAMPLE_START_MS - 100L)
-        rule.onNodeWithTag(BAR_TAG + CALENDAR.id).assertIsSelected()
-        rule.onNodeWithTag(TILE_TAG + SCHOOL_MAIL.id).assertExists()
+        rule.onNodeWithTag(BAR_TAG + CALENDAR.id).assertIsNotSelected()
+        rule.onNodeWithTag(BAR_TAG + SCHOOL_MAIL.id).assertDoesNotExist()
+        rule.onNodeWithTag(TILE_TAG + SCHOOL_MAIL.id).assertDoesNotExist()
 
         // On its way back up, the bar is as it was.
         advance(EXAMPLE_REST_MS + EXAMPLE_RETURN_MS / 2L)
@@ -113,7 +114,7 @@ class TabEditorExampleTest {
     fun aTouchEndsTheExampleAtOnce() {
         show(HOME, CLASS_TABLE, SCHOOL_MAIL, LIBRARY)
         advance(toRest)
-        rule.onNodeWithTag(BAR_TAG + CALENDAR.id).assertIsSelected()
+        rule.onNodeWithTag(BAR_TAG + CALENDAR.id).assertExists()
 
         rule.onNodeWithTag(TILE_TAG + SCORE.id).performTouchInput { down(center) }
         advance(32L)
@@ -134,7 +135,7 @@ class TabEditorExampleTest {
         rule.onNodeWithTag(SHOW_EXAMPLE_TAG).performClick()
         advance(EXAMPLE_REPLAY_START_MS + EXAMPLE_HOLD_MS + EXAMPLE_GLIDE_MS + 100L)
         rule.onNodeWithTag(EXAMPLE_TAG).assertExists()
-        rule.onNodeWithTag(BAR_TAG + CALENDAR.id).assertIsSelected()
+        rule.onNodeWithTag(BAR_TAG + CALENDAR.id).assertExists()
 
         advance(toEnd)
         rule.onNodeWithTag(EXAMPLE_TAG).assertDoesNotExist()
@@ -145,7 +146,7 @@ class TabEditorExampleTest {
     fun showMeWhileItPlaysStartsItOver() {
         show(HOME, CLASS_TABLE, SCHOOL_MAIL, LIBRARY)
         advance(toRest)
-        rule.onNodeWithTag(BAR_TAG + CALENDAR.id).assertIsSelected()
+        rule.onNodeWithTag(BAR_TAG + CALENDAR.id).assertExists()
 
         // By keyboard or TalkBack, with no touch to end the run first.
         rule.onNodeWithTag(SHOW_EXAMPLE_TAG).performSemanticsAction(SemanticsActions.OnClick)
@@ -195,7 +196,7 @@ class TabEditorExampleTest {
         // Home selected without a touch, which would end the example.
         rule.onNodeWithTag(BAR_TAG + HOME.id).performSemanticsAction(SemanticsActions.OnClick)
         advance(toRest)
-        rule.onNodeWithTag(BAR_TAG + CALENDAR.id).assertIsSelected()
+        rule.onNodeWithTag(BAR_TAG + CALENDAR.id).assertExists()
 
         // Down and up before the example's swap leaves the bar: a tap on its Calendar, not the bar's.
         rule.onNodeWithTag(BAR_TAG + CALENDAR.id).performTouchInput {
@@ -209,15 +210,15 @@ class TabEditorExampleTest {
     }
 
     @Test
-    fun aTileTheExampleShowsCannotBeDraggedOffTheBar() {
+    fun aTabTheExampleShowsCannotBeDraggedOffTheBar() {
         show(HOME, CLASS_TABLE, SCHOOL_MAIL, LIBRARY)
         advance(toRest)
-        // Mail's tile is the example's: Mail is still on the bar as stored.
-        val mail = boundsOf(TILE_TAG + SCHOOL_MAIL.id).center
+        // Calendar's tab is the example's: Calendar is still in the grid as stored.
+        val calendar = boundsOf(BAR_TAG + CALENDAR.id).center
         val score = boundsOf(TILE_TAG + SCORE.id).center
 
         rule.onRoot().performTouchInput {
-            down(mail)
+            down(calendar)
             moveTo(score)
             up()
         }
@@ -266,7 +267,7 @@ class TabEditorExampleTest {
     fun resetByKeyboardWhileTheExampleShowsItsSwapShowsTheDefaultsAtOnce() {
         show(HOME, CLASS_TABLE, SCORE, LIBRARY)
         advance(toRest)
-        rule.onNodeWithTag(BAR_TAG + CALENDAR.id).assertIsSelected()
+        rule.onNodeWithTag(BAR_TAG + CALENDAR.id).assertExists()
 
         // No touch: the example is not ended by one.
         rule.onNodeWithTag(RESET_TAG).performSemanticsAction(SemanticsActions.OnClick)
@@ -291,8 +292,9 @@ class TabEditorExampleTest {
         rule.onNodeWithTag(SHOW_EXAMPLE_TAG).performClick()
         advance(EXAMPLE_REPLAY_START_MS + EXAMPLE_HOLD_MS + EXAMPLE_GLIDE_MS + 100L)
 
-        rule.onNodeWithTag(BAR_TAG + CALENDAR.id).assertIsSelected()
-        rule.onNodeWithTag(TILE_TAG + LIBRARY.id).assertExists()
+        // Calendar shows in Library's place.
+        rule.onNodeWithTag(BAR_TAG + CALENDAR.id).assertExists()
+        rule.onNodeWithTag(BAR_TAG + LIBRARY.id).assertDoesNotExist()
     }
 
     @Test

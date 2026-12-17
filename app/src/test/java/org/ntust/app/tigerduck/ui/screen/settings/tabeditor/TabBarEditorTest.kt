@@ -8,6 +8,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.input.InputMode
 import androidx.compose.ui.input.InputModeManager
 import androidx.compose.ui.input.key.Key
@@ -17,8 +18,11 @@ import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.assertIsFocused
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsNotSelected
+import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.hasScrollAction
 import androidx.compose.ui.test.hasTestTag
+import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onRoot
@@ -30,6 +34,7 @@ import androidx.compose.ui.test.requestFocus
 import androidx.compose.ui.test.performTouchInput
 import androidx.test.platform.app.InstrumentationRegistry
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -171,6 +176,28 @@ class TabBarEditorTest {
     }
 
     @Test
+    fun thePlaceADragWouldLandOnIsNotTheBarsSelectedTabButATappedTabIs() {
+        show(HOME, CLASS_TABLE, SCHOOL_MAIL, LIBRARY)
+
+        // A tile over Mail: Calendar shows in its place, in its frame alone.
+        hold(TILE_TAG + CALENDAR.id, boundsOf(BAR_TAG + SCHOOL_MAIL.id).center)
+        rule.onNodeWithTag(BAR_TAG + CALENDAR.id).assertIsNotSelected()
+        rule.onNodeWithTag(TILE_TAG + CALENDAR.id).performTouchInput { up() }
+        rule.waitForIdle()
+
+        // A tab over another: Library shows in Class table's place, the same.
+        hold(BAR_TAG + LIBRARY.id, boundsOf(BAR_TAG + CLASS_TABLE.id).center)
+        rule.onNodeWithTag(BAR_TAG + LIBRARY.id).assertIsNotSelected()
+        rule.onNodeWithTag(BAR_TAG + LIBRARY.id).performTouchInput { up() }
+        rule.waitForIdle()
+        assertEquals(listOf(HOME, LIBRARY, CLASS_TABLE, CALENDAR), tabs())
+
+        // A tab a tap selected is the bar's selected one, as before.
+        rule.onNodeWithTag(BAR_TAG + HOME.id).performClick()
+        rule.onNodeWithTag(BAR_TAG + HOME.id).assertIsSelected()
+    }
+
+    @Test
     fun aTabHeldInTheGapBetweenTwoTabsKeepsWhatItShows() {
         show(HOME, CLASS_TABLE, SCHOOL_MAIL, LIBRARY)
         val homeAt = boundsOf(BAR_TAG + HOME.id)
@@ -193,31 +220,54 @@ class TabBarEditorTest {
         assertEquals(listOf(HOME, LIBRARY, CLASS_TABLE, SCHOOL_MAIL), tabs())
     }
 
+    /** The tiles the grid shows, each by its bounds. */
+    private fun tiles(): Map<AppFeature, Rect> = AppFeature.pinnableFeatures.mapNotNull { feature ->
+        rule.onAllNodesWithTag(TILE_TAG + feature.id).fetchSemanticsNodes().singleOrNull()?.let { feature to it.boundsInRoot }
+    }.toMap()
+
     @Test
-    fun aTileHeldOverATabTakesItsPlaceAtOnceAndMovingAwayPutsItBack() {
+    fun aTileHeldOverATabTakesItsPlaceOnTheBarAtOnceAndMovingAwayPutsItBack() {
         show(HOME, CLASS_TABLE, SCHOOL_MAIL, LIBRARY)
-        rule.onNodeWithTag(TILE_TAG + SCHOOL_MAIL.id).assertDoesNotExist()
+        val grid = tiles()
+        assertFalse(SCHOOL_MAIL in grid)
         val mailAt = boundsOf(BAR_TAG + SCHOOL_MAIL.id)
         val start = boundsOf(TILE_TAG + CALENDAR.id)
-        val grid = boundsOf(TILE_TAG + SCORE.id).center
+        val score = boundsOf(TILE_TAG + SCORE.id).center
 
         hold(TILE_TAG + CALENDAR.id, mailAt.center)
 
-        // Calendar shows in Mail's place on the bar, Mail is back in the grid, Calendar's tile stays.
+        // Calendar shows in Mail's place on the bar; the grid stays as it was, Calendar's tile in it
+        // and Mail not, as nothing has landed yet.
         assertEquals(mailAt.left, boundsOf(BAR_TAG + CALENDAR.id).left, 1f)
-        rule.onNodeWithTag(TILE_TAG + SCHOOL_MAIL.id).assertExists()
-        rule.onNodeWithTag(TILE_TAG + CALENDAR.id).assertExists()
+        assertEquals(grid, tiles())
         assertEquals(emptyList<List<AppFeature>>(), stored)
 
-        rule.onNodeWithTag(TILE_TAG + CALENDAR.id).performTouchInput {
-            moveTo(grid - start.topLeft)
-            up()
-        }
+        // Off the target, still held: the bar is as it was too.
+        rule.onNodeWithTag(TILE_TAG + CALENDAR.id).performTouchInput { moveTo(score - start.topLeft) }
+        rule.waitForIdle()
+        assertEquals(mailAt.left, boundsOf(BAR_TAG + SCHOOL_MAIL.id).left, 1f)
+        rule.onNodeWithTag(BAR_TAG + CALENDAR.id).assertDoesNotExist()
+        assertEquals(grid, tiles())
+
+        rule.onNodeWithTag(TILE_TAG + CALENDAR.id).performTouchInput { up() }
         rule.waitForIdle()
         assertEquals(listOf(HOME, CLASS_TABLE, SCHOOL_MAIL, LIBRARY), tabs())
-        rule.onNodeWithTag(TILE_TAG + SCHOOL_MAIL.id).assertDoesNotExist()
-        rule.onNodeWithTag(BAR_TAG + CALENDAR.id).assertDoesNotExist()
+        assertEquals(grid, tiles())
         assertEquals(emptyList<List<AppFeature>>(), stored)
+    }
+
+    @Test
+    fun theTabATileTakesThePlaceOfJoinsTheGridOnlyAsTheTileLands() {
+        show(HOME, CLASS_TABLE, SCHOOL_MAIL, LIBRARY)
+        val grid = tiles()
+
+        hold(TILE_TAG + CALENDAR.id, boundsOf(BAR_TAG + SCHOOL_MAIL.id).center)
+        assertEquals(grid, tiles())
+
+        rule.onNodeWithTag(TILE_TAG + CALENDAR.id).performTouchInput { up() }
+        rule.waitForIdle()
+        assertEquals(listOf(HOME, CLASS_TABLE, CALENDAR, LIBRARY), tabs())
+        assertEquals(grid.keys - CALENDAR + SCHOOL_MAIL, tiles().keys)
     }
 
     @Test
@@ -536,11 +586,11 @@ class TabBarEditorTest {
     }
 
     @Test
-    fun talkBacksAddOnATileOnlyADragsPreviewShowsChangesNothing() {
+    fun talkBacksRemoveOnATabOnlyADragsPreviewShowsChangesNothing() {
         show(HOME, CLASS_TABLE, SCHOOL_MAIL)
         holdCalendarOver(BAR_TAG + HOME.id)
-        // Home's tile is the preview's: Home is still the bar's first tab as stored.
-        customAction(TILE_TAG + HOME.id, text(R.string.action_add))
+        // Calendar's tab is the preview's: Calendar is still in the grid as stored.
+        customAction(BAR_TAG + CALENDAR.id, text(R.string.action_remove))
 
         assertEquals(emptyList<List<AppFeature>>(), stored)
         rule.onRoot().performTouchInput { up(0) }
@@ -612,6 +662,7 @@ class TabBarEditorTest {
     @Test
     fun theSystemBackDuringADragEndsTheDragFirst() {
         show(HOME, CLASS_TABLE, SCHOOL_MAIL, LIBRARY)
+        val grid = tiles()
         holdCalendarOver(BAR_TAG + LIBRARY.id)
 
         rule.runOnIdle { backPress.onBackPressed() }
@@ -620,6 +671,10 @@ class TabBarEditorTest {
 
         assertEquals(1, backs)
         assertEquals(emptyList<List<AppFeature>>(), stored)
+        // The drag ended with nothing landed: the bar and the grid as they were.
+        assertEquals(listOf(HOME, CLASS_TABLE, SCHOOL_MAIL, LIBRARY), tabs())
+        rule.onNodeWithTag(BAR_TAG + CALENDAR.id).assertDoesNotExist()
+        assertEquals(grid, tiles())
     }
 
     @Test
