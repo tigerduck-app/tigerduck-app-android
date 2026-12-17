@@ -58,21 +58,39 @@ class NtustSessionManager @Inject constructor(
             // so two concurrent callers could each create their own list and
             // lock on different instances for the same host.
             val hostCookies = cookieStore.computeIfAbsent(host) { CopyOnWriteArrayList() }
+            // A school page's English language cookie is never kept: only Chinese, and the app's own.
+            val kept = cookies.filter { it.name != LANGUAGE_COOKIE || it.value == CHINESE }
             synchronized(hostCookies) {
-                hostCookies.removeAll { existing -> cookies.any { it.replaces(existing) } }
-                hostCookies.addAll(cookies)
+                hostCookies.removeAll { existing -> kept.any { it.replaces(existing) } }
+                hostCookies.addAll(kept)
             }
         }
 
-        // The language cookie goes only where its path reaches: ours for one service's path
-        // stays off the host's other services (useLanguage).
-        override fun loadForRequest(url: HttpUrl): List<Cookie> =
-            cookieStore[url.host]?.filter { it.name != LANGUAGE_COOKIE || it.matches(url) } ?: emptyList()
+        override fun loadForRequest(url: HttpUrl): List<Cookie> {
+            val cookies = cookieStore[url.host]?.toList() ?: return emptyList()
+            return cookies.filter { it.name != LANGUAGE_COOKIE } + languageFor(url, cookies)
+        }
     }
 
-    /** A cookie of a response takes the place of one of the same name; a language cookie, of the same domain and path only. */
+    /**
+     * The one language cookie a request carries: the app's own English one where its path reaches
+     * (useLanguage), else a Chinese one that reaches it, else none. Never another English one,
+     * whatever a page set, so no school page but the course evaluation ever goes in English, the
+     * transcript asked beside an evaluation read included.
+     */
+    private fun languageFor(url: HttpUrl, cookies: List<Cookie>): List<Cookie> {
+        val languages = cookies.filter { it.name == LANGUAGE_COOKIE && it.matches(url) }
+        languages.firstOrNull { it.isOwnEnglish() }?.let { return listOf(it) }
+        return languages.filter { it.value == CHINESE }.take(1)
+    }
+
+    /** A cookie of a response takes the place of one of the same name; a language cookie, of the same slot, never the app's own. */
     private fun Cookie.replaces(existing: Cookie): Boolean =
-        name == existing.name && (name != LANGUAGE_COOKIE || sameSlot(existing))
+        name == existing.name && (name != LANGUAGE_COOKIE || (sameSlot(existing) && !existing.isOwnEnglish()))
+
+    /** The app's own English cookie: the course evaluation's host and path alone. */
+    private fun Cookie.isOwnEnglish(): Boolean =
+        name == LANGUAGE_COOKIE && value == ENGLISH && hostOnly && domain == ENGLISH_HOST && path == ENGLISH_PATH
 
     private fun Cookie.sameSlot(other: Cookie): Boolean = domain == other.domain && path == other.path && hostOnly == other.hostOnly
 
@@ -84,7 +102,8 @@ class NtustSessionManager @Inject constructor(
      * one sent; Chinese needs none, and keeps only a site-wide Chinese one. A cookie already in
      * place stays, so a request sent meanwhile never goes without it. Never `?ntustLan=en-US`,
      * which sets the site-wide cookie and turns the transcript English. As the iPhone's
-     * `NTUSTSessionManager.useLanguage` (tigerduck-app-android#926).
+     * `NTUSTSessionManager.useLanguage` (tigerduck-app-android#926). The jar sends an English cookie
+     * only for the course evaluation's host and path ([isOwnEnglish]), whatever [service] names.
      */
     fun useLanguage(english: Boolean, service: HttpUrl) {
         val scoped = if (english) {
@@ -175,6 +194,10 @@ class NtustSessionManager @Inject constructor(
         private const val LANGUAGE_COOKIE = "ntustLan"
         private const val ENGLISH = "en-US"
         private const val CHINESE = "zh-TW"
+
+        /** The one site read in English: the course evaluation (`useLanguage`). */
+        private const val ENGLISH_HOST = "stuinfosys.ntust.edu.tw"
+        private const val ENGLISH_PATH = "/JudgeCourseServ"
 
         /** The Moodle Mobile app's user agent, which Moodle's requests and the OIDC walk go as. */
         const val MOODLE_MOBILE_UA =

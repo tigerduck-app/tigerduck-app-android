@@ -56,12 +56,35 @@ class NtustLanguageCookiesTest {
     }
 
     @Test
-    fun `a page setting the site-wide cookie leaves the service's own in place`() {
+    fun `an English cookie the school sets is never kept, site-wide or for a page of its own`() {
+        siteWide("en-US", from = list)
+        val pageOwn = Cookie.Builder().name("ntustLan").value("en-US").hostOnlyDomain(list.host).path("/JudgeCourseServ").build()
+        jar.saveFromResponse(list, listOf(pageOwn))
+        jar.saveFromResponse(score, listOf(Cookie.Builder().name("ntustLan").value("en-US").hostOnlyDomain(score.host).path("/").build()))
+        assertTrue(languages(score).isEmpty())
+        assertTrue(languages(list).isEmpty())
+    }
+
+    @Test
+    fun `a transcript read beside an English evaluation read goes in Chinese, and the evaluation in English alone`() {
         manager.useLanguage(english = true, service = service)
-        siteWide("zh-TW", from = list)
-        assertEquals(listOf("en-US", "zh-TW"), languages(list).sorted())
-        manager.useLanguage(english = true, service = service)
+        // The evaluation's English answer sets the site-wide cookie, before the read's own cleanup runs.
+        siteWide("en-US", from = list)
+        assertTrue(languages(score).none { it != "zh-TW" })
+        // The transcript's answer, asked with no language, sets the site-wide Chinese one.
+        siteWide("zh-TW", from = score)
+        assertEquals(listOf("zh-TW"), languages(score))
         assertEquals(listOf("en-US"), languages(list))
+        // A school cookie in the app's own slot does not take its place.
+        jar.saveFromResponse(list, listOf(Cookie.Builder().name("ntustLan").value("zh-TW").hostOnlyDomain(list.host).path("/JudgeCourseServ").build()))
+        assertEquals(listOf("en-US"), languages(list))
+        manager.useLanguage(english = false, service = service)
+        assertTrue(languages(list).none { it != "zh-TW" })
+    }
+
+    @Test
+    fun `only the evaluation's own path is read in English, whatever another service asks`() {
+        manager.useLanguage(english = true, service = "https://stuinfosys.ntust.edu.tw/StuScoreQueryServ/".toHttpUrl())
         assertTrue(languages(score).isEmpty())
     }
 
