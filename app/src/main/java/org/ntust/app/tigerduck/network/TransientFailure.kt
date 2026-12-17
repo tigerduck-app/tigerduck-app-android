@@ -77,6 +77,8 @@ fun retryAfterMs(error: Throwable): Long? {
         is SsoLoginError.HttpStatus -> error.code to error.retryAfterMs
         is MoodleWebserviceError.HttpStatus -> error.code to error.retryAfterMs
         is BackendException -> error.error.status to error.error.retryAfterMs
+        is PushApiException -> (error.statusCode ?: return null) to error.retryAfterMs
+        is NtustScoreError.InvalidResponse -> (error.code ?: return null) to error.retryAfterMs
         else -> return null
     }
     return asked.takeIf { status == TOO_MANY_REQUESTS }

@@ -21,6 +21,7 @@ import org.ntust.app.tigerduck.auth.InMemoryStoredPasswordLatch
 import org.ntust.app.tigerduck.auth.PasswordSentFailure
 import org.ntust.app.tigerduck.auth.postAutomatically
 import org.ntust.app.tigerduck.network.MoodleWebserviceError
+import org.ntust.app.tigerduck.network.NtustScoreError
 import org.ntust.app.tigerduck.network.SsoLoginError
 import org.ntust.app.tigerduck.network.backend.BackendError
 import org.ntust.app.tigerduck.network.backend.BackendException
@@ -261,6 +262,22 @@ class TransientRetryTest {
 
         assertEquals("answer", request.await())
         assertEquals(listOf(0L, 1_000L, 3_500L), flaky.attemptsAt)
+    }
+
+    @Test
+    fun `a score page's or the sync's 429 that asks for a minute ends the retries`() = runTest {
+        listOf(
+            NtustScoreError.InvalidResponse(429, retryAfterMs = 60_000L),
+            org.ntust.app.tigerduck.push.PushApiException("sync/full failed: HTTP 429", 429, retryAfterMs = 60_000L),
+        ).forEach { tooMany ->
+            val flaky = Flaky(failures = Int.MAX_VALUE) { tooMany }
+            val start = currentTime
+
+            val failure = runCatching { retryingTransient { flaky.attempt(currentTime - start) } }.exceptionOrNull()
+
+            assertTrue("got $failure", failure === tooMany)
+            assertEquals(listOf(0L), flaky.attemptsAt)
+        }
     }
 
     @Test

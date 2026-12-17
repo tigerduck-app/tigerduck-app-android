@@ -90,6 +90,6 @@ class BackendException(val error: BackendError, message: String) : IOException(m
  */
 fun Throwable.backendError(): BackendError? = when (this) {
     is BackendException -> error
-    is PushApiException -> statusCode?.let { BackendError(it, null) }
+    is PushApiException -> statusCode?.let { BackendError(it, null, retryAfterMs) }
     else -> null
 }

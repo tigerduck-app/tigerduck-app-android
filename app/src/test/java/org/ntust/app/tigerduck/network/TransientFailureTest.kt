@@ -183,6 +183,10 @@ class TransientFailureTest {
         assertNull(retryAfterMs(MoodleWebserviceError.HttpStatus(429)))
         assertNull(retryAfterMs(MoodleWebserviceError.HttpStatus(503, retryAfterMs = 30_000L)))
         assertNull(retryAfterMs(SocketTimeoutException("timeout")))
+        // The score page and the sync carry theirs too.
+        assertEquals(60_000L, retryAfterMs(NtustScoreError.InvalidResponse(429, retryAfterMs = 60_000L)))
+        assertEquals(60_000L, retryAfterMs(PushApiException("sync/full failed: HTTP 429", 429, retryAfterMs = 60_000L)))
+        assertNull(retryAfterMs(PushApiException("sync/full failed: HTTP 503", 503, retryAfterMs = 60_000L)))
     }
 
     /** OkHttp's own when a call is cancelled under it: no failure, as a coroutine's cancellation. */
