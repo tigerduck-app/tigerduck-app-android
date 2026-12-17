@@ -82,7 +82,8 @@ class BrowserSignInFlowTest {
         return BrowserSignInFlow(
             state, loads, signIns, backgroundScope,
             load = { url ->
-                // As the activity's load: the browser asks the page to go.
+                // As the activity's load: a navigation of the browser's own, which it asks the page to make.
+                loads.navigating(url, redirect = false)
                 loads.requested(url)
                 loaded += url
             },

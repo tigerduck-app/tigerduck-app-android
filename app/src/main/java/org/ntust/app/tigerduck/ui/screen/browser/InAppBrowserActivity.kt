@@ -504,6 +504,7 @@ class InAppBrowserActivity : AppCompatActivity() {
             NavigationDecision.Load -> {
                 val web = web ?: return
                 state.error = null
+                loads.navigating(url, redirect = false)
                 loads.requested(url)
                 web.loadUrl(url)
             }
@@ -514,10 +515,11 @@ class InAppBrowserActivity : AppCompatActivity() {
     }
 
     /**
-     * What a main-frame navigation to [url] does, one the student [tapped] or a script's; true when the
-     * browser takes it over and the page does not go.
+     * What a main-frame navigation to [url] does, one the student [tapped] or a script's, or a server's
+     * [redirect] of the one under way; true when the browser takes it over and the page does not go.
      */
-    private fun handleNavigation(url: String, tapped: Boolean): Boolean {
+    private fun handleNavigation(url: String, tapped: Boolean, redirect: Boolean = false): Boolean {
+        loads.navigating(url, redirect)
         val provider = signIns.forUrl(url)?.takeIf { risk == null }
         if (provider != null && provider.isSignInPage(url)) {
             signInFlow.signInPageReached(provider, url, from = state.url)
@@ -640,6 +642,7 @@ class InAppBrowserActivity : AppCompatActivity() {
     }
 
     private fun onDownload(url: String, contentDisposition: String?, mimeType: String?) {
+        loads.downloaded(url)
         val plan = BrowserDownloadPlans.plan(
             url = url,
             contentDisposition = contentDisposition,
@@ -872,7 +875,7 @@ class InAppBrowserActivity : AppCompatActivity() {
         // unless it is a logout, which would end the SSO session the browser holds. The main frame's
         // gesture tells a mail link the student tapped from a script's, which opens nothing.
         override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean = if (request.isForMainFrame) {
-            handleNavigation(request.url.toString(), tapped = request.hasGesture())
+            handleNavigation(request.url.toString(), tapped = request.hasGesture(), redirect = request.isRedirect)
         } else {
             BrowserRouting.isRefusedLogout(request.url.toString(), allowlist)
         }

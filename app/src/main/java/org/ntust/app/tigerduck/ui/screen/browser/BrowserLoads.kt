@@ -34,27 +34,18 @@ internal class BrowserLoads(private val state: BrowserPageState, private val sig
     /** A page whose error came before the page started. */
     private var failedBeforeStart: String? = null
 
-    /**
-     * The last page asked for that a sign-in could go on to, by a load, a page's navigation or a
-     * form's POST, or that started, as one the history brings back does with nothing asked: kept
-     * through its site's sign-in pages, SSO's authorize on the way to its form
-     * among them, which would otherwise stand for it, and dropped for a page no provider signs in.
-     * Written off the main thread too.
-     */
-    @Volatile
-    private var intended: String? = null
+    /** The page the navigation under way asked for, through the redirects on its way to a sign-in page. */
+    private val returnPage = SignInReturnPage { url -> signIns.forUrl(url)?.isReturnPage(url) == true }
 
-    private fun asked(url: String) {
-        val provider = signIns.forUrl(url)
-        when {
-            provider == null -> intended = null
-            provider.isReturnPage(url) -> intended = url
-        }
-    }
+    /**
+     * A main-frame navigation to [url] the browser is asked about, whether it lets it go or not: a
+     * server's [redirect] of the one under way, or else a new one, a tap, a page's script or the
+     * browser's own load.
+     */
+    fun navigating(url: String, redirect: Boolean) = if (redirect) returnPage.redirected(url) else returnPage.started(url)
 
     /** A load the app chose, or a page's navigation the browser let through. */
     fun requested(url: String) {
-        asked(url)
         current = url
         // A navigation of its own, or the redirect a request went to: the request is no longer the page's.
         mainFrameRequest = null
@@ -66,13 +57,13 @@ internal class BrowserLoads(private val state: BrowserPageState, private val sig
      * form's POST included, which nothing else reports before its page starts.
      */
     fun mainFrameRequested(url: String) {
-        asked(url)
+        returnPage.requested(url)
         mainFrameRequest = url
     }
 
-    /** [url]'s page started. */
+    /** [url]'s page started: the WebView says so as the page commits. */
     fun started(url: String) {
-        asked(url)
+        returnPage.committed()
         current = url
         // The page it was for has started, or another has instead.
         mainFrameRequest = null
@@ -112,19 +103,29 @@ internal class BrowserLoads(private val state: BrowserPageState, private val sig
     fun failed(url: String?, error: BrowserError) {
         state.error = error
         if (url == null) return
+        returnPage.ended(url)
         current = url
         failedBeforeStart = if (url == startedUrl) null else url
     }
 
     /**
+     * The main-frame navigation to [url] turned into a download: the page shown stays, and the file's
+     * address is no page to load again or to go back to.
+     */
+    fun downloaded(url: String) {
+        returnPage.ended(url)
+        if (url == current) current = null
+    }
+
+    /**
      * The page the site's sign-in page at [url] came in the way of, for the sign-in to go on to:
-     * the one a sign-in under way is for, or else the last one asked for ([intended]), or the page
-     * being loaded or shown, where the site can go back to it. Never one of the site's sign-in
-     * links, which work once.
+     * the one a sign-in under way is for, or else the one the navigation asked for ([returnPage]),
+     * or the page being loaded or shown, where the site can go back to it. Never one of the site's
+     * sign-in links, which work once.
      */
     fun signInReturn(url: String): String {
         val provider = signIns.forUrl(url)
         val returnable = { page: String? -> page?.takeIf { provider?.isReturnPage(it) == true } }
-        return signInTarget ?: returnable(intended) ?: returnable(current) ?: returnable(state.url) ?: url
+        return signInTarget ?: returnable(returnPage.page) ?: returnable(current) ?: returnable(state.url) ?: url
     }
 }
