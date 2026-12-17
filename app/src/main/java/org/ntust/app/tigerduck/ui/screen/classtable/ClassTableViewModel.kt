@@ -155,7 +155,7 @@ class ClassTableViewModel @Inject constructor(
 
     // The ignored courses; see CourseIgnores. Edited here first, so a menu
     // opened again at once already reads the new value.
-    private val ignoredCourses = ClassTableIgnoredCourses(dataCache.assignmentMarksVersion)
+    private val ignoredCourses = org.ntust.app.tigerduck.data.IgnoredCourseEdits(dataCache.assignmentMarksVersion)
 
     // A term's reset as far as files and the backend go; see resetCourses.
     private val termReset = ClassTableTermReset(dataCache)
