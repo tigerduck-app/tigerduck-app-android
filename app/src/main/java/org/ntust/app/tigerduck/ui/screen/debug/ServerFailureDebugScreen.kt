@@ -35,6 +35,7 @@ import dagger.hilt.EntryPoint
 import dagger.hilt.InstallIn
 import dagger.hilt.android.EntryPointAccessors
 import dagger.hilt.components.SingletonComponent
+import org.ntust.app.tigerduck.auth.PostFailure
 import org.ntust.app.tigerduck.auth.StoredPasswordLatch
 import org.ntust.app.tigerduck.data.preferences.CredentialManager
 import org.ntust.app.tigerduck.ui.component.FieldShape
@@ -127,7 +128,7 @@ private fun RefusedPasswordRow() {
                 if (!on) {
                     latch.clear()
                 } else if (studentId != null && password != null) {
-                    latch.markRejected(latch.generation, studentId, password, reason = null)
+                    latch.markFailed(latch.generation, studentId, password, PostFailure.WrongPassword(reason = null))
                 }
             },
         )

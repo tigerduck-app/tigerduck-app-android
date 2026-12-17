@@ -391,6 +391,8 @@ into `library_password_refusals` when it opens.
 | tigerduck_auth | `stored_password_refused_at` | school | `StoredPasswordLatch.kt` `forget` |
 | tigerduck_auth | `stored_password_rejected_reason` | school | `StoredPasswordLatch.kt` `forget` |
 | tigerduck_auth | `stored_password_rejected` | school | `StoredPasswordLatch.kt` `takeUpLatch` |
+| tigerduck_auth | `stored_password_wrong` | school | `StoredPasswordLatch.kt` `forget` |
+| tigerduck_auth | `stored_password_last_answered` | school | `StoredPasswordLatch.kt` `forget` |
 | tigerduck_browser_allowlist | `allow_every_site` | device | |
 | tigerduck_browser_allowlist | `custom_entries` | device | |
 | tigerduck_browser_cleanup | `pending` | device | |
@@ -424,7 +426,11 @@ into `library_password_refusals` when it opens.
 deletes with DataCache's. `class_preparing_tracker` is where class reminders kept their alarms'
 request codes: `ClassRemindersRemoval` reads them once, to cancel the alarms an older build left,
 and deletes the file (#854). `stored_password_rejected` is the refusal flag of builds before the
-count; the latch takes it up into `stored_password_refusals` when it opens. A site's
+count; the latch takes it up into `stored_password_refusals` when it opens.
+`stored_password_wrong` says whether the school called the password wrong in the run of failures
+counted, which alone shows the banner, and `stored_password_last_answered` whether the last one
+got an answer, as a lost one waits no more than 5 minutes (#928). A count from a build before
+them is called wrong only when its `stored_password_rejected_reason` is the school's line. A site's
 zoom and desktop choice go with the in-app browser's clearing (`BrowserDataCleaner.clear()`),
 which `AccountSessionEffects` runs after each sign-out and sign-in.
 

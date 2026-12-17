@@ -12,7 +12,10 @@ import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
 import org.ntust.app.tigerduck.network.MoodleWebserviceError
+import org.ntust.app.tigerduck.network.SsoFixtures
 import org.ntust.app.tigerduck.util.JvmContext
+import java.net.ConnectException
+import java.net.SocketTimeoutException
 
 /**
  * The app-wide latch that keeps automatic sign-ins from posting a password the school refused
@@ -161,12 +164,58 @@ class StoredPasswordLatchTest {
 
         val failure = runCatching {
             latch.guardAutomaticHarvest("B00000000", "old-password") { posting ->
-                posting.post { throw MoodleWebserviceError.SsoLoginRejected("Wrong password") }
+                posting.post { throw MoodleWebserviceError.SsoLoginRejected(SsoFixtures.WRONG_PASSWORD_LINE) }
             }
         }.exceptionOrNull()
 
         assertTrue("got $failure", failure is MoodleWebserviceError.SsoLoginRejected)
-        assertEquals("Wrong password", latch.rejection.value?.reason)
+        assertEquals(SsoFixtures.WRONG_PASSWORD_LINE, latch.rejection.value?.reason)
+    }
+
+    /** A CAPTCHA, an expired form, a busy notice: no reason to ask for the password (#928). */
+    @Test
+    fun `an automatic harvest SSO keeps out without calling the password wrong is counted quietly`() = runTest {
+        val latch = latch()
+
+        val failure = runCatching {
+            latch.guardAutomaticHarvest("B00000000", "old-password") { posting ->
+                posting.post { throw MoodleWebserviceError.SsoLoginRejected(SsoFixtures.CAPTCHA_LINE) }
+            }
+        }.exceptionOrNull()
+
+        assertTrue("got $failure", failure is MoodleWebserviceError.SignInNotAccepted)
+        assertEquals(1, latch.refusals.value)
+        assertNull(latch.rejection.value)
+        val waiting = runCatching { latch.guardAutomaticHarvest("B00000000", "old-password") { _ -> "token" } }.exceptionOrNull()
+        assertTrue("got $waiting", waiting is MoodleWebserviceError.SignInWaiting)
+    }
+
+    @Test
+    fun `an automatic harvest whose answer to the password was lost is counted, quietly`() = runTest {
+        val latch = latch()
+
+        val failure = runCatching {
+            latch.guardAutomaticHarvest("B00000000", "old-password") { posting ->
+                posting.post { throw MoodleWebserviceError.TransientNetwork("timeout").apply { initCause(SocketTimeoutException("read")) } }
+            }
+        }.exceptionOrNull()
+
+        assertTrue("got $failure", failure is PasswordSentFailure)
+        assertEquals(1, latch.refusals.value)
+        assertNull(latch.rejection.value)
+    }
+
+    @Test
+    fun `an automatic harvest that never reached SSO with the password is not counted`() = runTest {
+        val latch = latch()
+
+        val _ = runCatching {
+            latch.guardAutomaticHarvest("B00000000", "old-password") { posting ->
+                posting.post { throw MoodleWebserviceError.TransientNetwork("refused").apply { initCause(ConnectException("refused")) } }
+            }
+        }
+
+        assertEquals(0, latch.refusals.value)
     }
 
     @Test

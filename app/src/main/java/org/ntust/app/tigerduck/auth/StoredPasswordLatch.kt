@@ -15,16 +15,19 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import org.ntust.app.tigerduck.auth.session.AccountScoped
 import org.ntust.app.tigerduck.data.preferences.CredentialManager
-import org.ntust.app.tigerduck.network.MoodleWebserviceError
+import org.ntust.app.tigerduck.network.HtmlParser
 import org.ntust.app.tigerduck.shared.StoredPasswordSchedule
 import javax.inject.Inject
 import javax.inject.Singleton
 
 /**
- * The school refused the stored password in a sign-in the user did not start. Each refusal counts
- * toward the account's lockout, which keeps the student out of every school system, so the next
- * automatic post of that password waits [StoredPasswordSchedule.delayMs] after the last refusal:
- * not the SSO sign-ins the pages and the background sync make, and not the Moodle token harvest.
+ * An automatic post of the stored password, in a sign-in the user did not start, did not get in
+ * ([PostFailure]). Each refusal counts toward the account's lockout, which keeps the student out
+ * of every school system, so the next automatic post of that password waits
+ * [StoredPasswordSchedule.delayMs] after the last failure: not the SSO sign-ins the pages and the
+ * background sync make, and not the Moodle token harvest. A post whose answer was lost counts too,
+ * with waits that stop at 5 minutes; one that never reached the school does not (#928). Only the
+ * school's word that the password is wrong shows the banner ([rejection]).
  * [StoredPasswordRetry] tries it again when the wait is over. A post the school takes ends the
  * count, as a sign-in by hand that stores the password the school took does, which is how a
  * changed password gets in, and a sign-out. The iPhone app keeps the same count
@@ -36,15 +39,16 @@ import javax.inject.Singleton
  */
 interface StoredPasswordLatch : AccountScoped {
     /**
-     * The first of the refusals in a row, for the banner, which shows while it holds; null once
-     * the school takes the password again.
+     * The first refusal in a row that said the password is wrong ([PostFailure.WrongPassword]), for
+     * the banner, which shows while it holds; null before one, and once the school takes the
+     * password again.
      */
     val rejection: StateFlow<Rejection?>
 
-    /** Whether a refusal holds for the stored account: never with none stored. */
+    /** Whether the school called the stored account's password wrong: never with none stored. */
     val isRejected: Boolean get() = rejection.value != null
 
-    /** The refusals in a row since the school last took the password: 0 with none. */
+    /** The failed posts in a row since the school last took the password: 0 with none. */
     val refusals: StateFlow<Int>
 
     /**
@@ -70,13 +74,13 @@ interface StoredPasswordLatch : AccountScoped {
     val generation: Int
 
     /**
-     * Counts a refusal of [password] for [studentId] in a sign-in the user did not start, which
-     * read [generation] before it posted them. [reason] is the school's message, when the page
-     * carried one. Nothing counts once [clear] has run since, or when the stored account is no
-     * longer this one: a sign-in with a new password can finish while one with the old password is
-     * still under way. A refusal that follows others keeps their [rejection].
+     * Counts [failure], an automatic post of [password] for [studentId] that did not get in, in a
+     * sign-in the user did not start, which read [generation] before it posted them. Nothing counts
+     * once [clear] has run since, or when the stored account is no longer this one: a sign-in with
+     * a new password can finish while one with the old password is still under way. A
+     * [PostFailure.WrongPassword] that follows others keeps their [rejection].
      */
-    fun markRejected(generation: Int, studentId: String, password: String, reason: String?)
+    fun markFailed(generation: Int, studentId: String, password: String, failure: PostFailure)
 
     /**
      * Ends the count after the school took [password] for [studentId] in a sign-in the user did not
@@ -125,85 +129,42 @@ interface StoredPasswordLatch : AccountScoped {
  * Runs [post], an automatic sign-in's post of the stored password through to reading the school's
  * answer, holding [StoredPasswordLatch.automaticPosts], and only for credentials still worth
  * posting. The look that counts is this one, made holding the lock, so no other automatic post's
- * refusal can land between it and this post. [post] counts the answer it gets before it returns.
+ * refusal can land between it and this post. [post] counts the refusal it gets before it returns;
+ * any other failure once the password went out is counted here ([PostFailure.afterPost]).
  *
- * Not at all while a refusal's wait holds: [refused] makes the error then. Nor once [studentId]
- * and [password] are no longer the stored account's, or [generation], read before the sign-in
- * began, has moved: a sign-in by hand stored another password, or the account signed out, while
- * this one was on its way. [stale] makes the error then.
+ * Not at all while a wait holds: [refused] makes the error then, from the [rejection] the wait
+ * follows, null when none said the password is wrong. Nor once [studentId] and [password] are no
+ * longer the stored account's, or [generation], read before the sign-in began, has moved: a
+ * sign-in by hand stored another password, or the account signed out, while this one was on its
+ * way. [stale] makes the error then.
  */
 internal suspend fun <T> StoredPasswordLatch.postAutomatically(
     generation: Int,
     studentId: String,
     password: String,
-    refused: (StoredPasswordLatch.Rejection) -> Exception,
+    refused: (StoredPasswordLatch.Rejection?) -> Exception,
     stale: () -> Exception,
     post: suspend () -> T,
 ): T = automaticPosts.withLock {
-    if (postMustWait()) throw refused(rejection.value ?: StoredPasswordLatch.Rejection(null))
+    if (postMustWait()) throw refused(rejection.value)
     if (this.generation != generation || !isStoredAccount(studentId, password)) throw stale()
     // The password goes out here: a failure from now on is no moment's, to ask again, and the
     // attempt it goes out in ends with it, whatever fails after (#882).
     currentCoroutineContext()[PasswordAttempt]?.sentPassword = true
-    failingAfterPost(posted = { true }, post)
-}
-
-/**
- * How a Moodle token harvest posts the password to NTUST's SSO: [post] runs `send`, which posts it
- * and reads SSO's answer, throwing its refusal as [MoodleWebserviceError.SsoLoginRejected].
- */
-internal interface PasswordPosting {
-    suspend fun <T> post(send: suspend () -> T): T
-
-    /** For credentials the user just typed: posted as they are, whatever the count holds. */
-    object Typed : PasswordPosting {
-        override suspend fun <T> post(send: suspend () -> T): T = send()
+    failingAfterPost(posted = { true }) {
+        try {
+            post()
+        } catch (e: Exception) {
+            PostFailure.afterPost(e)?.let { markFailed(generation, studentId, password, it) }
+            throw e
+        }
     }
 }
 
 /**
- * Runs [harvest], a Moodle token harvest the user did not start, which posts the stored
- * [password] to NTUST's SSO with the [PasswordPosting] it is handed: not at all while a refusal's
- * wait holds, counting a refusal of the password it posted, and ending the count when SSO takes
- * it. That posting takes [StoredPasswordLatch.automaticPosts] and checks the count again right
- * before the password goes out ([postAutomatically]), so a refusal another sign-in counted
- * meanwhile stops it too. A harvest that gets its token from a live session posts nothing and
- * leaves the count. The harvest a sign-in the user makes posts with [PasswordPosting.Typed].
- */
-internal suspend fun <T> StoredPasswordLatch.guardAutomaticHarvest(
-    studentId: String,
-    password: String,
-    harvest: suspend (posting: PasswordPosting) -> T,
-): T {
-    if (postMustWait()) throw MoodleWebserviceError.SsoLoginRejected(rejection.value?.reason)
-    val before = generation
-    val latch = this
-    // Once the password has gone out, the rest of the harvest's failures are final too (#882).
-    var posted = false
-    return failingAfterPost(posted = { posted }) { harvest(object : PasswordPosting {
-        override suspend fun <R> post(send: suspend () -> R): R =
-            latch.postAutomatically(
-                generation = before,
-                studentId = studentId,
-                password = password,
-                refused = { MoodleWebserviceError.SsoLoginRejected(it.reason) },
-                // As a harvest that finds the account signed out once it has the token.
-                stale = { MoodleWebserviceError.MissingStoredCredentials() },
-            ) {
-                posted = true
-                try {
-                    send().also { latch.markAccepted(before, studentId, password) }
-                } catch (e: MoodleWebserviceError.SsoLoginRejected) {
-                    latch.markRejected(before, studentId, password, e.reason)
-                    throw e
-                }
-            }
-    }) }
-}
-
-/**
- * [StoredPasswordLatch] in its own preferences file, as a count, a time and a nullable message: a
- * missing key reads as no refusal.
+ * [StoredPasswordLatch] in its own preferences file, as a count, a time, whether the last failure
+ * got an answer, whether the school called the password wrong and its nullable message: a missing
+ * key reads as no refusal.
  */
 @Singleton
 class PersistedStoredPasswordLatch internal constructor(
@@ -236,8 +197,11 @@ class PersistedStoredPasswordLatch internal constructor(
 
     private var refusedAt = prefs.getLong(KEY_REFUSED_AT, 0L)
 
+    /** Whether the last failure got an answer: not a [PostFailure.NoAnswer]. */
+    private var lastAnswered = prefs.getBoolean(KEY_ANSWERED, true)
+
     private val _rejection = MutableStateFlow(
-        if (_refusals.value > 0) StoredPasswordLatch.Rejection(prefs.getString(KEY_REASON, null)) else null,
+        if (_refusals.value > 0 && calledWrong(prefs)) StoredPasswordLatch.Rejection(prefs.getString(KEY_REASON, null)) else null,
     )
     override val rejection: StateFlow<StoredPasswordLatch.Rejection?> = _rejection.asStateFlow()
 
@@ -247,46 +211,46 @@ class PersistedStoredPasswordLatch internal constructor(
 
     override fun retryAt(): Long? {
         if (storedAccount() == null) return null
-        return synchronized(lock) { StoredPasswordSchedule.retryAt(_refusals.value, refusedAt, now()) }
+        return synchronized(lock) { StoredPasswordSchedule.retryAt(_refusals.value, refusedAt, now(), lastAnswered) }
     }
 
     override fun postMustWait(): Boolean {
         if (storedAccount() == null) return false
         return synchronized(lock) {
             val at = now()
-            val retryAt = StoredPasswordSchedule.retryAt(_refusals.value, refusedAt, at)
+            val retryAt = StoredPasswordSchedule.retryAt(_refusals.value, refusedAt, at, lastAnswered)
             retryAt != null && retryAt > at
         }
     }
 
     override val generation: Int get() = synchronized(lock) { currentGeneration }
 
-    override fun markRejected(
-        generation: Int,
-        studentId: String,
-        password: String,
-        reason: String?,
-    ) {
+    override fun markFailed(generation: Int, studentId: String, password: String, failure: PostFailure) {
         synchronized(lock) {
             if (generation != currentGeneration) return
             if (!isStoredAccount(studentId, password)) return
             val count = _refusals.value + 1
             val at = now()
-            // One already holds: its message stays, as a new one would show a banner the user
-            // closed again.
+            val answered = failure !is PostFailure.NoAnswer
+            // The first wrong password of the run shows the banner. One already holds: its message
+            // stays, as a new one would show a banner the user closed again.
             val held = _rejection.value
-            val message = reason?.trim()?.take(MAX_REASON_LENGTH)?.takeIf { it.isNotEmpty() }
+            val notice = held ?: (failure as? PostFailure.WrongPassword)?.let {
+                StoredPasswordLatch.Rejection(it.reason?.trim()?.take(MAX_REASON_LENGTH)?.takeIf(String::isNotEmpty))
+            }
             // Written through before anything reads it: a process the system ends right
             // after must not start the next one without the wait.
             prefs.edit().apply {
                 putInt(KEY_REFUSALS, count)
                 putLong(KEY_REFUSED_AT, at)
-                if (held == null) {
-                    if (message == null) remove(KEY_REASON) else putString(KEY_REASON, message)
-                }
+                putBoolean(KEY_ANSWERED, answered)
+                putBoolean(KEY_WRONG, notice != null)
+                val reason = notice?.reason
+                if (reason == null) remove(KEY_REASON) else if (notice !== held) putString(KEY_REASON, reason)
             }.commit()
             refusedAt = at
-            if (held == null) _rejection.value = StoredPasswordLatch.Rejection(message)
+            lastAnswered = answered
+            _rejection.value = notice
             _refusals.value = count
             _changes.value++
         }
@@ -322,8 +286,10 @@ class PersistedStoredPasswordLatch internal constructor(
 
     private fun forget() {
         if (_refusals.value == 0 && _rejection.value == null && !prefs.contains(KEY_REFUSALS)) return
-        prefs.edit().remove(KEY_REFUSALS).remove(KEY_REFUSED_AT).remove(KEY_REASON).apply()
+        prefs.edit().remove(KEY_REFUSALS).remove(KEY_REFUSED_AT).remove(KEY_REASON)
+            .remove(KEY_WRONG).remove(KEY_ANSWERED).apply()
         refusedAt = 0L
+        lastAnswered = true
         _rejection.value = null
         _refusals.value = 0
         _changes.value++
@@ -336,12 +302,22 @@ class PersistedStoredPasswordLatch internal constructor(
         const val KEY_REFUSALS = "stored_password_refusals"
         const val KEY_REFUSED_AT = "stored_password_refused_at"
         const val KEY_REASON = "stored_password_rejected_reason"
+        const val KEY_WRONG = "stored_password_wrong"
+        const val KEY_ANSWERED = "stored_password_last_answered"
 
         /** Before the retries, a refusal held every automatic post until the user signed in again. */
         const val KEY_LATCHED = "stored_password_rejected"
 
         // The school's message is a line or two; anything longer is not one.
         const val MAX_REASON_LENGTH = 200
+
+        /**
+         * Whether the school called the password wrong in the run of failures stored. A build
+         * before #928 kept no word of it and counted every refusal as one: its message tells.
+         */
+        fun calledWrong(prefs: SharedPreferences): Boolean =
+            if (prefs.contains(KEY_WRONG)) prefs.getBoolean(KEY_WRONG, false)
+            else HtmlParser.namesWrongPassword(prefs.getString(KEY_REASON, null))
 
         /**
          * The refusals stored, after moving a latch from a build before the retries onto them with

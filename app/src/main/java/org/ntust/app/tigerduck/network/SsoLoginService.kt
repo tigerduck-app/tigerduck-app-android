@@ -10,6 +10,7 @@ import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import org.ntust.app.tigerduck.auth.StoredPasswordLatch
+import org.ntust.app.tigerduck.auth.PostFailure
 import org.ntust.app.tigerduck.auth.postAutomatically
 import javax.inject.Inject
 import javax.inject.Singleton
@@ -83,9 +84,9 @@ class SsoLoginService internal constructor(
     /**
      * Ensures the user is logged in to the given service via NTUST SSO, with
      * the stored account. Returns true on success, throws SsoLoginError on
-     * failure. While a refusal of the stored password holds its next post
-     * back, it posts none and throws [SsoLoginError.LoginFailed] — see
-     * [StoredPasswordLatch].
+     * failure. While a failed post of the stored password holds its next post
+     * back, it posts none and throws [SsoLoginError.storedPasswordWait]'s
+     * error — see [StoredPasswordLatch].
      */
     suspend fun ensureServiceLogin(
         serviceUrl: String,
@@ -143,7 +144,7 @@ class SsoLoginService internal constructor(
     ): Boolean =
         loginMutex.withLock {
             if (!stillRefused()) return@withLock true
-            if (passwordLatch.postMustWait()) throw SsoLoginError.LoginFailed(passwordLatch.rejection.value?.reason)
+            if (passwordLatch.postMustWait()) throw SsoLoginError.storedPasswordWait(passwordLatch.rejection.value)
             sessionManager.invalidateSession()
             logIn(serviceUrl, studentId, password, accepted = accepted)
         }
@@ -206,9 +207,7 @@ class SsoLoginService internal constructor(
         // toward the account's lockout, so a refusal's wait holds it back.
         // Before step 4, which would empty the jar for a sign-in that is not
         // going to happen.
-        if (!typed && passwordLatch.postMustWait()) {
-            throw SsoLoginError.LoginFailed(passwordLatch.rejection.value?.reason)
-        }
+        if (!typed && passwordLatch.postMustWait()) throw SsoLoginError.storedPasswordWait(passwordLatch.rejection.value)
 
         // Step 4: Clear cookies and retry
         sessionManager.invalidateSession()
@@ -249,12 +248,13 @@ class SsoLoginService internal constructor(
         // the stored account checked again right before the password goes out: a refusal
         // another sign-in got, the Moodle token renewal's included, has landed by then, and
         // none lands while this one is posting. The school taking it ends the refusals; the
-        // returns above, which a live session let through without a post, leave them.
+        // returns above, which a live session let through without a post, leave them. Only the
+        // school's word that the password is wrong is a LoginFailed here (#928).
         passwordLatch.postAutomatically(
             generation = latchGeneration,
             studentId = studentId,
             password = password,
-            refused = { SsoLoginError.LoginFailed(it.reason) },
+            refused = SsoLoginError::storedPasswordWait,
             stale = { SsoLoginError.AccountChanged() },
         ) {
             try {
@@ -263,8 +263,8 @@ class SsoLoginService internal constructor(
                     if (accepted != null) accepted() else passwordLatch.markAccepted(latchGeneration, studentId, password)
                 }
             } catch (e: SsoLoginError.LoginFailed) {
-                passwordLatch.markRejected(latchGeneration, studentId, password, e.reason)
-                throw e
+                val failure = PostFailure.refusal(e.reason).also { passwordLatch.markFailed(latchGeneration, studentId, password, it) }
+                throw if (failure is PostFailure.WrongPassword) e else SsoLoginError.SignInNotAccepted(e.reason)
             }
         }
     }
@@ -322,7 +322,7 @@ class SsoLoginService internal constructor(
     /**
      * Steps 5 to 7: posts the sign-in form's [fields] to [actionUrl] and follows the answer. Throws
      * [SsoLoginError.LoginFailed] with the school's message when the school kept the sign-in on its
-     * form, and for nothing else.
+     * form, whatever the message says, and for nothing else; [logIn] tells a wrong password apart.
      */
     private fun submitLoginForm(actionUrl: HttpUrl, fields: List<Pair<String, String>>): Boolean {
         var (html, url) = postLoginForm(actionUrl, fields)

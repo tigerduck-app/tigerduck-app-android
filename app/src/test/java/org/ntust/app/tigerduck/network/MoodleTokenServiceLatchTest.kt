@@ -23,6 +23,7 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import org.ntust.app.tigerduck.auth.PersistedStoredPasswordLatch
 import org.ntust.app.tigerduck.auth.SIGN_IN_CALL_TIMEOUT_SECONDS
+import org.ntust.app.tigerduck.auth.markRejected
 import org.ntust.app.tigerduck.data.preferences.AppPreferences
 import org.ntust.app.tigerduck.debug.DebugFixtureStore
 import org.ntust.app.tigerduck.debug.DemoModeInterceptor
@@ -369,7 +370,7 @@ class MoodleTokenServiceLatchTest {
         const val STUDENT = "B00000000"
         const val PASSWORD = "old-password"
         const val WSTOKEN = "made-up-wstoken"
-        const val REASON = "Wrong account or password"
+        const val REASON = SsoFixtures.WRONG_PASSWORD_LINE
         const val LOGIN_URL = "https://ssoam2.ntust.edu.tw/account/login?ReturnUrl=%2Fconnect"
         const val TOKEN_URL = "https://moodle2.ntust.edu.tw/admin/tool/mobile/launch.php?confirmed=1"
 

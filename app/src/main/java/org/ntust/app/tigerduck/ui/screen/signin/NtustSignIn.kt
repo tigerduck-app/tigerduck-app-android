@@ -65,9 +65,10 @@ fun NtustSignInSheetHost(viewModel: NtustSignInViewModel = hiltViewModel()) {
 
 /**
  * "Automatic sign-in failed", at the top of Home, the class table and Score, while the school
- * refuses the stored password (StoredPasswordLatch) and an account is signed in: the school's
- * reason, "Sign in again", and a close button that hides it for the rest of this run. Network
- * failures never show it. Mirrors the iPhone's `NTUSTReauthErrorBanner`.
+ * calls the stored password wrong (StoredPasswordLatch.rejection) and an account is signed in: the
+ * school's reason, "Sign in again", and a close button that hides it for the rest of this run.
+ * Network failures, a busy school and any answer that does not say the password is wrong never
+ * show it (#928). Mirrors the iPhone's `NTUSTReauthErrorBanner`.
  */
 @Composable
 fun AutoSignInFailedBanner(

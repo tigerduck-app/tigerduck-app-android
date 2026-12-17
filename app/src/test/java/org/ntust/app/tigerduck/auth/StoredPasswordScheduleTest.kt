@@ -11,6 +11,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
 import org.ntust.app.tigerduck.network.MoodleWebserviceError
+import org.ntust.app.tigerduck.network.SsoFixtures
 import org.ntust.app.tigerduck.shared.StoredPasswordSchedule
 import org.ntust.app.tigerduck.util.JvmContext
 
@@ -34,6 +35,8 @@ class StoredPasswordScheduleTest {
     private fun latch() = PersistedStoredPasswordLatch(prefs, now = { clock }) { stored }
 
     private fun PersistedStoredPasswordLatch.refuse() = markRejected(generation, STUDENT, PASSWORD, "Wrong password")
+
+    private fun PersistedStoredPasswordLatch.fail(failure: PostFailure) = markFailed(generation, STUDENT, PASSWORD, failure)
 
     @Test
     fun `the waits are 10 seconds, 1 minute, 5 minutes, then 6 hours each time`() {
@@ -154,16 +157,102 @@ class StoredPasswordScheduleTest {
     fun `a device the old latch held tries once at once, then every 6 hours`() {
         // What the latch wrote before the retries.
         prefs.edit().putBoolean("stored_password_rejected", true)
-            .putString("stored_password_rejected_reason", "Wrong account or password").commit()
+            .putString("stored_password_rejected_reason", WRONG_PASSWORD_LINE).commit()
 
         val latch = latch()
 
         assertFalse(latch.postMustWait())
         assertTrue(latch.isRejected)
-        assertEquals("Wrong account or password", latch.rejection.value?.reason)
+        assertEquals(WRONG_PASSWORD_LINE, latch.rejection.value?.reason)
         latch.refuse()
         assertEquals(clock + 21_600_000, latch.retryAt())
         assertFalse(prefs.contains("stored_password_rejected"))
+    }
+
+    @Test
+    fun `the waits after a post whose answer never came stop growing at 5 minutes`() {
+        assertEquals(
+            listOf(10_000L, 60_000L, 300_000L, 300_000L, 300_000L),
+            (1..5).map { StoredPasswordSchedule.delayMs(it, answered = false) },
+        )
+    }
+
+    @Test
+    fun `a post whose answer never came waits 10 seconds, 1 minute, 5 minutes, then every 5 minutes, quietly`() {
+        val latch = latch()
+
+        listOf(10_000L, 60_000L, 300_000L, 300_000L, 300_000L, 300_000L).forEach { wait ->
+            latch.fail(PostFailure.NoAnswer)
+            assertEquals(clock + wait, latch.retryAt())
+            clock += wait
+        }
+        assertEquals(6, latch.refusals.value)
+        assertNull(latch.rejection.value)
+        assertFalse(latch.isRejected)
+    }
+
+    @Test
+    fun `a sign-in page with no known message waits as a refusal does, 6 hours from the fourth, quietly`() {
+        val latch = latch()
+
+        listOf(10_000L, 60_000L, 300_000L, 21_600_000L, 21_600_000L).forEach { wait ->
+            latch.fail(PostFailure.NotAccepted)
+            assertEquals(clock + wait, latch.retryAt())
+            clock += wait
+        }
+        assertNull(latch.rejection.value)
+        assertFalse(latch.isRejected)
+    }
+
+    @Test
+    fun `a wrong password after quiet failures brings the notice, and quiet ones after it keep it`() {
+        val latch = latch()
+        latch.fail(PostFailure.NotAccepted)
+        latch.fail(PostFailure.NoAnswer)
+        assertNull(latch.rejection.value)
+
+        latch.markRejected(latch.generation, STUDENT, PASSWORD, WRONG_PASSWORD_LINE)
+        val notice = latch.rejection.value
+        assertEquals(WRONG_PASSWORD_LINE, notice?.reason)
+
+        latch.fail(PostFailure.NotAccepted)
+        latch.fail(PostFailure.NoAnswer)
+        assertSame(notice, latch.rejection.value)
+        assertTrue(latch().isRejected)
+        assertEquals(5, latch.refusals.value)
+        // The last answer was lost, so the wait stops at 5 minutes, even this far down.
+        assertEquals(clock + 300_000, latch.retryAt())
+    }
+
+    @Test
+    fun `which failure came last, and whether the password was called wrong, last into the next process`() {
+        latch().apply { repeat(4) { fail(PostFailure.NoAnswer) } }
+        assertEquals(clock + 300_000, latch().retryAt())
+        assertFalse(latch().isRejected)
+
+        latch().fail(PostFailure.NotAccepted)
+        assertEquals(clock + 21_600_000, latch().retryAt())
+        assertFalse(latch().isRejected)
+    }
+
+    @Test
+    fun `a count an older build kept shows the notice only for the school's wrong-password line`() {
+        fun olderBuild(reason: String?) {
+            prefs.edit().clear().putInt("stored_password_refusals", 2).putLong("stored_password_refused_at", clock)
+                .apply { if (reason != null) putString("stored_password_rejected_reason", reason) }.commit()
+        }
+
+        olderBuild(WRONG_PASSWORD_LINE)
+        assertTrue(latch().isRejected)
+        assertEquals(WRONG_PASSWORD_LINE, latch().rejection.value?.reason)
+
+        olderBuild("請先完成驗證碼")
+        assertFalse(latch().isRejected)
+        assertEquals(clock + 60_000, latch().retryAt())
+
+        olderBuild(null)
+        assertFalse(latch().isRejected)
+        assertTrue(latch().postMustWait())
     }
 
     @Test
@@ -200,5 +289,6 @@ class StoredPasswordScheduleTest {
     private companion object {
         const val STUDENT = "B00000000"
         const val PASSWORD = "old-password"
+        const val WRONG_PASSWORD_LINE = SsoFixtures.WRONG_PASSWORD_LINE
     }
 }
