@@ -96,15 +96,16 @@ fun AssignmentItem(
     val courseColor = TigerDuckTheme.courseColorVibrant(assignment.courseNo).let {
         LocalVisualStylePolicy.current.courseAccentColor(it, tint = it)
     }
-    // Subscribe to AppClock changes so toggling the debug clock (forward,
-    // back, or off) re-evaluates the state — otherwise the time would stay
-    // pinned to whatever "now" was the first time this row composed.
+    // Re-evaluates the state as the clock, the debug one included, moves on;
+    // the time would otherwise stay as it was when this row first composed.
     val clockVersion by rememberAppClockVersion()
     val state = remember(assignment, isIgnored, markedCompleted, isCourseIgnored, clockVersion) {
         AssignmentRowState.of(assignment, isIgnored, markedCompleted, isCourseIgnored, Date(AppClock.nowMillis()))
     }
     val stacked = LocalDensity.current.fontScale >= STACKED_ROW_FONT_SCALE
     val spokenState = state.spokenState?.let { stringResource(it) }
+    // What TalkBack says a long press does: the row's menu.
+    val longPressLabel = onLongClick?.let { stringResource(R.string.action_more_actions) }
 
     @Composable
     fun trailing(alignment: Alignment.Horizontal) = AssignmentTrailing(assignment, state, clockVersion, alignment)
@@ -116,8 +117,11 @@ fun AssignmentItem(
             // as the click merges it, so the actions a caller puts on
             // [modifier] stay with its text.
             .then(
-                if (onClick != null) Modifier.combinedClickable(onLongClick = onLongClick, onClick = onClick)
-                else Modifier.semantics(mergeDescendants = true) {}
+                if (onClick != null) {
+                    Modifier.combinedClickable(onLongClickLabel = longPressLabel, onLongClick = onLongClick, onClick = onClick)
+                } else {
+                    Modifier.semantics(mergeDescendants = true) {}
+                }
             )
             // The state the time's color shows, said in words.
             .semantics { spokenState?.let { stateDescription = it } }

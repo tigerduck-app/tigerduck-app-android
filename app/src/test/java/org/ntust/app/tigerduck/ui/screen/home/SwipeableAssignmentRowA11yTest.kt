@@ -128,6 +128,15 @@ class SwipeableAssignmentRowA11yTest {
     }
 
     @Test
+    fun `TalkBack's long press opens the row's menu, named as more actions`() {
+        show(isCourseIgnored = true)
+
+        val longClick = composeRule.onNodeWithText("Homework 3").fetchSemanticsNode()
+            .config.getOrNull(SemanticsActions.OnLongClick)
+        assertEquals(text(R.string.action_more_actions), longClick?.label)
+    }
+
+    @Test
     fun `a row with a Moodle page is a button`() {
         show(assignment = assignment.copy(moodleUrl = "https://moodle2.ntust.edu.tw/mod/assign/view.php?id=890"))
 
