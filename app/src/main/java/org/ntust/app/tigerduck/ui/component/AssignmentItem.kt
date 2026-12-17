@@ -70,8 +70,8 @@ internal fun dueTimeColor(tone: DueTimeTone, primary: Color): Color = when (tone
 
 /**
  * The font scale, the app's own text size included, from which a row stacks:
- * beside the title, the status and the due time squeeze it to a few letters a
- * line, so they go under it, as iOS does at its accessibility text sizes.
+ * beside the title, the due time squeezes it to a few letters a line, so it
+ * goes under it, as iOS does at its accessibility text sizes.
  */
 internal const val STACKED_ROW_FONT_SCALE = 1.5f
 
