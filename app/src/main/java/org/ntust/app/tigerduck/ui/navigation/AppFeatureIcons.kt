@@ -7,6 +7,7 @@ import androidx.compose.material.icons.filled.BarChart
 import androidx.compose.material.icons.filled.Business
 import androidx.compose.material.icons.filled.CalendarMonth
 import androidx.compose.material.icons.filled.CalendarViewDay
+import androidx.compose.material.icons.filled.Checklist
 import androidx.compose.material.icons.filled.Campaign
 import androidx.compose.material.icons.filled.EditNote
 import androidx.compose.material.icons.filled.Groups
@@ -32,6 +33,7 @@ val AppFeature.icon: ImageVector
         AppFeature.SCHOOL_MAIL -> Icons.Filled.Mail
         AppFeature.LIBRARY -> Icons.AutoMirrored.Filled.MenuBook
         AppFeature.SCORE -> Icons.Filled.BarChart
+        AppFeature.COURSE_EVALUATION -> Icons.Filled.Checklist
         AppFeature.INFORMATION_SYSTEM -> Icons.Filled.AccountBalance
         AppFeature.COURSE_SELECTION -> Icons.Filled.EditNote
         AppFeature.GRADUATION_REQUIREMENTS -> Icons.Filled.School

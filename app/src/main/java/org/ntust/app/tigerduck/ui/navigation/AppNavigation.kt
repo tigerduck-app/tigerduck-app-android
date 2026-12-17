@@ -73,7 +73,6 @@ import org.ntust.app.tigerduck.ui.screen.coursemoodle.MoodleRoutes
 import org.ntust.app.tigerduck.ui.screen.home.HomeScreen
 import org.ntust.app.tigerduck.ui.screen.home.HomeViewModel
 import org.ntust.app.tigerduck.ui.screen.library.LibraryScreen
-import org.ntust.app.tigerduck.ui.screen.more.MoreScreen
 import org.ntust.app.tigerduck.ui.screen.onboarding.OnboardingScreen
 import org.ntust.app.tigerduck.ui.screen.settings.AccentColorScreen
 import org.ntust.app.tigerduck.ui.screen.settings.LanguagePickerScreen
@@ -116,6 +115,7 @@ sealed class Screen(val route: String) {
     object Library : Screen("library")
     object Score : Screen("score")
     object InformationSystem : Screen("informationSystem")
+    object CourseEvaluation : Screen("courseEvaluation")
     object EmptyClassroom : Screen("emptyClassroom")
     object More : Screen("more")
     object Settings : Screen("settings")
@@ -415,7 +415,7 @@ fun MainNavigation(
                 // never passed on (#913), and signed out with nobody imported, the class table's one way
                 // to the scanner.
                 val classTableShare = classTableSheets.ownShare(classTableExportable, signedIn)
-                BottomTabBar(
+                AppBottomTabBar(
                     navController = navController,
                     tabs = bottomItems,
                     switcher = ClassTableSwitcherEntry.sections(
@@ -591,7 +591,7 @@ fun MainNavigation(
                 )
             }
             schoolAccountPages(browserPreference = { appState.browserPreference }, onOpenSignInSettings = openSignInSettings)
-            page(Screen.More.route) { MoreScreen(navController) }
+            page(Screen.More.route) { MorePage(navController) }
             settingsPages(navController, classTableSheets.exportRow)
             if (BuildConfig.DEBUG) {
                 page(Screen.Debug.route) {
@@ -819,19 +819,4 @@ internal fun ShowOwnClassTableFromWidget(startRoute: String?, showOwnClassTable:
     LaunchedEffect(startRoute) {
         if (startRoute == Screen.ClassTable.route) latest()
     }
-}
-
-fun AppFeature.toRoute(): String = when (this) {
-    AppFeature.HOME -> Screen.Home.route
-    AppFeature.CLASS_TABLE -> Screen.ClassTable.route
-    AppFeature.CALENDAR -> Screen.Calendar.route
-    AppFeature.ANNOUNCEMENTS -> Screen.Announcements.route
-    AppFeature.SCHOOL_MAIL -> Screen.SchoolMail.route
-    AppFeature.LIBRARY -> Screen.Library.route
-    AppFeature.SCORE -> Screen.Score.route
-    AppFeature.INFORMATION_SYSTEM -> Screen.InformationSystem.route
-    AppFeature.EMPTY_CLASSROOM -> Screen.EmptyClassroom.route
-    AppFeature.MORE -> Screen.More.route
-    AppFeature.SETTINGS -> Screen.Settings.route
-    else -> "placeholder/$id"
 }

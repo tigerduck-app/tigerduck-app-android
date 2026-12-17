@@ -3,7 +3,9 @@ package org.ntust.app.tigerduck.ui.navigation
 import androidx.compose.ui.platform.LocalContext
 import androidx.navigation.NavGraphBuilder
 import org.ntust.app.tigerduck.ui.screen.informationsystem.openInformationSystemLink
+import org.ntust.app.tigerduck.evaluation.SchoolEvaluationSite
 import org.ntust.app.tigerduck.ui.screen.emptyclassroom.EmptyClassroomScreen
+import org.ntust.app.tigerduck.ui.screen.evaluation.CourseEvaluationScreen
 import org.ntust.app.tigerduck.ui.screen.informationsystem.InformationSystemScreen
 import org.ntust.app.tigerduck.ui.screen.score.ScoreScreen
 
@@ -23,6 +25,14 @@ internal fun NavGraphBuilder.schoolAccountPages(browserPreference: () -> String,
             onOpenLink = { _, url ->
                 openInformationSystemLink(context, url, browserPreference)
             },
+            onOpenSignInSettings = onOpenSignInSettings,
+        )
+    }
+    page(Screen.CourseEvaluation.route) {
+        val context = LocalContext.current
+        CourseEvaluationScreen(
+            // The school's own page, in the TigerDuck browser, which signs the site in.
+            onOpenWeb = { openInformationSystemLink(context, SchoolEvaluationSite.ENTRY_URL, browserPreference) },
             onOpenSignInSettings = onOpenSignInSettings,
         )
     }
