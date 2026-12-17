@@ -262,7 +262,6 @@ the display sizes `DisplayScale` names and the device ID `PushIdentity` keeps th
 | tigerduck_prefs | `semesterCatalogRefreshedAt` | device | |
 | tigerduck_prefs | `semesterCatalogSelection` | device | |
 | tigerduck_prefs | `semesterCatalogTerms` | device | |
-| tigerduck_prefs | `showAbsoluteAssignmentTime` | device | |
 | tigerduck_prefs | `showClassroomInClassTable` | device | |
 | tigerduck_prefs | `skippedUpdateVersionCode` | device | |
 | tigerduck_prefs | `ssoLoginTimestamp` | school | `AppPreferences.kt` `clearSsoTimestamp` |
