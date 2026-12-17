@@ -14,6 +14,7 @@ import androidx.compose.runtime.MutableFloatState
 import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.snapshots.Snapshot
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.toPixelMap
@@ -111,6 +112,23 @@ class SyncStatusDotVisibilityTest {
         return found
     }
 
+    /**
+     * Drawn pixels between 8dp and 12dp from the slot's centre: the pull's ring, 9dp to 11dp out,
+     * and none of the spinner, which ends 6dp out, or the dot, 5dp.
+     */
+    private fun ring(): Int {
+        val pixels = composeRule.onRoot().captureToImage().toPixelMap()
+        val density = composeRule.activity.resources.displayMetrics.density
+        val centre = 14f * density
+        var found = 0
+        for (y in 0 until pixels.height) for (x in 0 until pixels.width) {
+            val p = pixels[x, y]
+            val distance = kotlin.math.hypot(x + 0.5f - centre, y + 0.5f - centre) / density
+            if (distance in 8f..12f && (p.red < 0.97f || p.green < 0.97f || p.blue < 0.97f)) found++
+        }
+        return found
+    }
+
     private fun slot() = composeRule.onNodeWithTag(SYNC_STATUS_DOT_TAG)
 
     private val saysNothing = SemanticsMatcher.keyNotDefined(SemanticsProperties.ContentDescription)
@@ -159,6 +177,71 @@ class SyncStatusDotVisibilityTest {
 
         assertEquals(0, drawn())
         slot().assert(saysNothing).assertHasNoClickAction()
+    }
+
+    // The iPhone's dot fades out over 0.35s as it hides and shows at once (tigerduck-app#1181).
+
+    /**
+     * Writes state with the clock held, as the page would between two frames: applied at once, so
+     * the next frame composes it, as the clock running on its own would have.
+     */
+    private fun withClockHeld(change: () -> Unit) {
+        composeRule.mainClock.autoAdvance = false
+        change()
+        Snapshot.sendApplyNotifications()
+        composeRule.mainClock.advanceTimeByFrame()
+    }
+
+    @Test
+    fun `a load that went well fades its spinner out over a third of a second, not at once`() {
+        loading.value = true
+        show()
+
+        withClockHeld { loading.value = false }
+        composeRule.mainClock.advanceTimeBy(200)
+        assertTrue("still fading out at 200ms", drawn() > 0)
+
+        composeRule.mainClock.advanceTimeBy(300)
+        assertEquals(0, drawn())
+    }
+
+    @Test
+    fun `a red dot whose failure cleared fades out still red`() {
+        status.value = ServerStatus.FAILED
+        show()
+
+        withClockHeld { status.value = ServerStatus.OK }
+        composeRule.mainClock.advanceTimeBy(100)
+        assertTrue("still red as it fades", red() > 0)
+
+        composeRule.mainClock.advanceTimeBy(400)
+        assertEquals(0, drawn())
+    }
+
+    @Test
+    fun `a pull's ring fades out as the load it started takes its place`() {
+        pull.floatValue = 1f
+        show()
+        assertTrue(ring() > 0)
+
+        withClockHeld { loading.value = true }
+        composeRule.mainClock.advanceTimeBy(100)
+        assertTrue("the ring is still fading out", ring() > 0)
+
+        composeRule.mainClock.advanceTimeBy(500)
+        assertEquals("no ring around the spinner, however far the pull", 0, ring())
+    }
+
+    @Test
+    fun `a load shows its spinner at once`() {
+        show()
+
+        withClockHeld { loading.value = true }
+        composeRule.mainClock.advanceTimeByFrame()
+        val early = drawn()
+        composeRule.mainClock.advanceTimeBy(1_000)
+
+        assertTrue("the spinner was whole from the first frames", early >= drawn() * 0.8f)
     }
 
     @Test
