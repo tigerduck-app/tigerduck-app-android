@@ -69,7 +69,7 @@ internal class TabDrag {
     /**
      * The bar as it would be if the feature were let go now, shown live on the bar alone while a
      * drag (or the example) is over a tab or the slot, and [landing], the feature whose place in it
-     * shows the bar's indicator; null with nowhere to land. The grid stays as stored: a tab a
+     * takes the accent frame; null with nowhere to land. The grid stays as stored: a tab a
      * feature would take the place of joins it only once the feature lands.
      */
     var preview by mutableStateOf<TabBarEdit?>(null)

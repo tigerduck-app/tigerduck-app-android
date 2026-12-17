@@ -18,6 +18,8 @@ import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.assertIsFocused
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsNotSelected
+import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.hasScrollAction
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.onAllNodesWithTag
@@ -171,6 +173,28 @@ class TabBarEditorTest {
         rule.onNodeWithTag(BAR_TAG + LIBRARY.id).performTouchInput { up() }
         rule.waitForIdle()
         assertEquals(listOf(HOME, LIBRARY, CLASS_TABLE, SCHOOL_MAIL), tabs())
+    }
+
+    @Test
+    fun thePlaceADragWouldLandOnIsNotTheBarsSelectedTabButATappedTabIs() {
+        show(HOME, CLASS_TABLE, SCHOOL_MAIL, LIBRARY)
+
+        // A tile over Mail: Calendar shows in its place, in its frame alone.
+        hold(TILE_TAG + CALENDAR.id, boundsOf(BAR_TAG + SCHOOL_MAIL.id).center)
+        rule.onNodeWithTag(BAR_TAG + CALENDAR.id).assertIsNotSelected()
+        rule.onNodeWithTag(TILE_TAG + CALENDAR.id).performTouchInput { up() }
+        rule.waitForIdle()
+
+        // A tab over another: Library shows in Class table's place, the same.
+        hold(BAR_TAG + LIBRARY.id, boundsOf(BAR_TAG + CLASS_TABLE.id).center)
+        rule.onNodeWithTag(BAR_TAG + LIBRARY.id).assertIsNotSelected()
+        rule.onNodeWithTag(BAR_TAG + LIBRARY.id).performTouchInput { up() }
+        rule.waitForIdle()
+        assertEquals(listOf(HOME, LIBRARY, CLASS_TABLE, CALENDAR), tabs())
+
+        // A tab a tap selected is the bar's selected one, as before.
+        rule.onNodeWithTag(BAR_TAG + HOME.id).performClick()
+        rule.onNodeWithTag(BAR_TAG + HOME.id).assertIsSelected()
     }
 
     @Test

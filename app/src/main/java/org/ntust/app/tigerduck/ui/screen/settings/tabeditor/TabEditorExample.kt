@@ -69,8 +69,8 @@ internal fun exampleTarget(feature: AppFeature, edit: TabBarEdit, cells: Map<Dro
 
 /**
  * The example the editor plays as it opens, and again on Show me ([replay]): the grid's first
- * feature lifts, glides onto the bar's middle ([exampleTarget]) as a drag would, shows the bar's
- * indicator there, and is dragged back to its place, the bar left as it was. It draws with a drag
+ * feature lifts, glides onto the bar's middle ([exampleTarget]) as a drag would, shows the swap
+ * there, and is dragged back to its place, the bar left as it was. It draws with a drag
  * of its own ([drag]); the editor's shows its preview of the swap ([TabDrag.preview]).
  */
 @Stable

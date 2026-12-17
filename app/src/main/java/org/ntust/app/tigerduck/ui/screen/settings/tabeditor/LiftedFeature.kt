@@ -47,7 +47,7 @@ internal const val LIFTED_TAG = "tab_editor_lifted"
  * little larger and casting a shadow. Under the finger where it took it, it is a tile's face, or a
  * tab's icon and label. Over a tab or the slot it would land on, it turns into a tab of the
  * bar's size and rises to just above the bar, following the finger across, so the whole bar and
- * the target's indicator show under it. Over the grid, a tab that would leave the bar shows the
+ * the target's frame show under it. Over the grid, a tab that would leave the bar shows the
  * remove mark; the bar's last tab, which may not, shakes once and shows a block mark.
  */
 @Composable

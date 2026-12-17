@@ -73,8 +73,9 @@ internal const val LIFTED_PLACE_ALPHA = 0.35f
 
 /**
  * The bar as the app draws it, at the foot of the editor: [edit]'s tabs, the empty slot while there
- * is room, and More, locked, last. The tab or slot a drag is over, or the tab a tap selected, shows
- * the bar's own indicator; a selected tab that may leave the bar also has a remove button.
+ * is room, and More, locked, last. The place a drag would land on, or a tap's selection, takes the
+ * accent frame; only the tab a tap selected shows the bar's own indicator, and has a remove button
+ * if it may leave the bar.
  */
 @Composable
 internal fun TabEditorBar(edit: TabBarEdit, gestures: TabEditorGestures) {
@@ -103,7 +104,9 @@ private fun RowScope.EditorTab(feature: AppFeature, edit: TabBarEdit, gestures: 
     val canRemove = edit.canDrop(feature, DropTarget.Grid)
     val chosen = drag.landing == feature || edit.selected == feature
     NavigationBarItem(
-        selected = chosen,
+        // Only a tap's selection is the bar's selected tab, with its indicator. A drag's target is
+        // framed alone: the indicator there would read as that tab being open.
+        selected = edit.selected == feature,
         onClick = { gestures.tap(feature, onBar = true) },
         icon = {
             if (edit.selected == feature && canRemove) {
