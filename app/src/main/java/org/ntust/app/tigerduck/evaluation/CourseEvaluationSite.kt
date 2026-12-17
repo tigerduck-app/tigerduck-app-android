@@ -14,6 +14,10 @@ import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
 import org.ntust.app.tigerduck.network.HtmlParser
 import org.ntust.app.tigerduck.shared.account.SignIn
+import java.net.ConnectException
+import java.net.NoRouteToHostException
+import java.net.UnknownHostException
+import javax.net.ssl.SSLHandshakeException
 
 /** Why the school's course evaluation could not be read. */
 sealed class CourseEvaluationError(message: String) : Exception(message) {
@@ -54,8 +58,8 @@ interface EvaluationSite {
 
     /**
      * Posts one course's answers once and judges the outcome on the list read after it. The course
-     * is marked unsure before the post goes and stays so until an outcome is known; it is never
-     * posted again by itself.
+     * is marked unsure before the post goes and stays so until an outcome is known, unless the post
+     * certainly never left; it is never posted again by itself.
      */
     suspend fun submit(body: String, form: EvaluationForm, before: EvaluationList): SubmitAnswer
 }
@@ -166,9 +170,18 @@ internal class SchoolEvaluationSite(
         // Every request of this site goes in its language, so none can take the form's cookie away
         // while it is posted. A form read before the app's language changed is not posted.
         if (!signIn.isCurrent || form.isEnglish != english) return SubmitAnswer(EvaluationOutcome.Unknown, null, now())
+        val wasUnsure = form.courseNo in memory.unsure.value
         memory.markUnsure(form.courseNo, signIn)
-        val posted = postOnce(posting(form.term.submitPath, body, referer = form.term.formPath))
-            ?: return SubmitAnswer(EvaluationOutcome.Unknown, null, now())
+        val posted = try {
+            page(posting(form.term.submitPath, body, referer = form.term.formPath), postClient)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            // Certainly not sent (no address, no connection): the mark this post set goes. Any
+            // other failure may have reached the school, and the course stays unsure.
+            if (!wasUnsure && neverSent(e)) memory.clearUnsure(form.courseNo, signIn)
+            return SubmitAnswer(EvaluationOutcome.Unknown, null, now())
+        }
         val afterStartedAt = now()
         val after = listOrNull(form.term) ?: return SubmitAnswer(EvaluationOutcome.Unknown, null, afterStartedAt)
         return when (val outcome = EvaluationOutcome.judge(posted.status, posted.location, posted.html, before.doneByCourse, after, form.courseNo)) {
@@ -199,9 +212,6 @@ internal class SchoolEvaluationSite(
     }
 
     private suspend fun listOrNull(term: EvaluationTerm): EvaluationList? = orNull { list(term) }
-
-    /** The post's answer, unfollowed; null for any failure, which may have reached the school. */
-    private suspend fun postOnce(request: Request): Page? = orNull { page(request, postClient) }
 
     /** [block]'s answer, or null for any failure but a cancellation, which goes on. */
     private suspend fun <T> orNull(block: suspend () -> T): T? = try {
@@ -272,6 +282,11 @@ internal class SchoolEvaluationSite(
         return again
     }
 
+    /** A failure before a byte of the request left: the name not looked up, no connection made, no TLS session agreed. */
+    private fun neverSent(error: Throwable): Boolean = generateSequence(error) { it.cause }.take(MAX_CAUSES).any {
+        it is UnknownHostException || it is ConnectException || it is NoRouteToHostException || it is SSLHandshakeException
+    }
+
     private fun isBounced(page: Page): Boolean =
         page.url.host != EvaluationTerm.HOST || page.status == HTTP_BAD_REQUEST || HtmlParser.isSSOLoginPage(page.html, page.url)
 
@@ -294,6 +309,7 @@ internal class SchoolEvaluationSite(
         private const val FORMS_AT_ONCE = 4
         private const val MAX_CAPTCHA_BYTES = 64 * 1024
         private const val REJECTION_RECHECK_MS = 3_000L
+        private const val MAX_CAUSES = 16
         private val PNG_MAGIC = byteArrayOf(0x89.toByte(), 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A)
 
         private fun url(path: String) = EvaluationTerm.ORIGIN + path

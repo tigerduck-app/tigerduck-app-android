@@ -180,6 +180,21 @@ class SchoolEvaluationSiteTest {
     }
 
     @Test
+    fun `a post that certainly never left lets go of the mark it set, and only that`() = runTest {
+        val form = EvaluationFixtures.form("CourseEvaluationFormA")
+        for (failure in listOf(java.net.UnknownHostException("no name"), java.net.ConnectException("refused"))) {
+            serve = { if (it.method == "POST") throw failure else Served(listUrl, 200, page("CourseEvaluationList")) }
+            assertEquals(EvaluationOutcome.Unknown, site().submit("x=1", form, list).outcome)
+            assertTrue("$failure", memory.unsure.value.isEmpty())
+        }
+        // A course a post before left unsure stays so, whatever this one met.
+        memory.markUnsure(form.courseNo, series.current)
+        assertEquals(EvaluationOutcome.Unknown, site().submit("x=1", form, list).outcome)
+        assertEquals(setOf(form.courseNo), memory.unsure.value)
+        assertEquals(3, posts().size)
+    }
+
+    @Test
     fun `a post the list does not show done, with no rejection to read, stays unsure`() = runTest {
         val form = EvaluationFixtures.form("CourseEvaluationFormA")
         serve = {
