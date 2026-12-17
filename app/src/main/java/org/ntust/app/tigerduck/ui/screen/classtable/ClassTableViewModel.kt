@@ -1245,10 +1245,7 @@ class ClassTableViewModel @Inject constructor(
         val key = CourseIgnores.key(semester, course.courseNo)
         val ignore = key !in ignoredCourses.keys.value
         val edit = ignoredCourses.edit { if (ignore) it + key else it - key }
-        // A course without an idnumber is keyed "<term><courseNo>" on the
-        // backend, as the colour and name overrides already assume.
-        val moodleId = course.moodleIdNumber?.takeIf { it.isNotEmpty() }
-            ?: "$semester${course.courseNo}"
+        val moodleId = CourseIgnores.moodleIdOf(semester, course.courseNo, course)
         val moodleCourseId = course.moodleNumericCourseId ?: lookupMoodleCourseId(moodleId)
         appScope.launch(start = CoroutineStart.UNDISPATCHED) {
             try {

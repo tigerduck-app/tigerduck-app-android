@@ -115,13 +115,23 @@ class HomeViewModelTest {
         home = HomeViewModel(
             bare(), auth, cache, courses, bare(), AssignmentNotificationScheduler(context), prefs, colors, bare(),
             liveActivity(context, prefs, calendar), bare(), bare(),
-            bare(), bare(), tokens, bare(), unsentMarks, LocalEdits(), bare(), bare(), bare(), bare(),
+            bare(), bare(), tokens, bare(), unsentMarks, LocalEdits(), bare(), bare(), bare(), bare(), bare(),
         )
     }
 
-    /** Taps kept on this phone alone, as with sync off: nothing leaves for a backend. */
+    /** Whether the Assignments sync is on: off, a tap stays on this phone and nothing leaves for a backend. */
+    private var marksSync = false
+
+    /** The marks sent to the backend while [marksSync] is on, by assignment id. */
+    private val marksSent = mutableListOf<Pair<Int, String>>()
+
     private val unsentMarks by lazy {
-        UnsentMarks(cache, MarkWriter { _, _, _, _, _ -> TOOK }, records = { false }, sends = { false })
+        UnsentMarks(
+            cache,
+            MarkWriter { id, status, _, _, _ -> marksSent += id to status; TOOK },
+            records = { marksSync },
+            sends = { marksSync },
+        )
     }
 
     /**
@@ -327,6 +337,59 @@ class HomeViewModelTest {
             assertEquals(null, tracker.getStringSet("scheduled_ids", null))
         } finally {
             AppClock.setOverride(null)
+            home.viewModelScope.cancel()
+        }
+    }
+
+    /**
+     * Moodle reports an assignment submitted that still holds a mark of its own: Home clears it as
+     * a tap would, here, on disk and on the backend (tigerduck-app-android#930). A mark of one not
+     * submitted stays.
+     */
+    @Test
+    fun `a submission clears the assignment's own marks through the taps' own path`() = runTest {
+        try {
+            dispatcher.scheduler.runCurrent()
+            marksSync = true
+            prefs.notifyAssignments = false
+            cache.saveIgnoredAssignments(setOf("7", "9"), testSignIn())
+            cache.saveMarkedCompletedAssignments(setOf("8"), testSignIn())
+            val submitted = { id: String -> assignment(id, taipei("12:00:00")).copy(isCompleted = true) }
+            cache.saveAssignments(listOf(submitted("7"), submitted("8"), assignment("9", taipei("12:00:00"))), testSignIn())
+
+            cache.notifyBackgroundSyncComplete()
+            repeat(400) {
+                dispatcher.scheduler.runCurrent()
+                if (marksSent.size == 2 && cache.loadIgnoredAssignments() == setOf("9")) return@repeat
+                Thread.sleep(5)
+            }
+
+            assertEquals(setOf("9"), home.ignoredAssignmentIds.value)
+            assertEquals(emptySet<String>(), home.markedCompletedIds.value)
+            assertEquals(setOf("9"), cache.loadIgnoredAssignments())
+            assertEquals(emptySet<String>(), cache.loadMarkedCompletedAssignments())
+            assertEquals(setOf(7 to "none", 8 to "none"), marksSent.toSet())
+        } finally {
+            home.viewModelScope.cancel()
+        }
+    }
+
+    /** A submitted assignment takes no mark of its own, even from a row drawn before Moodle saw it. */
+    @Test
+    fun `a submitted assignment is neither ignored nor marked done`() = runTest {
+        try {
+            dispatcher.scheduler.runCurrent()
+            prefs.notifyAssignments = false
+            val open = assignment("7", taipei("12:00:00"))
+            showAssignments(open.copy(isCompleted = true))
+
+            home.toggleIgnore(open)
+            home.toggleMarkCompleted(open)
+            dispatcher.scheduler.runCurrent()
+
+            assertEquals(emptySet<String>(), home.ignoredAssignmentIds.value)
+            assertEquals(emptySet<String>(), home.markedCompletedIds.value)
+        } finally {
             home.viewModelScope.cancel()
         }
     }
