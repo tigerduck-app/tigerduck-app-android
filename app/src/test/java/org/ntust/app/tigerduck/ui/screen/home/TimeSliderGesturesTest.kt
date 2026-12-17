@@ -15,10 +15,15 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.test.TouchInjectionScope
+import androidx.compose.ui.test.click
+import androidx.compose.ui.test.doubleClick
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.longClick
+import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.test.swipeLeft
 import androidx.compose.ui.test.swipeUp
 import androidx.compose.ui.unit.dp
 import org.junit.After
@@ -49,7 +54,7 @@ import java.time.LocalDate
 /**
  * The time machine's track on Home's page: once a drag across it has started, the finger is the
  * track's until it lifts, so the page neither scrolls nor pulls, however the finger turns; before
- * that, a swipe up or down is the page's.
+ * that, a swipe up or down is the page's. A quick double tap goes back to now, and is no drag.
  */
 @RunWith(RobolectricTestRunner::class)
 @Config(application = HomeEditPageTest.HapticsApp::class, qualifiers = "en")
@@ -129,6 +134,12 @@ class TimeSliderGesturesTest {
 
     private fun scrolled() = composeRule.runOnIdle { listState.firstVisibleItemIndex to listState.firstVisibleItemScrollOffset }
 
+    /** Between the two taps of a double tap, as the test's own double click waits. */
+    private val TouchInjectionScope.doubleTapGap
+        get() = (viewConfiguration.doubleTapMinTimeMillis + viewConfiguration.doubleTapTimeoutMillis) / 2
+
+    private fun atNow() = composeRule.runOnIdle { slider.selectedTime.time == now && !slider.isUserDragging }
+
     /**
      * A drag across the track that then turns down, as a finger does: down and a little to the
      * left, with some of its moves straight down, no move across in them at all.
@@ -195,5 +206,69 @@ class TimeSliderGesturesTest {
         composeRule.waitForIdle()
 
         assertTrue(editing)
+    }
+
+    @Test
+    fun `a double tap on the track goes back to now`() {
+        show()
+        track().performTouchInput { swipeLeft() }
+        composeRule.waitForIdle()
+        assertFalse(atNow())
+        composeRule.onNodeWithText(text(R.string.home_time_slider_now)).assertExists()
+
+        track().performTouchInput { doubleClick() }
+        composeRule.waitForIdle()
+
+        assertTrue(atNow())
+        composeRule.onNodeWithText(text(R.string.home_time_slider_now)).assertDoesNotExist()
+    }
+
+    @Test
+    fun `a double tap with a little wobble in it is no drag`() {
+        show()
+
+        track().performTouchInput {
+            down(center)
+            moveBy(Offset(-3f, 1f))
+            up()
+            advanceEventTime(doubleTapGap)
+            down(center)
+            moveBy(Offset(3f, -1f))
+            up()
+        }
+        composeRule.waitForIdle()
+
+        assertFalse(everDragged)
+        assertTrue(atNow())
+    }
+
+    @Test
+    fun `a single tap leaves a picked time where it is`() {
+        show()
+        track().performTouchInput { swipeLeft() }
+        composeRule.waitForIdle()
+        val picked = composeRule.runOnIdle { slider.selectedTime }
+
+        track().performTouchInput { click() }
+        composeRule.mainClock.advanceTimeBy(1_000L)
+        composeRule.waitForIdle()
+
+        assertEquals(picked, composeRule.runOnIdle { slider.selectedTime })
+        assertTrue(composeRule.runOnIdle { slider.isUserDragging })
+    }
+
+    @Test
+    fun `a tap and then a drag at once is a drag, not a double tap`() {
+        show()
+
+        track().performTouchInput {
+            click()
+            advanceEventTime(doubleTapGap)
+            swipeLeft()
+        }
+        composeRule.waitForIdle()
+
+        assertFalse(atNow())
+        composeRule.onNodeWithText(text(R.string.home_time_slider_now)).assertExists()
     }
 }

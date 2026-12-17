@@ -398,6 +398,7 @@ private fun FluidTrack(viewModel: TimeSliderViewModel, invertDirection: Boolean)
                 onDragStart = viewModel::onDragStarted,
                 onDrag = { dx -> viewModel.onDragChanged(dx / pxPerDp, invertDirection, context) },
                 onDragEnd = viewModel::onDragEnded,
+                onDoubleTap = viewModel::returnToNow,
             )
             .drawBehind {
                 val centerX = size.width / 2
