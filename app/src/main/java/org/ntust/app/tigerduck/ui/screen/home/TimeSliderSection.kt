@@ -393,18 +393,12 @@ private fun FluidTrack(viewModel: TimeSliderViewModel, invertDirection: Boolean)
                 contentDescription = "$a11yLabel. $a11ySwipeHint"
                 stateDescription = selectedTimeLabel
             }
-            .pointerInput(invertDirection) {
-                detectHorizontalDragGestures(
-                    onDragStart = {
-                        viewModel.onDragStarted()
-                    },
-                    onDragEnd = { viewModel.onDragEnded() },
-                    onDragCancel = { viewModel.onDragEnded() },
-                    onHorizontalDrag = { _, dragAmount ->
-                        viewModel.onDragChanged(dragAmount / pxPerDp, invertDirection, context)
-                    }
-                )
-            }
+            .timeSliderGestures(
+                key = invertDirection,
+                onDragStart = viewModel::onDragStarted,
+                onDrag = { dx -> viewModel.onDragChanged(dx / pxPerDp, invertDirection, context) },
+                onDragEnd = viewModel::onDragEnded,
+            )
             .drawBehind {
                 val centerX = size.width / 2
                 val trackH = size.height
