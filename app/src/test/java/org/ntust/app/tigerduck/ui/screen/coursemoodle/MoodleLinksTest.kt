@@ -33,6 +33,15 @@ class MoodleLinksTest {
     }
 
     @Test
+    fun `a link on the site in use is its page, any other none`() {
+        assertEquals("/mod/assign/view.php?id=890", MoodlePage.pathOf("https://moodle2.ntust.edu.tw/mod/assign/view.php?id=890"))
+        assertEquals(null, MoodlePage.pathOf("https://example.com/mod/assign/view.php?id=890"))
+        assertEquals(null, MoodlePage.pathOf("https://moodle2.ntust.edu.tw.example.com/mod/assign/view.php?id=890"))
+        assertEquals(null, MoodlePage.pathOf(""))
+        assertEquals(null, MoodlePage.pathOf(null))
+    }
+
+    @Test
     fun `a web-service file link opens on the website without its token`() {
         assertEquals(
             "https://moodle2.ntust.edu.tw/pluginfile.php/1/mod_forum/attachment/2/a.pdf?forcedownload=1",

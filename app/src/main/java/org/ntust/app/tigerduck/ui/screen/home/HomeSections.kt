@@ -294,9 +294,8 @@ internal fun HomeSectionContent(
     hasUnfinishedAssignment: (String) -> Boolean,
     invertDirection: Boolean,
     onCourseClick: (CourseTimeSlot) -> Unit,
-    onAssignmentClick: (Assignment) -> Unit,
-    onToggleIgnore: (Assignment) -> Unit,
-    onMarkCompleted: (Assignment) -> Unit,
+    /** What a row's tap, swipes and long-press menu do. */
+    assignmentActions: HomeAssignmentActions,
     onSelectFilter: (AssignmentFilter) -> Unit,
     /** A shortcut card tapped; HomeScreen opens the page or says "Coming soon". */
     onOpenFeature: (AppFeature) -> Unit,
@@ -360,21 +359,13 @@ internal fun HomeSectionContent(
                             // ignoring an assignment would rebind the next
                             // row to the prior Animatable and leak swipe state.
                             key(assignment.assignmentId) {
-                                // Ignored with its course: shown as ignored even
-                                // if marked done, and only the class table
-                                // undoes it, so the row takes no swipe.
-                                val ignoredWithCourse = assignment.assignmentId in courseIgnoredIds
                                 SwipeableAssignmentRow(
                                     assignment = assignment,
                                     course = courseByNo[assignment.courseNo],
-                                    isIgnored = ignoredWithCourse ||
-                                        assignment.assignmentId in ignoredAssignmentIds,
-                                    isMarkedCompleted = !ignoredWithCourse &&
-                                        assignment.assignmentId in markedCompletedIds,
-                                    swipeEnabled = !ignoredWithCourse,
-                                    onClick = { onAssignmentClick(assignment) },
-                                    onToggleIgnore = { onToggleIgnore(assignment) },
-                                    onMarkCompleted = { onMarkCompleted(assignment) },
+                                    isIgnored = assignment.assignmentId in ignoredAssignmentIds,
+                                    isMarkedCompleted = assignment.assignmentId in markedCompletedIds,
+                                    isCourseIgnored = assignment.assignmentId in courseIgnoredIds,
+                                    actions = assignmentActions,
                                 )
                                 if (index < upcomingAssignments.lastIndex) {
                                     HorizontalDivider(modifier = Modifier.padding(horizontal = 16.dp))
