@@ -37,11 +37,11 @@ class TransientRetryTest {
     fun tearDown() = ServerStatusTracker.reset()
 
     /** A request that fails transiently [failures] times, then answers; each attempt's virtual time. */
-    private class Flaky(private val failures: Int, private val error: () -> Exception = { SocketTimeoutException("timeout") }) {
+    private class Flaky(private val failures: Int, private val error: (attempt: Int) -> Exception = { SocketTimeoutException("timeout") }) {
         val attemptsAt = mutableListOf<Long>()
         fun attempt(now: Long): String {
             attemptsAt += now
-            if (attemptsAt.size <= failures) throw error()
+            if (attemptsAt.size <= failures) throw error(attemptsAt.size)
             return "answer"
         }
     }
@@ -232,6 +232,35 @@ class TransientRetryTest {
         assertEquals("answer", retryingTransient { flaky.attempt(currentTime) })
 
         assertEquals(listOf(0L, 4_000L), flaky.attemptsAt)
+    }
+
+    /** A pull ends the app's own wait, never the server's: the request goes no sooner than it asked. */
+    @Test
+    fun `a pull during a Retry-After wait does not send early`() = runTest {
+        val flaky = Flaky(failures = 1) { MoodleWebserviceError.HttpStatus(429, retryAfterMs = 4_000L) }
+        val request = async { retryingTransient { flaky.attempt(currentTime) } }
+
+        advanceTimeBy(1_500)
+        RetryWaits.hurry()
+        runCurrent()
+        assertEquals("still inside the server's wait", listOf(0L), flaky.attemptsAt)
+
+        assertEquals("answer", request.await())
+        assertEquals(listOf(0L, 4_000L), flaky.attemptsAt)
+    }
+
+    @Test
+    fun `a pull past a short Retry-After ends the rest of the app's own wait`() = runTest {
+        // The schedule's second wait is 3 s; the server asks 2 s of it.
+        val flaky = Flaky(failures = 2) { if (it == 2) MoodleWebserviceError.HttpStatus(429, retryAfterMs = 2_000L) else SocketTimeoutException("timeout") }
+        val request = async { retryingTransient { flaky.attempt(currentTime) } }
+
+        advanceTimeBy(1_000 + 2_500)
+        RetryWaits.hurry()
+        runCurrent()
+
+        assertEquals("answer", request.await())
+        assertEquals(listOf(0L, 1_000L, 3_500L), flaky.attemptsAt)
     }
 
     @Test

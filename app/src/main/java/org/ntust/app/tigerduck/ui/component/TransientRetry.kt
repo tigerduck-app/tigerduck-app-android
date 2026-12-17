@@ -18,6 +18,7 @@
 package org.ntust.app.tigerduck.ui.component
 
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.update
@@ -32,13 +33,19 @@ import java.util.concurrent.atomic.AtomicBoolean
 internal val RETRY_DELAYS_MS = listOf(1_000L, 3_000L, 5_000L)
 
 /**
- * The wait before asking again after [error], [wait] by the schedule: a 429's `Retry-After` is
- * honored, never asked again sooner, and one that asks for longer than the schedule's longest wait
- * ends the retries, null, rather than spin the dot that long (#928).
+ * The wait before asking again: [heldMs], what the server's `Retry-After` asked, which nothing
+ * shortens, then [restMs], the rest of the schedule's own wait, which a pull to refresh ends.
  */
-internal fun retryWaitMs(wait: Long, error: Throwable): Long? {
-    val asked = retryAfterMs(error) ?: return wait
-    return if (asked > RETRY_DELAYS_MS.last()) null else maxOf(wait, asked)
+internal class RetryWait(val heldMs: Long, val restMs: Long)
+
+/**
+ * The wait before asking again after [error], [wait] by the schedule: a 429's `Retry-After` is
+ * honored, never asked again sooner, not even on a pull, and one that asks for longer than the
+ * schedule's longest wait ends the retries, null, rather than spin the dot that long (#928).
+ */
+internal fun retryWait(wait: Long, error: Throwable): RetryWait? {
+    val asked = retryAfterMs(error) ?: return RetryWait(heldMs = 0, restMs = wait)
+    return if (asked > RETRY_DELAYS_MS.last()) null else RetryWait(heldMs = asked, restMs = (wait - asked).coerceAtLeast(0))
 }
 
 /**
@@ -68,7 +75,7 @@ suspend fun <T> retryingTransient(source: ServerKind? = null, request: suspend (
     var retrying = false
     try {
         for (wait in RETRY_DELAYS_MS) {
-            val waitMs = try {
+            val next = try {
                 // An attempt the stored password went out in fails final, whatever fails (#882).
                 return passwordAttempt { request() }
             } catch (e: CancellationException) {
@@ -77,13 +84,15 @@ suspend fun <T> retryingTransient(source: ServerKind? = null, request: suspend (
                 // A sign-in that sent the stored password says so in its failure, which is final
                 // (PasswordSentFailure). Nor does the demo ever wait.
                 if (!isTransientFailure(e) || !ServerStatusTracker.mayWait) throw e
-                retryWaitMs(wait, e) ?: throw e
+                retryWait(wait, e) ?: throw e
             }
             if (source != null && !retrying) {
                 retrying = true
                 ServerStatusTracker.retryStarted(source)
             }
-            RetryWaits.await(waitMs)
+            // The server's own wait first, which a pull does not end, then the schedule's.
+            delay(next.heldMs)
+            RetryWaits.await(next.restMs)
         }
         return passwordAttempt { request() }
     } finally {
