@@ -50,12 +50,14 @@ import org.ntust.app.tigerduck.R
 import org.ntust.app.tigerduck.data.model.CourseGrade
 import org.ntust.app.tigerduck.data.model.CreditSummary
 import org.ntust.app.tigerduck.data.model.GpaTrendPoint
+import org.ntust.app.tigerduck.network.NtustScoreService
 import org.ntust.app.tigerduck.ui.component.EmptyStateView
 import org.ntust.app.tigerduck.ui.component.PageHeaderPosition
 import org.ntust.app.tigerduck.ui.component.PageScaffold
 import org.ntust.app.tigerduck.ui.component.ServerKind
 import org.ntust.app.tigerduck.ui.component.SyncStatusDot
 import org.ntust.app.tigerduck.ui.component.TigerPullToRefresh
+import org.ntust.app.tigerduck.ui.component.pageWebMenu
 import org.ntust.app.tigerduck.ui.screen.signin.AutoSignInFailedBanner
 import org.ntust.app.tigerduck.ui.theme.ContentAlpha
 import org.ntust.app.tigerduck.util.formatCredits
@@ -67,9 +69,12 @@ fun ScoreScreen(
     onOpenSignInSettings: () -> Unit = {},
     // A slot because its view model comes from Hilt, which a test of this page doesn't have.
     signInBanner: @Composable () -> Unit = { AutoSignInFailedBanner() },
+    /** Opens a page on the school's site: the ⋮'s Open in Browser, for the transcript's. */
+    onOpenWebPage: (String) -> Unit = {},
 ) {
     val isRefreshing by viewModel.isRefreshing.collectAsStateWithLifecycle()
     val syncedAtMs by viewModel.syncedAtMs.collectAsStateWithLifecycle()
+    val opensWebPage by viewModel.opensWebPage.collectAsStateWithLifecycle()
 
     LaunchedEffect(Unit) { viewModel.load() }
 
@@ -94,6 +99,8 @@ fun ScoreScreen(
                 syncedAtMs = syncedAtMs,
             )
         },
+        // Signed out too, as on the iPhone: the school's site has its own sign-in.
+        menu = if (opensWebPage) pageWebMenu { onOpenWebPage(NtustScoreService.SCORE_ROOT_URL) } else null,
         snackbarHost = { SnackbarHost(snackbarHostState) },
     ) { padding ->
         TigerPullToRefresh(

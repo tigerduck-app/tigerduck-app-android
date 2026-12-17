@@ -3,6 +3,7 @@ package org.ntust.app.tigerduck.ui.screen.informationsystem
 import android.content.Context
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import org.ntust.app.tigerduck.browser.sites.StudentInformationSite
+import org.ntust.app.tigerduck.network.NtustPortalService
 import org.ntust.app.tigerduck.network.model.PortalLink
 import org.ntust.app.tigerduck.ui.openLink
 import org.ntust.app.tigerduck.ui.screen.browser.InAppBrowser
@@ -14,6 +15,10 @@ import org.ntust.app.tigerduck.ui.screen.browser.InAppBrowser
 internal fun openInformationSystemLink(context: Context, url: String, browserPreference: () -> String) {
     if (!InAppBrowser.open(context, url, allowlist = null)) openLink(context, url, browserPreference())
 }
+
+/** The portal page the list is read from, in English or in Chinese, which the page's ⋮ opens. */
+internal fun portalPage(english: Boolean): String =
+    if (english) NtustPortalService.PORTAL_URL_EN else NtustPortalService.PORTAL_URL_ZH
 
 /**
  * False for the graduates' leaving form (`SAGraduatesServ`), whose sign-in through ssoam's NetIQ

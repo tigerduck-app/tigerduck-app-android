@@ -23,7 +23,7 @@ import org.ntust.app.tigerduck.ui.theme.TigerDuckAppTheme
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 
-/** The pieces every page's ⋮ is built from: the Settings item and a switch. */
+/** The pieces every page's ⋮ is built from: the Settings item, Open in Browser and a switch. */
 @RunWith(RobolectricTestRunner::class)
 @Config(application = Application::class)
 class PageMenuItemsTest {
@@ -58,6 +58,15 @@ class PageMenuItemsTest {
 
         assertEquals(listOf("close", "settings of ${PageSettings.MAIL}"), asked)
         composeRule.onNodeWithText(composeRule.activity.getString(R.string.action_settings)).assertDoesNotExist()
+    }
+
+    @Test
+    fun `Open in Browser closes the menu, then opens the page`() {
+        show { close -> PageWebItem(onOpen = { asked += "open" }, close = close) }
+
+        composeRule.onNodeWithText(composeRule.activity.getString(R.string.action_open_in_browser)).performClick()
+
+        assertEquals(listOf("close", "open"), asked)
     }
 
     @Test

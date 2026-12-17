@@ -28,6 +28,7 @@ import org.ntust.app.tigerduck.auth.AuthService
 import org.ntust.app.tigerduck.auth.session.AccountSession
 import org.ntust.app.tigerduck.auth.session.AccountSessions
 import org.ntust.app.tigerduck.auth.session.StartsAccountWork
+import org.ntust.app.tigerduck.demo.opensSchoolWebPages
 import org.ntust.app.tigerduck.data.cache.DataCache
 import org.ntust.app.tigerduck.data.model.CourseGrade
 import org.ntust.app.tigerduck.data.model.ScoreReport
@@ -114,6 +115,14 @@ class ScoreViewModel internal constructor(
     val collapsedTerms: StateFlow<Set<String>> = _collapsedTerms.asStateFlow()
 
     val isLoggedIn: StateFlow<Boolean> = authState
+
+    /**
+     * Whether the page's ⋮ offers the transcript on the school's site: not to the demo account.
+     * Read again at each sign-in and sign-out, the demo's start and end among them.
+     */
+    val opensWebPage: StateFlow<Boolean> = accountChanges
+        .map { session.opensSchoolWebPages }
+        .stateIn(viewModelScope, SharingStarted.Eagerly, session.opensSchoolWebPages)
 
     private val syncedAt = ScoreSyncedAt(viewModelScope, accountChanges, cachedSnapshot)
 

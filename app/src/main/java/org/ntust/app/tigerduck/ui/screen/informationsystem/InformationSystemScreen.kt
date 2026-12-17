@@ -44,6 +44,7 @@ import org.ntust.app.tigerduck.ui.component.FieldShape
 import org.ntust.app.tigerduck.ui.component.PageScaffold
 import org.ntust.app.tigerduck.ui.component.TigerDuckTextField
 import org.ntust.app.tigerduck.ui.component.TigerPullToRefresh
+import org.ntust.app.tigerduck.ui.component.pageWebMenu
 import org.ntust.app.tigerduck.ui.theme.ContentAlpha
 
 @Composable
@@ -59,6 +60,7 @@ fun InformationSystemScreen(
 
     val state by viewModel.state.collectAsStateWithLifecycle()
     val isLoggedIn by viewModel.isLoggedIn.collectAsStateWithLifecycle()
+    val opensWebPage by viewModel.opensWebPage.collectAsStateWithLifecycle()
 
     InformationSystemContent(
         state = state,
@@ -68,6 +70,8 @@ fun InformationSystemScreen(
         onCategorySelect = viewModel::setCategory,
         onOpenLink = onOpenLink,
         onOpenSignInSettings = onOpenSignInSettings,
+        // Signed in only, as on the iPhone, which offers it for the list it reads.
+        webPage = portalPage(useEnglish).takeIf { isLoggedIn && opensWebPage },
     )
 }
 
@@ -80,10 +84,13 @@ internal fun InformationSystemContent(
     onCategorySelect: (PortalCategory?) -> Unit,
     onOpenLink: (title: String, url: String) -> Unit,
     onOpenSignInSettings: () -> Unit,
+    /** The portal page the ⋮'s Open in Browser opens through [onOpenLink]; null for no ⋮. */
+    webPage: String? = null,
 ) {
     val isLoading = state.loadState is InformationSystemViewModel.LoadState.Loading
+    val title = stringResource(R.string.feature_information_system)
 
-    PageScaffold(title = stringResource(R.string.feature_information_system)) { padding ->
+    PageScaffold(title = title, menu = webPage?.let { url -> pageWebMenu { onOpenLink(title, url) } }) { padding ->
         TigerPullToRefresh(
             isRefreshing = isLoading,
             onRefresh = onRefresh,
