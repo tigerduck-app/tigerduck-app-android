@@ -1,6 +1,9 @@
 package org.ntust.app.tigerduck.evaluation
 
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.async
 import kotlinx.coroutines.test.TestScope
+import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
@@ -23,6 +26,9 @@ class EvaluationReminderTest {
     private var demo = false
     private var online = true
     private var now = 1_700_000_000_000L
+    private var gate: CompletableDeferred<Unit>? = null
+    private var reading = 0
+    private var mostAtOnce = 0
 
     private val site = object : EvaluationSite {
         override val signIn: SignIn get() = series.current
@@ -30,6 +36,13 @@ class EvaluationReminderTest {
         override val english = false
         override suspend fun openList(): EvaluationList {
             reads++
+            reading++
+            mostAtOnce = maxOf(mostAtOnce, reading)
+            try {
+                gate?.await()
+            } finally {
+                reading--
+            }
             return EvaluationFixtures.list()
         }
         override suspend fun list(term: EvaluationTerm) = error("not here")
@@ -85,6 +98,30 @@ class EvaluationReminderTest {
         reminder.check(series.current, manual = true)
         advanceUntilIdle()
         assertEquals(2, reads)
+    }
+
+    @Test
+    fun `while the page reads the list no check starts, and a check claimed first is waited for`() = runTest {
+        val reminder = reminder()
+        gate = CompletableDeferred()
+        val page = async { reminder.openList(site) }
+        runCurrent()
+        reminder.check(series.current, manual = true)
+        runCurrent()
+        assertEquals(1, reads)
+        gate!!.complete(Unit)
+        page.await()
+
+        gate = CompletableDeferred()
+        reminder.check(series.current, manual = true)
+        reminder.check(series.current, manual = true)
+        val again = async { reminder.openList(site) }
+        runCurrent()
+        assertEquals(2, reads)
+        gate!!.complete(Unit)
+        again.await()
+        assertEquals(3, reads)
+        assertEquals(1, mostAtOnce)
     }
 
     @Test

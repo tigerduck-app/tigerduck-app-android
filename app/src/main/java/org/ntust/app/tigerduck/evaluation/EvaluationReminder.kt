@@ -2,6 +2,7 @@ package org.ntust.app.tigerduck.evaluation
 
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 import org.ntust.app.tigerduck.auth.AuthService
@@ -12,7 +13,6 @@ import org.ntust.app.tigerduck.demo.EvaluationDemo
 import org.ntust.app.tigerduck.di.ApplicationScope
 import org.ntust.app.tigerduck.network.NetworkChecker
 import org.ntust.app.tigerduck.shared.account.SignIn
-import java.util.concurrent.atomic.AtomicInteger
 import javax.inject.Inject
 import javax.inject.Singleton
 
@@ -60,69 +60,95 @@ class EvaluationReminder internal constructor(
         scope = scope,
     )
 
-    private val screens = AtomicInteger(0)
+    /**
+     * Guards [running], [pageReads] and [screens] together, so a check's go-ahead and its claim are
+     * one step: no two checks, and no check beside a page's read or post, ever run at once, which
+     * would sign in to SSO twice and replace each other's cookies with the school.
+     */
+    private val lock = Any()
 
-    @Volatile
+    private var screens = 0
     private var running: Job? = null
 
+    /** The page's reads and posts under way, which no check starts beside. */
+    private var pageReads = 0
+
     /** A count: a form page can show before or after the list beneath it goes. */
-    val screensOpen: Int get() = screens.get()
+    val screensOpen: Int get() = synchronized(lock) { screens }
 
-    fun screenAppeared() {
-        screens.incrementAndGet()
-    }
+    fun screenAppeared() = synchronized(lock) { screens++ }
 
-    fun screenDisappeared() {
-        screens.updateAndGet { maxOf(0, it - 1) }
-    }
+    fun screenDisappeared() = synchronized(lock) { screens = maxOf(0, screens - 1) }
 
     /**
      * Reads the list when a check is due, or whenever [manual] (Home's pull), under [signIn]: never
-     * while the page is open, a post is under way, the account is the demo or signing in, the stored
-     * password was refused, or onboarding is unfinished.
+     * while the page is open or reading, a post or another check is under way, the account is the
+     * demo or signing in, the stored password was refused, or onboarding is unfinished.
      */
     fun check(signIn: SignIn, manual: Boolean) {
-        if (!signIn.isCurrent || !mayCheck()) return
-        val (studentId, password) = credentials() ?: return
-        if (!manual && !isDue(memory.check.value, memory.checkAttemptedAtMs, now())) return
-        if (!online()) return
-        // A sign-out meanwhile refuses the check's requests (AccountSessionGuard) and drops what it records.
-        val job = scope.launch {
-            val site = sites(studentId, password, signIn)
-            val started = noteAttempt(signIn)
-            val list = try {
-                site.openList()
-            } catch (e: CancellationException) {
-                throw e
-            } catch (_: Exception) {
-                return@launch
-            }
-            record(list, started, signIn)
+        val job = synchronized(lock) {
+            if (!signIn.isCurrent || !mayCheckLocked()) return
+            val (studentId, password) = credentials() ?: return
+            if (!manual && !isDue(memory.check.value, memory.checkAttemptedAtMs, now())) return
+            if (!online()) return
+            // Claimed before the lock is let go; it starts once its end is watched.
+            scope.launch(start = CoroutineStart.LAZY) { read(studentId, password, signIn) }.also { running = it }
         }
-        running = job
-        job.invokeOnCompletion { if (running === job) running = null }
+        job.invokeOnCompletion { synchronized(lock) { if (running === job) running = null } }
+        job.start()
     }
 
-    fun mayCheck(): Boolean =
-        !inDemo() && running == null && screensOpen == 0 && claims.courses.value.isEmpty() && mayStart()
+    // A sign-out meanwhile refuses the check's requests (AccountSessionGuard) and drops what it records.
+    private suspend fun read(studentId: String, password: String, signIn: SignIn) {
+        val site = sites(studentId, password, signIn)
+        val started = noteAttempt(signIn)
+        val list = try {
+            site.openList()
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Exception) {
+            return
+        }
+        record(list, started, signIn)
+    }
 
-    /** The page's read, after any check under way, so the two never replace each other's cookies with the school. */
-    suspend fun openList(site: EvaluationSite): EvaluationList? {
-        running?.join()
+    fun mayCheck(): Boolean = synchronized(lock) { mayCheckLocked() }
+
+    private fun mayCheckLocked(): Boolean =
+        !inDemo() && running == null && pageReads == 0 && screens == 0 && claims.courses.value.isEmpty() && mayStart()
+
+    /**
+     * [block], the page's read or post, after any check under way, and with none starting until it
+     * ends, so the two never replace each other's cookies with the school.
+     */
+    private suspend fun <T> pageRead(block: suspend () -> T): T {
+        val check = synchronized(lock) {
+            pageReads++
+            running
+        }
+        try {
+            check?.join()
+            return block()
+        } finally {
+            synchronized(lock) { pageReads-- }
+        }
+    }
+
+    suspend fun openList(site: EvaluationSite): EvaluationList? = pageRead {
         val started = noteAttempt(site.signIn)
-        return site.openList().also { record(it, started, site.signIn) }
+        site.openList().also { record(it, started, site.signIn) }
     }
 
-    suspend fun list(term: EvaluationTerm, site: EvaluationSite): EvaluationList {
+    suspend fun list(term: EvaluationTerm, site: EvaluationSite): EvaluationList = pageRead {
         val started = noteAttempt(site.signIn)
-        return site.list(term).also { record(it, started, site.signIn) }
+        site.list(term).also { record(it, started, site.signIn) }
     }
 
-    suspend fun submit(body: String, form: EvaluationForm, before: EvaluationList, site: EvaluationSite): SubmitAnswer {
+    suspend fun submit(body: String, form: EvaluationForm, before: EvaluationList, site: EvaluationSite): SubmitAnswer = pageRead {
         noteAttempt(site.signIn)
         val answer = site.submit(body, form, before)
         answer.list?.let { record(it, answer.listReadStartedAtMs, site.signIn) }
-        return answer
+        answer
     }
 
     /** Each read of the list, a post's included, with the time its own read began. */
