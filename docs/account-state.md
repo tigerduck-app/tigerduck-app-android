@@ -120,6 +120,7 @@ Scopes:
 | prefs | `club_directory` | keys | |
 | prefs | `club_subscriptions` | school | `ClubSubscriptions.kt` `clear` |
 | prefs | `course_changes` | school | `CourseChangeStore.kt` `clearFile` |
+| prefs | `course_evaluation_reports` | keys | |
 | prefs | `course_evaluation_rules` | keys | |
 | prefs | `crash_reports` | keys | |
 | prefs | `class_preparing_tracker` | keys | |
@@ -351,6 +352,7 @@ into `library_password_refusals` when it opens.
 | club_directory | `max_age` | device | |
 | club_directory | `payload` | device | |
 | club_directory | `stored_at` | device | |
+| course_evaluation_reports | `reported_pages` | device | |
 | course_evaluation_rules | `endpoint` | device | |
 | course_evaluation_rules | `etag` | device | |
 | course_evaluation_rules | `payload` | device | |
