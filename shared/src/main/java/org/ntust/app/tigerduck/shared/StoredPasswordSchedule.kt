@@ -25,12 +25,13 @@ object StoredPasswordSchedule {
 
     /**
      * When the next post may go after [refusals] in a row, the last at [refusedAt] and [answered]
-     * or not, or null with none. Measured from that refusal, so a clock set back before it lets the
-     * post go at [now] rather than stretching the wait.
+     * or not, or null with none: never sooner than [askedMs], what the server's Retry-After asked
+     * the last one to wait, which is honored up to the 6 hours. Measured from that refusal, so a
+     * clock set back before it lets the post go at [now] rather than stretching the wait.
      */
-    fun retryAt(refusals: Int, refusedAt: Long, now: Long, answered: Boolean = true): Long? = when {
+    fun retryAt(refusals: Int, refusedAt: Long, now: Long, answered: Boolean = true, askedMs: Long? = null): Long? = when {
         refusals <= 0 -> null
         refusedAt > now -> now
-        else -> refusedAt + delayMs(refusals, answered)
+        else -> refusedAt + maxOf(delayMs(refusals, answered), (askedMs ?: 0L).coerceIn(0L, SLOW_RETRY_MS))
     }
 }

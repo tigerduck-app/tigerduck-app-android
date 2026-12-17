@@ -182,7 +182,7 @@ class StoredPasswordScheduleTest {
         val latch = latch()
 
         listOf(10_000L, 60_000L, 300_000L, 300_000L, 300_000L, 300_000L).forEach { wait ->
-            latch.fail(PostFailure.NoAnswer)
+            latch.fail(PostFailure.NoAnswer())
             assertEquals(clock + wait, latch.retryAt())
             clock += wait
         }
@@ -208,7 +208,7 @@ class StoredPasswordScheduleTest {
     fun `a wrong password after quiet failures brings the notice, and quiet ones after it keep it`() {
         val latch = latch()
         latch.fail(PostFailure.NotAccepted)
-        latch.fail(PostFailure.NoAnswer)
+        latch.fail(PostFailure.NoAnswer())
         assertNull(latch.rejection.value)
 
         latch.markRejected(latch.generation, STUDENT, PASSWORD, WRONG_PASSWORD_LINE)
@@ -216,7 +216,7 @@ class StoredPasswordScheduleTest {
         assertEquals(WRONG_PASSWORD_LINE, notice?.reason)
 
         latch.fail(PostFailure.NotAccepted)
-        latch.fail(PostFailure.NoAnswer)
+        latch.fail(PostFailure.NoAnswer())
         assertSame(notice, latch.rejection.value)
         assertTrue(latch().isRejected)
         assertEquals(5, latch.refusals.value)
@@ -226,13 +226,32 @@ class StoredPasswordScheduleTest {
 
     @Test
     fun `which failure came last, and whether the password was called wrong, last into the next process`() {
-        latch().apply { repeat(4) { fail(PostFailure.NoAnswer) } }
+        latch().apply { repeat(4) { fail(PostFailure.NoAnswer()) } }
         assertEquals(clock + 300_000, latch().retryAt())
         assertFalse(latch().isRejected)
 
         latch().fail(PostFailure.NotAccepted)
         assertEquals(clock + 21_600_000, latch().retryAt())
         assertFalse(latch().isRejected)
+    }
+
+    /** A 429 to the password: never sooner than the school asked, and never past the 6 hours. */
+    @Test
+    fun `a lost answer that asked to wait longer waits that long, up to 6 hours, in the next process too`() {
+        assertEquals(1_000_000L + 900_000L, StoredPasswordSchedule.retryAt(1, 1_000_000L, 1_000_000L, answered = false, askedMs = 900_000L))
+        assertEquals(1_000_000L + 10_000L, StoredPasswordSchedule.retryAt(1, 1_000_000L, 1_000_000L, answered = false, askedMs = 2_000L))
+
+        val latch = latch()
+        latch.fail(PostFailure.NoAnswer(retryAfterMs = 2 * 60 * 60_000L))
+        assertEquals(clock + 2 * 60 * 60_000L, latch.retryAt())
+        assertEquals(clock + 2 * 60 * 60_000L, latch().retryAt())
+
+        latch.fail(PostFailure.NoAnswer(retryAfterMs = 10 * 24 * 60 * 60_000L))
+        assertEquals(clock + 21_600_000L, latch.retryAt())
+
+        // The next failure that asks nothing waits by the schedule alone.
+        latch.fail(PostFailure.NoAnswer())
+        assertEquals(clock + 300_000L, latch.retryAt())
     }
 
     @Test

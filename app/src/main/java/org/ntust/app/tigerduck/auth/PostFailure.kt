@@ -3,8 +3,10 @@ package org.ntust.app.tigerduck.auth
 import org.ntust.app.tigerduck.network.HtmlParser
 import org.ntust.app.tigerduck.network.MoodleWebserviceError
 import org.ntust.app.tigerduck.network.SsoLoginError
-import org.ntust.app.tigerduck.network.isTransientFailure
-import org.ntust.app.tigerduck.network.neverLeftTheDevice
+import org.ntust.app.tigerduck.network.isCancellation
+import org.ntust.app.tigerduck.network.isTransientStatus
+import org.ntust.app.tigerduck.network.passwordNeverLeft
+import org.ntust.app.tigerduck.network.retryAfterMs
 
 /**
  * What became of an automatic post of the stored school password that did not get in, each counted
@@ -28,9 +30,9 @@ sealed interface PostFailure {
     /**
      * The password went out and no answer the app could use came back: a timeout, a dropped
      * connection, a server error, a page it could not read. 10 seconds, 1 minute, 5 minutes, then
-     * every 5 minutes, quietly.
+     * every 5 minutes, quietly, and never sooner than [retryAfterMs], what a 429's Retry-After asked.
      */
-    data object NoAnswer : PostFailure
+    data class NoAnswer(val retryAfterMs: Long? = null) : PostFailure
 
     companion object {
         /** The school kept the sign-in on its form, with [reason] as its message or none. */
@@ -38,18 +40,22 @@ sealed interface PostFailure {
             if (HtmlParser.namesWrongPassword(reason)) WrongPassword(reason) else NotAccepted
 
         /**
-         * What [error], thrown once the password was on its way, counts as: a [NoAnswer] for a
-         * failure a moment could fix ([isTransientFailure]), whose answer the app did not get, and a
-         * [NotAccepted] for a 4xx the school answered the form with, an expired one say. Null for
-         * the rest: the school's own refusal, which its caller counts, a cancellation, or a failure
-         * before anything left the device (a name not looked up, a connection refused or never
-         * routed), which the school never got.
+         * What [error], thrown once the post of the password began, counts as. Where it failed
+         * decides, never what it is: every failure once the password went out counts, a TLS reset,
+         * a page that cannot be read and a connection refused on the way to SSO's answer
+         * included, as a [NoAnswer] (with a 429's Retry-After), or a [NotAccepted] for a 4xx the
+         * school answered the form with, an expired one say. Null only for a failure the POST met
+         * before its body went out ([passwordNeverLeft]), a cancellation, and the school's own
+         * refusal, which its caller counts (#928).
          */
         fun afterPost(error: Throwable): PostFailure? = when {
-            isTransientFailure(error) -> NoAnswer.takeUnless { neverLeftTheDevice(error) }
-            statusOf(error) in REFUSALS -> NotAccepted
-            else -> null
+            isCancellation(error) || passwordNeverLeft(error) || isRefusal(error) -> null
+            statusOf(error)?.let { it in REFUSALS && !isTransientStatus(it) } == true -> NotAccepted
+            else -> NoAnswer(retryAfterMs(error))
         }
+
+        private fun isRefusal(error: Throwable): Boolean =
+            error is SsoLoginError.LoginFailed || error is SsoLoginError.SignInNotAccepted || MoodleWebserviceError.isRefusal(error)
 
         private fun statusOf(error: Throwable): Int? = when (error) {
             is SsoLoginError.HttpStatus -> error.code

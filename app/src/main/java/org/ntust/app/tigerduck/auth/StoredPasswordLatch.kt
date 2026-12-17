@@ -200,6 +200,9 @@ class PersistedStoredPasswordLatch internal constructor(
     /** Whether the last failure got an answer: not a [PostFailure.NoAnswer]. */
     private var lastAnswered = prefs.getBoolean(KEY_ANSWERED, true)
 
+    /** What the last failure's Retry-After asked it to wait, or null. */
+    private var askedWaitMs: Long? = prefs.getLong(KEY_ASKED_WAIT, -1L).takeIf { it >= 0 }
+
     private val _rejection = MutableStateFlow(
         if (_refusals.value > 0 && calledWrong(prefs)) StoredPasswordLatch.Rejection(prefs.getString(KEY_REASON, null)) else null,
     )
@@ -211,14 +214,14 @@ class PersistedStoredPasswordLatch internal constructor(
 
     override fun retryAt(): Long? {
         if (storedAccount() == null) return null
-        return synchronized(lock) { StoredPasswordSchedule.retryAt(_refusals.value, refusedAt, now(), lastAnswered) }
+        return synchronized(lock) { StoredPasswordSchedule.retryAt(_refusals.value, refusedAt, now(), lastAnswered, askedWaitMs) }
     }
 
     override fun postMustWait(): Boolean {
         if (storedAccount() == null) return false
         return synchronized(lock) {
             val at = now()
-            val retryAt = StoredPasswordSchedule.retryAt(_refusals.value, refusedAt, at, lastAnswered)
+            val retryAt = StoredPasswordSchedule.retryAt(_refusals.value, refusedAt, at, lastAnswered, askedWaitMs)
             retryAt != null && retryAt > at
         }
     }
@@ -232,6 +235,7 @@ class PersistedStoredPasswordLatch internal constructor(
             val count = _refusals.value + 1
             val at = now()
             val answered = failure !is PostFailure.NoAnswer
+            val asked = (failure as? PostFailure.NoAnswer)?.retryAfterMs?.coerceAtLeast(0L)
             // The first wrong password of the run shows the banner. One already holds: its message
             // stays, as a new one would show a banner the user closed again.
             val held = _rejection.value
@@ -244,12 +248,14 @@ class PersistedStoredPasswordLatch internal constructor(
                 putInt(KEY_REFUSALS, count)
                 putLong(KEY_REFUSED_AT, at)
                 putBoolean(KEY_ANSWERED, answered)
+                if (asked == null) remove(KEY_ASKED_WAIT) else putLong(KEY_ASKED_WAIT, asked)
                 putBoolean(KEY_WRONG, notice != null)
                 val reason = notice?.reason
                 if (reason == null) remove(KEY_REASON) else if (notice !== held) putString(KEY_REASON, reason)
             }.commit()
             refusedAt = at
             lastAnswered = answered
+            askedWaitMs = asked
             _rejection.value = notice
             _refusals.value = count
             _changes.value++
@@ -287,9 +293,10 @@ class PersistedStoredPasswordLatch internal constructor(
     private fun forget() {
         if (_refusals.value == 0 && _rejection.value == null && !prefs.contains(KEY_REFUSALS)) return
         prefs.edit().remove(KEY_REFUSALS).remove(KEY_REFUSED_AT).remove(KEY_REASON)
-            .remove(KEY_WRONG).remove(KEY_ANSWERED).apply()
+            .remove(KEY_WRONG).remove(KEY_ANSWERED).remove(KEY_ASKED_WAIT).apply()
         refusedAt = 0L
         lastAnswered = true
+        askedWaitMs = null
         _rejection.value = null
         _refusals.value = 0
         _changes.value++
@@ -304,6 +311,7 @@ class PersistedStoredPasswordLatch internal constructor(
         const val KEY_REASON = "stored_password_rejected_reason"
         const val KEY_WRONG = "stored_password_wrong"
         const val KEY_ANSWERED = "stored_password_last_answered"
+        const val KEY_ASKED_WAIT = "stored_password_asked_wait_ms"
 
         /** Before the retries, a refusal held every automatic post until the user signed in again. */
         const val KEY_LATCHED = "stored_password_rejected"

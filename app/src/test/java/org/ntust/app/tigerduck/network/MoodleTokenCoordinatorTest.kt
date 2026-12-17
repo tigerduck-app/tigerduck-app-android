@@ -35,11 +35,15 @@ class MoodleTokenCoordinatorTest {
     private var loginGate: CompletableDeferred<Unit>? = null
     private var login: suspend (String, String) -> String = { id, _ -> "token-$id-${logins.size}" }
 
+    /** A failure the sign-in meets before it posts the password, such as Moodle's at its launch. */
+    private var failBeforePost: Exception? = null
+
     private fun kotlinx.coroutines.test.TestScope.coordinator() = MoodleTokenCoordinator(
         tokens = tokens,
         login = { id, password, posting ->
             logins += id
             loginGate?.await()
+            failBeforePost?.let { throw it }
             posting.post { login(id, password) }
         },
         scope = backgroundScope,
@@ -191,16 +195,33 @@ class MoodleTokenCoordinatorTest {
     fun `a renewal is paused after a failed sign-in`() = runTest(UnconfinedTestDispatcher()) {
         tokens.token = "dead"
         val coordinator = coordinator()
-        login = { _, _ -> throw MoodleWebserviceError.SiteMaintenance() }
+        failBeforePost = MoodleWebserviceError.SiteMaintenance()
         val _ = runCatching { coordinator.renew("dead") }
 
         assertTrue(runCatching { coordinator.renew("dead") }.exceptionOrNull() is MoodleWebserviceError.SiteMaintenance)
         assertEquals(1, logins.size)
 
         now += 300_000L
+        failBeforePost = null
         login = { _, _ -> "fresh" }
         assertEquals("fresh", coordinator.renew("dead"))
         assertEquals("the pause over, it signs in", 2, logins.size)
+    }
+
+    /** Once the password went out, a failure is counted, and the latch's wait holds the next, quietly (#928). */
+    @Test
+    fun `a renewal that fails after it posted the password is counted, and the next waits quietly`() = runTest(UnconfinedTestDispatcher()) {
+        tokens.token = "dead"
+        val coordinator = coordinator()
+        login = { _, _ -> throw MoodleWebserviceError.SiteMaintenance() }
+        val _ = runCatching { coordinator.renew("dead") }
+
+        val waiting = runCatching { coordinator.renew("dead") }.exceptionOrNull()
+
+        assertTrue("got $waiting", waiting is MoodleWebserviceError.SignInWaiting)
+        assertEquals(1, latch.refusals.value)
+        assertNull(latch.rejection.value)
+        assertEquals(1, logins.size)
     }
 
     @Test

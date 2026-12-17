@@ -24,7 +24,14 @@ internal fun Response.retryAfterMs(nowMs: Long = System.currentTimeMillis()): Lo
  */
 internal fun parseRetryAfter(value: String?, nowMs: Long): Long? {
     val text = value?.trim()?.takeIf { it.isNotEmpty() } ?: return null
-    text.toLongOrNull()?.let { return if (it < 0) null else it * MS_PER_SECOND }
+    text.toLongOrNull()?.let { seconds ->
+        return when {
+            seconds < 0 -> null
+            // As long as a Long holds, rather than wrapping round to a wait gone by.
+            seconds > Long.MAX_VALUE / MS_PER_SECOND -> Long.MAX_VALUE
+            else -> seconds * MS_PER_SECOND
+        }
+    }
     val at = try {
         ZonedDateTime.parse(text, DateTimeFormatter.RFC_1123_DATE_TIME).toInstant().toEpochMilli()
     } catch (_: DateTimeParseException) {

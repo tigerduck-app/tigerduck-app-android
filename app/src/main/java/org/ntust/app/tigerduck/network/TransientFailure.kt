@@ -13,8 +13,6 @@ import org.ntust.app.tigerduck.ui.component.SimulatedHttpFailure
 import java.io.EOFException
 import java.io.IOException
 import java.io.InterruptedIOException
-import java.net.ConnectException
-import java.net.NoRouteToHostException
 import java.net.ProtocolException
 import java.net.SocketException
 import java.net.UnknownHostException
@@ -115,13 +113,8 @@ private fun Throwable.isFinal(): Boolean =
     this is SSLException || this is CertificateException || this is PasswordSentFailure ||
         this is DemoModeRefusedException || this is SessionNotForThisBackend || isCalledOff()
 
-/**
- * Whether [error] failed before anything left the device: a name not looked up, a connection
- * refused or never routed. OkHttp raises these before it writes the request. A timeout or a reset
- * may come after the request went out.
- */
-internal fun neverLeftTheDevice(error: Throwable): Boolean =
-    error.causes().any { it is UnknownHostException || it is ConnectException || it is NoRouteToHostException }
+/** Whether [error] carries a [PasswordNotSentException]: the sign-in form's POST failed before its body went out. */
+internal fun passwordNeverLeft(error: Throwable): Boolean = error.causes().any { it is PasswordNotSentException }
 
 /** This failure and what it wraps: its causes, and SSO's and course selection's wrapped failure. */
 private fun Throwable.causes(): Sequence<Throwable> = generateSequence(this) {

@@ -12,10 +12,13 @@ import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
 import org.ntust.app.tigerduck.network.MoodleWebserviceError
+import org.ntust.app.tigerduck.network.PasswordNotSentException
 import org.ntust.app.tigerduck.network.SsoFixtures
 import org.ntust.app.tigerduck.util.JvmContext
+import java.io.IOException
 import java.net.ConnectException
 import java.net.SocketTimeoutException
+import javax.net.ssl.SSLException
 
 /**
  * The app-wide latch that keeps automatic sign-ins from posting a password the school refused
@@ -211,7 +214,41 @@ class StoredPasswordLatchTest {
 
         val _ = runCatching {
             latch.guardAutomaticHarvest("B00000000", "old-password") { posting ->
-                posting.post { throw MoodleWebserviceError.TransientNetwork("refused").apply { initCause(ConnectException("refused")) } }
+                posting.post { throw MoodleWebserviceError.TransientNetwork("refused").apply { initCause(PasswordNotSentException(ConnectException("refused"))) } }
+            }
+        }
+
+        assertEquals(0, latch.refusals.value)
+    }
+
+    /** Once the password went out, any failure counts but a cancellation, whatever it is (#928). */
+    @Test
+    fun `an automatic harvest that fails in any other way once the password went out is counted`() = runTest {
+        listOf(
+            MoodleWebserviceError.SiteMaintenance(),
+            MoodleWebserviceError.MalformedResponse("SSO sign-in redirect not followed"),
+            MoodleWebserviceError.TransientNetwork("reset").apply { initCause(SSLException("Connection reset by peer")) },
+            MoodleWebserviceError.TransientNetwork("refused").apply { initCause(ConnectException("refused on the way to SSO's answer")) },
+        ).forEach { failure ->
+            val latch = latch()
+            latch.clear()
+
+            val _ = runCatching {
+                latch.guardAutomaticHarvest("B00000000", "old-password") { posting -> posting.post { throw failure } }
+            }
+
+            assertEquals("$failure", 1, latch.refusals.value)
+            assertNull("$failure", latch.rejection.value)
+        }
+    }
+
+    @Test
+    fun `an automatic harvest called off after the post is not counted`() = runTest {
+        val latch = latch()
+
+        val _ = runCatching {
+            latch.guardAutomaticHarvest("B00000000", "old-password") { posting ->
+                posting.post { throw MoodleWebserviceError.TransientNetwork("io").apply { initCause(IOException("Canceled")) } }
             }
         }
 

@@ -198,12 +198,14 @@ class TransientFailureTest {
     }
 
     @Test
-    fun `a failure before anything left the device is known apart from one after`() {
-        assertTrue(neverLeftTheDevice(UnknownHostException("ssoam2.ntust.edu.tw")))
-        assertTrue(neverLeftTheDevice(SsoLoginError.NetworkError(ConnectException("refused"))))
-        assertTrue(neverLeftTheDevice(MoodleWebserviceError.TransientNetwork("io").apply { initCause(NoRouteToHostException("no route")) }))
-        assertFalse(neverLeftTheDevice(SsoLoginError.NetworkError(SocketTimeoutException("read timed out"))))
-        assertFalse(neverLeftTheDevice(SocketException("Connection reset")))
+    fun `a POST that failed before its body went out says so, however it is wrapped`() {
+        assertTrue(passwordNeverLeft(PasswordNotSentException(ConnectException("refused"))))
+        assertTrue(passwordNeverLeft(SsoLoginError.NetworkError(PasswordNotSentException(UnknownHostException("x")))))
+        assertTrue(passwordNeverLeft(MoodleWebserviceError.TransientNetwork("io").apply { initCause(PasswordNotSentException(NoRouteToHostException("no route"))) }))
+        assertFalse(passwordNeverLeft(SsoLoginError.NetworkError(ConnectException("refused after the POST"))))
+        assertFalse(passwordNeverLeft(SocketException("Connection reset")))
+        // Retried as what it wraps: nothing went out.
+        assertTrue(isTransientFailure(SsoLoginError.NetworkError(PasswordNotSentException(ConnectException("refused")))))
     }
 
     @Test

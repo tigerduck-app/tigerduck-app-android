@@ -8,6 +8,7 @@ import okhttp3.Protocol
 import okhttp3.Request
 import okhttp3.Response
 import okhttp3.ResponseBody.Companion.toResponseBody
+import okio.Buffer
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -16,6 +17,7 @@ import org.junit.Before
 import org.junit.Test
 import org.ntust.app.tigerduck.auth.PasswordSentFailure
 import org.ntust.app.tigerduck.auth.PersistedStoredPasswordLatch
+import org.ntust.app.tigerduck.auth.PostFailure
 import org.ntust.app.tigerduck.auth.RetrySettlement
 import org.ntust.app.tigerduck.auth.guardAutomaticHarvest
 import org.ntust.app.tigerduck.auth.markRejected
@@ -25,6 +27,7 @@ import org.ntust.app.tigerduck.debug.DebugFixtureStore
 import org.ntust.app.tigerduck.debug.DemoModeInterceptor
 import java.net.ConnectException
 import java.net.SocketTimeoutException
+import javax.net.ssl.SSLException
 import java.util.concurrent.CopyOnWriteArrayList
 import org.ntust.app.tigerduck.util.JvmContext
 
@@ -386,7 +389,10 @@ class SsoLoginLatchTest {
 
     @Test
     fun `an answer lost after the password went out is counted, quietly, and its waits stop at 5 minutes`() = runTest {
-        onPost = { throw SocketTimeoutException("timeout") }
+        onPost = { request ->
+            request.received()
+            throw SocketTimeoutException("timeout")
+        }
         val waits = mutableListOf<Long>()
 
         repeat(5) {
@@ -411,9 +417,56 @@ class SsoLoginLatchTest {
         assertFalse(latch.postMustWait())
     }
 
+    /** Where it failed decides, not what it is: the password went out before this connection did. */
+    @Test
+    fun `a connection refused on the way to SSO's answer, after the password went out, is counted`() = runTest {
+        onPost = { request -> request.received().let { respond(request, request.url.toString(), "", code = 302, location = "/") } }
+        pages[SSO_ROOT] = { throw ConnectException("refused") }
+
+        val _ = runCatching { service.ensureServiceLogin(SERVICE, STUDENT, PASSWORD) }
+
+        assertEquals(1, latch.refusals.value)
+        assertNull(latch.rejection.value)
+    }
+
+    @Test
+    fun `a TLS failure after the password went out is counted as a lost answer`() = runTest {
+        onPost = { request ->
+            request.received()
+            throw SSLException("Connection reset by peer")
+        }
+
+        val _ = runCatching { service.ensureServiceLogin(SERVICE, STUDENT, PASSWORD) }
+
+        assertEquals(1, latch.refusals.value)
+        assertEquals(clock + 10_000, latch.retryAt())
+    }
+
+    @Test
+    fun `an answer to the password the sign-in cannot follow is counted as a lost answer`() = runTest {
+        // A redirect off HTTPS, which the form's answer is never followed to.
+        onPost = { request -> request.received().let { respond(request, request.url.toString(), "", code = 302, location = "http://ssoam2.ntust.edu.tw/") } }
+
+        val failure = runCatching { service.ensureServiceLogin(SERVICE, STUDENT, PASSWORD) }.exceptionOrNull()
+
+        assertTrue("got $failure", (failure as? PasswordSentFailure)?.cause is SsoLoginError.InvalidResponse || failure is SsoLoginError.InvalidResponse)
+        assertEquals(1, latch.refusals.value)
+    }
+
+    @Test
+    fun `a 429 to the password waits no less than its Retry-After`() = runTest {
+        onPost = { request -> request.received().let { respond(request, request.url.toString(), "", code = 429, retryAfter = "900") } }
+
+        val _ = runCatching { service.ensureServiceLogin(SERVICE, STUDENT, PASSWORD) }
+
+        assertEquals(1, latch.refusals.value)
+        assertEquals(clock + 900_000, latch.retryAt())
+        assertNull(latch.rejection.value)
+    }
+
     @Test
     fun `a server error answering the password is counted as a lost answer`() = runTest {
-        onPost = { request -> respond(request, request.url.toString(), "<html>Service Unavailable</html>", code = 503) }
+        onPost = { request -> request.received().let { respond(request, request.url.toString(), "<html>Service Unavailable</html>", code = 503) } }
 
         val failure = runCatching { service.ensureServiceLogin(SERVICE, STUDENT, PASSWORD) }.exceptionOrNull()
 
@@ -432,6 +485,11 @@ class SsoLoginLatchTest {
         assertTrue(isTransientFailure(failure!!))
         assertEquals(emptyList<String>(), posts)
         assertEquals(0, latch.refusals.value)
+    }
+
+    /** As the school reads the form: its body, which carries the password, has gone out. */
+    private fun Request.received() {
+        body?.writeTo(Buffer())
     }
 
     private fun respond(
