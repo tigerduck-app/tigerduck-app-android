@@ -323,13 +323,15 @@ class SsoLoginService internal constructor(
     /**
      * Step 5: posts the sign-in form's [fields] to [actionUrl] and reads SSO's answer to it, its
      * redirect followed. Throws [SsoLoginError.LoginFailed] with the school's message when SSO kept
-     * the sign-in on its form, whatever the message says, and for no other answer; [logIn] tells a
-     * wrong password apart. Any other page, the bridge on to the service above all, is SSO taking
-     * the password.
+     * the sign-in on its form, whatever the message says and whatever its status; [logIn] tells a
+     * wrong password apart. A failure status with any other page (an expired form's 400, a 403) is
+     * [SsoLoginError.HttpStatus], never SSO taking the password (#928). Any other answer, the
+     * bridge on to the service above all, is SSO taking it.
      */
     private fun answerToPassword(actionUrl: HttpUrl, fields: List<Pair<String, String>>): Pair<String, HttpUrl> {
-        val (html, url) = postLoginForm(actionUrl, fields)
+        val (html, url, code) = postLoginForm(actionUrl, fields)
         if (HtmlParser.isSSOLoginPage(html, url)) throw SsoLoginError.LoginFailed(HtmlParser.loginErrorMessage(html))
+        if (code !in ANSWERED) throw SsoLoginError.HttpStatus(code)
         return html to url
     }
 
@@ -347,9 +349,10 @@ class SsoLoginService internal constructor(
 
     /**
      * The sign-in form's POST, which carries the password: no redirect sends the form on to
-     * another address, and one that would ends the sign-in ([executeSignInFormPost]).
+     * another address, and one that would ends the sign-in ([executeSignInFormPost]). The answer's
+     * page, address and status; a 5xx, a 408 or a 429 throws first.
      */
-    private fun postLoginForm(url: HttpUrl, fields: List<Pair<String, String>>): Pair<String, HttpUrl> {
+    private fun postLoginForm(url: HttpUrl, fields: List<Pair<String, String>>): Triple<String, HttpUrl, Int> {
         try {
             val body = FormBody.Builder().apply {
                 fields.forEach { (name, value) -> add(name, value) }
@@ -358,7 +361,7 @@ class SsoLoginService internal constructor(
             val response = client.executeSignInFormPost(request) ?: throw SsoLoginError.InvalidResponse()
             response.use {
                 SsoLoginError.checkStatus(it)
-                return it.body.string() to it.request.url
+                return Triple(it.body.string(), it.request.url, it.code)
             }
         } catch (e: SsoLoginError) {
             throw e
@@ -378,6 +381,9 @@ class SsoLoginService internal constructor(
 internal fun isSignInHost(url: HttpUrl): Boolean = url.isHttps && url.host == SIGN_IN_HOST
 
 private const val SIGN_IN_HOST = "ssoam2.ntust.edu.tw"
+
+/** The statuses an answer to the password may take it with: a 2xx, or a redirect's. */
+private val ANSWERED = 200..399
 
 /** The sign-in host's site, whose cookies the app's shared jar sends SSO. */
 private val SSO_SITE: HttpUrl = "https://$SIGN_IN_HOST/".toHttpUrl()

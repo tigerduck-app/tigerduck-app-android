@@ -453,6 +453,68 @@ class SsoLoginLatchTest {
         assertEquals(1, latch.refusals.value)
     }
 
+    // --- A failure status to the password is never SSO taking it (#928) ---------------------
+
+    @Test
+    fun `a 400 or a 403 with SSO's form and the wrong-password line is a wrong password`() = runTest {
+        listOf(400, 403).forEach { code ->
+            latch.clear()
+            onPost = { request -> respond(request, LOGIN_URL, SsoFixtures.wrongPasswordPage, code = code) }
+
+            val failure = runCatching { service.ensureServiceLogin(SERVICE, STUDENT, PASSWORD) }.exceptionOrNull()
+
+            assertTrue("$code: got $failure", failure is SsoLoginError.LoginFailed)
+            assertEquals(SsoFixtures.WRONG_PASSWORD_LINE, latch.rejection.value?.reason)
+            assertEquals(1, latch.refusals.value)
+        }
+    }
+
+    @Test
+    fun `a 400 or a 403 with SSO's form and any other message is counted quietly`() = runTest {
+        val captcha = SsoFixtures.wrongPasswordPage.replace(SsoFixtures.WRONG_PASSWORD_LINE, SsoFixtures.CAPTCHA_LINE)
+        listOf(400, 403).forEach { code ->
+            latch.clear()
+            onPost = { request -> respond(request, LOGIN_URL, captcha, code = code) }
+
+            val failure = runCatching { service.ensureServiceLogin(SERVICE, STUDENT, PASSWORD) }.exceptionOrNull()
+
+            assertTrue("$code: got $failure", failure is SsoLoginError.SignInNotAccepted)
+            assertNull(latch.rejection.value)
+            assertEquals(1, latch.refusals.value)
+        }
+    }
+
+    /** An expired form's 400, a 403 page: no form, and no taking of the password either. */
+    @Test
+    fun `a 400 or a 403 without SSO's form is counted quietly, and signs nothing in`() = runTest {
+        listOf(400, 403).forEach { code ->
+            latch.clear()
+            posts.clear()
+            sessionManager.invalidateSession()
+            onPost = { request -> respond(request, SSO_ROOT, "<html><body>Bad Request</body></html>", code = code) }
+
+            val failure = runCatching { service.ensureServiceLogin(SERVICE, STUDENT, PASSWORD) }.exceptionOrNull()
+
+            assertEquals(SsoLoginError.HttpStatus(code), failure)
+            assertEquals("$code: counted", 1, latch.refusals.value)
+            assertEquals(clock + 10_000, latch.retryAt())
+            assertNull(latch.rejection.value)
+            assertEquals("$code: no bridge on", 1, posts.size)
+            assertFalse("$code: not signed in", sessionManager.cookiesValid)
+        }
+    }
+
+    @Test
+    fun `a sign-in the user types that gets a 400 without SSO's form signs nothing in`() = runTest {
+        onPost = { request -> respond(request, SSO_ROOT, "<html><body>Bad Request</body></html>", code = 400) }
+
+        val failure = runCatching { service.signIn(SERVICE, STUDENT, PASSWORD) }.exceptionOrNull()
+
+        assertEquals(SsoLoginError.HttpStatus(400), failure)
+        assertFalse(sessionManager.cookiesValid)
+        assertEquals(0, latch.refusals.value)
+    }
+
     @Test
     fun `a 429 to the password waits no less than its Retry-After`() = runTest {
         onPost = { request -> request.received().let { respond(request, request.url.toString(), "", code = 429, retryAfter = "900") } }
