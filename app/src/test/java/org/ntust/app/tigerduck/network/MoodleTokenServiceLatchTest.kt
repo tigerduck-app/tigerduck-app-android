@@ -14,6 +14,7 @@ import okhttp3.Protocol
 import okhttp3.Request
 import okhttp3.Response
 import okhttp3.ResponseBody.Companion.toResponseBody
+import okio.Buffer
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -54,6 +55,12 @@ class MoodleTokenServiceLatchTest {
 
     /** Runs as each SSO sign-in arrives, before its answer. */
     private var onPost: () -> Unit = {}
+
+    /** SSO's answer to the password in place of [accepts]'s, or its failure. */
+    private var postAnswer: ((Request) -> Response)? = null
+
+    /** Answers to GETs of these addresses, ahead of the launch's. */
+    private val pages = mutableMapOf<String, (Request) -> Response>()
 
     /** What the launch lands on: the sign-in form, unless a test swaps it. */
     private var landing = LOGIN_PAGE
@@ -257,6 +264,54 @@ class MoodleTokenServiceLatchTest {
         assertNull(tokens.token)
     }
 
+    // --- SSO's real answers to the harvest's post (#928) ---------------------------------
+
+    /** SSO answers a wrong password with a 302 to "/", which shows the form with its one line. */
+    @Test
+    fun `the school's real wrong-password answer stops the harvest at one post, as a wrong password`() = runTest(UnconfinedTestDispatcher()) {
+        postAnswer = { request -> respond(request, request.url.toString(), "", code = 302, location = "/") }
+        pages[SSO_ROOT] = { request -> respond(request, SSO_ROOT, SsoFixtures.wrongPasswordPage) }
+        val (service, latch) = service()
+
+        val failure = runCatching { service.renewToken(null) }.exceptionOrNull()
+
+        assertTrue("got $failure", failure is MoodleWebserviceError.SsoLoginRejected)
+        assertEquals(SsoFixtures.WRONG_PASSWORD_LINE, (failure as MoodleWebserviceError.SsoLoginRejected).reason)
+        assertEquals(1, posts.size)
+        assertEquals(1, latch.refusals.value)
+        assertEquals(SsoFixtures.WRONG_PASSWORD_LINE, latch.rejection.value?.reason)
+    }
+
+    @Test
+    fun `the form again with any other message stops the harvest at one post, quietly`() = runTest(UnconfinedTestDispatcher()) {
+        val captcha = SsoFixtures.wrongPasswordPage.replace(SsoFixtures.WRONG_PASSWORD_LINE, SsoFixtures.CAPTCHA_LINE)
+        postAnswer = { request -> respond(request, request.url.toString(), "", code = 302, location = "/") }
+        pages[SSO_ROOT] = { request -> respond(request, SSO_ROOT, captcha) }
+        val (service, latch) = service()
+
+        val failure = runCatching { service.renewToken(null) }.exceptionOrNull()
+
+        assertTrue("got $failure", failure is MoodleWebserviceError.SignInNotAccepted)
+        assertEquals(1, posts.size)
+        assertEquals(1, latch.refusals.value)
+        assertNull(latch.rejection.value)
+    }
+
+    @Test
+    fun `a server error to the harvest's password is counted as a lost answer`() = runTest(UnconfinedTestDispatcher()) {
+        postAnswer = { request ->
+            request.body?.writeTo(Buffer())
+            respond(request, request.url.toString(), "", code = 503)
+        }
+        val (service, latch) = service()
+
+        val _ = runCatching { service.renewToken(null) }
+
+        assertEquals(1, posts.size)
+        assertEquals(1, latch.refusals.value)
+        assertNull(latch.rejection.value)
+    }
+
     // --- a wstoken stored without its private token, as builds before 2.4.0 left it ---
 
     @Test
@@ -338,6 +393,11 @@ class MoodleTokenServiceLatchTest {
     }
 
     private fun answer(request: Request): Response {
+        if (request.method == "POST") postAnswer?.let { answering ->
+            posts += request.url.toString()
+            return answering(request)
+        }
+        if (request.method == "GET") pages[request.url.toString()]?.let { return it(request) }
         val (url, html) = when {
             request.method == "POST" -> {
                 posts += request.url.toString()
@@ -360,6 +420,16 @@ class MoodleTokenServiceLatchTest {
             .build()
     }
 
+    private fun respond(request: Request, url: String, html: String, code: Int = 200, location: String? = null): Response =
+        Response.Builder()
+            .request(request.newBuilder().url(url).build())
+            .protocol(Protocol.HTTP_1_1)
+            .code(code)
+            .message("answer")
+            .apply { location?.let { header("Location", it) } }
+            .body(html.toResponseBody("text/html; charset=utf-8".toMediaType()))
+            .build()
+
     private fun tokenPage(): String {
         val pair = listOfNotNull("signature", WSTOKEN, handedPrivateToken).joinToString(":::")
         val payload = Base64.encodeToString(pair.toByteArray(), Base64.NO_WRAP)
@@ -372,6 +442,7 @@ class MoodleTokenServiceLatchTest {
         const val WSTOKEN = "made-up-wstoken"
         const val REASON = SsoFixtures.WRONG_PASSWORD_LINE
         const val LOGIN_URL = "https://ssoam2.ntust.edu.tw/account/login?ReturnUrl=%2Fconnect"
+        const val SSO_ROOT = "https://ssoam2.ntust.edu.tw/"
         const val TOKEN_URL = "https://moodle2.ntust.edu.tw/admin/tool/mobile/launch.php?confirmed=1"
 
         val LOGIN_PAGE = """
