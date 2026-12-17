@@ -46,6 +46,7 @@ import org.ntust.app.tigerduck.evaluation.EvaluationAnswers
 import org.ntust.app.tigerduck.evaluation.EvaluationDraft
 import org.ntust.app.tigerduck.evaluation.EvaluationForm
 import org.ntust.app.tigerduck.ui.component.EmptyStateView
+import org.ntust.app.tigerduck.ui.component.MultilineFieldShape
 import org.ntust.app.tigerduck.ui.component.PageScaffold
 import org.ntust.app.tigerduck.ui.component.TigerDuckDialog
 import org.ntust.app.tigerduck.ui.component.TigerDuckTextField
@@ -151,6 +152,7 @@ private fun LazyListScope.questions(
                             enabled = enabled,
                             minLines = 3,
                             maxLines = 8,
+                            shape = MultilineFieldShape,
                             modifier = Modifier.fillMaxWidth().semantics { contentDescription = question.title },
                         )
                     }

@@ -32,6 +32,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import org.ntust.app.tigerduck.R
 import org.ntust.app.tigerduck.evaluation.CaptchaDigits
+import org.ntust.app.tigerduck.ui.component.FieldShape
 import org.ntust.app.tigerduck.ui.component.TigerDuckDialog
 import org.ntust.app.tigerduck.ui.component.TigerDuckTextField
 
@@ -62,6 +63,7 @@ internal fun CaptchaRow(image: ByteArray, code: String, onCode: (String) -> Unit
             // The number pad alone, which still takes pasted text: anything but four digits is refused.
             onValueChange = { if (CaptchaDigits.accepts(it)) onCode(it) },
             singleLine = true,
+            shape = FieldShape,
             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.NumberPassword),
             textStyle = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold, textAlign = TextAlign.Center),
             modifier = Modifier.width(110.dp).semantics { contentDescription = codeLabel },
