@@ -164,14 +164,14 @@ class HomeViewModel @Inject constructor(
     private val _markedCompletedIds = MutableStateFlow<Set<String>>(emptySet())
     val markedCompletedIds: StateFlow<Set<String>> = _markedCompletedIds
 
-    // Courses ignored from the class table; see CourseIgnores. The class
-    // table writes them, so they are read back from the cache here.
-    private val _ignoredCourseKeys = MutableStateFlow<Set<String>>(emptySet())
+    // Courses whose assignments are ignored, from the class table or a row's menu; see CourseIgnores.
+    private val courseKeys = HomeCourseKeys(dataCache)
+    private val ignoredCourseKeys = courseKeys.edits.keys
 
     /** Assignments ignored along with their whole course. */
     val courseIgnoredIds: StateFlow<Set<String>> = combine(
         _allAssignments,
-        _ignoredCourseKeys,
+        ignoredCourseKeys,
     ) { all, keys ->
         CourseIgnores.assignmentIds(all, keys, courseService.currentSemesterCode())
     }.stateIn(viewModelScope, SharingStarted.Eagerly, emptySet())
@@ -187,7 +187,6 @@ class HomeViewModel @Inject constructor(
     private val syncState = HomeSyncState(
         ignoredAssignmentIds = _ignoredAssignmentIds,
         markedCompletedIds = _markedCompletedIds,
-        ignoredCourseKeys = _ignoredCourseKeys,
         allAssignments = _allAssignments,
         allCourses = _allCourses,
         conflicts = MutableStateFlow(emptyList()),
@@ -253,7 +252,7 @@ class HomeViewModel @Inject constructor(
 
     val upcomingAssignments: StateFlow<List<Assignment>> = combine(
         _allAssignments,
-        combine(_ignoredAssignmentIds, _ignoredCourseKeys, ::Pair),
+        combine(_ignoredAssignmentIds, ignoredCourseKeys, ::Pair),
         _markedCompletedIds,
         _assignmentFilter,
         appClockChanges,
@@ -268,7 +267,7 @@ class HomeViewModel @Inject constructor(
     val hasIgnoredAssignments: StateFlow<Boolean> = combine(
         _allAssignments,
         _ignoredAssignmentIds,
-        _ignoredCourseKeys,
+        ignoredCourseKeys,
     ) { all, ignored, courseKeys ->
         HomeAssignmentFilters.hasIgnored(all, ignoredIncludingCourses(all, ignored, courseKeys))
     }.stateIn(viewModelScope, SharingStarted.Eagerly, false)
@@ -399,7 +398,7 @@ class HomeViewModel @Inject constructor(
                     // _skippedDates.value = emptyMap()
                     _ignoredAssignmentIds.value = emptySet()
                     _markedCompletedIds.value = emptySet()
-                    _ignoredCourseKeys.value = emptySet()
+                    courseKeys.edits.clear()
                     hasLoaded = false
                     _initialLoadComplete.value = true
                 } else if (signedIn) {
@@ -452,12 +451,7 @@ class HomeViewModel @Inject constructor(
         viewModelScope.launch {
             // Only the ignored courses: Home writes the other two sets itself,
             // and reading them back here could undo a newer swipe.
-            dataCache.assignmentMarksVersion.drop(1).collect {
-                if (!authService.authState.value) return@collect
-                val signIn = signInNow()
-                val courseKeys = dataCache.loadIgnoredCourses()
-                signIn.ifCurrent { _ignoredCourseKeys.value = courseKeys }
-            }
+            dataCache.assignmentMarksVersion.drop(1).collect { if (authService.authState.value) courseKeys.reload(signInNow()) }
         }
         viewModelScope.launch {
             // Abbreviation toggles + Mandarin classroom display picker — pure
@@ -516,7 +510,7 @@ class HomeViewModel @Inject constructor(
             // _skippedDates.value = dataCache.loadSkippedDates()
             _ignoredAssignmentIds.value = dataCache.loadIgnoredAssignments()
             _markedCompletedIds.value = dataCache.loadMarkedCompletedAssignments()
-            _ignoredCourseKeys.value = dataCache.loadIgnoredCourses()
+            courseKeys.reload(signInNow())
 
             // Load cached data immediately
             val cachedCourses = courseColorStore.loadCourses()
@@ -930,12 +924,11 @@ class HomeViewModel @Inject constructor(
         val assignments = dataCache.loadAssignments()
         val ignored = dataCache.loadIgnoredAssignments()
         val marked = dataCache.loadMarkedCompletedAssignments()
-        val courseKeys = dataCache.loadIgnoredCourses()
+        courseKeys.reload(signIn)
         // Signed out while the files were read: what they held was the departing account's.
         signIn.ifCurrent {
             _ignoredAssignmentIds.value = ignored
             _markedCompletedIds.value = marked
-            _ignoredCourseKeys.value = courseKeys
         } ?: return
         TigerDuckTheme.buildCourseColorMap(courses)
         updateCoursesAndAssignments(courses, assignments, signIn = signIn)
@@ -986,7 +979,7 @@ class HomeViewModel @Inject constructor(
     private fun ignoredIncludingCourses(
         all: List<Assignment>,
         ignored: Set<String> = _ignoredAssignmentIds.value,
-        courseKeys: Set<String> = _ignoredCourseKeys.value,
+        courseKeys: Set<String> = ignoredCourseKeys.value,
     ): Set<String> =
         ignored + CourseIgnores.assignmentIds(all, courseKeys, courseService.currentSemesterCode())
 
@@ -1041,7 +1034,9 @@ class HomeViewModel @Inject constructor(
     fun toggleIgnoreCourse(assignment: Assignment) {
         if (!canIgnoreCourse(assignment)) return
         val course = _allCourses.value.firstOrNull { it.courseNo == assignment.courseNo }
-        courseIgnores.toggle(courseService.currentSemesterCode(), assignment.courseNo, course, _ignoredCourseKeys, signInNow())
+        courseIgnores.toggle(courseService.currentSemesterCode(), assignment.courseNo, course, courseKeys.edits, signInNow()) {
+            viewModelScope.launch { courseKeys.reload(signInNow()) }
+        }
     }
 
     // 翹課 — see the block above _skippedDates.

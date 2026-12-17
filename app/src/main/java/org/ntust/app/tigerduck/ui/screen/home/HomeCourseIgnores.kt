@@ -2,11 +2,11 @@ package org.ntust.app.tigerduck.ui.screen.home
 
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
-import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import org.ntust.app.tigerduck.data.CourseIgnoreSync
 import org.ntust.app.tigerduck.data.CourseIgnores
+import org.ntust.app.tigerduck.data.IgnoredCourseEdits
+import org.ntust.app.tigerduck.data.cache.DataCache
 import org.ntust.app.tigerduck.di.ApplicationScope
 import org.ntust.app.tigerduck.shared.Course
 import org.ntust.app.tigerduck.shared.account.SignIn
@@ -30,18 +30,42 @@ class HomeCourseIgnores @Inject constructor(
 ) {
     /**
      * Ignores [courseNo]'s assignments in [semester], or stops ignoring them, by whether [keys],
-     * the ignored courses Home shows, hold the course; [keys] shows the change at once, and the
-     * cache's reload after the write keeps it. [course] is the course as Home holds it, for its
-     * Moodle ids.
+     * the ignored courses Home shows, hold the course. [keys] shows the change at once and keeps it
+     * over the cache's reloads until its write is done, as the class table keeps its own; then
+     * [onSaved] reads the file again, which decides from there. [course] is the course as Home
+     * holds it, for its Moodle ids.
      */
-    fun toggle(semester: String, courseNo: String, course: Course?, keys: MutableStateFlow<Set<String>>, signIn: SignIn) {
+    internal fun toggle(semester: String, courseNo: String, course: Course?, keys: IgnoredCourseEdits, signIn: SignIn, onSaved: () -> Unit) {
         val key = CourseIgnores.key(semester, courseNo)
-        val ignore = key !in keys.value
-        keys.update { if (ignore) it + key else it - key }
+        val ignore = key !in keys.keys.value
+        val edit = keys.edit { if (ignore) it + key else it - key }
         val moodleId = CourseIgnores.moodleIdOf(semester, courseNo, course)
         scope.launch(start = CoroutineStart.UNDISPATCHED) {
-            sync.setIgnored(semester, courseNo, moodleId, course?.moodleNumericCourseId, ignore, signIn)
+            try {
+                // Done with the write, not the PATCH: a slow request must not hold the tap over a change made meanwhile.
+                sync.setIgnored(semester, courseNo, moodleId, course?.moodleNumericCourseId, ignore, signIn) {
+                    if (keys.saved(edit)) onSaved()
+                }
+            } finally {
+                if (keys.saved(edit)) onSaved()
+            }
         }
         localEdits.noteEdit()
+    }
+}
+
+/**
+ * The ignored courses Home shows: the cache's, with Home's own taps on top until their write is
+ * done ([IgnoredCourseEdits], as the class table keeps its own), so a read of the file from before
+ * a tap's write does not take the tap back, and a second tap undoes it.
+ */
+internal class HomeCourseKeys(private val dataCache: DataCache) {
+    val edits = IgnoredCourseEdits(dataCache.assignmentMarksVersion)
+
+    /** The file read again, shown while [signIn] stands; dropped when a write landed during the read, whose own reload follows. */
+    suspend fun reload(signIn: SignIn) {
+        val readAt = dataCache.assignmentMarksVersion.value
+        val stored = dataCache.loadIgnoredCourses()
+        signIn.ifCurrent { edits.reloaded(stored, readAt) }
     }
 }

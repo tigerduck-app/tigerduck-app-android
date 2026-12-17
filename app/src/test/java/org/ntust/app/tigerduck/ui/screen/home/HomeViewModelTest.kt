@@ -15,6 +15,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.job
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.resetMain
@@ -37,6 +38,9 @@ import org.ntust.app.tigerduck.auth.session.Account
 import org.ntust.app.tigerduck.auth.session.AccountEvent
 import org.ntust.app.tigerduck.auth.session.SignOutReason
 import org.ntust.app.tigerduck.data.CourseColorStore
+import org.ntust.app.tigerduck.data.CourseIgnoreEffects
+import org.ntust.app.tigerduck.data.CourseIgnoreSync
+import org.ntust.app.tigerduck.data.CourseIgnoreWriter
 import org.ntust.app.tigerduck.data.MarkWriter
 import org.ntust.app.tigerduck.data.TOOK
 import org.ntust.app.tigerduck.data.UnsentMarks
@@ -53,6 +57,7 @@ import org.ntust.app.tigerduck.notification.AssignmentNotificationScheduler
 import org.ntust.app.tigerduck.notification.NotificationChannelRegistrar
 import org.ntust.app.tigerduck.data.model.Assignment
 import org.ntust.app.tigerduck.push.BackendSyncResult
+import org.ntust.app.tigerduck.push.WriteAnswer
 import org.ntust.app.tigerduck.shared.account.SignIn
 import org.ntust.app.tigerduck.sync.PassSteps
 import org.ntust.app.tigerduck.sync.SyncPass
@@ -389,6 +394,62 @@ class HomeViewModelTest {
 
             assertEquals(emptySet<String>(), home.ignoredAssignmentIds.value)
             assertEquals(emptySet<String>(), home.markedCompletedIds.value)
+        } finally {
+            home.viewModelScope.cancel()
+        }
+    }
+
+    /**
+     * Greptile on #933: a read of the cache that lands after a course tap from a row's menu, before
+     * the tap's own write, must not take the tap back; and a second tap then stops ignoring the
+     * course, rather than ignoring it again.
+     */
+    @Test
+    fun `a cache read before a course tap's write does not take the tap back, and a second tap undoes it`() = runTest {
+        try {
+            dispatcher.scheduler.runCurrent()
+            prefs.notifyAssignments = false
+            val sent = mutableListOf<Boolean?>()
+            val sync = CourseIgnoreSync(
+                dataCache = cache,
+                writer = CourseIgnoreWriter { _, ignore, _, _, _, _ ->
+                    sent += ignore
+                    WriteAnswer(sent = true, serverClockUs = null, applied = null, values = mapOf("ignore_assignments" to ignore))
+                },
+                effects = CourseIgnoreEffects {},
+                sends = { true },
+                clock = { 1_000L },
+            )
+            // The lock every write of the ignored courses takes: held, the taps' writes wait on it.
+            val writesHeld = sync.javaClass.getDeclaredField("mutex").apply { isAccessible = true }.get(sync) as Mutex
+            writesHeld.lock()
+            home.set("courseIgnores", HomeCourseIgnores(sync, LocalEdits(), CoroutineScope(dispatcher)))
+            val homework = assignment("7", taipei("12:00:00"))
+            showAssignments(homework)
+
+            home.toggleIgnoreCourse(homework)
+            dispatcher.scheduler.runCurrent()
+            assertEquals("the tap shows at once", setOf("7"), home.courseIgnoredIds.value)
+            // Another write of the marks lands, and Home reads the ignored courses again before
+            // the tap's own write: the file has no course ignored yet.
+            cache.saveIgnoredAssignments(setOf("9"), testSignIn())
+            repeat(60) {
+                dispatcher.scheduler.runCurrent()
+                Thread.sleep(5)
+            }
+            assertEquals("the read took the tap back", setOf("7"), home.courseIgnoredIds.value)
+
+            home.toggleIgnoreCourse(homework)
+            writesHeld.unlock()
+            repeat(400) {
+                dispatcher.scheduler.runCurrent()
+                if (sent.lastOrNull() == false && home.courseIgnoredIds.value.isEmpty()) return@repeat
+                Thread.sleep(5)
+            }
+
+            assertEquals("the second tap stops ignoring the course", false, sent.lastOrNull())
+            assertEquals(emptySet<String>(), cache.loadIgnoredCourses())
+            assertEquals(emptySet<String>(), home.courseIgnoredIds.value)
         } finally {
             home.viewModelScope.cancel()
         }

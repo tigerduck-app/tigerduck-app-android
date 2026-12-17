@@ -8,7 +8,7 @@ import kotlinx.coroutines.flow.asStateFlow
  * A screen's ignored courses ([CourseIgnores]): the set the cache holds, with
  * the screen's own changes on top until their write is done. A reload that
  * read the file before such a write landed would otherwise put back the value
- * the user just changed. The class table's.
+ * the user just changed. The class table's, and Home's from a row's menu.
  *
  * [marksVersion] is the cache's assignment-marks version, bumped after every
  * write of the file.

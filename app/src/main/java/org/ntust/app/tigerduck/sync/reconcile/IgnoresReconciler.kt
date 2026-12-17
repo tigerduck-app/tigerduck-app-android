@@ -7,9 +7,10 @@ import org.ntust.app.tigerduck.sync.SyncPass
 import javax.inject.Inject
 
 /**
- * The courses whose assignments are ignored: [CourseIgnoreSync.applySnapshot], then Home shows
- * them, course by course but those this phone keeps ([SyncPass.holds], LWW D12). The background
- * worker has no screen to show them on.
+ * The courses whose assignments are ignored: [CourseIgnoreSync.applySnapshot], course by course
+ * but those this phone keeps ([SyncPass.holds], LWW D12). Home and the class table show what it
+ * wrote as they read the file again on its write, with their own taps still on their way on top
+ * (`IgnoredCourseEdits`), so a tap made while it ran is not taken back.
  */
 class IgnoresReconciler @Inject constructor(private val courseIgnoreSync: CourseIgnoreSync) : Reconciler {
 
@@ -17,9 +18,6 @@ class IgnoresReconciler @Inject constructor(private val courseIgnoreSync: Course
         val holds = pass.holds()
         // A never-synced category's first sync is Home's, which queues this phone's values first (LWW D13, C2).
         if (pass.mode == SyncMode.BACKGROUND && SyncCategory.ASSIGNMENTS !in pass.syncedBefore) return false
-        val keys = courseIgnoreSync.applySnapshot(pass.result, pass.signIn, holds::keeps) ?: return false
-        // What Home shows is the session's on screen: a run past its sign-in changes none of it.
-        if (pass.mode == SyncMode.FOREGROUND) pass.signIn.ifCurrent { pass.home.ignoredCourseKeys.value = keys }
-        return true
+        return courseIgnoreSync.applySnapshot(pass.result, pass.signIn, holds::keeps) != null
     }
 }
