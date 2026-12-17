@@ -24,8 +24,12 @@ class CourseEvaluationsTest {
         val posted = mutableListOf<String>()
         val outcomes = ArrayDeque<EvaluationOutcome>()
         var captchas = 0
+        var opens = 0
 
-        override suspend fun openList() = shown
+        override suspend fun openList(): EvaluationList {
+            opens++
+            return shown
+        }
         override suspend fun list(term: EvaluationTerm) = shown
         override suspend fun form(course: EvaluationCourse, list: EvaluationList) = formA.copy(courseNo = course.courseNo)
         override suspend fun forms(courses: List<EvaluationCourse>, list: EvaluationList) =
@@ -136,6 +140,19 @@ class CourseEvaluationsTest {
         model.fillAll(EvaluationSection.GENERAL)
         assertFalse("CC9901101" in site.posted)
         assertEquals(8, site.posted.size)
+    }
+
+    @Test
+    fun `a load while a post is under way reads nothing, and the next one reads again`() = runTest {
+        val model = model().loaded()
+        assertEquals(1, site.opens)
+        val first = model.fillable(EvaluationSection.GENERAL).first()
+        assertTrue(model.hold(first.courseNo))
+        assertTrue(model.load("B11015000", "not-a-password", series.current))
+        assertEquals(1, site.opens)
+        model.release(first.courseNo)
+        model.load("B11015000", "not-a-password", series.current)
+        assertEquals(2, site.opens)
     }
 
     @Test

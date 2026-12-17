@@ -81,6 +81,9 @@ class CourseEvaluationViewModel @Inject constructor(
 
     private var read: Job? = null
 
+    /** A read asked for while a post was under way, which goes once the post is done. */
+    private var readOwed = false
+
     init {
         // A sign-out and sign-in, landing before this runs again, read the next student's list;
         // a form of the student before closes.
@@ -92,12 +95,23 @@ class CourseEvaluationViewModel @Inject constructor(
                 load()
             }
         }
+        viewModelScope.launch {
+            claims.courses.collect { claimed ->
+                if (claimed.isEmpty() && readOwed) load()
+            }
+        }
     }
 
-    /** Reads the list, or joins the read under way. */
+    /**
+     * Reads the list, or joins the read under way. While a post is under way, this one or another
+     * page's, nothing is read: a read signs in and sets the site's cookies, which a post must not
+     * meet. It is read once the post is done.
+     */
     @OptIn(StartsAccountWork::class)
     fun load() {
         if (read?.isActive == true) return
+        readOwed = model.isBusy
+        if (readOwed) return
         val signIn = sessions.school.current
         _readFailed.value = false
         _isReading.value = true

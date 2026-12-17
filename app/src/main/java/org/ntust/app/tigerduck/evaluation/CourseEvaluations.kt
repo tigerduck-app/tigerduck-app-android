@@ -83,7 +83,8 @@ class CourseEvaluations(internal val ports: EvaluationPorts) {
 
     /**
      * Reads the list for [studentId]; null credentials mean no stored sign-in. False when the read
-     * failed, so the page can show it while it keeps the list it has.
+     * failed, so the page can show it while it keeps the list it has. Nothing is read while a post
+     * is under way ([isBusy]).
      */
     suspend fun load(studentId: String?, password: String?, signIn: SignIn): Boolean {
         if (studentId == null || password == null) {
@@ -98,6 +99,9 @@ class CourseEvaluations(internal val ports: EvaluationPorts) {
             _state.update { it.copy(phase = Phase.Open(demoList)) }
             return true
         }
+        // A read signs in, sets the language cookie and may drop the service's cookies: none goes
+        // out under a post. The page reads again once the post is done.
+        if (isBusy) return true
         val site = ports.sites(studentId, password, signIn)
         source = site
         if (list == null) _state.update { it.copy(phase = Phase.Loading) }
