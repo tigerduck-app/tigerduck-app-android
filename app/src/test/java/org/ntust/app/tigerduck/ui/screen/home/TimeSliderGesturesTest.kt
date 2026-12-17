@@ -81,6 +81,9 @@ class TimeSliderGesturesTest {
     private var pulled = 0f
     private var everDragged = false
 
+    /** Each time the slider showed, as it changed. */
+    private val shown = mutableListOf<Long>()
+
     @Before
     fun freezeTheClock() = AppClock.setOverride(ClockOverride(now, frozen = true, savedAtRealMillis = 0L))
 
@@ -92,6 +95,7 @@ class TimeSliderGesturesTest {
             listState = rememberLazyListState()
             slider = remember { TimeSliderViewModel() }
             LaunchedEffect(slider) { snapshotFlow { slider.isUserDragging }.collect { everDragged = everDragged || it } }
+            LaunchedEffect(slider) { snapshotFlow { slider.selectedTime.time }.collect { shown += it } }
             TigerDuckAppTheme(darkTheme = false) {
                 HomePage(
                     sections = sections,
@@ -224,8 +228,12 @@ class TimeSliderGesturesTest {
     }
 
     @Test
-    fun `a double tap with a little wobble in it is no drag`() {
+    fun `a double tap with a little wobble in it goes back to now and is no drag`() {
         show()
+        track().performTouchInput { swipeLeft() }
+        composeRule.waitForIdle()
+        assertFalse(atNow())
+        composeRule.runOnIdle { shown.clear() }
 
         track().performTouchInput {
             down(center)
@@ -238,8 +246,9 @@ class TimeSliderGesturesTest {
         }
         composeRule.waitForIdle()
 
-        assertFalse(everDragged)
+        // Straight back to now: no drag moved the time on the way, by the wobble or anything else.
         assertTrue(atNow())
+        assertEquals(listOf(now), composeRule.runOnIdle { shown.toList() })
     }
 
     @Test
