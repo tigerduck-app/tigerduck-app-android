@@ -383,17 +383,6 @@
   },
   {
     "path": "app/src/main/java/org/ntust/app/tigerduck/ui/component/SyncStatusDot.kt",
-    "kind": "long-file",
-    "count": 439
-  },
-  {
-    "path": "app/src/main/java/org/ntust/app/tigerduck/ui/component/SyncStatusDot.kt",
-    "kind": "long-function",
-    "name": "SyncStatusDotBody(List<DotSource>, Boolean, Modifier, Long?, String?)",
-    "lines": 88
-  },
-  {
-    "path": "app/src/main/java/org/ntust/app/tigerduck/ui/component/SyncStatusDot.kt",
     "kind": "sync-switch-read",
     "count": 2
   },

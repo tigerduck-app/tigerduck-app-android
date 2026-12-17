@@ -21,25 +21,13 @@
 // progress: a ring closes around it as the finger travels, completing
 // exactly where a release would trigger the refresh, and handing over to
 // the spinning ring once one is running. A hidden dot fades in with the pull,
-// and out again with it.
+// and out again with it. What the slot draws, and how a mark leaving it fades
+// out, is SyncStatusMark's.
 //
-// Ported from iOS SharedUI/SyncStatusDot.swift (a46c27b, ab2261f).
+// Ported from iOS SharedUI/SyncStatusDot.swift (a46c27b, ab2261f, 8b7b3195).
 
 package org.ntust.app.tigerduck.ui.component
 
-import androidx.compose.animation.AnimatedContent
-import androidx.compose.animation.core.LinearEasing
-import androidx.compose.animation.core.animateFloat
-import androidx.compose.animation.core.infiniteRepeatable
-import androidx.compose.animation.core.rememberInfiniteTransition
-import androidx.compose.animation.core.tween
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
-import androidx.compose.animation.scaleIn
-import androidx.compose.animation.scaleOut
-import androidx.compose.animation.togetherWith
-import androidx.compose.foundation.Canvas
-import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
@@ -51,7 +39,6 @@ import androidx.compose.material.icons.filled.School
 import androidx.compose.material.icons.outlined.Checklist
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.State
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
@@ -62,11 +49,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.StrokeCap
-import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
@@ -87,39 +70,6 @@ private const val IDLE_DELAY_MS = 1_000L
  * tells apart at a glance.
  */
 private const val IDLE_ALPHA = 0.5f
-
-private const val RING_SPIN_MS = 600
-private const val CROSSFADE_MS = 150
-
-/**
- * Every mark below is drawn into a canvas that fills the whole 28dp target
- * and is sized off the shared [androidx.compose.ui.graphics.drawscope.DrawScope.center],
- * rather than being a differently-sized child centred by the parent.
- *
- * That is deliberate: `Alignment.Center` rounds each child's offset to whole
- * pixels *independently*, so at some densities two concentric children land
- * on centres half a pixel apart. At density 2.75 the 10dp dot rounds to
- * offset 25 (centre 39.0) while the 22dp ring rounds to offset 8
- * (centre 38.5) — the dot sits visibly down and to the right inside its own
- * ring. Sharing one canvas and one centre makes concentricity exact at
- * every density.
- */
-private val DOT_SIZE = 10.dp
-
-private val SPINNER_SIZE = 12.dp
-private val SPINNER_STROKE = 2.dp
-
-/**
- * Outer diameter of the pull ring. A 2dp stroke here puts the ring's inner
- * edge at radius 9dp against the dot's 5dp, so 4dp of clear space separates
- * them — enough that they read as two marks rather than one thick blob —
- * while the whole thing still sits inside the 28dp touch target.
- */
-private val PULL_RING_SIZE = 22.dp
-private val PULL_RING_STROKE = 2.dp
-
-/** Below this the arc is a speck, and a round cap would draw it as a smudge. */
-private const val PULL_RING_MIN = 0.02f
 
 /** The dot's 28dp slot, which stays in the header whether or not anything shows in it. */
 internal const val SYNC_STATUS_DOT_TAG = "sync_status_dot"
@@ -284,25 +234,7 @@ private fun SyncStatusDotBody(
                 },
             contentAlignment = Alignment.Center,
         ) {
-            AnimatedContent(
-                targetState = isLoading,
-                transitionSpec = {
-                    (fadeIn(tween(CROSSFADE_MS)) + scaleIn(tween(CROSSFADE_MS))) togetherWith
-                        (fadeOut(tween(CROSSFADE_MS)) + scaleOut(tween(CROSSFADE_MS)))
-                },
-                label = "sync_status_dot",
-            ) { loading ->
-                // Not red, the dot shows only as far as a pull has come, so a
-                // finished fetch's spinner fades out to nothing.
-                if (loading) SpinningRing(color) else Dot(color, reveal = pullProgress.takeUnless { failed })
-            }
-
-            // Outside the dot rather than in place of it, so the status
-            // colour stays readable while the gesture is in flight. Absent
-            // during a fetch: a second pull cannot trigger anything, and an
-            // arc that fills without doing something is a promise the
-            // gesture does not keep.
-            if (!isLoading) PullRing(color, pullProgress)
+            SyncStatusMark(isLoading = isLoading, failed = failed, color = color, pullProgress = pullProgress)
         }
 
         SyncStatusDetails(
@@ -312,72 +244,6 @@ private fun SyncStatusDotBody(
             isLoading = isLoading,
             syncedAtMs = syncedAtMs,
             note = note,
-        )
-    }
-}
-
-/**
- * The dot, whole, or with [reveal] only as far as that pull has come: read in the draw, so a
- * pull repaints without recomposing.
- */
-@Composable
-private fun Dot(color: Color, reveal: State<Float>? = null) {
-    Canvas(Modifier.fillMaxSize()) {
-        val alpha = reveal?.let { pullReveal(it.value) } ?: 1f
-        if (alpha > 0f) drawCircle(color, radius = DOT_SIZE.toPx() / 2f, alpha = alpha)
-    }
-}
-
-/** How much of a hidden dot a pull at [progress] shows: none before its ring starts, all at the threshold. */
-internal fun pullReveal(progress: Float): Float = if (progress < PULL_RING_MIN) 0f else progress.coerceAtMost(1f)
-
-@Composable
-private fun SpinningRing(color: Color) {
-    val transition = rememberInfiniteTransition(label = "sync_ring")
-    val angle by transition.animateFloat(
-        initialValue = 0f,
-        targetValue = 360f,
-        animationSpec = infiniteRepeatable(tween(RING_SPIN_MS, easing = LinearEasing)),
-        label = "sync_ring_angle",
-    )
-    Canvas(Modifier.fillMaxSize()) {
-        val strokePx = SPINNER_STROKE.toPx()
-        val radius = SPINNER_SIZE.toPx() / 2f - strokePx / 2f
-        drawArc(
-            color = color,
-            // Matches iOS's trim(from: 0.2): a gap is what reads as motion on
-            // a ring this small, and a full circle would look static.
-            startAngle = angle,
-            sweepAngle = 288f,
-            useCenter = false,
-            topLeft = Offset(center.x - radius, center.y - radius),
-            size = Size(radius * 2f, radius * 2f),
-            style = Stroke(width = strokePx, cap = StrokeCap.Round),
-        )
-    }
-}
-
-/**
- * The pull-to-refresh gesture, drawn as an arc closing clockwise around the
- * dot. Full circle lands exactly where releasing would start a refresh, so
- * the ring is the answer to "have I pulled far enough yet".
- */
-@Composable
-private fun PullRing(color: Color, progress: State<Float>) {
-    Canvas(Modifier.fillMaxSize()) {
-        val fraction = progress.value
-        if (fraction < PULL_RING_MIN) return@Canvas
-        val strokePx = PULL_RING_STROKE.toPx()
-        val radius = PULL_RING_SIZE.toPx() / 2f - strokePx / 2f
-        drawArc(
-            color = color,
-            // Twelve o'clock, then clockwise — the direction the finger went.
-            startAngle = -90f,
-            sweepAngle = 360f * fraction,
-            useCenter = false,
-            topLeft = Offset(center.x - radius, center.y - radius),
-            size = Size(radius * 2f, radius * 2f),
-            style = Stroke(width = strokePx, cap = StrokeCap.Round),
         )
     }
 }
