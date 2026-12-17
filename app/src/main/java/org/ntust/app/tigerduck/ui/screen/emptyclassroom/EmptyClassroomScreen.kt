@@ -71,6 +71,7 @@ fun EmptyClassroomScreen(
             isRefreshing = state.isRefreshing,
             onRefresh = { if (signedIn) viewModel.refresh() },
             modifier = Modifier.fillMaxSize().padding(padding),
+            refreshingMessage = stringResource(R.string.refreshing_message),
         ) {
             LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 32.dp)) {
                 item { Header() }
