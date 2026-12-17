@@ -1,5 +1,6 @@
 package org.ntust.app.tigerduck.mail.smtp
 
+import jakarta.mail.AuthenticationFailedException
 import jakarta.mail.Session
 import jakarta.mail.URLName
 import org.eclipse.angus.mail.smtp.SMTPTransport
@@ -18,7 +19,11 @@ fun interface MailTransport {
     fun send(credentials: MailCredentials, message: BuiltMessage)
 }
 
-/** SMTP 465 implicit TLS, AUTH LOGIN with the bare student ID. */
+/**
+ * SMTP 465 implicit TLS, AUTH LOGIN with the bare student ID. Angus authenticates with the first
+ * mechanism both sides offer, LOGIN before PLAIN, and only that one, so a password goes out once
+ * per sign-in; `AngusMailTransportAuthTest` pins the exchange (#928).
+ */
 class AngusMailTransport(
     private val configs: MailServerConfigSource,
     /** The app's TLS; see [MailProperties]. */
@@ -38,7 +43,12 @@ class AngusMailTransport(
             transport.connect(config.smtp.host, config.smtp.port, credentials.loginName, credentials.password)
             transport.sendMessage(message.mime, message.envelopeRecipients.toTypedArray())
         } catch (e: Exception) {
-            throw if (transport.endOfMailUnanswered) MailError.SendUnconfirmed(e) else MailErrors.classify(e)
+            throw when {
+                transport.endOfMailUnanswered -> MailError.SendUnconfirmed(e)
+                // Read by the reply code, never by the wording (#928).
+                e is AuthenticationFailedException -> MailErrors.smtpAuthRefusal(e, transport.lastReturnCode)
+                else -> MailErrors.classify(e)
+            }
         } finally {
             val _ = runCatching { transport.close() }
         }
