@@ -177,7 +177,7 @@
   {
     "path": "app/src/main/java/org/ntust/app/tigerduck/network/CourseService.kt",
     "kind": "long-file",
-    "count": 652
+    "count": 650
   },
   {
     "path": "app/src/main/java/org/ntust/app/tigerduck/network/MoodleService.kt",
@@ -590,7 +590,7 @@
   {
     "path": "app/src/main/java/org/ntust/app/tigerduck/ui/screen/classtable/ClassTableViewModel.kt",
     "kind": "long-file",
-    "count": 2043
+    "count": 2042
   },
   {
     "path": "app/src/main/java/org/ntust/app/tigerduck/ui/screen/classtable/ClassTableViewModel.kt",

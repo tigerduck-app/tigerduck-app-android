@@ -8,9 +8,10 @@ import java.time.Instant
  * What the share sheet can put in its QR code: the user's terms that have a course NTUST's
  * course query can look up, and the rules for the term picker and the TAT switch. A share code
  * carries course codes only, never names or display preferences; see [ClassTableShareCode].
- * [exported] is a sheet Settings' Export class table opened, which is titled so (iOS's export page).
+ * [exported] is a sheet Settings' Export class table opened, which is titled so (iOS's export page),
+ * and [shown] the term the user's class table shows, which the sheet opens on.
  */
-class ClassTableShare(studentId: String, val terms: List<Term>, val exported: Boolean = false) {
+class ClassTableShare(studentId: String, val terms: List<Term>, val exported: Boolean = false, shown: String? = null) {
 
     data class Term(val semester: String, val courses: List<Course>)
 
@@ -28,9 +29,14 @@ class ClassTableShare(studentId: String, val terms: List<Term>, val exported: Bo
     /** "All semesters", then every term, newest first as [terms] lists them. */
     val options: List<Selection> = listOf(Selection.AllSemesters) + terms.map { Selection.Semester(it.semester) }
 
-    /** The latest term, with the switch off. */
-    val initialState: State =
-        State(terms.firstOrNull()?.let { Selection.Semester(it.semester) } ?: Selection.AllSemesters, false)
+    /**
+     * The term the class table shows, or the latest when that one has nothing to share, with the
+     * switch off (iOS ClassTableShareModel(selecting:)).
+     */
+    val initialState: State = State(
+        (terms.firstOrNull { it.semester == shown } ?: terms.firstOrNull())?.let { Selection.Semester(it.semester) } ?: Selection.AllSemesters,
+        tatCompatible = false,
+    )
 
     /**
      * TAT's code holds one term, and only course codes of TAT's length, so picking "All

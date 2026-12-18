@@ -85,8 +85,8 @@ internal class ClassTableSheets(
 
     /**
      * The share sheet, once the terms a share code can carry are read again, titled Export class
-     * table when Settings' row opens it ([exported]) and Share class table when Share does. Nothing
-     * opens without one, or signed out.
+     * table when Settings' row opens it ([exported]) and Share class table when Share does, on the
+     * term the user's class table shows. Nothing opens without one, or signed out.
      */
     fun export(exported: Boolean) {
         exporting?.cancel()
@@ -94,7 +94,7 @@ internal class ClassTableSheets(
             classTable.refreshShareTerms().join()
             val studentId = classTable.studentId?.takeIf(ClassTableShare::canName) ?: return@launch
             val terms = classTable.shareTerms.value.takeIf { it.isNotEmpty() } ?: return@launch
-            shareCode = ClassTableShare(studentId, terms, exported)
+            shareCode = ClassTableShare(studentId, terms, exported, shown = classTable.currentSemester.value)
         }
     }
 

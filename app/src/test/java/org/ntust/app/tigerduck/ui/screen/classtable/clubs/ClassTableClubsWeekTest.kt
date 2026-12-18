@@ -79,7 +79,7 @@ class ClassTableClubsWeekTest {
         assertEquals(listOf(false), marks)
     }
 
-    /** A pen pal's class table on [term], the user's newest being 1151, the pen pal sharing [clubs]. */
+    /** A pen pal's class table on [term], the calendar's current term being 1151, the pen pal sharing [clubs]. */
     private fun penPalOn(term: String, clubs: List<PenPalClub>): ShownClassTable {
         val switches = PenPalAllows(liveClassTable = true, clubs = true, assignments = false)
         val lin = ImportedPerson(
