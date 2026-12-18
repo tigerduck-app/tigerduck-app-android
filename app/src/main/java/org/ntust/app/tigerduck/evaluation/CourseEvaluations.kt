@@ -130,6 +130,14 @@ class CourseEvaluations(internal val ports: EvaluationPorts) {
         }
     }
 
+    /**
+     * Forgets what the page shows, at once, as the account changes. A post of the account before may
+     * hold its claims a while yet, and no read starts until it ends, but its list must not stay on
+     * the next student's page. The post lands nothing here, as its sign-in ended ([owns]), and one
+     * tap's code request is answered with nothing, so its run lets go.
+     */
+    fun leaveAccount() = clear(null)
+
     fun apply(list: EvaluationList) {
         shown++
         source?.signIn?.let { ports.memory.settleUnsure(list, it) }
@@ -202,7 +210,10 @@ class CourseEvaluations(internal val ports: EvaluationPorts) {
     }
 
     private fun reset(studentId: String?) {
-        if (studentId == this.studentId) return
+        if (studentId != this.studentId) clear(studentId)
+    }
+
+    private fun clear(studentId: String?) {
         this.studentId = studentId
         _state.value = State()
         demoDone = emptySet()

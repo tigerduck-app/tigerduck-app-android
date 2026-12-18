@@ -41,12 +41,16 @@ class CourseEvaluationsTest {
         override suspend fun forms(courses: List<EvaluationCourse>, list: EvaluationList) =
             courses.associate { it.courseNo to form(it, list) }
 
+        /** While set, a post waits for it, as one out on the network. */
+        var postGate: CompletableDeferred<Unit>? = null
+
         override suspend fun captcha(): ByteArray {
             captchas++
             return byteArrayOf(1, 2, 3)
         }
 
         override suspend fun submit(body: String, form: EvaluationForm, before: EvaluationList): SubmitAnswer {
+            postGate?.await()
             val outcome = outcomes.removeFirstOrNull() ?: EvaluationOutcome.Accepted
             // The site sends nothing when the course's mark did not reach disk.
             if (outcome == EvaluationOutcome.NotSent) return SubmitAnswer(outcome, null, 0L)
@@ -234,6 +238,46 @@ class CourseEvaluationsTest {
         late.complete(Unit)
         assertTrue(refresh.await())
         assertTrue(model.courses(EvaluationSection.GENERAL).all { it.isDone })
+    }
+
+    @Test
+    fun `an account change clears the page at once, and a post of the account before lands nothing on it`() = runTest {
+        val model = model().loaded()
+        val sending = CompletableDeferred<Unit>().also { site.postGate = it }
+        val run = async { model.fillAll(EvaluationSection.GENERAL) }
+        runCurrent()
+        assertTrue(model.isBusy)
+        series.end()
+        model.leaveAccount()
+        assertNull(model.list)
+        assertEquals(CourseEvaluations.State(), model.state.value)
+        // Its answer comes back after the change, with a list of the student before.
+        sending.complete(Unit)
+        run.await()
+        assertEquals(1, site.posted.size)
+        assertEquals(CourseEvaluations.State(), model.state.value)
+        assertFalse(model.isBusy)
+
+        series.open()
+        site = FakeSite(series.current, studentId = "B11015001")
+        model.load("B11015001", "not-a-password", series.current)
+        assertEquals(site.shown, model.list)
+    }
+
+    @Test
+    fun `an account change ends one tap's code request, so the post of the student before lets go`() = runTest {
+        reader.code = null
+        val model = model().loaded()
+        model.codeRequest.show()
+        val run = async { model.fillAll(EvaluationSection.GENERAL) }
+        runCurrent()
+        assertTrue(model.codeRequest.prompt.value != null)
+        series.end()
+        model.leaveAccount()
+        assertNull(model.codeRequest.prompt.value)
+        run.await()
+        assertTrue(site.posted.isEmpty())
+        assertFalse(model.isBusy)
     }
 
     @Test

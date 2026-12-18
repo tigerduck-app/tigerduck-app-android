@@ -86,10 +86,13 @@ class CourseEvaluationViewModel @Inject constructor(
 
     init {
         // A sign-out and sign-in, landing before this runs again, read the next student's list;
-        // a form of the student before closes.
+        // a form of the student before closes, and their list goes at once, though a post of theirs
+        // may hold the claims, and so the next read, a while yet.
         viewModelScope.launch(start = CoroutineStart.UNDISPATCHED) {
             sessions.school.changes.drop(1).collect {
                 _draft.value = null
+                model.leaveAccount()
+                _readFailed.value = false
                 // A read for the student before lands nothing (CourseEvaluations.owns); the next one starts now.
                 read?.cancel()
                 load()
