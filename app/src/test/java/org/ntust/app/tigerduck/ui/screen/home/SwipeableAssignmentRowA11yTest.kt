@@ -132,7 +132,7 @@ class SwipeableAssignmentRowA11yTest {
 
         composeRule.onNodeWithText("—", useUnmergedTree = true).assertIsDisplayed()
         assertEquals(
-            listOf("Homework 3", "Calculus • CS1001301"),
+            listOf("Homework 3", "Calculus"),
             composeRule.onNodeWithText("Homework 3").fetchSemanticsNode().config.getOrNull(SemanticsProperties.Text)?.map { it.text },
         )
     }

@@ -340,8 +340,8 @@ internal fun HomeSectionContent(
                     )
                 } else {
                     // Resolve the canonical Course for each row's courseNo so
-                    // the "name • courseNo" label reflects user renames and
-                    // the real NTUST code (iOS parity). Memoized to avoid
+                    // the row names the course as the class table does, user
+                    // renames included (iOS parity). Memoized to avoid
                     // rebuilding the map on unrelated state changes.
                     val courseByNo = remember(allCourses) {
                         allCourses.associateBy { it.courseNo }

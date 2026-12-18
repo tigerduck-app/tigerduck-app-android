@@ -48,4 +48,10 @@ class CourseNoRuleTest {
         assertEquals("程式設計", MoodleService.courseName("115.1 CS1010001 程式設計"))
         assertEquals("No code here", MoodleService.courseName("No code here"))
     }
+
+    /** As tigerduck-app 532781f7 found Moodle naming some courses, with no space after the department. */
+    @Test
+    fun `a Moodle course name drops a course number its bracketed department runs into`() {
+        assertEquals("程式語言", MoodleService.courseName("115.1【資工系】CS4001302 程式語言"))
+    }
 }

@@ -50,7 +50,6 @@ import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import org.ntust.app.tigerduck.R
-import org.ntust.app.tigerduck.data.moodle.MoodleAccountAssignments
 import org.ntust.app.tigerduck.data.moodle.MoodleAssignmentEntry
 import org.ntust.app.tigerduck.data.moodle.MoodleAssignmentLookup
 import org.ntust.app.tigerduck.data.moodle.MoodleCourseStore
@@ -104,17 +103,6 @@ internal object AssignmentPageRules {
         if (submission != null) return submission.submittedAt
         val listed = entry.listed ?: return null
         return if (listed.isCompleted) listed.submittedAt?.let { it.time / 1000 } else null
-    }
-
-    /**
-     * The course's name for the page's header: Home's row's, else that of any row of the same
-     * course, for an assignment Home leaves out; empty while no row names it.
-     */
-    fun courseName(entry: MoodleAssignmentEntry, assignments: MoodleAccountAssignments?): String {
-        entry.listed?.courseName?.takeIf { it.isNotEmpty() }?.let { return it }
-        val courseId = entry.record.courseId.takeIf { it > 0 } ?: return ""
-        val siblings = assignments?.records?.value.orEmpty().filter { it.courseId == courseId }.map { it.assignId.toString() }.toSet()
-        return assignments?.listed?.value.orEmpty().firstOrNull { it.assignmentId in siblings }?.courseName.orEmpty()
     }
 }
 
@@ -224,6 +212,7 @@ fun MoodleAssignmentScreen(
     MoodleSignedOutEffect(viewModel.signedIn, held = assignments, isCurrent = { it.isCurrent() }, onClose = onBack)
     val lookup by viewModel.lookup.collectAsStateWithLifecycle()
     val store by viewModel.store.collectAsStateWithLifecycle()
+    val courses by viewModel.courses.collectAsStateWithLifecycle()
     val entry = (lookup as? MoodleAssignmentLookup.Found)?.entry
     // An id the cache does not know is not this account's homework, so a link from elsewhere opens nothing.
     if (lookup == MoodleAssignmentLookup.Missing) LaunchedEffect(Unit) { onBack() }
@@ -262,7 +251,7 @@ fun MoodleAssignmentScreen(
             } else {
                 AssignmentPageBody(
                     entry = entry,
-                    courseName = AssignmentPageRules.courseName(entry, assignments),
+                    courseName = AssignmentCourseName.of(entry, assignments, courses),
                     submission = submission,
                     store = store,
                     browserPreference = browserPreference,

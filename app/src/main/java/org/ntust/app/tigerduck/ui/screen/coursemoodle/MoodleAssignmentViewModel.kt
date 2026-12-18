@@ -14,14 +14,17 @@ import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.mapLatest
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import org.ntust.app.tigerduck.auth.AuthService
+import org.ntust.app.tigerduck.data.cache.DataCache
 import org.ntust.app.tigerduck.data.moodle.MoodleAccountAssignments
 import org.ntust.app.tigerduck.data.moodle.MoodleAssignmentEntry
 import org.ntust.app.tigerduck.data.moodle.MoodleAssignmentLookup
 import org.ntust.app.tigerduck.data.moodle.MoodleCourseRepository
 import org.ntust.app.tigerduck.data.moodle.MoodleCourseStore
+import org.ntust.app.tigerduck.shared.Course
 import javax.inject.Inject
 
 /**
@@ -36,6 +39,7 @@ class MoodleAssignmentViewModel @Inject constructor(
     savedStateHandle: SavedStateHandle,
     private val repository: MoodleCourseRepository,
     authService: AuthService,
+    private val dataCache: DataCache,
 ) : ViewModel() {
     val assignmentId: String = savedStateHandle.get<String>(MoodleRoutes.ARG_ASSIGNMENT_ID).orEmpty()
 
@@ -56,6 +60,16 @@ class MoodleAssignmentViewModel @Inject constructor(
         .distinctUntilChanged()
         .flatMapLatest { courseId -> flow { emit(courseId?.let { repository.store(it) }) } }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
+
+    /**
+     * The class table of the assignment's term, whose name for its course heads the page, as it
+     * names the course on Home's row ([AssignmentCourseName]).
+     */
+    val courses: StateFlow<List<Course>> = lookup
+        .map { found -> (found as? MoodleAssignmentLookup.Found)?.entry?.let { AssignmentCourseName.term(it, _assignments.value) } }
+        .distinctUntilChanged()
+        .mapLatest { term -> if (term != null) dataCache.loadCourses(term) else dataCache.loadCourses() }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
 
     init {
         viewModelScope.launch { _assignments.value = repository.assignments() }
