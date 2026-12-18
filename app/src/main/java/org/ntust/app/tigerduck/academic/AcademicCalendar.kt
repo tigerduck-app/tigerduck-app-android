@@ -70,13 +70,19 @@ data class AcademicCalendar(
      * Null when the calendar is empty, which sends callers to the month
      * heuristic they used before the feed existed.
      */
-    fun currentTerm(today: LocalDate): SemesterTerm? {
-        if (terms.isEmpty()) return null
-        val begun = terms.filter { !today.isBefore(it.start) }
+    fun currentTerm(today: LocalDate): SemesterTerm? =
         // Before the earliest published term — a brand-new student in
         // August, say. The earliest term is the only sensible guess.
-        return begun.maxByOrNull { it.start } ?: terms.minByOrNull { it.start }
-    }
+        begunTerm(today) ?: terms.minByOrNull { it.start }
+
+    /**
+     * The term that began last by [today], from its first day: the backend's
+     * `current_term_code`, and [currentTerm] once a term has begun. Null with
+     * no calendar or before its earliest term begins, when the current term
+     * is only a guess.
+     */
+    fun begunTerm(today: LocalDate): SemesterTerm? =
+        terms.filter { !today.isBefore(it.start) }.maxByOrNull { it.start }
 
     /**
      * True while classes are in session, gating the "today"-scoped surfaces
