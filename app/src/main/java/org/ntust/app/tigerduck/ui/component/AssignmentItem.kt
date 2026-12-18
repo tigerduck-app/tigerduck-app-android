@@ -28,7 +28,6 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.semantics.text
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontWeight
@@ -103,7 +102,6 @@ fun AssignmentItem(
         AssignmentRowState.of(assignment, isIgnored, markedCompleted, isCourseIgnored, Date(AppClock.nowMillis()))
     }
     val stacked = LocalDensity.current.fontScale >= STACKED_ROW_FONT_SCALE
-    val spokenState = state.spokenState?.let { stringResource(it) }
     // What TalkBack says a long press does: the row's menu.
     val longPressLabel = onLongClick?.let { stringResource(R.string.action_more_actions) }
 
@@ -123,8 +121,6 @@ fun AssignmentItem(
                     Modifier.semantics(mergeDescendants = true) {}
                 }
             )
-            // The state the time's color shows, said in words.
-            .semantics { spokenState?.let { stateDescription = it } }
             .padding(horizontal = 16.dp, vertical = 8.dp)
             // As tall as its texts, so the bar can span them.
             .then(if (stacked) Modifier.height(IntrinsicSize.Min) else Modifier),
@@ -166,8 +162,8 @@ fun AssignmentItem(
 
 /**
  * The row's time ([DueLabel]): how long until it over when it is, when it was, or a dash; each line
- * in the state's color, with a `*` for a state set by hand. TalkBack reads each line without its
- * `*`, the row's state being said in words, and skips the dash.
+ * in the state's color, with a `*` for a state set by hand. TalkBack reads it as iOS's VoiceOver
+ * does: the times without their `*` and the dash, then the state in words ([spokenWords]).
  */
 @Composable
 private fun AssignmentTrailing(
@@ -188,12 +184,13 @@ private fun AssignmentTrailing(
     val style = MaterialTheme.typography.labelSmall.copy(
         fontWeight = if (tone == DueTimeTone.RED_BOLD) FontWeight.Bold else FontWeight.Normal,
     )
-    Column(horizontalAlignment = alignment) {
-        lines.forEach { line ->
-            Box(Modifier.clearAndSetSemantics { if (label != DueLabel.None) text = AnnotatedString(line) }) {
-                Text(text = withHandMark(line, state), style = style, color = color)
-            }
-        }
+    val times = if (label == DueLabel.None) emptyList() else lines
+    val spoken = (times + state.spokenWords(assignment, now).map { stringResource(it) }).joinToString(", ")
+    Column(
+        modifier = Modifier.clearAndSetSemantics { if (spoken.isNotEmpty()) text = AnnotatedString(spoken) },
+        horizontalAlignment = alignment,
+    ) {
+        lines.forEach { line -> Text(text = withHandMark(line, state), style = style, color = color) }
     }
 }
 

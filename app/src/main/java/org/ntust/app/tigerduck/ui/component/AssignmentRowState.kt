@@ -1,6 +1,5 @@
 package org.ntust.app.tigerduck.ui.component
 
-import androidx.annotation.StringRes
 import org.ntust.app.tigerduck.R
 import org.ntust.app.tigerduck.data.model.Assignment
 import org.ntust.app.tigerduck.data.model.AssignmentStatus
@@ -87,20 +86,27 @@ internal val AssignmentRowState.dueTimeTone: DueTimeTone
     }
 
 /**
- * The state's word, which TalkBack says in place of the time's color; none for an open one. The
- * marks' words are the ones the sync's conflict dialog names them by.
+ * The words TalkBack says after the row's times in place of their color, as iOS's VoiceOver says
+ * them: the state's word, none for an open one; then, for a state set by hand, whether
+ * [assignment] is past due at [now], which its gray or green no longer shows.
  */
-@get:StringRes
-internal val AssignmentRowState.spokenState: Int?
-    get() = when (this) {
+internal fun AssignmentRowState.spokenWords(assignment: Assignment, now: Date): List<Int> {
+    val word = when (this) {
         AssignmentRowState.OPEN -> null
         AssignmentRowState.OVERDUE -> R.string.assignment_status_overdue
         AssignmentRowState.CLOSED -> R.string.assignment_status_overdue_rejected
         AssignmentRowState.SUBMITTED -> R.string.assignment_status_submitted
         AssignmentRowState.SUBMITTED_LATE -> R.string.assignment_status_submitted_late
-        AssignmentRowState.MARKED_DONE -> R.string.sync_conflict_status_completed
-        AssignmentRowState.IGNORED, AssignmentRowState.COURSE_IGNORED -> R.string.sync_conflict_status_ignored
+        AssignmentRowState.MARKED_DONE -> R.string.assignment_mark_complete
+        AssignmentRowState.IGNORED, AssignmentRowState.COURSE_IGNORED -> R.string.assignment_filter_ignored
     }
+    val pastDue = when (assignment.status(now).takeIf { isSetByHand }) {
+        AssignmentStatus.OVERDUE_REJECTED -> R.string.assignment_status_overdue_rejected
+        AssignmentStatus.OVERDUE_ACCEPTABLE -> R.string.assignment_status_overdue
+        else -> null
+    }
+    return listOfNotNull(word, pastDue)
+}
 
 /**
  * The date Home shows and orders an assignment by, as iOS's `listedDate`: the student's own due
