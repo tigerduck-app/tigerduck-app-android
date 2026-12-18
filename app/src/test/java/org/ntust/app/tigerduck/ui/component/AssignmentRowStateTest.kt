@@ -112,7 +112,7 @@ class AssignmentRowStateTest {
     @Test
     fun `a time still to come reads how long until it over when it is`() {
         val label = DueLabel.of(assignment(due = at(96)), now)
-        assertEquals(DueLabel.Upcoming(RelativeTime(4, RelativeTimeUnit.DAYS, isPast = false), at(96)), label)
+        assertEquals(DueLabel.Upcoming(RelativeTime(4, RelativeTimeUnit.DAYS), at(96)), label)
     }
 
     @Test
@@ -131,7 +131,7 @@ class AssignmentRowStateTest {
     fun `the student's own date counts, an extension included`() {
         val extended = assignment(due = at(-5)).copy(extensionDueDate = at(30))
         assertEquals(
-            DueLabel.Upcoming(RelativeTime(30, RelativeTimeUnit.HOURS, isPast = false), at(30)),
+            DueLabel.Upcoming(RelativeTime(30, RelativeTimeUnit.HOURS), at(30)),
             DueLabel.of(extended, now),
         )
     }

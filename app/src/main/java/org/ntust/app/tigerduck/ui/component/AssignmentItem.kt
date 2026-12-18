@@ -44,11 +44,9 @@ import org.ntust.app.tigerduck.ui.theme.ContentAlpha
 import org.ntust.app.tigerduck.ui.theme.LocalVisualStylePolicy
 import org.ntust.app.tigerduck.ui.theme.TigerDuckTheme
 import java.text.SimpleDateFormat
-import java.util.Calendar
 import java.util.Date
 import java.util.Locale
 import java.util.concurrent.atomic.AtomicBoolean
-import kotlin.math.abs
 
 // iOS-matched semantic colors so a row's state reads the same on both
 // platforms regardless of Material theme tint: iOS's green, orange and red.
@@ -257,65 +255,43 @@ internal fun SkippedByTalkBack(hidden: Boolean, content: @Composable () -> Unit)
     Box(if (hidden) Modifier.clearAndSetSemantics {} else Modifier) { content() }
 }
 
-internal fun formatAbsolute(date: Date): String {
-    val seconds = Calendar.getInstance(AppConstants.TAIPEI_TZ).apply { time = date }.get(Calendar.SECOND)
-    val pattern = if (seconds == 0) "M/d HH:mm" else "M/d HH:mm:ss"
-    return SimpleDateFormat(pattern, Locale.getDefault()).apply {
-        timeZone = AppConstants.TAIPEI_TZ
-    }.format(date)
-}
+/** `M/d HH:mm` in Taipei, the seconds dropped rather than rounded, as iOS's `absoluteTimeString`. */
+internal fun formatAbsolute(date: Date): String =
+    SimpleDateFormat("M/d HH:mm", Locale.getDefault()).apply { timeZone = AppConstants.TAIPEI_TZ }.format(date)
 
-private const val RELATIVE_MINUTE_MS = 60_000L
-private const val RELATIVE_HOUR_MINUTES = 60L
-private const val RELATIVE_DAY_MINUTES = 24L * RELATIVE_HOUR_MINUTES
+private const val RELATIVE_SECOND_MS = 1_000L
+private const val RELATIVE_MINUTE_MS = 60 * RELATIVE_SECOND_MS
+private const val RELATIVE_HOUR_MS = 60 * RELATIVE_MINUTE_MS
+private const val RELATIVE_DAY_MS = 24 * RELATIVE_HOUR_MS
+private const val RELATIVE_DAYS_FROM = 3 * RELATIVE_DAY_MS
 
-internal enum class RelativeTimeUnit { DAYS, HOURS, MINUTES }
+internal enum class RelativeTimeUnit { DAYS, HOURS, MINUTES, SECONDS }
 
-internal data class RelativeTime(
-    val value: Int,
-    val unit: RelativeTimeUnit,
-    val isPast: Boolean,
-)
+internal data class RelativeTime(val value: Int, val unit: RelativeTimeUnit)
 
 /**
- * Resolves the display unit and count for an assignment's relative due time.
- * The UI refreshes once per minute ([rememberAppClockVersion]), so minutes are
- * the finest unit: future times (and the due time itself) round up to whole minutes,
- * and past times floor at 1 minute.
+ * The time left until [date], a time still to come, as iOS's `relativeTimeString(from:)`: whole
+ * units rounded down, so a deadline never reads further off than it is (2 h 59 min reads 2 hours).
+ * Days past three days, else hours from an hour, minutes from a minute, else seconds, at least one.
  */
 internal fun resolveRelativeTime(date: Date, now: Date): RelativeTime {
-    val diffMs = date.time - now.time
-    // Past only once the due time is, as AssignmentStatus has it (`!due.before(now)` is still
-    // pending), so the row never reads "ago" while its status is not overdue. Either side reads
-    // at least 1 minute.
-    val isPast = diffMs < 0L
-    val absMs = abs(diffMs)
-    val totalMinutes = if (isPast) {
-        maxOf(1L, absMs / RELATIVE_MINUTE_MS)
-    } else {
-        maxOf(1L, (absMs + RELATIVE_MINUTE_MS - 1L) / RELATIVE_MINUTE_MS)
+    val left = date.time - now.time
+    return when {
+        left > RELATIVE_DAYS_FROM -> RelativeTime((left / RELATIVE_DAY_MS).toInt(), RelativeTimeUnit.DAYS)
+        left >= RELATIVE_HOUR_MS -> RelativeTime((left / RELATIVE_HOUR_MS).toInt(), RelativeTimeUnit.HOURS)
+        left >= RELATIVE_MINUTE_MS -> RelativeTime((left / RELATIVE_MINUTE_MS).toInt(), RelativeTimeUnit.MINUTES)
+        else -> RelativeTime(maxOf(1, (left / RELATIVE_SECOND_MS).toInt()), RelativeTimeUnit.SECONDS)
     }
-    val days = (totalMinutes / RELATIVE_DAY_MINUTES).toInt()
-    if (days > 3) return RelativeTime(days, RelativeTimeUnit.DAYS, isPast)
-    val hours = (totalMinutes / RELATIVE_HOUR_MINUTES).toInt()
-    if (hours > 0) return RelativeTime(hours, RelativeTimeUnit.HOURS, isPast)
-    return RelativeTime(totalMinutes.toInt(), RelativeTimeUnit.MINUTES, isPast)
 }
 
-/**
- * Port of iOS `Date.relativeTimeString(from:)`. Steps units naturally so the
- * reader can see how soon something is due at a glance. The row hands it only
- * due times still to come: a past one reads as the date and time alone
- * ([DueLabel.At]), so its "ago" wording is kept only as the port's.
- */
+/** [relative] in words, "4天後": the row hands it only times still to come ([DueLabel.Upcoming]). */
 @Composable
 private fun formatRelative(relative: RelativeTime): String {
-    val suffix = if (relative.isPast) stringResource(R.string.assignment_time_suffix_ago)
-    else stringResource(R.string.assignment_time_suffix_later)
     val resId = when (relative.unit) {
         RelativeTimeUnit.DAYS -> R.string.assignment_time_days_with_suffix
         RelativeTimeUnit.HOURS -> R.string.assignment_time_hours_with_suffix
         RelativeTimeUnit.MINUTES -> R.string.assignment_time_minutes_with_suffix
+        RelativeTimeUnit.SECONDS -> R.string.assignment_time_seconds_with_suffix
     }
-    return stringResource(resId, relative.value, suffix)
+    return stringResource(resId, relative.value, stringResource(R.string.assignment_time_suffix_later))
 }

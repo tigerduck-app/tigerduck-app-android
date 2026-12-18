@@ -4,100 +4,44 @@ import org.junit.Assert.assertEquals
 import org.junit.Test
 import java.util.Date
 
+/**
+ * The time left a Home row reads, as iOS's `relativeTimeString(from:)` (tigerduck-app b23e32e4):
+ * whole units rounded down, so a deadline never reads further off than it is.
+ */
 class AssignmentItemFormatRelativeTest {
     private val now = Date(1_794_000_000_000L)
 
-    private fun dueOffsetMs(offsetMs: Long): Date = Date(now.time + offsetMs)
+    private fun left(ms: Long) = resolveRelativeTime(Date(now.time + ms), now)
 
     @Test
-    fun `1 second before deadline rounds up to 1 minute later`() {
-        assertEquals(
-            RelativeTime(1, RelativeTimeUnit.MINUTES, isPast = false),
-            resolveRelativeTime(dueOffsetMs(1_000L), now),
-        )
+    fun `2 hours 59 minutes left reads 2 hours, not 3`() {
+        assertEquals(RelativeTime(2, RelativeTimeUnit.HOURS), left((2 * 60 + 59) * 60_000L))
     }
 
     @Test
-    fun `59 seconds before deadline rounds up to 1 minute later`() {
-        assertEquals(
-            RelativeTime(1, RelativeTimeUnit.MINUTES, isPast = false),
-            resolveRelativeTime(dueOffsetMs(59_000L), now),
-        )
+    fun `just under an hour reads 59 minutes`() {
+        assertEquals(RelativeTime(59, RelativeTimeUnit.MINUTES), left(3_599_000L))
     }
 
     @Test
-    fun `60 seconds before deadline stays 1 minute later`() {
-        assertEquals(
-            RelativeTime(1, RelativeTimeUnit.MINUTES, isPast = false),
-            resolveRelativeTime(dueOffsetMs(60_000L), now),
-        )
+    fun `up to three whole days reads hours`() {
+        assertEquals(RelativeTime(72, RelativeTimeUnit.HOURS), left(72 * 3_600_000L))
     }
 
     @Test
-    fun `61 seconds before deadline rounds up to 2 minutes later`() {
-        assertEquals(
-            RelativeTime(2, RelativeTimeUnit.MINUTES, isPast = false),
-            resolveRelativeTime(dueOffsetMs(61_000L), now),
-        )
+    fun `past three days reads whole days, rounded down`() {
+        assertEquals(RelativeTime(3, RelativeTimeUnit.DAYS), left((3 * 24 + 23) * 3_600_000L))
+        assertEquals(RelativeTime(4, RelativeTimeUnit.DAYS), left(4 * 86_400_000L))
     }
 
     @Test
-    fun `5 minutes before deadline stays in minutes rather than hours`() {
-        assertEquals(
-            RelativeTime(5, RelativeTimeUnit.MINUTES, isPast = false),
-            resolveRelativeTime(dueOffsetMs(5 * 60_000L), now),
-        )
+    fun `a whole minute reads a minute`() {
+        assertEquals(RelativeTime(1, RelativeTimeUnit.MINUTES), left(60_000L))
     }
 
     @Test
-    fun `59 minutes 30 seconds before deadline promotes to 1 hour later`() {
-        assertEquals(
-            RelativeTime(1, RelativeTimeUnit.HOURS, isPast = false),
-            resolveRelativeTime(dueOffsetMs(59 * 60_000L + 30_000L), now),
-        )
-    }
-
-    @Test
-    fun `at exact deadline shows 1 minute later, as the status is still pending`() {
-        assertEquals(
-            RelativeTime(1, RelativeTimeUnit.MINUTES, isPast = false),
-            resolveRelativeTime(dueOffsetMs(0L), now),
-        )
-    }
-
-    @Test
-    fun `1 second past deadline shows at least 1 minute ago`() {
-        assertEquals(
-            RelativeTime(1, RelativeTimeUnit.MINUTES, isPast = true),
-            resolveRelativeTime(dueOffsetMs(-1_000L), now),
-        )
-    }
-
-    @Test
-    fun `59 seconds past deadline shows at least 1 minute ago`() {
-        assertEquals(
-            RelativeTime(1, RelativeTimeUnit.MINUTES, isPast = true),
-            resolveRelativeTime(dueOffsetMs(-59_000L), now),
-        )
-    }
-
-    @Test
-    fun `2 minutes past deadline shows 2 minutes ago`() {
-        assertEquals(
-            RelativeTime(2, RelativeTimeUnit.MINUTES, isPast = true),
-            resolveRelativeTime(dueOffsetMs(-2 * 60_000L), now),
-        )
-    }
-
-    @Test
-    fun `hours and days past or ahead step units naturally`() {
-        assertEquals(
-            RelativeTime(2, RelativeTimeUnit.HOURS, isPast = true),
-            resolveRelativeTime(dueOffsetMs(-2 * 3_600_000L), now),
-        )
-        assertEquals(
-            RelativeTime(4, RelativeTimeUnit.DAYS, isPast = false),
-            resolveRelativeTime(dueOffsetMs(4 * 86_400_000L), now),
-        )
+    fun `under a minute reads seconds, at least one`() {
+        assertEquals(RelativeTime(59, RelativeTimeUnit.SECONDS), left(59_900L))
+        assertEquals(RelativeTime(1, RelativeTimeUnit.SECONDS), left(500L))
     }
 }
