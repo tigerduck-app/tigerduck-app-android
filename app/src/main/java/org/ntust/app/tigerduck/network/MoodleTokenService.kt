@@ -396,12 +396,9 @@ class MoodleTokenService internal constructor(
                     referer = responseUrl.toString(),
                     origin = "https://ssoam2.ntust.edu.tw",
                 )
-                // If we're still at /account/login and neither a token nor an OIDC
-                // bridge is in sight, the credentials were rejected.
-                if (answer.second.encodedPath.contains("/account/login") &&
-                    extractMoodleMobileToken(answer.first) == null &&
-                    parseOIDCBridge(answer.first) == null
-                ) {
+                // SSO's form again, wherever SSO shows it (a wrong password comes back on a 302 to
+                // "/", #928), is a refusal; guardAutomaticHarvest tells a wrong password apart.
+                if (HtmlParser.isSSOLoginPage(answer.first, answer.second)) {
                     throw MoodleWebserviceError.SsoLoginRejected(extractLoginError(answer.first))
                 }
                 answer
@@ -491,7 +488,7 @@ class MoodleTokenService internal constructor(
     private fun readBody(response: Response): Pair<String, HttpUrl> {
         response.use { r ->
             if (r.code == 503 && r.header("Retry-After") != null) throw MoodleWebserviceError.SiteMaintenance() // As MoodleWebservice reads it (#882).
-            if (!r.isSuccessful) throw MoodleWebserviceError.HttpStatus(r.code)
+            if (!r.isSuccessful) throw MoodleWebserviceError.HttpStatus(r.code, r.retryAfterMs())
             val body = r.body.string()
             return body to r.request.url
         }

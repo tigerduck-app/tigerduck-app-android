@@ -187,13 +187,13 @@
   {
     "path": "app/src/main/java/org/ntust/app/tigerduck/network/MoodleTokenService.kt",
     "kind": "long-file",
-    "count": 678
+    "count": 675
   },
   {
     "path": "app/src/main/java/org/ntust/app/tigerduck/network/MoodleTokenService.kt",
     "kind": "long-function",
     "name": "MoodleTokenService.walkOidc(OkHttpClient, String, HttpUrl, String, String, PasswordPosting, Int, (html:String,url:HttpUrl)->T?)",
-    "lines": 108
+    "lines": 105
   },
   {
     "path": "app/src/main/java/org/ntust/app/tigerduck/network/SsoLoginService.kt",

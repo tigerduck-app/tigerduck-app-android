@@ -35,6 +35,21 @@ class SignInErrorMessageTest {
         )
     }
 
+    /** An automatic sign-in's, never a reason to ask for the password (#928). */
+    @Test
+    fun `a sign-in the school kept out without calling the password wrong, or a wait, says nothing of the password`() {
+        assertEquals("Auto sign-in failed", context.signInErrorMessage(SsoLoginError.SignInNotAccepted("請先完成驗證碼")))
+        assertEquals("Auto sign-in failed", context.signInErrorMessage(SsoLoginError.SignInWaiting()))
+    }
+
+    @Test
+    fun `a certificate or a pin not met reads as the network`() {
+        assertEquals(
+            "Unable to connect. Please check your network connection.",
+            context.signInErrorMessage(SsoLoginError.NetworkError(javax.net.ssl.SSLHandshakeException("pins not met"))),
+        )
+    }
+
     @Test
     fun `no connection still says so`() {
         assertEquals(

@@ -11,6 +11,7 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.ntust.app.tigerduck.auth.InMemoryStoredPasswordLatch
+import org.ntust.app.tigerduck.auth.markRejected
 
 /** How MoodleTokenService gets, renews and stores the token around its SSO sign-in. */
 @OptIn(ExperimentalCoroutinesApi::class)
@@ -34,11 +35,15 @@ class MoodleTokenCoordinatorTest {
     private var loginGate: CompletableDeferred<Unit>? = null
     private var login: suspend (String, String) -> String = { id, _ -> "token-$id-${logins.size}" }
 
+    /** A failure the sign-in meets before it posts the password, such as Moodle's at its launch. */
+    private var failBeforePost: Exception? = null
+
     private fun kotlinx.coroutines.test.TestScope.coordinator() = MoodleTokenCoordinator(
         tokens = tokens,
         login = { id, password, posting ->
             logins += id
             loginGate?.await()
+            failBeforePost?.let { throw it }
             posting.post { login(id, password) }
         },
         scope = backgroundScope,
@@ -132,7 +137,7 @@ class MoodleTokenCoordinatorTest {
     fun `a sign-in by hand lets renewals try again after a failure`() = runTest(UnconfinedTestDispatcher()) {
         tokens.token = "dead"
         val coordinator = coordinator()
-        login = { _, _ -> throw MoodleWebserviceError.SsoLoginRejected("wrong password") }
+        login = { _, _ -> throw MoodleWebserviceError.SsoLoginRejected(SsoFixtures.WRONG_PASSWORD_LINE) }
         val _ = runCatching { coordinator.renew("dead") }
         assertTrue(runCatching { coordinator.renew("dead") }.exceptionOrNull() is MoodleWebserviceError.SsoLoginRejected)
         assertEquals("refused credentials are not sent twice", 1, logins.size)
@@ -164,35 +169,68 @@ class MoodleTokenCoordinatorTest {
     fun `a renewal with a password SSO refused sends nothing`() = runTest(UnconfinedTestDispatcher()) {
         tokens.token = "dead"
         val coordinator = coordinator()
-        login = { _, _ -> throw MoodleWebserviceError.SsoLoginRejected("wrong password") }
+        login = { _, _ -> throw MoodleWebserviceError.SsoLoginRejected(SsoFixtures.WRONG_PASSWORD_LINE) }
         val _ = runCatching { coordinator.renew("dead") }
 
         assertTrue(runCatching { coordinator.renew("dead") }.exceptionOrNull() is MoodleWebserviceError.SsoLoginRejected)
         assertEquals("the refused password is not sent again", 1, logins.size)
     }
 
+    /** A CAPTCHA, an expired form, a busy notice: the wait holds, and says nothing of the password (#928). */
+    @Test
+    fun `a renewal SSO kept out without calling the password wrong waits quietly, with no pause of its own`() = runTest(UnconfinedTestDispatcher()) {
+        tokens.token = "dead"
+        val coordinator = coordinator()
+        login = { _, _ -> throw MoodleWebserviceError.SsoLoginRejected(SsoFixtures.CAPTCHA_LINE) }
+
+        assertTrue(runCatching { coordinator.renew("dead") }.exceptionOrNull() is MoodleWebserviceError.SignInNotAccepted)
+        val waiting = runCatching { coordinator.renew("dead") }.exceptionOrNull()
+
+        assertTrue("got $waiting", waiting is MoodleWebserviceError.SignInWaiting)
+        assertNull(latch.rejection.value)
+        assertEquals(1, logins.size)
+    }
+
     @Test
     fun `a renewal is paused after a failed sign-in`() = runTest(UnconfinedTestDispatcher()) {
         tokens.token = "dead"
         val coordinator = coordinator()
-        login = { _, _ -> throw MoodleWebserviceError.SiteMaintenance() }
+        failBeforePost = MoodleWebserviceError.SiteMaintenance()
         val _ = runCatching { coordinator.renew("dead") }
 
         assertTrue(runCatching { coordinator.renew("dead") }.exceptionOrNull() is MoodleWebserviceError.SiteMaintenance)
         assertEquals(1, logins.size)
 
         now += 300_000L
+        failBeforePost = null
         login = { _, _ -> "fresh" }
         assertEquals("fresh", coordinator.renew("dead"))
         assertEquals("the pause over, it signs in", 2, logins.size)
     }
 
+    /** Once the password went out, a failure is counted, and the latch's wait holds the next, quietly (#928). */
+    @Test
+    fun `a renewal that fails after it posted the password is counted, and the next waits quietly`() = runTest(UnconfinedTestDispatcher()) {
+        tokens.token = "dead"
+        val coordinator = coordinator()
+        login = { _, _ -> throw MoodleWebserviceError.SiteMaintenance() }
+        val _ = runCatching { coordinator.renew("dead") }
+
+        val waiting = runCatching { coordinator.renew("dead") }.exceptionOrNull()
+
+        assertTrue("got $waiting", waiting is MoodleWebserviceError.SignInWaiting)
+        assertEquals(1, latch.refusals.value)
+        assertNull(latch.rejection.value)
+        assertEquals(1, logins.size)
+    }
+
     @Test
     fun `refusals are kept in the app-wide latch, which a sign-in by hand lifts`() = runTest(UnconfinedTestDispatcher()) {
         tokens.token = "dead"
-        val first = MoodleTokenCoordinator(tokens, { id, _, posting -> logins += id; posting.post { throw MoodleWebserviceError.SsoLoginRejected("wrong") } }, backgroundScope, { now }, 300_000L, latch)
+        val refused = MoodleWebserviceError.SsoLoginRejected(SsoFixtures.WRONG_PASSWORD_LINE)
+        val first = MoodleTokenCoordinator(tokens, { id, _, posting -> logins += id; posting.post { throw refused } }, backgroundScope, { now }, 300_000L, latch)
         val _ = runCatching { first.renew("dead") }
-        assertEquals("wrong", latch.rejection.value?.reason)
+        assertEquals(SsoFixtures.WRONG_PASSWORD_LINE, latch.rejection.value?.reason)
 
         // Another coordinator over the same latch, as after the app restarts with the persisted one.
         val second = MoodleTokenCoordinator(tokens, { id, _, _ -> logins += id; "fresh" }, backgroundScope, { now }, 300_000L, latch)
