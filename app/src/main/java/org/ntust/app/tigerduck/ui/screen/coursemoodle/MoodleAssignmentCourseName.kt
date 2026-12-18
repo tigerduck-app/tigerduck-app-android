@@ -1,5 +1,10 @@
 package org.ntust.app.tigerduck.ui.screen.coursemoodle
 
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.mapLatest
 import org.ntust.app.tigerduck.data.model.Assignment
 import org.ntust.app.tigerduck.data.moodle.MoodleAccountAssignments
 import org.ntust.app.tigerduck.data.moodle.MoodleAssignmentEntry
@@ -43,4 +48,13 @@ internal object AssignmentCourseName {
 
     fun of(entry: MoodleAssignmentEntry, assignments: MoodleAccountAssignments?, courses: List<Course>): String =
         of(entry, assignments?.records?.value.orEmpty(), assignments?.listed?.value.orEmpty(), courses)
+
+    /**
+     * The class table of each of [terms], the assignment's term, null for the term in session, read
+     * through [load] when the term changes and again each time [coursesVersion] says a term's
+     * courses were saved: a rename, or a course a sync brings in, renames an open page's heading.
+     */
+    @OptIn(ExperimentalCoroutinesApi::class)
+    fun classTables(terms: Flow<String?>, coursesVersion: Flow<Int>, load: suspend (term: String?) -> List<Course>): Flow<List<Course>> =
+        combine(terms.distinctUntilChanged(), coursesVersion) { term, _ -> term }.mapLatest { load(it) }
 }

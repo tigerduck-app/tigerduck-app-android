@@ -14,7 +14,6 @@ import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
-import kotlinx.coroutines.flow.mapLatest
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import org.ntust.app.tigerduck.auth.AuthService
@@ -63,12 +62,13 @@ class MoodleAssignmentViewModel @Inject constructor(
 
     /**
      * The class table of the assignment's term, whose name for its course heads the page, as it
-     * names the course on Home's row ([AssignmentCourseName]).
+     * names the course on Home's row ([AssignmentCourseName]); read again each time a term's
+     * courses are saved, so a rename or a synced course reaches a page already open.
      */
-    val courses: StateFlow<List<Course>> = lookup
-        .map { found -> (found as? MoodleAssignmentLookup.Found)?.entry?.let { AssignmentCourseName.term(it, _assignments.value) } }
-        .distinctUntilChanged()
-        .mapLatest { term -> if (term != null) dataCache.loadCourses(term) else dataCache.loadCourses() }
+    val courses: StateFlow<List<Course>> = AssignmentCourseName.classTables(
+        terms = lookup.map { found -> (found as? MoodleAssignmentLookup.Found)?.entry?.let { AssignmentCourseName.term(it, _assignments.value) } },
+        coursesVersion = dataCache.coursesVersion,
+    ) { term -> if (term != null) dataCache.loadCourses(term) else dataCache.loadCourses() }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
 
     init {
