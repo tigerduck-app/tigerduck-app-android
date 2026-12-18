@@ -51,21 +51,26 @@ import java.util.concurrent.atomic.AtomicBoolean
 import kotlin.math.abs
 
 // iOS-matched semantic colors so a row's state reads the same on both
-// platforms regardless of Material theme tint: iOS's green, orange, red and
-// systemGray, as the row's swipes already show the gray.
+// platforms regardless of Material theme tint: iOS's green, orange and red.
 private val DueGreen = Color(0xFF34C759)
 private val DueOrange = Color(0xFFFF9500)
 private val DueRed = Color(0xFFFF3B30)
-private val IgnoredGray = Color(0xFF8E8E93)
 
-/** [tone]'s color, [primary] being the title's. */
-internal fun dueTimeColor(tone: DueTimeTone, primary: Color): Color = when (tone) {
+/**
+ * [tone]'s color, [primary] being the title's and [secondary] the course line's, which an ignored
+ * row's time and title take, as iOS's secondary text color.
+ */
+internal fun dueTimeColor(tone: DueTimeTone, primary: Color, secondary: Color): Color = when (tone) {
     DueTimeTone.PRIMARY -> primary
     DueTimeTone.GREEN -> DueGreen
     DueTimeTone.ORANGE -> DueOrange
     DueTimeTone.RED, DueTimeTone.RED_BOLD -> DueRed
-    DueTimeTone.GRAY -> IgnoredGray
+    DueTimeTone.GRAY -> secondary
 }
+
+/** The course line's color, and an ignored row's title's and time's. */
+@Composable
+private fun secondaryTextColor(): Color = MaterialTheme.colorScheme.onSurface.copy(alpha = ContentAlpha.SECONDARY)
 
 /**
  * The font scale, the app's own text size included, from which a row stacks:
@@ -140,12 +145,12 @@ fun AssignmentItem(
                 text = assignment.title,
                 style = MaterialTheme.typography.bodyMedium,
                 // An ignored one grays its title with its time.
-                color = if (state.isIgnored) IgnoredGray else MaterialTheme.colorScheme.onSurface,
+                color = if (state.isIgnored) secondaryTextColor() else MaterialTheme.colorScheme.onSurface,
             )
             Text(
                 text = courseLineLabel(assignment, course),
                 style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.onSurface.copy(alpha = ContentAlpha.SECONDARY)
+                color = secondaryTextColor(),
             )
             if (stacked) {
                 Spacer(Modifier.height(4.dp))
@@ -180,7 +185,7 @@ private fun AssignmentTrailing(
         DueLabel.None -> listOf(NO_DUE_DATE)
     }
     val tone = state.dueTimeTone
-    val color = dueTimeColor(tone, MaterialTheme.colorScheme.onSurface)
+    val color = dueTimeColor(tone, MaterialTheme.colorScheme.onSurface, secondaryTextColor())
     val style = MaterialTheme.typography.labelSmall.copy(
         fontWeight = if (tone == DueTimeTone.RED_BOLD) FontWeight.Bold else FontWeight.Normal,
     )

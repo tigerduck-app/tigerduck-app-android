@@ -173,14 +173,16 @@ class AssignmentItemDueTimeTest {
         assertEquals(course + text(R.string.assignment_filter_ignored), spoken())
     }
 
+    /** As iOS's: an ignored row's gray is the course line's secondary text color, not a gray of its own. */
     @Test
-    fun `each tone has its color, the primary one the title's`() {
+    fun `each tone has its color, the primary one the title's and the gray one the course line's`() {
         val primary = Color(0xFF101010)
-        assertEquals(primary, dueTimeColor(DueTimeTone.PRIMARY, primary))
-        assertEquals(Color(0xFF34C759), dueTimeColor(DueTimeTone.GREEN, primary))
-        assertEquals(Color(0xFFFF9500), dueTimeColor(DueTimeTone.ORANGE, primary))
-        assertEquals(Color(0xFFFF3B30), dueTimeColor(DueTimeTone.RED, primary))
-        assertEquals(Color(0xFFFF3B30), dueTimeColor(DueTimeTone.RED_BOLD, primary))
-        assertEquals(Color(0xFF8E8E93), dueTimeColor(DueTimeTone.GRAY, primary))
+        val secondary = Color(0x99101010)
+        assertEquals(primary, dueTimeColor(DueTimeTone.PRIMARY, primary, secondary))
+        assertEquals(Color(0xFF34C759), dueTimeColor(DueTimeTone.GREEN, primary, secondary))
+        assertEquals(Color(0xFFFF9500), dueTimeColor(DueTimeTone.ORANGE, primary, secondary))
+        assertEquals(Color(0xFFFF3B30), dueTimeColor(DueTimeTone.RED, primary, secondary))
+        assertEquals(Color(0xFFFF3B30), dueTimeColor(DueTimeTone.RED_BOLD, primary, secondary))
+        assertEquals(secondary, dueTimeColor(DueTimeTone.GRAY, primary, secondary))
     }
 }
