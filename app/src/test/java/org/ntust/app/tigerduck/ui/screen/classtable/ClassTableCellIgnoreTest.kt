@@ -84,7 +84,7 @@ class ClassTableCellIgnoreTest {
         showCell(ignored = true, onToggle = { toggled = it })
 
         longPressCell("Mon period 3: Calculus. " + text(R.string.a11y_class_table_cell_assignments_ignored))
-        composeRule.onNodeWithText(text(R.string.class_table_ignore_assignments_undo)).performClick()
+        composeRule.onNodeWithText(text(R.string.assignment_ignore_course_undo)).performClick()
 
         assertEquals(course, toggled)
     }
@@ -95,7 +95,7 @@ class ClassTableCellIgnoreTest {
         showCell(ignored = false, onToggle = { toggled = it })
 
         longPressCell("Mon period 3: Calculus")
-        composeRule.onNodeWithText(text(R.string.class_table_ignore_assignments)).performClick()
+        composeRule.onNodeWithText(text(R.string.assignment_ignore_course)).performClick()
 
         assertEquals(course, toggled)
     }
@@ -107,6 +107,6 @@ class ClassTableCellIgnoreTest {
         longPressCell("Mon period 3: Calculus")
 
         composeRule.onNodeWithText(text(R.string.class_table_rename_title)).assertExists()
-        composeRule.onNodeWithText(text(R.string.class_table_ignore_assignments)).assertDoesNotExist()
+        composeRule.onNodeWithText(text(R.string.assignment_ignore_course)).assertDoesNotExist()
     }
 }

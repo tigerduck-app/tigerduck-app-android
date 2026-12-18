@@ -129,8 +129,9 @@ class SchoolWebSignInTest {
         val site = SITE_PAGE.toHttpUrl()
         manager.client.cookieJar.saveFromResponse(site, listOfNotNull(Cookie.parse(site, "$SITE_COOKIE=site-made-up; Path=/; Secure")))
 
-        // The fake SSO keeps every password on its form: what counts is that the stored one went there.
-        expectFailure(SsoLoginError.LoginFailed::class.java) {
+        // The fake SSO keeps every password on its form, with no word of a wrong password: what
+        // counts is that the stored one went there.
+        expectFailure(SsoLoginError.SignInNotAccepted::class.java) {
             service(manager, client).renewForBrowser(SITE_PAGE, STUDENT, PASSWORD) { true }
         }
         assertEquals(1, passwordPosts.size)

@@ -97,7 +97,7 @@ class HomeMarkSyncTest {
     fun `a mark tapped while its PATCH fails outlives the next sync and goes up after it`() = runTest {
         prefs.school.assignmentMarksSyncedOnce.set(true, testSignIn())
         backendUp = false
-        // What HomeViewModel.toggleOverride does for a tap.
+        // What HomeMarkWrites does for a tap.
         cache.saveMarkedCompletedAssignments(setOf("3"), testSignIn())
         state.markedCompletedIds.value = setOf("3")
         unsent.send("3", STATUS_COMPLETED, testSignIn())

@@ -127,17 +127,13 @@ internal fun PageFootnote(text: String) {
 }
 
 /**
- * Home's: how a due date reads and which way the time slider runs, then its reminders and Live
- * Updates, which the phone runs itself, TigerSync on or off.
+ * Home's: which way the time slider runs, then its reminders and Live Updates, which the phone
+ * runs itself, TigerSync on or off.
  */
 @Composable
 private fun HomePageSettings(appState: AppState, state: SettingsState, open: (SettingsLink) -> Unit) {
     ContentCard {
         Column {
-            SettingsToggleRow(SettingsRow.SHOW_FULL_DUE_DATE.label(), appState.showAbsoluteAssignmentTime) {
-                appState.showAbsoluteAssignmentTime = it
-            }
-            HorizontalDivider()
             SettingsToggleRow(SettingsRow.INVERT_SLIDER.label(), appState.invertSliderDirection) {
                 appState.invertSliderDirection = it
             }

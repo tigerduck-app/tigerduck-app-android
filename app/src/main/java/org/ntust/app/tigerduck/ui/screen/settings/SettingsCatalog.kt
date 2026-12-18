@@ -141,7 +141,6 @@ internal enum class SettingsRow(@StringRes val title: Int) {
     WEBSITE(R.string.settings_official_website),
     ABOUT_OTHERS(R.string.settings_about_others),
     SERVER_STATUS(R.string.settings_check_server_status),
-    SHOW_FULL_DUE_DATE(R.string.settings_home_full_due_date),
     INVERT_SLIDER(R.string.settings_invert_slider_direction),
     ASSIGNMENT_REMINDERS(R.string.settings_assignment_due_reminder),
     LIVE_ACTIVITY(R.string.live_activity_channel_name),
@@ -185,7 +184,7 @@ internal enum class SettingsRow(@StringRes val title: Int) {
             API_ENDPOINT, VIBRATION, SCREEN_ROTATION, ANALYTICS -> SettingsPlace.SubPage(SettingsSubPage.OTHER_SETTINGS)
             VERSION, CHECK_FOR_UPDATES, WHATS_NEW, WEBSITE, ABOUT_OTHERS -> SettingsPlace.Section(SettingsSection.ABOUT)
             SERVER_STATUS -> SettingsPlace.SubPage(SettingsSubPage.ABOUT_OTHERS)
-            SHOW_FULL_DUE_DATE, INVERT_SLIDER, ASSIGNMENT_REMINDERS, LIVE_ACTIVITY -> SettingsPlace.Page(PageSettings.HOME)
+            INVERT_SLIDER, ASSIGNMENT_REMINDERS, LIVE_ACTIVITY -> SettingsPlace.Page(PageSettings.HOME)
             CLASS_TABLE_LIST, CLASS_TABLE_EXPORT, PIN_TODAY_COURSES, SHOW_CLASSROOM, OUTLINE_REQUIRED_COURSES, SHOW_ALL_PERIODS,
             COURSE_NAME_SIZE, ENGLISH_COURSE_NAMES, ENGLISH_CLASSROOM_NAMES, MANDARIN_CLASSROOM_NAMES,
             REASSIGN_COURSE_COLORS, CLASS_TABLE_STORAGE -> SettingsPlace.Page(PageSettings.CLASS_TABLE)

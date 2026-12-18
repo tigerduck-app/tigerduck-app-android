@@ -388,9 +388,9 @@ internal fun IgnoreAssignmentsMenuItem(ignored: Boolean, onClick: () -> Unit) {
             Text(
                 stringResource(
                     if (ignored) {
-                        R.string.class_table_ignore_assignments_undo
+                        R.string.assignment_ignore_course_undo
                     } else {
-                        R.string.class_table_ignore_assignments
+                        R.string.assignment_ignore_course
                     }
                 )
             )

@@ -22,6 +22,15 @@ class CourseIgnoresTest {
     )
 
     @Test
+    fun `the backend keys a course by its Moodle idnumber, or by term and number without one`() {
+        val withId = org.ntust.app.tigerduck.shared.Course(courseNo = "AAA", courseName = "A", moodleIdNumber = "1141AAA01")
+        assertEquals("1141AAA01", CourseIgnores.moodleIdOf("1141", "AAA", withId))
+        assertEquals("1141AAA", CourseIgnores.moodleIdOf("1141", "AAA", withId.copy(moodleIdNumber = "")))
+        assertEquals("1141AAA", CourseIgnores.moodleIdOf("1141", "AAA", withId.copy(moodleIdNumber = null)))
+        assertEquals("1141AAA", CourseIgnores.moodleIdOf("1141", "AAA", null))
+    }
+
+    @Test
     fun `every assignment of an ignored course counts, and no other`() {
         val ids = CourseIgnores.assignmentIds(all, setOf(CourseIgnores.key("1141", "AAA")), "1141")
 

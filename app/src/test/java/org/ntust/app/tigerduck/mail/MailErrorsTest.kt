@@ -4,6 +4,7 @@ import jakarta.mail.AuthenticationFailedException
 import jakarta.mail.MessagingException
 import jakarta.mail.search.SearchException
 import kotlinx.coroutines.CancellationException
+import org.eclipse.angus.mail.iap.BadCommandException
 import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -75,5 +76,32 @@ class MailErrorsTest {
         // A wrapper's wording must not turn a rejected password into "just busy" either.
         val wrapped = MessagingException("connect failed; try again", AuthenticationFailedException("LOGIN failed"))
         assertTrue(MailErrors.classify(wrapped) is MailError.AuthFailed)
+    }
+
+    /**
+     * NTUST's Mail2000 answers IMAP LOGIN with a tagged NO and no response code for a wrong
+     * password (tigerduck-app-android#928, captured 2026-12-16): that stays a wrong password. One
+     * that says the server is busy or the failure temporary is not, as on the iPhone (#1162).
+     */
+    @Test
+    fun `a LOGIN refusal that says busy, try again later or temporary is no wrong password`() {
+        assertTrue(MailErrors.classify(AuthenticationFailedException("LOGIN failure: permission denied")) is MailError.AuthFailed)
+        listOf(
+            "NO [SERVERBUG] internal error",
+            "NO Temporary authentication failure",
+            "NO Authentication backend unavailable, try again later",
+            "NO [UNAVAILABLE] temporarily unavailable",
+        ).forEach { reply ->
+            assertTrue(reply, MailErrors.classify(AuthenticationFailedException(reply)) is MailError.ServerBusy)
+        }
+    }
+
+    /** A BAD to LOGIN is the server's trouble with the command, not a verdict on the password. */
+    @Test
+    fun `a LOGIN answered BAD is a busy server, not a wrong password`() {
+        val bad = MessagingException("A1 BAD command unrecognized", BadCommandException("A1 BAD command unrecognized"))
+
+        assertTrue(MailErrors.classifyLogin(bad) is MailError.ServerBusy)
+        assertTrue(MailErrors.classifyLogin(AuthenticationFailedException("LOGIN failure: permission denied")) is MailError.AuthFailed)
     }
 }

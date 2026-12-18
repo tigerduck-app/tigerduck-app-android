@@ -11,7 +11,7 @@ import org.junit.Test
 class AsksToSignInAgainTest {
 
     @Test
-    fun `it asks once the automatic sign-in failed and left no session`() {
+    fun `it asks once the automatic sign-in failed on a password the school calls wrong and left no session`() {
         assertTrue(ask())
     }
 
@@ -23,10 +23,17 @@ class AsksToSignInAgainTest {
         assertFalse(ask(lastSignInFailed = false))
     }
 
+    /** The automatic sign-in tries again by itself after a busy school or a lost answer (#928). */
+    @Test
+    fun `it does not ask while the school has not called the password wrong`() {
+        assertFalse(ask(passwordIsWrong = false))
+    }
+
     private fun ask(
         syncEnabled: Boolean = true,
         credentialsReadable: Boolean = true,
         hasBackendSession: Boolean = false,
         lastSignInFailed: Boolean = true,
-    ) = asksToSignInAgain(syncEnabled, credentialsReadable, hasBackendSession, lastSignInFailed)
+        passwordIsWrong: Boolean = true,
+    ) = asksToSignInAgain(syncEnabled, credentialsReadable, hasBackendSession, lastSignInFailed, passwordIsWrong)
 }

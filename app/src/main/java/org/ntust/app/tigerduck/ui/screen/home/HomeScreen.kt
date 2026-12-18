@@ -225,14 +225,11 @@ fun HomeScreen(
                 isLoading = isLoading,
                 initialLoadComplete = initialLoadComplete,
                 hasUnfinishedAssignment = hasUnfinishedAssignment,
-                showAbsoluteTime = appState.showAbsoluteAssignmentTime,
                 invertDirection = appState.invertSliderDirection,
                 // Composed only while browsing (HomePage draws an arranged
                 // section as its outline), so none of these checks for editing.
                 onCourseClick = { slot -> onOpenCourseDetail(slot.detailSelection) },
-                onAssignmentClick = onOpenAssignment,
-                onToggleIgnore = viewModel::toggleIgnore,
-                onMarkCompleted = viewModel::toggleMarkCompleted,
+                assignmentActions = rememberAssignmentActions(viewModel, onOpenAssignment),
                 onSelectFilter = { viewModel.setAssignmentFilter(it) },
                 // onSkipCourse = { course, date -> viewModel.toggleSkip(course, date) },
                 onOpenFeature = { feature ->

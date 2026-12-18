@@ -8,18 +8,26 @@ import okhttp3.Protocol
 import okhttp3.Request
 import okhttp3.Response
 import okhttp3.ResponseBody.Companion.toResponseBody
+import okio.Buffer
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
+import org.ntust.app.tigerduck.auth.PasswordSentFailure
 import org.ntust.app.tigerduck.auth.PersistedStoredPasswordLatch
+import org.ntust.app.tigerduck.auth.PostFailure
 import org.ntust.app.tigerduck.auth.RetrySettlement
 import org.ntust.app.tigerduck.auth.guardAutomaticHarvest
+import org.ntust.app.tigerduck.auth.markRejected
 import org.ntust.app.tigerduck.auth.retryStoredPasswordChain
 import org.ntust.app.tigerduck.data.preferences.AppPreferences
 import org.ntust.app.tigerduck.debug.DebugFixtureStore
 import org.ntust.app.tigerduck.debug.DemoModeInterceptor
+import java.net.ConnectException
+import java.net.SocketTimeoutException
+import javax.net.ssl.SSLException
 import java.util.concurrent.CopyOnWriteArrayList
 import org.ntust.app.tigerduck.util.JvmContext
 
@@ -44,6 +52,12 @@ class SsoLoginLatchTest {
 
     /** Runs as each visit to the service arrives, with how many came before it. */
     private var onVisit: (Int) -> Unit = {}
+
+    /** The school's answer to the password's POST in place of [accepts]'s, or its failure. */
+    private var onPost: ((Request) -> Response)? = null
+
+    /** Answers to GETs of these addresses, ahead of the visits to the service. */
+    private val pages = mutableMapOf<String, (Request) -> Response>()
     private var visits = 0
     private val posts = CopyOnWriteArrayList<String>()
 
@@ -321,7 +335,274 @@ class SsoLoginLatchTest {
         assertTrue(latch.isRejected)
     }
 
+    // --- What the school answers the password with (#928) ----------------------------------
+
+    @Test
+    fun `the school's real wrong-password answer, a 302 back to its form, is a wrong password with its line`() = runTest {
+        onPost = { request -> respond(request, request.url.toString(), "", code = 302, location = "/") }
+        pages[SSO_ROOT] = { request -> respond(request, SSO_ROOT, SsoFixtures.wrongPasswordPage) }
+
+        val failure = runCatching { service.ensureServiceLogin(SERVICE, STUDENT, PASSWORD) }.exceptionOrNull()
+
+        assertTrue("got $failure", failure is SsoLoginError.LoginFailed)
+        assertEquals(SsoFixtures.WRONG_PASSWORD_LINE, (failure as SsoLoginError.LoginFailed).reason)
+        assertEquals(1, posts.size)
+        assertEquals(SsoFixtures.WRONG_PASSWORD_LINE, latch.rejection.value?.reason)
+    }
+
+    @Test
+    fun `a sign-in page that does not say the password is wrong is counted quietly, and its wait is quiet`() = runTest {
+        val captcha = SsoFixtures.wrongPasswordPage.replace(SsoFixtures.WRONG_PASSWORD_LINE, SsoFixtures.CAPTCHA_LINE)
+        onPost = { request -> respond(request, LOGIN_URL, captcha) }
+
+        val failure = runCatching { service.ensureServiceLogin(SERVICE, STUDENT, PASSWORD) }.exceptionOrNull()
+        val waiting = runCatching { service.ensureServiceLogin(SERVICE, STUDENT, PASSWORD) }.exceptionOrNull()
+
+        assertTrue("got $failure", failure is SsoLoginError.SignInNotAccepted)
+        assertEquals(SsoFixtures.CAPTCHA_LINE, (failure as SsoLoginError.SignInNotAccepted).reason)
+        assertTrue("got $waiting", waiting is SsoLoginError.SignInWaiting)
+        assertEquals(1, posts.size)
+        assertEquals(1, latch.refusals.value)
+        assertNull(latch.rejection.value)
+    }
+
+    @Test
+    fun `a sign-in page with no message at all is no wrong password either`() = runTest {
+        onPost = { request -> respond(request, LOGIN_URL, LOGIN_PAGE) }
+
+        val failure = runCatching { service.ensureServiceLogin(SERVICE, STUDENT, PASSWORD) }.exceptionOrNull()
+
+        assertTrue("got $failure", failure is SsoLoginError.SignInNotAccepted)
+        assertNull(latch.rejection.value)
+        assertEquals(clock + 10_000, latch.retryAt())
+    }
+
+    @Test
+    fun `a sign-in the user types is refused with whatever the school says`() = runTest {
+        onPost = { request -> respond(request, LOGIN_URL, LOGIN_PAGE) }
+
+        val failure = runCatching { service.signIn(SERVICE, STUDENT, PASSWORD) }.exceptionOrNull()
+
+        assertTrue("got $failure", failure is SsoLoginError.LoginFailed)
+        assertEquals(0, latch.refusals.value)
+    }
+
+    @Test
+    fun `an answer lost after the password went out is counted, quietly, and its waits stop at 5 minutes`() = runTest {
+        onPost = { request ->
+            request.received()
+            throw SocketTimeoutException("timeout")
+        }
+        val waits = mutableListOf<Long>()
+
+        repeat(5) {
+            val failure = runCatching { service.ensureServiceLogin(SERVICE, STUDENT, PASSWORD) }.exceptionOrNull()
+            assertTrue("got $failure", failure is PasswordSentFailure)
+            waits += latch.retryAt()!! - clock
+            clock = latch.retryAt()!!
+        }
+
+        assertEquals(listOf(10_000L, 60_000L, 300_000L, 300_000L, 300_000L), waits)
+        assertEquals(5, posts.size)
+        assertNull(latch.rejection.value)
+    }
+
+    @Test
+    fun `a connection refused before the password left counts for nothing`() = runTest {
+        onPost = { throw ConnectException("refused") }
+
+        val _ = runCatching { service.ensureServiceLogin(SERVICE, STUDENT, PASSWORD) }
+
+        assertEquals(0, latch.refusals.value)
+        assertFalse(latch.postMustWait())
+    }
+
+    /** Where it failed decides, not what it is: the password went out before this connection did. */
+    @Test
+    fun `a connection refused on the way to SSO's answer, after the password went out, is counted`() = runTest {
+        onPost = { request -> request.received().let { respond(request, request.url.toString(), "", code = 302, location = "/") } }
+        pages[SSO_ROOT] = { throw ConnectException("refused") }
+
+        val _ = runCatching { service.ensureServiceLogin(SERVICE, STUDENT, PASSWORD) }
+
+        assertEquals(1, latch.refusals.value)
+        assertNull(latch.rejection.value)
+    }
+
+    @Test
+    fun `a TLS failure after the password went out is counted as a lost answer`() = runTest {
+        onPost = { request ->
+            request.received()
+            throw SSLException("Connection reset by peer")
+        }
+
+        val _ = runCatching { service.ensureServiceLogin(SERVICE, STUDENT, PASSWORD) }
+
+        assertEquals(1, latch.refusals.value)
+        assertEquals(clock + 10_000, latch.retryAt())
+    }
+
+    @Test
+    fun `an answer to the password the sign-in cannot follow is counted as a lost answer`() = runTest {
+        // A redirect off HTTPS, which the form's answer is never followed to.
+        onPost = { request -> request.received().let { respond(request, request.url.toString(), "", code = 302, location = "http://ssoam2.ntust.edu.tw/") } }
+
+        val failure = runCatching { service.ensureServiceLogin(SERVICE, STUDENT, PASSWORD) }.exceptionOrNull()
+
+        assertTrue("got $failure", (failure as? PasswordSentFailure)?.cause is SsoLoginError.InvalidResponse || failure is SsoLoginError.InvalidResponse)
+        assertEquals(1, latch.refusals.value)
+    }
+
+    // --- A failure status to the password is never SSO taking it (#928) ---------------------
+
+    @Test
+    fun `a 400 or a 403 with SSO's form and the wrong-password line is a wrong password`() = runTest {
+        listOf(400, 403).forEach { code ->
+            latch.clear()
+            onPost = { request -> respond(request, LOGIN_URL, SsoFixtures.wrongPasswordPage, code = code) }
+
+            val failure = runCatching { service.ensureServiceLogin(SERVICE, STUDENT, PASSWORD) }.exceptionOrNull()
+
+            assertTrue("$code: got $failure", failure is SsoLoginError.LoginFailed)
+            assertEquals(SsoFixtures.WRONG_PASSWORD_LINE, latch.rejection.value?.reason)
+            assertEquals(1, latch.refusals.value)
+        }
+    }
+
+    @Test
+    fun `a 400 or a 403 with SSO's form and any other message is counted quietly`() = runTest {
+        val captcha = SsoFixtures.wrongPasswordPage.replace(SsoFixtures.WRONG_PASSWORD_LINE, SsoFixtures.CAPTCHA_LINE)
+        listOf(400, 403).forEach { code ->
+            latch.clear()
+            onPost = { request -> respond(request, LOGIN_URL, captcha, code = code) }
+
+            val failure = runCatching { service.ensureServiceLogin(SERVICE, STUDENT, PASSWORD) }.exceptionOrNull()
+
+            assertTrue("$code: got $failure", failure is SsoLoginError.SignInNotAccepted)
+            assertNull(latch.rejection.value)
+            assertEquals(1, latch.refusals.value)
+        }
+    }
+
+    /** An expired form's 400, a 403 page: no form, and no taking of the password either. */
+    @Test
+    fun `a 400 or a 403 without SSO's form is counted quietly, and signs nothing in`() = runTest {
+        listOf(400, 403).forEach { code ->
+            latch.clear()
+            posts.clear()
+            sessionManager.invalidateSession()
+            onPost = { request -> respond(request, SSO_ROOT, "<html><body>Bad Request</body></html>", code = code) }
+
+            val failure = runCatching { service.ensureServiceLogin(SERVICE, STUDENT, PASSWORD) }.exceptionOrNull()
+
+            assertEquals(SsoLoginError.HttpStatus(code), failure)
+            assertEquals("$code: counted", 1, latch.refusals.value)
+            assertEquals(clock + 10_000, latch.retryAt())
+            assertNull(latch.rejection.value)
+            assertEquals("$code: no bridge on", 1, posts.size)
+            assertFalse("$code: not signed in", sessionManager.cookiesValid)
+        }
+    }
+
+    @Test
+    fun `a sign-in the user types that gets a 400 without SSO's form signs nothing in`() = runTest {
+        onPost = { request -> respond(request, SSO_ROOT, "<html><body>Bad Request</body></html>", code = 400) }
+
+        val failure = runCatching { service.signIn(SERVICE, STUDENT, PASSWORD) }.exceptionOrNull()
+
+        assertEquals(SsoLoginError.HttpStatus(400), failure)
+        assertFalse(sessionManager.cookiesValid)
+        assertEquals(0, latch.refusals.value)
+    }
+
+    @Test
+    fun `a 429 to the password waits no less than its Retry-After`() = runTest {
+        onPost = { request -> request.received().let { respond(request, request.url.toString(), "", code = 429, retryAfter = "900") } }
+
+        val _ = runCatching { service.ensureServiceLogin(SERVICE, STUDENT, PASSWORD) }
+
+        assertEquals(1, latch.refusals.value)
+        assertEquals(clock + 900_000, latch.retryAt())
+        assertNull(latch.rejection.value)
+    }
+
+    /**
+     * SSO took the password and handed the sign-in on; the service itself then failed. That is the
+     * service's failure, not the password's: nothing is counted, a wait from before ends, and no
+     * retry of the stored password follows to post it again while the service is down.
+     */
+    @Test
+    fun `a service that fails after SSO took the password counts nothing, and ends the wait before`() = runTest {
+        latch.markFailed(latch.generation, STUDENT, PASSWORD, PostFailure.NoAnswer())
+        clock = latch.retryAt()!!
+        onPost = { request ->
+            request.received()
+            if (request.url.host == SSO_HOST) {
+                respond(request, CALLBACK_URL, BRIDGE_PAGE)
+            } else {
+                respond(request, request.url.toString(), "<html>Service Unavailable</html>", code = 503)
+            }
+        }
+
+        val failure = runCatching { service.ensureServiceLogin(SERVICE, STUDENT, PASSWORD) }.exceptionOrNull()
+
+        assertEquals(SsoLoginError.HttpStatus(503), failure)
+        assertEquals(listOf(LOGIN_POST, BRIDGE_TARGET), posts.toList())
+        assertEquals(0, latch.refusals.value)
+        assertFalse(latch.postMustWait())
+    }
+
+    @Test
+    fun `a server error answering the password is counted as a lost answer`() = runTest {
+        onPost = { request -> request.received().let { respond(request, request.url.toString(), "<html>Service Unavailable</html>", code = 503) } }
+
+        val failure = runCatching { service.ensureServiceLogin(SERVICE, STUDENT, PASSWORD) }.exceptionOrNull()
+
+        assertTrue("got $failure", (failure as? PasswordSentFailure)?.cause is SsoLoginError.HttpStatus)
+        assertEquals(1, latch.refusals.value)
+        assertNull(latch.rejection.value)
+    }
+
+    @Test
+    fun `a 429 on the way to the form is the school saying not now, with its Retry-After, and posts nothing`() = runTest {
+        pages[SERVICE] = { request -> respond(request, SERVICE, "", code = 429, retryAfter = "120") }
+
+        val failure = runCatching { service.ensureServiceLogin(SERVICE, STUDENT, PASSWORD) }.exceptionOrNull()
+
+        assertEquals(SsoLoginError.HttpStatus(429, 120_000L), failure)
+        assertTrue(isTransientFailure(failure!!))
+        assertEquals(emptyList<String>(), posts)
+        assertEquals(0, latch.refusals.value)
+    }
+
+    /** As the school reads the form: its body, which carries the password, has gone out. */
+    private fun Request.received() {
+        body?.writeTo(Buffer())
+    }
+
+    private fun respond(
+        request: Request,
+        url: String,
+        html: String,
+        code: Int = 200,
+        location: String? = null,
+        retryAfter: String? = null,
+    ): Response = Response.Builder()
+        .request(request.newBuilder().url(url).build())
+        .protocol(Protocol.HTTP_1_1)
+        .code(code)
+        .message("answer")
+        .apply { location?.let { header("Location", it) } }
+        .apply { retryAfter?.let { header("Retry-After", it) } }
+        .body(html.toResponseBody("text/html; charset=utf-8".toMediaType()))
+        .build()
+
     private fun answer(request: Request): Response {
+        if (request.method == "POST") onPost?.let { posting ->
+            posts += request.url.toString()
+            return posting(request)
+        }
+        if (request.method == "GET") pages[request.url.toString()]?.let { return it(request) }
         val (url, html) = when {
             request.method == "POST" -> {
                 posts += request.url.toString()
@@ -349,7 +630,7 @@ class SsoLoginLatchTest {
         const val PASSWORD = "old-password"
         const val SERVICE = "https://courseselection.ntust.edu.tw/"
         const val LOGIN_URL = "https://ssoam2.ntust.edu.tw/account/login?ReturnUrl=%2Fconnect"
-        const val REASON = "Wrong account or password"
+        const val REASON = SsoFixtures.WRONG_PASSWORD_LINE
 
         val LOGIN_PAGE = """
             <html><body>
@@ -365,6 +646,23 @@ class SsoLoginLatchTest {
             "<form",
             """<div class="validation-summary-errors"><ul><li>$REASON</li></ul></div><form""",
         )
+
+        const val SSO_ROOT = "https://ssoam2.ntust.edu.tw/"
+        const val SSO_HOST = "ssoam2.ntust.edu.tw"
+        const val LOGIN_POST = "https://ssoam2.ntust.edu.tw/account/login"
+        const val CALLBACK_URL = "https://ssoam2.ntust.edu.tw/connect/authorize/callback?client_id=courseselection"
+        const val BRIDGE_TARGET = "https://courseselection.ntust.edu.tw/signin-oidc"
+
+        /** SSO's answer to a password it took: the form that hands the sign-in on to the service. */
+        val BRIDGE_PAGE = """
+            <html><body onload="document.forms[0].submit()">
+            <form method="post" action="$BRIDGE_TARGET">
+              <input type="hidden" name="code" value="made-up-code" />
+              <input type="hidden" name="state" value="made-up-state" />
+              <input type="hidden" name="iss" value="https://ssoam2.ntust.edu.tw" />
+            </form>
+            </body></html>
+        """.trimIndent()
 
         const val SERVICE_PAGE = "<html><body>Course selection</body></html>"
     }

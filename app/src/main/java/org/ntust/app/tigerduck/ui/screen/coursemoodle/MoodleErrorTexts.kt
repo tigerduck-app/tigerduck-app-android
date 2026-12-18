@@ -1,16 +1,24 @@
 package org.ntust.app.tigerduck.ui.screen.coursemoodle
 
 import android.content.res.Resources
+import androidx.annotation.StringRes
 import org.ntust.app.tigerduck.R
 import org.ntust.app.tigerduck.auth.PasswordSentFailure
 import org.ntust.app.tigerduck.network.MoodleWebserviceError
 import org.ntust.app.tigerduck.util.replaceIosArg
 
-/** The SSO sign-in's refusal for [moodleErrorText]: the school's own reason when it gave one. */
-internal fun ssoRejectedText(resources: Resources, reason: String?): String =
+/**
+ * The SSO sign-in's refusal for [moodleErrorText]: the school's own reason when it gave one, else
+ * [fallback]. Only a wrong password falls back to checking the account and password (#928).
+ */
+internal fun ssoRejectedText(
+    resources: Resources,
+    reason: String?,
+    @StringRes fallback: Int = R.string.error_moodle_sso_rejected,
+): String =
     reason?.takeIf { it.isNotBlank() }
         ?.let { resources.getString(R.string.error_moodle_sso_rejected_with_reason).replaceIosArg(1, it) }
-        ?: resources.getString(R.string.error_moodle_sso_rejected)
+        ?: resources.getString(fallback)
 
 /** [moodleErrorMessage] outside composition, as for a toast. */
 internal fun moodleErrorText(resources: Resources, error: Throwable): String {
@@ -23,7 +31,11 @@ internal fun moodleErrorText(resources: Resources, error: Throwable): String {
         is MoodleWebserviceError.InvalidCredentials -> resources.getString(R.string.error_moodle_invalid_credentials)
         is MoodleWebserviceError.MissingStoredCredentials -> resources.getString(R.string.error_moodle_missing_credentials)
         is MoodleWebserviceError.SsoLoginRejected -> ssoRejectedText(resources, error.reason)
-        is MoodleWebserviceError.SsoLoginFormUnavailable -> ssoRejectedText(resources, error.reason)
+        // No password went out, or SSO did not call it wrong: nothing here is the password's (#928).
+        is MoodleWebserviceError.SsoLoginFormUnavailable ->
+            ssoRejectedText(resources, error.reason, fallback = R.string.common_auto_sign_in_failed)
+        is MoodleWebserviceError.SignInNotAccepted,
+        is MoodleWebserviceError.SignInWaiting -> resources.getString(R.string.common_auto_sign_in_failed)
         is MoodleWebserviceError.AccessDenied,
         is MoodleWebserviceError.WebserviceDisabled -> resources.getString(R.string.error_moodle_webservice_disabled)
         is MoodleWebserviceError.HttpStatus -> resources.getString(R.string.error_moodle_http_status_format, error.code)
