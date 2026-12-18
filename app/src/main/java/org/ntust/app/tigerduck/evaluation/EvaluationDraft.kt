@@ -24,6 +24,8 @@ class EvaluationDraft(val course: EvaluationCourse, private val owner: CourseEva
         /** Shown once the backend could not read the captcha: the student types it. */
         val captchaImage: ByteArray? = null,
         val captchaCode: String = "",
+        /** The last send never left: this phone could not save that it was about to. */
+        val notSent: Boolean = false,
     ) {
         val form: EvaluationForm? get() = (phase as? Phase.Ready)?.form
 
@@ -57,6 +59,8 @@ class EvaluationDraft(val course: EvaluationCourse, private val owner: CourseEva
 
     fun answer(change: (EvaluationAnswers) -> EvaluationAnswers) = _state.update { it.copy(answers = change(it.answers)) }
 
+    fun dismissNotSent() = _state.update { it.copy(notSent = false) }
+
     fun typeCode(code: String) {
         if (CaptchaDigits.accepts(code)) _state.update { it.copy(captchaCode = code) }
     }
@@ -67,11 +71,14 @@ class EvaluationDraft(val course: EvaluationCourse, private val owner: CourseEva
         answer { form.bestAnswers(if (form.isEnglish) "None" else "無", it) }
     }
 
-    /** Sends the answers once. True when the course is done or left for the student and the page can close; false while a typed code is still needed. */
+    /**
+     * Sends the answers once. True when the course is done or left for the student and the page can
+     * close; false while a typed code is still needed, or when nothing was sent ([State.notSent]).
+     */
     suspend fun send(): Boolean {
         val form = _state.value.form
         if (form == null || !_state.value.canSend || !owner.hold(course.courseNo)) return false
-        _state.update { it.copy(isSending = true) }
+        _state.update { it.copy(isSending = true, notSent = false) }
         try {
             val site = site
             if (site == null) {
@@ -132,6 +139,11 @@ class EvaluationDraft(val course: EvaluationCourse, private val owner: CourseEva
             EvaluationOutcome.Unknown -> {
                 owner.markNeedsHand(course.courseNo)
                 true
+            }
+            // Nothing left the phone: the form stays open with its answers, to send again.
+            EvaluationOutcome.NotSent -> {
+                _state.update { it.copy(notSent = true) }
+                false
             }
         }
     }

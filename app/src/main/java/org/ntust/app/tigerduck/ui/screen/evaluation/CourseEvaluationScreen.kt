@@ -295,7 +295,22 @@ private fun Dialogs(viewModel: CourseEvaluationViewModel, state: CourseEvaluatio
             confirmText = stringResource(R.string.action_ok),
         )
     }
+    if (state.notSent) NotSentDialog(onDismiss = viewModel.model::dismissNotSent)
 }
+
+/** A post that never left: this phone's storage refused the course's unsure mark, so nothing was sent. */
+@Composable
+internal fun NotSentDialog(onDismiss: () -> Unit) {
+    TigerDuckDialog(
+        onDismissRequest = onDismiss,
+        message = NOT_SENT_MESSAGE,
+        confirmText = stringResource(R.string.action_ok),
+    )
+}
+
+// TODO(strings): stringResource(R.string.course_evaluation_not_sent) once app-translation has it.
+private const val NOT_SENT_MESSAGE =
+    "Nothing was sent, as this phone's storage couldn't be written. Free up some space and try again"
 
 private val DONE_GREEN = Color(0xFF34C759)
 private val NEEDS_HAND_ORANGE = Color(0xFFFF9500)

@@ -41,8 +41,10 @@ class CourseEvaluationsTest {
         }
 
         override suspend fun submit(body: String, form: EvaluationForm, before: EvaluationList): SubmitAnswer {
-            posted += form.courseNo
             val outcome = outcomes.removeFirstOrNull() ?: EvaluationOutcome.Accepted
+            // The site sends nothing when the course's mark did not reach disk.
+            if (outcome == EvaluationOutcome.NotSent) return SubmitAnswer(outcome, null, 0L)
+            posted += form.courseNo
             if (outcome == EvaluationOutcome.Accepted) {
                 shown = shown.copy(courses = shown.courses.map { if (it.courseNo == form.courseNo) it.copy(isDone = true, opening = null) else it })
             }
@@ -104,6 +106,45 @@ class CourseEvaluationsTest {
         assertEquals(8, left.size)
         assertTrue(left.all { model.state(it) == CourseEvaluations.RowState.NEEDS_HAND })
         assertFalse(model.isBusy)
+    }
+
+    @Test
+    fun `a post that never left, its mark refused by the disk, stops one tap and leaves the rest pending`() = runTest {
+        val model = model().loaded()
+        site.outcomes += EvaluationOutcome.Accepted
+        site.outcomes += EvaluationOutcome.NotSent
+        model.fillAll(EvaluationSection.GENERAL)
+        assertEquals(1, site.posted.size)
+        val left = model.courses(EvaluationSection.GENERAL).filter { !it.isDone }
+        assertEquals(8, left.size)
+        // Nothing unclear happened: they are pending as before, for one tap or the student to send again.
+        assertTrue(left.all { model.state(it) == CourseEvaluations.RowState.PENDING })
+        assertTrue(model.state.value.notSent)
+        assertNull(model.state.value.batchSent)
+        assertFalse(model.isBusy)
+        model.dismissNotSent()
+        assertFalse(model.state.value.notSent)
+    }
+
+    @Test
+    fun `a send whose mark the disk refused keeps the form and its answers open, and says nothing was sent`() = runTest {
+        val model = model().loaded()
+        val course = model.fillable(EvaluationSection.GENERAL).first()
+        site.outcomes += EvaluationOutcome.NotSent
+        val draft = EvaluationDraft(course, model)
+        draft.load()
+        draft.fillBest()
+        val answers = draft.state.value.answers
+        assertFalse(draft.send())
+        assertTrue(site.posted.isEmpty())
+        assertTrue(draft.state.value.notSent)
+        assertEquals(answers, draft.state.value.answers)
+        assertEquals(CourseEvaluations.RowState.PENDING, model.state(course))
+        assertFalse(model.isBusy)
+        draft.dismissNotSent()
+        assertFalse(draft.state.value.notSent)
+        assertTrue(draft.send())
+        assertEquals(listOf(course.courseNo), site.posted)
     }
 
     @Test

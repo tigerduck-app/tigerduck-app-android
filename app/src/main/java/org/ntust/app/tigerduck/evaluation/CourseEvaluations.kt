@@ -45,6 +45,8 @@ class CourseEvaluations(internal val ports: EvaluationPorts) {
         val unsure: Set<String> = emptySet(),
         /** How many one tap sent, once it left courses for the student; null when there is nothing to say. */
         val batchSent: Int? = null,
+        /** One tap stopped at a post that never left: this phone could not save that it was about to. */
+        val notSent: Boolean = false,
     )
 
     private val _state = MutableStateFlow(State())
@@ -134,6 +136,10 @@ class CourseEvaluations(internal val ports: EvaluationPorts) {
     }
 
     fun dismissBatchResult() = _state.update { it.copy(batchSent = null) }
+
+    internal fun showNotSent() = _state.update { it.copy(notSent = true) }
+
+    fun dismissNotSent() = _state.update { it.copy(notSent = false) }
 
     fun markDoneInDemo(courseNo: String) {
         demoDone = demoDone + courseNo

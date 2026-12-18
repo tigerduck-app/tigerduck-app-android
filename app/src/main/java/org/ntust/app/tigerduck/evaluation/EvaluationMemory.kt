@@ -112,12 +112,30 @@ class EvaluationMemory internal constructor(private val prefs: SharedPreferences
     }
 
     /**
-     * Marks [courseNo] unsure, right before its post: written to disk before this returns
+     * Marks [courseNo] unsure, right before its post, and answers whether the mark is on disk
      * (`commit`), so a process killed while the post is out still holds the course at its next
-     * start, and one tap never posts it again.
+     * start, and one tap never posts it again. False when the write failed, as with storage full,
+     * or the sign-in ended: the post must not go. Only a mark that reached disk is ever held, so a
+     * course held already counts.
      */
-    fun markUnsure(courseNo: String, signIn: SignIn) = editUnsure(signIn, durable = true) { it + courseNo }
+    fun markUnsure(courseNo: String, signIn: SignIn): Boolean = signIn.ifCurrent {
+        synchronized(lock) {
+            val held = _unsure.value
+            if (courseNo in held) return@synchronized true
+            val next = held + courseNo
+            val onDisk = prefs.edit().putStringSet(KEY_UNSURE, next).commit()
+            // Android's own copy took the mark before the file write failed, and the next write of
+            // any key would carry it to disk: it goes back to what is held.
+            if (!onDisk) prefs.edit().putStringSet(KEY_UNSURE, held).apply() else _unsure.value = next
+            onDisk
+        }
+    } ?: false
 
+    /**
+     * Lets go of [courseNo]'s mark. Written later (`apply`): a clear that never reaches disk leaves
+     * the course held at the next start, the safe side, as no post ever goes for a held course by
+     * itself.
+     */
     fun clearUnsure(courseNo: String, signIn: SignIn) = editUnsure(signIn) { it - courseNo }
 
     /**
@@ -129,13 +147,13 @@ class EvaluationMemory internal constructor(private val prefs: SharedPreferences
         editUnsure(signIn) { it - done }
     }
 
-    private fun editUnsure(signIn: SignIn, durable: Boolean = false, change: (Set<String>) -> Set<String>) {
+    /** A change that only lets go of courses: any write lost keeps them held. */
+    private fun editUnsure(signIn: SignIn, change: (Set<String>) -> Set<String>) {
         signIn.ifCurrent {
             synchronized(lock) {
                 val next = change(_unsure.value)
                 if (next == _unsure.value) return@ifCurrent
-                val edit = prefs.edit().putStringSet(KEY_UNSURE, next)
-                if (durable) edit.commit() else edit.apply()
+                prefs.edit().putStringSet(KEY_UNSURE, next).apply()
                 _unsure.value = next
             }
         }

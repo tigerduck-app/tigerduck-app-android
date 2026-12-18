@@ -103,6 +103,38 @@ class EvaluationMemoryTest {
     }
 
     @Test
+    fun `an unsure mark counts only once it is on disk, and one the disk refused leaves no trace`() {
+        val prefs = RecordingPreferences()
+        val memory = EvaluationMemory(prefs)
+        prefs.diskFull = true
+        assertFalse(memory.markUnsure("CC9901101", signIn))
+        assertTrue(memory.unsure.value.isEmpty())
+        // Neither the next start nor the next write of anything else, which writes Android's whole copy, holds it.
+        assertTrue(EvaluationMemory(prefs.disk).unsure.value.isEmpty())
+        assertTrue(EvaluationMemory(prefs).unsure.value.isEmpty())
+
+        prefs.diskFull = false
+        assertTrue(memory.markUnsure("CC9901101", signIn))
+        assertEquals(setOf("CC9901101"), EvaluationMemory(prefs.disk).unsure.value)
+        // A mark on disk already holds, whatever the disk takes now.
+        prefs.diskFull = true
+        assertTrue(memory.markUnsure("CC9901101", signIn))
+        series.end()
+        assertFalse(memory.markUnsure("CS9902202", signIn))
+    }
+
+    @Test
+    fun `a clear that never reaches disk leaves the course held at the next start`() {
+        val prefs = RecordingPreferences()
+        val memory = EvaluationMemory(prefs)
+        assertTrue(memory.markUnsure("CC9901101", signIn))
+        memory.clearUnsure("CC9901101", signIn)
+        assertTrue(memory.unsure.value.isEmpty())
+        // The clear is written later (apply); lost, as with storage full, the course stays held: one tap skips it.
+        assertEquals(setOf("CC9901101"), EvaluationMemory(prefs.disk).unsure.value)
+    }
+
+    @Test
     fun `an unsure course is held until the list shows it done, even while a list leaves it out`() {
         listOf("CC9901101", "CS9902202", "GE9908808").forEach { memory.markUnsure(it, signIn) }
         val shown = EvaluationList(

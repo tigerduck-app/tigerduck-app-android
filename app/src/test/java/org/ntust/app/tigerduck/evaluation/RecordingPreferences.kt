@@ -14,6 +14,12 @@ internal class RecordingPreferences(
     var reads = 0
         private set
 
+    /**
+     * Whether a write to [disk] fails, as with storage full: a `commit()` then answers false, and
+     * keeps its change in memory alone, as Android's own copy takes it before the file write fails.
+     */
+    var diskFull = false
+
     private val applied = mutableListOf<(SharedPreferences.Editor) -> Unit>()
 
     override fun getString(key: String?, defValue: String?): String? {
@@ -69,6 +75,10 @@ internal class RecordingPreferences(
         override fun clear() = change { it.clear() }
 
         override fun commit(): Boolean {
+            if (diskFull) {
+                applied += changes
+                return false
+            }
             val edit = disk.edit()
             changes.forEach { it(edit) }
             return edit.commit()

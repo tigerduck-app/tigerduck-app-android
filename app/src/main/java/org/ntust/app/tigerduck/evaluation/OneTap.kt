@@ -12,7 +12,8 @@ import kotlinx.coroutines.CancellationException
  * 4. each course posted once and confirmed on the list after it before the next; a course done
  *    elsewhere meanwhile, or marked unsure, is skipped. A captcha refused is read again at most
  *    twice; any other refusal leaves the course for the student, and an unclear outcome stops the
- *    run, leaving the course unsure and never sending it again by itself.
+ *    run, leaving the course unsure and never sending it again by itself. A post that never left,
+ *    its unsure mark refused by the disk, stops the run too, the course and the rest left pending.
  *
  * Whatever is left is marked for the student, with how many were sent.
  */
@@ -98,6 +99,11 @@ internal class OneTap(
                     queue.removeFirst()
                 }
                 EvaluationOutcome.Unknown -> return leave(queue.map { it.courseNo })
+                // Nothing left the phone: the course and the rest stay pending, and the page says why.
+                EvaluationOutcome.NotSent -> return run {
+                    stopped = true
+                    owner.showNotSent()
+                }
             }
         }
     }

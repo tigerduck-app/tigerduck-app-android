@@ -188,6 +188,24 @@ class SchoolEvaluationSiteTest {
     }
 
     @Test
+    fun `a mark the disk refused sends nothing, and the course is as it was`() = runTest {
+        val prefs = RecordingPreferences()
+        memory = EvaluationMemory(prefs)
+        prefs.diskFull = true
+        val form = EvaluationFixtures.form("CourseEvaluationFormA")
+        serve = {
+            if (it.method == "POST") Served(origin + EvaluationTerm.FINAL.submitPath, 302, "", location = EvaluationTerm.FINAL.listPath)
+            else Served(listUrl, 200, listWithDone(form.courseNo))
+        }
+        val answer = site().submit("x=1", form, list)
+        assertEquals(EvaluationOutcome.NotSent, answer.outcome)
+        assertNull(answer.list)
+        assertTrue(requests.isEmpty())
+        assertTrue(memory.unsure.value.isEmpty())
+        assertTrue(EvaluationMemory(prefs.disk).unsure.value.isEmpty())
+    }
+
+    @Test
     fun `a post whose answer was lost is unsure, never sent again, and the course stays held`() = runTest {
         val form = EvaluationFixtures.form("CourseEvaluationFormA")
         serve = { if (it.method == "POST") throw IOException("connection reset") else Served(listUrl, 200, page("CourseEvaluationList")) }

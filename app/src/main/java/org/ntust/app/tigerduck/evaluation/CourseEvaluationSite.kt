@@ -58,8 +58,9 @@ interface EvaluationSite {
 
     /**
      * Posts one course's answers once and judges the outcome on the list read after it. The course
-     * is marked unsure before the post goes and stays so until an outcome is known, unless the post
-     * certainly never left; it is never posted again by itself.
+     * is marked unsure on disk before the post goes and stays so until an outcome is known, unless
+     * the post certainly never left; it is never posted again by itself. When the mark does not reach
+     * disk nothing is sent ([EvaluationOutcome.NotSent]).
      */
     suspend fun submit(body: String, form: EvaluationForm, before: EvaluationList): SubmitAnswer
 }
@@ -171,8 +172,11 @@ internal class SchoolEvaluationSite(
         // while it is posted. A form read before the app's language changed is not posted.
         if (!signIn.isCurrent || form.isEnglish != english) return SubmitAnswer(EvaluationOutcome.Unknown, null, now())
         val wasUnsure = form.courseNo in memory.unsure.value
-        // On disk before the post goes (EvaluationMemory.markUnsure), off the caller's thread.
-        withContext(Dispatchers.IO) { memory.markUnsure(form.courseNo, signIn) }
+        // On disk before the post goes (EvaluationMemory.markUnsure), off the caller's thread. A
+        // mark the disk refused sends nothing: a course held in memory alone could go again after
+        // a restart.
+        val marked = withContext(Dispatchers.IO) { memory.markUnsure(form.courseNo, signIn) }
+        if (!marked) return SubmitAnswer(EvaluationOutcome.NotSent, null, now())
         val posted = try {
             page(posting(form.term.submitPath, body, referer = form.term.formPath), postClient)
         } catch (e: CancellationException) {
@@ -191,7 +195,8 @@ internal class SchoolEvaluationSite(
                 SubmitAnswer(outcome, after, afterStartedAt)
             }
             is EvaluationOutcome.Rejected -> confirmRejected(outcome, form, after, afterStartedAt)
-            EvaluationOutcome.Unknown -> SubmitAnswer(outcome, after, afterStartedAt)
+            // judge never answers NotSent; were it to, the post went, and the course stays unsure.
+            EvaluationOutcome.Unknown, EvaluationOutcome.NotSent -> SubmitAnswer(EvaluationOutcome.Unknown, after, afterStartedAt)
         }
     }
 

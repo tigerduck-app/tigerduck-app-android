@@ -15,6 +15,12 @@ sealed interface EvaluationOutcome {
     /** It may or may not have been saved: the course is marked unsure and never posted again by itself. */
     data object Unknown : EvaluationOutcome
 
+    /**
+     * Never posted: the course's unsure mark did not reach this phone's storage first, so nothing went
+     * to the school and the course is as it was. The student may send it again.
+     */
+    data object NotSent : EvaluationOutcome
+
     companion object {
         /**
          * Words of a validation line that complains only about the captcha. They stay in the app, not

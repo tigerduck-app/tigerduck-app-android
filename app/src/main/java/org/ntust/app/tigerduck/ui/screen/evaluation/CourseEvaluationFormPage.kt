@@ -115,6 +115,7 @@ internal fun CourseEvaluationFormPage(
             dismissText = stringResource(R.string.action_cancel),
         )
     }
+    if (state.notSent) NotSentDialog(onDismiss = draft::dismissNotSent)
 }
 
 /** The questions in their groups, a group's heading once above its first question. */
