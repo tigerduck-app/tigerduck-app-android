@@ -30,6 +30,7 @@ import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.text
 import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -105,11 +106,12 @@ fun AssignmentItem(
         AssignmentRowState.of(assignment, isIgnored, markedCompleted, isCourseIgnored, Date(AppClock.nowMillis()))
     }
     val stacked = LocalDensity.current.fontScale >= STACKED_ROW_FONT_SCALE
+    val now = remember(clockVersion) { Date(AppClock.nowMillis()) }
+    val time = rowTime(assignment, state, now)
+    // Both times, as iOS's 899e3976: the time left beside the title, the date beside the course.
+    val paired = !stacked && time.lines.size == 2
     // What TalkBack says a long press does: the row's menu.
     val longPressLabel = onLongClick?.let { stringResource(R.string.action_more_actions) }
-
-    @Composable
-    fun trailing(alignment: Alignment.Horizontal) = AssignmentTrailing(assignment, state, clockVersion, alignment)
 
     Row(
         modifier = modifier
@@ -139,43 +141,56 @@ fun AssignmentItem(
         Spacer(Modifier.width(12.dp))
 
         Column(modifier = Modifier.weight(1f)) {
-            Text(
-                text = assignment.title,
-                style = MaterialTheme.typography.bodyMedium,
-                // An ignored one grays its title with its time.
-                color = if (state.isIgnored) secondaryTextColor() else MaterialTheme.colorScheme.onSurface,
-            )
-            Text(
-                text = courseLineLabel(assignment, course),
-                style = MaterialTheme.typography.labelSmall,
-                color = secondaryTextColor(),
-            )
+            if (paired) {
+                PairedTimes(
+                    time,
+                    title = { RowTitle(assignment, state, it) },
+                    courseLine = { RowCourseLine(assignment, course, it) },
+                )
+            } else {
+                RowTitle(assignment, state)
+                RowCourseLine(assignment, course)
+            }
             if (stacked) {
                 Spacer(Modifier.height(4.dp))
-                trailing(Alignment.Start)
+                TimeColumn(time, Alignment.Start)
             }
         }
 
-        if (!stacked) {
+        if (!stacked && !paired) {
             Spacer(Modifier.width(8.dp))
-            trailing(Alignment.End)
+            TimeColumn(time, Alignment.End)
         }
     }
 }
 
-/**
- * The row's time ([DueLabel]): how long until it over when it is, when it was, or a dash; each line
- * in the state's color, with a `*` for a state set by hand. TalkBack reads it as iOS's VoiceOver
- * does: the times without their `*` and the dash, then the state in words ([spokenWords]).
- */
 @Composable
-private fun AssignmentTrailing(
-    assignment: Assignment,
-    state: AssignmentRowState,
-    clockVersion: Long,
-    alignment: Alignment.Horizontal,
-) {
-    val now = remember(clockVersion) { Date(AppClock.nowMillis()) }
+private fun RowTitle(assignment: Assignment, state: AssignmentRowState, modifier: Modifier = Modifier) = Text(
+    text = assignment.title,
+    modifier = modifier,
+    style = MaterialTheme.typography.bodyMedium,
+    // An ignored one grays its title with its time.
+    color = if (state.isIgnored) secondaryTextColor() else MaterialTheme.colorScheme.onSurface,
+)
+
+@Composable
+private fun RowCourseLine(assignment: Assignment, course: Course?, modifier: Modifier = Modifier) = Text(
+    text = courseLineLabel(assignment, course),
+    modifier = modifier,
+    style = MaterialTheme.typography.labelSmall,
+    color = secondaryTextColor(),
+)
+
+/**
+ * The row's time ([DueLabel]) as drawn: how long until it over when it is, when it was, or a
+ * dash; each [lines] in the state's [color] and [style], with a `*` for a state set by hand.
+ * TalkBack reads [spoken] as iOS's VoiceOver does: the times without their `*` and the dash,
+ * then the state in words ([spokenWords]).
+ */
+private class RowTime(val lines: List<String>, val spoken: String, val color: Color, val style: TextStyle)
+
+@Composable
+private fun rowTime(assignment: Assignment, state: AssignmentRowState, now: Date): RowTime {
     val label = DueLabel.of(assignment, now)
     val lines = when (label) {
         is DueLabel.Upcoming -> listOf(formatRelative(label.relative), formatAbsolute(label.at))
@@ -183,17 +198,58 @@ private fun AssignmentTrailing(
         DueLabel.None -> listOf(NO_DUE_DATE)
     }
     val tone = state.dueTimeTone
-    val color = dueTimeColor(tone, MaterialTheme.colorScheme.onSurface, secondaryTextColor())
-    val style = MaterialTheme.typography.labelSmall.copy(
-        fontWeight = if (tone == DueTimeTone.RED_BOLD) FontWeight.Bold else FontWeight.Normal,
-    )
     val times = if (label == DueLabel.None) emptyList() else lines
-    val spoken = (times + state.spokenWords(assignment, now).map { stringResource(it) }).joinToString(", ")
+    return RowTime(
+        lines = lines.map { withHandMark(it, state) },
+        spoken = (times + state.spokenWords(assignment, now).map { stringResource(it) }).joinToString(", "),
+        color = dueTimeColor(tone, MaterialTheme.colorScheme.onSurface, secondaryTextColor()),
+        style = MaterialTheme.typography.labelSmall.copy(
+            fontWeight = if (tone == DueTimeTone.RED_BOLD) FontWeight.Bold else FontWeight.Normal,
+        ),
+    )
+}
+
+/** [time]'s lines in a column, at [alignment]: beside the title and course, or under them. */
+@Composable
+private fun TimeColumn(time: RowTime, alignment: Alignment.Horizontal) {
     Column(
-        modifier = Modifier.clearAndSetSemantics { if (spoken.isNotEmpty()) text = AnnotatedString(spoken) },
+        modifier = Modifier.clearAndSetSemantics { if (time.spoken.isNotEmpty()) text = AnnotatedString(time.spoken) },
         horizontalAlignment = alignment,
     ) {
-        lines.forEach { line -> Text(text = withHandMark(line, state), style = style, color = color) }
+        time.lines.forEach { line -> Text(text = line, style = time.style, color = time.color) }
+    }
+}
+
+/**
+ * A row with both times, as iOS's 899e3976: the time left at the end of the title's line, centred
+ * on the title, in the state's color; the date at the end of the course's line, on its baseline, in
+ * the course line's color and size. TalkBack reads the title, the course, then [time]'s words.
+ */
+@Composable
+private fun PairedTimes(
+    time: RowTime,
+    title: @Composable (Modifier) -> Unit,
+    courseLine: @Composable (Modifier) -> Unit,
+) {
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        title(Modifier.weight(1f))
+        Spacer(Modifier.width(8.dp))
+        Box(Modifier.clearAndSetSemantics {}) {
+            Text(text = time.lines[0], style = time.style, color = time.color, maxLines = 1, softWrap = false)
+        }
+    }
+    Row {
+        courseLine(Modifier.weight(1f).alignByBaseline())
+        Spacer(Modifier.width(8.dp))
+        Box(Modifier.alignByBaseline().clearAndSetSemantics { text = AnnotatedString(time.spoken) }) {
+            Text(
+                text = time.lines[1],
+                style = MaterialTheme.typography.labelSmall,
+                color = secondaryTextColor(),
+                maxLines = 1,
+                softWrap = false,
+            )
+        }
     }
 }
 
