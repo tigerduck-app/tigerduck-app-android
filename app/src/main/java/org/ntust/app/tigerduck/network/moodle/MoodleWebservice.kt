@@ -24,6 +24,8 @@ import org.ntust.app.tigerduck.auth.failingAfterPost
 import org.ntust.app.tigerduck.network.MoodleTokenService
 import org.ntust.app.tigerduck.network.MoodleWebserviceError
 import org.ntust.app.tigerduck.network.NtustSessionManager
+import org.ntust.app.tigerduck.network.UnreadableAnswerException
+import org.ntust.app.tigerduck.network.parseRetryAfter
 import org.ntust.app.tigerduck.shared.executeCredentialPost
 import java.io.IOException
 import java.util.concurrent.atomic.AtomicBoolean
@@ -364,7 +366,11 @@ class MoodleWebservice internal constructor(
                 if (error !is MoodleWebserviceError.MalformedResponse || code !in 500..599) throw error
             }
             if (code == 503 && retryAfter != null) throw MoodleWebserviceError.SiteMaintenance()
-            if (code !in 200..299) throw MoodleWebserviceError.HttpStatus(code)
+            if (code !in 200..299) {
+                throw MoodleWebserviceError.HttpStatus(code, parseRetryAfter(retryAfter, System.currentTimeMillis()))
+            }
+            // A page where the JSON should be: a captive portal's, a proxy's (#928).
+            if (body.trimStart().startsWith("<")) throw UnreadableAnswerException("Moodle answered a page")
         }
     }
 }

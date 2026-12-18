@@ -9,6 +9,7 @@ import org.ntust.app.tigerduck.clubs.ETaggedBody
 import org.ntust.app.tigerduck.data.preferences.AppPreferences
 import org.ntust.app.tigerduck.network.BackendServices
 import org.ntust.app.tigerduck.network.resolveAnnouncementEndpoint
+import org.ntust.app.tigerduck.network.retryAfterMs
 import org.ntust.app.tigerduck.push.PushApiException
 import org.ntust.app.tigerduck.shared.account.SignIn
 import javax.inject.Inject
@@ -66,7 +67,7 @@ class CourseCatalogClient @Inject constructor(
                         response.code == HTTP_NOT_MODIFIED -> CourseCatalogAnswer.NotModified
                         response.code == HTTP_NOT_FOUND -> throw CourseCatalogUnavailableException()
                         !response.isSuccessful ->
-                            throw PushApiException("course-catalog failed: HTTP ${response.code}", response.code)
+                            throw PushApiException("course-catalog failed: HTTP ${response.code}", response.code, response.retryAfterMs())
                         else -> CourseCatalogAnswer.Changed(ETaggedBody(response.body.string(), response.header("ETag")))
                     }
                 }

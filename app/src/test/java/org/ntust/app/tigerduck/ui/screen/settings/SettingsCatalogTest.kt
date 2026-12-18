@@ -51,7 +51,7 @@ class SettingsCatalogTest {
             assertEquals(
                 case,
                 mapOf(
-                    SettingsRow.SHOW_FULL_DUE_DATE to null, SettingsRow.INVERT_SLIDER to null,
+                    SettingsRow.INVERT_SLIDER to null,
                     SettingsRow.ASSIGNMENT_REMINDERS to null, SettingsRow.LIVE_ACTIVITY to null,
                 ),
                 page(PageSettings.HOME, state),

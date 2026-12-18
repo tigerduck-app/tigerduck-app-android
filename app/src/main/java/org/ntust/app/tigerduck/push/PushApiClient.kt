@@ -18,6 +18,7 @@ import org.ntust.app.tigerduck.auth.MoodleTokenWithheldException
 import org.ntust.app.tigerduck.auth.NotSignedInException
 import org.ntust.app.tigerduck.auth.guardedBy
 import org.ntust.app.tigerduck.network.resolveAnnouncementEndpoint
+import org.ntust.app.tigerduck.network.retryAfterMs
 import org.ntust.app.tigerduck.data.CourseDeleteKind
 import org.ntust.app.tigerduck.data.preferences.AppPreferences
 import org.ntust.app.tigerduck.data.model.Assignment
@@ -34,9 +35,6 @@ import java.util.TimeZone
 import java.util.concurrent.TimeUnit
 import javax.inject.Inject
 import javax.inject.Singleton
-
-/** [statusCode] is the HTTP status, where the caller tells refusals from outages by it. */
-class PushApiException(message: String, val statusCode: Int? = null) : Exception(message)
 
 @Singleton
 class PushApiClient @Inject constructor(
@@ -119,7 +117,7 @@ class PushApiClient @Inject constructor(
             service.registeredDevice(authHeader(signIn), req).execute().use { response ->
                 val text = response.body.string()
                 if (!response.isSuccessful) {
-                    throw PushApiException("register failed: HTTP ${response.code} $text", response.code)
+                    throw PushApiException("register failed: HTTP ${response.code} $text", response.code, response.retryAfterMs())
                 }
                 // Gson throws JsonSyntaxException on "" instead of returning
                 // null, so the null branch alone wouldn't surface our message.
@@ -234,7 +232,7 @@ class PushApiClient @Inject constructor(
         val service = (if (MoodleTokenWithheldException.followsNoRedirect) noRedirects else api).at(backend)
         service.credentials(authHeader(signIn), payload).execute().use { response ->
             if (!response.isSuccessful) {
-                throw PushApiException("updateCredentials failed: HTTP ${response.code}", response.code)
+                throw PushApiException("updateCredentials failed: HTTP ${response.code}", response.code, response.retryAfterMs())
             }
         }
     }
@@ -315,7 +313,7 @@ class PushApiClient @Inject constructor(
             val service = api.at(base)
             service.assignmentsUpload(authHeader(signIn), json.toRequestBody(jsonType)).execute().use { response ->
                 if (!response.isSuccessful) {
-                    throw PushApiException("uploadAssignments failed: HTTP ${response.code}", response.code)
+                    throw PushApiException("uploadAssignments failed: HTTP ${response.code}", response.code, response.retryAfterMs())
                 }
             }
         }

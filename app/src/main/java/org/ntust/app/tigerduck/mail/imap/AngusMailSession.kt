@@ -68,7 +68,7 @@ class AngusMailSessionFactory(
             store.connect(config.imap.host, config.imap.port, credentials.loginName, credentials.password)
         } catch (e: Exception) {
             val _ = runCatching { store.close() }
-            throw MailErrors.classify(e)
+            throw MailErrors.classifyLogin(e)
         }
         return AngusMailSession(store, session)
     }

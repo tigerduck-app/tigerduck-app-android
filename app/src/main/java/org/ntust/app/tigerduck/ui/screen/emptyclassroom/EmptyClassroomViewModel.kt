@@ -55,6 +55,8 @@ data class FinderState(
     val pickedBuilding: String? = null,
     /** A pull's spinner. */
     val isRefreshing: Boolean = false,
+    /** The ⋮'s Open in Browser: see [FinderEnvironment.opensWebPage]. */
+    val opensWebPage: Boolean = true,
     /** A day on screen is being read again, without a pull. */
     val isReloading: Boolean = false,
     /**
@@ -104,7 +106,9 @@ class EmptyClassroomViewModel internal constructor(
     constructor(service: ClassroomUsageService, env: AppFinderEnvironment) : this(service, env as FinderEnvironment)
 
     private val _state = MutableStateFlow(
-        env.now().let { FinderState(now = it, selectedDay = it.toLocalDate(), pickedBuilding = env.pickedBuilding) },
+        env.now().let {
+            FinderState(now = it, selectedDay = it.toLocalDate(), pickedBuilding = env.pickedBuilding, opensWebPage = env.opensWebPage())
+        },
     )
     val state: StateFlow<FinderState> = _state.asStateFlow()
 
@@ -188,6 +192,7 @@ class EmptyClassroomViewModel internal constructor(
                 isRefreshing = false,
                 isReloading = false,
                 siteStatus = ServerStatus.UNKNOWN,
+                opensWebPage = env.opensWebPage(),
             )
         }
         if (!isStarted) return

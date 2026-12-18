@@ -40,19 +40,31 @@ object HtmlParser {
      * The message an SSO sign-in page shows after a refused sign-in ("wrong account or
      * password", a lockout notice), or null when it shows none: the text of the first element of
      * an error class that has any, nested markup and every item of a validation summary
-     * included, kept to [LOGIN_ERROR_MAX_LENGTH]. Mirrors iOS's
-     * `HTMLParser.loginErrorMessage(in:)`.
+     * included, kept to [LOGIN_ERROR_MAX_LENGTH]. One that [namesWrongPassword] goes ahead of the
+     * rest, so a notice elsewhere on the page does not hide the school's line inside
+     * `form#loginForm` (#928). Mirrors iOS's `HTMLParser.loginErrorMessage(in:)`.
      */
     fun loginErrorMessage(html: String): String? {
         val document = Jsoup.parse(html)
-        for (cls in LOGIN_ERROR_CLASSES) {
-            for (element in document.getElementsByClass(cls)) {
-                val text = element.text().trim()
-                if (text.isNotEmpty()) return text.take(LOGIN_ERROR_MAX_LENGTH).trim()
-            }
-        }
-        return null
+        val messages = LOGIN_ERROR_CLASSES.asSequence()
+            .flatMap { document.getElementsByClass(it).asSequence() }
+            .map { it.text().trim() }
+            .filter { it.isNotEmpty() }
+            .map { it.take(LOGIN_ERROR_MAX_LENGTH).trim() }
+        return messages.firstOrNull(::namesWrongPassword) ?: messages.firstOrNull()
     }
+
+    /**
+     * Whether [message], one [loginErrorMessage] read, is the school's word that the account or
+     * password is wrong: its one line, `帳號或密碼輸入錯誤。(The username or password is incorrect.)`,
+     * in either language, any case. Any other message, a CAPTCHA, an expired form or a locked
+     * account among them, is not, and asking for the password again would not help (#928). Never
+     * the whole page, whose own labels say 密碼. As on the iPhone (`namesWrongPassword`).
+     */
+    fun namesWrongPassword(message: String?): Boolean =
+        message != null && WRONG_PASSWORD_MESSAGES.any { message.contains(it, ignoreCase = true) }
+
+    private val WRONG_PASSWORD_MESSAGES = listOf("帳號或密碼輸入錯誤", "username or password is incorrect")
 
     private val LOGIN_ERROR_CLASSES = listOf(
         "field-validation-error",

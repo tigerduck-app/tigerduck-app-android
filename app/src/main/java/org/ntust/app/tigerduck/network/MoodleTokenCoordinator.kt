@@ -133,6 +133,7 @@ internal class MoodleTokenCoordinator(
  */
 internal class LatchedRefusal(private val latch: StoredPasswordLatch) : StoredPasswordRefusal {
     override fun isRefused(fingerprint: String): Boolean = latch.postMustWait()
+    override fun waitError(): Exception = MoodleWebserviceError.storedPasswordWait(latch.rejection.value)
     override fun markRefused(fingerprint: String) = Unit
     override fun clear() = latch.clear()
 }

@@ -29,9 +29,9 @@ internal class InMemoryStoredPasswordLatch : StoredPasswordLatch {
 
     override val automaticPosts = Mutex()
 
-    override fun markRejected(generation: Int, studentId: String, password: String, reason: String?) {
+    override fun markFailed(generation: Int, studentId: String, password: String, failure: PostFailure) {
         if (generation != this.generation) return
-        if (state.value == null) state.value = StoredPasswordLatch.Rejection(reason)
+        if (state.value == null && failure is PostFailure.WrongPassword) state.value = StoredPasswordLatch.Rejection(failure.reason)
         count.value++
         changed.value++
     }
@@ -62,3 +62,7 @@ internal class InMemoryStoredPasswordLatch : StoredPasswordLatch {
         const val NOW = 1_800_000_000_000L
     }
 }
+
+/** The school's word that the stored password is wrong, with [reason] as its message: what most latch tests count. */
+internal fun StoredPasswordLatch.markRejected(generation: Int, studentId: String, password: String, reason: String?) =
+    markFailed(generation, studentId, password, PostFailure.WrongPassword(reason))

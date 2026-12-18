@@ -1,6 +1,7 @@
 package org.ntust.app.tigerduck.data
 
 import org.ntust.app.tigerduck.data.model.Assignment
+import org.ntust.app.tigerduck.shared.Course
 
 /**
  * Courses whose every assignment the user ignores, held as
@@ -17,6 +18,13 @@ object CourseIgnores {
     fun key(semester: String, courseNo: String): String = "$semester:$courseNo"
 
     fun semesterOf(key: String): String = key.substringBefore(':')
+
+    /**
+     * The id the backend keys [courseNo]'s settings in [semester] by: [course]'s Moodle idnumber,
+     * or "<term><courseNo>" for a course without one, as the colour and name overrides assume.
+     */
+    fun moodleIdOf(semester: String, courseNo: String, course: Course?): String =
+        course?.moodleIdNumber?.takeIf { it.isNotEmpty() } ?: "$semester$courseNo"
 
     /** The course numbers [keys] ignore in [semester]. */
     fun courseNosIn(semester: String, keys: Set<String>): Set<String> {
