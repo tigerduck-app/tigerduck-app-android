@@ -18,6 +18,7 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import org.ntust.app.tigerduck.R
 import org.ntust.app.tigerduck.data.model.Assignment
+import org.ntust.app.tigerduck.shared.Course
 import org.ntust.app.tigerduck.ui.theme.LocalVisualStylePolicy
 import org.ntust.app.tigerduck.ui.theme.VisualPreset
 import org.ntust.app.tigerduck.ui.theme.VisualStylePolicy
@@ -55,12 +56,14 @@ class AssignmentItemDueTimeTest {
         ignored: Boolean = false,
         marked: Boolean = false,
         courseIgnored: Boolean = false,
+        roster: Course? = null,
     ) {
         composeRule.setContent {
             MaterialTheme(colorScheme = lightColorScheme()) {
                 CompositionLocalProvider(LocalVisualStylePolicy provides VisualStylePolicy(VisualPreset.TigerDuck)) {
                     AssignmentItem(
                         assignment,
+                        course = roster,
                         markedCompleted = marked,
                         isIgnored = ignored,
                         isCourseIgnored = courseIgnored,
@@ -83,7 +86,7 @@ class AssignmentItemDueTimeTest {
         return row.getOrNull(SemanticsProperties.Text).orEmpty().map { it.text }
     }
 
-    private val course = listOf("Homework 1", "Calculus • CS1001")
+    private val course = listOf("Homework 1", "Calculus")
 
     /** The relative line as drawn, without its star: the one node of it, not the times' spoken whole. */
     private fun drawnRelative(): String = composeRule.onAllNodesWithText(later, substring = true, useUnmergedTree = true)
@@ -171,6 +174,21 @@ class AssignmentItemDueTimeTest {
 
         composeRule.onNodeWithText(NO_DUE_DATE + HAND_SET_MARK, useUnmergedTree = true).assertExists()
         assertEquals(course + text(R.string.assignment_filter_ignored), spoken())
+    }
+
+    /** As iOS's 532781f7: the course line is the course's name alone, without its number. */
+    @Test
+    fun `the course line names the course alone`() {
+        show(assignment(past))
+
+        assertEquals("Calculus", spoken()[1])
+    }
+
+    @Test
+    fun `the course line takes the class table's name for the course`() {
+        show(assignment(past), roster = Course(courseNo = "CS1001", courseName = "Calculus", customCourseName = "Calc"))
+
+        assertEquals("Calc", spoken()[1])
     }
 
     /** As iOS's: an ignored row's gray is the course line's secondary text color, not a gray of its own. */

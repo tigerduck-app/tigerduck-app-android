@@ -198,20 +198,12 @@ private fun AssignmentTrailing(
 }
 
 /**
- * "Course name • Course no." line shown beneath each assignment title.
- * Mirrors iOS `SDAssignment.courseLineLabel(matching:)`: prefers the in-memory
- * [Course] so user renames and the canonical NTUST code win over Moodle's
- * fullname, then falls back to the cached [Assignment.courseName] when the
- * roster hasn't loaded. Drops the code when it's missing or already equal to
- * the name (unknown courses whose name falls back to the courseNo).
+ * The course's name beneath an assignment's title, alone, as iOS's `displayCourseName(matching:)`
+ * (tigerduck-app 532781f7): the class table's name for it, the user's rename included, else the
+ * cached [Assignment.courseName] while the roster has not loaded.
  */
-private fun courseLineLabel(assignment: Assignment, course: Course?): String {
-    val matched = course?.takeIf { it.courseNo == assignment.courseNo }
-    val name = matched?.displayName ?: assignment.courseName
-    val code = matched?.courseNo ?: assignment.courseNo
-    if (code.isEmpty() || name.isEmpty() || name == code) return name
-    return "$name • $code"
-}
+private fun courseLineLabel(assignment: Assignment, course: Course?): String =
+    course?.takeIf { it.courseNo == assignment.courseNo }?.displayName ?: assignment.courseName
 
 /**
  * Bridges [AppClock] into Compose. The returned state advances each time [AppClock.setOverride] is
