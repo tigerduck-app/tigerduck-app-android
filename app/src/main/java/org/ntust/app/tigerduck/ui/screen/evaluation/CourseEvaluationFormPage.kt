@@ -95,7 +95,11 @@ internal fun CourseEvaluationFormPage(
                     item(key = "captcha") {
                         Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                             Heading(stringResource(R.string.course_evaluation_code))
-                            CaptchaRow(image = image, code = state.captchaCode, onCode = draft::typeCode, onNewImage = onNewImage)
+                            // A send has read the code it sends: no new image, and no typing, until it ends.
+                            CaptchaRow(
+                                image = image, code = state.captchaCode, onCode = draft::typeCode, onNewImage = onNewImage,
+                                enabled = !state.isSending,
+                            )
                         }
                     }
                 }

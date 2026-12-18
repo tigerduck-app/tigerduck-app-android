@@ -38,10 +38,11 @@ import org.ntust.app.tigerduck.ui.component.TigerDuckTextField
 
 /**
  * The captcha the student types: its image, a new one, and a box for four digits, as the
- * iPhone's `CourseEvaluationCaptchaRow`. The image is drawn with its pixels kept sharp.
+ * iPhone's `CourseEvaluationCaptchaRow`. The image is drawn with its pixels kept sharp. Neither a
+ * new image nor typing while not [enabled], as while a send is under way.
  */
 @Composable
-internal fun CaptchaRow(image: ByteArray, code: String, onCode: (String) -> Unit, onNewImage: () -> Unit) {
+internal fun CaptchaRow(image: ByteArray, code: String, onCode: (String) -> Unit, onNewImage: () -> Unit, enabled: Boolean = true) {
     val bitmap = remember(image) { runCatching { BitmapFactory.decodeByteArray(image, 0, image.size)?.asImageBitmap() }.getOrNull() }
     val imageLabel = stringResource(R.string.a11y_course_evaluation_code_image)
     val codeLabel = stringResource(R.string.course_evaluation_code)
@@ -55,13 +56,14 @@ internal fun CaptchaRow(image: ByteArray, code: String, onCode: (String) -> Unit
                 modifier = Modifier.height(44.dp).width(110.dp),
             )
         }
-        IconButton(onClick = onNewImage) {
+        IconButton(onClick = onNewImage, enabled = enabled) {
             Icon(Icons.Filled.Refresh, contentDescription = stringResource(R.string.a11y_course_evaluation_new_code))
         }
         TigerDuckTextField(
             value = code,
             // The number pad alone, which still takes pasted text: anything but four digits is refused.
             onValueChange = { if (CaptchaDigits.accepts(it)) onCode(it) },
+            enabled = enabled,
             singleLine = true,
             shape = FieldShape,
             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.NumberPassword),

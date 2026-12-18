@@ -5,6 +5,8 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 
 /**
  * One course's form page: the form read, the student's answers, and the one post. As the iPhone's
@@ -44,6 +46,12 @@ class EvaluationDraft(val course: EvaluationCourse, private val owner: CourseEva
     /** The site the form was opened for; a post goes only to it. */
     private var site: EvaluationSite? = null
 
+    /**
+     * Held by a captcha read and by a send. A read replaces the school's code, so a send waits for
+     * one under way, and none starts during a send.
+     */
+    private val captchaTurn = Mutex()
+
     suspend fun load() {
         if (_state.value.form != null) return
         val site = owner.site
@@ -61,8 +69,9 @@ class EvaluationDraft(val course: EvaluationCourse, private val owner: CourseEva
 
     fun dismissNotSent() = _state.update { it.copy(notSent = false) }
 
+    /** The code the student types; none while a send is under way, which has read the one it sends. */
     fun typeCode(code: String) {
-        if (CaptchaDigits.accepts(code)) _state.update { it.copy(captchaCode = code) }
+        if (!_state.value.isSending && CaptchaDigits.accepts(code)) _state.update { it.copy(captchaCode = code) }
     }
 
     /** The best answers, and `無` (`None` on an English form) in each comment box, on a known form. */
@@ -85,14 +94,20 @@ class EvaluationDraft(val course: EvaluationCourse, private val owner: CourseEva
                 if (owner.inDemo) owner.markDoneInDemo(course.courseNo)
                 return true
             }
-            return owner.ports.reminder.posting { posting -> post(site, form, posting) }
+            return captchaTurn.withLock {
+                // Read once a captcha read under way has ended: a new image it brought is yet to be typed.
+                val typed = _state.value.captchaImage?.let { _state.value.captchaCode }
+                if (typed != null && typed.length != CaptchaDigits.LENGTH) return@withLock false
+                owner.ports.reminder.posting { posting -> post(site, form, typed, posting) }
+            }
         } finally {
             _state.update { it.copy(isSending = false) }
             owner.release(course.courseNo)
         }
     }
 
-    private suspend fun post(site: EvaluationSite, form: EvaluationForm, posting: EvaluationReminder.Posting): Boolean {
+    /** [typed], the code the student typed for the image shown, or null while the backend reads it. */
+    private suspend fun post(site: EvaluationSite, form: EvaluationForm, typed: String?, posting: EvaluationReminder.Posting): Boolean {
         if (!owner.owns(site)) return true
         val before = orNull { posting.list(form.term, site) }
         if (!owner.owns(site)) return true
@@ -104,8 +119,8 @@ class EvaluationDraft(val course: EvaluationCourse, private val owner: CourseEva
         if (!owner.isPending(course.courseNo, before)) return true
         var code: String? = null
         if (form.hasCaptcha) {
-            if (_state.value.captchaImage != null) {
-                code = _state.value.captchaCode
+            if (typed != null) {
+                code = typed
             } else {
                 val solved = EvaluationCaptchaSolver(site, owner.ports.captchaReader).solve()
                 if (!owner.owns(site)) return true
@@ -148,11 +163,17 @@ class EvaluationDraft(val course: EvaluationCourse, private val owner: CourseEva
         }
     }
 
+    /** A new captcha for the student to type; none while a send or another read is under way. */
     suspend fun newCaptchaImage() {
         val site = site ?: return
-        if (!owner.owns(site)) return
-        val image = orNull { site.captcha() } ?: return
-        if (owner.owns(site)) _state.update { it.copy(captchaImage = image, captchaCode = "") }
+        if (!owner.owns(site) || !captchaTurn.tryLock()) return
+        try {
+            val image = orNull { site.captcha() } ?: return
+            // Shown, its code cleared, before a send waiting for this read goes on.
+            if (owner.owns(site)) _state.update { it.copy(captchaImage = image, captchaCode = "") }
+        } finally {
+            captchaTurn.unlock()
+        }
     }
 
     private suspend fun <T> orNull(block: suspend () -> T): T? = try {

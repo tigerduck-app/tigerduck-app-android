@@ -41,12 +41,18 @@ class CourseEvaluationsTest {
         override suspend fun forms(courses: List<EvaluationCourse>, list: EvaluationList) =
             courses.associate { it.courseNo to form(it, list) }
 
+        /** While set, a captcha read waits for it. */
+        var captchaGate: CompletableDeferred<Unit>? = null
+
         /** While set, a post waits for it, as one out on the network. */
         var postGate: CompletableDeferred<Unit>? = null
 
+        /** Each captcha read's image is a new one, numbered, as the school's session holds only the last. */
         override suspend fun captcha(): ByteArray {
             captchas++
-            return byteArrayOf(1, 2, 3)
+            val image = byteArrayOf(captchas.toByte())
+            captchaGate?.await()
+            return image
         }
 
         override suspend fun submit(body: String, form: EvaluationForm, before: EvaluationList): SubmitAnswer {
@@ -278,6 +284,60 @@ class CourseEvaluationsTest {
         run.await()
         assertTrue(site.posted.isEmpty())
         assertFalse(model.isBusy)
+    }
+
+    /** A draft of the first pending course whose captcha the student types, with [code] typed. */
+    private suspend fun typedDraft(model: CourseEvaluations, code: String = "1234"): EvaluationDraft {
+        reader.code = null
+        val draft = EvaluationDraft(model.fillable(EvaluationSection.GENERAL).first(), model)
+        draft.load()
+        draft.fillBest()
+        assertFalse(draft.send())
+        assertTrue(draft.state.value.captchaImage != null)
+        draft.typeCode(code)
+        assertTrue(draft.state.value.canSend)
+        return draft
+    }
+
+    @Test
+    fun `a send waits for a captcha read under way, and posts no code typed for the image it replaced`() = runTest {
+        val model = model().loaded()
+        val draft = typedDraft(model)
+        val reading = CompletableDeferred<Unit>().also { site.captchaGate = it }
+        val refresh = async { draft.newCaptchaImage() }
+        runCurrent()
+        val send = async { draft.send() }
+        runCurrent()
+        assertTrue("no post beside a captcha read", site.posted.isEmpty())
+        reading.complete(Unit)
+        refresh.await()
+        assertFalse(send.await())
+        assertTrue(site.posted.isEmpty())
+        assertEquals("", draft.state.value.captchaCode)
+        assertTrue(draft.state.value.captchaImage.contentEquals(byteArrayOf(site.captchas.toByte())))
+
+        site.captchaGate = null
+        draft.typeCode("5678")
+        assertTrue(draft.send())
+        assertEquals(1, site.posted.size)
+    }
+
+    @Test
+    fun `no captcha read starts and no code is typed while a send is under way`() = runTest {
+        val model = model().loaded()
+        val draft = typedDraft(model)
+        val reads = site.captchas
+        val sending = CompletableDeferred<Unit>().also { site.postGate = it }
+        val send = async { draft.send() }
+        runCurrent()
+        assertTrue(draft.state.value.isSending)
+        draft.newCaptchaImage()
+        draft.typeCode("9999")
+        assertEquals(reads, site.captchas)
+        assertEquals("1234", draft.state.value.captchaCode)
+        sending.complete(Unit)
+        assertTrue(send.await())
+        assertEquals(1, site.posted.size)
     }
 
     @Test
