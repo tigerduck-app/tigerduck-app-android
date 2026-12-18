@@ -303,14 +303,10 @@ private fun Dialogs(viewModel: CourseEvaluationViewModel, state: CourseEvaluatio
 internal fun NotSentDialog(onDismiss: () -> Unit) {
     TigerDuckDialog(
         onDismissRequest = onDismiss,
-        message = NOT_SENT_MESSAGE,
+        message = stringResource(R.string.course_evaluation_not_sent),
         confirmText = stringResource(R.string.action_ok),
     )
 }
-
-// TODO(strings): stringResource(R.string.course_evaluation_not_sent) once app-translation has it.
-private const val NOT_SENT_MESSAGE =
-    "Nothing was sent, as this phone's storage couldn't be written. Free up some space and try again"
 
 private val DONE_GREEN = Color(0xFF34C759)
 private val NEEDS_HAND_ORANGE = Color(0xFFFF9500)
