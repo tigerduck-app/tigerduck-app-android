@@ -526,7 +526,12 @@ class ClassTableWiringTest {
         val pick = body("setSemester")
         val stores = pick.indexOf("classTableSelectedSemester.set(ClassTableTermPick.stored(code, courseService.confirmedSemesterCode()), signInNow())")
         assertTrue("setSemester no longer stores a pick of the term on screen", stores in 0 until pick.indexOf("if (code == _currentSemester.value) return"))
-        assertCalls("semesterOptions", "ClassTableTermPick.options(semesterCatalog.availableSemesters(), selected)")
+        assertCalls("semesterOptions", "ClassTableTermPick.options(semesterCatalog.availableSemesters(), courseService.currentSemesterCode(), selected)")
+        val follow = body("followCurrentSemesterIfUnpicked")
+        assertTrue(
+            "a reload no longer puts the current term in the picker whether the table moves or not",
+            follow.indexOf("_availableSemesters.value = semesterOptions(") in 0 until follow.indexOf("?: return false"),
+        )
         assertTrue(
             "the current term is no longer read again on Taipei's dated day, which a debug clock move changes",
             "combine(academicCalendar.calendar, ClassTableSelection.days(clockRestarts))" in text,

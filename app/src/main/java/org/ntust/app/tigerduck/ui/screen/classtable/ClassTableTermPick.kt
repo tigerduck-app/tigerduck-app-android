@@ -27,10 +27,13 @@ internal object ClassTableTermPick {
     fun follow(pick: String?, current: String, shown: String): String? = current.takeIf { pick == null && it != shown }
 
     /**
-     * The picker's terms: course selection's [catalogue], newest first, with [shown] sorted in when
-     * the catalogue lacks it, a current term it does not list yet or a pick it has aged out of; a
-     * picker whose value is none of its options shows blank.
+     * The picker's terms: course selection's [catalogue], newest first, with the [current] term and
+     * the one [shown] sorted in when the catalogue lacks them, a term it does not list yet or a pick
+     * it has aged out of. The current term stays while another is picked, so the table can go back
+     * to it; a picker whose value is none of its options shows blank.
      */
-    fun options(catalogue: List<String>, shown: String): List<String> =
-        if (shown in catalogue) catalogue else (catalogue + shown).sortedWith(AcademicTerm.newestFirstStable)
+    fun options(catalogue: List<String>, current: String, shown: String): List<String> {
+        val missing = listOf(current, shown).distinct().filter { it !in catalogue }
+        return if (missing.isEmpty()) catalogue else (catalogue + missing).sortedWith(AcademicTerm.newestFirstStable)
+    }
 }

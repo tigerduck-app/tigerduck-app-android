@@ -57,9 +57,16 @@ class ClassTableTermPickTest {
     }
 
     @Test
-    fun `the picker keeps course selection's terms, with a current term it lacks sorted into place`() {
-        assertEquals(listOf("1152", "1151", "1142"), ClassTableTermPick.options(listOf("1152", "1151", "1142"), shown = "1151"))
-        assertEquals(listOf("1151", "1142", "1141"), ClassTableTermPick.options(listOf("1142", "1141"), shown = "1151"))
-        assertEquals(listOf("1152", "1151", "1131"), ClassTableTermPick.options(listOf("1152", "1151"), shown = "1131"))
+    fun `the picker keeps course selection's terms, with a current or shown term it lacks sorted into place`() {
+        assertEquals(listOf("1152", "1151", "1142"), ClassTableTermPick.options(listOf("1152", "1151", "1142"), current = "1151", shown = "1151"))
+        assertEquals(listOf("1151", "1142", "1141"), ClassTableTermPick.options(listOf("1142", "1141"), current = "1151", shown = "1151"))
+        assertEquals(listOf("1152", "1151", "1131"), ClassTableTermPick.options(listOf("1152", "1151"), current = "1151", shown = "1131"))
+    }
+
+    @Test
+    fun `the calendar's current term stays in the picker while another term is picked, so the table can go back to it`() {
+        // Course selection does not list 115-1; 114-2 is picked and fetched.
+        assertEquals(listOf("1151", "1142", "1141"), ClassTableTermPick.options(listOf("1142", "1141"), current = "1151", shown = "1142"))
+        assertEquals(listOf("1151", "1142", "1131"), ClassTableTermPick.options(listOf("1142"), current = "1151", shown = "1131"))
     }
 }

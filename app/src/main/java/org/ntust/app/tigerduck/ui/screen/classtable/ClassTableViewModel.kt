@@ -735,19 +735,19 @@ class ClassTableViewModel @Inject constructor(
     private val liveSemesterCode: String
         get() = courseService.currentSemesterCode()
 
-    private fun semesterOptions(selected: String) = ClassTableTermPick.options(semesterCatalog.availableSemesters(), selected)
+    private fun semesterOptions(selected: String) = ClassTableTermPick.options(semesterCatalog.availableSemesters(), courseService.currentSemesterCode(), selected)
 
     /**
-     * Each reload drops a stored pick of the term the calendar says has begun, so the table moves on as it ends, and moves
-     * an unpicked table, unstored, to the calendar's current term (iOS 4.2.6, [ClassTableTermPick]). Returns whether it moved.
+     * Each reload: a pick of the begun term goes, an unpicked table moves, unstored, to the current term, which the picker keeps either way (iOS 4.2.6).
      */
     private suspend fun followCurrentSemesterIfUnpicked(): Boolean {
         val pick = appPreferences.school.classTableSelectedSemester
         val kept = ClassTableTermPick.stored(pick.get(), courseService.confirmedSemesterCode())
         if (kept != pick.get()) pick.set(kept, signInNow())
-        val current = ClassTableTermPick.follow(pick.get(), courseService.currentSemesterCode(), _currentSemester.value) ?: return false
+        val next = ClassTableTermPick.follow(pick.get(), courseService.currentSemesterCode(), _currentSemester.value)
+        _availableSemesters.value = semesterOptions(next ?: _currentSemester.value)
+        val current = next ?: return false
         _currentSemester.value = current
-        _availableSemesters.value = semesterOptions(current)
         // A warm of this term in flight is overtaken by the fetch that follows the move.
         termWarm.supersede(current)
         // The grid still shows the term just left: the new term's cache goes up at once, ahead of the fetch.
