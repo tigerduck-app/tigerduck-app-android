@@ -33,9 +33,10 @@ object SemesterCodes {
         val year = on.year
         val month = on.monthValue
         val rocYear = year - 1911
+        // As iOS AcademicTerm.estimated: the academic year starts on 1 August.
         return when (month) {
-            in 2..8 -> "${rocYear - 1}2"   // Spring semester
-            in 9..12 -> "${rocYear}1"       // Fall semester
+            in 2..7 -> "${rocYear - 1}2"   // Spring semester
+            in 8..12 -> "${rocYear}1"       // Fall semester, from August
             else -> "${rocYear - 1}1"       // January: still in prior fall semester
         }
     }

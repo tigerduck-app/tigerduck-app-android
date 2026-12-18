@@ -51,7 +51,7 @@ class SemesterCodesTest {
     @Test
     fun `walking back from the pinned term reaches the term it replaced`() {
         // The pre-catalogue picker fallback must anchor on the pinned term,
-        // not on the month heuristic. Anchoring on the heuristic in August
+        // not on the month heuristic. Anchoring on the heuristic as it read in August
         // 2026 would produce 1142, 1141, 1132, 1131 — dropping the 115-1 term
         // NTUST had already opened, which is the bug this hotfix fixes.
         val offered = SemesterCodes.walkBack("1151", 4)
@@ -90,5 +90,14 @@ class SemesterCodesTest {
         } finally {
             AppClock.setOverride(null)
         }
+    }
+
+    /** As iOS AcademicTerm.estimated: the academic year starts on 1 August; February to July is the second term, August to January the first. */
+    @Test
+    fun `the month estimate starts the academic year in August`() {
+        assertEquals("1142", SemesterCodes.heuristic(LocalDate.of(2026, 7, 31)))
+        assertEquals("1151", SemesterCodes.heuristic(LocalDate.of(2026, 8, 1)))
+        assertEquals("1151", SemesterCodes.heuristic(LocalDate.of(2027, 1, 31)))
+        assertEquals("1152", SemesterCodes.heuristic(LocalDate.of(2027, 2, 1)))
     }
 }
