@@ -173,6 +173,20 @@ class AcademicCalendarTest {
         assertNull(AcademicCalendar.EMPTY.currentTerm(date("2026-10-05")))
     }
 
+    @Test
+    fun `the begun term is the one that began last, from its first day, as the backend's current_term_code`() {
+        assertEquals("1151", calendar.begunTerm(date("2026-09-07"))?.code)
+        assertEquals("between terms", "1151", calendar.begunTerm(date("2027-01-20"))?.code)
+        assertEquals("1152", calendar.begunTerm(date("2027-02-15"))?.code)
+    }
+
+    @Test
+    fun `no term has begun before the earliest one, or with no calendar, though the earliest is still the current one`() {
+        assertNull(calendar.begunTerm(date("2026-09-06")))
+        assertEquals("1151", calendar.currentTerm(date("2026-09-06"))?.code)
+        assertNull(AcademicCalendar.EMPTY.begunTerm(date("2026-10-05")))
+    }
+
     // --- in session ----------------------------------------------------
 
     @Test
