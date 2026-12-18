@@ -107,27 +107,37 @@ class EvaluationMemoryTest {
         val prefs = RecordingPreferences()
         val memory = EvaluationMemory(prefs)
         prefs.diskFull = true
-        assertFalse(memory.markUnsure("CC9901101", signIn))
+        assertEquals(EvaluationMemory.Mark.REFUSED, memory.markUnsure("CC9901101", signIn))
         assertTrue(memory.unsure.value.isEmpty())
         // Neither the next start nor the next write of anything else, which writes Android's whole copy, holds it.
         assertTrue(EvaluationMemory(prefs.disk).unsure.value.isEmpty())
         assertTrue(EvaluationMemory(prefs).unsure.value.isEmpty())
 
         prefs.diskFull = false
-        assertTrue(memory.markUnsure("CC9901101", signIn))
+        assertEquals(EvaluationMemory.Mark.ON_DISK, memory.markUnsure("CC9901101", signIn))
         assertEquals(setOf("CC9901101"), EvaluationMemory(prefs.disk).unsure.value)
         // A mark on disk already holds, whatever the disk takes now.
         prefs.diskFull = true
-        assertTrue(memory.markUnsure("CC9901101", signIn))
+        assertEquals(EvaluationMemory.Mark.ON_DISK, memory.markUnsure("CC9901101", signIn))
+    }
+
+    @Test
+    fun `a sign-in that ended marks nothing, and is no refusal of the disk's`() {
+        val prefs = RecordingPreferences()
+        val memory = EvaluationMemory(prefs)
         series.end()
-        assertFalse(memory.markUnsure("CS9902202", signIn))
+        assertEquals(EvaluationMemory.Mark.SIGNED_OUT, memory.markUnsure("CC9901101", signIn))
+        prefs.diskFull = true
+        assertEquals(EvaluationMemory.Mark.SIGNED_OUT, memory.markUnsure("CC9901101", signIn))
+        assertTrue(memory.unsure.value.isEmpty())
+        assertTrue(EvaluationMemory(prefs).unsure.value.isEmpty())
     }
 
     @Test
     fun `a clear that never reaches disk leaves the course held at the next start`() {
         val prefs = RecordingPreferences()
         val memory = EvaluationMemory(prefs)
-        assertTrue(memory.markUnsure("CC9901101", signIn))
+        assertEquals(EvaluationMemory.Mark.ON_DISK, memory.markUnsure("CC9901101", signIn))
         memory.clearUnsure("CC9901101", signIn)
         assertTrue(memory.unsure.value.isEmpty())
         // The clear is written later (apply); lost, as with storage full, the course stays held: one tap skips it.

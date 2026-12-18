@@ -281,6 +281,18 @@ class SchoolEvaluationSiteTest {
     }
 
     @Test
+    fun `a sign-in that ended before the mark is no storage failure, whatever the disk takes`() = runTest {
+        val prefs = RecordingPreferences()
+        memory = EvaluationMemory(prefs)
+        prefs.diskFull = true
+        val form = EvaluationFixtures.form("CourseEvaluationFormA")
+        val site = site()
+        series.end()
+        assertEquals(EvaluationOutcome.Unknown, site.submit("x=1", form, list).outcome)
+        assertTrue(requests.isEmpty())
+    }
+
+    @Test
     fun `a captcha is a small PNG or nothing`() = runTest {
         val png = byteArrayOf(0x89.toByte(), 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A, 1, 2, 3)
         serve = { Served(it.url.toString(), 200, "", type = "image/png", bytes = png) }

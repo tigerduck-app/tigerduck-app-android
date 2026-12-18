@@ -155,7 +155,10 @@ class CourseEvaluations(internal val ports: EvaluationPorts) {
 
     fun dismissBatchResult() = _state.update { it.copy(batchSent = null) }
 
-    internal fun showNotSent() = _state.update { it.copy(notSent = true) }
+    /** Says one tap's post never left, on the page of [site]'s student alone, while their sign-in stands. */
+    internal fun showNotSent(site: EvaluationSite) {
+        if (owns(site)) _state.update { it.copy(notSent = true) }
+    }
 
     fun dismissNotSent() = _state.update { it.copy(notSent = false) }
 

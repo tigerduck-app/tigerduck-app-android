@@ -155,9 +155,10 @@ class EvaluationDraft(val course: EvaluationCourse, private val owner: CourseEva
                 owner.markNeedsHand(course.courseNo)
                 true
             }
-            // Nothing left the phone: the form stays open with its answers, to send again.
+            // Nothing left the phone: the form stays open with its answers, to send again, and says
+            // so while its student's sign-in stands.
             EvaluationOutcome.NotSent -> {
-                _state.update { it.copy(notSent = true) }
+                if (owner.owns(site)) _state.update { it.copy(notSent = true) }
                 false
             }
         }

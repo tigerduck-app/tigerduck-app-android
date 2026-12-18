@@ -169,14 +169,19 @@ internal class SchoolEvaluationSite(
 
     override suspend fun submit(body: String, form: EvaluationForm, before: EvaluationList): SubmitAnswer {
         // Every request of this site goes in its language, so none can take the form's cookie away
-        // while it is posted. A form read before the app's language changed is not posted.
-        if (!signIn.isCurrent || form.isEnglish != english) return SubmitAnswer(EvaluationOutcome.Unknown, null, now())
+        // while it is posted. A form read before the app's language changed is not posted, nor
+        // one under a sign-in that ended (the mark below).
+        if (form.isEnglish != english) return SubmitAnswer(EvaluationOutcome.Unknown, null, now())
         val wasUnsure = form.courseNo in memory.unsure.value
-        // On disk before the post goes (EvaluationMemory.markUnsure), off the caller's thread. A
-        // mark the disk refused sends nothing: a course held in memory alone could go again after
-        // a restart.
-        val marked = withContext(Dispatchers.IO) { memory.markUnsure(form.courseNo, signIn) }
-        if (!marked) return SubmitAnswer(EvaluationOutcome.NotSent, null, now())
+        // On disk before the post goes (EvaluationMemory.markUnsure), off the caller's thread; the
+        // mark is the sign-in's last check before the post, under its lock. Nothing goes without it:
+        // a course held in memory alone could go again after a restart. Only a write the disk
+        // refused is told as one; a sign-in that ended took its page with it.
+        when (withContext(Dispatchers.IO) { memory.markUnsure(form.courseNo, signIn) }) {
+            EvaluationMemory.Mark.ON_DISK -> Unit
+            EvaluationMemory.Mark.REFUSED -> return SubmitAnswer(EvaluationOutcome.NotSent, null, now())
+            EvaluationMemory.Mark.SIGNED_OUT -> return SubmitAnswer(EvaluationOutcome.Unknown, null, now())
+        }
         val posted = try {
             page(posting(form.term.submitPath, body, referer = form.term.formPath), postClient)
         } catch (e: CancellationException) {

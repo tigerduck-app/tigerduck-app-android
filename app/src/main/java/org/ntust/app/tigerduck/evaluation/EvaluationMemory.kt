@@ -112,24 +112,36 @@ class EvaluationMemory internal constructor(private val prefs: SharedPreferences
     }
 
     /**
-     * Marks [courseNo] unsure, right before its post, and answers whether the mark is on disk
+     * Marks [courseNo] unsure, right before its post, and answers where the mark stands: on disk
      * (`commit`), so a process killed while the post is out still holds the course at its next
-     * start, and one tap never posts it again. False when the write failed, as with storage full,
-     * or the sign-in ended: the post must not go. Only a mark that reached disk is ever held, so a
-     * course held already counts.
+     * start, and one tap never posts it again; refused by the disk, as with storage full; or not
+     * written, as the sign-in ended. The post goes only on [Mark.ON_DISK]. Only a mark that reached
+     * disk is ever held, so a course held already counts.
      */
-    fun markUnsure(courseNo: String, signIn: SignIn): Boolean = signIn.ifCurrent {
+    fun markUnsure(courseNo: String, signIn: SignIn): Mark = signIn.ifCurrent {
         synchronized(lock) {
             val held = _unsure.value
-            if (courseNo in held) return@synchronized true
+            if (courseNo in held) return@synchronized Mark.ON_DISK
             val next = held + courseNo
             val onDisk = prefs.edit().putStringSet(KEY_UNSURE, next).commit()
             // Android's own copy took the mark before the file write failed, and the next write of
             // any key would carry it to disk: it goes back to what is held.
             if (!onDisk) prefs.edit().putStringSet(KEY_UNSURE, held).apply() else _unsure.value = next
-            onDisk
+            if (onDisk) Mark.ON_DISK else Mark.REFUSED
         }
-    } ?: false
+    } ?: Mark.SIGNED_OUT
+
+    /** Where a mark [markUnsure] was asked for stands. */
+    enum class Mark {
+        /** On disk, now or from before: the post may go. */
+        ON_DISK,
+
+        /** The disk refused it, as with storage full: nothing goes, and the student is told why. */
+        REFUSED,
+
+        /** The sign-in ended: nothing goes, and the page went with the account. */
+        SIGNED_OUT,
+    }
 
     /**
      * Lets go of [courseNo]'s mark. Written later (`apply`): a clear that never reaches disk leaves

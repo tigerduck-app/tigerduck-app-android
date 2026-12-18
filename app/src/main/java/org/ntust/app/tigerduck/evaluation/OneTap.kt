@@ -104,7 +104,7 @@ internal class OneTap(
                 // Nothing left the phone: the course and the rest stay pending, and the page says why.
                 EvaluationOutcome.NotSent -> return run {
                     stopped = true
-                    owner.showNotSent()
+                    owner.showNotSent(site)
                 }
             }
         }

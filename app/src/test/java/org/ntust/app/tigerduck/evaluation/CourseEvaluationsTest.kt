@@ -146,6 +146,38 @@ class CourseEvaluationsTest {
     }
 
     @Test
+    fun `a sign-out as one tap posts shows no not-sent dialog, on the page or after it is cleared`() = runTest {
+        val model = model().loaded()
+        site.outcomes += EvaluationOutcome.NotSent
+        val sending = CompletableDeferred<Unit>().also { site.postGate = it }
+        val run = async { model.fillAll(EvaluationSection.GENERAL) }
+        runCurrent()
+        series.end()
+        sending.complete(Unit)
+        run.await()
+        assertFalse(model.state.value.notSent)
+        // Nor can a run whose sign-in ended raise it, from wherever it is asked.
+        model.showNotSent(site)
+        assertFalse(model.state.value.notSent)
+    }
+
+    @Test
+    fun `a sign-out as a send goes shows no not-sent dialog on its form`() = runTest {
+        val model = model().loaded()
+        val draft = EvaluationDraft(model.fillable(EvaluationSection.GENERAL).first(), model)
+        draft.load()
+        draft.fillBest()
+        site.outcomes += EvaluationOutcome.NotSent
+        val sending = CompletableDeferred<Unit>().also { site.postGate = it }
+        val send = async { draft.send() }
+        runCurrent()
+        series.end()
+        sending.complete(Unit)
+        send.await()
+        assertFalse(draft.state.value.notSent)
+    }
+
+    @Test
     fun `a send whose mark the disk refused keeps the form and its answers open, and says nothing was sent`() = runTest {
         val model = model().loaded()
         val course = model.fillable(EvaluationSection.GENERAL).first()
