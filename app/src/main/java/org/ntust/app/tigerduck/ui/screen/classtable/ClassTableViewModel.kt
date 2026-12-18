@@ -379,8 +379,8 @@ class ClassTableViewModel @Inject constructor(
             currentDayTime().minuteOfDay
         )
 
-    /** The calendar's current term ([CourseService.currentSemesterCode]), again as the calendar loads and each minute. */
-    private val currentTerm: StateFlow<String> = combine(academicCalendar.calendar, _currentDayTime) { _, _ -> courseService.currentSemesterCode() }
+    /** The calendar's current term ([CourseService.currentSemesterCode]), again as the calendar loads and Taipei's day changes, the debug clock's too. */
+    private val currentTerm = combine(academicCalendar.calendar, ClassTableSelection.days(clockRestarts)) { _, _ -> courseService.currentSemesterCode() }
         .stateIn(viewModelScope, SharingStarted.Eagerly, courseService.currentSemesterCode())
 
     /** The courses of the term on screen whose assignments are all ignored. */

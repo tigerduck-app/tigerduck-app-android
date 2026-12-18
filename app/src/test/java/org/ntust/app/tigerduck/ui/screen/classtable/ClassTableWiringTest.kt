@@ -527,6 +527,10 @@ class ClassTableWiringTest {
         val stores = pick.indexOf("classTableSelectedSemester.set(ClassTableTermPick.stored(code, courseService.confirmedSemesterCode()), signInNow())")
         assertTrue("setSemester no longer stores a pick of the term on screen", stores in 0 until pick.indexOf("if (code == _currentSemester.value) return"))
         assertCalls("semesterOptions", "ClassTableTermPick.options(semesterCatalog.availableSemesters(), selected)")
+        assertTrue(
+            "the current term is no longer read again on Taipei's dated day, which a debug clock move changes",
+            "combine(academicCalendar.calendar, ClassTableSelection.days(clockRestarts))" in text,
+        )
         assertTrue("the clubs no longer follow the calendar's current term", "shownTableOf(courses, semester, semesters, tables, displayed, current)" in text)
         val screen = source("src/main/java/org/ntust/app/tigerduck/ui/screen/classtable/ClassTableScreen.kt").joinToString("\n")
         assertTrue(

@@ -21,6 +21,7 @@ import java.time.LocalDate
 import java.time.LocalTime
 import java.util.Calendar
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
 import org.ntust.app.tigerduck.shared.clock.AppClock
 
@@ -103,6 +104,18 @@ object ClassTableSelection {
     ): Flow<DayTime> = TaipeiClock.minuteTicksRestartedBy(restarts, nowMillis, isFrozen).map {
         dayTimeFrom(Calendar.getInstance(TaipeiClock.timeZone).apply { timeInMillis = it.toInstant().toEpochMilli() })
     }
+
+    /**
+     * Taipei's day on the app's clock, and again each time it changes, as [dayTimes] ticks and
+     * restarts: at midnight, and at a move of the debug clock to another date. A [DayTime] holds
+     * no date, so one moved to the same weekday and minute in another term says nothing new;
+     * what depends on the date, as the term, reads this.
+     */
+    fun days(
+        restarts: Flow<*>,
+        nowMillis: () -> Long = AppClock::nowMillis,
+        isFrozen: () -> Boolean = AppClock::isFrozen,
+    ): Flow<LocalDate> = TaipeiClock.minuteTicksRestartedBy(restarts, nowMillis, isFrozen).map { it.toLocalDate() }.distinctUntilChanged()
 
     /**
      * Today's courses in the order they are taught.
