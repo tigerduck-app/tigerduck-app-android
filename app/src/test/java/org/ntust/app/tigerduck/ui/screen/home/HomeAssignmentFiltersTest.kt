@@ -261,6 +261,28 @@ class HomeAssignmentFiltersTest {
         assertEquals(listOf("undated-open", "past", "soon"), visible(AssignmentFilter.INCOMPLETE))
     }
 
+    /**
+     * iOS's `homeOrdered` (tigerduck-app 54a319421): a submission's time dates a submitted
+     * assignment Moodle gives no due date, which then sorts among the dated ones by it.
+     */
+    @Test
+    fun `an undated submitted assignment is ordered by when it was handed in`() {
+        val all = listOf(
+            assignment("marked", null),
+            assignment("future", at(2)),
+            assignment("ignored", null),
+            assignment("B", null),
+            assignment("ignoredPast", at(-3)),
+            assignment("handedIn", null, completed = true).copy(submittedAt = at(-1)),
+            assignment("A", null),
+        )
+
+        assertEquals(
+            listOf("A", "B", "future", "handedIn", "ignoredPast", "ignored", "marked"),
+            ids(HomeAssignmentFilters.visible(all, setOf("ignored", "ignoredPast"), setOf("marked"), AssignmentFilter.ALL, now)),
+        )
+    }
+
     @Test
     fun `undated titles sort as iOS's localizedStandardCompare does, numbers by value`() {
         val all = listOf(assignment("10", null).copy(title = "HW 10"), assignment("9", null).copy(title = "HW 9"))

@@ -102,6 +102,13 @@ internal val AssignmentRowState.spokenState: Int?
         AssignmentRowState.IGNORED, AssignmentRowState.COURSE_IGNORED -> R.string.sync_conflict_status_ignored
     }
 
+/**
+ * The date Home shows and orders an assignment by, as iOS's `listedDate`: the student's own due
+ * date, an extension included, or, with none, when a submitted one was handed in.
+ */
+internal val Assignment.listedDate: Date?
+    get() = studentDueDate ?: submittedAt?.takeIf { isCompleted }
+
 /** What a row's time reads: how long until it over when it is, when it was, or a dash. */
 internal sealed interface DueLabel {
     /** A time still to come: two lines, [relative] over [at]. */
