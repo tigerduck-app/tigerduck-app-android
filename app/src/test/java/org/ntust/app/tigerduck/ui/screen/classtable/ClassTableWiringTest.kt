@@ -528,6 +528,11 @@ class ClassTableWiringTest {
         assertTrue("setSemester no longer stores a pick of the term on screen", stores in 0 until pick.indexOf("if (code == _currentSemester.value) return"))
         assertCalls("semesterOptions", "ClassTableTermPick.options(semesterCatalog.availableSemesters(), selected)")
         assertTrue("the clubs no longer follow the calendar's current term", "shownTableOf(courses, semester, semesters, tables, displayed, current)" in text)
+        val screen = source("src/main/java/org/ntust/app/tigerduck/ui/screen/classtable/ClassTableScreen.kt").joinToString("\n")
+        assertTrue(
+            "Subscribe to Clubs is no longer offered on the term clubs are drawn on alone",
+            "onSubscribeClubs = { close(); clubSheets.subscribing = true }.takeIf { shown.onClubTerm }," in screen,
+        )
     }
 
     /** As iOS ClassTableShareModel(selecting:): the share sheet opens on the user's own term on screen. */

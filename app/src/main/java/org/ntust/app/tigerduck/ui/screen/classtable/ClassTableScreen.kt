@@ -336,7 +336,7 @@ fun ClassTableScreen(
             } else {
                 OwnClassTableMenuItems(
                     onAddCourse = { close(); showAddCourse = true },
-                    onSubscribeClubs = { close(); clubSheets.subscribing = true },
+                    onSubscribeClubs = { close(); clubSheets.subscribing = true }.takeIf { shown.onClubTerm },
                     // Held off with an export, whose chooser would open behind the sheet.
                     shareEnabled = !exporting && onShare != null && ClassTableShare.canName(viewModel.studentId),
                     onShare = { close(); onShare?.invoke() },
