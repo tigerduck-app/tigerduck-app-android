@@ -177,7 +177,7 @@ private fun AssignmentTrailing(
     alignment: Alignment.Horizontal,
 ) {
     val now = remember(clockVersion) { Date(AppClock.nowMillis()) }
-    val label = DueLabel.of(assignment, state, now)
+    val label = DueLabel.of(assignment, now)
     val lines = when (label) {
         is DueLabel.Upcoming -> listOf(formatRelative(label.relative), formatAbsolute(label.at))
         is DueLabel.At -> listOf(formatAbsolute(label.at))

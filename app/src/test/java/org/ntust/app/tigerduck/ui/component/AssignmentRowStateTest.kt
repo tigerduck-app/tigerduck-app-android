@@ -111,19 +111,19 @@ class AssignmentRowStateTest {
 
     @Test
     fun `a time still to come reads how long until it over when it is`() {
-        val label = DueLabel.of(assignment(due = at(96)), AssignmentRowState.OPEN, now)
+        val label = DueLabel.of(assignment(due = at(96)), now)
         assertEquals(DueLabel.Upcoming(RelativeTime(4, RelativeTimeUnit.DAYS, isPast = false), at(96)), label)
     }
 
     @Test
-    fun `a due time itself still counts down`() {
-        assertTrue(DueLabel.of(assignment(due = now), AssignmentRowState.OPEN, now) is DueLabel.Upcoming)
+    fun `a due time no longer to come reads only when it is, as iOS's listedTimeLines`() {
+        assertEquals(DueLabel.At(now), DueLabel.of(assignment(due = now), now))
     }
 
     @Test
-    fun `a past time reads only when it was, whatever the state`() {
-        for (state in AssignmentRowState.entries) {
-            assertEquals(DueLabel.At(at(-1)), DueLabel.of(assignment(due = at(-1), submitted = state.isSubmitted), state, now))
+    fun `a past time reads only when it was, submitted or not`() {
+        for (submitted in listOf(false, true)) {
+            assertEquals(DueLabel.At(at(-1)), DueLabel.of(assignment(due = at(-1), submitted = submitted), now))
         }
     }
 
@@ -132,18 +132,16 @@ class AssignmentRowStateTest {
         val extended = assignment(due = at(-5)).copy(extensionDueDate = at(30))
         assertEquals(
             DueLabel.Upcoming(RelativeTime(30, RelativeTimeUnit.HOURS, isPast = false), at(30)),
-            DueLabel.of(extended, AssignmentRowState.OPEN, now),
+            DueLabel.of(extended, now),
         )
     }
 
     @Test
     fun `with no due date a submitted one reads its hand-in time, any other a dash`() {
         val handedIn = assignment(due = null, submitted = true, submittedAt = at(-3))
-        assertEquals(DueLabel.At(at(-3)), DueLabel.of(handedIn, AssignmentRowState.SUBMITTED, now))
-        assertEquals(DueLabel.None, DueLabel.of(handedIn.copy(submittedAt = null), AssignmentRowState.SUBMITTED, now))
-        for (state in listOf(AssignmentRowState.OPEN, AssignmentRowState.MARKED_DONE, AssignmentRowState.IGNORED)) {
-            assertEquals(DueLabel.None, DueLabel.of(assignment(due = null, submittedAt = at(-3)), state, now))
-        }
+        assertEquals(DueLabel.At(at(-3)), DueLabel.of(handedIn, now))
+        assertEquals(DueLabel.None, DueLabel.of(handedIn.copy(submittedAt = null), now))
+        assertEquals(DueLabel.None, DueLabel.of(assignment(due = null, submittedAt = at(-3)), now))
     }
 
     @Test

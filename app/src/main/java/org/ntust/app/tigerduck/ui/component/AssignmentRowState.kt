@@ -122,17 +122,12 @@ internal sealed interface DueLabel {
 
     companion object {
         /**
-         * The student's own due time, an extension included: still to come (the due time itself
-         * too, as [AssignmentStatus] has it) or gone by. With none, a submitted one reads when it was
-         * handed in, and any other a dash.
+         * [assignment]'s [listedDate], as iOS's `listedTimeLines`: still to come, or else gone by;
+         * with none, a dash.
          */
-        fun of(assignment: Assignment, state: AssignmentRowState, now: Date): DueLabel {
-            val due = assignment.studentDueDate
-            return when {
-                due == null -> assignment.submittedAt?.takeIf { state.isSubmitted }?.let(::At) ?: None
-                due.before(now) -> At(due)
-                else -> Upcoming(resolveRelativeTime(due, now), due)
-            }
+        fun of(assignment: Assignment, now: Date): DueLabel {
+            val date = assignment.listedDate ?: return None
+            return if (date.after(now)) Upcoming(resolveRelativeTime(date, now), date) else At(date)
         }
     }
 }
