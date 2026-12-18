@@ -10,6 +10,7 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTouchInput
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -79,6 +80,19 @@ class AssignmentRowMenuTest {
         )
         assertEquals(tops.sorted(), tops)
         assertEquals("a long press opens nothing", emptyList<String>(), picked)
+    }
+
+    @Test
+    fun `the course's ignore sits under a divider, apart from the row's own actions, as iOS's`() {
+        show()
+
+        fun bounds(@StringRes id: Int) = item(id).fetchSemanticsNode().boundsInRoot
+        assertEquals(
+            "the row's own actions run on without one",
+            bounds(R.string.assignment_mark_complete).bottom,
+            bounds(R.string.assignment_ignore).top,
+        )
+        assertTrue(bounds(R.string.assignment_ignore_course).top > bounds(R.string.action_open_in_moodle).bottom)
     }
 
     @Test
