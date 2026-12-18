@@ -1,6 +1,5 @@
 package org.ntust.app.tigerduck.ui.component
 
-import androidx.annotation.StringRes
 import org.ntust.app.tigerduck.R
 import org.ntust.app.tigerduck.data.model.Assignment
 import org.ntust.app.tigerduck.data.model.AssignmentStatus
@@ -87,20 +86,34 @@ internal val AssignmentRowState.dueTimeTone: DueTimeTone
     }
 
 /**
- * The state's word, which TalkBack says in place of the time's color; none for an open one. The
- * marks' words are the ones the sync's conflict dialog names them by.
+ * The words TalkBack says after the row's times in place of their color, as iOS's VoiceOver says
+ * them: the state's word, none for an open one; then, for a state set by hand, whether
+ * [assignment] is past due at [now], which its gray or green no longer shows.
  */
-@get:StringRes
-internal val AssignmentRowState.spokenState: Int?
-    get() = when (this) {
+internal fun AssignmentRowState.spokenWords(assignment: Assignment, now: Date): List<Int> {
+    val word = when (this) {
         AssignmentRowState.OPEN -> null
         AssignmentRowState.OVERDUE -> R.string.assignment_status_overdue
         AssignmentRowState.CLOSED -> R.string.assignment_status_overdue_rejected
         AssignmentRowState.SUBMITTED -> R.string.assignment_status_submitted
         AssignmentRowState.SUBMITTED_LATE -> R.string.assignment_status_submitted_late
-        AssignmentRowState.MARKED_DONE -> R.string.sync_conflict_status_completed
-        AssignmentRowState.IGNORED, AssignmentRowState.COURSE_IGNORED -> R.string.sync_conflict_status_ignored
+        AssignmentRowState.MARKED_DONE -> R.string.assignment_mark_complete
+        AssignmentRowState.IGNORED, AssignmentRowState.COURSE_IGNORED -> R.string.assignment_filter_ignored
     }
+    val pastDue = when (assignment.status(now).takeIf { isSetByHand }) {
+        AssignmentStatus.OVERDUE_REJECTED -> R.string.assignment_status_overdue_rejected
+        AssignmentStatus.OVERDUE_ACCEPTABLE -> R.string.assignment_status_overdue
+        else -> null
+    }
+    return listOfNotNull(word, pastDue)
+}
+
+/**
+ * The date Home shows and orders an assignment by, as iOS's `listedDate`: the student's own due
+ * date, an extension included, or, with none, when a submitted one was handed in.
+ */
+internal val Assignment.listedDate: Date?
+    get() = studentDueDate ?: submittedAt?.takeIf { isCompleted }
 
 /** What a row's time reads: how long until it over when it is, when it was, or a dash. */
 internal sealed interface DueLabel {
@@ -115,17 +128,12 @@ internal sealed interface DueLabel {
 
     companion object {
         /**
-         * The student's own due time, an extension included: still to come (the due time itself
-         * too, as [AssignmentStatus] has it) or gone by. With none, a submitted one reads when it was
-         * handed in, and any other a dash.
+         * [assignment]'s [listedDate], as iOS's `listedTimeLines`: still to come, or else gone by;
+         * with none, a dash.
          */
-        fun of(assignment: Assignment, state: AssignmentRowState, now: Date): DueLabel {
-            val due = assignment.studentDueDate
-            return when {
-                due == null -> assignment.submittedAt?.takeIf { state.isSubmitted }?.let(::At) ?: None
-                due.before(now) -> At(due)
-                else -> Upcoming(resolveRelativeTime(due, now), due)
-            }
+        fun of(assignment: Assignment, now: Date): DueLabel {
+            val date = assignment.listedDate ?: return None
+            return if (date.after(now)) Upcoming(resolveRelativeTime(date, now), date) else At(date)
         }
     }
 }

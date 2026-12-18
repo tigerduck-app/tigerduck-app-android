@@ -3,6 +3,7 @@ package org.ntust.app.tigerduck.ui.screen.home
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Visibility
 import androidx.compose.material.icons.filled.VisibilityOff
+import androidx.compose.material.icons.outlined.CheckCircle
 import org.junit.Assert.assertEquals
 import org.junit.Test
 import org.ntust.app.tigerduck.ui.component.AssignmentRowState
@@ -24,49 +25,82 @@ class AssignmentRowActionsTest {
         canIgnoreCourse: Boolean = true,
     ) = AssignmentRowActions.menu(state, courseIgnored, opensInMoodle, canIgnoreCourse)
 
+    // The menu's groups, as iOS's menuSections: the row's own actions and Moodle, then, under a
+    // divider, the course's ignore.
+
     @Test
     fun `an assignment not done marks done, ignores, opens in Moodle and ignores its course`() {
         for (state in listOf(AssignmentRowState.OPEN, AssignmentRowState.OVERDUE, AssignmentRowState.CLOSED)) {
-            assertEquals(listOf(MARK_DONE, IGNORE, OPEN_IN_MOODLE, IGNORE_COURSE), menu(state))
+            assertEquals(listOf(listOf(MARK_DONE, IGNORE, OPEN_IN_MOODLE), listOf(IGNORE_COURSE)), menu(state))
         }
     }
 
     @Test
     fun `one marked done undoes that, or ignores it instead`() {
-        assertEquals(listOf(UNMARK_DONE, IGNORE, OPEN_IN_MOODLE, IGNORE_COURSE), menu(AssignmentRowState.MARKED_DONE))
+        assertEquals(
+            listOf(listOf(UNMARK_DONE, IGNORE, OPEN_IN_MOODLE), listOf(IGNORE_COURSE)),
+            menu(AssignmentRowState.MARKED_DONE),
+        )
     }
 
     @Test
     fun `one ignored marks done instead, or stops ignoring it`() {
-        assertEquals(listOf(MARK_DONE, UNIGNORE, OPEN_IN_MOODLE, IGNORE_COURSE), menu(AssignmentRowState.IGNORED))
+        assertEquals(
+            listOf(listOf(MARK_DONE, UNIGNORE, OPEN_IN_MOODLE), listOf(IGNORE_COURSE)),
+            menu(AssignmentRowState.IGNORED),
+        )
     }
 
     @Test
     fun `a submitted one is neither marked done nor ignored`() {
         for (state in listOf(AssignmentRowState.SUBMITTED, AssignmentRowState.SUBMITTED_LATE)) {
-            assertEquals(listOf(OPEN_IN_MOODLE, IGNORE_COURSE), menu(state))
+            assertEquals(listOf(listOf(OPEN_IN_MOODLE), listOf(IGNORE_COURSE)), menu(state))
         }
     }
 
     @Test
     fun `a submitted one of an ignored course offers to stop ignoring the course`() {
-        assertEquals(listOf(OPEN_IN_MOODLE, UNIGNORE_COURSE), menu(AssignmentRowState.SUBMITTED, courseIgnored = true))
+        assertEquals(
+            listOf(listOf(OPEN_IN_MOODLE), listOf(UNIGNORE_COURSE)),
+            menu(AssignmentRowState.SUBMITTED, courseIgnored = true),
+        )
     }
 
     @Test
     fun `one ignored with its course opens in Moodle or stops ignoring the course`() {
-        assertEquals(listOf(OPEN_IN_MOODLE, UNIGNORE_COURSE), menu(AssignmentRowState.COURSE_IGNORED))
+        assertEquals(listOf(listOf(OPEN_IN_MOODLE), listOf(UNIGNORE_COURSE)), menu(AssignmentRowState.COURSE_IGNORED))
     }
 
     @Test
     fun `without a Moodle page there is nothing to open`() {
-        assertEquals(listOf(MARK_DONE, IGNORE, IGNORE_COURSE), menu(AssignmentRowState.OPEN, opensInMoodle = false))
+        assertEquals(listOf(listOf(MARK_DONE, IGNORE), listOf(IGNORE_COURSE)), menu(AssignmentRowState.OPEN, opensInMoodle = false))
+        assertEquals(
+            "a group left empty is no group",
+            listOf(listOf(IGNORE_COURSE)),
+            menu(AssignmentRowState.SUBMITTED, opensInMoodle = false),
+        )
     }
 
     @Test
     fun `outside the term in session the course is not offered`() {
-        assertEquals(listOf(MARK_DONE, IGNORE, OPEN_IN_MOODLE), menu(AssignmentRowState.OPEN, canIgnoreCourse = false))
-        assertEquals(listOf(OPEN_IN_MOODLE), menu(AssignmentRowState.COURSE_IGNORED, canIgnoreCourse = false))
+        assertEquals(listOf(listOf(MARK_DONE, IGNORE, OPEN_IN_MOODLE)), menu(AssignmentRowState.OPEN, canIgnoreCourse = false))
+        assertEquals(listOf(listOf(OPEN_IN_MOODLE)), menu(AssignmentRowState.COURSE_IGNORED, canIgnoreCourse = false))
+    }
+
+    @Test
+    fun `marking done shows a circled check, as iOS's checkmark circle`() {
+        assertEquals(Icons.Outlined.CheckCircle, MARK_DONE.icon)
+    }
+
+    @Test
+    fun `only marking done swipes in green, every other swipe in gray, as iOS's`() {
+        assertEquals(
+            listOf(MARK_DONE),
+            AssignmentRowAction.entries.filter { it.swipeTint == SwipeTint.GREEN },
+        )
+        assertEquals(SwipeTint.GRAY, UNMARK_DONE.swipeTint)
+        assertEquals(SwipeTint.GRAY, IGNORE.swipeTint)
+        assertEquals(SwipeTint.GRAY, UNIGNORE.swipeTint)
     }
 
     @Test

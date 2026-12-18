@@ -28,10 +28,11 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.semantics.text
 import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.update
@@ -45,28 +46,31 @@ import org.ntust.app.tigerduck.ui.theme.ContentAlpha
 import org.ntust.app.tigerduck.ui.theme.LocalVisualStylePolicy
 import org.ntust.app.tigerduck.ui.theme.TigerDuckTheme
 import java.text.SimpleDateFormat
-import java.util.Calendar
 import java.util.Date
 import java.util.Locale
 import java.util.concurrent.atomic.AtomicBoolean
-import kotlin.math.abs
 
 // iOS-matched semantic colors so a row's state reads the same on both
-// platforms regardless of Material theme tint: iOS's green, orange, red and
-// systemGray, as the row's swipes already show the gray.
+// platforms regardless of Material theme tint: iOS's green, orange and red.
 private val DueGreen = Color(0xFF34C759)
 private val DueOrange = Color(0xFFFF9500)
 private val DueRed = Color(0xFFFF3B30)
-private val IgnoredGray = Color(0xFF8E8E93)
 
-/** [tone]'s color, [primary] being the title's. */
-internal fun dueTimeColor(tone: DueTimeTone, primary: Color): Color = when (tone) {
+/**
+ * [tone]'s color, [primary] being the title's and [secondary] the course line's, which an ignored
+ * row's time and title take, as iOS's secondary text color.
+ */
+internal fun dueTimeColor(tone: DueTimeTone, primary: Color, secondary: Color): Color = when (tone) {
     DueTimeTone.PRIMARY -> primary
     DueTimeTone.GREEN -> DueGreen
     DueTimeTone.ORANGE -> DueOrange
     DueTimeTone.RED, DueTimeTone.RED_BOLD -> DueRed
-    DueTimeTone.GRAY -> IgnoredGray
+    DueTimeTone.GRAY -> secondary
 }
+
+/** The course line's color, and an ignored row's title's and time's. */
+@Composable
+private fun secondaryTextColor(): Color = MaterialTheme.colorScheme.onSurface.copy(alpha = ContentAlpha.SECONDARY)
 
 /**
  * The font scale, the app's own text size included, from which a row stacks:
@@ -103,12 +107,12 @@ fun AssignmentItem(
         AssignmentRowState.of(assignment, isIgnored, markedCompleted, isCourseIgnored, Date(AppClock.nowMillis()))
     }
     val stacked = LocalDensity.current.fontScale >= STACKED_ROW_FONT_SCALE
-    val spokenState = state.spokenState?.let { stringResource(it) }
+    val now = remember(clockVersion) { Date(AppClock.nowMillis()) }
+    val time = rowTime(assignment, state, now)
+    // Both times, as iOS's 899e3976: the time left beside the title, the date beside the course.
+    val paired = !stacked && time.lines.size == 2
     // What TalkBack says a long press does: the row's menu.
     val longPressLabel = onLongClick?.let { stringResource(R.string.action_more_actions) }
-
-    @Composable
-    fun trailing(alignment: Alignment.Horizontal) = AssignmentTrailing(assignment, state, clockVersion, alignment)
 
     Row(
         modifier = modifier
@@ -123,8 +127,6 @@ fun AssignmentItem(
                     Modifier.semantics(mergeDescendants = true) {}
                 }
             )
-            // The state the time's color shows, said in words.
-            .semantics { spokenState?.let { stateDescription = it } }
             .padding(horizontal = 16.dp, vertical = 8.dp)
             // As tall as its texts, so the bar can span them.
             .then(if (stacked) Modifier.height(IntrinsicSize.Min) else Modifier),
@@ -140,68 +142,129 @@ fun AssignmentItem(
         Spacer(Modifier.width(12.dp))
 
         Column(modifier = Modifier.weight(1f)) {
-            Text(
-                text = assignment.title,
-                style = MaterialTheme.typography.bodyMedium,
-                // An ignored one grays its title with its time.
-                color = if (state.isIgnored) IgnoredGray else MaterialTheme.colorScheme.onSurface,
-            )
-            Text(
-                text = assignmentCourseName(assignment, course),
-                style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.onSurface.copy(alpha = ContentAlpha.SECONDARY)
-            )
+            if (paired) {
+                PairedTimes(
+                    time,
+                    title = { RowTitle(assignment, state, stacked = false, it) },
+                    courseLine = { RowCourseLine(assignment, course, stacked = false, it) },
+                )
+            } else {
+                RowTitle(assignment, state, stacked)
+                RowCourseLine(assignment, course, stacked)
+            }
             if (stacked) {
                 Spacer(Modifier.height(4.dp))
-                trailing(Alignment.Start)
+                TimeColumn(time, Alignment.Start)
             }
         }
 
-        if (!stacked) {
+        if (!stacked && !paired) {
             Spacer(Modifier.width(8.dp))
-            trailing(Alignment.End)
+            TimeColumn(time, Alignment.End)
         }
     }
 }
 
-/**
- * The row's time ([DueLabel]): how long until it over when it is, when it was, or a dash; each line
- * in the state's color, with a `*` for a state set by hand. TalkBack reads each line without its
- * `*`, the row's state being said in words, and skips the dash.
- */
+/** The row's title: two lines at most, as iOS's, but at the largest text sizes ([stacked]). */
 @Composable
-private fun AssignmentTrailing(
-    assignment: Assignment,
-    state: AssignmentRowState,
-    clockVersion: Long,
-    alignment: Alignment.Horizontal,
-) {
-    val now = remember(clockVersion) { Date(AppClock.nowMillis()) }
-    val label = DueLabel.of(assignment, state, now)
+private fun RowTitle(assignment: Assignment, state: AssignmentRowState, stacked: Boolean, modifier: Modifier = Modifier) = Text(
+    text = assignment.title,
+    modifier = modifier,
+    style = MaterialTheme.typography.bodyMedium,
+    // An ignored one grays its title with its time.
+    color = if (state.isIgnored) secondaryTextColor() else MaterialTheme.colorScheme.onSurface,
+    overflow = TextOverflow.Ellipsis,
+    maxLines = if (stacked) Int.MAX_VALUE else 2,
+)
+
+/** The row's course: one line, as iOS's, but at the largest text sizes ([stacked]). */
+@Composable
+private fun RowCourseLine(assignment: Assignment, course: Course?, stacked: Boolean, modifier: Modifier = Modifier) = Text(
+    text = assignmentCourseName(assignment, course),
+    modifier = modifier,
+    style = MaterialTheme.typography.labelSmall,
+    color = secondaryTextColor(),
+    overflow = TextOverflow.Ellipsis,
+    maxLines = if (stacked) Int.MAX_VALUE else 1,
+)
+
+/**
+ * The row's time ([DueLabel]) as drawn: how long until it over when it is, when it was, or a
+ * dash; each [lines] in the state's [color] and [style], with a `*` for a state set by hand.
+ * TalkBack reads [spoken] as iOS's VoiceOver does: the times without their `*` and the dash,
+ * then the state in words ([spokenWords]).
+ */
+private class RowTime(val lines: List<String>, val spoken: String, val color: Color, val style: TextStyle)
+
+@Composable
+private fun rowTime(assignment: Assignment, state: AssignmentRowState, now: Date): RowTime {
+    val label = DueLabel.of(assignment, now)
     val lines = when (label) {
         is DueLabel.Upcoming -> listOf(formatRelative(label.relative), formatAbsolute(label.at))
         is DueLabel.At -> listOf(formatAbsolute(label.at))
         DueLabel.None -> listOf(NO_DUE_DATE)
     }
     val tone = state.dueTimeTone
-    val color = dueTimeColor(tone, MaterialTheme.colorScheme.onSurface)
-    val style = MaterialTheme.typography.labelSmall.copy(
-        fontWeight = if (tone == DueTimeTone.RED_BOLD) FontWeight.Bold else FontWeight.Normal,
+    val times = if (label == DueLabel.None) emptyList() else lines
+    return RowTime(
+        lines = lines.map { withHandMark(it, state) },
+        spoken = (times + state.spokenWords(assignment, now).map { stringResource(it) }).joinToString(", "),
+        color = dueTimeColor(tone, MaterialTheme.colorScheme.onSurface, secondaryTextColor()),
+        style = MaterialTheme.typography.labelSmall.copy(
+            fontWeight = if (tone == DueTimeTone.RED_BOLD) FontWeight.Bold else FontWeight.Normal,
+        ),
     )
-    Column(horizontalAlignment = alignment) {
-        lines.forEach { line ->
-            Box(Modifier.clearAndSetSemantics { if (label != DueLabel.None) text = AnnotatedString(line) }) {
-                Text(text = withHandMark(line, state), style = style, color = color)
-            }
+}
+
+/** [time]'s lines in a column, at [alignment]: beside the title and course, or under them. */
+@Composable
+private fun TimeColumn(time: RowTime, alignment: Alignment.Horizontal) {
+    Column(
+        modifier = Modifier.clearAndSetSemantics { if (time.spoken.isNotEmpty()) text = AnnotatedString(time.spoken) },
+        horizontalAlignment = alignment,
+    ) {
+        time.lines.forEach { line -> Text(text = line, style = time.style, color = time.color) }
+    }
+}
+
+/**
+ * A row with both times, as iOS's 899e3976: the time left at the end of the title's line, centred
+ * on the title, in the state's color; the date at the end of the course's line, on its baseline, in
+ * the course line's color and size. TalkBack reads the title, the course, then [time]'s words.
+ */
+@Composable
+private fun PairedTimes(
+    time: RowTime,
+    title: @Composable (Modifier) -> Unit,
+    courseLine: @Composable (Modifier) -> Unit,
+) {
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        title(Modifier.weight(1f))
+        Spacer(Modifier.width(8.dp))
+        Box(Modifier.clearAndSetSemantics {}) {
+            Text(text = time.lines[0], style = time.style, color = time.color, maxLines = 1, softWrap = false)
+        }
+    }
+    Row {
+        courseLine(Modifier.weight(1f).alignByBaseline())
+        Spacer(Modifier.width(8.dp))
+        Box(Modifier.alignByBaseline().clearAndSetSemantics { text = AnnotatedString(time.spoken) }) {
+            Text(
+                text = time.lines[1],
+                style = MaterialTheme.typography.labelSmall,
+                color = secondaryTextColor(),
+                maxLines = 1,
+                softWrap = false,
+            )
         }
     }
 }
 
 /**
- * The course an assignment is of, by its name alone, as Home's row and the assignment's page name
- * it (tigerduck-app 532781f7): the class table's name for it, a rename included, once [course] is
- * that course, else the name the assignment came with. Mirrors iOS
- * `SDAssignment.displayCourseName(matching:)`.
+ * The course an assignment is of, by its name alone, as iOS's `displayCourseName(matching:)`
+ * (tigerduck-app 532781f7): the class table's name for it, the user's rename included, else the
+ * cached [Assignment.courseName] while the roster has not loaded. Beneath a row's title, and at
+ * the head of the assignment's page.
  */
 internal fun assignmentCourseName(assignment: Assignment, course: Course?): String =
     course?.takeIf { it.courseNo == assignment.courseNo }?.displayName ?: assignment.courseName
@@ -248,65 +311,43 @@ internal fun SkippedByTalkBack(hidden: Boolean, content: @Composable () -> Unit)
     Box(if (hidden) Modifier.clearAndSetSemantics {} else Modifier) { content() }
 }
 
-internal fun formatAbsolute(date: Date): String {
-    val seconds = Calendar.getInstance(AppConstants.TAIPEI_TZ).apply { time = date }.get(Calendar.SECOND)
-    val pattern = if (seconds == 0) "M/d HH:mm" else "M/d HH:mm:ss"
-    return SimpleDateFormat(pattern, Locale.getDefault()).apply {
-        timeZone = AppConstants.TAIPEI_TZ
-    }.format(date)
-}
+/** `M/d HH:mm` in Taipei, the seconds dropped rather than rounded, as iOS's `absoluteTimeString`. */
+internal fun formatAbsolute(date: Date): String =
+    SimpleDateFormat("M/d HH:mm", Locale.getDefault()).apply { timeZone = AppConstants.TAIPEI_TZ }.format(date)
 
-private const val RELATIVE_MINUTE_MS = 60_000L
-private const val RELATIVE_HOUR_MINUTES = 60L
-private const val RELATIVE_DAY_MINUTES = 24L * RELATIVE_HOUR_MINUTES
+private const val RELATIVE_SECOND_MS = 1_000L
+private const val RELATIVE_MINUTE_MS = 60 * RELATIVE_SECOND_MS
+private const val RELATIVE_HOUR_MS = 60 * RELATIVE_MINUTE_MS
+private const val RELATIVE_DAY_MS = 24 * RELATIVE_HOUR_MS
+private const val RELATIVE_DAYS_FROM = 3 * RELATIVE_DAY_MS
 
-internal enum class RelativeTimeUnit { DAYS, HOURS, MINUTES }
+internal enum class RelativeTimeUnit { DAYS, HOURS, MINUTES, SECONDS }
 
-internal data class RelativeTime(
-    val value: Int,
-    val unit: RelativeTimeUnit,
-    val isPast: Boolean,
-)
+internal data class RelativeTime(val value: Int, val unit: RelativeTimeUnit)
 
 /**
- * Resolves the display unit and count for an assignment's relative due time.
- * The UI refreshes once per minute ([rememberAppClockVersion]), so minutes are
- * the finest unit: future times (and the due time itself) round up to whole minutes,
- * and past times floor at 1 minute.
+ * The time left until [date], a time still to come, as iOS's `relativeTimeString(from:)`: whole
+ * units rounded down, so a deadline never reads further off than it is (2 h 59 min reads 2 hours).
+ * Days past three days, else hours from an hour, minutes from a minute, else seconds, at least one.
  */
 internal fun resolveRelativeTime(date: Date, now: Date): RelativeTime {
-    val diffMs = date.time - now.time
-    // Past only once the due time is, as AssignmentStatus has it (`!due.before(now)` is still
-    // pending), so the row never reads "ago" while its status is not overdue. Either side reads
-    // at least 1 minute.
-    val isPast = diffMs < 0L
-    val absMs = abs(diffMs)
-    val totalMinutes = if (isPast) {
-        maxOf(1L, absMs / RELATIVE_MINUTE_MS)
-    } else {
-        maxOf(1L, (absMs + RELATIVE_MINUTE_MS - 1L) / RELATIVE_MINUTE_MS)
+    val left = date.time - now.time
+    return when {
+        left > RELATIVE_DAYS_FROM -> RelativeTime((left / RELATIVE_DAY_MS).toInt(), RelativeTimeUnit.DAYS)
+        left >= RELATIVE_HOUR_MS -> RelativeTime((left / RELATIVE_HOUR_MS).toInt(), RelativeTimeUnit.HOURS)
+        left >= RELATIVE_MINUTE_MS -> RelativeTime((left / RELATIVE_MINUTE_MS).toInt(), RelativeTimeUnit.MINUTES)
+        else -> RelativeTime(maxOf(1, (left / RELATIVE_SECOND_MS).toInt()), RelativeTimeUnit.SECONDS)
     }
-    val days = (totalMinutes / RELATIVE_DAY_MINUTES).toInt()
-    if (days > 3) return RelativeTime(days, RelativeTimeUnit.DAYS, isPast)
-    val hours = (totalMinutes / RELATIVE_HOUR_MINUTES).toInt()
-    if (hours > 0) return RelativeTime(hours, RelativeTimeUnit.HOURS, isPast)
-    return RelativeTime(totalMinutes.toInt(), RelativeTimeUnit.MINUTES, isPast)
 }
 
-/**
- * Port of iOS `Date.relativeTimeString(from:)`. Steps units naturally so the
- * reader can see how soon something is due at a glance. The row hands it only
- * due times still to come: a past one reads as the date and time alone
- * ([DueLabel.At]), so its "ago" wording is kept only as the port's.
- */
+/** [relative] in words, "4天後": the row hands it only times still to come ([DueLabel.Upcoming]). */
 @Composable
 private fun formatRelative(relative: RelativeTime): String {
-    val suffix = if (relative.isPast) stringResource(R.string.assignment_time_suffix_ago)
-    else stringResource(R.string.assignment_time_suffix_later)
     val resId = when (relative.unit) {
         RelativeTimeUnit.DAYS -> R.string.assignment_time_days_with_suffix
         RelativeTimeUnit.HOURS -> R.string.assignment_time_hours_with_suffix
         RelativeTimeUnit.MINUTES -> R.string.assignment_time_minutes_with_suffix
+        RelativeTimeUnit.SECONDS -> R.string.assignment_time_seconds_with_suffix
     }
-    return stringResource(resId, relative.value, suffix)
+    return stringResource(resId, relative.value, stringResource(R.string.assignment_time_suffix_later))
 }
