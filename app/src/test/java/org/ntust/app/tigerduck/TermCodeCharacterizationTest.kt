@@ -343,9 +343,6 @@ class TermCodeCharacterizationTest {
             "1141, 1141, 1141, 1142",
             dates.joinToString { SemesterCodes.termOn(calendar, it) },
         )
-        assertEquals(
-            SemesterCodes.heuristic(),
-            SemesterCodes.termOn(AcademicCalendar.EMPTY, dates[0]),
-        )
+        assertEquals("the month guess for the date", "1131", SemesterCodes.termOn(AcademicCalendar.EMPTY, dates[0]))
     }
 }

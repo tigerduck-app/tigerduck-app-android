@@ -1,10 +1,9 @@
 package org.ntust.app.tigerduck.network
 
-import org.ntust.app.tigerduck.AppConstants
 import org.ntust.app.tigerduck.academic.AcademicCalendar
 import org.ntust.app.tigerduck.shared.time.AcademicTerm
+import org.ntust.app.tigerduck.shared.time.TaipeiClock
 import java.time.LocalDate
-import java.util.Calendar
 
 /**
  * Semester-code arithmetic, split out of [CourseService] so [SemesterCatalog]
@@ -25,13 +24,14 @@ object SemesterCodes {
      *
      * Inherently lags: NTUST publishes a term weeks before the month rolls
      * over, which is the whole reason the pin and the catalogue exist.
+     *
+     * For Taipei's day [on], by default today on the app's clock, so the
+     * debug clock moves it as it moves the calendar's term (iOS 36916942).
      */
-    fun heuristic(): String {
-        // Pin to gregorian — Calendar.getInstance on a TW device can return
-        // ROC-era years and would shift the rocYear math.
-        val cal = Calendar.getInstance(AppConstants.TAIPEI_TZ)
-        val year = cal.get(Calendar.YEAR)
-        val month = cal.get(Calendar.MONTH) + 1
+    fun heuristic(on: LocalDate = TaipeiClock.today()): String {
+        // A LocalDate is ISO, so a phone set to the ROC calendar cannot shift the year.
+        val year = on.year
+        val month = on.monthValue
         val rocYear = year - 1911
         return when (month) {
             in 2..8 -> "${rocYear - 1}2"   // Spring semester
@@ -46,7 +46,7 @@ object SemesterCodes {
      * course cache and the course service cannot disagree about it.
      */
     fun termOn(calendar: AcademicCalendar, date: LocalDate): String =
-        calendar.currentTerm(date)?.code ?: heuristic()
+        calendar.currentTerm(date)?.code ?: heuristic(date)
 
     /**
      * The term before [code], or [code] itself when it isn't a regular term.

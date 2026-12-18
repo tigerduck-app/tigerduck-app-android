@@ -2,6 +2,11 @@ package org.ntust.app.tigerduck.network
 
 import org.junit.Assert.assertEquals
 import org.junit.Test
+import org.ntust.app.tigerduck.academic.AcademicCalendar
+import org.ntust.app.tigerduck.shared.clock.AppClock
+import org.ntust.app.tigerduck.shared.clock.ClockOverride
+import org.ntust.app.tigerduck.shared.time.TaipeiClock
+import java.time.LocalDate
 
 class SemesterCodesTest {
 
@@ -55,12 +60,35 @@ class SemesterCodesTest {
 
     @Test
     fun `heuristic returns a well-formed code`() {
-        // Deliberately not asserting a specific term: the heuristic reads the
-        // wall clock, and pinning it here would make the test expire. What
+        // Deliberately not asserting a specific term: the heuristic reads the app
+        // clock, and pinning it here would make the test expire. What
         // matters is that the fallback stays parseable by `previous`.
         val code = SemesterCodes.heuristic()
         assertEquals(4, code.length)
         assert(code.last() == '1' || code.last() == '2')
         assert(code.dropLast(1).toIntOrNull() != null)
+    }
+
+    @Test
+    fun `with no calendar, the term of a date is the month estimate for that date, not for today`() {
+        assertEquals("1151", SemesterCodes.termOn(AcademicCalendar.EMPTY, LocalDate.of(2027, 1, 20)))
+        assertEquals("1152", SemesterCodes.termOn(AcademicCalendar.EMPTY, LocalDate.of(2027, 2, 1)))
+        assertEquals("1161", SemesterCodes.termOn(AcademicCalendar.EMPTY, LocalDate.of(2027, 9, 1)))
+    }
+
+    /** As iOS 36916942: the estimate reads the app's clock, so the debug clock moves it with the calendar's term. */
+    @Test
+    fun `the month estimate reads the app's clock`() {
+        fun setClock(date: LocalDate) = AppClock.setOverride(
+            ClockOverride(date.atTime(12, 0).atZone(TaipeiClock.zone).toInstant().toEpochMilli(), frozen = true, savedAtRealMillis = 0L),
+        )
+        try {
+            setClock(LocalDate.of(2027, 3, 10))
+            assertEquals("1152", SemesterCodes.heuristic())
+            setClock(LocalDate.of(2030, 10, 5))
+            assertEquals("1191", SemesterCodes.heuristic())
+        } finally {
+            AppClock.setOverride(null)
+        }
     }
 }
