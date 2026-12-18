@@ -527,4 +527,14 @@ class ClassTableWiringTest {
         assertCalls("semesterOptions", "ClassTableTermPick.options(semesterCatalog.availableSemesters(), selected)")
         assertTrue("the clubs no longer follow the calendar's current term", "shownTableOf(courses, semester, semesters, tables, displayed, current)" in text)
     }
+
+    /** As iOS ClassTableShareModel(selecting:): the share sheet opens on the user's own term on screen. */
+    @Test
+    fun `the share sheet opens on the term the class table shows`() {
+        val overlays = source("src/main/java/org/ntust/app/tigerduck/ui/navigation/ClassTableOverlays.kt").joinToString("\n")
+        assertTrue(
+            "the share sheet no longer opens on the class table's term",
+            "ClassTableShare(studentId, terms, exported, shown = classTable.currentSemester.value)" in overlays,
+        )
+    }
 }

@@ -52,13 +52,22 @@ class ClassTableShareTest {
     }
 
     @Test
-    fun `the sheet opens on the latest term with the switch off`() {
+    fun `with no term given, the sheet opens on the latest term with the switch off`() {
         assertEquals(ClassTableShare.State(Selection.Semester("1151"), false), share.initialState)
         assertEquals("B11300000", share.studentId)
         assertEquals(
             listOf(Selection.AllSemesters, Selection.Semester("1151"), Selection.Semester("1142"), Selection.Semester("1141")),
             share.options,
         )
+    }
+
+    @Test
+    fun `the sheet opens on the term the class table shows, or the latest when that term has nothing to share`() {
+        val shown = ClassTableShare("b11300000", listOf(fall, spring, longCodes), shown = "1142")
+        assertEquals(ClassTableShare.State(Selection.Semester("1142"), false), shown.initialState)
+
+        assertEquals(Selection.Semester("1151"), ClassTableShare("b11300000", listOf(fall, spring), shown = "1131").initialState.selection)
+        assertEquals(Selection.AllSemesters, ClassTableShare("b11300000", emptyList(), shown = "1151").initialState.selection)
     }
 
     @Test
