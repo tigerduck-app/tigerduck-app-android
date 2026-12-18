@@ -100,7 +100,8 @@ fun TigerDuckTextField(
  * secure field, which never lets its text be copied or cut, revealed or not. [textObfuscationMode]
  * is [TextObfuscationMode.Hidden], every character a dot, the one just typed too, as the value-based
  * field's `PasswordVisualTransformation` drew it; a field with a show-password button passes
- * [TextObfuscationMode.Visible] while it is on. One line, always.
+ * [TextObfuscationMode.Visible] while it is on. One line, always. The phone's autofill fills a
+ * saved password into it but is never asked to save one ([offersNoPasswordSave]).
  */
 @Composable
 fun TigerDuckSecureTextField(
@@ -127,7 +128,7 @@ fun TigerDuckSecureTextField(
     CompositionLocalProvider(LocalTextSelectionColors provides colors.textSelectionColors) {
         BasicSecureTextField(
             state = held.state,
-            modifier = modifier.then(fieldFrame(label != null, isError)),
+            modifier = modifier.then(fieldFrame(label != null, isError)).offersNoPasswordSave(),
             enabled = enabled,
             inputTransformation = held,
             textStyle = field.style,
