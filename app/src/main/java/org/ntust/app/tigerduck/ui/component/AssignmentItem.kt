@@ -17,7 +17,6 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.State
-import androidx.compose.runtime.getValue
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.lifecycle.compose.LifecycleResumeEffect
@@ -100,14 +99,13 @@ fun AssignmentItem(
     val courseColor = TigerDuckTheme.courseColorVibrant(assignment.courseNo).let {
         LocalVisualStylePolicy.current.courseAccentColor(it, tint = it)
     }
-    // Re-evaluates the state as the clock, the debug one included, moves on;
-    // the time would otherwise stay as it was when this row first composed.
-    val clockVersion by rememberAppClockVersion()
-    val state = remember(assignment, isIgnored, markedCompleted, isCourseIgnored, clockVersion) {
-        AssignmentRowState.of(assignment, isIgnored, markedCompleted, isCourseIgnored, Date(AppClock.nowMillis()))
+    // Re-evaluates the state and the time as the clock, the debug one included, moves on;
+    // they would otherwise stay as they were when this row first composed.
+    val now = rememberRowNow(assignment)
+    val state = remember(assignment, isIgnored, markedCompleted, isCourseIgnored, now) {
+        AssignmentRowState.of(assignment, isIgnored, markedCompleted, isCourseIgnored, now)
     }
     val stacked = LocalDensity.current.fontScale >= STACKED_ROW_FONT_SCALE
-    val now = remember(clockVersion) { Date(AppClock.nowMillis()) }
     val time = rowTime(assignment, state, now)
     // Both times, as iOS's 899e3976: the time left beside the title, the date beside the course.
     val paired = !stacked && time.lines.size == 2
@@ -320,7 +318,13 @@ private const val RELATIVE_HOUR_MS = 60 * RELATIVE_MINUTE_MS
 private const val RELATIVE_DAY_MS = 24 * RELATIVE_HOUR_MS
 private const val RELATIVE_DAYS_FROM = 3 * RELATIVE_DAY_MS
 
-internal enum class RelativeTimeUnit { DAYS, HOURS, MINUTES, SECONDS }
+/** A unit the time left reads in, and how long one of it is. */
+internal enum class RelativeTimeUnit(val millis: Long) {
+    DAYS(RELATIVE_DAY_MS),
+    HOURS(RELATIVE_HOUR_MS),
+    MINUTES(RELATIVE_MINUTE_MS),
+    SECONDS(RELATIVE_SECOND_MS),
+}
 
 internal data class RelativeTime(val value: Int, val unit: RelativeTimeUnit)
 
