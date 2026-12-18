@@ -169,7 +169,7 @@ class ClassTableWiringTest {
     /** The list on screen moves with its tag, so a reader can tell the list from the picker. */
     @Test
     fun `the list on screen is swapped together with the term it belongs to`() {
-        for (name in listOf("setSemester", "followNewestSemesterIfUnpicked", "loadNow")) {
+        for (name in listOf("setSemester", "followCurrentSemesterIfUnpicked", "loadNow")) {
             assertCalls(name, "showCourses(")
             assertTrue("$name still swaps the list without its tag", "_courses.value = " !in body(name))
         }
@@ -244,7 +244,7 @@ class ClassTableWiringTest {
     /** A warm's older rows must not land over a reset of the term, or a fetch the user asked for. */
     @Test
     fun `a warm result superseded by a pick, a fetch or a reset is discarded, its upload included`() {
-        for (name in listOf("setSemester", "followNewestSemesterIfUnpicked", "fetchData", "resetCourses")) {
+        for (name in listOf("setSemester", "followCurrentSemesterIfUnpicked", "fetchData", "resetCourses")) {
             assertCalls(name, "termWarm.supersede(")
         }
         val reset = body("resetCourses")
@@ -495,5 +495,36 @@ class ClassTableWiringTest {
         for (call in listOf("TranscriptTerms", "recordFinalRoster", "ScoreReport", "ClassTableTermSource")) {
             assertFalse("ImportedCourseLookup reaches $call", call in lookup)
         }
+    }
+
+    /**
+     * The calendar's current term, not course selection's newest, which runs a term ahead: the
+     * table opens on it, an unpicked one follows it as the calendar loads, at each load and fetch
+     * and as a term begins, and a pick of the term the calendar says has begun is dropped then
+     * and never stored, so the table follows the calendar into the next term (iOS 4.2.6,
+     * tigerduck-app#1200, #1202). The rules are ClassTableTermPick's, under ClassTableTermPickTest.
+     */
+    @Test
+    fun `the class table keeps to the calendar's current term and drops a pick of the begun one on each reload`() {
+        val text = source().joinToString("\n")
+        assertTrue(
+            "the table no longer opens on the stored pick, else the calendar's current term",
+            "ClassTableTermPick.opening(appPreferences.school.classTableSelectedSemester.get(), courseService.currentSemesterCode())" in text,
+        )
+        assertFalse("the table reads course selection's newest term again", "availableSemesters().firstOrNull()" in text)
+        assertCalls(
+            "followCurrentSemesterIfUnpicked",
+            "ClassTableTermPick.stored(pick.get(), courseService.confirmedSemesterCode())",
+            "ClassTableTermPick.follow(pick.get(), courseService.currentSemesterCode(), _currentSemester.value)",
+        )
+        for (name in listOf("loadNow", "fetchData")) assertCalls(name, "followCurrentSemesterIfUnpicked()")
+        assertTrue(
+            "a new current term no longer moves an unpicked table",
+            Regex("""currentTerm\.drop\(1\)\.collect \{\s*if \(hasLoaded && authService\.authState\.value && followCurrentSemesterIfUnpicked\(\)\)""")
+                .containsMatchIn(text),
+        )
+        assertCalls("setSemester", "classTableSelectedSemester.set(ClassTableTermPick.stored(code, courseService.confirmedSemesterCode()), signInNow())")
+        assertCalls("semesterOptions", "ClassTableTermPick.options(semesterCatalog.availableSemesters(), selected)")
+        assertTrue("the clubs no longer follow the calendar's current term", "shownTableOf(courses, semester, semesters, tables, displayed, current)" in text)
     }
 }

@@ -337,11 +337,10 @@ class ClassTableViewModel @Inject constructor(
     /** Whether the selected course is of someone else's class table, which its detail shows read-only. */
     val selectedCourseIsSomeoneElses: Boolean get() = selectedIsSomeoneElses
 
-    // Stored pick, else the newest published term, else the pinned term.
-    // The catalogue can land after construction on a cold launch, so
-    // followNewestSemesterIfUnpicked re-applies the rule once it does.
+    // The stored pick, else the calendar's current term, not course selection's newest, a term
+    // ahead weeks early; followCurrentSemesterIfUnpicked keeps to it as the calendar moves on.
     private val _currentSemester = MutableStateFlow(
-        semesterCatalog.selectedSemester(appPreferences.school.classTableSelectedSemester.get())
+        ClassTableTermPick.opening(appPreferences.school.classTableSelectedSemester.get(), courseService.currentSemesterCode())
     )
     val currentSemester: StateFlow<String> = _currentSemester
 
@@ -380,6 +379,10 @@ class ClassTableViewModel @Inject constructor(
             kotlinx.coroutines.flow.SharingStarted.Eagerly,
             currentDayTime().minuteOfDay
         )
+
+    /** The calendar's current term ([CourseService.currentSemesterCode]), again as the calendar loads and each minute. */
+    private val currentTerm: StateFlow<String> = combine(academicCalendar.calendar, _currentDayTime) { _, _ -> courseService.currentSemesterCode() }
+        .stateIn(viewModelScope, SharingStarted.Eagerly, courseService.currentSemesterCode())
 
     /** The courses of the term on screen whose assignments are all ignored. */
     val courseNosIgnoringAssignments: StateFlow<Set<String>> = combine(
@@ -452,17 +455,17 @@ class ClassTableViewModel @Inject constructor(
      * [courses] and [currentSemester] while someone else's shows, and shows again on the way back.
      */
     val shownTable: StateFlow<ShownClassTable> = combine(
-        _courses,
-        _currentSemester,
+        combine(_courses, _currentSemester, ::Pair),
         _availableSemesters,
         importedTables,
         _displayed,
-    ) { courses, semester, semesters, tables, displayed ->
-        shownTableOf(courses, semester, semesters, tables, displayed)
+        currentTerm,
+    ) { (courses, semester), semesters, tables, displayed, current ->
+        shownTableOf(courses, semester, semesters, tables, displayed, current)
     }.stateIn(
         viewModelScope,
         SharingStarted.Eagerly,
-        ShownClassTable(null, _currentSemester.value, _availableSemesters.value, emptyList(), 0),
+        ShownClassTable(null, _currentSemester.value, _availableSemesters.value, emptyList(), 0, _currentSemester.value == currentTerm.value),
     )
 
     /**
@@ -529,6 +532,10 @@ class ClassTableViewModel @Inject constructor(
             // Each minute boundary, so a class shows as ongoing the moment it starts. The first tick
             // is at once; the field dedupes by equality, so only a changed minute wakes collectors.
             ClassTableSelection.dayTimes(clockRestarts).collect { _currentDayTime.value = it }
+        }
+        viewModelScope.launch {
+            // A new current term, as the calendar loads or a term begins at midnight: an unpicked table moves on, and fetches it.
+            currentTerm.drop(1).collect { if (hasLoaded && authService.authState.value && followCurrentSemesterIfUnpicked()) fetchFlight.rerun(::fetchData) }
         }
         viewModelScope.launch {
             // Reload course state whenever Settings resets tile colors so
@@ -726,38 +733,28 @@ class ClassTableViewModel @Inject constructor(
     private val liveSemesterCode: String
         get() = courseService.currentSemesterCode()
 
-    /**
-     * Keeps the persisted selection selectable even after it ages out of the
-     * catalogue window — a picker whose selected value matches no option
-     * renders blank.
-     */
-    private fun semesterOptions(selected: String): List<String> {
-        val options = semesterCatalog.availableSemesters()
-        return if (options.contains(selected)) options else options + selected
-    }
+    /** The picker's terms, which keep [selected] selectable when the catalogue lacks it; see [ClassTableTermPick.options]. */
+    private fun semesterOptions(selected: String) = ClassTableTermPick.options(semesterCatalog.availableSemesters(), selected)
 
     /**
-     * The catalogue can land after construction on a cold launch, so re-apply
-     * the "never picked → newest term" rule once it does.
-     *
-     * Deliberately does not persist the move: an untouched picker should keep
-     * tracking the newest term rather than freezing on whichever one happened
-     * to be newest at first launch.
+     * Each reload drops a stored pick of the term the calendar says has begun, so the table moves on as it ends, and moves
+     * an unpicked table, unstored, to the calendar's current term (iOS 4.2.6, [ClassTableTermPick]). Returns whether it moved.
      */
-    private suspend fun followNewestSemesterIfUnpicked() {
-        if (appPreferences.school.classTableSelectedSemester.get() != null) return
-        val newest = semesterCatalog.availableSemesters().firstOrNull() ?: return
-        if (newest == _currentSemester.value) return
-        _currentSemester.value = newest
-        // A warm of this term in flight is overtaken by the fetch this runs in.
-        termWarm.supersede(newest)
-        // The grid is still showing the term we just moved off. Swap in the
-        // new term's cache immediately rather than leaving the wrong timetable
-        // up for the length of the network round-trip.
-        val cached = dataCache.loadCourses(newest)
-        showCourses(cached, newest)
+    private suspend fun followCurrentSemesterIfUnpicked(): Boolean {
+        val pick = appPreferences.school.classTableSelectedSemester
+        val kept = ClassTableTermPick.stored(pick.get(), courseService.confirmedSemesterCode())
+        if (kept != pick.get()) pick.set(kept, signInNow())
+        val current = ClassTableTermPick.follow(pick.get(), courseService.currentSemesterCode(), _currentSemester.value) ?: return false
+        _currentSemester.value = current
+        _availableSemesters.value = semesterOptions(current)
+        // A warm of this term in flight is overtaken by the fetch that follows the move.
+        termWarm.supersede(current)
+        // The grid still shows the term just left: the new term's cache goes up at once, ahead of the fetch.
+        val cached = resolveCustomNames(dataCache.loadCourses(current))
+        showCourses(cached, current)
         TigerDuckTheme.buildCourseColorMap(cached)
         refreshLiveSemesterCourses()
+        return true
     }
 
     /** Format semester code for display, e.g. "1142" → "114-2". */
@@ -770,8 +767,9 @@ class ClassTableViewModel @Inject constructor(
             _displayed.value = displayed.copy(semester = code)
             return
         }
+        // A pick of the term in session stores none, so the table moves on as it ends; one of the term on screen is stored too.
+        appPreferences.school.classTableSelectedSemester.set(ClassTableTermPick.stored(code, courseService.confirmedSemesterCode()), signInNow())
         if (code == _currentSemester.value) return
-        appPreferences.school.classTableSelectedSemester.set(code, signInNow())
         _currentSemester.value = code
         // A warm of this term in flight is overtaken by the fetch below.
         termWarm.supersede(code)
@@ -1410,6 +1408,7 @@ class ClassTableViewModel @Inject constructor(
         hasLoaded = true
         loadJob = viewModelScope.launch {
             loadAssignmentMarks()
+            followCurrentSemesterIfUnpicked()
             val semester = _currentSemester.value
             val cached = courseColorStore.loadCourses(semester)
             val cachedA = dataCache.loadAssignments()
@@ -1614,7 +1613,7 @@ class ClassTableViewModel @Inject constructor(
             // enrolments are attributed to the term the portal is actually serving. TTL-throttled,
             // so this costs one request an hour no matter how often the class table refreshes.
             semesterCatalog.refreshIfStale()
-            followNewestSemesterIfUnpicked()
+            followCurrentSemesterIfUnpicked()
             val semester = _currentSemester.value
             // This fetch's rows are newer than a warm of the term still in flight.
             termWarm.supersede(semester)

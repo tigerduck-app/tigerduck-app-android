@@ -20,10 +20,11 @@ data class ShownClassTable(
     /** Counts the switches between class tables, for the page to keep its rows in place on one. */
     val switches: Int,
     /**
-     * Whether [semester] is the term clubs are drawn on: the newest the user's own term picker
-     * offers, on the user's class table and on a pen pal's alike (iOS PenPalRecord.sharedClubs).
+     * Whether [semester] is the term clubs are drawn on: the calendar's current term, on the user's
+     * class table and on a pen pal's alike, not the newest the term picker offers, which course
+     * selection moves a term ahead weeks before it begins (iOS PenPalRecord.sharedClubs, 4.2.6).
      */
-    val onClubTerm: Boolean = person == null && semester == semesters.firstOrNull(),
+    val onClubTerm: Boolean = false,
 ) {
     val isSomeoneElses: Boolean get() = person != null
 
@@ -62,7 +63,7 @@ internal data class DisplayedTable(val personId: String?, val semester: String?,
 
 /**
  * Someone else's class table on [displayed], or the user's own [courses] on [semester]; [semesters]
- * are the user's own terms, newest first.
+ * are the user's own terms, newest first, and [currentTerm] the calendar's, which clubs are drawn on.
  */
 internal fun shownTableOf(
     courses: List<Course>,
@@ -70,12 +71,13 @@ internal fun shownTableOf(
     semesters: List<String>,
     tables: ImportedClassTables,
     displayed: DisplayedTable,
+    currentTerm: String,
 ): ShownClassTable {
     val person = displayed.personId?.let { id -> tables.people.firstOrNull { it.id == id } }
-        ?: return ShownClassTable(null, semester, semesters, courses, displayed.switches)
+        ?: return ShownClassTable(null, semester, semesters, courses, displayed.switches, semester == currentTerm)
     // A new import of the person may have dropped the term on screen.
     val term = displayed.semester?.takeIf { it in person.semesters } ?: person.semester(keeping = semester)
-    return ShownClassTable(person, term, person.semesters, person.courses(term), displayed.switches, term == semesters.firstOrNull())
+    return ShownClassTable(person, term, person.semesters, person.courses(term), displayed.switches, term == currentTerm)
 }
 
 /**

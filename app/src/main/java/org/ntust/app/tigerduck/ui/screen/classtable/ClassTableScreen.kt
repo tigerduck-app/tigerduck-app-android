@@ -192,7 +192,7 @@ fun ClassTableScreen(
     }
     val activeWeekdays = remember(shownCourses) { ClassTableCellLayout.activeWeekdays(shownCourses) }
     // The subscribed clubs' week on the user's own table, and a pen pal's shared clubs on theirs, for
-    // the newest term alone, as on iOS; the export leaves them out and keeps the table's own rows.
+    // the calendar's current term alone, as on iOS; the export leaves them out and keeps the table's own rows.
     val clubs: ClassTableClubsViewModel = hiltViewModel()
     val clubWeek by clubs.week.collectAsStateWithLifecycle()
     val penPalClubWeek by remember(clubs, viewModel) { clubs.penPalWeek(viewModel.shownTable) }.collectAsStateWithLifecycle()
