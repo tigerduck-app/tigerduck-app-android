@@ -86,6 +86,7 @@ fun MoodleAnnouncementsScreen(
         title = title,
         onBack = onBack,
         moodlePath = news?.let { MoodlePage.forum(it.cmid) },
+        load = moodleLoad(pages?.feed ?: store?.forums),
         refresh = {
             val shown = pages
             if (shown != null) shown.refresh() else store?.refreshForums()

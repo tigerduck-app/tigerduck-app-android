@@ -65,10 +65,13 @@ class MoodleListPullTest {
     private var refreshes = 0
     private var held = CompletableDeferred<Unit>()
 
-    private fun show(refresh: (suspend () -> Unit)? = { refreshes++; held.await() }) {
+    private fun show(
+        refresh: (suspend () -> Unit)? = { refreshes++; held.await() },
+        load: MoodleLoad = MoodleLoad(),
+    ) {
         composeRule.setContent {
             TigerDuckAppTheme(darkTheme = false) {
-                MoodleListScaffold(title = "Grades", onBack = {}, moodlePath = null, refresh = refresh) { padding ->
+                MoodleListScaffold(title = "Grades", onBack = {}, moodlePath = null, load = load, refresh = refresh) { padding ->
                     LazyColumn(Modifier.fillMaxSize().padding(padding)) {
                         items(30) { Text("Row $it") }
                     }
@@ -146,6 +149,17 @@ class MoodleListPullTest {
 
         assertEquals(1, refreshes)
         held.complete(Unit)
+    }
+
+    @Test
+    fun `a pull while the list's feed refreshes on its own says so, and starts nothing`() {
+        show(load = MoodleLoad(isRefreshing = true))
+
+        pullAndHold(distanceDp = 300f)
+        composeRule.onNodeWithText(text(R.string.refreshing_message)).assertExists()
+        letGo()
+
+        assertEquals(0, refreshes)
     }
 
     @Test

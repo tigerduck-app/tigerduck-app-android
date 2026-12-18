@@ -73,11 +73,17 @@ fun MoodleGradesScreen(
 ) {
     val store by viewModel.store.collectAsStateWithLifecycle()
     MoodleSignedOutEffect(viewModel, onBack)
-    val current = store
+    MoodleGradesPage(store, browserPreference, onBack)
+}
+
+/** The page of [store]'s grades, its bar included; null while the course's store is on its way. */
+@Composable
+internal fun MoodleGradesPage(store: MoodleCourseStore?, browserPreference: String, onBack: () -> Unit) {
     MoodleListScaffold(
         title = stringResource(R.string.course_detail_moodle_grades_label),
         onBack = onBack,
-        moodlePath = current?.let { MoodlePage.gradeReport(it.courseId) },
+        moodlePath = store?.let { MoodlePage.gradeReport(it.courseId) },
+        load = moodleLoad(store?.grades),
         refresh = { store?.refreshGrades() },
     ) { padding ->
         Box(
@@ -85,7 +91,7 @@ fun MoodleGradesScreen(
                 .fillMaxSize()
                 .padding(padding),
         ) {
-            if (current == null) MoodleFirstLoad(null, {}) else GradesList(current, browserPreference)
+            if (store == null) MoodleFirstLoad(null, {}) else GradesList(store, browserPreference)
         }
     }
 }

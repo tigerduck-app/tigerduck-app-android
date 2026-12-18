@@ -20,7 +20,8 @@ import org.ntust.app.tigerduck.ui.component.PageSettingsItem
  * own [menuItems], then Settings, where the Moodle rows sit.
  *
  * A list with a [refresh] pulls to refresh, and its status dot sits after the title, where the pull
- * fills its ring ([MoodlePull]). The pull takes the bar's padding, so [content] is handed none.
+ * fills its ring ([MoodlePull]) and [load], the list's own feed, spins and fails. The pull takes the
+ * bar's padding, so [content] is handed none.
  */
 @Composable
 internal fun MoodleListScaffold(
@@ -29,6 +30,7 @@ internal fun MoodleListScaffold(
     moodlePath: String?,
     willOpenPage: () -> Unit = {},
     menuItems: @Composable ColumnScope.(close: () -> Unit) -> Unit = {},
+    load: MoodleLoad = MoodleLoad(),
     refresh: (suspend () -> Unit)? = null,
     content: @Composable PageScope.(PaddingValues) -> Unit,
 ) {
@@ -37,7 +39,7 @@ internal fun MoodleListScaffold(
         title = title,
         onBack = onBack,
         oneLineTitle = true,
-        syncDot = { if (refresh != null) MoodlePullDot(pull) },
+        syncDot = { if (refresh != null) MoodlePullDot(pull, load) },
         actions = { OpenInMoodleAction(moodlePath, willOpenPage) },
         menu = PageMenu(label = stringResource(R.string.action_more_actions)) { close ->
             menuItems(close)
@@ -48,7 +50,7 @@ internal fun MoodleListScaffold(
             content(padding)
         } else {
             val page = this
-            MoodlePullToRefresh(pull, refresh, Modifier.fillMaxSize().padding(padding)) {
+            MoodlePullToRefresh(pull, refresh, Modifier.fillMaxSize().padding(padding), load) {
                 page.content(PaddingValues())
             }
         }

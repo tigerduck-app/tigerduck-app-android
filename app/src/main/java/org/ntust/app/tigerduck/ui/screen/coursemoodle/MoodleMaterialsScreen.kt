@@ -75,6 +75,7 @@ fun MoodleMaterialsScreen(
         onBack = onBack,
         moodlePath = store?.let { MoodlePage.course(it.courseId) },
         willOpenPage = { files?.forgetPendingOpen() },
+        load = moodleLoad(store?.materials),
         refresh = { store?.refreshMaterials() },
     ) { padding ->
         Box(

@@ -91,6 +91,7 @@ fun MoodleMembersScreen(
         onBack = onBack,
         moodlePath = current?.let { MoodlePage.participants(it.courseId) },
         menuItems = { close -> PinMyselfMenuSwitch(viewModel.pinMyself, close) },
+        load = moodleLoad(current?.members),
         refresh = { store?.refreshMembers() },
     ) { padding ->
         Box(Modifier.fillMaxSize().padding(padding)) {

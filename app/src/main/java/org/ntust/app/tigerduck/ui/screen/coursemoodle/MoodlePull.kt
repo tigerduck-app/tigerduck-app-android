@@ -20,14 +20,39 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.launch
 import org.ntust.app.tigerduck.R
+import org.ntust.app.tigerduck.data.moodle.MoodleFeed
 import org.ntust.app.tigerduck.ui.component.LocalPullProgress
 import org.ntust.app.tigerduck.ui.component.ServerKind
 import org.ntust.app.tigerduck.ui.component.ServerStatus
 import org.ntust.app.tigerduck.ui.component.SyncStatusDot
 import org.ntust.app.tigerduck.ui.component.TigerPullToRefresh
+
+/**
+ * What a Moodle page's status dot tells of the page's own feed: its refresh, the page's own timed
+ * one included, and how its last fetch went. Not Moodle's status as every page has met it, which
+ * another page's error would turn red. A page with no feed, as a discussion's thread, tells none,
+ * and its dot shows only while pulled or while the pull's refresh runs. Ported from iOS
+ * `MoodleLoad` (tigerduck-app d50feeee).
+ */
+internal data class MoodleLoad(
+    val isRefreshing: Boolean = false,
+    val status: ServerStatus = ServerStatus.UNKNOWN,
+)
+
+/** What this feed's page's dot tells: failed until a fetch answers again, OK once one has. */
+internal val MoodleFeed.State<*>.load: MoodleLoad
+    get() = MoodleLoad(
+        isRefreshing = isRefreshing,
+        status = when {
+            failure != null -> ServerStatus.FAILED
+            fetchesEnded > 0 -> ServerStatus.OK
+            else -> ServerStatus.UNKNOWN
+        },
+    )
 
 /** What a Moodle page's bar and its pulled list share: how far the pull has come, and its refresh. */
 @Stable
@@ -59,24 +84,34 @@ internal fun rememberMoodlePull(): MoodlePull {
     return remember(scope) { MoodlePull(scope) }
 }
 
-/** The bar's status dot of a page [pull] refreshes: the pull's ring, and the spinner while its refresh runs. */
+/** Whether the page refreshes: its feed, or the refresh its pull started. */
+private fun MoodlePull.refreshing(load: MoodleLoad) = load.isRefreshing || isRefreshing
+
+/**
+ * The bar's status dot of a page [pull] refreshes: the pull's ring, the spinner while the page
+ * refreshes, and red once [load], the page's own feed, failed.
+ */
 @Composable
-internal fun MoodlePullDot(pull: MoodlePull) {
+internal fun MoodlePullDot(pull: MoodlePull, load: MoodleLoad = MoodleLoad()) {
     CompositionLocalProvider(LocalPullProgress provides pull.progress) {
-        SyncStatusDot(server = ServerKind.MOODLE, status = ServerStatus.UNKNOWN, isLoading = pull.isRefreshing)
+        SyncStatusDot(server = ServerKind.MOODLE, status = load.status, isLoading = pull.refreshing(load))
     }
 }
 
-/** [content], which a pull refreshes through [refresh], with [pull] telling the bar's dot. */
+/**
+ * [content], which a pull refreshes through [refresh], with [pull] telling the bar's dot. While the
+ * page refreshes, its feed on its own included, a pull says so and starts nothing.
+ */
 @Composable
 internal fun MoodlePullToRefresh(
     pull: MoodlePull,
     refresh: suspend () -> Unit,
     modifier: Modifier = Modifier,
+    load: MoodleLoad = MoodleLoad(),
     content: @Composable () -> Unit,
 ) {
     TigerPullToRefresh(
-        isRefreshing = pull.isRefreshing,
+        isRefreshing = pull.refreshing(load),
         onRefresh = { pull.refresh(refresh) },
         modifier = modifier,
         onDragProgress = { pull.progress.floatValue = it },
@@ -84,3 +119,8 @@ internal fun MoodlePullToRefresh(
         content = content,
     )
 }
+
+/** What [feed], the one the page shows, tells the page's dot; nothing while there is none. */
+@Composable
+internal fun moodleLoad(feed: MoodleFeed<*>?): MoodleLoad =
+    feed?.state?.collectAsStateWithLifecycle()?.value?.load ?: MoodleLoad()

@@ -88,6 +88,7 @@ fun MoodleForumsScreen(
         title = stringResource(R.string.course_detail_forums_label),
         onBack = onBack,
         moodlePath = store?.let { MoodlePage.forums(it.courseId) },
+        load = moodleLoad(store?.forums),
         refresh = { store?.refreshForums() },
     ) { padding ->
         Box(
@@ -182,6 +183,7 @@ fun MoodleForumScreen(
         title = forum?.name.orEmpty(),
         onBack = onBack,
         moodlePath = forum?.let { MoodlePage.forum(it.cmid) },
+        load = moodleLoad(pages?.feed),
         refresh = { pages?.refresh() },
     ) { padding ->
         Box(
@@ -237,7 +239,8 @@ fun MoodleDiscussionScreen(
     if (lookup == MoodleLookup.Missing) LaunchedEffect(Unit) { onBack() }
 
     val files = store?.let { rememberMoodleFileOpener(it, browserPreference) }
-    // The thread pulls to refresh at a dot in its bar, as iOS's moodleArticleChrome(refresh:).
+    // The thread pulls to refresh at a dot in its bar, as iOS's moodleArticleChrome(refresh:); with
+    // no feed of the page's for the dot to tell of, it shows only for the pull.
     val pull = rememberMoodlePull()
     PageScaffold(
         title = "",
