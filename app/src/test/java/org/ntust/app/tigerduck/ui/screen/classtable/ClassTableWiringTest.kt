@@ -519,11 +519,13 @@ class ClassTableWiringTest {
         )
         for (name in listOf("loadNow", "fetchData")) assertCalls(name, "followCurrentSemesterIfUnpicked()")
         assertTrue(
-            "a new current term no longer moves an unpicked table",
-            Regex("""currentTerm\.drop\(1\)\.collect \{\s*if \(hasLoaded && authService\.authState\.value && followCurrentSemesterIfUnpicked\(\)\)""")
+            "a new current term no longer moves an unpicked table once the page's load is done",
+            Regex("""currentTerm\.drop\(1\)\.collect \{\s*loadJob\?\.join\(\)\s*if \(hasLoaded && authService\.authState\.value && followCurrentSemesterIfUnpicked\(\)\)""")
                 .containsMatchIn(text),
         )
-        assertCalls("setSemester", "classTableSelectedSemester.set(ClassTableTermPick.stored(code, courseService.confirmedSemesterCode()), signInNow())")
+        val pick = body("setSemester")
+        val stores = pick.indexOf("classTableSelectedSemester.set(ClassTableTermPick.stored(code, courseService.confirmedSemesterCode()), signInNow())")
+        assertTrue("setSemester no longer stores a pick of the term on screen", stores in 0 until pick.indexOf("if (code == _currentSemester.value) return"))
         assertCalls("semesterOptions", "ClassTableTermPick.options(semesterCatalog.availableSemesters(), selected)")
         assertTrue("the clubs no longer follow the calendar's current term", "shownTableOf(courses, semester, semesters, tables, displayed, current)" in text)
     }

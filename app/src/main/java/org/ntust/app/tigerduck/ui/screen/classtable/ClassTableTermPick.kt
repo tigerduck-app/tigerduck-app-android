@@ -18,7 +18,8 @@ internal object ClassTableTermPick {
      * [confirmed] term, the calendar's current term once it has begun
      * ([CourseService.confirmedSemesterCode]), so the table moves on with the calendar as that term
      * ends. A pick stays while only the month estimate names the term, or every term the calendar
-     * lists is still to come, when [confirmed] is null.
+     * lists is still to come, when [confirmed] is null. A pick of the term already on screen is
+     * stored too, as on iOS.
      */
     fun stored(semester: String?, confirmed: String?): String? = semester?.takeUnless { it == confirmed }
 

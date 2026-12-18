@@ -337,8 +337,7 @@ class ClassTableViewModel @Inject constructor(
     /** Whether the selected course is of someone else's class table, which its detail shows read-only. */
     val selectedCourseIsSomeoneElses: Boolean get() = selectedIsSomeoneElses
 
-    // The stored pick, else the calendar's current term, not course selection's newest, a term
-    // ahead weeks early; followCurrentSemesterIfUnpicked keeps to it as the calendar moves on.
+    // The stored pick, else the calendar's current term, not course selection's newest; see followCurrentSemesterIfUnpicked.
     private val _currentSemester = MutableStateFlow(
         ClassTableTermPick.opening(appPreferences.school.classTableSelectedSemester.get(), courseService.currentSemesterCode())
     )
@@ -534,8 +533,11 @@ class ClassTableViewModel @Inject constructor(
             ClassTableSelection.dayTimes(clockRestarts).collect { _currentDayTime.value = it }
         }
         viewModelScope.launch {
-            // A new current term, as the calendar loads or a term begins at midnight: an unpicked table moves on, and fetches it.
-            currentTerm.drop(1).collect { if (hasLoaded && authService.authState.value && followCurrentSemesterIfUnpicked()) fetchFlight.rerun(::fetchData) }
+            // A new current term (the calendar landing, a term beginning at midnight), after the page's load, which reads the term once.
+            currentTerm.drop(1).collect {
+                loadJob?.join()
+                if (hasLoaded && authService.authState.value && followCurrentSemesterIfUnpicked()) fetchFlight.rerun(::fetchData)
+            }
         }
         viewModelScope.launch {
             // Reload course state whenever Settings resets tile colors so
@@ -733,7 +735,6 @@ class ClassTableViewModel @Inject constructor(
     private val liveSemesterCode: String
         get() = courseService.currentSemesterCode()
 
-    /** The picker's terms, which keep [selected] selectable when the catalogue lacks it; see [ClassTableTermPick.options]. */
     private fun semesterOptions(selected: String) = ClassTableTermPick.options(semesterCatalog.availableSemesters(), selected)
 
     /**
@@ -767,7 +768,6 @@ class ClassTableViewModel @Inject constructor(
             _displayed.value = displayed.copy(semester = code)
             return
         }
-        // A pick of the term in session stores none, so the table moves on as it ends; one of the term on screen is stored too.
         appPreferences.school.classTableSelectedSemester.set(ClassTableTermPick.stored(code, courseService.confirmedSemesterCode()), signInNow())
         if (code == _currentSemester.value) return
         _currentSemester.value = code
