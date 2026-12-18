@@ -65,8 +65,12 @@ class AssignmentItemLargeTextTest {
     // Still to come, so the time is two lines: how long until it, over when it is.
     private val dueAt get() = formatAbsolute(homework.dueDate!!)
 
+    // Names long enough to wrap well past two lines in the row.
+    private val longCourse = Course(courseNo = "CS1001", courseName = "Introduction to the Theory and Practice of Computer Programming".repeat(2))
+    private val longHomework = homework.copy(title = homework.title.repeat(3), courseName = longCourse.courseName)
+
     /** The row in a 360 wide box, at density 1 so a dp is a pixel, and at [fontScale]. */
-    private fun show(fontScale: Float) {
+    private fun show(fontScale: Float, assignment: Assignment = homework, course: Course = calculus) {
         composeRule.setContent {
             MaterialTheme(colorScheme = lightColorScheme()) {
                 CompositionLocalProvider(
@@ -74,7 +78,7 @@ class AssignmentItemLargeTextTest {
                     LocalDensity provides Density(1f, fontScale),
                 ) {
                     Box(Modifier.width(ROW_WIDTH.dp).background(MaterialTheme.colorScheme.surface)) {
-                        AssignmentItem(homework, course = calculus)
+                        AssignmentItem(assignment, course = course)
                     }
                 }
             }
@@ -126,6 +130,23 @@ class AssignmentItemLargeTextTest {
         assertTrue("the time is not beside the title: $time, title $title", time.left >= title.right)
     }
 
+    /** As iOS's rows: a title of two lines at most, a course of one, below the largest sizes. */
+    @Test
+    fun `below the largest font sizes the title keeps to two lines and the course to one`() {
+        show(fontScale = 1f, assignment = longHomework, course = longCourse)
+
+        assertTrue("the title runs past two lines", bounds(longHomework.title).height <= 2 * TITLE_LINE + 0.5f)
+        assertTrue("the course runs past one line", bounds(longCourse.courseName).height <= COURSE_LINE + 0.5f)
+    }
+
+    @Test
+    fun `at the largest font sizes the title and the course take every line they need`() {
+        show(fontScale = STACKED_ROW_FONT_SCALE, assignment = longHomework, course = longCourse)
+
+        assertTrue(bounds(longHomework.title).height > 2 * TITLE_LINE * STACKED_ROW_FONT_SCALE)
+        assertTrue(bounds(longCourse.courseName).height > COURSE_LINE * STACKED_ROW_FONT_SCALE)
+    }
+
     private fun assertNear(message: String, expected: Color, actual: Color) {
         val near = abs(expected.red - actual.red) <= 2 / 255f &&
             abs(expected.green - actual.green) <= 2 / 255f &&
@@ -135,5 +156,9 @@ class AssignmentItemLargeTextTest {
 
     private companion object {
         const val ROW_WIDTH = 360
+
+        // The lines' heights at density 1: bodyMedium's and labelSmall's line heights.
+        const val TITLE_LINE = 20f
+        const val COURSE_LINE = 16f
     }
 }

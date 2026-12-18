@@ -32,6 +32,7 @@ import androidx.compose.ui.semantics.text
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.update
@@ -144,12 +145,12 @@ fun AssignmentItem(
             if (paired) {
                 PairedTimes(
                     time,
-                    title = { RowTitle(assignment, state, it) },
-                    courseLine = { RowCourseLine(assignment, course, it) },
+                    title = { RowTitle(assignment, state, stacked = false, it) },
+                    courseLine = { RowCourseLine(assignment, course, stacked = false, it) },
                 )
             } else {
-                RowTitle(assignment, state)
-                RowCourseLine(assignment, course)
+                RowTitle(assignment, state, stacked)
+                RowCourseLine(assignment, course, stacked)
             }
             if (stacked) {
                 Spacer(Modifier.height(4.dp))
@@ -164,21 +165,27 @@ fun AssignmentItem(
     }
 }
 
+/** The row's title: two lines at most, as iOS's, but at the largest text sizes ([stacked]). */
 @Composable
-private fun RowTitle(assignment: Assignment, state: AssignmentRowState, modifier: Modifier = Modifier) = Text(
+private fun RowTitle(assignment: Assignment, state: AssignmentRowState, stacked: Boolean, modifier: Modifier = Modifier) = Text(
     text = assignment.title,
     modifier = modifier,
     style = MaterialTheme.typography.bodyMedium,
     // An ignored one grays its title with its time.
     color = if (state.isIgnored) secondaryTextColor() else MaterialTheme.colorScheme.onSurface,
+    overflow = TextOverflow.Ellipsis,
+    maxLines = if (stacked) Int.MAX_VALUE else 2,
 )
 
+/** The row's course: one line, as iOS's, but at the largest text sizes ([stacked]). */
 @Composable
-private fun RowCourseLine(assignment: Assignment, course: Course?, modifier: Modifier = Modifier) = Text(
+private fun RowCourseLine(assignment: Assignment, course: Course?, stacked: Boolean, modifier: Modifier = Modifier) = Text(
     text = courseLineLabel(assignment, course),
     modifier = modifier,
     style = MaterialTheme.typography.labelSmall,
     color = secondaryTextColor(),
+    overflow = TextOverflow.Ellipsis,
+    maxLines = if (stacked) Int.MAX_VALUE else 1,
 )
 
 /**
