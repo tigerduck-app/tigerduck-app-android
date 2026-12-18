@@ -82,7 +82,8 @@ class BrowserSignInFlowTest {
         return BrowserSignInFlow(
             state, loads, signIns, backgroundScope,
             load = { url ->
-                // As the activity's load: the browser asks the page to go.
+                // As the activity's load: a navigation of the browser's own, which it asks the page to make.
+                loads.navigating(url, redirect = false)
                 loads.requested(url)
                 loaded += url
             },
@@ -410,9 +411,79 @@ class BrowserSignInFlowTest {
         assertEquals(listOf(PAGE), loaded)
     }
 
+    // --- a sign-in's target outlives nothing but its own navigation ---
+
+    /** A navigation the student starts, as the activity reports it: a tap, then the server's redirect to the sign-in page. */
+    private fun opened(page: String) {
+        loads.navigating(page, redirect = false)
+        loads.requested(page)
+        loads.navigating(SIGN_IN_PAGE, redirect = true)
+    }
+
+    @Test
+    fun `a sign-in whose page turned into a download leaves the next sign-in to the page it came in the way of`() = runTest {
+        val site = Site(firstDueAtMs = 0, intervalMs = 1_000)
+        val flow = flow(site)
+        opened(FILE)
+        flow.signInPageReached(site, SIGN_IN_PAGE)
+        runCurrent()
+        assertEquals("$SIGNED_IN$FILE", loaded.last())
+        // The sign-in link goes on to the file, which downloads: no page of the site starts.
+        loads.navigating(FILE, redirect = true)
+        loads.downloaded(FILE)
+
+        // Later the student opens another page, and Moodle has signed the browser out meanwhile.
+        advanceTimeBy(5_000)
+        opened(OTHER_PAGE)
+        flow.signInPageReached(site, SIGN_IN_PAGE)
+        runCurrent()
+
+        assertEquals("$SIGNED_IN$OTHER_PAGE", loaded.last())
+    }
+
+    @Test
+    fun `a sign-in whose page failed to load leaves the next navigation's sign-in to that navigation's page`() = runTest {
+        val site = Site(firstDueAtMs = 0, intervalMs = 1_000)
+        val flow = flow(site)
+        opened(PAGE)
+        flow.signInPageReached(site, SIGN_IN_PAGE)
+        runCurrent()
+        // Offline, say: the sign-in link fails, and its error page shows.
+        loads.failed("$SIGNED_IN$PAGE", BrowserError.Unreachable("moodle2.ntust.edu.tw"))
+        loads.started("$SIGNED_IN$PAGE")
+        assertEquals("Retry still names the page the sign-in was for", PAGE, loads.loadingUrl)
+
+        advanceTimeBy(5_000)
+        opened(OTHER_PAGE)
+        flow.signInPageReached(site, SIGN_IN_PAGE)
+        runCurrent()
+
+        assertEquals("$SIGNED_IN$OTHER_PAGE", loaded.last())
+    }
+
+    @Test
+    fun `a sign-in stopped on its way leaves a page the history brings back to that page's sign-in`() = runTest {
+        val site = Site(firstDueAtMs = 0, intervalMs = 1_000)
+        val flow = flow(site)
+        opened(PAGE)
+        flow.signInPageReached(site, SIGN_IN_PAGE)
+        runCurrent()
+        // Stopped before anything came back: nothing starts, fails or downloads.
+
+        // Back: nothing asks the browser, the history's request goes out, and Moodle sends it to sign in.
+        advanceTimeBy(5_000)
+        loads.mainFrameRequested(OTHER_PAGE)
+        loads.navigating(SIGN_IN_PAGE, redirect = true)
+        flow.signInPageReached(site, SIGN_IN_PAGE)
+        runCurrent()
+
+        assertEquals("$SIGNED_IN$OTHER_PAGE", loaded.last())
+    }
+
     private companion object {
         const val PAGE = "https://moodle2.ntust.edu.tw/user/edit.php"
         const val OTHER_PAGE = "https://moodle2.ntust.edu.tw/course/view.php?id=2"
+        const val FILE = "https://moodle2.ntust.edu.tw/pluginfile.php/1/mod_resource/content/1/week3.pdf"
         const val SIGN_IN_PAGE = "https://moodle2.ntust.edu.tw/login/index.php"
         const val SIGNED_IN = "https://moodle2.ntust.edu.tw/admin/tool/mobile/autologin.php?key=k&urltogo="
     }
