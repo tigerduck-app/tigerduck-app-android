@@ -347,12 +347,12 @@ class HomeViewModelTest {
     }
 
     /**
-     * Moodle reports an assignment submitted that still holds a mark of its own: Home clears it as
-     * a tap would, here, on disk and on the backend (tigerduck-app-android#930). A mark of one not
-     * submitted stays.
+     * Moodle reports an assignment submitted that still holds a mark of its own: as iOS's
+     * AssignmentMarks, Home leaves the mark as stored, here, on disk and on the backend, and only
+     * stops it showing (tigerduck-app-android#930).
      */
     @Test
-    fun `a submission clears the assignment's own marks through the taps' own path`() = runTest {
+    fun `a submission leaves the assignment's own marks as stored, and sends nothing`() = runTest {
         try {
             dispatcher.scheduler.runCurrent()
             marksSync = true
@@ -365,15 +365,21 @@ class HomeViewModelTest {
             cache.notifyBackgroundSyncComplete()
             repeat(400) {
                 dispatcher.scheduler.runCurrent()
-                if (marksSent.size == 2 && cache.loadIgnoredAssignments() == setOf("9")) return@repeat
+                if (shownAssignmentIds().size == 3) return@repeat
+                Thread.sleep(5)
+            }
+            assertEquals("Home read the assignments", setOf("7", "8", "9"), shownAssignmentIds())
+            // Time for a clearing to land, were there one.
+            repeat(60) {
+                dispatcher.scheduler.runCurrent()
                 Thread.sleep(5)
             }
 
-            assertEquals(setOf("9"), home.ignoredAssignmentIds.value)
-            assertEquals(emptySet<String>(), home.markedCompletedIds.value)
-            assertEquals(setOf("9"), cache.loadIgnoredAssignments())
-            assertEquals(emptySet<String>(), cache.loadMarkedCompletedAssignments())
-            assertEquals(setOf(7 to "none", 8 to "none"), marksSent.toSet())
+            assertEquals(setOf("7", "9"), home.ignoredAssignmentIds.value)
+            assertEquals(setOf("8"), home.markedCompletedIds.value)
+            assertEquals(setOf("7", "9"), cache.loadIgnoredAssignments())
+            assertEquals(setOf("8"), cache.loadMarkedCompletedAssignments())
+            assertEquals(emptyList<Pair<Int, String>>(), marksSent)
         } finally {
             home.viewModelScope.cancel()
         }
@@ -538,6 +544,11 @@ class HomeViewModelTest {
     }
 
     private fun upcomingIds(): List<String> = home.upcomingAssignments.value.map { it.assignmentId }
+
+    @Suppress("UNCHECKED_CAST")
+    private fun shownAssignmentIds(): Set<String> =
+        (home.javaClass.getDeclaredField("_allAssignments").apply { isAccessible = true }.get(home) as MutableStateFlow<List<Assignment>>)
+            .value.mapTo(HashSet()) { it.assignmentId }
 
     /** Time the phone slept: the clock moved on while the scheduler's did not. */
     private var slept = 0L

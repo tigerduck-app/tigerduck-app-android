@@ -18,8 +18,8 @@ import org.ntust.app.tigerduck.util.testSignIn
 import java.util.Date
 
 /**
- * Home's one path for an assignment's own mark (tigerduck-app-android#930): a tap, and the
- * clearing a submission makes, each shown at once, saved, and sent to the backend alike.
+ * Home's one path for an assignment's own mark (tigerduck-app-android#930): a tap, from a swipe or
+ * the row's menu, shown at once, saved, and sent to the backend.
  */
 class HomeMarkWritesTest {
 
@@ -28,7 +28,7 @@ class HomeMarkWritesTest {
     private val pending = mutableSetOf<String>()
     private val saves = Channel<Triple<String, String, SignIn>>(Channel.UNLIMITED)
     private val sent = mutableListOf<Pair<String, String>>()
-    private val rearms = mutableListOf<Boolean>()
+    private var writesTold = 0
     private val signIn = testSignIn()
 
     private val writes = HomeMarkWrites(
@@ -38,7 +38,7 @@ class HomeMarkWritesTest {
         saves = saves,
         send = { id, status, _ -> sent += id to status },
         scope = TestScope(UnconfinedTestDispatcher()),
-        afterWrite = { rearms += it },
+        afterWrite = { writesTold++ },
     )
 
     private fun assignment(id: String, submitted: Boolean = false) = Assignment(
@@ -63,7 +63,7 @@ class HomeMarkWritesTest {
         assertEquals(emptySet<String>(), completed.value)
         assertEquals(listOf("1" to STATUS_IGNORED), saved())
         assertEquals(listOf("1" to STATUS_IGNORED), sent)
-        assertEquals(listOf(true), rearms)
+        assertEquals(1, writesTold)
         assertEquals("let go once the send is done", emptySet<String>(), pending)
     }
 
@@ -97,7 +97,7 @@ class HomeMarkWritesTest {
         assertEquals(emptySet<String>(), completed.value)
         assertEquals(emptyList<Pair<String, String>>(), saved())
         assertEquals(emptyList<Pair<String, String>>(), sent)
-        assertEquals(emptyList<Boolean>(), rearms)
+        assertEquals(0, writesTold)
     }
 
     @Test
@@ -108,40 +108,5 @@ class HomeMarkWritesTest {
 
         assertEquals(emptySet<String>(), completed.value)
         assertEquals(listOf("1" to STATUS_NONE), sent)
-    }
-
-    @Test
-    fun `a submission clears the marks through the taps' own path, without re-arming reminders`() {
-        ignored.value = setOf("1", "3")
-        completed.value = setOf("2")
-
-        writes.clearSubmitted(setOf("1", "2"), signIn)
-
-        assertEquals(setOf("3"), ignored.value)
-        assertEquals(emptySet<String>(), completed.value)
-        assertEquals(listOf("1" to STATUS_NONE, "2" to STATUS_NONE), saved())
-        assertEquals(listOf("1" to STATUS_NONE, "2" to STATUS_NONE), sent)
-        // A submitted assignment is no reminder's: its outstanding set is the same.
-        assertEquals(listOf(false, false), rearms)
-    }
-
-    @Test
-    fun `only a submitted assignment's own marks are cleared`() {
-        val all = listOf(
-            assignment("ignored-submitted", submitted = true),
-            assignment("marked-submitted", submitted = true),
-            assignment("plain-submitted", submitted = true),
-            assignment("ignored-open"),
-            assignment("marked-open"),
-        )
-
-        assertEquals(
-            setOf("ignored-submitted", "marked-submitted"),
-            HomeMarkWrites.marksToClear(
-                all,
-                ignored = setOf("ignored-submitted", "ignored-open", "gone"),
-                completed = setOf("marked-submitted", "marked-open"),
-            ),
-        )
     }
 }

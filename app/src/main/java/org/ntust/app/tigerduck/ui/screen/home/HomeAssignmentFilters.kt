@@ -6,7 +6,8 @@
 // past its due date below it in reverse order, so "what just went overdue"
 // sits at the boundary rather than at the bottom of a long history. Work
 // with no due date goes above it all while it still asks something of the
-// user, and below it all once it does not (tigerduck-app-android#930).
+// user, and below it all once it does not, unless it was handed in: then the
+// hand-in's time dates it, as iOS's `homeOrdered` (tigerduck-app-android#930).
 
 package org.ntust.app.tigerduck.ui.screen.home
 
@@ -15,8 +16,7 @@ import org.ntust.app.tigerduck.data.OutstandingAssignments
 import org.ntust.app.tigerduck.data.model.Assignment
 import org.ntust.app.tigerduck.data.model.AssignmentFilter
 import org.ntust.app.tigerduck.data.model.AssignmentOrder
-import org.ntust.app.tigerduck.data.model.partitionedByDueDate
-import org.ntust.app.tigerduck.data.model.sortedByDueDate
+import org.ntust.app.tigerduck.ui.component.listedDate
 
 object HomeAssignmentFilters {
 
@@ -47,29 +47,33 @@ object HomeAssignmentFilters {
     ): List<Assignment> {
         val settled = { a: Assignment -> isDone(a, markedCompletedIds) || isIgnored(a, ignoredIds) }
         return when (filter) {
-            AssignmentFilter.INCOMPLETE -> ordered(all.filterNot(settled), settled) { it.sortedByDueDate() }
+            AssignmentFilter.INCOMPLETE -> ordered(all.filterNot(settled), settled) { it.sortedByListedDate() }
 
             // 全部 is every assignment, ignored ones included, interleaved by time
             // (tigerduck-app-android#930): future first (soonest on top), then past
             // (most recently due first).
-            AssignmentFilter.ALL -> ordered(all, settled) { it.partitionedByDueDate(now) }
+            AssignmentFilter.ALL -> ordered(all, settled) {
+                AssignmentOrder.partitioned(it, Assignment::listedDate, Assignment::title, now)
+            }
 
             AssignmentFilter.IGNORED ->
-                ordered(all.filter { isIgnored(it, ignoredIds) }, settled) { it.sortedByDueDate() }
+                ordered(all.filter { isIgnored(it, ignoredIds) }, settled) { it.sortedByListedDate() }
         }
     }
 
+    private fun List<Assignment>.sortedByListedDate() = AssignmentOrder.sorted(this, Assignment::listedDate, Assignment::title)
+
     /**
      * [list] as Home lists it: the undated that still ask something of the user first, by title,
-     * then the dated as [byDate] orders them, then the undated the user or Moodle has settled
-     * ([settled]), by title.
+     * then the dated as [byDate] orders them, a hand-in's time dating a submitted one Moodle gives
+     * no due date ([listedDate]), then the undated the user or Moodle has settled ([settled]), by title.
      */
     private fun ordered(
         list: List<Assignment>,
         settled: (Assignment) -> Boolean,
         byDate: (List<Assignment>) -> List<Assignment>,
     ): List<Assignment> {
-        val (dated, undated) = list.partition { it.studentDueDate != null }
+        val (dated, undated) = list.partition { it.listedDate != null }
         val (done, open) = undated.partition(settled)
         val titles = compareBy(AssignmentOrder.titles(), Assignment::title)
         return open.sortedWith(titles) + byDate(dated) + done.sortedWith(titles)
