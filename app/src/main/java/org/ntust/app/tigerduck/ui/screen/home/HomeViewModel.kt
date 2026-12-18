@@ -118,6 +118,7 @@ class HomeViewModel @Inject constructor(
     private val reviewPrompt: ReviewPrompt,
     private val pendingCourseAdds: PendingCourseAdds,
     private val courseChangeStore: CourseChangeStore,
+    private val courseIgnores: HomeCourseIgnores,
 ) : ViewModel() {
 
     /** The school's course changes, which the time slider's classes follow. */
@@ -157,21 +158,23 @@ class HomeViewModel @Inject constructor(
     private val _ignoredAssignmentIds = MutableStateFlow<Set<String>>(emptySet())
     val ignoredAssignmentIds: StateFlow<Set<String>> = _ignoredAssignmentIds
 
-    // Manually flagged "done" via the right-swipe gesture. Distinct from the
-    // Moodle `isCompleted` field so the UI can render a "標示為完成" badge
-    // instead of "已繳交"/"已遲交", and so the flag survives even if Moodle
-    // never records a submission for it.
+    // Flagged "done" by hand, with a swipe or the row's menu. Distinct from
+    // Moodle's `isCompleted`, so the flag holds where Moodle never records a
+    // submission, and a submission clears it (#930).
     private val _markedCompletedIds = MutableStateFlow<Set<String>>(emptySet())
     val markedCompletedIds: StateFlow<Set<String>> = _markedCompletedIds
 
-    // Courses ignored from the class table; see CourseIgnores. The class
-    // table writes them, so they are read back from the cache here.
-    private val _ignoredCourseKeys = MutableStateFlow<Set<String>>(emptySet())
+    // Courses whose assignments are ignored, from the class table or a row's menu; see CourseIgnores.
+    private val courseKeys = HomeCourseKeys(dataCache)
+    private val ignoredCourseKeys = courseKeys.edits.keys
+
+    // What a pull wrote of them (IgnoresReconciler): Home reads the file again on it, its taps on top.
+    private val pulledCourseKeys = MutableStateFlow<Set<String>>(emptySet())
 
     /** Assignments ignored along with their whole course. */
     val courseIgnoredIds: StateFlow<Set<String>> = combine(
         _allAssignments,
-        _ignoredCourseKeys,
+        ignoredCourseKeys,
     ) { all, keys ->
         CourseIgnores.assignmentIds(all, keys, courseService.currentSemesterCode())
     }.stateIn(viewModelScope, SharingStarted.Eagerly, emptySet())
@@ -187,7 +190,7 @@ class HomeViewModel @Inject constructor(
     private val syncState = HomeSyncState(
         ignoredAssignmentIds = _ignoredAssignmentIds,
         markedCompletedIds = _markedCompletedIds,
-        ignoredCourseKeys = _ignoredCourseKeys,
+        ignoredCourseKeys = pulledCourseKeys,
         allAssignments = _allAssignments,
         allCourses = _allCourses,
         conflicts = MutableStateFlow(emptyList()),
@@ -253,7 +256,7 @@ class HomeViewModel @Inject constructor(
 
     val upcomingAssignments: StateFlow<List<Assignment>> = combine(
         _allAssignments,
-        combine(_ignoredAssignmentIds, _ignoredCourseKeys, ::Pair),
+        combine(_ignoredAssignmentIds, ignoredCourseKeys, ::Pair),
         _markedCompletedIds,
         _assignmentFilter,
         appClockChanges,
@@ -268,7 +271,7 @@ class HomeViewModel @Inject constructor(
     val hasIgnoredAssignments: StateFlow<Boolean> = combine(
         _allAssignments,
         _ignoredAssignmentIds,
-        _ignoredCourseKeys,
+        ignoredCourseKeys,
     ) { all, ignored, courseKeys ->
         HomeAssignmentFilters.hasIgnored(all, ignoredIncludingCourses(all, ignored, courseKeys))
     }.stateIn(viewModelScope, SharingStarted.Eagerly, false)
@@ -280,6 +283,15 @@ class HomeViewModel @Inject constructor(
 
     // Swipes on Home, counted on the main thread; see reloadAdoptedMarks.
     private var markTaps = 0
+
+    // A tap's mark, and a submission's clearing, alike (#930).
+    private val markWrites = HomeMarkWrites(
+        _ignoredAssignmentIds, _markedCompletedIds, pendingOverrides, markSaves, unsentMarks::send, viewModelScope,
+    ) { rearm ->
+        markTaps++
+        if (rearm && prefs.notifyAssignments) rescheduleAssignmentNotifications(_allAssignments.value)
+        revisionPoller.noteActivity()
+    }
 
     private val _isLoading = MutableStateFlow(false)
     val isLoading: StateFlow<Boolean> = _isLoading
@@ -352,6 +364,12 @@ class HomeViewModel @Inject constructor(
             }
         }
         viewModelScope.launch {
+            // Moodle's hand-in clears the assignment's own marks, as a tap would (#930).
+            combine(_allAssignments, _ignoredAssignmentIds, _markedCompletedIds, HomeMarkWrites.Companion::marksToClear)
+                .filter { it.isNotEmpty() }
+                .collect { markWrites.clearSubmitted(it, signInNow()) }
+        }
+        viewModelScope.launch {
             // Pick up color changes triggered from Settings (e.g. "重設課表顏色"), as reloadCoursesFromCache reads.
             courseColorStore.changeEvent.collect {
                 val signIn = signInNow()
@@ -384,7 +402,7 @@ class HomeViewModel @Inject constructor(
                     // _skippedDates.value = emptyMap()
                     _ignoredAssignmentIds.value = emptySet()
                     _markedCompletedIds.value = emptySet()
-                    _ignoredCourseKeys.value = emptySet()
+                    courseKeys.edits.clear()
                     hasLoaded = false
                     _initialLoadComplete.value = true
                 } else if (signedIn) {
@@ -437,12 +455,8 @@ class HomeViewModel @Inject constructor(
         viewModelScope.launch {
             // Only the ignored courses: Home writes the other two sets itself,
             // and reading them back here could undo a newer swipe.
-            dataCache.assignmentMarksVersion.drop(1).collect {
-                if (!authService.authState.value) return@collect
-                val signIn = signInNow()
-                val courseKeys = dataCache.loadIgnoredCourses()
-                signIn.ifCurrent { _ignoredCourseKeys.value = courseKeys }
-            }
+            merge(dataCache.assignmentMarksVersion.drop(1), pulledCourseKeys.drop(1))
+                .collect { if (authService.authState.value) courseKeys.reload(signInNow()) }
         }
         viewModelScope.launch {
             // Abbreviation toggles + Mandarin classroom display picker — pure
@@ -501,7 +515,7 @@ class HomeViewModel @Inject constructor(
             // _skippedDates.value = dataCache.loadSkippedDates()
             _ignoredAssignmentIds.value = dataCache.loadIgnoredAssignments()
             _markedCompletedIds.value = dataCache.loadMarkedCompletedAssignments()
-            _ignoredCourseKeys.value = dataCache.loadIgnoredCourses()
+            courseKeys.reload(signInNow())
 
             // Load cached data immediately
             val cachedCourses = courseColorStore.loadCourses()
@@ -915,12 +929,11 @@ class HomeViewModel @Inject constructor(
         val assignments = dataCache.loadAssignments()
         val ignored = dataCache.loadIgnoredAssignments()
         val marked = dataCache.loadMarkedCompletedAssignments()
-        val courseKeys = dataCache.loadIgnoredCourses()
+        courseKeys.reload(signIn)
         // Signed out while the files were read: what they held was the departing account's.
         signIn.ifCurrent {
             _ignoredAssignmentIds.value = ignored
             _markedCompletedIds.value = marked
-            _ignoredCourseKeys.value = courseKeys
         } ?: return
         TigerDuckTheme.buildCourseColorMap(courses)
         updateCoursesAndAssignments(courses, assignments, signIn = signIn)
@@ -971,7 +984,7 @@ class HomeViewModel @Inject constructor(
     private fun ignoredIncludingCourses(
         all: List<Assignment>,
         ignored: Set<String> = _ignoredAssignmentIds.value,
-        courseKeys: Set<String> = _ignoredCourseKeys.value,
+        courseKeys: Set<String> = ignoredCourseKeys.value,
     ): Set<String> =
         ignored + CourseIgnores.assignmentIds(all, courseKeys, courseService.currentSemesterCode())
 
@@ -1008,59 +1021,26 @@ class HomeViewModel @Inject constructor(
         }
     }
 
-    fun toggleIgnore(assignment: Assignment) = toggleOverride(
-        assignment = assignment,
-        primary = _ignoredAssignmentIds,
-        secondary = _markedCompletedIds,
-        statusWhenSet = AssignmentOverrideReconciler.STATUS_IGNORED,
-    )
+    fun toggleIgnore(assignment: Assignment) =
+        markWrites.toggle(latest(assignment), AssignmentOverrideReconciler.STATUS_IGNORED, signInNow())
 
-    fun toggleMarkCompleted(assignment: Assignment) = toggleOverride(
-        assignment = assignment,
-        primary = _markedCompletedIds,
-        secondary = _ignoredAssignmentIds,
-        statusWhenSet = AssignmentOverrideReconciler.STATUS_COMPLETED,
-    )
+    fun toggleMarkCompleted(assignment: Assignment) =
+        markWrites.toggle(latest(assignment), AssignmentOverrideReconciler.STATUS_COMPLETED, signInNow())
 
-    /**
-     * Flip one override on or off, locally first and upstream after.
-     *
-     * 已忽略 and 標示為完成 are mutually exclusive, so setting either clears
-     * the other — that is what [secondary] is for. The UI updates before the
-     * PATCH goes out and is never rolled back if it fails: the id stays in
-     * this device's cache, [UnsentMarks] keeps it, and the next sync keeps
-     * this device's value for it and sends it again, which is a better
-     * outcome than a row that silently springs back under the user's finger.
-     */
-    private fun toggleOverride(
-        assignment: Assignment,
-        primary: MutableStateFlow<Set<String>>,
-        secondary: MutableStateFlow<Set<String>>,
-        statusWhenSet: String,
-    ) {
-        val signIn = signInNow()
-        val id = assignment.assignmentId
-        markTaps++
-        val wasSet = id in primary.value
-        primary.update { if (wasSet) it - id else it + id }
-        if (!wasSet) secondary.update { it - id }
-        val status = if (wasSet) AssignmentOverrideReconciler.STATUS_NONE else statusWhenSet
-        markSaves.trySend(Triple(id, status, signIn))
-        if (prefs.notifyAssignments) {
-            rescheduleAssignmentNotifications(_allAssignments.value)
-        }
-        pendingOverrides.add(id)
-        revisionPoller.noteActivity()
-        viewModelScope.launch {
-            try {
-                // Kept on disk until it lands; a failure is logged there.
-                unsentMarks.send(id, status, signIn)
-            } finally {
-                // Always release the in-flight lock: from here on a PATCH
-                // that failed is protected by UnsentMarks, which lets the id
-                // go once the server has it, so it is not pinned for ever.
-                pendingOverrides.remove(id)
-            }
+    // As Home holds it now: the row may show one from before Moodle reported it submitted.
+    private fun latest(assignment: Assignment): Assignment =
+        _allAssignments.value.firstOrNull { it.assignmentId == assignment.assignmentId } ?: assignment
+
+    /** Whether [assignment]'s row may ignore its course: in the term in session alone, as the class table offers it. */
+    fun canIgnoreCourse(assignment: Assignment): Boolean =
+        courseService.currentSemesterCode().let { (assignment.semester ?: it) == it }
+
+    /** Ignores every assignment of [assignment]'s course, or stops ignoring them, from its row's menu (#930). */
+    fun toggleIgnoreCourse(assignment: Assignment) {
+        if (!canIgnoreCourse(assignment)) return
+        val course = _allCourses.value.firstOrNull { it.courseNo == assignment.courseNo }
+        courseIgnores.toggle(courseService.currentSemesterCode(), assignment.courseNo, course, courseKeys.edits, signInNow()) {
+            viewModelScope.launch { courseKeys.reload(signInNow()) }
         }
     }
 

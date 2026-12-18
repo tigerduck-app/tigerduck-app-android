@@ -22,7 +22,13 @@ import javax.inject.Singleton
 sealed class NtustScoreError : Exception() {
     class NotAuthenticated : NtustScoreError()
     class RedirectedToSSO : NtustScoreError()
-    class InvalidResponse : NtustScoreError()
+    /**
+     * The score system answered [code], a failure status, in place of its page; [retryAfterMs] is
+     * what its `Retry-After` asks to wait, which a 429 is asked again after no sooner.
+     */
+    class InvalidResponse(val code: Int? = null, val retryAfterMs: Long? = null) : NtustScoreError()
+
+    /** A page the score system answered that the app cannot read: a 200 standing in for it (#928). */
     class ParseFailed : NtustScoreError()
 }
 
@@ -154,7 +160,7 @@ private class SchoolScorePage(
         currentCoroutineContext().ensureActive()
         val request = Request.Builder().url(url).get().build()
         client.newCall(request).execute().use { response ->
-            if (!response.isSuccessful) throw NtustScoreError.InvalidResponse()
+            if (!response.isSuccessful) throw NtustScoreError.InvalidResponse(response.code, response.retryAfterMs())
             val html = response.body.string()
             return html to response.request.url.host
         }

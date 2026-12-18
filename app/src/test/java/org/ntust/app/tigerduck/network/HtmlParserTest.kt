@@ -417,4 +417,58 @@ class HtmlParserTest {
     fun `loginErrorMessage is null without any error element`() {
         assertNull(HtmlParser.loginErrorMessage("""<form id="loginForm"><input name="Username"/></form>"""))
     }
+
+    // -------------------------------------------------------------------------
+    // The school's wrong-password page (tigerduck-app-android#928)
+    // -------------------------------------------------------------------------
+
+    private fun page(name: String) =
+        requireNotNull(javaClass.getResource("/sso/$name")) { "missing fixture sso/$name" }.readText()
+
+    @Test
+    fun `the school's wrong-password page gives its one line, which names a wrong password`() {
+        val message = HtmlParser.loginErrorMessage(page("ssoam2_wrong_password.html"))
+
+        assertEquals(WRONG_PASSWORD_LINE, message)
+        assertTrue(HtmlParser.namesWrongPassword(message))
+    }
+
+    @Test
+    fun `the sign-in page with no message names no wrong password, though its labels say password`() {
+        val html = page("ssoam2_wrong_password.html").replace(WRONG_PASSWORD_LINE, "")
+
+        assertNull(HtmlParser.loginErrorMessage(html))
+        assertFalse(HtmlParser.namesWrongPassword(HtmlParser.loginErrorMessage(html)))
+    }
+
+    @Test
+    fun `an error element ahead of the form does not hide the wrong-password line`() {
+        val html = page("ssoam2_wrong_password.html")
+            .replace("<div class=\"container\">", "<div class=\"container\"><div class=\"alert-danger\">系統公告 System notice</div>")
+
+        assertEquals(WRONG_PASSWORD_LINE, HtmlParser.loginErrorMessage(html))
+    }
+
+    @Test
+    fun `the school's wrong-password message counts in either language, any case`() {
+        assertTrue(HtmlParser.namesWrongPassword(WRONG_PASSWORD_LINE))
+        assertTrue(HtmlParser.namesWrongPassword("帳號或密碼輸入錯誤。"))
+        assertTrue(HtmlParser.namesWrongPassword("The username or password is incorrect."))
+        assertTrue(HtmlParser.namesWrongPassword("THE USERNAME OR PASSWORD IS INCORRECT"))
+    }
+
+    @Test
+    fun `a message that only mentions the password, a lock, or none at all is no wrong password`() {
+        assertFalse(HtmlParser.namesWrongPassword("請先完成驗證碼再輸入密碼"))
+        assertFalse(HtmlParser.namesWrongPassword("Please complete the captcha before submitting your password"))
+        assertFalse(HtmlParser.namesWrongPassword("帳號已鎖定，請 15 分鐘後再試"))
+        assertFalse(HtmlParser.namesWrongPassword("密碼"))
+        assertFalse(HtmlParser.namesWrongPassword("Wrong account or password"))
+        assertFalse(HtmlParser.namesWrongPassword(""))
+        assertFalse(HtmlParser.namesWrongPassword(null))
+    }
+
+    private companion object {
+        const val WRONG_PASSWORD_LINE = SsoFixtures.WRONG_PASSWORD_LINE
+    }
 }

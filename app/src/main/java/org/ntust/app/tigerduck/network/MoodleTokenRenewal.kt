@@ -90,7 +90,7 @@ internal class MoodleSignInGate<T : Any>(
                 if (stored != null && stored != rejected) return stored
                 val key = credentials()?.let(::fingerprint)
                     ?: throw MoodleWebserviceError.MissingStoredCredentials()
-                if (refusal.isRefused(key)) throw MoodleWebserviceError.SsoLoginRejected(null)
+                if (refusal.isRefused(key)) throw refusal.waitError()
                 lastFailure?.let { failure ->
                     // Measured from the failure, so a clock set back does not stretch the pause.
                     val age = now() - failure.atMs
@@ -122,11 +122,15 @@ internal class MoodleSignInGate<T : Any>(
         }
     } catch (e: CancellationException) {
         throw e
-    } catch (e: MoodleWebserviceError.SsoLoginRejected) {
-        // A sign-in with a new password can finish while this one runs on the old.
-        lock.withLock { if (credentials()?.let(::fingerprint) == key) refusal.markRefused(key) }
-        throw e
     } catch (e: Exception) {
+        // A refusal's wait held it back, and holds the next back by itself, without the pause.
+        if (e is MoodleWebserviceError.SignInWaiting) throw e
+        if (MoodleWebserviceError.isRefusal(e)) {
+            // A sign-in with a new password can finish while this one runs on the old. SSO's
+            // refusal waits by the refusal's own rules, not the pause.
+            lock.withLock { if (credentials()?.let(::fingerprint) == key) refusal.markRefused(key) }
+            throw e
+        }
         // Offline the sign-in mostly stops before the password goes out, and a pause would
         // outlast the network coming back. Nor does a failure the status dot's retry asks again
         // (#882), a 5xx before any password went out: an answer from memory would keep it red.
@@ -155,6 +159,12 @@ internal class MoodleSignInGate<T : Any>(
  */
 internal interface StoredPasswordRefusal {
     fun isRefused(fingerprint: String): Boolean
+
+    /**
+     * What a sign-in [isRefused] holds back throws. Only after SSO called the password wrong does
+     * it ask the student to check it (#928).
+     */
+    fun waitError(): Exception = MoodleWebserviceError.SsoLoginRejected(null)
     fun markRefused(fingerprint: String)
     /** For a sign-in the user made by hand. */
     fun clear()

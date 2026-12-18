@@ -113,10 +113,15 @@ class SyncStatusDotVisibilityTest {
     }
 
     /**
-     * Drawn pixels between 8dp and 12dp from the slot's centre: the pull's ring, 9dp to 11dp out,
-     * and none of the spinner, which ends 6dp out, or the dot, 5dp.
+     * Drawn pixels between 8dp and 12dp from the slot's centre: the pull's ring and the spinner,
+     * both 9dp to 11dp out, and none of the dot, 5dp.
      */
-    private fun ring(): Int {
+    private fun ring(): Int = drawnBetween(8f, 12f)
+
+    /** Drawn pixels within 7dp of the slot's centre: the dot, and nothing of a ring. */
+    private fun inside(): Int = drawnBetween(0f, 7f)
+
+    private fun drawnBetween(fromDp: Float, toDp: Float): Int {
         val pixels = composeRule.onRoot().captureToImage().toPixelMap()
         val density = composeRule.activity.resources.displayMetrics.density
         val centre = 14f * density
@@ -124,7 +129,7 @@ class SyncStatusDotVisibilityTest {
         for (y in 0 until pixels.height) for (x in 0 until pixels.width) {
             val p = pixels[x, y]
             val distance = kotlin.math.hypot(x + 0.5f - centre, y + 0.5f - centre) / density
-            if (distance in 8f..12f && (p.red < 0.97f || p.green < 0.97f || p.blue < 0.97f)) found++
+            if (distance in fromDp..toDp && (p.red < 0.97f || p.green < 0.97f || p.blue < 0.97f)) found++
         }
         return found
     }
@@ -219,17 +224,28 @@ class SyncStatusDotVisibilityTest {
     }
 
     @Test
-    fun `a pull's ring fades out as the load it started takes its place`() {
+    fun `a load spins on the pull's ring, with no dot inside`() {
+        loading.value = true
+        show()
+
+        assertTrue("the spinner turns where the pull's ring closes", ring() > 0)
+        assertEquals(0, inside())
+    }
+
+    @Test
+    fun `a pull's dot fades out as the load it started takes its place, and the ring turns on`() {
         pull.floatValue = 1f
         show()
+        assertTrue(inside() > 0)
         assertTrue(ring() > 0)
 
         withClockHeld { loading.value = true }
         composeRule.mainClock.advanceTimeBy(100)
-        assertTrue("the ring is still fading out", ring() > 0)
+        assertTrue("the dot is still fading out", inside() > 0)
 
         composeRule.mainClock.advanceTimeBy(500)
-        assertEquals("no ring around the spinner, however far the pull", 0, ring())
+        assertEquals("no dot inside the spinner, however far the pull", 0, inside())
+        assertTrue("the spinner keeps the ring's size", ring() > 0)
     }
 
     @Test

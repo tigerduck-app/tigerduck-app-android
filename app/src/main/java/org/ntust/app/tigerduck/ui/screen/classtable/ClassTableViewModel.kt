@@ -155,7 +155,7 @@ class ClassTableViewModel @Inject constructor(
 
     // The ignored courses; see CourseIgnores. Edited here first, so a menu
     // opened again at once already reads the new value.
-    private val ignoredCourses = ClassTableIgnoredCourses(dataCache.assignmentMarksVersion)
+    private val ignoredCourses = org.ntust.app.tigerduck.data.IgnoredCourseEdits(dataCache.assignmentMarksVersion)
 
     // A term's reset as far as files and the backend go; see resetCourses.
     private val termReset = ClassTableTermReset(dataCache)
@@ -1243,10 +1243,7 @@ class ClassTableViewModel @Inject constructor(
         val key = CourseIgnores.key(semester, course.courseNo)
         val ignore = key !in ignoredCourses.keys.value
         val edit = ignoredCourses.edit { if (ignore) it + key else it - key }
-        // A course without an idnumber is keyed "<term><courseNo>" on the
-        // backend, as the colour and name overrides already assume.
-        val moodleId = course.moodleIdNumber?.takeIf { it.isNotEmpty() }
-            ?: "$semester${course.courseNo}"
+        val moodleId = CourseIgnores.moodleIdOf(semester, course.courseNo, course)
         val moodleCourseId = course.moodleNumericCourseId ?: lookupMoodleCourseId(moodleId)
         appScope.launch(start = CoroutineStart.UNDISPATCHED) {
             try {

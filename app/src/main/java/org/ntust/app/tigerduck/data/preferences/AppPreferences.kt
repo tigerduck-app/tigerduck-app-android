@@ -479,9 +479,9 @@ class AppPreferences @Inject constructor(@ApplicationContext context: Context) :
             if (normalized != previous) _appLanguageChanged.tryEmit(Unit)
         }
 
-    var showAbsoluteAssignmentTime: Boolean
-        get() = prefs.getBoolean("showAbsoluteAssignmentTime", false)
-        set(value) = prefs.edit().putBoolean("showAbsoluteAssignmentTime", value).apply()
+    // "showAbsoluteAssignmentTime", the show-full-due-date switch, is no longer read: a Home row
+    // shows its date and time whenever it shows a time (tigerduck-app-android#930). A value an
+    // older build stored stays unread, and the switch never synced.
 
     // Stored name predates the rename from "always show A/B/C" to "always
     // show every period" — keeping it carries the setting over.

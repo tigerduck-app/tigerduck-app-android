@@ -10,6 +10,7 @@ import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import org.ntust.app.tigerduck.auth.StoredPasswordLatch
+import org.ntust.app.tigerduck.auth.PostFailure
 import org.ntust.app.tigerduck.auth.postAutomatically
 import javax.inject.Inject
 import javax.inject.Singleton
@@ -17,27 +18,6 @@ import javax.inject.Singleton
 /** What a sign-in for the TigerDuck browser hands it: its site's cookies, whether SSO signed the site in, and the app's SSO session ([sso]). */
 data class BrowserSiteSession(val cookies: List<Cookie>, val signedIn: Boolean, val sso: List<Cookie> = emptyList())
 
-sealed class SsoLoginError : Exception() {
-    class LoginFormNotFound : SsoLoginError()
-
-    /** The school kept the sign-in on its form. [reason] is its message, when the page had one. */
-    class LoginFailed(val reason: String? = null) : SsoLoginError()
-    class InvalidResponse : SsoLoginError()
-    data class NetworkError(val cause_: Exception) : SsoLoginError()
-
-    /**
-     * An automatic sign-in's credentials stopped being the stored account's while it ran, as a
-     * sign-in by hand stored another password or the account signed out, so it posted nothing.
-     */
-    class AccountChanged : SsoLoginError()
-
-    /** The service bounced to a login page OkHttp cannot complete (ssoam's NetIQ form, gated
-     *  by a click-only reCAPTCHA). No session was established — only a WebView can finish it. */
-    class InteractiveLoginRequired : SsoLoginError()
-
-    /** SSO asked for the password where a sign-in for the browser posts none: the app holds no SSO session it can use. */
-    class SessionMissing : SsoLoginError()
-}
 
 /**
  * A page behind NTUST SSO, fetched with the session already held when
@@ -104,9 +84,9 @@ class SsoLoginService internal constructor(
     /**
      * Ensures the user is logged in to the given service via NTUST SSO, with
      * the stored account. Returns true on success, throws SsoLoginError on
-     * failure. While a refusal of the stored password holds its next post
-     * back, it posts none and throws [SsoLoginError.LoginFailed] — see
-     * [StoredPasswordLatch].
+     * failure. While a failed post of the stored password holds its next post
+     * back, it posts none and throws [SsoLoginError.storedPasswordWait]'s
+     * error — see [StoredPasswordLatch].
      */
     suspend fun ensureServiceLogin(
         serviceUrl: String,
@@ -164,7 +144,7 @@ class SsoLoginService internal constructor(
     ): Boolean =
         loginMutex.withLock {
             if (!stillRefused()) return@withLock true
-            if (passwordLatch.postMustWait()) throw SsoLoginError.LoginFailed(passwordLatch.rejection.value?.reason)
+            if (passwordLatch.postMustWait()) throw SsoLoginError.storedPasswordWait(passwordLatch.rejection.value)
             sessionManager.invalidateSession()
             logIn(serviceUrl, studentId, password, accepted = accepted)
         }
@@ -227,9 +207,7 @@ class SsoLoginService internal constructor(
         // toward the account's lockout, so a refusal's wait holds it back.
         // Before step 4, which would empty the jar for a sign-in that is not
         // going to happen.
-        if (!typed && passwordLatch.postMustWait()) {
-            throw SsoLoginError.LoginFailed(passwordLatch.rejection.value?.reason)
-        }
+        if (!typed && passwordLatch.postMustWait()) throw SsoLoginError.storedPasswordWait(passwordLatch.rejection.value)
 
         // Step 4: Clear cookies and retry
         sessionManager.invalidateSession()
@@ -265,29 +243,31 @@ class SsoLoginService internal constructor(
         // The credentials go to the school's sign-in host and nowhere else, whatever the page
         // names as the form's action. As on the iPhone (ssoActionHostAllowlist).
         if (!isSignInHost(actionUrl)) throw SsoLoginError.InvalidResponse()
-        if (typed) return@withContext submitLoginForm(actionUrl, fields)
+        if (typed) return@withContext finishSignIn(answerToPassword(actionUrl, fields))
         // Under the lock every automatic post of the stored password takes, with the refusals and
         // the stored account checked again right before the password goes out: a refusal
         // another sign-in got, the Moodle token renewal's included, has landed by then, and
-        // none lands while this one is posting. The school taking it ends the refusals; the
-        // returns above, which a live session let through without a post, leave them.
-        passwordLatch.postAutomatically(
+        // none lands while this one is posting. Only the post and SSO's answer to it: any answer
+        // but its form took the password and ends the refusals, whatever the service does next,
+        // and only its word that the password is wrong is a LoginFailed (#928). The returns
+        // above, which a live session let through without a post, leave them.
+        val answer = passwordLatch.postAutomatically(
             generation = latchGeneration,
             studentId = studentId,
             password = password,
-            refused = { SsoLoginError.LoginFailed(it.reason) },
+            refused = SsoLoginError::storedPasswordWait,
             stale = { SsoLoginError.AccountChanged() },
         ) {
             try {
-                submitLoginForm(actionUrl, fields).also { signedIn ->
-                    if (!signedIn) return@also
+                answerToPassword(actionUrl, fields).also {
                     if (accepted != null) accepted() else passwordLatch.markAccepted(latchGeneration, studentId, password)
                 }
             } catch (e: SsoLoginError.LoginFailed) {
-                passwordLatch.markRejected(latchGeneration, studentId, password, e.reason)
-                throw e
+                val failure = PostFailure.refusal(e.reason).also { passwordLatch.markFailed(latchGeneration, studentId, password, it) }
+                throw if (failure is PostFailure.WrongPassword) e else SsoLoginError.SignInNotAccepted(e.reason)
             }
         }
+        finishSignIn(answer)
     }
 
     /**
@@ -341,39 +321,48 @@ class SsoLoginService internal constructor(
     }
 
     /**
-     * Steps 5 to 7: posts the sign-in form's [fields] to [actionUrl] and follows the answer. Throws
-     * [SsoLoginError.LoginFailed] with the school's message when the school kept the sign-in on its
-     * form, and for nothing else.
+     * Step 5: posts the sign-in form's [fields] to [actionUrl] and reads SSO's answer to it, its
+     * redirect followed. Throws [SsoLoginError.LoginFailed] with the school's message when SSO kept
+     * the sign-in on its form, whatever the message says and whatever its status; [logIn] tells a
+     * wrong password apart. A failure status with any other page (an expired form's 400, a 403) is
+     * [SsoLoginError.HttpStatus], never SSO taking the password (#928). Any other answer, the
+     * bridge on to the service above all, is SSO taking it.
      */
-    private fun submitLoginForm(actionUrl: HttpUrl, fields: List<Pair<String, String>>): Boolean {
-        var (html, url) = postLoginForm(actionUrl, fields)
+    private fun answerToPassword(actionUrl: HttpUrl, fields: List<Pair<String, String>>): Pair<String, HttpUrl> {
+        val (html, url, code) = postLoginForm(actionUrl, fields)
+        if (HtmlParser.isSSOLoginPage(html, url)) throw SsoLoginError.LoginFailed(HtmlParser.loginErrorMessage(html))
+        if (code !in ANSWERED) throw SsoLoginError.HttpStatus(code)
+        return html to url
+    }
 
-        // Step 6: Resolve OIDC bridge forms after login
-        val afterLogin = pages.resolveOIDCBridgeForms(html, url)
-        html = afterLogin.first
-        url = afterLogin.second
-
-        // Step 7: Check if still on SSO page
-        if (HtmlParser.isSSOLoginPage(html, url)) {
-            throw SsoLoginError.LoginFailed(HtmlParser.loginErrorMessage(html))
-        }
-
+    /**
+     * Steps 6 and 7, once SSO took the password: the bridge forms on to the service, which signs the
+     * session in. What fails from here, the service's own 5xx say, is the service's, never the
+     * password's, and SSO's form again is the service sending the sign-in back, not a refusal.
+     */
+    private fun finishSignIn(answer: Pair<String, HttpUrl>): Boolean {
+        val (html, url) = pages.resolveOIDCBridgeForms(answer.first, answer.second)
+        if (HtmlParser.isSSOLoginPage(html, url)) throw SsoLoginError.InvalidResponse()
         sessionManager.markLoginSuccess()
         return true
     }
 
     /**
      * The sign-in form's POST, which carries the password: no redirect sends the form on to
-     * another address, and one that would ends the sign-in ([executeSignInFormPost]).
+     * another address, and one that would ends the sign-in ([executeSignInFormPost]). The answer's
+     * page, address and status; a 5xx, a 408 or a 429 throws first.
      */
-    private fun postLoginForm(url: HttpUrl, fields: List<Pair<String, String>>): Pair<String, HttpUrl> {
+    private fun postLoginForm(url: HttpUrl, fields: List<Pair<String, String>>): Triple<String, HttpUrl, Int> {
         try {
             val body = FormBody.Builder().apply {
                 fields.forEach { (name, value) -> add(name, value) }
             }.build()
             val request = Request.Builder().url(url).post(body).build()
             val response = client.executeSignInFormPost(request) ?: throw SsoLoginError.InvalidResponse()
-            response.use { return it.body.string() to it.request.url }
+            response.use {
+                SsoLoginError.checkStatus(it)
+                return Triple(it.body.string(), it.request.url, it.code)
+            }
         } catch (e: SsoLoginError) {
             throw e
         } catch (e: java.io.IOException) {
@@ -392,6 +381,9 @@ class SsoLoginService internal constructor(
 internal fun isSignInHost(url: HttpUrl): Boolean = url.isHttps && url.host == SIGN_IN_HOST
 
 private const val SIGN_IN_HOST = "ssoam2.ntust.edu.tw"
+
+/** The statuses an answer to the password may take it with: a 2xx, or a redirect's. */
+private val ANSWERED = 200..399
 
 /** The sign-in host's site, whose cookies the app's shared jar sends SSO. */
 private val SSO_SITE: HttpUrl = "https://$SIGN_IN_HOST/".toHttpUrl()

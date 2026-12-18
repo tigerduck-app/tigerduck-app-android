@@ -77,6 +77,10 @@ object MoodlePage {
     }
 
     fun webUrl(path: String) = MoodleSite.origin + path
+
+    /** [url]'s page, site-relative, when it is one on the site in use; null for any other link, or none. */
+    fun pathOf(url: String?): String? =
+        url?.takeIf { it.startsWith(MoodleSite.origin + "/") }?.removePrefix(MoodleSite.origin)
 }
 
 /**

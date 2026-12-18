@@ -100,7 +100,6 @@ class HomeMenuSwitchesTest {
     private val appState = bare<AppState>().also {
         it.set("prefs", prefs)
         it.set("assignmentReminderSettings", AssignmentReminderSettingsState(prefs, queue))
-        it.set("showAbsoluteAssignmentTimeState\$delegate", mutableStateOf(prefs.showAbsoluteAssignmentTime))
         it.set("invertSliderDirectionState\$delegate", mutableStateOf(prefs.invertSliderDirection))
     }
 
@@ -117,13 +116,10 @@ class HomeMenuSwitchesTest {
     fun tearDown() = queue.cancel()
 
     @Test
-    fun `the full due date and the slider's direction are the switches Settings turns`() {
-        menu.setFullDueDate(true)
+    fun `the slider's direction is the switch Settings turns`() {
         menu.setInvertSlider(true)
 
-        assertTrue(prefs.showAbsoluteAssignmentTime)
         assertTrue(prefs.invertSliderDirection)
-        assertTrue(menu.switches().fullDueDate)
         assertTrue(menu.switches().invertSlider)
     }
 

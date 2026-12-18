@@ -15,6 +15,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.job
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.resetMain
@@ -37,6 +38,9 @@ import org.ntust.app.tigerduck.auth.session.Account
 import org.ntust.app.tigerduck.auth.session.AccountEvent
 import org.ntust.app.tigerduck.auth.session.SignOutReason
 import org.ntust.app.tigerduck.data.CourseColorStore
+import org.ntust.app.tigerduck.data.CourseIgnoreEffects
+import org.ntust.app.tigerduck.data.CourseIgnoreSync
+import org.ntust.app.tigerduck.data.CourseIgnoreWriter
 import org.ntust.app.tigerduck.data.MarkWriter
 import org.ntust.app.tigerduck.data.TOOK
 import org.ntust.app.tigerduck.data.UnsentMarks
@@ -53,6 +57,7 @@ import org.ntust.app.tigerduck.notification.AssignmentNotificationScheduler
 import org.ntust.app.tigerduck.notification.NotificationChannelRegistrar
 import org.ntust.app.tigerduck.data.model.Assignment
 import org.ntust.app.tigerduck.push.BackendSyncResult
+import org.ntust.app.tigerduck.push.WriteAnswer
 import org.ntust.app.tigerduck.shared.account.SignIn
 import org.ntust.app.tigerduck.sync.PassSteps
 import org.ntust.app.tigerduck.sync.SyncPass
@@ -115,13 +120,23 @@ class HomeViewModelTest {
         home = HomeViewModel(
             bare(), auth, cache, courses, bare(), AssignmentNotificationScheduler(context), prefs, colors, bare(),
             liveActivity(context, prefs, calendar), bare(), bare(),
-            bare(), bare(), tokens, bare(), unsentMarks, LocalEdits(), bare(), bare(), bare(), bare(),
+            bare(), bare(), tokens, bare(), unsentMarks, LocalEdits(), bare(), bare(), bare(), bare(), bare(),
         )
     }
 
-    /** Taps kept on this phone alone, as with sync off: nothing leaves for a backend. */
+    /** Whether the Assignments sync is on: off, a tap stays on this phone and nothing leaves for a backend. */
+    private var marksSync = false
+
+    /** The marks sent to the backend while [marksSync] is on, by assignment id. */
+    private val marksSent = mutableListOf<Pair<Int, String>>()
+
     private val unsentMarks by lazy {
-        UnsentMarks(cache, MarkWriter { _, _, _, _, _ -> TOOK }, records = { false }, sends = { false })
+        UnsentMarks(
+            cache,
+            MarkWriter { id, status, _, _, _ -> marksSent += id to status; TOOK },
+            records = { marksSync },
+            sends = { marksSync },
+        )
     }
 
     /**
@@ -327,6 +342,115 @@ class HomeViewModelTest {
             assertEquals(null, tracker.getStringSet("scheduled_ids", null))
         } finally {
             AppClock.setOverride(null)
+            home.viewModelScope.cancel()
+        }
+    }
+
+    /**
+     * Moodle reports an assignment submitted that still holds a mark of its own: Home clears it as
+     * a tap would, here, on disk and on the backend (tigerduck-app-android#930). A mark of one not
+     * submitted stays.
+     */
+    @Test
+    fun `a submission clears the assignment's own marks through the taps' own path`() = runTest {
+        try {
+            dispatcher.scheduler.runCurrent()
+            marksSync = true
+            prefs.notifyAssignments = false
+            cache.saveIgnoredAssignments(setOf("7", "9"), testSignIn())
+            cache.saveMarkedCompletedAssignments(setOf("8"), testSignIn())
+            val submitted = { id: String -> assignment(id, taipei("12:00:00")).copy(isCompleted = true) }
+            cache.saveAssignments(listOf(submitted("7"), submitted("8"), assignment("9", taipei("12:00:00"))), testSignIn())
+
+            cache.notifyBackgroundSyncComplete()
+            repeat(400) {
+                dispatcher.scheduler.runCurrent()
+                if (marksSent.size == 2 && cache.loadIgnoredAssignments() == setOf("9")) return@repeat
+                Thread.sleep(5)
+            }
+
+            assertEquals(setOf("9"), home.ignoredAssignmentIds.value)
+            assertEquals(emptySet<String>(), home.markedCompletedIds.value)
+            assertEquals(setOf("9"), cache.loadIgnoredAssignments())
+            assertEquals(emptySet<String>(), cache.loadMarkedCompletedAssignments())
+            assertEquals(setOf(7 to "none", 8 to "none"), marksSent.toSet())
+        } finally {
+            home.viewModelScope.cancel()
+        }
+    }
+
+    /** A submitted assignment takes no mark of its own, even from a row drawn before Moodle saw it. */
+    @Test
+    fun `a submitted assignment is neither ignored nor marked done`() = runTest {
+        try {
+            dispatcher.scheduler.runCurrent()
+            prefs.notifyAssignments = false
+            val open = assignment("7", taipei("12:00:00"))
+            showAssignments(open.copy(isCompleted = true))
+
+            home.toggleIgnore(open)
+            home.toggleMarkCompleted(open)
+            dispatcher.scheduler.runCurrent()
+
+            assertEquals(emptySet<String>(), home.ignoredAssignmentIds.value)
+            assertEquals(emptySet<String>(), home.markedCompletedIds.value)
+        } finally {
+            home.viewModelScope.cancel()
+        }
+    }
+
+    /**
+     * Greptile on #933: a read of the cache that lands after a course tap from a row's menu, before
+     * the tap's own write, must not take the tap back; and a second tap then stops ignoring the
+     * course, rather than ignoring it again.
+     */
+    @Test
+    fun `a cache read before a course tap's write does not take the tap back, and a second tap undoes it`() = runTest {
+        try {
+            dispatcher.scheduler.runCurrent()
+            prefs.notifyAssignments = false
+            val sent = mutableListOf<Boolean?>()
+            val sync = CourseIgnoreSync(
+                dataCache = cache,
+                writer = CourseIgnoreWriter { _, ignore, _, _, _, _ ->
+                    sent += ignore
+                    WriteAnswer(sent = true, serverClockUs = null, applied = null, values = mapOf("ignore_assignments" to ignore))
+                },
+                effects = CourseIgnoreEffects {},
+                sends = { true },
+                clock = { 1_000L },
+            )
+            // The lock every write of the ignored courses takes: held, the taps' writes wait on it.
+            val writesHeld = sync.javaClass.getDeclaredField("mutex").apply { isAccessible = true }.get(sync) as Mutex
+            writesHeld.lock()
+            home.set("courseIgnores", HomeCourseIgnores(sync, LocalEdits(), CoroutineScope(dispatcher)))
+            val homework = assignment("7", taipei("12:00:00"))
+            showAssignments(homework)
+
+            home.toggleIgnoreCourse(homework)
+            dispatcher.scheduler.runCurrent()
+            assertEquals("the tap shows at once", setOf("7"), home.courseIgnoredIds.value)
+            // Another write of the marks lands, and Home reads the ignored courses again before
+            // the tap's own write: the file has no course ignored yet.
+            cache.saveIgnoredAssignments(setOf("9"), testSignIn())
+            repeat(60) {
+                dispatcher.scheduler.runCurrent()
+                Thread.sleep(5)
+            }
+            assertEquals("the read took the tap back", setOf("7"), home.courseIgnoredIds.value)
+
+            home.toggleIgnoreCourse(homework)
+            writesHeld.unlock()
+            repeat(400) {
+                dispatcher.scheduler.runCurrent()
+                if (sent.lastOrNull() == false && home.courseIgnoredIds.value.isEmpty()) return@repeat
+                Thread.sleep(5)
+            }
+
+            assertEquals("the second tap stops ignoring the course", false, sent.lastOrNull())
+            assertEquals(emptySet<String>(), cache.loadIgnoredCourses())
+            assertEquals(emptySet<String>(), home.courseIgnoredIds.value)
+        } finally {
             home.viewModelScope.cancel()
         }
     }
