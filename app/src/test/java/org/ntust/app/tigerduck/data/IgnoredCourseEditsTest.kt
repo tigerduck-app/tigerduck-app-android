@@ -1,14 +1,14 @@
-package org.ntust.app.tigerduck.ui.screen.classtable
+package org.ntust.app.tigerduck.data
 
 import kotlinx.coroutines.flow.MutableStateFlow
 import org.junit.Assert.assertEquals
 import org.junit.Test
 
-/** The class table's ignored courses against reloads from the cache. */
-class ClassTableIgnoredCoursesTest {
+/** A screen's ignored courses against reloads from the cache. */
+class IgnoredCourseEditsTest {
 
     private val marksVersion = MutableStateFlow(0)
-    private val courses = ClassTableIgnoredCourses(marksVersion)
+    private val courses = IgnoredCourseEdits(marksVersion)
 
     private fun ignore(key: String) = courses.edit { it + key }
 

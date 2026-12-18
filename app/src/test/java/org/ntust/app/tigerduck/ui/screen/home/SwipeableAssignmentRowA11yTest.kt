@@ -23,7 +23,8 @@ import java.util.Date
 
 /**
  * The swipes on a Home assignment row, offered to TalkBack and other
- * accessibility services as actions, since they cannot drag.
+ * accessibility services as actions, since they cannot drag; only those the
+ * row's state offers (tigerduck-app-android#930).
  */
 @RunWith(RobolectricTestRunner::class)
 @Config(application = Application::class)
@@ -48,7 +49,7 @@ class SwipeableAssignmentRowA11yTest {
     private fun show(
         isIgnored: Boolean = false,
         isMarkedCompleted: Boolean = false,
-        swipeEnabled: Boolean = true,
+        isCourseIgnored: Boolean = false,
         assignment: Assignment = this.assignment,
     ) {
         composeRule.setContent {
@@ -57,11 +58,15 @@ class SwipeableAssignmentRowA11yTest {
                 course = null,
                 isIgnored = isIgnored,
                 isMarkedCompleted = isMarkedCompleted,
-                swipeEnabled = swipeEnabled,
-                showAbsoluteTime = false,
-                onClick = {},
-                onToggleIgnore = { ignored++ },
-                onMarkCompleted = { marked++ },
+                isCourseIgnored = isCourseIgnored,
+                actions = HomeAssignmentActions(
+                    open = {},
+                    toggleIgnore = { ignored++ },
+                    toggleMarkDone = { marked++ },
+                    toggleIgnoreCourse = {},
+                    canIgnoreCourse = { true },
+                    openInMoodle = {},
+                ),
             )
         }
     }
@@ -89,20 +94,46 @@ class SwipeableAssignmentRowA11yTest {
     }
 
     @Test
-    fun `a marked and ignored row offers to undo both`() {
-        show(isIgnored = true, isMarkedCompleted = true)
+    fun `a marked row offers to undo the mark, or ignore it instead`() {
+        show(isMarkedCompleted = true)
 
         assertEquals(
-            listOf(text(R.string.assignment_mark_complete_undo), text(R.string.assignment_ignore_undo)),
+            listOf(text(R.string.assignment_mark_complete_undo), text(R.string.assignment_ignore)),
             actions().map { it.label },
         )
     }
 
     @Test
-    fun `a row that takes no swipes offers no actions`() {
-        show(swipeEnabled = false)
+    fun `an ignored row offers to mark it done instead, or stop ignoring it`() {
+        show(isIgnored = true)
+
+        assertEquals(
+            listOf(text(R.string.assignment_mark_complete), text(R.string.assignment_ignore_undo)),
+            actions().map { it.label },
+        )
+    }
+
+    @Test
+    fun `a row ignored with its course offers no actions`() {
+        show(isCourseIgnored = true)
 
         assertEquals(emptyList<String>(), actions().map { it.label })
+    }
+
+    @Test
+    fun `a submitted row offers no actions, whatever marks it holds`() {
+        show(isMarkedCompleted = true, assignment = assignment.copy(isCompleted = true))
+
+        assertEquals(emptyList<String>(), actions().map { it.label })
+    }
+
+    @Test
+    fun `TalkBack's long press opens the row's menu, named as more actions`() {
+        show(isCourseIgnored = true)
+
+        val longClick = composeRule.onNodeWithText("Homework 3").fetchSemanticsNode()
+            .config.getOrNull(SemanticsActions.OnLongClick)
+        assertEquals(text(R.string.action_more_actions), longClick?.label)
     }
 
     @Test

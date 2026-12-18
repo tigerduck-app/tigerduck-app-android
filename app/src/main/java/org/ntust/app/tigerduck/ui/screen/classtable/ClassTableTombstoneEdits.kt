@@ -8,7 +8,7 @@ package org.ntust.app.tigerduck.ui.screen.classtable
  * in that gap reads the tombstones off the file, which does not carry the
  * edit yet, and the course's own answer brings it back. These are the edits
  * still on their way, applied over the file for such a reader, as
- * [ClassTableIgnoredCourses] does for the ignored courses.
+ * [org.ntust.app.tigerduck.data.IgnoredCourseEdits] does for the ignored courses.
  */
 internal class ClassTableTombstoneEdits {
 
