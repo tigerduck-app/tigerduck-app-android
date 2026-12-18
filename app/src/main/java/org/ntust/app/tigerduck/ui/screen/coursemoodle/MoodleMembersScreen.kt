@@ -21,14 +21,12 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.ChevronRight
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.SearchOff
-import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.ListItemDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
@@ -93,6 +91,7 @@ fun MoodleMembersScreen(
         onBack = onBack,
         moodlePath = current?.let { MoodlePage.participants(it.courseId) },
         menuItems = { close -> PinMyselfMenuSwitch(viewModel.pinMyself, close) },
+        refresh = { store?.refreshMembers() },
     ) { padding ->
         Box(Modifier.fillMaxSize().padding(padding)) {
             if (current == null) {
@@ -110,7 +109,6 @@ fun MoodleMembersScreen(
     }
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 internal fun MembersList(
     store: MoodleCourseStore,
@@ -123,8 +121,6 @@ internal fun MembersList(
     val pictures by store.pictures.collectAsStateWithLifecycle()
     val departmentNames = departmentShortNames()
     MoodleAutoRefresh(store, store.members.ttlMs, store::awaitCache, { store.members.state.value.fetchedAtMs }) { store.refreshMembers() }
-    var pulling by remember { mutableStateOf(false) }
-    val refresher = rememberRefresher { store.refreshMembers() }
     val scope = rememberCoroutineScope()
     val list = state.value
     val sections = remember(list, query, departmentNames, pinsMyself) {
@@ -162,66 +158,60 @@ internal fun MembersList(
     }
     val rowKeys = remember(rowsBelow) { rowsBelow.map { it.key } }
 
-    PullToRefreshBox(
-        isRefreshing = pulling,
-        onRefresh = { pulling = true; refresher { pulling = false } },
-        modifier = Modifier.fillMaxSize(),
-    ) {
-        // The viewport's height, known before the list's first measure, for RowsBelowSearch.
-        BoxWithConstraints(Modifier.fillMaxSize()) {
-            val paddingPx = with(LocalDensity.current) { MembersListVerticalPadding.roundToPx() }
-            val minRowsPx = if (constraints.hasBoundedHeight) (constraints.maxHeight - 2 * paddingPx).coerceAtLeast(0) else 0
-            val filler = remember { RowsBelowSearch() }
-            // Once this composition is in, before its layout: the filler's measure is then
-            // invalidated for the rows this pass lays out, not the ones before.
-            SideEffect { filler.rows(rowKeys) }
-            LazyColumn(
-                state = listState,
-                modifier = Modifier.fillMaxSize(),
-                contentPadding = PaddingValues(horizontal = 16.dp, vertical = MembersListVerticalPadding),
-            ) {
-                if (list == null) {
-                    item {
-                        MoodleFirstLoad(
-                            failure = if (state.isRefreshing) null else state.failure,
+    // The viewport's height, known before the list's first measure, for RowsBelowSearch.
+    BoxWithConstraints(Modifier.fillMaxSize()) {
+        val paddingPx = with(LocalDensity.current) { MembersListVerticalPadding.roundToPx() }
+        val minRowsPx = if (constraints.hasBoundedHeight) (constraints.maxHeight - 2 * paddingPx).coerceAtLeast(0) else 0
+        val filler = remember { RowsBelowSearch() }
+        // Once this composition is in, before its layout: the filler's measure is then
+        // invalidated for the rows this pass lays out, not the ones before.
+        SideEffect { filler.rows(rowKeys) }
+        LazyColumn(
+            state = listState,
+            modifier = Modifier.fillMaxSize(),
+            contentPadding = PaddingValues(horizontal = 16.dp, vertical = MembersListVerticalPadding),
+        ) {
+            if (list == null) {
+                item {
+                    MoodleFirstLoad(
+                        failure = if (state.isRefreshing) null else state.failure,
+                        onRetry = { scope.launch { store.refreshMembers() } },
+                    )
+                }
+                return@LazyColumn
+            }
+            // Before everything the query decides, so a query that empties the list keeps the
+            // field, and the keyboard with it.
+            item(key = "search") { SearchRow(query, onQueryChange) }
+            // One item per row, so a large class draws only the rows on screen, and only they
+            // fetch their pictures.
+            items(rowsBelow, key = { it.key }) { row ->
+                Box(filler.measured(row.key)) {
+                    when (row) {
+                        is MembersRow.Failure -> MoodleRefreshFailure(
+                            row.failure,
                             onRetry = { scope.launch { store.refreshMembers() } },
+                            modifier = Modifier.padding(bottom = 12.dp),
+                        )
+                        MembersRow.NoMatches -> EmptyStateView(
+                            icon = Icons.Filled.SearchOff,
+                            title = stringResource(R.string.desktop_bulletins_no_matches),
+                            message = null,
+                        )
+                        is MembersRow.Header -> MemberSectionHeader(row.section)
+                        is MembersRow.Person -> MemberCardRow(
+                            store = store,
+                            member = row.member,
+                            picture = row.member.pictureUrl?.let { pictures[it] },
+                            isMe = row.member.id == list.ownId,
+                            first = row.index == 0,
+                            last = row.index == row.section.members.lastIndex,
+                            onOpen = onOpen,
                         )
                     }
-                    return@LazyColumn
                 }
-                // Before everything the query decides, so a query that empties the list keeps the
-                // field, and the keyboard with it.
-                item(key = "search") { SearchRow(query, onQueryChange) }
-                // One item per row, so a large class draws only the rows on screen, and only they
-                // fetch their pictures.
-                items(rowsBelow, key = { it.key }) { row ->
-                    Box(filler.measured(row.key)) {
-                        when (row) {
-                            is MembersRow.Failure -> MoodleRefreshFailure(
-                                row.failure,
-                                onRetry = { scope.launch { store.refreshMembers() } },
-                                modifier = Modifier.padding(bottom = 12.dp),
-                            )
-                            MembersRow.NoMatches -> EmptyStateView(
-                                icon = Icons.Filled.SearchOff,
-                                title = stringResource(R.string.desktop_bulletins_no_matches),
-                                message = null,
-                            )
-                            is MembersRow.Header -> MemberSectionHeader(row.section)
-                            is MembersRow.Person -> MemberCardRow(
-                                store = store,
-                                member = row.member,
-                                picture = row.member.pictureUrl?.let { pictures[it] },
-                                isMe = row.member.id == list.ownId,
-                                first = row.index == 0,
-                                last = row.index == row.section.members.lastIndex,
-                                onOpen = onOpen,
-                            )
-                        }
-                    }
-                }
-                item(key = "filler") { Spacer(filler.filling(minRowsPx)) }
             }
+            item(key = "filler") { Spacer(filler.filling(minRowsPx)) }
         }
     }
 }
