@@ -53,7 +53,7 @@ class EvaluationDraft(val course: EvaluationCourse, private val owner: CourseEva
         }
         this.site = site
         val current = owner.list
-        val form = current?.let { list -> orNull { site.form(course, list) } }
+        val form = current?.let { list -> orNull { owner.ports.reminder.form(course, list, site) } }
         _state.update { it.copy(phase = if (form != null && owner.owns(site)) Phase.Ready(form) else Phase.Failed) }
     }
 
@@ -85,16 +85,16 @@ class EvaluationDraft(val course: EvaluationCourse, private val owner: CourseEva
                 if (owner.inDemo) owner.markDoneInDemo(course.courseNo)
                 return true
             }
-            return post(site, form)
+            return owner.ports.reminder.posting { posting -> post(site, form, posting) }
         } finally {
             _state.update { it.copy(isSending = false) }
             owner.release(course.courseNo)
         }
     }
 
-    private suspend fun post(site: EvaluationSite, form: EvaluationForm): Boolean {
+    private suspend fun post(site: EvaluationSite, form: EvaluationForm, posting: EvaluationReminder.Posting): Boolean {
         if (!owner.owns(site)) return true
-        val before = orNull { owner.ports.reminder.list(form.term, site) }
+        val before = orNull { posting.list(form.term, site) }
         if (!owner.owns(site)) return true
         if (before == null) {
             owner.markNeedsHand(course.courseNo)
@@ -122,7 +122,7 @@ class EvaluationDraft(val course: EvaluationCourse, private val owner: CourseEva
         }
         val body = if (owner.owns(site)) form.body(_state.value.answers, code) else null
         if (body == null) return false
-        val answer = owner.ports.reminder.submit(body, form, before, site)
+        val answer = posting.submit(body, form, before, site)
         if (!owner.owns(site)) return true
         answer.list?.let(owner::apply)
         return when (val outcome = answer.outcome) {

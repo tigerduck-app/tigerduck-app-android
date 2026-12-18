@@ -59,6 +59,13 @@ class CourseEvaluations(internal val ports: EvaluationPorts) {
     private var studentId: String? = null
     private var demoDone: Set<String> = emptySet()
 
+    /**
+     * How many lists [apply] has shown. The page's read shows its list only if none was shown since
+     * it began: one that began before a post, and ends after a retry's wait, must not replace the
+     * newer lists the post showed.
+     */
+    private var shown = 0L
+
     val site: EvaluationSite? get() = source
 
     val inDemo: Boolean get() = demo
@@ -86,7 +93,8 @@ class CourseEvaluations(internal val ports: EvaluationPorts) {
     /**
      * Reads the list for [studentId]; null credentials mean no stored sign-in. False when the read
      * failed, so the page can show it while it keeps the list it has. Nothing is read while a post
-     * is under way ([isBusy]).
+     * is under way ([isBusy]); a post waits for a read under way ([EvaluationReminder.posting]), and
+     * a list shown meanwhile is newer than this read's, which then shows nothing.
      */
     suspend fun load(studentId: String?, password: String?, signIn: SignIn): Boolean {
         if (studentId == null || password == null) {
@@ -107,9 +115,10 @@ class CourseEvaluations(internal val ports: EvaluationPorts) {
         val site = ports.sites(studentId, password, signIn)
         source = site
         if (list == null) _state.update { it.copy(phase = Phase.Loading) }
+        val seen = shown
         return try {
             val opened = ports.retrying { ports.reminder.openList(site) }
-            if (owns(site)) {
+            if (owns(site) && shown == seen) {
                 if (opened != null) apply(opened) else _state.update { it.copy(phase = Phase.Closed) }
             }
             true
@@ -122,6 +131,7 @@ class CourseEvaluations(internal val ports: EvaluationPorts) {
     }
 
     fun apply(list: EvaluationList) {
+        shown++
         source?.signIn?.let { ports.memory.settleUnsure(list, it) }
         val done = list.courses.filter { it.isDone }.map { it.courseNo }.toSet()
         _state.update { it.copy(phase = Phase.Open(list), needsHand = it.needsHand - done, unsure = ports.memory.unsure.value) }
@@ -163,7 +173,7 @@ class CourseEvaluations(internal val ports: EvaluationPorts) {
                 if (demo) targets.forEach { markDoneInDemo(it.courseNo) }
                 return
             }
-            OneTap(this, site, term, claimed).run(targets)
+            ports.reminder.posting { posting -> OneTap(this, site, term, claimed, posting).run(targets) }
         } finally {
             ports.claims.release(claimed)
         }

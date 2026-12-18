@@ -61,17 +61,22 @@ class EvaluationReminder internal constructor(
     )
 
     /**
-     * Guards [running], [pageReads] and [screens] together, so a check's go-ahead and its claim are
-     * one step: no two checks, and no check beside a page's read or post, ever run at once, which
-     * would sign in to SSO twice and replace each other's cookies with the school.
+     * Guards [running], [reads], [post] and [screens] together, so a check's go-ahead and its claim
+     * are one step, and so are a read's and a post's: no two checks, no check beside a page's read or
+     * post, and no read beside a post ever run at once. Two would sign in to SSO twice and replace
+     * each other's cookies with the school, and a read the school sent to SSO drops the service's
+     * cookies, which a post must never meet.
      */
     private val lock = Any()
 
     private var screens = 0
     private var running: Job? = null
 
-    /** The page's reads and posts under way, which no check starts beside. */
-    private var pageReads = 0
+    /** The page's reads under way, each complete once its read ends: a post waits for every one. */
+    private val reads = mutableSetOf<Job>()
+
+    /** The post under way, or waiting for the reads before it: no read or check starts until it completes. */
+    private var post: Job? = null
 
     /** A count: a form page can show before or after the list beneath it goes. */
     val screensOpen: Int get() = synchronized(lock) { screens }
@@ -115,22 +120,33 @@ class EvaluationReminder internal constructor(
     fun mayCheck(): Boolean = synchronized(lock) { mayCheckLocked() }
 
     private fun mayCheckLocked(): Boolean =
-        !inDemo() && running == null && pageReads == 0 && screens == 0 && claims.courses.value.isEmpty() && mayStart()
+        !inDemo() && running == null && reads.isEmpty() && post == null && screens == 0 &&
+            claims.courses.value.isEmpty() && mayStart()
 
     /**
-     * [block], the page's read or post, after any check under way, and with none starting until it
-     * ends, so the two never replace each other's cookies with the school.
+     * [block], one read of the page, once any post under way has ended and after any check under
+     * way, with no check starting until it ends; a post asked for meanwhile waits for it.
      */
     private suspend fun <T> pageRead(block: suspend () -> T): T {
-        val check = synchronized(lock) {
-            pageReads++
-            running
+        val mine = Job()
+        var check: Job? = null
+        while (true) {
+            val ahead = synchronized(lock) {
+                post.also {
+                    if (it == null) {
+                        reads += mine
+                        check = running
+                    }
+                }
+            } ?: break
+            ahead.join()
         }
         try {
             check?.join()
             return block()
         } finally {
-            synchronized(lock) { pageReads-- }
+            synchronized(lock) { reads -= mine }
+            mine.complete()
         }
     }
 
@@ -139,16 +155,53 @@ class EvaluationReminder internal constructor(
         site.openList().also { record(it, started, site.signIn) }
     }
 
-    suspend fun list(term: EvaluationTerm, site: EvaluationSite): EvaluationList = pageRead {
-        val started = noteAttempt(site.signIn)
-        site.list(term).also { record(it, started, site.signIn) }
+    /** A course's form opened for the student: a read too, which may sign in again. */
+    suspend fun form(course: EvaluationCourse, list: EvaluationList, site: EvaluationSite): EvaluationForm = pageRead {
+        site.form(course, list)
     }
 
-    suspend fun submit(body: String, form: EvaluationForm, before: EvaluationList, site: EvaluationSite): SubmitAnswer = pageRead {
-        noteAttempt(site.signIn)
-        val answer = site.submit(body, form, before)
-        answer.list?.let { record(it, answer.listReadStartedAtMs, site.signIn) }
-        answer
+    /**
+     * [block], one send or one tap's whole run, once every read of the page and any check under way
+     * have ended, with none starting until it ends: a read signs in again and may drop the service's
+     * cookies under the post, and its list must not land after the post's own. Its reads and its
+     * sends go through [Posting] alone. One post at a time: a second waits for the first.
+     */
+    suspend fun <T> posting(block: suspend (Posting) -> T): T {
+        val mine = Job()
+        var before: List<Job> = emptyList()
+        while (true) {
+            val ahead = synchronized(lock) {
+                post.also {
+                    if (it == null) {
+                        post = mine
+                        before = reads.toList() + listOfNotNull(running)
+                    }
+                }
+            } ?: break
+            ahead.join()
+        }
+        try {
+            before.forEach { it.join() }
+            return block(Posting())
+        } finally {
+            synchronized(lock) { if (post === mine) post = null }
+            mine.complete()
+        }
+    }
+
+    /** What a post reads and sends, inside [posting], which holds every other read off meanwhile. */
+    inner class Posting internal constructor() {
+        suspend fun list(term: EvaluationTerm, site: EvaluationSite): EvaluationList {
+            val started = noteAttempt(site.signIn)
+            return site.list(term).also { record(it, started, site.signIn) }
+        }
+
+        suspend fun submit(body: String, form: EvaluationForm, before: EvaluationList, site: EvaluationSite): SubmitAnswer {
+            noteAttempt(site.signIn)
+            val answer = site.submit(body, form, before)
+            answer.list?.let { record(it, answer.listReadStartedAtMs, site.signIn) }
+            return answer
+        }
     }
 
     /** Each read of the list, a post's included, with the time its own read began. */

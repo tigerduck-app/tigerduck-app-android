@@ -1,5 +1,6 @@
 package org.ntust.app.tigerduck.evaluation
 
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.async
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.runCurrent
@@ -26,9 +27,14 @@ class CourseEvaluationsTest {
         var captchas = 0
         var opens = 0
 
+        /** While set, a read of the list waits for it, and answers the list as it was when the read began. */
+        var readGate: CompletableDeferred<Unit>? = null
+
         override suspend fun openList(): EvaluationList {
             opens++
-            return shown
+            val read = shown
+            readGate?.await()
+            return read
         }
         override suspend fun list(term: EvaluationTerm) = shown
         override suspend fun form(course: EvaluationCourse, list: EvaluationList) = formA.copy(courseNo = course.courseNo)
@@ -66,6 +72,9 @@ class CourseEvaluationsTest {
     private var site = FakeSite(series.current)
     private var demo: DemoEvaluations? = null
 
+    /** While set, the page's read hands its list back only once it completes, as a retry's wait can hold it. */
+    private var handBack: CompletableDeferred<Unit>? = null
+
     private fun TestScope.model(): CourseEvaluations {
         val reminder = EvaluationReminder(
             memory, claims, credentials = { null }, sites = { _, _, _ -> site }, mayStart = { true }, inDemo = { false },
@@ -75,7 +84,7 @@ class CourseEvaluationsTest {
             EvaluationPorts(
                 reminder = reminder, claims = claims, memory = memory, captchaReader = reader, sites = { _, _, _ -> site },
                 demoList = { done -> demo?.list(done) }, demoForm = { demo!!.form(it) }, layoutsKnown = { true },
-                retrying = { it() }, sleep = {},
+                retrying = { read -> read().also { handBack?.await() } }, sleep = {},
             ),
         )
     }
@@ -194,6 +203,37 @@ class CourseEvaluationsTest {
         model.release(first.courseNo)
         model.load("B11015000", "not-a-password", series.current)
         assertEquals(2, site.opens)
+    }
+
+    @Test
+    fun `a refresh under way holds one tap until it ends`() = runTest {
+        val model = model().loaded()
+        val read = CompletableDeferred<Unit>().also { site.readGate = it }
+        val refresh = async { model.load("B11015000", "not-a-password", series.current) }
+        runCurrent()
+        val run = async { model.fillAll(EvaluationSection.GENERAL) }
+        runCurrent()
+        assertTrue("no post beside a read", site.posted.isEmpty())
+        read.complete(Unit)
+        refresh.await()
+        run.await()
+        assertEquals(9, site.posted.size)
+        assertTrue(model.courses(EvaluationSection.GENERAL).all { it.isDone })
+    }
+
+    @Test
+    fun `a list read before a post never replaces the one the post showed`() = runTest {
+        val model = model().loaded()
+        val late = CompletableDeferred<Unit>().also { handBack = it }
+        // The read is done, its list not yet shown, when one tap begins.
+        val refresh = async { model.load("B11015000", "not-a-password", series.current) }
+        runCurrent()
+        handBack = null
+        model.fillAll(EvaluationSection.GENERAL)
+        assertEquals(9, site.posted.size)
+        late.complete(Unit)
+        assertTrue(refresh.await())
+        assertTrue(model.courses(EvaluationSection.GENERAL).all { it.isDone })
     }
 
     @Test

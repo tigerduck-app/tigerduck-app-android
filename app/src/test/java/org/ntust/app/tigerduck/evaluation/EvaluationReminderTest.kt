@@ -46,7 +46,10 @@ class EvaluationReminderTest {
             return EvaluationFixtures.list()
         }
         override suspend fun list(term: EvaluationTerm) = error("not here")
-        override suspend fun form(course: EvaluationCourse, list: EvaluationList) = error("not here")
+        override suspend fun form(course: EvaluationCourse, list: EvaluationList): EvaluationForm {
+            reads++
+            return EvaluationFixtures.form("CourseEvaluationFormA")
+        }
         override suspend fun forms(courses: List<EvaluationCourse>, list: EvaluationList) = error("not here")
         override suspend fun captcha() = error("not here")
         override suspend fun submit(body: String, form: EvaluationForm, before: EvaluationList) = error("never posted here")
@@ -122,6 +125,43 @@ class EvaluationReminderTest {
         again.await()
         assertEquals(3, reads)
         assertEquals(1, mostAtOnce)
+    }
+
+    @Test
+    fun `a post waits for the page's reads under way, and a read or check asked for meanwhile waits for the post`() = runTest {
+        val reminder = reminder()
+        val events = mutableListOf<String>()
+        gate = CompletableDeferred()
+        val refresh = async { reminder.openList(site).also { events += "read ended" } }
+        runCurrent()
+        val inside = CompletableDeferred<Unit>()
+        val post = async {
+            reminder.posting {
+                events += "post began"
+                inside.await()
+                events += "post ended"
+            }
+        }
+        runCurrent()
+        assertEquals(emptyList<String>(), events)
+        gate!!.complete(Unit)
+        runCurrent()
+        assertEquals(listOf("read ended", "post began"), events)
+
+        val again = async { reminder.openList(site).also { events += "read again" } }
+        val form = async { reminder.form(EvaluationFixtures.course(), EvaluationFixtures.list(), site).also { events += "form read" } }
+        runCurrent()
+        assertEquals(1, reads)
+        assertFalse(reminder.mayCheck())
+        inside.complete(Unit)
+        post.await()
+        again.await()
+        form.await()
+        refresh.await()
+        assertEquals(3, reads)
+        assertEquals(listOf("read ended", "post began", "post ended"), events.take(3))
+        assertEquals(setOf("read again", "form read"), events.drop(3).toSet())
+        assertTrue(reminder.mayCheck())
     }
 
     @Test

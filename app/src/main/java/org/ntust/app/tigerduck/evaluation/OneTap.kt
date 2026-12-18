@@ -22,6 +22,8 @@ internal class OneTap(
     private val site: EvaluationSite,
     private val term: EvaluationTerm,
     private val claimed: Set<String>,
+    /** The post this run is, which its reads and sends go through. */
+    private val posting: EvaluationReminder.Posting,
 ) {
     private val ports = owner.ports
     private var sent = 0
@@ -74,7 +76,7 @@ internal class OneTap(
                 queue.removeFirst()
                 continue
             }
-            val answer = ports.reminder.submit(body, form, current, site)
+            val answer = posting.submit(body, form, current, site)
             if (!owner.owns(site)) return
             answer.list?.let {
                 current = it
@@ -116,7 +118,7 @@ internal class OneTap(
     /** The list read and shown, or null when it failed or the page no longer belongs to the site's student. */
     private suspend fun read(): EvaluationList? {
         val list = try {
-            ports.reminder.list(term, site)
+            posting.list(term, site)
         } catch (e: CancellationException) {
             throw e
         } catch (_: Exception) {
