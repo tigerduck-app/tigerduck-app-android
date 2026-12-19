@@ -51,10 +51,14 @@ fun CourseDetailScreen(course: Course) {
     }
 }
 
+/**
+ * A labeled value; a blank one, a course with no teacher yet or no room, shows the dash, as the
+ * phone's course detail and the iPhone's do.
+ */
 @Composable
 private fun LabelValue(label: String, value: String) {
     androidx.compose.foundation.layout.Column(modifier = Modifier.fillMaxWidth()) {
         Text(text = label, color = androidx.compose.ui.graphics.Color.Gray)
-        Text(text = value)
+        Text(text = value.ifBlank { "—" })
     }
 }
