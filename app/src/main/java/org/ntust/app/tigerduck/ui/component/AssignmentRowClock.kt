@@ -40,9 +40,8 @@ internal fun rememberRowNow(assignment: Assignment): Date {
  * How long after [nowMillis] [assignment]'s row first reads differently by the clock alone, or null
  * when it never will. Its time left, rounded down ([resolveRelativeTime]), steps down as the unit it
  * reads in runs out: each second while it reads seconds, else once a minute, an hour or a day, and
- * its last step is its date coming, when the row turns to the date alone and an open one overdue. A
- * cutoff after the due date closes an overdue one when it passes. A submitted or undated row reads
- * the same whatever the time.
+ * its last step is its date passing ([untilDatePasses]). A cutoff after the due date closes an
+ * overdue one when it passes. A submitted or undated row reads the same whatever the time.
  */
 internal fun untilRowChanges(assignment: Assignment, nowMillis: Long): Long? {
     val now = Date(nowMillis)
@@ -53,5 +52,14 @@ internal fun untilRowChanges(assignment: Assignment, nowMillis: Long): Long? {
     val closes = assignment.studentCutoffDate
         ?.takeIf { !assignment.isCompleted && due != null && it.after(due) && !it.before(now) }
         ?.let { it.time - nowMillis + 1 }
-    return listOfNotNull(timeLeft, closes).minOrNull()
+    return listOfNotNull(timeLeft, untilDatePasses(assignment, nowMillis), closes).minOrNull()
 }
+
+/**
+ * How long after [nowMillis] [assignment]'s listed date passes, or null once it has, or with none:
+ * when its row turns to the date alone and an open one past due, read at its very date too, as a
+ * minute tick reads a row due on the minute; and when Home's 全部 moves it among the past ones
+ * (`HomeAssignmentFilters.untilReorder`), so the row turns and moves at once.
+ */
+internal fun untilDatePasses(assignment: Assignment, nowMillis: Long): Long? =
+    assignment.listedDate?.let { it.time - nowMillis + 1 }?.takeIf { it > 0 }

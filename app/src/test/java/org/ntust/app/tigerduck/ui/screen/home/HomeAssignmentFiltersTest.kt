@@ -296,4 +296,33 @@ class HomeAssignmentFiltersTest {
     fun `work with no due date counts for its course's dot`() {
         assertEquals(true, HomeAssignmentFilters.anyUnfinishedFor(listOf(assignment("undated", null)), "C1", emptySet(), emptySet()))
     }
+
+    /**
+     * 全部 orders anew as the next due time still to come passes, the moment its row turns past
+     * due, whatever is ignored, marked or handed in; the other tabs by date alone. A cutoff moves
+     * nothing: an assignment Moodle no longer takes stays where its due time puts it.
+     */
+    @Test
+    fun `全部 is next ordered anew as its next due time passes, and the other tabs never by the clock`() {
+        val all = listOf(
+            assignment("past", at(-1)).copy(cutoffDate = at(2)),
+            assignment("later", at(3)),
+            assignment("ignored", at(1)),
+            assignment("handedIn", at(2), completed = true),
+            assignment("undated", null),
+        )
+        val ms = now.time
+
+        assertEquals(3_600_001L, HomeAssignmentFilters.untilReorder(all, AssignmentFilter.ALL, ms))
+        assertEquals(1L, HomeAssignmentFilters.untilReorder(all, AssignmentFilter.ALL, at(3).time))
+        assertEquals(null, HomeAssignmentFilters.untilReorder(all, AssignmentFilter.ALL, at(3).time + 1))
+        assertEquals(null, HomeAssignmentFilters.untilReorder(all, AssignmentFilter.INCOMPLETE, ms))
+        assertEquals(null, HomeAssignmentFilters.untilReorder(all, AssignmentFilter.IGNORED, ms))
+
+        // A millisecond before and at that moment: the ignored one moves among the past ones then.
+        val before = HomeAssignmentFilters.visible(all, setOf("ignored"), emptySet(), AssignmentFilter.ALL, at(1))
+        val after = HomeAssignmentFilters.visible(all, setOf("ignored"), emptySet(), AssignmentFilter.ALL, Date(at(1).time + 1))
+        assertEquals(listOf("undated", "ignored", "handedIn", "later", "past"), ids(before))
+        assertEquals(listOf("undated", "handedIn", "later", "ignored", "past"), ids(after))
+    }
 }

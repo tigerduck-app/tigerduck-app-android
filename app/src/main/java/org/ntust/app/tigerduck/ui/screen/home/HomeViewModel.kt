@@ -242,7 +242,8 @@ class HomeViewModel @Inject constructor(
             HomeListInputs(all, ignoredIncludingCourses(all, ignored, courseKeys), marked, filter)
         },
         viewModelScope,
-    ) { minuteClock() }
+        clock = { minuteClock() },
+    )
 
     /** Says the time at once and waits afresh for the next minute. Fetches nothing. */
     fun realignClock() = listing.realign()

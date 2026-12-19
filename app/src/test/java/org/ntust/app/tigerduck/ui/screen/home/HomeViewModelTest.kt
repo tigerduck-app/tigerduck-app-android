@@ -63,6 +63,7 @@ import org.ntust.app.tigerduck.sync.PassSteps
 import org.ntust.app.tigerduck.sync.SyncPass
 import org.ntust.app.tigerduck.sync.Synchronizer
 import org.ntust.app.tigerduck.sync.reconcile.Reconciler
+import org.ntust.app.tigerduck.ui.component.AssignmentRowState
 import org.ntust.app.tigerduck.data.model.AssignmentFilter
 import org.ntust.app.tigerduck.shared.Course
 import org.ntust.app.tigerduck.shared.clock.AppClock
@@ -560,28 +561,100 @@ class HomeViewModelTest {
         home.minuteClock = { base + dispatcher.scheduler.currentTime + slept }
     }
 
+    /** [assignment]'s row as it reads at Home's clock now, with no mark of the user's. */
+    private fun rowState(assignment: Assignment) =
+        AssignmentRowState.of(assignment, isIgnored = false, isMarkedDone = false, isCourseIgnored = false, Date(home.minuteClock()))
+
     /**
-     * A running clock at 11:19:59. An assignment due at 11:19:59.5 sits first in 全部 while it is
-     * still ahead, and moves behind the later one as soon as the minute turns: Home must redraw
-     * at the boundary, not up to a minute after it.
+     * A running clock at 11:19:30. An assignment due at 11:19:55 sits first in 全部 while it is
+     * still ahead, and moves behind the later one the moment it falls due, when its row turns past
+     * due (AssignmentRowClock): not at the next whole minute, five seconds after the row.
      */
     @Test
-    fun `an assignment falling due is moved to the past at the minute boundary`() = runTest {
+    fun `an assignment falling due moves to the past the moment its row turns past due`() = runTest {
         try {
-            runClockFrom("11:19:59")
+            runClockFrom("11:19:30")
             home.setAssignmentFilter(AssignmentFilter.ALL)
-            showAssignments(assignment("A", taipei("11:19:59.500")), assignment("B", taipei("11:30:00")))
+            val due = assignment("A", taipei("11:19:55"))
+            showAssignments(due, assignment("B", taipei("11:30:00")))
             dispatcher.scheduler.runCurrent()
             assertEquals(listOf("A", "B"), upcomingIds())
 
-            dispatcher.scheduler.advanceTimeBy(999)
+            // 11:19:55.000, its due time itself: still ahead, as its row still is.
+            dispatcher.scheduler.advanceTimeBy(25_000)
             dispatcher.scheduler.runCurrent()
+            assertEquals(AssignmentRowState.OPEN, rowState(due))
             assertEquals(listOf("A", "B"), upcomingIds())
+
             dispatcher.scheduler.advanceTimeBy(1)
             dispatcher.scheduler.runCurrent()
-
+            assertEquals(AssignmentRowState.OVERDUE, rowState(due))
             assertEquals(listOf("B", "A"), upcomingIds())
         } finally {
+            home.viewModelScope.cancel()
+        }
+    }
+
+    /**
+     * Within one minute, so no minute tick reads the clock: the list waits for the next due time
+     * alone and reads the clock as it passes, not in between, and not on a tab whose order the
+     * clock does not change.
+     */
+    @Test
+    fun `the list wakes only as a due time passes, and only where that moves a row`() = runTest {
+        try {
+            runClockFrom("11:19:30")
+            var reads = 0
+            val clock = home.minuteClock
+            home.minuteClock = { reads++; clock() }
+            home.setAssignmentFilter(AssignmentFilter.ALL)
+            showAssignments(
+                assignment("A", taipei("11:19:40")),
+                assignment("C", taipei("11:19:50")),
+                assignment("B", taipei("11:30:00")),
+            )
+            dispatcher.scheduler.runCurrent()
+            dispatcher.scheduler.advanceTimeBy(10_001) // 11:19:40.001: A has passed.
+            dispatcher.scheduler.runCurrent()
+            assertEquals(listOf("C", "B", "A"), upcomingIds())
+
+            val passedA = reads
+            dispatcher.scheduler.advanceTimeBy(9_000) // 11:19:49.001
+            dispatcher.scheduler.runCurrent()
+            assertEquals("woke between due times", passedA, reads)
+
+            // 未完成 orders by date alone: C's due time moves nothing there, and wakes nothing.
+            home.setAssignmentFilter(AssignmentFilter.INCOMPLETE)
+            dispatcher.scheduler.runCurrent()
+            val switched = reads
+            dispatcher.scheduler.advanceTimeBy(10_000) // 11:19:59.001
+            dispatcher.scheduler.runCurrent()
+            assertEquals(listOf("A", "C", "B"), upcomingIds())
+            assertEquals("woke on a tab the clock does not order", switched, reads)
+        } finally {
+            home.viewModelScope.cancel()
+        }
+    }
+
+    /** A frozen debug clock moves only when it is set again: the list waits for no due time on it. */
+    @Test
+    fun `a frozen debug clock wakes nothing, a due time ahead or not`() = runTest {
+        try {
+            AppClock.setOverride(ClockOverride(taipei("11:19:54"), frozen = true, savedAtRealMillis = 0L))
+            var reads = 0
+            home.minuteClock = { reads++; AppClock.nowMillis() }
+            home.setAssignmentFilter(AssignmentFilter.ALL)
+            showAssignments(assignment("A", taipei("11:19:55")), assignment("B", taipei("11:30:00")))
+            dispatcher.scheduler.runCurrent()
+            val seen = reads
+
+            dispatcher.scheduler.advanceTimeBy(10 * 60_000L)
+            dispatcher.scheduler.runCurrent()
+
+            assertEquals(seen, reads)
+            assertEquals(listOf("A", "B"), upcomingIds())
+        } finally {
+            AppClock.setOverride(null)
             home.viewModelScope.cancel()
         }
     }
