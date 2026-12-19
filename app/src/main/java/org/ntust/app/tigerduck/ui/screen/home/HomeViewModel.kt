@@ -214,23 +214,16 @@ class HomeViewModel @Inject constructor(
         }
     }
 
-    private val _assignmentFilter = MutableStateFlow(prefs.homeAssignmentFilter)
-    val assignmentFilter: StateFlow<AssignmentFilter> = _assignmentFilter
-
-    // "Sticky" visibility for the 已忽略 tab during a single Home visit. Once
-    // the user interacts with the ignored flow we keep the tab on screen even
-    // if the list empties out — so unignoring the last item or switching to
-    // 未完成 doesn't yank the control mid-interaction. Cleared on Home pause.
-    private val _ignoredTabPinned = MutableStateFlow(
-        prefs.homeAssignmentFilter == AssignmentFilter.IGNORED
-    )
-    val ignoredTabPinned: StateFlow<Boolean> = _ignoredTabPinned
+    // The tab chosen, and the 已忽略 tab's pin for the visit; see HomeAssignmentTabs.
+    private val tabs = HomeAssignmentTabs(prefs)
+    val assignmentFilter: StateFlow<AssignmentFilter> = tabs.filter
+    val ignoredTabPinned: StateFlow<Boolean> = tabs.pinned
 
     /** The app's clock; a test ties it to its own scheduler. Read when the list below is collected. */
     internal var minuteClock: () -> Long = AppClock::nowMillis
 
     private val listing = HomeAssignmentListing(
-        combine(_allAssignments, _ignoredAssignmentIds, ignoredCourseKeys, _markedCompletedIds, _assignmentFilter, ::HomeListInputs),
+        combine(_allAssignments, _ignoredAssignmentIds, ignoredCourseKeys, _markedCompletedIds, tabs.filter, ::HomeListInputs),
         viewModelScope,
         clock = { minuteClock() },
         // At each ordering: a course's ignore is read in the term current then.
@@ -242,6 +235,9 @@ class HomeViewModel @Inject constructor(
 
     /** The list, the rows ignored with their course and whether 已忽略 has anything, from one ordering. */
     internal val shownAssignments: StateFlow<ShownAssignments> = listing.shown
+
+    // A chosen 已忽略 emptied off the screen, by whatever, falls back to 未完成.
+    init { tabs.follow(listing.shown, viewModelScope) }
 
     // Each tap's mark, with the sign-in it was made in, which the save holds on to: written in the
     // order made, one assignment at a time onto the marks as stored, never as Home's whole sets, so
@@ -977,30 +973,14 @@ class HomeViewModel @Inject constructor(
             markedCompletedIds = _markedCompletedIds.value,
         )
 
-    fun setAssignmentFilter(filter: AssignmentFilter) {
-        _assignmentFilter.value = filter
-        prefs.homeAssignmentFilter = filter
-        if (filter == AssignmentFilter.IGNORED) _ignoredTabPinned.value = true
-    }
+    fun setAssignmentFilter(filter: AssignmentFilter) = tabs.select(filter)
 
     /**
-     * Called when the Home screen goes out of foreground. Clears the sticky
-     * 已忽略 tab pin so the next visit only shows the tab if there's
-     * actually ignored data. Also snaps the filter back to INCOMPLETE when
-     * the user left while stuck on an empty 已忽略, so returning to Home
-     * doesn't land on an empty (and invisible) tab.
+     * Home went out of the foreground: the 已忽略 tab's pin ends, so the next visit shows it only
+     * with something in it, and an empty 已忽略 left chosen falls back to 未完成.
      */
-    fun onHomePaused() {
-        _ignoredTabPinned.value = false
-        if (_assignmentFilter.value == AssignmentFilter.IGNORED &&
-            !HomeAssignmentFilters.hasIgnored(
-                _allAssignments.value, ignoredIncludingCourses(_allAssignments.value),
-            )
-        ) {
-            _assignmentFilter.value = AssignmentFilter.INCOMPLETE
-            prefs.homeAssignmentFilter = AssignmentFilter.INCOMPLETE
-        }
-    }
+    fun onHomePaused() =
+        tabs.onPaused(HomeAssignmentFilters.hasIgnored(_allAssignments.value, ignoredIncludingCourses(_allAssignments.value)))
 
     fun toggleIgnore(assignment: Assignment) =
         markWrites.toggle(latest(assignment), AssignmentOverrideReconciler.STATUS_IGNORED, signInNow())

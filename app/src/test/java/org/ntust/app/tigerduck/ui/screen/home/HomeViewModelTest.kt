@@ -105,6 +105,9 @@ class HomeViewModelTest {
     private lateinit var home: HomeViewModel
     private lateinit var prefs: AppPreferences
     private lateinit var calendar: AcademicCalendarStore
+
+    /** Builds a Home as setUp does: a second one is a cold start, from the preferences as they are. */
+    private lateinit var build: () -> HomeViewModel
     private val series = SignInSeries()
     private val signedIn = SignedInState(true)
     private val session = AccountSession(series, CoroutineScope(SupervisorJob())).also { it.signedInFrom(signedIn.signedIn) }
@@ -129,11 +132,14 @@ class HomeViewModelTest {
         val colors = bare<CourseColorStore>().also { it.set("changeEvent", colorChanges) }
         val courses = bare<CourseService>().also { it.set("academicCalendar", calendar) }
         val tokens = bare<AuthTokenManager>().also { it.set("session", session) }
-        home = HomeViewModel(
-            bare(), auth, cache, courses, bare(), AssignmentNotificationScheduler(context), prefs, colors, bare(),
-            liveActivity(context, prefs, calendar), bare(), bare(),
-            bare(), bare(), tokens, bare(), unsentMarks, LocalEdits(), bare(), bare(), bare(), bare(), bare(),
-        )
+        build = {
+            HomeViewModel(
+                bare(), auth, cache, courses, bare(), AssignmentNotificationScheduler(context), prefs, colors, bare(),
+                liveActivity(context, prefs, calendar), bare(), bare(),
+                bare(), bare(), tokens, bare(), unsentMarks, LocalEdits(), bare(), bare(), bare(), bare(), bare(),
+            )
+        }
+        home = build()
     }
 
     /** Whether the Assignments sync is on: off, a tap stays on this phone and nothing leaves for a backend. */
@@ -756,6 +762,106 @@ class HomeViewModelTest {
         } finally {
             home.viewModelScope.cancel()
         }
+    }
+
+    /**
+     * Left on 已忽略 with only a no-term assignment ignored through its course: the pause ends the
+     * tab's pin and keeps the tab, which still has it. The term changes while Home is away, and on
+     * the return 已忽略 has nothing left: Home goes back to 未完成 and keeps it, rather than show no
+     * tab chosen over an empty list.
+     */
+    @Test
+    fun `back on Home after the term changed, an emptied 已忽略 falls back to 未完成`() = runTest {
+        try {
+            runClockFrom("11:19:30")
+            val first = SemesterTerm("1141", LocalDate.of(2000, 9, 1), LocalDate.of(2001, 1, 31))
+            publishTerms(first)
+            ignoreCourse(CourseIgnores.key("1141", "CS1001"))
+            showAssignments(assignment("A", taipei("12:00:00")))
+            home.setAssignmentFilter(AssignmentFilter.IGNORED)
+            dispatcher.scheduler.runCurrent()
+            home.onHomePaused()
+            dispatcher.scheduler.runCurrent()
+            assertEquals("left on a tab that still has something", AssignmentFilter.IGNORED, home.assignmentFilter.value)
+
+            publishTerms(first, SemesterTerm("1142", LocalDate.of(2001, 2, 1), LocalDate.of(2001, 6, 30)))
+            home.realignClock() // The return's resume.
+            dispatcher.scheduler.runCurrent()
+
+            assertEquals(AssignmentFilter.INCOMPLETE, home.assignmentFilter.value)
+            assertEquals(AssignmentFilter.INCOMPLETE, prefs.homeAssignmentFilter)
+            assertEquals(listOf("A"), upcomingIds())
+        } finally {
+            home.viewModelScope.cancel()
+        }
+    }
+
+    /** The same with no term in it: a pull un-ignores the last one while the user is not on the tab. */
+    @Test
+    fun `an emptied 已忽略 the user is not on falls back to 未完成, whatever emptied it`() = runTest {
+        try {
+            runClockFrom("11:19:30")
+            showAssignments(assignment("A", taipei("12:00:00")))
+            setIgnored("A")
+            home.setAssignmentFilter(AssignmentFilter.IGNORED)
+            dispatcher.scheduler.runCurrent()
+            home.onHomePaused()
+            dispatcher.scheduler.runCurrent()
+            assertEquals("left on a tab that still has something", AssignmentFilter.IGNORED, home.assignmentFilter.value)
+
+            setIgnored()
+            dispatcher.scheduler.runCurrent()
+
+            assertEquals(AssignmentFilter.INCOMPLETE, home.assignmentFilter.value)
+            assertEquals(AssignmentFilter.INCOMPLETE, prefs.homeAssignmentFilter)
+        } finally {
+            home.viewModelScope.cancel()
+        }
+    }
+
+    /** On the tab, un-ignoring the last one keeps the tab and its filter for the visit. */
+    @Test
+    fun `while the user is on 已忽略, emptying it keeps the tab`() = runTest {
+        try {
+            runClockFrom("11:19:30")
+            showAssignments(assignment("A", taipei("12:00:00")))
+            setIgnored("A")
+            home.setAssignmentFilter(AssignmentFilter.IGNORED)
+            dispatcher.scheduler.runCurrent()
+
+            setIgnored()
+            dispatcher.scheduler.runCurrent()
+
+            assertEquals(AssignmentFilter.IGNORED, home.assignmentFilter.value)
+            assertTrue("the tab left the screen", home.ignoredTabPinned.value)
+            assertEquals(AssignmentFilter.IGNORED, prefs.homeAssignmentFilter)
+        } finally {
+            home.viewModelScope.cancel()
+        }
+    }
+
+    /** A cold start on 已忽略 takes its pin from the saved tab: nothing falls back before the list loads. */
+    @Test
+    fun `a cold start on 已忽略 keeps it while nothing has loaded`() = runTest {
+        home.viewModelScope.cancel()
+        prefs.homeAssignmentFilter = AssignmentFilter.IGNORED
+        home = build()
+        try {
+            dispatcher.scheduler.runCurrent()
+
+            assertEquals(AssignmentFilter.IGNORED, home.assignmentFilter.value)
+            assertTrue(home.ignoredTabPinned.value)
+            assertEquals(AssignmentFilter.IGNORED, prefs.homeAssignmentFilter)
+        } finally {
+            home.viewModelScope.cancel()
+        }
+    }
+
+    /** Home's own ignored ids, as a pull or a tap leaves them. */
+    @Suppress("UNCHECKED_CAST")
+    private fun setIgnored(vararg ids: String) {
+        val ignored = home.javaClass.getDeclaredField("_ignoredAssignmentIds").apply { isAccessible = true }.get(home)
+        (ignored as MutableStateFlow<Set<String>>).value = ids.toSet()
     }
 
     /** The academic calendar the current term is read from (CourseService), as a fetch leaves it. */
