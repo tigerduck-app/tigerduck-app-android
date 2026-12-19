@@ -215,56 +215,6 @@ class CourseService @Inject constructor(
         dataCache.saveCourseLookups(lookupCache.toMap(), signIn)
     }
 
-    fun parseNodeToSchedule(node: String?): Map<Int, List<String>> {
-        if (node.isNullOrEmpty()) return emptyMap()
-        val dayMap = mapOf(
-            'M' to 1, 'T' to 2, 'W' to 3, 'R' to 4, 'F' to 5, 'S' to 6, 'U' to 7
-        )
-        val schedule = mutableMapOf<Int, MutableList<String>>()
-        node.split(",").forEach { item ->
-            val trimmed = item.trim()
-            val first = trimmed.firstOrNull() ?: return@forEach
-            val day = dayMap[first] ?: return@forEach
-            val periodId = trimmed.drop(1)
-            if (periodId.isNotEmpty()) {
-                schedule.getOrPut(day) { mutableListOf() }.add(periodId)
-            }
-        }
-        return schedule
-    }
-
-    fun mergeSchedules(vararg nodes: String?): Map<Int, List<String>> {
-        val merged = mutableMapOf<Int, MutableList<String>>()
-        for (node in nodes) {
-            parseNodeToSchedule(node).forEach { (day, periods) ->
-                merged.getOrPut(day) { mutableListOf() }.addAll(periods)
-            }
-        }
-        return merged
-    }
-
-    /**
-     * Build a per-(weekday, period) classroom map from the rows the API
-     * returned for a course. When a course meets in different rooms on
-     * different days, the API returns one row per (room × day-set), each
-     * with its own [CourseSearchResult.node] and [CourseSearchResult.classRoomNo].
-     * The map lets [Course.classroom] resolve the right room for a given day.
-     */
-    fun buildClassroomMap(results: List<CourseSearchResult>): Map<String, String> {
-        val map = mutableMapOf<String, String>()
-        for (row in results) {
-            val room = (row.classRoomNo ?: "").trim()
-            if (room.isEmpty()) continue
-            val deduped = Course.dedupRooms(room)
-            parseNodeToSchedule(row.node).forEach { (day, periods) ->
-                for (period in periods) {
-                    map["$day-$period"] = deduped
-                }
-            }
-        }
-        return map
-    }
-
     /**
      * Resolve one course number into a [Course], from QueryCourse if it knows
      * the course and from Moodle enrolment metadata if it does not.
@@ -307,37 +257,6 @@ class CourseService @Inject constructor(
         Log.e(TAG_LOOKUP, "Failed to look up a course: ${e.logSummary()}")
         onLookupFailed?.invoke()
         LookedUpCourse(courseNo, afterFailedLookup(courseNo, moodle, kept), answered = false)
-    }
-
-    /**
-     * One course from the QueryCourse rows [lookupCourse] returned for it, which must not be
-     * empty: schedules merged, the per-slot rooms mapped across every row, see [lookupOrFallback].
-     */
-    fun courseFrom(results: List<CourseSearchResult>, moodle: MoodleEnrolledCourse?): Course {
-        val first = results.first()
-        val allRooms = LinkedHashSet<String>().apply {
-            for (row in results) {
-                Course.splitRooms(row.classRoomNo ?: "").forEach { add(it) }
-            }
-        }
-        return Course.fromSchedule(
-            courseNo = first.courseNo,
-            courseName = first.courseName,
-            instructor = first.courseTeacher,
-            credits = first.creditPoint.toCreditsOrZero(),
-            classroom = allRooms.joinToString(", "),
-            enrolledCount = first.chooseStudent ?: 0,
-            maxCount = first.maxEnrollment,
-            schedule = mergeSchedules(*results.map { it.node }.toTypedArray()),
-            classroomMap = buildClassroomMap(results),
-            moodleIdNumber = moodle?.idnumber ?: "${first.semester}${first.courseNo}",
-            moodleNumericCourseId = moodle?.id,
-            // First non-empty rather than the first row's: a course split
-            // across rows only names these on some of them.
-            dimension = CourseService.firstNonEmpty(results.map { it.dimension }),
-            allYear = CourseService.firstNonEmpty(results.map { it.allYear }),
-            requireOption = CourseService.firstNonEmpty(results.map { it.requireOption }),
-        )
     }
 
     /**
@@ -467,6 +386,87 @@ class CourseService @Inject constructor(
                 courseName = (moodle.fullname ?: courseNo).decodeHtmlEntities(),
                 moodleIdNumber = moodle.idnumber,
                 moodleNumericCourseId = moodle.id,
+            )
+        }
+
+        fun parseNodeToSchedule(node: String?): Map<Int, List<String>> {
+            if (node.isNullOrEmpty()) return emptyMap()
+            val dayMap = mapOf(
+                'M' to 1, 'T' to 2, 'W' to 3, 'R' to 4, 'F' to 5, 'S' to 6, 'U' to 7
+            )
+            val schedule = mutableMapOf<Int, MutableList<String>>()
+            node.split(",").forEach { item ->
+                val trimmed = item.trim()
+                val first = trimmed.firstOrNull() ?: return@forEach
+                val day = dayMap[first] ?: return@forEach
+                val periodId = trimmed.drop(1)
+                if (periodId.isNotEmpty()) {
+                    schedule.getOrPut(day) { mutableListOf() }.add(periodId)
+                }
+            }
+            return schedule
+        }
+
+        fun mergeSchedules(vararg nodes: String?): Map<Int, List<String>> {
+            val merged = mutableMapOf<Int, MutableList<String>>()
+            for (node in nodes) {
+                parseNodeToSchedule(node).forEach { (day, periods) ->
+                    merged.getOrPut(day) { mutableListOf() }.addAll(periods)
+                }
+            }
+            return merged
+        }
+
+        /**
+         * Build a per-(weekday, period) classroom map from the rows the API
+         * returned for a course. When a course meets in different rooms on
+         * different days, the API returns one row per (room × day-set), each
+         * with its own [CourseSearchResult.node] and [CourseSearchResult.classRoomNo].
+         * The map lets [Course.classroom] resolve the right room for a given day.
+         */
+        fun buildClassroomMap(results: List<CourseSearchResult>): Map<String, String> {
+            val map = mutableMapOf<String, String>()
+            for (row in results) {
+                val room = (row.classRoomNo ?: "").trim()
+                if (room.isEmpty()) continue
+                val deduped = Course.dedupRooms(room)
+                parseNodeToSchedule(row.node).forEach { (day, periods) ->
+                    for (period in periods) {
+                        map["$day-$period"] = deduped
+                    }
+                }
+            }
+            return map
+        }
+
+        /**
+         * One course from the QueryCourse rows [lookupCourse] returned for it, which must not be
+         * empty: schedules merged, the per-slot rooms mapped across every row, see [lookupOrFallback].
+         */
+        fun courseFrom(results: List<CourseSearchResult>, moodle: MoodleEnrolledCourse?): Course {
+            val first = results.first()
+            val allRooms = LinkedHashSet<String>().apply {
+                for (row in results) {
+                    Course.splitRooms(row.classRoomNo ?: "").forEach { add(it) }
+                }
+            }
+            return Course.fromSchedule(
+                courseNo = first.courseNo,
+                courseName = first.courseName,
+                instructor = first.courseTeacher,
+                credits = first.creditPoint.toCreditsOrZero(),
+                classroom = allRooms.joinToString(", "),
+                enrolledCount = first.chooseStudent ?: 0,
+                maxCount = first.maxEnrollment,
+                schedule = mergeSchedules(*results.map { it.node }.toTypedArray()),
+                classroomMap = buildClassroomMap(results),
+                moodleIdNumber = moodle?.idnumber ?: "${first.semester}${first.courseNo}",
+                moodleNumericCourseId = moodle?.id,
+                // First non-empty rather than the first row's: a course split
+                // across rows only names these on some of them.
+                dimension = CourseService.firstNonEmpty(results.map { it.dimension }),
+                allYear = CourseService.firstNonEmpty(results.map { it.allYear }),
+                requireOption = CourseService.firstNonEmpty(results.map { it.requireOption }),
             )
         }
     }
