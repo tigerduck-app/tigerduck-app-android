@@ -13,6 +13,7 @@ import kotlinx.coroutines.cancel
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.job
 import kotlinx.coroutines.launch
@@ -105,6 +106,9 @@ class HomeViewModelTest {
     private lateinit var home: HomeViewModel
     private lateinit var prefs: AppPreferences
     private lateinit var calendar: AcademicCalendarStore
+
+    /** Builds a Home as setUp does: a second one is a cold start, from the preferences as they are. */
+    private lateinit var build: () -> HomeViewModel
     private val series = SignInSeries()
     private val signedIn = SignedInState(true)
     private val session = AccountSession(series, CoroutineScope(SupervisorJob())).also { it.signedInFrom(signedIn.signedIn) }
@@ -129,11 +133,14 @@ class HomeViewModelTest {
         val colors = bare<CourseColorStore>().also { it.set("changeEvent", colorChanges) }
         val courses = bare<CourseService>().also { it.set("academicCalendar", calendar) }
         val tokens = bare<AuthTokenManager>().also { it.set("session", session) }
-        home = HomeViewModel(
-            bare(), auth, cache, courses, bare(), AssignmentNotificationScheduler(context), prefs, colors, bare(),
-            liveActivity(context, prefs, calendar), bare(), bare(),
-            bare(), bare(), tokens, bare(), unsentMarks, LocalEdits(), bare(), bare(), bare(), bare(), bare(),
-        )
+        build = {
+            HomeViewModel(
+                bare(), auth, cache, courses, bare(), AssignmentNotificationScheduler(context), prefs, colors, bare(),
+                liveActivity(context, prefs, calendar), bare(), bare(),
+                bare(), bare(), tokens, bare(), unsentMarks, LocalEdits(), bare(), bare(), bare(), bare(), bare(),
+            )
+        }
+        home = build()
     }
 
     /** Whether the Assignments sync is on: off, a tap stays on this phone and nothing leaves for a backend. */
@@ -447,7 +454,7 @@ class HomeViewModelTest {
 
             home.toggleIgnoreCourse(homework)
             dispatcher.scheduler.runCurrent()
-            assertEquals("the tap shows at once", setOf("7"), home.courseIgnoredIds.value)
+            assertEquals("the tap shows at once", setOf("7"), courseIgnoredIds())
             // Another write of the marks lands, and Home reads the ignored courses again before
             // the tap's own write: the file has no course ignored yet.
             cache.saveIgnoredAssignments(setOf("9"), testSignIn())
@@ -455,19 +462,19 @@ class HomeViewModelTest {
                 dispatcher.scheduler.runCurrent()
                 Thread.sleep(5)
             }
-            assertEquals("the read took the tap back", setOf("7"), home.courseIgnoredIds.value)
+            assertEquals("the read took the tap back", setOf("7"), courseIgnoredIds())
 
             home.toggleIgnoreCourse(homework)
             writesHeld.unlock()
             repeat(400) {
                 dispatcher.scheduler.runCurrent()
-                if (sent.lastOrNull() == false && home.courseIgnoredIds.value.isEmpty()) return@repeat
+                if (sent.lastOrNull() == false && courseIgnoredIds().isEmpty()) return@repeat
                 Thread.sleep(5)
             }
 
             assertEquals("the second tap stops ignoring the course", false, sent.lastOrNull())
             assertEquals(emptySet<String>(), cache.loadIgnoredCourses())
-            assertEquals(emptySet<String>(), home.courseIgnoredIds.value)
+            assertEquals(emptySet<String>(), courseIgnoredIds())
         } finally {
             home.viewModelScope.cancel()
         }
@@ -604,7 +611,13 @@ class HomeViewModelTest {
         all.value = assignments.toList()
     }
 
-    private fun upcomingIds(): List<String> = home.upcomingAssignments.value.map { it.assignmentId }
+    private fun upcomingIds(): List<String> = home.shownAssignments.value.list.map { it.assignmentId }
+
+    /** The rows Home draws as ignored with their course. */
+    private fun courseIgnoredIds(): Set<String> = home.shownAssignments.value.courseIgnoredIds
+
+    /** Whether the 已忽略 tab has anything to show. */
+    private fun hasIgnored(): Boolean = home.shownAssignments.value.hasIgnored
 
     @Suppress("UNCHECKED_CAST")
     private fun shownAssignmentIds(): Set<String> =
@@ -722,7 +735,9 @@ class HomeViewModelTest {
     /**
      * An assignment Moodle names no term for is ignored with its course in the current term. The term
      * moves on while Home stays open, here as the calendar publishes the next one, and nothing Home
-     * lists changes: the next minute's ordering asks again which term it is, and the assignment shows.
+     * lists changes: the next minute's ordering asks again which term it is. The assignment shows,
+     * its row no longer looks ignored with its course, and the 已忽略 tab has nothing left, all at
+     * that one ordering, so the list, the row and the tab agree.
      */
     @Test
     fun `a course's ignore is read in the term at each ordering, not only when the list changes`() = runTest {
@@ -735,15 +750,241 @@ class HomeViewModelTest {
             showAssignments(assignment("A", taipei("12:00:00")))
             dispatcher.scheduler.runCurrent()
             assertEquals(emptyList<String>(), upcomingIds())
+            assertEquals(setOf("A"), courseIgnoredIds())
+            assertTrue("the 已忽略 tab has the course's assignment", hasIgnored())
+            assertTrue("the 已忽略 tab not drawn while it has the course's assignment", home.shownAssignments.value.ignoredTabShown)
 
             publishTerms(first, SemesterTerm("1142", LocalDate.of(2001, 2, 1), LocalDate.of(2001, 6, 30)))
             dispatcher.scheduler.advanceTimeBy(30_000) // 11:20:00, the next minute
             dispatcher.scheduler.runCurrent()
 
             assertEquals(listOf("A"), upcomingIds())
+            assertEquals("the row still looks ignored with its course", emptySet<String>(), courseIgnoredIds())
+            assertFalse("the 已忽略 tab still has the assignment", hasIgnored())
+            assertFalse("the 已忽略 tab still drawn with nothing in it", home.shownAssignments.value.ignoredTabShown)
         } finally {
             home.viewModelScope.cancel()
         }
+    }
+
+    /**
+     * Left on 已忽略 with only a no-term assignment ignored through its course: the pause ends the
+     * tab's pin and keeps the tab, which still has it. The term changes while Home is away, and on
+     * the return 已忽略 has nothing left: Home goes back to 未完成 and keeps it, rather than show no
+     * tab chosen over an empty list.
+     */
+    @Test
+    fun `back on Home after the term changed, an emptied 已忽略 falls back to 未完成`() = runTest {
+        try {
+            runClockFrom("11:19:30")
+            val first = SemesterTerm("1141", LocalDate.of(2000, 9, 1), LocalDate.of(2001, 1, 31))
+            publishTerms(first)
+            ignoreCourse(CourseIgnores.key("1141", "CS1001"))
+            showAssignments(assignment("A", taipei("12:00:00")))
+            home.setAssignmentFilter(AssignmentFilter.IGNORED)
+            dispatcher.scheduler.runCurrent()
+            home.onHomePaused()
+            dispatcher.scheduler.runCurrent()
+            assertEquals("left on a tab that still has something", AssignmentFilter.IGNORED, home.assignmentFilter.value)
+
+            publishTerms(first, SemesterTerm("1142", LocalDate.of(2001, 2, 1), LocalDate.of(2001, 6, 30)))
+            home.realignClock() // The return's resume.
+            dispatcher.scheduler.runCurrent()
+
+            assertEquals(AssignmentFilter.INCOMPLETE, home.assignmentFilter.value)
+            assertEquals(AssignmentFilter.INCOMPLETE, prefs.homeAssignmentFilter)
+            assertEquals(listOf("A"), upcomingIds())
+        } finally {
+            home.viewModelScope.cancel()
+        }
+    }
+
+    /** The same with no term in it: a pull un-ignores the last one while the user is not on the tab. */
+    @Test
+    fun `an emptied 已忽略 the user is not on falls back to 未完成, whatever emptied it`() = runTest {
+        try {
+            runClockFrom("11:19:30")
+            showAssignments(assignment("A", taipei("12:00:00")))
+            setIgnored("A")
+            home.setAssignmentFilter(AssignmentFilter.IGNORED)
+            dispatcher.scheduler.runCurrent()
+            home.onHomePaused()
+            dispatcher.scheduler.runCurrent()
+            assertEquals("left on a tab that still has something", AssignmentFilter.IGNORED, home.assignmentFilter.value)
+
+            setIgnored()
+            dispatcher.scheduler.runCurrent()
+
+            assertEquals(AssignmentFilter.INCOMPLETE, home.assignmentFilter.value)
+            assertEquals(AssignmentFilter.INCOMPLETE, prefs.homeAssignmentFilter)
+        } finally {
+            home.viewModelScope.cancel()
+        }
+    }
+
+    /**
+     * The ordering that finds a chosen 已忽略 empty and unpinned shows 未完成 itself, with its list,
+     * rather than leave a frame of 已忽略's empty list, or of no tab chosen, before the fallback
+     * lands. Every snapshot is caught as it is made.
+     */
+    @Test
+    fun `the ordering that empties an unpinned 已忽略 shows 未完成 at once`() = runTest {
+        val probe = CoroutineScope(Dispatchers.Unconfined)
+        try {
+            runClockFrom("11:19:30")
+            showAssignments(assignment("A", taipei("12:00:00")))
+            setIgnored("A")
+            home.setAssignmentFilter(AssignmentFilter.IGNORED)
+            dispatcher.scheduler.runCurrent()
+            home.onHomePaused()
+            dispatcher.scheduler.runCurrent()
+            val seen = mutableListOf<ShownAssignments>()
+            probe.launch { home.shownAssignments.drop(1).collect { seen += it } }
+
+            setIgnored()
+            dispatcher.scheduler.runCurrent()
+
+            val emptied = seen.filter { !it.hasIgnored }
+            assertTrue("no ordering found 已忽略 empty", emptied.isNotEmpty())
+            assertEquals(
+                emptied.map { Triple(AssignmentFilter.INCOMPLETE, listOf("A"), false) },
+                emptied.map { shown -> Triple(shown.filter, shown.list.map { it.assignmentId }, shown.ignoredTabShown) },
+            )
+        } finally {
+            probe.cancel()
+            home.viewModelScope.cancel()
+        }
+    }
+
+    /**
+     * On 已忽略, pinned, the last one un-ignored: the tab stays, empty. Home pauses, still on screen:
+     * the pin ends before the ordering that falls back lands. No frame may draw 已忽略 chosen while
+     * its tab is off the screen, whatever Home draws in between. Every change of what HomeScreen
+     * reads is caught as it is made.
+     */
+    @Test
+    fun `no frame draws 已忽略 chosen while its tab is hidden, the pause included`() = runTest {
+        val probe = CoroutineScope(Dispatchers.Unconfined)
+        try {
+            runClockFrom("11:19:30")
+            showAssignments(assignment("A", taipei("12:00:00")))
+            setIgnored("A")
+            home.setAssignmentFilter(AssignmentFilter.IGNORED)
+            dispatcher.scheduler.runCurrent()
+            setIgnored()
+            dispatcher.scheduler.runCurrent()
+            val drawn = mutableListOf<Pair<AssignmentFilter, Boolean>>()
+            probe.launch { home.shownAssignments.collect { drawn += drawnTabs() } }
+            probe.launch { home.ignoredTabPinned.collect { drawn += drawnTabs() } }
+
+            home.onHomePaused()
+            dispatcher.scheduler.runCurrent()
+
+            assertEquals(AssignmentFilter.INCOMPLETE, drawnTabs().first)
+            assertEquals(emptyList<Pair<AssignmentFilter, Boolean>>(), drawn.filter { (tab, shown) -> tab == AssignmentFilter.IGNORED && !shown })
+        } finally {
+            probe.cancel()
+            home.viewModelScope.cancel()
+        }
+    }
+
+    /** The tab HomeScreen draws as chosen, and whether it draws the 已忽略 tab at all: one snapshot's. */
+    private fun drawnTabs(): Pair<AssignmentFilter, Boolean> =
+        home.shownAssignments.value.let { it.filter to it.ignoredTabShown }
+
+    /**
+     * A tap shows its tab, with that tab's own list, at the very next ordering, both from one
+     * snapshot. D is handed in, so it is in 全部 and not in 未完成: a list left from the other tab
+     * would not match.
+     */
+    @Test
+    fun `a tap shows its tab with the next ordering`() = runTest {
+        val probe = CoroutineScope(Dispatchers.Unconfined)
+        try {
+            runClockFrom("11:19:30")
+            showAssignments(assignment("A", taipei("12:00:00")), assignment("D", taipei("13:00:00")).copy(isCompleted = true))
+            home.setAssignmentFilter(AssignmentFilter.INCOMPLETE)
+            dispatcher.scheduler.runCurrent()
+            assertEquals(AssignmentFilter.INCOMPLETE to listOf("A"), shownTab())
+            // Every snapshot as it is published, not only where each tap settles.
+            val seen = mutableListOf<Pair<AssignmentFilter, List<String>>>()
+            probe.launch { home.shownAssignments.collect { seen += it.filter to it.list.map(Assignment::assignmentId) } }
+
+            home.setAssignmentFilter(AssignmentFilter.ALL)
+            dispatcher.scheduler.runCurrent()
+            assertEquals(AssignmentFilter.ALL to listOf("A", "D"), shownTab())
+
+            home.setAssignmentFilter(AssignmentFilter.INCOMPLETE)
+            dispatcher.scheduler.runCurrent()
+            assertEquals(AssignmentFilter.INCOMPLETE to listOf("A"), shownTab())
+
+            val lists = mapOf(AssignmentFilter.INCOMPLETE to listOf("A"), AssignmentFilter.ALL to listOf("A", "D"))
+            assertEquals("a tab drawn over another's list", emptyList<Any>(), seen.filter { (tab, list) -> lists[tab] != list })
+            assertTrue("no snapshot of 全部 seen", seen.any { it.first == AssignmentFilter.ALL })
+        } finally {
+            probe.cancel()
+            home.viewModelScope.cancel()
+        }
+    }
+
+    /** The tab Home draws as chosen and its list, from one snapshot. */
+    private fun shownTab(): Pair<AssignmentFilter, List<String>> =
+        home.shownAssignments.value.let { it.filter to it.list.map(Assignment::assignmentId) }
+
+    /** On the tab, un-ignoring the last one keeps the tab and its filter for the visit. */
+    @Test
+    fun `while the user is on 已忽略, emptying it keeps the tab`() = runTest {
+        try {
+            runClockFrom("11:19:30")
+            showAssignments(assignment("A", taipei("12:00:00")))
+            setIgnored("A")
+            home.setAssignmentFilter(AssignmentFilter.IGNORED)
+            dispatcher.scheduler.runCurrent()
+
+            setIgnored()
+            dispatcher.scheduler.runCurrent()
+
+            assertEquals(AssignmentFilter.IGNORED, home.assignmentFilter.value)
+            assertTrue("the tab left the screen", home.ignoredTabPinned.value)
+            assertEquals(AssignmentFilter.IGNORED, prefs.homeAssignmentFilter)
+            // As Home draws it: 已忽略 chosen, its tab on screen, its list empty.
+            val shown = home.shownAssignments.value
+            assertEquals(Triple(AssignmentFilter.IGNORED, true, emptyList<Assignment>()), Triple(shown.filter, shown.ignoredTabShown, shown.list))
+        } finally {
+            home.viewModelScope.cancel()
+        }
+    }
+
+    /**
+     * A cold start on 已忽略 takes its pin from the saved tab: nothing falls back before the list
+     * loads, and the tab drawn before the first ordering is that one too.
+     */
+    @Test
+    fun `a cold start on 已忽略 keeps it while nothing has loaded`() = runTest {
+        home.viewModelScope.cancel()
+        prefs.homeAssignmentFilter = AssignmentFilter.IGNORED
+        home = build()
+        try {
+            assertEquals("drawn before the first ordering", AssignmentFilter.IGNORED, home.shownAssignments.value.filter)
+            assertTrue("its tab hidden before the first ordering", home.shownAssignments.value.ignoredTabShown)
+            dispatcher.scheduler.runCurrent()
+
+            assertEquals(AssignmentFilter.IGNORED, home.shownAssignments.value.filter)
+            assertTrue("its tab hidden after the first, empty ordering", home.shownAssignments.value.ignoredTabShown)
+
+            assertEquals(AssignmentFilter.IGNORED, home.assignmentFilter.value)
+            assertTrue(home.ignoredTabPinned.value)
+            assertEquals(AssignmentFilter.IGNORED, prefs.homeAssignmentFilter)
+        } finally {
+            home.viewModelScope.cancel()
+        }
+    }
+
+    /** Home's own ignored ids, as a pull or a tap leaves them. */
+    @Suppress("UNCHECKED_CAST")
+    private fun setIgnored(vararg ids: String) {
+        val ignored = home.javaClass.getDeclaredField("_ignoredAssignmentIds").apply { isAccessible = true }.get(home)
+        (ignored as MutableStateFlow<Set<String>>).value = ids.toSet()
     }
 
     /** The academic calendar the current term is read from (CourseService), as a fetch leaves it. */

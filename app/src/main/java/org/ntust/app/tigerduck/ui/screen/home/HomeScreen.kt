@@ -95,13 +95,10 @@ fun HomeScreen(
     LaunchedEffect(termClockVersion) { quietDays = viewModel.quietDays() }
     val allCourses by viewModel.allCourses.collectAsStateWithLifecycle()
     val courseChanges by viewModel.courseChanges.collectAsStateWithLifecycle()
-    val upcomingAssignments by viewModel.upcomingAssignments.collectAsStateWithLifecycle()
-    val assignmentFilter by viewModel.assignmentFilter.collectAsStateWithLifecycle()
+    // The tab shown, its list, the rows ignored with their course and 已忽略, from one ordering: they agree.
+    val shown by viewModel.shownAssignments.collectAsStateWithLifecycle()
     val ignoredAssignmentIds by viewModel.ignoredAssignmentIds.collectAsStateWithLifecycle()
     val markedCompletedIds by viewModel.markedCompletedIds.collectAsStateWithLifecycle()
-    val courseIgnoredIds by viewModel.courseIgnoredIds.collectAsStateWithLifecycle()
-    val ignoredTabPinned by viewModel.ignoredTabPinned.collectAsStateWithLifecycle()
-    val hasIgnoredAssignments by viewModel.hasIgnoredAssignments.collectAsStateWithLifecycle()
     val isLoading by viewModel.isLoading.collectAsStateWithLifecycle()
     // The dot and the pull: a refresh, from its ask to its end, its wait for the network included.
     val isRefreshing by viewModel.isRefreshing.collectAsStateWithLifecycle()
@@ -183,12 +180,12 @@ fun HomeScreen(
                 timeSlider = timeSlider,
                 quietDays = quietDays,
                 courseChanges = courseChanges,
-                upcomingAssignments = upcomingAssignments,
-                assignmentFilter = assignmentFilter,
-                showIgnoredTab = hasIgnoredAssignments || ignoredTabPinned,
+                upcomingAssignments = shown.list,
+                assignmentFilter = shown.filter,
+                showIgnoredTab = shown.ignoredTabShown,
                 ignoredAssignmentIds = ignoredAssignmentIds,
                 markedCompletedIds = markedCompletedIds,
-                courseIgnoredIds = courseIgnoredIds,
+                courseIgnoredIds = shown.courseIgnoredIds,
                 isLoggedIn = isLoggedIn,
                 isLoading = isLoading,
                 initialLoadComplete = initialLoadComplete,
