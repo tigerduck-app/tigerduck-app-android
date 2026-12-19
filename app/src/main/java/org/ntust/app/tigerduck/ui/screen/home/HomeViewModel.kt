@@ -978,7 +978,7 @@ class HomeViewModel @Inject constructor(
      * with something in it, and an empty 已忽略 left chosen falls back to 未完成.
      */
     fun onHomePaused() =
-        tabs.onPaused(HomeAssignmentFilters.hasIgnored(_allAssignments.value, ignoredIncludingCourses(_allAssignments.value)))
+        tabs.onPaused { HomeAssignmentFilters.hasIgnored(_allAssignments.value, ignoredIncludingCourses(_allAssignments.value)) }
 
     fun toggleIgnore(assignment: Assignment) =
         markWrites.toggle(latest(assignment), AssignmentOverrideReconciler.STATUS_IGNORED, signInNow())

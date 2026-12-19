@@ -6,6 +6,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.map
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -44,5 +45,29 @@ class HomeAssignmentTabsTest {
         } finally {
             inline.cancel()
         }
+    }
+
+    /**
+     * Pausing on 未完成 or 全部 reads nothing of 已忽略: only a chosen 已忽略 can fall back, so only
+     * then does the pause scan the assignments for what 已忽略 has, as dev did. Either way the pin ends.
+     */
+    @Test
+    fun `a pause reads what 已忽略 has only while 已忽略 is chosen`() {
+        prefs.homeAssignmentFilter = AssignmentFilter.INCOMPLETE
+        val tabs = HomeAssignmentTabs(prefs)
+        var reads = 0
+
+        tabs.onPaused { reads++; false }
+        assertEquals("read on 未完成", 0, reads)
+
+        tabs.select(AssignmentFilter.ALL)
+        tabs.onPaused { reads++; false }
+        assertEquals("read on 全部", 0, reads)
+
+        tabs.select(AssignmentFilter.IGNORED)
+        tabs.onPaused { reads++; false }
+        assertEquals(1, reads)
+        assertFalse(tabs.pinned.value)
+        assertEquals(AssignmentFilter.INCOMPLETE, tabs.filter.value)
     }
 }

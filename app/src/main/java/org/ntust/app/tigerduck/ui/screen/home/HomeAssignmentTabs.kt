@@ -41,10 +41,13 @@ internal class HomeAssignmentTabs(private val prefs: AppPreferences) {
         _filter.value = filter
     }
 
-    /** Home went out of the foreground; [hasIgnored] is whether 已忽略 has anything now. */
-    fun onPaused(hasIgnored: Boolean) {
+    /**
+     * Home went out of the foreground; [hasIgnored] reads whether 已忽略 has anything now. Only a
+     * chosen 已忽略 can fall back, so only then is it read: it scans every assignment.
+     */
+    fun onPaused(hasIgnored: () -> Boolean) {
         _pinned.value = false
-        follow(hasIgnored)
+        if (_filter.value == AssignmentFilter.IGNORED) follow(hasIgnored())
     }
 
     /** The tab chosen, made the one Home shows ([shownTab]) when [hasIgnored] is what 已忽略 has now. */
