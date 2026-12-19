@@ -447,7 +447,7 @@ class HomeViewModelTest {
 
             home.toggleIgnoreCourse(homework)
             dispatcher.scheduler.runCurrent()
-            assertEquals("the tap shows at once", setOf("7"), home.courseIgnoredIds.value)
+            assertEquals("the tap shows at once", setOf("7"), courseIgnoredIds())
             // Another write of the marks lands, and Home reads the ignored courses again before
             // the tap's own write: the file has no course ignored yet.
             cache.saveIgnoredAssignments(setOf("9"), testSignIn())
@@ -455,19 +455,19 @@ class HomeViewModelTest {
                 dispatcher.scheduler.runCurrent()
                 Thread.sleep(5)
             }
-            assertEquals("the read took the tap back", setOf("7"), home.courseIgnoredIds.value)
+            assertEquals("the read took the tap back", setOf("7"), courseIgnoredIds())
 
             home.toggleIgnoreCourse(homework)
             writesHeld.unlock()
             repeat(400) {
                 dispatcher.scheduler.runCurrent()
-                if (sent.lastOrNull() == false && home.courseIgnoredIds.value.isEmpty()) return@repeat
+                if (sent.lastOrNull() == false && courseIgnoredIds().isEmpty()) return@repeat
                 Thread.sleep(5)
             }
 
             assertEquals("the second tap stops ignoring the course", false, sent.lastOrNull())
             assertEquals(emptySet<String>(), cache.loadIgnoredCourses())
-            assertEquals(emptySet<String>(), home.courseIgnoredIds.value)
+            assertEquals(emptySet<String>(), courseIgnoredIds())
         } finally {
             home.viewModelScope.cancel()
         }
@@ -604,7 +604,13 @@ class HomeViewModelTest {
         all.value = assignments.toList()
     }
 
-    private fun upcomingIds(): List<String> = home.upcomingAssignments.value.map { it.assignmentId }
+    private fun upcomingIds(): List<String> = home.shownAssignments.value.list.map { it.assignmentId }
+
+    /** The rows Home draws as ignored with their course. */
+    private fun courseIgnoredIds(): Set<String> = home.shownAssignments.value.courseIgnoredIds
+
+    /** Whether the 已忽略 tab has anything to show. */
+    private fun hasIgnored(): Boolean = home.shownAssignments.value.hasIgnored
 
     @Suppress("UNCHECKED_CAST")
     private fun shownAssignmentIds(): Set<String> =
@@ -722,7 +728,9 @@ class HomeViewModelTest {
     /**
      * An assignment Moodle names no term for is ignored with its course in the current term. The term
      * moves on while Home stays open, here as the calendar publishes the next one, and nothing Home
-     * lists changes: the next minute's ordering asks again which term it is, and the assignment shows.
+     * lists changes: the next minute's ordering asks again which term it is. The assignment shows,
+     * its row no longer looks ignored with its course, and the 已忽略 tab has nothing left, all at
+     * that one ordering, so the list, the row and the tab agree.
      */
     @Test
     fun `a course's ignore is read in the term at each ordering, not only when the list changes`() = runTest {
@@ -735,12 +743,16 @@ class HomeViewModelTest {
             showAssignments(assignment("A", taipei("12:00:00")))
             dispatcher.scheduler.runCurrent()
             assertEquals(emptyList<String>(), upcomingIds())
+            assertEquals(setOf("A"), courseIgnoredIds())
+            assertTrue("the 已忽略 tab has the course's assignment", hasIgnored())
 
             publishTerms(first, SemesterTerm("1142", LocalDate.of(2001, 2, 1), LocalDate.of(2001, 6, 30)))
             dispatcher.scheduler.advanceTimeBy(30_000) // 11:20:00, the next minute
             dispatcher.scheduler.runCurrent()
 
             assertEquals(listOf("A"), upcomingIds())
+            assertEquals("the row still looks ignored with its course", emptySet<String>(), courseIgnoredIds())
+            assertFalse("the 已忽略 tab still has the assignment", hasIgnored())
         } finally {
             home.viewModelScope.cancel()
         }

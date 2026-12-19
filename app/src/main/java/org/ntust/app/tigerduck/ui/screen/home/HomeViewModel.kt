@@ -168,14 +168,6 @@ class HomeViewModel @Inject constructor(
     // What a pull wrote of them (IgnoresReconciler): Home reads the file again on it, its taps on top.
     private val pulledCourseKeys = MutableStateFlow<Set<String>>(emptySet())
 
-    /** Assignments ignored along with their whole course. */
-    val courseIgnoredIds: StateFlow<Set<String>> = combine(
-        _allAssignments,
-        ignoredCourseKeys,
-    ) { all, keys ->
-        CourseIgnores.assignmentIds(all, keys, courseService.currentSemesterCode())
-    }.stateIn(viewModelScope, SharingStarted.Eagerly, emptySet())
-
     // Everything the backend sync touches, bundled so HomeBackendSync can read and write it
     // directly. Declared here rather than at the top of the class because Kotlin runs property
     // initializers in declaration order — built any earlier, it would capture nulls for the flows
@@ -242,22 +234,14 @@ class HomeViewModel @Inject constructor(
         viewModelScope,
         clock = { minuteClock() },
         // At each ordering: a course's ignore is read in the term current then.
-        ignored = ::ignoredIncludingCourses,
+        courseIgnored = ::courseIgnored,
     )
 
     /** Says the time at once and waits afresh for the next minute. Fetches nothing. */
     fun realignClock() = listing.realign()
 
-    val upcomingAssignments: StateFlow<List<Assignment>> = listing.list
-
-    /** Whether the ignored tab has anything to show; see [HomeAssignmentFilters.hasIgnored]. */
-    val hasIgnoredAssignments: StateFlow<Boolean> = combine(
-        _allAssignments,
-        _ignoredAssignmentIds,
-        ignoredCourseKeys,
-    ) { all, ignored, courseKeys ->
-        HomeAssignmentFilters.hasIgnored(all, ignoredIncludingCourses(all, ignored, courseKeys))
-    }.stateIn(viewModelScope, SharingStarted.Eagerly, false)
+    /** The list, the rows ignored with their course and whether 已忽略 has anything, from one ordering. */
+    internal val shownAssignments: StateFlow<ShownAssignments> = listing.shown
 
     // Each tap's mark, with the sign-in it was made in, which the save holds on to: written in the
     // order made, one assignment at a time onto the marks as stored, never as Home's whole sets, so
@@ -979,8 +963,11 @@ class HomeViewModel @Inject constructor(
         all: List<Assignment>,
         ignored: Set<String> = _ignoredAssignmentIds.value,
         courseKeys: Set<String> = ignoredCourseKeys.value,
-    ): Set<String> =
-        ignored + CourseIgnores.assignmentIds(all, courseKeys, courseService.currentSemesterCode())
+    ): Set<String> = ignored + courseIgnored(all, courseKeys)
+
+    /** The ids of [all] ignored with their course, in the term current now. */
+    private fun courseIgnored(all: List<Assignment>, courseKeys: Set<String>): Set<String> =
+        CourseIgnores.assignmentIds(all, courseKeys, courseService.currentSemesterCode())
 
     fun hasUnfinishedAssignment(courseNo: String): Boolean =
         HomeAssignmentFilters.anyUnfinishedFor(

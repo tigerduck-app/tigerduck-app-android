@@ -95,13 +95,12 @@ fun HomeScreen(
     LaunchedEffect(termClockVersion) { quietDays = viewModel.quietDays() }
     val allCourses by viewModel.allCourses.collectAsStateWithLifecycle()
     val courseChanges by viewModel.courseChanges.collectAsStateWithLifecycle()
-    val upcomingAssignments by viewModel.upcomingAssignments.collectAsStateWithLifecycle()
+    // The list, the rows ignored with their course and the 已忽略 tab, from one ordering, so they agree.
+    val shown by viewModel.shownAssignments.collectAsStateWithLifecycle()
     val assignmentFilter by viewModel.assignmentFilter.collectAsStateWithLifecycle()
     val ignoredAssignmentIds by viewModel.ignoredAssignmentIds.collectAsStateWithLifecycle()
     val markedCompletedIds by viewModel.markedCompletedIds.collectAsStateWithLifecycle()
-    val courseIgnoredIds by viewModel.courseIgnoredIds.collectAsStateWithLifecycle()
     val ignoredTabPinned by viewModel.ignoredTabPinned.collectAsStateWithLifecycle()
-    val hasIgnoredAssignments by viewModel.hasIgnoredAssignments.collectAsStateWithLifecycle()
     val isLoading by viewModel.isLoading.collectAsStateWithLifecycle()
     // The dot and the pull: a refresh, from its ask to its end, its wait for the network included.
     val isRefreshing by viewModel.isRefreshing.collectAsStateWithLifecycle()
@@ -183,12 +182,12 @@ fun HomeScreen(
                 timeSlider = timeSlider,
                 quietDays = quietDays,
                 courseChanges = courseChanges,
-                upcomingAssignments = upcomingAssignments,
+                upcomingAssignments = shown.list,
                 assignmentFilter = assignmentFilter,
-                showIgnoredTab = hasIgnoredAssignments || ignoredTabPinned,
+                showIgnoredTab = shown.hasIgnored || ignoredTabPinned,
                 ignoredAssignmentIds = ignoredAssignmentIds,
                 markedCompletedIds = markedCompletedIds,
-                courseIgnoredIds = courseIgnoredIds,
+                courseIgnoredIds = shown.courseIgnoredIds,
                 isLoggedIn = isLoggedIn,
                 isLoading = isLoading,
                 initialLoadComplete = initialLoadComplete,

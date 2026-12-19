@@ -64,14 +64,14 @@ class HomeAssignmentListingTest {
         val inputs = HomeListInputs(assignments.toList(), emptySet(), emptySet(), emptySet(), AssignmentFilter.ALL)
         composeRule.setContent {
             val scope = rememberCoroutineScope()
-            val listing = remember { HomeAssignmentListing(flowOf(inputs), scope, clock, ignored = { _, ids, _ -> ids }, isFrozen = { false }) }
-            val list by listing.list.collectAsState()
+            val listing = remember { HomeAssignmentListing(flowOf(inputs), scope, clock, courseIgnored = { _, _ -> emptySet() }, isFrozen = { false }) }
+            val shown by listing.shown.collectAsState()
             MaterialTheme(colorScheme = lightColorScheme()) {
                 CompositionLocalProvider(
                     LocalVisualStylePolicy provides VisualStylePolicy(VisualPreset.TigerDuck),
                     LocalAssignmentRowClock provides clock,
                 ) {
-                    Column { list.forEach { key(it.assignmentId) { AssignmentItem(it, onClick = {}) } } }
+                    Column { shown.list.forEach { key(it.assignmentId) { AssignmentItem(it, onClick = {}) } } }
                 }
             }
         }
