@@ -39,6 +39,8 @@ class ImportedPersonDeleteDialogTest {
 
         // The shared string is written with iOS's `%1$@`, which Android's own formatter rejects.
         composeRule.onNodeWithText(activity.getString(R.string.class_table_remove_confirm).replace("%1\$@", "Wen")).assertExists()
+        // The name itself, so a translation that lost its placeholder can't pass by the same replace.
+        composeRule.onNodeWithText("Wen", substring = true).assertExists()
         composeRule.onNodeWithText(activity.getString(R.string.action_remove)).performClick()
 
         assertEquals(listOf("remove"), done)
