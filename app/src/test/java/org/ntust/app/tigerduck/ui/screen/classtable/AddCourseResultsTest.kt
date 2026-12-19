@@ -3,6 +3,7 @@ package org.ntust.app.tigerduck.ui.screen.classtable
 import org.junit.Assert.assertEquals
 import org.junit.Test
 import org.ntust.app.tigerduck.coursecatalog.CatalogFixture
+import org.ntust.app.tigerduck.coursecatalog.CourseCatalog
 
 /**
  * The results as the sheet lists them: a course's rows merged, its names in the app's language
@@ -79,5 +80,25 @@ class AddCourseResultsTest {
         assertEquals("Data Structures", names.name)
         assertEquals("Hsiao-Hua Li", names.instructor)
         assertEquals("Data Structures", names.title)
+    }
+
+    /**
+     * A course QueryCourse has not staffed yet comes with `"CourseTeacher": null` (115-2's
+     * AI6002301): it lists with no teacher, and adds as a course with none and its own times.
+     */
+    @Test
+    fun `a course with no teacher lists and adds with none`() {
+        val catalog = CourseCatalog.decode(
+            """{"courses":[{"Semester":"1152","CourseNo":"AI6002301","CourseName":"Made-up Seminar","CourseTeacher":null,"CreditPoint":"3","Node":"T6,T7"}]}""",
+        )
+        val results = CourseSearch.search("AI60", mapOf("en" to catalog.courses), CourseSearchFilters())
+        val item = AddCourseResults.shown(results, "en", emptyList(), CourseSearchFilters(), parseNode).single()
+
+        val names = AddCourseResults.names(item.course, catalog.row("AI6002301"), null, "AI60", foundByNumber = true, language = "en")
+        val course = item.course.tableCourse(names.name, names.instructor)
+
+        assertEquals("", names.instructor)
+        assertEquals("", course.instructor)
+        assertEquals(mapOf(2 to listOf("6", "7")), course.schedule)
     }
 }
