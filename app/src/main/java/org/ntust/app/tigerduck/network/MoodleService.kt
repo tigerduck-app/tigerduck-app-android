@@ -364,16 +364,16 @@ class MoodleService @Inject constructor(
         private val decodeGson = Gson()
 
         /**
-         * Moodle course fullname is typically "1142 PE139B022 課程名稱 English Name".
-         * Keep every word after the course number read by [CourseService.COURSE_NO],
-         * so a course taken at NTU or NTNU loses its `3N…` too; with no number, or
-         * nothing after it, the fullname whole. As iOS `courseName(from:)`.
+         * Moodle course fullname is typically "1142 PE139B022 課程名稱 English Name": every word after
+         * the first that is a course number ([CourseService.isCourseNo]), NTU's and NTNU's `3N…` too, or
+         * all of one after a department's `】` glued to it. No number, or nothing after it: the fullname.
+         * As iOS `courseName(from:)`, but trimmed, so a trailing space can't leave the name blank.
          */
         internal fun courseName(fullname: String?): String {
             if (fullname.isNullOrBlank()) return ""
             val parts = fullname.split(" ")
-            val idx = parts.indexOfFirst { CourseService.COURSE_NO.containsMatchIn(it) }
-            return if (idx >= 0 && idx + 1 < parts.size) parts.drop(idx + 1).joinToString(" ") else fullname
+            val idx = parts.indexOfFirst { CourseService.isCourseNo(it.substringAfterLast('】')) }
+            return parts.drop(idx + 1).joinToString(" ").trim().takeIf { idx >= 0 && it.isNotEmpty() } ?: fullname
         }
 
         /**

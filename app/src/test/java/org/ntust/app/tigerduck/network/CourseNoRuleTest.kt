@@ -65,4 +65,16 @@ class CourseNoRuleTest {
         assertEquals("計算機概論", MoodleService.courseName("1151 CS1001301 計算機概論"))
         assertEquals("Programming Languages", MoodleService.courseName("Programming Languages"))
     }
+
+    /** As iOS: the number is a whole word, or all after a department's `】`, never part of one. */
+    @Test
+    fun `a word that only holds a course number's shape is not the course number`() {
+        assertEquals("Data Structures", MoodleService.courseName("1151 [ARCHITECTURE] CS1010001 Data Structures"))
+    }
+
+    @Test
+    fun `a Moodle course name with nothing but spaces after the number is the fullname`() {
+        assertEquals("1151 CS1010001 ", MoodleService.courseName("1151 CS1010001 "))
+        assertEquals("Data", MoodleService.courseName("1151 CS1010001  Data "))
+    }
 }
