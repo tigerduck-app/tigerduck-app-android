@@ -25,6 +25,7 @@ import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.merge
 import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import org.ntust.app.tigerduck.academic.QuietDays
 import org.ntust.app.tigerduck.auth.AuthService
@@ -278,6 +279,17 @@ class HomeViewModel @Inject constructor(
 
     private val _isLoading = MutableStateFlow(false)
     val isLoading: StateFlow<Boolean> = _isLoading
+
+    // Refreshes asked for and not ended yet, each from its ask, its wait for the network included.
+    private val refreshAsks = MutableStateFlow(0)
+
+    /**
+     * Whether Home refreshes, which its pull and its status dot follow: while it fetches, and from a
+     * refresh's ask until the fetch it asked for ends, its wait for the network included. A pull
+     * meanwhile joins it, as on the calendar and the score page.
+     */
+    val isRefreshing: StateFlow<Boolean> = combine(_isLoading, refreshAsks) { loading, asks -> loading || asks > 0 }
+        .stateIn(viewModelScope, SharingStarted.Eagerly, false)
 
     /** The no-network check before a refresh, looked at again after the retries' waits (#882). */
     private val networkWait = NetworkWait(networkChecker::isAvailable)
@@ -574,22 +586,28 @@ class HomeViewModel @Inject constructor(
     }
 
     private fun requestRefresh(rerun: Boolean) {
-        viewModelScope.launch {
-            // What the fetch asks spins while it waits; null: a check already waits, and goes on.
-            val online = networkWait.online(listOf(ServerKind.MOODLE, ServerKind.COURSE_SELECTION, ServerKind.BACKEND))
-                ?: return@launch
-            if (!online) {
-                _noNetworkEvent.tryEmit(Unit)
-                // The user just saw an error, not a moment to ask for a rating.
-                reviewPrompt.loadFailed()
-                return@launch
-            }
-            if (!authService.authState.value) return@launch // Signed out while it waited (#882).
-            if (rerun) {
-                fetchFlight.rerun { fetchData(forceRemote = true) }
-            } else {
-                // A pull: what was just submitted, confirmed ones included.
-                moodleService.recheckingSubmissions { fetchRemote() }
+        // In place: the ask counts before this returns, and until the fetch it asks for ends.
+        viewModelScope.launch(start = CoroutineStart.UNDISPATCHED) {
+            refreshAsks.update { it + 1 }
+            try {
+                // What the fetch asks spins while it waits; null: a check already waits, and goes on.
+                val online = networkWait.online(listOf(ServerKind.MOODLE, ServerKind.COURSE_SELECTION, ServerKind.BACKEND))
+                    ?: return@launch
+                if (!online) {
+                    _noNetworkEvent.tryEmit(Unit)
+                    // The user just saw an error, not a moment to ask for a rating.
+                    reviewPrompt.loadFailed()
+                    return@launch
+                }
+                if (!authService.authState.value) return@launch // Signed out while it waited (#882).
+                if (rerun) {
+                    fetchFlight.rerun { fetchData(forceRemote = true) }
+                } else {
+                    // A pull: what was just submitted, confirmed ones included.
+                    moodleService.recheckingSubmissions { fetchRemote() }
+                }
+            } finally {
+                refreshAsks.update { it - 1 }
             }
         }
     }

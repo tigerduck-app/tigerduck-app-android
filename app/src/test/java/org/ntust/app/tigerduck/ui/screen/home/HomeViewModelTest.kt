@@ -7,6 +7,7 @@ import androidx.lifecycle.viewModelScope
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -24,6 +25,7 @@ import kotlinx.coroutines.test.setMain
 import okhttp3.OkHttpClient
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
@@ -52,18 +54,21 @@ import org.ntust.app.tigerduck.liveactivity.LiveActivityManager
 import org.ntust.app.tigerduck.liveactivity.LiveActivityNotifier
 import org.ntust.app.tigerduck.liveactivity.LiveActivityPreferences
 import org.ntust.app.tigerduck.network.CourseService
+import org.ntust.app.tigerduck.network.MoodleService
 import org.ntust.app.tigerduck.network.NetworkChecker
 import org.ntust.app.tigerduck.notification.AssignmentNotificationScheduler
 import org.ntust.app.tigerduck.notification.NotificationChannelRegistrar
 import org.ntust.app.tigerduck.data.model.Assignment
 import org.ntust.app.tigerduck.push.BackendSyncResult
 import org.ntust.app.tigerduck.push.WriteAnswer
+import org.ntust.app.tigerduck.review.ReviewPrompt
 import org.ntust.app.tigerduck.shared.account.SignIn
 import org.ntust.app.tigerduck.sync.PassSteps
 import org.ntust.app.tigerduck.sync.SyncPass
 import org.ntust.app.tigerduck.sync.Synchronizer
 import org.ntust.app.tigerduck.sync.reconcile.Reconciler
 import org.ntust.app.tigerduck.ui.component.AssignmentRowState
+import org.ntust.app.tigerduck.ui.component.NetworkWait
 import org.ntust.app.tigerduck.data.model.AssignmentFilter
 import org.ntust.app.tigerduck.shared.Course
 import org.ntust.app.tigerduck.shared.clock.AppClock
@@ -73,6 +78,7 @@ import java.util.Date
 import org.ntust.app.tigerduck.AppConstants
 import org.ntust.app.tigerduck.util.bare
 import org.ntust.app.tigerduck.util.set
+import org.ntust.app.tigerduck.util.SharedFetch
 import org.ntust.app.tigerduck.util.testSignIn
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
@@ -460,6 +466,53 @@ class HomeViewModelTest {
         } finally {
             home.viewModelScope.cancel()
         }
+    }
+
+    /**
+     * Offline, a pull waits for the network before it says there is none (#882), and Home refreshes
+     * all that while, as the calendar and the score page do: its dot spins, and its pull is marked
+     * as refreshing, so a second pull joins the wait rather than vibrate at its threshold and fill
+     * its ring with no "refreshing" line. It ends with the wait, which says no network once.
+     */
+    @Test
+    fun `a pull waiting for the network refreshes until the wait ends, and a second pull joins it`() = runTest {
+        try {
+            offline()
+            val saidOffline = mutableListOf<Unit>()
+            home.viewModelScope.launch { home.noNetworkEvent.collect { saidOffline += it } }
+            dispatcher.scheduler.runCurrent()
+
+            home.refresh()
+            dispatcher.scheduler.runCurrent()
+            assertTrue("not refreshing while it waits for the network", home.isRefreshing.value)
+
+            dispatcher.scheduler.advanceTimeBy(4_000) // past its first two waits, of 1 s and 3 s
+            home.refresh()
+            dispatcher.scheduler.advanceTimeBy(4_999) // its last wait, of 5 s, but for a millisecond
+            dispatcher.scheduler.runCurrent()
+            assertTrue("stopped refreshing before the wait ended", home.isRefreshing.value)
+            assertEquals(emptyList<Unit>(), saidOffline)
+
+            dispatcher.scheduler.advanceTimeBy(1)
+            dispatcher.scheduler.runCurrent()
+            assertFalse("still refreshing after the wait", home.isRefreshing.value)
+            assertEquals("said no network once, for both pulls", 1, saidOffline.size)
+        } finally {
+            home.viewModelScope.cancel()
+        }
+    }
+
+    /**
+     * Home with no network, whose pull reaches only what it asks before the wait: the shared answers
+     * it expires, and the rating ask a failed load withdraws.
+     */
+    private fun offline() {
+        home.set("networkWait", NetworkWait { false })
+        val idle = CoroutineScope(Job().apply { cancel() })
+        fun shared() = SharedFetch<String, Unit>(idle, 0L) { 0L }
+        home.set("moodleService", bare<MoodleService>().also { it.set("sharedEnrolled", shared()); it.set("sharedAssignments", shared()) })
+        HomeViewModel::class.java.getDeclaredField("courseService").apply { isAccessible = true }.get(home)!!.set("sharedCourseNos", shared())
+        home.set("reviewPrompt", bare<ReviewPrompt>().also { it.set("_pending", MutableStateFlow(false)) })
     }
 
     /** A network NetworkChecker takes for one: the default network, with the internet and validated. */

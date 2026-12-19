@@ -103,6 +103,8 @@ fun HomeScreen(
     val ignoredTabPinned by viewModel.ignoredTabPinned.collectAsStateWithLifecycle()
     val hasIgnoredAssignments by viewModel.hasIgnoredAssignments.collectAsStateWithLifecycle()
     val isLoading by viewModel.isLoading.collectAsStateWithLifecycle()
+    // The dot and the pull: a refresh, from its ask to its end, its wait for the network included.
+    val isRefreshing by viewModel.isRefreshing.collectAsStateWithLifecycle()
     val schoolDataSyncedAtMs by viewModel.schoolDataSyncedAtMs.collectAsStateWithLifecycle()
     val initialLoadComplete by viewModel.initialLoadComplete.collectAsStateWithLifecycle()
     val isLoggedIn by viewModel.isLoggedIn.collectAsStateWithLifecycle()
@@ -147,7 +149,7 @@ fun HomeScreen(
     HomeShell(
         greeting = homeGreeting(termClockVersion, hiltViewModel()),
         isEditing = isEditing,
-        isLoading = isLoading,
+        isLoading = isRefreshing,
         syncedAtMs = schoolDataSyncedAtMs,
         onAdd = { showAddSectionDialog = true },
         onDone = editing::finish,
@@ -158,7 +160,7 @@ fun HomeScreen(
             sections = visibleSections,
             isEditing = isEditing,
             onStartEditing = editing::start,
-            isRefreshing = isLoading,
+            isRefreshing = isRefreshing,
             onRefresh = { viewModel.refresh() },
             onMoveSection = viewModel::moveSections,
             onRemoveSection = viewModel::removeSection,
