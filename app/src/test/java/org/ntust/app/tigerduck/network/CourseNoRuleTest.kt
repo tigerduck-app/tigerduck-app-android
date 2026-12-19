@@ -54,4 +54,15 @@ class CourseNoRuleTest {
     fun `a Moodle course name drops a course number its bracketed department runs into`() {
         assertEquals("程式語言", MoodleService.courseName("115.1【資工系】CS4001302 程式語言"))
     }
+
+    /** iOS `AssignmentRoundCoursesTests.courseNameFromFullname`'s cases: the name is all that follows the number. */
+    @Test
+    fun `a Moodle course name keeps every word after the course number`() {
+        assertEquals(
+            "程式語言 Programming Languages",
+            MoodleService.courseName("115.1【資工系】CS4001302 程式語言 Programming Languages"),
+        )
+        assertEquals("計算機概論", MoodleService.courseName("1151 CS1001301 計算機概論"))
+        assertEquals("Programming Languages", MoodleService.courseName("Programming Languages"))
+    }
 }
