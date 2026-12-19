@@ -890,23 +890,35 @@ class HomeViewModelTest {
     private fun drawnTabs(): Pair<AssignmentFilter, Boolean> =
         home.shownAssignments.value.let { it.filter to it.ignoredTabShown }
 
-    /** A tap shows its tab, with its list, at the very next ordering. */
+    /**
+     * A tap shows its tab, with that tab's own list, at the very next ordering, both from one
+     * snapshot. D is handed in, so it is in 全部 and not in 未完成: a list left from the other tab
+     * would not match.
+     */
     @Test
     fun `a tap shows its tab with the next ordering`() = runTest {
         try {
             runClockFrom("11:19:30")
-            showAssignments(assignment("A", taipei("12:00:00")))
+            showAssignments(assignment("A", taipei("12:00:00")), assignment("D", taipei("13:00:00")).copy(isCompleted = true))
+            home.setAssignmentFilter(AssignmentFilter.INCOMPLETE)
             dispatcher.scheduler.runCurrent()
+            assertEquals(AssignmentFilter.INCOMPLETE to listOf("A"), shownTab())
 
             home.setAssignmentFilter(AssignmentFilter.ALL)
             dispatcher.scheduler.runCurrent()
+            assertEquals(AssignmentFilter.ALL to listOf("A", "D"), shownTab())
 
-            assertEquals(AssignmentFilter.ALL, home.shownAssignments.value.filter)
-            assertEquals(listOf("A"), upcomingIds())
+            home.setAssignmentFilter(AssignmentFilter.INCOMPLETE)
+            dispatcher.scheduler.runCurrent()
+            assertEquals(AssignmentFilter.INCOMPLETE to listOf("A"), shownTab())
         } finally {
             home.viewModelScope.cancel()
         }
     }
+
+    /** The tab Home draws as chosen and its list, from one snapshot. */
+    private fun shownTab(): Pair<AssignmentFilter, List<String>> =
+        home.shownAssignments.value.let { it.filter to it.list.map(Assignment::assignmentId) }
 
     /** On the tab, un-ignoring the last one keeps the tab and its filter for the visit. */
     @Test
