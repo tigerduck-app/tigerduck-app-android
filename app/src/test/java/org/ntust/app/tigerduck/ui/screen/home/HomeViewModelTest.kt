@@ -469,13 +469,15 @@ class HomeViewModelTest {
     }
 
     /**
-     * Offline, a pull waits for the network before it says there is none (#882), and Home refreshes
-     * all that while, as the calendar and the score page do: its dot spins, and its pull is marked
-     * as refreshing, so a second pull joins the wait rather than vibrate at its threshold and fill
-     * its ring with no "refreshing" line. It ends with the wait, which says no network once.
+     * Offline, a refresh waits for the network before it says there is none (#882), and Home
+     * refreshes all that while, as the calendar and the score page do: its dot spins, and its pull
+     * is marked as refreshing (HomeRefreshWiringTest), so a second pull hurries the wait rather than
+     * vibrate at its threshold and fill its ring with no "refreshing" line; TigerPullToRefresh does
+     * that, never calling refresh() while refreshing. A second ask that does reach Home, such as a
+     * language rerun, joins the wait. It ends with the wait, which says no network once.
      */
     @Test
-    fun `a pull waiting for the network refreshes until the wait ends, and a second pull joins it`() = runTest {
+    fun `a refresh waiting for the network refreshes until the wait ends, and a second ask joins it`() = runTest {
         try {
             offline()
             val saidOffline = mutableListOf<Unit>()
@@ -496,7 +498,7 @@ class HomeViewModelTest {
             dispatcher.scheduler.advanceTimeBy(1)
             dispatcher.scheduler.runCurrent()
             assertFalse("still refreshing after the wait", home.isRefreshing.value)
-            assertEquals("said no network once, for both pulls", 1, saidOffline.size)
+            assertEquals("said no network once, for both asks", 1, saidOffline.size)
         } finally {
             home.viewModelScope.cancel()
         }
