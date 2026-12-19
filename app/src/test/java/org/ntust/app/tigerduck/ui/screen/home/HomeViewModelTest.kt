@@ -752,6 +752,7 @@ class HomeViewModelTest {
             assertEquals(emptyList<String>(), upcomingIds())
             assertEquals(setOf("A"), courseIgnoredIds())
             assertTrue("the 已忽略 tab has the course's assignment", hasIgnored())
+            assertTrue("the 已忽略 tab not drawn while it has the course's assignment", home.shownAssignments.value.ignoredTabShown)
 
             publishTerms(first, SemesterTerm("1142", LocalDate.of(2001, 2, 1), LocalDate.of(2001, 6, 30)))
             dispatcher.scheduler.advanceTimeBy(30_000) // 11:20:00, the next minute
@@ -760,6 +761,7 @@ class HomeViewModelTest {
             assertEquals(listOf("A"), upcomingIds())
             assertEquals("the row still looks ignored with its course", emptySet<String>(), courseIgnoredIds())
             assertFalse("the 已忽略 tab still has the assignment", hasIgnored())
+            assertFalse("the 已忽略 tab still drawn with nothing in it", home.shownAssignments.value.ignoredTabShown)
         } finally {
             home.viewModelScope.cancel()
         }
@@ -965,6 +967,7 @@ class HomeViewModelTest {
             dispatcher.scheduler.runCurrent()
 
             assertEquals(AssignmentFilter.IGNORED, home.shownAssignments.value.filter)
+            assertTrue("its tab hidden after the first, empty ordering", home.shownAssignments.value.ignoredTabShown)
 
             assertEquals(AssignmentFilter.IGNORED, home.assignmentFilter.value)
             assertTrue(home.ignoredTabPinned.value)
