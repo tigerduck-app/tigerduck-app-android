@@ -897,12 +897,16 @@ class HomeViewModelTest {
      */
     @Test
     fun `a tap shows its tab with the next ordering`() = runTest {
+        val probe = CoroutineScope(Dispatchers.Unconfined)
         try {
             runClockFrom("11:19:30")
             showAssignments(assignment("A", taipei("12:00:00")), assignment("D", taipei("13:00:00")).copy(isCompleted = true))
             home.setAssignmentFilter(AssignmentFilter.INCOMPLETE)
             dispatcher.scheduler.runCurrent()
             assertEquals(AssignmentFilter.INCOMPLETE to listOf("A"), shownTab())
+            // Every snapshot as it is published, not only where each tap settles.
+            val seen = mutableListOf<Pair<AssignmentFilter, List<String>>>()
+            probe.launch { home.shownAssignments.collect { seen += it.filter to it.list.map(Assignment::assignmentId) } }
 
             home.setAssignmentFilter(AssignmentFilter.ALL)
             dispatcher.scheduler.runCurrent()
@@ -911,7 +915,12 @@ class HomeViewModelTest {
             home.setAssignmentFilter(AssignmentFilter.INCOMPLETE)
             dispatcher.scheduler.runCurrent()
             assertEquals(AssignmentFilter.INCOMPLETE to listOf("A"), shownTab())
+
+            val lists = mapOf(AssignmentFilter.INCOMPLETE to listOf("A"), AssignmentFilter.ALL to listOf("A", "D"))
+            assertEquals("a tab drawn over another's list", emptyList<Any>(), seen.filter { (tab, list) -> lists[tab] != list })
+            assertTrue("no snapshot of 全部 seen", seen.any { it.first == AssignmentFilter.ALL })
         } finally {
+            probe.cancel()
             home.viewModelScope.cancel()
         }
     }
@@ -952,6 +961,7 @@ class HomeViewModelTest {
         home = build()
         try {
             assertEquals("drawn before the first ordering", AssignmentFilter.IGNORED, home.shownAssignments.value.filter)
+            assertTrue("its tab hidden before the first ordering", home.shownAssignments.value.ignoredTabShown)
             dispatcher.scheduler.runCurrent()
 
             assertEquals(AssignmentFilter.IGNORED, home.shownAssignments.value.filter)
