@@ -16,6 +16,7 @@ enum class AppFeature(val id: String) {
     // those layouts back as this constant instead of as null.
     @SerializedName("SCORE", alternate = ["GPA"])
     SCORE("score"),
+    COURSE_EVALUATION("courseEvaluation"),
     INFORMATION_SYSTEM("informationSystem"),
     COURSE_SELECTION("courseSelection"),
     GRADUATION_REQUIREMENTS("graduationRequirements"),
@@ -40,6 +41,7 @@ enum class AppFeature(val id: String) {
             SCHOOL_MAIL -> R.string.feature_school_mail
             LIBRARY -> R.string.feature_library
             SCORE -> R.string.feature_score
+            COURSE_EVALUATION -> R.string.feature_course_evaluation
             INFORMATION_SYSTEM -> R.string.feature_information_system
             COURSE_SELECTION -> R.string.feature_course_selection
             GRADUATION_REQUIREMENTS -> R.string.feature_graduation_requirements
@@ -64,6 +66,7 @@ enum class AppFeature(val id: String) {
             SCHOOL_MAIL -> R.string.feature_school_mail_short
             LIBRARY -> R.string.feature_library_short
             SCORE -> R.string.feature_score_short
+            COURSE_EVALUATION -> R.string.feature_course_evaluation_short
             INFORMATION_SYSTEM -> R.string.feature_information_system_short
             COURSE_SELECTION -> R.string.feature_course_selection_short
             GRADUATION_REQUIREMENTS -> R.string.feature_graduation_requirements_short
@@ -80,7 +83,8 @@ enum class AppFeature(val id: String) {
 
     val category: FeatureCategory?
         get() = when (this) {
-            CLASS_TABLE, CALENDAR, SCORE, INFORMATION_SYSTEM, COURSE_SELECTION, GRADUATION_REQUIREMENTS, SCHOOL_MAIL -> FeatureCategory.ACADEMIC
+            CLASS_TABLE, CALENDAR, SCORE, COURSE_EVALUATION, INFORMATION_SYSTEM, COURSE_SELECTION, GRADUATION_REQUIREMENTS, SCHOOL_MAIL ->
+                FeatureCategory.ACADEMIC
             LIBRARY, DISCUSSION_ROOM, LIBRARY_LECTURE -> FeatureCategory.LIBRARY
             ANNOUNCEMENTS, FREE_LUNCH, CLUBS, EMPTY_CLASSROOM, SCHOLARSHIP -> FeatureCategory.LIFE
             ENGLISH_VOCAB -> FeatureCategory.LANGUAGE
@@ -106,7 +110,8 @@ enum class AppFeature(val id: String) {
      */
     val isImplemented: Boolean
         get() = when (this) {
-            HOME, CLASS_TABLE, CALENDAR, ANNOUNCEMENTS, LIBRARY, SCORE, SCHOOL_MAIL, EMPTY_CLASSROOM, INFORMATION_SYSTEM -> true
+            HOME, CLASS_TABLE, CALENDAR, ANNOUNCEMENTS, LIBRARY, SCORE, SCHOOL_MAIL, EMPTY_CLASSROOM, INFORMATION_SYSTEM,
+            COURSE_EVALUATION -> true
             else -> false
         }
 
@@ -144,7 +149,7 @@ enum class AppFeature(val id: String) {
          * remembered to uncomment.
          */
         private val pinnableOrder = listOf(
-            HOME, CLASS_TABLE, CALENDAR, ANNOUNCEMENTS, SCHOOL_MAIL, LIBRARY, SCORE,
+            HOME, CLASS_TABLE, CALENDAR, ANNOUNCEMENTS, SCHOOL_MAIL, LIBRARY, SCORE, COURSE_EVALUATION,
             INFORMATION_SYSTEM, COURSE_SELECTION, GRADUATION_REQUIREMENTS,
             DISCUSSION_ROOM, LIBRARY_LECTURE,
             FREE_LUNCH, CLUBS, EMPTY_CLASSROOM, SCHOLARSHIP,
@@ -153,7 +158,7 @@ enum class AppFeature(val id: String) {
 
         /** Same contract as [pinnableOrder], for the More screen's own order. */
         private val moreOrder = listOf(
-            CLASS_TABLE, CALENDAR, SCORE, SCHOOL_MAIL,
+            CLASS_TABLE, CALENDAR, SCORE, COURSE_EVALUATION, SCHOOL_MAIL,
             LIBRARY, ANNOUNCEMENTS,
             INFORMATION_SYSTEM, COURSE_SELECTION, GRADUATION_REQUIREMENTS,
             DISCUSSION_ROOM, LIBRARY_LECTURE,

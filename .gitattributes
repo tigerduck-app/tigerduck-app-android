@@ -1,3 +1,5 @@
 # The file viewer samples are byte-exact test files (their sizes are in index.tsv, and big5.txt
 # must stay Big5): never convert their line endings.
 app/src/debug/assets/viewer-samples/** -text
+# Served by the school with CRLF and LF lines mixed, which the course evaluation readers must read as browsers do.
+app/src/test/resources/course_evaluation/*.html -text

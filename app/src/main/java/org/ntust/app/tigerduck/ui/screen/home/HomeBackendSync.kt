@@ -19,6 +19,7 @@ import org.ntust.app.tigerduck.data.CourseTombstoneKeys
 import org.ntust.app.tigerduck.data.PendingCourseOverrides
 import org.ntust.app.tigerduck.data.cache.DataCache
 import org.ntust.app.tigerduck.data.model.Assignment
+import org.ntust.app.tigerduck.evaluation.EvaluationReminder
 import org.ntust.app.tigerduck.penpal.PenPalTriggers
 import org.ntust.app.tigerduck.push.BackendSyncResult
 import org.ntust.app.tigerduck.push.NotificationSettingsSync
@@ -79,7 +80,14 @@ class HomeBackendSync @Inject constructor(
     /** What the backend hears of each change feed the revision poll applies; none in a test that leaves it out. */
     val applyReport: SyncApplyReport? = null,
     private val penPals: PenPalTriggers? = null,
+    private val evaluations: EvaluationReminder? = null,
 ) {
+
+    /** What a pull to refresh asks besides the fetch: the pen pals, and the course evaluation list for its red dot. */
+    fun refreshOnPull(signIn: SignIn) {
+        refreshPenPals(signIn)
+        evaluations?.check(signIn, manual = true)
+    }
 
     /** A pull to refresh reads the pen pals again too, as the iPhone's Home does (HomeBrowsePage.swift:50-58). */
     fun refreshPenPals(signIn: SignIn) {
