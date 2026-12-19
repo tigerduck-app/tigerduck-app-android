@@ -17,6 +17,7 @@ import androidx.compose.foundation.selection.toggleable
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.AutoFixHigh
 import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
@@ -54,8 +55,9 @@ import org.ntust.app.tigerduck.ui.navigation.icon
 
 /**
  * One course's form: each question under its group's heading, the wand that fills the best answers
- * on a form whose questions and scales the rules know, and Send, which asks first: the school saves
- * a post once and offers no way to change it. As the iPhone's `CourseEvaluationFormView`.
+ * on a form whose questions and scales the rules know (asking first when that replaces an answer the
+ * student gave), and Send, which asks first: the school saves a post once and offers no way to
+ * change it. As the iPhone's `CourseEvaluationFormView`.
  */
 @Composable
 internal fun CourseEvaluationFormPage(
@@ -68,12 +70,18 @@ internal fun CourseEvaluationFormPage(
 ) {
     val state by draft.state.collectAsStateWithLifecycle()
     var confirming by remember { mutableStateOf(false) }
+    var confirmingFill by remember { mutableStateOf(false) }
     PageScaffold(
         title = draft.course.name,
         onBack = onBack,
         oneLineTitle = true,
         menu = webMenu(show = showsWebMenu, onOpenWeb = onOpenWeb),
-        bottomBar = { if (state.form != null) Actions(state, onFillBest = draft::fillBest, onSend = { confirming = true }) },
+        bottomBar = {
+            if (state.form != null) {
+                val onFillBest: () -> Unit = { if (draft.state.value.fillBestReplacesAnswers) confirmingFill = true else draft.fillBest() }
+                Actions(state, onFillBest = onFillBest, onSend = { confirming = true })
+            }
+        },
     ) { padding ->
         when (val phase = state.phase) {
             EvaluationDraft.Phase.Loading -> Box(Modifier.fillMaxSize().padding(padding), contentAlignment = Alignment.Center) {
@@ -119,7 +127,29 @@ internal fun CourseEvaluationFormPage(
             dismissText = stringResource(R.string.action_cancel),
         )
     }
+    if (confirmingFill) {
+        ReplaceAnswersDialog(onDismiss = { confirmingFill = false }, onReplace = {
+            confirmingFill = false
+            draft.fillBest()
+        })
+    }
     if (state.notSent) NotSentDialog(onDismiss = draft::dismissNotSent)
+}
+
+/** Asked before the wand changes a choice, a checked option or text the student gave. */
+@Composable
+private fun ReplaceAnswersDialog(onDismiss: () -> Unit, onReplace: () -> Unit) {
+    TigerDuckDialog(
+        onDismissRequest = onDismiss,
+        title = stringResource(R.string.course_evaluation_replace_answers_title),
+        confirmText = stringResource(R.string.action_replace),
+        confirmColors = ButtonDefaults.buttonColors(
+            containerColor = MaterialTheme.colorScheme.error,
+            contentColor = MaterialTheme.colorScheme.onError,
+        ),
+        onConfirm = onReplace,
+        dismissText = stringResource(R.string.action_cancel),
+    )
 }
 
 /** The questions in their groups, a group's heading once above its first question. */
