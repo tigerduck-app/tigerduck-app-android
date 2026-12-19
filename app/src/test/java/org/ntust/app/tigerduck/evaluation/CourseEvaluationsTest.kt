@@ -582,6 +582,53 @@ class CourseEvaluationsTest {
     }
 
     @Test
+    fun `the wand asks first only when it would change a choice or text the student gave`() = runTest {
+        demo = DemoEvaluations.parse(DEMO, "zh")
+        val model = model().loaded()
+        val draft = EvaluationDraft(model.fillable(EvaluationSection.GENERAL).first(), model)
+        draft.load()
+        val form = draft.state.value.form!!
+        val single = form.questions.first { it.kind == EvaluationForm.Kind.SINGLE }
+        val text = form.questions.first { it.kind == EvaluationForm.Kind.TEXT }
+        fun asks() = draft.state.value.fillBestReplacesAnswers
+        assertFalse(asks())
+        draft.answer { it.writing(text.index, "  ") }
+        assertFalse(asks())
+        draft.fillBest()
+        val best = draft.state.value.answers
+        assertFalse(asks())
+
+        val bestChoice = best.choices.getValue(single.index)
+        draft.answer { EvaluationAnswers(choices = mapOf(single.index to bestChoice)) }
+        assertFalse(asks())
+        // The `無` the wand writes, typed by hand, is no answer it would change.
+        draft.answer { EvaluationAnswers(texts = mapOf(text.index to "無")) }
+        assertFalse(asks())
+        draft.answer { it.choosing(single.index, single.options.indices.first { position -> position != bestChoice }) }
+        assertTrue(asks())
+        draft.answer { EvaluationAnswers(texts = mapOf(text.index to "Clear slides")) }
+        assertTrue(asks())
+        draft.fillBest()
+        assertEquals(best, draft.state.value.answers)
+        assertFalse(asks())
+    }
+
+    @Test
+    fun `answers count as replaced when a choice, a checked set or a text given is changed or dropped`() {
+        val given = EvaluationAnswers(
+            choices = mapOf(0 to 1), checked = mapOf(1 to setOf(0, 2), 2 to emptySet()), texts = mapOf(3 to "Clear", 4 to "  "),
+        )
+        assertFalse(given.isReplacedBy(given))
+        val filled = given.copy(choices = given.choices + (5 to 0), checked = given.checked + (2 to setOf(1)), texts = given.texts + (4 to "無"))
+        assertFalse(given.isReplacedBy(filled))
+        val changes = listOf<(EvaluationAnswers) -> EvaluationAnswers>(
+            { it.choosing(0, null) }, { it.choosing(0, 2) }, { it.copy(checked = it.checked + (1 to setOf(0))) },
+            { it.copy(checked = it.checked - 1) }, { it.writing(3, "無") },
+        )
+        changes.forEachIndexed { n, change -> assertTrue("change $n", given.isReplacedBy(change(given))) }
+    }
+
+    @Test
     fun `a demo question's words, each a string or a pair, are read in the language asked, or else the other`() {
         val json = """
             {"courseEvaluations": {"courses": [], "questions": [

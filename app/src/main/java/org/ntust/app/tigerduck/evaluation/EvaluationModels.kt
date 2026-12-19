@@ -78,6 +78,12 @@ data class EvaluationAnswers(
     }
 
     fun writing(question: Int, text: String): EvaluationAnswers = copy(texts = texts + (question to text))
+
+    /** Whether [other] changes or drops an answer given here; blank text and no checked option are no answer. */
+    fun isReplacedBy(other: EvaluationAnswers): Boolean =
+        choices.any { (question, position) -> other.choices[question] != position } ||
+            checked.any { (question, positions) -> positions.isNotEmpty() && other.checked[question] != positions } ||
+            texts.any { (question, text) -> text.isNotBlank() && other.texts[question] != text }
 }
 
 /**

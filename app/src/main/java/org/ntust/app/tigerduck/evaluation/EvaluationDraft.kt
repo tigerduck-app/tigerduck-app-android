@@ -46,6 +46,13 @@ class EvaluationDraft(val course: EvaluationCourse, private val owner: CourseEva
             }
 
         val canFillBest: Boolean get() = form?.hasBestAnswers == true
+
+        /** Whether the wand would change an answer the student already chose or typed: it asks first then. */
+        val fillBestReplacesAnswers: Boolean get() = bestAnswers?.let(answers::isReplacedBy) == true
+
+        /** The best answers, and `無` (`None` on an English form) in each comment box, on a known form. */
+        internal val bestAnswers: EvaluationAnswers?
+            get() = form?.let { it.bestAnswers(if (it.isEnglish) "None" else "無", answers) }
     }
 
     private val _state = MutableStateFlow(State())
@@ -83,11 +90,8 @@ class EvaluationDraft(val course: EvaluationCourse, private val owner: CourseEva
         if (_state.value.captchaEditable && CaptchaDigits.accepts(code)) _state.update { it.copy(captchaCode = code) }
     }
 
-    /** The best answers, and `無` (`None` on an English form) in each comment box, on a known form. */
-    fun fillBest() {
-        val form = _state.value.form ?: return
-        answer { form.bestAnswers(if (form.isEnglish) "None" else "無", it) }
-    }
+    /** Fills [State.bestAnswers]. The page asks first when that replaces answers ([State.fillBestReplacesAnswers]). */
+    fun fillBest() = _state.update { state -> state.bestAnswers?.let { state.copy(answers = it) } ?: state }
 
     /**
      * Sends the answers once. True when the course is done or left for the student and the page can
