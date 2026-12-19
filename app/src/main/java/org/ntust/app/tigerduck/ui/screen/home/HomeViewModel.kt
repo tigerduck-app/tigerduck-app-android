@@ -585,7 +585,7 @@ class HomeViewModel @Inject constructor(
 
     /** A pull to refresh: what the schools have now, not an answer kept for sharing. */
     fun refresh() {
-        backendSync.refreshPenPals(signInNow())
+        backendSync.refreshOnPull(signInNow())
         moodleService.expireSharedResults()
         courseService.expireSharedResults()
         requestRefresh(rerun = false)

@@ -120,6 +120,9 @@ Scopes:
 | prefs | `club_directory` | keys | |
 | prefs | `club_subscriptions` | school | `ClubSubscriptions.kt` `clear` |
 | prefs | `course_changes` | school | `CourseChangeStore.kt` `clearFile` |
+| prefs | `course_evaluation_reports` | keys | |
+| prefs | `course_evaluation_rules` | keys | |
+| prefs | `course_evaluations` | school | `EvaluationMemory.kt` `clear` |
 | prefs | `crash_reports` | keys | |
 | prefs | `class_preparing_tracker` | keys | |
 | prefs | `debug_clock` | keys | |
@@ -349,6 +352,10 @@ into `library_password_refusals` when it opens.
 | club_directory | `max_age` | device | |
 | club_directory | `payload` | device | |
 | club_directory | `stored_at` | device | |
+| course_evaluation_reports | `reported_pages` | device | |
+| course_evaluation_rules | `endpoint` | device | |
+| course_evaluation_rules | `etag` | device | |
+| course_evaluation_rules | `payload` | device | |
 | crash_reports | `exit_info_seen` | device | |
 | class_preparing_tracker | `slot_request_codes` | device | |
 | debug_clock | `frozen` | device | |

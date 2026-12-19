@@ -6,6 +6,7 @@ import okhttp3.internal.http2.StreamResetException
 import org.ntust.app.tigerduck.auth.PasswordSentFailure
 import org.ntust.app.tigerduck.auth.SessionNotForThisBackend
 import org.ntust.app.tigerduck.debug.DemoModeRefusedException
+import org.ntust.app.tigerduck.evaluation.CourseEvaluationError
 import org.ntust.app.tigerduck.network.backend.BackendException
 import org.ntust.app.tigerduck.push.PushApiException
 import org.ntust.app.tigerduck.push.UnreadableSyncAnswerException
@@ -34,7 +35,8 @@ private const val MAX_CAUSES = 16
  * up, a host that could not be reached, a connection dropped or never made, an answer broken off),
  * a status that says "not now" ([isTransientStatus]: a 5xx, a 408, a 429), read before any body,
  * and a 200 the app cannot read (a maintenance page, a captive portal, a page cut off), which is
- * the server being away for a while, never a credentials problem (#928). SSO's and course
+ * the server being away for a while, never a credentials problem (#928), and the course
+ * evaluation's entry and list answering 5xx (#926). SSO's and course
  * selection's network failures, and Moodle's sign-in's, count by what they wrap. An IOException
  * counts only for being one of those, never for being an IOException: the app's own refusals are
  * IOExceptions too.
@@ -59,6 +61,8 @@ fun isTransientFailure(error: Throwable): Boolean {
         is NtustScoreError.InvalidResponse -> error.code?.let(::isTransientStatus) == true
         // A 200 the app cannot read.
         is NtustScoreError.ParseFailed, is UnreadableSyncAnswerException -> true
+        // The course evaluation's entry and list answering 5xx: a passing server error (#926).
+        is CourseEvaluationError.ServerError -> true
         // Moodle's sign-in's TransientNetwork among them, by the IOException it keeps underneath.
         else -> error.causes().any { it.isTransport() || it is UnreadableAnswerException }
     }

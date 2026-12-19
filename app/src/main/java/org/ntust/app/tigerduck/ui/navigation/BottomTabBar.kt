@@ -30,6 +30,7 @@ import org.ntust.app.tigerduck.ui.haptics.HapticScenario
 import org.ntust.app.tigerduck.ui.haptics.Haptics
 import org.ntust.app.tigerduck.ui.screen.classtable.sharing.ClassTableSwitcherEntry
 import org.ntust.app.tigerduck.ui.screen.classtable.sharing.ClassTableSwitcherMenuItems
+import org.ntust.app.tigerduck.ui.screen.evaluation.EvaluationDotted
 
 /**
  * What the bottom bar's tabs do besides showing which one is open. A tap opens a tab's page
@@ -81,6 +82,8 @@ internal fun BottomTabBar(
     switcherOpen: Boolean,
     leaveGuard: LeaveGuard,
     actions: TabBarActions,
+    /** The tab carrying the red dot of a course evaluation left to fill, or null for none. */
+    dotTab: AppFeature? = null,
 ) {
     val currentRoute = navController.currentBackStackEntryAsState().value?.destination?.route
     val selected = selectedTabRoute(currentRoute)
@@ -103,7 +106,7 @@ internal fun BottomTabBar(
     ) {
         NavigationBar {
             // Each tab keyed by its page, so a reordered tab keeps its own gestures, not its place's.
-            tabs.forEach { feature -> key(feature) { Tab(feature, currentRoute, selected, switcher, switcherOpen, guarded) } }
+            tabs.forEach { feature -> key(feature) { Tab(feature, currentRoute, selected, switcher, switcherOpen, guarded, feature == dotTab) } }
         }
     }
 }
@@ -117,13 +120,14 @@ private fun RowScope.Tab(
     switcher: List<List<ClassTableSwitcherEntry>>,
     switcherOpen: Boolean,
     actions: TabBarActions,
+    dotted: Boolean,
 ) {
     val context = LocalContext.current
     val route = feature.toRoute()
     NavigationBarItem(
         icon = {
             Box {
-                TabBarIcon(feature)
+                EvaluationDotted(shows = dotted) { TabBarIcon(feature) }
                 if (route == Screen.ClassTable.route) ClassTableTabMenu(switcher, switcherOpen, actions)
             }
         },
