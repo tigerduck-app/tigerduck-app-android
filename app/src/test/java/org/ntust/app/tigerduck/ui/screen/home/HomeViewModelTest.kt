@@ -31,6 +31,8 @@ import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.ntust.app.tigerduck.academic.AcademicCalendarStore
+import org.ntust.app.tigerduck.academic.SemesterTerm
+import org.ntust.app.tigerduck.academic.AcademicCalendar
 import org.ntust.app.tigerduck.auth.AuthService
 import org.ntust.app.tigerduck.auth.AuthTokenManager
 import org.ntust.app.tigerduck.auth.session.AccountSession
@@ -40,6 +42,7 @@ import org.ntust.app.tigerduck.auth.session.Account
 import org.ntust.app.tigerduck.auth.session.AccountEvent
 import org.ntust.app.tigerduck.auth.session.SignOutReason
 import org.ntust.app.tigerduck.data.CourseColorStore
+import org.ntust.app.tigerduck.data.CourseIgnores
 import org.ntust.app.tigerduck.data.CourseIgnoreEffects
 import org.ntust.app.tigerduck.data.CourseIgnoreSync
 import org.ntust.app.tigerduck.data.CourseIgnoreWriter
@@ -74,6 +77,7 @@ import org.ntust.app.tigerduck.shared.Course
 import org.ntust.app.tigerduck.shared.clock.AppClock
 import org.ntust.app.tigerduck.shared.clock.ClockOverride
 import java.time.LocalDateTime
+import java.time.LocalDate
 import java.util.Date
 import org.ntust.app.tigerduck.AppConstants
 import org.ntust.app.tigerduck.util.bare
@@ -100,6 +104,7 @@ class HomeViewModelTest {
     private lateinit var cache: DataCache
     private lateinit var home: HomeViewModel
     private lateinit var prefs: AppPreferences
+    private lateinit var calendar: AcademicCalendarStore
     private val series = SignInSeries()
     private val signedIn = SignedInState(true)
     private val session = AccountSession(series, CoroutineScope(SupervisorJob())).also { it.signedInFrom(signedIn.signedIn) }
@@ -112,7 +117,7 @@ class HomeViewModelTest {
         Dispatchers.setMain(dispatcher)
         val context = RuntimeEnvironment.getApplication()
         prefs = AppPreferences(context)
-        val calendar = AcademicCalendarStore(context, OkHttpClient(), prefs)
+        calendar = AcademicCalendarStore(context, OkHttpClient(), prefs)
         cache = DataCache(context, calendar)
         val credentials = CredentialManager(context.getSharedPreferences("credentials-test", 0))
         credentials.ntustStudentId = "B00015999"
@@ -712,6 +717,47 @@ class HomeViewModelTest {
             AppClock.setOverride(null)
             home.viewModelScope.cancel()
         }
+    }
+
+    /**
+     * An assignment Moodle names no term for is ignored with its course in the current term. The term
+     * moves on while Home stays open, here as the calendar publishes the next one, and nothing Home
+     * lists changes: the next minute's ordering asks again which term it is, and the assignment shows.
+     */
+    @Test
+    fun `a course's ignore is read in the term at each ordering, not only when the list changes`() = runTest {
+        try {
+            runClockFrom("11:19:30")
+            val first = SemesterTerm("1141", LocalDate.of(2000, 9, 1), LocalDate.of(2001, 1, 31))
+            publishTerms(first)
+            ignoreCourse(CourseIgnores.key("1141", "CS1001"))
+            home.setAssignmentFilter(AssignmentFilter.INCOMPLETE)
+            showAssignments(assignment("A", taipei("12:00:00")))
+            dispatcher.scheduler.runCurrent()
+            assertEquals(emptyList<String>(), upcomingIds())
+
+            publishTerms(first, SemesterTerm("1142", LocalDate.of(2001, 2, 1), LocalDate.of(2001, 6, 30)))
+            dispatcher.scheduler.advanceTimeBy(30_000) // 11:20:00, the next minute
+            dispatcher.scheduler.runCurrent()
+
+            assertEquals(listOf("A"), upcomingIds())
+        } finally {
+            home.viewModelScope.cancel()
+        }
+    }
+
+    /** The academic calendar the current term is read from (CourseService), as a fetch leaves it. */
+    @Suppress("UNCHECKED_CAST")
+    private fun publishTerms(vararg terms: SemesterTerm) {
+        val held = AcademicCalendarStore::class.java.getDeclaredField("_calendar\$delegate")
+            .apply { isAccessible = true }.get(calendar) as Lazy<MutableStateFlow<AcademicCalendar>>
+        held.value.value = AcademicCalendar(revision = 1, terms = terms.toList(), holidays = emptyList())
+    }
+
+    /** [key]'s course ignored, as a tap in the class table or a row's menu leaves it. */
+    private fun ignoreCourse(key: String) {
+        val keys = HomeViewModel::class.java.getDeclaredField("courseKeys").apply { isAccessible = true }.get(home) as HomeCourseKeys
+        keys.edits.edit { it + key }
     }
 
     /**

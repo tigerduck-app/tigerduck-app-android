@@ -61,10 +61,10 @@ class HomeAssignmentListingTest {
         composeRule.mainClock.autoAdvance = false
         val start = composeRule.mainClock.currentTime
         val clock = { opened + composeRule.mainClock.currentTime - start }
-        val inputs = HomeListInputs(assignments.toList(), emptySet(), emptySet(), AssignmentFilter.ALL)
+        val inputs = HomeListInputs(assignments.toList(), emptySet(), emptySet(), emptySet(), AssignmentFilter.ALL)
         composeRule.setContent {
             val scope = rememberCoroutineScope()
-            val listing = remember { HomeAssignmentListing(flowOf(inputs), scope, clock, isFrozen = { false }) }
+            val listing = remember { HomeAssignmentListing(flowOf(inputs), scope, clock, ignored = { _, ids, _ -> ids }, isFrozen = { false }) }
             val list by listing.list.collectAsState()
             MaterialTheme(colorScheme = lightColorScheme()) {
                 CompositionLocalProvider(

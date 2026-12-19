@@ -238,12 +238,11 @@ class HomeViewModel @Inject constructor(
     internal var minuteClock: () -> Long = AppClock::nowMillis
 
     private val listing = HomeAssignmentListing(
-        combine(_allAssignments, combine(_ignoredAssignmentIds, ignoredCourseKeys, ::Pair), _markedCompletedIds, _assignmentFilter) {
-                all, (ignored, courseKeys), marked, filter ->
-            HomeListInputs(all, ignoredIncludingCourses(all, ignored, courseKeys), marked, filter)
-        },
+        combine(_allAssignments, _ignoredAssignmentIds, ignoredCourseKeys, _markedCompletedIds, _assignmentFilter, ::HomeListInputs),
         viewModelScope,
         clock = { minuteClock() },
+        // At each ordering: a course's ignore is read in the term current then.
+        ignored = ::ignoredIncludingCourses,
     )
 
     /** Says the time at once and waits afresh for the next minute. Fetches nothing. */
