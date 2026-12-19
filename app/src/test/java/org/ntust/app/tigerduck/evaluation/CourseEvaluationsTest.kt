@@ -23,6 +23,7 @@ class CourseEvaluationsTest {
         override val english = false
         var shown = EvaluationFixtures.list()
         val posted = mutableListOf<String>()
+        val bodies = mutableListOf<String>()
         val outcomes = ArrayDeque<EvaluationOutcome>()
         var captchas = 0
         var opens = 0
@@ -61,6 +62,7 @@ class CourseEvaluationsTest {
             // The site sends nothing when the course's mark did not reach disk.
             if (outcome == EvaluationOutcome.NotSent) return SubmitAnswer(outcome, null, 0L)
             posted += form.courseNo
+            bodies += body
             if (outcome == EvaluationOutcome.Accepted) {
                 shown = shown.copy(courses = shown.courses.map { if (it.courseNo == form.courseNo) it.copy(isDone = true, opening = null) else it })
             }
@@ -425,6 +427,53 @@ class CourseEvaluationsTest {
             val form = demo.form(demo.list(emptySet()).courses.first())
             assertTrue(form.hasBestAnswers && form.unknown.isEmpty())
         }
+    }
+
+    @Test
+    fun `one tap takes no code while a new image is read, and goes on with the code typed for the new one`() = runTest {
+        reader.code = null
+        val model = model().loaded()
+        model.codeRequest.show()
+        val run = async { model.fillAll(EvaluationSection.GENERAL) }
+        runCurrent()
+        assertTrue(model.codeRequest.prompt.value != null)
+        val reading = CompletableDeferred<Unit>().also { site.captchaGate = it }
+        val refresh = async { model.newPromptImage() }
+        runCurrent()
+        assertTrue(model.codeRequest.renewing.value)
+        // Typed from the image still shown, which the read under way replaces at the school.
+        model.codeRequest.reply("1234")
+        runCurrent()
+        assertTrue("the prompt waits for the new image's code", model.codeRequest.prompt.value != null)
+        assertTrue(site.posted.isEmpty())
+        reading.complete(Unit)
+        refresh.await()
+        assertFalse(model.codeRequest.renewing.value)
+        assertTrue(model.codeRequest.prompt.value.contentEquals(byteArrayOf(site.captchas.toByte())))
+        model.codeRequest.reply("5678")
+        run.await()
+        assertEquals(9, site.posted.size)
+        assertTrue(site.bodies.all { "5678" in it })
+    }
+
+    @Test
+    fun `a cancel while a new image is read still stops one tap`() = runTest {
+        reader.code = null
+        val model = model().loaded()
+        model.codeRequest.show()
+        val run = async { model.fillAll(EvaluationSection.GENERAL) }
+        runCurrent()
+        val reading = CompletableDeferred<Unit>().also { site.captchaGate = it }
+        val refresh = async { model.newPromptImage() }
+        runCurrent()
+        model.codeRequest.reply(null)
+        run.await()
+        assertTrue(site.posted.isEmpty())
+        assertFalse(model.isBusy)
+        reading.complete(Unit)
+        refresh.await()
+        assertNull(model.codeRequest.prompt.value)
+        assertFalse(model.codeRequest.renewing.value)
     }
 
     @Test

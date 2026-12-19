@@ -41,6 +41,15 @@ class EvaluationCodeRequest {
     /** The captcha's image while a code is asked, else null. */
     val prompt: StateFlow<ByteArray?> = _prompt.asStateFlow()
 
+    private val _renewing = MutableStateFlow(false)
+
+    /**
+     * Whether a new image is being read for the prompt. That read replaces the code at the school,
+     * so a code typed from the image still shown is not taken meanwhile: the prompt waits for the
+     * new image and its code.
+     */
+    val renewing: StateFlow<Boolean> = _renewing.asStateFlow()
+
     private var answer: CompletableDeferred<String?>? = null
 
     /** While no page shows the prompt, a batch asking would wait on a sheet nobody sees and hold its claims for good. */
@@ -59,15 +68,27 @@ class EvaluationCodeRequest {
         return mine.await()
     }
 
-    /** A new image for the prompt shown, the old code no longer good. */
-    fun replaceImage(image: ByteArray) {
-        if (_prompt.value != null) _prompt.value = image
+    /** Starts reading a new image for the prompt shown; false while none is shown or one is read already. */
+    fun beginNewImage(): Boolean = synchronized(this) {
+        if (_prompt.value == null || _renewing.value) return false
+        _renewing.value = true
+        true
     }
 
-    fun reply(code: String?) = synchronized(this) {
-        _prompt.value = null
-        answer?.complete(code)
-        answer = null
+    /** Ends that read: [image], when it came, replaces the one shown, the old code no longer good. */
+    fun endNewImage(image: ByteArray?) = synchronized(this) {
+        if (image != null && _prompt.value != null) _prompt.value = image
+        _renewing.value = false
+    }
+
+    /** The student's code, or null to stop. A code while a new image is read is for the one it replaces, and is not taken. */
+    fun reply(code: String?) {
+        synchronized(this) {
+            if (code != null && _renewing.value) return
+            _prompt.value = null
+            answer?.complete(code)
+            answer = null
+        }
     }
 
     fun show() {

@@ -199,17 +199,20 @@ class CourseEvaluations(internal val ports: EvaluationPorts) {
 
     fun isPending(courseNo: String, list: EvaluationList): Boolean = list.courses.any { it.courseNo == courseNo && it.isPending }
 
+    /** A new image for one tap's code prompt; no code is taken until it has come ([EvaluationCodeRequest.renewing]). */
     suspend fun newPromptImage() {
         val site = source ?: return
-        if (codeRequest.prompt.value == null) return
-        val image = try {
-            site.captcha()
+        if (!codeRequest.beginNewImage()) return
+        var image: ByteArray? = null
+        try {
+            image = site.captcha()
         } catch (e: CancellationException) {
             throw e
         } catch (_: Exception) {
-            return
+            // The image shown stays, and its code may still be good; a code refused is asked again.
+        } finally {
+            codeRequest.endNewImage(image)
         }
-        codeRequest.replaceImage(image)
     }
 
     private fun reset(studentId: String?) {

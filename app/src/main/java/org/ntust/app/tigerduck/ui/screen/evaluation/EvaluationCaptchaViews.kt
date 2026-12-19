@@ -73,21 +73,25 @@ internal fun CaptchaRow(image: ByteArray, code: String, onCode: (String) -> Unit
     }
 }
 
-/** One tap's request for a code the backend could not read: Send passes it on, Cancel stops the run. */
+/**
+ * One tap's request for a code the backend could not read: Send passes it on, Cancel stops the run.
+ * While a new image is read ([renewing]) nothing can be typed or sent: the code is the new image's.
+ */
 @Composable
-internal fun CaptchaPromptDialog(image: ByteArray, onNewImage: () -> Unit, onDone: (String?) -> Unit) {
-    var code by rememberSaveable { mutableStateOf("") }
+internal fun CaptchaPromptDialog(image: ByteArray, renewing: Boolean, onNewImage: () -> Unit, onDone: (String?) -> Unit) {
+    // A new image starts an empty box.
+    var code by rememberSaveable(image) { mutableStateOf("") }
     TigerDuckDialog(
         onDismissRequest = { onDone(null) },
         title = stringResource(R.string.course_evaluation_enter_code),
         confirmText = stringResource(R.string.action_send),
         onConfirm = { onDone(code) },
-        confirmEnabled = code.length == CaptchaDigits.LENGTH,
+        confirmEnabled = !renewing && code.length == CaptchaDigits.LENGTH,
         dismissText = stringResource(R.string.action_cancel),
         onDismiss = { onDone(null) },
         dismissable = false,
     ) {
-        CaptchaRow(image = image, code = code, onCode = { code = it }, onNewImage = {
+        CaptchaRow(image = image, code = code, onCode = { code = it }, enabled = !renewing, onNewImage = {
             code = ""
             onNewImage()
         })
