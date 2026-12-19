@@ -1420,17 +1420,17 @@ class DataCache @Inject constructor(
     // tolerable for a pull-to-refresh UX. Caching the raw CourseSearchResult
     // lets a repeat "課表" or Home load skip the per-course fan-out entirely.
 
-    data class CourseLookupEntry(
-        val results: List<CourseSearchResult>,
-        val cachedAt: Long,
-    )
+    data class CourseLookupEntry(val results: List<CourseSearchResult>, val cachedAt: Long)
 
     suspend fun saveCourseLookups(map: Map<String, CourseLookupEntry>, signIn: SignIn) =
         save(map, "course_lookups.json", signIn)
 
+    /** Each row read by [CourseSearchResult.usable], as the query's are; an entry left with none is dropped, asked again. */
     suspend fun loadCourseLookups(): Map<String, CourseLookupEntry> {
-        val type = object : TypeToken<Map<String, CourseLookupEntry>>() {}.type
-        return load<Map<String, CourseLookupEntry>>(type, "course_lookups.json") ?: emptyMap()
+        val type = object : TypeToken<Map<String, CourseLookupEntry?>>() {}.type
+        return load<Map<String, CourseLookupEntry?>>(type, "course_lookups.json").orEmpty().mapNotNull { (key, entry) ->
+            entry?.copy(results = CourseSearchResult.usableRows(entry.results))?.takeIf { it.results.isNotEmpty() }?.let { key to it }
+        }.toMap()
     }
 
     // --- Moodle course ids ---

@@ -3204,6 +3204,29 @@
             ]
         },
         {
+            "uniqueId": "app.tigerduck:live-updates-compat",
+            "artifactVersion": "0.3.0",
+            "name": "live-updates-compat",
+            "description": "One Android Live Update (a promoted ongoing notification) that shows correctly on every major Android skin.",
+            "website": "https://github.com/tigerduck-app/live-updates-compat",
+            "developers": [
+                {
+                    "name": "tigerduck-app"
+                }
+            ],
+            "scm": {
+                "connection": "scm:git:https://github.com/tigerduck-app/live-updates-compat.git",
+                "developerConnection": "scm:git:ssh://git@github.com/tigerduck-app/live-updates-compat.git",
+                "url": "https://github.com/tigerduck-app/live-updates-compat"
+            },
+            "licenses": [
+                "Apache-2.0"
+            ],
+            "funding": [
+                
+            ]
+        },
+        {
             "uniqueId": "com.google.android.datatransport:transport-api",
             "artifactVersion": "5.0.0",
             "name": "com.google.android.datatransport:transport-api",

@@ -29,7 +29,7 @@ object MoodleHtmlText {
      * with the text escaped so it never reads as Markdown. An image becomes a link to it. Links
      * resolve against [baseUrl], and only http, https and mailto ones stay links.
      */
-    fun markdown(html: String, baseUrl: String = MoodleWebservice.SITE): String {
+    fun markdown(html: String, baseUrl: String = MoodleSite.origin): String {
         if (html.isEmpty()) return ""
         val body = runCatching { Jsoup.parseBodyFragment(html).body() }.getOrNull()
             ?: return escaped(collapsed(html))

@@ -153,16 +153,36 @@ class HeldSendStore(
         }
     }
 
+    /** What [markSending] changed: the record's marker [before] it, and the one it [set]. */
+    class SendingMark(val before: Long, val set: Long)
+
     /**
-     * Marks mail [id] as sending, from now: its send to the server is about to start. Says whether
-     * it did. Unmarked, the send must not go out kept as held, or a restart would offer it again as
+     * Marks mail [id] as sending, from now: its send to the server is about to start. Null when it
+     * could not. Unmarked, the send must not go out kept as held, or a restart would offer it again as
      * unsent: the caller [forget]s it first.
      */
     @Synchronized
-    fun markSending(id: String): Boolean {
+    fun markSending(id: String): SendingMark? {
         val dir = File(root, id)
-        val record = read(dir) ?: return false
-        return runCatching { write(dir, record.copy(sendingSinceMillis = clock())) }.isSuccess
+        val record = read(dir) ?: return null
+        return runCatching {
+            val now = clock()
+            write(dir, record.copy(sendingSinceMillis = now))
+            SendingMark(record.sendingSinceMillis, now)
+        }.getOrNull()
+    }
+
+    /**
+     * Puts mail [id]'s marker back as it was before [mark], its send stopped before it reached the
+     * server, while the record is still the one [mark] marked: one held offers itself as unsent again,
+     * one an earlier attempt left marked keeps saying it may have gone out. Says whether it did; a
+     * record it cannot write stays as it is, kept, never lost.
+     */
+    @Synchronized
+    fun unmarkSending(id: String, mark: SendingMark): Boolean {
+        val dir = File(root, id)
+        val record = read(dir)?.takeIf { it.sendingSinceMillis == mark.set } ?: return false
+        return runCatching { write(dir, record.copy(sendingSinceMillis = mark.before)) }.isSuccess
     }
 
     /**

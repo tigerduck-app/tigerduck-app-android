@@ -9,8 +9,11 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.job
 import kotlinx.coroutines.launch
@@ -20,6 +23,7 @@ import org.ntust.app.tigerduck.auth.AuthService
 import org.ntust.app.tigerduck.auth.PasswordSentFailure
 import org.ntust.app.tigerduck.auth.session.AccountSessions
 import org.ntust.app.tigerduck.auth.session.StartsAccountWork
+import org.ntust.app.tigerduck.demo.opensSchoolWebPages
 import org.ntust.app.tigerduck.network.NetworkChecker
 import org.ntust.app.tigerduck.network.NtustPortalError
 import org.ntust.app.tigerduck.network.NtustPortalService
@@ -64,6 +68,14 @@ class InformationSystemViewModel @Inject constructor(
     )
 
     val isLoggedIn: StateFlow<Boolean> = authService.authState
+
+    /**
+     * Whether the page's ⋮ offers the portal's own page: not to the demo account. Read again at
+     * each sign-in and sign-out, the demo's start and end among them.
+     */
+    val opensWebPage: StateFlow<Boolean> = sessions.school.changes
+        .map { sessions.school.opensSchoolWebPages }
+        .stateIn(viewModelScope, SharingStarted.Eagerly, sessions.school.opensSchoolWebPages)
 
     private val _state = MutableStateFlow(State())
     val state: StateFlow<State> = _state.asStateFlow()

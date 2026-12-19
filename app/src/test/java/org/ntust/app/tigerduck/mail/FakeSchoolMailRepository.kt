@@ -255,6 +255,27 @@ class FakeSchoolMailRepository : SchoolMailRepository {
         foldersError?.let { throw it }
         return resolved
     }
+
+    /** What [storedFolders] answers: the folders a LIST before this run left on the phone, or none (a first run). */
+    var stored: ResolvedFolders? = null
+
+    /** Set, [storedFolders] waits on it first: the disk read held while the test acts. */
+    var storedGate: CompletableDeferred<Unit>? = null
+
+    override suspend fun storedFolders(): ResolvedFolders? {
+        storedGate?.await()
+        return stored
+    }
+
+    /**
+     * A first page of [folder] on the phone, as a run before this one left it, with no request
+     * counted: what a cold start paints.
+     */
+    fun cachePage(folder: String) {
+        val all = sorted(folder)
+        val chunk = all.take(pageSize)
+        cachedPages[folder] = MailPage(pageValidity, all.size, chunk, chunk.size.takeIf { it < all.size })
+    }
     /** Set, [cachedPage] waits on it with the page already read: the disk read held while the test acts, as a write that lands meanwhile is not in what it read. */
     var cachedGate: CompletableDeferred<Unit>? = null
 
@@ -263,6 +284,9 @@ class FakeSchoolMailRepository : SchoolMailRepository {
         cachedGate?.await()
         return page
     }
+
+    /** Tells [change] as the repository's feed would: a read-back the server answered meanwhile. */
+    fun tell(change: MailChange) = _changes.tryEmit(change)
 
     /** Simulates the repository dropping a folder's cache once [MailError.FolderChanged] fires for it, and saying so. */
     fun dropCache(folder: String) {
@@ -362,11 +386,16 @@ class FakeSchoolMailRepository : SchoolMailRepository {
         }
     }
 
-    override suspend fun summary(folder: String, uid: Long) = touching(folder) {
+    /** The sign-in each summary and body read was asked under, in order: null for the current one. */
+    val readSignIns = mutableListOf<SignIn?>()
+
+    override suspend fun summary(folder: String, uid: Long, signIn: SignIn?) = touching(folder) {
+        readSignIns += signIn
         if (aheadDepth > 0) askedAhead += "summary"
         sorted(folder).firstOrNull { it.uid == uid }
     }
-    override suspend fun body(folder: String, uid: Long): MailBody {
+    override suspend fun body(folder: String, uid: Long, signIn: SignIn?): MailBody {
+        readSignIns += signIn
         foldersTouched += folder
         bodyCalls += folder to uid
         if (aheadDepth > 0) askedAhead += "body"
@@ -621,7 +650,7 @@ class FakeSchoolMailRepository : SchoolMailRepository {
     /** Fires inside [rawSource], before [rawSourceError]: a test acts while the fetch is out. */
     var onRawSource: (() -> Unit)? = null
 
-    override suspend fun rawSource(folder: String, uid: Long): String {
+    override suspend fun rawSource(folder: String, uid: Long, signIn: SignIn?): String {
         foldersTouched += folder
         rawSourceCalls++
         onRawSource?.invoke()

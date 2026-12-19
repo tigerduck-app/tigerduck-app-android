@@ -100,7 +100,7 @@ class BulletinSettingsSignedInTest {
         composeRule.setContent {
             CompositionLocalProvider(LocalOpenPageSettings provides { opened += it }) {
                 MaterialTheme {
-                    AnnouncementsScreen(onOpenBulletin = {}, signedIn = signedIn, viewModel = vm)
+                    AnnouncementsScreen(onOpenBulletin = {}, signedIn = signedIn, onOpenSignInSettings = {}, viewModel = vm)
                 }
             }
         }

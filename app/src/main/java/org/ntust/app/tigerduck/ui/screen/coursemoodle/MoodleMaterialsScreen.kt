@@ -11,12 +11,10 @@ import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -77,6 +75,8 @@ fun MoodleMaterialsScreen(
         onBack = onBack,
         moodlePath = store?.let { MoodlePage.course(it.courseId) },
         willOpenPage = { files?.forgetPendingOpen() },
+        load = moodleLoad(store?.materials),
+        refresh = { store?.refreshMaterials() },
     ) { padding ->
         Box(
             Modifier
@@ -93,7 +93,6 @@ fun MoodleMaterialsScreen(
     }
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 internal fun MaterialsList(store: MoodleCourseStore, files: MoodleFileOpener, browserPreference: String) {
     val state by store.materials.state.collectAsStateWithLifecycle()
@@ -107,8 +106,6 @@ internal fun MaterialsList(store: MoodleCourseStore, files: MoodleFileOpener, br
     MoodleAutoRefresh(store, store.summary.ttlMs, store::awaitCache, { store.summary.state.value.fetchedAtMs }) {
         store.refreshSummary()
     }
-    var pulling by remember { mutableStateOf(false) }
-    val refresher = rememberRefresher { store.refreshMaterials() }
     val scope = rememberCoroutineScope()
     val listState = rememberLazyListState()
     val currentWeek = rememberCurrentWeek(state.value, summary.value)
@@ -116,37 +113,34 @@ internal fun MaterialsList(store: MoodleCourseStore, files: MoodleFileOpener, br
     val currentWeekIndex = state.value?.sections?.indexOfFirst { it.id == currentWeek }
         ?.takeIf { it >= 0 }
         ?.let { it + if (state.failureBesideCopy != null) 1 else 0 }
-    // The keys of the list's items, as the list below gives them.
-    val itemKeys = state.value?.let { materials ->
-        listOfNotNull(FAILURE_KEY.takeIf { state.failureBesideCopy != null }) + materials.sections.map { it.id }
+    // The keys of the list's items, as the list below gives them. Read where they are wanted, as the
+    // list reads its items: the list can lay a change out before this page composes it again.
+    val itemKeys = {
+        state.value?.let { materials ->
+            listOfNotNull(FAILURE_KEY.takeIf { state.failureBesideCopy != null }) + materials.sections.map { it.id }
+        }
     }
     ScrollToWeekOnce(store, listState, itemKeys, currentWeekIndex)
-    PullToRefreshBox(
-        isRefreshing = pulling,
-        onRefresh = { pulling = true; refresher { pulling = false } },
+    LazyColumn(
         modifier = Modifier.fillMaxSize(),
+        state = listState,
+        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
+        verticalArrangement = Arrangement.spacedBy(16.dp),
     ) {
-        LazyColumn(
-            modifier = Modifier.fillMaxSize(),
-            state = listState,
-            contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
-            verticalArrangement = Arrangement.spacedBy(16.dp),
-        ) {
-            val materials = state.value
-            if (materials == null) {
-                item(key = FIRST_LOAD_KEY) {
-                    MoodleFirstLoad(
-                        failure = if (state.isRefreshing) null else state.failure,
-                        onRetry = { scope.launch { store.refreshMaterials() } },
-                    )
-                }
-            } else {
-                state.failureBesideCopy?.let { failure ->
-                    item(key = FAILURE_KEY) { MoodleRefreshFailure(failure, onRetry = { scope.launch { store.refreshMaterials() } }) }
-                }
-                items(materials.sections, key = { it.id }) { section ->
-                    MaterialSection(store, section, section.id == currentWeek, snapshot, files, browserPreference)
-                }
+        val materials = state.value
+        if (materials == null) {
+            item(key = FIRST_LOAD_KEY) {
+                MoodleFirstLoad(
+                    failure = if (state.isRefreshing) null else state.failure,
+                    onRetry = { scope.launch { store.refreshMaterials() } },
+                )
+            }
+        } else {
+            state.failureBesideCopy?.let { failure ->
+                item(key = FAILURE_KEY) { MoodleRefreshFailure(failure, onRetry = { scope.launch { store.refreshMaterials() } }) }
+            }
+            items(materials.sections, key = { it.id }) { section ->
+                MaterialSection(store, section, section.id == currentWeek, snapshot, files, browserPreference)
             }
         }
     }
@@ -164,7 +158,7 @@ private fun ScrollToWeekOnce(
     store: MoodleCourseStore,
     listState: LazyListState,
     /** The keys of the list's items; null before the materials show. */
-    itemKeys: List<Any>?,
+    itemKeys: () -> List<Any>?,
     currentWeekIndex: Int?,
 ) {
     val summary by store.summary.state.collectAsStateWithLifecycle()
@@ -179,9 +173,9 @@ private fun ScrollToWeekOnce(
         if (done) return@LaunchedEffect
         fun topKey(): Any? = listState.layoutInfo.visibleItemsInfo
             .firstOrNull { it.index == listState.firstVisibleItemIndex }?.key
-        var anchor = snapshotFlow { topKey().takeIf { keys != null && (it is Int || it == FAILURE_KEY) } }
+        var anchor = snapshotFlow { topKey().takeIf { keys() != null && (it is Int || it == FAILURE_KEY) } }
             .filterNotNull().first()
-        snapshotFlow { Triple(listState.firstVisibleItemScrollOffset, topKey(), keys.orEmpty()) }
+        snapshotFlow { Triple(listState.firstVisibleItemScrollOffset, topKey(), keys().orEmpty()) }
             .first { (offset, top, shown) ->
                 when {
                     offset != 0 -> true
@@ -196,7 +190,7 @@ private fun ScrollToWeekOnce(
         done = true
     }
     val summaryTried = summary.value != null || summary.fetchesEnded > fetchesAtOpen
-    val ready = itemKeys != null && summary.cacheLoaded && summaryTried
+    val ready = itemKeys() != null && summary.cacheLoaded && summaryTried
     val weekIndex by rememberUpdatedState(currentWeekIndex)
     LaunchedEffect(ready) {
         if (!ready || done) return@LaunchedEffect

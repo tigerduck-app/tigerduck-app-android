@@ -42,10 +42,8 @@ import org.ntust.app.tigerduck.data.RefreshPolicy
 import org.ntust.app.tigerduck.data.RefreshTriggers
 import org.ntust.app.tigerduck.data.cache.DataCache
 import org.ntust.app.tigerduck.data.sharing.ClassTableShare
-import org.ntust.app.tigerduck.data.sharing.ImportedClassTableChange
 import org.ntust.app.tigerduck.data.sharing.ImportedClassTableStore
 import org.ntust.app.tigerduck.data.sharing.ImportedClassTables
-import org.ntust.app.tigerduck.data.sharing.ImportedCourseLookup
 import org.ntust.app.tigerduck.debug.DebugFixtureStore
 import org.ntust.app.tigerduck.di.ApplicationScope
 import org.ntust.app.tigerduck.data.model.Assignment
@@ -69,6 +67,8 @@ import org.ntust.app.tigerduck.ui.component.NetworkWait
 import org.ntust.app.tigerduck.ui.component.ServerFailureSimulator
 import org.ntust.app.tigerduck.ui.component.ServerKind
 import org.ntust.app.tigerduck.ui.component.ServerStatusTracker
+import org.ntust.app.tigerduck.ui.screen.classtable.penpal.CourseBadges
+import org.ntust.app.tigerduck.ui.screen.classtable.penpal.ShownPenPalAssignments
 import org.ntust.app.tigerduck.ui.theme.TigerDuckTheme
 import org.ntust.app.tigerduck.util.SingleFlight
 import org.ntust.app.tigerduck.util.logSummary
@@ -110,7 +110,7 @@ class ClassTableViewModel @Inject constructor(
     private val courseIgnoreSync: CourseIgnoreSync,
     private val localEdits: org.ntust.app.tigerduck.ui.screen.home.LocalEdits,
     private val importedClassTableStore: ImportedClassTableStore,
-    private val importedCourseLookup: ImportedCourseLookup,
+    private val people: ShownPersonActions,
     private val pendingCourseAdds: org.ntust.app.tigerduck.data.PendingCourseAdds,
     private val pendingCourseDeletes: org.ntust.app.tigerduck.data.PendingCourseDeletes,
     private val pendingCourseOverrides: org.ntust.app.tigerduck.data.PendingCourseOverrides,
@@ -155,7 +155,7 @@ class ClassTableViewModel @Inject constructor(
 
     // The ignored courses; see CourseIgnores. Edited here first, so a menu
     // opened again at once already reads the new value.
-    private val ignoredCourses = ClassTableIgnoredCourses(dataCache.assignmentMarksVersion)
+    private val ignoredCourses = org.ntust.app.tigerduck.data.IgnoredCourseEdits(dataCache.assignmentMarksVersion)
 
     // A term's reset as far as files and the backend go; see resetCourses.
     private val termReset = ClassTableTermReset(dataCache)
@@ -337,11 +337,9 @@ class ClassTableViewModel @Inject constructor(
     /** Whether the selected course is of someone else's class table, which its detail shows read-only. */
     val selectedCourseIsSomeoneElses: Boolean get() = selectedIsSomeoneElses
 
-    // Stored pick, else the newest published term, else the pinned term.
-    // The catalogue can land after construction on a cold launch, so
-    // followNewestSemesterIfUnpicked re-applies the rule once it does.
+    // The stored pick, else the calendar's current term, not course selection's newest; see followCurrentSemesterIfUnpicked.
     private val _currentSemester = MutableStateFlow(
-        semesterCatalog.selectedSemester(appPreferences.school.classTableSelectedSemester.get())
+        ClassTableTermPick.opening(appPreferences.school.classTableSelectedSemester.get(), courseService.currentSemesterCode())
     )
     val currentSemester: StateFlow<String> = _currentSemester
 
@@ -380,6 +378,10 @@ class ClassTableViewModel @Inject constructor(
             kotlinx.coroutines.flow.SharingStarted.Eagerly,
             currentDayTime().minuteOfDay
         )
+
+    /** The calendar's current term ([CourseService.currentSemesterCode]), again as the calendar loads and Taipei's day changes, the debug clock's too. */
+    private val currentTerm = combine(academicCalendar.calendar, ClassTableSelection.days(clockRestarts)) { _, _ -> courseService.currentSemesterCode() }
+        .stateIn(viewModelScope, SharingStarted.Eagerly, courseService.currentSemesterCode())
 
     /** The courses of the term on screen whose assignments are all ignored. */
     val courseNosIgnoringAssignments: StateFlow<Set<String>> = combine(
@@ -432,8 +434,12 @@ class ClassTableViewModel @Inject constructor(
     /** A term whose reset the backend could not take, and which was left as it was. */
     val resetFailedEvent: SharedFlow<String> = _resetFailedEvent.asSharedFlow()
 
-    /** The class tables imported from share codes, and whose the page shows. */
-    val importedTables: StateFlow<ImportedClassTables> = importedClassTableStore.tables
+    /** The class tables the page draws, imported or a pen pal's, and whose it shows ([ImportedClassTables.drawn]). */
+    val importedTables: StateFlow<ImportedClassTables> = importedClassTableStore.drawnTables
+
+    /** What the user's own class table is called: the own nickname, else the student ID; null with none. */
+    val ownName: StateFlow<String?> = people.ownName({ studentId }, isLoggedIn)
+        .stateIn(viewModelScope, SharingStarted.Eagerly, ShownPersonActions.ownName("", studentId))
 
     /**
      * Whose class table the page shows and on which term, set together when the store switches,
@@ -448,17 +454,17 @@ class ClassTableViewModel @Inject constructor(
      * [courses] and [currentSemester] while someone else's shows, and shows again on the way back.
      */
     val shownTable: StateFlow<ShownClassTable> = combine(
-        _courses,
-        _currentSemester,
+        combine(_courses, _currentSemester, ::Pair),
         _availableSemesters,
         importedTables,
         _displayed,
-    ) { courses, semester, semesters, tables, displayed ->
-        shownTableOf(courses, semester, semesters, tables, displayed)
+        currentTerm,
+    ) { (courses, semester), semesters, tables, displayed, current ->
+        shownTableOf(courses, semester, semesters, tables, displayed, current)
     }.stateIn(
         viewModelScope,
         SharingStarted.Eagerly,
-        ShownClassTable(null, _currentSemester.value, _availableSemesters.value, emptyList(), 0),
+        ShownClassTable(null, _currentSemester.value, _availableSemesters.value, emptyList(), 0, _currentSemester.value == currentTerm.value),
     )
 
     /**
@@ -476,18 +482,23 @@ class ClassTableViewModel @Inject constructor(
         ClassTableThisWeek.weekOf(AppClock.localDateTime().toLocalDate(), changes, shown.semester, courseService.currentSemesterCode(), calendar)
     }.stateIn(viewModelScope, SharingStarted.Eagerly, null)
 
-    private val _isRefreshingShownPerson = MutableStateFlow(false)
-
     /** A pull to refresh on someone else's class table, which looks their term up again. */
-    val isRefreshingShownPerson: StateFlow<Boolean> = _isRefreshingShownPerson
-
-    private val _importedTableProblems = MutableSharedFlow<ImportedTableProblem>(
-        extraBufferCapacity = 1,
-        onBufferOverflow = BufferOverflow.DROP_OLDEST,
-    )
+    val isRefreshingShownPerson: StateFlow<Boolean> = people.isRefreshing
 
     /** A lookup or a save for someone else's class table that did not go through. */
-    val importedTableProblems: SharedFlow<ImportedTableProblem> = _importedTableProblems.asSharedFlow()
+    val importedTableProblems: SharedFlow<ImportedTableProblem> = people.problems
+
+    /** The shown pen pal's unfinished assignments, which their grid marks and course sheet list; none on anyone else's. */
+    val penPalAssignments: StateFlow<ShownPenPalAssignments> = people.penPalAssignments(shownTable)
+        .stateIn(viewModelScope, SharingStarted.Eagerly, ShownPenPalAssignments(null, _currentSemester.value, null))
+
+    /**
+     * The courses whose cells and cards carry the "has assignments" badge on the class table shown:
+     * the user's own on theirs, a pen pal's on a pen pal's, none on an imported one (iOS hasAssignment(for:)).
+     */
+    val shownCourseNosWithAssignments: StateFlow<CourseBadges> = combine(courseNosWithAssignments, penPalAssignments) { own, shown ->
+        CourseBadges(shown.personId, shown.semester, if (shown.personId == null) own else shown.courseNos)
+    }.stateIn(viewModelScope, SharingStarted.Eagerly, CourseBadges())
 
     // Double taps on the Class Table tab, for whether the next one swaps back or steps on.
     private val tabDoubleTaps = ClassTableTabDoubleTaps(SystemClock::elapsedRealtime)
@@ -515,10 +526,18 @@ class ClassTableViewModel @Inject constructor(
             // Another page, the tab's menu or a deletion may switch to someone else's class table.
             importedTables.collect(::followShownTable)
         }
+        viewModelScope.launch { people.lookUpShown(shownTable, ::signInNow) }
         viewModelScope.launch {
             // Each minute boundary, so a class shows as ongoing the moment it starts. The first tick
             // is at once; the field dedupes by equality, so only a changed minute wakes collectors.
             ClassTableSelection.dayTimes(clockRestarts).collect { _currentDayTime.value = it }
+        }
+        viewModelScope.launch {
+            // A new current term (the calendar landing, a term beginning at midnight), after the page's load, which reads the term once.
+            currentTerm.drop(1).collect {
+                loadJob?.join()
+                if (hasLoaded && authService.authState.value && followCurrentSemesterIfUnpicked()) fetchFlight.rerun(::fetchData)
+            }
         }
         viewModelScope.launch {
             // Reload course state whenever Settings resets tile colors so
@@ -664,46 +683,10 @@ class ClassTableViewModel @Inject constructor(
         return importedTables.value.shownPersonId != before
     }
 
-    fun renamePerson(personId: String, nickname: String) {
-        viewModelScope.launch {
-            val change = importedClassTableStore.rename(personId, nickname)
-            if (change == ImportedClassTableChange.FAILED) _importedTableProblems.tryEmit(ImportedTableProblem.SAVE_FAILED)
-        }
-    }
+    fun renamePerson(personId: String, nickname: String) { viewModelScope.launch { people.rename(personId, nickname, signInNow()) } }
 
     /** Deleting the shown person shows the user's own class table again, as any switch does. */
-    fun deletePerson(personId: String) {
-        viewModelScope.launch {
-            val change = importedClassTableStore.delete(personId)
-            if (change == ImportedClassTableChange.FAILED) _importedTableProblems.tryEmit(ImportedTableProblem.SAVE_FAILED)
-        }
-    }
-
-    /** Pull to refresh on someone else's class table: looks the term on screen up again. */
-    private fun refreshShownPerson() {
-        if (_isRefreshingShownPerson.value) return
-        val shown = shownTable.value
-        val person = shown.person ?: return
-        val term = person.terms.firstOrNull { it.semester == shown.semester } ?: return
-        _isRefreshingShownPerson.value = true
-        viewModelScope.launch {
-            try {
-                val refreshed = importedCourseLookup.refreshed(term.semester, term.courseNos, term.courses)
-                if (refreshed == null) {
-                    _importedTableProblems.tryEmit(ImportedTableProblem.LOOKUP_FAILED)
-                    return@launch
-                }
-                val change = importedClassTableStore.updateCourses(
-                    person.id, term.semester, term.courseNos, refreshed, person.importedAt,
-                )
-                if (change == ImportedClassTableChange.FAILED) {
-                    _importedTableProblems.tryEmit(ImportedTableProblem.SAVE_FAILED)
-                }
-            } finally {
-                _isRefreshingShownPerson.value = false
-            }
-        }
-    }
+    fun deletePerson(personId: String) { viewModelScope.launch { people.delete(personId, signInNow()) } }
 
     private suspend fun loadAssignmentMarks() {
         val signIn = signInNow()
@@ -752,38 +735,27 @@ class ClassTableViewModel @Inject constructor(
     private val liveSemesterCode: String
         get() = courseService.currentSemesterCode()
 
-    /**
-     * Keeps the persisted selection selectable even after it ages out of the
-     * catalogue window — a picker whose selected value matches no option
-     * renders blank.
-     */
-    private fun semesterOptions(selected: String): List<String> {
-        val options = semesterCatalog.availableSemesters()
-        return if (options.contains(selected)) options else options + selected
-    }
+    private fun semesterOptions(selected: String) = ClassTableTermPick.options(semesterCatalog.availableSemesters(), courseService.currentSemesterCode(), selected)
 
     /**
-     * The catalogue can land after construction on a cold launch, so re-apply
-     * the "never picked → newest term" rule once it does.
-     *
-     * Deliberately does not persist the move: an untouched picker should keep
-     * tracking the newest term rather than freezing on whichever one happened
-     * to be newest at first launch.
+     * Each reload: a pick of the begun term goes, an unpicked table moves, unstored, to the current term, which the picker keeps either way (iOS 4.2.6).
      */
-    private suspend fun followNewestSemesterIfUnpicked() {
-        if (appPreferences.school.classTableSelectedSemester.get() != null) return
-        val newest = semesterCatalog.availableSemesters().firstOrNull() ?: return
-        if (newest == _currentSemester.value) return
-        _currentSemester.value = newest
-        // A warm of this term in flight is overtaken by the fetch this runs in.
-        termWarm.supersede(newest)
-        // The grid is still showing the term we just moved off. Swap in the
-        // new term's cache immediately rather than leaving the wrong timetable
-        // up for the length of the network round-trip.
-        val cached = dataCache.loadCourses(newest)
-        showCourses(cached, newest)
+    private suspend fun followCurrentSemesterIfUnpicked(): Boolean {
+        val pick = appPreferences.school.classTableSelectedSemester
+        val kept = ClassTableTermPick.stored(pick.get(), courseService.confirmedSemesterCode())
+        if (kept != pick.get()) pick.set(kept, signInNow())
+        val next = ClassTableTermPick.follow(pick.get(), courseService.currentSemesterCode(), _currentSemester.value)
+        _availableSemesters.value = semesterOptions(next ?: _currentSemester.value)
+        val current = next ?: return false
+        _currentSemester.value = current
+        // A warm of this term in flight is overtaken by the fetch that follows the move.
+        termWarm.supersede(current)
+        // The grid still shows the term just left: the new term's cache goes up at once, ahead of the fetch.
+        val cached = resolveCustomNames(dataCache.loadCourses(current))
+        showCourses(cached, current)
         TigerDuckTheme.buildCourseColorMap(cached)
         refreshLiveSemesterCourses()
+        return true
     }
 
     /** Format semester code for display, e.g. "1142" → "114-2". */
@@ -796,8 +768,8 @@ class ClassTableViewModel @Inject constructor(
             _displayed.value = displayed.copy(semester = code)
             return
         }
+        appPreferences.school.classTableSelectedSemester.set(ClassTableTermPick.stored(code, courseService.confirmedSemesterCode()), signInNow())
         if (code == _currentSemester.value) return
-        appPreferences.school.classTableSelectedSemester.set(code, signInNow())
         _currentSemester.value = code
         // A warm of this term in flight is overtaken by the fetch below.
         termWarm.supersede(code)
@@ -816,13 +788,13 @@ class ClassTableViewModel @Inject constructor(
     /**
      * Reads which of the user's terms a share code can carry, for the share sheet, newest first.
      * The term on screen comes from the table, which a refresh can have made newer than its cache,
-     * an emptied term included; the others from the cache, so sharing needs no request.
+     * an emptied term included; the others from the cache, so sharing needs no request. Returns the read.
      */
-    fun refreshShareTerms() {
+    fun refreshShareTerms(): Job {
         val shownSemester = _currentSemester.value
         val shown = _courses.value
         val semesters = _availableSemesters.value
-        viewModelScope.launch {
+        return viewModelScope.launch {
             val signIn = signInNow()
             val deleted = dataCache.loadDeletedCourseNos()
             val terms = semesters.mapNotNull { semester ->
@@ -1271,10 +1243,7 @@ class ClassTableViewModel @Inject constructor(
         val key = CourseIgnores.key(semester, course.courseNo)
         val ignore = key !in ignoredCourses.keys.value
         val edit = ignoredCourses.edit { if (ignore) it + key else it - key }
-        // A course without an idnumber is keyed "<term><courseNo>" on the
-        // backend, as the colour and name overrides already assume.
-        val moodleId = course.moodleIdNumber?.takeIf { it.isNotEmpty() }
-            ?: "$semester${course.courseNo}"
+        val moodleId = CourseIgnores.moodleIdOf(semester, course.courseNo, course)
         val moodleCourseId = course.moodleNumericCourseId ?: lookupMoodleCourseId(moodleId)
         appScope.launch(start = CoroutineStart.UNDISPATCHED) {
             try {
@@ -1436,6 +1405,7 @@ class ClassTableViewModel @Inject constructor(
         hasLoaded = true
         loadJob = viewModelScope.launch {
             loadAssignmentMarks()
+            followCurrentSemesterIfUnpicked()
             val semester = _currentSemester.value
             val cached = courseColorStore.loadCourses(semester)
             val cachedA = dataCache.loadAssignments()
@@ -1592,12 +1562,13 @@ class ClassTableViewModel @Inject constructor(
 
     /** A pull to refresh: what the schools have now, not an answer kept for sharing. */
     fun refresh() {
-        // The school's course changes too, on either class table, as on iOS (#911).
-        viewModelScope.launch { courseChangeStore.refresh() }
+        // The school's course changes too, on either class table, as on iOS (#911), and the pen pals.
+        viewModelScope.launch { courseChangeStore.refresh(signInNow()) }
         if (isShowingSomeoneElse) {
-            refreshShownPerson()
+            viewModelScope.launch { people.refresh(shownTable::value, signInNow()) }
             return
         }
+        people.requestPenPalRead(signInNow())
         moodleService.expireSharedResults()
         courseService.expireSharedResults()
         requestRefresh(rerun = false)
@@ -1639,7 +1610,7 @@ class ClassTableViewModel @Inject constructor(
             // enrolments are attributed to the term the portal is actually serving. TTL-throttled,
             // so this costs one request an hour no matter how often the class table refreshes.
             semesterCatalog.refreshIfStale()
-            followNewestSemesterIfUnpicked()
+            followCurrentSemesterIfUnpicked()
             val semester = _currentSemester.value
             // This fetch's rows are newer than a warm of the term still in flight.
             termWarm.supersede(semester)

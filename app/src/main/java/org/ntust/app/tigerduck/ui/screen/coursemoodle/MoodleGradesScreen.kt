@@ -28,13 +28,11 @@ import androidx.compose.material.icons.outlined.Description
 import androidx.compose.material.icons.outlined.Numbers
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
-import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -75,79 +73,77 @@ fun MoodleGradesScreen(
 ) {
     val store by viewModel.store.collectAsStateWithLifecycle()
     MoodleSignedOutEffect(viewModel, onBack)
-    val current = store
+    MoodleGradesPage(store, browserPreference, onBack)
+}
+
+/** The page of [store]'s grades, its bar included; null while the course's store is on its way. */
+@Composable
+internal fun MoodleGradesPage(store: MoodleCourseStore?, browserPreference: String, onBack: () -> Unit) {
     MoodleListScaffold(
         title = stringResource(R.string.course_detail_moodle_grades_label),
         onBack = onBack,
-        moodlePath = current?.let { MoodlePage.gradeReport(it.courseId) },
+        moodlePath = store?.let { MoodlePage.gradeReport(it.courseId) },
+        load = moodleLoad(store?.grades),
+        refresh = { store?.refreshGrades() },
     ) { padding ->
         Box(
             Modifier
                 .fillMaxSize()
                 .padding(padding),
         ) {
-            if (current == null) MoodleFirstLoad(null, {}) else GradesList(current, browserPreference)
+            if (store == null) MoodleFirstLoad(null, {}) else GradesList(store, browserPreference)
         }
     }
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 internal fun GradesList(store: MoodleCourseStore, browserPreference: String) {
     val state by store.grades.state.collectAsStateWithLifecycle()
     MoodleAutoRefresh(store, store.grades.ttlMs, store::awaitCache, { store.grades.state.value.fetchedAtMs }) {
         store.refreshGrades()
     }
-    var pulling by remember { mutableStateOf(false) }
-    val refresher = rememberRefresher { store.refreshGrades() }
     val scope = rememberCoroutineScope()
     var expanded by rememberSaveable { mutableStateOf(setOf<Int>()) }
 
-    PullToRefreshBox(
-        isRefreshing = pulling,
-        onRefresh = { pulling = true; refresher { pulling = false } },
+    LazyColumn(
         modifier = Modifier.fillMaxSize(),
+        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
+        verticalArrangement = Arrangement.spacedBy(16.dp),
     ) {
-        LazyColumn(
-            modifier = Modifier.fillMaxSize(),
-            contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
-            verticalArrangement = Arrangement.spacedBy(16.dp),
-        ) {
-            val grades = state.value
-            if (grades == null) {
-                item {
-                    MoodleFirstLoad(
-                        failure = if (state.isRefreshing) null else state.failure,
-                        onRetry = { scope.launch { store.refreshGrades() } },
-                    )
-                }
-            } else {
-                state.failureBesideCopy?.let { failure ->
-                    item(key = "failure") { MoodleRefreshFailure(failure, onRetry = { scope.launch { store.refreshGrades() } }) }
-                }
-                val total = MoodleGrades.total(grades)
-                val items = MoodleGrades.graded(grades)
-                total?.let { item(key = "total") { GradeTotalCard(it) } }
-                if (items.isNotEmpty()) {
-                    item(key = "items") {
-                        Surface(shape = RoundedCornerShape(16.dp), color = MaterialTheme.colorScheme.surface) {
-                            Column {
-                                items.forEachIndexed { index, gradeItem ->
-                                    if (index > 0) {
-                                        HorizontalDivider(
-                                            modifier = Modifier.padding(start = 56.dp),
-                                            color = cardDividerColor(),
-                                        )
-                                    }
-                                    GradeRow(
-                                        item = gradeItem,
-                                        expanded = gradeItem.id in expanded,
-                                        onToggle = {
-                                            expanded = if (gradeItem.id in expanded) expanded - gradeItem.id else expanded + gradeItem.id
-                                        },
-                                        browserPreference = browserPreference,
+        val grades = state.value
+        if (grades == null) {
+            item {
+                MoodleFirstLoad(
+                    failure = if (state.isRefreshing) null else state.failure,
+                    onRetry = { scope.launch { store.refreshGrades() } },
+                )
+            }
+        } else {
+            state.failureBesideCopy?.let { failure ->
+                item(key = "failure") { MoodleRefreshFailure(failure, onRetry = { scope.launch { store.refreshGrades() } }) }
+            }
+            val total = MoodleGrades.total(grades)
+            val items = MoodleGrades.graded(grades)
+            total?.let { item(key = "total") { GradeTotalCard(it) } }
+            if (items.isNotEmpty()) {
+                item(key = "items") {
+                    Surface(shape = RoundedCornerShape(16.dp), color = MaterialTheme.colorScheme.surface) {
+                        Column {
+                            items.forEachIndexed { index, gradeItem ->
+                                if (index > 0) {
+                                    HorizontalDivider(
+                                        modifier = Modifier.padding(start = 56.dp),
+                                        color = cardDividerColor(),
                                     )
                                 }
+                                GradeRow(
+                                    item = gradeItem,
+                                    expanded = gradeItem.id in expanded,
+                                    onToggle = {
+                                        expanded = if (gradeItem.id in expanded) expanded - gradeItem.id else expanded + gradeItem.id
+                                    },
+                                    browserPreference = browserPreference,
+                                )
                             }
                         }
                     }

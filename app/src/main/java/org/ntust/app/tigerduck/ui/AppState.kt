@@ -280,16 +280,6 @@ class AppState @Inject constructor(
             visualPresetSetting.value = value
         }
 
-    private var showAbsoluteAssignmentTimeState by mutableStateOf(prefs.showAbsoluteAssignmentTime)
-
-    var showAbsoluteAssignmentTime: Boolean
-        get() = showAbsoluteAssignmentTimeState
-        set(value) {
-            if (showAbsoluteAssignmentTimeState == value) return
-            showAbsoluteAssignmentTimeState = value
-            prefs.showAbsoluteAssignmentTime = value
-        }
-
     private var alwaysShowAllPeriodsState by mutableStateOf(prefs.alwaysShowAllPeriods)
 
     /** Keep every period on the timetable even when empty. */
@@ -611,7 +601,7 @@ class AppState @Inject constructor(
         // during onboarding — nothing else would re-trigger a register for a user who never signs in.
         scope.launch { pushRegistration.onOnboardingCompleted() }
         // Asked nothing until now, and no return to the app comes at the wizard's end; nor are crash reports sent before it.
-        scope.launch { courseChangeStore.refresh() }
+        scope.launch { courseChangeStore.refresh(session.current) }
         scope.launch { crashReports.send(session.current) }
     }
 
@@ -646,7 +636,6 @@ class AppState @Inject constructor(
             onboardingVersionState = prefs.onboardingVersion
             accentSetting.reload()
             visualPresetSetting.reload()
-            showAbsoluteAssignmentTimeState = prefs.showAbsoluteAssignmentTime
             alwaysShowAllPeriodsState = prefs.alwaysShowAllPeriods
             showClassroomInClassTableState = prefs.showClassroomInClassTable
             pinTodayCoursesOnClassTableState = prefs.pinTodayCoursesOnClassTable

@@ -1,0 +1,174 @@
+// What the header's status dot (SyncStatusDot) draws in its slot: the spinner while a fetch runs,
+// the red dot once every attempt failed, and otherwise nothing but what a pull shows, the dot
+// and the ring closing around it. The spinner turns on that same ring.
+//
+// Whatever leaves the slot fades out, over the iPhone's 0.35s ease-out (tigerduck-app#1181), and
+// whatever comes in shows at once: a finished fetch's spinner, a red dot whose failure cleared,
+// and a pull's ring as the fetch it started takes its place all fade.
+
+package org.ntust.app.tigerduck.ui.component
+
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.EnterTransition
+import androidx.compose.animation.core.EaseOut
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.State
+import androidx.compose.runtime.getValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.unit.dp
+
+private const val RING_SPIN_MS = 600
+
+/** The iPhone's `.easeOut(duration: 0.35)` on the dot's removal. */
+internal const val MARK_HIDE_MS = 350
+
+/**
+ * Every mark below is drawn into a canvas that fills the whole 28dp target
+ * and is sized off the shared [androidx.compose.ui.graphics.drawscope.DrawScope.center],
+ * rather than being a differently-sized child centred by the parent.
+ *
+ * That is deliberate: `Alignment.Center` rounds each child's offset to whole
+ * pixels *independently*, so at some densities two concentric children land
+ * on centres half a pixel apart. At density 2.75 the 10dp dot rounds to
+ * offset 25 (centre 39.0) while the 22dp ring rounds to offset 8
+ * (centre 38.5) — the dot sits visibly down and to the right inside its own
+ * ring. Sharing one canvas and one centre makes concentricity exact at
+ * every density.
+ */
+private val DOT_SIZE = 10.dp
+
+/**
+ * Outer diameter of the one ring the slot draws: the pull's, closing around
+ * the dot, and the spinner, turning in its place. A 2dp stroke here puts the
+ * ring's inner edge at radius 9dp against the dot's 5dp, so 4dp of clear space
+ * separates them — enough that they read as two marks rather than one thick
+ * blob — while the whole thing still sits inside the 28dp touch target.
+ *
+ * The spinner turns on this ring whether a dot is inside it or not, so the
+ * refresh a pull starts goes on where the pull's ring closed instead of
+ * shrinking to a ring of its own (Sam, 2026-12-19). iOS's spinner is smaller.
+ */
+private val RING_SIZE = 22.dp
+private val RING_STROKE = 2.dp
+
+/** Below this the arc is a speck, and a round cap would draw it as a smudge. */
+internal const val PULL_RING_MIN = 0.02f
+
+private enum class Mark { SPINNER, FAILED, NONE }
+
+/**
+ * The spinner while [isLoading], else the red dot if [failed], else only what a pull at
+ * [pullProgress] shows. [color] is the status's, for the spinner and the pull's dot and ring.
+ *
+ * The pull's ring goes around the dot rather than in its place, so the status colour stays
+ * readable while the gesture is in flight. None is drawn during a fetch: a second pull cannot
+ * trigger anything, and an arc that fills without doing something is a promise the gesture does
+ * not keep.
+ */
+@Composable
+internal fun SyncStatusMark(isLoading: Boolean, failed: Boolean, color: Color, pullProgress: State<Float>) {
+    val mark = when {
+        isLoading -> Mark.SPINNER
+        failed -> Mark.FAILED
+        else -> Mark.NONE
+    }
+    AnimatedContent(
+        targetState = mark,
+        transitionSpec = { EnterTransition.None togetherWith fadeOut(tween(MARK_HIDE_MS, easing = EaseOut)) },
+        label = "sync_status_mark",
+    ) { shown ->
+        when (shown) {
+            Mark.SPINNER -> SpinningRing(color)
+            // Red whatever the status has turned to, while it fades out.
+            Mark.FAILED -> PulledDot(statusColor(ServerStatus.FAILED), reveal = null, pullProgress)
+            // Shown only as far as a pull has come.
+            Mark.NONE -> PulledDot(color, reveal = pullProgress, pullProgress)
+        }
+    }
+}
+
+@Composable
+private fun PulledDot(color: Color, reveal: State<Float>?, pullProgress: State<Float>) {
+    Dot(color, reveal)
+    PullRing(color, pullProgress)
+}
+
+/**
+ * The dot, whole, or with [reveal] only as far as that pull has come: read in the draw, so a
+ * pull repaints without recomposing.
+ */
+@Composable
+private fun Dot(color: Color, reveal: State<Float>? = null) {
+    Canvas(Modifier.fillMaxSize()) {
+        val alpha = reveal?.let { pullReveal(it.value) } ?: 1f
+        if (alpha > 0f) drawCircle(color, radius = DOT_SIZE.toPx() / 2f, alpha = alpha)
+    }
+}
+
+/** How much of a hidden dot a pull at [progress] shows: none before its ring starts, all at the threshold. */
+internal fun pullReveal(progress: Float): Float = if (progress < PULL_RING_MIN) 0f else progress.coerceAtMost(1f)
+
+@Composable
+private fun SpinningRing(color: Color) {
+    val transition = rememberInfiniteTransition(label = "sync_ring")
+    val angle by transition.animateFloat(
+        initialValue = 0f,
+        targetValue = 360f,
+        animationSpec = infiniteRepeatable(tween(RING_SPIN_MS, easing = LinearEasing)),
+        label = "sync_ring_angle",
+    )
+    Canvas(Modifier.fillMaxSize()) {
+        val strokePx = RING_STROKE.toPx()
+        val radius = RING_SIZE.toPx() / 2f - strokePx / 2f
+        drawArc(
+            color = color,
+            // Matches iOS's trim(from: 0.2): a gap is what reads as motion on
+            // a ring this small, and a full circle would look static.
+            startAngle = angle,
+            sweepAngle = 288f,
+            useCenter = false,
+            topLeft = Offset(center.x - radius, center.y - radius),
+            size = Size(radius * 2f, radius * 2f),
+            style = Stroke(width = strokePx, cap = StrokeCap.Round),
+        )
+    }
+}
+
+/**
+ * The pull-to-refresh gesture, drawn as an arc closing clockwise around the
+ * dot. Full circle lands exactly where releasing would start a refresh, so
+ * the ring is the answer to "have I pulled far enough yet".
+ */
+@Composable
+private fun PullRing(color: Color, progress: State<Float>) {
+    Canvas(Modifier.fillMaxSize()) {
+        val fraction = progress.value
+        if (fraction < PULL_RING_MIN) return@Canvas
+        val strokePx = RING_STROKE.toPx()
+        val radius = RING_SIZE.toPx() / 2f - strokePx / 2f
+        drawArc(
+            color = color,
+            // Twelve o'clock, then clockwise — the direction the finger went.
+            startAngle = -90f,
+            sweepAngle = 360f * fraction,
+            useCenter = false,
+            topLeft = Offset(center.x - radius, center.y - radius),
+            size = Size(radius * 2f, radius * 2f),
+            style = Stroke(width = strokePx, cap = StrokeCap.Round),
+        )
+    }
+}

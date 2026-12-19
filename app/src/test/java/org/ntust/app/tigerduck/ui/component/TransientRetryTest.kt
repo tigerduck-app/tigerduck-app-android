@@ -21,6 +21,7 @@ import org.ntust.app.tigerduck.auth.InMemoryStoredPasswordLatch
 import org.ntust.app.tigerduck.auth.PasswordSentFailure
 import org.ntust.app.tigerduck.auth.postAutomatically
 import org.ntust.app.tigerduck.network.MoodleWebserviceError
+import org.ntust.app.tigerduck.network.NtustScoreError
 import org.ntust.app.tigerduck.network.SsoLoginError
 import org.ntust.app.tigerduck.network.backend.BackendError
 import org.ntust.app.tigerduck.network.backend.BackendException
@@ -37,11 +38,11 @@ class TransientRetryTest {
     fun tearDown() = ServerStatusTracker.reset()
 
     /** A request that fails transiently [failures] times, then answers; each attempt's virtual time. */
-    private class Flaky(private val failures: Int, private val error: () -> Exception = { SocketTimeoutException("timeout") }) {
+    private class Flaky(private val failures: Int, private val error: (attempt: Int) -> Exception = { SocketTimeoutException("timeout") }) {
         val attemptsAt = mutableListOf<Long>()
         fun attempt(now: Long): String {
             attemptsAt += now
-            if (attemptsAt.size <= failures) throw error()
+            if (attemptsAt.size <= failures) throw error(attemptsAt.size)
             return "answer"
         }
     }
@@ -207,6 +208,103 @@ class TransientRetryTest {
     }
 
     // --- the stored password (#882): a sign-in that sent it ends the retries ----------------
+
+    /** OkHttp's own when a call is cancelled under the request: no failure, nothing recorded (#928). */
+    @Test
+    fun `or null hears nothing of a call cancelled underneath, and asks it no more`() = runTest {
+        var heard = 0
+        var attempts = 0
+
+        val answer = retryingOrNull<String>(ServerKind.MOODLE, failed = { heard++ }) {
+            attempts++
+            throw java.io.IOException("Canceled")
+        }
+
+        assertNull(answer)
+        assertEquals(0, heard)
+        assertEquals(1, attempts)
+    }
+
+    /** The server said when to come back: never sooner (#928). */
+    @Test
+    fun `a 429 is asked again no sooner than its Retry-After`() = runTest {
+        val flaky = Flaky(failures = 1) { MoodleWebserviceError.HttpStatus(429, retryAfterMs = 4_000L) }
+
+        assertEquals("answer", retryingTransient { flaky.attempt(currentTime) })
+
+        assertEquals(listOf(0L, 4_000L), flaky.attemptsAt)
+    }
+
+    /** A pull ends the app's own wait, never the server's: the request goes no sooner than it asked. */
+    @Test
+    fun `a pull during a Retry-After wait does not send early`() = runTest {
+        val flaky = Flaky(failures = 1) { MoodleWebserviceError.HttpStatus(429, retryAfterMs = 4_000L) }
+        val request = async { retryingTransient { flaky.attempt(currentTime) } }
+
+        advanceTimeBy(1_500)
+        RetryWaits.hurry()
+        runCurrent()
+        assertEquals("still inside the server's wait", listOf(0L), flaky.attemptsAt)
+
+        assertEquals("answer", request.await())
+        assertEquals(listOf(0L, 4_000L), flaky.attemptsAt)
+    }
+
+    @Test
+    fun `a pull past a short Retry-After ends the rest of the app's own wait`() = runTest {
+        // The schedule's second wait is 3 s; the server asks 2 s of it.
+        val flaky = Flaky(failures = 2) { if (it == 2) MoodleWebserviceError.HttpStatus(429, retryAfterMs = 2_000L) else SocketTimeoutException("timeout") }
+        val request = async { retryingTransient { flaky.attempt(currentTime) } }
+
+        advanceTimeBy(1_000 + 2_500)
+        RetryWaits.hurry()
+        runCurrent()
+
+        assertEquals("answer", request.await())
+        assertEquals(listOf(0L, 1_000L, 3_500L), flaky.attemptsAt)
+    }
+
+    @Test
+    fun `a score page's or the sync's 429 that asks for a minute ends the retries`() = runTest {
+        listOf(
+            NtustScoreError.InvalidResponse(429, retryAfterMs = 60_000L),
+            org.ntust.app.tigerduck.push.PushApiException("sync/full failed: HTTP 429", 429, retryAfterMs = 60_000L),
+        ).forEach { tooMany ->
+            val flaky = Flaky(failures = Int.MAX_VALUE) { tooMany }
+            val start = currentTime
+
+            val failure = runCatching { retryingTransient { flaky.attempt(currentTime - start) } }.exceptionOrNull()
+
+            assertTrue("got $failure", failure === tooMany)
+            assertEquals(listOf(0L), flaky.attemptsAt)
+        }
+    }
+
+    @Test
+    fun `a 429 that asks for longer than the retries wait ends them at once`() = runTest {
+        val flaky = Flaky(failures = Int.MAX_VALUE) {
+            BackendException(BackendError(429, null, retryAfterMs = 60_000L), "slow down")
+        }
+
+        val failure = runCatching { retryingTransient(ServerKind.BACKEND) { flaky.attempt(currentTime) } }.exceptionOrNull()
+
+        assertTrue("got $failure", failure is BackendException)
+        assertEquals(listOf(0L), flaky.attemptsAt)
+        assertEquals(0L, currentTime)
+    }
+
+    @Test
+    fun `a 429 that says no time, and a 408, wait as any transient failure`() = runTest {
+        val tooMany = Flaky(failures = 1) { MoodleWebserviceError.HttpStatus(429) }
+        val timedOut = Flaky(failures = 1) { MoodleWebserviceError.HttpStatus(408) }
+
+        retryingTransient { tooMany.attempt(currentTime) }
+        val start = currentTime
+        retryingTransient { timedOut.attempt(currentTime - start) }
+
+        assertEquals(listOf(0L, 1_000L), tooMany.attemptsAt)
+        assertEquals(listOf(0L, 1_000L), timedOut.attemptsAt)
+    }
 
     @Test
     fun `a failure after the stored password went out is the last, whatever failed`() = runTest {

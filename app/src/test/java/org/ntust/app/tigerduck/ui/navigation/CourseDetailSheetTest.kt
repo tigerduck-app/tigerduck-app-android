@@ -2,7 +2,9 @@ package org.ntust.app.tigerduck.ui.navigation
 
 import android.app.Application
 import androidx.activity.ComponentActivity
+import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
+import androidx.compose.ui.test.onNodeWithText
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.ViewModelStore
@@ -10,6 +12,7 @@ import androidx.navigation.NavHostController
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.rememberNavController
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -19,6 +22,10 @@ import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
+import org.ntust.app.tigerduck.penpal.PenPalAssignment
+import org.ntust.app.tigerduck.penpal.PenPalRefresh
+import org.ntust.app.tigerduck.ui.screen.classtable.penpal.PenPalAssignmentRoutes
+import org.ntust.app.tigerduck.ui.screen.classtable.penpal.ShownPenPalAssignments
 import org.ntust.app.tigerduck.ui.screen.coursemoodle.MoodleRoutes
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
@@ -53,12 +60,20 @@ class CoursePagesTest {
     private lateinit var navController: NavHostController
     private var classTableOnTop = false
 
+    /** The pen pal's assignments the class table shows: one, of the pen pal [PAL]. */
+    private val penPalAssignments = MutableStateFlow(
+        ShownPenPalAssignments(
+            PAL, "1151",
+            PenPalRefresh.HeldAssignments("7", listOf(PenPalAssignment(3, "1151", "CS1010001", "還開著的作業", null, null, "內文", done = false))),
+        ),
+    )
+
     private fun showNavigation() {
         composeRule.setContent {
             navController = rememberNavController()
             NavHost(navController = navController, startDestination = Screen.ClassTable.route) {
                 composable(Screen.ClassTable.route) { entry -> classTableOnTop = navController.isOnTop(entry) }
-                coursePages(navController, browserPreference = { "" })
+                coursePages(navController, penPalAssignments, browserPreference = { "" })
             }
         }
         composeRule.waitForIdle()
@@ -79,10 +94,26 @@ class CoursePagesTest {
             MoodleRoutes.GRADES,
             MoodleRoutes.MEMBERS,
             MoodleRoutes.MEMBER,
+            PenPalAssignmentRoutes.ASSIGNMENT,
         )
         composeRule.runOnIdle {
             routes.forEach { assertNotNull(it, navController.graph.findNode(it)) }
         }
+    }
+
+    @Test
+    fun `a pen pal's assignment opens its own page, which closes once the pen pal no longer lists it`() {
+        showNavigation()
+        composeRule.runOnIdle { navController.navigate(PenPalAssignmentRoutes.assignment(PAL, "1151", "CS1010001", 3)) }
+        composeRule.waitForIdle()
+        composeRule.onNodeWithText("內文").assertIsDisplayed()
+        assertFalse(classTableOnTop)
+
+        penPalAssignments.value = penPalAssignments.value.copy(held = PenPalRefresh.HeldAssignments("8", emptyList()))
+        composeRule.waitForIdle()
+
+        assertTrue("the page closed", classTableOnTop)
+        composeRule.onNodeWithText("內文").assertDoesNotExist()
     }
 
     @Test
@@ -124,6 +155,10 @@ class CoursePagesTest {
         composeRule.runOnIdle { navController.popBackStack() }
         composeRule.waitForIdle()
         assertTrue(classTableOnTop)
+    }
+
+    private companion object {
+        const val PAL = "0b8f5f2e-6a43-4c8e-9a0c-2f4b7f7b9d11"
     }
 }
 

@@ -22,22 +22,28 @@ import org.ntust.app.tigerduck.ui.screen.settings.AssignmentReminderSwitch
 import org.ntust.app.tigerduck.ui.screen.settings.LiveUpdatesSwitch
 import javax.inject.Inject
 
-/** Home's four switches as the ⋮ shows them, read where their settings rows read them. */
+/**
+ * Home's three switches as the ⋮ shows them, read as their settings rows show them: Live Updates
+ * held back by the phone ([LiveUpdatesSwitch.isHeldBack]) read off and dimmed in both. The full
+ * due date's switch went with tigerduck-app-android#930: a row shows its date and time anyway.
+ */
 internal data class HomeMenuSwitches(
-    val fullDueDate: Boolean,
     val invertSlider: Boolean,
     val assignmentReminders: Boolean,
     val liveUpdates: Boolean,
+    val liveUpdatesHeldBack: Boolean = false,
 )
 
 /**
  * What Home's ⋮ reads and turns. Each switch writes what its row in Settings writes, through the
- * same code: the full due date and the slider's direction on [AppState], as Settings and Other
- * settings set them; reminders and Live Updates through the switches their own pages turn.
+ * same code: the slider's direction on [AppState], as Settings and Other settings set it;
+ * reminders and Live Updates through the switches their own pages turn.
  *
- * None of the four waits for TigerSync on this phone, unlike iOS, where the backend sends the
+ * None of the three waits for TigerSync on this phone, unlike iOS, where the backend sends the
  * reminders and the Live Activity: Android arms its own reminders and posts its own Live Update,
- * both pages work with TigerSync off, and fdroid has no TigerSync to turn on. So none is dimmed.
+ * both pages work with TigerSync off, and fdroid has no TigerSync to turn on. So none is dimmed
+ * for it. Live Updates are dimmed only where the phone holds them back, as on their own page,
+ * which says why and links to the setting.
  */
 @HiltViewModel
 class HomeMenuViewModel @Inject constructor(
@@ -46,15 +52,11 @@ class HomeMenuViewModel @Inject constructor(
     private val liveUpdates: LiveUpdatesSwitch,
 ) : ViewModel() {
     internal fun switches() = HomeMenuSwitches(
-        fullDueDate = appState.showAbsoluteAssignmentTime,
         invertSlider = appState.invertSliderDirection,
         assignmentReminders = assignmentReminders.isOn,
         liveUpdates = liveUpdates.isOn,
+        liveUpdatesHeldBack = liveUpdates.isHeldBack,
     )
-
-    fun setFullDueDate(on: Boolean) {
-        appState.showAbsoluteAssignmentTime = on
-    }
 
     fun setInvertSlider(on: Boolean) {
         appState.invertSliderDirection = on
@@ -65,13 +67,12 @@ class HomeMenuViewModel @Inject constructor(
     fun setLiveUpdates(on: Boolean) = liveUpdates.setEnabled(on)
 }
 
-/** Home's ⋮, as iOS's: Edit Home, then four of its settings, then Settings. */
+/** Home's ⋮, as iOS's: Edit Home, then three of its settings, then Settings. */
 @Composable
 internal fun rememberHomeMenu(onEdit: () -> Unit, viewModel: HomeMenuViewModel = hiltViewModel()): PageMenu =
     homeMenu(
         switches = viewModel::switches,
         onEdit = onEdit,
-        onFullDueDate = viewModel::setFullDueDate,
         onInvertSlider = viewModel::setInvertSlider,
         onAssignmentReminders = viewModel::setAssignmentReminders,
         onLiveUpdates = viewModel::setLiveUpdates,
@@ -82,7 +83,6 @@ internal fun rememberHomeMenu(onEdit: () -> Unit, viewModel: HomeMenuViewModel =
 internal fun homeMenu(
     switches: () -> HomeMenuSwitches,
     onEdit: () -> Unit,
-    onFullDueDate: (Boolean) -> Unit,
     onInvertSlider: (Boolean) -> Unit,
     onAssignmentReminders: (Boolean) -> Unit,
     onLiveUpdates: (Boolean) -> Unit,
@@ -98,12 +98,14 @@ internal fun homeMenu(
         },
     )
     HorizontalDivider()
-    PageMenuSwitch(stringResource(R.string.settings_home_full_due_date), on.fullDueDate, closing(onFullDueDate))
     PageMenuSwitch(stringResource(R.string.settings_invert_slider_direction), on.invertSlider, closing(onInvertSlider))
     PageMenuSwitch(
         stringResource(R.string.settings_assignment_due_reminder), on.assignmentReminders, closing(onAssignmentReminders),
     )
-    PageMenuSwitch(stringResource(R.string.live_activity_channel_name), on.liveUpdates, closing(onLiveUpdates))
+    PageMenuSwitch(
+        stringResource(R.string.live_activity_channel_name), on.liveUpdates, closing(onLiveUpdates),
+        enabled = !on.liveUpdatesHeldBack,
+    )
     HorizontalDivider()
     PageSettingsItem(PageSettings.HOME, close)
 }

@@ -30,6 +30,7 @@ import org.ntust.app.tigerduck.mail.cancelAndJoinBlocking
 import org.ntust.app.tigerduck.mail.compose.MessageBuilder
 import org.ntust.app.tigerduck.mail.imap.MailSession
 import org.ntust.app.tigerduck.mail.imap.MailSessionFactory
+import org.ntust.app.tigerduck.mail.imap.SpecialFolder
 import org.ntust.app.tigerduck.mail.index.InMemoryMailSearchIndex
 import org.ntust.app.tigerduck.mail.index.RecordingIndexScheduler
 import org.ntust.app.tigerduck.mail.schoolMailSite
@@ -113,6 +114,50 @@ class SchoolMailMessageOfflineReadTest {
         assertFalse(server.folders.getValue("INBOX").single().summary.flags.seen)
         // Its notification goes as it did.
         assertEquals(listOf(uid), notifier.cancelledUids)
+    }
+
+    /**
+     * A cold start offline: the process that read the mail is gone, and a new one opens it from the
+     * phone with no folder list ahead of it, as Thunderbird opens a downloaded mail from its local
+     * store before it asks the server for anything.
+     */
+    @Test
+    fun `a mail on the phone opens with no network on the next run of the app`() {
+        val cache = MailCache(tmp.newFolder("cache"))
+        val credentials = InMemoryCredentialStore()
+        val uid = server.deliver("a", seen = true)
+        // The run before this one, with the network: the folders, the page and the mail's body on the phone.
+        fun run(notifier: RecordingNotifier = RecordingNotifier()): Pair<MailAccount, MailRepository> {
+            val account = MailAccount(credentials, state, server.factory(), cache, FakeDemoGate(), schoolMailSite(),
+                RecordingScheduler(), notifier, appScope)
+            return account to MailRepository(account, sessions, cache, state, MailSender(MessageBuilder(), MailTransport { _, _ -> }, pause = {}),
+                MessageBuilder(), FakeDemoGate(), InMemoryMailSearchIndex(), RecordingIndexScheduler(), appScope)
+        }
+        runBlocking {
+            val (account, repo) = run()
+            account.signIn("b10000001", "pw")
+            repo.folders()
+            repo.loadPage("INBOX", null)
+            repo.body("INBOX", uid)
+        }
+        offline = true
+        val notifier = RecordingNotifier()
+        val (account, repo) = run(notifier)
+        val vm = SchoolMailMessageViewModel(
+            SavedStateHandle(mapOf("folder" to "INBOX", "uid" to uid)), repo, account, notifier, cache, schoolMailSite(),
+            SentCopyNotices(account, appScope), main.dispatcher, MailBodyImages({ error("no fetch here") }, cache, main.dispatcher),
+            AppPreferences(JvmContext()).mailTextSize,
+        )
+
+        vm.load()
+        waitFor { vm.state.value.content !is Content.Loading && vm.state.value.content !is Content.LoadingBody }
+
+        assertEquals("a", (vm.state.value.content as Content.Ready).summary.subject)
+        // The folders the phone kept: the inbox is known as the inbox, and the menu can move the mail.
+        assertEquals(SpecialFolder.INBOX, vm.state.value.folderKind)
+        assertTrue("回收筒" in vm.moveTargets())
+        assertEquals(listOf(uid), notifier.cancelledUids)
+        assertNull("the folder list's failure is not the mail's", vm.state.value.actionError)
     }
 
     @Test

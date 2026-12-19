@@ -55,10 +55,10 @@ class WhatsNewRepository @Inject constructor(
         /** [WhatsNewItemContent.needs] for a row about the watch app, which only some builds ship. */
         private const val NEEDS_WATCH = "watch"
 
-        /** [WhatsNewItemContent.needs] for a row about what only the Google Play build has: bulletin push, crash reports. */
+        /** [WhatsNewItemContent.needs] for a row about what only the Google Play build has: bulletin push, crash reports, TigerSync and pen pals. */
         private const val NEEDS_GOOGLE_PLAY = "google_play"
 
-        /** Whether this is the Google Play build, which has what F-Droid's leaves out: push, crash reports. */
+        /** Whether this is the Google Play build, which has what F-Droid's leaves out: push, crash reports, TigerSync and pen pals. */
         val ON_GOOGLE_PLAY: Boolean = BuildConfig.FLAVOR == "play"
 
         /**

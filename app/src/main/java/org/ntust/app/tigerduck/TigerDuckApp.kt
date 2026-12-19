@@ -99,11 +99,11 @@ class TigerDuckApp : Application(), Configuration.Provider {
     @Inject
     lateinit var academicCalendar: AcademicCalendarStore
 
-    @Inject
-    lateinit var courseChangeStore: CourseChangeStore
-
-    @Inject
-    lateinit var clubFeeds: org.ntust.app.tigerduck.clubs.ClubFeeds
+    @Inject lateinit var courseChangeStore: CourseChangeStore
+    @Inject lateinit var courseChangeTriggers: org.ntust.app.tigerduck.coursechanges.CourseChangeTriggers
+    @Inject lateinit var evaluationTriggers: org.ntust.app.tigerduck.evaluation.EvaluationTriggers
+    @Inject lateinit var clubFeeds: org.ntust.app.tigerduck.clubs.ClubFeeds
+    @Inject lateinit var penPalTriggers: org.ntust.app.tigerduck.penpal.PenPalTriggers
 
     @Inject
     lateinit var appHome: AppHomeRefresh
@@ -199,8 +199,8 @@ class TigerDuckApp : Application(), Configuration.Provider {
 
     /**
      * The subscribed clubs' activities and the club list, on the first load and on every return to
-     * the foreground, as the iPhone's scene activation fetches them: nothing while the account has
-     * no subscription ([ClubFeeds]).
+     * the foreground, as the iPhone's scene activation fetches them: nothing while the account holds
+     * no feed ([ClubFeeds]). The pen pals, the course changes and the evaluations' red dot are asked then too.
      */
     @OptIn(StartsAccountWork::class)
     private fun startClubFeeds() {
@@ -209,6 +209,9 @@ class TigerDuckApp : Application(), Configuration.Provider {
                 clubFeeds.refresh(sessions.school.current)
             }
         }
+        penPalTriggers.start(appScope) { sessions.school.current }
+        courseChangeTriggers.start(appScope) { sessions.school.current }
+        evaluationTriggers.start(appScope) { sessions.school.current }
     }
 
     /**

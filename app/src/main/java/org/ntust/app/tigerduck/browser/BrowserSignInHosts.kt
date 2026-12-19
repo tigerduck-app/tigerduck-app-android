@@ -5,7 +5,7 @@ import org.ntust.app.tigerduck.auth.AuthService
 import org.ntust.app.tigerduck.browser.sites.BrowserSchoolSites
 import org.ntust.app.tigerduck.emptyclassroom.ClassroomUsageService
 import org.ntust.app.tigerduck.network.NtustPortalService
-import org.ntust.app.tigerduck.network.moodle.MoodleWebservice
+import org.ntust.app.tigerduck.network.moodle.MoodleSite
 import org.ntust.app.tigerduck.shared.LibraryApi
 import org.ntust.app.tigerduck.shared.tls.pinHostName
 import org.ntust.app.tigerduck.ui.screen.mail.WEBMAIL_URL
@@ -19,11 +19,12 @@ import org.ntust.app.tigerduck.ui.screen.mail.WEBMAIL_URL
  * at its front page ([CertificateRefusal.pageToOpen]).
  *
  * The iPhone's browser checks TLS pins for these hosts. Android's WebView has no way to refuse a
- * chain the system trusts, so here the list decides only that.
+ * chain the system trusts, so here the list decides only that. Moodle's is the
+ * site in use ([MoodleSite]).
  */
 object BrowserSignInHosts {
-    private val services = listOf(
-        MoodleWebservice.SITE,
+    private val services: List<String> get() = listOf(
+        MoodleSite.origin,
         "https://${NtustPortalService.PORTAL_HOST}/",
         WEBMAIL_URL,
         LibraryApi.BASE_URL,
@@ -37,7 +38,7 @@ object BrowserSignInHosts {
     /** The sites whose sign-in link goes through SSO. */
     private val signInLinkSites = BrowserSchoolSites.all.filter { it.signInLinkPage != null }
 
-    val hosts: Set<String> = (services + BrowserLaunchPolicy.ssoHosts + (passwordSites + signInLinkSites).flatMap { it.hosts })
+    val hosts: Set<String> get() = (services + BrowserLaunchPolicy.ssoHosts + (passwordSites + signInLinkSites).flatMap { it.hosts })
         .map(::pinHostName)
         .toSet()
 

@@ -27,7 +27,11 @@ fun pinnedClientBuilder(tls: PinnedTls?): OkHttpClient.Builder {
         // First, so a retry passes through every interceptor the client adds after it. One that
         // marks a call for its whole life, as AccountSessionGuard's does, goes ahead of it.
         builder.addInterceptor(retry)
-        (tls.trustManager as? PinnedTrustManager)?.let { builder.addNetworkInterceptor(ConnectionPins(it)) }
+        (tls.trustManager as? PinnedTrustManager)?.let { trust ->
+            builder.addNetworkInterceptor(ConnectionPins(trust))
+            // A debug build's local Moodle origin alone; a release build keeps OkHttp's own name check.
+            trust.hostnameVerifier?.let(builder::hostnameVerifier)
+        }
         // Once the connection's pins are met: only then is a hop on its way out.
         builder.addNetworkInterceptor(retry.noteSent)
     }
@@ -37,7 +41,9 @@ fun pinnedClientBuilder(tls: PinnedTls?): OkHttpClient.Builder {
 /**
  * Each request meets its host's pins in force now on the connection it goes out on, before a
  * byte of it is written: one pooled since pins a newer document dropped, or an HTTP/2 connection
- * made for another host, which OkHttp carries it over without a new handshake.
+ * made for another host, which OkHttp carries it over without a new handshake. OkHttp coalesces so
+ * only with its own name check, so not in a debug build given a local Moodle origin
+ * ([PinnedTrustManager.hostnameVerifier]); a release build keeps it.
  *
  * The chain is the one the server sent, from the TLS session, as the handshake's check had it.
  * OkHttp's own `handshake().peerCertificates` is that chain rebuilt by its chain cleaner, which,

@@ -2,7 +2,7 @@ package org.ntust.app.tigerduck.browser
 
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import org.ntust.app.tigerduck.network.moodle.MoodleAutologin
-import org.ntust.app.tigerduck.network.moodle.MoodleWebservice
+import org.ntust.app.tigerduck.network.moodle.MoodleSite
 
 /**
  * How the TigerDuck browser signs in to one site, so the browser screen knows
@@ -113,10 +113,11 @@ class MoodleBrowserSignIn(
     override fun isSignInPage(url: String): Boolean = isMoodleSignInPage(url)
 
     /**
-     * Only from a page the app opened or a school page, as the school sites' ([SchoolBrowserSignIn]):
-     * another site sending the browser to Moodle's sign-in gets the sign-in screen, and the student's Retry.
+     * Only from a page the app opened, a school page, as the school sites' ([SchoolBrowserSignIn]), or
+     * Moodle's own, a local Moodle's in a debug build pointed at one: another site sending the browser
+     * to Moodle's sign-in gets the sign-in screen, and the student's Retry.
      */
-    override fun signsInFrom(page: String?): Boolean = page == null || SchoolBrowserSignIn.isSchool(page)
+    override fun signsInFrom(page: String?): Boolean = page == null || SchoolBrowserSignIn.isSchool(page) || MoodleSite.isLocal(page)
 
     override fun isReturnPage(url: String): Boolean = isMoodleReturnPage(url)
 
@@ -140,10 +141,8 @@ class MoodleBrowserSignIn(
         fun isMoodleSignInLink(url: String): Boolean =
             isMoodle(url) && url.toHttpUrlOrNull()?.encodedPath?.lowercase()?.startsWith("/admin/tool/mobile/") == true
 
-        fun isMoodle(url: String): Boolean {
-            val parsed = url.toHttpUrlOrNull() ?: return false
-            return parsed.scheme == "https" && parsed.host.equals(MoodleWebservice.SITE_HOST, ignoreCase = true)
-        }
+        /** Https on Moodle's site ([MoodleSite.isOnSite]): NTUST's host on any port, a local site's own port. */
+        fun isMoodle(url: String): Boolean = MoodleSite.isOnSite(url)
 
         fun hasMoodleSession(cookieHeader: String?): Boolean =
             cookieHeader != null && SESSION_COOKIE.findAll(cookieHeader).any { it.groupValues[1].isNotBlank() }
@@ -151,7 +150,7 @@ class MoodleBrowserSignIn(
         /** Moodle's `/login/` pages: the sign-in form and what it posts to. Its logout is under `/login/` too. */
         fun isMoodleSignInPage(url: String): Boolean {
             val parsed = url.toHttpUrlOrNull() ?: return false
-            if (!parsed.host.equals(MoodleWebservice.SITE_HOST, ignoreCase = true)) return false
+            if (!MoodleSite.isHost(parsed.host)) return false
             val path = parsed.encodedPath.lowercase()
             return path.startsWith("/login/") && !path.startsWith("/login/logout.php")
         }

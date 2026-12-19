@@ -8,9 +8,11 @@ same two notifications from the debug screen (*More → Debug → Notification*)
   phone puts in its island or status bar chip
 - **Send bulletin (Other)**: an ordinary notification, built like a push
 
-Which small icon a phone gets is decided by `DeviceSkin.notificationSmallIcon`;
-the reasons for each skin are documented on `DeviceSkin` in
-`app/src/main/java/org/ntust/app/tigerduck/notification/StatusBarChipSupport.kt`.
+Which small icon a phone gets is decided by `DeviceSkin.notificationSmallIcon`
+(`app/src/main/java/org/ntust/app/tigerduck/notification/NotificationSmallIcon.kt`)
+for every notification, and by live-updates-compat for the Live Update, from the
+same four drawables; the reasons for each skin are documented on that library's
+`DeviceSkin`.
 
 The vivo, HONOR, POCO, OPPO, Samsung and Pixel screenshots were retaken on the
 branch as it stands (`77453459`). The moto, ZTE and Zenfone ones were captured

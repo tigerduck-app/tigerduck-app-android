@@ -54,6 +54,9 @@ class AuthSignalUsageTest {
             // request while a session is warm, and logs in after all when
             // that request is bounced — see fetchWithSsoSession.
             "network/CourseService.kt",
+            // The course evaluation's site: signs in to it ahead of its entry page while no
+            // session is warm, and again when the page is bounced, as NtustScoreService does.
+            "evaluation/EvaluationSites.kt",
         )
 
         /** Source roots to scan: every variant that ships in the phone app. */

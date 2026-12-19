@@ -91,7 +91,7 @@ class AnnouncementsHeaderTest {
         )
         composeRule.setContent {
             TigerDuckAppTheme(darkTheme = false) {
-                AnnouncementsScreen(onOpenBulletin = {}, signedIn = signedIn, viewModel = vm)
+                AnnouncementsScreen(onOpenBulletin = {}, signedIn = signedIn, onOpenSignInSettings = {}, viewModel = vm)
             }
         }
         composeRule.waitUntil(5_000) {

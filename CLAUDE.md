@@ -80,7 +80,18 @@ default is silently dropped and the field is null at runtime.
   the earliest expiry, when a pin stops matching its certificate fixture, and
   when any network config grows a `<pin-set>` again. `PinDocumentKeys` holds
   TigerSync's Ed25519 public keys; never put a test key there. The Apple
-  repo's `tls-pin-rotation` skill rotates both apps' tables.
+  repo's `tls-pin-rotation` skill rotates both apps' tables. The one exception
+  is a debug build's: a developer's local Moodle (`MoodleSite.unverifiedOrigin`,
+  `:shared`'s `UnverifiedOrigin`) has its certificate unverified at its exact
+  origin, host and port; only debug code sets it, a release build hands
+  `PinnedTls` no source (and keeps OkHttp's own hostname verifier), and it is
+  never NTUST's, TigerDuck's or a host a built-in pin set covers. OkHttp reads
+  the pins in force at each handshake; a WebView reads them at each fresh
+  certificate callback, and may reuse a decision it made before a pin update.
+  WebView also remembers a certificate it went past by host, not port, so that
+  certificate passes on another port of the host too. Behind an HTTP proxy the
+  OkHttp check sees the proxy's port and fails closed, unless that port is the
+  site's.
 - **The Open-source licences lists are committed, not built.** Two
   generated files per flavor: `res/raw/aboutlibraries.json` (libraries and
   their licences, from the AboutLibraries plugin) and

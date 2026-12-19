@@ -23,7 +23,8 @@ import org.ntust.app.tigerduck.mail.resolveAttachmentMimeType
 import org.ntust.app.tigerduck.network.moodle.MoodleAutologin
 import org.ntust.app.tigerduck.files.FileViewer
 import org.ntust.app.tigerduck.network.moodle.SHARED_NOT_VIEWED_EXTENSIONS
-import org.ntust.app.tigerduck.network.moodle.MoodleWebservice
+import org.ntust.app.tigerduck.network.moodle.MoodleFileUrls
+import org.ntust.app.tigerduck.network.moodle.MoodleSite
 import org.ntust.app.tigerduck.ui.AppProcessing
 import org.ntust.app.tigerduck.ui.openLink
 import org.ntust.app.tigerduck.browser.BrowserAllowlistStore
@@ -58,8 +59,9 @@ object MoodlePage {
     const val PROFILE_EDITOR = "/user/edit.php"
 
     /**
-     * The Moodle app's link to [path]. The page goes in `redirect` with `=`, `&` and `+` escaped,
-     * as iOS escapes it, so a page with two parameters does not split the link's own query.
+     * The Moodle app's link to [path] on the site in use, its port included. The page goes in
+     * `redirect` with `=`, `&` and `+` escaped, as iOS escapes it, so a page with two parameters
+     * does not split the link's own query.
      */
     fun deepLink(path: String): String {
         val escaped = buildString {
@@ -71,10 +73,14 @@ object MoodlePage {
                 }
             }
         }
-        return "moodlemobile://https://${MoodleWebservice.SITE_HOST}?redirect=$escaped"
+        return "moodlemobile://${MoodleSite.origin}?redirect=$escaped"
     }
 
-    fun webUrl(path: String) = MoodleWebservice.SITE + path
+    fun webUrl(path: String) = MoodleSite.origin + path
+
+    /** [url]'s page, site-relative, when it is one on the site in use; null for any other link, or none. */
+    fun pathOf(url: String?): String? =
+        url?.takeIf { it.startsWith(MoodleSite.origin + "/") }?.removePrefix(MoodleSite.origin)
 }
 
 /**
@@ -164,7 +170,7 @@ internal class InAppFirstMoodleWebPages(
     }
 
     private fun isMoodleSite(url: String): Boolean =
-        url.toHttpUrlOrNull()?.host?.equals(MoodleWebservice.SITE_HOST, ignoreCase = true) == true
+        MoodleSite.isHost(url.toHttpUrlOrNull()?.host)
 }
 
 /**
@@ -252,7 +258,7 @@ fun openMoodleContentLink(
     when {
         // openLink makes it a new message, and says so when no mail app can.
         uri.scheme.equals("mailto", ignoreCase = true) -> openLink(context, url, browserPreference)
-        uri.host.equals(MoodleWebservice.SITE_HOST, ignoreCase = true) ->
+        MoodleSite.isHost(uri.host) ->
             openMoodleWebPage(context, moodleWebLink(url), browserPreference, pages)
         else -> openLink(context, url, browserPreference)
     }
@@ -312,11 +318,11 @@ fun launchMoodleFile(context: Context, file: File, mimeType: String, share: Bool
     false
 }
 
-/** A link from a course's materials in the share sheet, as text. It never carries a key. */
+/** A link from a course's materials in the share sheet, as text. It never carries a key ([MoodleFileUrls.shareable]). */
 fun shareMoodleLink(context: Context, title: String, url: String) {
     val send = Intent(Intent.ACTION_SEND)
         .setType("text/plain")
-        .putExtra(Intent.EXTRA_TEXT, url)
+        .putExtra(Intent.EXTRA_TEXT, MoodleFileUrls.shareable(url))
         .putExtra(Intent.EXTRA_TITLE, title)
     runCatching { context.startActivity(Intent.createChooser(send, null)) }
         .onFailure { Log.w(TAG, "link not shared: ${it.logSummary()}") }

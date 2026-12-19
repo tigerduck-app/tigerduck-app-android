@@ -96,7 +96,11 @@ class ClassTableClubsStoresTest {
         val clubs = clubs()
         try {
             withTimeout(10_000) { while (clubs.week.value.isEmpty()) delay(5) }
-            assertEquals("""{"8":"${today.plusDays(1)}"}""", prefs.getString("ignoredClubActivities", null))
+            // The page trims passed ignores in a coroutine of its own (dropPassedIgnores), which can
+            // land after the week shows: wait for it rather than read the file at once.
+            val trimmed = """{"8":"${today.plusDays(1)}"}"""
+            withTimeout(10_000) { while (prefs.getString("ignoredClubActivities", null) != trimmed) delay(5) }
+            assertEquals(trimmed, prefs.getString("ignoredClubActivities", null))
 
             clubs.setIgnored(true, clubs.week.value.values.flatten().single())
             withTimeout(10_000) { while (clubs.week.value.values.flatten().none { it.isIgnored }) delay(5) }

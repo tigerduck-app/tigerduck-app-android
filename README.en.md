@@ -2,7 +2,7 @@
 <img width="2000" src="https://github.com/user-attachments/assets/cf6a1d18-a348-4b83-adfd-81c6dc82855f" />
 <br>
 
-[![Version](https://img.shields.io/badge/Version-v4.1.1-00BB00?style=for-the-badge)](https://github.com/tigerduck-app/tigerduck-app-android/releases/tag/v4.1.1)
+[![Version](https://img.shields.io/badge/Version-v4.2.0-00BB00?style=for-the-badge)](https://github.com/tigerduck-app/tigerduck-app-android/releases/tag/v4.2.0)
 [![License](https://img.shields.io/github/license/tigerduck-app/tigerduck-app-android?style=for-the-badge)](LICENSE)
 [![Kotlin](https://img.shields.io/badge/Kotlin-2.4-7F52FF?style=for-the-badge&logo=kotlin&logoColor=white)](https://kotlinlang.org)
 [![Android](https://img.shields.io/badge/Android-10.0%2B-3DDC84?style=for-the-badge&logo=android&logoColor=white)](https://developer.android.com)
@@ -46,6 +46,8 @@ unintuitive interfaces.
 - Synced directly from the course enrollment system — no more **Moodle delay**
 - Interactive Time Slider — see exactly where your next class is
 - Long-press a club activity to ignore it or unsubscribe; tap a location or instructor to copy it
+- **Pen pals** (Play only): scan each other's QR code to become pen pals; your class tables, clubs and unfinished assignments stay up to date for each other, and you choose what to share
+- Long-press the Home tab to scan a class table or pen pal QR code, or More to open Settings
 
 ### 📊 **GPA & Rankings**
 
@@ -119,6 +121,7 @@ unintuitive interfaces.
 - [x] **Assignments+** — Push and ongoing notifications
 - [x] **Class Table** — Fetched from the course enrollment system
 - [x] **Class Table+** — Editable course names, deletable courses
+- [x] **Pen pals** — Share class tables, clubs and assignments with each other, each switch set per pen pal (Play only)
 - [x] **Calendar** — Aggregated events from school announcements, Moodle, etc.
 - [x] **Historical GPA & Rankings** — Per-semester / cumulative / per-course grades + interactive
   charts

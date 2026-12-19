@@ -31,6 +31,31 @@ data class CourseSearchResult(
             val real = listOfNotNull(v1, v2).filter { it > 0 && it != 9999 }
             return real.minOrNull() ?: v2 ?: v1 ?: 0
         }
+
+    companion object {
+        /**
+         * [row] as the app reads it, or null when it names no course number or name. Gson builds a
+         * row without its constructor, so a key the JSON leaves out or sends as null is null here
+         * whatever the Kotlin type says: QueryCourse sends `"CourseTeacher": null` for a course it
+         * has not staffed yet (115-2's AI6002301 and AS5026701), and a null passed on to
+         * `Course.fromSchedule` threw. A missing term, teacher or credit reads as empty. Every row
+         * parsed from JSON, from the query, its cache or the course catalog, comes through here
+         * before anything reads it. As the iPhone, which reads a null teacher as empty.
+         */
+        @Suppress("SENSELESS_COMPARISON", "USELESS_ELVIS")
+        fun usable(row: CourseSearchResult?): CourseSearchResult? {
+            if (row == null || row.courseNo == null || row.courseName == null) return null
+            if (row.semester != null && row.courseTeacher != null && row.creditPoint != null) return row
+            return row.copy(
+                semester = row.semester ?: "",
+                courseTeacher = row.courseTeacher ?: "",
+                creditPoint = row.creditPoint ?: "",
+            )
+        }
+
+        /** The [usable] ones of [rows], each as it reads; none for a null list. */
+        fun usableRows(rows: List<CourseSearchResult?>?): List<CourseSearchResult> = rows.orEmpty().mapNotNull(::usable)
+    }
 }
 
 data class CourseSearchRequest(

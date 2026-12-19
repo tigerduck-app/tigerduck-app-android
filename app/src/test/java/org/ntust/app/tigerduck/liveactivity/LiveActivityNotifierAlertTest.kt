@@ -149,28 +149,4 @@ class LiveActivityNotifierAlertTest {
 
         assertFalse(posted().isSilent)
     }
-
-    // late: the redraw as the screen comes on, with the boundary alarm long overdue.
-
-    @Test
-    fun `a late redraw never sounds, nor does the boundary refresh that comes after it`() {
-        notifier.apply(snapshot(LiveActivityScenario.CLASS_PREPARING))
-
-        // The class started while the screen was off, and the boundary alarm was held back.
-        notifier.apply(snapshot(LiveActivityScenario.IN_CLASS), late = true)
-        assertTrue(posted().isSilent)
-
-        // That alarm fires at last: the class is already showing.
-        notifier.apply(snapshot(LiveActivityScenario.IN_CLASS))
-        assertTrue(posted().isSilent)
-    }
-
-    @Test
-    fun `a change after a late redraw sounds as usual`() {
-        notifier.apply(snapshot(LiveActivityScenario.CLASS_PREPARING), late = true)
-
-        notifier.apply(snapshot(LiveActivityScenario.IN_CLASS))
-
-        assertFalse(posted().isSilent)
-    }
 }

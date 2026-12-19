@@ -18,6 +18,8 @@ class ReviewPromptWiringTest {
     private val home = "src/main/java/org/ntust/app/tigerduck/ui/screen/home/HomeViewModel.kt"
     private val classTableScreen = "src/main/java/org/ntust/app/tigerduck/ui/screen/classtable/ClassTableScreen.kt"
     private val homeScreen = "src/main/java/org/ntust/app/tigerduck/ui/screen/home/HomeScreen.kt"
+    // Home's resume and pause are reported from its page's effects, which HomeScreen runs.
+    private val homePageEffects = "src/main/java/org/ntust/app/tigerduck/ui/screen/home/HomePageEffects.kt"
     private val mainActivity = "src/main/java/org/ntust/app/tigerduck/MainActivity.kt"
 
     private fun source(rel: String): List<String> {
@@ -117,12 +119,13 @@ class ReviewPromptWiringTest {
 
     @Test
     fun `each page reports its own resume and pause, and answers whether it is still resumed`() {
-        for (rel in listOf(classTableScreen, homeScreen)) {
+        for (rel in listOf(classTableScreen, homePageEffects)) {
             val text = source(rel).joinToString("\n")
             assertTrue("$rel no longer reports ON_RESUME to its view model", "Lifecycle.Event.ON_RESUME" in text && "viewModel.onPageResumed" in text)
             assertTrue("$rel no longer reports ON_PAUSE to its view model", "Lifecycle.Event.ON_PAUSE" in text && "viewModel.onPagePaused()" in text)
             assertTrue("$rel no longer answers with its own lifecycle", "isAtLeast(Lifecycle.State.RESUMED)" in text)
         }
+        assertTrue("$homeScreen no longer runs its page's effects", "HomePageEffects(viewModel)" in source(homeScreen).joinToString("\n"))
     }
 
     /** A dialog, sheet or system prompt is a window of its own and takes the focus from the page's. */

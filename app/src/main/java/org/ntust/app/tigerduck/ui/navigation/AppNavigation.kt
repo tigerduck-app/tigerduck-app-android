@@ -8,17 +8,11 @@ import android.widget.Toast
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.LocalActivity
 import androidx.compose.foundation.background
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.NavigationBar
-import androidx.compose.material3.NavigationBarItem
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -37,9 +31,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextAlign
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.DialogProperties
 import androidx.core.content.ContextCompat
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
@@ -63,31 +55,24 @@ import org.ntust.app.tigerduck.R
 import org.ntust.app.tigerduck.ui.screen.announcements.AnnouncementDetailScreen
 import org.ntust.app.tigerduck.ui.screen.announcements.AnnouncementsScreen
 import org.ntust.app.tigerduck.data.model.AppFeature
-import org.ntust.app.tigerduck.data.sharing.ClassTableShare
 import org.ntust.app.tigerduck.mail.ComposeMode
 import org.ntust.app.tigerduck.mail.MailRoutes
 import org.ntust.app.tigerduck.shared.clock.AppClock
 import org.ntust.app.tigerduck.ui.AppState
 import org.ntust.app.tigerduck.ui.component.PermissionWarningDialogHost
 import org.ntust.app.tigerduck.ui.component.TigerDuckDialog
-import org.ntust.app.tigerduck.ui.haptics.HapticScenario
-import org.ntust.app.tigerduck.ui.haptics.Haptics
 import org.ntust.app.tigerduck.ui.screen.calendar.CalendarScreen
 import org.ntust.app.tigerduck.ui.screen.calendar.CalendarViewModel
 import org.ntust.app.tigerduck.ui.screen.classtable.ClassTableScreen
 import org.ntust.app.tigerduck.ui.screen.classtable.ClassTableViewModel
-import org.ntust.app.tigerduck.ui.screen.classtable.sharing.ClassTableImportHost
-import org.ntust.app.tigerduck.ui.screen.classtable.sharing.ScannerShareSheet
-import org.ntust.app.tigerduck.ui.screen.classtable.sharing.ClassTableListScreen
 import org.ntust.app.tigerduck.ui.screen.classtable.sharing.ClassTableSwitcherEntry
-import org.ntust.app.tigerduck.ui.screen.classtable.sharing.ClassTableSwitcherMenuItems
 import org.ntust.app.tigerduck.ui.screen.classtable.sharing.ClassTableImportViewModel
+import org.ntust.app.tigerduck.ui.screen.classtable.sharing.choose
 import org.ntust.app.tigerduck.ui.screen.coursemoodle.MoodleAssignmentScreen
 import org.ntust.app.tigerduck.ui.screen.coursemoodle.MoodleRoutes
 import org.ntust.app.tigerduck.ui.screen.home.HomeScreen
 import org.ntust.app.tigerduck.ui.screen.home.HomeViewModel
 import org.ntust.app.tigerduck.ui.screen.library.LibraryScreen
-import org.ntust.app.tigerduck.ui.screen.more.MoreScreen
 import org.ntust.app.tigerduck.ui.screen.onboarding.OnboardingScreen
 import org.ntust.app.tigerduck.ui.screen.settings.AccentColorScreen
 import org.ntust.app.tigerduck.ui.screen.settings.LanguagePickerScreen
@@ -102,6 +87,7 @@ import org.ntust.app.tigerduck.ui.screen.settings.OpenSourceLicensesScreen
 import org.ntust.app.tigerduck.ui.screen.settings.AppIconScreen
 import org.ntust.app.tigerduck.ui.screen.settings.CloudSyncSettingsScreen
 import org.ntust.app.tigerduck.ui.screen.settings.SyncContentScreen
+import org.ntust.app.tigerduck.ui.screen.settings.SettingsLink
 import org.ntust.app.tigerduck.ui.screen.settings.SourceCodePickerScreen
 import org.ntust.app.tigerduck.ui.screen.settings.TabEditorScreen
 import org.ntust.app.tigerduck.ui.screen.settings.VibrationSettingsScreen
@@ -129,6 +115,7 @@ sealed class Screen(val route: String) {
     object Library : Screen("library")
     object Score : Screen("score")
     object InformationSystem : Screen("informationSystem")
+    object CourseEvaluation : Screen("courseEvaluation")
     object EmptyClassroom : Screen("emptyClassroom")
     object More : Screen("more")
     object Settings : Screen("settings")
@@ -170,6 +157,7 @@ sealed class Screen(val route: String) {
     object BrowserAllowlistDebug : Screen("browserAllowlistDebug")
     object OutsideAppsDebug : Screen("outsideAppsDebug")
     object ViewerSamplesDebug : Screen("viewerSamplesDebug")
+    object MoodleBackendDebug : Screen("moodleBackendDebug")
 }
 
 @Composable
@@ -297,8 +285,6 @@ fun MainNavigation(
         val screenName = route.replace(Regex("/[{][^}]+[}]"), "")
         analyticsLogger.log("screen_view", mapOf("screen_name" to screenName))
     }
-    val selectedTabRoute = selectedTabRoute(currentRoute)
-
     val context = LocalContext.current
     val backPressExitHint = stringResource(R.string.app_exit_confirm_toast)
     val nonTaipeiTimezoneHint = stringResource(R.string.app_non_taipei_timezone_hint)
@@ -308,9 +294,8 @@ fun MainNavigation(
     // The Class Table tab's switcher, which its long press opens.
     var showClassTableSwitcher by remember { mutableStateOf(false) }
     val importedTables by classTableViewModel.importedTables.collectAsStateWithLifecycle()
-    val switcherUserName = classTableViewModel.studentId?.takeIf { it.isNotBlank() }
+    val switcherUserName = classTableViewModel.ownName.collectAsStateWithLifecycle().value
         ?: stringResource(R.string.common_not_signed_in)
-    val switchClassTableLabel = stringResource(R.string.a11y_class_table_switch)
     // NavHost startDestination must not change mid-session, so freeze it on
     // first composition. popUpTo, in contrast, needs the *current* first tab
     // so reordering via TabEditor doesn't pop to a removed route.
@@ -327,9 +312,9 @@ fun MainNavigation(
     val openTab: (String) -> Unit = { route -> leaveGuard.leave { goToTab(route) } }
     // The same instance NtustSignInSheetHost shows, both held at the activity.
     val ntustSignInViewModel: NtustSignInViewModel = hiltViewModel()
-    // The user's own share sheet, which the scanner's QR button opens in its place, as iOS's
-    // root presents both: shown once the scanner is gone. The class table's ⋯ menu keeps its own.
-    var shareFromScanner by remember { mutableStateOf<ClassTableShare?>(null) }
+    // The class table's sheets that are no page's: the pairing code, and the share sheet.
+    val classTableSheets = rememberClassTableSheets(classTableViewModel)
+    val classTableExportable by classTableSheets.exportable.collectAsStateWithLifecycle()
     // What a link closes over the pages on its way to another page.
     val linkOverlays =remember(classTableViewModel, ntustSignInViewModel, classTableImportViewModel) {
         LinkOverlays(
@@ -337,7 +322,7 @@ fun MainNavigation(
             closeTabMenu = { showClassTableSwitcher = false },
             closeSignInSheet = ntustSignInViewModel::closeForLink,
             closeImport = classTableImportViewModel::closeForLink,
-            closeShareSheet = { shareFromScanner = null },
+            closeShareSheet = classTableSheets::closeForLink,
         )
     }
 
@@ -425,88 +410,42 @@ fun MainNavigation(
                         textAlign = TextAlign.Center
                     )
                 }
-                NavigationBar {
-                    bottomItems.forEach { feature ->
-                        val route = feature.toRoute()
-                        val isClassTable = route == Screen.ClassTable.route
-                        NavigationBarItem(
-                            icon = {
-                                Box {
-                                    Icon(
-                                        feature.icon,
-                                        contentDescription = stringResource(feature.displayNameRes)
-                                    )
-                                    if (isClassTable) {
-                                        // On the tab, above it, in the iPhone's order.
-                                        DropdownMenu(
-                                            expanded = showClassTableSwitcher,
-                                            onDismissRequest = { showClassTableSwitcher = false },
-                                            shape = RoundedCornerShape(12.dp),
-                                        ) {
-                                            ClassTableSwitcherMenuItems(
-                                                ClassTableSwitcherEntry.sections(importedTables, switcherUserName),
-                                            ) { entry ->
-                                                showClassTableSwitcher = false
-                                                // All of it once the page on screen lets go: an
-                                                // import opened over a mail still asking whether to
-                                                // save would cover the question. The page shows what
-                                                // the row picks, or hosts the import.
-                                                leaveGuard.leave {
-                                                    if (navController.currentBackStackEntry?.destination?.route != route) goToTab(route)
-                                                    when (entry) {
-                                                        ClassTableSwitcherEntry.ImportClassTable ->
-                                                            classTableImportViewModel.start()
-                                                        is ClassTableSwitcherEntry.Person ->
-                                                            classTableViewModel.showTable(entry.id)
-                                                        is ClassTableSwitcherEntry.User ->
-                                                            classTableViewModel.showTable(null)
-                                                    }
-                                                }
-                                            }
-                                        }
-                                    }
-                                }
-                            },
-                            modifier = if (isClassTable) {
-                                Modifier.classTableTabGestures(
-                                    isShowingClassTable = { currentRoute == route },
-                                    onLongPress = {
-                                        Haptics.perform(context, HapticScenario.ClassTableLongPress)
-                                        showClassTableSwitcher = true
-                                    },
-                                    onDoubleTap = {
-                                        if (classTableViewModel.tabDoubleTapped()) {
-                                            Haptics.perform(context, HapticScenario.TabSwitch)
-                                        }
-                                    },
-                                    longPressLabel = switchClassTableLabel,
-                                )
-                            } else {
-                                Modifier
-                            },
-                            label = {
-                                Text(
-                                    text = stringResource(feature.shortDisplayNameRes),
-                                    maxLines = 1,
-                                    softWrap = false,
-                                    overflow = TextOverflow.Ellipsis,
-                                    style = MaterialTheme.typography.labelSmall
-                                        .copy(fontSize = 11.sp),
-                                )
-                            },
-                            alwaysShowLabel = true,
-                            selected = selectedTabRoute == route,
-                            onClick = {
-                                if (currentRoute == route) return@NavigationBarItem
-                                Haptics.perform(
-                                    context,
-                                    HapticScenario.TabSwitch,
-                                )
-                                openTab(route)
+                // Share class table leads the tab's switcher, in Scan's place, while there is one over
+                // the user's own class table (#892); else Scan: over someone else's class table, which is
+                // never passed on (#913), and signed out with nobody imported, the class table's one way
+                // to the scanner.
+                val classTableShare = classTableSheets.ownShare(classTableExportable, signedIn)
+                AppBottomTabBar(
+                    navController = navController,
+                    tabs = bottomItems,
+                    switcher = ClassTableSwitcherEntry.sections(
+                        importedTables, switcherUserName,
+                        first = ClassTableSwitcherEntry.tabFirst(canShare = classTableShare != null, importedTables),
+                    ),
+                    switcherOpen = showClassTableSwitcher,
+                    leaveGuard = leaveGuard,
+                    actions = TabBarActions(
+                        openTab = openTab,
+                        // The terms a share code carries are read again as it opens, as on the class table's menu.
+                        showSwitcher = { open ->
+                            showClassTableSwitcher = open
+                            if (open) classTableViewModel.refreshShareTerms()
+                        },
+                        // Each once the page on screen lets go, which the bar asks: an import opened
+                        // over a mail still asking whether to save would cover the question. The class
+                        // table shows what the row picks, or hosts the import.
+                        chooseClassTable = { entry ->
+                            if (navController.currentBackStackEntry?.destination?.route != Screen.ClassTable.route) {
+                                goToTab(Screen.ClassTable.route)
                             }
-                        )
-                    }
-                }
+                            entry.choose(classTableViewModel::showTable, classTableImportViewModel::start, classTableShare ?: {})
+                        },
+                        classTableDoubleTapped = classTableViewModel::tabDoubleTapped,
+                        // Over the page on screen, as iOS opens it.
+                        scan = classTableImportViewModel::start,
+                        openSettings = { navController.openSettingsOnMore(goToTab) },
+                    ),
+                )
             }
         }
     ) { innerPadding ->
@@ -575,6 +514,7 @@ fun MainNavigation(
                     viewModel = classTableViewModel,
                     onOpenSignInSettings = openSignInSettings,
                     onRequestImport = classTableImportViewModel::start,
+                    onShare = classTableSheets.shareAction(classTableExportable),
                 )
                 CourseDetailSheetHost(
                     classTableViewModel,
@@ -583,7 +523,7 @@ fun MainNavigation(
                     onOpenPage = { navController.navigate(it) },
                 )
             }
-            coursePages(navController, browserPreference = { appState.browserPreference })
+            coursePages(navController, classTableViewModel.penPalAssignments, browserPreference = { appState.browserPreference })
             page(Screen.Calendar.route) {
                 CalendarScreen(
                     viewModel = calendarViewModel,
@@ -593,10 +533,9 @@ fun MainNavigation(
             }
             page(Screen.Announcements.route) {
                 AnnouncementsScreen(
-                    onOpenBulletin = { id ->
-                        navController.navigate(Screen.AnnouncementDetail.route(id))
-                    },
+                    onOpenBulletin = { id -> navController.navigate(Screen.AnnouncementDetail.route(id)) },
                     signedIn = signedIn,
+                    onOpenSignInSettings = openSignInSettings,
                 )
             }
             page(
@@ -606,6 +545,7 @@ fun MainNavigation(
                 AnnouncementDetailScreen(
                     browserPreference = appState.browserPreference,
                     onBack = { navController.popBackStack() },
+                    onOpenSignInSettings = openSignInSettings,
                 )
             }
             page(Screen.Library.route) { LibraryScreen() }
@@ -651,8 +591,8 @@ fun MainNavigation(
                 )
             }
             schoolAccountPages(browserPreference = { appState.browserPreference }, onOpenSignInSettings = openSignInSettings)
-            page(Screen.More.route) { MoreScreen(navController) }
-            settingsPages(navController)
+            page(Screen.More.route) { MorePage(navController) }
+            settingsPages(navController, classTableSheets.exportRow)
             if (BuildConfig.DEBUG) {
                 page(Screen.Debug.route) {
                     org.ntust.app.tigerduck.ui.screen.debug.DebugScreen(
@@ -684,6 +624,9 @@ fun MainNavigation(
                     org.ntust.app.tigerduck.ui.screen.debug.MailDevServerDebugScreen(
                         onBack = { navController.popBackStack() },
                     )
+                }
+                page(Screen.MoodleBackendDebug.route) {
+                    org.ntust.app.tigerduck.ui.screen.debug.MoodleBackendDebugScreen(onBack = { navController.popBackStack() })
                 }
                 page(Screen.BrowserAllowlistDebug.route) {
                     org.ntust.app.tigerduck.ui.screen.debug.BrowserAllowlistDebugScreen(
@@ -742,7 +685,7 @@ fun MainNavigation(
                 LanguagePickerScreen(onBack = { navController.popBackStack() })
             }
             page(Screen.AccentColor.route) { AccentColorScreen(onBack = { navController.popBackStack() }) }
-            page(Screen.ClassTableList.route) { ClassTableListScreen(switcherUserName, onBack = { navController.popBackStack() }) }
+            classTablePages(navController, classTableViewModel.ownName) { classTableViewModel.studentId }
             page(Screen.TabEditor.route) {
                 TabEditorScreen(
                     appState = appState,
@@ -790,42 +733,14 @@ fun MainNavigation(
         }
     }
 
-    // What the scanner's QR button shares, read again as the class table's courses load.
-    val shareTerms by classTableViewModel.shareTerms.collectAsStateWithLifecycle()
-    val shownCourses by classTableViewModel.courses.collectAsStateWithLifecycle()
-    val semesters by classTableViewModel.availableSemesters.collectAsStateWithLifecycle()
-    // Other terms load into the cache in the background, which the share terms read too.
-    val coursesVersion by classTableViewModel.coursesVersion.collectAsStateWithLifecycle()
-    val ownStudentId = classTableViewModel.studentId
-        ?.takeIf { signedIn && shareTerms.isNotEmpty() && ClassTableShare.canName(it) }
-
     // Over every page: the tab's menu can start an import from any of them.
-    ClassTableImportHost(
-        viewModel = classTableImportViewModel,
-        onImported = {
-            // The class table shows the person just imported.
-            if (navController.currentBackStackEntry?.destination?.route != Screen.ClassTable.route) {
-                openTab(Screen.ClassTable.route)
-            }
-        },
-        onShare = ownStudentId?.let { studentId ->
-            {
-                shareFromScanner = ClassTableShare(studentId, shareTerms)
-                classTableImportViewModel.end()
-            }
-        },
-        refreshShare = classTableViewModel::refreshShareTerms,
-        shareSource = Triple(shownCourses, semesters, coursesVersion),
-    )
-    val importSession by classTableImportViewModel.session.collectAsStateWithLifecycle()
-    ScannerShareSheet(
-        share = shareFromScanner,
-        importOpen = importSession != null,
-        signedIn = signedIn,
-        labelFor = classTableViewModel::displayLabel,
-        onDismiss = { shareFromScanner = null },
-        onScan = classTableImportViewModel::start,
-    )
+    val openSyncSettings = { navController.openSettings(SettingsLink.CLOUD_SYNC) }
+    ClassTableOverlays(classTableSheets, classTableViewModel, classTableImportViewModel, signedIn, openSyncSettings) {
+        // The class table shows the person just imported.
+        if (navController.currentBackStackEntry?.destination?.route != Screen.ClassTable.route) {
+            openTab(Screen.ClassTable.route)
+        }
+    }
 }
 
 /** The tab the bottom bar shows selected on [route]: a page's own tab, or the one it was opened from. */
@@ -904,19 +819,4 @@ internal fun ShowOwnClassTableFromWidget(startRoute: String?, showOwnClassTable:
     LaunchedEffect(startRoute) {
         if (startRoute == Screen.ClassTable.route) latest()
     }
-}
-
-fun AppFeature.toRoute(): String = when (this) {
-    AppFeature.HOME -> Screen.Home.route
-    AppFeature.CLASS_TABLE -> Screen.ClassTable.route
-    AppFeature.CALENDAR -> Screen.Calendar.route
-    AppFeature.ANNOUNCEMENTS -> Screen.Announcements.route
-    AppFeature.SCHOOL_MAIL -> Screen.SchoolMail.route
-    AppFeature.LIBRARY -> Screen.Library.route
-    AppFeature.SCORE -> Screen.Score.route
-    AppFeature.INFORMATION_SYSTEM -> Screen.InformationSystem.route
-    AppFeature.EMPTY_CLASSROOM -> Screen.EmptyClassroom.route
-    AppFeature.MORE -> Screen.More.route
-    AppFeature.SETTINGS -> Screen.Settings.route
-    else -> "placeholder/$id"
 }

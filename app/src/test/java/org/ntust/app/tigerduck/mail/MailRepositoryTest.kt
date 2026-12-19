@@ -612,8 +612,8 @@ class MailRepositoryTest {
             server.passwords["B10000002"] = "pw"
             runBlocking { setup.account.signIn("b10000002", "pw") }
         }
-        // The first student's LIST was sent, and comes back for nobody.
-        setup.repository.folders { setup.account.signInNow == before }
+        // The first student's LIST was sent, and comes back for nobody: its caller is let go.
+        assertTrue(runCatching { setup.repository.folders { setup.account.signInNow == before } }.exceptionOrNull() is MailError.Abandoned)
         assertTrue(setup.account.signInNow != before)
         val lists = server.listCalls
 

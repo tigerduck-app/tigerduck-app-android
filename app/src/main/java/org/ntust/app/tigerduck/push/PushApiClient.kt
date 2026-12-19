@@ -14,9 +14,11 @@ import org.ntust.app.tigerduck.network.EmptyBody
 import org.ntust.app.tigerduck.network.backend.BackendError
 import org.ntust.app.tigerduck.network.backend.BackendException
 import org.ntust.app.tigerduck.auth.AuthTokenManager
+import org.ntust.app.tigerduck.auth.MoodleTokenWithheldException
 import org.ntust.app.tigerduck.auth.NotSignedInException
 import org.ntust.app.tigerduck.auth.guardedBy
 import org.ntust.app.tigerduck.network.resolveAnnouncementEndpoint
+import org.ntust.app.tigerduck.network.retryAfterMs
 import org.ntust.app.tigerduck.data.CourseDeleteKind
 import org.ntust.app.tigerduck.data.preferences.AppPreferences
 import org.ntust.app.tigerduck.data.model.Assignment
@@ -33,9 +35,6 @@ import java.util.TimeZone
 import java.util.concurrent.TimeUnit
 import javax.inject.Inject
 import javax.inject.Singleton
-
-/** [statusCode] is the HTTP status, where the caller tells refusals from outages by it. */
-class PushApiException(message: String, val statusCode: Int? = null) : Exception(message)
 
 @Singleton
 class PushApiClient @Inject constructor(
@@ -72,6 +71,7 @@ class PushApiClient @Inject constructor(
 
     // The endpoints, each sent through the client its call went through before Retrofit.
     private val api = BackendServices(PushApi::class.java, client)
+    private val noRedirects by lazy { BackendServices(PushApi::class.java, client.newBuilder().followRedirects(false).followSslRedirects(false).build()) }
     private val deletes by lazy { BackendServices(PushApi::class.java, deleteClient) }
     private val uploads = BackendServices(PushApi::class.java) { request -> uploadCall(request) }
 
@@ -117,7 +117,7 @@ class PushApiClient @Inject constructor(
             service.registeredDevice(authHeader(signIn), req).execute().use { response ->
                 val text = response.body.string()
                 if (!response.isSuccessful) {
-                    throw PushApiException("register failed: HTTP ${response.code} $text", response.code)
+                    throw PushApiException("register failed: HTTP ${response.code} $text", response.code, response.retryAfterMs())
                 }
                 // Gson throws JsonSyntaxException on "" instead of returning
                 // null, so the null branch alone wouldn't surface our message.
@@ -175,8 +175,9 @@ class PushApiClient @Inject constructor(
         notificationPermission: String? = null,
         locale: String? = null,
         bulletinPushEnabled: Boolean? = null,
-    ): DevicePreferencesResponse = withContext(Dispatchers.IO) {
-        val payload = UpdateDevicePreferencesRequest(
+    ): DevicePreferencesResponse = updateDevicePreferences(
+        deviceId, signIn,
+        UpdateDevicePreferencesRequest(
             serverPushEnabled = serverPushEnabled,
             syncCourses = syncCourses,
             syncCourseColors = syncCourseColors,
@@ -188,7 +189,15 @@ class PushApiClient @Inject constructor(
             notificationPermission = notificationPermission,
             locale = locale,
             bulletinPushEnabled = bulletinPushEnabled,
-        )
+        ),
+    )
+
+    /** Sends [payload], a body built whole, as [COURSE_SYNC_OFF] is; the guard and the answer are the same. */
+    suspend fun updateDevicePreferences(
+        deviceId: String,
+        signIn: SignIn,
+        payload: UpdateDevicePreferencesRequest,
+    ): DevicePreferencesResponse = withContext(Dispatchers.IO) {
         // Guards updateCloudSyncEnabled and updateSyncPreferences, which
         // have no fdroid check of their own — see preferencesPatchBlockedOnFdroid.
         // Never trips for the locale-only call (syncLocalePreference), the notification
@@ -215,14 +224,15 @@ class PushApiClient @Inject constructor(
         signIn: SignIn,
         moodlePrivateToken: String? = null,
     ) = withContext(Dispatchers.IO) {
+        val backend = baseUrl.also(MoodleTokenWithheldException::check) // One backend, checked and sent to.
         val payload = mapOf(
             "moodle_token" to moodleToken,
             "moodle_private_token" to moodlePrivateToken.takeUnless { resolveAnnouncementEndpoint(prefs).overrideApplied },
         )
-        val service = api.at(baseUrl)
+        val service = (if (MoodleTokenWithheldException.followsNoRedirect) noRedirects else api).at(backend)
         service.credentials(authHeader(signIn), payload).execute().use { response ->
             if (!response.isSuccessful) {
-                throw PushApiException("updateCredentials failed: HTTP ${response.code}")
+                throw PushApiException("updateCredentials failed: HTTP ${response.code}", response.code, response.retryAfterMs())
             }
         }
     }
@@ -303,7 +313,7 @@ class PushApiClient @Inject constructor(
             val service = api.at(base)
             service.assignmentsUpload(authHeader(signIn), json.toRequestBody(jsonType)).execute().use { response ->
                 if (!response.isSuccessful) {
-                    throw PushApiException("uploadAssignments failed: HTTP ${response.code}", response.code)
+                    throw PushApiException("uploadAssignments failed: HTTP ${response.code}", response.code, response.retryAfterMs())
                 }
             }
         }

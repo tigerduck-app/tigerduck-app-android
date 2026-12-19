@@ -69,11 +69,9 @@ class EndpointChange internal constructor(
             bulletinReadState.clear()
             bulletinCache.clearIn(scope)
         },
-        // Drops the old backend's course changes at once and fetches the new one's.
-        movedBackend = {
-            courseChangeStore.endpointMoved()
-            scope.launch { courseChangeStore.refresh() }
-        },
+        // Drops the old backend's course changes at once. The accounts' sign-out ends the sign-in
+        // they were asked for, so the next sign-in asks the new one.
+        movedBackend = courseChangeStore::endpointMoved,
     )
 
     /** Whether storing [target] (null: the default) moves the app to another backend, and so asks first. */

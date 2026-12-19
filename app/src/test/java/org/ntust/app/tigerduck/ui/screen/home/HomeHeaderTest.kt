@@ -8,6 +8,7 @@ import androidx.compose.material3.Text
 import androidx.compose.ui.Modifier
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertIsOff
 import androidx.compose.ui.test.assertIsOn
 import androidx.compose.ui.test.hasText
@@ -78,7 +79,7 @@ class HomeHeaderTest {
         isEditing: Boolean,
         onAdd: () -> Unit = {},
         onDone: () -> Unit = {},
-        switches: HomeMenuSwitches = HomeMenuSwitches(false, false, false, false),
+        switches: HomeMenuSwitches = HomeMenuSwitches(false, false, false),
     ) {
         composeRule.setContent {
             CompositionLocalProvider(LocalOpenPageSettings provides { picked += "settings of $it" }) {
@@ -94,7 +95,6 @@ class HomeHeaderTest {
                         menu = homeMenu(
                             switches = { switches },
                             onEdit = { picked += "edit" },
-                            onFullDueDate = { picked += "full due date $it" },
                             onInvertSlider = { picked += "invert slider $it" },
                             onAssignmentReminders = { picked += "assignment reminders $it" },
                             onLiveUpdates = { picked += "live updates $it" },
@@ -166,12 +166,11 @@ class HomeHeaderTest {
     }
 
     @Test
-    fun `the menu runs as on the iPhone, Edit Home, four of Home's settings, then Settings`() {
+    fun `the menu runs as on the iPhone, Edit Home, three of Home's settings, then Settings`() {
         show(isEditing = false)
         menuButton().performClick()
         val order = listOf(
             R.string.home_edit,
-            R.string.settings_home_full_due_date,
             R.string.settings_invert_slider_direction,
             R.string.settings_assignment_due_reminder,
             R.string.live_activity_channel_name,
@@ -182,13 +181,22 @@ class HomeHeaderTest {
     }
 
     @Test
+    fun `Live Updates held back by the phone read off and cannot be turned from the menu`() {
+        show(isEditing = false, switches = HomeMenuSwitches(false, false, false, liveUpdatesHeldBack = true))
+        menuButton().performClick()
+
+        composeRule.onNode(hasText(text(R.string.live_activity_channel_name)) and isToggleable())
+            .assertIsOff()
+            .assertIsNotEnabled()
+    }
+
+    @Test
     fun `each switch reads its setting and turns it, closing the menu`() {
-        show(isEditing = false, switches = HomeMenuSwitches(true, false, true, false))
+        show(isEditing = false, switches = HomeMenuSwitches(true, false, true))
         val rows = listOf(
-            R.string.settings_home_full_due_date to "full due date false",
-            R.string.settings_invert_slider_direction to "invert slider true",
-            R.string.settings_assignment_due_reminder to "assignment reminders false",
-            R.string.live_activity_channel_name to "live updates true",
+            R.string.settings_invert_slider_direction to "invert slider false",
+            R.string.settings_assignment_due_reminder to "assignment reminders true",
+            R.string.live_activity_channel_name to "live updates false",
         )
         rows.forEachIndexed { index, (label, pick) ->
             menuButton().performClick()

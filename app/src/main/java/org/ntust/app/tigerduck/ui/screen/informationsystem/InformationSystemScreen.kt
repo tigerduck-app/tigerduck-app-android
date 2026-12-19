@@ -30,6 +30,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -43,6 +44,8 @@ import org.ntust.app.tigerduck.ui.component.FieldShape
 import org.ntust.app.tigerduck.ui.component.PageScaffold
 import org.ntust.app.tigerduck.ui.component.TigerDuckTextField
 import org.ntust.app.tigerduck.ui.component.TigerPullToRefresh
+import org.ntust.app.tigerduck.ui.component.pageWebMenu
+import org.ntust.app.tigerduck.ui.theme.ContentAlpha
 
 @Composable
 fun InformationSystemScreen(
@@ -57,6 +60,7 @@ fun InformationSystemScreen(
 
     val state by viewModel.state.collectAsStateWithLifecycle()
     val isLoggedIn by viewModel.isLoggedIn.collectAsStateWithLifecycle()
+    val opensWebPage by viewModel.opensWebPage.collectAsStateWithLifecycle()
 
     InformationSystemContent(
         state = state,
@@ -66,6 +70,8 @@ fun InformationSystemScreen(
         onCategorySelect = viewModel::setCategory,
         onOpenLink = onOpenLink,
         onOpenSignInSettings = onOpenSignInSettings,
+        // Signed in only, as on the iPhone, which offers it for the list it reads.
+        webPage = portalPage(useEnglish).takeIf { isLoggedIn && opensWebPage },
     )
 }
 
@@ -78,10 +84,13 @@ internal fun InformationSystemContent(
     onCategorySelect: (PortalCategory?) -> Unit,
     onOpenLink: (title: String, url: String) -> Unit,
     onOpenSignInSettings: () -> Unit,
+    /** The portal page the ⋮'s Open in Browser opens through [onOpenLink]; null for no ⋮. */
+    webPage: String? = null,
 ) {
     val isLoading = state.loadState is InformationSystemViewModel.LoadState.Loading
+    val title = stringResource(R.string.feature_information_system)
 
-    PageScaffold(title = stringResource(R.string.feature_information_system)) { padding ->
+    PageScaffold(title = title, menu = webPage?.let { url -> pageWebMenu { onOpenLink(title, url) } }) { padding ->
         TigerPullToRefresh(
             isRefreshing = isLoading,
             onRefresh = onRefresh,
@@ -221,10 +230,20 @@ private fun PortalLinkList(
     }
 }
 
+/** The arrow a service that opens carries at its end. */
+internal const val PORTAL_LINK_ARROW_TAG = "portal_link_arrow"
+
+/**
+ * A service that does not open ([opens]) reads as disabled, as on the iPhone (tigerduck-app#1181):
+ * its name at half the secondary text's strength, no arrow, and no tap.
+ */
 @Composable
 private fun PortalLinkRow(link: PortalLink, onClick: () -> Unit) {
+    val opens = link.opens
+    val onSurface = MaterialTheme.colorScheme.onSurface
     Surface(
         onClick = onClick,
+        enabled = opens,
         shape = RoundedCornerShape(12.dp),
         color = MaterialTheme.colorScheme.surfaceVariant,
         modifier = Modifier.fillMaxWidth(),
@@ -236,15 +255,17 @@ private fun PortalLinkRow(link: PortalLink, onClick: () -> Unit) {
             Text(
                 text = link.name,
                 style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Medium),
-                color = MaterialTheme.colorScheme.onSurface,
+                color = if (opens) onSurface else onSurface.copy(alpha = ContentAlpha.SECONDARY / 2),
                 modifier = Modifier.weight(1f),
             )
-            Icon(
-                Icons.AutoMirrored.Filled.OpenInNew,
-                contentDescription = null,
-                tint = MaterialTheme.colorScheme.outline,
-                modifier = Modifier.padding(start = 8.dp),
-            )
+            if (opens) {
+                Icon(
+                    Icons.AutoMirrored.Filled.OpenInNew,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.outline,
+                    modifier = Modifier.padding(start = 8.dp).testTag(PORTAL_LINK_ARROW_TAG),
+                )
+            }
         }
     }
 }

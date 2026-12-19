@@ -1,7 +1,7 @@
 package org.ntust.app.tigerduck.browser
 
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
-import org.ntust.app.tigerduck.network.moodle.MoodleWebservice
+import org.ntust.app.tigerduck.network.moodle.MoodleSite as MoodleAddress
 import org.ntust.app.tigerduck.browser.sites.BrowserSchoolSites
 import org.ntust.app.tigerduck.browser.sites.MoodleSite
 
@@ -85,7 +85,7 @@ object BrowserRouting {
         val parsed = url.toHttpUrlOrNull() ?: return false
         val host = parsed.host.trimEnd('.').lowercase()
         if (host != SCHOOL_DOMAIN && !host.endsWith(".$SCHOOL_DOMAIN")) return false
-        if (host == MoodleWebservice.SITE_HOST.lowercase()) return false
+        if (MoodleAddress.isHost(host)) return false
         val routed = parsed.pathSegments.map(::routeName)
         if (routed.any { it == END_SESSION || it.isNotEmpty() && SCHOOL_LOGOUT_WORDS.any(it::endsWith) }) return true
         return parsed.queryParameterNames.any { name ->

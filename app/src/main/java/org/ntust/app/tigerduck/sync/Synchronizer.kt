@@ -13,8 +13,8 @@ import org.ntust.app.tigerduck.data.cache.DataCache
 import org.ntust.app.tigerduck.data.preferences.AppPreferences
 import org.ntust.app.tigerduck.di.ApplicationScope
 import org.ntust.app.tigerduck.push.BackendSyncResult
-import org.ntust.app.tigerduck.push.ClubSubscriptionsSyncer
 import org.ntust.app.tigerduck.push.NotificationSettingsSync
+import org.ntust.app.tigerduck.push.StampedDocumentSyncs
 import org.ntust.app.tigerduck.push.SyncApiClient
 import org.ntust.app.tigerduck.shared.account.SignIn
 import org.ntust.app.tigerduck.sync.reconcile.FirstSyncReconciler
@@ -137,17 +137,17 @@ class Synchronizer internal constructor(
         roster: RosterReconciler,
         ack: AckClock = AckClock(),
         firstSync: FirstSyncReconciler? = null,
-        clubs: ClubSubscriptionsSyncer? = null,
+        documents: StampedDocumentSyncs? = null,
         report: SyncApplyReport? = null,
     ) : this(
         drain = outbox::drain,
         ForegroundSteps(
             prefs, syncPolicies, dataCache, authTokenManager, syncApiClient::fetchFullSync, pendingCourseAdds, pendingCourseDeletes,
-            firstPullGate, widgetUpdater, reenableCheck, notificationSettingsSync, appScope, clubs,
+            firstPullGate, widgetUpdater, reenableCheck, notificationSettingsSync, appScope, documents,
         ),
         BackgroundSteps(
             prefs, syncPolicies, dataCache, authTokenManager, syncApiClient::fetchFullSync, authService::attemptRelogin,
-            pendingCourseAdds, firstPullGate, clubs, notificationSettingsSync::owesPull,
+            pendingCourseAdds, firstPullGate, documents, notificationSettingsSync::owesPull,
         ),
         marks, ignores, overrides, holidays, roster, firstSync ?: NO_FIRST_SYNC, ack, report,
     )

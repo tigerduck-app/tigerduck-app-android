@@ -2,7 +2,7 @@
 <img width="2000" src="https://github.com/user-attachments/assets/cf6a1d18-a348-4b83-adfd-81c6dc82855f" />
 <br>
 
-[![Version](https://img.shields.io/badge/Version-v4.1.1-00BB00?style=for-the-badge)](https://github.com/tigerduck-app/tigerduck-app-android/releases/tag/v4.1.1)
+[![Version](https://img.shields.io/badge/Version-v4.2.0-00BB00?style=for-the-badge)](https://github.com/tigerduck-app/tigerduck-app-android/releases/tag/v4.2.0)
 [![License](https://img.shields.io/github/license/tigerduck-app/tigerduck-app-android?style=for-the-badge)](LICENSE)
 [![Kotlin](https://img.shields.io/badge/Kotlin-2.4-7F52FF?style=for-the-badge&logo=kotlin&logoColor=white)](https://kotlinlang.org)
 [![Android](https://img.shields.io/badge/Android-10.0%2B-3DDC84?style=for-the-badge&logo=android&logoColor=white)](https://developer.android.com)
@@ -45,6 +45,8 @@ TigerDuck 是由一群學生共同開發的校園助手
 - 從選課系統同步，不用再**等 Moodle 延遲**
 - 互動式時間軸滑條，下一節課在哪一目了然！
 - 長按社團活動可忽略這次活動或取消訂閱；點一下教室、教師就能複製
+- **筆友**（Play 限定）：互相掃描 QR Code 成為筆友，彼此的課表、社團與未完成的作業保持最新，分享什麼由你決定
+- 長按「首頁」分頁直接掃描課表或筆友的 QR Code，長按「更多」打開設定
 
 ### 📊 **歷年成績**
 
@@ -117,6 +119,7 @@ TigerDuck 是由一群學生共同開發的校園助手
 - [x] **作業+** – 訊息與進行中通知
 - [x] **課表** – 擷取自選課系統
 - [x] **課表+** – 可修改的課程名稱、可刪除的課程
+- [x] **筆友** – 互相分享課表、社團與作業，每位筆友可逐項開關（Play 限定）
 - [x] **行事曆** – 整合校公告、Moodle 等行程資訊
 - [x] **歷年 GPA 與排名查詢** – 學期 / 累計 / 各科成績 + 互動式圖表
 - [ ] **畢業門檻學分計算** – 各通識向度、院 / 系學分、體育、國文、英文等檢核

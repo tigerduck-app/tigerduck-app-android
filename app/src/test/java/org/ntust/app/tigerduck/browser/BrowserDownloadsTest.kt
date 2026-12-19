@@ -52,8 +52,8 @@ class BrowserDownloadsTest {
     private val guess = { url: String, cd: String?, _: String? -> cd?.substringAfter("filename=")?.trim('"') ?: url.substringAfterLast('/') }
     private val mimes = mapOf("pdf" to "application/pdf")
 
-    private fun plan(url: String, cd: String? = null, mime: String? = null, allowlist: BrowserAllowlist = BrowserAllowlist.DEFAULT) =
-        BrowserDownloadPlans.plan(url, cd, mime, allowlist, guess) { mimes[it] }
+    private fun plan(url: String, cd: String? = null, mime: String? = null, allowlist: BrowserAllowlist = BrowserAllowlist.DEFAULT, length: Long = -1) =
+        BrowserDownloadPlans.plan(url, cd, mime, length, allowlist, guess) { mimes[it] }
 
     @Test
     fun `a file on an allowlisted https site is saved under the name and type it comes with`() {
@@ -86,6 +86,24 @@ class BrowserDownloadsTest {
         assertEquals("download", (plan("https://moodle2.ntust.edu.tw/x", cd = "attachment; filename=\" \u202E \"") as DownloadPlan.Save).fileName)
         // Not a direction mark: a joiner some scripts need stays.
         assertEquals("\u0915\u094D\u200D.pdf", (plan("https://moodle2.ntust.edu.tw/x", cd = "attachment; filename=\"\u0915\u094D\u200D.pdf\"") as DownloadPlan.Save).fileName)
+    }
+
+    @Test
+    fun `an empty answer with neither a type nor a name is no file to save`() {
+        // A site's sign-in route once signed in, as course evaluation's Home/Login: 200, no body, no Content-Type.
+        val login = "https://stuinfosys.ntust.edu.tw/JudgeCourseServ/Home/Login"
+        assertEquals(DownloadPlan.Empty, plan(login, length = 0))
+        assertEquals(DownloadPlan.Empty, plan(login, mime = "", length = 0))
+        assertEquals(DownloadPlan.Empty, plan(login, mime = "application/octet-stream", cd = " ", length = 0))
+    }
+
+    @Test
+    fun `an empty file that names itself or its type is saved, as is one whose length is not told`() {
+        val export = "https://stuinfosys.ntust.edu.tw/export"
+        assertTrue(plan(export, cd = "attachment; filename=\"none.csv\"", length = 0) is DownloadPlan.Save)
+        assertTrue(plan(export, mime = "text/csv", length = 0) is DownloadPlan.Save)
+        assertTrue(plan(export, length = -1) is DownloadPlan.Save)
+        assertTrue(plan(export, length = 1) is DownloadPlan.Save)
     }
 
     @Test

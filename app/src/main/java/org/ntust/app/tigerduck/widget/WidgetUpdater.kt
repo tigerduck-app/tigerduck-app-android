@@ -51,8 +51,6 @@ import org.ntust.app.tigerduck.widget.receivers.WeekLightWidget
 import org.ntust.app.tigerduck.widget.receivers.WeekLightWidgetReceiver
 import org.ntust.app.tigerduck.analytics.AnalyticsLogger
 import org.ntust.app.tigerduck.di.ApplicationScope
-import java.util.concurrent.ConcurrentHashMap
-import java.util.concurrent.atomic.AtomicBoolean
 import javax.inject.Inject
 import javax.inject.Singleton
 
@@ -96,6 +94,9 @@ class WidgetUpdater internal constructor(
     private val boundaryFinishers = mutableListOf<() -> Unit>()
     private var hasLoggedWidgetAnalytics = false
 
+    // Each arming reads the widgets' choices and arms from them in one step, so the last to arm read last.
+    private val armLock = Mutex()
+
     init {
         // A widget keeps the language it was last drawn in until something
         // redraws it, which without this is the next period boundary, data
@@ -119,18 +120,25 @@ class WidgetUpdater internal constructor(
         }
     }
 
-    suspend fun updateAll() {
+    suspend fun updateAll() = redraw(emptyMap())
+
+    /**
+     * For imported class tables that turned into pen pals in their place, each id to the pairing's
+     * ([org.ntust.app.tigerduck.penpal.PenPalRefresh]): a Today or Week widget set to one is set to
+     * the pen pal, then every widget redraws. It would otherwise name no one, and draw the user's own
+     * class table without a word. iOS cannot rewrite a widget's choice, and falls back so.
+     */
+    suspend fun followReplaced(replaced: Map<String, String>) {
+        if (replaced.isNotEmpty()) redraw(replaced)
+    }
+
+    private suspend fun redraw(replaced: Map<String, String>) {
         // Bump the per-widget tick BEFORE asking Glance to recompose. The
         // composable reads this tick via currentState(), so observing a new
         // value forces its LaunchedEffect to re-run and reload from disk.
         // Without this, Glance's recomposition reuses the stale snapshot
         // captured when the widget's session was first established.
         val now = AppClock.nowMillis()
-        // The imported people the placed Today and Week widgets show, whose
-        // classes start and end at boundaries of their own.
-        val chosen: MutableSet<String> = ConcurrentHashMap.newKeySet()
-        // Whether any class widget is placed, which the class hours' ticks redraw.
-        val classWidgetPlaced = AtomicBoolean(false)
         val manager = GlanceAppWidgetManager(context)
         val awm = AppWidgetManager.getInstance(context)
         coroutineScope {
@@ -159,13 +167,12 @@ class WidgetUpdater internal constructor(
                         runCatching { manager.getGlanceIdBy(it) }.getOrNull()
                     }
                     if (ids.isEmpty()) return@launch
-                    if (widget is BaseClassTableWidget) classWidgetPlaced.set(true)
                     ids.forEach { id ->
                         val _ = runCatching {
                             updateAppWidgetState(context, id) { prefs ->
                                 prefs[WidgetState.TickKey] = now
                                 if ((widget as? BaseClassTableWidget)?.showsChosenTable == true) {
-                                    prefs[WidgetClassTable.PersonKey]?.let(chosen::add)
+                                    prefs[WidgetClassTable.PersonKey]?.let(replaced::get)?.let { prefs[WidgetClassTable.PersonKey] = it }
                                 }
                             }
                             widget.update(context, id)
@@ -191,16 +198,18 @@ class WidgetUpdater internal constructor(
         // Belt-and-suspenders: poke each provider via the system's
         // ACTION_APPWIDGET_UPDATE broadcast too.
         broadcastAppWidgetUpdate()
-        boundaryScheduler.scheduleForToday(dataCache.loadCourses() + coursesOf(chosen), ticking = classWidgetPlaced.get())
+        // From the choices as they are stored now: a redraw beside a remap ([followReplaced]) may
+        // have read a widget's old id, which names no one, and must not arm after the remap's.
+        armBoundaries()
     }
 
     /**
      * Arms the next class boundary, and the class hours' redraws while a class widget is placed,
      * without redrawing or sending anything, as after a reboot, whose alarms are gone, or a class
-     * widget's update ([ClassWidgetReceiver]): from the user's courses and those of the imported
-     * tables the placed Today and Week widgets show.
+     * widget's update ([ClassWidgetReceiver]), and as every redraw ends: from the user's courses and
+     * those of the imported tables the placed Today and Week widgets show.
      */
-    suspend fun armBoundaries() {
+    suspend fun armBoundaries() = armLock.withLock {
         val manager = GlanceAppWidgetManager(context)
         val awm = AppWidgetManager.getInstance(context)
         val placed = WIDGETS.mapNotNull { kind ->
@@ -225,7 +234,7 @@ class WidgetUpdater internal constructor(
         val store = importedClassTables ?: return emptyList()
         if (ids.isEmpty()) return emptyList()
         val semester = dataCache.currentSemesterCode()
-        return store.load().people.filter { it.id in ids }.flatMap { it.courses(semester) }
+        return store.loadDrawn().people.filter { it.id in ids }.flatMap { it.courses(semester) }
     }
 
     /**
@@ -310,13 +319,14 @@ class WidgetUpdater internal constructor(
 
     companion object {
         /**
-         * Each change to [store]'s people after its first read, which the
-         * widgets draw from already. The shown person, the class table page's
+         * Each change to the people [store] draws after its first read, which the
+         * widgets draw from already: a pen pal the device's own sync comes to pause
+         * or stops pausing among them. The shown person, the class table page's
          * own, is no change here.
          */
         internal fun peopleChanges(store: ImportedClassTableStore): Flow<List<ImportedPerson>> = flow {
-            val read = store.load().people
-            emitAll(store.tables.map { it.people }.distinctUntilChanged().dropWhile { it == read })
+            val read = store.loadDrawn().people
+            emitAll(store.drawnTables.map { it.people }.distinctUntilChanged().dropWhile { it == read })
         }
 
         // The *_dark kinds are hidden from the widget picker but still

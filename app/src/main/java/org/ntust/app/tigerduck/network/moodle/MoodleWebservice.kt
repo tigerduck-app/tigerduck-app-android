@@ -24,6 +24,8 @@ import org.ntust.app.tigerduck.auth.failingAfterPost
 import org.ntust.app.tigerduck.network.MoodleTokenService
 import org.ntust.app.tigerduck.network.MoodleWebserviceError
 import org.ntust.app.tigerduck.network.NtustSessionManager
+import org.ntust.app.tigerduck.network.UnreadableAnswerException
+import org.ntust.app.tigerduck.network.parseRetryAfter
 import org.ntust.app.tigerduck.shared.executeCredentialPost
 import java.io.IOException
 import java.util.concurrent.atomic.AtomicBoolean
@@ -233,6 +235,7 @@ class MoodleWebservice internal constructor(
      */
     suspend fun uploadDraft(token: String, fileName: String, mimeType: String, bytes: ByteArray): Long =
         withContext(Dispatchers.IO) {
+            checkOwned(token)
             val form = MultipartBody.Builder()
                 .setType(MultipartBody.FORM)
                 .addFormDataPart("token", token)
@@ -262,10 +265,9 @@ class MoodleWebservice internal constructor(
     }
 
     companion object {
-        const val SITE = "https://moodle2.ntust.edu.tw"
-        const val SITE_HOST = "moodle2.ntust.edu.tw"
-        const val WEBSERVICE_URL = "$SITE/webservice/rest/server.php"
-        const val UPLOAD_URL = "$SITE/webservice/upload.php"
+        /** On the site in use ([MoodleSite]), read at each request. */
+        val WEBSERVICE_URL: String get() = "${MoodleSite.origin}/webservice/rest/server.php"
+        val UPLOAD_URL: String get() = "${MoodleSite.origin}/webservice/upload.php"
         const val SITE_INFO_FUNCTION = "core_webservice_get_site_info"
 
         /**
@@ -275,13 +277,22 @@ class MoodleWebservice internal constructor(
          */
         fun url(function: String): String = "$WEBSERVICE_URL?moodlewsrestformat=json&wsfunction=$function"
 
-        /** [function]'s request under [token]: the token first in the form, then [params]. */
+        /**
+         * [function]'s request under [token]: the token first in the form, then [params]. A token of
+         * another site than the one in use throws [MoodleWebserviceError.InvalidToken] ([MoodleSite.ownsToken]).
+         */
         internal fun request(function: String, token: String, params: List<Pair<String, String>>): Request {
+            checkOwned(token)
             val form = FormBody.Builder()
                 .add("wstoken", token)
                 .apply { params.forEach { (k, v) -> add(k, v) } }
                 .build()
             return Request.Builder().url(url(function)).post(form).build()
+        }
+
+        /** A token not a local site's own, which only a debug build has, goes as no token ([MoodleSite.ownsToken]). */
+        internal fun checkOwned(token: String) {
+            if (!MoodleSite.ownsToken(token)) throw MoodleWebserviceError.InvalidToken()
         }
 
         /**
@@ -355,7 +366,11 @@ class MoodleWebservice internal constructor(
                 if (error !is MoodleWebserviceError.MalformedResponse || code !in 500..599) throw error
             }
             if (code == 503 && retryAfter != null) throw MoodleWebserviceError.SiteMaintenance()
-            if (code !in 200..299) throw MoodleWebserviceError.HttpStatus(code)
+            if (code !in 200..299) {
+                throw MoodleWebserviceError.HttpStatus(code, parseRetryAfter(retryAfter, System.currentTimeMillis()))
+            }
+            // A page where the JSON should be: a captive portal's, a proxy's (#928).
+            if (body.trimStart().startsWith("<")) throw UnreadableAnswerException("Moodle answered a page")
         }
     }
 }

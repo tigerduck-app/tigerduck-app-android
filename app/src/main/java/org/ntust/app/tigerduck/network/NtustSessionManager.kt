@@ -12,6 +12,7 @@ import org.ntust.app.tigerduck.auth.session.AccountSession
 import org.ntust.app.tigerduck.auth.session.StartsAccountWork
 import org.ntust.app.tigerduck.data.preferences.AppPreferences
 import org.ntust.app.tigerduck.debug.DemoModeInterceptor
+import org.ntust.app.tigerduck.network.moodle.MoodleSite
 import org.ntust.app.tigerduck.shared.account.SignInSeries
 import org.ntust.app.tigerduck.shared.tls.PinnedTls
 import org.ntust.app.tigerduck.shared.tls.pinnedClientBuilder
@@ -57,15 +58,80 @@ class NtustSessionManager @Inject constructor(
             // so two concurrent callers could each create their own list and
             // lock on different instances for the same host.
             val hostCookies = cookieStore.computeIfAbsent(host) { CopyOnWriteArrayList() }
+            // A school page's English language cookie is never kept: only Chinese, and the app's own.
+            val kept = cookies.filter { it.name != LANGUAGE_COOKIE || it.value == CHINESE }
             synchronized(hostCookies) {
-                hostCookies.removeAll { existing -> cookies.any { it.name == existing.name } }
-                hostCookies.addAll(cookies)
+                hostCookies.removeAll { existing -> kept.any { it.replaces(existing) } }
+                hostCookies.addAll(kept)
             }
         }
 
-        override fun loadForRequest(url: HttpUrl): List<Cookie> =
-            cookieStore[url.host]?.toList() ?: emptyList()
+        override fun loadForRequest(url: HttpUrl): List<Cookie> {
+            val cookies = cookieStore[url.host]?.toList() ?: return emptyList()
+            return cookies.filter { it.name != LANGUAGE_COOKIE } + languageFor(url, cookies)
+        }
     }
+
+    /**
+     * The one language cookie a request carries: the app's own English one where its path reaches
+     * (useLanguage), else a Chinese one that reaches it, else none. Never another English one,
+     * whatever a page set, so no school page but the course evaluation ever goes in English, the
+     * transcript asked beside an evaluation read included.
+     */
+    private fun languageFor(url: HttpUrl, cookies: List<Cookie>): List<Cookie> {
+        val languages = cookies.filter { it.name == LANGUAGE_COOKIE && it.matches(url) }
+        languages.firstOrNull { it.isOwnEnglish() }?.let { return listOf(it) }
+        return languages.filter { it.value == CHINESE }.take(1)
+    }
+
+    /** A cookie of a response takes the place of one of the same name; a language cookie, of the same slot, never the app's own. */
+    private fun Cookie.replaces(existing: Cookie): Boolean =
+        name == existing.name && (name != LANGUAGE_COOKIE || (sameSlot(existing) && !existing.isOwnEnglish()))
+
+    /** The app's own English cookie: the course evaluation's host and path alone. */
+    private fun Cookie.isOwnEnglish(): Boolean =
+        name == LANGUAGE_COOKIE && value == ENGLISH && hostOnly && domain == ENGLISH_HOST && path == ENGLISH_PATH
+
+    private fun Cookie.sameSlot(other: Cookie): Boolean = domain == other.domain && path == other.path && hostOnly == other.hostOnly
+
+    /**
+     * NTUST serves a site in the language of its `ntustLan` cookie, and a site's own pages set one
+     * for every NTUST host (domain `.ntust.edu.tw`, path `/`), which the readers of the other sites
+     * still read as Chinese. A service read in English ([english]) therefore gets a cookie of its
+     * host and path alone, [service]'s, and every other language cookie goes so that it is the only
+     * one sent; Chinese needs none, and keeps only a site-wide Chinese one. A cookie already in
+     * place stays, so a request sent meanwhile never goes without it. Never `?ntustLan=en-US`,
+     * which sets the site-wide cookie and turns the transcript English. As the iPhone's
+     * `NTUSTSessionManager.useLanguage` (tigerduck-app-android#926). The jar sends an English cookie
+     * only for the course evaluation's host and path ([isOwnEnglish]), whatever [service] names.
+     */
+    fun useLanguage(english: Boolean, service: HttpUrl) {
+        val scoped = if (english) {
+            Cookie.Builder().name(LANGUAGE_COOKIE).value(ENGLISH).hostOnlyDomain(service.host)
+                .path(service.encodedPath.trimEnd('/').ifEmpty { "/" }).build()
+        } else {
+            null
+        }
+        editLanguageCookies { cookie -> (scoped == null || !cookie.same(scoped)) && (english || !cookie.isSiteWideChinese()) }
+        if (scoped != null) {
+            val hostCookies = cookieStore.computeIfAbsent(service.host) { CopyOnWriteArrayList() }
+            synchronized(hostCookies) { if (hostCookies.none { it.same(scoped) }) hostCookies.add(scoped) }
+        }
+    }
+
+    /** Drops a language cookie for every NTUST host other than Chinese, which a service may set; after each request of one read in English. */
+    fun keepSitesChinese() = editLanguageCookies { !it.hostOnly && !it.isSiteWideChinese() }
+
+    /** Removes every language cookie [drops] says goes, from every host's cookies. */
+    private fun editLanguageCookies(drops: (Cookie) -> Boolean) {
+        for (hostCookies in cookieStore.values) {
+            synchronized(hostCookies) { hostCookies.removeAll { it.name == LANGUAGE_COOKIE && drops(it) } }
+        }
+    }
+
+    private fun Cookie.same(other: Cookie): Boolean = name == other.name && value == other.value && sameSlot(other)
+
+    private fun Cookie.isSiteWideChinese(): Boolean = !hostOnly && value == CHINESE
 
     // Default OkHttp caps parallelism at 5 requests per host, which
     // serialized the tail of lookupCourse (typical 7–10 enrolled courses)
@@ -94,15 +160,14 @@ class NtustSessionManager @Inject constructor(
         .followSslRedirects(true)
         .addInterceptor { chain ->
             val req = chain.request()
-            // Pose as the Moodle Mobile App for any moodle2.ntust.edu.tw
-            // request — the NTUST edge (Citrix NetScaler) serves an
+            // Pose as the Moodle Mobile App for any request to Moodle's
+            // host (MoodleSite.takesMoodleAppAgent: any host ending in NTUST's,
+            // a local site's own) — the NTUST edge (Citrix NetScaler) serves an
             // anti-bot JS challenge page to generic Android/Chrome UAs
             // when hitting /my/ directly, which breaks our sesskey scrape.
             // The Moodle app UA is on the allow-list and gets through.
-            val ua = if (req.url.host.endsWith("moodle2.ntust.edu.tw")) {
-                "Mozilla/5.0 (iPhone; CPU iPhone OS 18_7 like Mac OS X) " +
-                        "AppleWebKit/605.1.15 (KHTML, like Gecko) Mobile/15E148 " +
-                        "MoodleMobile 5.1.1 (51100)"
+            val ua = if (MoodleSite.takesMoodleAppAgent(req.url.host)) {
+                MOODLE_MOBILE_UA
             } else {
                 "Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Mobile Safari/537.36"
             }
@@ -124,6 +189,21 @@ class NtustSessionManager @Inject constructor(
 
     companion object {
         private const val COOKIE_TTL_MS = 3600_000L // 1 hour
+
+        /** The cookie NTUST's sites read their language from, and its two values. */
+        private const val LANGUAGE_COOKIE = "ntustLan"
+        private const val ENGLISH = "en-US"
+        private const val CHINESE = "zh-TW"
+
+        /** The one site read in English: the course evaluation (`useLanguage`). */
+        private const val ENGLISH_HOST = "stuinfosys.ntust.edu.tw"
+        private const val ENGLISH_PATH = "/JudgeCourseServ"
+
+        /** The Moodle Mobile app's user agent, which Moodle's requests and the OIDC walk go as. */
+        const val MOODLE_MOBILE_UA =
+            "Mozilla/5.0 (iPhone; CPU iPhone OS 18_7 like Mac OS X) " +
+                "AppleWebKit/605.1.15 (KHTML, like Gecko) Mobile/15E148 " +
+                "MoodleMobile 5.1.1 (51100)"
 
         private val SENSITIVE_PARAM_REGEX =
             Regex("""\b(wstoken|passport|token|code|state|password|Password)=([^&\s"]+)""")

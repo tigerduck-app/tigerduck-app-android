@@ -51,7 +51,7 @@ class RequestsCarryTheirSignInTest {
         push = PushApiClient(backend.client, prefs, manager)
         sync = SyncApiClient(manager, prefs, backend.client)
         documents = SettingsDocumentApiClient(backend.client, prefs, manager)
-        bulletins = BulletinApiClient(backend.client, prefs, manager)
+        bulletins = BulletinApiClient(backend.client, prefs, manager, feedsNeedSession = true)
         first = manager.session.signIns.current
     }
 
@@ -86,6 +86,10 @@ class RequestsCarryTheirSignInTest {
         "settings write" to { signIn -> documents.write("notification", JsonObject(), null, signIn) },
         "subscriptions" to { signIn -> bulletins.fetchSubscriptions(signIn) },
         "subscriptions save" to { signIn -> bulletins.saveSubscriptions(listOf(rule()), signIn) },
+        // The Play build's feed reads, which go with the session.
+        "bulletin taxonomy" to { signIn -> bulletins.fetchTaxonomy(signIn) },
+        "bulletins" to { signIn -> bulletins.fetchList(signIn) },
+        "bulletin" to { signIn -> bulletins.fetchDetail(7, signIn) },
     )
 
     @Test

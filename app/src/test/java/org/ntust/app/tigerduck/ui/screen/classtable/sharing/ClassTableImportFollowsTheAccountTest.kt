@@ -56,6 +56,8 @@ class ClassTableImportFollowsTheAccountTest {
             auth,
             bare(),
             sessions,
+            // No pairing code is read here.
+            bare(),
         )
     }
 

@@ -29,6 +29,7 @@ import org.ntust.app.tigerduck.mail.SchoolMailRepository
 import org.ntust.app.tigerduck.mail.SentCopyNotice
 import org.ntust.app.tigerduck.mail.SentCopyNotices
 import org.ntust.app.tigerduck.mail.SentCopyOrigin
+import org.ntust.app.tigerduck.mail.imap.MailFolders
 import org.ntust.app.tigerduck.mail.imap.ResolvedFolders
 import org.ntust.app.tigerduck.mail.imap.SpecialFolder
 import org.ntust.app.tigerduck.mail.mime.TextCleaning
@@ -46,10 +47,9 @@ import org.ntust.app.tigerduck.mail.store.MailCache
 import org.ntust.app.tigerduck.mail.warning.LinkVerdict
 import org.ntust.app.tigerduck.mail.warning.MailWarning
 import org.ntust.app.tigerduck.mail.warning.MailWarnings
+import org.ntust.app.tigerduck.shared.account.SignIn
 import java.io.File
 import java.io.OutputStream
-import java.net.IDN
-import java.net.URLDecoder
 import java.util.UUID
 import javax.inject.Inject
 
@@ -150,7 +150,8 @@ class SchoolMailMessageViewModel @Inject constructor(
          */
         val viewInLight: Boolean = false,
     ) {
-        val folderKind: SpecialFolder? get() = folders?.kindOf(folder)
+        /** The folder's role, from its name alone while no folder list is in hand: Reply stays off a draft. */
+        val folderKind: SpecialFolder? get() = if (folders != null) folders.kindOf(folder) else MailFolders.kindByName(folder)
     }
 
     /**
@@ -171,8 +172,14 @@ class SchoolMailMessageViewModel @Inject constructor(
     private val _state = MutableStateFlow(UiState(folder = folder, viewInLight = viewInLight == true))
     val state: StateFlow<UiState> = _state.asStateFlow()
 
+    /** The sign-in the mail is read under; the student who opened it leaving empties and closes the reader. */
+    private val reader = OpenMailReader(viewModelScope, account) { update { UiState(folder = folder, closed = true) } }
+
     /** The read state and flag shown, as each mark settles (one the server refuses later is read back), and [canFlag]. */
-    private val openSeen = OpenMailSeen(viewModelScope, repository, folder, uid, account.currentSignIn, _state, ::showSeen)
+    private val openSeen = OpenMailSeen(viewModelScope, repository, folder, uid, reader::signIn, _state, ::showSeen)
+
+    /** The mail's folder's kind, and where the menu moves it: the phone's at once, the server's once the mail is in hand. */
+    private val openFolders = OpenMailFolders(viewModelScope, repository, account, notifier, folder, uid, _state)
 
     /** The mail's folder keeps `\Flagged`: the menu offers Flag or Unflag (#860). */
     val canFlag: StateFlow<Boolean> get() = openSeen.canFlag
@@ -276,26 +283,30 @@ class SchoolMailMessageViewModel @Inject constructor(
      * left to reload them. A retry after [Content.Failed] still reloads.
      */
     fun load() {
-        if (_state.value.content is Content.Ready) return
+        if (_state.value.content is Content.Ready || _state.value.closed) return
         viewModelScope.launch {
-            // The sign-in a rejection is for: one that has left is not the next one's (spec §7.4).
-            val signIn = account.currentSignIn
-            update { it.copy(content = Content.Loading) }
+            // The sign-in the mail is read under ([OpenMailReader]), and so the one a rejection is
+            // for: one that has left is not the next one's (spec §7.4). From no folders, as a load
+            // that failed may have had another sign-in's.
+            val signIn = reader.signIn()
+            update { it.copy(content = Content.Loading, folders = null) }
             try {
                 // Ahead of the background download: otherwise one of its batches went before the
                 // summary and another between the summary and the body, seconds of waiting while
                 // the first download of a mailbox ran.
                 val (summary, body) = repository.ahead {
-                    val folders = repository.folders()
-                    update { it.copy(folders = folders) }
-                    val summary = repository.summary(folder, uid) ?: throw MailError.Protocol("message is gone")
+                    // The folder list only once the mail is on screen ([OpenMailFolders]): a cold start offline never got past it.
+                    openFolders.fromPhone(signIn)
+                    val summary = repository.summary(folder, uid, signIn).also { reader.ensure(signIn) } ?: throw MailError.Protocol("message is gone")
                     update { it.copy(content = Content.LoadingBody(summary)) }
                     // A body we cannot parse is still readable as its source (spec §9.1): null.
-                    summary to try { repository.body(folder, uid) } catch (e: MailError.Protocol) { null }
+                    summary to try { repository.body(folder, uid, signIn) } catch (e: MailError.Protocol) { null }
                 }
+                reader.ensure(signIn)
                 if (body == null) {
                     update { it.copy(content = Content.Ready(summary, EMPTY_BODY, null, null, "", emptyList()), parseFailed = true) }
-                    markSeen(summary)
+                    openFolders.fromServer(signIn)
+                    markSeen(summary, signIn)
                     selectMode(ViewMode.SOURCE)
                     resolvePendingSave()
                     return@launch
@@ -305,6 +316,7 @@ class SchoolMailMessageViewModel @Inject constructor(
                 // flag is already true (in principle reachable from a future retry path) never
                 // silently re-blocks images the user already opted into.
                 val rendered = render(summary, body, allowRemote = _state.value.remoteImagesAllowed)
+                reader.ensure(signIn)
                 val ready = rendered.content
                 if (viewInLight == null) rendered.viewInLight?.let { viewInLight = it }
                 update {
@@ -316,10 +328,13 @@ class SchoolMailMessageViewModel @Inject constructor(
                 }
                 // The app's theme, or the reader's page, moved while this was built.
                 if (ready.document != null && page != rendered.page) rebuildDocument(page)
-                markSeen(summary)
+                openFolders.fromServer(signIn)
+                markSeen(summary, signIn)
                 resolvePendingSave()
             } catch (e: MailError) {
                 if (e is MailError.AuthFailed) account.onAuthFailure(signIn)
+                // A reader its student's leaving closed keeps nothing.
+                if (_state.value.closed) return@launch
                 update { it.copy(content = Content.Failed(e)) }
                 resolvePendingSave()
             }
@@ -361,12 +376,8 @@ class SchoolMailMessageViewModel @Inject constructor(
         }
     }
 
-    private suspend fun markSeen(summary: MailSummary) {
-        // Notification ids are derived from the UID alone, and only the inbox ever posts one.
-        // A UID is unique only within its folder, so cancelling from anywhere else would clear
-        // the notification of a different, unread inbox mail that happens to share the number --
-        // reachable from Sent directly, and one tap away in All mail.
-        if (_state.value.folderKind == SpecialFolder.INBOX) notifier.cancelMessage(uid)
+    private suspend fun markSeen(summary: MailSummary, signIn: SignIn) {
+        openFolders.cancelNotification(signIn)
         if (!summary.flags.seen) {
             try {
                 // Shown, so the menu offers Mark unread for the mail it now is.
@@ -427,6 +438,7 @@ class SchoolMailMessageViewModel @Inject constructor(
      * caches it alongside the body, so there is nothing left to warn about.
      */
     fun selectMode(mode: ViewMode) {
+        if (mode == ViewMode.SOURCE && _state.value.mode != ViewMode.SOURCE) viewBeforeSource = _state.value.mode
         update { it.copy(mode = mode) }
         val s = _state.value
         if (mode != ViewMode.SOURCE || s.source != null || s.sourceLoading) return
@@ -441,19 +453,33 @@ class SchoolMailMessageViewModel @Inject constructor(
     }
 
     private suspend fun loadSource() {
-        // As in [load]: the sign-in a rejection is for.
-        val signIn = account.currentSignIn
+        // As in [load]: the sign-in the mail is read under, which a rejection is for too; and a
+        // reader its student's leaving closed asks for nothing, nor keeps what lands.
+        var signIn = reader.signIn()
+        if (_state.value.closed) return
         update { it.copy(sourceLoading = true, sourceError = null) }
         try {
-            val raw = repository.rawSource(folder, uid)
+            val raw = try {
+                repository.rawSource(folder, uid, signIn).also { reader.ensure(signIn) }
+            } catch (e: MailError.Abandoned) {
+                // The same student typed the password again meanwhile: once more, under the next sign-in.
+                signIn = reader.signIn().takeIf { it != signIn && !_state.value.closed } ?: throw e
+                repository.rawSource(folder, uid, signIn).also { reader.ensure(signIn) }
+            }
             update { it.copy(source = TextCleaning.stripBidi(raw), sourceLoading = false) }
         } catch (e: MailError) {
             if (e is MailError.AuthFailed) account.onAuthFailure(signIn)
+            if (_state.value.closed) return
+            // A read let go twice is no error of the mail's: back to the view before, where Source can be asked for again.
+            if (e is MailError.Abandoned) return update { it.copy(sourceLoading = false, mode = viewBeforeSource) }
             // In place of the source, not as a toast: a toast left a blank view behind it, and
             // the way back was to switch views and back again.
             update { it.copy(sourceLoading = false, sourceError = e) }
         }
     }
+
+    // The view before Source, which a source read let go twice goes back to; main thread.
+    private var viewBeforeSource = ViewMode.FORMATTED
 
     /**
      * [index] is `n` from a tapped `https://link.invalid/<n>` ([MailWebView] range-checks it), addressing
@@ -678,10 +704,7 @@ class SchoolMailMessageViewModel @Inject constructor(
     }
     private fun showSeen(flag: MarkFlag, on: Boolean) = update { st -> (st.content as? Content.Ready)?.let { st.copy(content = it.copy(summary = flag.set(it.summary, on))) } ?: st }
 
-    fun moveTargets(): List<String> {
-        val folders = _state.value.folders ?: return emptyList()
-        return (SpecialFolder.entries.mapNotNull { folders.nameOf(it) } + folders.others).filter { it != folder }
-    }
+    fun moveTargets(): List<String> = openFolders.moveTargets()
 
     /**
      * [MailError.FolderChanged] (the folder's UIDVALIDITY moved server-side; the repository has
@@ -788,125 +811,7 @@ class SchoolMailMessageViewModel @Inject constructor(
             return LinkTarget(canonical, MailWarnings.checkLink(link.text, canonical), canOpen = true)
         }
 
-        /**
-         * Lenient like [MailWarnings]' own host extraction (`URL_HOST`): the host is "whatever
-         * comes after `scheme://[userinfo@]` up to the next `/`, `?`, `#` or `:`", never
-         * validated against `java.net.URI`'s stricter reg-name grammar. `URI.getHost()` returns
-         * null for a host `java.net.URI` refuses to parse -- an underscore is enough -- which
-         * previously fell through this whole function to a "different from everything" fallback
-         * instead of comparing against **a** host, the same host WebView itself reports.
-         *
-         * [RegexOption.DOT_MATCHES_ALL] plus possessive quantifiers (`*+`/`++`) on every group:
-         * without them, a line terminator (e.g. inside the fragment) makes `.` fail to match,
-         * and the engine then backtracks across this pattern's several optional groups hunting
-         * for an alternative split -- quadratic on a long attacker-controlled string (an image
-         * URL flows through here on the main thread, via the remembered allowlist). Every group
-         * here is unambiguous with its neighbor (each character class excludes the delimiter
-         * that starts the next group), so a possessive quantifier never rejects a match a greedy
-         * one would have found -- it only forecloses backtracking that could never have
-         * succeeded anyway. The port group additionally requires at least one digit (`[0-9]++`,
-         * not `[0-9]*+`): a bare `:` with no digits after it is not a port at all, so it's left
-         * for the path group to absorb instead of being parsed as an empty one.
-         */
-        private val URL_PARTS = Regex(
-            """^([a-zA-Z][a-zA-Z0-9+.\-]*+)://(?:[^/?#@]*+@)?([^/?#:]*+)(?::([0-9]++))?([^?#]*+)(\?[^#]*+)?(#.*+)?$""",
-            RegexOption.DOT_MATCHES_ALL,
-        )
-
-        // scheme://[userinfo@]host[:port|/path|?query|#fragment...], host captured separately so
-        // it can be punycode-encoded before URL_PARTS ever sees it (see parseUrl).
-        private val AUTHORITY_HOST = Regex("""^([a-zA-Z][a-zA-Z0-9+.-]*://(?:[^/?#@]*@)?)([^/?#:]+)(.*)$""", RegexOption.DOT_MATCHES_ALL)
-
-        private val SCHEME_PREFIX = Regex("""^([a-zA-Z][a-zA-Z0-9+.-]*):""")
-
-        private data class UrlParts(val scheme: String, val host: String, val port: Int?, val path: String, val query: String, val fragment: String)
-
-        /**
-         * Splits [raw] the way [normalizedHref] needs (used only for the remote-image allowlist
-         * -- link matching addresses by index instead, see [linkTarget]), or null for anything
-         * that isn't a `scheme://...` URL (e.g. `mailto:`) or ends up with no host at all. Two
-         * WebView/Chromium quirks are folded in before the lenient host/path split, since a
-         * mail's own un-normalized markup needs to match the href WebView hands back on tap:
-         * - for a "special" scheme (`http`/`https`), a backslash anywhere in the URL is
-         *   equivalent to a forward slash (WHATWG URL Standard) -- `https://evil.example\ntust`
-         *   is `https://evil.example/ntust`, not a URL with a literal backslash in its path;
-         * - a Unicode host is punycode-encoded ([IDN.toASCII]) so it matches the ASCII form
-         *   WebView always reports.
-         */
-        private fun parseUrl(raw: String): UrlParts? {
-            val trimmed = raw.trim()
-            val scheme = SCHEME_PREFIX.find(trimmed)?.groupValues?.get(1)?.lowercase()
-            val backslashFolded = if (scheme == "http" || scheme == "https") trimmed.replace('\\', '/') else trimmed
-            val ascii = toAsciiAuthority(backslashFolded)
-            val m = URL_PARTS.find(ascii) ?: return null
-            val parsedScheme = m.groupValues[1].lowercase()
-            val host = m.groupValues[2].lowercase()
-            if (host.isEmpty()) return null
-            val port = m.groupValues[3].takeIf { it.isNotEmpty() }?.toIntOrNull()?.takeIf { it != defaultPort(parsedScheme) }
-            val path = canonicalPath(m.groupValues[4]).ifEmpty { "/" }
-            val query = m.groupValues[5].takeIf { it.isNotEmpty() }?.let { "?" + canonicalPath(it.removePrefix("?")) }.orEmpty()
-            val fragment = m.groupValues[6].takeIf { it.isNotEmpty() }?.let { "#" + canonicalPath(it.removePrefix("#")) }.orEmpty()
-            return UrlParts(parsedScheme, host, port, path, query, fragment)
-        }
-
-        /**
-         * A same-URL key tolerant of WebView's own URL normalization: lowercase scheme and host
-         * -- **never** the path, which stays case-sensitive -- "/" for an empty path, default
-         * http(s) port dropped, and the path/query/fragment run through [canonicalPath] so a raw
-         * space or non-ASCII character compares equal to Chromium's percent-encoded form of the
-         * same character. Falls back to a trimmed, lowercased copy of the raw string for anything
-         * that isn't a `scheme://...` URL at all (e.g. `mailto:`) so those still compare equal
-         * when identical.
-         */
-        internal fun normalizedHref(raw: String): String {
-            val trimmed = raw.trim()
-            val parts = parseUrl(trimmed) ?: return trimmed.lowercase()
-            return buildString {
-                append(parts.scheme).append("://").append(parts.host)
-                if (parts.port != null) append(':').append(parts.port)
-                append(parts.path).append(parts.query).append(parts.fragment)
-            }
-        }
-
-        private fun toAsciiAuthority(s: String): String {
-            val match = AUTHORITY_HOST.find(s) ?: return s
-            val (prefix, host, rest) = match.destructured
-            if (host.isEmpty() || host.all { it.code < 0x80 }) return s
-            return prefix + runCatching { IDN.toASCII(host) }.getOrDefault(host) + rest
-        }
-
-        private fun defaultPort(scheme: String): Int = when (scheme) {
-            "http" -> 80
-            "https" -> 443
-            else -> -1
-        }
-
-        private fun decodePercent(s: String): String = runCatching { URLDecoder.decode(s.replace("+", "%2B"), "UTF-8") }.getOrDefault(s)
-
-        // Unreserved (RFC 3986) plus the sub-delims and structural characters a path, query or
-        // fragment carries literally; everything else -- space, control characters, quotes,
-        // angle/curly brackets and any non-ASCII byte -- is exactly what Chromium's own percent-
-        // encode sets cover, so it's percent-encoded here the same way.
-        private const val PATH_SAFE = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-._~!$&'()*+,;=:@/?#"
-
-        /**
-         * Decodes any existing percent-encoding first, then re-encodes: this way a raw space, a
-         * raw non-ASCII character and an already-percent-encoded form of either all converge on
-         * the identical canonical output, the way Chromium's own URL canonicalization does,
-         * instead of only matching when both sides happened to already agree on encoding.
-         */
-        private fun canonicalPath(raw: String): String {
-            if (raw.isEmpty()) return raw
-            val decoded = decodePercent(raw)
-            val bytes = decoded.toByteArray(Charsets.UTF_8)
-            val needsEncoding = bytes.any { (it.toInt() and 0xFF).toChar() !in PATH_SAFE }
-            if (!needsEncoding) return decoded
-            return buildString {
-                for (byte in bytes) {
-                    val c = (byte.toInt() and 0xFF)
-                    if (c.toChar() in PATH_SAFE) append(c.toChar()) else append('%').append("%02X".format(c))
-                }
-            }
-        }
+        /** A same-URL key tolerant of WebView's own URL normalization: see [MailHref.normalized]. */
+        internal fun normalizedHref(raw: String): String = MailHref.normalized(raw)
     }
 }

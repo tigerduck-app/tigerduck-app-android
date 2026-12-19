@@ -68,6 +68,9 @@ class LiveActivityManagerTest {
 
     private val course = Course(courseNo = "CS3005301", courseName = "Data Structures", scheduleJson = """{"1":["2","3"]}""")
 
+    /** vivo's or OPPO's own battery manager holding the app back, which turns the Live Update off. */
+    private var heldBack = false
+
     private fun managerWith(calendar: AcademicCalendarStore) = LiveActivityManager(
         preferences = liveUpdate,
         notifier = LiveActivityNotifier(context, liveUpdate, appPrefs, NotificationChannelRegistrar(context, appPrefs)),
@@ -78,6 +81,7 @@ class LiveActivityManagerTest {
         boundaryScheduler = LiveActivityBoundaryScheduler(context),
         appScope = scope,
         session = session,
+        heldBackInBackground = { heldBack },
     )
 
     @Before
@@ -137,6 +141,17 @@ class LiveActivityManagerTest {
         liveUpdate.isEnabled = false
 
         runBlocking { overTwoTerms(day = 12, hour = 7).refreshAndWait() }
+
+        assertEquals(emptyList<Long>(), refreshWakes())
+    }
+
+    @Test
+    fun `held back in the background on vivo or OPPO, a refresh arms no wake-up`() {
+        // Its alarms would be deleted or late, and the Live Update would stop where it stood.
+        liveUpdate.isEnabled = true
+        heldBack = true
+
+        runBlocking { overTwoTerms(day = 13, hour = 23, minute = 50).refreshAndWait() }
 
         assertEquals(emptyList<Long>(), refreshWakes())
     }

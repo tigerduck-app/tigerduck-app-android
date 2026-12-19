@@ -170,7 +170,7 @@ class SchoolBrowserSignIn(
         /** An SSO sign-in that goes on to Moodle, whose own provider signs it in: its ReturnUrl names Moodle's site. */
         private fun isForMoodle(url: String): Boolean {
             val back = url.toHttpUrlOrNull()?.queryParameter("ReturnUrl") ?: return false
-            return back.lowercase().contains(org.ntust.app.tigerduck.network.moodle.MoodleWebservice.SITE_HOST.lowercase())
+            return back.lowercase().contains(org.ntust.app.tigerduck.network.moodle.MoodleSite.host.lowercase())
         }
 
         private fun hostOf(url: String): String? = url.toHttpUrlOrNull()?.host?.lowercase()

@@ -59,12 +59,7 @@ data class ClassTableShareCode(
          * TAT's, the last `/` segment is read as the code.
          */
         fun decode(text: String): ClassTableShareCode {
-            // A pasted TAT link carries the spaces that pad a short student ID as `%20`.
-            val code = (percentDecoded(text) ?: text).trim { it in TRIMMED }.uppercase()
-            // No code holds `?` or `#`, so what follows is a query or fragment someone added.
-            val link = code.takeWhile { it != '?' && it != '#' }
-            val scheme = listOf("HTTPS://", "HTTP://").firstOrNull { link.startsWith(it) }
-            val address = link.removePrefix(scheme.orEmpty())
+            val address = address(text)
             shareHostPath(address)?.let { path ->
                 if (path.startsWith(CLASS_TABLE_TYPE)) {
                     return PackedClassTableCode.decode(PREFIX + withoutTrailingSlash(path.removePrefix(CLASS_TABLE_TYPE)))
@@ -82,6 +77,23 @@ data class ClassTableShareCode(
             } catch (_: ClassTableShareCodeError) {
                 throw ClassTableShareCodeError.UnknownPrefix()
             }
+        }
+
+        /**
+         * What follows the share host in [text], read as [decode] reads a link: `/<TYPE>/<content>`,
+         * upper-cased, without a scheme, query or fragment; empty for the host alone, null for another
+         * host. So a pairing link (`PenPalLink`) is told apart in every form a share code's link takes.
+         */
+        internal fun sharePath(text: String): String? = shareHostPath(address(text))
+
+        /** [text] with its escapes decoded, trimmed and upper-cased, without a query, fragment or scheme. */
+        private fun address(text: String): String {
+            // A pasted TAT link carries the spaces that pad a short student ID as `%20`.
+            val code = (percentDecoded(text) ?: text).trim { it in TRIMMED }.uppercase()
+            // No code holds `?` or `#`, so what follows is a query or fragment someone added.
+            val link = code.takeWhile { it != '?' && it != '#' }
+            val scheme = listOf("HTTPS://", "HTTP://").firstOrNull { link.startsWith(it) }
+            return link.removePrefix(scheme.orEmpty())
         }
 
         private fun withoutTrailingSlash(text: String) = text.removeSuffix("/")
