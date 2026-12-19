@@ -60,9 +60,13 @@ class HomeAssignmentTabsTest {
         tabs.onPaused { reads++; false }
         assertEquals("read on 未完成", 0, reads)
 
+        // A visit to 已忽略, then 全部: the pause reads nothing, and still ends the pin.
+        tabs.select(AssignmentFilter.IGNORED)
         tabs.select(AssignmentFilter.ALL)
+        assertTrue(tabs.pinned.value)
         tabs.onPaused { reads++; false }
         assertEquals("read on 全部", 0, reads)
+        assertFalse("the pin outlived the pause", tabs.pinned.value)
 
         tabs.select(AssignmentFilter.IGNORED)
         tabs.onPaused { reads++; false }

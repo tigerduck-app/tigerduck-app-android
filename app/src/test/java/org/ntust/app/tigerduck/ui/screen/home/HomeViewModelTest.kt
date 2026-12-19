@@ -847,8 +847,8 @@ class HomeViewModelTest {
             val emptied = seen.filter { !it.hasIgnored }
             assertTrue("no ordering found 已忽略 empty", emptied.isNotEmpty())
             assertEquals(
-                emptied.map { AssignmentFilter.INCOMPLETE to listOf("A") },
-                emptied.map { shown -> shown.filter to shown.list.map { it.assignmentId } },
+                emptied.map { Triple(AssignmentFilter.INCOMPLETE, listOf("A"), false) },
+                emptied.map { shown -> Triple(shown.filter, shown.list.map { it.assignmentId }, shown.ignoredTabShown) },
             )
         } finally {
             probe.cancel()
@@ -947,6 +947,9 @@ class HomeViewModelTest {
             assertEquals(AssignmentFilter.IGNORED, home.assignmentFilter.value)
             assertTrue("the tab left the screen", home.ignoredTabPinned.value)
             assertEquals(AssignmentFilter.IGNORED, prefs.homeAssignmentFilter)
+            // As Home draws it: 已忽略 chosen, its tab on screen, its list empty.
+            val shown = home.shownAssignments.value
+            assertEquals(Triple(AssignmentFilter.IGNORED, true, emptyList<Assignment>()), Triple(shown.filter, shown.ignoredTabShown, shown.list))
         } finally {
             home.viewModelScope.cancel()
         }
