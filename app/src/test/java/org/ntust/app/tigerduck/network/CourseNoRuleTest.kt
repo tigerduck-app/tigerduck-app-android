@@ -54,4 +54,29 @@ class CourseNoRuleTest {
     fun `a Moodle course name drops a course number its bracketed department runs into`() {
         assertEquals("程式語言", MoodleService.courseName("115.1【資工系】CS4001302 程式語言"))
     }
+
+    /** iOS `AssignmentRoundCoursesTests.courseNameFromFullname`'s cases: the name is all that follows the number. */
+    @Test
+    fun `a Moodle course name keeps every word after the course number`() {
+        assertEquals(
+            "程式語言 Programming Languages",
+            MoodleService.courseName("115.1【資工系】CS4001302 程式語言 Programming Languages"),
+        )
+        assertEquals("計算機概論", MoodleService.courseName("1151 CS1001301 計算機概論"))
+        assertEquals("Programming Languages", MoodleService.courseName("Programming Languages"))
+    }
+
+    /** As iOS: the number is a whole word, or all after a department's `】`, never part of one. */
+    @Test
+    fun `a word that only holds a course number's shape is not the course number`() {
+        assertEquals("Data Structures", MoodleService.courseName("1151 [ARCHITECTURE] CS1010001 Data Structures"))
+        // Swift's split drops the empty piece after a closing 】.
+        assertEquals("Data Structures", MoodleService.courseName("1151 【資工系】CS1010001】 Data Structures"))
+    }
+
+    @Test
+    fun `a Moodle course name with nothing but spaces after the number is the fullname`() {
+        assertEquals("1151 CS1010001 ", MoodleService.courseName("1151 CS1010001 "))
+        assertEquals("Data", MoodleService.courseName("1151 CS1010001  Data "))
+    }
 }

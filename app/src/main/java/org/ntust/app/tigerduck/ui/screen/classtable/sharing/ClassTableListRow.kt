@@ -105,7 +105,7 @@ private fun PersonRow(person: ImportedPerson, actions: ClassTableListActions, dr
     val dismiss = rememberSwipeToDismissBoxState()
     val scope = rememberCoroutineScope()
     val offered = renameAndMoves(person, actions)
-    val deleteLabel = stringResource(R.string.class_table_delete_user)
+    val deleteLabel = stringResource(R.string.class_table_remove)
     SwipeToDismissBox(
         state = dismiss,
         enableDismissFromStartToEnd = false,
