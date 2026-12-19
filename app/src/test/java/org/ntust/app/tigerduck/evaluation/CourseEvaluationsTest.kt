@@ -334,7 +334,7 @@ class CourseEvaluationsTest {
     }
 
     @Test
-    fun `a send waits for a captcha read under way, and posts no code typed for the image it replaced`() = runTest {
+    fun `a send while a captcha read is under way sends nothing, and no code typed for the image it replaced ever goes`() = runTest {
         val model = model().loaded()
         val draft = typedDraft(model)
         val reading = CompletableDeferred<Unit>().also { site.captchaGate = it }
@@ -357,6 +357,28 @@ class CourseEvaluationsTest {
     }
 
     @Test
+    fun `a new image clears the form's code at once, and nothing is typed, sent or asked again until it comes`() = runTest {
+        val model = model().loaded()
+        val draft = typedDraft(model)
+        val reading = CompletableDeferred<Unit>().also { site.captchaGate = it }
+        val refresh = async { draft.newCaptchaImage() }
+        runCurrent()
+        val loading = draft.state.value
+        assertEquals("", loading.captchaCode)
+        assertTrue(loading.renewing)
+        assertFalse(loading.canSend)
+        assertFalse(loading.captchaEditable)
+        draft.typeCode("5678")
+        assertEquals("", draft.state.value.captchaCode)
+        reading.complete(Unit)
+        refresh.await()
+        assertFalse(draft.state.value.renewing)
+        assertTrue(draft.state.value.captchaEditable)
+        draft.typeCode("5678")
+        assertTrue(draft.state.value.canSend)
+    }
+
+    @Test
     fun `no captcha read starts and no code is typed while a send is under way`() = runTest {
         val model = model().loaded()
         val draft = typedDraft(model)
@@ -365,6 +387,9 @@ class CourseEvaluationsTest {
         val send = async { draft.send() }
         runCurrent()
         assertTrue(draft.state.value.isSending)
+        // Send, the new-image button and the box stay off from the tap until the send is over.
+        assertFalse(draft.state.value.canSend)
+        assertFalse(draft.state.value.captchaEditable)
         draft.newCaptchaImage()
         draft.typeCode("9999")
         assertEquals(reads, site.captchas)
@@ -454,6 +479,54 @@ class CourseEvaluationsTest {
         run.await()
         assertEquals(9, site.posted.size)
         assertTrue(site.bodies.all { "5678" in it })
+    }
+
+    @Test
+    fun `a new prompt image clears the typed code at once, and nothing is typed or sent until it comes`() = runTest {
+        reader.code = null
+        val model = model().loaded()
+        model.codeRequest.show()
+        val run = async { model.fillAll(EvaluationSection.GENERAL) }
+        runCurrent()
+        model.codeRequest.type("1234")
+        val reading = CompletableDeferred<Unit>().also { site.captchaGate = it }
+        val refresh = async { model.newPromptImage() }
+        runCurrent()
+        assertEquals("", model.codeRequest.code.value)
+        model.codeRequest.type("5678")
+        model.codeRequest.send()
+        runCurrent()
+        assertEquals("", model.codeRequest.code.value)
+        assertTrue(site.posted.isEmpty())
+        reading.complete(Unit)
+        refresh.await()
+        model.codeRequest.type("5678")
+        model.codeRequest.send()
+        run.await()
+        assertEquals(9, site.posted.size)
+        assertTrue(site.bodies.all { "5678" in it })
+    }
+
+    @Test
+    fun `a prompt asked again for a refused code starts empty, with nothing loading`() = runTest {
+        reader.code = null
+        val model = model().loaded()
+        model.codeRequest.show()
+        site.outcomes += EvaluationOutcome.Rejected(captcha = true)
+        val run = async { model.fillAll(EvaluationSection.GENERAL) }
+        runCurrent()
+        val first = model.codeRequest.prompt.value
+        model.codeRequest.type("1234")
+        model.codeRequest.send()
+        runCurrent()
+        val again = model.codeRequest.prompt.value
+        assertTrue(again != null && !again.contentEquals(first))
+        assertEquals("", model.codeRequest.code.value)
+        assertFalse(model.codeRequest.renewing.value)
+        model.codeRequest.type("5678")
+        model.codeRequest.send()
+        run.await()
+        assertEquals(10, site.posted.size)
     }
 
     @Test

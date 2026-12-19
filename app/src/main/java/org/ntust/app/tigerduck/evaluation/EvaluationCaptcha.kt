@@ -33,7 +33,9 @@ class EvaluationClaims @Inject constructor() {
 
 /**
  * The code a student types for one tap, asked through the page that shows it. As the iPhone's
- * `CourseEvaluationCodeRequest`.
+ * `CourseEvaluationCodeRequest`. Each prompt starts with an empty box; a new image's read empties it
+ * at once, and nothing is typed or sent until the image has come. Send closes the prompt, so its
+ * button is gone until the run asks again, as for a refused code.
  */
 class EvaluationCodeRequest {
     private val _prompt = MutableStateFlow<ByteArray?>(null)
@@ -50,6 +52,26 @@ class EvaluationCodeRequest {
      */
     val renewing: StateFlow<Boolean> = _renewing.asStateFlow()
 
+    private val _code = MutableStateFlow("")
+
+    /** The code typed for the image shown. */
+    val code: StateFlow<String> = _code.asStateFlow()
+
+    /** Types [code] into the prompt shown; not while a new image is read. */
+    fun type(code: String) {
+        synchronized(this) {
+            if (_prompt.value != null && !_renewing.value && CaptchaDigits.accepts(code)) _code.value = code
+        }
+    }
+
+    /** Whether the code typed can be sent: four digits, for the image shown. */
+    val canSend: Boolean get() = !_renewing.value && _code.value.length == CaptchaDigits.LENGTH
+
+    /** Sends the code typed, once [canSend]. */
+    fun send() {
+        if (canSend) reply(_code.value)
+    }
+
     private var answer: CompletableDeferred<String?>? = null
 
     /** While no page shows the prompt, a batch asking would wait on a sheet nobody sees and hold its claims for good. */
@@ -63,6 +85,7 @@ class EvaluationCodeRequest {
         synchronized(this) {
             answer?.complete(null)
             answer = mine
+            _code.value = ""
             _prompt.value = image
         }
         return mine.await()
@@ -72,6 +95,8 @@ class EvaluationCodeRequest {
     fun beginNewImage(): Boolean = synchronized(this) {
         if (_prompt.value == null || _renewing.value) return false
         _renewing.value = true
+        // The code typed is the old image's: it goes now, not once the new one has come.
+        _code.value = ""
         true
     }
 
@@ -86,6 +111,7 @@ class EvaluationCodeRequest {
         synchronized(this) {
             if (code != null && _renewing.value) return
             _prompt.value = null
+            _code.value = ""
             answer?.complete(code)
             answer = null
         }

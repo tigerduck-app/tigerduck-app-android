@@ -78,6 +78,7 @@ fun CourseEvaluationScreen(
     val draft by viewModel.draft.collectAsStateWithLifecycle()
     val prompt by viewModel.model.codeRequest.prompt.collectAsStateWithLifecycle()
     val renewing by viewModel.model.codeRequest.renewing.collectAsStateWithLifecycle()
+    val code by viewModel.model.codeRequest.code.collectAsStateWithLifecycle()
     val current = draft
     if (current != null) {
         BackHandler { viewModel.close() }
@@ -93,8 +94,10 @@ fun CourseEvaluationScreen(
         EvaluationList(viewModel, onOpenWeb, onOpenSignInSettings)
     }
     prompt?.let { image ->
+        val request = viewModel.model.codeRequest
         CaptchaPromptDialog(
-            image = image, renewing = renewing, onNewImage = viewModel::newPromptImage, onDone = viewModel.model.codeRequest::reply,
+            image = image, code = code, renewing = renewing, onCode = request::type, onNewImage = viewModel::newPromptImage,
+            onSend = request::send, onCancel = { request.reply(null) },
         )
     }
 }

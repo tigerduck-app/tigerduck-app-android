@@ -28,13 +28,21 @@ class EvaluationDraft(val course: EvaluationCourse, private val owner: CourseEva
         val captchaCode: String = "",
         /** The last send never left: this phone could not save that it was about to. */
         val notSent: Boolean = false,
+        /** A new captcha image is being read: its code is cleared at once, and is the new image's to type. */
+        val renewing: Boolean = false,
     ) {
+        /**
+         * Whether the captcha's code can be typed and a new image asked for: not while one is read,
+         * nor from Send's tap until the send is over, which has read the code it sends.
+         */
+        val captchaEditable: Boolean get() = !isSending && !renewing
+
         val form: EvaluationForm? get() = (phase as? Phase.Ready)?.form
 
         val canSend: Boolean
             get() {
                 val form = form ?: return false
-                return !isSending && form.isComplete(answers) && (captchaImage == null || captchaCode.length == CaptchaDigits.LENGTH)
+                return captchaEditable && form.isComplete(answers) && (captchaImage == null || captchaCode.length == CaptchaDigits.LENGTH)
             }
 
         val canFillBest: Boolean get() = form?.hasBestAnswers == true
@@ -47,8 +55,9 @@ class EvaluationDraft(val course: EvaluationCourse, private val owner: CourseEva
     private var site: EvaluationSite? = null
 
     /**
-     * Held by a captcha read and by a send. A read replaces the school's code, so a send waits for
-     * one under way, and none starts during a send.
+     * Held by a captcha read and by a send. A read replaces the school's code: Send is off while one
+     * runs ([State.renewing]), a send that got past that waits for it and then sends no code typed
+     * for the image it replaced, and no read starts during a send.
      */
     private val captchaTurn = Mutex()
 
@@ -69,9 +78,9 @@ class EvaluationDraft(val course: EvaluationCourse, private val owner: CourseEva
 
     fun dismissNotSent() = _state.update { it.copy(notSent = false) }
 
-    /** The code the student types; none while a send is under way, which has read the one it sends. */
+    /** The code the student types; none while a new image is read or a send is under way ([State.captchaEditable]). */
     fun typeCode(code: String) {
-        if (!_state.value.isSending && CaptchaDigits.accepts(code)) _state.update { it.copy(captchaCode = code) }
+        if (_state.value.captchaEditable && CaptchaDigits.accepts(code)) _state.update { it.copy(captchaCode = code) }
     }
 
     /** The best answers, and `無` (`None` on an English form) in each comment box, on a known form. */
@@ -143,8 +152,10 @@ class EvaluationDraft(val course: EvaluationCourse, private val owner: CourseEva
         return when (val outcome = answer.outcome) {
             EvaluationOutcome.Accepted -> true
             is EvaluationOutcome.Rejected -> if (outcome.captcha) {
+                // The code refused goes as the new image's read starts.
+                _state.update { it.copy(captchaCode = "") }
                 val image = orNull { site.captcha() }
-                _state.update { it.copy(captchaCode = "", captchaImage = image) }
+                _state.update { it.copy(captchaImage = image) }
                 if (image == null && owner.owns(site)) owner.markNeedsHand(course.courseNo)
                 image == null
             } else {
@@ -164,15 +175,20 @@ class EvaluationDraft(val course: EvaluationCourse, private val owner: CourseEva
         }
     }
 
-    /** A new captcha for the student to type; none while a send or another read is under way. */
+    /**
+     * A new captcha for the student to type; none while a send or another read is under way. The
+     * code goes as the read starts, and nothing is typed or sent until it ends ([State.renewing]).
+     */
     suspend fun newCaptchaImage() {
         val site = site ?: return
         if (!owner.owns(site) || !captchaTurn.tryLock()) return
         try {
+            _state.update { it.copy(renewing = true, captchaCode = "") }
             val image = orNull { site.captcha() } ?: return
-            // Shown, its code cleared, before a send waiting for this read goes on.
-            if (owner.owns(site)) _state.update { it.copy(captchaImage = image, captchaCode = "") }
+            // Shown before a send waiting for this read goes on.
+            if (owner.owns(site)) _state.update { it.copy(captchaImage = image) }
         } finally {
+            _state.update { it.copy(renewing = false) }
             captchaTurn.unlock()
         }
     }

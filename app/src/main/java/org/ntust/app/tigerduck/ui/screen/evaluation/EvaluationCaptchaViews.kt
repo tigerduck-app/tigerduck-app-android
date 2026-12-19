@@ -13,11 +13,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.saveable.rememberSaveable
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.FilterQuality
@@ -74,26 +70,30 @@ internal fun CaptchaRow(image: ByteArray, code: String, onCode: (String) -> Unit
 }
 
 /**
- * One tap's request for a code the backend could not read: Send passes it on, Cancel stops the run.
- * While a new image is read ([renewing]) nothing can be typed or sent: the code is the new image's.
+ * One tap's request for a code the backend could not read ([EvaluationCodeRequest]): Send passes it
+ * on, Cancel stops the run. While a new image is read ([renewing]) the box is empty and nothing can
+ * be typed, sent or asked again: the code is the new image's.
  */
 @Composable
-internal fun CaptchaPromptDialog(image: ByteArray, renewing: Boolean, onNewImage: () -> Unit, onDone: (String?) -> Unit) {
-    // A new image starts an empty box.
-    var code by rememberSaveable(image) { mutableStateOf("") }
+internal fun CaptchaPromptDialog(
+    image: ByteArray,
+    code: String,
+    renewing: Boolean,
+    onCode: (String) -> Unit,
+    onNewImage: () -> Unit,
+    onSend: () -> Unit,
+    onCancel: () -> Unit,
+) {
     TigerDuckDialog(
-        onDismissRequest = { onDone(null) },
+        onDismissRequest = onCancel,
         title = stringResource(R.string.course_evaluation_enter_code),
         confirmText = stringResource(R.string.action_send),
-        onConfirm = { onDone(code) },
+        onConfirm = onSend,
         confirmEnabled = !renewing && code.length == CaptchaDigits.LENGTH,
         dismissText = stringResource(R.string.action_cancel),
-        onDismiss = { onDone(null) },
+        onDismiss = onCancel,
         dismissable = false,
     ) {
-        CaptchaRow(image = image, code = code, onCode = { code = it }, enabled = !renewing, onNewImage = {
-            code = ""
-            onNewImage()
-        })
+        CaptchaRow(image = image, code = code, onCode = onCode, enabled = !renewing, onNewImage = onNewImage)
     }
 }
