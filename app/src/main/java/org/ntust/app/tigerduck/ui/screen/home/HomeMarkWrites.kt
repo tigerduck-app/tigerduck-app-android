@@ -11,12 +11,13 @@ import org.ntust.app.tigerduck.data.model.Assignment
 import org.ntust.app.tigerduck.shared.account.SignIn
 
 /**
- * Home's one path for an assignment's own mark, 已忽略 or 標示為完成: the user's taps, and the
- * clearing a submission makes (tigerduck-app-android#930), so the backend hears of both alike.
+ * Home's one path for an assignment's own mark, 已忽略 or 標示為完成: the user's taps, from a swipe
+ * or the row's menu (tigerduck-app-android#930).
  *
  * The two marks are mutually exclusive, so setting either clears the other: the later action
- * wins. A submitted assignment takes neither, whatever offers it; a mark it still holds, from
- * before Moodle saw the hand-in or from another device, is cleared ([clearSubmitted]).
+ * wins. A submitted assignment takes neither, whatever offers it. A mark it still holds, from
+ * before Moodle saw the hand-in or from another device, stays stored, as iOS keeps it: Home only
+ * stops showing it, and a tap may still clear it.
  *
  * The UI updates before the PATCH goes out and is never rolled back if it fails: the id stays in
  * this device's cache ([saves]), [UnsentMarks] keeps it ([send]), and the next sync keeps this
@@ -33,8 +34,8 @@ internal class HomeMarkWrites(
     /** [UnsentMarks.send]: kept on disk until the backend has it, a failure logged there. */
     private val send: suspend (id: String, status: String, signIn: SignIn) -> Unit,
     private val scope: CoroutineScope,
-    /** Told of each write, and whether it may change which assignments the reminders are for. */
-    private val afterWrite: (rearm: Boolean) -> Unit,
+    /** Told of each write, which may change which assignments the reminders are for. */
+    private val afterWrite: () -> Unit,
 ) {
 
     /**
@@ -45,24 +46,16 @@ internal class HomeMarkWrites(
         val id = assignment.assignmentId
         val held = AssignmentOverrideReconciler.statusIn(AssignmentMarks(ignored.value, completed.value), id)
         when {
-            held == status -> write(id, AssignmentOverrideReconciler.STATUS_NONE, signIn, rearm = true)
-            !assignment.isCompleted -> write(id, status, signIn, rearm = true)
+            held == status -> write(id, AssignmentOverrideReconciler.STATUS_NONE, signIn)
+            !assignment.isCompleted -> write(id, status, signIn)
         }
     }
 
-    /**
-     * Clears the own marks of [ids], each an assignment Moodle reports submitted ([marksToClear]),
-     * as a tap clearing them would. Their reminders stay as they are: a submitted assignment has none.
-     */
-    fun clearSubmitted(ids: Set<String>, signIn: SignIn) {
-        ids.forEach { write(it, AssignmentOverrideReconciler.STATUS_NONE, signIn, rearm = false) }
-    }
-
-    private fun write(id: String, status: String, signIn: SignIn, rearm: Boolean) {
+    private fun write(id: String, status: String, signIn: SignIn) {
         ignored.update { if (status == AssignmentOverrideReconciler.STATUS_IGNORED) it + id else it - id }
         completed.update { if (status == AssignmentOverrideReconciler.STATUS_COMPLETED) it + id else it - id }
         saves.trySend(Triple(id, status, signIn))
-        afterWrite(rearm)
+        afterWrite()
         pending.add(id)
         scope.launch {
             try {
@@ -74,13 +67,5 @@ internal class HomeMarkWrites(
                 pending.remove(id)
             }
         }
-    }
-
-    companion object {
-        /** The assignments of [all] Moodle reports submitted that still hold a mark of their own. */
-        fun marksToClear(all: List<Assignment>, ignored: Set<String>, completed: Set<String>): Set<String> =
-            all.asSequence()
-                .filter { it.isCompleted && (it.assignmentId in ignored || it.assignmentId in completed) }
-                .mapTo(LinkedHashSet()) { it.assignmentId }
     }
 }

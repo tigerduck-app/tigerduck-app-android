@@ -111,19 +111,19 @@ class AssignmentRowStateTest {
 
     @Test
     fun `a time still to come reads how long until it over when it is`() {
-        val label = DueLabel.of(assignment(due = at(96)), AssignmentRowState.OPEN, now)
-        assertEquals(DueLabel.Upcoming(RelativeTime(4, RelativeTimeUnit.DAYS, isPast = false), at(96)), label)
+        val label = DueLabel.of(assignment(due = at(96)), now)
+        assertEquals(DueLabel.Upcoming(RelativeTime(4, RelativeTimeUnit.DAYS), at(96)), label)
     }
 
     @Test
-    fun `a due time itself still counts down`() {
-        assertTrue(DueLabel.of(assignment(due = now), AssignmentRowState.OPEN, now) is DueLabel.Upcoming)
+    fun `a due time no longer to come reads only when it is, as iOS's listedTimeLines`() {
+        assertEquals(DueLabel.At(now), DueLabel.of(assignment(due = now), now))
     }
 
     @Test
-    fun `a past time reads only when it was, whatever the state`() {
-        for (state in AssignmentRowState.entries) {
-            assertEquals(DueLabel.At(at(-1)), DueLabel.of(assignment(due = at(-1), submitted = state.isSubmitted), state, now))
+    fun `a past time reads only when it was, submitted or not`() {
+        for (submitted in listOf(false, true)) {
+            assertEquals(DueLabel.At(at(-1)), DueLabel.of(assignment(due = at(-1), submitted = submitted), now))
         }
     }
 
@@ -131,19 +131,17 @@ class AssignmentRowStateTest {
     fun `the student's own date counts, an extension included`() {
         val extended = assignment(due = at(-5)).copy(extensionDueDate = at(30))
         assertEquals(
-            DueLabel.Upcoming(RelativeTime(30, RelativeTimeUnit.HOURS, isPast = false), at(30)),
-            DueLabel.of(extended, AssignmentRowState.OPEN, now),
+            DueLabel.Upcoming(RelativeTime(30, RelativeTimeUnit.HOURS), at(30)),
+            DueLabel.of(extended, now),
         )
     }
 
     @Test
     fun `with no due date a submitted one reads its hand-in time, any other a dash`() {
         val handedIn = assignment(due = null, submitted = true, submittedAt = at(-3))
-        assertEquals(DueLabel.At(at(-3)), DueLabel.of(handedIn, AssignmentRowState.SUBMITTED, now))
-        assertEquals(DueLabel.None, DueLabel.of(handedIn.copy(submittedAt = null), AssignmentRowState.SUBMITTED, now))
-        for (state in listOf(AssignmentRowState.OPEN, AssignmentRowState.MARKED_DONE, AssignmentRowState.IGNORED)) {
-            assertEquals(DueLabel.None, DueLabel.of(assignment(due = null, submittedAt = at(-3)), state, now))
-        }
+        assertEquals(DueLabel.At(at(-3)), DueLabel.of(handedIn, now))
+        assertEquals(DueLabel.None, DueLabel.of(handedIn.copy(submittedAt = null), now))
+        assertEquals(DueLabel.None, DueLabel.of(assignment(due = null, submittedAt = at(-3)), now))
     }
 
     @Test
@@ -156,14 +154,40 @@ class AssignmentRowStateTest {
     }
 
     @Test
-    fun `TalkBack hears each state's word in place of its color`() {
-        assertEquals(null, AssignmentRowState.OPEN.spokenState)
-        assertEquals(R.string.assignment_status_overdue, AssignmentRowState.OVERDUE.spokenState)
-        assertEquals(R.string.assignment_status_overdue_rejected, AssignmentRowState.CLOSED.spokenState)
-        assertEquals(R.string.assignment_status_submitted, AssignmentRowState.SUBMITTED.spokenState)
-        assertEquals(R.string.assignment_status_submitted_late, AssignmentRowState.SUBMITTED_LATE.spokenState)
-        assertEquals(R.string.sync_conflict_status_completed, AssignmentRowState.MARKED_DONE.spokenState)
-        assertEquals(R.string.sync_conflict_status_ignored, AssignmentRowState.IGNORED.spokenState)
-        assertEquals(R.string.sync_conflict_status_ignored, AssignmentRowState.COURSE_IGNORED.spokenState)
+    fun `TalkBack hears each state's word in place of its color, as VoiceOver does`() {
+        fun words(state: AssignmentRowState, assignment: Assignment = assignment(due = at(5))) =
+            state.spokenWords(assignment, now)
+
+        assertEquals(emptyList<Int>(), words(AssignmentRowState.OPEN))
+        assertEquals(listOf(R.string.assignment_status_overdue), words(AssignmentRowState.OVERDUE, assignment(due = at(-5))))
+        assertEquals(
+            listOf(R.string.assignment_status_overdue_rejected),
+            words(AssignmentRowState.CLOSED, assignment(due = at(-5), cutoff = at(-1))),
+        )
+        assertEquals(listOf(R.string.assignment_status_submitted), words(AssignmentRowState.SUBMITTED))
+        assertEquals(listOf(R.string.assignment_status_submitted_late), words(AssignmentRowState.SUBMITTED_LATE))
+        assertEquals(listOf(R.string.assignment_mark_complete), words(AssignmentRowState.MARKED_DONE))
+        assertEquals(listOf(R.string.assignment_filter_ignored), words(AssignmentRowState.IGNORED))
+        assertEquals(listOf(R.string.assignment_filter_ignored), words(AssignmentRowState.COURSE_IGNORED))
+    }
+
+    @Test
+    fun `a row set by hand still says it is past due, which its color no longer shows`() {
+        val overdue = assignment(due = at(-5))
+        val closed = assignment(due = at(-5), cutoff = at(-1))
+
+        assertEquals(
+            listOf(R.string.assignment_mark_complete, R.string.assignment_status_overdue),
+            AssignmentRowState.MARKED_DONE.spokenWords(overdue, now),
+        )
+        assertEquals(
+            listOf(R.string.assignment_filter_ignored, R.string.assignment_status_overdue_rejected),
+            AssignmentRowState.IGNORED.spokenWords(closed, now),
+        )
+        assertEquals(
+            listOf(R.string.assignment_filter_ignored, R.string.assignment_status_overdue),
+            AssignmentRowState.COURSE_IGNORED.spokenWords(overdue, now),
+        )
+        assertEquals(listOf(R.string.assignment_filter_ignored), AssignmentRowState.IGNORED.spokenWords(assignment(due = null), now))
     }
 }

@@ -33,14 +33,14 @@ class ClassTableMenuTest {
     /** What the menu was asked for: a close, or the settings of a page. */
     private val asked = mutableListOf<String>()
 
-    private fun showMenu() {
+    private fun showMenu(onClubTerm: Boolean = true) {
         composeRule.setContent {
             CompositionLocalProvider(LocalOpenPageSettings provides { asked += "settings of $it" }) {
                 MaterialTheme {
                     Column {
                         OwnClassTableMenuItems(
                             onAddCourse = {},
-                            onSubscribeClubs = { asked += "subscribe clubs" },
+                            onSubscribeClubs = { asked += "subscribe clubs" }.takeIf { onClubTerm },
                             shareEnabled = true,
                             onShare = { asked += "share" },
                             exports = ClassTableExports(onScreenshot = {}, onCalendar = { asked += "export ICS" }),
@@ -92,6 +92,15 @@ class ClassTableMenuTest {
 
         composeRule.onNodeWithText(string(R.string.class_table_subscribe_clubs)).assertIsEnabled().performClick()
         assertEquals(listOf("subscribe clubs"), asked)
+    }
+
+    /** As iOS's `.disabled(!showsClubs)`: clubs are drawn on the calendar's current term alone, so subscribing is offered there alone. */
+    @Test
+    fun `Subscribe to Clubs is greyed out off the term clubs are drawn on`() {
+        showMenu(onClubTerm = false)
+
+        composeRule.onNodeWithText(string(R.string.class_table_subscribe_clubs)).assertIsNotEnabled().performClick()
+        assertEquals(emptyList<String>(), asked)
     }
 
     @Test

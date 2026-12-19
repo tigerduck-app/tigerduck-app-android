@@ -185,7 +185,7 @@ class DemoPenPalTest {
 
         val drawn = store.loadDrawn()
         val person = drawn.people.single { it.id == DemoPenPals.ID }
-        val shown = shownTableOf(emptyList(), semester, listOf(semester), drawn.copy(shownPersonId = person.id), DisplayedTable(person.id, semester, 1))
+        val shown = shownTableOf(emptyList(), semester, listOf(semester), drawn.copy(shownPersonId = person.id), DisplayedTable(person.id, semester, 1), semester)
 
         assertEquals(person, shown.person)
         assertEquals(mapOf("CS3005301" to 0x4DB6AC, "CS3011301" to 0xF06292, "PE1018301" to 0x9575CD), shown.ownerColors)

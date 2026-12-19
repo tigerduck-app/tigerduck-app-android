@@ -160,7 +160,8 @@ class HomeViewModel @Inject constructor(
 
     // Flagged "done" by hand, with a swipe or the row's menu. Distinct from
     // Moodle's `isCompleted`, so the flag holds where Moodle never records a
-    // submission, and a submission clears it (#930).
+    // submission; once Moodle records one the flag stays stored, unshown, as
+    // iOS keeps it (#930).
     private val _markedCompletedIds = MutableStateFlow<Set<String>>(emptySet())
     val markedCompletedIds: StateFlow<Set<String>> = _markedCompletedIds
 
@@ -284,12 +285,12 @@ class HomeViewModel @Inject constructor(
     // Swipes on Home, counted on the main thread; see reloadAdoptedMarks.
     private var markTaps = 0
 
-    // A tap's mark, and a submission's clearing, alike (#930).
+    // A tap's mark, from a swipe or the row's menu (#930).
     private val markWrites = HomeMarkWrites(
         _ignoredAssignmentIds, _markedCompletedIds, pendingOverrides, markSaves, unsentMarks::send, viewModelScope,
-    ) { rearm ->
+    ) {
         markTaps++
-        if (rearm && prefs.notifyAssignments) rescheduleAssignmentNotifications(_allAssignments.value)
+        if (prefs.notifyAssignments) rescheduleAssignmentNotifications(_allAssignments.value)
         revisionPoller.noteActivity()
     }
 
@@ -362,12 +363,6 @@ class HomeViewModel @Inject constructor(
             for ((id, status, signIn) in markSaves) {
                 dataCache.updateAssignmentMarks(signIn) { marks, _ -> AssignmentOverrideReconciler.withStatus(marks, id, status) }
             }
-        }
-        viewModelScope.launch {
-            // Moodle's hand-in clears the assignment's own marks, as a tap would (#930).
-            combine(_allAssignments, _ignoredAssignmentIds, _markedCompletedIds, HomeMarkWrites.Companion::marksToClear)
-                .filter { it.isNotEmpty() }
-                .collect { markWrites.clearSubmitted(it, signInNow()) }
         }
         viewModelScope.launch {
             // Pick up color changes triggered from Settings (e.g. "重設課表顏色"), as reloadCoursesFromCache reads.

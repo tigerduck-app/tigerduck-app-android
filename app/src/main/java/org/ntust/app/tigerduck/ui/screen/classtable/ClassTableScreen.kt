@@ -86,8 +86,6 @@ import org.ntust.app.tigerduck.ui.component.TigerDuckDialog
 import org.ntust.app.tigerduck.ui.component.CourseCard
 import org.ntust.app.tigerduck.ui.component.CurrentClassCard
 import org.ntust.app.tigerduck.ui.component.SectionHeader
-import org.ntust.app.tigerduck.ui.component.ServerKind
-import org.ntust.app.tigerduck.ui.component.SyncStatusDot
 import org.ntust.app.tigerduck.ui.component.TigerPullToRefresh
 import org.ntust.app.tigerduck.ui.component.PageLeftEffect
 
@@ -192,7 +190,7 @@ fun ClassTableScreen(
     }
     val activeWeekdays = remember(shownCourses) { ClassTableCellLayout.activeWeekdays(shownCourses) }
     // The subscribed clubs' week on the user's own table, and a pen pal's shared clubs on theirs, for
-    // the newest term alone, as on iOS; the export leaves them out and keeps the table's own rows.
+    // the calendar's current term alone, as on iOS; the export leaves them out and keeps the table's own rows.
     val clubs: ClassTableClubsViewModel = hiltViewModel()
     val clubWeek by clubs.week.collectAsStateWithLifecycle()
     val penPalClubWeek by remember(clubs, viewModel) { clubs.penPalWeek(viewModel.shownTable) }.collectAsStateWithLifecycle()
@@ -307,13 +305,7 @@ fun ClassTableScreen(
     PageScaffold(
         title = stringResource(R.string.feature_class_table),
         headerPosition = PageHeaderPosition.InContent,
-        syncDot = {
-            SyncStatusDot(
-                servers = ServerKind.classTableSources,
-                isLoading = isLoading,
-                syncedAtMs = schoolDataSyncedAtMs,
-            )
-        },
+        syncDot = { ClassTableSyncDot(isLoading, shownPerson != null, isRefreshingShownPerson, schoolDataSyncedAtMs) },
         // Everything that acts on the timetable, behind one ⋮ —
         // the same shape as a mail message's actions. A third
         // glyph would have made a row of unlabelled icons, and
@@ -336,7 +328,7 @@ fun ClassTableScreen(
             } else {
                 OwnClassTableMenuItems(
                     onAddCourse = { close(); showAddCourse = true },
-                    onSubscribeClubs = { close(); clubSheets.subscribing = true },
+                    onSubscribeClubs = { close(); clubSheets.subscribing = true }.takeIf { shown.onClubTerm },
                     // Held off with an export, whose chooser would open behind the sheet.
                     shareEnabled = !exporting && onShare != null && ClassTableShare.canName(viewModel.studentId),
                     onShare = { close(); onShare?.invoke() },

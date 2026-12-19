@@ -184,9 +184,14 @@ class ScoreViewModel internal constructor(
         }
     }
 
+    /**
+     * A pull's refresh. It starts in place rather than dispatched, so [isRefreshing] is on before
+     * this returns and stays on until the transcript refresh ends: the pull and the dot follow that
+     * state, and never see the refresh end before it has (tigerduck-app#1197, #1198).
+     */
     fun triggerRefresh() {
         if (_isRefreshing.value) return
-        accountScope.launch { refresh(force = true) }
+        accountScope.launch(start = CoroutineStart.UNDISPATCHED) { refresh(force = true) }
     }
 
     /** Empties the page for another student, or for nobody, and drops the previous one's work. */

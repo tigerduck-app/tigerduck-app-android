@@ -34,11 +34,12 @@ class AssignmentItemFormatAbsoluteTest {
         assertEquals("11/7 23:59", formatAbsolute(due))
     }
 
+    /** As iOS's `absoluteTimeString` (tigerduck-app b23e32e4): the seconds dropped, not rounded. */
     @Test
-    fun `non-zero seconds shows Taipei time with seconds`() {
-        // 2026-11-07 23:59:30 Taipei (UTC+8).
-        val due = Date.from(Instant.parse("2026-11-07T15:59:30Z"))
-        assertEquals("11/7 23:59:30", formatAbsolute(due))
+    fun `non-zero seconds are dropped, never rounded`() {
+        // 2026-11-07 23:59:30 and 23:59:59 Taipei (UTC+8).
+        assertEquals("11/7 23:59", formatAbsolute(Date.from(Instant.parse("2026-11-07T15:59:30Z"))))
+        assertEquals("11/7 23:59", formatAbsolute(Date.from(Instant.parse("2026-11-07T15:59:59Z"))))
     }
 
     @Test

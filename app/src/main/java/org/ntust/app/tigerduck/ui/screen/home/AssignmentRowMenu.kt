@@ -8,16 +8,18 @@ import androidx.annotation.StringRes
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.OpenInNew
 import androidx.compose.material.icons.automirrored.filled.Undo
-import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Visibility
 import androidx.compose.material.icons.filled.VisibilityOff
+import androidx.compose.material.icons.outlined.CheckCircle
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
@@ -29,7 +31,8 @@ import org.ntust.app.tigerduck.ui.screen.coursemoodle.openMoodlePage
 
 /** One thing a row's menu or swipe does, with the words and the glyph it shows. */
 internal enum class AssignmentRowAction(@param:StringRes val label: Int, val icon: ImageVector) {
-    MARK_DONE(R.string.assignment_mark_complete, Icons.Filled.Check),
+    // A circled check, as iOS's checkmark.circle.
+    MARK_DONE(R.string.assignment_mark_complete, Icons.Outlined.CheckCircle),
     UNMARK_DONE(R.string.assignment_mark_complete_undo, Icons.AutoMirrored.Filled.Undo),
 
     // An eye, open to see it again and shut to stop, as iOS's eye and eye.slash.
@@ -43,30 +46,39 @@ internal enum class AssignmentRowAction(@param:StringRes val label: Int, val ico
 
     /** Drawn red: it takes every assignment of the course off the list, and asks first for none of them. */
     val isDestructive: Boolean get() = this == IGNORE_COURSE
+
+    /** The color its swipe shows, as iOS's swipe buttons: green to mark done, gray for every other. */
+    val swipeTint: SwipeTint get() = if (this == MARK_DONE) SwipeTint.GREEN else SwipeTint.GRAY
+}
+
+/** A swipe's colors: iOS's green and systemGray. */
+internal enum class SwipeTint(val color: Color) {
+    GREEN(Color(0xFF34C759)),
+    GRAY(Color(0xFF8E8E93)),
 }
 
 internal object AssignmentRowActions {
 
     /**
-     * The long press's menu for a row in [state], as iOS's: the assignment's own marks, unless
-     * Moodle reports it submitted or its whole course is ignored; then opening it in Moodle, where
-     * it has a page there ([opensInMoodle]); then its course's ignore, by whether the course is
-     * ignored ([courseIgnored]), where it may be set from here ([canIgnoreCourse]).
+     * The long press's menu for a row in [state], in its groups, as iOS's menuSections: the
+     * assignment's own marks, unless Moodle reports it submitted or its whole course is ignored,
+     * then opening it in Moodle, where it has a page there ([opensInMoodle]); then, in a group of
+     * its own, its course's ignore, by whether the course is ignored ([courseIgnored]), where it
+     * may be set from here ([canIgnoreCourse]). A group with nothing in it is left out.
      */
     fun menu(
         state: AssignmentRowState,
         courseIgnored: Boolean,
         opensInMoodle: Boolean,
         canIgnoreCourse: Boolean,
-    ): List<AssignmentRowAction> {
-        val own = listOfNotNull(markSwipe(state), ignoreSwipe(state))
-        val open = AssignmentRowAction.OPEN_IN_MOODLE.takeIf { opensInMoodle }
+    ): List<List<AssignmentRowAction>> {
+        val own = listOfNotNull(markSwipe(state), ignoreSwipe(state), AssignmentRowAction.OPEN_IN_MOODLE.takeIf { opensInMoodle })
         val course = when {
             !canIgnoreCourse -> null
             courseIgnored -> AssignmentRowAction.UNIGNORE_COURSE
             else -> AssignmentRowAction.IGNORE_COURSE
         }
-        return own + listOfNotNull(open, course)
+        return listOf(own, listOfNotNull(course)).filter { it.isNotEmpty() }
     }
 
     /** The right swipe: marks done, or undoes it; none on a row that takes no mark of its own. */
@@ -137,31 +149,44 @@ internal fun openAssignmentInMoodle(context: Context, assignment: Assignment) {
     MoodlePage.pathOf(assignment.moodleUrl)?.let { openMoodlePage(context, it) }
 }
 
-/** The long press's menu: [actions] in order, a pick closing it before it acts. */
+/** The long press's menu: [sections] in order, a divider between two, a pick closing it before it acts. */
 @Composable
 internal fun AssignmentRowMenu(
     expanded: Boolean,
-    actions: List<AssignmentRowAction>,
+    sections: List<List<AssignmentRowAction>>,
     onDismiss: () -> Unit,
     onPick: (AssignmentRowAction) -> Unit,
 ) {
     DropdownMenu(expanded = expanded, onDismissRequest = onDismiss) {
-        actions.forEach { action ->
-            val tint = if (action.isDestructive) MaterialTheme.colorScheme.error else null
-            DropdownMenuItem(
-                text = {
-                    if (tint != null) Text(stringResource(action.label), color = tint)
-                    else Text(stringResource(action.label))
-                },
-                leadingIcon = {
-                    if (tint != null) Icon(action.icon, contentDescription = null, tint = tint)
-                    else Icon(action.icon, contentDescription = null)
-                },
-                onClick = {
-                    onDismiss()
-                    onPick(action)
-                },
-            )
+        sections.forEachIndexed { index, actions ->
+            if (index > 0) HorizontalDivider()
+            AssignmentRowMenuItems(actions, onDismiss, onPick)
         }
+    }
+}
+
+/** [actions] as the menu's items, each in red where it is [AssignmentRowAction.isDestructive]. */
+@Composable
+private fun AssignmentRowMenuItems(
+    actions: List<AssignmentRowAction>,
+    onDismiss: () -> Unit,
+    onPick: (AssignmentRowAction) -> Unit,
+) {
+    actions.forEach { action ->
+        val tint = if (action.isDestructive) MaterialTheme.colorScheme.error else null
+        DropdownMenuItem(
+            text = {
+                if (tint != null) Text(stringResource(action.label), color = tint)
+                else Text(stringResource(action.label))
+            },
+            leadingIcon = {
+                if (tint != null) Icon(action.icon, contentDescription = null, tint = tint)
+                else Icon(action.icon, contentDescription = null)
+            },
+            onClick = {
+                onDismiss()
+                onPick(action)
+            },
+        )
     }
 }

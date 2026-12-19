@@ -341,27 +341,25 @@ class CourseService @Inject constructor(
     }
 
     /**
-     * The term in session right now — what "today's courses" means for the
-     * widget, the Wear tile, Home's carousel and every current-semester cache
-     * key.
-     *
-     * The month
-     * heuristic this replaced still says 114-2 through August, which mislabels
-     * the 115-1 term the school opened early. Swap the body for
-     * [heuristicSemesterCode] to hand control back — it is left intact, so
-     * lifting the pin is a one-line change.
+     * The term the app is operating on, from the school's published calendar
+     * (`AcademicCalendar.currentTerm`), else [heuristicSemesterCode] while that
+     * is unknown: what "today's courses" means for the widget, the Wear tile,
+     * Home's carousel and every current-semester cache key, and the term the
+     * class table opens on and draws clubs for.
      *
      * Not to be confused with [SemesterCatalog.selectionSemesterCode] — 選課
      * opens the *next* term weeks before this one ends.
      */
-    /** The term the app is operating on, from the school's published
-     *  calendar. Falls back to [heuristicSemesterCode] while that is
-     *  unknown. */
-    fun currentSemesterCode(): String =
-        SemesterCodes.termOn(
-            academicCalendar.current(),
-            org.ntust.app.tigerduck.shared.clock.AppClock.localDateTime().toLocalDate(),
-        )
+    fun currentSemesterCode(): String = SemesterCodes.termOn(academicCalendar.current(), calendarDay())
+
+    /**
+     * [currentSemesterCode] once the calendar names a term that has begun
+     * (`AcademicCalendar.begunTerm`); null while only the month guess names
+     * it, or every term the calendar lists is still to come.
+     */
+    fun confirmedSemesterCode(): String? = academicCalendar.current().begunTerm(calendarDay())?.code
+
+    private fun calendarDay() = org.ntust.app.tigerduck.shared.clock.AppClock.localDateTime().toLocalDate()
 
     /**
      * The month-based guess, used when the published calendar has not been

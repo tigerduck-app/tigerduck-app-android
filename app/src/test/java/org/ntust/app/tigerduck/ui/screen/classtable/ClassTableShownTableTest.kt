@@ -36,7 +36,7 @@ class ClassTableShownTableTest {
 
     @Test
     fun `the user's own class table shows their courses and terms`() {
-        val shown = shownTableOf(own, "1151", listOf("1151", "1142", "1141"), tables(), DisplayedTable(null, null, 3))
+        val shown = shownTableOf(own, "1151", listOf("1151", "1142", "1141"), tables(), DisplayedTable(null, null, 3), "1151")
 
         assertNull(shown.person)
         assertEquals(own, shown.courses)
@@ -46,7 +46,7 @@ class ClassTableShownTableTest {
 
     @Test
     fun `someone else's class table shows only their terms, on the one picked`() {
-        val shown = shownTableOf(own, "1151", listOf("1151"), tables("ming"), DisplayedTable("ming", "1142", 1))
+        val shown = shownTableOf(own, "1151", listOf("1151"), tables("ming"), DisplayedTable("ming", "1142", 1), "1151")
 
         assertEquals("Ming", shown.person?.nickname)
         assertTrue(shown.isSomeoneElses)
@@ -57,23 +57,23 @@ class ClassTableShownTableTest {
 
     @Test
     fun `a person imported again without the term on screen opens on the user's term, or their latest`() {
-        val shown = shownTableOf(own, "1151", listOf("1151"), tables("ming"), DisplayedTable("ming", "1132", 1))
+        val shown = shownTableOf(own, "1151", listOf("1151"), tables("ming"), DisplayedTable("ming", "1132", 1), "1151")
         assertEquals("1151", shown.semester)
 
-        val gone = shownTableOf(own, "1151", listOf("1151"), ImportedClassTables(), DisplayedTable("ming", "1142", 1))
+        val gone = shownTableOf(own, "1151", listOf("1151"), ImportedClassTables(), DisplayedTable("ming", "1142", 1), "1151")
         assertNull(gone.person)
         assertEquals(own, gone.courses)
     }
 
     @Test
     fun `the user's own empty term says so once its first load has settled, and not during a fetch`() {
-        val empty = shownTableOf(emptyList(), "1151", listOf("1151"), tables(), DisplayedTable(null, null, 0))
+        val empty = shownTableOf(emptyList(), "1151", listOf("1151"), tables(), DisplayedTable(null, null, 0), "1151")
 
         assertTrue(empty.showsNoCourses(settled = true, isLoading = false))
         assertFalse("before the first load has settled", empty.showsNoCourses(settled = false, isLoading = false))
         assertFalse("while a fetch runs", empty.showsNoCourses(settled = true, isLoading = true))
 
-        val filled = shownTableOf(own, "1151", listOf("1151"), tables(), DisplayedTable(null, null, 0))
+        val filled = shownTableOf(own, "1151", listOf("1151"), tables(), DisplayedTable(null, null, 0), "1151")
         assertFalse(filled.showsNoCourses(settled = true, isLoading = false))
     }
 
@@ -82,7 +82,7 @@ class ClassTableShownTableTest {
         val lookedUpNothing = ming.copy(terms = listOf(ImportedPerson.Term("1151", listOf("MA1010001"), emptyList())))
         val shown = shownTableOf(
             own, "1151", listOf("1151"),
-            ImportedClassTables(listOf(lookedUpNothing), "ming"), DisplayedTable("ming", "1151", 1),
+            ImportedClassTables(listOf(lookedUpNothing), "ming"), DisplayedTable("ming", "1151", 1), "1151",
         )
 
         assertTrue(shown.showsNoCourses(settled = false, isLoading = true))
@@ -90,11 +90,11 @@ class ClassTableShownTableTest {
 
     @Test
     fun `only a class table with courses exports its picture, which leaves the clubs out`() {
-        assertTrue(shownTableOf(own, "1151", listOf("1151"), tables(), DisplayedTable(null, null, 0)).exportsPicture)
-        assertFalse(shownTableOf(emptyList(), "1151", listOf("1151"), tables(), DisplayedTable(null, null, 0)).exportsPicture)
+        assertTrue(shownTableOf(own, "1151", listOf("1151"), tables(), DisplayedTable(null, null, 0), "1151").exportsPicture)
+        assertFalse(shownTableOf(emptyList(), "1151", listOf("1151"), tables(), DisplayedTable(null, null, 0), "1151").exportsPicture)
 
         val clubsAlone = lin.copy(terms = listOf(ImportedPerson.Term("1151", emptyList(), emptyList())))
-        val shown = shownTableOf(own, "1151", listOf("1151"), ImportedClassTables(listOf(clubsAlone), LIN), DisplayedTable(LIN, "1151", 1))
+        val shown = shownTableOf(own, "1151", listOf("1151"), ImportedClassTables(listOf(clubsAlone), LIN), DisplayedTable(LIN, "1151", 1), "1151")
         assertTrue(shown.sharedClubs.isNotEmpty())
         assertFalse("a pen pal's clubs alone", shown.exportsPicture)
     }
@@ -112,8 +112,8 @@ class ClassTableShownTableTest {
         ),
     )
 
-    private fun penPalOn(term: String, own: List<String> = listOf("1151", "1142")) =
-        shownTableOf(this.own, own.last(), own, ImportedClassTables(listOf(ming, lin), LIN), DisplayedTable(LIN, term, 1))
+    private fun penPalOn(term: String, own: List<String> = listOf("1151", "1142"), current: String = "1151") =
+        shownTableOf(this.own, own.last(), own, ImportedClassTables(listOf(ming, lin), LIN), DisplayedTable(LIN, term, 1), current)
 
     @Test
     fun `a pen pal's class table carries the colors they gave its term's courses, and no one else's does`() {
@@ -122,26 +122,35 @@ class ClassTableShownTableTest {
         assertEquals("a color that is no #RRGGBB is none", mapOf("MA1010001" to 0xD35400), newest.ownerColors)
         assertEquals(mapOf("EE1010002" to 0x2E86C1), penPalOn("1142").ownerColors)
 
-        assertNull(shownTableOf(own, "1151", listOf("1151"), tables("ming"), DisplayedTable("ming", "1151", 1)).ownerColors)
-        assertNull(shownTableOf(own, "1151", listOf("1151"), tables(), DisplayedTable(null, null, 0)).ownerColors)
+        assertNull(shownTableOf(own, "1151", listOf("1151"), tables("ming"), DisplayedTable("ming", "1151", 1), "1151").ownerColors)
+        assertNull(shownTableOf(own, "1151", listOf("1151"), tables(), DisplayedTable(null, null, 0), "1151").ownerColors)
     }
 
     @Test
-    fun `clubs are drawn on the newest term the user's picker offers, a pen pal's in the order and colors they share`() {
-        assertTrue(shownTableOf(own, "1151", listOf("1151", "1142"), tables(), DisplayedTable(null, null, 0)).onClubTerm)
-        assertFalse(shownTableOf(own, "1142", listOf("1151", "1142"), tables(), DisplayedTable(null, null, 0)).onClubTerm)
+    fun `clubs are drawn on the calendar's current term while course selection lists the next, a pen pal's in the order and colors they share`() {
+        // Course selection has opened 115-2 while 115-1 is still in session (tigerduck-app#1200).
+        val picker = listOf("1152", "1151", "1142")
+        assertTrue(shownTableOf(own, "1151", picker, tables(), DisplayedTable(null, null, 0), currentTerm = "1151").onClubTerm)
+        assertFalse(
+            "course selection's newest term",
+            shownTableOf(own, "1152", picker, tables(), DisplayedTable(null, null, 0), currentTerm = "1151").onClubTerm,
+        )
+        assertFalse(shownTableOf(own, "1142", picker, tables(), DisplayedTable(null, null, 0), currentTerm = "1151").onClubTerm)
 
-        val newest = penPalOn("1151")
-        assertTrue("the user's own term on screen is not the one that counts", newest.onClubTerm)
+        val current = penPalOn("1151", own = picker)
+        assertTrue("the user's own term on screen is not the one that counts", current.onClubTerm)
         assertEquals(
             listOf(SubscribedClub(12, 0xD35400), SubscribedClub(7, ClubColors.defaultColor(7)), SubscribedClub(9, ClubColors.defaultColor(9))),
-            newest.sharedClubs,
+            current.sharedClubs,
         )
         val older = penPalOn("1142")
         assertFalse(older.onClubTerm)
         assertEquals(emptyList<SubscribedClub>(), older.sharedClubs)
-        assertEquals("the picker's newest term, not the pen pal's", emptyList<SubscribedClub>(), penPalOn("1151", listOf("1152", "1151")).sharedClubs)
-        assertEquals(emptyList<SubscribedClub>(), shownTableOf(own, "1151", listOf("1151"), tables("ming"), DisplayedTable("ming", "1151", 1)).sharedClubs)
+        assertEquals("the calendar's current term, not the pen pal's latest", emptyList<SubscribedClub>(), penPalOn("1151", current = "1152").sharedClubs)
+        assertEquals(
+            emptyList<SubscribedClub>(),
+            shownTableOf(own, "1151", listOf("1151"), tables("ming"), DisplayedTable("ming", "1151", 1), currentTerm = "1151").sharedClubs,
+        )
     }
 
     @Test
