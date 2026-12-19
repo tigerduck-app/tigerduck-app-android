@@ -95,9 +95,8 @@ fun HomeScreen(
     LaunchedEffect(termClockVersion) { quietDays = viewModel.quietDays() }
     val allCourses by viewModel.allCourses.collectAsStateWithLifecycle()
     val courseChanges by viewModel.courseChanges.collectAsStateWithLifecycle()
-    // The list, the rows ignored with their course and the 已忽略 tab, from one ordering, so they agree.
+    // The tab shown, its list, the rows ignored with their course and 已忽略, from one ordering: they agree.
     val shown by viewModel.shownAssignments.collectAsStateWithLifecycle()
-    val assignmentFilter by viewModel.assignmentFilter.collectAsStateWithLifecycle()
     val ignoredAssignmentIds by viewModel.ignoredAssignmentIds.collectAsStateWithLifecycle()
     val markedCompletedIds by viewModel.markedCompletedIds.collectAsStateWithLifecycle()
     val ignoredTabPinned by viewModel.ignoredTabPinned.collectAsStateWithLifecycle()
@@ -183,7 +182,7 @@ fun HomeScreen(
                 quietDays = quietDays,
                 courseChanges = courseChanges,
                 upcomingAssignments = shown.list,
-                assignmentFilter = assignmentFilter,
+                assignmentFilter = shown.filter,
                 showIgnoredTab = shown.hasIgnored || ignoredTabPinned,
                 ignoredAssignmentIds = ignoredAssignmentIds,
                 markedCompletedIds = markedCompletedIds,

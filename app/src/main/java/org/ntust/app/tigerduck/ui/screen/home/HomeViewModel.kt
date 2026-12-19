@@ -223,7 +223,8 @@ class HomeViewModel @Inject constructor(
     internal var minuteClock: () -> Long = AppClock::nowMillis
 
     private val listing = HomeAssignmentListing(
-        combine(_allAssignments, _ignoredAssignmentIds, ignoredCourseKeys, _markedCompletedIds, tabs.filter, ::HomeListInputs),
+        combine(_allAssignments, _ignoredAssignmentIds, ignoredCourseKeys, _markedCompletedIds, ::HomeListInputs),
+        tabs,
         viewModelScope,
         clock = { minuteClock() },
         // At each ordering: a course's ignore is read in the term current then.
@@ -233,11 +234,8 @@ class HomeViewModel @Inject constructor(
     /** Says the time at once and waits afresh for the next minute. Fetches nothing. */
     fun realignClock() = listing.realign()
 
-    /** The list, the rows ignored with their course and whether 已忽略 has anything, from one ordering. */
+    /** The tab shown, its list, the rows ignored with their course and 已忽略's, from one ordering. */
     internal val shownAssignments: StateFlow<ShownAssignments> = listing.shown
-
-    // A chosen 已忽略 emptied off the screen, by whatever, falls back to 未完成.
-    init { tabs.follow(listing.shown, viewModelScope) }
 
     // Each tap's mark, with the sign-in it was made in, which the save holds on to: written in the
     // order made, one assignment at a time onto the marks as stored, never as Home's whole sets, so

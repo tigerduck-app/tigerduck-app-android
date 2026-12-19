@@ -22,60 +22,64 @@ import java.util.Date
 
 /**
  * What Home's list is made of: every assignment, the ids ignored on their own, the keys of the
- * courses ignored, the ids marked done, and the tab.
+ * courses ignored, and the ids marked done.
  */
 internal data class HomeListInputs(
     val all: List<Assignment>,
     val ignoredIds: Set<String>,
     val courseKeys: Set<String>,
     val markedCompletedIds: Set<String>,
-    val filter: AssignmentFilter,
 ) {
     /**
-     * What Home shows at [nowMillis], with the ids ignored with their course as [courseIgnored] reads
-     * them then: the list as [HomeAssignmentFilters.visible] gives it, those ids, and whether the
-     * 已忽略 tab has anything ([HomeAssignmentFilters.hasIgnored]).
+     * What Home shows at [nowMillis] with [filter] chosen and the 已忽略 tab [pinned] or not, the ids
+     * ignored with their course as [courseIgnored] reads them then: whether 已忽略 has anything
+     * ([HomeAssignmentFilters.hasIgnored]), the tab shown for that ([shownTab]), its list as
+     * [HomeAssignmentFilters.visible] gives it, and those ids.
      */
-    fun at(nowMillis: Long, courseIgnored: CourseIgnoredNow): ShownAssignments {
+    fun at(nowMillis: Long, filter: AssignmentFilter, pinned: Boolean, courseIgnored: CourseIgnoredNow): ShownAssignments {
         val byCourse = courseIgnored(all, courseKeys)
         val ignored = ignoredIds + byCourse
+        val hasIgnored = HomeAssignmentFilters.hasIgnored(all, ignored)
+        val tab = shownTab(filter, hasIgnored, pinned)
         return ShownAssignments(
-            list = HomeAssignmentFilters.visible(all, ignored, markedCompletedIds, filter, Date(nowMillis)),
+            filter = tab,
+            list = HomeAssignmentFilters.visible(all, ignored, markedCompletedIds, tab, Date(nowMillis)),
             courseIgnoredIds = byCourse,
-            hasIgnored = HomeAssignmentFilters.hasIgnored(all, ignored),
+            hasIgnored = hasIgnored,
         )
     }
-
-    /** How long after [nowMillis] that list is next ordered differently; see [HomeAssignmentFilters.untilReorder]. */
-    fun untilReorder(nowMillis: Long): Long? = HomeAssignmentFilters.untilReorder(all, filter, nowMillis)
 }
 
 /** The ids of `all` ignored with their course, by its key in `courseKeys`, in the term current now. */
 internal typealias CourseIgnoredNow = (all: List<Assignment>, courseKeys: Set<String>) -> Set<String>
 
 /**
- * What Home shows of its assignments, from one ordering: the list for the tab, the rows ignored with
- * their course (their look and swipes), and whether the 已忽略 tab has anything. Read at one
- * moment, so the list, the rows and the tab agree.
+ * What Home shows of its assignments, from one ordering: the tab shown ([filter]), its list, the
+ * rows ignored with their course (their look and swipes), and whether the 已忽略 tab has anything.
+ * Read at one moment, so the tab, its list, the rows and the 已忽略 tab agree.
  */
 internal data class ShownAssignments(
+    val filter: AssignmentFilter = AssignmentFilter.INCOMPLETE,
     val list: List<Assignment> = emptyList(),
     val courseIgnoredIds: Set<String> = emptySet(),
     val hasIgnored: Boolean = false,
 )
 
 /**
- * What Home shows of its assignments ([ShownAssignments]) from [inputs], ordered at the time [clock]
- * reads: again as they change, at each minute, on each debug clock change, on [realign], and at the
- * moment its order next changes by the clock alone, when a due time passes and its row turns past
- * due (AssignmentRowClock), so the row moves as it turns rather than at the next whole minute. One
- * wait at a time, for the earliest such moment, and none while [isFrozen]: a frozen debug clock
- * moves only when it is set again, which the minute ticks follow. Each ordering reads the course
- * ignores again through [courseIgnored]: an assignment Moodle names no term for is ignored with its
- * course in the term current then, which the clock moves on, the inputs staying as they are.
+ * What Home shows of its assignments ([ShownAssignments]) from [inputs] and the tab chosen in
+ * [tabs], ordered at the time [clock] reads: again as they change, at each minute, on each debug
+ * clock change, on [realign], and at the moment its order next changes by the clock alone, when a
+ * due time passes and its row turns past due (AssignmentRowClock), so the row moves as it turns
+ * rather than at the next whole minute. One wait at a time, for the earliest such moment, and none
+ * while [isFrozen]: a frozen debug clock moves only when it is set again, which the minute ticks
+ * follow. Each ordering reads the course ignores again through [courseIgnored]: an assignment
+ * Moodle names no term for is ignored with its course in the term current then, which the clock
+ * moves on, the inputs staying as they are. A tab the ordering shows in place of the chosen one is
+ * made the chosen one ([HomeAssignmentTabs.follow]).
  */
 internal class HomeAssignmentListing(
     inputs: Flow<HomeListInputs>,
+    tabs: HomeAssignmentTabs,
     scope: CoroutineScope,
     private val clock: () -> Long,
     private val courseIgnored: CourseIgnoredNow,
@@ -89,14 +93,20 @@ internal class HomeAssignmentListing(
 
     @OptIn(ExperimentalCoroutinesApi::class)
     val shown: StateFlow<ShownAssignments> =
-        combine(inputs, TaipeiClock.minuteTicksRestartedBy(restarts, clock, isFrozen)) { given, _ -> given }
-            .transformLatest { given ->
+        combine(inputs, tabs.filter, tabs.pinned, TaipeiClock.minuteTicksRestartedBy(restarts, clock, isFrozen)) {
+                given, filter, pinned, _ -> Triple(given, filter, pinned)
+        }
+            .transformLatest { (given, filter, pinned) ->
                 while (true) {
                     val now = clock()
-                    emit(given.at(now, courseIgnored))
+                    val shown = given.at(now, filter, pinned, courseIgnored)
+                    emit(shown)
                     if (isFrozen()) break
-                    delay(given.untilReorder(now) ?: break)
+                    delay(HomeAssignmentFilters.untilReorder(given.all, shown.filter, now) ?: break)
                 }
             }
-            .stateIn(scope, SharingStarted.Eagerly, ShownAssignments())
+            // The chosen tab before the first ordering, so a cold start draws no other.
+            .stateIn(scope, SharingStarted.Eagerly, ShownAssignments(filter = tabs.filter.value))
+
+    init { tabs.follow(shown, scope) }
 }

@@ -23,6 +23,7 @@ import org.junit.runner.RunWith
 import org.ntust.app.tigerduck.R
 import org.ntust.app.tigerduck.data.model.Assignment
 import org.ntust.app.tigerduck.data.model.AssignmentFilter
+import org.ntust.app.tigerduck.data.preferences.AppPreferences
 import org.ntust.app.tigerduck.ui.component.AssignmentItem
 import org.ntust.app.tigerduck.ui.component.LocalAssignmentRowClock
 import org.ntust.app.tigerduck.ui.component.formatAbsolute
@@ -61,10 +62,11 @@ class HomeAssignmentListingTest {
         composeRule.mainClock.autoAdvance = false
         val start = composeRule.mainClock.currentTime
         val clock = { opened + composeRule.mainClock.currentTime - start }
-        val inputs = HomeListInputs(assignments.toList(), emptySet(), emptySet(), emptySet(), AssignmentFilter.ALL)
+        val inputs = HomeListInputs(assignments.toList(), emptySet(), emptySet(), emptySet())
+        val tabs = HomeAssignmentTabs(AppPreferences(composeRule.activity)).apply { select(AssignmentFilter.ALL) }
         composeRule.setContent {
             val scope = rememberCoroutineScope()
-            val listing = remember { HomeAssignmentListing(flowOf(inputs), scope, clock, courseIgnored = { _, _ -> emptySet() }, isFrozen = { false }) }
+            val listing = remember { HomeAssignmentListing(flowOf(inputs), tabs, scope, clock, courseIgnored = { _, _ -> emptySet() }, isFrozen = { false }) }
             val shown by listing.shown.collectAsState()
             MaterialTheme(colorScheme = lightColorScheme()) {
                 CompositionLocalProvider(

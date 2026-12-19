@@ -18,9 +18,10 @@ import org.ntust.app.tigerduck.data.preferences.AppPreferences
  * 未完成 doesn't yank the control mid-interaction. The visit ends at Home's pause ([onPaused]).
  *
  * The 已忽略 tab is on screen while it has something or is pinned. Chosen with neither, whatever
- * emptied it (a pull, the term moving on, the pause itself), Home goes back to 未完成 and keeps it
- * ([follow]), rather than show no tab chosen over an empty list. A cold start on 已忽略 starts
- * pinned, from the saved tab, so nothing falls back before the list has loaded.
+ * emptied it (a pull, the term moving on, the pause itself), Home shows 未完成 in its place
+ * ([shownTab]), and goes back to it for good ([follow]), rather than show no tab chosen over an
+ * empty list. A cold start on 已忽略 starts pinned, from the saved tab, so nothing falls back
+ * before the list has loaded.
  */
 internal class HomeAssignmentTabs(private val prefs: AppPreferences) {
     private val _filter = MutableStateFlow(prefs.homeAssignmentFilter)
@@ -46,9 +47,10 @@ internal class HomeAssignmentTabs(private val prefs: AppPreferences) {
         follow(hasIgnored)
     }
 
-    /** Back to 未完成 when 已忽略 is chosen but off the screen: nothing in it ([hasIgnored]), and unpinned. */
+    /** The tab chosen, made the one Home shows ([shownTab]) when [hasIgnored] is what 已忽略 has now. */
     fun follow(hasIgnored: Boolean) {
-        if (_filter.value == AssignmentFilter.IGNORED && !hasIgnored && !_pinned.value) select(AssignmentFilter.INCOMPLETE)
+        val shown = shownTab(_filter.value, hasIgnored, _pinned.value)
+        if (shown != _filter.value) select(shown)
     }
 
     /** [follow]s each of [shown], what Home shows of its assignments, on [scope]. */
@@ -56,3 +58,10 @@ internal class HomeAssignmentTabs(private val prefs: AppPreferences) {
         scope.launch { shown.collect { follow(it.hasIgnored) } }
     }
 }
+
+/**
+ * The tab Home shows for [filter]: 未完成 in place of a 已忽略 off the screen, with nothing in it
+ * ([hasIgnored]) and not [pinned]; else [filter] itself.
+ */
+internal fun shownTab(filter: AssignmentFilter, hasIgnored: Boolean, pinned: Boolean): AssignmentFilter =
+    if (filter == AssignmentFilter.IGNORED && !hasIgnored && !pinned) AssignmentFilter.INCOMPLETE else filter

@@ -13,6 +13,7 @@ import kotlinx.coroutines.cancel
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.job
 import kotlinx.coroutines.launch
@@ -819,6 +820,58 @@ class HomeViewModelTest {
         }
     }
 
+    /**
+     * The ordering that finds a chosen 已忽略 empty and unpinned shows 未完成 itself, with its list,
+     * rather than leave a frame of 已忽略's empty list, or of no tab chosen, before the fallback
+     * lands. Every snapshot is caught as it is made.
+     */
+    @Test
+    fun `the ordering that empties an unpinned 已忽略 shows 未完成 at once`() = runTest {
+        val probe = CoroutineScope(Dispatchers.Unconfined)
+        try {
+            runClockFrom("11:19:30")
+            showAssignments(assignment("A", taipei("12:00:00")))
+            setIgnored("A")
+            home.setAssignmentFilter(AssignmentFilter.IGNORED)
+            dispatcher.scheduler.runCurrent()
+            home.onHomePaused()
+            dispatcher.scheduler.runCurrent()
+            val seen = mutableListOf<ShownAssignments>()
+            probe.launch { home.shownAssignments.drop(1).collect { seen += it } }
+
+            setIgnored()
+            dispatcher.scheduler.runCurrent()
+
+            val emptied = seen.filter { !it.hasIgnored }
+            assertTrue("no ordering found 已忽略 empty", emptied.isNotEmpty())
+            assertEquals(
+                emptied.map { AssignmentFilter.INCOMPLETE to listOf("A") },
+                emptied.map { shown -> shown.filter to shown.list.map { it.assignmentId } },
+            )
+        } finally {
+            probe.cancel()
+            home.viewModelScope.cancel()
+        }
+    }
+
+    /** A tap shows its tab, with its list, at the very next ordering. */
+    @Test
+    fun `a tap shows its tab with the next ordering`() = runTest {
+        try {
+            runClockFrom("11:19:30")
+            showAssignments(assignment("A", taipei("12:00:00")))
+            dispatcher.scheduler.runCurrent()
+
+            home.setAssignmentFilter(AssignmentFilter.ALL)
+            dispatcher.scheduler.runCurrent()
+
+            assertEquals(AssignmentFilter.ALL, home.shownAssignments.value.filter)
+            assertEquals(listOf("A"), upcomingIds())
+        } finally {
+            home.viewModelScope.cancel()
+        }
+    }
+
     /** On the tab, un-ignoring the last one keeps the tab and its filter for the visit. */
     @Test
     fun `while the user is on 已忽略, emptying it keeps the tab`() = runTest {
@@ -840,14 +893,20 @@ class HomeViewModelTest {
         }
     }
 
-    /** A cold start on 已忽略 takes its pin from the saved tab: nothing falls back before the list loads. */
+    /**
+     * A cold start on 已忽略 takes its pin from the saved tab: nothing falls back before the list
+     * loads, and the tab drawn before the first ordering is that one too.
+     */
     @Test
     fun `a cold start on 已忽略 keeps it while nothing has loaded`() = runTest {
         home.viewModelScope.cancel()
         prefs.homeAssignmentFilter = AssignmentFilter.IGNORED
         home = build()
         try {
+            assertEquals("drawn before the first ordering", AssignmentFilter.IGNORED, home.shownAssignments.value.filter)
             dispatcher.scheduler.runCurrent()
+
+            assertEquals(AssignmentFilter.IGNORED, home.shownAssignments.value.filter)
 
             assertEquals(AssignmentFilter.IGNORED, home.assignmentFilter.value)
             assertTrue(home.ignoredTabPinned.value)
