@@ -7,6 +7,7 @@ import androidx.lifecycle.viewModelScope
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -24,11 +25,14 @@ import kotlinx.coroutines.test.setMain
 import okhttp3.OkHttpClient
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.ntust.app.tigerduck.academic.AcademicCalendarStore
+import org.ntust.app.tigerduck.academic.SemesterTerm
+import org.ntust.app.tigerduck.academic.AcademicCalendar
 import org.ntust.app.tigerduck.auth.AuthService
 import org.ntust.app.tigerduck.auth.AuthTokenManager
 import org.ntust.app.tigerduck.auth.session.AccountSession
@@ -38,6 +42,7 @@ import org.ntust.app.tigerduck.auth.session.Account
 import org.ntust.app.tigerduck.auth.session.AccountEvent
 import org.ntust.app.tigerduck.auth.session.SignOutReason
 import org.ntust.app.tigerduck.data.CourseColorStore
+import org.ntust.app.tigerduck.data.CourseIgnores
 import org.ntust.app.tigerduck.data.CourseIgnoreEffects
 import org.ntust.app.tigerduck.data.CourseIgnoreSync
 import org.ntust.app.tigerduck.data.CourseIgnoreWriter
@@ -52,26 +57,32 @@ import org.ntust.app.tigerduck.liveactivity.LiveActivityManager
 import org.ntust.app.tigerduck.liveactivity.LiveActivityNotifier
 import org.ntust.app.tigerduck.liveactivity.LiveActivityPreferences
 import org.ntust.app.tigerduck.network.CourseService
+import org.ntust.app.tigerduck.network.MoodleService
 import org.ntust.app.tigerduck.network.NetworkChecker
 import org.ntust.app.tigerduck.notification.AssignmentNotificationScheduler
 import org.ntust.app.tigerduck.notification.NotificationChannelRegistrar
 import org.ntust.app.tigerduck.data.model.Assignment
 import org.ntust.app.tigerduck.push.BackendSyncResult
 import org.ntust.app.tigerduck.push.WriteAnswer
+import org.ntust.app.tigerduck.review.ReviewPrompt
 import org.ntust.app.tigerduck.shared.account.SignIn
 import org.ntust.app.tigerduck.sync.PassSteps
 import org.ntust.app.tigerduck.sync.SyncPass
 import org.ntust.app.tigerduck.sync.Synchronizer
 import org.ntust.app.tigerduck.sync.reconcile.Reconciler
+import org.ntust.app.tigerduck.ui.component.AssignmentRowState
+import org.ntust.app.tigerduck.ui.component.NetworkWait
 import org.ntust.app.tigerduck.data.model.AssignmentFilter
 import org.ntust.app.tigerduck.shared.Course
 import org.ntust.app.tigerduck.shared.clock.AppClock
 import org.ntust.app.tigerduck.shared.clock.ClockOverride
 import java.time.LocalDateTime
+import java.time.LocalDate
 import java.util.Date
 import org.ntust.app.tigerduck.AppConstants
 import org.ntust.app.tigerduck.util.bare
 import org.ntust.app.tigerduck.util.set
+import org.ntust.app.tigerduck.util.SharedFetch
 import org.ntust.app.tigerduck.util.testSignIn
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
@@ -93,6 +104,7 @@ class HomeViewModelTest {
     private lateinit var cache: DataCache
     private lateinit var home: HomeViewModel
     private lateinit var prefs: AppPreferences
+    private lateinit var calendar: AcademicCalendarStore
     private val series = SignInSeries()
     private val signedIn = SignedInState(true)
     private val session = AccountSession(series, CoroutineScope(SupervisorJob())).also { it.signedInFrom(signedIn.signedIn) }
@@ -105,7 +117,7 @@ class HomeViewModelTest {
         Dispatchers.setMain(dispatcher)
         val context = RuntimeEnvironment.getApplication()
         prefs = AppPreferences(context)
-        val calendar = AcademicCalendarStore(context, OkHttpClient(), prefs)
+        calendar = AcademicCalendarStore(context, OkHttpClient(), prefs)
         cache = DataCache(context, calendar)
         val credentials = CredentialManager(context.getSharedPreferences("credentials-test", 0))
         credentials.ntustStudentId = "B00015999"
@@ -461,6 +473,55 @@ class HomeViewModelTest {
         }
     }
 
+    /**
+     * Offline, a refresh waits for the network before it says there is none (#882), and Home
+     * refreshes all that while, as the calendar and the score page do: its dot spins, and its pull
+     * is marked as refreshing (HomeRefreshWiringTest), so a second pull hurries the wait rather than
+     * vibrate at its threshold and fill its ring with no "refreshing" line; TigerPullToRefresh does
+     * that, never calling refresh() while refreshing. A second ask that does reach Home, such as a
+     * language rerun, joins the wait. It ends with the wait, which says no network once.
+     */
+    @Test
+    fun `a refresh waiting for the network refreshes until the wait ends, and a second ask joins it`() = runTest {
+        try {
+            offline()
+            val saidOffline = mutableListOf<Unit>()
+            home.viewModelScope.launch { home.noNetworkEvent.collect { saidOffline += it } }
+            dispatcher.scheduler.runCurrent()
+
+            home.refresh()
+            dispatcher.scheduler.runCurrent()
+            assertTrue("not refreshing while it waits for the network", home.isRefreshing.value)
+
+            dispatcher.scheduler.advanceTimeBy(4_000) // past its first two waits, of 1 s and 3 s
+            home.refresh()
+            dispatcher.scheduler.advanceTimeBy(4_999) // its last wait, of 5 s, but for a millisecond
+            dispatcher.scheduler.runCurrent()
+            assertTrue("stopped refreshing before the wait ended", home.isRefreshing.value)
+            assertEquals(emptyList<Unit>(), saidOffline)
+
+            dispatcher.scheduler.advanceTimeBy(1)
+            dispatcher.scheduler.runCurrent()
+            assertFalse("still refreshing after the wait", home.isRefreshing.value)
+            assertEquals("said no network once, for both asks", 1, saidOffline.size)
+        } finally {
+            home.viewModelScope.cancel()
+        }
+    }
+
+    /**
+     * Home with no network, whose pull reaches only what it asks before the wait: the shared answers
+     * it expires, and the rating ask a failed load withdraws.
+     */
+    private fun offline() {
+        home.set("networkWait", NetworkWait { false })
+        val idle = CoroutineScope(Job().apply { cancel() })
+        fun shared() = SharedFetch<String, Unit>(idle, 0L) { 0L }
+        home.set("moodleService", bare<MoodleService>().also { it.set("sharedEnrolled", shared()); it.set("sharedAssignments", shared()) })
+        HomeViewModel::class.java.getDeclaredField("courseService").apply { isAccessible = true }.get(home)!!.set("sharedCourseNos", shared())
+        home.set("reviewPrompt", bare<ReviewPrompt>().also { it.set("_pending", MutableStateFlow(false)) })
+    }
+
     /** A network NetworkChecker takes for one: the default network, with the internet and validated. */
     private fun online(): NetworkChecker {
         val context = RuntimeEnvironment.getApplication()
@@ -560,30 +621,143 @@ class HomeViewModelTest {
         home.minuteClock = { base + dispatcher.scheduler.currentTime + slept }
     }
 
+    /** [assignment]'s row as it reads at Home's clock now, with no mark of the user's. */
+    private fun rowState(assignment: Assignment) =
+        AssignmentRowState.of(assignment, isIgnored = false, isMarkedDone = false, isCourseIgnored = false, Date(home.minuteClock()))
+
     /**
-     * A running clock at 11:19:59. An assignment due at 11:19:59.5 sits first in 全部 while it is
-     * still ahead, and moves behind the later one as soon as the minute turns: Home must redraw
-     * at the boundary, not up to a minute after it.
+     * A running clock at 11:19:30. An assignment due at 11:19:55 sits first in 全部 while it is
+     * still ahead, and moves behind the later one the moment it falls due, when its row turns past
+     * due (AssignmentRowClock): not at the next whole minute, five seconds after the row.
      */
     @Test
-    fun `an assignment falling due is moved to the past at the minute boundary`() = runTest {
+    fun `an assignment falling due moves to the past the moment its row turns past due`() = runTest {
         try {
-            runClockFrom("11:19:59")
+            runClockFrom("11:19:30")
             home.setAssignmentFilter(AssignmentFilter.ALL)
-            showAssignments(assignment("A", taipei("11:19:59.500")), assignment("B", taipei("11:30:00")))
+            val due = assignment("A", taipei("11:19:55"))
+            showAssignments(due, assignment("B", taipei("11:30:00")))
             dispatcher.scheduler.runCurrent()
             assertEquals(listOf("A", "B"), upcomingIds())
 
-            dispatcher.scheduler.advanceTimeBy(999)
+            // 11:19:55.000, its due time itself: still ahead, as its row still is.
+            dispatcher.scheduler.advanceTimeBy(25_000)
             dispatcher.scheduler.runCurrent()
+            assertEquals(AssignmentRowState.OPEN, rowState(due))
             assertEquals(listOf("A", "B"), upcomingIds())
+
             dispatcher.scheduler.advanceTimeBy(1)
             dispatcher.scheduler.runCurrent()
-
+            assertEquals(AssignmentRowState.OVERDUE, rowState(due))
             assertEquals(listOf("B", "A"), upcomingIds())
         } finally {
             home.viewModelScope.cancel()
         }
+    }
+
+    /**
+     * Within one minute, so no minute tick reads the clock: the list waits for the next due time
+     * alone and reads the clock as it passes, not in between, and not on a tab whose order the
+     * clock does not change.
+     */
+    @Test
+    fun `the list wakes only as a due time passes, and only where that moves a row`() = runTest {
+        try {
+            runClockFrom("11:19:30")
+            var reads = 0
+            val clock = home.minuteClock
+            home.minuteClock = { reads++; clock() }
+            home.setAssignmentFilter(AssignmentFilter.ALL)
+            showAssignments(
+                assignment("A", taipei("11:19:40")),
+                assignment("C", taipei("11:19:50")),
+                assignment("B", taipei("11:30:00")),
+            )
+            dispatcher.scheduler.runCurrent()
+            dispatcher.scheduler.advanceTimeBy(10_001) // 11:19:40.001: A has passed.
+            dispatcher.scheduler.runCurrent()
+            assertEquals(listOf("C", "B", "A"), upcomingIds())
+
+            val passedA = reads
+            dispatcher.scheduler.advanceTimeBy(9_000) // 11:19:49.001
+            dispatcher.scheduler.runCurrent()
+            assertEquals("woke between due times", passedA, reads)
+
+            // 未完成 orders by date alone: C's due time moves nothing there, and wakes nothing.
+            home.setAssignmentFilter(AssignmentFilter.INCOMPLETE)
+            dispatcher.scheduler.runCurrent()
+            val switched = reads
+            dispatcher.scheduler.advanceTimeBy(10_000) // 11:19:59.001
+            dispatcher.scheduler.runCurrent()
+            assertEquals(listOf("A", "C", "B"), upcomingIds())
+            assertEquals("woke on a tab the clock does not order", switched, reads)
+        } finally {
+            home.viewModelScope.cancel()
+        }
+    }
+
+    /** A frozen debug clock moves only when it is set again: the list waits for no due time on it. */
+    @Test
+    fun `a frozen debug clock wakes nothing, a due time ahead or not`() = runTest {
+        try {
+            AppClock.setOverride(ClockOverride(taipei("11:19:54"), frozen = true, savedAtRealMillis = 0L))
+            var reads = 0
+            home.minuteClock = { reads++; AppClock.nowMillis() }
+            home.setAssignmentFilter(AssignmentFilter.ALL)
+            showAssignments(assignment("A", taipei("11:19:55")), assignment("B", taipei("11:30:00")))
+            dispatcher.scheduler.runCurrent()
+            val seen = reads
+
+            dispatcher.scheduler.advanceTimeBy(10 * 60_000L)
+            dispatcher.scheduler.runCurrent()
+
+            assertEquals(seen, reads)
+            assertEquals(listOf("A", "B"), upcomingIds())
+        } finally {
+            AppClock.setOverride(null)
+            home.viewModelScope.cancel()
+        }
+    }
+
+    /**
+     * An assignment Moodle names no term for is ignored with its course in the current term. The term
+     * moves on while Home stays open, here as the calendar publishes the next one, and nothing Home
+     * lists changes: the next minute's ordering asks again which term it is, and the assignment shows.
+     */
+    @Test
+    fun `a course's ignore is read in the term at each ordering, not only when the list changes`() = runTest {
+        try {
+            runClockFrom("11:19:30")
+            val first = SemesterTerm("1141", LocalDate.of(2000, 9, 1), LocalDate.of(2001, 1, 31))
+            publishTerms(first)
+            ignoreCourse(CourseIgnores.key("1141", "CS1001"))
+            home.setAssignmentFilter(AssignmentFilter.INCOMPLETE)
+            showAssignments(assignment("A", taipei("12:00:00")))
+            dispatcher.scheduler.runCurrent()
+            assertEquals(emptyList<String>(), upcomingIds())
+
+            publishTerms(first, SemesterTerm("1142", LocalDate.of(2001, 2, 1), LocalDate.of(2001, 6, 30)))
+            dispatcher.scheduler.advanceTimeBy(30_000) // 11:20:00, the next minute
+            dispatcher.scheduler.runCurrent()
+
+            assertEquals(listOf("A"), upcomingIds())
+        } finally {
+            home.viewModelScope.cancel()
+        }
+    }
+
+    /** The academic calendar the current term is read from (CourseService), as a fetch leaves it. */
+    @Suppress("UNCHECKED_CAST")
+    private fun publishTerms(vararg terms: SemesterTerm) {
+        val held = AcademicCalendarStore::class.java.getDeclaredField("_calendar\$delegate")
+            .apply { isAccessible = true }.get(calendar) as Lazy<MutableStateFlow<AcademicCalendar>>
+        held.value.value = AcademicCalendar(revision = 1, terms = terms.toList(), holidays = emptyList())
+    }
+
+    /** [key]'s course ignored, as a tap in the class table or a row's menu leaves it. */
+    private fun ignoreCourse(key: String) {
+        val keys = HomeViewModel::class.java.getDeclaredField("courseKeys").apply { isAccessible = true }.get(home) as HomeCourseKeys
+        keys.edits.edit { it + key }
     }
 
     /**
@@ -612,6 +786,18 @@ class HomeViewModelTest {
             dispatcher.scheduler.advanceTimeBy(45_000) // 11:21:00
             dispatcher.scheduler.runCurrent()
             assertEquals(listOf("B", "C", "A"), upcomingIds())
+
+            // C's due time moved it above, so only the minute ticks are left to show the realign
+            // kept them: nothing falls due before B at 11:30, yet 11:22:00 still reads the clock.
+            val clock = home.minuteClock
+            var reads = 0
+            home.minuteClock = { reads++; clock() }
+            dispatcher.scheduler.advanceTimeBy(59_999)
+            dispatcher.scheduler.runCurrent()
+            assertEquals("read the clock between minute boundaries", 0, reads)
+            dispatcher.scheduler.advanceTimeBy(1)
+            dispatcher.scheduler.runCurrent()
+            assertTrue("no minute tick after the realign", reads > 0)
         } finally {
             home.viewModelScope.cancel()
         }

@@ -42,6 +42,20 @@ class AssignmentRowClockTest {
         assertEquals(501L, until(assignment(dueIn = 500L)))
     }
 
+    /**
+     * Read at its very due time, as a minute tick reads a row due on the minute, the row reads the
+     * date alone but is not past due yet: it changes a millisecond on, when it is, and Home's list
+     * moves it among the past ones at that moment too ([untilDatePasses]).
+     */
+    @Test
+    fun `read at its very due time it changes as the date passes`() {
+        assertEquals(1L, until(assignment(dueIn = 0L)))
+        assertEquals(1L, untilDatePasses(assignment(dueIn = 0L), now))
+        assertEquals(501L, untilDatePasses(assignment(dueIn = 500L), now))
+        assertEquals(null, untilDatePasses(assignment(dueIn = -1L), now))
+        assertEquals(null, untilDatePasses(assignment(dueIn = null), now))
+    }
+
     @Test
     fun `in minutes it changes as the minute left runs out, not each second`() {
         assertEquals(30_001L, until(assignment(dueIn = 2 * 60_000L + 30_000L)))

@@ -17,6 +17,7 @@ import org.ntust.app.tigerduck.data.model.Assignment
 import org.ntust.app.tigerduck.data.model.AssignmentFilter
 import org.ntust.app.tigerduck.data.model.AssignmentOrder
 import org.ntust.app.tigerduck.ui.component.listedDate
+import org.ntust.app.tigerduck.ui.component.untilDatePasses
 
 object HomeAssignmentFilters {
 
@@ -60,6 +61,16 @@ object HomeAssignmentFilters {
                 ordered(all.filter { isIgnored(it, ignoredIds) }, settled) { it.sortedByListedDate() }
         }
     }
+
+    /**
+     * How long after [nowMillis] the list [visible] gives for [filter] first orders [all]
+     * differently by the clock alone, or null when it never will: in 全部, as the next due time
+     * still to come passes and moves its assignment among the past ones, the moment its row turns
+     * past due ([untilDatePasses]). The other tabs order by date alone, and a cutoff moves no row on
+     * any tab: what is listed and where follows the marks, never whether Moodle still takes a hand-in.
+     */
+    fun untilReorder(all: List<Assignment>, filter: AssignmentFilter, nowMillis: Long): Long? =
+        if (filter != AssignmentFilter.ALL) null else all.mapNotNull { untilDatePasses(it, nowMillis) }.minOrNull()
 
     private fun List<Assignment>.sortedByListedDate() = AssignmentOrder.sorted(this, Assignment::listedDate, Assignment::title)
 

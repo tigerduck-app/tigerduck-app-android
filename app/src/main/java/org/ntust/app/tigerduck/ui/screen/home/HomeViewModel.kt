@@ -16,12 +16,10 @@ import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.flow.filter
-import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.SharingStarted
-import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.combine
@@ -72,11 +70,9 @@ import org.ntust.app.tigerduck.network.SemesterCatalog
 import org.ntust.app.tigerduck.notification.AssignmentNotificationScheduler
 import org.ntust.app.tigerduck.review.ReviewPrompt
 import org.ntust.app.tigerduck.shared.clock.AppClock
-import org.ntust.app.tigerduck.shared.time.TaipeiClock
 import org.ntust.app.tigerduck.ui.theme.TigerDuckTheme
 import org.ntust.app.tigerduck.util.SingleFlight
 import org.ntust.app.tigerduck.util.logSummary
-import java.util.Date
 import java.util.concurrent.atomic.AtomicInteger
 import javax.inject.Inject
 import kotlin.time.Duration.Companion.minutes
@@ -238,35 +234,21 @@ class HomeViewModel @Inject constructor(
     )
     val ignoredTabPinned: StateFlow<Boolean> = _ignoredTabPinned
 
-    /** The app's clock; a test ties it to its own scheduler. Read when the flows below are collected. */
+    /** The app's clock; a test ties it to its own scheduler. Read when the list below is collected. */
     internal var minuteClock: () -> Long = AppClock::nowMillis
 
-    // Each page resume restarts the minute ticks below: their wait does not count a phone's deep sleep.
-    private val clockRestarts = MutableStateFlow(0)
+    private val listing = HomeAssignmentListing(
+        combine(_allAssignments, _ignoredAssignmentIds, ignoredCourseKeys, _markedCompletedIds, _assignmentFilter, ::HomeListInputs),
+        viewModelScope,
+        clock = { minuteClock() },
+        // At each ordering: a course's ignore is read in the term current then.
+        ignored = ::ignoredIncludingCourses,
+    )
 
     /** Says the time at once and waits afresh for the next minute. Fetches nothing. */
-    fun realignClock() = clockRestarts.update { it + 1 }
+    fun realignClock() = listing.realign()
 
-    // Re-emits when AppClock.setOverride is called (minuteTicks starts over on it) AND once per
-    // minute, on the boundary, as wall-clock time advances, so the ALL-tab partitioning below
-    // (overdue-pinned-first vs. future vs. past) re-runs both when the debug clock toggles and as
-    // items naturally cross their dueDate. Without the periodic pulse, an assignment that came due
-    // while the app stayed open would never move into the overdue bucket.
-    private val appClockChanges: Flow<Long> =
-        TaipeiClock.minuteTicksRestartedBy(clockRestarts, { minuteClock() }).map { it.toInstant().toEpochMilli() }
-
-    val upcomingAssignments: StateFlow<List<Assignment>> = combine(
-        _allAssignments,
-        combine(_ignoredAssignmentIds, ignoredCourseKeys, ::Pair),
-        _markedCompletedIds,
-        _assignmentFilter,
-        appClockChanges,
-    ) { all, (ignored, courseKeys), marked, filter, _ ->
-        HomeAssignmentFilters.visible(
-            all, ignoredIncludingCourses(all, ignored, courseKeys), marked, filter,
-            Date(minuteClock()),
-        )
-    }.stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
+    val upcomingAssignments: StateFlow<List<Assignment>> = listing.list
 
     /** Whether the ignored tab has anything to show; see [HomeAssignmentFilters.hasIgnored]. */
     val hasIgnoredAssignments: StateFlow<Boolean> = combine(
@@ -296,6 +278,17 @@ class HomeViewModel @Inject constructor(
 
     private val _isLoading = MutableStateFlow(false)
     val isLoading: StateFlow<Boolean> = _isLoading
+
+    // Refreshes asked for and not ended yet, each from its ask, its wait for the network included.
+    private val refreshAsks = MutableStateFlow(0)
+
+    /**
+     * Whether Home refreshes, which its pull and its status dot follow: while it fetches, and from a
+     * refresh's ask until the fetch it asked for ends, its wait for the network included. A pull
+     * meanwhile joins it, as on the calendar and the score page.
+     */
+    val isRefreshing: StateFlow<Boolean> = combine(_isLoading, refreshAsks) { loading, asks -> loading || asks > 0 }
+        .stateIn(viewModelScope, SharingStarted.Eagerly, false)
 
     /** The no-network check before a refresh, looked at again after the retries' waits (#882). */
     private val networkWait = NetworkWait(networkChecker::isAvailable)
@@ -592,22 +585,28 @@ class HomeViewModel @Inject constructor(
     }
 
     private fun requestRefresh(rerun: Boolean) {
-        viewModelScope.launch {
-            // What the fetch asks spins while it waits; null: a check already waits, and goes on.
-            val online = networkWait.online(listOf(ServerKind.MOODLE, ServerKind.COURSE_SELECTION, ServerKind.BACKEND))
-                ?: return@launch
-            if (!online) {
-                _noNetworkEvent.tryEmit(Unit)
-                // The user just saw an error, not a moment to ask for a rating.
-                reviewPrompt.loadFailed()
-                return@launch
-            }
-            if (!authService.authState.value) return@launch // Signed out while it waited (#882).
-            if (rerun) {
-                fetchFlight.rerun { fetchData(forceRemote = true) }
-            } else {
-                // A pull: what was just submitted, confirmed ones included.
-                moodleService.recheckingSubmissions { fetchRemote() }
+        // In place: the ask counts before this returns, and until the fetch it asks for ends.
+        viewModelScope.launch(start = CoroutineStart.UNDISPATCHED) {
+            refreshAsks.update { it + 1 }
+            try {
+                // What the fetch asks spins while it waits; null: a check already waits, and goes on.
+                val online = networkWait.online(listOf(ServerKind.MOODLE, ServerKind.COURSE_SELECTION, ServerKind.BACKEND))
+                    ?: return@launch
+                if (!online) {
+                    _noNetworkEvent.tryEmit(Unit)
+                    // The user just saw an error, not a moment to ask for a rating.
+                    reviewPrompt.loadFailed()
+                    return@launch
+                }
+                if (!authService.authState.value) return@launch // Signed out while it waited (#882).
+                if (rerun) {
+                    fetchFlight.rerun { fetchData(forceRemote = true) }
+                } else {
+                    // A pull: what was just submitted, confirmed ones included.
+                    moodleService.recheckingSubmissions { fetchRemote() }
+                }
+            } finally {
+                refreshAsks.update { it - 1 }
             }
         }
     }
