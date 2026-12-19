@@ -146,7 +146,7 @@ class ClassTableMenuTest {
             R.string.class_table_export_ics,
             R.string.class_table_rename_title,
             R.string.action_settings,
-            R.string.class_table_delete_user,
+            R.string.class_table_remove,
         )
         val items = order.map { composeRule.onNodeWithText(string(it)) }
         val tops = items.map { it.fetchSemanticsNode().boundsInRoot.top }
@@ -164,7 +164,7 @@ class ClassTableMenuTest {
         val picked = mutableListOf<String>()
         showPersonMenu(penPal = true, picked = picked)
 
-        composeRule.onNodeWithText(string(R.string.class_table_delete_user)).assertDoesNotExist()
+        composeRule.onNodeWithText(string(R.string.class_table_remove)).assertDoesNotExist()
         composeRule.onNodeWithText(string(R.string.class_table_rename_title)).performClick()
         composeRule.onNodeWithText(string(R.string.action_settings)).assertExists()
         assertEquals(listOf("rename"), picked)

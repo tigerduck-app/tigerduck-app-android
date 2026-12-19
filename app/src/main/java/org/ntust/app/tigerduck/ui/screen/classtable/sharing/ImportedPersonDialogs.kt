@@ -20,6 +20,7 @@ import org.ntust.app.tigerduck.data.sharing.ImportedPerson
 import org.ntust.app.tigerduck.ui.component.FieldShape
 import org.ntust.app.tigerduck.ui.component.TigerDuckDialog
 import org.ntust.app.tigerduck.ui.component.TigerDuckTextField
+import org.ntust.app.tigerduck.util.replaceIosArg
 
 /**
  * The nickname of someone else's class table, edited from [person]'s own, for the class table's ⋮
@@ -85,13 +86,16 @@ private fun NicknameDialog(
     }
 }
 
-/** Asks before [person]'s class table is deleted, for the class table's ⋮ and the Class tables list alike. */
+/**
+ * Asks before [person]'s class table is removed, for the class table's ⋮ and the Class tables list
+ * alike: 移除課表「name」？ with Remove, as iOS (tigerduck-app#1216).
+ */
 @Composable
 internal fun ImportedPersonDeleteDialog(person: ImportedPerson, onDelete: () -> Unit, onDismiss: () -> Unit) {
     TigerDuckDialog(
         onDismissRequest = onDismiss,
-        title = stringResource(R.string.class_table_delete_user_confirm, person.nickname),
-        confirmText = stringResource(R.string.class_table_delete),
+        title = stringResource(R.string.class_table_remove_confirm).replaceIosArg(1, person.nickname),
+        confirmText = stringResource(R.string.action_remove),
         confirmColors = ButtonDefaults.buttonColors(
             containerColor = MaterialTheme.colorScheme.error,
             contentColor = MaterialTheme.colorScheme.onError,

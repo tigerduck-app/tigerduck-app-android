@@ -92,7 +92,7 @@ internal fun ColumnScope.PersonClassTableMenuItems(
     PageSettingsItem(PageSettings.CLASS_TABLE, close)
     if (onDelete != null) {
         DropdownMenuItem(
-            text = { Text(stringResource(R.string.class_table_delete_user), color = MaterialTheme.colorScheme.error) },
+            text = { Text(stringResource(R.string.class_table_remove), color = MaterialTheme.colorScheme.error) },
             leadingIcon = {
                 Icon(Icons.Filled.Delete, contentDescription = null, tint = MaterialTheme.colorScheme.error)
             },
