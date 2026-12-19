@@ -96,8 +96,9 @@ internal fun AddCourseResultRow(
     ) {
         Column(modifier = Modifier.weight(1f)) {
             Text(names.title, style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.SemiBold))
+            // A course with no teacher yet shows the detail's dash in the teacher's place, not "· ·".
             Text(
-                stringResource(R.string.add_course_result_meta, course.courseNo, names.instructor, course.credits.formatCredits()),
+                stringResource(R.string.add_course_result_meta, course.courseNo, names.instructor.ifBlank { NO_VALUE }, course.credits.formatCredits()),
                 style = MaterialTheme.typography.labelSmall,
                 color = secondary,
             )
