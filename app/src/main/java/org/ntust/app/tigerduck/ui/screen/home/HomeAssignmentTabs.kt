@@ -29,11 +29,15 @@ internal class HomeAssignmentTabs(private val prefs: AppPreferences) {
     private val _pinned = MutableStateFlow(prefs.homeAssignmentFilter == AssignmentFilter.IGNORED)
     val pinned: StateFlow<Boolean> = _pinned
 
-    /** The user picked [filter]; 已忽略 is pinned for the rest of the visit. */
+    /**
+     * The user picked [filter]; 已忽略 is pinned for the rest of the visit. Pinned and saved before
+     * the tab is published: publishing it may order Home's list at once, and a fallback from there
+     * would otherwise land between, leaving 未完成 on screen and 已忽略 saved.
+     */
     fun select(filter: AssignmentFilter) {
-        _filter.value = filter
-        prefs.homeAssignmentFilter = filter
         if (filter == AssignmentFilter.IGNORED) _pinned.value = true
+        prefs.homeAssignmentFilter = filter
+        _filter.value = filter
     }
 
     /** Home went out of the foreground; [hasIgnored] is whether 已忽略 has anything now. */
