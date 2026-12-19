@@ -21,7 +21,6 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
@@ -42,9 +41,6 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.Velocity
 import androidx.compose.ui.unit.dp
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
-import androidx.lifecycle.Lifecycle
-import androidx.lifecycle.LifecycleEventObserver
-import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import org.ntust.app.tigerduck.R
 import org.ntust.app.tigerduck.data.model.AppFeature
@@ -55,7 +51,6 @@ import org.ntust.app.tigerduck.ui.AppState
 import org.ntust.app.tigerduck.ui.component.ComingSoonDialog
 import org.ntust.app.tigerduck.ui.component.TigerPullToRefresh
 import org.ntust.app.tigerduck.ui.component.rememberAppClockVersion
-import org.ntust.app.tigerduck.ui.component.PageLeftEffect
 import org.ntust.app.tigerduck.ui.screen.signin.AutoSignInFailedBanner
 import org.ntust.app.tigerduck.ui.screen.signin.NtustSignInViewModel
 import org.ntust.app.tigerduck.ui.screen.signin.bannerRejection
@@ -131,36 +126,7 @@ fun HomeScreen(
     // for any screen with a distinct modal edit state.
     BackHandler(enabled = isEditing, onBack = editing::finish)
 
-    LaunchedEffect(Unit) { 
-        viewModel.load()
-        // Each time the page enters composition: a return to it from
-        // another page fetches if its RefreshPolicy asks for that.
-        viewModel.onPageShown()
-    }
-    PageLeftEffect(viewModel::onPageLeft)
-
-    // When the Home screen leaves the foreground (tab switch, background),
-    // reset the filter away from 已忽略 if it ended up empty. This makes the
-    // "stay pinned on IGNORED tab while the user might want to undo" behavior
-    // only apply *during* the current visit.
-    val lifecycleOwner = LocalLifecycleOwner.current
-    DisposableEffect(lifecycleOwner) {
-        val observer = LifecycleEventObserver { _, event ->
-            if (event == Lifecycle.Event.ON_RESUME) {
-                viewModel.syncOnForeground()
-                // The page's own resume, for the Play rating's moment; its
-                // lifecycle answers, right before the launch, whether it
-                // still is resumed.
-                viewModel.onPageResumed { lifecycleOwner.lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED) }
-            } else if (event == Lifecycle.Event.ON_PAUSE) {
-                viewModel.onHomePaused()
-                // The moment the page offered is withdrawn with its pause.
-                viewModel.onPagePaused()
-            }
-        }
-        lifecycleOwner.lifecycle.addObserver(observer)
-        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
-    }
+    HomePageEffects(viewModel)
 
     // Key on viewModel so a fresh collector is launched on each remount;
     // collecting on Unit means events emitted while the screen is in the back
