@@ -854,6 +854,42 @@ class HomeViewModelTest {
         }
     }
 
+    /**
+     * On 已忽略, pinned, the last one un-ignored: the tab stays, empty. Home pauses, still on screen:
+     * the pin ends before the ordering that falls back lands. No frame may draw 已忽略 chosen while
+     * its tab is off the screen, whatever Home draws in between. Every change of what HomeScreen
+     * reads is caught as it is made.
+     */
+    @Test
+    fun `no frame draws 已忽略 chosen while its tab is hidden, the pause included`() = runTest {
+        val probe = CoroutineScope(Dispatchers.Unconfined)
+        try {
+            runClockFrom("11:19:30")
+            showAssignments(assignment("A", taipei("12:00:00")))
+            setIgnored("A")
+            home.setAssignmentFilter(AssignmentFilter.IGNORED)
+            dispatcher.scheduler.runCurrent()
+            setIgnored()
+            dispatcher.scheduler.runCurrent()
+            val drawn = mutableListOf<Pair<AssignmentFilter, Boolean>>()
+            probe.launch { home.shownAssignments.collect { drawn += drawnTabs() } }
+            probe.launch { home.ignoredTabPinned.collect { drawn += drawnTabs() } }
+
+            home.onHomePaused()
+            dispatcher.scheduler.runCurrent()
+
+            assertEquals(AssignmentFilter.INCOMPLETE, drawnTabs().first)
+            assertEquals(emptyList<Pair<AssignmentFilter, Boolean>>(), drawn.filter { (tab, shown) -> tab == AssignmentFilter.IGNORED && !shown })
+        } finally {
+            probe.cancel()
+            home.viewModelScope.cancel()
+        }
+    }
+
+    /** The tab HomeScreen draws as chosen, and whether it draws the 已忽略 tab at all: one snapshot's. */
+    private fun drawnTabs(): Pair<AssignmentFilter, Boolean> =
+        home.shownAssignments.value.let { it.filter to it.ignoredTabShown }
+
     /** A tap shows its tab, with its list, at the very next ordering. */
     @Test
     fun `a tap shows its tab with the next ordering`() = runTest {

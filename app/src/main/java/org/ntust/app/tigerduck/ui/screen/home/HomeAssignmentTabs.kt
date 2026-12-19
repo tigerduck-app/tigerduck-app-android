@@ -59,9 +59,14 @@ internal class HomeAssignmentTabs(private val prefs: AppPreferences) {
     }
 }
 
+/** Whether Home shows the 已忽略 tab: while it has something ([hasIgnored]) or is [pinned]. */
+internal fun ignoredTabShown(hasIgnored: Boolean, pinned: Boolean): Boolean = hasIgnored || pinned
+
 /**
- * The tab Home shows for [filter]: 未完成 in place of a 已忽略 off the screen, with nothing in it
- * ([hasIgnored]) and not [pinned]; else [filter] itself.
+ * The tab Home shows for [filter]: 未完成 in place of a 已忽略 off the screen ([ignoredTabShown]);
+ * else [filter] itself.
  */
-internal fun shownTab(filter: AssignmentFilter, hasIgnored: Boolean, pinned: Boolean): AssignmentFilter =
-    if (filter == AssignmentFilter.IGNORED && !hasIgnored && !pinned) AssignmentFilter.INCOMPLETE else filter
+internal fun shownTab(filter: AssignmentFilter, hasIgnored: Boolean, pinned: Boolean): AssignmentFilter {
+    val offScreen = filter == AssignmentFilter.IGNORED && !ignoredTabShown(hasIgnored, pinned)
+    return if (offScreen) AssignmentFilter.INCOMPLETE else filter
+}

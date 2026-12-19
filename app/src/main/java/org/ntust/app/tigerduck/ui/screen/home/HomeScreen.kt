@@ -99,7 +99,6 @@ fun HomeScreen(
     val shown by viewModel.shownAssignments.collectAsStateWithLifecycle()
     val ignoredAssignmentIds by viewModel.ignoredAssignmentIds.collectAsStateWithLifecycle()
     val markedCompletedIds by viewModel.markedCompletedIds.collectAsStateWithLifecycle()
-    val ignoredTabPinned by viewModel.ignoredTabPinned.collectAsStateWithLifecycle()
     val isLoading by viewModel.isLoading.collectAsStateWithLifecycle()
     // The dot and the pull: a refresh, from its ask to its end, its wait for the network included.
     val isRefreshing by viewModel.isRefreshing.collectAsStateWithLifecycle()
@@ -183,7 +182,7 @@ fun HomeScreen(
                 courseChanges = courseChanges,
                 upcomingAssignments = shown.list,
                 assignmentFilter = shown.filter,
-                showIgnoredTab = shown.hasIgnored || ignoredTabPinned,
+                showIgnoredTab = shown.ignoredTabShown,
                 ignoredAssignmentIds = ignoredAssignmentIds,
                 markedCompletedIds = markedCompletedIds,
                 courseIgnoredIds = shown.courseIgnoredIds,

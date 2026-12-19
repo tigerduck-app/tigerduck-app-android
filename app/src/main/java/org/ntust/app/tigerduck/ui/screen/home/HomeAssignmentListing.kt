@@ -33,10 +33,15 @@ internal data class HomeListInputs(
     /**
      * What Home shows at [nowMillis] with [filter] chosen and the 已忽略 tab [pinned] or not, the ids
      * ignored with their course as [courseIgnored] reads them then: whether 已忽略 has anything
-     * ([HomeAssignmentFilters.hasIgnored]), the tab shown for that ([shownTab]), its list as
-     * [HomeAssignmentFilters.visible] gives it, and those ids.
+     * ([HomeAssignmentFilters.hasIgnored]) and is shown ([ignoredTabShown]), the tab shown for that
+     * ([shownTab]), its list as [HomeAssignmentFilters.visible] gives it, and those ids.
      */
-    fun at(nowMillis: Long, filter: AssignmentFilter, pinned: Boolean, courseIgnored: CourseIgnoredNow): ShownAssignments {
+    fun at(
+        nowMillis: Long,
+        filter: AssignmentFilter,
+        pinned: Boolean,
+        courseIgnored: CourseIgnoredNow,
+    ): ShownAssignments {
         val byCourse = courseIgnored(all, courseKeys)
         val ignored = ignoredIds + byCourse
         val hasIgnored = HomeAssignmentFilters.hasIgnored(all, ignored)
@@ -46,6 +51,7 @@ internal data class HomeListInputs(
             list = HomeAssignmentFilters.visible(all, ignored, markedCompletedIds, tab, Date(nowMillis)),
             courseIgnoredIds = byCourse,
             hasIgnored = hasIgnored,
+            ignoredTabShown = ignoredTabShown(hasIgnored, pinned),
         )
     }
 }
@@ -55,14 +61,16 @@ internal typealias CourseIgnoredNow = (all: List<Assignment>, courseKeys: Set<St
 
 /**
  * What Home shows of its assignments, from one ordering: the tab shown ([filter]), its list, the
- * rows ignored with their course (their look and swipes), and whether the 已忽略 tab has anything.
- * Read at one moment, so the tab, its list, the rows and the 已忽略 tab agree.
+ * rows ignored with their course (their look and swipes), whether the 已忽略 tab has anything, and
+ * whether it is on screen. Read at one moment, so the tab, its list, the rows and the 已忽略 tab
+ * agree.
  */
 internal data class ShownAssignments(
     val filter: AssignmentFilter = AssignmentFilter.INCOMPLETE,
     val list: List<Assignment> = emptyList(),
     val courseIgnoredIds: Set<String> = emptySet(),
     val hasIgnored: Boolean = false,
+    val ignoredTabShown: Boolean = false,
 )
 
 /**
@@ -106,7 +114,10 @@ internal class HomeAssignmentListing(
                 }
             }
             // The chosen tab before the first ordering, so a cold start draws no other.
-            .stateIn(scope, SharingStarted.Eagerly, ShownAssignments(filter = tabs.filter.value))
+            .stateIn(
+                scope, SharingStarted.Eagerly,
+                ShownAssignments(filter = tabs.filter.value, ignoredTabShown = tabs.pinned.value),
+            )
 
     init { tabs.follow(shown, scope) }
 }
