@@ -388,7 +388,7 @@ class ClassTableListScreenTest {
                 string(R.string.class_table_rename_title),
                 string(R.string.class_table_list_section_long_press),
                 string(R.string.class_table_list_section_other),
-                string(R.string.class_table_delete_user),
+                string(R.string.class_table_remove),
             ),
             actions.map { it.label },
         )
