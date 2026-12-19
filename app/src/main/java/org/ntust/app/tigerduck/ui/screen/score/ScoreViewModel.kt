@@ -28,6 +28,7 @@ import org.ntust.app.tigerduck.auth.AuthService
 import org.ntust.app.tigerduck.auth.session.AccountSession
 import org.ntust.app.tigerduck.auth.session.AccountSessions
 import org.ntust.app.tigerduck.auth.session.StartsAccountWork
+import org.ntust.app.tigerduck.demo.opensSchoolWebPages
 import org.ntust.app.tigerduck.data.cache.DataCache
 import org.ntust.app.tigerduck.data.model.CourseGrade
 import org.ntust.app.tigerduck.data.model.ScoreReport
@@ -115,6 +116,14 @@ class ScoreViewModel internal constructor(
 
     val isLoggedIn: StateFlow<Boolean> = authState
 
+    /**
+     * Whether the page's ⋮ offers the transcript on the school's site: not to the demo account.
+     * Read again at each sign-in and sign-out, the demo's start and end among them.
+     */
+    val opensWebPage: StateFlow<Boolean> = accountChanges
+        .map { session.opensSchoolWebPages }
+        .stateIn(viewModelScope, SharingStarted.Eagerly, session.opensSchoolWebPages)
+
     private val syncedAt = ScoreSyncedAt(viewModelScope, accountChanges, cachedSnapshot)
 
     /** For the sync dot's "Last synced" row; see [ScoreSyncedAt]. */
@@ -175,9 +184,14 @@ class ScoreViewModel internal constructor(
         }
     }
 
+    /**
+     * A pull's refresh. It starts in place rather than dispatched, so [isRefreshing] is on before
+     * this returns and stays on until the transcript refresh ends: the pull and the dot follow that
+     * state, and never see the refresh end before it has (tigerduck-app#1197, #1198).
+     */
     fun triggerRefresh() {
         if (_isRefreshing.value) return
-        accountScope.launch { refresh(force = true) }
+        accountScope.launch(start = CoroutineStart.UNDISPATCHED) { refresh(force = true) }
     }
 
     /** Empties the page for another student, or for nobody, and drops the previous one's work. */

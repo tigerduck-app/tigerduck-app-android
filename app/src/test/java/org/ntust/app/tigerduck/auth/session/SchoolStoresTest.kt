@@ -21,6 +21,7 @@ import org.ntust.app.tigerduck.data.sharing.ImportedClassTableStore
 import org.ntust.app.tigerduck.data.sharing.ImportedClassTables
 import org.ntust.app.tigerduck.data.sharing.ImportedPerson
 import org.ntust.app.tigerduck.demo.DemoPenPals
+import org.ntust.app.tigerduck.evaluation.EvaluationMemory
 import org.ntust.app.tigerduck.penpal.PenPalAllows
 import org.ntust.app.tigerduck.penpal.PenPalAssignment
 import org.ntust.app.tigerduck.penpal.PenPalPreferences
@@ -63,6 +64,7 @@ class SchoolStoresTest {
         counted("outbox") { Outbox(emptySet()) },
         counted("cache") { DataCache(context, AcademicCalendarStore(context, OkHttpClient(), prefs)) },
         counted("crash reports") { testCrashReports(context) },
+        counted("course evaluations") { EvaluationMemory(context) },
     )
 
     @Test
@@ -71,12 +73,18 @@ class SchoolStoresTest {
         assertEquals(emptyList<String>(), built)
 
         stores.atOnce
-        assertEquals(listOf("read state", "preferences", "latch", "clubs", "club feed", "course changes", "pen pals", "pen pal reads", "crash reports"), built)
+        assertEquals(
+            listOf(
+                "read state", "preferences", "latch", "clubs", "club feed", "course changes", "pen pals", "pen pal reads", "crash reports",
+                "course evaluations",
+            ),
+            built,
+        )
         stores.late
         assertEquals(
             listOf(
-                "read state", "preferences", "latch", "clubs", "club feed", "course changes", "pen pals", "pen pal reads", "crash reports", "imported",
-                "outbox", "cache",
+                "read state", "preferences", "latch", "clubs", "club feed", "course changes", "pen pals", "pen pal reads", "crash reports",
+                "course evaluations", "imported", "outbox", "cache",
             ),
             built,
         )
@@ -88,7 +96,7 @@ class SchoolStoresTest {
             listOf(
                 BulletinReadStateStore::class, AppPreferences::class, InMemoryStoredPasswordLatch::class,
                 ClubSubscriptions::class, ClubActivities::class, CourseChangeStore::class, PenPalPreferences::class,
-                PenPalRefresh::class, CrashReports::class,
+                PenPalRefresh::class, CrashReports::class, EvaluationMemory::class,
             ),
             stores().atOnce.map { it::class },
         )

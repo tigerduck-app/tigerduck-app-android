@@ -2,7 +2,9 @@ package org.ntust.app.tigerduck.ui.screen.home
 
 import android.app.Application
 import android.os.Looper
+import android.os.PowerManager
 import androidx.compose.runtime.mutableStateOf
+import app.tigerduck.liveupdates.DeviceSkin
 import com.google.gson.JsonObject
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.SupervisorJob
@@ -98,7 +100,6 @@ class HomeMenuSwitchesTest {
     private val appState = bare<AppState>().also {
         it.set("prefs", prefs)
         it.set("assignmentReminderSettings", AssignmentReminderSettingsState(prefs, queue))
-        it.set("showAbsoluteAssignmentTimeState\$delegate", mutableStateOf(prefs.showAbsoluteAssignmentTime))
         it.set("invertSliderDirectionState\$delegate", mutableStateOf(prefs.invertSliderDirection))
     }
 
@@ -107,20 +108,18 @@ class HomeMenuSwitchesTest {
     private val reminders = AssignmentReminderSwitch(appState, AssignmentNotificationScheduler(context), cache, sync)
     private val liveUpdatePrefs = LiveActivityPreferences(context)
     private val manager = liveActivityManager()
-    private val liveUpdates = LiveUpdatesSwitch(liveUpdatePrefs, manager)
+    private val systemPermissions = SystemPermissions(context)
+    private val liveUpdates = LiveUpdatesSwitch(liveUpdatePrefs, manager, systemPermissions)
     private val menu = HomeMenuViewModel(appState, reminders, liveUpdates)
 
     @After
     fun tearDown() = queue.cancel()
 
     @Test
-    fun `the full due date and the slider's direction are the switches Settings turns`() {
-        menu.setFullDueDate(true)
+    fun `the slider's direction is the switch Settings turns`() {
         menu.setInvertSlider(true)
 
-        assertTrue(prefs.showAbsoluteAssignmentTime)
         assertTrue(prefs.invertSliderDirection)
-        assertTrue(menu.switches().fullDueDate)
         assertTrue(menu.switches().invertSlider)
     }
 
@@ -150,6 +149,22 @@ class HomeMenuSwitchesTest {
 
         page.setEnabled(true)
         assertEquals(true, menu.switches().liveUpdates)
+    }
+
+    @Test
+    fun `where vivo holds the app back, the menu reads Live Updates off and dims them, keeping what was stored`() {
+        liveUpdatePrefs.isEnabled = true
+        systemPermissions.deviceSkin = { DeviceSkin(36, "vivo", "vivo", null, null, vivoOverseas = true) }
+        val power = shadowOf(context.getSystemService(PowerManager::class.java))
+
+        power.setIgnoringBatteryOptimizations(context.packageName, false)
+        assertFalse(menu.switches().liveUpdates)
+        assertTrue(menu.switches().liveUpdatesHeldBack)
+        assertTrue("the stored switch waits for the background one", liveUpdatePrefs.isEnabled)
+
+        power.setIgnoringBatteryOptimizations(context.packageName, true)
+        assertTrue(menu.switches().liveUpdates)
+        assertFalse(menu.switches().liveUpdatesHeldBack)
     }
 
     @Test

@@ -41,7 +41,7 @@ class ImportedCourseLookup internal constructor(
         @ApplicationScope appScope: CoroutineScope,
     ) : this(
         query = { semester, courseNo, fresh -> courseService.lookupCourse(semester, courseNo, fresh = fresh) },
-        courseFrom = { courseService.courseFrom(it, moodle = null) },
+        courseFrom = { CourseService.courseFrom(it, moodle = null) },
         isOnline = networkChecker::isAvailable,
         scope = appScope,
     )

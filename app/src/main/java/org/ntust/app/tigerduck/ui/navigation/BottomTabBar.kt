@@ -1,5 +1,10 @@
 package org.ntust.app.tigerduck.ui.navigation
 
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -25,6 +30,7 @@ import org.ntust.app.tigerduck.ui.haptics.HapticScenario
 import org.ntust.app.tigerduck.ui.haptics.Haptics
 import org.ntust.app.tigerduck.ui.screen.classtable.sharing.ClassTableSwitcherEntry
 import org.ntust.app.tigerduck.ui.screen.classtable.sharing.ClassTableSwitcherMenuItems
+import org.ntust.app.tigerduck.ui.screen.evaluation.EvaluationDotted
 
 /**
  * What the bottom bar's tabs do besides showing which one is open. A tap opens a tab's page
@@ -65,7 +71,8 @@ internal fun NavController.openSettingsOnMore(goToTab: (route: String) -> Unit) 
  * [switcherOpen], listing [switcher]. What a switcher row or a long press does waits for the page
  * on screen ([navController]'s) to let go, through [leaveGuard]: a mail being written asks whether
  * to save it first, as for a tap, so nothing opens over it, or over a page opened over it, with the
- * mail unasked. Saved or discarded, it closes, under the scanner too.
+ * mail unasked. Saved or discarded, it closes, under the scanner too. The tab editor's page has none:
+ * it slides away there, for the editor's own copy of it.
  */
 @Composable
 internal fun BottomTabBar(
@@ -75,6 +82,8 @@ internal fun BottomTabBar(
     switcherOpen: Boolean,
     leaveGuard: LeaveGuard,
     actions: TabBarActions,
+    /** The tab carrying the red dot of a course evaluation left to fill, or null for none. */
+    dotTab: AppFeature? = null,
 ) {
     val currentRoute = navController.currentBackStackEntryAsState().value?.destination?.route
     val selected = selectedTabRoute(currentRoute)
@@ -89,9 +98,16 @@ internal fun BottomTabBar(
         },
         openSettings = { leaveGuard.leave(actions.openSettings) },
     )
-    NavigationBar {
-        // Each tab keyed by its page, so a reordered tab keeps its own gestures, not its place's.
-        tabs.forEach { feature -> key(feature) { Tab(feature, currentRoute, selected, switcher, switcherOpen, guarded) } }
+    // The tab editor draws the bar itself, in this one's place, for features to be dragged onto.
+    AnimatedVisibility(
+        visible = currentRoute != Screen.TabEditor.route,
+        enter = expandVertically() + fadeIn(),
+        exit = shrinkVertically() + fadeOut(),
+    ) {
+        NavigationBar {
+            // Each tab keyed by its page, so a reordered tab keeps its own gestures, not its place's.
+            tabs.forEach { feature -> key(feature) { Tab(feature, currentRoute, selected, switcher, switcherOpen, guarded, feature == dotTab) } }
+        }
     }
 }
 
@@ -104,26 +120,19 @@ private fun RowScope.Tab(
     switcher: List<List<ClassTableSwitcherEntry>>,
     switcherOpen: Boolean,
     actions: TabBarActions,
+    dotted: Boolean,
 ) {
     val context = LocalContext.current
     val route = feature.toRoute()
     NavigationBarItem(
         icon = {
             Box {
-                Icon(feature.icon, contentDescription = stringResource(feature.displayNameRes))
+                EvaluationDotted(shows = dotted) { TabBarIcon(feature) }
                 if (route == Screen.ClassTable.route) ClassTableTabMenu(switcher, switcherOpen, actions)
             }
         },
         modifier = Modifier.tabGestures(route, currentRoute, actions),
-        label = {
-            Text(
-                text = stringResource(feature.shortDisplayNameRes),
-                maxLines = 1,
-                softWrap = false,
-                overflow = TextOverflow.Ellipsis,
-                style = MaterialTheme.typography.labelSmall.copy(fontSize = 11.sp),
-            )
-        },
+        label = { TabBarLabel(stringResource(feature.shortDisplayNameRes)) },
         alwaysShowLabel = true,
         selected = selected == route,
         onClick = {
@@ -131,6 +140,24 @@ private fun RowScope.Tab(
             Haptics.perform(context, HapticScenario.TabSwitch)
             actions.openTab(route)
         },
+    )
+}
+
+/** A tab's icon on the bar, named for TalkBack: the bar's, and the tab editor's copy of the bar. */
+@Composable
+internal fun TabBarIcon(feature: AppFeature) {
+    Icon(feature.icon, contentDescription = stringResource(feature.displayNameRes))
+}
+
+/** A tab's label on the bar, its short name on one line: the bar's, and the tab editor's copy of the bar. */
+@Composable
+internal fun TabBarLabel(text: String) {
+    Text(
+        text = text,
+        maxLines = 1,
+        softWrap = false,
+        overflow = TextOverflow.Ellipsis,
+        style = MaterialTheme.typography.labelSmall.copy(fontSize = 11.sp),
     )
 }
 

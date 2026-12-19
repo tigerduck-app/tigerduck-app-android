@@ -81,7 +81,7 @@ class ShownPersonActionsTest {
 
     /** The class table page with [id]'s on screen, on 1151, as the store holds them now. */
     private fun shown(id: String?): () -> ShownClassTable =
-        { shownTableOf(emptyList(), "1151", listOf("1151"), ImportedClassTables(store.tables.value.people, id), DisplayedTable(id, "1151", 1)) }
+        { shownTableOf(emptyList(), "1151", listOf("1151"), ImportedClassTables(store.tables.value.people, id), DisplayedTable(id, "1151", 1), "1151") }
 
     private fun problems(of: ShownPersonActions = actions, during: suspend () -> Unit): List<ImportedTableProblem> = runBlocking {
         val seen = mutableListOf<ImportedTableProblem>()
@@ -112,7 +112,7 @@ class ShownPersonActionsTest {
         val shown = {
             shownTableOf(
                 emptyList(), semester, listOf("1151", "1142"),
-                ImportedClassTables(store.tables.value.people, LIN), DisplayedTable(LIN, semester, 1),
+                ImportedClassTables(store.tables.value.people, LIN), DisplayedTable(LIN, semester, 1), "1151",
             )
         }
 

@@ -66,6 +66,11 @@ data class ResolvedFolders(val special: Map<SpecialFolder, String>, val others: 
 }
 
 object MailFolders {
+    /** The role a folder named [name] has by its name alone, as [resolve] gives it: for before any LIST is in hand. */
+    fun kindByName(name: String): SpecialFolder? =
+        SpecialFolder.entries.firstOrNull { name == it.imapName || name == it.decodedName }
+            ?: SpecialFolder.INBOX.takeIf { name.equals("INBOX", ignoreCase = true) }
+
     fun resolve(serverNames: List<String>): ResolvedFolders {
         val special = SpecialFolder.entries.mapNotNull { folder ->
             val match = serverNames.firstOrNull { it == folder.imapName }

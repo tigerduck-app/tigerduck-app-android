@@ -111,7 +111,7 @@ fun CloudSyncSettingsScreen(
     val readingOff by syncOff.readingOff.collectAsState()
     val sendingOff by syncOff.isSending.collectAsState()
     val lastSignInFailed by signInViewModel.lastSignInFailed.collectAsState()
-    val asksToSignInAgain = signInViewModel.asksToSignInAgain(syncEnabled, lastSignInFailed)
+    val asksToSignInAgain = signInViewModel.asksToSignInAgain(syncEnabled, lastSignInFailed, signInViewModel.rejection.collectAsState().value)
 
     val lifecycleOwner = androidx.lifecycle.compose.LocalLifecycleOwner.current
     androidx.compose.runtime.DisposableEffect(lifecycleOwner) {

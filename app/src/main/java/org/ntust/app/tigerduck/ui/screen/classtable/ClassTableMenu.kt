@@ -23,7 +23,8 @@ import org.ntust.app.tigerduck.ui.component.PageSettingsItem
 
 /**
  * The ⋮ menu's items on the user's own class table, in the iPhone's order:
- * adding to it and subscribing to clubs, sharing it ([onShare], the pairing code), exporting it as
+ * adding to it and subscribing to clubs (greyed out, [onSubscribeClubs] null, off the term clubs are
+ * drawn on, as iOS), sharing it ([onShare], the pairing code), exporting it as
  * a screenshot or an ICS file, then the page's settings right above resetting it, in red. Each
  * action closes the menu itself before it acts; [close] is for the settings. Taking in someone
  * else's class table is the tab's Scan, and the pairing code's.
@@ -31,7 +32,7 @@ import org.ntust.app.tigerduck.ui.component.PageSettingsItem
 @Composable
 internal fun ColumnScope.OwnClassTableMenuItems(
     onAddCourse: () -> Unit,
-    onSubscribeClubs: () -> Unit,
+    onSubscribeClubs: (() -> Unit)?,
     shareEnabled: Boolean,
     onShare: () -> Unit,
     exports: ClassTableExports,
@@ -47,7 +48,8 @@ internal fun ColumnScope.OwnClassTableMenuItems(
     DropdownMenuItem(
         text = { Text(stringResource(R.string.class_table_subscribe_clubs)) },
         leadingIcon = { Icon(Icons.Filled.Groups, contentDescription = null) },
-        onClick = onSubscribeClubs,
+        onClick = { onSubscribeClubs?.invoke() },
+        enabled = onSubscribeClubs != null,
     )
     HorizontalDivider()
     DropdownMenuItem(
@@ -90,7 +92,7 @@ internal fun ColumnScope.PersonClassTableMenuItems(
     PageSettingsItem(PageSettings.CLASS_TABLE, close)
     if (onDelete != null) {
         DropdownMenuItem(
-            text = { Text(stringResource(R.string.class_table_delete_user), color = MaterialTheme.colorScheme.error) },
+            text = { Text(stringResource(R.string.class_table_remove), color = MaterialTheme.colorScheme.error) },
             leadingIcon = {
                 Icon(Icons.Filled.Delete, contentDescription = null, tint = MaterialTheme.colorScheme.error)
             },

@@ -50,21 +50,9 @@ class LiveActivityResolver {
         changes: CourseChanges = CourseChanges.EMPTY,
         /** `course_change_online` in the app's language, the room of a class held online. */
         online: String,
-    ): LiveActivitySnapshot? {
-        val snapshot = pick(courses, assignments, skippedDates, preferences, accentHex, now, changes, online) ?: return null
-        // When it began (LiveActivitySnapshot.began): the latest turning point the pick itself
-        // changes at, asked a millisecond either side, so the two cannot disagree.
-        val scenarioAt = { ms: Long ->
-            pick(courses, assignments, skippedDates, preferences, accentHex, Date(ms), changes, online)?.scenario
-        }
-        val began = turningPoints(courses, assignments, skippedDates, preferences, now, changes)
-            .filter { it <= now.time }
-            .sortedDescending()
-            .firstOrNull { scenarioAt(it - 1) != scenarioAt(it) }
-        return snapshot.copy(began = began?.let(::Date))
-    }
+    ): LiveActivitySnapshot? = pick(courses, assignments, skippedDates, preferences, accentHex, now, changes, online)
 
-    /** What the Live Update shows at [now], by the priority above; [resolve] adds when it began. */
+    /** What the Live Update shows at [now], by the priority above. */
     private fun pick(
         courses: List<Course>,
         assignments: List<Assignment>,
@@ -106,30 +94,6 @@ class LiveActivityResolver {
         }
 
         return null
-    }
-
-    /**
-     * Every moment today [pick] can change at, whether or not it does: midnight, which
-     * starts today's classes; each class's preparing window opening, its start and its end;
-     * and each deadline's lead window opening and the deadline itself, each opening where
-     * [pick] decides it ([leadOpensAt]). A progress bar's tick is none of them.
-     */
-    private fun turningPoints(
-        courses: List<Course>,
-        assignments: List<Assignment>,
-        skippedDates: Map<String, List<String>>,
-        preferences: LiveActivityPreferences,
-        now: Date,
-        changes: CourseChanges,
-    ): List<Long> {
-        val today = now.toInstant().atZone(AppConstants.TAIPEI_ZONE).toLocalDate()
-        val midnight = today.atStartOfDay(AppConstants.TAIPEI_ZONE).toInstant().toEpochMilli()
-        val classes = classesToday(courses, now, skippedDates, changes).flatMap {
-            listOf(leadOpensAt(it.start.time, preferences.classPreparingLeadTimeSec), it.start.time, it.end.time)
-        }
-        val deadlines = assignments.mapNotNull { it.studentDueDate?.time }
-            .flatMap { listOf(leadOpensAt(it, preferences.assignmentLeadTimeSec), it) }
-        return listOf(midnight) + classes + deadlines
     }
 
     /**

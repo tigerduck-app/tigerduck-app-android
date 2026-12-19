@@ -135,7 +135,7 @@ class AutomaticPasswordPostsTest {
         const val PASSWORD = "old-password"
         const val SERVICE = "https://courseselection.ntust.edu.tw/"
         const val LOGIN_URL = "https://ssoam2.ntust.edu.tw/account/login?ReturnUrl=%2Fconnect"
-        const val REFUSAL = """<div class="validation-summary-errors"><ul><li>Wrong account or password</li></ul></div>"""
+        const val REFUSAL = """<div class="text-danger">${SsoFixtures.WRONG_PASSWORD_LINE}</div>"""
 
         /** How long the SSO post waits for the renewal's: plenty for one that is not held back. */
         const val RACE_WINDOW_MS = 500L

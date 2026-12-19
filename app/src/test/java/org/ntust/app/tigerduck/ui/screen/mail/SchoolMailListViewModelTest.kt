@@ -3084,21 +3084,27 @@ class SchoolMailListViewModelTest {
 
     @Test
     fun `a warm never shortens a folder cache that already holds more`() = runTest {
-        // More mail than one warm brings back, so a warm's page really is the shorter one.
-        repo.add("草稿匣", *(1..30).map { mailSummary(it.toLong()) }.toTypedArray())
+        // More mail than one warm brings back, so a warm's page really is the shorter one. Junk,
+        // which All mail does not merge, so going back to All mail warms it.
+        repo.add("廣告信匣", *(1..30).map { mailSummary(it.toLong()) }.toTypedArray())
+        // A chip's page is asked for once the folder list has answered.
+        vm.load()
+        advanceUntilIdle()
 
         // Opening the folder caches a full foreground page.
-        vm.selectFolder(FolderSelection.Real("草稿匣"))
+        vm.selectFolder(FolderSelection.Real("廣告信匣"))
         advanceUntilIdle()
-        val full = repo.cachedPage("草稿匣")!!.messages.size
+        val full = repo.cachedPage("廣告信匣")!!.messages.size
         assertTrue("fixture must hold more than a prefetch page", full > SchoolMailListViewModel.PREFETCH_LIMIT)
 
-        // Going back to All mail warms 草稿匣 again, at twenty rows.
+        // Going back to All mail warms 廣告信匣 again, at twenty rows.
+        val warmed = repo.pageLimits.size
         vm.selectFolder(FolderSelection.AllMail)
         advanceUntilIdle()
+        assertTrue("the warm ran", repo.pageLimits.drop(warmed).contains("廣告信匣" to SchoolMailListViewModel.PREFETCH_LIMIT))
 
         // Twenty rows must not be what is left on disk for an offline open.
-        assertEquals(full, repo.cachedPage("草稿匣")!!.messages.size)
+        assertEquals(full, repo.cachedPage("廣告信匣")!!.messages.size)
     }
 
     @Test

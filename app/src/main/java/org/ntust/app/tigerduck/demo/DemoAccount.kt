@@ -177,7 +177,7 @@ class DemoAccount @Inject constructor(
             clubDirectory.get().showStored()
         }
         store.clearSchool()
-        sessions.school.signIns.leaveDemo()
+        sessions.school.leaveDemo()
         ServerStatusTracker.exitDemoMode()
     }
 

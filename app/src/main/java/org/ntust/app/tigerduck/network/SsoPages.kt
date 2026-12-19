@@ -19,6 +19,7 @@ internal class SsoPages(private val client: OkHttpClient) {
         try {
             val request = Request.Builder().url(url).get().build()
             client.newCall(request).execute().use { response ->
+                SsoLoginError.checkStatus(response)
                 val body = response.body.string()
                 return body to (response.request.url)
             }
@@ -69,6 +70,7 @@ internal class SsoPages(private val client: OkHttpClient) {
 
             val response = client.executeCredentialPost(request) ?: throw SsoLoginError.InvalidResponse()
             response.use {
+                SsoLoginError.checkStatus(it)
                 val html = it.body.string()
                 return html to it.request.url
             }

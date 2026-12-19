@@ -120,6 +120,9 @@ Scopes:
 | prefs | `club_directory` | keys | |
 | prefs | `club_subscriptions` | school | `ClubSubscriptions.kt` `clear` |
 | prefs | `course_changes` | school | `CourseChangeStore.kt` `clearFile` |
+| prefs | `course_evaluation_reports` | keys | |
+| prefs | `course_evaluation_rules` | keys | |
+| prefs | `course_evaluations` | school | `EvaluationMemory.kt` `clear` |
 | prefs | `crash_reports` | keys | |
 | prefs | `class_preparing_tracker` | keys | |
 | prefs | `debug_clock` | keys | |
@@ -262,7 +265,6 @@ the display sizes `DisplayScale` names and the device ID `PushIdentity` keeps th
 | tigerduck_prefs | `semesterCatalogRefreshedAt` | device | |
 | tigerduck_prefs | `semesterCatalogSelection` | device | |
 | tigerduck_prefs | `semesterCatalogTerms` | device | |
-| tigerduck_prefs | `showAbsoluteAssignmentTime` | device | |
 | tigerduck_prefs | `showClassroomInClassTable` | device | |
 | tigerduck_prefs | `skippedUpdateVersionCode` | device | |
 | tigerduck_prefs | `ssoLoginTimestamp` | school | `AppPreferences.kt` `clearSsoTimestamp` |
@@ -350,6 +352,10 @@ into `library_password_refusals` when it opens.
 | club_directory | `max_age` | device | |
 | club_directory | `payload` | device | |
 | club_directory | `stored_at` | device | |
+| course_evaluation_reports | `reported_pages` | device | |
+| course_evaluation_rules | `endpoint` | device | |
+| course_evaluation_rules | `etag` | device | |
+| course_evaluation_rules | `payload` | device | |
 | crash_reports | `exit_info_seen` | device | |
 | class_preparing_tracker | `slot_request_codes` | device | |
 | debug_clock | `frozen` | device | |
@@ -391,6 +397,9 @@ into `library_password_refusals` when it opens.
 | tigerduck_auth | `stored_password_refused_at` | school | `StoredPasswordLatch.kt` `forget` |
 | tigerduck_auth | `stored_password_rejected_reason` | school | `StoredPasswordLatch.kt` `forget` |
 | tigerduck_auth | `stored_password_rejected` | school | `StoredPasswordLatch.kt` `takeUpLatch` |
+| tigerduck_auth | `stored_password_wrong` | school | `StoredPasswordLatch.kt` `forget` |
+| tigerduck_auth | `stored_password_last_answered` | school | `StoredPasswordLatch.kt` `forget` |
+| tigerduck_auth | `stored_password_asked_wait_ms` | school | `StoredPasswordLatch.kt` `forget` |
 | tigerduck_browser_allowlist | `allow_every_site` | device | |
 | tigerduck_browser_allowlist | `custom_entries` | device | |
 | tigerduck_browser_cleanup | `pending` | device | |
@@ -424,7 +433,12 @@ into `library_password_refusals` when it opens.
 deletes with DataCache's. `class_preparing_tracker` is where class reminders kept their alarms'
 request codes: `ClassRemindersRemoval` reads them once, to cancel the alarms an older build left,
 and deletes the file (#854). `stored_password_rejected` is the refusal flag of builds before the
-count; the latch takes it up into `stored_password_refusals` when it opens. A site's
+count; the latch takes it up into `stored_password_refusals` when it opens.
+`stored_password_wrong` says whether the school called the password wrong in the run of failures
+counted, which alone shows the banner, and `stored_password_last_answered` whether the last one
+got an answer, as a lost one waits no more than 5 minutes (#928), unless a 429's Retry-After,
+kept in `stored_password_asked_wait_ms`, asked for longer. A count from a build before
+them is called wrong only when its `stored_password_rejected_reason` is the school's line. A site's
 zoom and desktop choice go with the in-app browser's clearing (`BrowserDataCleaner.clear()`),
 which `AccountSessionEffects` runs after each sign-out and sign-in.
 

@@ -32,7 +32,6 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -66,7 +65,6 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.isActive
-import kotlinx.coroutines.launch
 import org.ntust.app.tigerduck.AppConstants
 import org.ntust.app.tigerduck.R
 import org.ntust.app.tigerduck.data.moodle.MoodleCourseStore
@@ -247,16 +245,6 @@ internal fun MoodleAutoRefresh(
                 }
             }
         }
-    }
-}
-
-/** A pull's refresh, run where the pull's indicator can wait for it. */
-@Composable
-internal fun rememberRefresher(refresh: suspend () -> Unit): (onDone: () -> Unit) -> Unit {
-    val scope = rememberCoroutineScope()
-    val latest by rememberUpdatedState(refresh)
-    return remember(scope) {
-        { onDone -> scope.launch { try { latest() } finally { onDone() } } }
     }
 }
 

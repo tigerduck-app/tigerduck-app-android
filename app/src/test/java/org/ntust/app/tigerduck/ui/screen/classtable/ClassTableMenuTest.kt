@@ -33,14 +33,14 @@ class ClassTableMenuTest {
     /** What the menu was asked for: a close, or the settings of a page. */
     private val asked = mutableListOf<String>()
 
-    private fun showMenu() {
+    private fun showMenu(onClubTerm: Boolean = true) {
         composeRule.setContent {
             CompositionLocalProvider(LocalOpenPageSettings provides { asked += "settings of $it" }) {
                 MaterialTheme {
                     Column {
                         OwnClassTableMenuItems(
                             onAddCourse = {},
-                            onSubscribeClubs = { asked += "subscribe clubs" },
+                            onSubscribeClubs = { asked += "subscribe clubs" }.takeIf { onClubTerm },
                             shareEnabled = true,
                             onShare = { asked += "share" },
                             exports = ClassTableExports(onScreenshot = {}, onCalendar = { asked += "export ICS" }),
@@ -94,6 +94,15 @@ class ClassTableMenuTest {
         assertEquals(listOf("subscribe clubs"), asked)
     }
 
+    /** As iOS's `.disabled(!showsClubs)`: clubs are drawn on the calendar's current term alone, so subscribing is offered there alone. */
+    @Test
+    fun `Subscribe to Clubs is greyed out off the term clubs are drawn on`() {
+        showMenu(onClubTerm = false)
+
+        composeRule.onNodeWithText(string(R.string.class_table_subscribe_clubs)).assertIsNotEnabled().performClick()
+        assertEquals(emptyList<String>(), asked)
+    }
+
     @Test
     fun `Export ICS exports the term as a calendar file`() {
         showMenu()
@@ -137,7 +146,7 @@ class ClassTableMenuTest {
             R.string.class_table_export_ics,
             R.string.class_table_rename_title,
             R.string.action_settings,
-            R.string.class_table_delete_user,
+            R.string.class_table_remove,
         )
         val items = order.map { composeRule.onNodeWithText(string(it)) }
         val tops = items.map { it.fetchSemanticsNode().boundsInRoot.top }
@@ -155,7 +164,7 @@ class ClassTableMenuTest {
         val picked = mutableListOf<String>()
         showPersonMenu(penPal = true, picked = picked)
 
-        composeRule.onNodeWithText(string(R.string.class_table_delete_user)).assertDoesNotExist()
+        composeRule.onNodeWithText(string(R.string.class_table_remove)).assertDoesNotExist()
         composeRule.onNodeWithText(string(R.string.class_table_rename_title)).performClick()
         composeRule.onNodeWithText(string(R.string.action_settings)).assertExists()
         assertEquals(listOf("rename"), picked)

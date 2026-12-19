@@ -1,7 +1,6 @@
 package org.ntust.app.tigerduck.notification
 
 import android.Manifest
-import android.app.ActivityManager
 import android.app.AlarmManager
 import android.app.NotificationManager
 import android.content.ActivityNotFoundException
@@ -16,6 +15,8 @@ import androidx.annotation.StringRes
 import androidx.core.app.NotificationManagerCompat
 import androidx.core.content.ContextCompat
 import androidx.core.net.toUri
+import app.tigerduck.liveupdates.DeviceSkin
+import app.tigerduck.liveupdates.LiveUpdates
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -52,11 +53,13 @@ data class PermissionState(
     val permission: AppPermission,
     val granted: Boolean,
     val applicable: Boolean,
+    /** What to set where the battery row is off on vivo or ColorOS; see [SystemPermissions.vendorAdvice]. */
+    val vendorAdvice: VendorAdvice? = null,
 )
 
 @Singleton
 class SystemPermissions @Inject constructor(
-    @param:ApplicationContext private val context: Context,
+    @param:ApplicationContext internal val context: Context,
 ) {
     /**
      * Opened on first use rather than when Hilt builds this class, which is
@@ -88,13 +91,11 @@ class SystemPermissions @Inject constructor(
         _warningShowing.value = showing
     }
 
-    /**
-     * Read once: none of the inputs — API level, manufacturer, skin version —
-     * can change without the process being restarted, and the lookup reaches
-     * for `SystemProperties` by reflection, which is not worth repeating on
-     * every ON_RESUME re-read of the permission rows.
-     */
-    private val chipSupport: StatusBarChipSupport by lazy { DeviceSkin.current().chipSupport }
+    /** The phone, read at each use and not as Hilt builds this at launch; a test's to stand in. */
+    internal var deviceSkin: () -> DeviceSkin = DeviceSkin::current
+
+    /** Where to tap from App info to vivo's or ColorOS's background switch, in the phone's words; a test's to stand in. */
+    internal var backgroundSteps: (DeviceSkin) -> List<String>? = { LiveUpdates.backgroundSettingsSteps(context, it) }
 
     /** True if the permission is granted right now. Returns true when not applicable. */
     fun isGranted(p: AppPermission): Boolean = when (p) {
@@ -113,24 +114,15 @@ class SystemPermissions @Inject constructor(
             }
         }
 
-        AppPermission.BATTERY_OPTIMIZATION -> {
-            // The user-facing "Restricted/Optimized/Unrestricted" toggle
-            // maps more closely to background restriction than Doze allowlisting.
-            val activityManager =
-                context.getSystemService(Context.ACTIVITY_SERVICE) as ActivityManager
-            activityManager.isBackgroundRestricted.not()
-        }
+        AppPermission.BATTERY_OPTIMIZATION -> backgroundAllowed(context, deviceSkin())
 
-        AppPermission.PROMOTED_NOTIFICATIONS -> when (chipSupport) {
-            // No chip surface on this device. isApplicable reports false and
-            // the row is painted grey; "granted" is this class's convention
-            // for a permission that does not apply, and keeps the permission
-            // out of revokedOrDeclinedUnmuted().
-            StatusBarChipSupport.UNSUPPORTED -> true
-
-            StatusBarChipSupport.PLATFORM_DECIDES ->
-                NotificationManagerCompat.from(context).canPostPromotedNotifications()
-        }
+        // With no chip surface on this device (DeviceSkin.hasChip), isApplicable
+        // reports false and the row is painted grey; "granted" is this class's
+        // convention for a permission that does not apply, and keeps the
+        // permission out of revokedOrDeclinedUnmuted(). Elsewhere the platform's
+        // answer is the truth, as live-updates-compat measured it.
+        AppPermission.PROMOTED_NOTIFICATIONS ->
+            !deviceSkin().hasChip || NotificationManagerCompat.from(context).canPostPromotedNotifications()
     }
 
     /** False if this device has no such permission to grant (treat as granted). */
@@ -142,12 +134,13 @@ class SystemPermissions @Inject constructor(
         // has no chip to grant, so it gets the grey "not on this system
         // version" row rather than a red one pointing at a settings page that
         // cannot help.
-        AppPermission.PROMOTED_NOTIFICATIONS ->
-            chipSupport != StatusBarChipSupport.UNSUPPORTED
+        AppPermission.PROMOTED_NOTIFICATIONS -> deviceSkin().hasChip
     }
 
-    fun state(p: AppPermission): PermissionState =
-        PermissionState(p, isGranted(p), isApplicable(p))
+    fun state(p: AppPermission): PermissionState {
+        val granted = isGranted(p)
+        return PermissionState(p, granted, isApplicable(p), vendorAdvice(p, granted))
+    }
 
     fun states(): List<PermissionState> =
         AppPermission.entries.map { state(it) }
@@ -311,18 +304,18 @@ class SystemPermissions @Inject constructor(
             } else null
         }
 
-        AppPermission.BATTERY_OPTIMIZATION -> batterySettingsIntents().firstOrNull()
+        AppPermission.BATTERY_OPTIMIZATION -> batterySettingsIntents(context, deviceSkin()).firstOrNull()
 
         AppPermission.PROMOTED_NOTIFICATIONS -> {
             // isApplicable, not the API level: on a skin with no chip surface
             // the page may well exist and open, and toggling it would change
             // nothing. Offering no destination is more honest than a dead end.
-            if (isApplicable(AppPermission.PROMOTED_NOTIFICATIONS)) {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.BAKLAVA && isApplicable(AppPermission.PROMOTED_NOTIFICATIONS)) {
                 // On ColorOS 16.0.5 this opens the app's notification page with
                 // the switch highlighted. The platform warns it may not exist
                 // on every build, and on MagicOS 10 it does not; openSettings
                 // falls back for that.
-                promotionSettingsIntent(context.packageName, DeviceSkin.current())
+                LiveUpdates.promotionSettingsIntent(context, deviceSkin())
             } else null
         }
     }
@@ -335,7 +328,7 @@ class SystemPermissions @Inject constructor(
         // Battery optimization / background restriction screens vary a lot by Android version/OEM.
         // We only link to non-restricted settings pages.
         if (p == AppPermission.BATTERY_OPTIMIZATION) {
-            for (intent in batterySettingsIntents()) {
+            for (intent in batterySettingsIntents(context, deviceSkin())) {
                 if (tryStartActivity(intent)) return true
             }
             return false
@@ -348,7 +341,7 @@ class SystemPermissions @Inject constructor(
         // app's notifications, so their page is the honest next best. Without
         // this the green row is a tap that does nothing.
         return p == AppPermission.PROMOTED_NOTIFICATIONS &&
-            tryStartActivity(promotionFallbackIntent(context.packageName, DeviceSkin.current()))
+            tryStartActivity(LiveUpdates.notificationSettingsIntent(context, deviceSkin()))
     }
 
     private fun tryStartActivity(intent: Intent): Boolean {
@@ -363,18 +356,7 @@ class SystemPermissions @Inject constructor(
         }
     }
 
-    private fun batterySettingsIntents(): List<Intent> {
-        val pkgUri = "package:${context.packageName}".toUri()
-        val candidates = mutableListOf<Intent>()
-        // Prefer the global battery-optimization app list first (user can find TigerDuck there).
-        candidates += Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS)
-        candidates += Intent("android.settings.APP_BATTERY_SETTINGS").apply {
-            putExtra(Settings.EXTRA_APP_PACKAGE, context.packageName)
-            data = pkgUri
-        }
-        candidates += Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS).apply { data = pkgUri }
-        return candidates
-    }
+
 
     private fun keyMuted(p: AppPermission) = "muted_${p.name}"
     private fun keyDeclined(p: AppPermission) = "declined_${p.name}"
@@ -437,26 +419,3 @@ class SystemPermissions @Inject constructor(
         }
     }
 }
-
-/**
- * The chip row's settings page, naming the switch to highlight where the page
- * holds more than that one switch; see [DeviceSkin.promotionSettingsHighlightKey].
- */
-internal fun promotionSettingsIntent(packageName: String, skin: DeviceSkin): Intent =
-    Intent(Settings.ACTION_APP_NOTIFICATION_PROMOTION_SETTINGS).highlighting(packageName, skin)
-
-/**
- * The app's notification page, where the chip row lands when the promotion
- * page is missing. On ColorOS that is the page the switch is on, so it is
- * highlighted there too.
- */
-internal fun promotionFallbackIntent(packageName: String, skin: DeviceSkin): Intent =
-    Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).highlighting(packageName, skin)
-
-private fun Intent.highlighting(packageName: String, skin: DeviceSkin): Intent = apply {
-    putExtra(Settings.EXTRA_APP_PACKAGE, packageName)
-    skin.promotionSettingsHighlightKey?.let { putExtra(EXTRA_FRAGMENT_ARG_KEY, it) }
-}
-
-/** AOSP Settings' extra naming the preference to highlight, which ColorOS also reads. */
-private const val EXTRA_FRAGMENT_ARG_KEY = ":settings:fragment_args_key"

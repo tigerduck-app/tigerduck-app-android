@@ -375,7 +375,7 @@ private fun FilterSection(
 }
 
 @Composable
-private fun ChipRow(
+internal fun ChipRow(
     title: String,
     items: List<Pair<String, String>>,
     selected: Set<String>,
@@ -387,7 +387,7 @@ private fun ChipRow(
     ) {
         Text(
             text = title,
-            style = MaterialTheme.typography.labelSmall,
+            style = MaterialTheme.typography.labelLarge, // The chips' size, as on the iPhone (tigerduck-app#1181).
             color = MaterialTheme.colorScheme.outline,
             modifier = Modifier.padding(horizontal = 16.dp),
         )

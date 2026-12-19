@@ -6,6 +6,8 @@ import org.ntust.app.tigerduck.data.cache.DataCache
 import org.ntust.app.tigerduck.liveactivity.LiveActivityManager
 import org.ntust.app.tigerduck.liveactivity.LiveActivityPreferences
 import org.ntust.app.tigerduck.notification.AssignmentNotificationScheduler
+import org.ntust.app.tigerduck.notification.SystemPermissions
+import org.ntust.app.tigerduck.notification.liveUpdatesBlockedByBackground
 import org.ntust.app.tigerduck.push.NotificationSettingsSync
 import org.ntust.app.tigerduck.ui.AppState
 import javax.inject.Inject
@@ -51,8 +53,17 @@ class AssignmentReminderSwitch @Inject constructor(
 class LiveUpdatesSwitch @Inject constructor(
     private val prefs: LiveActivityPreferences,
     private val manager: LiveActivityManager,
+    private val systemPermissions: SystemPermissions,
 ) {
-    val isOn: Boolean get() = prefs.isEnabled
+    /** Whether a Live Update shows: switched on, and not [isHeldBack]. */
+    val isOn: Boolean get() = prefs.isEnabled && !isHeldBack
+
+    /**
+     * Off whatever the switch says, as LiveActivityManager keeps it, on a phone whose own battery
+     * manager would stall it: there the switch is closed and dimmed, and what was stored waits
+     * for the background switch, so a tap on a switch that does nothing cannot change it.
+     */
+    val isHeldBack: Boolean get() = systemPermissions.liveUpdatesBlockedByBackground()
 
     fun setEnabled(value: Boolean) {
         prefs.isEnabled = value

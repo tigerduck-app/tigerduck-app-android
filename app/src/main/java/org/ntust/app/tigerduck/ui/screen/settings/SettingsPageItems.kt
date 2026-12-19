@@ -70,7 +70,7 @@ internal val SettingsRow.itemsOn: SettingsDestination?
         SettingsRow.VISUAL_PRESET, SettingsRow.COLOR_THEME, SettingsRow.NOTIFICATION_SWITCHES, SettingsRow.NOTIFICATION_BULLETINS,
         SettingsRow.OTHER_SETTINGS, SettingsRow.SCREEN_ROTATION, SettingsRow.ANALYTICS, SettingsRow.VERSION,
         SettingsRow.CHECK_FOR_UPDATES, SettingsRow.WHATS_NEW, SettingsRow.WEBSITE, SettingsRow.SERVER_STATUS,
-        SettingsRow.SHOW_FULL_DUE_DATE, SettingsRow.INVERT_SLIDER, SettingsRow.PIN_TODAY_COURSES, SettingsRow.SHOW_CLASSROOM,
+        SettingsRow.INVERT_SLIDER, SettingsRow.PIN_TODAY_COURSES, SettingsRow.SHOW_CLASSROOM,
         SettingsRow.OUTLINE_REQUIRED_COURSES, SettingsRow.SHOW_ALL_PERIODS, SettingsRow.ENGLISH_COURSE_NAMES,
         SettingsRow.ENGLISH_CLASSROOM_NAMES, SettingsRow.MANDARIN_CLASSROOM_NAMES, SettingsRow.REASSIGN_COURSE_COLORS,
         SettingsRow.BULLETIN_PUSH, SettingsRow.MAIL_DISPLAY_NAME, SettingsRow.FLIP_TO_LIBRARY, SettingsRow.LINK_OPENING_METHOD,

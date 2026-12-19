@@ -393,18 +393,13 @@ private fun FluidTrack(viewModel: TimeSliderViewModel, invertDirection: Boolean)
                 contentDescription = "$a11yLabel. $a11ySwipeHint"
                 stateDescription = selectedTimeLabel
             }
-            .pointerInput(invertDirection) {
-                detectHorizontalDragGestures(
-                    onDragStart = {
-                        viewModel.onDragStarted()
-                    },
-                    onDragEnd = { viewModel.onDragEnded() },
-                    onDragCancel = { viewModel.onDragEnded() },
-                    onHorizontalDrag = { _, dragAmount ->
-                        viewModel.onDragChanged(dragAmount / pxPerDp, invertDirection, context)
-                    }
-                )
-            }
+            .timeSliderGestures(
+                key = invertDirection,
+                onDragStart = viewModel::onDragStarted,
+                onDrag = { dx -> viewModel.onDragChanged(dx / pxPerDp, invertDirection, context) },
+                onDragEnd = viewModel::onDragEnded,
+                onDoubleTap = viewModel::returnToNow,
+            )
             .drawBehind {
                 val centerX = size.width / 2
                 val trackH = size.height
@@ -596,8 +591,8 @@ private fun movedRoomIcon(style: TextStyle): Map<String, InlineTextContent> {
 }
 
 /**
- * Renders `"$primary $separator $secondary"` on a single line when it fits;
- * otherwise stacks [primary] above [secondary] without the separator.
+ * Renders `"$primary $separator $secondary"` on a single line when it fits, otherwise [primary] above
+ * [secondary] without the separator; a blank [secondary], a course with no teacher, leaves [primary] alone.
  */
 @Composable
 private fun InlineOrStackText(
@@ -614,7 +609,7 @@ private fun InlineOrStackText(
         val bounded = constraints.copy(minWidth = 0, maxHeight = Constraints.Infinity)
         val inline = subcompose("inline") {
             Text(
-                primary + AnnotatedString(separator + secondary),
+                if (secondary.isBlank()) primary else primary + AnnotatedString(separator + secondary),
                 style = style,
                 color = color,
                 maxLines = 1,
@@ -636,14 +631,14 @@ private fun InlineOrStackText(
                 )
             }.first().measure(bounded)
             val s = subcompose("secondary") {
-                Text(
+                if (secondary.isNotBlank()) Text(
                     secondary, style = style, color = color,
                     maxLines = 1, overflow = TextOverflow.Ellipsis,
                 )
-            }.first().measure(bounded)
-            layout(constraints.maxWidth, p.height + s.height) {
+            }.firstOrNull()?.measure(bounded)
+            layout(constraints.maxWidth, p.height + (s?.height ?: 0)) {
                 p.place(0, 0)
-                s.place(0, p.height)
+                s?.place(0, p.height)
             }
         }
     }

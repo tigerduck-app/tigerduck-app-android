@@ -280,16 +280,6 @@ class AppState @Inject constructor(
             visualPresetSetting.value = value
         }
 
-    private var showAbsoluteAssignmentTimeState by mutableStateOf(prefs.showAbsoluteAssignmentTime)
-
-    var showAbsoluteAssignmentTime: Boolean
-        get() = showAbsoluteAssignmentTimeState
-        set(value) {
-            if (showAbsoluteAssignmentTimeState == value) return
-            showAbsoluteAssignmentTimeState = value
-            prefs.showAbsoluteAssignmentTime = value
-        }
-
     private var alwaysShowAllPeriodsState by mutableStateOf(prefs.alwaysShowAllPeriods)
 
     /** Keep every period on the timetable even when empty. */
@@ -646,7 +636,6 @@ class AppState @Inject constructor(
             onboardingVersionState = prefs.onboardingVersion
             accentSetting.reload()
             visualPresetSetting.reload()
-            showAbsoluteAssignmentTimeState = prefs.showAbsoluteAssignmentTime
             alwaysShowAllPeriodsState = prefs.alwaysShowAllPeriods
             showClassroomInClassTableState = prefs.showClassroomInClassTable
             pinTodayCoursesOnClassTableState = prefs.pinTodayCoursesOnClassTable

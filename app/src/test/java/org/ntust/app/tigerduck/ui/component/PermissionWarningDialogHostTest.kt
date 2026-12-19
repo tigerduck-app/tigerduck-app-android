@@ -13,14 +13,18 @@ package org.ntust.app.tigerduck.ui.component
 import android.Manifest
 import android.app.Application
 import android.os.Build
+import android.os.PowerManager
 import android.provider.Settings
 import androidx.activity.ComponentActivity
 import androidx.annotation.StringRes
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
+import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onLast
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.lifecycle.Lifecycle
+import app.tigerduck.liveupdates.DeviceSkin
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Before
@@ -32,6 +36,7 @@ import org.ntust.app.tigerduck.notification.SystemPermissions
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
 import org.robolectric.Shadows.shadowOf
+import org.robolectric.shadows.ShadowToast
 import org.robolectric.annotation.Config
 
 @RunWith(RobolectricTestRunner::class)
@@ -127,5 +132,52 @@ class PermissionWarningDialogHostTest {
         shadowOf(context).grantPermissions(Manifest.permission.POST_NOTIFICATIONS)
         leaveAndReturn()
         popup().assertDoesNotExist()
+    }
+
+    @Test
+    fun `a battery row vivo turned off says what to set in vivo's own battery manager`() {
+        // The launch banked the battery as allowed; vivo's default mode leaves the app off the whitelist.
+        systemPermissions.deviceSkin = { DeviceSkin(36, "vivo", "vivo", null, null, vivoOverseas = true) }
+        shadowOf(context.getSystemService(PowerManager::class.java)).setIgnoringBatteryOptimizations(context.packageName, false)
+        leaveAndReturn()
+
+        popup().assertIsDisplayed()
+        composeRule.onNodeWithText(context.getString(R.string.permission_battery_optimization_description_vivo, "vivo"))
+            .assertIsDisplayed()
+    }
+
+    @Test
+    fun `on vivo, going to the battery settings lists where to tap, and names the first tap again`() {
+        systemPermissions.deviceSkin = { DeviceSkin(36, "vivo", "vivo", null, null, vivoOverseas = true) }
+        // As live-updates-compat reads them from vivo's settings apps, which Robolectric has none of.
+        systemPermissions.backgroundSteps = {
+            listOf("Battery", "Background power consumption management", "Allow background power consumption")
+        }
+        shadowOf(context.getSystemService(PowerManager::class.java)).setIgnoringBatteryOptimizations(context.packageName, false)
+        leaveAndReturn()
+
+        composeRule.onNodeWithText(text(R.string.action_go_to_settings)).performClick()
+        // The labels are read off the main thread.
+        composeRule.waitUntil(5_000) {
+            composeRule.onAllNodesWithText(text(R.string.permission_battery_guide_title)).fetchSemanticsNodes().isNotEmpty()
+        }
+        composeRule.onNodeWithText(context.getString(R.string.permission_battery_guide_intro, "vivo")).assertIsDisplayed()
+        composeRule.onNodeWithText("1. " + context.getString(R.string.permission_battery_guide_step_first, "Battery"))
+            .assertIsDisplayed()
+        composeRule.onNodeWithText(
+            "2. " + context.getString(R.string.permission_battery_guide_step, "Background power consumption management"),
+        ).assertIsDisplayed()
+        composeRule.onNodeWithText(
+            "3. " + context.getString(R.string.permission_battery_guide_step_last, "Allow background power consumption"),
+        ).assertIsDisplayed()
+        assertEquals(null, shadowOf(context).nextStartedActivity)
+
+        // The guide's own button goes on to App info, naming the first tap as it opens.
+        composeRule.onAllNodesWithText(text(R.string.action_go_to_settings)).onLast().performClick()
+        assertEquals(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, shadowOf(context).nextStartedActivity?.action)
+        assertEquals(
+            context.getString(R.string.permission_battery_guide_step_first, "Battery"),
+            ShadowToast.getTextOfLatestToast(),
+        )
     }
 }

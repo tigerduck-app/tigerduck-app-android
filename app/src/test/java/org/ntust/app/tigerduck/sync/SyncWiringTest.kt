@@ -203,7 +203,7 @@ class SyncWiringTest {
     /** The notifier cannot be held open here: one step with the sign-in's end, by reading it. */
     @Test
     fun `the Live Update's post lands in one step with the sign-in's end`() {
-        assertCalls("liveactivity/LiveActivityManager.kt", "refreshLocked", "signIn.ifCurrent { notifier.apply(snapshot, quiet, afterWake && changedLongAgo(snapshot, now)) }")
+        assertCalls("liveactivity/LiveActivityManager.kt", "refreshLocked", "signIn.ifCurrent { notifier.apply(snapshot, quiet) }")
     }
 
     /**
@@ -766,9 +766,13 @@ class SyncWiringTest {
      */
     @Test
     fun `a tap's save and a lookup's write hold the sign-in of their start`() {
-        val tap = body("ui/screen/home/HomeViewModel.kt", "toggleOverride")
-        assertTrue("Home's tap no longer reads its sign-in first", tap.indexOf("val signIn = signInNow()") in 0 until tap.indexOf("markSaves.trySend"))
-        assertCalls("ui/screen/home/HomeViewModel.kt", "toggleOverride", "markSaves.trySend(Triple(id, status, signIn))", "unsentMarks.send(id, status, signIn)")
+        // A tap reads its sign-in at the tap and hands it to the write, which saves and sends with it.
+        for (tap in listOf("toggleIgnore", "toggleMarkCompleted")) {
+            assertCalls("ui/screen/home/HomeViewModel.kt", tap, "markWrites.toggle(", "signInNow())")
+        }
+        assertCalls("ui/screen/home/HomeMarkWrites.kt", "write", "saves.trySend(Triple(id, status, signIn))", "send(id, status, signIn)")
+        val home = source("ui/screen/home/HomeViewModel.kt").joinToString("\n")
+        assertTrue("Home's mark writes no longer save on markSaves and send through UnsentMarks", "pendingOverrides, markSaves, unsentMarks::send" in home)
         val edit = body("ui/screen/classtable/ClassTableViewModel.kt", "showEdit")
         assertTrue("an edit of the class table no longer holds the tap's sign-in", "UnsavedEdit(nextUnsavedEdit++, signInNow(), before = _courses.value)" in edit)
         val lookup = body("network/CourseService.kt", "fetchLookup")

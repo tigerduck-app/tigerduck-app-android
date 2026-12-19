@@ -8,8 +8,6 @@ import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.content.res.Configuration
-import android.graphics.Color
-import android.graphics.drawable.ColorDrawable
 import android.graphics.Bitmap
 import android.net.Uri
 import android.net.http.SslError
@@ -42,10 +40,8 @@ import android.webkit.WebSettings
 import android.webkit.WebView
 import android.webkit.WebViewClient
 import android.widget.Toast
-import androidx.activity.SystemBarStyle
 import androidx.activity.addCallback
 import androidx.activity.compose.setContent
-import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AppCompatActivity
@@ -57,7 +53,6 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.core.content.ContextCompat
 import androidx.core.content.FileProvider
@@ -106,8 +101,6 @@ import org.ntust.app.tigerduck.ui.AppState
 import org.ntust.app.tigerduck.ui.BrowserPreference
 import org.ntust.app.tigerduck.ui.component.AppProcessingHost
 import org.ntust.app.tigerduck.ui.openLink
-import org.ntust.app.tigerduck.ui.theme.DarkColorScheme
-import org.ntust.app.tigerduck.ui.theme.LightColorScheme
 import org.ntust.app.tigerduck.ui.theme.TigerDuckAppTheme
 import org.ntust.app.tigerduck.util.fileProviderAuthority
 import java.io.ByteArrayInputStream
@@ -247,7 +240,7 @@ class InAppBrowserActivity : AppCompatActivity() {
         appearance = settings.appearance
         // Before Compose draws, the window and the system bars are all there is: as light or dark as
         // the bars will be, not as the phone's night mode, so a dark phone doesn't flash dark first.
-        paintWindow(BrowserColors.barsDark(appearance, pageDark = null))
+        paintBrowserWindow(BrowserColors.barsDark(appearance, pageDark = null))
         pageTheme = ContextThemeWrapper(this, R.style.Theme_TigerDuck)
         tellPage(BrowserColors.pageToldDark(appearance, appIsDark(systemDark = isNight(resources.configuration))))
         loads = BrowserLoads(state, signIns)
@@ -292,7 +285,7 @@ class InAppBrowserActivity : AppCompatActivity() {
             LaunchedEffect(appDark, appearance) { tellPage(BrowserColors.pageToldDark(appearance, appDark)) }
             val barsDark = BrowserColors.barsDark(appearance, state.pageDark)
             LaunchedEffect(barsDark) {
-                paintWindow(barsDark)
+                paintBrowserWindow(barsDark)
                 web?.setBackgroundColor(BrowserColors.webBackground(appearance, state.pageDark))
             }
             TigerDuckAppTheme(
@@ -359,13 +352,6 @@ class InAppBrowserActivity : AppCompatActivity() {
         riskProfile = profile
         state.atRisk = true
         return profile != null && InAppBrowser.riskProfiles.isMadeHere(profile)
-    }
-
-    /** The system bars' icons and the window behind Compose, light or [dark] as the bars are. */
-    private fun paintWindow(dark: Boolean) {
-        val style = if (dark) SystemBarStyle.dark(Color.TRANSPARENT) else SystemBarStyle.light(Color.TRANSPARENT, Color.TRANSPARENT)
-        enableEdgeToEdge(statusBarStyle = style, navigationBarStyle = style)
-        window.setBackgroundDrawable(ColorDrawable((if (dark) DarkColorScheme else LightColorScheme).surface.toArgb()))
     }
 
     override fun onConfigurationChanged(newConfig: Configuration) {
@@ -479,7 +465,7 @@ class InAppBrowserActivity : AppCompatActivity() {
         }
         webViewClient = Client()
         webChromeClient = Chrome()
-        setDownloadListener { url, _, contentDisposition, mimeType, _ -> onDownload(url, contentDisposition, mimeType) }
+        setDownloadListener { url, _, contentDisposition, mimeType, length -> onDownload(url, contentDisposition, mimeType, length) }
         setOnLongClickListener { onLongPress() }
         setOnScrollChangeListener { _, _, scrollY, _, _ ->
             chrome.scrolled(scrollY, leftBelow = scrollLeftBelow, contentWidth = contentWidth)
@@ -518,6 +504,7 @@ class InAppBrowserActivity : AppCompatActivity() {
             NavigationDecision.Load -> {
                 val web = web ?: return
                 state.error = null
+                loads.navigating(url, redirect = false)
                 loads.requested(url)
                 web.loadUrl(url)
             }
@@ -528,10 +515,11 @@ class InAppBrowserActivity : AppCompatActivity() {
     }
 
     /**
-     * What a main-frame navigation to [url] does, one the student [tapped] or a script's; true when the
-     * browser takes it over and the page does not go.
+     * What a main-frame navigation to [url] does, one the student [tapped] or a script's, or a server's
+     * [redirect] of the one under way; true when the browser takes it over and the page does not go.
      */
-    private fun handleNavigation(url: String, tapped: Boolean): Boolean {
+    private fun handleNavigation(url: String, tapped: Boolean, redirect: Boolean = false): Boolean {
+        loads.navigating(url, redirect)
         val provider = signIns.forUrl(url)?.takeIf { risk == null }
         if (provider != null && provider.isSignInPage(url)) {
             signInFlow.signInPageReached(provider, url, from = state.url)
@@ -653,11 +641,13 @@ class InAppBrowserActivity : AppCompatActivity() {
         return true
     }
 
-    private fun onDownload(url: String, contentDisposition: String?, mimeType: String?) {
+    private fun onDownload(url: String, contentDisposition: String?, mimeType: String?, length: Long) {
+        loads.downloaded(url)
         val plan = BrowserDownloadPlans.plan(
             url = url,
             contentDisposition = contentDisposition,
             mimeType = mimeType,
+            contentLength = length,
             allowlist = allowlist,
             guessFileName = URLUtil::guessFileName,
             mimeOfExtension = { MimeTypeMap.getSingleton().getMimeTypeFromExtension(it) },
@@ -666,6 +656,7 @@ class InAppBrowserActivity : AppCompatActivity() {
             // The page's own session: a page from before a clearing, not yet gone, starts nothing. Off the app's own profile, it waits for Save.
             is DownloadPlan.Save -> loadedSession?.let { session -> dialogs.offerDownload(plan.copy(withCookies = risk == null, cookies = opening.downloadCookies(webView)), asks = opening.asksBeforeDownloads) { downloads.start(it, session) } }
             DownloadPlan.Refused -> Toast.makeText(this, R.string.browser_download_refused, Toast.LENGTH_SHORT).show()
+            DownloadPlan.Empty -> Unit
         }
     }
 
@@ -886,7 +877,7 @@ class InAppBrowserActivity : AppCompatActivity() {
         // unless it is a logout, which would end the SSO session the browser holds. The main frame's
         // gesture tells a mail link the student tapped from a script's, which opens nothing.
         override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean = if (request.isForMainFrame) {
-            handleNavigation(request.url.toString(), tapped = request.hasGesture())
+            handleNavigation(request.url.toString(), tapped = request.hasGesture(), redirect = request.isRedirect)
         } else {
             BrowserRouting.isRefusedLogout(request.url.toString(), allowlist)
         }

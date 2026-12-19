@@ -30,6 +30,7 @@ import androidx.lifecycle.compose.LifecycleStartEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import org.ntust.app.tigerduck.R
 import org.ntust.app.tigerduck.emptyclassroom.BuildingDirectory
+import org.ntust.app.tigerduck.emptyclassroom.ClassroomUsageService
 import org.ntust.app.tigerduck.emptyclassroom.EmptyClassroomSchedule
 import org.ntust.app.tigerduck.emptyclassroom.RoomPlace
 import org.ntust.app.tigerduck.emptyclassroom.RoomSuggestion
@@ -39,6 +40,7 @@ import org.ntust.app.tigerduck.ui.component.PageHeaderPosition
 import org.ntust.app.tigerduck.ui.component.PageScaffold
 import org.ntust.app.tigerduck.ui.component.SyncStatusDot
 import org.ntust.app.tigerduck.ui.component.TigerPullToRefresh
+import org.ntust.app.tigerduck.ui.component.pageWebMenu
 import org.ntust.app.tigerduck.ui.component.statusText
 
 /**
@@ -48,6 +50,8 @@ import org.ntust.app.tigerduck.ui.component.statusText
 @Composable
 fun EmptyClassroomScreen(
     onOpenSignInSettings: () -> Unit,
+    /** Opens a page on the school's site: the ⋮'s Open in Browser, for the room site's. */
+    onOpenWebPage: (String) -> Unit = {},
     viewModel: EmptyClassroomViewModel = hiltViewModel(),
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
@@ -66,11 +70,14 @@ fun EmptyClassroomScreen(
         title = stringResource(R.string.feature_empty_classroom),
         headerPosition = PageHeaderPosition.InContent,
         syncDot = { if (signedIn) RoomSiteSyncDot(state) },
+        // Signed out too, as on the iPhone: the room site has its own sign-in.
+        menu = if (state.opensWebPage) pageWebMenu { onOpenWebPage(ClassroomUsageService.QUERY_URL) } else null,
     ) { padding ->
         TigerPullToRefresh(
             isRefreshing = state.isRefreshing,
             onRefresh = { if (signedIn) viewModel.refresh() },
             modifier = Modifier.fillMaxSize().padding(padding),
+            refreshingMessage = stringResource(R.string.refreshing_message),
         ) {
             LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 32.dp)) {
                 item { Header() }

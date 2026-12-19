@@ -120,7 +120,7 @@ internal fun AddCourseSheet(
         return
     }
     val shown = remember(model.results, table, model.filters) {
-        AddCourseResults.shown(model.results, language, table, model.filters, courseService::parseNodeToSchedule)
+        AddCourseResults.shown(model.results, language, table, model.filters, CourseService::parseNodeToSchedule)
     }
     val rows = AddCourseRows(model, query, language, table, sessionAddedCourseNos)
     AddCourseSearchPage(

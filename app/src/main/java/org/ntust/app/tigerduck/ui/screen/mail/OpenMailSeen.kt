@@ -23,8 +23,9 @@ import java.util.concurrent.atomic.AtomicLong
  * The open mail's read state, and since #860 its flag, as the repository settles them (#840). A
  * mark made on the message screen shows at once; one the server refuses later is read back and told
  * as a [MailChange.Marked], which reaches the open mail here too, not only the list behind it. Only
- * the changes of [folder]'s [uid] made under [signIn], the sign-in the screen opened under, which
- * another student's sign-in ends. Each flag apart: a flag's mark never holds back the read state's.
+ * the changes of [folder]'s [uid] made under [signIn], the sign-in the screen reads the mail under:
+ * the one it opened under, or the same student's next after a password typed again; another
+ * student's sign-in ends it. Each flag apart: a flag's mark never holds back the read state's.
  *
  * A [MailChange.Changed] -- the folder recreated, or a read-back that failed -- says nothing of
  * this mail's flags the phone could show, so the mail keeps what it shows and the list reads the
@@ -35,7 +36,8 @@ internal class OpenMailSeen(
     private val repository: SchoolMailRepository,
     private val folder: String,
     private val uid: Long,
-    private val signIn: SignIn,
+    /** The sign-in the open mail is read under now ([OpenMailReader.signIn]), asked as each change is told. */
+    private val signIn: () -> SignIn,
     /** The message screen's state: each time the mail has loaded, a folder check that failed is asked again. */
     screen: Flow<SchoolMailMessageViewModel.UiState> = emptyFlow(),
     private val show: (flag: MarkFlag, on: Boolean) -> Unit,
@@ -68,7 +70,7 @@ internal class OpenMailSeen(
         }
         scope.launch {
             repository.changes.collect { change ->
-                if (change is MailChange.Marked && change.signIn == signIn && change.folder == folder && change.uid == uid) {
+                if (change is MailChange.Marked && change.signIn == signIn() && change.folder == folder && change.uid == uid) {
                     marks.getValue(change.flag).let { it.toldDuring = it.begun.get() }
                     show(change.flag, change.on)
                 }
