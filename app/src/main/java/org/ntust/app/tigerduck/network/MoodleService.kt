@@ -372,7 +372,7 @@ class MoodleService @Inject constructor(
         internal fun courseName(fullname: String?): String {
             if (fullname.isNullOrBlank()) return ""
             val parts = fullname.split(" ")
-            val idx = parts.indexOfFirst { CourseService.isCourseNo(it.substringAfterLast('】')) }
+            val idx = parts.indexOfFirst { CourseService.isCourseNo(it.split('】').lastOrNull(String::isNotEmpty) ?: it) }
             return parts.drop(idx + 1).joinToString(" ").trim().takeIf { idx >= 0 && it.isNotEmpty() } ?: fullname
         }
 

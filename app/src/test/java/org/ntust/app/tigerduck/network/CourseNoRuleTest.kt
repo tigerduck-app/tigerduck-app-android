@@ -70,6 +70,8 @@ class CourseNoRuleTest {
     @Test
     fun `a word that only holds a course number's shape is not the course number`() {
         assertEquals("Data Structures", MoodleService.courseName("1151 [ARCHITECTURE] CS1010001 Data Structures"))
+        // Swift's split drops the empty piece after a closing 】.
+        assertEquals("Data Structures", MoodleService.courseName("1151 【資工系】CS1010001】 Data Structures"))
     }
 
     @Test
