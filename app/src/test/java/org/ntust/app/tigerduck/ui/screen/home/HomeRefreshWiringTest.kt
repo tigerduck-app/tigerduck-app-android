@@ -1,5 +1,6 @@
 package org.ntust.app.tigerduck.ui.screen.home
 
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.io.File
@@ -47,5 +48,23 @@ class HomeRefreshWiringTest {
         )
         assertTrue("the dot no longer follows the refresh", arguments(text, "HomeShell").contains("isLoading = isRefreshing,"))
         assertTrue("the pull no longer follows the refresh", arguments(text, "HomePage").contains("isRefreshing = isRefreshing,"))
+    }
+
+    /**
+     * Home draws its assignment tabs from one snapshot (HomeAssignmentListing): the chosen tab, its
+     * list, whether 已忽略 is on screen and the rows ignored with their course. A pin or a filter
+     * read on its own could hide 已忽略 while it is still chosen for a frame, as at a pause.
+     */
+    @Test
+    fun `the assignment tabs are drawn from one snapshot`() {
+        val text = source(homeScreen)
+        val section = arguments(text, "HomeSectionContent")
+        listOf(
+            "upcomingAssignments = shown.list,",
+            "assignmentFilter = shown.filter,",
+            "showIgnoredTab = shown.ignoredTabShown,",
+            "courseIgnoredIds = shown.courseIgnoredIds,",
+        ).forEach { assertTrue("HomeSectionContent no longer takes $it", section.contains(it)) }
+        assertFalse("HomeScreen reads the 已忽略 pin on its own again", text.contains("ignoredTabPinned"))
     }
 }
