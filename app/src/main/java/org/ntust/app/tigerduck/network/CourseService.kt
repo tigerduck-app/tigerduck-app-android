@@ -307,15 +307,15 @@ class CourseService @Inject constructor(
         private val lookupGson = Gson()
 
         /**
-         * QueryCourse's rows for one course code, an empty list for a code it does not know, or
-         * an [IOException] for a request that failed: a failed answer must not pass for an
-         * unknown course, which an import of someone's class table would leave out.
+         * QueryCourse's rows for one course code, each read by [CourseSearchResult.usable]; an empty
+         * list for a code it does not know, or an [IOException] for a request that failed: a failed
+         * answer must not pass for an unknown course, which an import of someone's class table would leave out.
          */
         internal fun lookupAnswer(response: Response): List<CourseSearchResult> {
             if (!response.isSuccessful) throw IOException("QueryCourse answered ${response.code}")
             val body = response.body.string()
-            val type = object : TypeToken<List<CourseSearchResult>>() {}.type
-            return lookupGson.fromJson<List<CourseSearchResult>?>(body, type) ?: emptyList()
+            val type = object : TypeToken<List<CourseSearchResult?>>() {}.type
+            return CourseSearchResult.usableRows(lookupGson.fromJson<List<CourseSearchResult?>?>(body, type))
         }
 
         /**

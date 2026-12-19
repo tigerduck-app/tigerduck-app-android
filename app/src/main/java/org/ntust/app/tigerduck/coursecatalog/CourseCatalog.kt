@@ -69,16 +69,15 @@ class CourseCatalog(
         private val gson = Gson()
 
         /**
-         * The catalog [body] holds. A row without a course number or name is dropped, as
-         * `DataCache.usableRows` drops one, and a missing teacher, credit or term reads as empty:
-         * Gson leaves a missing field null whatever its Kotlin type says.
+         * The catalog [body] holds, each row read through [CourseSearchResult.usable]: one without
+         * a course number or name is dropped, and a missing teacher, credit or term reads as empty.
          */
         fun decode(body: String): CourseCatalog {
             val root = JsonParser.parseString(body).asJsonObject
             return CourseCatalog(
                 courses = root.list("courses").mapNotNull { element ->
                     val course = element as? JsonObject ?: return@mapNotNull null
-                    val row = usable(gson.fromJson(course, CourseSearchResult::class.java)) ?: return@mapNotNull null
+                    val row = CourseSearchResult.usable(gson.fromJson(course, CourseSearchResult::class.java)) ?: return@mapNotNull null
                     Course(row, course.flag("IsIntensive"), course.flag("IsAlliance"), course.flag("IsEnglishTaught"))
                 },
                 colleges = root.list("colleges").mapNotNull { element ->
@@ -87,17 +86,6 @@ class CourseCatalog(
                     College(named.no, named.name, college.list("departments").mapNotNull(::named))
                 },
                 dimensions = root.list("dimensions").mapNotNull(::named),
-            )
-        }
-
-        @Suppress("SENSELESS_COMPARISON", "USELESS_ELVIS")
-        private fun usable(row: CourseSearchResult?): CourseSearchResult? {
-            if (row == null || row.courseNo == null || row.courseName == null) return null
-            if (row.semester != null && row.courseTeacher != null && row.creditPoint != null) return row
-            return row.copy(
-                semester = row.semester ?: "",
-                courseTeacher = row.courseTeacher ?: "",
-                creditPoint = row.creditPoint ?: "",
             )
         }
 
