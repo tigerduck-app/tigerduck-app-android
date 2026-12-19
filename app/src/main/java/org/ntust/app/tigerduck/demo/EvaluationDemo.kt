@@ -22,9 +22,10 @@ import javax.inject.Singleton
 
 /**
  * The demo account's course evaluation, from `assets/demo.json`'s `courseEvaluations` section: a
- * list of made-up courses, one done, and one form for every course. Courses the demo sends are
- * marked done on the device only; nothing reaches the school, nor the backend. As the iPhone's
- * `CourseEvaluationDemo`.
+ * list of made-up courses, one done, and one form for every course, the school's own form B word
+ * for word in the app's language. Courses the demo sends are marked done on the device only;
+ * nothing reaches the school, nor the backend. As the iPhone's `CourseEvaluationDemo`, which reads
+ * its questions in Chinese alone.
  */
 @Singleton
 class EvaluationDemo @Inject constructor(
@@ -44,7 +45,8 @@ class EvaluationDemo @Inject constructor(
         return demoEvaluations()?.list(done)
     }
 
-    fun form(course: EvaluationCourse): EvaluationForm = demoEvaluations()?.form(course) ?: DemoEvaluations(emptyList(), emptyList()).form(course)
+    fun form(course: EvaluationCourse): EvaluationForm =
+        demoEvaluations()?.form(course) ?: DemoEvaluations(emptyList(), emptyList(), english = currentLang() == DemoFixture.LANG_EN).form(course)
 
     private fun demoEvaluations(): DemoEvaluations? {
         val lang = currentLang()
@@ -62,8 +64,8 @@ class EvaluationDemo @Inject constructor(
     }
 }
 
-/** The demo's courses and questions, in one language. */
-data class DemoEvaluations(val courses: List<Course>, val questions: List<Question>) {
+/** The demo's courses and questions, in one language: English when [english], and its form reads so. */
+data class DemoEvaluations(val courses: List<Course>, val questions: List<Question>, val english: Boolean = false) {
     data class Course(val courseNo: String, val name: String, val teacher: String, val done: Boolean)
 
     data class Question(val section: String, val title: String, val options: List<String>)
@@ -92,7 +94,7 @@ data class DemoEvaluations(val courses: List<Course>, val questions: List<Questi
             )
         },
         hasCaptcha = false,
-        isEnglish = false,
+        isEnglish = english,
         unknown = emptyList(),
         unseen = emptyList(),
         rules = BuiltInEvaluationRules.rules.form,
@@ -109,10 +111,11 @@ data class DemoEvaluations(val courses: List<Course>, val questions: List<Questi
             }
             val questions = (section.get("questions") as? JsonArray).orEmpty().mapNotNull { element ->
                 val question = element as? JsonObject ?: return@mapNotNull null
-                val options = (question.get("options") as? JsonArray).orEmpty().mapNotNull { it.takeIf { o -> o.isJsonPrimitive }?.asString }
-                Question(question.text("section").orEmpty(), question.text("title") ?: return@mapNotNull null, options)
+                val options = (question.get("options") as? JsonArray).orEmpty().mapNotNull { localized(it, lang) }
+                val title = localized(question.get("title"), lang) ?: return@mapNotNull null
+                Question(localized(question.get("section"), lang).orEmpty(), title, options)
             }
-            return DemoEvaluations(courses, questions)
+            return DemoEvaluations(courses, questions, english = lang == DemoFixture.LANG_EN)
         }
 
         private fun JsonArray?.orEmpty(): List<com.google.gson.JsonElement> = this?.toList() ?: emptyList()
@@ -120,9 +123,13 @@ data class DemoEvaluations(val courses: List<Course>, val questions: List<Questi
         private fun JsonObject.text(key: String): String? = get(key)?.takeIf { it.isJsonPrimitive }?.asString
 
         /** A plain string, or a `{"zh", "en"}` pair read in [lang], the other language when it lacks one. */
-        private fun localized(json: JsonObject, key: String, lang: String): String {
-            val pair = json.get(key) as? JsonObject ?: return json.text(key).orEmpty()
-            return pair.text(lang) ?: pair.text(if (lang == DemoFixture.LANG_ZH) DemoFixture.LANG_EN else DemoFixture.LANG_ZH).orEmpty()
+        private fun localized(json: JsonObject, key: String, lang: String): String = localized(json.get(key), lang).orEmpty()
+
+        /** [element] as [localized] reads it; null when it is neither a string nor such a pair. */
+        private fun localized(element: com.google.gson.JsonElement?, lang: String): String? {
+            if (element != null && element.isJsonPrimitive) return element.asString
+            val pair = element as? JsonObject ?: return null
+            return pair.text(lang) ?: pair.text(if (lang == DemoFixture.LANG_ZH) DemoFixture.LANG_EN else DemoFixture.LANG_ZH)
         }
     }
 }

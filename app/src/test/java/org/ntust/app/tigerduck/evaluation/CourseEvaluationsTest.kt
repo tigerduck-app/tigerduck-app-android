@@ -477,6 +477,49 @@ class CourseEvaluationsTest {
     }
 
     @Test
+    fun `the shipped demo asks the school's own form, word for word, in either language`() {
+        val shipped = java.io.File("src/main/assets/demo.json").readText()
+        // Form B in Chinese is read for its own course, as served; the English one names none.
+        val schoolForms = mapOf(
+            "zh" to EvaluationFixtures.form("CourseEvaluationFormB"),
+            "en" to EvaluationFormPage.parse(
+                EvaluationFixtures.page("CourseEvaluationFormBEnglish"), EvaluationTerm.FINAL, EvaluationFixtures.course(), true,
+                BuiltInEvaluationRules.rules,
+            ),
+        )
+        for ((lang, school) in schoolForms) {
+            val english = lang == "en"
+            val demo = DemoEvaluations.parse(shipped, lang)!!
+            val form = demo.form(demo.list(emptySet()).courses.first())
+            fun EvaluationForm.asked() = questions.map { listOf(it.section, it.title, it.kind.name) + it.options.map { o -> o.label } }
+            assertEquals(lang, school.asked(), form.asked())
+            assertEquals(lang, english, form.isEnglish)
+        }
+    }
+
+    @Test
+    fun `the English demo's wand writes None in its comment box`() = runTest {
+        demo = DemoEvaluations.parse(java.io.File("src/main/assets/demo.json").readText(), "en")
+        val model = model().loaded()
+        val draft = EvaluationDraft(model.fillable(EvaluationSection.GENERAL).first(), model)
+        draft.load()
+        draft.fillBest()
+        assertTrue(draft.state.value.canSend)
+        assertEquals(listOf("None"), draft.state.value.answers.texts.values.toList())
+    }
+
+    @Test
+    fun `a demo question's words, each a string or a pair, are read in the language asked, or else the other`() {
+        val json = """
+            {"courseEvaluations": {"courses": [], "questions": [
+              {"section": {"zh": "一、課程", "en": "Part I"}, "title": {"zh": "1. 題目"}, "options": [{"zh": "優", "en": "5(Agree)"}, "4"]}
+            ]}}
+        """.trimIndent()
+        assertEquals(DemoEvaluations.Question("Part I", "1. 題目", listOf("5(Agree)", "4")), DemoEvaluations.parse(json, "en")!!.questions.single())
+        assertEquals(DemoEvaluations.Question("一、課程", "1. 題目", listOf("優", "4")), DemoEvaluations.parse(json, "zh")!!.questions.single())
+    }
+
+    @Test
     fun `a newer code request answers the earlier one with nothing, and a hidden page ends the one it showed`() = runTest {
         val request = EvaluationCodeRequest()
         assertNull(request.ask(byteArrayOf(0)))
