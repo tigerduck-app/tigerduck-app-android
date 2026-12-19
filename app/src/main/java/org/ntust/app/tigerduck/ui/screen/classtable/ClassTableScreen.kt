@@ -86,8 +86,6 @@ import org.ntust.app.tigerduck.ui.component.TigerDuckDialog
 import org.ntust.app.tigerduck.ui.component.CourseCard
 import org.ntust.app.tigerduck.ui.component.CurrentClassCard
 import org.ntust.app.tigerduck.ui.component.SectionHeader
-import org.ntust.app.tigerduck.ui.component.ServerKind
-import org.ntust.app.tigerduck.ui.component.SyncStatusDot
 import org.ntust.app.tigerduck.ui.component.TigerPullToRefresh
 import org.ntust.app.tigerduck.ui.component.PageLeftEffect
 
@@ -307,13 +305,7 @@ fun ClassTableScreen(
     PageScaffold(
         title = stringResource(R.string.feature_class_table),
         headerPosition = PageHeaderPosition.InContent,
-        syncDot = {
-            SyncStatusDot(
-                servers = ServerKind.classTableSources,
-                isLoading = isLoading,
-                syncedAtMs = schoolDataSyncedAtMs,
-            )
-        },
+        syncDot = { ClassTableSyncDot(isLoading, shownPerson != null, isRefreshingShownPerson, schoolDataSyncedAtMs) },
         // Everything that acts on the timetable, behind one ⋮ —
         // the same shape as a mail message's actions. A third
         // glyph would have made a row of unlabelled icons, and

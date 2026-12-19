@@ -176,6 +176,30 @@ fun SyncStatusDot(
     )
 }
 
+/**
+ * [server] as the page's own fetch from it went, rather than as the server last answered any page:
+ * a Moodle course page's dot spins for that page's refresh and turns red for its failure alone, and
+ * another page's error stays off it. Ported from iOS `SyncStatusDot.init(moodle:pull:)` (d50feeee).
+ *
+ * Not account-gated, as the overload above: the page reports what it fetched itself.
+ */
+@Composable
+fun SyncStatusDot(
+    server: ServerKind,
+    status: ServerStatus,
+    isLoading: Boolean,
+    modifier: Modifier = Modifier,
+) {
+    SyncStatusDot(
+        status = status,
+        label = stringResource(server.labelRes),
+        icon = server.icon,
+        text = statusText(status),
+        isLoading = isLoading,
+        modifier = modifier,
+    )
+}
+
 @Composable
 private fun SyncStatusDotBody(
     sources: List<DotSource>,

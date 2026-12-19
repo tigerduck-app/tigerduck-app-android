@@ -178,7 +178,7 @@ private fun RowTitle(assignment: Assignment, state: AssignmentRowState, stacked:
 /** The row's course: one line, as iOS's, but at the largest text sizes ([stacked]). */
 @Composable
 private fun RowCourseLine(assignment: Assignment, course: Course?, stacked: Boolean, modifier: Modifier = Modifier) = Text(
-    text = courseLineLabel(assignment, course),
+    text = assignmentCourseName(assignment, course),
     modifier = modifier,
     style = MaterialTheme.typography.labelSmall,
     color = secondaryTextColor(),
@@ -259,11 +259,12 @@ private fun PairedTimes(
 }
 
 /**
- * The course's name beneath an assignment's title, alone, as iOS's `displayCourseName(matching:)`
+ * The course an assignment is of, by its name alone, as iOS's `displayCourseName(matching:)`
  * (tigerduck-app 532781f7): the class table's name for it, the user's rename included, else the
- * cached [Assignment.courseName] while the roster has not loaded.
+ * cached [Assignment.courseName] while the roster has not loaded. Beneath a row's title, and at
+ * the head of the assignment's page.
  */
-private fun courseLineLabel(assignment: Assignment, course: Course?): String =
+internal fun assignmentCourseName(assignment: Assignment, course: Course?): String =
     course?.takeIf { it.courseNo == assignment.courseNo }?.displayName ?: assignment.courseName
 
 /**
