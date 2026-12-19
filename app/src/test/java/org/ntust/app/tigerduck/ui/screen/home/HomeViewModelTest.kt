@@ -738,6 +738,18 @@ class HomeViewModelTest {
             dispatcher.scheduler.advanceTimeBy(45_000) // 11:21:00
             dispatcher.scheduler.runCurrent()
             assertEquals(listOf("B", "C", "A"), upcomingIds())
+
+            // C's due time moved it above, so only the minute ticks are left to show the realign
+            // kept them: nothing falls due before B at 11:30, yet 11:22:00 still reads the clock.
+            val clock = home.minuteClock
+            var reads = 0
+            home.minuteClock = { reads++; clock() }
+            dispatcher.scheduler.advanceTimeBy(59_999)
+            dispatcher.scheduler.runCurrent()
+            assertEquals("read the clock between minute boundaries", 0, reads)
+            dispatcher.scheduler.advanceTimeBy(1)
+            dispatcher.scheduler.runCurrent()
+            assertTrue("no minute tick after the realign", reads > 0)
         } finally {
             home.viewModelScope.cancel()
         }
