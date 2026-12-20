@@ -149,7 +149,8 @@ class MoodlePageMarkdownTest {
             """.trimIndent(),
         )
 
-        assertEquals(listOf("1\\. Intro · x", "\\- note", "\\## Title", "\\> q", "\\- one"), markdown.split("  \n"))
+        // Read inline, as iOS reads a cell: a heading, a quote or a list in it is its text.
+        assertEquals(listOf("1\\. Intro · x", "\\- note", "Title", "q", "one"), markdown.split("  \n"))
     }
 
     @Test
@@ -160,5 +161,38 @@ class MoodlePageMarkdownTest {
         assertTrue(markdown, markdown.contains("![Back]($site/pluginfile.php/37/a.png#moodle-image-2)"))
         assertEquals(listOf("Front", "Back"), MoodlePageMarkdown.imageAlts(markdown).values.toList())
         assertEquals("$site/pluginfile.php/37/a.png", MoodlePageMarkdown.address("$site/pluginfile.php/37/a.png#moodle-image-2"))
+    }
+
+    @Test
+    fun `a table writes its own rows alone, a nested table read inline in its cell`() {
+        val html = "<table><tr><td>a<table><tr><td>b</td></tr><tr><td>c</td></tr></table></td></tr><tr><td>d</td></tr></table>"
+
+        assertEquals("a b c  \nd", page(html))
+    }
+
+    @Test(timeout = 5_000)
+    fun `tables nested 28 deep are read once each, fast`() {
+        val html = "<table><tr><td>".repeat(28) + "x" + "</td></tr></table>".repeat(28)
+
+        assertEquals("x", page(html))
+    }
+
+    @Test(timeout = 10_000)
+    fun `HTML nested past the depth limit is read as its text, not recursed into`() {
+        val spans = "<p>" + "<span>".repeat(5_000) + "deep" + "</span>".repeat(5_000) + "</p>"
+        val divs = "<div>".repeat(5_000) + "deeper" + "</div>".repeat(5_000)
+
+        assertEquals("deep", page(spans))
+        assertEquals("deeper", page(divs))
+        assertEquals("deep", MoodleHtmlText.plainText(spans))
+    }
+
+    @Test
+    fun `writing the page's Markdown stops when its caller has gone`() {
+        val failure = runCatching {
+            MoodlePageMarkdown.of("<p>a</p><p>b</p>") { throw kotlinx.coroutines.CancellationException("left") }
+        }.exceptionOrNull()
+
+        assertTrue("$failure", failure is kotlinx.coroutines.CancellationException)
     }
 }

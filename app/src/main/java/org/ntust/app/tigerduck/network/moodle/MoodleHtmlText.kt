@@ -19,7 +19,7 @@ object MoodleHtmlText {
         val body = runCatching { Jsoup.parseBodyFragment(html).body() }.getOrNull()
             ?: return collapsed(html)
         val text = StringBuilder()
-        appendPlainText(body, text)
+        appendPlainText(body, text, depth = 0)
         return collapsed(text.toString())
     }
 
@@ -37,11 +37,15 @@ object MoodleHtmlText {
      * against [baseUrl], lose any Moodle credential ([MoodleCredentialScrub]), and only http, https
      * and mailto ones stay links.
      */
-    fun markdown(html: String, baseUrl: String = MoodleSite.origin, style: Style = Style.ANNOUNCEMENT): String {
+    fun markdown(html: String, baseUrl: String = MoodleSite.origin, style: Style = Style.ANNOUNCEMENT): String =
+        markdown(html, baseUrl, style, MarkdownWriter.Run())
+
+    /** [markdown] as one [run] writes it, which may stop it or collect what it wrote. */
+    internal fun markdown(html: String, baseUrl: String, style: Style, run: MarkdownWriter.Run): String {
         if (html.isEmpty()) return ""
         val body = runCatching { Jsoup.parseBodyFragment(html).body() }.getOrNull()
             ?: return escaped(collapsed(html))
-        return MarkdownWriter(baseUrl, style).blocks(body).joinToString("\n\n")
+        return MarkdownWriter(baseUrl, style, run).blocks(body).joinToString("\n\n")
     }
 
     /**
@@ -74,7 +78,12 @@ object MoodleHtmlText {
 
     private const val PLUGIN_FILE_PLACEHOLDER = "@@PLUGINFILE@@"
 
-    private fun appendPlainText(node: Node, text: StringBuilder) {
+    /** Past [MarkdownWriter.MAXIMUM_DEPTH] levels down, an element's text is read without recursing. */
+    private fun appendPlainText(node: Node, text: StringBuilder, depth: Int) {
+        if (depth > MarkdownWriter.MAXIMUM_DEPTH && node is Element) {
+            text.append(' ').append(node.text()).append(' ')
+            return
+        }
         for (child in node.childNodes()) {
             when (child) {
                 is TextNode -> text.append(child.wholeText)
@@ -84,7 +93,7 @@ object MoodleHtmlText {
                     // A block or a break ends a word even where the HTML has no space around it.
                     val separates = tag == "br" || MarkdownWriter.separatesText(tag)
                     if (separates) text.append(' ')
-                    appendPlainText(child, text)
+                    appendPlainText(child, text, depth + 1)
                     if (separates) text.append(' ')
                 }
             }

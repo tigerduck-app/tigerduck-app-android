@@ -8,6 +8,8 @@ import java.net.URI
 internal class MarkdownWriter(
     private val baseUrl: String,
     private val style: MoodleHtmlText.Style,
+    /** What one write shares across its nested writers. */
+    private val run: Run = Run(),
     /**
      * The lists and quotes around what is written. The Markdown renderer draws each level inside
      * the last, indented further each time, on the main thread, and its parse of quotes nested a
@@ -16,10 +18,18 @@ internal class MarkdownWriter(
      */
     private val nesting: Int = 0,
 ) {
-    private val nested: MarkdownWriter get() = MarkdownWriter(baseUrl, style, nesting + 1)
+    private val nested: MarkdownWriter get() = MarkdownWriter(baseUrl, style, run, nesting + 1)
 
-    /** The Markdown blocks of [element]'s children; inline runs between blocks become paragraphs. */
-    fun blocks(element: Element): List<String> {
+    /** One write: [ensureActive] throws once its caller has gone, asked at each element it reads. */
+    class Run(val ensureActive: () -> Unit = {})
+
+    /**
+     * The Markdown blocks of [element]'s children; inline runs between blocks become paragraphs.
+     * Past [MAXIMUM_DEPTH] levels down, an element is its text alone, as iOS reads it.
+     */
+    fun blocks(element: Element, depth: Int = 0): List<String> {
+        run.ensureActive()
+        if (depth > MAXIMUM_DEPTH) return listOfNotNull(textOf(element).takeIf { it.isNotEmpty() })
         val result = mutableListOf<String>()
         val paragraph = StringBuilder()
         fun endParagraph() {
@@ -36,7 +46,7 @@ internal class MarkdownWriter(
             val tag = child.tagName().lowercase()
             if (tag in MoodleHtmlText.SKIPPED_TAGS) continue
             val level = headingLevel(tag)
-            val pageBlock = if (style == MoodleHtmlText.Style.PAGE_TEXT) pageBlock(child, tag) else null
+            val pageBlock = if (style == MoodleHtmlText.Style.PAGE_TEXT) pageBlock(child, tag, depth + 1) else null
             when {
                 pageBlock != null -> {
                     endParagraph()
@@ -45,25 +55,25 @@ internal class MarkdownWriter(
                 // An embed with no source keeps its fallback content.
                 tag in BLOCK_TAGS || style == MoodleHtmlText.Style.PAGE_TEXT && tag in EMBED_TAGS -> {
                     endParagraph()
-                    result += blocks(child)
+                    result += blocks(child, depth + 1)
                 }
                 level != null -> {
                     endParagraph()
-                    val text = inline(child).trim()
+                    val text = inline(child, depth + 1).trim()
                     if (text.isNotEmpty()) result += "#".repeat(level) + " " + text
                 }
                 (tag == "ul" || tag == "ol" || tag == "blockquote") && nesting >= MAXIMUM_NESTING -> {
                     endParagraph()
-                    result += blocks(child)
+                    result += blocks(child, depth + 1)
                 }
                 tag == "ul" || tag == "ol" -> {
                     endParagraph()
-                    val list = nested.list(child, ordered = tag == "ol")
+                    val list = nested.list(child, ordered = tag == "ol", depth + 1)
                     if (list.isNotEmpty()) result += list
                 }
                 tag == "blockquote" -> {
                     endParagraph()
-                    val quoted = nested.blocks(child).joinToString("\n\n")
+                    val quoted = nested.blocks(child, depth + 1).joinToString("\n\n")
                     if (quoted.isNotEmpty()) {
                         result += quoted.split("\n").joinToString("\n") { if (it.isEmpty()) ">" else "> $it" }
                     }
@@ -83,7 +93,7 @@ internal class MarkdownWriter(
                     result += "---"
                 }
                 tag == "br" -> paragraph.append("  \n")
-                else -> paragraph.append(inline(child))
+                else -> paragraph.append(inline(child, depth + 1))
             }
         }
         endParagraph()
@@ -103,7 +113,13 @@ internal class MarkdownWriter(
         }
     }
 
-    private fun inline(element: Element): String {
+    /**
+     * [element] as inline Markdown. [separated] keeps a space where a block or a line break ends,
+     * as a table cell is read on one line.
+     */
+    private fun inline(element: Element, depth: Int, separated: Boolean = false): String {
+        run.ensureActive()
+        if (depth > MAXIMUM_DEPTH) return textOf(element)
         val tag = element.tagName().lowercase()
         if (style == MoodleHtmlText.Style.PAGE_TEXT && tag in EMBED_TAGS) embed(element)?.let { return it }
         when (tag) {
@@ -119,7 +135,9 @@ internal class MarkdownWriter(
             if (child is TextNode) {
                 content.append(MoodleHtmlText.escaped(MoodleHtmlText.collapsedKeepingEdges(child.wholeText)))
             } else if (child is Element && child.tagName().lowercase() !in MoodleHtmlText.SKIPPED_TAGS) {
-                content.append(inline(child))
+                val apart = separated && (child.tagName().lowercase() == "br" || separatesText(child.tagName().lowercase()))
+                if (apart) content.append(' ').append(inline(child, depth + 1, separated)).append(' ')
+                else content.append(inline(child, depth + 1, separated))
             }
         }
         return when (tag) {
@@ -164,12 +182,13 @@ internal class MarkdownWriter(
     }
 
     /** On the page, a table's rows as lines of their cells, or an embed as a link to its source; null for anything else. */
-    private fun pageBlock(element: Element, tag: String): String? = when (tag) {
-        // Its caption first, as its preview reads it, then each row's cells, every line safe to start one.
-        "table" -> (element.children().filter { it.tagName().lowercase() == "caption" }.map(::cellText) +
-            element.select("tr").mapNotNull { row ->
+    private fun pageBlock(element: Element, tag: String, depth: Int): String? = when (tag) {
+        // Its caption first, as its preview reads it, then each of its own rows' cells, every line
+        // safe to start one; a table nested in a cell is that cell's text, read once.
+        "table" -> (element.children().filter { it.tagName().lowercase() == "caption" }.map { cellText(it, depth) } +
+            ownRows(element).mapNotNull { row ->
                 row.children().filter { it.tagName().lowercase() in TABLE_CELLS }
-                    .map(::cellText)
+                    .map { cellText(it, depth) }
                     .filter { it.isNotEmpty() }
                     .takeIf { it.isNotEmpty() }
                     ?.joinToString(" · ")
@@ -178,9 +197,24 @@ internal class MarkdownWriter(
         else -> null
     }
 
-    /** A cell's (or a caption's) text on one line: its blocks and line breaks as spaces, as its preview reads them. */
-    private fun cellText(cell: Element): String =
-        blocks(cell).joinToString(" ").replace("  \n", " ").replace('\n', ' ').trim()
+    /** [table]'s own rows, directly or in its own head, body and foot: never a nested table's. */
+    private fun ownRows(table: Element): List<Element> = table.children().flatMap { child ->
+        when (child.tagName().lowercase()) {
+            "tr" -> listOf(child)
+            "thead", "tbody", "tfoot" -> child.children().filter { it.tagName().lowercase() == "tr" }
+            else -> emptyList()
+        }
+    }
+
+    /**
+     * A cell's (or a caption's) text on one line, read inline as iOS reads a cell, its blocks and
+     * line breaks as spaces, as its preview reads them.
+     */
+    private fun cellText(cell: Element, depth: Int): String =
+        inline(cell, depth + 1, separated = true).replace("  \n", " ").replace(SPACES, " ").trim()
+
+    /** [element]'s text alone, escaped, for what lies past [MAXIMUM_DEPTH]. */
+    private fun textOf(element: Element): String = MoodleHtmlText.escaped(MoodleHtmlText.collapsedKeepingEdges(element.text()))
 
     /** [line] with what would open a heading, a quote, a list or a thematic break at its start escaped. */
     private fun escapedRowStart(line: String): String =
@@ -212,14 +246,14 @@ internal class MarkdownWriter(
         }
     }
 
-    private fun list(element: Element, ordered: Boolean): String {
+    private fun list(element: Element, ordered: Boolean, depth: Int): String {
         val lines = mutableListOf<String>()
         // CommonMark numbers a list with at most nine digits.
         var number = (element.attr("start").toIntOrNull() ?: 1).coerceIn(0, 999_999_000)
         for (item in element.children()) {
             if (item.tagName().lowercase() != "li") continue
             val marker = if (ordered) "$number. " else "- "
-            val content = blocks(item).joinToString("\n")
+            val content = blocks(item, depth + 1).joinToString("\n")
             val pad = " ".repeat(marker.length)
             content.split("\n").forEachIndexed { index, line ->
                 lines += if (index == 0) marker + line else if (line.isEmpty()) "" else pad + line
@@ -232,6 +266,11 @@ internal class MarkdownWriter(
 
     companion object {
         const val MAXIMUM_NESTING = 5
+
+        /** How deep elements are read before one is its text alone, as iOS's `maximumHTMLDepth`. */
+        const val MAXIMUM_DEPTH = 256
+
+        private val SPACES = Regex("""[ \t\n]+""")
 
         /** A list item among them for a list past [MAXIMUM_NESTING], whose items stay apart. */
         private val BLOCK_TAGS = setOf(

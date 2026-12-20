@@ -31,6 +31,8 @@ import androidx.compose.ui.unit.dp
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.job
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.ntust.app.tigerduck.R
@@ -123,7 +125,11 @@ private fun PageTextBody(store: MoodleCourseStore, entry: MoodlePageTextEntry, b
     val context = LocalContext.current
     val html = entry.text.html
     val markdown = produceState<String?>(initialValue = null, html) {
-        value = withContext(Dispatchers.Default) { MoodlePageMarkdown.of(html) }
+        // Stopped with the page: the write asks its job at each element.
+        value = withContext(Dispatchers.Default) {
+            val job = coroutineContext.job
+            MoodlePageMarkdown.of(html) { job.ensureActive() }
+        }
     }.value
     val scope = rememberCoroutineScope()
     val images = remember(store, scope, browserPreference, markdown) {

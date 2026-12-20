@@ -5,11 +5,13 @@ object MoodlePageMarkdown {
     /**
      * The page's Markdown for [html], each image's address marked with its place among the page's
      * images (`#moodle-image-N`, any fragment of its own dropped), so two images of one address keep
-     * their own alt text. The marker never reaches the network ([address]).
+     * their own alt text. The marker never reaches the network ([address]). [ensureActive] throws
+     * once the caller has gone, which stops the write.
      */
-    fun of(html: String): String {
+    fun of(html: String, ensureActive: () -> Unit = {}): String {
         var count = 0
-        return PAGE_IMAGE.replace(MoodleHtmlText.markdown(html, style = MoodleHtmlText.Style.PAGE_TEXT)) { match ->
+        val markdown = MoodleHtmlText.markdown(html, MoodleSite.origin, MoodleHtmlText.Style.PAGE_TEXT, MarkdownWriter.Run(ensureActive))
+        return PAGE_IMAGE.replace(markdown) { match ->
             count++
             "![${match.groupValues[1]}](${match.groupValues[2].substringBefore('#')}$MARKER$count)"
         }
