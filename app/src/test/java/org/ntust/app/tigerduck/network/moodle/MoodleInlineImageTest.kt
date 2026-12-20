@@ -477,6 +477,25 @@ class MoodleInlineImageTest {
         assertArrayEquals(png, fetch("$site/pluginfile.php/37/a.png", "KEY123"))
     }
 
+    @Test
+    fun `a redirect's own body is never drained, its call cancelled, whether the hop is followed or not`() = runTest {
+        val first = "$site/tokenpluginfile.php/KEY123/37/a.png"
+        for (target in listOf("$site/pluginfile.php/37/b.png", "$site/login/index.php")) {
+            var hopBody: WireBody? = null
+            answers = mapOf(
+                first to { request ->
+                    redirect(target)(request).newBuilder().body(WireBody().also { hopBody = it }).build()
+                },
+                target to image(),
+            )
+
+            runCatching { fetch("$site/pluginfile.php/37/a.png", "KEY123") }
+
+            assertTrue(target, hopBody!!.closed)
+            assertEquals("$target: nothing read of the redirect's body", 0L, hopBody!!.read)
+        }
+    }
+
     private fun webservice() = MoodleWebservice(
         { client },
         object : MoodleWebservice.TokenSource {

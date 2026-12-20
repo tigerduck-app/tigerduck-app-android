@@ -6,6 +6,7 @@ import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
@@ -143,7 +144,7 @@ object MoodleInlineImage {
             val call = noRedirects.newCall(next)
             val response = call.await()
             if (!response.isRedirect) return readImage(call, response)
-            next = response.use { followed(it, posts, secrets) } ?: throw MoodleWebserviceError.MalformedResponse("redirected")
+            next = leftBehind(call, response) { followed(it, posts, secrets) } ?: throw MoodleWebserviceError.MalformedResponse("redirected")
         }
         throw MoodleWebserviceError.MalformedResponse("redirected")
     }
@@ -164,6 +165,18 @@ object MoodleInlineImage {
             !posts && response.code in KEEPS_METHOD -> response.request.newBuilder().url(target).build()
             else -> null
         }
+    }
+
+    /**
+     * What [read] makes of a redirect [response], from its headers alone. Its call is cancelled, so
+     * closing does not drain its body for the connection's reuse, and the close runs on IO, never on
+     * the caller's thread.
+     */
+    private suspend fun <T> leftBehind(call: Call, response: Response, read: (Response) -> T): T = try {
+        read(response)
+    } finally {
+        call.cancel()
+        withContext(NonCancellable + Dispatchers.IO) { response.close() }
     }
 
     /**
