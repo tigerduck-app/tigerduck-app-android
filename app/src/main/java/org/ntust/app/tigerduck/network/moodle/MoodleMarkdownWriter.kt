@@ -145,6 +145,7 @@ internal class MarkdownWriter(
             "br" -> return "  \n"
             // Inside a link an image is the link's text, never one of its own nor loaded.
             "img" -> return if (inLink) imageText(element) else image(element)
+            "table" -> if (inLink && style == MoodleHtmlText.Style.PAGE_TEXT) return linkTable(element, depth)
             "code", "kbd", "samp", "tt" -> {
                 val code = MoodleHtmlText.collapsedKeepingEdges(element.text())
                 return if (code.isBlank() || code.contains('`')) MoodleHtmlText.escaped(code) else "`$code`"
@@ -228,6 +229,15 @@ internal class MarkdownWriter(
         else -> null
     }
 
+    /** A table inside a link, on the link's one line: its own rows' cells joined by " · ", the rows by " / ". */
+    private fun linkTable(table: Element, depth: Int): String = ownRows(table).mapNotNull { row ->
+        row.children().filter { it.tagName().lowercase() in TABLE_CELLS }
+            .map { cellText(it, depth, inLink = true) }
+            .filter { it.isNotEmpty() }
+            .takeIf { it.isNotEmpty() }
+            ?.joinToString(" · ")
+    }.joinToString(" / ")
+
     /** [table]'s own rows, directly or in its own head, body and foot: never a nested table's. */
     private fun ownRows(table: Element): List<Element> = table.children().flatMap { child ->
         when (child.tagName().lowercase()) {
@@ -241,8 +251,8 @@ internal class MarkdownWriter(
      * A cell's (or a caption's) text on one line, read inline as iOS reads a cell, its blocks and
      * line breaks as spaces, as its preview reads them.
      */
-    private fun cellText(cell: Element, depth: Int): String =
-        inline(cell, depth + 1, separated = true).replace("  \n", " ").replace(SPACES, " ").trim()
+    private fun cellText(cell: Element, depth: Int, inLink: Boolean = false): String =
+        inline(cell, depth + 1, separated = true, inLink = inLink).replace("  \n", " ").replace(SPACES, " ").trim()
 
     /** [element]'s text alone, escaped, for what lies past [MAXIMUM_DEPTH]. */
     private fun textOf(element: Element): String = MoodleHtmlText.escaped(MoodleHtmlText.collapsedKeepingEdges(element.text()))

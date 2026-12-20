@@ -247,4 +247,11 @@ class MoodlePageMarkdownTest {
         )
         assertEquals("[map.png](https://example.com/t)", MoodleHtmlText.markdown("""<p><a href="https://example.com/t"><img src="$site/pluginfile.php/37/map.png"></a></p>"""))
     }
+
+    @Test
+    fun `a table inside a link keeps its cells apart in the link's text`() {
+        val html = """<a href="https://example.com/t"><table><tr><td>Week 1</td><td>Intro</td></tr><tr><td>Week 2</td><td>Lab</td></tr></table></a>"""
+
+        assertEquals("[Week 1 · Intro / Week 2 · Lab](https://example.com/t)", page(html))
+    }
 }
