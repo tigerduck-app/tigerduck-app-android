@@ -280,7 +280,8 @@ private class MarkdownWriter(
     }
 
     private fun image(element: Element): String {
-        val url = linkUrl(element.attr("src"), baseUrl) ?: return ""
+        val source = element.attr("src")
+        val url = linkUrl(source, baseUrl) ?: return ""
         if (url.startsWith("mailto:", ignoreCase = true)) return ""
         val alt = MoodleHtmlText.collapsedKeepingEdges(element.attr("alt")).trim(' ')
         val name = alt.ifEmpty {
@@ -288,7 +289,9 @@ private class MarkdownWriter(
             runCatching { java.net.URLDecoder.decode(last, "UTF-8") }.getOrDefault(last)
         }
         val label = MoodleHtmlText.escaped(name.ifEmpty { url })
-        if (style == MoodleHtmlText.Style.PAGE_TEXT && MoodleInlineImage.isFileSource(url)) return "![$label](${destination(url)})"
+        // The source as written, before resolving it took any dot segment out, and as resolved.
+        val inline = !MoodleInlineImage.hasUnsafePath(source.trim().replace(" ", "%20")) && MoodleInlineImage.isFileSource(url)
+        if (style == MoodleHtmlText.Style.PAGE_TEXT && inline) return "![$label](${destination(url)})"
         return "[$label](${destination(url)})"
     }
 

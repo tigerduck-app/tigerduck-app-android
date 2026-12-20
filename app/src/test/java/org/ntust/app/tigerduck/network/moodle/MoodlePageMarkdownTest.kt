@@ -100,4 +100,15 @@ class MoodlePageMarkdownTest {
 
         assertEquals("[https://media.example/v.mp4](https://media.example/v.mp4)", markdown)
     }
+
+    @Test
+    fun `an image source is checked as written, before it is resolved`() {
+        for (src in listOf("../pluginfile.php/37/a.png", "/pluginfile.php/37/x/../a.png", "../pluginfile.php/37/a%5Cb.png")) {
+            val markdown = MoodleHtmlText.markdown("""<p><img src="$src" alt="A"></p>""", "$site/course/view.php", MoodleHtmlText.Style.PAGE_TEXT)
+
+            assertFalse("$src: $markdown", markdown.contains("![A]"))
+        }
+        val clean = MoodleHtmlText.markdown("""<p><img src="/pluginfile.php/37/a.png" alt="A"></p>""", site, MoodleHtmlText.Style.PAGE_TEXT)
+        assertTrue(clean, clean.contains("![A]($site/pluginfile.php/37/a.png)"))
+    }
 }
