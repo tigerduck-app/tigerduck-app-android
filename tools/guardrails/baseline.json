@@ -69,7 +69,7 @@
   {
     "path": "app/src/main/java/org/ntust/app/tigerduck/data/moodle/MoodleLogic.kt",
     "kind": "long-file",
-    "count": 589
+    "count": 530
   },
   {
     "path": "app/src/main/java/org/ntust/app/tigerduck/data/preferences/AppPreferences.kt",
