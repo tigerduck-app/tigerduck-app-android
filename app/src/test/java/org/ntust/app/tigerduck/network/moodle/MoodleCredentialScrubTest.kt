@@ -1,0 +1,88 @@
+package org.ntust.app.tigerduck.network.moodle
+
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+/** The vectors of iOS `MoodleCredentialScrubTests`, on NTUST's site. */
+class MoodleCredentialScrubTest {
+
+    private val site = MoodleSite.NTUST_ORIGIN
+
+    @Test
+    fun `a URL loses token and wstoken parameters, whatever their place or case, and keeps the rest`() {
+        val cases = listOf(
+            "$site/pluginfile.php/31/a.pdf?token=SECRET" to "$site/pluginfile.php/31/a.pdf",
+            "$site/pluginfile.php/31/a.pdf?token=SECRET&forcedownload=1" to "$site/pluginfile.php/31/a.pdf?forcedownload=1",
+            "$site/pluginfile.php/31/a.pdf?forcedownload=1&wstoken=SECRET" to "$site/pluginfile.php/31/a.pdf?forcedownload=1",
+            "$site/pluginfile.php/31/a.pdf?TOKEN=SECRET#page=2" to "$site/pluginfile.php/31/a.pdf#page=2",
+            "$site/pluginfile.php/31/a.pdf?%74oken=SECRET&a=1" to "$site/pluginfile.php/31/a.pdf?a=1",
+        )
+        for ((raw, expected) in cases) assertEquals(raw, expected, MoodleCredentialScrub.stripped(raw))
+    }
+
+    @Test
+    fun `a URL loses a wstoken segment, and the access key moves its file under pluginfile php`() {
+        val cases = listOf(
+            "$site/pluginfile.php/wstoken/SECRET/31/a.png" to "$site/pluginfile.php/31/a.png",
+            "$site/tokenpluginfile.php/KEY123/31/mod_label/intro/a.png?forcedownload=1" to
+                "$site/pluginfile.php/31/mod_label/intro/a.png?forcedownload=1",
+            "$site/%74okenpluginfile.php/KEY123/31/a.png" to "$site/pluginfile.php/31/a.png",
+            "https://other.example/page?ref=1" to "https://other.example/page?ref=1",
+            "https://forms.example/join?token=abc&wstoken=def" to "https://forms.example/join?token=abc&wstoken=def",
+            "https://forms.example/tokenpluginfile.php/k/1" to "https://forms.example/tokenpluginfile.php/k/1",
+            "https://MOODLE2.ntust.edu.tw./pluginfile.php/31/a.pdf?token=SECRET" to
+                "https://MOODLE2.ntust.edu.tw./pluginfile.php/31/a.pdf",
+            "/pluginfile.php/31/a.pdf?token=SECRET" to "/pluginfile.php/31/a.pdf",
+        )
+        for ((raw, expected) in cases) assertEquals(raw, expected, MoodleCredentialScrub.stripped(raw))
+    }
+
+    @Test
+    fun `every URL loses its user information, another host's too`() {
+        assertEquals("https://example.com/x", MoodleCredentialScrub.stripped("https://user:pw@example.com/x"))
+        assertEquals("$site/pluginfile.php/1/a.pdf", MoodleCredentialScrub.stripped("https://u:p@moodle2.ntust.edu.tw/pluginfile.php/1/a.pdf?token=S"))
+    }
+
+    @Test
+    fun `the string form drops token and wstoken after a question mark, an ampersand and its entity, wstoken segments and the access key`() {
+        val cases = listOf(
+            "a.pdf?token=S1&amp;forcedownload=1" to "a.pdf?forcedownload=1",
+            "a.pdf?forcedownload=1&token=S1" to "a.pdf?forcedownload=1",
+            "a.pdf?forcedownload=1&amp;wstoken=S1" to "a.pdf?forcedownload=1",
+            "a.pdf?token=S1" to "a.pdf",
+            "a.pdf?token=S1&wstoken=S2&x=1" to "a.pdf?x=1",
+            "/pluginfile.php/wstoken/S1/31/a.png" to "/pluginfile.php/31/a.png",
+            "/tokenpluginfile.php/KEY1/31/a.png" to "/pluginfile.php/31/a.png",
+            "Read the notes, no token here" to "Read the notes, no token here",
+        )
+        for ((raw, expected) in cases) assertEquals(raw, expected, MoodleCredentialScrub.strippedText(raw))
+    }
+
+    @Test
+    fun `HTML keeps no credential in a URL attribute, another attribute or text, entity-encoded names included`() {
+        val raw = """
+            <p>See <a href="$site/webservice/pluginfile.php/31/a.pdf?token=SECRET1&amp;forcedownload=1">notes</a>
+            <img src="$site/tokenpluginfile.php/KEY123/31/mod_label/intro/a.png" alt="x?token=SECRET2">
+            <a href="$site/pluginfile.php/31/b.pdf?&#116;oken=SECRET3">b</a> or ?wstoken=SECRET4 in text</p>
+        """.trimIndent()
+
+        val html = MoodleCredentialScrub.strippedHtml(raw)
+
+        assertNotNull(html)
+        for (secret in listOf("SECRET1", "SECRET2", "SECRET3", "SECRET4", "KEY123", "tokenpluginfile")) {
+            assertFalse("$secret left in $html", html!!.contains(secret))
+        }
+        assertTrue(html!!.contains("$site/webservice/pluginfile.php/31/a.pdf?forcedownload=1"))
+        assertTrue(html.contains("$site/pluginfile.php/31/mod_label/intro/a.png"))
+    }
+
+    @Test
+    fun `a URL attribute that does not parse is scrubbed as text`() {
+        val html = MoodleCredentialScrub.strippedHtml("""<a href="$site/a b.pdf?token=SECRET">a</a>""")
+
+        assertFalse(html!!.contains("SECRET"))
+    }
+}
