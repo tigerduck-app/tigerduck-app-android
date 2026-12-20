@@ -34,9 +34,6 @@ import org.ntust.app.tigerduck.shared.account.SignIn
 import org.ntust.app.tigerduck.shared.account.SignInSeries
 import org.ntust.app.tigerduck.util.logSummary
 import java.io.IOException
-import java.net.ConnectException
-import java.net.NoRouteToHostException
-import java.net.UnknownHostException
 import java.util.concurrent.TimeUnit
 import kotlin.coroutines.EmptyCoroutineContext
 import kotlin.coroutines.cancellation.CancellationException
@@ -100,6 +97,10 @@ class AuthTokenManager(
     // When a refresh last got a 429 or a 5xx, or could not be sent; read and
     // written under refreshMutex.
     private var refreshPausedAt: Long? = null
+
+    // What kept the session's last refresh send from an answer, null once one was answered: the cause
+    // of the NotSignedInException a request gets without a header. Written under refreshMutex.
+    @Volatile private var refreshFailure: IOException? = null
 
     // Held from asking a sign-in through the token write that depends on it, so
     // a sign-out cannot fall between a reply's check and its save. Taken before
@@ -177,7 +178,7 @@ class AuthTokenManager(
     suspend fun requireAuthHeader(signIn: SignIn): String {
         if (!signIn.isCurrent) throw NotSignedInException()
         if (!signInAtCurrentBackend(under = signIn)) throw NotSignedInException()
-        val access = validTokenIfSignedIn(signIn) ?: refresh(signIn) ?: throw NotSignedInException()
+        val access = validTokenIfSignedIn(signIn) ?: refresh(signIn) ?: throw NotSignedInException(refreshFailure)
         if (!hasSessionAt(baseUrl)) throw NotSignedInException()
         return "Bearer $access"
     }
@@ -772,6 +773,7 @@ class AuthTokenManager(
             refreshClient.newCall(request).apply { addEventListener(progress) }.execute().use { response ->
                 // Answered: whatever the token's sends before got, this one has a reply.
                 synchronized(signInLock) { if (unanswered?.first == refreshToken) unanswered = null }
+                if (signIn != null) refreshFailure = null
                 if (response.code == 429 || response.code >= 500) {
                     Log.w(TAG, "refresh got HTTP ${response.code}; keeping the tokens")
                     // The backend's limiter answers before the refresh runs. A
@@ -796,6 +798,7 @@ class AuthTokenManager(
                 refreshed
             }
         } catch (e: IOException) {
+            if (signIn != null) refreshFailure = e
             if (e.wasNeverSent() || progress.failedBeforeWriting) {
                 Log.w(TAG, "refresh not sent: ${e.logSummary()}; keeping the tokens")
                 countSends(refreshToken, sendsBefore, signIn)
@@ -827,14 +830,6 @@ class AuthTokenManager(
                 else -> tokens.saveRefreshTokenSends(count)
             }
         }
-
-    // OkHttp 5 raises these before it writes the request: the DNS lookup's
-    // UnknownHostException as is, and a refused or unreachable connect as a
-    // ConnectException or NoRouteToHostException. A timeout or a reset may
-    // come after the token went out, so either stays a NoReply unless the
-    // call's SendProgress saw it fail before writing the request.
-    private fun IOException.wasNeverSent(): Boolean =
-        this is UnknownHostException || this is ConnectException || this is NoRouteToHostException
 
     /** What a sign-in did: [signInWithStoredAccount], or the one [signInInteractively] runs. */
     enum class SignInAttempt {

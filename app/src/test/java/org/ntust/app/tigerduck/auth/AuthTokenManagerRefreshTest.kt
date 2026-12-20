@@ -1075,6 +1075,91 @@ class AuthTokenManagerRefreshTest {
         }
     }
 
+    // Why a request got no header: the failure that kept the refresh from an answer, which a page
+    // tells as the network's (#956). Nothing else about the refresh changes with it.
+
+    /** What a request starting now is refused with when it gets no header; null when it gets one. */
+    private suspend fun AuthTokenManager.noHeader(): NotSignedInException? =
+        runCatching { requireAuthHeader(session.signIns.current) }.exceptionOrNull() as NotSignedInException?
+
+    @Test
+    fun `a refresh that never reached the backend is why there is no header, while refreshes pause too`() = runTest {
+        val manager = networkManager("http://backend.localhost/v3") {
+            dns { host -> throw UnknownHostException(host) }
+        }
+
+        val first = manager.noHeader()
+        clock += 59_000
+        val paused = manager.noHeader()
+
+        assertTrue("${first?.cause}", first?.cause is UnknownHostException)
+        assertTrue("the pause's, ${paused?.cause}", paused?.cause is UnknownHostException)
+        assertEquals(1, calls.get())
+        assertEquals("refresh-1", tokens.refreshToken)
+    }
+
+    @Test
+    fun `a refused connection is why there is no header`() = runTest {
+        // Closed again at once, so nothing listens on the port and the connect is refused.
+        val port = ServerSocket(0, 50, InetAddress.getLoopbackAddress()).use { it.localPort }
+        val manager = networkManager("http://127.0.0.1:$port/v3")
+
+        val failure = manager.noHeader()
+
+        assertTrue("${failure?.cause}", failure?.cause is ConnectException)
+        assertEquals("access-1", tokens.accessToken)
+    }
+
+    @Test
+    fun `a refresh whose answer never came is why there is no header, the sign-in after it failing too`() = runTest {
+        val manager = manager(Reply.Lost, Reply.Lost)
+
+        val failure = manager.noHeader()
+
+        assertTrue("${failure?.cause}", failure?.cause is SocketTimeoutException)
+        assertEquals(1, relogins)
+        assertNull(tokens.refreshToken)
+    }
+
+    @Test
+    fun `a refresh the backend answered leaves no header with no cause, whatever it said`() = runTest {
+        for (status in listOf(500, 429, 401)) {
+            storePair(expiresAt = 0L)
+            val failure = manager(Reply.Status(status)).noHeader()
+
+            assertTrue("HTTP $status", failure != null)
+            assertNull("HTTP $status", failure?.cause)
+        }
+    }
+
+    @Test
+    fun `an answer after a refresh that never left takes its cause away`() = runTest {
+        val manager = manager(Reply.Unsent, Reply.Status(500))
+
+        val unsent = manager.noHeader()
+        clock += 60_000
+        val answered = manager.noHeader()
+
+        assertTrue("${unsent?.cause}", unsent?.cause is ConnectException)
+        assertTrue(answered != null)
+        assertNull(answered?.cause)
+        assertEquals(listOf("refresh-1"), sentRefreshTokens)
+    }
+
+    @Test
+    fun `a departing refresh that never left is not the session's cause`() = runTest {
+        val manager = manager(Reply.Unsent)
+        assertEquals(DepartingRefresh.Unused, manager.refreshDeparting(departing(), sendsWithoutReply = 0))
+        // Sent twice already: the session's refresh sends nothing, and signs in instead.
+        assertTrue(tokens.saveRefreshTokenSends(2))
+
+        val failure = manager.noHeader()
+
+        assertTrue(failure != null)
+        assertNull(failure?.cause)
+        assertEquals(1, relogins)
+    }
+
     /**
      * A manager whose refreshes go through OkHttp's own DNS lookup, connect and
      * exchange, so a test meets the exception OkHttp raises itself.

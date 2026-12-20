@@ -3,6 +3,7 @@ package org.ntust.app.tigerduck.network
 import kotlinx.coroutines.CancellationException
 import okhttp3.internal.http2.ErrorCode
 import okhttp3.internal.http2.StreamResetException
+import org.ntust.app.tigerduck.auth.NotSignedInException
 import org.ntust.app.tigerduck.auth.PasswordSentFailure
 import org.ntust.app.tigerduck.auth.SessionNotForThisBackend
 import org.ntust.app.tigerduck.debug.DemoModeRefusedException
@@ -59,6 +60,9 @@ fun isTransientFailure(error: Throwable): Boolean {
         is BackendException -> isTransientStatus(error.error.status)
         is PushApiException -> error.statusCode?.let(::isTransientStatus) == true
         is SimulatedHttpFailure -> isTransientStatus(error.status)
+        // No header, whatever kept its renewal from an answer: asked again at once, the renewal is
+        // still paused, and a sign-in after it too.
+        is NotSignedInException -> false
         is NtustScoreError.InvalidResponse -> error.code?.let(::isTransientStatus) == true
         // A 200 the app cannot read.
         is NtustScoreError.ParseFailed, is UnreadableSyncAnswerException -> true

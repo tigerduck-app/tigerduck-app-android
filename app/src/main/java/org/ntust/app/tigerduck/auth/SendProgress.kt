@@ -4,8 +4,12 @@ import okhttp3.Call
 import okhttp3.EventListener
 import okhttp3.RequestBody
 import okio.BufferedSink
+import java.io.IOException
+import java.net.ConnectException
 import java.net.InetSocketAddress
+import java.net.NoRouteToHostException
 import java.net.Proxy
+import java.net.UnknownHostException
 
 /**
  * What a refresh call got to before it failed. One that began to connect
@@ -37,3 +41,11 @@ internal fun RequestBody.oneShot(): RequestBody = object : RequestBody() {
     override fun writeTo(sink: BufferedSink) = this@oneShot.writeTo(sink)
     override fun isOneShot() = true
 }
+
+// OkHttp 5 raises these before it writes the request: the DNS lookup's
+// UnknownHostException as is, and a refused or unreachable connect as a
+// ConnectException or NoRouteToHostException. A timeout or a reset may
+// come after the token went out, so either stays a NoReply unless the
+// call's SendProgress saw it fail before writing the request.
+internal fun IOException.wasNeverSent(): Boolean =
+    this is UnknownHostException || this is ConnectException || this is NoRouteToHostException

@@ -10,8 +10,11 @@ import org.ntust.app.tigerduck.push.PendingUnregister
 import kotlin.coroutines.AbstractCoroutineContextElement
 import kotlin.coroutines.CoroutineContext
 
-/** A request that needs a session got no access token, so it was not sent. */
-class NotSignedInException : Exception("not authenticated")
+/**
+ * A request that needs a session got no access token, so it was not sent. Its [cause], when it has
+ * one, is the failure that kept the token's renewal from an answer: the backend was not reached.
+ */
+class NotSignedInException(cause: Throwable? = null) : Exception("not authenticated", cause)
 
 /** Keeps the old backend's unregister before its pair is dropped, without ending the school sign-in. */
 internal class BackendSessionMove(

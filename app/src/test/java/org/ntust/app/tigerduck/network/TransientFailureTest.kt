@@ -137,6 +137,9 @@ class TransientFailureTest {
         final(NtustScoreError.RedirectedToSSO())
         final(AuthTokenManager.AuthException("login failed: 503", 503))
         final(NotSignedInException())
+        // Its renewal got no answer: asked again at once, the renewal is still paused.
+        final(NotSignedInException(ConnectException("Failed to connect")))
+        final(NotSignedInException(UnknownHostException("Unable to resolve host")))
         // The session guard kept the token from a host it was not issued for: nothing went out.
         final(SessionNotForThisBackend())
     }
@@ -258,6 +261,10 @@ class TransientFailureTest {
         offline(SsoLoginError.NetworkError(SocketTimeoutException("timeout")))
         // The network failed, whatever the sign-in it failed for may do about it.
         offline(PasswordSentFailure(SocketTimeoutException("the answer never came")))
+        // No header, as the session's renewal never reached the backend.
+        offline(NotSignedInException(ConnectException("Failed to connect")))
+        offline(NotSignedInException(UnknownHostException("Unable to resolve host")))
+        offline(NotSignedInException(SocketTimeoutException("timeout")))
     }
 
     @Test
@@ -268,6 +275,7 @@ class TransientFailureTest {
         answered(BackendException(BackendError(503, null), "pen pal end failed: HTTP 503"))
         answered(PushApiException("sync/full failed: HTTP 500", 500))
         answered(UnreadableAnswerException("a captive portal's page"))
+        // No header, and no transport failure under it: a renewal the backend refused, or a sign-out.
         answered(NotSignedInException())
         answered(IOException("pen pals: the class table list could not be saved"))
         answered(IllegalArgumentException("not a pen pal or code id"))
