@@ -1,5 +1,6 @@
 package org.ntust.app.tigerduck.network.moodle
 
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -195,13 +196,24 @@ class LiveMoodleCourseApi internal constructor(
         withContext(parse) { MoodleJson.posts(answer) }
     }
 
+    /** Page text still holding the token or the access key is left out before anything keeps it. */
     override suspend fun materials(courseId: Int): MoodleCourseMaterials = webservice.withToken { token ->
+        val key = privateAccessKey(token)
         val answer = webservice.call(
             MoodleCourseApi.CONTENTS_FUNCTION,
             token,
             listOf("courseid" to courseId.toString()),
         )
-        withContext(parse) { MoodleMaterialsJson.materials(answer) }
+        withContext(parse) { MoodlePageTexts.withoutCredentials(MoodleMaterialsJson.materials(answer), listOf(token, key)) }
+    }
+
+    /** [token]'s private access key, or null when the site gives none or the ask fails. */
+    private suspend fun privateAccessKey(token: String): String? = try {
+        webservice.siteInfo(token).privateAccessKey
+    } catch (e: CancellationException) {
+        throw e
+    } catch (e: Exception) {
+        null
     }
 
     override suspend fun markMaterialViewed(material: MoodleMaterial, isCurrent: () -> Boolean) {
