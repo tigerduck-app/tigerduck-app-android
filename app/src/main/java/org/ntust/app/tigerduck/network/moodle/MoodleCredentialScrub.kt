@@ -22,9 +22,13 @@ object MoodleCredentialScrub {
      * `/pluginfile.php/`; any other URL loses only its user information, which every URL loses.
      * The site's are those on its origin (https, its host and its port) and relative ones. Names
      * and segments compare after percent-decoding. One that does not parse loses its user
-     * information and, on the site, what the string form removes ([strippedText]).
+     * information and, on the site, what the string form removes ([strippedText]). [written] may
+     * have any run of slashes after a web scheme, as a browser reads it.
      */
-    fun stripped(url: String): String {
+    fun stripped(written: String): String {
+        // A browser skips any run of slashes or backslashes after a web scheme to the authority,
+        // which java.net.URI reads as a path: user information there goes too.
+        val url = USER_AFTER_SLASHES.replace(written, "$1")
         val uri = runCatching { URI(url) }.getOrNull() ?: return strippedUnparsed(url)
         // `https:path` with no slashes reads, in a browser, on the page's own origin: relative.
         if (uri.isOpaque) return if (uri.scheme.equals("https", ignoreCase = true)) "${uri.scheme}:" + strippedReference(url.substringAfter(':')) else url
@@ -133,8 +137,10 @@ object MoodleCredentialScrub {
      * taken as the site's: the string form, then each query run's credential items, escaped or
      * behind doubled `&amp;`s, too.
      */
-    private fun strippedRest(text: String): String =
-        QUERY_RUN.replace(AMP_TOKEN.replace(strippedText(text), "")) { run -> strippedQuery(run.value.drop(1))?.let { "?$it" }.orEmpty() }
+    private fun strippedRest(text: String): String {
+        val paths = PATH_RUN.replace(AMP_TOKEN.replace(strippedText(text), "")) { run -> strippedPath(run.value) }
+        return QUERY_RUN.replace(paths) { run -> strippedQuery(run.value.drop(1))?.let { "?$it" }.orEmpty() }
+    }
 
     /**
      * Whether a URL of [scheme] (none for a scheme-relative one) and [hostPort], `host[:port]` as
@@ -215,6 +221,12 @@ object MoodleCredentialScrub {
     private val URL_IN_TEXT = Regex(
         """(?<![A-Za-z0-9+.-])[A-Za-z][A-Za-z0-9+.-]*://[^\s<>"']+|(?<![A-Za-z0-9+.:/-])//[^\s<>"'/?#]+[^\s<>"']*""",
     )
+
+    /** A path run in text: `/` and segments, up to a query, a fragment, a space, a quote or a bracket. */
+    private val PATH_RUN = Regex("""(?:/[^/?#"'\s<>]*)+""")
+
+    /** User information after a web scheme and any run of slashes or backslashes a browser skips. */
+    private val USER_AFTER_SLASHES = Regex("""^(\s*(?:https?|wss?|ftp):[/\\]{2,})[^/\\?#@]*@""", RegexOption.IGNORE_CASE)
 
     /** A query run in text: a `?` and what follows up to a space, quote, bracket or fragment. */
     private val QUERY_RUN = Regex("""\?[^\s#"'<>]*""")

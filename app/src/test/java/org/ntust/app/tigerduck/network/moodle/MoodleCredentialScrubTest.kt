@@ -186,4 +186,24 @@ class MoodleCredentialScrubTest {
         for (secret in listOf("T3", "T4", "T5")) assertFalse("$secret left in $html", html.contains(secret))
         assertTrue(html, html.contains("/notes?x=1"))
     }
+
+    @Test
+    fun `user information goes after any run of slashes or backslashes a browser skips`() {
+        assertEquals("https:///forms.example/path", MoodleCredentialScrub.stripped("https:///reader:sample@forms.example/path"))
+        assertEquals("https:////forms.example/path", MoodleCredentialScrub.stripped("https:////reader:sample@forms.example/path"))
+        assertFalse(MoodleCredentialScrub.stripped("https:\\\\reader:sample@forms.example/path").contains("reader:sample"))
+        val html = MoodleCredentialScrub.strippedHtml("<p>see https:///reader:sample@forms.example/path</p>")!!
+        assertFalse(html, html.contains("reader:sample"))
+    }
+
+    @Test
+    fun `a relative path in text loses an escaped wstoken segment and an escaped key path`() {
+        val html = MoodleCredentialScrub.strippedHtml(
+            "<p>/pluginfile.php/%77stoken/SECRETW/37/a.png and /%74okenpluginfile.php/KEYX/37/b.png</p>",
+        )!!
+
+        for (secret in listOf("SECRETW", "KEYX")) assertFalse("$secret left in $html", html.contains(secret))
+        assertTrue(html, html.contains("/pluginfile.php/37/a.png"))
+        assertTrue(html, html.contains("/pluginfile.php/37/b.png"))
+    }
 }
