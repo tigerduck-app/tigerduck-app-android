@@ -16,12 +16,14 @@ import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
+import org.ntust.app.tigerduck.auth.NotSignedInException
 import org.ntust.app.tigerduck.auth.session.AccountSessions
 import org.ntust.app.tigerduck.auth.session.StartsAccountWork
 import org.ntust.app.tigerduck.data.sharing.ImportedClassTables
 import org.ntust.app.tigerduck.data.sharing.ImportedClassTableStore
 import org.ntust.app.tigerduck.data.sharing.ImportedPerson
 import org.ntust.app.tigerduck.di.ApplicationScope
+import org.ntust.app.tigerduck.network.NetworkChecker
 import org.ntust.app.tigerduck.network.isOffline
 import org.ntust.app.tigerduck.penpal.PenPalAllows
 import org.ntust.app.tigerduck.penpal.PenPalChanges
@@ -44,6 +46,8 @@ class PenPalSwitchesViewModel internal constructor(
     private val changes: PenPalChanges,
     /** The sign-in a change is made under, read as it is made. */
     private val signIn: () -> SignIn,
+    /** Whether the device has a network ([NetworkChecker.isAvailable]), read as a change fails. */
+    private val hasNetwork: () -> Boolean,
     private val scope: CoroutineScope,
 ) : ViewModel() {
     @OptIn(StartsAccountWork::class)
@@ -52,8 +56,9 @@ class PenPalSwitchesViewModel internal constructor(
         store: ImportedClassTableStore,
         changes: PenPalChanges,
         sessions: AccountSessions,
+        network: NetworkChecker,
         @ApplicationScope scope: CoroutineScope,
-    ) : this(savedState.get<String>(ARG_ID).orEmpty(), store, changes, { sessions.school.current }, scope)
+    ) : this(savedState.get<String>(ARG_ID).orEmpty(), store, changes, { sessions.school.current }, network::isAvailable, scope)
 
     /** The pen pal as the list holds them; null once they are gone. */
     val person: StateFlow<ImportedPerson?> = store.tables.map(::penPalIn)
@@ -114,8 +119,8 @@ class PenPalSwitchesViewModel internal constructor(
     /**
      * Runs [make] on [scope], on the main thread, then [onEnd]: the list's write wakes [person] on
      * the main thread before the change returns, so the page never shows the switch's old value
-     * between the two. A failure is [Failure.OFFLINE] when the backend was never reached, else
-     * [failed].
+     * between the two. A failure is [Failure.OFFLINE] when the backend was never reached
+     * ([reachedNoBackend]), else [failed].
      */
     private fun change(failed: Failure, onEnd: () -> Unit, make: suspend (SignIn) -> Unit): Job {
         val signIn = signIn()
@@ -125,18 +130,27 @@ class PenPalSwitchesViewModel internal constructor(
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
-                _failure.value = if (isOffline(e)) Failure.OFFLINE else failed
+                _failure.value = if (reachedNoBackend(e)) Failure.OFFLINE else failed
             } finally {
                 onEnd()
             }
         }
     }
 
+    /**
+     * Whether [error] is the device not reaching the backend: a transport failure ([isOffline]), or
+     * a request that had no session to go with while the device has no network. A token in its last
+     * seconds is renewed first, and with no network the renewal and the sign-in after it get no
+     * answer ([NotSignedInException]); iOS says the change failed then.
+     */
+    private fun reachedNoBackend(error: Exception): Boolean =
+        isOffline(error) || (error is NotSignedInException && !hasNetwork())
+
     private fun penPalIn(tables: ImportedClassTables): ImportedPerson? = tables.people.firstOrNull { it.id == id && it.penPal != null }
 
     /**
      * Why a change did not go through, which names the page's alert (iOS PenPalSwitchesModel.Failure,
-     * tigerduck-app#1230): the network only when the backend was never reached ([isOffline]).
+     * tigerduck-app#1230): the network only when the backend was never reached ([reachedNoBackend]).
      */
     enum class Failure {
         /** The backend could not be reached. */

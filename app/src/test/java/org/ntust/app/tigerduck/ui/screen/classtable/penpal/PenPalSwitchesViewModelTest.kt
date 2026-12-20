@@ -12,6 +12,7 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
+import org.ntust.app.tigerduck.auth.NotSignedInException
 import org.ntust.app.tigerduck.data.sharing.ImportedClassTableStore
 import org.ntust.app.tigerduck.data.sharing.ImportedPerson
 import org.ntust.app.tigerduck.mail.MainDispatcherRule
@@ -52,8 +53,11 @@ class PenPalSwitchesViewModelTest {
     private val signIn = SignInSeries().current
     private val stored = penPal(MING).penPal!!.iAllow
 
+    /** Whether the device has a network, as NetworkChecker says when a change fails. */
+    private var network = true
+
     private val viewModel by lazy {
-        PenPalSwitchesViewModel(MING, list, changes, { signIn }, CoroutineScope(SupervisorJob() + Dispatchers.Unconfined))
+        PenPalSwitchesViewModel(MING, list, changes, { signIn }, { network }, CoroutineScope(SupervisorJob() + Dispatchers.Unconfined))
     }
 
     private fun holding(vararg people: ImportedPerson) = runBlocking { list.update(signIn) { people.toList() } }
@@ -155,6 +159,45 @@ class PenPalSwitchesViewModelTest {
         backend.answer("end $MING") { throw IOException("pen pals: the class table list could not be saved") }
         viewModel.end()
         assertEquals(Failure.END, viewModel.failure.value)
+    }
+
+    /**
+     * A token in its last seconds is renewed before the request; with no network the renewal and the
+     * sign-in after it get no answer, and the request goes with no session (NotSignedInException).
+     */
+    @Test
+    fun `a switch or an end left with no session for want of a network says the network failed`() {
+        holding(penPal(MING))
+        network = false
+        backend.answer("allow $MING") { throw NotSignedInException() }
+        viewModel.set(PenPalShared.CLUBS, true)
+        assertEquals(Failure.OFFLINE, viewModel.failure.value)
+        assertEquals(stored, viewModel.shownAllows.value)
+
+        viewModel.dismissFailed()
+        backend.answer("end $MING") { throw NotSignedInException() }
+        viewModel.end()
+        assertEquals(Failure.OFFLINE, viewModel.failure.value)
+        assertFalse(viewModel.gone.value)
+    }
+
+    @Test
+    fun `no session with the network up, or an answer with it gone since, says what failed`() {
+        holding(penPal(MING))
+        backend.answer("allow $MING") { throw NotSignedInException() }
+        viewModel.set(PenPalShared.CLUBS, true)
+        assertEquals(Failure.CHANGE, viewModel.failure.value)
+
+        viewModel.dismissFailed()
+        backend.answer("end $MING") { throw NotSignedInException() }
+        viewModel.end()
+        assertEquals(Failure.END, viewModel.failure.value)
+
+        viewModel.dismissFailed()
+        network = false
+        backend.answer("allow $MING") { throw refused(400, "bad_request") }
+        viewModel.set(PenPalShared.CLUBS, true)
+        assertEquals(Failure.CHANGE, viewModel.failure.value)
     }
 
     @Test
