@@ -153,4 +153,37 @@ class MoodleCredentialScrubTest {
         assertEquals("/a b.pdf#p", MoodleCredentialScrub.stripped("/a b.pdf?%77stoken=S#p"))
         assertEquals("https://forms.example/a b?%74oken=S", MoodleCredentialScrub.stripped("https://forms.example/a b?%74oken=S"))
     }
+
+    @Test
+    fun `user information with a space in it goes from a URL that does not parse`() {
+        assertEquals("https://example.com/", MoodleCredentialScrub.stripped("https://alice:pa ss@example.com/"))
+    }
+
+    @Test
+    fun `an https URL with no slashes, which a browser reads on the page's own origin, loses its token`() {
+        assertEquals("https:webservice/pluginfile.php/1/a.pdf", MoodleCredentialScrub.stripped("https:webservice/pluginfile.php/1/a.pdf?token=T"))
+        assertEquals("http:forms/x?token=T", MoodleCredentialScrub.stripped("http:forms/x?token=T"))
+    }
+
+    @Test
+    fun `scheme-relative URLs in text and srcset lose user information, and the site's its token, another site's keeping it`() {
+        val html = MoodleCredentialScrub.strippedHtml(
+            """<p>see //user:pw@forms.example/a and //forms.example/join?token=x and //moodle2.ntust.edu.tw/pluginfile.php/1/a.pdf?token=S1</p>
+            <img srcset="//user:pw@cdn.example/a.png 2x, /b.png?token=T2 1x" alt="">""",
+        )!!
+
+        for (secret in listOf("user:pw", "S1", "T2")) assertFalse("$secret left in $html", html.contains(secret))
+        assertTrue(html, html.contains("//forms.example/join?token=x"))
+        assertTrue(html, html.contains("//forms.example/a"))
+    }
+
+    @Test
+    fun `a relative URL in text loses an escaped token name, and doubly escaped ampersands do not hide one`() {
+        val html = MoodleCredentialScrub.strippedHtml(
+            """<p>Notes at /notes?%74oken=T3&amp;x=1 and &amp;amp;amp;token=T5</p><a href="x?a=1&amp;amp;token=T4">x</a>""",
+        )!!
+
+        for (secret in listOf("T3", "T4", "T5")) assertFalse("$secret left in $html", html.contains(secret))
+        assertTrue(html, html.contains("/notes?x=1"))
+    }
 }

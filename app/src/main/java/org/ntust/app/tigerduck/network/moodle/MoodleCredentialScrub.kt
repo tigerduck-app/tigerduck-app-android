@@ -26,7 +26,8 @@ object MoodleCredentialScrub {
      */
     fun stripped(url: String): String {
         val uri = runCatching { URI(url) }.getOrNull() ?: return strippedUnparsed(url)
-        if (uri.isOpaque) return url
+        // `https:path` with no slashes reads, in a browser, on the page's own origin: relative.
+        if (uri.isOpaque) return if (uri.scheme.equals("https", ignoreCase = true)) "${uri.scheme}:" + strippedReference(url.substringAfter(':')) else url
         val authority = uri.rawAuthority
         // From the authority as written: one java.net.URI keeps as a registry name, such as an
         // escaped host's, has no user information of its own.
@@ -120,12 +121,20 @@ object MoodleCredentialScrub {
     internal fun strippedFreeText(value: String): String {
         val out = StringBuilder()
         var last = 0
-        for (match in ABSOLUTE_URL.findAll(value)) {
-            out.append(strippedText(value.substring(last, match.range.first))).append(stripped(match.value))
+        for (match in URL_IN_TEXT.findAll(value)) {
+            out.append(strippedRest(value.substring(last, match.range.first))).append(stripped(match.value))
             last = match.range.last + 1
         }
-        return out.append(strippedText(value.substring(last))).toString()
+        return out.append(strippedRest(value.substring(last))).toString()
     }
+
+    /**
+     * Text with no absolute or scheme-relative URL in it, its relative URLs and bare query items
+     * taken as the site's: the string form, then each query run's credential items, escaped or
+     * behind doubled `&amp;`s, too.
+     */
+    private fun strippedRest(text: String): String =
+        QUERY_RUN.replace(AMP_TOKEN.replace(strippedText(text), "")) { run -> strippedQuery(run.value.drop(1))?.let { "?$it" }.orEmpty() }
 
     /**
      * Whether a URL of [scheme] (none for a scheme-relative one) and [hostPort], `host[:port]` as
@@ -160,9 +169,16 @@ object MoodleCredentialScrub {
     private fun strippedQuery(query: String?): String? {
         query ?: return null
         val items = query.split('&')
-        val kept = items.filterNot { lenientPercentDecoded(it.substringBefore('=')).lowercase() in PARAMETER_NAMES }
+        val kept = items.filterNot { isCredentialItem(it) }
         if (kept.size == items.size) return query
         return kept.takeIf { it.isNotEmpty() }?.joinToString("&")
+    }
+
+    /** Whether a query [item]'s name, decoded, in any case and after any doubled `&amp;`'s `amp;`, is a credential's. */
+    private fun isCredentialItem(item: String): Boolean {
+        var name = lenientPercentDecoded(item.substringBefore('=')).lowercase()
+        while (name.startsWith("amp;")) name = name.removePrefix("amp;")
+        return name in PARAMETER_NAMES
     }
 
     /** [value] with each valid escape decoded as UTF-8 and every other character, a `+` or a lone `%` among them, as it is. */
@@ -192,11 +208,22 @@ object MoodleCredentialScrub {
         return out.toString()
     }
 
-    /** An absolute URL in text: a scheme, `://` and what follows up to a space, quote or bracket. */
-    private val ABSOLUTE_URL = Regex("""(?<![A-Za-z0-9+.-])[A-Za-z][A-Za-z0-9+.-]*://[^\s<>"']+""")
+    /**
+     * A URL in text, up to a space, quote or bracket: an absolute one (a scheme and `://`), or a
+     * scheme-relative one (`//` and a host, not after a scheme or another slash).
+     */
+    private val URL_IN_TEXT = Regex(
+        """(?<![A-Za-z0-9+.-])[A-Za-z][A-Za-z0-9+.-]*://[^\s<>"']+|(?<![A-Za-z0-9+.:/-])//[^\s<>"'/?#]+[^\s<>"']*""",
+    )
 
-    /** A URL's scheme, if any, and its authority, user information included. */
-    private val AUTHORITY = Regex("""^\s*(?:([A-Za-z][A-Za-z0-9+.-]*):)?//([^/?#\s]*)""")
+    /** A query run in text: a `?` and what follows up to a space, quote, bracket or fragment. */
+    private val QUERY_RUN = Regex("""\?[^\s#"'<>]*""")
+
+    /** A token item behind an `&` escaped more than once, which the string form's `&amp;` misses. */
+    private val AMP_TOKEN = Regex("""&(?:amp;)+(?:ws)?token=[^&#"'\s<>]*""", RegexOption.IGNORE_CASE)
+
+    /** A URL's scheme, if any, and its authority, user information included, spaces in it too. */
+    private val AUTHORITY = Regex("""^\s*(?:([A-Za-z][A-Za-z0-9+.-]*):)?//([^/?#]*)""")
 
     private val PARAMETER_NAMES = setOf("token", "wstoken")
 
