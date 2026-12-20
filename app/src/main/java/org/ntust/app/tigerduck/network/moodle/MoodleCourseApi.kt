@@ -201,7 +201,7 @@ class LiveMoodleCourseApi internal constructor(
             token,
             listOf("courseid" to courseId.toString()),
         )
-        withContext(parse) { MoodleJson.materials(answer) }
+        withContext(parse) { MoodleMaterialsJson.materials(answer) }
     }
 
     override suspend fun markMaterialViewed(material: MoodleMaterial, isCurrent: () -> Boolean) {

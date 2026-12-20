@@ -64,7 +64,7 @@
   {
     "path": "app/src/main/java/org/ntust/app/tigerduck/data/moodle/MoodleCourseStore.kt",
     "kind": "long-file",
-    "count": 773
+    "count": 748
   },
   {
     "path": "app/src/main/java/org/ntust/app/tigerduck/data/moodle/MoodleLogic.kt",
@@ -205,11 +205,6 @@
     "path": "app/src/main/java/org/ntust/app/tigerduck/network/moodle/MoodleAutologin.kt",
     "kind": "demo-check",
     "count": 2
-  },
-  {
-    "path": "app/src/main/java/org/ntust/app/tigerduck/network/moodle/MoodleJson.kt",
-    "kind": "long-file",
-    "count": 436
   },
   {
     "path": "app/src/main/java/org/ntust/app/tigerduck/notification/AssignmentReminderCheck.kt",

@@ -1,20 +1,16 @@
 package org.ntust.app.tigerduck.network.moodle
 
-import com.google.gson.JsonArray
 import com.google.gson.JsonElement
 import com.google.gson.JsonObject
 import org.ntust.app.tigerduck.network.MoodleWebserviceError
 import org.ntust.app.tigerduck.network.model.MoodleSubmissionFeedback
 import org.ntust.app.tigerduck.network.model.moodle.MoodleAssignmentGrade
 import org.ntust.app.tigerduck.network.model.moodle.MoodleAssignmentSubmission
-import org.ntust.app.tigerduck.network.model.moodle.MoodleCourseMaterials
 import org.ntust.app.tigerduck.network.model.moodle.MoodleCourseSummary
 import org.ntust.app.tigerduck.network.model.moodle.MoodleDiscussion
 import org.ntust.app.tigerduck.network.model.moodle.MoodleFile
 import org.ntust.app.tigerduck.network.model.moodle.MoodleForum
 import org.ntust.app.tigerduck.network.model.moodle.MoodleGradeItem
-import org.ntust.app.tigerduck.network.model.moodle.MoodleMaterial
-import org.ntust.app.tigerduck.network.model.moodle.MoodleMaterialSection
 import org.ntust.app.tigerduck.network.model.moodle.MoodleMember
 import org.ntust.app.tigerduck.network.model.moodle.MoodleMemberField
 import org.ntust.app.tigerduck.network.model.moodle.MoodleMemberRole
@@ -121,59 +117,6 @@ object MoodleJson {
                 isDeleted = o.bool("isdeleted") ?: false,
             )
         }
-    }
-
-    /**
-     * `core_course_get_contents`: the sections the account can open that hold a file, a folder
-     * or a link, in Moodle's order.
-     */
-    fun materials(json: JsonElement): MoodleCourseMaterials =
-        MoodleCourseMaterials(json.arrayOrThrow("sections").mapNotNull(::materialSection))
-
-    private fun materialSection(json: JsonElement): MoodleMaterialSection? {
-        val o = json.objOrNull() ?: return null
-        if (o.bool("uservisible") == false) return null
-        val materials = o.array("modules").orEmpty().mapNotNull(::material)
-        if (materials.isEmpty()) return null
-        return MoodleMaterialSection(
-            id = o.int("id") ?: return null,
-            name = MoodleHtmlText.plainText(o.str("name").orEmpty()),
-            materials = materials,
-            number = o.int("section"),
-        )
-    }
-
-    /**
-     * A file, folder or link the account can open, else null. A resource shows its first file,
-     * which Moodle lists as the main one; a link only an http or https address.
-     */
-    private fun material(json: JsonElement): MoodleMaterial? {
-        val o = json.objOrNull() ?: return null
-        if (o.bool("uservisible") == false) return null
-        val contents = o.array("contents").orEmpty().mapNotNull { it.objOrNull() }
-        val files = contents.filter { it.str("type") == "file" }.mapNotNull(::file)
-        val module = o.str("modname") ?: return null
-        var link: String? = null
-        val shown = when (module) {
-            MoodleMaterial.RESOURCE -> listOf(files.firstOrNull() ?: return null)
-            MoodleMaterial.FOLDER -> files.ifEmpty { return null }
-            MoodleMaterial.URL -> {
-                val address = contents.firstOrNull { it.str("type") == "url" }?.str("fileurl") ?: return null
-                val scheme = runCatching { java.net.URI(address).scheme }.getOrNull()?.lowercase()
-                if (scheme != "http" && scheme != "https") return null
-                link = address
-                emptyList()
-            }
-            else -> return null
-        }
-        return MoodleMaterial(
-            id = o.int("id") ?: return null,
-            instance = o.int("instance") ?: return null,
-            module = module,
-            name = MoodleHtmlText.plainText(o.str("name").orEmpty()),
-            files = shown,
-            link = link,
-        )
     }
 
     /**
@@ -389,48 +332,4 @@ object MoodleJson {
     private const val SUBMITTED = "submitted"
 
     private fun nonEmpty(text: String?): String? = text?.trim()?.takeIf { it.isNotEmpty() }
-
-    // --- tree helpers ---
-
-    private fun JsonElement.objOrNull(): JsonObject? = if (isJsonObject) asJsonObject else null
-
-    private fun JsonElement.arrayOrThrow(what: String): JsonArray =
-        if (isJsonArray) asJsonArray else throw MoodleWebserviceError.MalformedResponse("$what not a list")
-
-    private fun JsonObject.array(key: String): JsonArray? =
-        get(key)?.takeIf { it.isJsonArray }?.asJsonArray
-
-    private fun JsonArray?.orEmpty(): List<JsonElement> = this?.toList() ?: emptyList()
-
-    private fun JsonObject.str(key: String): String? {
-        val el = get(key) ?: return null
-        if (!el.isJsonPrimitive) return null
-        return el.asString
-    }
-
-    private fun JsonObject.long(key: String): Long? {
-        val el = get(key) ?: return null
-        if (!el.isJsonPrimitive) return null
-        return runCatching { el.asLong }.getOrNull()
-            ?: el.asString.toDoubleOrNull()?.toLong()
-    }
-
-    private fun JsonObject.int(key: String): Int? = long(key)?.toInt()
-
-    private fun JsonObject.double(key: String): Double? {
-        val el = get(key) ?: return null
-        if (!el.isJsonPrimitive) return null
-        return runCatching { el.asDouble }.getOrNull()
-    }
-
-    private fun JsonObject.bool(key: String): Boolean? {
-        val el = get(key) ?: return null
-        if (!el.isJsonPrimitive) return null
-        val p = el.asJsonPrimitive
-        return when {
-            p.isBoolean -> p.asBoolean
-            p.isNumber -> p.asInt != 0
-            else -> p.asString.lowercase().let { it == "true" || it == "1" }
-        }
-    }
 }
