@@ -162,10 +162,10 @@ class MoodlePageTextsTest {
 
         val materials = MoodlePageTexts.withoutCredentials(MoodleMaterialsJson.materials(JsonParser.parseString(json)), listOf(token))
 
-        val names = materials.sections.map { it.name } + materials.sections.flatMap { s -> s.materials.map { it.name } } +
-            materials.sectionNames.orEmpty().map { it.name }
-        for (name in names) assertFalse(name, MoodlePageTexts.holdsAny(name, listOf(token)))
-        assertTrue(names.toString(), "Notes" in names)
+        // A name still holding the value in another form goes blank; one holding it as written loses it.
+        assertEquals(listOf("", ""), materials.sections.map { it.name })
+        assertEquals(listOf("Slides ", "Notes"), materials.sections.first().materials.map { it.name })
+        assertEquals(listOf("", ""), materials.sectionNames.orEmpty().map { it.name })
     }
 
     private fun JsonObject.string(key: String): String = get(key).asString
