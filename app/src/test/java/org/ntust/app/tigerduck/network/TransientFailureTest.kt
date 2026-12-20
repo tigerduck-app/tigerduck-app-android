@@ -24,6 +24,7 @@ import okhttp3.internal.http2.StreamResetException
 import org.json.JSONException
 import java.io.EOFException
 import java.io.IOException
+import java.io.InterruptedIOException
 import java.net.ConnectException
 import java.net.NoRouteToHostException
 import java.net.ProtocolException
@@ -234,5 +235,48 @@ class TransientFailureTest {
         transient(SimulatedHttpFailure(500, ServerKind.MOODLE))
         final(SimulatedHttpFailure(401, ServerKind.MOODLE))
         final(SimulatedHttpFailure(403, ServerKind.SCORE_SYSTEM))
+    }
+
+    private fun offline(error: Throwable) = assertTrue("$error should read as offline", isOffline(error))
+    private fun answered(error: Throwable) = assertFalse("$error should read as the server's answer", isOffline(error))
+
+    /** iOS TransientRetry.connectivityCodes: timed out, no host, no connection, a connection lost. */
+    @Test
+    fun `a request that never reached the server, or lost it, is offline`() {
+        offline(SocketTimeoutException("timeout"))
+        // OkHttp's call timeout.
+        offline(InterruptedIOException("timeout"))
+        offline(UnknownHostException("Unable to resolve host"))
+        offline(ConnectException("Failed to connect"))
+        offline(NoRouteToHostException("no route"))
+        offline(SocketException("Connection reset"))
+        offline(IOException("unexpected end of stream on backend", EOFException()))
+        offline(StreamResetException(ErrorCode.REFUSED_STREAM))
+        offline(SsoLoginError.NetworkError(SocketTimeoutException("timeout")))
+        // The network failed, whatever the sign-in it failed for may do about it.
+        offline(PasswordSentFailure(SocketTimeoutException("the answer never came")))
+    }
+
+    @Test
+    fun `any answer is the server's, whatever its status, and so is a failure of the app's own`() {
+        answered(BackendException(BackendError(400, "bad_request"), "pen pal switches failed: HTTP 400"))
+        answered(BackendException(BackendError(401, "session_revoked"), "pen pal end failed: HTTP 401"))
+        // "Not now" is still an answer: asked again, but not the network's.
+        answered(BackendException(BackendError(503, null), "pen pal end failed: HTTP 503"))
+        answered(PushApiException("sync/full failed: HTTP 500", 500))
+        answered(UnreadableAnswerException("a captive portal's page"))
+        answered(NotSignedInException())
+        answered(IOException("pen pals: the class table list could not be saved"))
+        answered(IllegalArgumentException("not a pen pal or code id"))
+    }
+
+    @Test
+    fun `a certificate or pin failure and a cancellation are not offline, however they are wrapped`() {
+        answered(SSLHandshakeException("handshake failed"))
+        answered(SSLHandshakeException("reset").apply { initCause(SocketException("Connection reset")) })
+        answered(SsoLoginError.NetworkError(SSLPeerUnverifiedException("pins not met")))
+        answered(IOException("Canceled"))
+        answered(StreamResetException(ErrorCode.CANCEL))
+        answered(CancellationException("left the page"))
     }
 }

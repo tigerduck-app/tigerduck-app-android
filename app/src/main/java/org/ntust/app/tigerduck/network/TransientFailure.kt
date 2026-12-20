@@ -68,6 +68,19 @@ fun isTransientFailure(error: Throwable): Boolean {
     }
 }
 
+/**
+ * Whether [error] is the device not reaching the server, rather than a server that answered no (iOS
+ * TransientRetry.isOffline, tigerduck-app#1230): a request that never got its answer at the
+ * transport, as [isTransientFailure] reads one. Any answer is the server's, whatever its status
+ * and an unreadable one too, and so is a refusal of the app's own. A TLS failure reads as the
+ * network's but is not, and a cancellation is no failure. A sign-in's failure after its password
+ * went out is never asked again, yet a timeout under it is still the network's.
+ */
+fun isOffline(error: Throwable): Boolean {
+    val causes = error.causes()
+    return causes.none { it.isTls() || it.isCalledOff() } && causes.any { it.isTransport() }
+}
+
 /** A status that says "not now" rather than "no": a server error, a request timeout, too many requests. */
 internal fun isTransientStatus(code: Int): Boolean =
     code in SERVER_ERRORS || code == REQUEST_TIMEOUT || code == TOO_MANY_REQUESTS
@@ -116,8 +129,11 @@ private fun Throwable.isTransport(): Boolean =
  * refusal, the session guard's, which sent nothing, and a cancellation.
  */
 private fun Throwable.isFinal(): Boolean =
-    this is SSLException || this is CertificateException || this is PasswordSentFailure ||
-        this is DemoModeRefusedException || this is SessionNotForThisBackend || isCalledOff()
+    isTls() || this is PasswordSentFailure || this is DemoModeRefusedException || this is SessionNotForThisBackend ||
+        isCalledOff()
+
+/** A certificate or a pin not met. */
+private fun Throwable.isTls(): Boolean = this is SSLException || this is CertificateException
 
 /** Whether [error] carries a [PasswordNotSentException]: the sign-in form's POST failed before its body went out. */
 internal fun passwordNeverLeft(error: Throwable): Boolean = error.causes().any { it is PasswordNotSentException }
