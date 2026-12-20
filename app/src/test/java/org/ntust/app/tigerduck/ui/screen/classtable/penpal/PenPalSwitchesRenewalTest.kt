@@ -1,0 +1,119 @@
+package org.ntust.app.tigerduck.ui.screen.classtable.penpal
+
+import android.content.Context
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.runBlocking
+import okhttp3.MediaType.Companion.toMediaType
+import okhttp3.OkHttpClient
+import okhttp3.Protocol
+import okhttp3.Response
+import okhttp3.ResponseBody.Companion.toResponseBody
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Rule
+import org.junit.Test
+import org.ntust.app.tigerduck.auth.AuthTokenManager
+import org.ntust.app.tigerduck.data.preferences.AppPreferences
+import org.ntust.app.tigerduck.data.preferences.V3TokenStore
+import org.ntust.app.tigerduck.data.sharing.ImportedClassTableStore
+import org.ntust.app.tigerduck.mail.MainDispatcherRule
+import org.ntust.app.tigerduck.network.resolveAnnouncementEndpoint
+import org.ntust.app.tigerduck.penpal.PenPalChanges
+import org.ntust.app.tigerduck.penpal.PenPalClient
+import org.ntust.app.tigerduck.penpal.PenPalShared
+import org.ntust.app.tigerduck.penpal.PenPalsDocumentTest.Companion.MING
+import org.ntust.app.tigerduck.penpal.PenPalsDocumentTest.Companion.penPal
+import org.ntust.app.tigerduck.ui.screen.classtable.penpal.PenPalSwitchesViewModel.Failure
+import org.ntust.app.tigerduck.util.JvmContext
+import java.io.File
+import java.net.InetAddress
+import java.net.ServerSocket
+import java.util.concurrent.CopyOnWriteArrayList
+
+/**
+ * A pen pal's page whose change first renews the session it goes with, through the real token
+ * manager and client (#956): the access token is in its last seconds, and the phone has a network.
+ * A renewal that never reached the backend is the network's failure; one the backend answered is
+ * the change's own.
+ */
+class PenPalSwitchesRenewalTest {
+
+    @get:Rule
+    val main = MainDispatcherRule()
+
+    private val context: Context = JvmContext()
+    private val now = 1_800_000_000_000L
+    private val list = ImportedClassTableStore(
+        { File(context.noBackupFilesDir, "imported_class_tables.json") }, { "B11300000" }, Dispatchers.Unconfined,
+    )
+
+    /** The paths the backend was asked for. */
+    private val asked = CopyOnWriteArrayList<String>()
+
+    /** A backend that answers every request [status], in place of the network. */
+    private fun answering(status: Int) = OkHttpClient.Builder()
+        .addInterceptor { chain ->
+            asked += chain.request().url.encodedPath
+            Response.Builder()
+                .request(chain.request())
+                .protocol(Protocol.HTTP_1_1)
+                .code(status)
+                .message("")
+                .body("""{"error": "internal_error", "message": "?"}""".toResponseBody("application/json".toMediaType()))
+                .build()
+        }
+        .build()
+
+    /**
+     * The page of the pen pal [MING], whose changes go to [baseUrl] through [client] under a
+     * session whose access token has 10 s left, so each renews it first.
+     */
+    private fun page(baseUrl: String, client: OkHttpClient): PenPalSwitchesViewModel {
+        val prefs = AppPreferences(context).apply { announcementApiBaseUrlOverride = baseUrl }
+        // Never the real backend.
+        assertTrue(resolveAnnouncementEndpoint(prefs).overrideApplied)
+        val tokens = V3TokenStore(context.getSharedPreferences("v3-tokens-pen-pal-renewal-test", Context.MODE_PRIVATE))
+        tokens.save("access-1", "refresh-1", now + 10_000)
+        val manager = AuthTokenManager(tokens, client, prefs, "device-1", now = { now })
+        val signIn = manager.session.signIns.current
+        runBlocking { list.update(signIn) { listOf(penPal(MING)) } }
+        val changes = PenPalChanges(PenPalClient(client, prefs, manager) { false }, covers = { false }, store = list, readListAgain = {})
+        return PenPalSwitchesViewModel(MING, list, changes, { signIn }, { true }, CoroutineScope(SupervisorJob() + Dispatchers.Unconfined))
+    }
+
+    @Test
+    fun `a renewal the backend refused the connection for says the network failed, for a switch and an end`() {
+        // Closed again at once, so nothing listens on the port and the connect is refused.
+        val port = ServerSocket(0, 50, InetAddress.getLoopbackAddress()).use { it.localPort }
+        val viewModel = page("http://127.0.0.1:$port/api", OkHttpClient())
+
+        runBlocking { viewModel.set(PenPalShared.CLUBS, true)?.join() }
+        assertEquals(Failure.OFFLINE, viewModel.failure.value)
+        assertEquals(penPal(MING).penPal!!.iAllow, viewModel.shownAllows.value)
+
+        viewModel.dismissFailed()
+        runBlocking { viewModel.end()?.join() }
+        assertEquals(Failure.OFFLINE, viewModel.failure.value)
+        assertFalse(viewModel.gone.value)
+    }
+
+    @Test
+    fun `a renewal the backend answered with an error says the change or the end failed`() {
+        for (status in listOf(500, 401)) {
+            asked.clear()
+            val viewModel = page("http://127.0.0.1:9/api", answering(status))
+
+            runBlocking { viewModel.set(PenPalShared.CLUBS, true)?.join() }
+            assertEquals("HTTP $status", Failure.CHANGE, viewModel.failure.value)
+
+            viewModel.dismissFailed()
+            runBlocking { viewModel.end()?.join() }
+            assertEquals("HTTP $status", Failure.END, viewModel.failure.value)
+            // Only the renewal went out: no change goes without a session.
+            assertTrue("HTTP $status: $asked", asked.all { it.endsWith("/auth/refresh") })
+        }
+    }
+}

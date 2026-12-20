@@ -138,10 +138,10 @@ class PenPalSwitchesViewModel internal constructor(
     }
 
     /**
-     * Whether [error] is the device not reaching the backend: a transport failure ([isOffline]), or
-     * a request that had no session to go with while the device has no network. A token in its last
-     * seconds is renewed first, and with no network the renewal and the sign-in after it get no
-     * answer ([NotSignedInException]); iOS says the change failed then.
+     * Whether [error] is the device not reaching the backend: a transport failure ([isOffline]),
+     * the one that kept the session's renewal from an answer included, which the
+     * [NotSignedInException] of a request with no header carries; or a request with no session at
+     * all while the device has no network. iOS says the change failed for a request with no session.
      */
     private fun reachedNoBackend(error: Exception): Boolean =
         isOffline(error) || (error is NotSignedInException && !hasNetwork())
