@@ -29,13 +29,17 @@ internal const val COURSE_FADE_IN_MS = 150
  * mark included: those change in place. Nothing fades the first time a slot is drawn.
  *
  * The old target is kept, not the old content: Compose updates a composable lambda in place, so a
- * lambda kept from the last composition would draw the new courses as the leaving ones.
+ * lambda kept from the last composition would draw the new courses as the leaving ones. For the
+ * same reason a look decided by the target, such as a holiday's fade, goes in [contentModifier],
+ * which each target's content is drawn in, the leaving one's in its own: in [modifier] it would
+ * change the leaving content's look to the new target's.
  */
 @Composable
 internal fun <T> CourseSlotFade(
     target: T,
     key: (T) -> Any?,
     modifier: Modifier = Modifier,
+    contentModifier: (T) -> Modifier = { Modifier },
     content: @Composable (T) -> Unit,
 ) {
     val targetKey = key(target)
@@ -67,7 +71,7 @@ internal fun <T> CourseSlotFade(
         shown.forEach { (shownKey, shownTarget) ->
             key(shownKey) {
                 val alpha = if (shownKey == targetKey) enter else exit
-                Box(Modifier.graphicsLayer { this.alpha = alpha.value }) { content(shownTarget) }
+                Box(Modifier.graphicsLayer { this.alpha = alpha.value }.then(contentModifier(shownTarget))) { content(shownTarget) }
             }
         }
     }
