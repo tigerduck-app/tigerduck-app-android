@@ -151,4 +151,14 @@ class MoodlePageMarkdownTest {
 
         assertEquals(listOf("1\\. Intro · x", "\\- note", "\\## Title", "\\> q", "\\- one"), markdown.split("  \n"))
     }
+
+    @Test
+    fun `two images of one address keep their own alt text`() {
+        val markdown = MoodlePageMarkdown.of("""<p><img src="$site/pluginfile.php/37/a.png#x" alt="Front"> <img src="$site/pluginfile.php/37/a.png" alt="Back"></p>""")
+
+        assertTrue(markdown, markdown.contains("![Front]($site/pluginfile.php/37/a.png#moodle-image-1)"))
+        assertTrue(markdown, markdown.contains("![Back]($site/pluginfile.php/37/a.png#moodle-image-2)"))
+        assertEquals(listOf("Front", "Back"), MoodlePageMarkdown.imageAlts(markdown).values.toList())
+        assertEquals("$site/pluginfile.php/37/a.png", MoodlePageMarkdown.address("$site/pluginfile.php/37/a.png#moodle-image-2"))
+    }
 }

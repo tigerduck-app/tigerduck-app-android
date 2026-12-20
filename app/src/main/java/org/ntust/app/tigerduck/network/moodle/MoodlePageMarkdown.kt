@@ -2,6 +2,24 @@ package org.ntust.app.tigerduck.network.moodle
 
 /** What the page of a label or summary reads back from the Markdown it wrote ([MoodleHtmlText.Style.PAGE_TEXT]). */
 object MoodlePageMarkdown {
+    /**
+     * The page's Markdown for [html], each image's address marked with its place among the page's
+     * images (`#moodle-image-N`, any fragment of its own dropped), so two images of one address keep
+     * their own alt text. The marker never reaches the network ([address]).
+     */
+    fun of(html: String): String {
+        var count = 0
+        return PAGE_IMAGE.replace(MoodleHtmlText.markdown(html, style = MoodleHtmlText.Style.PAGE_TEXT)) { match ->
+            count++
+            "![${match.groupValues[1]}](${match.groupValues[2].substringBefore('#')}$MARKER$count)"
+        }
+    }
+
+    /** The image's address [link] names, without its place's marker: what is fetched and opened. */
+    fun address(link: String): String = link.substringBefore(MARKER)
+
+    private const val MARKER = "#moodle-image-"
+
     /** Each image's alt text in [markdown] the page wrote ([MoodleHtmlText.Style.PAGE_TEXT]), by its address; the first wins. */
     fun imageAlts(markdown: String): Map<String, String> {
         val alts = LinkedHashMap<String, String>()

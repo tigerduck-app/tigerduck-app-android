@@ -65,10 +65,12 @@ internal class MoodlePageImages(
 
     private val states = mutableStateMapOf<String, State>()
 
-    fun state(url: String): State? = states[url]
+    /** [link]'s image as it loads: one per address, which two images of one address share. */
+    fun state(link: String): State? = states[MoodlePageMarkdown.address(link)]
 
-    /** Asks for [url], at most [maxPixelSize] on its long side, unless it was asked for already. */
-    fun start(url: String, maxPixelSize: Int) {
+    /** Asks for [link]'s address, at most [maxPixelSize] on its long side, unless it was asked for already. */
+    fun start(link: String, maxPixelSize: Int) {
+        val url = MoodlePageMarkdown.address(link)
         if (url in states) return
         states[url] = State.Loading
         scope.launch { states[url] = load(url, maxPixelSize)?.let(State::Loaded) ?: State.Failed }
@@ -81,7 +83,7 @@ internal class MoodlePageImages(
     override fun transform(link: String): ImageData? {
         val maxPixelSize = LocalWindowInfo.current.containerSize.width.coerceIn(1, MoodleInlineImage.PIXEL_LIMIT)
         SideEffect { start(link, maxPixelSize) }
-        val loaded = states[link] as? State.Loaded ?: return null
+        val loaded = state(link) as? State.Loaded ?: return null
         val painter = remember(loaded.image) { BitmapPainter(loaded.image) }
         return ImageData(painter, contentDescription = label(link))
     }
@@ -96,7 +98,7 @@ internal class MoodlePageImages(
         imageSizeChanged: ((link: String, Size) -> Unit)?,
     ): PlaceholderConfig {
         val width = if (containerSize.isUnspecified) DEFAULT_WIDTH_DP else with(density) { containerSize.width.toDp().value }
-        return when (states[link]) {
+        return when (state(link)) {
             is State.Loaded -> super.placeholderConfig(link, density, containerSize, imageWidth, imageSize, imageSizeChanged)
             State.Failed -> PlaceholderConfig(Size(minOf(width, LINK_WIDTH_DP), LINK_HEIGHT_DP))
             else -> PlaceholderConfig(Size(width, LOADING_HEIGHT_DP))
@@ -111,7 +113,7 @@ internal class MoodlePageImages(
     @Composable
     private fun InlineImage(link: String) {
         val label = label(link)
-        when (val state = states[link]) {
+        when (val state = state(link)) {
             is State.Loaded -> Image(
                 painter = remember(state.image) { BitmapPainter(state.image) },
                 contentDescription = label,
@@ -120,7 +122,7 @@ internal class MoodlePageImages(
                 contentScale = ContentScale.Fit,
             )
             State.Failed -> Row(
-                modifier = Modifier.fillMaxSize().clickable(role = Role.Button) { onOpen(link) },
+                modifier = Modifier.fillMaxSize().clickable(role = Role.Button) { onOpen(MoodlePageMarkdown.address(link)) },
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(6.dp),
             ) {

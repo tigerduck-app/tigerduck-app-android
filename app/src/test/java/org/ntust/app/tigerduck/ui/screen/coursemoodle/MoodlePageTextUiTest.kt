@@ -129,4 +129,22 @@ class MoodlePageTextUiTest {
         composeRule.waitForIdle()
         assertTrue(composeRule.onAllNodesWithText("Image").fetchSemanticsNodes().isEmpty())
     }
+
+    @Test
+    fun `two images of one address are asked for once and each named by its own alt text`() {
+        val asked = mutableListOf<String>()
+        val url = "https://moodle2.ntust.edu.tw/pluginfile.php/37/mod_label/intro/map.png"
+        val markdown = MoodlePageMarkdown.of("""<p><img src="$url" alt="Front"></p><p><img src="$url" alt="Back"></p>""")
+        composeRule.setContent {
+            val images = androidx.compose.runtime.remember {
+                MoodlePageImages(scope, { link, _ -> asked += link; ImageBitmap(40, 20) }, onOpen = {}, alts = MoodlePageMarkdown.imageAlts(markdown))
+            }
+            MoodleMarkdown(markdown, browserPreference = "", images = images)
+        }
+
+        composeRule.waitUntil(5_000) {
+            listOf("Front", "Back").all { composeRule.onAllNodesWithContentDescription(it).fetchSemanticsNodes().isNotEmpty() }
+        }
+        assertEquals(listOf(url), asked)
+    }
 }
