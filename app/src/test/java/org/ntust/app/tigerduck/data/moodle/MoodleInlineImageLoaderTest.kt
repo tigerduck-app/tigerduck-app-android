@@ -40,7 +40,7 @@ class MoodleInlineImageLoaderTest {
 
     @Test
     fun `an image is decoded to the width asked for`() {
-        val image = MoodleInlineImageDecoder.decode(png(400, 200), maxPixelSize = 100)
+        val image = MoodleInlineImageDecoder.decode(png(400, 200), maxWidth = 100)
 
         assertNotNull(image)
         assertEquals(100 to 50, image!!.width to image.height)
@@ -48,23 +48,23 @@ class MoodleInlineImageLoaderTest {
 
     @Test
     fun `a tall image is decoded to the width it is drawn at, not its long side`() {
-        val image = MoodleInlineImageDecoder.decode(png(100, 400), maxPixelSize = 50)
+        val image = MoodleInlineImageDecoder.decode(png(100, 400), maxWidth = 50)
 
         assertEquals(50 to 200, image!!.width to image.height)
     }
 
     @Test
     fun `an image smaller than the size asked for keeps its own`() {
-        val image = MoodleInlineImageDecoder.decode(png(20, 10), maxPixelSize = 100)
+        val image = MoodleInlineImageDecoder.decode(png(20, 10), maxWidth = 100)
 
         assertEquals(20 to 10, image!!.width to image.height)
     }
 
     @Test
     fun `an image past 4,096 px on a side is refused`() {
-        assertNull(MoodleInlineImageDecoder.decode(png(MoodleInlineImage.PIXEL_LIMIT + 1, 1), maxPixelSize = 100))
-        assertNull(MoodleInlineImageDecoder.decode(png(1, MoodleInlineImage.PIXEL_LIMIT + 1), maxPixelSize = 100))
-        assertNotNull(MoodleInlineImageDecoder.decode(png(MoodleInlineImage.PIXEL_LIMIT, 1), maxPixelSize = 100))
+        assertNull(MoodleInlineImageDecoder.decode(png(MoodleInlineImage.PIXEL_LIMIT + 1, 1), maxWidth = 100))
+        assertNull(MoodleInlineImageDecoder.decode(png(1, MoodleInlineImage.PIXEL_LIMIT + 1), maxWidth = 100))
+        assertNotNull(MoodleInlineImageDecoder.decode(png(MoodleInlineImage.PIXEL_LIMIT, 1), maxWidth = 100))
     }
 
     @Test
@@ -95,14 +95,14 @@ class MoodleInlineImageLoaderTest {
 
     private val url = "https://moodle2.ntust.edu.tw/pluginfile.php/37/mod_label/intro/a.png"
 
-    private fun loader(dispatcher: TestDispatcher): MoodleInlineImageLoader =
-        MoodleInlineImageLoader(api, { signedIn }, MoodleInlineImageDecoder::decode, dispatcher)
+    private fun loader(dispatcher: TestDispatcher, decoding: MoodleInlineImageDecoding = MoodleInlineImageDecoder): MoodleInlineImageLoader =
+        MoodleInlineImageLoader(api, { signedIn }, decoding, dispatcher)
 
     @Test
     fun `an image is loaded for the account signed in`() = runTest {
-        val image: ImageBitmap? = loader(StandardTestDispatcher(testScheduler)).load(url, 10)
+        val image = loader(StandardTestDispatcher(testScheduler)).load(url, 10)
 
-        assertNotNull(image)
+        assertTrue("$image", image is MoodleInlineImageResult.Loaded)
         assertEquals(listOf(url), asked)
     }
 
@@ -110,23 +110,47 @@ class MoodleInlineImageLoaderTest {
     fun `an image that arrives after a sign-out is not shown`() = runTest {
         answer = { signedIn = false; png(10, 10) }
 
-        assertNull(loader(StandardTestDispatcher(testScheduler)).load(url, 10))
+        assertEquals(MoodleInlineImageResult.Failed, loader(StandardTestDispatcher(testScheduler)).load(url, 10))
     }
 
     @Test
     fun `nothing is asked for once the account has signed out`() = runTest {
         signedIn = false
 
-        assertNull(loader(StandardTestDispatcher(testScheduler)).load(url, 10))
+        assertEquals(MoodleInlineImageResult.Failed, loader(StandardTestDispatcher(testScheduler)).load(url, 10))
         assertTrue(asked.isEmpty())
     }
 
     @Test
     fun `an image that fails, or that a sign-out stopped, is none`() = runTest {
         answer = { throw MoodleWebserviceError.MalformedResponse("not an image") }
-        assertNull(loader(StandardTestDispatcher(testScheduler)).load(url, 10))
+        assertEquals(MoodleInlineImageResult.Failed, loader(StandardTestDispatcher(testScheduler)).load(url, 10))
 
         answer = { throw CancellationException("signed out") }
-        assertNull(loader(StandardTestDispatcher(testScheduler)).load(url, 10))
+        assertEquals(MoodleInlineImageResult.Failed, loader(StandardTestDispatcher(testScheduler)).load(url, 10))
+    }
+
+    @Test
+    fun `an image's decoded pixels are read from its header alone`() {
+        assertEquals(5_000L, MoodleInlineImageDecoder.pixels(png(400, 200), 100))
+        assertEquals(200L, MoodleInlineImageDecoder.pixels(png(20, 10), 100))
+        assertNull(MoodleInlineImageDecoder.pixels(png(MoodleInlineImage.PIXEL_LIMIT + 1, 1), 100))
+        assertNull(MoodleInlineImageDecoder.pixels("<svg xmlns=\"http://www.w3.org/2000/svg\"/>".toByteArray(), 100))
+    }
+
+    @Test
+    fun `an image that would take more pixels than the page has left is never decoded`() = runTest {
+        var decoded = 0
+        val counting = object : MoodleInlineImageDecoding {
+            override fun pixels(bytes: ByteArray, maxWidth: Int) = MoodleInlineImageDecoder.pixels(bytes, maxWidth)
+            override fun decode(bytes: ByteArray, maxWidth: Int) = MoodleInlineImageDecoder.decode(bytes, maxWidth).also { decoded++ }
+        }
+        answer = { png(400, 200) }
+        val loader = loader(StandardTestDispatcher(testScheduler), counting)
+
+        assertEquals(MoodleInlineImageResult.OverBudget, loader.load(url, 100, pixelAllowance = 4_999L))
+        assertEquals(0, decoded)
+        assertTrue(loader.load(url, 100, pixelAllowance = 5_000L) is MoodleInlineImageResult.Loaded)
+        assertEquals(1, decoded)
     }
 }

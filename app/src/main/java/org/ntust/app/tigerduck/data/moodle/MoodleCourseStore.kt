@@ -63,8 +63,8 @@ class MoodleCourseStore(
     /** Where this course's downloaded files are kept for the account; null downloads nothing. */
     private val filesDir: File? = null,
     private val decodePicture: (ByteArray) -> ImageBitmap? = { null },
-    /** How an image of page text is decoded, at most the size asked for; see [inlineImage]. */
-    private val decodeInlineImage: (bytes: ByteArray, maxPixelSize: Int) -> ImageBitmap? = { _, _ -> null },
+    /** How an image of page text is measured and decoded; see [inlineImage]. */
+    private val inlineImageDecoding: MoodleInlineImageDecoding = MoodleInlineImageDecoding.NONE,
     /**
      * Told when the account's picture has changed here, for the account's other courses, whose
      * members show it too; see [changePicture].
@@ -557,10 +557,10 @@ class MoodleCourseStore(
         _pictures.update { it + (url to image) }
     }
 
-    private val inlineImages by lazy { MoodleInlineImageLoader(api, context.isCurrent, decodeInlineImage, background) }
+    private val inlineImages by lazy { MoodleInlineImageLoader(api, context.isCurrent, inlineImageDecoding, background) }
 
-    /** An image of the course's page text at [url], at most [maxPixelSize] wide; null when it cannot show. */
-    suspend fun inlineImage(url: String, maxPixelSize: Int): ImageBitmap? = inlineImages.load(url, maxPixelSize)
+    /** An image of the course's page text at [url], at most [maxPixelSize] wide and [pixelAllowance] pixels; see [MoodleInlineImageLoader]. */
+    suspend fun inlineImage(url: String, maxPixelSize: Int, pixelAllowance: Long) = inlineImages.load(url, maxPixelSize, pixelAllowance)
 
     /** One file per member and picture revision, which a new upload changes. */
     private fun pictureFile(memberId: Int, url: String): File? {

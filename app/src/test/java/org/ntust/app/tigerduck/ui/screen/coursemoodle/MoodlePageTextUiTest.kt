@@ -25,6 +25,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
+import org.ntust.app.tigerduck.data.moodle.MoodleInlineImageResult
 import org.ntust.app.tigerduck.network.model.moodle.MoodlePageMedia
 import org.ntust.app.tigerduck.network.model.moodle.MoodlePageText
 import org.ntust.app.tigerduck.network.moodle.MoodleHtmlText
@@ -97,7 +98,7 @@ class MoodlePageTextUiTest {
         val page = MoodlePageMarkdown.of("""<p>Before</p><p><img src="$url" alt="Map"></p><p><img src="$other"></p>""")
         composeRule.setContent {
             val images = androidx.compose.runtime.remember {
-                MoodlePageImages(scope, { link, _ -> asked += link; ImageBitmap(40, 20) }, onOpen = {}, alts = page.alts)
+                MoodlePageImages(scope, { link, _, _ -> asked += link; MoodleInlineImageResult.Loaded(ImageBitmap(40, 20)) }, onOpen = {}, alts = page.alts)
             }
             MoodleMarkdown(page.markdown, browserPreference = "", images = images)
         }
@@ -113,7 +114,7 @@ class MoodlePageTextUiTest {
         val url = "https://moodle2.ntust.edu.tw/pluginfile.php/37/mod_label/intro/map.png"
         composeRule.setContent {
             val images = androidx.compose.runtime.remember {
-                MoodlePageImages(scope, { _, _ -> null }, onOpen = { opened += it })
+                MoodlePageImages(scope, { _, _, _ -> MoodleInlineImageResult.Failed }, onOpen = { opened += it })
             }
             MoodleMarkdown("![Map]($url)", browserPreference = "", images = images)
         }
@@ -129,7 +130,7 @@ class MoodlePageTextUiTest {
         val site = "https://moodle2.ntust.edu.tw"
         composeRule.setContent {
             val images = androidx.compose.runtime.remember {
-                MoodlePageImages(scope, { link, _ -> asked += link; ImageBitmap(40, 20) }, onOpen = {})
+                MoodlePageImages(scope, { link, _, _ -> asked += link; MoodleInlineImageResult.Loaded(ImageBitmap(40, 20)) }, onOpen = {})
             }
             androidx.compose.foundation.layout.Column {
                 // An announcement's image is a link, even beside the page's images.
@@ -155,7 +156,7 @@ class MoodlePageTextUiTest {
         val page = MoodlePageMarkdown.of("""<p><img src="$url" alt="Front"></p><p><img src="$url" alt="Back"></p>""")
         composeRule.setContent {
             val images = androidx.compose.runtime.remember {
-                MoodlePageImages(scope, { link, _ -> asked += link; ImageBitmap(40, 20) }, onOpen = {}, alts = page.alts)
+                MoodlePageImages(scope, { link, _, _ -> asked += link; MoodleInlineImageResult.Loaded(ImageBitmap(40, 20)) }, onOpen = {}, alts = page.alts)
             }
             MoodleMarkdown(page.markdown, browserPreference = "", images = images)
         }
@@ -190,7 +191,7 @@ class MoodlePageTextUiTest {
         composeRule.setContent {
             val images = androidx.compose.runtime.remember {
                 MoodlePageImages(
-                    scope, { link, _ -> asked += link; ImageBitmap(100, 100) }, alts = page.alts, pixelBudget = 15_000L,
+                    scope, { link, _, _ -> asked += link; MoodleInlineImageResult.Loaded(ImageBitmap(100, 100)) }, alts = page.alts, pixelBudget = 15_000L,
                     onOpen = { opened += it },
                 )
             }

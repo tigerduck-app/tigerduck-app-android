@@ -161,7 +161,7 @@ class MoodleCourseRepository internal constructor(
             downloads = downloads,
             filesDir = filesDir,
             decodePicture = decode,
-            decodeInlineImage = MoodleInlineImageDecoder::decode,
+            inlineImageDecoding = MoodleInlineImageDecoder,
             onOwnPictureChanged = { ownPictureChanged(account, courseId) },
             assignmentRecords = assignmentsLocked(account, api).records.map { it.orEmpty() },
             ownCourses = ownCourses,

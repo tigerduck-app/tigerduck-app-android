@@ -39,7 +39,10 @@ import com.mikepenz.markdown.model.ImageWidth
 import com.mikepenz.markdown.model.PlaceholderConfig
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Semaphore
+import kotlinx.coroutines.sync.withPermit
 import org.ntust.app.tigerduck.R
+import org.ntust.app.tigerduck.data.moodle.MoodleInlineImageResult
 import org.ntust.app.tigerduck.network.moodle.MoodlePageMarkdown
 import org.ntust.app.tigerduck.network.moodle.MoodleInlineImage
 
@@ -52,7 +55,7 @@ import org.ntust.app.tigerduck.network.moodle.MoodleInlineImage
 @Stable
 internal class MoodlePageImages(
     private val scope: CoroutineScope,
-    private val load: suspend (url: String, maxPixelSize: Int) -> ImageBitmap?,
+    private val load: suspend (url: String, maxPixelSize: Int, pixelAllowance: Long) -> MoodleInlineImageResult,
     /** Each image's alt text by its marked address, as the page's Markdown wrote it ([MoodlePageMarkdown.Page.alts]). */
     private val alts: Map<String, String> = emptyMap(),
     /** The pixels the page's decoded images may take together; an image past it is its link. */
@@ -82,14 +85,27 @@ internal class MoodlePageImages(
         val url = MoodlePageMarkdown.address(link)
         if (url in states) return
         states[url] = State.Loading
-        scope.launch {
-            val image = load(url, maxPixelSize)
-            val pixels = image?.let { it.width.toLong() * it.height }
-            states[url] = when {
-                image == null || pixels == null -> State.Failed
-                pixelsUsed + pixels > pixelBudget -> State.OverBudget
-                else -> State.Loaded(image).also { pixelsUsed += pixels }
+        // A few at a time, so the downloads and bitmaps in hand stay few however many the page holds.
+        scope.launch { states[url] = permits.withPermit { loaded(url, maxPixelSize) } }
+    }
+
+    private val permits = Semaphore(MAX_LOADS)
+
+    /**
+     * [url]'s image within the pixels the page has left: none is asked for once they are spent, and
+     * the loader decodes none that would take more than is left.
+     */
+    private suspend fun loaded(url: String, maxPixelSize: Int): State {
+        val left = pixelBudget - pixelsUsed
+        if (left <= 0) return State.OverBudget
+        return when (val result = load(url, maxPixelSize, left)) {
+            is MoodleInlineImageResult.Loaded -> {
+                val pixels = result.image.width.toLong() * result.image.height
+                // Loads side by side may each have fit what was left as they began.
+                if (pixelsUsed + pixels > pixelBudget) State.OverBudget else State.Loaded(result.image).also { pixelsUsed += pixels }
             }
+            MoodleInlineImageResult.OverBudget -> State.OverBudget
+            MoodleInlineImageResult.Failed -> State.Failed
         }
     }
 
@@ -165,6 +181,9 @@ internal class MoodlePageImages(
     }
 
     companion object {
+        /** How many images download and decode at once. */
+        const val MAX_LOADS = 3
+
         /** About 64 MB of decoded pixels for one page's images together. */
         const val PAGE_PIXEL_BUDGET = 16_000_000L
 
