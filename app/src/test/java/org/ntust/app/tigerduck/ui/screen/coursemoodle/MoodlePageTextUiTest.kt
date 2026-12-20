@@ -27,6 +27,7 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import org.ntust.app.tigerduck.network.model.moodle.MoodlePageMedia
 import org.ntust.app.tigerduck.network.model.moodle.MoodlePageText
+import org.ntust.app.tigerduck.network.moodle.MoodleHtmlText
 import org.ntust.app.tigerduck.network.moodle.MoodlePageMarkdown
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
@@ -123,11 +124,28 @@ class MoodlePageTextUiTest {
     }
 
     @Test
-    fun `without the page's images Markdown loads none`() {
-        composeRule.setContent { MoodleMarkdown("![Map](https://moodle2.ntust.edu.tw/pluginfile.php/37/a.png)", browserPreference = "") }
+    fun `no image loads but the page's own, from the page's images`() {
+        val asked = mutableListOf<String>()
+        val site = "https://moodle2.ntust.edu.tw"
+        composeRule.setContent {
+            val images = androidx.compose.runtime.remember {
+                MoodlePageImages(scope, { link, _ -> asked += link; ImageBitmap(40, 20) }, onOpen = {})
+            }
+            androidx.compose.foundation.layout.Column {
+                // An announcement's image is a link, even beside the page's images.
+                MoodleMarkdown(MoodleHtmlText.markdown("""<p><img src="$site/pluginfile.php/37/a.png" alt="Map"></p>"""), "", images = images)
+                // Another site's image on the page is a link too.
+                MoodleMarkdown(MoodlePageMarkdown.of("""<p><img src="https://images.example/t.png" alt="Tracker"></p>"""), "", images = images)
+                // Without the page's images, not even the page's Markdown loads one.
+                MoodleMarkdown("![Plan]($site/pluginfile.php/37/b.png)", browserPreference = "")
+            }
+        }
 
         composeRule.waitForIdle()
-        assertTrue(composeRule.onAllNodesWithText("Image").fetchSemanticsNodes().isEmpty())
+        assertEquals(emptyList<String>(), asked)
+        for (label in listOf("Map", "Tracker", "Plan", "Image")) {
+            assertTrue(label, composeRule.onAllNodesWithContentDescription(label).fetchSemanticsNodes().isEmpty())
+        }
     }
 
     @Test

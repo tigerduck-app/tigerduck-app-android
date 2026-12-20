@@ -12,6 +12,7 @@ import okhttp3.Request
 import okhttp3.Response
 import okhttp3.ResponseBody.Companion.toResponseBody
 import okio.Buffer
+import okio.buffer
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -185,15 +186,29 @@ class MoodleInlineImageTest {
         val declared = runCatching { fetch("$site/pluginfile.php/37/big.png", "KEY123") }.exceptionOrNull()
         assertEquals(MoodleWebserviceError.MalformedResponse("too large"), declared)
 
+        // A body with no length that never ends, which fails the test if it is read on far past the cap.
+        var read = 0L
+        val endless = object : okio.Source {
+            override fun read(sink: Buffer, byteCount: Long): Long {
+                check(read < 2L * MoodleInlineImage.BYTE_LIMIT) { "read on past the cap" }
+                val n = minOf(byteCount, 8192L)
+                sink.write(ByteArray(n.toInt()))
+                read += n
+                return n
+            }
+            override fun timeout() = okio.Timeout.NONE
+            override fun close() = Unit
+        }
         answers = mapOf(
             served to { request ->
                 answer(request, 200, "image/png", ByteArray(0)).newBuilder()
-                    .body(Buffer().write(large).asResponseBody())
+                    .body(endless.asUnsizedBody())
                     .build()
             },
         )
         val streamed = runCatching { fetch("$site/pluginfile.php/37/big.png", "KEY123") }.exceptionOrNull()
         assertEquals(MoodleWebserviceError.MalformedResponse("too large"), streamed)
+        assertTrue("stopped at about 10 MB, read $read", read in MoodleInlineImage.BYTE_LIMIT.toLong()..MoodleInlineImage.BYTE_LIMIT + 256L * 1024)
 
         answers = mapOf(served to image(ByteArray(MoodleInlineImage.BYTE_LIMIT)))
         assertEquals(MoodleInlineImage.BYTE_LIMIT, fetch("$site/pluginfile.php/37/big.png", "KEY123").size)
@@ -357,9 +372,12 @@ class MoodleInlineImageTest {
         },
     )
 
-    private fun Buffer.asResponseBody() = object : okhttp3.ResponseBody() {
-        override fun contentType() = "image/png".toMediaType()
-        override fun contentLength() = -1L
-        override fun source() = this@asResponseBody
+    private fun okio.Source.asUnsizedBody(): okhttp3.ResponseBody {
+        val buffered = buffer()
+        return object : okhttp3.ResponseBody() {
+            override fun contentType() = "image/png".toMediaType()
+            override fun contentLength() = -1L
+            override fun source() = buffered
+        }
     }
 }
