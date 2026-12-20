@@ -80,7 +80,7 @@ class MoodleInlineImageTest {
 
     private suspend fun fetch(source: String, key: String?): ByteArray {
         val request = MoodleInlineImage.request(source, key, "t0k3n") ?: throw MoodleWebserviceError.MalformedResponse("image URL")
-        return MoodleInlineImage.fetch(client, request)
+        return MoodleInlineImage.fetch(client, request, listOfNotNull("t0k3n", key))
     }
 
     @Test
@@ -443,6 +443,38 @@ class MoodleInlineImageTest {
             "$site/tokenpluginfile.php/0f3a9c51d2e84b7a9c0d1e2f3a4b5c6d/37/map.png",
             MoodleInlineImage.request("$site/pluginfile.php/37/map.png", "0f3a9c51d2e84b7a9c0d1e2f3a4b5c6d", "t0k3n")?.url.toString(),
         )
+    }
+
+    @Test
+    fun `a redirect hop carrying the token or the key anywhere, written any way, is not followed`() = runTest {
+        val cases = listOf(
+            "KEY123" to "$site/pluginfile.php/37/b.png?ref=t0k3n",
+            null to "$site/pluginfile.php/37/b.png?ref=t0k3n",
+            null to "$site/pluginfile.php/37/b.png?ref=%74%30k3n",
+            null to "$site/pluginfile.php/37/T0K3N/b.png",
+            "KEY123" to "$site/pluginfile.php/37/b.png?ref=KEY123",
+            "KEY123" to "$site/pluginfile.php/37/KEY123/b.png",
+            "KEY123" to "$site/pluginfile.php/37/b.png?ref=%4B%45%59123",
+        )
+        for ((key, target) in cases) {
+            sent.clear()
+            val first = if (key != null) "$site/tokenpluginfile.php/KEY123/37/a.png" else "$site/webservice/pluginfile.php/37/a.png"
+            answers = mapOf(first to redirect(target), target to image())
+
+            val failure = runCatching { fetch("$site/pluginfile.php/37/a.png", key) }.exceptionOrNull()
+
+            assertTrue("$target: $failure", failure is MoodleWebserviceError.MalformedResponse)
+            assertEquals(target, listOf(first), sent.map { it.url })
+        }
+    }
+
+    @Test
+    fun `the key's GET still follows a hop to its own key's path`() = runTest {
+        val first = "$site/tokenpluginfile.php/KEY123/37/a.png"
+        val next = "$site/tokenpluginfile.php/KEY123/37/b.png"
+        answers = mapOf(first to redirect(next), next to image())
+
+        assertArrayEquals(png, fetch("$site/pluginfile.php/37/a.png", "KEY123"))
     }
 
     private fun webservice() = MoodleWebservice(

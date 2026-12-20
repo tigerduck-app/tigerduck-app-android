@@ -51,7 +51,7 @@ object MoodleInlineImage {
             val key = webservice.siteInfo(token).privateAccessKey
             if (!isCurrent()) throw CancellationException("signed out before the image was asked for")
             val request = request(url, key, token) ?: throw MoodleWebserviceError.MalformedResponse("image URL")
-            fetch(webservice.httpClient(), request.newBuilder().tag(SignedIn::class.java, SignedIn(isCurrent)).build())
+            fetch(webservice.httpClient(), request.newBuilder().tag(SignedIn::class.java, SignedIn(isCurrent)).build(), listOfNotNull(token, key))
         }
     }
 
@@ -115,12 +115,21 @@ object MoodleInlineImage {
     private fun hasTrailingDotHost(raw: String): Boolean =
         runCatching { URI(raw).rawAuthority }.getOrNull()?.substringAfterLast('@')?.substringBefore(':')?.endsWith('.') == true
 
+    /**
+     * Whether [url] holds one of [secrets], the token or the key, anywhere, written any way
+     * ([MoodlePageTexts.holdsAny]), but for a key in its own place, `/tokenpluginfile.php/<key>/`.
+     */
+    private fun holdsSecret(url: HttpUrl, secrets: List<String>): Boolean {
+        val rest = if (url.pathSegments.firstOrNull() == "tokenpluginfile.php") url.newBuilder().removePathSegment(1).build() else url
+        return MoodlePageTexts.holdsAny(rest.toString(), secrets)
+    }
+
     /** Whether [url] carries a Moodle credential: a `token` or `wstoken` item in any case, or a `/wstoken/` segment. */
     private fun carriesCredential(url: HttpUrl): Boolean =
         url.queryParameterNames.any { it.lowercase() in CREDENTIAL_ITEMS } || url.pathSegments.any { it.lowercase() == "wstoken" }
 
     /** [request]'s image, its redirects followed by hand; see the class. Blocking reads run on IO. */
-    internal suspend fun fetch(client: OkHttpClient, request: Request): ByteArray {
+    internal suspend fun fetch(client: OkHttpClient, request: Request, secrets: List<String> = emptyList()): ByteArray {
         val noRedirects = client.newBuilder()
             .followRedirects(false)
             .followSslRedirects(false)
@@ -134,7 +143,7 @@ object MoodleInlineImage {
             val call = noRedirects.newCall(next)
             val response = call.await()
             if (!response.isRedirect) return readImage(call, response)
-            next = response.use { followed(it, posts) } ?: throw MoodleWebserviceError.MalformedResponse("redirected")
+            next = response.use { followed(it, posts, secrets) } ?: throw MoodleWebserviceError.MalformedResponse("redirected")
         }
         throw MoodleWebserviceError.MalformedResponse("redirected")
     }
@@ -144,11 +153,12 @@ object MoodleInlineImage {
      * file paths (a POST's never to the private access key's), with a credential or user information
      * in it, or a 307 or 308, which resends the body, of a POST that carries the token.
      */
-    private fun followed(response: Response, posts: Boolean): Request? {
+    private fun followed(response: Response, posts: Boolean, secrets: List<String>): Request? {
         val location = response.header("Location") ?: return null
         if (hasUnsafePath(location) || hasTrailingDotHost(location)) return null
         val target = response.request.url.resolve(location) ?: return null
         if (!isUnder(target.toString(), if (posts) FILE_SOURCES else FILE_HOPS) || carriesCredential(target)) return null
+        if (holdsSecret(target, secrets)) return null
         return when {
             response.code in FOLLOWED_AS_GET -> response.request.newBuilder().url(target).get().build()
             !posts && response.code in KEEPS_METHOD -> response.request.newBuilder().url(target).build()
