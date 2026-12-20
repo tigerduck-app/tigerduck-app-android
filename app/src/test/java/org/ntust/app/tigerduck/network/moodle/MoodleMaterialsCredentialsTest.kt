@@ -11,6 +11,7 @@ import okhttp3.ResponseBody.Companion.toResponseBody
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 /**
@@ -34,27 +35,36 @@ class MoodleMaterialsCredentialsTest {
          ]}]
     """.replace("TOKEN", token)
 
+    /** Whether the site info call fails, as it may at the moment a renewed token is first used. */
+    private var siteInfoFails = false
+
+    /** The token the site still takes; another is answered `invalidtoken`. */
+    private var liveToken = token
+
     private val client = OkHttpClient.Builder().addInterceptor { chain ->
-        val function = (chain.request().body as? FormBody)?.let { form ->
-            (0 until form.size).firstOrNull { form.name(it) == "wsfunction" }?.let(form::value)
-        } ?: chain.request().url.queryParameter("wsfunction")
-        val body = when (function) {
-            MoodleWebservice.SITE_INFO_FUNCTION -> """{"userid": 7, "functions": [], "userprivateaccesskey": "$key"}"""
-            MoodleCourseApi.CONTENTS_FUNCTION -> contents
-            else -> "{}"
+        val form = chain.request().body as? FormBody
+        fun field(name: String) = form?.let { f -> (0 until f.size).firstOrNull { f.name(it) == name }?.let(f::value) }
+        val function = field("wsfunction") ?: chain.request().url.queryParameter("wsfunction")
+        val (code, body) = when {
+            function == MoodleWebservice.SITE_INFO_FUNCTION && siteInfoFails -> 500 to "<html>busy</html>"
+            field("wstoken") != liveToken -> 200 to """{"errorcode": "invalidtoken", "message": "x"}"""
+            function == MoodleWebservice.SITE_INFO_FUNCTION -> 200 to """{"userid": 7, "functions": [], "userprivateaccesskey": "$key"}"""
+            function == MoodleCourseApi.CONTENTS_FUNCTION -> 200 to contents
+            else -> 200 to "{}"
         }
         Response.Builder()
             .request(chain.request())
             .protocol(Protocol.HTTP_1_1)
-            .code(200)
+            .code(code)
             .message("")
             .body(body.toResponseBody("application/json".toMediaType()))
             .build()
     }.build()
 
     private val tokens = object : MoodleWebservice.TokenSource {
-        override fun stored() = token
-        override suspend fun renew(rejected: String?) = token
+        var stored = token
+        override fun stored() = stored
+        override suspend fun renew(rejected: String?) = liveToken.also { stored = it }
     }
 
     @Test
@@ -68,5 +78,28 @@ class MoodleMaterialsCredentialsTest {
         assertEquals(listOf(9703), section.materials.map { it.id })
         val stored = Gson().toJson(materials)
         for (secret in listOf(token, key, "user:pw")) assertFalse("$secret is stored", stored.contains(secret))
+    }
+
+    @Test
+    fun `page text checked against no access key, as when the renewed token's site info fails, is shown but never kept`() = runTest {
+        tokens.stored = "1111aaaa2222bbbb3333cccc4444dddd"
+        siteInfoFails = true
+        val api = LiveMoodleCourseApi(MoodleWebservice({ client }, tokens))
+
+        val materials = api.materials(20120)
+
+        assertTrue("the answer is marked unchecked", materials.pageTextUnchecked)
+        assertEquals("shown from memory", "Key KEYVALUE9", materials.sections.single().materials.single { it.id == 9702 }.text?.text)
+        val kept = MoodlePageTexts.cacheable(materials)
+        assertTrue(kept.sections.all { section -> section.summary == null && section.materials.none { it.isLabel } })
+        val stored = Gson().toJson(kept)
+        for (secret in listOf(key, "Key ", "Code ")) assertFalse("$secret is stored", stored.contains(secret))
+    }
+
+    @Test
+    fun `an access key the site info gives is a known one`() = runTest {
+        val api = LiveMoodleCourseApi(MoodleWebservice({ client }, tokens))
+
+        assertFalse(api.materials(20120).pageTextUnchecked)
     }
 }

@@ -42,6 +42,8 @@ class MoodleFeed<T : Any>(
     val ttlMs: Long,
     private val context: MoodleCacheContext,
     private val scope: CoroutineScope,
+    /** The value as the device may keep it, which may leave out what is only for the screen. */
+    private val kept: (T) -> T = { it },
 ) {
     data class State<T>(
         val value: T? = null,
@@ -131,7 +133,7 @@ class MoodleFeed<T : Any>(
             _state.update { it.copy(value = changed) }
             changed to fetchedAt
         }
-        scope.launch { context.cache.save(saved.first, saved.second, name) }
+        scope.launch { context.cache.save(kept(saved.first), saved.second, name) }
     }
 
     /**
@@ -148,7 +150,7 @@ class MoodleFeed<T : Any>(
             _state.update { it.copy(fetchedAtMs = 0L) }
             value
         }
-        scope.launch { context.cache.save(value, 0L, name) }
+        scope.launch { context.cache.save(kept(value), 0L, name) }
     }
 
     private suspend fun run(fetch: suspend () -> T) {
@@ -165,7 +167,7 @@ class MoodleFeed<T : Any>(
                 changes.fold(answer) { value, change -> change(value) }
                     .also { kept -> _state.update { it.copy(value = kept, fetchedAtMs = now, failure = null) } }
             }
-            context.cache.save(fresh, now, name)
+            context.cache.save(kept(fresh), now, name)
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {

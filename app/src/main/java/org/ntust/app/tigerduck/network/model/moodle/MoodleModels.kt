@@ -289,6 +289,12 @@ data class MoodleDiscussionThread(
  */
 data class MoodleCourseMaterials(
     val sections: List<MoodleMaterialSection>,
+    /**
+     * True for an answer whose page text could not be checked against the account's private access
+     * key, its lookup having failed: shown, never kept ([org.ntust.app.tigerduck.network.moodle.MoodlePageTexts.cacheable]).
+     * Transient, so Gson neither writes nor reads it.
+     */
+    @Transient val pageTextUnchecked: Boolean = false,
 )
 
 data class MoodleMaterialSection(

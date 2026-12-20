@@ -199,24 +199,26 @@ class LiveMoodleCourseApi internal constructor(
         withContext(parse) { MoodleJson.posts(answer) }
     }
 
-    /** Page text still holding the token or the access key is left out before anything keeps it. */
+    /**
+     * Page text still holding the token or the access key is left out before anything keeps it;
+     * with no key to compare, as when its lookup fails, the page text is shown but never kept.
+     */
     override suspend fun materials(courseId: Int): MoodleCourseMaterials = webservice.withToken { token ->
         val key = privateAccessKey(token)
-        val answer = webservice.call(
-            MoodleCourseApi.CONTENTS_FUNCTION,
-            token,
-            listOf("courseid" to courseId.toString()),
-        )
-        withContext(parse) { MoodlePageTexts.withoutCredentials(MoodleMaterialsJson.materials(answer), listOf(token, key)) }
+        val answer = webservice.call(MoodleCourseApi.CONTENTS_FUNCTION, token, listOf("courseid" to courseId.toString()))
+        withContext(parse) {
+            MoodlePageTexts.withoutCredentials(MoodleMaterialsJson.materials(answer), listOf(token, key.getOrNull()))
+                .copy(pageTextUnchecked = key.isFailure)
+        }
     }
 
-    /** [token]'s private access key, or null when the site gives none or the ask fails. */
-    private suspend fun privateAccessKey(token: String): String? = try {
-        webservice.siteInfo(token).privateAccessKey
+    /** [token]'s private access key, null when the site gives none; a failure when the ask fails. */
+    private suspend fun privateAccessKey(token: String): Result<String?> = try {
+        Result.success(webservice.siteInfo(token).privateAccessKey)
     } catch (e: CancellationException) {
         throw e
     } catch (e: Exception) {
-        null
+        Result.failure(e)
     }
 
     override suspend fun markMaterialViewed(material: MoodleMaterial, isCurrent: () -> Boolean) {

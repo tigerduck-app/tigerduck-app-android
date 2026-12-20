@@ -94,13 +94,13 @@ class MoodleCourseStore(
         term?.let { "terms/$it/forums" } ?: "courses/$courseId/forums",
         MoodleRefreshInterval.FORUMS_MS,
     )
-    val materials = feed<MoodleCourseMaterials>("courses/$courseId/materials", MoodleRefreshInterval.MATERIALS_MS)
+    val materials = feed<MoodleCourseMaterials>("courses/$courseId/materials", MoodleRefreshInterval.MATERIALS_MS, org.ntust.app.tigerduck.network.moodle.MoodlePageTexts::cacheable)
     val grades = feed<MoodleCourseGrades>("courses/$courseId/grades", MoodleRefreshInterval.GRADES_MS)
     val members = feed<MoodleMemberList>("courses/$courseId/members", MoodleRefreshInterval.MEMBERS_MS)
     val summary = feed<MoodleCourseSummary>("courses/$courseId/summary", MoodleRefreshInterval.SUMMARY_MS)
 
-    private inline fun <reified T : Any> feed(name: String, ttlMs: Long) =
-        MoodleFeed<T>(name, object : TypeToken<T>() {}.type, ttlMs, context, scope)
+    private inline fun <reified T : Any> feed(name: String, ttlMs: Long, noinline kept: (T) -> T = { it }) =
+        MoodleFeed<T>(name, object : TypeToken<T>() {}.type, ttlMs, context, scope, kept)
 
     /** Returns once every cached copy is read, so a screen's first refresh knows their age. */
     suspend fun awaitCache() {

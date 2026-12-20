@@ -75,6 +75,20 @@ object MoodlePageTexts {
     }
 
     /**
+     * [materials] as the device may keep them: as they are, or, when their page text could not be
+     * checked against the access key ([MoodleCourseMaterials.pageTextUnchecked]), without any, a
+     * section left with nothing gone.
+     */
+    fun cacheable(materials: MoodleCourseMaterials): MoodleCourseMaterials {
+        if (!materials.pageTextUnchecked) return materials
+        val sections = materials.sections.mapNotNull { section ->
+            val kept = section.materials.filterNot { it.isLabel }
+            if (kept.isEmpty()) null else section.copy(materials = kept, summary = null)
+        }
+        return materials.copy(sections = sections, pageTextUnchecked = false)
+    }
+
+    /**
      * Whether [value] holds one of [secrets] in any case, as written or with its HTML entities and
      * percent escapes decoded, a few times over, a malformed escape kept as it is.
      */
@@ -115,6 +129,6 @@ object MoodlePageTexts {
             if (kept.isEmpty() && summary == null) return@mapNotNull null
             section.copy(name = masked(section.name), materials = kept, summary = summary)
         }
-        return MoodleCourseMaterials(sections)
+        return materials.copy(sections = sections)
     }
 }
