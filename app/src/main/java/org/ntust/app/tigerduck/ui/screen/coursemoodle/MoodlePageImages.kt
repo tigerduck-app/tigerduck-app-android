@@ -38,6 +38,10 @@ import com.mikepenz.markdown.model.ImageTransformer
 import com.mikepenz.markdown.model.ImageWidth
 import com.mikepenz.markdown.model.PlaceholderConfig
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withPermit
@@ -49,13 +53,13 @@ import org.ntust.app.tigerduck.network.moodle.MoodleInlineImage
 
 /**
  * The images of one page of course text, each asked for once while the page shows ([load]: the
- * store's, under [MoodleInlineImage]'s rules) on [scope], the page's own. Until one is in its place
- * holds a spinner; one that does not load is a link to it ([onOpen]), as on iOS. Only the
- * Markdown the page writes names an image ([org.ntust.app.tigerduck.network.moodle.MoodleHtmlText.Style.PAGE_TEXT]).
+ * store's, under [MoodleInlineImage]'s rules) under [scope], the page's own, until [close]. Until
+ * one is in its place holds a spinner; one that does not load is a link to it ([onOpen]), as on
+ * iOS. Only the Markdown the page writes names an image ([org.ntust.app.tigerduck.network.moodle.MoodleHtmlText.Style.PAGE_TEXT]).
  */
 @Stable
 internal class MoodlePageImages(
-    private val scope: CoroutineScope,
+    scope: CoroutineScope,
     private val load: suspend (url: String, maxPixelSize: Int, budget: MoodlePixelBudget) -> MoodleInlineImageResult,
     /** Each image's alt text by its marked address, as the page's Markdown wrote it ([MoodlePageMarkdown.Page.alts]). */
     private val alts: Map<String, String> = emptyMap(),
@@ -78,6 +82,18 @@ internal class MoodlePageImages(
     /** What the page's images take, each image's taken by the loader before it decodes it. */
     private val budget = MoodlePixelBudget(pixelBudget)
 
+    /** These images' loads alone, under [scope]'s job, so [close] stops them and nothing else. */
+    private val loads = CoroutineScope(scope.coroutineContext + SupervisorJob(scope.coroutineContext[Job]))
+
+    /**
+     * Stops the loads under way and those still waiting, and lets go of every bitmap: for images
+     * the page no longer shows, as when edited text replaces them or the page leaves.
+     */
+    fun close() {
+        loads.cancel()
+        states.clear()
+    }
+
     /** [link]'s image as it loads: one per address, which two images of one address share. */
     fun state(link: String): State? = states[MoodlePageMarkdown.address(link)]
 
@@ -87,7 +103,7 @@ internal class MoodlePageImages(
         if (url in states) return
         states[url] = State.Loading
         // A few at a time, so the downloads and bitmaps in hand stay few however many the page holds.
-        scope.launch { states[url] = permits.withPermit { loaded(url, maxPixelSize) } }
+        loads.launch { states[url] = permits.withPermit { loaded(url, maxPixelSize) } }
     }
 
     private val permits = Semaphore(MAX_LOADS)
@@ -98,6 +114,8 @@ internal class MoodlePageImages(
      * decode more than is left between them.
      */
     private suspend fun loaded(url: String, maxPixelSize: Int): State {
+        // A permit a stopped load gave back can reach one still waiting before the stop does.
+        loads.ensureActive()
         if (budget.left <= 0) return State.OverBudget
         return when (val result = load(url, maxPixelSize, budget)) {
             is MoodleInlineImageResult.Loaded -> State.Loaded(result.image)

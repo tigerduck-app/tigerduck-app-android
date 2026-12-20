@@ -3,11 +3,13 @@ package org.ntust.app.tigerduck.ui.screen.coursemoodle
 import android.app.Application
 import android.os.Looper
 import androidx.compose.ui.graphics.ImageBitmap
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.isActive
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -126,6 +128,44 @@ class MoodlePageImagesTest {
 
         assertEquals(2, decoded)
         assertEquals(1, (0 until 3).count { images.state(link(it)) == MoodlePageImages.State.OverBudget })
+    }
+
+    @Test
+    fun `closed, its loads stop, under way or waiting, its bitmaps go, and the page's scope stays`() {
+        val asked = mutableListOf<Int>()
+        val stopped = mutableListOf<Int>()
+        val arrive = CompletableDeferred<Unit>()
+        val images = MoodlePageImages(
+            scope,
+            { url, _, _ ->
+                val image = url.substringAfterLast('/').substringBefore('.').toInt()
+                asked += image
+                if (image > 0) {
+                    try {
+                        arrive.await()
+                    } catch (e: CancellationException) {
+                        stopped += image
+                        throw e
+                    }
+                }
+                MoodleInlineImageResult.Loaded(ImageBitmap(1, 1))
+            },
+            onOpen = {},
+        )
+        images.start(link(0), 100)
+        idle()
+        repeat(5) { images.start(link(it + 1), 100) }
+        idle()
+
+        images.close()
+        idle()
+        arrive.complete(Unit)
+        idle()
+
+        assertEquals(null, images.state(link(0)))
+        assertEquals(listOf(1, 2, 3), stopped.sorted())
+        assertEquals(listOf(0, 1, 2, 3), asked)
+        assertTrue(scope.isActive)
     }
 
     @Test

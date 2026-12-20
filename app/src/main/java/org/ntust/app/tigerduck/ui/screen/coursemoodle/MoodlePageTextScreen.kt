@@ -16,8 +16,10 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -138,6 +140,9 @@ private fun PageTextBody(store: MoodleCourseStore, entry: MoodlePageTextEntry, b
             openMoodleContentLink(context, url, browserPreference)
         }
     }
+    // Replaced, as by edited text, or gone with the page: its loads stop and its bitmaps go, so two
+    // texts' images never load or stay side by side.
+    DisposableEffect(images) { onDispose { images.close() } }
     Column(
         modifier = Modifier
             .fillMaxSize()
@@ -156,6 +161,8 @@ private fun PageTextBody(store: MoodleCourseStore, entry: MoodlePageTextEntry, b
             )
         }
         HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-        page?.let { MoodleMarkdown(it.markdown, browserPreference, Modifier.fillMaxWidth(), images = images) }
+        // Drawn anew for each text: the renderer would show the old one's images for a frame, and
+        // the new text's loader would ask for them.
+        page?.let { key(it) { MoodleMarkdown(it.markdown, browserPreference, Modifier.fillMaxWidth(), images = images) } }
     }
 }
