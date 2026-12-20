@@ -39,6 +39,7 @@ import com.mikepenz.markdown.model.PlaceholderConfig
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.launch
 import org.ntust.app.tigerduck.R
+import org.ntust.app.tigerduck.network.moodle.MoodlePageMarkdown
 import org.ntust.app.tigerduck.network.moodle.MoodleInlineImage
 
 /**
@@ -51,6 +52,8 @@ import org.ntust.app.tigerduck.network.moodle.MoodleInlineImage
 internal class MoodlePageImages(
     private val scope: CoroutineScope,
     private val load: suspend (url: String, maxPixelSize: Int) -> ImageBitmap?,
+    /** Each image's alt text by its address, as the page's Markdown gives it ([MoodlePageMarkdown.imageAlts]). */
+    private val alts: Map<String, String> = emptyMap(),
     private val onOpen: (url: String) -> Unit,
 ) : ImageTransformer {
 
@@ -80,7 +83,7 @@ internal class MoodlePageImages(
         SideEffect { start(link, maxPixelSize) }
         val loaded = states[link] as? State.Loaded ?: return null
         val painter = remember(loaded.image) { BitmapPainter(loaded.image) }
-        return ImageData(painter, contentDescription = stringResource(R.string.moodle_materials_image_label))
+        return ImageData(painter, contentDescription = label(link))
     }
 
     /** A loaded image sizes as the renderer sizes it; a spinner takes the line's width, a link a button's room. */
@@ -100,9 +103,14 @@ internal class MoodlePageImages(
         }
     }
 
+    /** The image's alt text, as iOS names an image in a line, else the Image label. */
+    @Composable
+    private fun label(link: String): String =
+        alts[link]?.takeIf { it.isNotBlank() } ?: stringResource(R.string.moodle_materials_image_label)
+
     @Composable
     private fun InlineImage(link: String) {
-        val label = stringResource(R.string.moodle_materials_image_label)
+        val label = label(link)
         when (val state = states[link]) {
             is State.Loaded -> Image(
                 painter = remember(state.image) { BitmapPainter(state.image) },
@@ -117,7 +125,8 @@ internal class MoodlePageImages(
                 horizontalArrangement = Arrangement.spacedBy(6.dp),
             ) {
                 Icon(Icons.Outlined.Image, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
-                Text(label, color = MaterialTheme.colorScheme.primary, style = MaterialTheme.typography.labelLarge)
+                // A link reads as iOS's does: the Image label, whatever the image's alt text.
+                Text(stringResource(R.string.moodle_materials_image_label), color = MaterialTheme.colorScheme.primary, style = MaterialTheme.typography.labelLarge)
             }
             else -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                 CircularProgressIndicator(Modifier.size(24.dp), strokeWidth = 2.dp)

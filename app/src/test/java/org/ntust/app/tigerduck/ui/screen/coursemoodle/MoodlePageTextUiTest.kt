@@ -27,6 +27,7 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import org.ntust.app.tigerduck.network.model.moodle.MoodlePageMedia
 import org.ntust.app.tigerduck.network.model.moodle.MoodlePageText
+import org.ntust.app.tigerduck.network.moodle.MoodlePageMarkdown
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
@@ -88,19 +89,21 @@ class MoodlePageTextUiTest {
     }
 
     @Test
-    fun `an image of the page shows once loaded, each asked for once`() {
+    fun `an image of the page shows once loaded, each asked for once, named by its alt text or else Image`() {
         val asked = mutableListOf<String>()
         val url = "https://moodle2.ntust.edu.tw/pluginfile.php/37/mod_label/intro/map.png"
+        val other = "https://moodle2.ntust.edu.tw/pluginfile.php/37/mod_label/intro/b.png"
+        val markdown = "Before\n\n![Map]($url)\n\n![]($other)"
         composeRule.setContent {
             val images = androidx.compose.runtime.remember {
-                MoodlePageImages(scope, { link, _ -> asked += link; ImageBitmap(40, 20) }, onOpen = {})
+                MoodlePageImages(scope, { link, _ -> asked += link; ImageBitmap(40, 20) }, onOpen = {}, alts = MoodlePageMarkdown.imageAlts(markdown))
             }
-            MoodleMarkdown("Before\n\n![Map]($url)", browserPreference = "", images = images)
+            MoodleMarkdown(markdown, browserPreference = "", images = images)
         }
 
-        // Named as iOS names a page's image, by the Image label.
+        composeRule.waitUntil(5_000) { composeRule.onAllNodesWithContentDescription("Map").fetchSemanticsNodes().isNotEmpty() }
         composeRule.waitUntil(5_000) { composeRule.onAllNodesWithContentDescription("Image").fetchSemanticsNodes().isNotEmpty() }
-        assertEquals(listOf(url), asked)
+        assertEquals(listOf(url, other), asked)
     }
 
     @Test

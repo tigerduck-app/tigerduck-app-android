@@ -291,19 +291,22 @@ private class MarkdownWriter(
         val label = MoodleHtmlText.escaped(name.ifEmpty { url })
         // The source as written, before resolving it took any dot segment out, and as resolved.
         val inline = !MoodleInlineImage.hasUnsafePath(source.trim().replace(" ", "%20")) && MoodleInlineImage.isFileSource(url)
-        if (style == MoodleHtmlText.Style.PAGE_TEXT && inline) return "![$label](${destination(url)})"
+        // Its alt text alone, which names it to TalkBack; none falls back to the Image label.
+        if (style == MoodleHtmlText.Style.PAGE_TEXT && inline) return "![${MoodleHtmlText.escaped(alt)}](${destination(url)})"
         return "[$label](${destination(url)})"
     }
 
     /** On the page, a table's rows as lines of their cells, or an embed as a link to its source; null for anything else. */
     private fun pageBlock(element: Element, tag: String): String? = when (tag) {
-        "table" -> element.select("tr").mapNotNull { row ->
-            row.children().filter { it.tagName().lowercase() in TABLE_CELLS }
-                .map { inline(it).trim() }
-                .filter { it.isNotEmpty() }
-                .takeIf { it.isNotEmpty() }
-                ?.joinToString(" · ")
-        }.joinToString("  \n")
+        // Its caption first, as its preview reads it, then each row's cells.
+        "table" -> (element.children().filter { it.tagName().lowercase() == "caption" }.map { inline(it).trim() } +
+            element.select("tr").mapNotNull { row ->
+                row.children().filter { it.tagName().lowercase() in TABLE_CELLS }
+                    .map { inline(it).trim() }
+                    .filter { it.isNotEmpty() }
+                    .takeIf { it.isNotEmpty() }
+                    ?.joinToString(" · ")
+            }).filter { it.isNotEmpty() }.joinToString("  \n")
         in EMBED_TAGS -> embed(element)
         else -> null
     }

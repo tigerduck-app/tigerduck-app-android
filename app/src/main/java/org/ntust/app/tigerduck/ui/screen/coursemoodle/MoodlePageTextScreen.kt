@@ -38,6 +38,7 @@ import org.ntust.app.tigerduck.data.moodle.MoodleCourseStore
 import org.ntust.app.tigerduck.data.moodle.MoodleMaterials
 import org.ntust.app.tigerduck.data.moodle.MoodlePageTextEntry
 import org.ntust.app.tigerduck.network.moodle.MoodleHtmlText
+import org.ntust.app.tigerduck.network.moodle.MoodlePageMarkdown
 import org.ntust.app.tigerduck.ui.component.PageScaffold
 
 /**
@@ -107,8 +108,10 @@ private fun PageTextBody(store: MoodleCourseStore, entry: MoodlePageTextEntry, b
         value = withContext(Dispatchers.Default) { MoodleHtmlText.markdown(html, style = MoodleHtmlText.Style.PAGE_TEXT) }
     }.value
     val scope = rememberCoroutineScope()
-    val images = remember(store, scope, browserPreference) {
-        MoodlePageImages(scope, store::inlineImage) { url -> openMoodleContentLink(context, url, browserPreference) }
+    val images = remember(store, scope, browserPreference, markdown) {
+        MoodlePageImages(scope, store::inlineImage, MoodlePageMarkdown.imageAlts(markdown.orEmpty())) { url ->
+            openMoodleContentLink(context, url, browserPreference)
+        }
     }
     Column(
         modifier = Modifier

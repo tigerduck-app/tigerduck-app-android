@@ -111,4 +111,27 @@ class MoodlePageMarkdownTest {
         val clean = MoodleHtmlText.markdown("""<p><img src="/pluginfile.php/37/a.png" alt="A"></p>""", site, MoodleHtmlText.Style.PAGE_TEXT)
         assertTrue(clean, clean.contains("![A]($site/pluginfile.php/37/a.png)"))
     }
+
+    @Test
+    fun `a table's caption is its first line on the page, as its preview reads it first`() {
+        val html = "<table><caption>Schedule</caption><tr><td>1</td><td>Intro</td></tr></table>"
+
+        assertEquals("Schedule  \n1 · Intro", page(html))
+        assertEquals("Schedule 1 Intro", MoodleHtmlText.plainText(html))
+    }
+
+    @Test
+    fun `an audio on the page is a link to its source`() {
+        assertEquals(
+            "[https://a.example/a.mp3](https://a.example/a.mp3)",
+            page("""<audio controls><source src="https://a.example/a.mp3"></audio>"""),
+        )
+    }
+
+    @Test
+    fun `a page image keeps its alt text alone, none when it has none`() {
+        assertEquals("![]($site/pluginfile.php/37/a.png)", page("""<p><img src="$site/pluginfile.php/37/a.png"></p>"""))
+        assertEquals("![Map]($site/pluginfile.php/37/a.png)", page("""<p><img src="$site/pluginfile.php/37/a.png" alt=" Map "></p>"""))
+        assertEquals(mapOf("$site/pluginfile.php/37/a.png" to "Map [1]"), MoodlePageMarkdown.imageAlts("![Map \\[1\\]]($site/pluginfile.php/37/a.png)"))
+    }
 }
