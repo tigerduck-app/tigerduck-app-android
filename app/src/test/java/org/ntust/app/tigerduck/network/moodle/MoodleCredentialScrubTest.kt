@@ -135,4 +135,22 @@ class MoodleCredentialScrubTest {
             MoodleCredentialScrub.stripped("https://\uFF4Doodle2.ntust.edu.tw/pluginfile.php/1/a.pdf?wstoken=S"),
         )
     }
+
+    @Test
+    fun `text keeps another site's parameters and loses the site's, relative and bare ones`() {
+        val html = MoodleCredentialScrub.strippedHtml(
+            """<p title="Form: https://forms.example/join?token=abc">Join https://forms.example/join?token=abc or
+            $site/pluginfile.php/1/a.pdf?token=SITE1, /pluginfile.php/2/b.pdf?wstoken=REL2 or ?wstoken=BARE3</p>""",
+        )!!
+
+        assertEquals(2, Regex("https://forms.example/join\\?token=abc").findAll(html).count())
+        for (secret in listOf("SITE1", "REL2", "BARE3")) assertFalse("$secret left in $html", html.contains(secret))
+    }
+
+    @Test
+    fun `a URL that does not parse loses an escaped token name on the site`() {
+        assertEquals("$site/a b.pdf?x=1", MoodleCredentialScrub.stripped("$site/a b.pdf?%74oken=S&x=1"))
+        assertEquals("/a b.pdf#p", MoodleCredentialScrub.stripped("/a b.pdf?%77stoken=S#p"))
+        assertEquals("https://forms.example/a b?%74oken=S", MoodleCredentialScrub.stripped("https://forms.example/a b?%74oken=S"))
+    }
 }

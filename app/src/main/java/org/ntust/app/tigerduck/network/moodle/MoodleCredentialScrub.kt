@@ -66,9 +66,9 @@ object MoodleCredentialScrub {
             scrubAttributes(element)
             for (node in element.childNodes()) {
                 when (node) {
-                    is TextNode -> node.wholeText.let { text -> strippedText(text).takeIf { it != text }?.let(node::text) }
-                    is DataNode -> node.wholeData.let { data -> strippedText(data).takeIf { it != data }?.let(node::setWholeData) }
-                    is Comment -> node.data.let { data -> strippedText(data).takeIf { it != data }?.let(node::setData) }
+                    is TextNode -> node.wholeText.let { text -> strippedFreeText(text).takeIf { it != text }?.let(node::text) }
+                    is DataNode -> node.wholeData.let { data -> strippedFreeText(data).takeIf { it != data }?.let(node::setWholeData) }
+                    is Comment -> node.data.let { data -> strippedFreeText(data).takeIf { it != data }?.let(node::setData) }
                 }
             }
         }
@@ -82,19 +82,49 @@ object MoodleCredentialScrub {
                 val trimmed = value.trim()
                 stripped(trimmed).takeIf { it != trimmed } ?: value
             } else {
-                strippedText(value)
+                strippedFreeText(value)
             }
             if (scrubbed != value) element.attr(attribute.key, scrubbed)
         }
     }
 
-    /** [url], which `java.net.URI` does not read, without user information, and scrubbed as text on the site. */
+    /**
+     * [url], which `java.net.URI` does not read, without user information, and on the site, or
+     * relative, without its credential items (escaped names too) and segments.
+     */
     private fun strippedUnparsed(url: String): String {
-        val match = AUTHORITY.find(url) ?: return strippedText(url)
-        val authority = match.groups[2] ?: return strippedText(url)
-        val hostPort = authority.value.substringAfterLast('@')
-        val kept = url.replaceRange(authority.range, hostPort)
-        return if (isSiteAuthority(match.groups[1]?.value, hostPort)) strippedText(kept) else kept
+        val match = AUTHORITY.find(url)
+        val authority = match?.groups?.get(2)
+        val hostPort = authority?.value?.substringAfterLast('@')
+        val kept = if (authority != null && hostPort != null) url.replaceRange(authority.range, hostPort) else url
+        if (hostPort != null && !isSiteAuthority(match.groups[1]?.value, hostPort)) return kept
+        val start = if (authority != null && hostPort != null) authority.range.first + hostPort.length else 0
+        return kept.take(start) + strippedReference(kept.drop(start))
+    }
+
+    /** [reference], a path with its query and fragment, without the site's credentials. */
+    private fun strippedReference(reference: String): String {
+        val fragmentAt = reference.indexOf('#').takeIf { it >= 0 } ?: reference.length
+        val target = reference.take(fragmentAt)
+        val queryAt = target.indexOf('?')
+        val path = if (queryAt < 0) target else target.take(queryAt)
+        val query = strippedQuery(if (queryAt < 0) null else target.drop(queryAt + 1))
+        return strippedText(strippedPath(path)) + query?.let { "?$it" }.orEmpty() + reference.drop(fragmentAt)
+    }
+
+    /**
+     * Text that is not one URL, a text node's or an attribute's: each absolute URL in it as
+     * [stripped] takes it, so another site's keeps its parameters, and the rest by the string form,
+     * relative and bare credentials taken as the site's.
+     */
+    internal fun strippedFreeText(value: String): String {
+        val out = StringBuilder()
+        var last = 0
+        for (match in ABSOLUTE_URL.findAll(value)) {
+            out.append(strippedText(value.substring(last, match.range.first))).append(stripped(match.value))
+            last = match.range.last + 1
+        }
+        return out.append(strippedText(value.substring(last))).toString()
     }
 
     /**
@@ -161,6 +191,9 @@ object MoodleCredentialScrub {
         flush()
         return out.toString()
     }
+
+    /** An absolute URL in text: a scheme, `://` and what follows up to a space, quote or bracket. */
+    private val ABSOLUTE_URL = Regex("""(?<![A-Za-z0-9+.-])[A-Za-z][A-Za-z0-9+.-]*://[^\s<>"']+""")
 
     /** A URL's scheme, if any, and its authority, user information included. */
     private val AUTHORITY = Regex("""^\s*(?:([A-Za-z][A-Za-z0-9+.-]*):)?//([^/?#\s]*)""")
