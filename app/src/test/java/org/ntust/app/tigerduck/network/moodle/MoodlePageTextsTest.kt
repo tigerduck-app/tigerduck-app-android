@@ -149,6 +149,25 @@ class MoodlePageTextsTest {
         }
     }
 
+    @Test
+    fun `a name holding a credential in any encoding loses it, as page text is checked`() {
+        val token = "0f3a9c51d2e84b7a9c0d1e2f3a4b5c6d"
+        val each = token.map { "%" + it.code.toString(16).uppercase() }.joinToString("")
+        val json = """[{"id": 1, "name": "Week 1 $each", "section": 1, "modules": [
+            {"id": 8, "name": "Slides ${token.uppercase()}", "instance": 8, "modname": "url",
+             "contents": [{"type": "url", "filename": "s", "fileurl": "https://slides.example.com/ds"}]},
+            {"id": 9, "name": "Notes", "instance": 9, "modname": "url",
+             "contents": [{"type": "url", "filename": "n", "fileurl": "https://slides.example.com/n"}]}]},
+            {"id": 2, "name": "Week 2 &amp;#48;${token.drop(1)}", "section": 2, "summary": "<p>Hi</p>"}]"""
+
+        val materials = MoodlePageTexts.withoutCredentials(MoodleMaterialsJson.materials(JsonParser.parseString(json)), listOf(token))
+
+        val names = materials.sections.map { it.name } + materials.sections.flatMap { s -> s.materials.map { it.name } } +
+            materials.sectionNames.orEmpty().map { it.name }
+        for (name in names) assertFalse(name, MoodlePageTexts.holdsAny(name, listOf(token)))
+        assertTrue(names.toString(), "Notes" in names)
+    }
+
     private fun JsonObject.string(key: String): String = get(key).asString
 
     private fun JsonObject.int(key: String): Int = get(key).asInt

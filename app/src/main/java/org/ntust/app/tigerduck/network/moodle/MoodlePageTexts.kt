@@ -111,13 +111,16 @@ object MoodlePageTexts {
     /**
      * The scrub removes the credential forms it knows; this compares the values themselves. A label
      * or summary that still holds one of [credentials] ([holdsAny]) is left out, a section left with
-     * nothing goes, and any other name loses it.
+     * nothing goes, and any other name, a section's or a listed section's included, loses it, by the
+     * same check.
      */
     fun withoutCredentials(materials: MoodleCourseMaterials, credentials: List<String?>): MoodleCourseMaterials {
         val secrets = credentials.filterNotNull().filter { it.isNotEmpty() }
         if (secrets.isEmpty()) return materials
         fun holds(value: String): Boolean = holdsAny(value, secrets)
+        // A name loses each value as written; one still holding a value in another form ([holdsAny]) goes blank.
         fun masked(name: String) = secrets.fold(name) { kept, secret -> kept.replace(secret, "", ignoreCase = true) }
+            .let { if (holds(it)) "" else it }
         fun safe(text: MoodlePageText?) = text?.takeUnless { holds(it.html) || holds(it.text) }
         val sections = materials.sections.mapNotNull { section ->
             val kept = section.materials.mapNotNull { material ->
