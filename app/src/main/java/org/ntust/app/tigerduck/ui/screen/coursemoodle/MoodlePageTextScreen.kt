@@ -124,7 +124,7 @@ internal fun MoodlePageTextContent(
 private fun PageTextBody(store: MoodleCourseStore, entry: MoodlePageTextEntry, browserPreference: String) {
     val context = LocalContext.current
     val html = entry.text.html
-    val markdown = produceState<String?>(initialValue = null, html) {
+    val page = produceState<MoodlePageMarkdown.Page?>(initialValue = null, html) {
         // Stopped with the page: the write asks its job at each element.
         value = withContext(Dispatchers.Default) {
             val job = coroutineContext.job
@@ -132,8 +132,8 @@ private fun PageTextBody(store: MoodleCourseStore, entry: MoodlePageTextEntry, b
         }
     }.value
     val scope = rememberCoroutineScope()
-    val images = remember(store, scope, browserPreference, markdown) {
-        MoodlePageImages(scope, store::inlineImage, MoodlePageMarkdown.imageAlts(markdown.orEmpty())) { url ->
+    val images = remember(store, scope, browserPreference, page) {
+        MoodlePageImages(scope, store::inlineImage, page?.alts.orEmpty()) { url ->
             openMoodleContentLink(context, url, browserPreference)
         }
     }
@@ -155,6 +155,6 @@ private fun PageTextBody(store: MoodleCourseStore, entry: MoodlePageTextEntry, b
             )
         }
         HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-        markdown?.let { MoodleMarkdown(it, browserPreference, Modifier.fillMaxWidth(), images = images) }
+        page?.let { MoodleMarkdown(it.markdown, browserPreference, Modifier.fillMaxWidth(), images = images) }
     }
 }

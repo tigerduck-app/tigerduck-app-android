@@ -20,8 +20,22 @@ internal class MarkdownWriter(
 ) {
     private val nested: MarkdownWriter get() = MarkdownWriter(baseUrl, style, run, nesting + 1)
 
-    /** One write: [ensureActive] throws once its caller has gone, asked at each element it reads. */
-    class Run(val ensureActive: () -> Unit = {})
+    /**
+     * One write: [ensureActive] throws once its caller has gone, asked at each element it reads.
+     * With [marksImages], each page image's address is marked with its place as it is written and
+     * kept in [images] with its alt text ([MoodlePageMarkdown]).
+     */
+    class Run(val ensureActive: () -> Unit = {}, private val marksImages: Boolean = false) {
+        val images = LinkedHashMap<String, String>()
+
+        /** [address] as the page writes it for an image of [alt] text. */
+        fun image(address: String, alt: String): String {
+            if (!marksImages) return address
+            val link = address.substringBefore('#') + MoodlePageMarkdown.MARKER + (images.size + 1)
+            images[link] = alt
+            return link
+        }
+    }
 
     /**
      * The Markdown blocks of [element]'s children; inline runs between blocks become paragraphs.
@@ -177,7 +191,9 @@ internal class MarkdownWriter(
         // The source as written, before resolving it took any dot segment out, and as resolved.
         val inline = !MoodleInlineImage.hasUnsafePath(source.trim().replace(" ", "%20")) && MoodleInlineImage.isFileSource(url)
         // Its alt text alone, which names it to TalkBack; none falls back to the Image label.
-        if (style == MoodleHtmlText.Style.PAGE_TEXT && inline) return "![${MoodleHtmlText.escaped(alt)}](${destination(url)})"
+        if (style == MoodleHtmlText.Style.PAGE_TEXT && inline) {
+            return "![${MoodleHtmlText.escaped(alt)}](${run.image(destination(url), alt)})"
+        }
         return "[$label](${destination(url)})"
     }
 

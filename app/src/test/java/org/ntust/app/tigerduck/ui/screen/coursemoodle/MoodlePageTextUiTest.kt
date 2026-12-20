@@ -94,12 +94,12 @@ class MoodlePageTextUiTest {
         val asked = mutableListOf<String>()
         val url = "https://moodle2.ntust.edu.tw/pluginfile.php/37/mod_label/intro/map.png"
         val other = "https://moodle2.ntust.edu.tw/pluginfile.php/37/mod_label/intro/b.png"
-        val markdown = "Before\n\n![Map]($url)\n\n![]($other)"
+        val page = MoodlePageMarkdown.of("""<p>Before</p><p><img src="$url" alt="Map"></p><p><img src="$other"></p>""")
         composeRule.setContent {
             val images = androidx.compose.runtime.remember {
-                MoodlePageImages(scope, { link, _ -> asked += link; ImageBitmap(40, 20) }, onOpen = {}, alts = MoodlePageMarkdown.imageAlts(markdown))
+                MoodlePageImages(scope, { link, _ -> asked += link; ImageBitmap(40, 20) }, onOpen = {}, alts = page.alts)
             }
-            MoodleMarkdown(markdown, browserPreference = "", images = images)
+            MoodleMarkdown(page.markdown, browserPreference = "", images = images)
         }
 
         composeRule.waitUntil(5_000) { composeRule.onAllNodesWithContentDescription("Map").fetchSemanticsNodes().isNotEmpty() }
@@ -135,7 +135,7 @@ class MoodlePageTextUiTest {
                 // An announcement's image is a link, even beside the page's images.
                 MoodleMarkdown(MoodleHtmlText.markdown("""<p><img src="$site/pluginfile.php/37/a.png" alt="Map"></p>"""), "", images = images)
                 // Another site's image on the page is a link too.
-                MoodleMarkdown(MoodlePageMarkdown.of("""<p><img src="https://images.example/t.png" alt="Tracker"></p>"""), "", images = images)
+                MoodleMarkdown(MoodlePageMarkdown.of("""<p><img src="https://images.example/t.png" alt="Tracker"></p>""").markdown, "", images = images)
                 // Without the page's images, not even the page's Markdown loads one.
                 MoodleMarkdown("![Plan]($site/pluginfile.php/37/b.png)", browserPreference = "")
             }
@@ -152,12 +152,12 @@ class MoodlePageTextUiTest {
     fun `two images of one address are asked for once and each named by its own alt text`() {
         val asked = mutableListOf<String>()
         val url = "https://moodle2.ntust.edu.tw/pluginfile.php/37/mod_label/intro/map.png"
-        val markdown = MoodlePageMarkdown.of("""<p><img src="$url" alt="Front"></p><p><img src="$url" alt="Back"></p>""")
+        val page = MoodlePageMarkdown.of("""<p><img src="$url" alt="Front"></p><p><img src="$url" alt="Back"></p>""")
         composeRule.setContent {
             val images = androidx.compose.runtime.remember {
-                MoodlePageImages(scope, { link, _ -> asked += link; ImageBitmap(40, 20) }, onOpen = {}, alts = MoodlePageMarkdown.imageAlts(markdown))
+                MoodlePageImages(scope, { link, _ -> asked += link; ImageBitmap(40, 20) }, onOpen = {}, alts = page.alts)
             }
-            MoodleMarkdown(markdown, browserPreference = "", images = images)
+            MoodleMarkdown(page.markdown, browserPreference = "", images = images)
         }
 
         composeRule.waitUntil(5_000) {

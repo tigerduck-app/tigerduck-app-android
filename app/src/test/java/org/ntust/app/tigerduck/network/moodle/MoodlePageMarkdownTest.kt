@@ -132,7 +132,9 @@ class MoodlePageMarkdownTest {
     fun `a page image keeps its alt text alone, none when it has none`() {
         assertEquals("![]($site/pluginfile.php/37/a.png)", page("""<p><img src="$site/pluginfile.php/37/a.png"></p>"""))
         assertEquals("![Map]($site/pluginfile.php/37/a.png)", page("""<p><img src="$site/pluginfile.php/37/a.png" alt=" Map "></p>"""))
-        assertEquals(mapOf("$site/pluginfile.php/37/a.png" to "Map [1]"), MoodlePageMarkdown.imageAlts("![Map \\[1\\]]($site/pluginfile.php/37/a.png)"))
+        val written = MoodlePageMarkdown.of("""<p><img src="$site/pluginfile.php/37/a.png" alt="Map [1]"></p>""")
+        assertEquals("![Map \\[1\\]]($site/pluginfile.php/37/a.png#moodle-image-1)", written.markdown)
+        assertEquals(mapOf("$site/pluginfile.php/37/a.png#moodle-image-1" to "Map [1]"), written.alts)
     }
 
     @Test
@@ -155,11 +157,12 @@ class MoodlePageMarkdownTest {
 
     @Test
     fun `two images of one address keep their own alt text`() {
-        val markdown = MoodlePageMarkdown.of("""<p><img src="$site/pluginfile.php/37/a.png#x" alt="Front"> <img src="$site/pluginfile.php/37/a.png" alt="Back"></p>""")
+        val written = MoodlePageMarkdown.of("""<p><img src="$site/pluginfile.php/37/a.png#x" alt="Front"> <img src="$site/pluginfile.php/37/a.png" alt="Back"></p>""")
+        val markdown = written.markdown
 
         assertTrue(markdown, markdown.contains("![Front]($site/pluginfile.php/37/a.png#moodle-image-1)"))
         assertTrue(markdown, markdown.contains("![Back]($site/pluginfile.php/37/a.png#moodle-image-2)"))
-        assertEquals(listOf("Front", "Back"), MoodlePageMarkdown.imageAlts(markdown).values.toList())
+        assertEquals(listOf("Front", "Back"), written.alts.values.toList())
         assertEquals("$site/pluginfile.php/37/a.png", MoodlePageMarkdown.address("$site/pluginfile.php/37/a.png#moodle-image-2"))
     }
 
@@ -213,5 +216,16 @@ class MoodlePageMarkdownTest {
 
         assertTrue(markdown, markdown.startsWith("Look\\![A]("))
         assertFalse(markdown, markdown.contains("![A]") && !markdown.contains("\\![A]"))
+    }
+
+    @Test
+    fun `Markdown written as code on the page is left as it is, only real images are marked`() {
+        val written = MoodlePageMarkdown.of(
+            """<pre>![Map](/notes.png#example)</pre><p><code>![x](/y.png)</code> <img src="$site/pluginfile.php/37/a.png" alt="A"></p>""",
+        )
+
+        assertTrue(written.markdown, written.markdown.contains("![Map](/notes.png#example)"))
+        assertEquals(1, Regex("moodle-image").findAll(written.markdown).count())
+        assertEquals(listOf("A"), written.alts.values.toList())
     }
 }

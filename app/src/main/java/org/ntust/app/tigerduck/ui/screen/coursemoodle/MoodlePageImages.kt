@@ -52,7 +52,7 @@ import org.ntust.app.tigerduck.network.moodle.MoodleInlineImage
 internal class MoodlePageImages(
     private val scope: CoroutineScope,
     private val load: suspend (url: String, maxPixelSize: Int) -> ImageBitmap?,
-    /** Each image's alt text by its address, as the page's Markdown gives it ([MoodlePageMarkdown.imageAlts]). */
+    /** Each image's alt text by its marked address, as the page's Markdown wrote it ([MoodlePageMarkdown.Page.alts]). */
     private val alts: Map<String, String> = emptyMap(),
     private val onOpen: (url: String) -> Unit,
 ) : ImageTransformer {
