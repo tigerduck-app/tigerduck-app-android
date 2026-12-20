@@ -38,6 +38,34 @@ class MoodleInlineImageLoaderTest {
         return ByteArrayOutputStream().also { bitmap.compress(Bitmap.CompressFormat.PNG, 100, it) }.toByteArray()
     }
 
+    /**
+     * A JPEG of [width] by [height] whose EXIF says to show it turned a quarter clockwise, as a
+     * phone's portrait photo is kept.
+     */
+    private fun turnedJpeg(width: Int, height: Int): ByteArray {
+        val bitmap = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
+        val jpeg = ByteArrayOutputStream().also { bitmap.compress(Bitmap.CompressFormat.JPEG, 90, it) }.toByteArray()
+        // Big-endian TIFF, one entry: Orientation (0x0112), a SHORT, 6.
+        val tiff = byteArrayOf(0x4D, 0x4D, 0, 0x2A, 0, 0, 0, 8, 0, 1, 0x01, 0x12, 0, 3, 0, 0, 0, 1, 0, 6, 0, 0, 0, 0, 0, 0)
+        val payload = "Exif".toByteArray() + byteArrayOf(0, 0) + tiff
+        val length = payload.size + 2
+        val exif = byteArrayOf(0xFF.toByte(), 0xE1.toByte(), (length shr 8).toByte(), length.toByte()) + payload
+        // After the JFIF segment, which comes first when there is one.
+        val at = if (jpeg[3] == 0xE0.toByte()) 4 + ((jpeg[4].toInt() and 0xFF) shl 8 or (jpeg[5].toInt() and 0xFF)) else 2
+        return jpeg.copyOfRange(0, at) + exif + jpeg.copyOfRange(at, jpeg.size)
+    }
+
+    @Test
+    fun `a photo its EXIF turns is measured turned, as it decodes`() {
+        val bytes = turnedJpeg(400, 300)
+
+        val image = MoodleInlineImageDecoder.decode(bytes, maxWidth = 200)!!
+
+        // Shown 300 by 400, so 200 wide and 267 tall: not the 200 by 150 its stored size gives.
+        assertEquals(200 to 267, image.width to image.height)
+        assertEquals(200L * 267, MoodleInlineImageDecoder.pixels(bytes, 200))
+    }
+
     @Test
     fun `an image is decoded to the width asked for`() {
         val image = MoodleInlineImageDecoder.decode(png(400, 200), maxWidth = 100)
