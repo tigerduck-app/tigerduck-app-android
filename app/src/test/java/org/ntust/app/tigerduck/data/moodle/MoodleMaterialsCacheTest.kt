@@ -118,4 +118,20 @@ class MoodleMaterialsCacheTest {
 
         assertTrue(savedAt.getValue("courses/5/materials") > 0L)
     }
+
+    @Test
+    fun `an unchecked copy that holds no page text to leave out keeps its time`() = runTest(dispatcher) {
+        val filesOnly = object : MoodleCourseApi by api {
+            override suspend fun materials(courseId: Int) = MoodleCourseMaterials(
+                listOf(MoodleMaterialSection(200, "Week 1", listOf(answer.sections.first().materials.first()), 1)),
+                pageTextUnchecked = true,
+            )
+        }
+        val store = MoodleCourseStore(5, emptyList(), emptyList(), filesOnly, MoodleCacheContext("B1", cache, { true }), scope, background = dispatcher)
+        store.refreshMaterials()
+        advanceUntilIdle()
+
+        assertTrue("kept as fresh", savedAt.getValue("courses/5/materials") > 0L)
+        assertEquals(listOf(9601), (saved.getValue("courses/5/materials") as MoodleCourseMaterials).sections.single().materials.map { it.id })
+    }
 }

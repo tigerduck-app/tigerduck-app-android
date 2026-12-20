@@ -82,7 +82,9 @@ object MoodlePageTexts {
      * section left with nothing gone.
      */
     fun cacheable(materials: MoodleCourseMaterials): MoodleCourseMaterials {
-        if (!materials.pageTextUnchecked) return materials
+        // The same value when nothing is left out, which the feed keeps with its time (MoodleFeed.keep).
+        val holdsPageText = materials.sections.any { section -> section.summary != null || section.materials.any { it.isLabel } }
+        if (!materials.pageTextUnchecked || !holdsPageText) return materials
         val sections = materials.sections.mapNotNull { section ->
             val kept = section.materials.filterNot { it.isLabel }
             if (kept.isEmpty()) null else section.copy(materials = kept, summary = null)
