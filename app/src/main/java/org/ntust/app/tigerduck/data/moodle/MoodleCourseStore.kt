@@ -559,8 +559,8 @@ class MoodleCourseStore(
 
     private val inlineImages by lazy { MoodleInlineImageLoader(api, context.isCurrent, inlineImageDecoding, background) }
 
-    /** An image of the course's page text at [url], at most [maxPixelSize] wide and [pixelAllowance] pixels; see [MoodleInlineImageLoader]. */
-    suspend fun inlineImage(url: String, maxPixelSize: Int, pixelAllowance: Long) = inlineImages.load(url, maxPixelSize, pixelAllowance)
+    /** An image of the course's page text at [url], at most [maxPixelSize] wide, within [budget]; see [MoodleInlineImageLoader]. */
+    suspend fun inlineImage(url: String, maxPixelSize: Int, budget: MoodlePixelBudget) = inlineImages.load(url, maxPixelSize, budget)
 
     /** One file per member and picture revision, which a new upload changes. */
     private fun pictureFile(memberId: Int, url: String): File? {

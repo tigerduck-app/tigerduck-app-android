@@ -43,6 +43,7 @@ import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withPermit
 import org.ntust.app.tigerduck.R
 import org.ntust.app.tigerduck.data.moodle.MoodleInlineImageResult
+import org.ntust.app.tigerduck.data.moodle.MoodlePixelBudget
 import org.ntust.app.tigerduck.network.moodle.MoodlePageMarkdown
 import org.ntust.app.tigerduck.network.moodle.MoodleInlineImage
 
@@ -55,11 +56,11 @@ import org.ntust.app.tigerduck.network.moodle.MoodleInlineImage
 @Stable
 internal class MoodlePageImages(
     private val scope: CoroutineScope,
-    private val load: suspend (url: String, maxPixelSize: Int, pixelAllowance: Long) -> MoodleInlineImageResult,
+    private val load: suspend (url: String, maxPixelSize: Int, budget: MoodlePixelBudget) -> MoodleInlineImageResult,
     /** Each image's alt text by its marked address, as the page's Markdown wrote it ([MoodlePageMarkdown.Page.alts]). */
     private val alts: Map<String, String> = emptyMap(),
     /** The pixels the page's decoded images may take together; an image past it is its link. */
-    private val pixelBudget: Long = PAGE_PIXEL_BUDGET,
+    pixelBudget: Long = PAGE_PIXEL_BUDGET,
     private val onOpen: (url: String) -> Unit,
 ) : ImageTransformer {
 
@@ -68,14 +69,14 @@ internal class MoodlePageImages(
         data class Loaded(val image: ImageBitmap) : State
         data object Failed : State
 
-        /** Decoded, but past the page's [pixelBudget]: shown as its link, the bitmap let go. */
+        /** Past the pixels the page has left: shown as its link, never decoded. */
         data object OverBudget : State
     }
 
     private val states = mutableStateMapOf<String, State>()
 
-    /** The pixels of the images loaded so far, counted on the page's own thread. */
-    private var pixelsUsed = 0L
+    /** What the page's images take, each image's taken by the loader before it decodes it. */
+    private val budget = MoodlePixelBudget(pixelBudget)
 
     /** [link]'s image as it loads: one per address, which two images of one address share. */
     fun state(link: String): State? = states[MoodlePageMarkdown.address(link)]
@@ -93,17 +94,13 @@ internal class MoodlePageImages(
 
     /**
      * [url]'s image within the pixels the page has left: none is asked for once they are spent, and
-     * the loader decodes none that would take more than is left.
+     * the loader takes each one's from [budget] before it decodes it, so loads side by side never
+     * decode more than is left between them.
      */
     private suspend fun loaded(url: String, maxPixelSize: Int): State {
-        val left = pixelBudget - pixelsUsed
-        if (left <= 0) return State.OverBudget
-        return when (val result = load(url, maxPixelSize, left)) {
-            is MoodleInlineImageResult.Loaded -> {
-                val pixels = result.image.width.toLong() * result.image.height
-                // Loads side by side may each have fit what was left as they began.
-                if (pixelsUsed + pixels > pixelBudget) State.OverBudget else State.Loaded(result.image).also { pixelsUsed += pixels }
-            }
+        if (budget.left <= 0) return State.OverBudget
+        return when (val result = load(url, maxPixelSize, budget)) {
+            is MoodleInlineImageResult.Loaded -> State.Loaded(result.image)
             MoodleInlineImageResult.OverBudget -> State.OverBudget
             MoodleInlineImageResult.Failed -> State.Failed
         }

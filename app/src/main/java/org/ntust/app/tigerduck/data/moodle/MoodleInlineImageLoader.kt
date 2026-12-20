@@ -9,6 +9,7 @@ import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
 import org.ntust.app.tigerduck.network.moodle.MoodleCourseApi
 import org.ntust.app.tigerduck.util.logSummary
+import java.util.concurrent.atomic.AtomicLong
 
 /** What became of an image of page text: its bitmap, or why there is none. */
 sealed interface MoodleInlineImageResult {
@@ -18,6 +19,32 @@ sealed interface MoodleInlineImageResult {
     data object OverBudget : MoodleInlineImageResult
 
     data object Failed : MoodleInlineImageResult
+}
+
+/**
+ * The pixels one page's decoded images may take together, safe from any thread. Each image takes
+ * what its header says it decodes to before it is decoded ([reserve]), all or none, so loads side
+ * by side never decode more than there is between them.
+ */
+class MoodlePixelBudget(private val limit: Long) {
+    private val used = AtomicLong()
+
+    /** The pixels not taken yet. */
+    val left: Long get() = limit - used.get()
+
+    /** Takes [pixels] of what is left, or none when that is less. */
+    fun reserve(pixels: Long): Boolean {
+        while (true) {
+            val now = used.get()
+            if (pixels > limit - now) return false
+            if (used.compareAndSet(now, now + pixels)) return true
+        }
+    }
+
+    /** Gives back [pixels] taken before. */
+    fun release(pixels: Long) {
+        used.addAndGet(-pixels)
+    }
 }
 
 /** How an image of page text is measured and decoded; [MoodleInlineImageDecoder] on a device. */
@@ -39,9 +66,10 @@ interface MoodleInlineImageDecoding {
 /**
  * The images of a course's page text for the page that shows them, as iOS
  * `MoodleCourseStore.inlineImage`: asked for only while the account that opened the page is signed
- * in, and dropped when it lands after a sign-out. An image whose header says it would take more
- * pixels than the page has left is never decoded. A failed one is [MoodleInlineImageResult.Failed],
- * which the page shows as a link to it.
+ * in, and dropped when it lands after a sign-out. An image takes the pixels its header says it
+ * decodes to from the page's [MoodlePixelBudget] before it is decoded, and is never decoded when
+ * they are not left; one that is not kept gives them back. A failed one is
+ * [MoodleInlineImageResult.Failed], which the page shows as a link to it.
  */
 internal class MoodleInlineImageLoader(
     private val api: MoodleCourseApi,
@@ -50,7 +78,7 @@ internal class MoodleInlineImageLoader(
     /** Where images are decoded, off the main thread. */
     private val background: CoroutineDispatcher,
 ) {
-    suspend fun load(url: String, maxPixelSize: Int, pixelAllowance: Long = Long.MAX_VALUE): MoodleInlineImageResult {
+    suspend fun load(url: String, maxPixelSize: Int, budget: MoodlePixelBudget = MoodlePixelBudget(Long.MAX_VALUE)): MoodleInlineImageResult {
         if (!isCurrent()) return MoodleInlineImageResult.Failed
         val bytes = try {
             api.inlineImage(url, isCurrent)
@@ -62,16 +90,36 @@ internal class MoodleInlineImageLoader(
             Log.w(TAG, "page image not loaded: ${e.logSummary()}")
             return MoodleInlineImageResult.Failed
         }
-        // The download is let go once this returns: only the bitmap, if any, is kept.
-        val result = withContext(background) { measuredAndDecoded(bytes, maxPixelSize, pixelAllowance) }
-        return if (result is MoodleInlineImageResult.Loaded && !isCurrent()) MoodleInlineImageResult.Failed else result
+        // What the image holds of the budget, given back unless it reaches the page: on a failure,
+        // a sign-out, or the page gone while it decoded.
+        var held = 0L
+        try {
+            // The download is let go once this returns: only the bitmap, if any, is kept.
+            val result = withContext(background) { decoded(bytes, maxPixelSize, budget) { held = it } }
+            if (result !is MoodleInlineImageResult.Loaded) return result
+            if (!isCurrent()) return MoodleInlineImageResult.Failed
+            held = 0
+            return result
+        } finally {
+            budget.release(held)
+        }
     }
 
-    /** [bytes] decoded at most [maxWidth] wide, unless their header says that takes more than [pixelAllowance] pixels. */
-    private fun measuredAndDecoded(bytes: ByteArray, maxWidth: Int, pixelAllowance: Long): MoodleInlineImageResult {
+    /**
+     * [bytes] decoded at most [maxWidth] wide once [budget] grants the pixels their header says that
+     * takes, then settled to the bitmap's own; [hold] is told what the image holds at each step.
+     */
+    private fun decoded(bytes: ByteArray, maxWidth: Int, budget: MoodlePixelBudget, hold: (Long) -> Unit): MoodleInlineImageResult {
         val pixels = decoding.pixels(bytes, maxWidth) ?: return MoodleInlineImageResult.Failed
-        if (pixels > pixelAllowance) return MoodleInlineImageResult.OverBudget
-        return decoding.decode(bytes, maxWidth)?.let(MoodleInlineImageResult::Loaded) ?: MoodleInlineImageResult.Failed
+        if (!budget.reserve(pixels)) return MoodleInlineImageResult.OverBudget
+        hold(pixels)
+        val image = decoding.decode(bytes, maxWidth) ?: return MoodleInlineImageResult.Failed
+        val actual = image.width.toLong() * image.height
+        // What the header overstated is given back; what it understated is taken, or the image let go.
+        if (actual > pixels && !budget.reserve(actual - pixels)) return MoodleInlineImageResult.OverBudget
+        if (actual < pixels) budget.release(pixels - actual)
+        hold(actual)
+        return MoodleInlineImageResult.Loaded(image)
     }
 
     private companion object {

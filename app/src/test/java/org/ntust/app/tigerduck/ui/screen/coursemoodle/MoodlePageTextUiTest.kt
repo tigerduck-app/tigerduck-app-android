@@ -191,7 +191,12 @@ class MoodlePageTextUiTest {
         composeRule.setContent {
             val images = androidx.compose.runtime.remember {
                 MoodlePageImages(
-                    scope, { link, _, _ -> asked += link; MoodleInlineImageResult.Loaded(ImageBitmap(100, 100)) }, alts = page.alts, pixelBudget = 15_000L,
+                    scope,
+                    { link, _, budget ->
+                        asked += link
+                        if (budget.reserve(10_000L)) MoodleInlineImageResult.Loaded(ImageBitmap(100, 100)) else MoodleInlineImageResult.OverBudget
+                    },
+                    alts = page.alts, pixelBudget = 15_000L,
                     onOpen = { opened += it },
                 )
             }

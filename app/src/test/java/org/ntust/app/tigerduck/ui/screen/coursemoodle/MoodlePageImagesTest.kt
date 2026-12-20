@@ -13,7 +13,13 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
+import org.ntust.app.tigerduck.data.moodle.MoodleInlineImageDecoding
+import org.ntust.app.tigerduck.data.moodle.MoodleInlineImageLoader
 import org.ntust.app.tigerduck.data.moodle.MoodleInlineImageResult
+import org.ntust.app.tigerduck.network.model.moodle.MoodleCourseSummary
+import org.ntust.app.tigerduck.network.model.moodle.MoodleFile
+import org.ntust.app.tigerduck.network.model.moodle.MoodleMemberList
+import org.ntust.app.tigerduck.network.moodle.MoodleCourseApi
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
@@ -67,10 +73,10 @@ class MoodlePageImagesTest {
         val allowances = mutableListOf<Long>()
         val images = MoodlePageImages(
             scope,
-            { url, _, allowance ->
+            { url, _, budget ->
                 asked += url
-                allowances += allowance
-                MoodleInlineImageResult.Loaded(ImageBitmap(100, 100))
+                allowances += budget.left
+                if (budget.reserve(10_000L)) MoodleInlineImageResult.Loaded(ImageBitmap(100, 100)) else MoodleInlineImageResult.OverBudget
             },
             pixelBudget = 20_000L,
             onOpen = {},
@@ -82,6 +88,44 @@ class MoodlePageImagesTest {
         assertEquals(2, asked.size)
         assertEquals(listOf(20_000L, 10_000L), allowances)
         assertTrue((2 until 6).all { images.state(link(it)) == MoodlePageImages.State.OverBudget })
+    }
+
+    /** A site whose images all arrive once [arrive] completes. */
+    private class Site(private val arrive: CompletableDeferred<Unit>) : MoodleCourseApi {
+        override suspend fun functions() = emptySet<String>()
+        override suspend fun forums(courseIds: List<Int>) = emptyList<org.ntust.app.tigerduck.network.model.moodle.MoodleForum>()
+        override suspend fun discussions(forumId: Int, page: Int) = emptyList<org.ntust.app.tigerduck.network.model.moodle.MoodleDiscussion>()
+        override suspend fun markViewed(discussionId: Int, isCurrent: () -> Boolean) = Unit
+        override suspend fun members(courseId: Int) = MoodleMemberList(null, emptyList())
+        override suspend fun picture(url: String) = ByteArray(0)
+        override suspend fun gradeItems(courseId: Int) = emptyList<org.ntust.app.tigerduck.network.model.moodle.MoodleGradeItem>()
+        override suspend fun summary(courseId: Int) = MoodleCourseSummary.EMPTY
+        override suspend fun download(file: MoodleFile, target: java.io.File, maxBytes: Long, progress: (Float) -> Unit) = Unit
+        override suspend fun inlineImage(url: String, isCurrent: () -> Boolean): ByteArray {
+            arrive.await()
+            return ByteArray(1)
+        }
+    }
+
+    @Test
+    fun `images loading side by side take their pixels before they decode, so none past the page's is decoded`() {
+        val arrive = CompletableDeferred<Unit>()
+        var decoded = 0
+        val decoding = object : MoodleInlineImageDecoding {
+            override fun pixels(bytes: ByteArray, maxWidth: Int) = 10_000L
+            override fun decode(bytes: ByteArray, maxWidth: Int) = ImageBitmap(100, 100).also { decoded++ }
+        }
+        val loader = MoodleInlineImageLoader(Site(arrive), { true }, decoding, Dispatchers.Main.immediate)
+        val images = MoodlePageImages(scope, loader::load, pixelBudget = 20_000L, onOpen = {})
+
+        // All three asked while the page's pixels are all still left.
+        repeat(MoodlePageImages.MAX_LOADS) { images.start(link(it), 100) }
+        idle()
+        arrive.complete(Unit)
+        idle()
+
+        assertEquals(2, decoded)
+        assertEquals(1, (0 until 3).count { images.state(link(it)) == MoodlePageImages.State.OverBudget })
     }
 
     @Test

@@ -4,6 +4,7 @@ import android.app.Application
 import android.graphics.Bitmap
 import androidx.compose.ui.graphics.ImageBitmap
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.TestDispatcher
 import kotlinx.coroutines.test.runTest
@@ -176,9 +177,65 @@ class MoodleInlineImageLoaderTest {
         answer = { png(400, 200) }
         val loader = loader(StandardTestDispatcher(testScheduler), counting)
 
-        assertEquals(MoodleInlineImageResult.OverBudget, loader.load(url, 100, pixelAllowance = 4_999L))
+        assertEquals(MoodleInlineImageResult.OverBudget, loader.load(url, 100, MoodlePixelBudget(4_999L)))
         assertEquals(0, decoded)
-        assertTrue(loader.load(url, 100, pixelAllowance = 5_000L) is MoodleInlineImageResult.Loaded)
+        assertTrue(loader.load(url, 100, MoodlePixelBudget(5_000L)) is MoodleInlineImageResult.Loaded)
         assertEquals(1, decoded)
+    }
+
+    /** Says each image takes [estimate] pixels, and decodes it to [actual]'s size, or to none. */
+    private class Measured(private val estimate: Long, private val actual: Pair<Int, Int>?) : MoodleInlineImageDecoding {
+        var onDecode: () -> Unit = {}
+        override fun pixels(bytes: ByteArray, maxWidth: Int) = estimate
+        override fun decode(bytes: ByteArray, maxWidth: Int) = actual?.let { (width, height) -> onDecode(); ImageBitmap(width, height) }
+    }
+
+    @Test
+    fun `an image keeps its bitmap's pixels of the page's, giving back what its header overstated`() = runTest {
+        val budget = MoodlePixelBudget(25_000L)
+
+        val image = loader(StandardTestDispatcher(testScheduler), Measured(15_000L, 100 to 100)).load(url, 100, budget)
+
+        assertTrue(image is MoodleInlineImageResult.Loaded)
+        assertEquals(15_000L, budget.left)
+    }
+
+    @Test
+    fun `an image its header understated takes the rest, or is let go when that is not left`() = runTest {
+        val understated = loader(StandardTestDispatcher(testScheduler), Measured(10_000L, 100 to 150))
+
+        val fits = MoodlePixelBudget(15_000L)
+        assertTrue(understated.load(url, 100, fits) is MoodleInlineImageResult.Loaded)
+        assertEquals(0L, fits.left)
+
+        val short = MoodlePixelBudget(12_000L)
+        assertEquals(MoodleInlineImageResult.OverBudget, understated.load(url, 100, short))
+        assertEquals(12_000L, short.left)
+    }
+
+    @Test
+    fun `an image not kept gives its pixels back`() = runTest {
+        val budget = MoodlePixelBudget(20_000L)
+
+        assertEquals(MoodleInlineImageResult.Failed, loader(StandardTestDispatcher(testScheduler), Measured(10_000L, null)).load(url, 100, budget))
+        assertEquals(20_000L, budget.left)
+
+        answer = { signedIn = false; png(10, 10) }
+        assertEquals(MoodleInlineImageResult.Failed, loader(StandardTestDispatcher(testScheduler), Measured(10_000L, 100 to 100)).load(url, 100, budget))
+        assertEquals(20_000L, budget.left)
+    }
+
+    @Test
+    fun `an image whose page went while it decoded gives its pixels back`() = runTest {
+        val budget = MoodlePixelBudget(20_000L)
+        val decoding = Measured(10_000L, 100 to 100)
+        val loader = loader(StandardTestDispatcher(testScheduler), decoding)
+        val page = launch { loader.load(url, 100, budget) }
+        decoding.onDecode = { page.cancel() }
+
+        page.join()
+
+        assertTrue(page.isCancelled)
+        assertEquals(20_000L, budget.left)
     }
 }
