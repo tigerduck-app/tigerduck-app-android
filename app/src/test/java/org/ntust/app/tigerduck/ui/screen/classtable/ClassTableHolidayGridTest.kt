@@ -57,6 +57,12 @@ class ClassTableHolidayGridTest {
 
     private var colors: ColorScheme = lightColorScheme()
 
+    /**
+     * The theme's colors on a white page, with a clearly blue surface variant: an empty slot, drawn
+     * in it at 0.3, then reads blue, so its grey fade cannot pass for the slot as it was.
+     */
+    private val scheme = lightColorScheme(background = Color.White, surface = Color.White, surfaceVariant = Color(0xFF2E7DFF))
+
     /** CC900 on Thursday: its morning meeting moved and noted, its afternoon one cancelled. */
     private val changed = CourseChangeFixture.changes(
         row(1, "cancelled", periods = listOf("7", "8")),
@@ -68,7 +74,7 @@ class ClassTableHolidayGridTest {
 
     private fun show(thisWeek: ClassTableWeek?, courses: List<Course> = listOf(CourseChangeFixture.course())) {
         composeRule.setContent {
-            MaterialTheme(colorScheme = lightColorScheme(background = Color.White, surface = Color.White)) {
+            MaterialTheme(colorScheme = scheme) {
                 colors = MaterialTheme.colorScheme
                 CompositionLocalProvider(LocalVisualStylePolicy provides VisualStylePolicy(VisualPreset.TigerDuck)) {
                     Box(Modifier.background(Color.White)) {
@@ -161,7 +167,7 @@ class ClassTableHolidayGridTest {
         val pitch = (wednesday.height + 2 * density) / 3
         val y = (wednesday.bottom + density + pitch / 2).toInt()
         val empty = pixels[(wednesday.center.x - 2 * column).toInt(), y]
-        assertTrue("an empty slot is drawn there: $empty", empty != Color.White)
+        assertTrue("an empty slot is drawn there, in the theme's blue: $empty", spread(empty) > 0.1f)
         assertClose(faded(empty, TimetableFade.HOLIDAY_EMPTY_CELL), pixels[thursday.center.x.toInt(), y])
     }
 
