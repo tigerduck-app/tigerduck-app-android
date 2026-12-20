@@ -1,0 +1,134 @@
+package org.ntust.app.tigerduck.ui.screen.coursemoodle
+
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.size
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.Image
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.Stable
+import androidx.compose.runtime.mutableStateMapOf
+import androidx.compose.runtime.remember
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.geometry.isUnspecified
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.painter.BitmapPainter
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalWindowInfo
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.unit.Density
+import androidx.compose.ui.unit.dp
+import com.mikepenz.markdown.compose.components.MarkdownComponents
+import com.mikepenz.markdown.compose.components.markdownComponents
+import com.mikepenz.markdown.model.ImageData
+import com.mikepenz.markdown.model.ImageTransformer
+import com.mikepenz.markdown.model.ImageWidth
+import com.mikepenz.markdown.model.PlaceholderConfig
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.launch
+import org.ntust.app.tigerduck.R
+import org.ntust.app.tigerduck.network.moodle.MoodleInlineImage
+
+/**
+ * The images of one page of course text, each asked for once while the page shows ([load]: the
+ * store's, under [MoodleInlineImage]'s rules) on [scope], the page's own. Until one is in its place
+ * holds a spinner; one that does not load is a link to it ([onOpen]), as on iOS. Only the
+ * Markdown the page writes names an image ([org.ntust.app.tigerduck.network.moodle.MoodleHtmlText.Style.PAGE_TEXT]).
+ */
+@Stable
+internal class MoodlePageImages(
+    private val scope: CoroutineScope,
+    private val load: suspend (url: String, maxPixelSize: Int) -> ImageBitmap?,
+    private val onOpen: (url: String) -> Unit,
+) : ImageTransformer {
+
+    sealed interface State {
+        data object Loading : State
+        data class Loaded(val image: ImageBitmap) : State
+        data object Failed : State
+    }
+
+    private val states = mutableStateMapOf<String, State>()
+
+    fun state(url: String): State? = states[url]
+
+    /** Asks for [url], at most [maxPixelSize] on its long side, unless it was asked for already. */
+    fun start(url: String, maxPixelSize: Int) {
+        if (url in states) return
+        states[url] = State.Loading
+        scope.launch { states[url] = load(url, maxPixelSize)?.let(State::Loaded) ?: State.Failed }
+    }
+
+    /** The Markdown renderer's parts for an image in a line: the image, or what stands in for it. */
+    val components: MarkdownComponents = markdownComponents(inlineImage = { model -> InlineImage(model.content) })
+
+    @Composable
+    override fun transform(link: String): ImageData? {
+        val maxPixelSize = LocalWindowInfo.current.containerSize.width.coerceIn(1, MoodleInlineImage.PIXEL_LIMIT)
+        SideEffect { start(link, maxPixelSize) }
+        val loaded = states[link] as? State.Loaded ?: return null
+        val painter = remember(loaded.image) { BitmapPainter(loaded.image) }
+        return ImageData(painter, contentDescription = stringResource(R.string.moodle_materials_image_label))
+    }
+
+    /** A loaded image sizes as the renderer sizes it; a spinner takes the line's width, a link a button's room. */
+    override fun placeholderConfig(
+        link: String,
+        density: Density,
+        containerSize: Size,
+        imageWidth: ImageWidth,
+        imageSize: Size,
+        imageSizeChanged: ((link: String, Size) -> Unit)?,
+    ): PlaceholderConfig {
+        val width = if (containerSize.isUnspecified) DEFAULT_WIDTH_DP else with(density) { containerSize.width.toDp().value }
+        return when (states[link]) {
+            is State.Loaded -> super.placeholderConfig(link, density, containerSize, imageWidth, imageSize, imageSizeChanged)
+            State.Failed -> PlaceholderConfig(Size(minOf(width, LINK_WIDTH_DP), LINK_HEIGHT_DP))
+            else -> PlaceholderConfig(Size(width, LOADING_HEIGHT_DP))
+        }
+    }
+
+    @Composable
+    private fun InlineImage(link: String) {
+        val label = stringResource(R.string.moodle_materials_image_label)
+        when (val state = states[link]) {
+            is State.Loaded -> Image(
+                painter = remember(state.image) { BitmapPainter(state.image) },
+                contentDescription = label,
+                modifier = Modifier.fillMaxSize(),
+                alignment = Alignment.CenterStart,
+                contentScale = ContentScale.Fit,
+            )
+            State.Failed -> Row(
+                modifier = Modifier.fillMaxSize().clickable(role = Role.Button) { onOpen(link) },
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                Icon(Icons.Outlined.Image, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
+                Text(label, color = MaterialTheme.colorScheme.primary, style = MaterialTheme.typography.labelLarge)
+            }
+            else -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                CircularProgressIndicator(Modifier.size(24.dp), strokeWidth = 2.dp)
+            }
+        }
+    }
+
+    private companion object {
+        const val DEFAULT_WIDTH_DP = 200f
+        const val LOADING_HEIGHT_DP = 120f
+        const val LINK_WIDTH_DP = 160f
+        const val LINK_HEIGHT_DP = 40f
+    }
+}

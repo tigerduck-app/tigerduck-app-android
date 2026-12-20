@@ -24,6 +24,7 @@ import org.ntust.app.tigerduck.ui.screen.coursemoodle.MoodleGradesScreen
 import org.ntust.app.tigerduck.ui.screen.coursemoodle.MoodleMaterialsScreen
 import org.ntust.app.tigerduck.ui.screen.coursemoodle.MoodleMemberScreen
 import org.ntust.app.tigerduck.ui.screen.coursemoodle.MoodleMembersScreen
+import org.ntust.app.tigerduck.ui.screen.coursemoodle.MoodlePageTextScreen
 import org.ntust.app.tigerduck.ui.screen.coursemoodle.MoodleRoutes
 
 /**
@@ -96,6 +97,22 @@ private fun NavGraphBuilder.moodleReadingPages(navController: NavController, bro
     }
     page(MoodleRoutes.MATERIALS, arguments = listOf(moodleCourseArg)) { entry ->
         MoodleMaterialsScreen(
+            browserPreference = browserPreference(),
+            onBack = { navController.popIfTop(entry) },
+            onOpenRoute = openRoute,
+        )
+    }
+    page(
+        MoodleRoutes.PAGE_TEXT,
+        arguments = listOf(
+            moodleCourseArg,
+            navArgument(MoodleRoutes.ARG_SECTION_ID) { type = NavType.IntType },
+            navArgument(MoodleRoutes.ARG_MODULE_ID) { type = NavType.IntType },
+        ),
+    ) { entry ->
+        MoodlePageTextScreen(
+            sectionId = entry.arguments?.getInt(MoodleRoutes.ARG_SECTION_ID) ?: 0,
+            moduleId = entry.arguments?.getInt(MoodleRoutes.ARG_MODULE_ID) ?: 0,
             browserPreference = browserPreference(),
             onBack = { navController.popIfTop(entry) },
         )

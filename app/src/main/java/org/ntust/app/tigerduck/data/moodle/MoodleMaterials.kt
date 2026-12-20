@@ -4,10 +4,12 @@ import org.ntust.app.tigerduck.network.model.moodle.MoodleCourseMaterials
 import org.ntust.app.tigerduck.network.model.moodle.MoodleFile
 import org.ntust.app.tigerduck.network.model.moodle.MoodleMaterial
 import org.ntust.app.tigerduck.network.model.moodle.MoodleMaterialSection
+import org.ntust.app.tigerduck.network.model.moodle.MoodlePageText
 
 /** A row of a section of the materials screen. */
 sealed interface MoodleMaterialRow {
-    val material: MoodleMaterial
+    /** The module the row is of; null for a section's summary. */
+    val material: MoodleMaterial?
     val key: String
 
     /** A resource's file, or one of a folder's, listed under it. */
@@ -24,7 +26,18 @@ sealed interface MoodleMaterialRow {
     data class Folder(override val material: MoodleMaterial, val fileCount: Int) : MoodleMaterialRow {
         override val key: String get() = "d${material.id}"
     }
+
+    /** A label, or the section's summary with no [material], which opens a page of its whole text. */
+    data class Text(override val material: MoodleMaterial?, val text: MoodlePageText) : MoodleMaterialRow {
+        override val key: String get() = "t${material?.id ?: "summary"}"
+    }
 }
+
+/**
+ * A label's or a summary's text as its page shows it: the [section] it is in, whose name titles the
+ * page, and the [anchor] Moodle's course page has for it, `module-<cmid>` or `section-<number>`.
+ */
+data class MoodlePageTextEntry(val section: MoodleMaterialSection, val text: MoodlePageText, val anchor: String?)
 
 object MoodleMaterials {
 
@@ -43,14 +56,33 @@ object MoodleMaterials {
     fun fileRefs(materials: MoodleCourseMaterials): List<MoodleFileRef> =
         materials.sections.flatMap { section -> section.materials.flatMap(::fileRefs) }
 
-    /** [section]'s rows: a folder heads its files, which are listed under it. */
-    fun rows(section: MoodleMaterialSection): List<MoodleMaterialRow> = section.materials.flatMap { material ->
+    /** [section]'s rows: its summary first, then its modules in order; a folder heads its files, which are listed under it. */
+    fun rows(section: MoodleMaterialSection): List<MoodleMaterialRow> =
+        listOfNotNull(section.summary?.let { MoodleMaterialRow.Text(null, it) }) + section.materials.flatMap(::rows)
+
+    private fun rows(material: MoodleMaterial): List<MoodleMaterialRow> =
         when {
+            material.isLabel -> listOfNotNull(material.text?.let { MoodleMaterialRow.Text(material, it) })
             material.isLink -> listOfNotNull(material.link?.let { MoodleMaterialRow.Link(material, it) })
             material.isFolder -> listOf(MoodleMaterialRow.Folder(material, material.files.size)) +
                 material.files.map { MoodleMaterialRow.File(material, it, inFolder = true) }
             else -> material.files.take(1).map { MoodleMaterialRow.File(material, it, inFolder = false) }
         }
+
+    /** The module a summary's page is opened by: no module has 0 as its id. */
+    const val SUMMARY = 0
+
+    /**
+     * The page text of [moduleId] in section [sectionId], or its summary for [SUMMARY]; null for
+     * one the materials no longer have.
+     */
+    fun pageText(materials: MoodleCourseMaterials, sectionId: Int, moduleId: Int): MoodlePageTextEntry? {
+        val section = materials.sections.firstOrNull { it.id == sectionId } ?: return null
+        if (moduleId == SUMMARY) {
+            return section.summary?.let { MoodlePageTextEntry(section, it, section.number?.let { number -> "section-$number" }) }
+        }
+        val label = section.materials.firstOrNull { it.id == moduleId && it.isLabel } ?: return null
+        return label.text?.let { MoodlePageTextEntry(section, it, "module-$moduleId") }
     }
 
     /** The call that logs a view of each kind of module, with the name it takes the instance by. */
