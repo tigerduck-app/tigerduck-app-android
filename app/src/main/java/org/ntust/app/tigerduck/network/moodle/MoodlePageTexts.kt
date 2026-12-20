@@ -30,7 +30,7 @@ object MoodlePageTexts {
         val html = MoodleCredentialScrub.strippedHtml(raw) ?: return null
         val body = runCatching { Jsoup.parseBodyFragment(html).body() }.getOrNull() ?: return null
         val text = MoodleHtmlText.plainText(html)
-        val media = body.select("img[src], video, iframe, object, embed").mapNotNull(::media).distinct()
+        val media = body.select("img[src], video, audio, iframe, object, embed").mapNotNull(::media).distinct()
         if (text.isEmpty() && media.isEmpty()) return null
         val rich = body.select("a[href], img, iframe, video, audio, object, embed, table").isNotEmpty()
         val version = place?.takeIf { reportable && visible }?.let { reportVersion(raw, it, visible) }
@@ -44,6 +44,8 @@ object MoodlePageTexts {
     private fun media(element: Element): MoodlePageMedia? = when (val tag = element.tagName().lowercase()) {
         "img" -> MoodlePageMedia.IMAGE
         "video" -> MoodlePageMedia.VIDEO
+        // A link to its file on the page, as other embeds are, when it has a source to link.
+        "audio" -> MoodlePageMedia.WEBSITE.takeIf { element.attr("src").isNotBlank() || element.selectFirst("source[src]") != null }
         "iframe", "object", "embed" -> {
             val source = element.attr(if (tag == "object") "data" else "src").trim()
             val host = sourceHost(source)?.let(::pinHostName)
