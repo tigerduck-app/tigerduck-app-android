@@ -221,4 +221,8 @@ data class QuietDays(
 ) {
     operator fun contains(date: LocalDate): Boolean =
         calendar.isQuietDay(date, optedInHolidayIds)
+
+    /** Whether a holiday takes [date]'s classes; [AcademicCalendar.suppressesClasses] under these opt-ins. */
+    fun suppressesClasses(date: LocalDate): Boolean =
+        calendar.suppressesClasses(date, optedInHolidayIds)
 }

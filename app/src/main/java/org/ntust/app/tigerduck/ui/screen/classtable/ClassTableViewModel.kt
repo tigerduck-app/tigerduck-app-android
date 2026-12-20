@@ -469,18 +469,14 @@ class ClassTableViewModel @Inject constructor(
 
     /**
      * The class table as a week from today, with the school's course changes on its blocks, while
-     * it shows the term in session and the changes feed has answered, with the term's week; null for
-     * a plain timetable. Rechecked each minute, for the day and the term to roll over, and as the
-     * academic calendar loads. As the iPhone's `showsThisWeek`.
+     * it shows the term in session and the changes feed has answered, with the term's week and its
+     * holidays; null for a plain timetable. Rechecked at each new day and minute of the app's clock,
+     * and as the calendar or the holiday choices change. As the iPhone's `showsThisWeek`.
      */
-    val thisWeek: StateFlow<ClassTableWeek?> = combine(
-        courseChangeStore.changes,
-        shownTable,
-        _currentDayTime,
-        academicCalendar.calendar,
-    ) { changes, shown, _, calendar ->
-        ClassTableThisWeek.weekOf(AppClock.localDateTime().toLocalDate(), changes, shown.semester, courseService.currentSemesterCode(), calendar)
-    }.stateIn(viewModelScope, SharingStarted.Eagerly, null)
+    val thisWeek: StateFlow<ClassTableWeek?> = ClassTableThisWeek.weeks(
+        courseChangeStore.changes, shownTable, ClassTableSelection.days(clockRestarts), _currentDayTime, academicCalendar,
+        courseService::currentSemesterCode,
+    ).stateIn(viewModelScope, SharingStarted.Eagerly, null)
 
     /** A pull to refresh on someone else's class table, which looks their term up again. */
     val isRefreshingShownPerson: StateFlow<Boolean> = people.isRefreshing

@@ -59,11 +59,15 @@ private val CLUB_BAR_WIDTH = 3.dp
 
 /**
  * How an ignored activity, or a cancelled class, is faded on the grid, as iOS `TimetableFade`: the
- * block's fill and bar to 0.4 of their alpha, its text to 0.45.
+ * block's fill and bar to 0.4 of their alpha, its text to 0.45. A holiday's day fades to
+ * [HOLIDAY] as a whole, its empty slots less, to [HOLIDAY_EMPTY_CELL], so the day still reads as
+ * part of the grid.
  */
 internal object TimetableFade {
     const val FILL = 0.4f
     const val TEXT = 0.45f
+    const val HOLIDAY = 0.45f
+    const val HOLIDAY_EMPTY_CELL = 0.75f
 }
 
 /** What the grid does with a club's block: a tap lists what it meets, a long press opens [menu]. */
