@@ -43,13 +43,22 @@ class MoodleMaterialsTextPageTest {
     @After
     fun tearDown() = scope.cancel()
 
+    private fun file(name: String) = MoodleFile(
+        name = name, size = 9, url = "https://moodle2.ntust.edu.tw/webservice/pluginfile.php/1/mod_resource/content/1/$name",
+        mimeType = "application/pdf", modified = 1L, path = "/",
+    )
+
     private fun text(value: String) = MoodlePageText("""<p><a href="https://example.com">$value</a></p>""", value, true, emptyList(), null)
 
     private val materials = MoodleCourseMaterials(
         listOf(
             MoodleMaterialSection(
                 200, "Week 1",
-                listOf(MoodleMaterial(9602, 802, MoodleMaterial.LABEL, "Quiz moved", emptyList(), null, text("Quiz moves to Friday"))),
+                listOf(
+                    MoodleMaterial(9601, 801, MoodleMaterial.RESOURCE, "Week 1 slides", listOf(file("w1.pdf")), null),
+                    MoodleMaterial(9602, 802, MoodleMaterial.LABEL, "Quiz moved", emptyList(), null, text("Quiz moves to Friday")),
+                    MoodleMaterial(9603, 803, MoodleMaterial.RESOURCE, "Quiz rules", listOf(file("rules.pdf")), null),
+                ),
                 3,
                 summary = text("Read chapter 1 before class."),
             ),
@@ -87,10 +96,16 @@ class MoodleMaterialsTextPageTest {
             composeRule.onAllNodesWithContentDescription("Quiz moves to Friday").fetchSemanticsNodes().isNotEmpty()
         }
 
-        composeRule.onNodeWithContentDescription("Read chapter 1 before class.").performClick()
-        composeRule.onNodeWithContentDescription("Quiz moves to Friday").performClick()
+        // Top to bottom: the summary, then the label between the two files it sits between on Moodle.
+        val order = listOf("Read chapter 1 before class.", "Week 1 slides", "Quiz moves to Friday", "Quiz rules")
+        val tops = order.map { composeRule.onNodeWithContentDescription(it).fetchSemanticsNode().boundsInRoot.top }
+        assertEquals("rows in Moodle's order: $tops", tops.sorted(), tops)
+        assertEquals("one row each", order.size, tops.toSet().size)
 
-        assertEquals(listOf(MoodleRoutes.pageText(5, 200, 0), MoodleRoutes.pageText(5, 200, 9602)), routes)
-        assertEquals("courseMoodle/5/materials/200/text/9602", routes.last())
+        composeRule.onNodeWithContentDescription("Quiz moves to Friday").performClick()
+        composeRule.onNodeWithContentDescription("Read chapter 1 before class.").performClick()
+
+        assertEquals(listOf(MoodleRoutes.pageText(5, 200, 9602), MoodleRoutes.pageText(5, 200, 0)), routes)
+        assertEquals("courseMoodle/5/materials/200/text/0", routes.last())
     }
 }
