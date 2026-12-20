@@ -110,7 +110,7 @@ internal fun TimetableGrid(
         val totalHeight = cellHeight * periods.size
 
         Column(modifier = Modifier.fillMaxWidth()) {
-            ClassTableWeekdayHeader(weekdays, dayLabels, periodColWidth, dayColWidth, thisWeek?.todayWeekday, thisWeek?.termWeek)
+            ClassTableWeekdayHeader(weekdays, dayLabels, periodColWidth, dayColWidth, thisWeek?.todayWeekday, thisWeek?.termWeek, thisWeek?.holidays.orEmpty())
 
             // Grid body — use Box with absolute positioning so blocks can span rows.
             // Offsets from the top left in either direction: a Box aligns to the
@@ -138,7 +138,7 @@ internal fun TimetableGrid(
 
                 // Empty slots first, drawn at once: a course fading out of a
                 // slot sits above them, and the grid itself never fades.
-                ClassTableEmptySlots(roles, periodColWidth, dayColWidth, cellHeight)
+                ClassTableEmptySlots(roles, periodColWidth, dayColWidth, cellHeight, weekdays, thisWeek)
 
                 // Then the courses, each slot keyed by its day and period so
                 // a switch fades only the slots whose courses change.
@@ -164,7 +164,7 @@ internal fun TimetableGrid(
                                     role, roomHint, courseNosWithAssignments, courseNosIgnoringAssignments, marks,
                                 ),
                                 key = { ClassTableCellLayout.contentKey(it.role, it.roomHint) },
-                                modifier = Modifier.absoluteOffset(x = x, y = y),
+                                modifier = Modifier.absoluteOffset(x = x, y = y).holidayFade(thisWeek, weekday, role),
                             ) { slot ->
                                 CourseSlot(
                                     role = slot.role,

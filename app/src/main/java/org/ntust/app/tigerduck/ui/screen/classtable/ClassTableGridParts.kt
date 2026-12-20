@@ -45,9 +45,19 @@ internal fun ClassTablePeriodLabels(periods: List<TimetablePeriod>, periodColWid
     }
 }
 
-/** An empty slot wherever [roles], by day column and row, has no course. */
+/**
+ * An empty slot wherever [roles], by day column of [weekdays] and row, has no course, faded on a
+ * holiday of [week]; see [holidayFade].
+ */
 @Composable
-internal fun ClassTableEmptySlots(roles: List<List<CellRole>>, periodColWidth: Dp, dayColWidth: Dp, cellHeight: Dp) {
+internal fun ClassTableEmptySlots(
+    roles: List<List<CellRole>>,
+    periodColWidth: Dp,
+    dayColWidth: Dp,
+    cellHeight: Dp,
+    weekdays: List<Int>,
+    week: ClassTableWeek?,
+) {
     roles.forEachIndexed { dayIndex, day ->
         day.forEachIndexed { periodIndex, role ->
             if (role is CellRole.Empty) {
@@ -56,6 +66,7 @@ internal fun ClassTableEmptySlots(roles: List<List<CellRole>>, periodColWidth: D
                         .width(dayColWidth)
                         .height(cellHeight)
                         .absoluteOffset(x = periodColWidth + dayColWidth * dayIndex, y = cellHeight * periodIndex)
+                        .holidayFade(week, weekdays[dayIndex], role)
                 )
             }
         }
@@ -77,6 +88,8 @@ internal fun ClassTableWeekdayHeader(
     today: Int? = null,
     /** The term's week, over the period column; null for none. */
     week: Int? = null,
+    /** The weekdays on a holiday, whose labels fade grey, today's too; see [ClassTableWeek.holidays]. */
+    holidays: Set<Int> = emptySet(),
 ) {
     val style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold)
     Box(modifier = Modifier.fillMaxWidth(), contentAlignment = AbsoluteAlignment.TopLeft) {
@@ -91,10 +104,11 @@ internal fun ClassTableWeekdayHeader(
                 Text(
                     text = dayLabels.getOrElse(day) { "$day" },
                     style = style,
-                    color = if (today == null || day == today) {
-                        MaterialTheme.colorScheme.primary
-                    } else {
-                        MaterialTheme.colorScheme.onSurfaceVariant
+                    color = when {
+                        // As iOS: a holiday's label fades even on today.
+                        day in holidays -> MaterialTheme.colorScheme.onSurfaceVariant.let { it.copy(alpha = it.alpha * TimetableFade.HOLIDAY) }
+                        today == null || day == today -> MaterialTheme.colorScheme.primary
+                        else -> MaterialTheme.colorScheme.onSurfaceVariant
                     },
                 )
             }
