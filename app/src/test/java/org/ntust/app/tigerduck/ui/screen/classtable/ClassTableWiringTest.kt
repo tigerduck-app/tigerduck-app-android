@@ -64,14 +64,16 @@ class ClassTableWiringTest {
 
     /**
      * tigerduck-app-android#951: the page's week from today is the tested one, whose holidays
-     * follow the store's choices on the user's own table (ClassTableHolidayWeeksTest).
+     * follow the store's choices on the user's own table, and whose dates follow the app clock's
+     * day, not only its weekday and minute (ClassTableHolidayWeeksTest).
      */
     @Test
     fun `the week from today follows the academic calendar store`() {
         val text = source().joinToString("\n")
         val weeks = Regex(
             """val thisWeek: StateFlow<ClassTableWeek\?> = ClassTableThisWeek\.weeks\(\s*""" +
-                """courseChangeStore\.changes, shownTable, _currentDayTime, academicCalendar, courseService::currentSemesterCode,""",
+                """courseChangeStore\.changes, shownTable, ClassTableSelection\.days\(clockRestarts\), _currentDayTime, academicCalendar,\s*""" +
+                """courseService::currentSemesterCode,""",
         )
         assertTrue("thisWeek is no longer ClassTableThisWeek.weeks over the store", weeks.containsMatchIn(text))
     }

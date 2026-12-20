@@ -6,7 +6,6 @@ import kotlinx.coroutines.flow.onStart
 import org.ntust.app.tigerduck.AppConstants
 import org.ntust.app.tigerduck.academic.AcademicCalendar
 import org.ntust.app.tigerduck.academic.AcademicCalendarStore
-import org.ntust.app.tigerduck.shared.clock.AppClock
 import org.ntust.app.tigerduck.shared.timeline.ClassSlot
 import org.ntust.app.tigerduck.shared.timeline.CourseChange
 import org.ntust.app.tigerduck.shared.timeline.CourseChanges
@@ -61,21 +60,22 @@ object ClassTableThisWeek {
     }
 
     /**
-     * [weekOf] for the table [shown] draws, again as the feed, the table, the minute ([ticks]), the
-     * academic calendar or the user's holiday choices change, as iOS reads the choices again at
-     * each draw and as they change.
+     * [weekOf] for the table [shown] draws from the latest of [days], Taipei's date on the app's
+     * clock ([ClassTableSelection.days]), which a debug clock moved a whole week on still changes.
+     * Again as the feed, the table, the day, the minute ([ticks]), the academic calendar or the
+     * user's holiday choices change, as iOS reads the choices again each minute and as they change.
      */
     fun weeks(
         changes: Flow<CourseChanges>,
         shown: Flow<ShownClassTable>,
+        days: Flow<LocalDate>,
         ticks: Flow<*>,
         calendar: AcademicCalendarStore,
         currentSemester: () -> String,
-        today: () -> LocalDate = { AppClock.localDateTime().toLocalDate() },
     ): Flow<ClassTableWeek?> = combine(
-        changes, shown, ticks, calendar.calendar, calendar.changes.onStart { emit(Unit) },
-    ) { feed, table, _, academic, _ ->
-        weekOf(today(), feed, table.semester, currentSemester(), academic, calendar.optedInHolidayIds, ownTable = !table.isSomeoneElses)
+        changes, shown, combine(days, ticks) { day, _ -> day }, calendar.calendar, calendar.changes.onStart { emit(Unit) },
+    ) { feed, table, today, academic, _ ->
+        weekOf(today, feed, table.semester, currentSemester(), academic, calendar.optedInHolidayIds, ownTable = !table.isSomeoneElses)
     }
 
     /**
