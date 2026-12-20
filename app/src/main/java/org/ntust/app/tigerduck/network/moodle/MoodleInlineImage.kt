@@ -7,6 +7,7 @@ import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
 import okhttp3.HttpUrl
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
+import okhttp3.Interceptor
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.Response
@@ -14,6 +15,7 @@ import org.ntust.app.tigerduck.browser.await
 import org.ntust.app.tigerduck.network.MoodleWebserviceError
 import org.ntust.app.tigerduck.shared.tls.pinHostName
 import java.io.ByteArrayOutputStream
+import java.io.InterruptedIOException
 import java.net.URI
 
 /**
@@ -43,8 +45,22 @@ object MoodleInlineImage {
             val key = webservice.siteInfo(token).privateAccessKey
             if (!isCurrent()) throw CancellationException("signed out before the image was asked for")
             val request = request(url, key, token) ?: throw MoodleWebserviceError.MalformedResponse("image URL")
-            fetch(webservice.httpClient(), request)
+            fetch(webservice.httpClient(), request.newBuilder().tag(SignedIn::class.java, SignedIn(isCurrent)).build())
         }
+    }
+
+    /**
+     * The sign-in a request's credentials are of, which every call of its fetch, each redirect hop
+     * included, asks again as it runs: a call that waited in OkHttp's queue past a sign-out goes out
+     * under no one.
+     */
+    class SignedIn(val isCurrent: () -> Boolean)
+
+    private val refusesStale = Interceptor { chain ->
+        if (chain.request().tag(SignedIn::class.java)?.isCurrent?.invoke() == false) {
+            throw InterruptedIOException("the account this image was asked for has signed out")
+        }
+        chain.proceed(chain.request())
     }
 
     /** The request that fetches [source], or null for one that is not a file source ([isFileSource]). */
@@ -54,27 +70,44 @@ object MoodleInlineImage {
     /** A stored file of the site, which [request] can fetch. */
     fun isFileSource(raw: String): Boolean = isUnder(raw, FILE_SOURCES)
 
-    /** HTTPS on the site's host, in any case and a trailing dot aside, and on its port. */
-    fun isSiteOrigin(url: HttpUrl): Boolean =
-        url.isHttps && pinHostName(url.host) == pinHostName(MoodleSite.host) && url.port == MoodleSite.port
+    /** HTTPS on the site's host, in any case and a trailing dot aside, and on its port, with no user information. */
+    fun isSiteOrigin(url: HttpUrl): Boolean = url.isHttps && url.username.isEmpty() && url.password.isEmpty() &&
+        pinHostName(url.host) == pinHostName(MoodleSite.host) && url.port == MoodleSite.port
 
     /**
-     * Whether [raw], as written, has a `.` or `..` segment, percent-decoded, which the server (and
-     * OkHttp, as it parses) would resolve out of the file path. One that does not parse counts.
+     * Whether [raw], as written, has a path the server, or OkHttp as it parses, could read as
+     * another: a `.` or `..` segment, decoded once or twice and before any `;` parameter, or a
+     * backslash, raw or percent-encoded. One that does not parse counts.
      */
-    fun hasDotSegment(raw: String): Boolean {
+    fun hasUnsafePath(raw: String): Boolean {
+        if ('\\' in raw) return true
         val path = runCatching { URI(raw).rawPath }.getOrNull() ?: return true
-        return path.split('/').any { MoodleCredentialScrub.lenientPercentDecoded(it).let { name -> name == "." || name == ".." } }
+        return path.split('/').any { segment ->
+            val once = MoodleCredentialScrub.lenientPercentDecoded(segment)
+            listOf(once, MoodleCredentialScrub.lenientPercentDecoded(once)).any { name ->
+                '\\' in name || name.substringBefore(';') in DOT_SEGMENTS
+            }
+        }
     }
 
     private fun isUnder(raw: String, paths: List<String>): Boolean {
         val url = raw.toHttpUrlOrNull() ?: return false
-        return isSiteOrigin(url) && !hasDotSegment(raw) && paths.any { url.encodedPath.startsWith(it) }
+        return isSiteOrigin(url) && !hasUnsafePath(raw) && paths.any { url.encodedPath.startsWith(it) }
     }
+
+    /** Whether [url] carries a Moodle credential: a `token` or `wstoken` item in any case, or a `/wstoken/` segment. */
+    private fun carriesCredential(url: HttpUrl): Boolean =
+        url.queryParameterNames.any { it.lowercase() in CREDENTIAL_ITEMS } || url.pathSegments.any { it.lowercase() == "wstoken" }
 
     /** [request]'s image, its redirects followed by hand; see the class. Blocking reads run on IO. */
     internal suspend fun fetch(client: OkHttpClient, request: Request): ByteArray {
-        val noRedirects = client.newBuilder().followRedirects(false).followSslRedirects(false).build()
+        val noRedirects = client.newBuilder()
+            .followRedirects(false)
+            .followSslRedirects(false)
+            // First, as the call runs, and again just before each request goes out.
+            .apply { interceptors().add(0, refusesStale) }
+            .addNetworkInterceptor(refusesStale)
+            .build()
         val posts = request.method == "POST"
         var next = request
         repeat(MAX_HOPS + 1) {
@@ -87,13 +120,14 @@ object MoodleInlineImage {
 
     /**
      * The request [response]'s redirect is followed with, or null where it may not go: off the site's
-     * file paths, or a 307 or 308, which resends the body, of a POST that carries the token.
+     * file paths (a POST's never to the private access key's), with a credential or user information
+     * in it, or a 307 or 308, which resends the body, of a POST that carries the token.
      */
     private fun followed(response: Response, posts: Boolean): Request? {
         val location = response.header("Location") ?: return null
-        if (hasDotSegment(location)) return null
+        if (hasUnsafePath(location)) return null
         val target = response.request.url.resolve(location) ?: return null
-        if (!isUnder(target.toString(), FILE_HOPS)) return null
+        if (!isUnder(target.toString(), if (posts) FILE_SOURCES else FILE_HOPS) || carriesCredential(target)) return null
         return when {
             response.code in FOLLOWED_AS_GET -> response.request.newBuilder().url(target).get().build()
             !posts && response.code in KEEPS_METHOD -> response.request.newBuilder().url(target).build()
@@ -127,6 +161,8 @@ object MoodleInlineImage {
     private val FILE_SOURCES = listOf("/pluginfile.php/", "/webservice/pluginfile.php/")
     private val FILE_HOPS = FILE_SOURCES + "/tokenpluginfile.php/"
 
+    private val DOT_SEGMENTS = setOf(".", "..")
+    private val CREDENTIAL_ITEMS = setOf("token", "wstoken")
     private val FOLLOWED_AS_GET = setOf(301, 302, 303)
     private val KEEPS_METHOD = setOf(307, 308)
 

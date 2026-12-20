@@ -239,6 +239,75 @@ class MoodleInlineImageTest {
         assertTrue(sent.none { "pluginfile.php" in it.url })
     }
 
+    @Test
+    fun `a backslash, raw or encoded, or a dot segment encoded twice or with a parameter, is no source`() {
+        for (source in listOf(
+            "$site/pluginfile.php/37/a%5C..%5Cx.png",
+            "$site/pluginfile.php/37/a%5cb.png",
+            "$site/pluginfile.php/37/%252e%252e/x.png",
+            "$site/pluginfile.php/37/..;/x.png",
+        )) {
+            assertFalse(source, MoodleInlineImage.isFileSource(source))
+            assertNull(source, MoodleInlineImage.request(source, "KEY123", "t0k3n"))
+        }
+    }
+
+    @Test
+    fun `a redirect hop carrying a credential, a backslash or user information is not followed`() = runTest {
+        val first = "$site/tokenpluginfile.php/KEY123/37/a.png"
+        for (target in listOf(
+            "$site/pluginfile.php/37/b.png?token=x",
+            "$site/pluginfile.php/37/b.png?a=1&WSTOKEN=x",
+            "$site/pluginfile.php/37/b.png?%74oken=x",
+            "$site/pluginfile.php/wstoken/x/37/b.png",
+            "$site/pluginfile.php/37/a%5Cb.png",
+            "https://u:p@moodle2.ntust.edu.tw/pluginfile.php/37/b.png",
+        )) {
+            sent.clear()
+            answers = mapOf(first to redirect(target), target to image())
+
+            val failure = runCatching { fetch("$site/pluginfile.php/37/a.png", "KEY123") }.exceptionOrNull()
+
+            assertTrue("$target: $failure", failure is MoodleWebserviceError.MalformedResponse)
+            assertEquals(target, listOf(first), sent.map { it.url })
+        }
+    }
+
+    @Test
+    fun `the token's POST is not followed to a private access key's path, the key's GET is`() = runTest {
+        val next = "$site/tokenpluginfile.php/OTHERKEY/37/b.png"
+        answers = mapOf("$site/webservice/pluginfile.php/37/a.png" to redirect(next), next to image())
+        val failure = runCatching { fetch("$site/pluginfile.php/37/a.png", key = null) }.exceptionOrNull()
+        assertTrue("$failure", failure is MoodleWebserviceError.MalformedResponse)
+        assertEquals(1, sent.size)
+
+        sent.clear()
+        answers = mapOf("$site/tokenpluginfile.php/KEY123/37/a.png" to redirect(next), next to image())
+        assertArrayEquals(png, fetch("$site/pluginfile.php/37/a.png", "KEY123"))
+    }
+
+    @Test
+    fun `a request held past a sign-out goes out under no one, a redirect hop neither`() = runTest {
+        var checks = 0
+        val failure = runCatching {
+            // The check after the token passes; by the time the call runs, the account has gone.
+            MoodleInlineImage.load(webservice(), "$site/pluginfile.php/37/a.png") { checks++ == 0 }
+        }.exceptionOrNull()
+        assertTrue("$failure", failure != null)
+        assertTrue(sent.none { "pluginfile.php" in it.url })
+
+        sent.clear()
+        var current = true
+        val next = "$site/pluginfile.php/37/b.png"
+        answers = mapOf(
+            "$site/webservice/pluginfile.php/37/a.png" to { request -> current = false; redirect(next)(request) },
+            next to image(),
+        )
+        val hop = runCatching { MoodleInlineImage.load(webservice(), "$site/pluginfile.php/37/a.png") { current } }.exceptionOrNull()
+        assertTrue("$hop", hop != null)
+        assertTrue(sent.none { it.url == next })
+    }
+
     private fun webservice() = MoodleWebservice(
         { client },
         object : MoodleWebservice.TokenSource {
