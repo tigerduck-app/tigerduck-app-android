@@ -92,6 +92,10 @@ object MoodleMaterialsJson {
     private fun isReportable(o: JsonObject): Boolean =
         MoodlePageTexts.isReportable(o.int("visible"), o.bool("uservisible"), o.str("availabilityinfo"))
 
-    /** A name as Moodle sent it: entities decoded, whitespace collapsed and credentials removed. */
-    fun shownName(raw: String): String = MoodleCredentialScrub.strippedText(MoodleHtmlText.plainText(raw))
+    /**
+     * A name as Moodle sent it: entities decoded, whitespace collapsed and credentials removed as in
+     * page text, another site's URLs as written but for their user information. The report version
+     * hashes the name as Moodle sent it (MoodlePageTexts.reportVersion), not this.
+     */
+    fun shownName(raw: String): String = MoodleCredentialScrub.strippedFreeText(MoodleHtmlText.plainText(raw))
 }

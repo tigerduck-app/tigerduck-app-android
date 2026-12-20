@@ -153,4 +153,22 @@ class MoodleMaterialsJsonTest {
             assertFalse("$secret is stored", stored.contains(secret))
         }
     }
+
+    @Test
+    fun `a name loses user information and the site's tokens, and keeps another site's parameters`() {
+        val materials = MoodleMaterialsJson.materials(
+            json(
+                """
+                [{"id": 1, "section": 1, "name": "Join https://forms.example/join?token=abc at https://u:p@x.example/y",
+                  "modules": [{"id": 9, "instance": 9, "modname": "url", "name": "Notes https://moodle2.ntust.edu.tw/pluginfile.php/1/a.pdf?token=SITE1",
+                    "contents": [{"type": "url", "filename": "n", "fileurl": "https://slides.example.com/n"}]}]}]
+                """,
+            ),
+        )
+
+        val expected = "Join https://forms.example/join?token=abc at https://x.example/y"
+        assertEquals(expected, materials.sections.single().name)
+        assertEquals(expected, materials.sectionNames?.single()?.name)
+        assertEquals("Notes https://moodle2.ntust.edu.tw/pluginfile.php/1/a.pdf", materials.sections.single().materials.single().name)
+    }
 }
