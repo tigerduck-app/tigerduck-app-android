@@ -134,4 +134,21 @@ class MoodlePageMarkdownTest {
         assertEquals("![Map]($site/pluginfile.php/37/a.png)", page("""<p><img src="$site/pluginfile.php/37/a.png" alt=" Map "></p>"""))
         assertEquals(mapOf("$site/pluginfile.php/37/a.png" to "Map [1]"), MoodlePageMarkdown.imageAlts("![Map \\[1\\]]($site/pluginfile.php/37/a.png)"))
     }
+
+    @Test
+    fun `a cell's paragraphs and line breaks keep a space between them, the row on one line`() {
+        assertEquals("a b · c d", page("<table><tr><td><p>a</p><p>b</p></td><td>c<br>d</td></tr></table>"))
+    }
+
+    @Test
+    fun `a cell line never starts Markdown block syntax`() {
+        val markdown = page(
+            """
+            <table><tr><td>1. Intro</td><td>x</td></tr><tr><td>- note</td></tr><tr><td><h2>Title</h2></td></tr>
+            <tr><td><blockquote>q</blockquote></td></tr><tr><td><ul><li>one</li></ul></td></tr></table>
+            """.trimIndent(),
+        )
+
+        assertEquals(listOf("1\\. Intro · x", "\\- note", "\\## Title", "\\> q", "\\- one"), markdown.split("  \n"))
+    }
 }

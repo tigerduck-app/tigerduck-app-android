@@ -27,7 +27,6 @@ object MoodleHtmlText {
     /** How [markdown] writes what a post's text has no use for. */
     enum class Style {
         ANNOUNCEMENT,
-
         /** Course page text: the site's file images inline, embeds as links and table rows as lines. */
         PAGE_TEXT,
     }
@@ -298,18 +297,26 @@ private class MarkdownWriter(
 
     /** On the page, a table's rows as lines of their cells, or an embed as a link to its source; null for anything else. */
     private fun pageBlock(element: Element, tag: String): String? = when (tag) {
-        // Its caption first, as its preview reads it, then each row's cells.
-        "table" -> (element.children().filter { it.tagName().lowercase() == "caption" }.map { inline(it).trim() } +
+        // Its caption first, as its preview reads it, then each row's cells, every line safe to start one.
+        "table" -> (element.children().filter { it.tagName().lowercase() == "caption" }.map(::cellText) +
             element.select("tr").mapNotNull { row ->
                 row.children().filter { it.tagName().lowercase() in TABLE_CELLS }
-                    .map { inline(it).trim() }
+                    .map(::cellText)
                     .filter { it.isNotEmpty() }
                     .takeIf { it.isNotEmpty() }
                     ?.joinToString(" · ")
-            }).filter { it.isNotEmpty() }.joinToString("  \n")
+            }).filter { it.isNotEmpty() }.joinToString("  \n") { escapedRowStart(it) }
         in EMBED_TAGS -> embed(element)
         else -> null
     }
+
+    /** A cell's (or a caption's) text on one line: its blocks and line breaks as spaces, as its preview reads them. */
+    private fun cellText(cell: Element): String =
+        blocks(cell).joinToString(" ").replace("  \n", " ").replace('\n', ' ').trim()
+
+    /** [line] with what would open a heading, a quote, a list or a thematic break at its start escaped. */
+    private fun escapedRowStart(line: String): String =
+        if (line.startsWith("#") || line.startsWith(">")) "\\$line" else MoodleHtmlText.escapedLineStart(line)
 
     /** An embed's source as a link, named by its title or else its address; null without a source. */
     private fun embed(element: Element): String? {
