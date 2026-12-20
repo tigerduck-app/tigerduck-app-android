@@ -253,6 +253,9 @@ class MoodleWebservice internal constructor(
             MoodleJson.draftItemId(json)
         }
 
+    /** The client every request goes through, for a fetch that follows its redirects by hand ([MoodleInlineImage]). */
+    internal fun httpClient(): OkHttpClient = client()
+
     /** The site info for [token], asked once per token. Concurrent callers share one request. */
     suspend fun siteInfo(token: String): MoodleSiteInfo {
         siteInfoCache?.takeIf { it.first == token }?.let { return it.second }

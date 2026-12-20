@@ -63,6 +63,9 @@ interface MoodleCourseApi {
     /** A member's own picture from [url], one [MoodleJson.isOwnPicture] accepts. */
     suspend fun picture(url: String): ByteArray
 
+    /** An image of course page text at [url], under [MoodleInlineImage]'s rules; [isCurrent] as for [markViewed]. */
+    suspend fun inlineImage(url: String, isCurrent: () -> Boolean): ByteArray = throw MoodleWebserviceError.MalformedResponse("no inline images")
+
     /** The signed-in student's grade items in course [courseId], in the gradebook's order. */
     suspend fun gradeItems(courseId: Int): List<MoodleGradeItem>
 
@@ -292,6 +295,8 @@ class LiveMoodleCourseApi internal constructor(
             }
         }
     }
+
+    override suspend fun inlineImage(url: String, isCurrent: () -> Boolean) = MoodleInlineImage.load(webservice, url, isCurrent)
 
     override suspend fun gradeItems(courseId: Int): List<MoodleGradeItem> = webservice.withToken { token ->
         val userId = webservice.siteInfo(token).userId
