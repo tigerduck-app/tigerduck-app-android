@@ -34,8 +34,9 @@ import org.ntust.app.tigerduck.ui.theme.ContentAlpha
 
 /**
  * A label or a section summary in a Materials card: two lines of its text, or, for media alone,
- * the media's names, `[圖片] [影片]`. It opens its page ([onOpen]) when the two lines cut its text
- * or its HTML holds more than text. Ported from iOS `MoodleTextRow`.
+ * the media's names, `[圖片] [影片] [網站] [音訊]`, each once in its order. It opens its page
+ * ([onOpen]) when the two lines cut its text or its HTML holds more than text. Ported from iOS
+ * `MoodleTextRow`.
  */
 @Composable
 internal fun MoodleTextRow(text: MoodlePageText, onOpen: () -> Unit) {
@@ -84,4 +85,5 @@ internal val MoodlePageMedia.nameRes: Int
         MoodlePageMedia.IMAGE -> R.string.moodle_materials_image_label
         MoodlePageMedia.VIDEO -> R.string.moodle_materials_video_label
         MoodlePageMedia.WEBSITE -> R.string.moodle_materials_website_label
+        MoodlePageMedia.AUDIO -> R.string.moodle_materials_audio_label
     }

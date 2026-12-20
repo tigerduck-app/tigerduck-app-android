@@ -24,5 +24,9 @@ data class MoodlePageText(
     val hasImage: Boolean get() = MoodlePageMedia.IMAGE in shownMedia
 }
 
-/** What a label of media alone names its row by. */
-enum class MoodlePageMedia { IMAGE, VIDEO, WEBSITE }
+/**
+ * What a label of media alone names its row by. Persisted by name: a build that does not know a
+ * kind reads it as null, which [MoodlePageText.shownMedia] leaves out, so a kind may be added
+ * within a schema; one may never be renamed or removed.
+ */
+enum class MoodlePageMedia { IMAGE, VIDEO, WEBSITE, AUDIO }

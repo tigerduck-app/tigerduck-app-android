@@ -45,7 +45,7 @@ object MoodlePageTexts {
         "img" -> MoodlePageMedia.IMAGE
         "video" -> MoodlePageMedia.VIDEO
         // A link to its file on the page, as other embeds are, when it has a source to link.
-        "audio" -> MoodlePageMedia.WEBSITE.takeIf { element.attr("src").isNotBlank() || element.selectFirst("source[src]") != null }
+        "audio" -> MoodlePageMedia.AUDIO.takeIf { element.attr("src").isNotBlank() || element.selectFirst("source[src]") != null }
         "iframe", "object", "embed" -> {
             val source = element.attr(if (tag == "object") "data" else "src").trim()
             val host = sourceHost(source)?.let(::pinHostName)

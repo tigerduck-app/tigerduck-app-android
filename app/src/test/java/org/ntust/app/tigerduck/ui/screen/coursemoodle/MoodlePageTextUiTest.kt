@@ -165,4 +165,17 @@ class MoodlePageTextUiTest {
         }
         assertEquals(listOf(url), asked)
     }
+
+    @Test
+    fun `a row of audio names it Audio, beside an image in their order`() {
+        composeRule.setContent {
+            androidx.compose.foundation.layout.Column {
+                MoodleTextRow(text("", rich = true, media = listOf(MoodlePageMedia.AUDIO))) {}
+                MoodleTextRow(text("", rich = true, media = listOf(MoodlePageMedia.IMAGE, MoodlePageMedia.AUDIO))) {}
+            }
+        }
+
+        composeRule.onNodeWithContentDescription("Audio").assert(opens)
+        composeRule.onNodeWithContentDescription("Image, Audio").assert(opens)
+    }
 }

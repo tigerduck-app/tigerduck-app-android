@@ -38,15 +38,23 @@ class MoodlePageTextsTest {
     }
 
     @Test
-    fun `a label of audio alone is a link like other embeds, one of nothing to show is not listed`() {
+    fun `a label of audio alone is listed as audio, one of nothing to show is not listed`() {
         for (html in listOf(
             """<audio src="https://a.example/a.mp3"></audio>""",
             """<audio controls><source src="https://a.example/a.mp3" type="audio/mpeg"></audio>""",
         )) {
             val audio = decoded(html)
-            assertEquals(html, listOf(MoodlePageMedia.WEBSITE), audio?.shownMedia)
+            assertEquals(html, listOf(MoodlePageMedia.AUDIO), audio?.shownMedia)
             assertTrue(html, audio!!.hasRichContent)
         }
+        assertEquals(
+            listOf(MoodlePageMedia.IMAGE, MoodlePageMedia.AUDIO),
+            decoded("""<img src="https://a.example/1.png"><audio src="https://a.example/a.mp3"></audio><audio src="https://a.example/b.mp3"></audio>""")?.shownMedia,
+        )
+        assertEquals(
+            listOf(MoodlePageMedia.AUDIO, MoodlePageMedia.IMAGE),
+            decoded("""<audio src="https://a.example/a.mp3"></audio><img src="https://a.example/1.png">""")?.shownMedia,
+        )
         assertNull("an audio with no source has nothing to link", decoded("<audio controls></audio>"))
         assertNull(decoded("<p>&nbsp;</p>"))
         assertNull(decoded("  "))
