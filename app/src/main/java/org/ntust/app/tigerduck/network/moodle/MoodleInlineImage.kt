@@ -64,7 +64,7 @@ object MoodleInlineImage {
      */
     fun hasDotSegment(raw: String): Boolean {
         val path = runCatching { URI(raw).rawPath }.getOrNull() ?: return true
-        return path.split('/').any { MoodleCredentialScrub.percentDecoded(it).let { name -> name == "." || name == ".." } }
+        return path.split('/').any { MoodleCredentialScrub.lenientPercentDecoded(it).let { name -> name == "." || name == ".." } }
     }
 
     private fun isUnder(raw: String, paths: List<String>): Boolean {

@@ -82,7 +82,7 @@ object MoodlePageTexts {
         val secrets = credentials.filterNotNull().filter { it.isNotEmpty() }
         if (secrets.isEmpty()) return materials
         fun holds(value: String): Boolean {
-            val decoded = MoodleCredentialScrub.percentDecoded(value)
+            val decoded = runCatching { java.net.URLDecoder.decode(value.replace("+", "%2B"), "UTF-8") }.getOrDefault(value)
             return secrets.any { value.contains(it) || decoded.contains(it) }
         }
         fun masked(name: String) = secrets.fold(name) { kept, secret -> kept.replace(secret, "") }

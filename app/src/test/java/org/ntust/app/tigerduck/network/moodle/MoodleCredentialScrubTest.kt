@@ -85,4 +85,41 @@ class MoodleCredentialScrubTest {
 
         assertFalse(html!!.contains("SECRET"))
     }
+
+    @Test
+    fun `only the site's origin or a relative URL is rewritten, another port or http of its host is not`() {
+        val cases = listOf(
+            "https://moodle2.ntust.edu.tw:8443/pluginfile.php/1/a.pdf?token=S",
+            "http://moodle2.ntust.edu.tw/pluginfile.php/1/a.pdf?token=S",
+        )
+        for (raw in cases) assertEquals(raw, raw, MoodleCredentialScrub.stripped(raw))
+        assertEquals(
+            "https://moodle2.ntust.edu.tw:443/pluginfile.php/1/a.pdf",
+            MoodleCredentialScrub.stripped("https://moodle2.ntust.edu.tw:443/pluginfile.php/1/a.pdf?token=S"),
+        )
+        assertEquals(
+            "//moodle2.ntust.edu.tw/pluginfile.php/1/a.pdf",
+            MoodleCredentialScrub.stripped("//moodle2.ntust.edu.tw/pluginfile.php/1/a.pdf?token=S"),
+        )
+    }
+
+    @Test
+    fun `a URL that does not parse loses its user information too, and another site's keeps its parameters`() {
+        assertEquals(
+            "$site/a b.pdf",
+            MoodleCredentialScrub.stripped("https://user:pw@moodle2.ntust.edu.tw/a b.pdf?token=S"),
+        )
+        assertEquals(
+            "https://forms.example/a b?token=abc",
+            MoodleCredentialScrub.stripped("https://user:pw@forms.example/a b?token=abc"),
+        )
+        assertEquals("/a b.pdf", MoodleCredentialScrub.stripped("/a b.pdf?token=S"))
+    }
+
+    @Test
+    fun `a malformed escape decodes the rest and keeps itself`() {
+        assertEquals("95% complete token", MoodleCredentialScrub.lenientPercentDecoded("95% complete %74oken"))
+        assertEquals("%zz \u00e9 %", MoodleCredentialScrub.lenientPercentDecoded("%zz %C3%A9 %"))
+        assertEquals("a+b", MoodleCredentialScrub.lenientPercentDecoded("a+b"))
+    }
 }
