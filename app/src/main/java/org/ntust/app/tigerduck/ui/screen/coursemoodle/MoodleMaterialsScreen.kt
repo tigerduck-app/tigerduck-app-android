@@ -218,9 +218,8 @@ private fun rememberCurrentWeek(materials: MoodleCourseMaterials?, summary: Mood
     val clockVersion by rememberAppClockVersion()
     return remember(materials, summary, clockVersion) {
         materials?.let {
-            MoodleCurrentWeek.sectionId(
-                it.sections, summary?.format, summary?.startDate, AppClock.instant(), AppConstants.TAIPEI_ZONE,
-            )
+            // Dated among every section Moodle listed, those the page does not show included.
+            MoodleCurrentWeek.sectionId(it, summary?.format, summary?.startDate, AppClock.instant(), AppConstants.TAIPEI_ZONE)
         }
     }
 }

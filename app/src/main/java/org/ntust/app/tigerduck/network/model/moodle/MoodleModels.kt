@@ -290,11 +290,24 @@ data class MoodleDiscussionThread(
 data class MoodleCourseMaterials(
     val sections: List<MoodleMaterialSection>,
     /**
+     * Every section Moodle listed, those with nothing to show included, which the week is dated
+     * among (MoodleCurrentWeek); null in a copy made without them.
+     */
+    val sectionNames: List<MoodleSectionName>? = null,
+    /**
      * True for an answer whose page text could not be checked against the account's private access
      * key, its lookup having failed: shown, never kept ([org.ntust.app.tigerduck.network.moodle.MoodlePageTexts.cacheable]).
      * Transient, so Gson neither writes nor reads it.
      */
     @Transient val pageTextUnchecked: Boolean = false,
+)
+
+/** A section as Moodle listed it, for dating: its name entities decoded, whitespace collapsed and credentials removed. */
+data class MoodleSectionName(
+    val id: Int,
+    /** Moodle's section number, 0 for the general section, which is never dated. */
+    val number: Int?,
+    val name: String,
 )
 
 data class MoodleMaterialSection(

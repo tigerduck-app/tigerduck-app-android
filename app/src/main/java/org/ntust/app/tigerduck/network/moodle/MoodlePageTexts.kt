@@ -131,6 +131,9 @@ object MoodlePageTexts {
             if (kept.isEmpty() && summary == null) return@mapNotNull null
             section.copy(name = masked(section.name), materials = kept, summary = summary)
         }
-        return materials.copy(sections = sections)
+        return materials.copy(
+            sections = sections,
+            sectionNames = materials.sectionNames?.map { it.copy(name = masked(it.name)) },
+        )
     }
 }

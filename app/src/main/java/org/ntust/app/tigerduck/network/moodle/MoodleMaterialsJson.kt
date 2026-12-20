@@ -6,6 +6,7 @@ import org.ntust.app.tigerduck.network.model.moodle.MoodleCourseMaterials
 import org.ntust.app.tigerduck.network.model.moodle.MoodleMaterial
 import org.ntust.app.tigerduck.network.model.moodle.MoodleMaterialSection
 import org.ntust.app.tigerduck.network.model.moodle.MoodlePageText
+import org.ntust.app.tigerduck.network.model.moodle.MoodleSectionName
 
 /** A course's materials from Moodle's `core_course_get_contents` answer. */
 object MoodleMaterialsJson {
@@ -15,8 +16,16 @@ object MoodleMaterialsJson {
      * folder, a link or a label, in Moodle's order. A section or module Moodle says the account
      * cannot see is left out; a hidden or restricted one the account sees shows.
      */
-    fun materials(json: JsonElement): MoodleCourseMaterials =
-        MoodleCourseMaterials(json.arrayOrThrow("sections").mapNotNull(::materialSection))
+    fun materials(json: JsonElement): MoodleCourseMaterials {
+        val sections = json.arrayOrThrow("sections")
+        return MoodleCourseMaterials(sections.mapNotNull(::materialSection), sections.mapNotNull(::sectionName))
+    }
+
+    /** A section as Moodle listed it, whether or not it has anything to show or the account may open it. */
+    private fun sectionName(json: JsonElement): MoodleSectionName? {
+        val o = json.objOrNull() ?: return null
+        return MoodleSectionName(o.int("id") ?: return null, o.int("section"), shownName(o.str("name").orEmpty()))
+    }
 
     private fun materialSection(json: JsonElement): MoodleMaterialSection? {
         val o = json.objOrNull() ?: return null
@@ -84,5 +93,5 @@ object MoodleMaterialsJson {
         MoodlePageTexts.isReportable(o.int("visible"), o.bool("uservisible"), o.str("availabilityinfo"))
 
     /** A name as Moodle sent it: entities decoded, whitespace collapsed and credentials removed. */
-    private fun shownName(raw: String): String = MoodleCredentialScrub.strippedText(MoodleHtmlText.plainText(raw))
+    fun shownName(raw: String): String = MoodleCredentialScrub.strippedText(MoodleHtmlText.plainText(raw))
 }

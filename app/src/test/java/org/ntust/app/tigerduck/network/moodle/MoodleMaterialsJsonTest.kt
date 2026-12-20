@@ -111,6 +111,8 @@ class MoodleMaterialsJsonTest {
         val materials = MoodleMaterialsJson.materials(json(pageText))
 
         assertEquals(listOf(200, 201), materials.sections.map { it.id })
+        assertEquals("every section Moodle listed, for dating", listOf(200, 201, 202, 203), materials.sectionNames?.map { it.id })
+        assertEquals(listOf(1, 2, 3, 4), materials.sectionNames?.map { it.number })
         val week = materials.sections[0]
         assertEquals(listOf(9601, 9602, 9603, 9604, 9605), week.materials.map { it.id })
         assertEquals("Read chapter 1 before class.", week.summary?.text)
