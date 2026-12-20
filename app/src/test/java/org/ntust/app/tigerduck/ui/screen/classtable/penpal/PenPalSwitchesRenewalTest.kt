@@ -90,9 +90,10 @@ class PenPalSwitchesRenewalTest {
         val port = ServerSocket(0, 50, InetAddress.getLoopbackAddress()).use { it.localPort }
         val viewModel = page("http://127.0.0.1:$port/api", OkHttpClient())
 
+        // The failure is set in the change itself; the switches shown are derived on the main thread
+        // after it, which PenPalSwitchesViewModelTest holds.
         runBlocking { viewModel.set(PenPalShared.CLUBS, true)?.join() }
         assertEquals(Failure.OFFLINE, viewModel.failure.value)
-        assertEquals(penPal(MING).penPal!!.iAllow, viewModel.shownAllows.value)
 
         viewModel.dismissFailed()
         runBlocking { viewModel.end()?.join() }
