@@ -160,11 +160,10 @@ internal fun TimetableGrid(
 
                         key(weekday, period.id) {
                             CourseSlotFade(
-                                target = SlotCourses(
-                                    role, roomHint, courseNosWithAssignments, courseNosIgnoringAssignments, marks,
-                                ),
+                                target = SlotCourses(role, roomHint, courseNosWithAssignments, courseNosIgnoringAssignments, marks),
                                 key = { ClassTableCellLayout.contentKey(it.role, it.roomHint) },
-                                modifier = Modifier.absoluteOffset(x = x, y = y).holidayFade(thisWeek, weekday, role),
+                                modifier = Modifier.absoluteOffset(x = x, y = y),
+                                contentModifier = { Modifier.holidayFade(it.marks.holiday, it.role) },
                             ) { slot ->
                                 CourseSlot(
                                     role = slot.role,

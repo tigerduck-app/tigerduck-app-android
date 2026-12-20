@@ -8,6 +8,9 @@ import androidx.compose.material3.ColorScheme
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Color
@@ -178,6 +181,56 @@ class ClassTableHolidayGridTest {
             .fetchSemanticsNodes().map { it.boundsInRoot }.sortedBy { it.left }
         val pixels = composeRule.onRoot().captureToImage().toPixelMap()
         assertClose(dominant(pixels, wednesday), dominant(pixels, thursday))
+    }
+
+    private fun thursdayOnly(courseNo: String, name: String) =
+        Course.fromSchedule(courseNo = courseNo, courseName = name, classroom = "T4-501", schedule = mapOf(4 to listOf("2", "3", "4")))
+
+    /**
+     * A switch from the user's own table, where they keep Thursday's classes, to someone else's,
+     * where the holiday fades Thursday, with another course in the slot: the leaving tile fades out
+     * as its own table drew it, and the arriving one is grey.
+     */
+    @Test
+    fun `a tile leaving in a switch keeps its own table's look`() {
+        val own = listOf(thursdayOnly("CC900", "Compilers")) to ClassTableWeek(CourseChangeFixture.thursday, CourseChangeFixture.changes())
+        val theirs = listOf(thursdayOnly("CC901", "Databases")) to
+            ClassTableWeek(CourseChangeFixture.thursday, CourseChangeFixture.changes(), holidays = setOf(4))
+        var table by mutableStateOf(own)
+        composeRule.setContent {
+            MaterialTheme(colorScheme = scheme) {
+                CompositionLocalProvider(LocalVisualStylePolicy provides VisualStylePolicy(VisualPreset.TigerDuck)) {
+                    Box(Modifier.background(Color.White)) {
+                        TimetableGrid(
+                            courses = table.first,
+                            showRoomHints = false,
+                            weekdays = listOf(1, 2, 3, 4, 5),
+                            periods = ClassTableCellLayout.activePeriods(table.first),
+                            courseNosWithAssignments = emptySet(),
+                            thisWeek = table.second,
+                        )
+                    }
+                }
+            }
+        }
+        composeRule.waitForIdle()
+        val slot = composeRule.onAllNodes(hasContentDescription("Compilers", substring = true)).fetchSemanticsNodes().single().boundsInRoot
+
+        composeRule.mainClock.autoAdvance = false
+        table = theirs
+        // Frame by frame until the switch has put the arriving tile in the slot; the leaving one is
+        // still there then, at the start of its 100 ms fade out.
+        fun tiles(name: String) = composeRule.onAllNodes(hasContentDescription(name, substring = true)).fetchSemanticsNodes()
+        var frames = 0
+        while (tiles("Databases").isEmpty() && frames++ < 10) composeRule.mainClock.advanceTimeByFrame()
+        assertEquals("the leaving tile is still in the slot", 1, tiles("Compilers").size)
+        val leaving = dominant(composeRule.onRoot().captureToImage().toPixelMap(), slot)
+        assertTrue("the leaving tile keeps its color: $leaving", spread(leaving) > 0.15f)
+
+        composeRule.mainClock.autoAdvance = true
+        composeRule.waitForIdle()
+        val arrived = dominant(composeRule.onRoot().captureToImage().toPixelMap(), slot)
+        assertTrue("the arriving tile is grey: $arrived", spread(arrived) < 0.02f)
     }
 
     /** The color most of [bounds] shows, its rounded corners left out: a block's fill, not its text. */

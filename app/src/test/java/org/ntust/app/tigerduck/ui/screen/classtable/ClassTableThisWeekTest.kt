@@ -175,8 +175,13 @@ class ClassTableThisWeekTest {
             row(2, "note", periods = listOf("7"), values = mapOf("note_zh" to "帶筆電", "note_en" to "Bring a laptop")),
         )
 
-        assertTrue(ClassTableWeek(thursday, cancelled).marks(afternoon, 4, listOf("7", "8")).change!!.isCancelled)
-        assertNull(ClassTableWeek(thursday, cancelled, holidays = setOf(4)).marks(afternoon, 4, listOf("7", "8")).change)
+        val workday = ClassTableWeek(thursday, cancelled).marks(afternoon, 4, listOf("7", "8"))
+        assertTrue(workday.change!!.isCancelled)
+        assertFalse(workday.holiday)
+        val holiday = ClassTableWeek(thursday, cancelled, holidays = setOf(4)).marks(afternoon, 4, listOf("7", "8"))
+        assertNull(holiday.change)
+        assertTrue("the slot carries its day's fade with it", holiday.holiday)
+        assertTrue(ClassTableWeek(thursday, cancelled, holidays = setOf(4)).marks(CellRole.Empty, 4, listOf("7")).holiday)
         val held = ClassTableWeek(thursday, noted, holidays = setOf(4)).marks(afternoon, 4, listOf("7", "8")).change!!
         assertFalse(held.isCancelled)
         assertEquals(listOf("Bring a laptop"), held.notes.map { it.noteEn })

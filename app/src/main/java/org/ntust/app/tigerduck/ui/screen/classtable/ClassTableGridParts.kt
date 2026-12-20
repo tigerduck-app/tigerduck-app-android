@@ -66,7 +66,7 @@ internal fun ClassTableEmptySlots(
                         .width(dayColWidth)
                         .height(cellHeight)
                         .absoluteOffset(x = periodColWidth + dayColWidth * dayIndex, y = cellHeight * periodIndex)
-                        .holidayFade(week, weekdays[dayIndex], role)
+                        .holidayFade(week != null && weekdays[dayIndex] in week.holidays, role)
                 )
             }
         }

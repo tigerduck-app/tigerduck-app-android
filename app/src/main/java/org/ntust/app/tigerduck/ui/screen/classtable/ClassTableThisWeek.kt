@@ -138,25 +138,30 @@ data class ClassTableWeek(
      * What the slot of [role] on [weekday] shows of the school's changes, [periods] being the
      * table's periods from the slot's own. A solo block shows its changed meeting; a 衝堂 cluster,
      * whose lanes follow the timetable's spans, keeps the weekly look but for its courses'
-     * assessments, as on iOS. A block on one of the [holidays] shows no cancellation.
+     * assessments, as on iOS. A slot on one of the [holidays] says so, and its block shows no
+     * cancellation.
      */
     fun marks(role: CellRole, weekday: Int, periods: List<String>): SlotMarks {
+        val holiday = weekday in holidays
         // A block's meetings whole, as one over hidden period 5 is two.
         fun assessed(course: Course, offset: Int, span: Int): Boolean =
             periods.drop(offset).take(span).let { it.isNotEmpty() && meeting(course, weekday, it)?.assessment != null }
         return when (role) {
             is CellRole.SoloStart -> SlotMarks(
-                change = meeting(role.course, weekday, periods.take(role.spanCount)).let { if (weekday in holidays) it?.withoutCancellation() else it },
+                change = meeting(role.course, weekday, periods.take(role.spanCount)).let { if (holiday) it?.withoutCancellation() else it },
+                holiday = holiday,
             )
             is CellRole.ConflictStart -> SlotMarks(
                 assessed = listOf(Triple(role.courseA, role.offsetA, role.spanA), Triple(role.courseB, role.offsetB, role.spanB))
                     .filter { (course, offset, span) -> assessed(course, offset, span) }
                     .mapTo(HashSet()) { (course, offset) -> course.courseNo to offset },
+                holiday = holiday,
             )
             is CellRole.MultiConflictStart -> SlotMarks(
                 assessed = role.members.filter { assessed(it.course, it.offset, it.span) }.mapTo(HashSet()) { it.course.courseNo to it.offset },
+                holiday = holiday,
             )
-            CellRole.Empty, CellRole.Skip -> SlotMarks()
+            CellRole.Empty, CellRole.Skip -> SlotMarks(holiday = holiday)
         }
     }
 }
@@ -171,6 +176,12 @@ internal fun ClassSlot.withoutCancellation(): ClassSlot? =
 /**
  * A class table slot's course changes: a solo block's changed meeting, or the blocks of a 衝堂
  * cluster with an assessment, by course number and the row the block starts at in the cluster, as
- * a course can meet twice in one.
+ * a course can meet twice in one. [holiday] is whether its day is a holiday, which fades the slot
+ * ([holidayFade]); kept with the rest, so a block leaving in a switch fades as its own table
+ * decided, with its own marks.
  */
-data class SlotMarks(val change: ClassSlot? = null, val assessed: Set<Pair<String, Int>> = emptySet())
+data class SlotMarks(
+    val change: ClassSlot? = null,
+    val assessed: Set<Pair<String, Int>> = emptySet(),
+    val holiday: Boolean = false,
+)

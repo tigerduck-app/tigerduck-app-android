@@ -19,13 +19,13 @@ internal val CellRole.holidayAlpha: Float
 private val GRAYSCALE = ColorFilter.colorMatrix(ColorMatrix().apply { setToSaturation(0f) })
 
 /**
- * Draws the slot of [role] on [weekday] grey and faded by [holidayAlpha] when [week] has the day
- * as a holiday; as it is otherwise, a plain timetable's included. One layer takes both, as iOS's
+ * Draws a slot of [role] grey and faded by [holidayAlpha] when its day is a [holiday]; as it is
+ * otherwise, a plain timetable's included. One layer takes both, as iOS's
  * `.grayscale(1).opacity(role.holidayOpacity)`, so a block fades as a whole, its text and badges
  * with it.
  */
-internal fun Modifier.holidayFade(week: ClassTableWeek?, weekday: Int, role: CellRole): Modifier =
-    if (week == null || weekday !in week.holidays) {
+internal fun Modifier.holidayFade(holiday: Boolean, role: CellRole): Modifier =
+    if (!holiday) {
         this
     } else {
         graphicsLayer {
