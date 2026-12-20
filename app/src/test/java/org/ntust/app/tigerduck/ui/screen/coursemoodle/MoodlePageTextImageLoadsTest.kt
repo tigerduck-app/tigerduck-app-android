@@ -21,6 +21,7 @@ import org.junit.runner.RunWith
 import org.ntust.app.tigerduck.data.moodle.MoodleCacheContext
 import org.ntust.app.tigerduck.data.moodle.MoodleCachePort
 import org.ntust.app.tigerduck.data.moodle.MoodleCourseStore
+import org.ntust.app.tigerduck.data.moodle.MoodleRefreshInterval
 import org.ntust.app.tigerduck.network.model.moodle.MoodleCourseMaterials
 import org.ntust.app.tigerduck.network.model.moodle.MoodleCourseSummary
 import org.ntust.app.tigerduck.network.model.moodle.MoodleFile
@@ -63,7 +64,16 @@ class MoodlePageTextImageLoadsTest {
         ),
     )
 
+    private fun materials(label: MoodleMaterial) = MoodleCourseMaterials(listOf(MoodleMaterialSection(200, "Week 1", listOf(label), 1)))
+
     private var label = label("a", "b", "c", "d", "e")
+
+    /** The copy kept on the device, none by default. */
+    private var cached: Pair<MoodleCourseMaterials, Long>? = null
+
+    /** Holds each fetch until it completes, when set. */
+    private var fetchGate: CompletableDeferred<Unit>? = null
+
     private val asked = mutableListOf<String>()
     private val stopped = mutableListOf<String>()
     private val arrive = CompletableDeferred<Unit>()
@@ -78,8 +88,10 @@ class MoodlePageTextImageLoadsTest {
         override suspend fun gradeItems(courseId: Int) = emptyList<org.ntust.app.tigerduck.network.model.moodle.MoodleGradeItem>()
         override suspend fun summary(courseId: Int) = MoodleCourseSummary.EMPTY
         override suspend fun download(file: MoodleFile, target: java.io.File, maxBytes: Long, progress: (Float) -> Unit) = Unit
-        override suspend fun materials(courseId: Int) =
-            MoodleCourseMaterials(listOf(MoodleMaterialSection(200, "Week 1", listOf(label), 1)))
+        override suspend fun materials(courseId: Int): MoodleCourseMaterials {
+            fetchGate?.await()
+            return materials(label)
+        }
 
         override suspend fun inlineImage(url: String, isCurrent: () -> Boolean): ByteArray {
             val name = url.substringAfterLast('/').substringBefore('.')
@@ -95,11 +107,14 @@ class MoodlePageTextImageLoadsTest {
     }
 
     private val cache = object : MoodleCachePort {
-        override suspend fun <T> load(type: Type, name: String): Pair<T, Long>? = null
+        @Suppress("UNCHECKED_CAST")
+        override suspend fun <T> load(type: Type, name: String): Pair<T, Long>? =
+            (if (name == "courses/5/materials") cached else null) as Pair<T, Long>?
         override suspend fun save(value: Any, fetchedAtMs: Long, name: String) = Unit
     }
 
-    private val store = MoodleCourseStore(5, emptyList(), emptyList(), api, MoodleCacheContext("B1", cache, { true }), scope)
+    /** Made at first use, so it reads the copy the test keeps ([cached]). */
+    private val store by lazy { MoodleCourseStore(5, emptyList(), emptyList(), api, MoodleCacheContext("B1", cache, { true }), scope) }
 
     @Test
     fun `edited text stops the old text's images, under way or waiting`() {
@@ -115,6 +130,25 @@ class MoodlePageTextImageLoadsTest {
         arrive.complete(Unit)
         composeRule.waitForIdle()
         // The old text's last two were never asked for.
+        assertEquals(listOf("a", "b", "c", "x"), asked.sorted())
+    }
+
+    @Test
+    fun `an old copy's text, edited when the page fetches it again, stops the old text's images`() {
+        cached = materials(label) to System.currentTimeMillis() - MoodleRefreshInterval.MATERIALS_MS - 60_000L
+        val fetched = CompletableDeferred<Unit>()
+        fetchGate = fetched
+        label = label("x")
+        composeRule.setContent { MoodlePageTextContent(store, 200, 9602, browserPreference = "", onBack = {}) }
+        composeRule.waitUntil(5_000) { asked.size == MoodlePageImages.MAX_LOADS }
+
+        fetched.complete(Unit)
+        composeRule.waitUntil(5_000) { "x" in asked }
+        composeRule.waitForIdle()
+
+        assertEquals(listOf("a", "b", "c"), stopped.sorted())
+        arrive.complete(Unit)
+        composeRule.waitForIdle()
         assertEquals(listOf("a", "b", "c", "x"), asked.sorted())
     }
 
