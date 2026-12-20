@@ -176,4 +176,11 @@ class MoodleJsonTest {
         assertNull(posts[1].authorName)
         assertNull("a parent id of 0 is none", posts[2].parentId)
     }
+
+    @Test
+    fun `a private access key is a non-blank string or none`() {
+        fun key(value: String) = MoodleJson.siteInfo(json("""{"userid": 7, "userprivateaccesskey": $value}""")).privateAccessKey
+        assertEquals("abc", key("\"abc\""))
+        for (value in listOf("123", "\"  \"", "\"\"", "{}", "[]", "null")) assertNull(value, key(value))
+    }
 }

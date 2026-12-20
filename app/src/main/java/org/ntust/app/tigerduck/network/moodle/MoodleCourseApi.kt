@@ -201,7 +201,7 @@ class LiveMoodleCourseApi internal constructor(
 
     /**
      * Page text still holding the token or the access key is left out before anything keeps it;
-     * with no key to compare, as when its lookup fails, the page text is shown but never kept.
+     * with no key to compare, as when its lookup fails or gives none, the page text is shown but never kept.
      */
     override suspend fun materials(courseId: Int): MoodleCourseMaterials = webservice.withToken { token ->
         val key = privateAccessKey(token)
@@ -212,9 +212,9 @@ class LiveMoodleCourseApi internal constructor(
         }
     }
 
-    /** [token]'s private access key, null when the site gives none; a failure when the ask fails. */
-    private suspend fun privateAccessKey(token: String): Result<String?> = try {
-        Result.success(webservice.siteInfo(token).privateAccessKey)
+    /** [token]'s private access key; a failure when the ask fails or gives none, as a key it cannot check against. */
+    private suspend fun privateAccessKey(token: String): Result<String> = try {
+        Result.success(webservice.siteInfo(token).privateAccessKey ?: throw MoodleWebserviceError.MalformedResponse("no access key"))
     } catch (e: CancellationException) {
         throw e
     } catch (e: Exception) {

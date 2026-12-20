@@ -38,6 +38,9 @@ class MoodleMaterialsCredentialsTest {
     /** Whether the site info call fails, as it may at the moment a renewed token is first used. */
     private var siteInfoFails = false
 
+    /** The site info's `userprivateaccesskey` as JSON, or null to leave it out. */
+    private var keyJson: String? = "\"$key\""
+
     /** The token the site still takes; another is answered `invalidtoken`. */
     private var liveToken = token
 
@@ -48,7 +51,8 @@ class MoodleMaterialsCredentialsTest {
         val (code, body) = when {
             function == MoodleWebservice.SITE_INFO_FUNCTION && siteInfoFails -> 500 to "<html>busy</html>"
             field("wstoken") != liveToken -> 200 to """{"errorcode": "invalidtoken", "message": "x"}"""
-            function == MoodleWebservice.SITE_INFO_FUNCTION -> 200 to """{"userid": 7, "functions": [], "userprivateaccesskey": "$key"}"""
+            function == MoodleWebservice.SITE_INFO_FUNCTION ->
+                200 to """{"userid": 7, "functions": []${keyJson?.let { ", \"userprivateaccesskey\": $it" }.orEmpty()}}"""
             function == MoodleCourseApi.CONTENTS_FUNCTION -> 200 to contents
             else -> 200 to "{}"
         }
@@ -101,5 +105,15 @@ class MoodleMaterialsCredentialsTest {
         val api = LiveMoodleCourseApi(MoodleWebservice({ client }, tokens))
 
         assertFalse(api.materials(20120).pageTextUnchecked)
+    }
+
+    @Test
+    fun `a site info whose access key is missing, blank or not a string leaves the page text unchecked`() = runTest {
+        for (answer in listOf(null, "\"\"", "\"  \"", "123", "{\"a\": 1}", "null")) {
+            keyJson = answer
+            val api = LiveMoodleCourseApi(MoodleWebservice({ client }, tokens))
+
+            assertTrue("$answer", api.materials(20120).pageTextUnchecked)
+        }
     }
 }

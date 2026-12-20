@@ -35,7 +35,9 @@ object MoodleJson {
         return MoodleSiteInfo(
             userId = userId,
             functions = functions,
-            privateAccessKey = o.str("userprivateaccesskey")?.takeIf { it.isNotEmpty() },
+            // A string with something in it, or none: any other answer is no key to use or check against.
+            privateAccessKey = o.get("userprivateaccesskey")?.takeIf { it.isJsonPrimitive && it.asJsonPrimitive.isString }
+                ?.asString?.takeIf { it.isNotBlank() },
         )
     }
 
