@@ -73,14 +73,17 @@ object MoodleInlineImage {
     /** A stored file of the site, which [request] can fetch. */
     fun isFileSource(raw: String): Boolean = isUnder(raw, FILE_SOURCES)
 
-    /** HTTPS on the site's host, in any case and a trailing dot aside, and on its port, with no user information. */
+    /**
+     * HTTPS on the site's host, in any case but written with no trailing dot, which is another name
+     * to TLS and cookies, and on its port, with no user information.
+     */
     fun isSiteOrigin(url: HttpUrl): Boolean = url.isHttps && url.username.isEmpty() && url.password.isEmpty() &&
-        pinHostName(url.host) == pinHostName(MoodleSite.host) && url.port == MoodleSite.port
+        !url.host.endsWith('.') && pinHostName(url.host) == pinHostName(MoodleSite.host) && url.port == MoodleSite.port
 
     /**
      * Whether [raw], as written, has a path the server, or OkHttp as it parses, could read as
-     * another: a `.` or `..` segment, decoded once or twice and before any `;` parameter, or a
-     * backslash, raw or percent-encoded. One that does not parse counts.
+     * another: a `.` or `..` segment, decoded once or twice and before any `;` parameter, a segment
+     * that decodes to a slash, or a backslash, raw or percent-encoded. One that does not parse counts.
      */
     fun hasUnsafePath(raw: String): Boolean {
         if ('\\' in raw) return true
@@ -88,15 +91,19 @@ object MoodleInlineImage {
         return path.split('/').any { segment ->
             val once = MoodleCredentialScrub.lenientPercentDecoded(segment)
             listOf(once, MoodleCredentialScrub.lenientPercentDecoded(once)).any { name ->
-                '\\' in name || name.substringBefore(';') in DOT_SEGMENTS
+                '/' in name || '\\' in name || name.substringBefore(';') in DOT_SEGMENTS
             }
         }
     }
 
     private fun isUnder(raw: String, paths: List<String>): Boolean {
         val url = raw.toHttpUrlOrNull() ?: return false
-        return isSiteOrigin(url) && !hasUnsafePath(raw) && paths.any { url.encodedPath.startsWith(it) }
+        return isSiteOrigin(url) && !hasUnsafePath(raw) && !hasTrailingDotHost(raw) && paths.any { url.encodedPath.startsWith(it) }
     }
+
+    /** Whether [raw]'s host, as written, ends in a dot, which OkHttp may not keep. */
+    private fun hasTrailingDotHost(raw: String): Boolean =
+        runCatching { URI(raw).rawAuthority }.getOrNull()?.substringAfterLast('@')?.substringBefore(':')?.endsWith('.') == true
 
     /** Whether [url] carries a Moodle credential: a `token` or `wstoken` item in any case, or a `/wstoken/` segment. */
     private fun carriesCredential(url: HttpUrl): Boolean =
@@ -128,7 +135,7 @@ object MoodleInlineImage {
      */
     private fun followed(response: Response, posts: Boolean): Request? {
         val location = response.header("Location") ?: return null
-        if (hasUnsafePath(location)) return null
+        if (hasUnsafePath(location) || hasTrailingDotHost(location)) return null
         val target = response.request.url.resolve(location) ?: return null
         if (!isUnder(target.toString(), if (posts) FILE_SOURCES else FILE_HOPS) || carriesCredential(target)) return null
         return when {

@@ -324,6 +324,31 @@ class MoodleInlineImageTest {
         assertEquals("$site/webservice/pluginfile.php/37/a.png", request?.url.toString())
     }
 
+    @Test
+    fun `a segment that decodes to a slash, or a host with a trailing dot, is no source and no hop`() {
+        for (source in listOf(
+            "$site/pluginfile.php/37/%2e%2e%2fimage.png",
+            "$site/pluginfile.php/37/a%2Fb.png",
+            "$site/pluginfile.php/37/a%252fb.png",
+            "https://moodle2.ntust.edu.tw./pluginfile.php/37/a.png",
+        )) {
+            assertFalse(source, MoodleInlineImage.isFileSource(source))
+            assertNull(source, MoodleInlineImage.request(source, "KEY123", "t0k3n"))
+        }
+    }
+
+    @Test
+    fun `a hop to the site's host with a trailing dot is not followed`() = runTest {
+        val first = "$site/tokenpluginfile.php/KEY123/37/a.png"
+        val target = "https://moodle2.ntust.edu.tw./pluginfile.php/37/b.png"
+        answers = mapOf(first to redirect(target), target to image())
+
+        val failure = runCatching { fetch("$site/pluginfile.php/37/a.png", "KEY123") }.exceptionOrNull()
+
+        assertTrue("$failure", failure is MoodleWebserviceError.MalformedResponse)
+        assertEquals(listOf(first), sent.map { it.url })
+    }
+
     private fun webservice() = MoodleWebservice(
         { client },
         object : MoodleWebservice.TokenSource {
