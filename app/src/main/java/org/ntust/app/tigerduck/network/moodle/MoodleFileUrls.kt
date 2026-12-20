@@ -123,6 +123,7 @@ object MoodleFileUrls {
         }
         val builder = HttpUrl.Builder().scheme("https").host(url.host).port(url.port)
         val key = accessKey?.takeIf { it.isNotEmpty() }
+        if (key != null && !isAccessKey(key)) return null
         if (key != null) {
             builder.addPathSegment("tokenpluginfile.php").addPathSegment(key)
         } else {
@@ -134,8 +135,19 @@ object MoodleFileUrls {
             // The key or the form carries the account's access; no other token rides along, in any case.
             if (name.lowercase() !in DROPPED_ITEMS) builder.addQueryParameter(name, url.queryParameterValue(i))
         }
-        return builder.build().toString()
+        val built = builder.build()
+        // However the builder resolved a segment, the request stays under its own script.
+        val script = if (key != null) "/tokenpluginfile.php/$key/" else "/webservice/pluginfile.php/"
+        return built.toString().takeIf { built.encodedPath.startsWith(script) }
     }
+
+    /**
+     * Whether [key] has the form of Moodle's private access key, an MD5 in hex, letters and digits
+     * alone: nothing a path could read as a segment of its own, such as `..`.
+     */
+    fun isAccessKey(key: String): Boolean = ACCESS_KEY.matches(key)
+
+    private val ACCESS_KEY = Regex("[A-Za-z0-9]+")
 }
 
 /**

@@ -364,6 +364,18 @@ class MoodleInlineImageTest {
         assertEquals(listOf(first), sent.map { it.url })
     }
 
+    @Test
+    fun `an access key not of Moodle's form builds no request, for an image or any file`() {
+        for (key in listOf("..", ".", "a/b", "%2e%2e", "a b", "k\\x")) {
+            assertNull(key, MoodleInlineImage.request("$site/pluginfile.php/37/map.png", key, "t0k3n"))
+            assertNull(key, MoodleFileUrls.downloadRequest("$site/pluginfile.php/37/map.png", key, "t0k3n"))
+        }
+        assertEquals(
+            "$site/tokenpluginfile.php/0f3a9c51d2e84b7a9c0d1e2f3a4b5c6d/37/map.png",
+            MoodleInlineImage.request("$site/pluginfile.php/37/map.png", "0f3a9c51d2e84b7a9c0d1e2f3a4b5c6d", "t0k3n")?.url.toString(),
+        )
+    }
+
     private fun webservice() = MoodleWebservice(
         { client },
         object : MoodleWebservice.TokenSource {
