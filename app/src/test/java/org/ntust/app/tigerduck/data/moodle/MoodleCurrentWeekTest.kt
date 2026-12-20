@@ -161,4 +161,22 @@ class MoodleCurrentWeekTest {
         assertNull(MoodleCurrentWeek.sectionId(materials, "weeks", date(2026, 9, 8, 0).epochSecond, date(2026, 9, 1), AppConstants.TAIPEI_ZONE))
         assertEquals(101, MoodleCurrentWeek.sectionId(materials, "topics", null, date(2026, 9, 16), AppConstants.TAIPEI_ZONE))
     }
+
+    @Test
+    fun `a listed section dated out of order, such as a trailing makeup quiz, leaves no week, as on iOS`() {
+        val shown = listOf(
+            MoodleMaterialSection(101, "9/7", emptyList(), 1),
+            MoodleMaterialSection(102, "9/14", emptyList(), 2),
+            MoodleMaterialSection(103, "9/21", emptyList(), 3),
+        )
+        // The makeup quiz's section has nothing the Materials page shows, but Moodle lists it.
+        val listed = listOf(MoodleSectionName(100, 0, "General")) + shown.map { MoodleSectionName(it.id, it.number, it.name) } +
+            MoodleSectionName(104, 4, "9/10 makeup")
+        val sep16 = date(2026, 9, 16)
+
+        // iOS's datesByNames (tigerduck-app 0e2bd44f) drops every date once the listed ones do not rise.
+        assertNull(MoodleCurrentWeek.sectionId(MoodleCourseMaterials(shown, listed), "topics", null, sep16, AppConstants.TAIPEI_ZONE))
+        // Dated among the shown sections alone, as before the port, 9/14 was this week.
+        assertEquals(102, MoodleCurrentWeek.sectionId(MoodleCourseMaterials(shown), "topics", null, sep16, AppConstants.TAIPEI_ZONE))
+    }
 }
