@@ -2,8 +2,15 @@ package org.ntust.app.tigerduck.network.moodle
 
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.cancelAndJoin
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.test.runTest
+import kotlinx.coroutines.withTimeout
 import kotlinx.coroutines.yield
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
@@ -41,7 +48,12 @@ class MoodleInlineImageTest {
     /** Answers by URL; anything unlisted is a 404. */
     private var answers: Map<String, (Request) -> Response> = emptyMap()
 
+    /** The call the stand-in last answered, whose cancellation a [WireBody] asks, as OkHttp's own body would. */
+    @Volatile
+    private var lastCall: okhttp3.Call? = null
+
     private val client = OkHttpClient.Builder().addInterceptor { chain ->
+        lastCall = chain.call()
         val request = chain.request()
         val body = request.body?.let { Buffer().also(it::writeTo).readUtf8() }.orEmpty()
         sent += Sent(request.method, request.url.toString(), body)
@@ -178,18 +190,23 @@ class MoodleInlineImageTest {
         }
     }
 
-    @Test
-    fun `an image past 10 MB stops, whether its length is given or not`() = runTest {
-        val served = "$site/tokenpluginfile.php/KEY123/37/big.png"
-        val large = ByteArray(MoodleInlineImage.BYTE_LIMIT + 1)
-        answers = mapOf(served to image(large))
-        val declared = runCatching { fetch("$site/pluginfile.php/37/big.png", "KEY123") }.exceptionOrNull()
-        assertEquals(MoodleWebserviceError.MalformedResponse("too large"), declared)
-
-        // A body with no length that never ends, which fails the test if it is read on far past the cap.
-        var read = 0L
-        val endless = object : okio.Source {
+    /**
+     * A body that never ends unless [length] says otherwise, counting what is read of it, and
+     * closing as OkHttp's does: a call not cancelled is drained, as for its connection's reuse. With
+     * [stall], a read waits until the call is cancelled.
+     */
+    private inner class WireBody(private val length: Long = -1L, private val stall: Boolean = false) : okhttp3.ResponseBody() {
+        @Volatile var read = 0L
+        @Volatile var closed = false
+        val reading = CompletableDeferred<Unit>()
+        private val call = lastCall
+        private val source = object : okio.Source {
             override fun read(sink: Buffer, byteCount: Long): Long {
+                reading.complete(Unit)
+                while (stall) {
+                    if (call?.isCanceled() == true) throw java.io.IOException("canceled")
+                    Thread.sleep(10)
+                }
                 check(read < 2L * MoodleInlineImage.BYTE_LIMIT) { "read on past the cap" }
                 val n = minOf(byteCount, 8192L)
                 sink.write(ByteArray(n.toInt()))
@@ -197,21 +214,73 @@ class MoodleInlineImageTest {
                 return n
             }
             override fun timeout() = okio.Timeout.NONE
-            override fun close() = Unit
-        }
-        answers = mapOf(
-            served to { request ->
-                answer(request, 200, "image/png", ByteArray(0)).newBuilder()
-                    .body(endless.asUnsizedBody())
-                    .build()
-            },
-        )
-        val streamed = runCatching { fetch("$site/pluginfile.php/37/big.png", "KEY123") }.exceptionOrNull()
-        assertEquals(MoodleWebserviceError.MalformedResponse("too large"), streamed)
-        assertTrue("stopped at about 10 MB, read $read", read in MoodleInlineImage.BYTE_LIMIT.toLong()..MoodleInlineImage.BYTE_LIMIT + 256L * 1024)
+            override fun close() {
+                if (call?.isCanceled() != true && !stall) runCatching { while (true) read(Buffer(), 8192) }
+                closed = true
+            }
+        }.buffer()
+        override fun contentType() = "image/png".toMediaType()
+        override fun contentLength() = length
+        override fun source() = source
+    }
+
+    private fun serving(url: String, body: () -> okhttp3.ResponseBody) {
+        answers = mapOf(url to { request -> answer(request, 200, "image/png", ByteArray(0)).newBuilder().body(body()).build() })
+    }
+
+    @Test
+    fun `an image past 10 MB stops at the cap, never read further, and its call is cancelled rather than drained`() = runTest {
+        val served = "$site/tokenpluginfile.php/KEY123/37/big.png"
+        var streamed: WireBody? = null
+        serving(served) { WireBody().also { streamed = it } }
+        assertEquals(MoodleWebserviceError.MalformedResponse("too large"), runCatching { fetch("$site/pluginfile.php/37/big.png", "KEY123") }.exceptionOrNull())
+        assertTrue(streamed!!.closed)
+        // Never past the allowance, but for the one segment a buffered read takes at a time.
+        assertTrue("read ${streamed!!.read}", streamed!!.read <= MoodleInlineImage.BYTE_LIMIT + 8192L)
+
+        var declared: WireBody? = null
+        serving(served) { WireBody(length = MoodleInlineImage.BYTE_LIMIT + 1L).also { declared = it } }
+        assertEquals(MoodleWebserviceError.MalformedResponse("too large"), runCatching { fetch("$site/pluginfile.php/37/big.png", "KEY123") }.exceptionOrNull())
+        assertTrue(declared!!.closed)
+        assertEquals("nothing read of a body announced too long", 0L, declared!!.read)
 
         answers = mapOf(served to image(ByteArray(MoodleInlineImage.BYTE_LIMIT)))
         assertEquals(MoodleInlineImage.BYTE_LIMIT, fetch("$site/pluginfile.php/37/big.png", "KEY123").size)
+    }
+
+    // A read that leaving does not stop would hold the test forever: it fails instead.
+    @Test(timeout = 20_000)
+    fun `leaving while the body stalls cancels the call and closes the response`() = runBlocking {
+        val served = "$site/tokenpluginfile.php/KEY123/37/slow.png"
+        var stalled: WireBody? = null
+        serving(served) { WireBody(stall = true).also { stalled = it } }
+        val image = launch(Dispatchers.Default) { runCatching { fetch("$site/pluginfile.php/37/slow.png", "KEY123") } }
+        withTimeout(5_000) {
+            while (stalled == null) delay(10)
+            stalled!!.reading.await()
+        }
+
+        withTimeout(5_000) { image.cancelAndJoin() }
+
+        assertTrue(lastCall!!.isCanceled())
+        assertTrue(stalled!!.closed)
+    }
+
+    @Test
+    fun `a response is closed and its call cancelled when the page has gone before the read starts`() = runBlocking {
+        val call = client.newCall(Request.Builder().url("$site/tokenpluginfile.php/KEY123/37/a.png").build())
+        lastCall = call
+        val body = WireBody()
+        val response = answer(call.request(), 200, "image/png", ByteArray(0)).newBuilder().body(body).build()
+
+        launch {
+            cancel()
+            MoodleInlineImage.readImage(call, response)
+        }.join()
+
+        assertTrue(body.closed)
+        assertTrue(call.isCanceled())
+        assertEquals(0L, body.read)
     }
 
     @Test
@@ -383,13 +452,4 @@ class MoodleInlineImageTest {
             override suspend fun renew(rejected: String?) = "t0k3n"
         },
     )
-
-    private fun okio.Source.asUnsizedBody(): okhttp3.ResponseBody {
-        val buffered = buffer()
-        return object : okhttp3.ResponseBody() {
-            override fun contentType() = "image/png".toMediaType()
-            override fun contentLength() = -1L
-            override fun source() = buffered
-        }
-    }
 }

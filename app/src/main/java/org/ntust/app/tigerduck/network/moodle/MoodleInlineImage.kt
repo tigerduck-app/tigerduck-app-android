@@ -1,10 +1,15 @@
 package org.ntust.app.tigerduck.network.moodle
 
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.awaitCancellation
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
+import okhttp3.Call
 import okhttp3.HttpUrl
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import okhttp3.Interceptor
@@ -17,6 +22,7 @@ import org.ntust.app.tigerduck.shared.tls.pinHostName
 import java.io.ByteArrayOutputStream
 import java.io.InterruptedIOException
 import java.net.URI
+import java.util.concurrent.atomic.AtomicBoolean
 
 /**
  * An image a teacher placed in course page text, as its page shows it inline. Only one of the
@@ -125,8 +131,9 @@ object MoodleInlineImage {
         val posts = request.method == "POST"
         var next = request
         repeat(MAX_HOPS + 1) {
-            val response = noRedirects.newCall(next).await()
-            if (!response.isRedirect) return withContext(Dispatchers.IO) { response.use { read(it) } }
+            val call = noRedirects.newCall(next)
+            val response = call.await()
+            if (!response.isRedirect) return readImage(call, response)
             next = response.use { followed(it, posts) } ?: throw MoodleWebserviceError.MalformedResponse("redirected")
         }
         throw MoodleWebserviceError.MalformedResponse("redirected")
@@ -149,6 +156,35 @@ object MoodleInlineImage {
         }
     }
 
+    /**
+     * [response]'s image, read on IO. Leaving cancels [call] at once, which ends a read stalled on
+     * the network; a refused or abandoned read cancels it too, so closing does not drain the rest of
+     * the body for the connection's reuse. The response is closed whatever happens, even when the
+     * caller has gone before the read starts.
+     */
+    internal suspend fun readImage(call: Call, response: Response): ByteArray {
+        val finished = AtomicBoolean(false)
+        try {
+            return coroutineScope {
+                val cancelsOnLeaving = launch(start = CoroutineStart.UNDISPATCHED) {
+                    try {
+                        awaitCancellation()
+                    } finally {
+                        if (!finished.get()) call.cancel()
+                    }
+                }
+                try {
+                    withContext(Dispatchers.IO) { read(response) }.also { finished.set(true) }
+                } finally {
+                    cancelsOnLeaving.cancel()
+                }
+            }
+        } finally {
+            if (!finished.get()) call.cancel()
+            response.close()
+        }
+    }
+
     /** The body of an image answer, at most [BYTE_LIMIT] bytes. Moodle's own error throws its case. */
     private suspend fun read(response: Response): ByteArray {
         val type = (response.body.contentType()?.toString() ?: response.header("Content-Type"))
@@ -165,7 +201,8 @@ object MoodleInlineImage {
         val chunk = ByteArray(64 * 1024)
         while (true) {
             currentCoroutineContext().ensureActive()
-            val read = source.read(chunk)
+            // No more than the allowance left, and one byte past it, which tells a body too long.
+            val read = source.read(chunk, 0, minOf(chunk.size, BYTE_LIMIT - out.size() + 1))
             if (read < 0) return out.toByteArray()
             if (out.size() + read > BYTE_LIMIT) throw MoodleWebserviceError.MalformedResponse("too large")
             out.write(chunk, 0, read)
