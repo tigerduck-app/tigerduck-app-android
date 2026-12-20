@@ -1,16 +1,19 @@
 package org.ntust.app.tigerduck.network.moodle
 
 import com.google.gson.JsonElement
+import com.google.gson.JsonObject
 import org.ntust.app.tigerduck.network.model.moodle.MoodleCourseMaterials
 import org.ntust.app.tigerduck.network.model.moodle.MoodleMaterial
 import org.ntust.app.tigerduck.network.model.moodle.MoodleMaterialSection
+import org.ntust.app.tigerduck.network.model.moodle.MoodlePageText
 
 /** A course's materials from Moodle's `core_course_get_contents` answer. */
 object MoodleMaterialsJson {
 
     /**
-     * `core_course_get_contents`: the sections the account can open that hold a file, a folder
-     * or a link, in Moodle's order.
+     * `core_course_get_contents`: the sections the account can open that hold a summary, a file, a
+     * folder, a link or a label, in Moodle's order. A section or module Moodle says the account
+     * cannot see is left out; a hidden or restricted one the account sees shows.
      */
     fun materials(json: JsonElement): MoodleCourseMaterials =
         MoodleCourseMaterials(json.arrayOrThrow("sections").mapNotNull(::materialSection))
@@ -18,27 +21,34 @@ object MoodleMaterialsJson {
     private fun materialSection(json: JsonElement): MoodleMaterialSection? {
         val o = json.objOrNull() ?: return null
         if (o.bool("uservisible") == false) return null
-        val materials = o.array("modules").orEmpty().mapNotNull(::material)
-        if (materials.isEmpty()) return null
+        val rawName = o.str("name").orEmpty()
+        val place = o.int("section")?.let { MoodleSectionPlace(it, rawName) }
+        val reportable = isReportable(o)
+        val materials = o.array("modules").orEmpty().mapNotNull { material(it, place, reportable) }
+        val summary = pageText(o, "summary", place, reportable)
+        if (materials.isEmpty() && summary == null) return null
         return MoodleMaterialSection(
             id = o.int("id") ?: return null,
-            name = MoodleHtmlText.plainText(o.str("name").orEmpty()),
+            name = shownName(rawName),
             materials = materials,
             number = o.int("section"),
+            summary = summary,
         )
     }
 
     /**
-     * A file, folder or link the account can open, else null. A resource shows its first file,
-     * which Moodle lists as the main one; a link only an http or https address.
+     * A file, folder, link or label the account can open, else null. A resource shows its first
+     * file, which Moodle lists as the main one; a link only an http or https address; a label its
+     * text, when it shows any. [place] and [sectionReportable] are its section's.
      */
-    private fun material(json: JsonElement): MoodleMaterial? {
+    private fun material(json: JsonElement, place: MoodleSectionPlace?, sectionReportable: Boolean): MoodleMaterial? {
         val o = json.objOrNull() ?: return null
         if (o.bool("uservisible") == false) return null
         val contents = o.array("contents").orEmpty().mapNotNull { it.objOrNull() }
         val files = contents.filter { it.str("type") == "file" }.mapNotNull(MoodleJson::file)
         val module = o.str("modname") ?: return null
         var link: String? = null
+        var text: MoodlePageText? = null
         val shown = when (module) {
             MoodleMaterial.RESOURCE -> listOf(files.firstOrNull() ?: return null)
             MoodleMaterial.FOLDER -> files.ifEmpty { return null }
@@ -49,15 +59,30 @@ object MoodleMaterialsJson {
                 link = address
                 emptyList()
             }
+            MoodleMaterial.LABEL -> {
+                text = pageText(o, "description", place, sectionReportable && isReportable(o)) ?: return null
+                emptyList()
+            }
             else -> return null
         }
         return MoodleMaterial(
             id = o.int("id") ?: return null,
             instance = o.int("instance") ?: return null,
             module = module,
-            name = MoodleHtmlText.plainText(o.str("name").orEmpty()),
+            name = shownName(o.str("name").orEmpty()),
             files = shown,
             link = link,
+            text = text,
         )
     }
+
+    /** [o]'s HTML under [key] as page text; a missing `visible` counts as visible, as iOS reads it. */
+    private fun pageText(o: JsonObject, key: String, place: MoodleSectionPlace?, reportable: Boolean): MoodlePageText? =
+        MoodlePageTexts.decoded(o.str(key).orEmpty(), place, visible = o.int("visible") != 0, reportable = reportable)
+
+    private fun isReportable(o: JsonObject): Boolean =
+        MoodlePageTexts.isReportable(o.int("visible"), o.bool("uservisible"), o.str("availabilityinfo"))
+
+    /** A name as Moodle sent it: entities decoded, whitespace collapsed and credentials removed. */
+    private fun shownName(raw: String): String = MoodleCredentialScrub.strippedText(MoodleHtmlText.plainText(raw))
 }

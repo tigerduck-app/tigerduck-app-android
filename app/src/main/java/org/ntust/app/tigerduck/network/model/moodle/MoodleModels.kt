@@ -284,8 +284,8 @@ data class MoodleDiscussionThread(
 
 /**
  * A course's materials as its Moodle page lists them, from `core_course_get_contents`: the
- * sections in Moodle's order, each with its files, folders and links. Other activities have
- * screens of their own or open in Moodle.
+ * sections in Moodle's order, each with its summary, files, folders, links and labels. Other
+ * activities have screens of their own or open in Moodle.
  */
 data class MoodleCourseMaterials(
     val sections: List<MoodleMaterialSection>,
@@ -298,28 +298,34 @@ data class MoodleMaterialSection(
     val materials: List<MoodleMaterial>,
     /** Moodle's section number, 0 for the general section. */
     val number: Int?,
+    /** The text the teacher put atop the section; null without any. */
+    val summary: MoodlePageText? = null,
 )
 
-/** A file, a folder of files or a link on a course's page. */
+/** A file, a folder of files, a link or a label (text the teacher put among them) on a course's page. */
 data class MoodleMaterial(
     /** The course module, which Moodle's pages take as `id`. */
     val id: Int,
     /** The resource, folder or URL the module shows, which its view call takes. */
     val instance: Int,
-    /** Moodle's name for the kind of module: `resource`, `folder` or `url`. */
+    /** Moodle's name for the kind of module: `resource`, `folder`, `url` or `label`. */
     val module: String,
     val name: String,
-    /** A resource's file, or a folder's files; none for a link. */
+    /** A resource's file, or a folder's files; none for a link or a label. */
     val files: List<MoodleFile>,
-    /** A link's http or https address; null for a file or a folder. */
+    /** A link's http or https address; null for anything else. */
     val link: String?,
+    /** A label's text; null for anything else. */
+    val text: MoodlePageText? = null,
 ) {
     val isFolder: Boolean get() = module == FOLDER
     val isLink: Boolean get() = module == URL
+    val isLabel: Boolean get() = module == LABEL
 
     companion object {
         const val RESOURCE = "resource"
         const val FOLDER = "folder"
         const val URL = "url"
+        const val LABEL = "label"
     }
 }

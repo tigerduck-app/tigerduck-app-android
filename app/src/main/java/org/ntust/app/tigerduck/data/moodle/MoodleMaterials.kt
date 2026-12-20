@@ -28,9 +28,14 @@ sealed interface MoodleMaterialRow {
 
 object MoodleMaterials {
 
-    /** What the course detail counts: files and links, a folder by the files in it. */
-    fun count(materials: MoodleCourseMaterials): Int =
-        materials.sections.sumOf { section -> section.materials.sumOf { if (it.isLink) 1 else it.files.size } }
+    /**
+     * What the course detail counts: every row the page lists, a folder by the files in it and a
+     * section's summary as one.
+     */
+    fun count(materials: MoodleCourseMaterials): Int = materials.sections.sumOf { section ->
+        val summary = if (section.summary != null) 1 else 0
+        summary + section.materials.sumOf { if (it.isLink || it.isLabel) 1 else it.files.size }
+    }
 
     fun fileRefs(material: MoodleMaterial): List<MoodleFileRef> =
         material.files.map { MoodleFileRef(it, MoodleFileOwner.Module(material.id)) }

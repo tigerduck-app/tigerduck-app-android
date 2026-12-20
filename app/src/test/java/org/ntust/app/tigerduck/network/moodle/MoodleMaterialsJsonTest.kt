@@ -1,7 +1,10 @@
 package org.ntust.app.tigerduck.network.moodle
 
+import com.google.gson.Gson
 import com.google.gson.JsonParser
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -71,5 +74,81 @@ class MoodleMaterialsJsonTest {
             ),
         )
         assertNull(materials.sections.single().number)
+    }
+
+    /** iOS `MoodleCourseContentsServiceTests.pageText`. */
+    private val pageText = """
+        [
+          {"id": 200, "name": "Week 1", "visible": 1, "section": 1, "uservisible": true,
+           "summary": "<p>Read chapter 1 before class.</p>", "modules": [
+            {"id": 9601, "name": "Slides", "instance": 801, "visible": 1, "uservisible": true, "modname": "resource",
+             "contents": [{"type": "file", "filename": "w1.pdf", "filepath": "/", "filesize": 10,
+               "fileurl": "https://moodle2.ntust.edu.tw/webservice/pluginfile.php/36/mod_resource/content/1/w1.pdf",
+               "timemodified": 1788500000, "mimetype": "application/pdf"}]},
+            {"id": 9602, "name": "Quiz moved", "instance": 802, "visible": 1, "uservisible": true, "modname": "label",
+             "description": "<p>The quiz moves to <a href=\"https://moodle2.ntust.edu.tw/pluginfile.php/37/a.pdf?token=SECRET1\">Friday</a>.</p>"},
+            {"id": 9603, "name": "Map", "instance": 803, "visible": 1, "uservisible": true, "modname": "label",
+             "description": "<img src=\"https://moodle2.ntust.edu.tw/tokenpluginfile.php/KEY123/37/mod_label/intro/map.png\" alt=\"\">"},
+            {"id": 9604, "name": "Hidden note", "instance": 804, "visible": 0, "uservisible": true, "modname": "label",
+             "description": "<p>Only some see this.</p>"},
+            {"id": 9605, "name": "Restricted note", "instance": 805, "visible": 1, "uservisible": true, "modname": "label",
+             "availabilityinfo": "Not available unless: you belong to Group A", "description": "<p>Group A only.</p>"},
+            {"id": 9606, "name": "Empty", "instance": 806, "visible": 1, "uservisible": true, "modname": "label",
+             "description": "<p> </p>"},
+            {"id": 9607, "name": "Not for you", "instance": 807, "visible": 1, "uservisible": false, "modname": "label",
+             "description": "<p>Teachers only.</p>"}
+          ]},
+          {"id": 201, "name": "Week 2", "visible": 1, "section": 2, "uservisible": true,
+           "summary": "<p>No class this week.</p>", "modules": []},
+          {"id": 202, "name": "Week 3", "visible": 1, "section": 3, "uservisible": true, "summary": "", "modules": []},
+          {"id": 203, "name": "Closed", "visible": 1, "section": 4, "uservisible": false,
+           "summary": "<p>Closed week.</p>", "modules": []}
+        ]
+    """
+
+    @Test
+    fun `a label is text at its place among the files, a summary comes with its section, and a section of text alone stays`() {
+        val materials = MoodleMaterialsJson.materials(json(pageText))
+
+        assertEquals(listOf(200, 201), materials.sections.map { it.id })
+        val week = materials.sections[0]
+        assertEquals(listOf(9601, 9602, 9603, 9604, 9605), week.materials.map { it.id })
+        assertEquals("Read chapter 1 before class.", week.summary?.text)
+        assertTrue(materials.sections[1].materials.isEmpty())
+        assertEquals("No class this week.", materials.sections[1].summary?.text)
+        val quiz = week.materials[1]
+        assertTrue(quiz.isLabel)
+        assertTrue(quiz.files.isEmpty())
+        assertEquals("The quiz moves to Friday.", quiz.text?.text)
+        assertTrue(quiz.text!!.hasRichContent)
+        assertFalse(quiz.text!!.hasImage)
+        assertEquals("every row the page lists, a summary among them", 7, MoodleMaterials.count(materials))
+    }
+
+    @Test
+    fun `an image-only label keeps its image and no text`() {
+        val map = MoodleMaterialsJson.materials(json(pageText)).sections[0].materials[2].text!!
+
+        assertEquals("", map.text)
+        assertTrue(map.hasImage && map.hasRichContent)
+        assertTrue(map.html.contains("https://moodle2.ntust.edu.tw/pluginfile.php/37/mod_label/intro/map.png"))
+    }
+
+    @Test
+    fun `a hidden or restricted label still shows but gets no report version, a visible one and a summary do`() {
+        val week = MoodleMaterialsJson.materials(json(pageText)).sections[0]
+
+        val versions = week.materials.mapNotNull { material -> material.text?.let { it.reportVersion != null } }
+        assertEquals(listOf(true, true, false, false), versions)
+        assertNotNull(week.summary?.reportVersion)
+    }
+
+    @Test
+    fun `the kept materials hold no token, access key or the HTML as Moodle sent it`() {
+        val stored = Gson().toJson(MoodleMaterialsJson.materials(json(pageText)))
+
+        for (secret in listOf("SECRET1", "KEY123", "tokenpluginfile", "token=")) {
+            assertFalse("$secret is stored", stored.contains(secret))
+        }
     }
 }
