@@ -24,16 +24,26 @@ object MoodleHtmlText {
         return collapsed(text.toString())
     }
 
+    /** How [markdown] writes what a post's text has no use for. */
+    enum class Style {
+        ANNOUNCEMENT,
+
+        /** Course page text: the site's file images inline, embeds as links and table rows as lines. */
+        PAGE_TEXT,
+    }
+
     /**
      * Markdown for [html]: paragraphs, line breaks, headings, lists, quotes, emphasis and links,
-     * with the text escaped so it never reads as Markdown. An image becomes a link to it. Links
-     * resolve against [baseUrl], and only http, https and mailto ones stay links.
+     * with the text escaped so it never reads as Markdown. An image becomes a link to it, but in
+     * [Style.PAGE_TEXT] one of the site's own files ([MoodleInlineImage.isFileSource]). Links resolve
+     * against [baseUrl], lose any Moodle credential ([MoodleCredentialScrub]), and only http, https
+     * and mailto ones stay links.
      */
-    fun markdown(html: String, baseUrl: String = MoodleSite.origin): String {
+    fun markdown(html: String, baseUrl: String = MoodleSite.origin, style: Style = Style.ANNOUNCEMENT): String {
         if (html.isEmpty()) return ""
         val body = runCatching { Jsoup.parseBodyFragment(html).body() }.getOrNull()
             ?: return escaped(collapsed(html))
-        return MarkdownWriter(baseUrl).blocks(body).joinToString("\n\n")
+        return MarkdownWriter(baseUrl, style).blocks(body).joinToString("\n\n")
     }
 
     /**
@@ -130,6 +140,7 @@ object MoodleHtmlText {
 
 private class MarkdownWriter(
     private val baseUrl: String,
+    private val style: MoodleHtmlText.Style,
     /**
      * The lists and quotes around what is written. The Markdown renderer draws each level inside
      * the last, indented further each time, on the main thread, and its parse of quotes nested a
@@ -138,7 +149,7 @@ private class MarkdownWriter(
      */
     private val nesting: Int = 0,
 ) {
-    private val nested: MarkdownWriter get() = MarkdownWriter(baseUrl, nesting + 1)
+    private val nested: MarkdownWriter get() = MarkdownWriter(baseUrl, style, nesting + 1)
 
     /** The Markdown blocks of [element]'s children; inline runs between blocks become paragraphs. */
     fun blocks(element: Element): List<String> {
@@ -158,8 +169,14 @@ private class MarkdownWriter(
             val tag = child.tagName().lowercase()
             if (tag in MoodleHtmlText.SKIPPED_TAGS) continue
             val level = headingLevel(tag)
+            val pageBlock = if (style == MoodleHtmlText.Style.PAGE_TEXT) pageBlock(child, tag) else null
             when {
-                tag in BLOCK_TAGS -> {
+                pageBlock != null -> {
+                    endParagraph()
+                    if (pageBlock.isNotEmpty()) result += pageBlock
+                }
+                // An embed with no source keeps its fallback content.
+                tag in BLOCK_TAGS || style == MoodleHtmlText.Style.PAGE_TEXT && tag in EMBED_TAGS -> {
                     endParagraph()
                     result += blocks(child)
                 }
@@ -221,6 +238,7 @@ private class MarkdownWriter(
 
     private fun inline(element: Element): String {
         val tag = element.tagName().lowercase()
+        if (style == MoodleHtmlText.Style.PAGE_TEXT && tag in EMBED_TAGS) embed(element)?.let { return it }
         when (tag) {
             "br" -> return "  \n"
             "img" -> return image(element)
@@ -269,7 +287,31 @@ private class MarkdownWriter(
             val last = url.substringBefore('?').substringAfterLast('/')
             runCatching { java.net.URLDecoder.decode(last, "UTF-8") }.getOrDefault(last)
         }
-        return "[${MoodleHtmlText.escaped(name.ifEmpty { url })}](${destination(url)})"
+        val label = MoodleHtmlText.escaped(name.ifEmpty { url })
+        if (style == MoodleHtmlText.Style.PAGE_TEXT && MoodleInlineImage.isFileSource(url)) return "![$label](${destination(url)})"
+        return "[$label](${destination(url)})"
+    }
+
+    /** On the page, a table's rows as lines of their cells, or an embed as a link to its source; null for anything else. */
+    private fun pageBlock(element: Element, tag: String): String? = when (tag) {
+        "table" -> element.select("tr").mapNotNull { row ->
+            row.children().filter { it.tagName().lowercase() in TABLE_CELLS }
+                .map { inline(it).trim() }
+                .filter { it.isNotEmpty() }
+                .takeIf { it.isNotEmpty() }
+                ?.joinToString(" · ")
+        }.joinToString("  \n")
+        in EMBED_TAGS -> embed(element)
+        else -> null
+    }
+
+    /** An embed's source as a link, named by its title or else its address; null without a source. */
+    private fun embed(element: Element): String? {
+        val source = listOf("src", "data").map(element::attr).firstOrNull { it.isNotEmpty() }
+            ?: element.selectFirst("source[src]")?.attr("src").orEmpty()
+        val url = linkUrl(source, baseUrl) ?: return null
+        val title = MoodleHtmlText.collapsedKeepingEdges(element.attr("title")).trim(' ')
+        return "[${MoodleHtmlText.escaped(title.ifEmpty { url })}](${destination(url)})"
     }
 
     /**
@@ -317,6 +359,9 @@ private class MarkdownWriter(
             "dl", "dt", "dd", "form", "fieldset", "details", "summary", "li",
         )
 
+        private val EMBED_TAGS = setOf("iframe", "video", "audio", "object", "embed")
+        private val TABLE_CELLS = setOf("td", "th")
+
         fun separatesText(tag: String): Boolean =
             tag in BLOCK_TAGS || headingLevel(tag) != null ||
                 tag in setOf("ul", "ol", "li", "blockquote", "pre", "hr")
@@ -336,7 +381,7 @@ private class MarkdownWriter(
                 ?: return null
             val scheme = resolved.scheme?.lowercase() ?: return null
             if (scheme !in setOf("http", "https", "mailto")) return null
-            return resolved.toString()
+            return if (scheme == "mailto") resolved.toString() else MoodleCredentialScrub.stripped(resolved.toString())
         }
     }
 }

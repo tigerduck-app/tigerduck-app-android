@@ -1,0 +1,103 @@
+package org.ntust.app.tigerduck.network.moodle
+
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+/** Course page text as its page writes it; iOS `MoodlePageTextTests`. */
+class MoodlePageMarkdownTest {
+
+    private val site = MoodleSite.NTUST_ORIGIN
+
+    private fun page(html: String) = MoodleHtmlText.markdown(html, site, MoodleHtmlText.Style.PAGE_TEXT)
+
+    @Test
+    fun `on the page an image of the site's files is inline without its key, and another site's image stays a link as it is`() {
+        val markdown = page(
+            """
+            <p><img src="$site/tokenpluginfile.php/KEY123/37/mod_label/intro/map.png" alt="Map">
+            <img src="https://images.example/track.png?ref=1" alt="Tracker"></p>
+            """.trimIndent(),
+        )
+
+        assertTrue(markdown, markdown.contains("![Map]($site/pluginfile.php/37/mod_label/intro/map.png)"))
+        assertTrue(markdown, markdown.contains("[Tracker](https://images.example/track.png?ref=1)"))
+        assertFalse(markdown, markdown.contains("![Tracker]"))
+        assertFalse(markdown, markdown.contains("KEY123"))
+    }
+
+    @Test
+    fun `an image off the site's file paths, on another port or with a dot segment stays a link`() {
+        for (src in listOf(
+            "https://moodle2.ntust.edu.tw:8443/pluginfile.php/37/a.png",
+            "$site/pluginfile.php/37/%2e%2e/a.png",
+            "$site/user/pix.php/3/f1.png",
+        )) {
+            val markdown = page("""<p><img src="$src" alt="A"></p>""")
+
+            assertFalse(markdown, markdown.contains("![A]"))
+            assertTrue(markdown, markdown.startsWith("[A]("))
+        }
+    }
+
+    @Test
+    fun `an announcement keeps every image as a link`() {
+        val markdown = MoodleHtmlText.markdown("""<p><img src="$site/pluginfile.php/37/mod_forum/post/1/map.png" alt="Map"></p>""", site)
+
+        assertEquals("[Map]($site/pluginfile.php/37/mod_forum/post/1/map.png)", markdown)
+    }
+
+    @Test
+    fun `a link of the site's loses its token on any page`() {
+        val markdown = MoodleHtmlText.markdown("""<p><a href="$site/pluginfile.php/1/a.pdf?token=S&amp;forcedownload=1">a</a></p>""", site)
+
+        assertEquals("[a]($site/pluginfile.php/1/a.pdf?forcedownload=1)", markdown)
+    }
+
+    @Test
+    fun `on the page an embed becomes a link and a table becomes lines of its cells`() {
+        val markdown = page(
+            """
+            <iframe src="https://www.youtube.com/embed/abc" title="Lecture 1"></iframe>
+            <table><tr><th>Week</th><th>Topic</th></tr><tr><td>1</td><td>Intro</td></tr></table>
+            """.trimIndent(),
+        )
+
+        assertEquals("[Lecture 1](https://www.youtube.com/embed/abc)\n\nWeek · Topic  \n1 · Intro", markdown)
+    }
+
+    @Test
+    fun `an embed inside a table cell or a span is a link too`() {
+        val markdown = page(
+            """
+            <table><tr><td>Week 1</td><td><iframe src="https://www.youtube.com/embed/abc" title="Lecture 1"></iframe></td></tr></table>
+            <p>Form: <span><iframe src="https://forms.example/f"></iframe></span></p>
+            """.trimIndent(),
+        )
+
+        assertEquals(
+            "Week 1 · [Lecture 1](https://www.youtube.com/embed/abc)\n\nForm: [https://forms.example/f](https://forms.example/f)",
+            markdown,
+        )
+    }
+
+    @Test
+    fun `an object without a source keeps its fallback content`() {
+        val markdown = page(
+            """
+            <object type="application/pdf"><a href="https://example.com/notes.pdf">Download notes</a></object>
+            <table><tr><td><object><a href="https://example.com/a.pdf">Slides</a></object></td></tr></table>
+            """.trimIndent(),
+        )
+
+        assertEquals("[Download notes](https://example.com/notes.pdf)\n\n[Slides](https://example.com/a.pdf)", markdown)
+    }
+
+    @Test
+    fun `a video's source element names its link`() {
+        val markdown = page("""<video controls><source src="https://media.example/v.mp4" type="video/mp4"></video>""")
+
+        assertEquals("[https://media.example/v.mp4](https://media.example/v.mp4)", markdown)
+    }
+}
