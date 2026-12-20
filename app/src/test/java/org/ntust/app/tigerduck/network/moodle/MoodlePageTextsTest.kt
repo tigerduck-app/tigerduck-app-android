@@ -120,6 +120,27 @@ class MoodlePageTextsTest {
         assertEquals(parsed, MoodlePageTexts.withoutCredentials(parsed, listOf(null, "")))
     }
 
+    @Test
+    fun `a credential is found however it is encoded, a malformed escape elsewhere notwithstanding`() {
+        val token = "0f3a9c51d2e84b7a9c0d1e2f3a4b5c6d"
+        val each = token.map { "%" + it.code.toString(16) }.joinToString("")
+        val forms = listOf(
+            "<p>95% complete</p><a href=\"https://example.com/r?u=$each\">Notes</a>",
+            "<p>95% complete</p><a href=\"https://example.com/r?u=${each.uppercase()}\">Notes</a>",
+            "<p>Code ${token.uppercase()}</p>",
+            "<p>Code &amp;#48;${token.drop(1)}</p>",
+            "<a href=\"https://example.com/r?u=${each.replace("%", "%25")}\">Notes</a>",
+        )
+        for (html in forms) {
+            val json = """[{"id": 1, "name": "W", "section": 1, "modules": [
+                {"id": 9, "name": "L", "instance": 9, "modname": "label", "description": ${com.google.gson.Gson().toJson(html)}},
+                {"id": 8, "name": "K", "instance": 8, "modname": "label", "description": "<p>Kept</p>"}]}]"""
+            val materials = MoodlePageTexts.withoutCredentials(MoodleMaterialsJson.materials(JsonParser.parseString(json)), listOf(token, null))
+
+            assertEquals(html, listOf(8), materials.sections.single().materials.map { it.id })
+        }
+    }
+
     private fun JsonObject.string(key: String): String = get(key).asString
 
     private fun JsonObject.int(key: String): Int = get(key).asInt

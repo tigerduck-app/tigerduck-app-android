@@ -3,6 +3,7 @@ package org.ntust.app.tigerduck.network.moodle
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import org.jsoup.Jsoup
 import org.jsoup.nodes.Element
+import org.jsoup.parser.Parser
 import org.ntust.app.tigerduck.network.model.moodle.MoodleCourseMaterials
 import org.ntust.app.tigerduck.network.model.moodle.MoodlePageMedia
 import org.ntust.app.tigerduck.network.model.moodle.MoodlePageText
@@ -74,18 +75,33 @@ object MoodlePageTexts {
     }
 
     /**
+     * Whether [value] holds one of [secrets] in any case, as written or with its HTML entities and
+     * percent escapes decoded, a few times over, a malformed escape kept as it is.
+     */
+    internal fun holdsAny(value: String, secrets: List<String>): Boolean {
+        var form = value
+        repeat(MAX_DECODES) {
+            if (secrets.any { form.contains(it, ignoreCase = true) }) return true
+            val next = MoodleCredentialScrub.lenientPercentDecoded(Parser.unescapeEntities(form, false))
+            if (next == form) return false
+            form = next
+        }
+        return secrets.any { form.contains(it, ignoreCase = true) }
+    }
+
+    /** How many layers of encoding [holdsAny] takes off. */
+    private const val MAX_DECODES = 4
+
+    /**
      * The scrub removes the credential forms it knows; this compares the values themselves. A label
-     * or summary that still holds one of [credentials], as written or percent-decoded, is left out,
-     * a section left with nothing goes, and any other name loses it.
+     * or summary that still holds one of [credentials] ([holdsAny]) is left out, a section left with
+     * nothing goes, and any other name loses it.
      */
     fun withoutCredentials(materials: MoodleCourseMaterials, credentials: List<String?>): MoodleCourseMaterials {
         val secrets = credentials.filterNotNull().filter { it.isNotEmpty() }
         if (secrets.isEmpty()) return materials
-        fun holds(value: String): Boolean {
-            val decoded = runCatching { java.net.URLDecoder.decode(value.replace("+", "%2B"), "UTF-8") }.getOrDefault(value)
-            return secrets.any { value.contains(it) || decoded.contains(it) }
-        }
-        fun masked(name: String) = secrets.fold(name) { kept, secret -> kept.replace(secret, "") }
+        fun holds(value: String): Boolean = holdsAny(value, secrets)
+        fun masked(name: String) = secrets.fold(name) { kept, secret -> kept.replace(secret, "", ignoreCase = true) }
         fun safe(text: MoodlePageText?) = text?.takeUnless { holds(it.html) || holds(it.text) }
         val sections = materials.sections.mapNotNull { section ->
             val kept = section.materials.mapNotNull { material ->
