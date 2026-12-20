@@ -559,7 +559,7 @@ class MoodleCourseStore(
 
     private val inlineImages by lazy { MoodleInlineImageLoader(api, context.isCurrent, decodeInlineImage, background) }
 
-    /** An image of the course's page text at [url], at most [maxPixelSize] on its long side; null when it cannot show. */
+    /** An image of the course's page text at [url], at most [maxPixelSize] wide; null when it cannot show. */
     suspend fun inlineImage(url: String, maxPixelSize: Int): ImageBitmap? = inlineImages.load(url, maxPixelSize)
 
     /** One file per member and picture revision, which a new upload changes. */

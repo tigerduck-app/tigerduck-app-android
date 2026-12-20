@@ -28,6 +28,7 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
 import com.mikepenz.markdown.compose.components.MarkdownComponents
@@ -54,6 +55,8 @@ internal class MoodlePageImages(
     private val load: suspend (url: String, maxPixelSize: Int) -> ImageBitmap?,
     /** Each image's alt text by its marked address, as the page's Markdown wrote it ([MoodlePageMarkdown.Page.alts]). */
     private val alts: Map<String, String> = emptyMap(),
+    /** The pixels the page's decoded images may take together; an image past it is its link. */
+    private val pixelBudget: Long = PAGE_PIXEL_BUDGET,
     private val onOpen: (url: String) -> Unit,
 ) : ImageTransformer {
 
@@ -61,19 +64,33 @@ internal class MoodlePageImages(
         data object Loading : State
         data class Loaded(val image: ImageBitmap) : State
         data object Failed : State
+
+        /** Decoded, but past the page's [pixelBudget]: shown as its link, the bitmap let go. */
+        data object OverBudget : State
     }
 
     private val states = mutableStateMapOf<String, State>()
 
+    /** The pixels of the images loaded so far, counted on the page's own thread. */
+    private var pixelsUsed = 0L
+
     /** [link]'s image as it loads: one per address, which two images of one address share. */
     fun state(link: String): State? = states[MoodlePageMarkdown.address(link)]
 
-    /** Asks for [link]'s address, at most [maxPixelSize] on its long side, unless it was asked for already. */
+    /** Asks for [link]'s address, at most [maxPixelSize] wide, unless it was asked for already. */
     fun start(link: String, maxPixelSize: Int) {
         val url = MoodlePageMarkdown.address(link)
         if (url in states) return
         states[url] = State.Loading
-        scope.launch { states[url] = load(url, maxPixelSize)?.let(State::Loaded) ?: State.Failed }
+        scope.launch {
+            val image = load(url, maxPixelSize)
+            val pixels = image?.let { it.width.toLong() * it.height }
+            states[url] = when {
+                image == null || pixels == null -> State.Failed
+                pixelsUsed + pixels > pixelBudget -> State.OverBudget
+                else -> State.Loaded(image).also { pixelsUsed += pixels }
+            }
+        }
     }
 
     /** The Markdown renderer's parts for an image in a line: the image, or what stands in for it. */
@@ -100,7 +117,7 @@ internal class MoodlePageImages(
         val width = if (containerSize.isUnspecified) DEFAULT_WIDTH_DP else with(density) { containerSize.width.toDp().value }
         return when (state(link)) {
             is State.Loaded -> super.placeholderConfig(link, density, containerSize, imageWidth, imageSize, imageSizeChanged)
-            State.Failed -> PlaceholderConfig(Size(minOf(width, LINK_WIDTH_DP), LINK_HEIGHT_DP))
+            State.Failed, State.OverBudget -> PlaceholderConfig(Size(minOf(width, LINK_WIDTH_DP), LINK_HEIGHT_DP))
             else -> PlaceholderConfig(Size(width, LOADING_HEIGHT_DP))
         }
     }
@@ -121,25 +138,39 @@ internal class MoodlePageImages(
                 alignment = Alignment.CenterStart,
                 contentScale = ContentScale.Fit,
             )
-            State.Failed -> Row(
-                modifier = Modifier.fillMaxSize().clickable(role = Role.Button) { onOpen(MoodlePageMarkdown.address(link)) },
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
-            ) {
-                Icon(Icons.Outlined.Image, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
-                // A link reads as iOS's does: the Image label, whatever the image's alt text.
-                Text(stringResource(R.string.moodle_materials_image_label), color = MaterialTheme.colorScheme.primary, style = MaterialTheme.typography.labelLarge)
-            }
+            // A failed image reads as iOS's link does, the Image label; one past the budget by its own name.
+            State.Failed, State.OverBudget -> ImageLink(link, if (state == State.OverBudget) label else stringResource(R.string.moodle_materials_image_label))
             else -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                 CircularProgressIndicator(Modifier.size(24.dp), strokeWidth = 2.dp)
             }
         }
     }
 
-    private companion object {
-        const val DEFAULT_WIDTH_DP = 200f
-        const val LOADING_HEIGHT_DP = 120f
-        const val LINK_WIDTH_DP = 160f
-        const val LINK_HEIGHT_DP = 40f
+    @Composable
+    private fun ImageLink(link: String, text: String) {
+        Row(
+            modifier = Modifier.fillMaxSize().clickable(role = Role.Button) { onOpen(MoodlePageMarkdown.address(link)) },
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+            Icon(Icons.Outlined.Image, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
+            Text(
+                text,
+                color = MaterialTheme.colorScheme.primary,
+                style = MaterialTheme.typography.labelLarge,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
+    }
+
+    companion object {
+        /** About 64 MB of decoded pixels for one page's images together. */
+        const val PAGE_PIXEL_BUDGET = 16_000_000L
+
+        private const val DEFAULT_WIDTH_DP = 200f
+        private const val LOADING_HEIGHT_DP = 120f
+        private const val LINK_WIDTH_DP = 160f
+        private const val LINK_HEIGHT_DP = 40f
     }
 }

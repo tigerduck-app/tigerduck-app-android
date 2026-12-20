@@ -12,7 +12,9 @@ import kotlin.math.roundToInt
 /**
  * An image of course page text as its page draws it: only a picture its own bytes say is one
  * ([RasterImage]), at most [MoodleInlineImage.PIXEL_LIMIT] on its long side as sent, read at most
- * the size asked for, its EXIF orientation applied. Ported from iOS `MoodleFileTransfer.decodedImage`.
+ * the width it is drawn at (`maxPixelSize`), so a tall image stays sharp and a wide one costs no
+ * more than its width needs, its EXIF orientation applied. Ported from iOS
+ * `MoodleFileTransfer.decodedImage`, which fits the long side instead.
  */
 object MoodleInlineImageDecoder {
 
@@ -28,7 +30,7 @@ object MoodleInlineImageDecoder {
                 val width = info.size.width
                 val height = info.size.height
                 if (!fits(width, height)) throw IllegalArgumentException("image size")
-                val scale = minOf(1f, target.toFloat() / maxOf(width, height))
+                val scale = minOf(1f, target.toFloat() / width)
                 decoder.setTargetSize((width * scale).roundToInt().coerceAtLeast(1), (height * scale).roundToInt().coerceAtLeast(1))
                 decoder.allocator = ImageDecoder.ALLOCATOR_SOFTWARE
             }.asImageBitmap()

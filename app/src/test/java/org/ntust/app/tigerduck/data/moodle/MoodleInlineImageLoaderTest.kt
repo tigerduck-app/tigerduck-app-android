@@ -39,11 +39,18 @@ class MoodleInlineImageLoaderTest {
     }
 
     @Test
-    fun `an image is decoded to the size asked for on its long side`() {
+    fun `an image is decoded to the width asked for`() {
         val image = MoodleInlineImageDecoder.decode(png(400, 200), maxPixelSize = 100)
 
         assertNotNull(image)
         assertEquals(100 to 50, image!!.width to image.height)
+    }
+
+    @Test
+    fun `a tall image is decoded to the width it is drawn at, not its long side`() {
+        val image = MoodleInlineImageDecoder.decode(png(100, 400), maxPixelSize = 50)
+
+        assertEquals(50 to 200, image!!.width to image.height)
     }
 
     @Test

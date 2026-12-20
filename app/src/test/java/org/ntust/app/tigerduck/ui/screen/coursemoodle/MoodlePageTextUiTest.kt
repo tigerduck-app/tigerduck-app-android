@@ -178,4 +178,32 @@ class MoodlePageTextUiTest {
         composeRule.onNodeWithContentDescription("Audio").assert(opens)
         composeRule.onNodeWithContentDescription("Image, Audio").assert(opens)
     }
+
+    @Test
+    fun `images past the page's pixel budget are links named by their alt text`() {
+        val asked = mutableListOf<String>()
+        val opened = mutableListOf<String>()
+        val site = "https://moodle2.ntust.edu.tw"
+        val page = MoodlePageMarkdown.of(
+            """<p><img src="$site/pluginfile.php/37/a.png" alt="First"></p><p><img src="$site/pluginfile.php/37/b.png" alt="Second"></p>""",
+        )
+        composeRule.setContent {
+            val images = androidx.compose.runtime.remember {
+                MoodlePageImages(
+                    scope, { link, _ -> asked += link; ImageBitmap(100, 100) }, alts = page.alts, pixelBudget = 15_000L,
+                    onOpen = { opened += it },
+                )
+            }
+            MoodleMarkdown(page.markdown, browserPreference = "", images = images)
+        }
+
+        composeRule.waitUntil(5_000) { asked.size == 2 }
+        composeRule.waitUntil(5_000) {
+            composeRule.onAllNodesWithContentDescription("First").fetchSemanticsNodes().isNotEmpty() &&
+                composeRule.onAllNodesWithText("Second").fetchSemanticsNodes().isNotEmpty()
+        }
+        assertTrue(composeRule.onAllNodesWithContentDescription("Second").fetchSemanticsNodes().isEmpty())
+        composeRule.onNodeWithText("Second").performClick()
+        assertEquals(listOf("$site/pluginfile.php/37/b.png"), opened)
+    }
 }
