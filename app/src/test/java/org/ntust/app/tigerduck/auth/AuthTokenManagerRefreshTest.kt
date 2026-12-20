@@ -1146,6 +1146,40 @@ class AuthTokenManagerRefreshTest {
         assertEquals(listOf("refresh-1"), sentRefreshTokens)
     }
 
+    /** A manager that signs in after a failed refresh as StoredAccountSignIn does: through login(), its failure its own. */
+    private fun loginManager(vararg replies: Reply) =
+        AuthTokenManager(tokens, backend(*replies), AppPreferences(context), "device-1", now = { clock }).apply {
+            signInWithStoredAccount = { signIn ->
+                relogins++
+                runCatching { login("B00000000", "moodle", null, signIn = signIn) }
+                    .fold({ SignInAttempt.SIGNED_IN }, { SignInAttempt.FAILED })
+            }
+        }
+
+    /** The backend answered the sign-in: it was reached, whatever kept the refresh from an answer (#956). */
+    @Test
+    fun `a sign-in the backend answered after a refresh with no answer takes its cause away`() = runTest {
+        for (status in listOf(401, 503)) {
+            storePair(expiresAt = 0L)
+
+            val failure = loginManager(Reply.Lost, Reply.Lost, Reply.Status(status)).noHeader()
+
+            assertTrue("HTTP $status", failure != null)
+            assertNull("HTTP $status: ${failure?.cause}", failure?.cause)
+            assertEquals("HTTP $status", listOf("refresh-1", "refresh-1"), sentRefreshTokens)
+            assertEquals("HTTP $status", 1, relogins)
+        }
+    }
+
+    @Test
+    fun `a sign-in with no answer either keeps the refresh's cause`() = runTest {
+        val failure = loginManager(Reply.Lost, Reply.Lost, Reply.Lost).noHeader()
+
+        assertTrue("${failure?.cause}", failure?.cause is SocketTimeoutException)
+        assertEquals(1, relogins)
+        assertNull(tokens.refreshToken)
+    }
+
     @Test
     fun `a departing refresh that never left is not the session's cause`() = runTest {
         val manager = manager(Reply.Unsent)

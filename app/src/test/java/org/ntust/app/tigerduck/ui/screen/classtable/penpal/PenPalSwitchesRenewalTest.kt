@@ -31,6 +31,7 @@ import org.ntust.app.tigerduck.util.JvmContext
 import java.io.File
 import java.net.InetAddress
 import java.net.ServerSocket
+import java.net.SocketTimeoutException
 import java.util.concurrent.CopyOnWriteArrayList
 
 /**
@@ -53,10 +54,15 @@ class PenPalSwitchesRenewalTest {
     /** The paths the backend was asked for. */
     private val asked = CopyOnWriteArrayList<String>()
 
-    /** A backend that answers every request [status], in place of the network. */
-    private fun answering(status: Int) = OkHttpClient.Builder()
+    /**
+     * A backend in place of the network that answers every request [status], but a refresh, which
+     * gets no answer when [refreshes] is false, as one that timed out after it went out.
+     */
+    private fun answering(status: Int, refreshes: Boolean = true) = OkHttpClient.Builder()
         .addInterceptor { chain ->
-            asked += chain.request().url.encodedPath
+            val path = chain.request().url.encodedPath
+            asked += path
+            if (!refreshes && path.endsWith("/auth/refresh")) throw SocketTimeoutException("timeout")
             Response.Builder()
                 .request(chain.request())
                 .protocol(Protocol.HTTP_1_1)
@@ -69,7 +75,8 @@ class PenPalSwitchesRenewalTest {
 
     /**
      * The page of the pen pal [MING], whose changes go to [baseUrl] through [client] under a
-     * session whose access token has 10 s left, so each renews it first.
+     * session whose access token has 10 s left, so each renews it first. A renewal refused, or with
+     * no answer, is followed by a sign-in through `login`, as StoredAccountSignIn's.
      */
     private fun page(baseUrl: String, client: OkHttpClient): PenPalSwitchesViewModel {
         val prefs = AppPreferences(context).apply { announcementApiBaseUrlOverride = baseUrl }
@@ -78,6 +85,10 @@ class PenPalSwitchesRenewalTest {
         val tokens = V3TokenStore(context.getSharedPreferences("v3-tokens-pen-pal-renewal-test", Context.MODE_PRIVATE))
         tokens.save("access-1", "refresh-1", now + 10_000)
         val manager = AuthTokenManager(tokens, client, prefs, "device-1", now = { now })
+        manager.signInWithStoredAccount = { signIn ->
+            runCatching { manager.login("B11300000", "moodle", null, signIn = signIn) }
+                .fold({ AuthTokenManager.SignInAttempt.SIGNED_IN }, { AuthTokenManager.SignInAttempt.FAILED })
+        }
         val signIn = manager.session.signIns.current
         runBlocking { list.update(signIn) { listOf(penPal(MING)) } }
         val changes = PenPalChanges(PenPalClient(client, prefs, manager) { false }, covers = { false }, store = list, readListAgain = {})
@@ -113,8 +124,26 @@ class PenPalSwitchesRenewalTest {
             viewModel.dismissFailed()
             runBlocking { viewModel.end()?.join() }
             assertEquals("HTTP $status", Failure.END, viewModel.failure.value)
-            // Only the renewal went out: no change goes without a session.
-            assertTrue("HTTP $status: $asked", asked.all { it.endsWith("/auth/refresh") })
+            // No change goes without a session.
+            assertTrue("HTTP $status: $asked", asked.none { it.contains("pen-pals") })
+        }
+    }
+
+    /** The backend answered the sign-in after a renewal with no answer: it was reached (#956). */
+    @Test
+    fun `a sign-in the backend answered after a renewal with no answer says the change or the end failed`() {
+        for (status in listOf(401, 503)) {
+            asked.clear()
+            val viewModel = page("http://127.0.0.1:9/api", answering(status, refreshes = false))
+
+            runBlocking { viewModel.set(PenPalShared.CLUBS, true)?.join() }
+            assertEquals("HTTP $status: $asked", Failure.CHANGE, viewModel.failure.value)
+
+            viewModel.dismissFailed()
+            runBlocking { viewModel.end()?.join() }
+            assertEquals("HTTP $status", Failure.END, viewModel.failure.value)
+            assertTrue("HTTP $status: $asked", asked.any { it.endsWith("/auth/login") })
+            assertTrue("HTTP $status: $asked", asked.none { it.contains("pen-pals") })
         }
     }
 }

@@ -94,12 +94,10 @@ class AuthTokenManager(
     // The sign-in, through signInClient, at the issuer the login reads once.
     private val signIns = BackendServices(AuthApi::class.java, signInClient)
 
-    // When a refresh last got a 429 or a 5xx, or could not be sent; read and
-    // written under refreshMutex.
+    // When a refresh last got a 429 or a 5xx, or could not be sent, read and written under
+    // refreshMutex; and what kept the session's last refresh send from an answer, the cause of the
+    // NotSignedInException a request gets without a header, until a refresh or a login is answered.
     private var refreshPausedAt: Long? = null
-
-    // What kept the session's last refresh send from an answer, null once one was answered: the cause
-    // of the NotSignedInException a request gets without a header. Written under refreshMutex.
     @Volatile private var refreshFailure: IOException? = null
 
     // Held from asking a sign-in through the token write that depends on it, so
@@ -512,6 +510,7 @@ class AuthTokenManager(
         }
         val body = json.toString().toRequestBody(jsonType).oneShot()
         return signIns.at(issuer).login(body).execute().use { response ->
+            refreshFailure = null
             if (!response.isSuccessful) throw AuthException("login failed: ${response.code}", response.code)
             val result = JSONObject(response.body.string())
             val accessToken = result.getString("access_token")
