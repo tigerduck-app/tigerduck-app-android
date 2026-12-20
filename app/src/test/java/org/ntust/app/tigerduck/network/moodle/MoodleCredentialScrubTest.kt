@@ -122,4 +122,17 @@ class MoodleCredentialScrubTest {
         assertEquals("%zz \u00e9 %", MoodleCredentialScrub.lenientPercentDecoded("%zz %C3%A9 %"))
         assertEquals("a+b", MoodleCredentialScrub.lenientPercentDecoded("a+b"))
     }
+
+    @Test
+    fun `user information goes even where the host is not one java URI reads, and the site's host counts however it is written`() {
+        assertEquals("https://%65xample.com/a", MoodleCredentialScrub.stripped("https://reader:pass@%65xample.com/a"))
+        assertEquals(
+            "https://%6Doodle2.ntust.edu.tw/pluginfile.php/1/a.pdf",
+            MoodleCredentialScrub.stripped("https://%6Doodle2.ntust.edu.tw/pluginfile.php/1/a.pdf?token=S"),
+        )
+        assertEquals(
+            "https://\uFF4Doodle2.ntust.edu.tw/pluginfile.php/1/a.pdf",
+            MoodleCredentialScrub.stripped("https://\uFF4Doodle2.ntust.edu.tw/pluginfile.php/1/a.pdf?wstoken=S"),
+        )
+    }
 }

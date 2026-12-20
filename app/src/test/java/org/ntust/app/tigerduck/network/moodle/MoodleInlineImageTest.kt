@@ -308,6 +308,22 @@ class MoodleInlineImageTest {
         assertTrue(sent.none { it.url == next })
     }
 
+    @Test
+    fun `the request drops token and wstoken in any case, and one still carrying a credential is not built`() {
+        val request = MoodleInlineImage.request("$site/pluginfile.php/37/a.png?WSTOKEN=x&Token=y&a=1", "KEY123", "t0k3n")
+
+        assertEquals("$site/tokenpluginfile.php/KEY123/37/a.png?a=1", request?.url.toString())
+        assertNull(MoodleInlineImage.request("$site/pluginfile.php/wstoken/x/37/a.png", "KEY123", "t0k3n"))
+        assertNull(MoodleInlineImage.request("$site/pluginfile.php/wstoken/x/37/a.png", null, "t0k3n"))
+    }
+
+    @Test
+    fun `the site's host written encoded is the site's, fetched at its own name`() {
+        val request = MoodleInlineImage.request("https://%6Doodle2.ntust.edu.tw/pluginfile.php/37/a.png", null, "t0k3n")
+
+        assertEquals("$site/webservice/pluginfile.php/37/a.png", request?.url.toString())
+    }
+
     private fun webservice() = MoodleWebservice(
         { client },
         object : MoodleWebservice.TokenSource {

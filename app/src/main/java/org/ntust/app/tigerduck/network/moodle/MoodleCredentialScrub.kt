@@ -1,5 +1,6 @@
 package org.ntust.app.tigerduck.network.moodle
 
+import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import org.jsoup.Jsoup
 import org.jsoup.nodes.Comment
 import org.jsoup.nodes.DataNode
@@ -27,9 +28,10 @@ object MoodleCredentialScrub {
         val uri = runCatching { URI(url) }.getOrNull() ?: return strippedUnparsed(url)
         if (uri.isOpaque) return url
         val authority = uri.rawAuthority
-        val userInfo = uri.rawUserInfo
-        val keptAuthority = if (authority != null && userInfo != null) authority.removePrefix("$userInfo@") else authority
-        val onSite = authority == null || isSiteOrigin(uri.scheme, uri.host, uri.port)
+        // From the authority as written: one java.net.URI keeps as a registry name, such as an
+        // escaped host's, has no user information of its own.
+        val keptAuthority = authority?.substringAfterLast('@')
+        val onSite = keptAuthority == null || isSiteAuthority(uri.scheme, keptAuthority)
         val path = uri.rawPath.orEmpty()
         val query = uri.rawQuery
         val keptPath = if (onSite) strippedPath(path) else path
@@ -92,17 +94,18 @@ object MoodleCredentialScrub {
         val authority = match.groups[2] ?: return strippedText(url)
         val hostPort = authority.value.substringAfterLast('@')
         val kept = url.replaceRange(authority.range, hostPort)
-        val host = if (hostPort.startsWith("[")) hostPort.substringBefore(']') + "]" else hostPort.substringBefore(':')
-        val port = hostPort.removePrefix(host).removePrefix(":").toIntOrNull() ?: -1
-        return if (isSiteOrigin(match.groups[1]?.value, host, port)) strippedText(kept) else kept
+        return if (isSiteAuthority(match.groups[1]?.value, hostPort)) strippedText(kept) else kept
     }
 
-    /** Whether a URL of [scheme] (none for a scheme-relative one), [host] and [port] (-1 for none) is on the site's origin. */
-    private fun isSiteOrigin(scheme: String?, host: String?, port: Int): Boolean {
+    /**
+     * Whether a URL of [scheme] (none for a scheme-relative one) and [hostPort], `host[:port]` as
+     * written, is on the site's origin: its host read as OkHttp reads it (escapes decoded,
+     * lowercased, IDN), a trailing dot aside, and its port, 443 when none.
+     */
+    private fun isSiteAuthority(scheme: String?, hostPort: String): Boolean {
         if (scheme != null && !scheme.equals("https", ignoreCase = true)) return false
-        if (host.isNullOrEmpty()) return false
-        return pinHostName(host.removeSurrounding("[", "]")) == pinHostName(MoodleSite.host) &&
-            (if (port == -1) HTTPS_PORT else port) == MoodleSite.port
+        val url = "https://$hostPort/".toHttpUrlOrNull() ?: return false
+        return pinHostName(url.host) == pinHostName(MoodleSite.host) && url.port == MoodleSite.port
     }
 
     private fun strippedPath(path: String): String {
@@ -158,8 +161,6 @@ object MoodleCredentialScrub {
         flush()
         return out.toString()
     }
-
-    private const val HTTPS_PORT = 443
 
     /** A URL's scheme, if any, and its authority, user information included. */
     private val AUTHORITY = Regex("""^\s*(?:([A-Za-z][A-Za-z0-9+.-]*):)?//([^/?#\s]*)""")

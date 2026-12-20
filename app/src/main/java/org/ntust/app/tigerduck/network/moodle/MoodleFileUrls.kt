@@ -69,6 +69,9 @@ object MoodleFileUrls {
     /** Whether [host] is Moodle's, NTUST's or the site in use, each a trailing dot aside, in any case. */
     private fun isSiteHost(host: String): Boolean = pinHostName(host).let { it == MoodleSite.NTUST_HOST || it == pinHostName(MoodleSite.host) }
 
+    /** The query items a download request leaves out. */
+    private val DROPPED_ITEMS = setOf("token", "wstoken")
+
     /** The query items that carry a Moodle credential: the web service's token, its own name for it, the private token. */
     private val SHARED_CREDENTIALS = setOf("token", "wstoken", "privatetoken")
 
@@ -128,7 +131,8 @@ object MoodleFileUrls {
         rest.forEach { builder.addPathSegment(it) }
         for (i in 0 until url.querySize) {
             val name = url.queryParameterName(i)
-            if (name != "token") builder.addQueryParameter(name, url.queryParameterValue(i))
+            // The key or the form carries the account's access; no other token rides along, in any case.
+            if (name.lowercase() !in DROPPED_ITEMS) builder.addQueryParameter(name, url.queryParameterValue(i))
         }
         return builder.build().toString()
     }

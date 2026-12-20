@@ -63,9 +63,12 @@ object MoodleInlineImage {
         chain.proceed(chain.request())
     }
 
-    /** The request that fetches [source], or null for one that is not a file source ([isFileSource]). */
+    /**
+     * The request that fetches [source], or null for one that is not a file source ([isFileSource])
+     * or whose request would still carry a credential in its URL beyond the key's own path.
+     */
     fun request(source: String, accessKey: String?, token: String): Request? =
-        if (isFileSource(source)) MoodleFileUrls.downloadRequest(source, accessKey, token) else null
+        if (isFileSource(source)) MoodleFileUrls.downloadRequest(source, accessKey, token)?.takeUnless { carriesCredential(it.url) } else null
 
     /** A stored file of the site, which [request] can fetch. */
     fun isFileSource(raw: String): Boolean = isUnder(raw, FILE_SOURCES)
