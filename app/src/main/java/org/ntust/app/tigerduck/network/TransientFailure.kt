@@ -19,6 +19,7 @@ import java.net.SocketException
 import java.net.UnknownHostException
 import java.security.cert.CertificateException
 import javax.net.ssl.SSLException
+import javax.net.ssl.SSLPeerUnverifiedException
 
 /** Server errors, which the next attempt may not meet. */
 private val SERVER_ERRORS = 500..599
@@ -72,14 +73,21 @@ fun isTransientFailure(error: Throwable): Boolean {
  * Whether [error] is the device not reaching the server, rather than a server that answered no (iOS
  * TransientRetry.isOffline, tigerduck-app#1230): a request that never got its answer at the
  * transport, as [isTransientFailure] reads one. Any answer is the server's, whatever its status
- * and an unreadable one too, and so is a refusal of the app's own. A TLS failure reads as the
- * network's but is not, and a cancellation is no failure. A sign-in's failure after its password
- * went out is never asked again, yet a timeout under it is still the network's.
+ * and an unreadable one too, and so is a refusal of the app's own. A cancellation is no failure.
+ * TLS is the network's only when the connection under it dropped, a [SocketException] or an
+ * [EOFException] among its causes, as Android's TLS stack reports a reset or a broken pipe; never
+ * a certificate or a pin not met, nor any other TLS failure. A sign-in's failure after its
+ * password went out is never asked again, yet a timeout under it is still the network's.
  */
 fun isOffline(error: Throwable): Boolean {
     val causes = error.causes()
-    return causes.none { it.isTls() || it.isCalledOff() } && causes.any { it.isTransport() }
+    if (causes.any { it.isCalledOff() || it.isCertificateFailure() }) return false
+    if (causes.any { it is SSLException }) return causes.any { it is SocketException || it is EOFException }
+    return causes.any { it.isTransport() }
 }
+
+/** A certificate or a pin not met, whose `PinMismatchException` is a [CertificateException]. */
+private fun Throwable.isCertificateFailure(): Boolean = this is SSLPeerUnverifiedException || this is CertificateException
 
 /** A status that says "not now" rather than "no": a server error, a request timeout, too many requests. */
 internal fun isTransientStatus(code: Int): Boolean =
@@ -129,11 +137,8 @@ private fun Throwable.isTransport(): Boolean =
  * refusal, the session guard's, which sent nothing, and a cancellation.
  */
 private fun Throwable.isFinal(): Boolean =
-    isTls() || this is PasswordSentFailure || this is DemoModeRefusedException || this is SessionNotForThisBackend ||
-        isCalledOff()
-
-/** A certificate or a pin not met. */
-private fun Throwable.isTls(): Boolean = this is SSLException || this is CertificateException
+    this is SSLException || this is CertificateException || this is PasswordSentFailure ||
+        this is DemoModeRefusedException || this is SessionNotForThisBackend || isCalledOff()
 
 /** Whether [error] carries a [PasswordNotSentException]: the sign-in form's POST failed before its body went out. */
 internal fun passwordNeverLeft(error: Throwable): Boolean = error.causes().any { it is PasswordNotSentException }

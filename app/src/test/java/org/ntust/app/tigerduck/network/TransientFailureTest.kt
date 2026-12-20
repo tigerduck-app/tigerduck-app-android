@@ -32,6 +32,7 @@ import java.net.SocketException
 import java.net.SocketTimeoutException
 import java.net.UnknownHostException
 import java.security.cert.CertificateException
+import javax.net.ssl.SSLException
 import javax.net.ssl.SSLHandshakeException
 import javax.net.ssl.SSLPeerUnverifiedException
 
@@ -221,6 +222,8 @@ class TransientFailureTest {
         final(MoodleWebserviceError.TransientNetwork("handshake").apply { initCause(SSLHandshakeException("handshake failed")) })
         final(SsoLoginError.NetworkError(SSLPeerUnverifiedException("hostname")))
         final(CourseServiceError.NetworkError(IOException("wrapped", CertificateException("expired"))))
+        // A connection dropped under TLS reads as offline (isOffline), yet is never retried either.
+        final(SSLException("Read error", SocketException("Connection reset by peer")))
     }
 
     @Test
@@ -270,11 +273,29 @@ class TransientFailureTest {
         answered(IllegalArgumentException("not a pen pal or code id"))
     }
 
+    /**
+     * Android's TLS stack reports a reset or a broken pipe on a TLS connection as an SSLException,
+     * read by the socket failure under it, never by its message.
+     */
     @Test
-    fun `a certificate or pin failure and a cancellation are not offline, however they are wrapped`() {
+    fun `a connection dropped under TLS is offline, however it is wrapped`() {
+        offline(SSLException("Read error", SocketException("Connection reset by peer")))
+        offline(SSLException("Write error", SocketException("Broken pipe")))
+        offline(SSLException("closed", EOFException()))
+        offline(SSLHandshakeException("reset").apply { initCause(SocketException("Connection reset")) })
+        offline(IOException("wrapped", SSLException("Read error", SocketException("Connection reset by peer"))))
+        offline(SsoLoginError.NetworkError(SSLException("Read error", SocketException("Connection reset by peer"))))
+    }
+
+    @Test
+    fun `a certificate or pin failure, other TLS failures and a cancellation are not offline, however they are wrapped`() {
         answered(SSLHandshakeException("handshake failed"))
-        answered(SSLHandshakeException("reset").apply { initCause(SocketException("Connection reset")) })
+        // Its message may say the connection was reset; only a socket failure under it says so.
+        answered(SSLException("Read error: Connection reset by peer"))
         answered(SsoLoginError.NetworkError(SSLPeerUnverifiedException("pins not met")))
+        answered(SSLPeerUnverifiedException("hostname").apply { initCause(SocketException("Connection reset")) })
+        answered(SSLHandshakeException("untrusted").apply { initCause(CertificateException("Trust anchor not found", SocketException("reset"))) })
+        answered(SSLHandshakeException("pins").apply { initCause(PinMismatchException(PinMismatch("school", "moodle2.ntust.edu.tw", emptyList(), emptyList(), emptySet()))) })
         answered(IOException("Canceled"))
         answered(StreamResetException(ErrorCode.CANCEL))
         answered(CancellationException("left the page"))
