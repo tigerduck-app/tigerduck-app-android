@@ -44,8 +44,9 @@ import org.ntust.app.tigerduck.ui.component.PageScaffold
 /**
  * A label's or a section summary's whole text, titled by its section's name: links, tables as lines
  * of their cells, embeds as links, and the site's own images inline ([MoodlePageImages]). "Open in
- * Moodle" opens the course page at the label or the section. It reads the course's materials, so a
- * label a refresh no longer has closes the page. Ported from iOS `MoodlePageTextView`.
+ * Moodle" opens the course page at the label or the section. It reads the course's materials,
+ * fetching them when the copy at hand lacks the text, and closes once a fetch no longer has it.
+ * Ported from iOS `MoodlePageTextView`.
  */
 @Composable
 fun MoodlePageTextScreen(
@@ -55,19 +56,37 @@ fun MoodlePageTextScreen(
     onBack: () -> Unit,
     viewModel: MoodleCourseViewModel = hiltViewModel(),
 ) {
-    val context = LocalContext.current
     val store by viewModel.store.collectAsStateWithLifecycle()
     MoodleSignedOutEffect(viewModel, onBack)
+    MoodlePageTextContent(store, sectionId, moduleId, browserPreference, onBack)
+}
+
+/** [MoodlePageTextScreen] for [store]'s course, null while the screen has no store yet. */
+@Composable
+internal fun MoodlePageTextContent(
+    store: MoodleCourseStore?,
+    sectionId: Int,
+    moduleId: Int,
+    browserPreference: String,
+    onBack: () -> Unit,
+) {
+    val context = LocalContext.current
     val state = store?.materials?.state?.collectAsStateWithLifecycle()?.value
     val materials = state?.value
     val entry = remember(materials, sectionId, moduleId) { materials?.let { MoodleMaterials.pageText(it, sectionId, moduleId) } }
-    // Opened with nothing cached, as after the system ended the app: fetched once.
+    // Opened without the text at hand, as after the system ended the app with a cached copy that
+    // lacks it (one kept without unchecked page text does): fetched once.
+    val fetchesAtOpen = remember(store) { store?.materials?.state?.value?.fetchesEnded }
     LaunchedEffect(store) {
         val current = store ?: return@LaunchedEffect
         current.awaitCache()
-        if (current.materials.state.value.value == null) current.refreshMaterials()
+        val copy = current.materials.state.value.value
+        if (copy == null || MoodleMaterials.pageText(copy, sectionId, moduleId) == null) current.refreshMaterials()
     }
-    if (materials != null && entry == null) LaunchedEffect(Unit) { onBack() }
+    // Gone only once a fetch since the page opened answered without it.
+    val gone = state != null && fetchesAtOpen != null && materials != null && entry == null &&
+        !state.isRefreshing && state.failure == null && state.fetchesEnded > fetchesAtOpen
+    if (gone) LaunchedEffect(Unit) { onBack() }
     val scope = rememberCoroutineScope()
     PageScaffold(
         title = "",
