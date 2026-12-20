@@ -228,4 +228,23 @@ class MoodlePageMarkdownTest {
         assertEquals(1, Regex("moodle-image").findAll(written.markdown).count())
         assertEquals(listOf("A"), written.alts.values.toList())
     }
+
+    @Test
+    fun `an image inside a link is that link, named by its alt text or the Image label, and never loaded`() {
+        val banner = MoodlePageMarkdown.of(
+            """<p><a href="https://example.com/t"><img src="$site/pluginfile.php/37/a.png" alt="Banner"></a></p>""", imageLabel = "Image",
+        )
+        assertEquals("[Banner](https://example.com/t)", banner.markdown)
+        assertTrue(banner.alts.isEmpty())
+
+        assertEquals(
+            "[Image](https://example.com/t)",
+            MoodlePageMarkdown.of("""<p><a href="https://example.com/t"><img src="$site/pluginfile.php/37/a.png"></a></p>""", imageLabel = "Image").markdown,
+        )
+        assertEquals(
+            "[See X](https://example.com/t)",
+            MoodlePageMarkdown.of("""<p><a href="https://example.com/t">See <img src="https://images.example/x.png" alt="X"></a></p>""").markdown,
+        )
+        assertEquals("[map.png](https://example.com/t)", MoodleHtmlText.markdown("""<p><a href="https://example.com/t"><img src="$site/pluginfile.php/37/map.png"></a></p>"""))
+    }
 }

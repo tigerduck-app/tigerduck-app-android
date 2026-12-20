@@ -25,7 +25,12 @@ internal class MarkdownWriter(
      * With [marksImages], each page image's address is marked with its place as it is written and
      * kept in [images] with its alt text ([MoodlePageMarkdown]).
      */
-    class Run(val ensureActive: () -> Unit = {}, private val marksImages: Boolean = false) {
+    class Run(
+        val ensureActive: () -> Unit = {},
+        private val marksImages: Boolean = false,
+        /** What names an image with no alt text inside a link; its file's name when null. */
+        val imageLabel: String? = null,
+    ) {
         val images = LinkedHashMap<String, String>()
 
         /** [address] as the page writes it for an image of [alt] text. */
@@ -131,14 +136,15 @@ internal class MarkdownWriter(
      * [element] as inline Markdown. [separated] keeps a space where a block or a line break ends,
      * as a table cell is read on one line.
      */
-    private fun inline(element: Element, depth: Int, separated: Boolean = false): String {
+    private fun inline(element: Element, depth: Int, separated: Boolean = false, inLink: Boolean = false): String {
         run.ensureActive()
         if (depth > MAXIMUM_DEPTH) return textOf(element)
         val tag = element.tagName().lowercase()
         if (style == MoodleHtmlText.Style.PAGE_TEXT && tag in EMBED_TAGS) embed(element)?.let { return it }
         when (tag) {
             "br" -> return "  \n"
-            "img" -> return image(element)
+            // Inside a link an image is the link's text, never one of its own nor loaded.
+            "img" -> return if (inLink) imageText(element) else image(element)
             "code", "kbd", "samp", "tt" -> {
                 val code = MoodleHtmlText.collapsedKeepingEdges(element.text())
                 return if (code.isBlank() || code.contains('`')) MoodleHtmlText.escaped(code) else "`$code`"
@@ -150,8 +156,8 @@ internal class MarkdownWriter(
                 content.append(MoodleHtmlText.escaped(MoodleHtmlText.collapsedKeepingEdges(child.wholeText)))
             } else if (child is Element && child.tagName().lowercase() !in MoodleHtmlText.SKIPPED_TAGS) {
                 val apart = separated && (child.tagName().lowercase() == "br" || separatesText(child.tagName().lowercase()))
-                if (apart) content.append(' ').append(inline(child, depth + 1, separated)).append(' ')
-                else content.append(inline(child, depth + 1, separated))
+                val text = inline(child, depth + 1, separated, inLink || tag == "a")
+                if (apart) content.append(' ').append(text).append(' ') else content.append(text)
             }
         }
         return when (tag) {
@@ -178,15 +184,24 @@ internal class MarkdownWriter(
         return "[$label](${destination(url)})"
     }
 
+    /** An image as text: its alt text, else the run's Image label, else its file's name. */
+    private fun imageText(element: Element): String {
+        val alt = MoodleHtmlText.collapsedKeepingEdges(element.attr("alt")).trim(' ')
+        val name = alt.ifEmpty { run.imageLabel ?: fileName(linkUrl(element.attr("src"), baseUrl).orEmpty()) }
+        return MoodleHtmlText.escaped(name)
+    }
+
+    private fun fileName(url: String): String {
+        val last = url.substringBefore('?').substringAfterLast('/')
+        return runCatching { java.net.URLDecoder.decode(last, "UTF-8") }.getOrDefault(last)
+    }
+
     private fun image(element: Element): String {
         val source = element.attr("src")
         val url = linkUrl(source, baseUrl) ?: return ""
         if (url.startsWith("mailto:", ignoreCase = true)) return ""
         val alt = MoodleHtmlText.collapsedKeepingEdges(element.attr("alt")).trim(' ')
-        val name = alt.ifEmpty {
-            val last = url.substringBefore('?').substringAfterLast('/')
-            runCatching { java.net.URLDecoder.decode(last, "UTF-8") }.getOrDefault(last)
-        }
+        val name = alt.ifEmpty { fileName(url) }
         val label = MoodleHtmlText.escaped(name.ifEmpty { url })
         // The source as written, before resolving it took any dot segment out, and as resolved.
         val inline = !MoodleInlineImage.hasUnsafePath(source.trim().replace(" ", "%20")) && MoodleInlineImage.isFileSource(url)

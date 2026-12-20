@@ -124,11 +124,12 @@ internal fun MoodlePageTextContent(
 private fun PageTextBody(store: MoodleCourseStore, entry: MoodlePageTextEntry, browserPreference: String) {
     val context = LocalContext.current
     val html = entry.text.html
-    val page = produceState<MoodlePageMarkdown.Page?>(initialValue = null, html) {
+    val imageLabel = stringResource(R.string.moodle_materials_image_label)
+    val page = produceState<MoodlePageMarkdown.Page?>(initialValue = null, html, imageLabel) {
         // Stopped with the page: the write asks its job at each element.
         value = withContext(Dispatchers.Default) {
             val job = coroutineContext.job
-            MoodlePageMarkdown.of(html) { job.ensureActive() }
+            MoodlePageMarkdown.of(html, imageLabel) { job.ensureActive() }
         }
     }.value
     val scope = rememberCoroutineScope()
