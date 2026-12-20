@@ -195,4 +195,23 @@ class MoodlePageMarkdownTest {
 
         assertTrue("$failure", failure is kotlinx.coroutines.CancellationException)
     }
+
+    @Test
+    fun `a bang right before a link or an embed stays text, never making an image of it`() {
+        assertEquals("Look\\![notes](https://example.com/n)", page("""<p>Look!<a href="https://example.com/n">notes</a></p>"""))
+        assertEquals(
+            "Look\\![notes]($site/pluginfile.php/37/a.png)",
+            page("""<p>Look!<a href="$site/pluginfile.php/37/a.png">notes</a></p>"""),
+        )
+        assertEquals("Watch\\![T](https://www.youtube.com/embed/a)", page("""<p>Watch!<span><iframe src="https://www.youtube.com/embed/a" title="T"></iframe></span></p>"""))
+        assertEquals("Wow\\!", MoodleHtmlText.markdown("<p>Wow!</p>"))
+    }
+
+    @Test
+    fun `a relative image after a bang is still checked as written`() {
+        val markdown = MoodleHtmlText.markdown("""<p>Look!<img src="../pluginfile.php/37/a.png" alt="A"></p>""", "$site/course/view.php", MoodleHtmlText.Style.PAGE_TEXT)
+
+        assertTrue(markdown, markdown.startsWith("Look\\![A]("))
+        assertFalse(markdown, markdown.contains("![A]") && !markdown.contains("\\![A]"))
+    }
 }

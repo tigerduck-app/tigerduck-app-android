@@ -122,11 +122,14 @@ object MoodleHtmlText {
         return result.toString()
     }
 
-    /** Backslash-escapes the ASCII punctuation Markdown would read as syntax anywhere in a line. */
+    /**
+     * Backslash-escapes the ASCII punctuation Markdown would read as syntax anywhere in a line; a
+     * `!` among it, which would make an image of a link written right after it.
+     */
     internal fun escaped(text: String): String {
         val result = StringBuilder()
         for (c in text) {
-            if (c in "\\`*_[]<>#|~&") result.append('\\')
+            if (c in "\\`*_[]<>#|~&!") result.append('\\')
             result.append(c)
         }
         return result.toString()
