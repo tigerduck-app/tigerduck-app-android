@@ -15,20 +15,30 @@ import org.junit.Test
 import org.ntust.app.tigerduck.data.sharing.ImportedClassTableStore
 import org.ntust.app.tigerduck.data.sharing.ImportedPerson
 import org.ntust.app.tigerduck.mail.MainDispatcherRule
+import org.ntust.app.tigerduck.network.backend.BackendError
+import org.ntust.app.tigerduck.network.backend.BackendException
 import org.ntust.app.tigerduck.penpal.FakePenPalBackend
 import org.ntust.app.tigerduck.penpal.ListedPenPal
 import org.ntust.app.tigerduck.penpal.PenPalAllows
 import org.ntust.app.tigerduck.penpal.PenPalChanges
+import org.ntust.app.tigerduck.penpal.PenPalRefusal
+import org.ntust.app.tigerduck.penpal.PenPalRefusedException
 import org.ntust.app.tigerduck.penpal.PenPalShared
 import org.ntust.app.tigerduck.penpal.PenPalsDocumentTest.Companion.MING
 import org.ntust.app.tigerduck.penpal.PenPalsDocumentTest.Companion.penPal
 import org.ntust.app.tigerduck.shared.account.SignInSeries
+import org.ntust.app.tigerduck.ui.screen.classtable.penpal.PenPalSwitchesViewModel.Failure
 import org.ntust.app.tigerduck.util.JvmContext
 import java.io.File
 import java.io.IOException
+import java.net.SocketTimeoutException
+import java.net.UnknownHostException
 import java.time.Instant
 
-/** A pen pal's page, as iOS's PenPalSwitchesModel: one change at a time, shown while it is sent. */
+/**
+ * A pen pal's page, as iOS's PenPalSwitchesModel: one change at a time, shown while it is sent, and
+ * one that did not go through told as the network's only when the backend was never reached.
+ */
 class PenPalSwitchesViewModelTest {
 
     @get:Rule
@@ -52,6 +62,9 @@ class PenPalSwitchesViewModelTest {
         MING, "B11300009", "王小明", Instant.EPOCH, iAllow, iAllow, paused = false, pausedBy = null, versions = null,
     )
 
+    /** The backend's answer [status] with [code], as the client throws one it names no pen pal refusal for. */
+    private fun refused(status: Int, code: String?) = BackendException(BackendError(status, code), "pen pal request failed: HTTP $status")
+
     @Test
     fun `a switch shows its new value while it is sent, and nothing else can change meanwhile`() {
         holding(penPal(MING))
@@ -71,34 +84,77 @@ class PenPalSwitchesViewModelTest {
         assertFalse(viewModel.isBusy.value)
         assertEquals(held, viewModel.shownAllows.value)
         assertEquals(held, viewModel.person.value?.penPal?.iAllow)
-        assertFalse(viewModel.failed.value)
+        assertNull(viewModel.failure.value)
     }
 
     @Test
-    fun `a switch not sent says it failed and shows the stored value again`() {
+    fun `a switch that never reached the backend says the network failed and shows the stored value again`() {
         holding(penPal(MING))
-        backend.answer("allow $MING") { throw IOException("offline") }
+        backend.answer("allow $MING") { throw UnknownHostException("Unable to resolve host") }
 
         viewModel.set(PenPalShared.ASSIGNMENTS, true)
 
-        assertTrue(viewModel.failed.value)
+        assertEquals(Failure.OFFLINE, viewModel.failure.value)
         assertFalse(viewModel.isBusy.value)
         assertEquals(stored, viewModel.shownAllows.value)
 
         viewModel.dismissFailed()
-        assertFalse(viewModel.failed.value)
+        assertNull(viewModel.failure.value)
     }
 
     @Test
-    fun `an end not sent says it failed, and the page stays`() {
+    fun `an end that never reached the backend says the network failed, and the page stays`() {
         holding(penPal(MING))
-        backend.answer("end $MING") { throw IOException("offline") }
+        backend.answer("end $MING") { throw SocketTimeoutException("timeout") }
 
         viewModel.end()
 
-        assertTrue(viewModel.failed.value)
+        assertEquals(Failure.OFFLINE, viewModel.failure.value)
         assertFalse(viewModel.isBusy.value)
         assertFalse(viewModel.gone.value)
+    }
+
+    /** tigerduck-app#1230: an expired session, or any other answer, is no network failure. */
+    @Test
+    fun `a switch the backend refused says the change failed, not the network`() {
+        holding(penPal(MING))
+        listOf(refused(400, "bad_request"), refused(401, "session_revoked"), refused(503, null)).forEach { refusal ->
+            backend.answer("allow $MING") { throw refusal }
+
+            viewModel.set(PenPalShared.CLUBS, true)
+
+            assertEquals("${refusal.message}", Failure.CHANGE, viewModel.failure.value)
+            assertEquals(stored, viewModel.shownAllows.value)
+            viewModel.dismissFailed()
+        }
+    }
+
+    @Test
+    fun `an end the backend refused says the removal failed, and the pen pal stays`() {
+        holding(penPal(MING))
+        listOf(refused(400, "bad_request"), PenPalRefusedException(PenPalRefusal.NOT_ALLOWED, 403)).forEach { refusal ->
+            backend.answer("end $MING") { throw refusal }
+
+            viewModel.end()
+
+            assertEquals("${refusal.message}", Failure.END, viewModel.failure.value)
+            assertFalse(viewModel.gone.value)
+            assertEquals(MING, viewModel.person.value?.id)
+            viewModel.dismissFailed()
+        }
+    }
+
+    @Test
+    fun `a switch or an end the list could not keep says the change failed, not the network`() {
+        holding(penPal(MING))
+        backend.answer("allow $MING") { throw IOException("pen pals: the class table list could not be saved") }
+        viewModel.set(PenPalShared.CLUBS, true)
+        assertEquals(Failure.CHANGE, viewModel.failure.value)
+
+        viewModel.dismissFailed()
+        backend.answer("end $MING") { throw IOException("pen pals: the class table list could not be saved") }
+        viewModel.end()
+        assertEquals(Failure.END, viewModel.failure.value)
     }
 
     @Test
@@ -111,7 +167,7 @@ class PenPalSwitchesViewModelTest {
 
         assertNull(viewModel.person.value)
         assertTrue(viewModel.gone.value)
-        assertFalse(viewModel.failed.value)
+        assertNull(viewModel.failure.value)
     }
 
     @Test

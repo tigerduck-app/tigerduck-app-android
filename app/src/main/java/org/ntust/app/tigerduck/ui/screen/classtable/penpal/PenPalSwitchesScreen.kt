@@ -52,16 +52,17 @@ object PenPalPageRoutes {
 /**
  * A pen pal's page, opened from the class table list (iOS PenPalSwitchesView.swift): the school's
  * name and the student ID over the student's own three switches for them, and the end of the
- * pairing, asked first. A change the backend did not take is told. The page closes itself once the
- * pen pal is gone, ended here or anywhere else. Its title is the nickname; the header holds no
- * nickname, nor anything the pen pal typed.
+ * pairing, asked first. A change that did not go through is told by what failed, or as the
+ * network's when the backend was not reached. The page closes itself once the pen pal is gone,
+ * ended here or anywhere else. Its title is the nickname; the header holds no nickname, nor
+ * anything the pen pal typed.
  */
 @Composable
 fun PenPalSwitchesScreen(onBack: () -> Unit, onGone: () -> Unit, viewModel: PenPalSwitchesViewModel = hiltViewModel()) {
     val person by viewModel.person.collectAsStateWithLifecycle()
     val allows by viewModel.shownAllows.collectAsStateWithLifecycle()
     val busy by viewModel.isBusy.collectAsStateWithLifecycle()
-    val failed by viewModel.failed.collectAsStateWithLifecycle()
+    val failure by viewModel.failure.collectAsStateWithLifecycle()
     val gone by viewModel.gone.collectAsStateWithLifecycle()
     var asksToEnd by rememberSaveable { mutableStateOf(false) }
     LaunchedEffect(gone) { if (gone) onGone() }
@@ -73,13 +74,17 @@ fun PenPalSwitchesScreen(onBack: () -> Unit, onGone: () -> Unit, viewModel: PenP
     if (asksToEnd && shown != null) {
         PenPalEndDialog(shown.nickname, onEnd = { asksToEnd = false; viewModel.end() }, onDismiss = { asksToEnd = false })
     }
-    if (failed) {
-        TigerDuckDialog(
-            onDismissRequest = viewModel::dismissFailed,
-            title = stringResource(R.string.error_network_unavailable),
-            confirmText = stringResource(R.string.action_confirm),
-        )
-    }
+    failure?.let { PenPalFailedDialog(it, onDismiss = viewModel::dismissFailed) }
+}
+
+/** Tells a change that did not go through: the network only when the backend was not reached, else what failed. */
+@Composable
+internal fun PenPalFailedDialog(failure: PenPalSwitchesViewModel.Failure, onDismiss: () -> Unit) {
+    TigerDuckDialog(
+        onDismissRequest = onDismiss,
+        title = stringResource(failure.title),
+        confirmText = stringResource(R.string.action_confirm),
+    )
 }
 
 /** The page's rows for [person], with [allows] as shown, none to change while [busy]. */
@@ -179,4 +184,12 @@ private val PenPalShared.switchLabel: Int
         PenPalShared.CLASS_TABLE -> R.string.pen_pal_switch_live
         PenPalShared.CLUBS -> R.string.pen_pal_switch_clubs
         PenPalShared.ASSIGNMENTS -> R.string.pen_pal_switch_assignments
+    }
+
+/** The alert's title for a change that did not go through (iOS PenPalSwitchesModel.Failure.titleKey). */
+private val PenPalSwitchesViewModel.Failure.title: Int
+    get() = when (this) {
+        PenPalSwitchesViewModel.Failure.OFFLINE -> R.string.error_network_unavailable
+        PenPalSwitchesViewModel.Failure.CHANGE -> R.string.pen_pal_change_failed
+        PenPalSwitchesViewModel.Failure.END -> R.string.pen_pal_end_failed
     }
