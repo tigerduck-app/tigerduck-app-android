@@ -126,6 +126,21 @@ class MoodleFileUrlsTest {
     }
 
     @Test
+    fun `a file named with dots and a semicolon downloads, while a dot segment alone does not`() {
+        // Moodle permits a file named `..;rubric.pdf`; a segment that is only `..` or `..;` is no name.
+        assertEquals(
+            "$site/tokenpluginfile.php/abc/42/mod_folder/content/0/..;rubric.pdf",
+            MoodleFileUrls.downloadRequest("$site/pluginfile.php/42/mod_folder/content/0/..%3Brubric.pdf", "abc", "tok")!!.url.toString(),
+        )
+        assertTrue(MoodleFileUrls.isMoodleFile("$site/pluginfile.php/42/mod_folder/content/0/.;notes.pdf"))
+        listOf("..", "%2e%2e", "..;", "..%3B", ".;", "%252e%252e%253b").forEach {
+            assertNoDownload("$site/pluginfile.php/42/mod_folder/content/0/$it/a.pdf")
+        }
+        // A page image keeps the stricter rule.
+        assertFalse(MoodleFileUrls.isFileSource("$site/pluginfile.php/42/mod_folder/content/0/..%3Brubric.png"))
+    }
+
+    @Test
     fun `a token item never rides along, its name encoded any way iOS decodes it, in any case`() {
         val request = MoodleFileUrls.downloadRequest(
             "$site/pluginfile.php/1/a.pdf?%2574oken=old&WSTOKEN=x&%25%37%37stoken=y&%25252574oken=z&forcedownload=1",

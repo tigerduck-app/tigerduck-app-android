@@ -208,17 +208,18 @@ object MoodleFileUrls {
 
     /**
      * Whether [raw], as written, has a dot segment a server could resolve out of the file path: a
-     * `.` or `..`, before any `;` parameter, at any of its segments' decoded forms
-     * ([MoodleCredentialScrub.decodedForms]), a slash one of them decodes to splitting it there, or a
-     * backslash, raw or decoded, as iOS's `hasUnsafeSegment` refuses. One that does not parse counts.
-     * A segment that only decodes to a name holding a slash, such as `notes%252F2026.pdf`, has none.
+     * segment that is exactly `.`, `..`, `.;` or `..;`, as iOS's `hasUnsafeSegment` refuses them, at
+     * any of its segments' decoded forms ([MoodleCredentialScrub.decodedForms]), a slash one of them
+     * decodes to splitting it there; or a backslash, raw or decoded, as iOS refuses. One that does
+     * not parse counts. A file's name is none: one holding a slash once decoded, such as
+     * `notes%252F2026.pdf`, or starting with dots, such as `..;rubric.pdf`, which Moodle permits.
      */
     fun hasDotSegment(raw: String): Boolean {
         if ('\\' in raw) return true
         val path = runCatching { URI(raw).rawPath }.getOrNull() ?: return true
         return path.split('/').any { segment ->
             MoodleCredentialScrub.decodedForms(segment).any { name ->
-                '\\' in name || name.split('/').any { it.substringBefore(';') in DOT_SEGMENTS }
+                '\\' in name || name.split('/').any { it in EXACT_DOT_SEGMENTS }
             }
         }
     }
@@ -240,6 +241,9 @@ object MoodleFileUrls {
     internal val FILE_SOURCES = listOf("/pluginfile.php/", "/webservice/pluginfile.php/")
 
     private val DOT_SEGMENTS = setOf(".", "..")
+
+    /** The segments a download refuses, exactly as iOS's `hasUnsafeSegment` names them. */
+    private val EXACT_DOT_SEGMENTS = setOf(".", "..", ".;", "..;")
 }
 
 /**
