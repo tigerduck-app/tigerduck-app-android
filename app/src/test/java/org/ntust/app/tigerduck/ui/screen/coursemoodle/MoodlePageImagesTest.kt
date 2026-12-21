@@ -15,6 +15,7 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
+import org.ntust.app.tigerduck.data.moodle.MoodleImagePixels
 import org.ntust.app.tigerduck.data.moodle.MoodleInlineImageDecoding
 import org.ntust.app.tigerduck.data.moodle.MoodleInlineImageLoader
 import org.ntust.app.tigerduck.data.moodle.MoodleInlineImageResult
@@ -114,7 +115,7 @@ class MoodlePageImagesTest {
         val arrive = CompletableDeferred<Unit>()
         var decoded = 0
         val decoding = object : MoodleInlineImageDecoding {
-            override fun pixels(bytes: ByteArray, maxWidth: Int) = 10_000L
+            override fun pixels(bytes: ByteArray, maxWidth: Int) = MoodleImagePixels(10_000L, 10_000L)
             override fun decode(bytes: ByteArray, maxWidth: Int) = ImageBitmap(100, 100).also { decoded++ }
         }
         val loader = MoodleInlineImageLoader(Site(arrive), { true }, decoding, Dispatchers.Main.immediate)
@@ -166,6 +167,12 @@ class MoodlePageImagesTest {
         assertEquals(listOf(1, 2, 3), stopped.sorted())
         assertEquals(listOf(0, 1, 2, 3), asked)
         assertTrue(scope.isActive)
+    }
+
+    @Test
+    fun `a page's pixels hold one picture at the cap while it decodes`() {
+        val cap = org.ntust.app.tigerduck.network.moodle.MoodleInlineImage.PIXEL_LIMIT.toLong()
+        assertTrue(MoodlePageImages.PAGE_PIXEL_BUDGET >= cap * cap)
     }
 
     @Test
