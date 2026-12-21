@@ -50,13 +50,33 @@ class DebugSnowReceiverTest {
     }
 
     @Test
-    fun `the merged debug manifest declares the receiver behind DUMP, and no release manifest does`() {
+    fun `the merged debug manifest declares the receiver behind DUMP`() {
         val receiver = context.packageManager.getReceiverInfo(ComponentName(context, DebugSnowReceiver::class.java), 0)
         assertTrue(receiver.exported)
         assertEquals("android.permission.DUMP", receiver.permission)
+    }
 
-        listOf("src/main/AndroidManifest.xml", "src/play/AndroidManifest.xml", "src/fdroid/AndroidManifest.xml")
-            .map(::File).filter(File::exists)
-            .forEach { assertFalse(it.path, it.readText().contains("DebugSnow")) }
+    /**
+     * A debug unit test cannot read the release-merged manifest, so it reads every manifest a release
+     * build merges: each source set under `src/` that is not a debug or a test one, found by listing
+     * `src/` rather than from a fixed list, so `main`, the flavors' and a `release`, `playRelease` or
+     * `fdroidRelease` set added later are all read. None may name the receiver or its actions, and
+     * its class is in debug source sets alone, so no release build could declare it.
+     */
+    @Test
+    fun `no manifest or source a release build merges has the receiver`() {
+        val sets = File("src").listFiles().orEmpty().filter(File::isDirectory)
+        val release = sets.filterNot { it.name.contains("debug", ignoreCase = true) || it.name.startsWith("test") || it.name.startsWith("androidTest") }
+        assertTrue("main is read: ${release.map { it.name }}", release.any { it.name == "main" })
+
+        val manifests = release.map { File(it, "AndroidManifest.xml") }.filter(File::exists)
+        assertTrue(manifests.isNotEmpty())
+        manifests.forEach { manifest ->
+            val text = manifest.readText()
+            listOf("DebugSnowReceiver", "SET_SNOW", "CLEAR_SNOW").forEach { assertFalse("${manifest.path} names $it", it in text) }
+        }
+        val sources = release.flatMap { set -> set.walkTopDown().filter { it.name == "DebugSnowReceiver.kt" }.toList() }
+        assertEquals("the receiver's class is a debug build's alone", emptyList<File>(), sources)
+        assertTrue(File("src/debug/AndroidManifest.xml").readText().contains("DebugSnowReceiver"))
     }
 }
