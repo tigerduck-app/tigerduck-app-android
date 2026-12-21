@@ -187,6 +187,20 @@ object MoodleCredentialScrub {
         return name in PARAMETER_NAMES
     }
 
+    /**
+     * [value] and each further [lenientPercentDecoded] reading of it, up to three, as iOS's
+     * `MoodleCredentialScrub.decodedForms` reads a name or a path segment.
+     */
+    internal fun decodedForms(value: String): List<String> {
+        val forms = mutableListOf(value)
+        while (forms.size < 4) {
+            val next = lenientPercentDecoded(forms.last())
+            if (next == forms.last()) break
+            forms += next
+        }
+        return forms
+    }
+
     /** [value] with each valid escape decoded as UTF-8 and every other character, a `+` or a lone `%` among them, as it is. */
     internal fun lenientPercentDecoded(value: String): String {
         if ('%' !in value) return value

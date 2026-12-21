@@ -135,8 +135,11 @@ object MoodleFileUrls {
         rest.forEach { builder.addPathSegment(it) }
         for (i in 0 until url.querySize) {
             val name = url.queryParameterName(i)
-            // The key or the form carries the account's access; no other token rides along, in any case.
-            if (name.lowercase() !in DROPPED_ITEMS) builder.addQueryParameter(name, url.queryParameterValue(i))
+            // The key or the form carries the account's access; no other token rides along, in any
+            // case or encoding, as iOS decodes a name.
+            if (MoodleCredentialScrub.decodedForms(name).none { it.lowercase() in DROPPED_ITEMS }) {
+                builder.addQueryParameter(name, url.queryParameterValue(i))
+            }
         }
         val built = builder.build()
         // However the builder resolved a segment, the request stays under its own script.
@@ -164,15 +167,16 @@ object MoodleFileUrls {
 
     /**
      * Whether [raw], as written, has a path the server, or OkHttp as it parses, could read as
-     * another: a `.` or `..` segment, decoded once or twice and before any `;` parameter, a segment
-     * that decodes to a slash, or a backslash, raw or percent-encoded. One that does not parse counts.
+     * another: a `.` or `..` segment, as written or decoded up to three times
+     * ([MoodleCredentialScrub.decodedForms], as iOS's `hasUnsafeSegment`) and before any `;`
+     * parameter, a segment that decodes to a slash, or a backslash, raw or percent-encoded. One
+     * that does not parse counts.
      */
     fun hasUnsafePath(raw: String): Boolean {
         if ('\\' in raw) return true
         val path = runCatching { URI(raw).rawPath }.getOrNull() ?: return true
         return path.split('/').any { segment ->
-            val once = MoodleCredentialScrub.lenientPercentDecoded(segment)
-            listOf(once, MoodleCredentialScrub.lenientPercentDecoded(once)).any { name ->
+            MoodleCredentialScrub.decodedForms(segment).any { name ->
                 '/' in name || '\\' in name || name.substringBefore(';') in DOT_SEGMENTS
             }
         }

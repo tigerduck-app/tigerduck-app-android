@@ -93,6 +93,29 @@ class MoodleFileUrlsTest {
     }
 
     @Test
+    fun `a segment encoded three times is read as iOS reads it, a dot segment or a slash downloading nothing`() {
+        listOf(
+            "$site/pluginfile.php/1/%25252e%25252e/a.pdf",
+            "$site/webservice/pluginfile.php/1/%25252E%25252E%253B/a.pdf",
+            "$site/pluginfile.php/1/a%25252fb.pdf",
+        ).forEach {
+            assertNoDownload(it)
+            assertFalse(it, MoodleFileUrls.isFileSource(it))
+        }
+    }
+
+    @Test
+    fun `a token item never rides along, its name encoded any way iOS decodes it, in any case`() {
+        val request = MoodleFileUrls.downloadRequest(
+            "$site/pluginfile.php/1/a.pdf?%2574oken=old&WSTOKEN=x&%25%37%37stoken=y&%25252574oken=z&forcedownload=1",
+            accessKey = "abc",
+            token = "tok",
+        )!!
+
+        assertEquals("$site/tokenpluginfile.php/abc/1/a.pdf?forcedownload=1", request.url.toString())
+    }
+
+    @Test
     fun `no key ever goes to another site or path`() {
         assertNull(MoodleFileUrls.downloadRequest("https://example.com/pluginfile.php/1/a.pdf", "abc", "tok"))
         assertNull(MoodleFileUrls.downloadRequest("http://moodle2.ntust.edu.tw/pluginfile.php/1/a.pdf", "abc", "tok"))
