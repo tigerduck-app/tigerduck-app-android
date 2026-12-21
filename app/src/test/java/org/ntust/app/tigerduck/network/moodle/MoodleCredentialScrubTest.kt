@@ -214,6 +214,18 @@ class MoodleCredentialScrubTest {
     }
 
     @Test
+    fun `a marker whose segment ends in a separator, or meets an empty one, takes the next real segment as its value`() {
+        val ws = "$site/webservice/pluginfile.php"
+        assertEquals("$ws/12/a.pdf", MoodleCredentialScrub.stripped("$ws/wstoken%2F/SECRET1/12/a.pdf"))
+        assertEquals("$site/pluginfile.php/12/a.pdf", MoodleCredentialScrub.stripped("$site/tokenpluginfile.php%2F/KEY2/12/a.pdf"))
+        assertEquals("$ws/12/a.pdf", MoodleCredentialScrub.stripped("$ws/wstoken%5C/SECRET3/12/a.pdf"))
+        assertEquals("$ws/12/a.pdf", MoodleCredentialScrub.stripped("$ws/wstoken%255C/SECRET4/12/a.pdf"))
+        assertEquals("$ws/12/a.pdf", MoodleCredentialScrub.stripped("$ws/wstoken%2F%2F/SECRET5/12/a.pdf"))
+        assertEquals("$ws/12/a.pdf", MoodleCredentialScrub.stripped("$ws/wstoken//SECRET6/12/a.pdf"))
+        assertEquals("$site/pluginfile.php/12/a.pdf", MoodleCredentialScrub.stripped("$site/tokenpluginfile.php%5C%5CKEY7/12/a.pdf"))
+    }
+
+    @Test
     fun `a URL that does not parse loses an escaped token name on the site`() {
         assertEquals("$site/a b.pdf?x=1", MoodleCredentialScrub.stripped("$site/a b.pdf?%74oken=S&x=1"))
         assertEquals("/a b.pdf#p", MoodleCredentialScrub.stripped("/a b.pdf?%77stoken=S#p"))

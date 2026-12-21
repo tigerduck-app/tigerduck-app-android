@@ -231,28 +231,30 @@ object MoodleCredentialScrub {
             segments.removeAt(at)
             if (at > 0) separators.removeAt(at - 1) else if (separators.isNotEmpty()) separators.removeAt(0)
         }
+        // The segment a marker at [at] takes as its value: the next one not empty, past any empty
+        // ones a doubled or trailing separator leaves; else the next one; null at the end.
+        fun valueAt(at: Int): Int? =
+            (at + 1 until segments.size).firstOrNull { segments[it].isNotEmpty() } ?: (at + 1).takeIf { it < segments.size }
         var index = 0
         while (index < segments.size) {
             val names = decodedForms(segments[index]).map { it.lowercase() }
             val hidden = hiddenMarker(segments[index])
+            val value = valueAt(index)
             when {
-                // The pair goes; the separator after the token stays.
-                "wstoken" in names && index + 1 < segments.size -> remove(index, 2)
-                "tokenpluginfile.php" in names && index + 1 < segments.size -> {
+                // The marker and its value go, with any empty segment between; the separator after
+                // the value stays.
+                "wstoken" in names && value != null -> remove(index, value - index + 1)
+                "tokenpluginfile.php" in names && value != null -> {
                     segments[index] = "pluginfile.php"
-                    segments.removeAt(index + 1)
-                    separators.removeAt(index)
+                    remove(index + 1, value - index)
                     index++
                 }
                 // A marker parted from its value only by a decoding goes with the whole segment, and
-                // the next one too when that is its value.
-                hidden?.first == "wstoken" -> remove(index, if (hidden.second || index + 1 >= segments.size) 1 else 2)
+                // its value too when that is a segment of its own.
+                hidden?.first == "wstoken" -> remove(index, if (hidden.second || value == null) 1 else value - index + 1)
                 hidden?.first == "tokenpluginfile.php" -> {
                     segments[index] = "pluginfile.php"
-                    if (!hidden.second && index + 1 < segments.size) {
-                        segments.removeAt(index + 1)
-                        separators.removeAt(index)
-                    }
+                    if (!hidden.second && value != null) remove(index + 1, value - index)
                     index++
                 }
                 else -> index++
@@ -269,14 +271,15 @@ object MoodleCredentialScrub {
     /**
      * The credential marker, `wstoken` or `tokenpluginfile.php`, that a decoded form of [segment]
      * holds among the parts a slash or backslash it decodes to makes, as in `wstoken%255%43<token>`,
-     * and whether its value is among them too; null for none.
+     * and whether its value is among them too: a part not empty after it, so a form ending in a
+     * separator, such as `wstoken%2F`, leaves its value to the next segment; null for none.
      */
     private fun hiddenMarker(segment: String): Pair<String, Boolean>? {
         for (form in decodedForms(segment)) {
             val parts = form.split('/', '\\')
             if (parts.size < 2) continue
             val at = parts.indexOfFirst { it.lowercase() in PATH_MARKERS }
-            if (at >= 0) return parts[at].lowercase() to (at < parts.size - 1)
+            if (at >= 0) return parts[at].lowercase() to parts.drop(at + 1).any { it.isNotEmpty() }
         }
         return null
     }
