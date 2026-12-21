@@ -8,6 +8,7 @@ import org.ntust.app.tigerduck.auth.session.StartsAccountWork
 import org.ntust.app.tigerduck.data.preferences.AppPreferences
 import org.ntust.app.tigerduck.data.preferences.CredentialManager
 import org.ntust.app.tigerduck.shared.account.SignIn
+import org.ntust.app.tigerduck.shared.time.AcademicTerm
 import org.ntust.app.tigerduck.ui.screen.settings.REENABLE_CATEGORIES
 import org.ntust.app.tigerduck.util.logSummary
 import java.io.File
@@ -115,6 +116,7 @@ class DataMigration @Inject constructor(
                 3 -> migrate3to4()
                 4 -> migrate4to5()
                 5 -> migrate5to6()
+                6 -> migrate6to7()
             }
             current++
             prefs.dataSchemaVersion = current
@@ -207,6 +209,18 @@ class DataMigration @Inject constructor(
      */
     private fun migrate5to6() = deleteLegacySyncClock(context)
 
+    /**
+     * Course selection split its list on 2026-12-21: D01 lists the term in session and D03 the term
+     * selection is open for (`CourseSelectionLists`). Builds before read D01 for the open term, and
+     * filed the term in session's courses under it. Their course selection answers and the open
+     * term's fetched courses go, so the next fetch reads the right list and builds the term again,
+     * and a student with no course picked in it yet keeps no wrong table: an empty list is no answer,
+     * which leaves the term as it is. As iOS `SelectionNextTermCacheMigration`.
+     */
+    private fun migrate6to7() = dropSelectionLists(
+        File(context.cacheDir, CACHE_SUBDIR), File(context.filesDir, USER_DATA_SUBDIR), prefs.semesterCatalogSelection,
+    )
+
     companion object {
         private const val TAG = "DataMigration"
 
@@ -251,6 +265,22 @@ class DataMigration @Inject constructor(
                         }
                     }.onFailure { Log.w(TAG, "Failed to delete ${file.name}: ${it.logSummary()}") }
                 }
+        }
+
+        /**
+         * [migrate6to7]'s work, here so a test can run it: deletes every term's course selection
+         * answer and its time from [userDataDir], and [selectionTerm]'s fetched courses from
+         * [cacheDir], when it is a term's code. Not the drop lists, which the next answer updates, nor
+         * a course added by hand, which lives apart (`manual_courses_<term>.json`). By name, not
+         * content: a wrong term's answer reads like a right one.
+         */
+        internal fun dropSelectionLists(cacheDir: File, userDataDir: File, selectionTerm: String?) {
+            val files = listOf(File(userDataDir, SELECTION_ROSTERS_FILE), File(userDataDir, SELECTION_ANSWERED_AT_FILE)) +
+                listOfNotNull(AcademicTerm.parseExact(selectionTerm)?.let { File(cacheDir, "$COURSES_PREFIX${it.code}.json") })
+            for (file in files.filter(File::isFile)) {
+                runCatching { if (file.delete()) Log.i(TAG, "Dropped a course selection list kept before D03: ${file.name}") }
+                    .onFailure { Log.w(TAG, "Failed to delete ${file.name}: ${it.logSummary()}") }
+            }
         }
 
         /** [migrate5to6]'s work, here so a test can run it: deletes [LEGACY_SYNC_CLOCK_PREFS], if any. */
@@ -303,6 +333,8 @@ class DataMigration @Inject constructor(
         private const val LEGACY_COURSES_FILENAME = "courses.json"
         private const val COURSES_PREFIX = "courses_"
         private const val MANUAL_COURSES_PREFIX = "manual_courses_"
+        private const val SELECTION_ROSTERS_FILE = "selection_rosters.json"
+        private const val SELECTION_ANSWERED_AT_FILE = "selection_answered_at.json"
 
         // Presence of this literal in the raw file means the writer used
         // un-obfuscated field names. Absence means an R8-obfuscated v1.4.0
@@ -316,7 +348,7 @@ class DataMigration @Inject constructor(
         private const val LEGACY_SYNC_CLOCK_PREFS = "tigerduck_sync_clock"
 
         /** Highest schema this build writes. Bump when adding a new step. */
-        const val CURRENT_SCHEMA = 6
+        const val CURRENT_SCHEMA = 7
 
         /**
          * Lowest schema this build can migrate forward from. Anything below
