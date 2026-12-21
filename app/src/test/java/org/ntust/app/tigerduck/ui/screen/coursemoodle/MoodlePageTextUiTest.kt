@@ -181,7 +181,7 @@ class MoodlePageTextUiTest {
     }
 
     @Test
-    fun `images past the page's pixel budget are links named by their alt text`() {
+    fun `images past the page's image budget are links named by their alt text`() {
         val asked = mutableListOf<String>()
         val opened = mutableListOf<String>()
         val site = "https://moodle2.ntust.edu.tw"
@@ -196,7 +196,7 @@ class MoodlePageTextUiTest {
                         asked += link
                         if (budget.reserve(10_000L)) MoodleInlineImageResult.Loaded(ImageBitmap(100, 100)) else MoodleInlineImageResult.OverBudget
                     },
-                    alts = page.alts, pixelBudget = 15_000L,
+                    alts = page.alts, byteBudget = 15_000L,
                     onOpen = { opened += it },
                 )
             }

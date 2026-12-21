@@ -1,6 +1,7 @@
 package org.ntust.app.tigerduck.data.moodle
 
 import android.graphics.ImageDecoder
+import android.graphics.PixelFormat
 import android.util.Size
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
@@ -38,6 +39,12 @@ object MoodleInlineImageDecoder : MoodleInlineImageDecoding {
                 val (width, height) = targetSize(info.size.width, info.size.height, maxWidth)
                 decoder.setTargetSize(width, height)
                 decoder.allocator = ImageDecoder.ALLOCATOR_SOFTWARE
+                // 8 bits a channel, ARGB_8888, as the page's budget counts it: by default a 16-bit
+                // PNG decodes to RGBA_F16, twice the bytes. The low-RAM policy keeps it to 8 bits,
+                // and would make an opaque picture RGB_565, which a post-process that changes
+                // nothing keeps from it.
+                decoder.memorySizePolicy = ImageDecoder.MEMORY_POLICY_LOW_RAM
+                decoder.setPostProcessor { PixelFormat.UNKNOWN }
             }.asImageBitmap()
         }.getOrNull()
     }

@@ -47,7 +47,7 @@ import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withPermit
 import org.ntust.app.tigerduck.R
 import org.ntust.app.tigerduck.data.moodle.MoodleInlineImageResult
-import org.ntust.app.tigerduck.data.moodle.MoodlePixelBudget
+import org.ntust.app.tigerduck.data.moodle.MoodleImageBudget
 import org.ntust.app.tigerduck.network.moodle.MoodlePageMarkdown
 import org.ntust.app.tigerduck.network.moodle.MoodleInlineImage
 
@@ -60,11 +60,11 @@ import org.ntust.app.tigerduck.network.moodle.MoodleInlineImage
 @Stable
 internal class MoodlePageImages(
     scope: CoroutineScope,
-    private val load: suspend (url: String, maxPixelSize: Int, budget: MoodlePixelBudget) -> MoodleInlineImageResult,
+    private val load: suspend (url: String, maxPixelSize: Int, budget: MoodleImageBudget) -> MoodleInlineImageResult,
     /** Each image's alt text by its marked address, as the page's Markdown wrote it ([MoodlePageMarkdown.Page.alts]). */
     private val alts: Map<String, String> = emptyMap(),
-    /** The pixels the page's decoded images may take together; an image past it is its link. */
-    pixelBudget: Long = PAGE_PIXEL_BUDGET,
+    /** The bytes the page's decoded images may take together; an image past it is its link. */
+    byteBudget: Long = PAGE_IMAGE_BYTES,
     private val onOpen: (url: String) -> Unit,
 ) : ImageTransformer {
 
@@ -73,14 +73,14 @@ internal class MoodlePageImages(
         data class Loaded(val image: ImageBitmap) : State
         data object Failed : State
 
-        /** Past the pixels the page has left: shown as its link, never decoded. */
+        /** Past the bytes the page has left: shown as its link, never decoded. */
         data object OverBudget : State
     }
 
     private val states = mutableStateMapOf<String, State>()
 
     /** What the page's images take, each image's taken by the loader before it decodes it. */
-    private val budget = MoodlePixelBudget(pixelBudget)
+    private val budget = MoodleImageBudget(byteBudget)
 
     /** These images' loads alone, under [scope]'s job, so [close] stops them and nothing else. */
     private val loads = CoroutineScope(scope.coroutineContext + SupervisorJob(scope.coroutineContext[Job]))
@@ -109,7 +109,7 @@ internal class MoodlePageImages(
     private val permits = Semaphore(MAX_LOADS)
 
     /**
-     * [url]'s image within the pixels the page has left: none is asked for once they are spent, and
+     * [url]'s image within the bytes the page has left: none is asked for once they are spent, and
      * the loader takes each one's from [budget] before it decodes it, so loads side by side never
      * decode more than is left between them.
      */
@@ -200,11 +200,11 @@ internal class MoodlePageImages(
         const val MAX_LOADS = 3
 
         /**
-         * About 64 MB of decoded pixels for one page's images together, the bitmaps they are drawn
-         * from. A decode may hold one more picture besides, at most one at the cap (64 MiB), since
-         * images decode one at a time.
+         * 64 MB of bitmaps for one page's images together, 16 million pixels of ARGB_8888. A
+         * decode may hold one more picture besides, at most one at the cap (64 MiB), since images
+         * decode one at a time.
          */
-        const val PAGE_PIXEL_BUDGET = 16_000_000L
+        const val PAGE_IMAGE_BYTES = 64_000_000L
 
         private const val DEFAULT_WIDTH_DP = 200f
         private const val LOADING_HEIGHT_DP = 120f

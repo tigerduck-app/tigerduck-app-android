@@ -30,7 +30,7 @@ import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 import java.io.ByteArrayOutputStream
 
-/** A page's images load a few at a time, and none is asked for once the page's pixels are spent. */
+/** A page's images load a few at a time, and none is asked for once the page's bytes are spent. */
 @RunWith(RobolectricTestRunner::class)
 @Config(application = Application::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
@@ -73,7 +73,7 @@ class MoodlePageImagesTest {
     }
 
     @Test
-    fun `once the page's pixels are spent no further image is asked for, and each is asked within what is left`() {
+    fun `once the page's bytes are spent no further image is asked for, and each is asked within what is left`() {
         val asked = mutableListOf<String>()
         val allowances = mutableListOf<Long>()
         val images = MoodlePageImages(
@@ -83,7 +83,7 @@ class MoodlePageImagesTest {
                 allowances += budget.left
                 if (budget.reserve(10_000L)) MoodleInlineImageResult.Loaded(ImageBitmap(100, 100)) else MoodleInlineImageResult.OverBudget
             },
-            pixelBudget = 20_000L,
+            byteBudget = 20_000L,
             onOpen = {},
         )
 
@@ -113,7 +113,7 @@ class MoodlePageImagesTest {
     }
 
     @Test
-    fun `images loading side by side take their pixels before they decode, so none past the page's is decoded`() {
+    fun `images loading side by side take their bytes before they decode, so none past the page's is decoded`() {
         val arrive = CompletableDeferred<Unit>()
         var decoded = 0
         val decoding = object : MoodleInlineImageDecoding {
@@ -121,9 +121,10 @@ class MoodlePageImagesTest {
             override fun decode(bytes: ByteArray, maxWidth: Int) = ImageBitmap(100, 100).also { decoded++ }
         }
         val loader = MoodleInlineImageLoader(Site(arrive), { true }, decoding, Dispatchers.Main.immediate)
-        val images = MoodlePageImages(scope, loader::load, pixelBudget = 20_000L, onOpen = {})
+        // Two of 100 by 100, 4 bytes a pixel.
+        val images = MoodlePageImages(scope, loader::load, byteBudget = 80_000L, onOpen = {})
 
-        // All three asked while the page's pixels are all still left.
+        // All three asked while the page's bytes are all still left.
         repeat(MoodlePageImages.MAX_LOADS) { images.start(link(it), 100) }
         idle()
         arrive.complete(Unit)
@@ -196,7 +197,7 @@ class MoodlePageImagesTest {
         val images = MoodlePageImages(
             scope,
             { url, _, _ -> if ("/0.png" in url) MoodleInlineImageResult.OverBudget else MoodleInlineImageResult.Loaded(ImageBitmap(10, 10)) },
-            pixelBudget = 20_000L,
+            byteBudget = 20_000L,
             onOpen = {},
         )
 

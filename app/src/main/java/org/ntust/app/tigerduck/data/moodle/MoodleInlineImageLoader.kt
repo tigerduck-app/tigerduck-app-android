@@ -2,6 +2,7 @@ package org.ntust.app.tigerduck.data.moodle
 
 import android.util.Log
 import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.asAndroidBitmap
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.currentCoroutineContext
@@ -17,35 +18,35 @@ import java.util.concurrent.atomic.AtomicLong
 sealed interface MoodleInlineImageResult {
     data class Loaded(val image: ImageBitmap) : MoodleInlineImageResult
 
-    /** It would take more pixels than the page has left; never decoded. */
+    /** It would take more bytes than the page has left; never decoded. */
     data object OverBudget : MoodleInlineImageResult
 
     data object Failed : MoodleInlineImageResult
 }
 
 /**
- * The pixels one page's decoded images may take together, safe from any thread. Each image takes
- * what its header says it decodes to before it is decoded ([reserve]), all or none, so loads side
- * by side never decode more than there is between them.
+ * The bytes one page's decoded images may take together, safe from any thread. Each image takes
+ * what its header says its bitmap takes before it is decoded ([reserve]), all or none, so loads
+ * side by side never decode more than there is between them.
  */
-class MoodlePixelBudget(private val limit: Long) {
+class MoodleImageBudget(private val limit: Long) {
     private val used = AtomicLong()
 
-    /** The pixels not taken yet. */
+    /** The bytes not taken yet. */
     val left: Long get() = limit - used.get()
 
-    /** Takes [pixels] of what is left, or none when that is less. */
-    fun reserve(pixels: Long): Boolean {
+    /** Takes [bytes] of what is left, or none when that is less. */
+    fun reserve(bytes: Long): Boolean {
         while (true) {
             val now = used.get()
-            if (pixels > limit - now) return false
-            if (used.compareAndSet(now, now + pixels)) return true
+            if (bytes > limit - now) return false
+            if (used.compareAndSet(now, now + bytes)) return true
         }
     }
 
-    /** Gives back [pixels] taken before. */
-    fun release(pixels: Long) {
-        used.addAndGet(-pixels)
+    /** Gives back [bytes] taken before. */
+    fun release(bytes: Long) {
+        used.addAndGet(-bytes)
     }
 }
 
@@ -70,10 +71,11 @@ interface MoodleInlineImageDecoding {
  * `MoodleCourseStore.inlineImage`: asked for only while the account that opened the page is signed
  * in, and dropped when it lands after a sign-out. Images download side by side but decode one at a
  * time in the whole app ([decodes]), so the full-size bitmap a decoder may make before it resizes
- * a picture is never more than one at the cap. An image takes the pixels its header says it
- * decodes to from the page's [MoodlePixelBudget] before it is decoded, and is never decoded when
- * they are not left; one that is not kept gives them back. A failed one is
- * [MoodleInlineImageResult.Failed], which the page shows as a link to it.
+ * a picture is never more than one at the cap. An image takes the bytes its header says its
+ * bitmap takes, 4 a pixel, from the page's [MoodleImageBudget] before it is decoded, and is never
+ * decoded when they are not left; decoded, it keeps what its bitmap really takes, and one that is
+ * not kept gives them back. A failed one is [MoodleInlineImageResult.Failed], which the page
+ * shows as a link to it.
  */
 internal class MoodleInlineImageLoader(
     private val api: MoodleCourseApi,
@@ -87,7 +89,7 @@ internal class MoodleInlineImageLoader(
      */
     private val decodes: Semaphore = DECODES,
 ) {
-    suspend fun load(url: String, maxPixelSize: Int, budget: MoodlePixelBudget = MoodlePixelBudget(Long.MAX_VALUE)): MoodleInlineImageResult {
+    suspend fun load(url: String, maxPixelSize: Int, budget: MoodleImageBudget = MoodleImageBudget(Long.MAX_VALUE)): MoodleInlineImageResult {
         if (!isCurrent()) return MoodleInlineImageResult.Failed
         val bytes = try {
             api.inlineImage(url, isCurrent)
@@ -115,24 +117,29 @@ internal class MoodleInlineImageLoader(
     }
 
     /**
-     * [bytes] decoded at most [maxWidth] wide once [budget] grants the pixels their header says that
-     * takes, then settled to the bitmap's own; [hold] is told what the image holds at each step.
+     * [bytes] decoded at most [maxWidth] wide once [budget] grants what their header says the
+     * bitmap takes, then settled to what it really takes; [hold] is told what the image holds at
+     * each step.
      */
-    private fun decoded(bytes: ByteArray, maxWidth: Int, budget: MoodlePixelBudget, hold: (Long) -> Unit): MoodleInlineImageResult {
-        val pixels = decoding.pixels(bytes, maxWidth) ?: return MoodleInlineImageResult.Failed
-        if (!budget.reserve(pixels)) return MoodleInlineImageResult.OverBudget
-        hold(pixels)
+    private fun decoded(bytes: ByteArray, maxWidth: Int, budget: MoodleImageBudget, hold: (Long) -> Unit): MoodleInlineImageResult {
+        val estimate = (decoding.pixels(bytes, maxWidth) ?: return MoodleInlineImageResult.Failed) * BYTES_PER_PIXEL
+        if (!budget.reserve(estimate)) return MoodleInlineImageResult.OverBudget
+        hold(estimate)
         val image = decoding.decode(bytes, maxWidth) ?: return MoodleInlineImageResult.Failed
-        val actual = image.width.toLong() * image.height
-        // What the header overstated is given back; what it understated is taken, or the image let go.
-        if (actual > pixels && !budget.reserve(actual - pixels)) return MoodleInlineImageResult.OverBudget
-        if (actual < pixels) budget.release(pixels - actual)
+        // A bitmap of a config wider than ARGB_8888, should a device still make one, is counted as it is.
+        val actual = image.asAndroidBitmap().allocationByteCount.toLong()
+        // What the estimate overstated is given back; what it understated is taken, or the image let go.
+        if (actual > estimate && !budget.reserve(actual - estimate)) return MoodleInlineImageResult.OverBudget
+        if (actual < estimate) budget.release(estimate - actual)
         hold(actual)
         return MoodleInlineImageResult.Loaded(image)
     }
 
     private companion object {
         const val TAG = "MoodleInlineImages"
+
+        /** ARGB_8888, which [MoodleInlineImageDecoder] decodes to. */
+        const val BYTES_PER_PIXEL = 4L
 
         val DECODES = Semaphore(1)
     }
