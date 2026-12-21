@@ -226,6 +226,37 @@ class SearchPullTest {
     }
 
     @Test
+    fun `a press let go without a drag settles what a wheel left part way`() = wheel { pull, frames ->
+        pull.notch(-20f)
+        frames.run(3)
+        pull.pressed = true
+        frames.run(15)
+        assertEquals("held past the wait, the drawer stays where the wheel left it", 40f, drawer.revealPx, 0.01f)
+
+        // Let go where it came down: no drag, so no fling follows.
+        pull.pressed = false
+        frames.run(60)
+
+        assertEquals("past half way, it settles open", 60f, drawer.revealPx, 0.01f)
+    }
+
+    @Test
+    fun `a drag's release leaves the settle to its fling, which ends the release's wait`() = wheel { pull, frames ->
+        pull.pressed = true
+        pull.notch(-20f)
+        pull.pressed = false
+        backgroundScope.launch(frames.clock) { pull.onPreFling(Velocity.Zero) }
+        frames.run(60)
+        assertEquals("the fling's release settles it open", 60f, drawer.revealPx, 0.01f)
+
+        // The fling's own scroll, not a finger's: nothing but its end may settle what it moves.
+        drawer.consume(-30f)
+        frames.run(60)
+
+        assertEquals(30f, drawer.revealPx, 0.01f)
+    }
+
+    @Test
     fun `a fling takes over from a wheel's wait`() = wheel { pull, frames ->
         pull.notch(-20f)
         frames.run(3)

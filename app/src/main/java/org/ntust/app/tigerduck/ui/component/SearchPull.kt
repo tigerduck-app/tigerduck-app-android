@@ -33,8 +33,18 @@ class SearchPull(
     /** Whether the drawer is on screen: always for one above the list, only near its top for one in it. */
     private val drawerInView: () -> Boolean = { true },
 ) : NestedScrollConnection {
-    /** Whether a finger, a pen or a mouse button is down on the list, as [searchPull] watches it. */
+    /**
+     * Whether a finger, a pen or a mouse button is down on the list, as [searchPull] watches it.
+     * The last press let go restarts the quiet wait: one that never dragged sends no fling to
+     * settle a drawer left part way, while a drag's fling, which follows its release, ends the wait
+     * and settles the drawer itself.
+     */
     internal var pressed = false
+        set(value) {
+            val letGo = field && !value
+            field = value
+            if (letGo) settleWhenQuiet()
+        }
 
     /** The settle running, which the next drag stops: from then on the finger owns the drawer. */
     private var settling: Job? = null
