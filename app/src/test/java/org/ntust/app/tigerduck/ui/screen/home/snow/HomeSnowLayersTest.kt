@@ -1,0 +1,201 @@
+package org.ntust.app.tigerduck.ui.screen.home.snow
+
+import android.app.Application
+import android.content.Context
+import android.hardware.Sensor
+import android.hardware.SensorManager
+import android.provider.Settings
+import androidx.activity.ComponentActivity
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.material3.Button
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.material3.darkColorScheme
+import androidx.compose.material3.lightColorScheme
+import androidx.compose.foundation.layout.padding
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.test.assert
+import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
+import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleOwner
+import androidx.lifecycle.LifecycleRegistry
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Before
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.ntust.app.tigerduck.ui.screen.home.HomeShell
+import org.robolectric.Shadows.shadowOf
+import org.robolectric.annotation.Config
+import org.robolectric.shadows.ShadowSensor
+import org.robolectric.RobolectricTestRunner
+
+/**
+ * Home's snow on screen, as the iPhone's `HomeSnow`: a bank behind the content and a fall over it
+ * while snowing, neither of which TalkBack reads or a touch lands on. Remove animations stops the
+ * fall and keeps the bank, and the fall and its tilt sensor run only while Home is started.
+ */
+@RunWith(RobolectricTestRunner::class)
+@Config(application = Application::class)
+class HomeSnowLayersTest {
+
+    @get:Rule
+    val composeRule = createAndroidComposeRule<ComponentActivity>()
+
+    private val app: Context get() = composeRule.activity.applicationContext
+    private val sensors get() = shadowOf(app.getSystemService(SensorManager::class.java))
+
+    private class Owner : LifecycleOwner {
+        val registry = LifecycleRegistry.createUnsafe(this).apply { currentState = Lifecycle.State.RESUMED }
+        override val lifecycle: Lifecycle get() = registry
+    }
+
+    private val owner = Owner()
+    private var taps = 0
+
+    @Before
+    fun setUp() {
+        Settings.Global.putFloat(app.contentResolver, Settings.Global.ANIMATOR_DURATION_SCALE, 1f)
+        sensors.addSensor(ShadowSensor.newInstance(Sensor.TYPE_GRAVITY))
+    }
+
+    private fun show(snowing: Boolean, dark: Boolean = true) {
+        // The fall asks for every frame, so the clock moves only when a test moves it.
+        composeRule.mainClock.autoAdvance = false
+        composeRule.setContent {
+            CompositionLocalProvider(LocalLifecycleOwner provides owner) {
+                MaterialTheme(colorScheme = if (dark) darkColorScheme() else lightColorScheme()) {
+                    HomeSnowLayers(snowing) {
+                        Box(Modifier.fillMaxSize()) {
+                            Button(onClick = { taps++ }, modifier = Modifier.align(Alignment.Center)) { Text("Under the snow") }
+                        }
+                    }
+                }
+            }
+        }
+        frames()
+    }
+
+    private fun frames(count: Int = 3) = repeat(count) { composeRule.mainClock.advanceTimeByFrame() }
+
+    private fun bank() = composeRule.onNodeWithTag(HomeSnowTags.BANK, useUnmergedTree = true)
+
+    private fun fall() = composeRule.onNodeWithTag(HomeSnowTags.FALL, useUnmergedTree = true)
+
+    private val hidden = SemanticsMatcher.keyIsDefined(SemanticsProperties.HideFromAccessibility)
+
+    @Test
+    fun `while snowing, a bank behind the content and a fall over it, which TalkBack does not read`() {
+        show(snowing = true)
+
+        bank().assertExists().assert(hidden)
+        fall().assertExists().assert(hidden)
+        composeRule.onNodeWithText("Under the snow").assertExists()
+    }
+
+    @Test
+    fun `a light page snows too`() {
+        show(snowing = true, dark = false)
+
+        bank().assertExists()
+        fall().assertExists()
+    }
+
+    @Test
+    fun `no snow, no bank and no fall`() {
+        show(snowing = false)
+
+        bank().assertDoesNotExist()
+        fall().assertDoesNotExist()
+        assertTrue("nothing watches the tilt", sensors.listeners.isEmpty())
+    }
+
+    @Test
+    fun `remove animations stops the fall and keeps the bank`() {
+        Settings.Global.putFloat(app.contentResolver, Settings.Global.ANIMATOR_DURATION_SCALE, 0f)
+        show(snowing = true)
+
+        bank().assertExists()
+        fall().assertDoesNotExist()
+        assertTrue("nothing watches the tilt", sensors.listeners.isEmpty())
+    }
+
+    @Test
+    fun `a touch goes through the snow to the content`() {
+        show(snowing = true)
+
+        composeRule.onNodeWithText("Under the snow").performClick()
+        frames()
+
+        assertEquals(1, taps)
+    }
+
+    @Test
+    fun `the fall watches the tilt only while Home is started`() {
+        show(snowing = true)
+        assertEquals("one listener while Home is on screen", 1, sensors.listeners.size)
+
+        composeRule.runOnUiThread { owner.registry.currentState = Lifecycle.State.CREATED }
+        frames()
+        assertTrue("let go once Home leaves the screen or the app the foreground", sensors.listeners.isEmpty())
+
+        composeRule.runOnUiThread { owner.registry.currentState = Lifecycle.State.RESUMED }
+        frames()
+        assertEquals("taken again on a return", 1, sensors.listeners.size)
+    }
+
+    @Test
+    fun `Home's shell snows while told to, around its page`() {
+        var snowing by mutableStateOf(true)
+        composeRule.mainClock.autoAdvance = false
+        composeRule.setContent {
+            CompositionLocalProvider(LocalLifecycleOwner provides owner) {
+                MaterialTheme(colorScheme = darkColorScheme()) {
+                    HomeShell(
+                        greeting = "Good evening",
+                        isEditing = false,
+                        isLoading = false,
+                        syncedAtMs = null,
+                        onAdd = {},
+                        onDone = {},
+                        snackbarHost = {},
+                        snowing = snowing,
+                    ) { padding -> Text("The page", Modifier.padding(padding)) }
+                }
+            }
+        }
+        frames()
+        bank().assertExists()
+        fall().assertExists()
+        composeRule.onNodeWithText("The page").assertExists()
+
+        composeRule.runOnUiThread { snowing = false }
+        frames()
+        bank().assertDoesNotExist()
+        fall().assertDoesNotExist()
+        composeRule.onNodeWithText("The page").assertExists()
+    }
+
+    @Test
+    fun `a phone with no tilt sensor still snows`() {
+        sensors.removeSensor(app.getSystemService(SensorManager::class.java).getDefaultSensor(Sensor.TYPE_GRAVITY))
+        show(snowing = true)
+
+        fall().assertExists()
+        assertFalse(sensors.listeners.isNotEmpty())
+    }
+}

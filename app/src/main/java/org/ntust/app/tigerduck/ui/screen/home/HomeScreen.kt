@@ -53,6 +53,7 @@ import org.ntust.app.tigerduck.ui.component.TigerPullToRefresh
 import org.ntust.app.tigerduck.ui.component.rememberAppClockVersion
 import org.ntust.app.tigerduck.ui.screen.signin.AutoSignInFailedBanner
 import org.ntust.app.tigerduck.ui.screen.signin.NtustSignInViewModel
+import org.ntust.app.tigerduck.ui.screen.home.snow.homeSnowing
 import org.ntust.app.tigerduck.ui.screen.signin.bannerRejection
 import java.util.Date
 
@@ -137,6 +138,7 @@ fun HomeScreen(
 
     HomeShell(
         greeting = homeGreeting(termClockVersion, hiltViewModel()),
+        snowing = homeSnowing(termClockVersion, hiltViewModel()),
         isEditing = isEditing,
         isLoading = isRefreshing,
         syncedAtMs = schoolDataSyncedAtMs,
