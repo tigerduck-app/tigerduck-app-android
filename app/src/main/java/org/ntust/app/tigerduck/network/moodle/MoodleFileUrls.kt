@@ -5,6 +5,7 @@ import okhttp3.HttpUrl
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import okhttp3.Request
 import org.ntust.app.tigerduck.shared.tls.pinHostName
+import java.net.URI
 
 /**
  * Where a file a Moodle answer lists downloads from, as the Moodle app fetches it: under
@@ -148,6 +149,47 @@ object MoodleFileUrls {
     fun isAccessKey(key: String): Boolean = ACCESS_KEY.matches(key)
 
     private val ACCESS_KEY = Regex("[A-Za-z0-9]+")
+
+    /** A stored file of the site, which [MoodleInlineImage.request] can fetch. */
+    fun isFileSource(raw: String): Boolean = isUnder(raw, FILE_SOURCES)
+
+    /**
+     * HTTPS on the site's host, in any case but written with no trailing dot, which is another name
+     * to TLS and cookies, and on its port, with no user information.
+     */
+    fun isSiteOrigin(url: HttpUrl): Boolean = url.isHttps && url.username.isEmpty() && url.password.isEmpty() &&
+        !url.host.endsWith('.') && pinHostName(url.host) == pinHostName(MoodleSite.host) && url.port == MoodleSite.port
+
+    /**
+     * Whether [raw], as written, has a path the server, or OkHttp as it parses, could read as
+     * another: a `.` or `..` segment, decoded once or twice and before any `;` parameter, a segment
+     * that decodes to a slash, or a backslash, raw or percent-encoded. One that does not parse counts.
+     */
+    fun hasUnsafePath(raw: String): Boolean {
+        if ('\\' in raw) return true
+        val path = runCatching { URI(raw).rawPath }.getOrNull() ?: return true
+        return path.split('/').any { segment ->
+            val once = MoodleCredentialScrub.lenientPercentDecoded(segment)
+            listOf(once, MoodleCredentialScrub.lenientPercentDecoded(once)).any { name ->
+                '/' in name || '\\' in name || name.substringBefore(';') in DOT_SEGMENTS
+            }
+        }
+    }
+
+    /** Whether [raw] is on the site's origin ([isSiteOrigin]) with a safe path ([hasUnsafePath]) under one of [paths]. */
+    internal fun isUnder(raw: String, paths: List<String>): Boolean {
+        val url = raw.toHttpUrlOrNull() ?: return false
+        return isSiteOrigin(url) && !hasUnsafePath(raw) && !hasTrailingDotHost(raw) && paths.any { url.encodedPath.startsWith(it) }
+    }
+
+    /** Whether [raw]'s host, as written, ends in a dot, which OkHttp may not keep. */
+    internal fun hasTrailingDotHost(raw: String): Boolean =
+        runCatching { URI(raw).rawAuthority }.getOrNull()?.substringAfterLast('@')?.substringBefore(':')?.endsWith('.') == true
+
+    /** The paths the site serves its stored files under, as written. */
+    internal val FILE_SOURCES = listOf("/pluginfile.php/", "/webservice/pluginfile.php/")
+
+    private val DOT_SEGMENTS = setOf(".", "..")
 }
 
 /**
