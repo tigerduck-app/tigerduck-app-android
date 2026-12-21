@@ -94,7 +94,7 @@ object MoodleFileUrls {
 
     /**
      * The request that downloads [fileUrl], or null for one that is not a stored file of the site
-     * ([isFileSource]), which no key may be sent to: https at the site's exact origin, port
+     * ([isStoredFile]), which no key may be sent to: https at the site's exact origin, port
      * included, under `pluginfile.php`, with no dot segment, raw or encoded, as iOS's
      * `downloadRequest` takes since tigerduck-app#1229. With the account's private access key, a GET
      * under `tokenpluginfile.php`, as the Moodle app downloads files. Without it, a POST to the
@@ -115,7 +115,7 @@ object MoodleFileUrls {
 
     /** [fileUrl] on the path [downloadRequest] takes, with the key in it when there is one. */
     private fun downloadUrl(fileUrl: String, accessKey: String?): String? {
-        if (!isFileSource(fileUrl)) return null
+        if (!isStoredFile(fileUrl)) return null
         val url = fileUrl.toHttpUrlOrNull() ?: return null
         val segments = url.pathSegments
         val rest: List<String> = when {
@@ -155,7 +155,17 @@ object MoodleFileUrls {
 
     private val ACCESS_KEY = Regex("[A-Za-z0-9]+")
 
-    /** A stored file of the site, which [downloadRequest] can fetch. */
+    /**
+     * A stored file of the site, which [downloadRequest] fetches: on the site's origin, under its
+     * file paths, with no dot segment ([hasDotSegment]). A slash or a percent sign the file's own
+     * name holds is its name, as Moodle finds a stored file by name.
+     */
+    fun isStoredFile(raw: String): Boolean = isUnder(raw, FILE_SOURCES, ::hasDotSegment)
+
+    /**
+     * A stored file an image of page text loads from: [isStoredFile]'s rule, and no segment that
+     * decodes to a slash at all ([hasUnsafePath]), as iOS's `isFileSource` reads it.
+     */
     fun isFileSource(raw: String): Boolean = isUnder(raw, FILE_SOURCES)
 
     /**
@@ -170,7 +180,7 @@ object MoodleFileUrls {
      * another: a `.` or `..` segment, as written or decoded up to three times
      * ([MoodleCredentialScrub.decodedForms], as iOS's `hasUnsafeSegment`) and before any `;`
      * parameter, a segment that decodes to a slash, or a backslash, raw or percent-encoded. One
-     * that does not parse counts.
+     * that does not parse counts. The rule for a page's images; a download takes [hasDotSegment].
      */
     fun hasUnsafePath(raw: String): Boolean {
         if ('\\' in raw) return true
@@ -182,10 +192,30 @@ object MoodleFileUrls {
         }
     }
 
-    /** Whether [raw] is on the site's origin ([isSiteOrigin]) with a safe path ([hasUnsafePath]) under one of [paths]. */
-    internal fun isUnder(raw: String, paths: List<String>): Boolean {
+    /**
+     * Whether [raw], as written, has a dot segment a server could resolve out of the file path: a
+     * `.` or `..`, before any `;` parameter, at any of its segments' decoded forms
+     * ([MoodleCredentialScrub.decodedForms]), a slash one of them decodes to splitting it there, or a
+     * backslash, raw or decoded, as iOS's `hasUnsafeSegment` refuses. One that does not parse counts.
+     * A segment that only decodes to a name holding a slash, such as `notes%252F2026.pdf`, has none.
+     */
+    fun hasDotSegment(raw: String): Boolean {
+        if ('\\' in raw) return true
+        val path = runCatching { URI(raw).rawPath }.getOrNull() ?: return true
+        return path.split('/').any { segment ->
+            MoodleCredentialScrub.decodedForms(segment).any { name ->
+                '\\' in name || name.split('/').any { it.substringBefore(';') in DOT_SEGMENTS }
+            }
+        }
+    }
+
+    /**
+     * Whether [raw] is on the site's origin ([isSiteOrigin]) under one of [paths], with no path
+     * [unsafe] reads as another ([hasUnsafePath] unless given).
+     */
+    internal fun isUnder(raw: String, paths: List<String>, unsafe: (String) -> Boolean = ::hasUnsafePath): Boolean {
         val url = raw.toHttpUrlOrNull() ?: return false
-        return isSiteOrigin(url) && !hasUnsafePath(raw) && !hasTrailingDotHost(raw) && paths.any { url.encodedPath.startsWith(it) }
+        return isSiteOrigin(url) && !unsafe(raw) && !hasTrailingDotHost(raw) && paths.any { url.encodedPath.startsWith(it) }
     }
 
     /** Whether [raw]'s host, as written, ends in a dot, which OkHttp may not keep. */

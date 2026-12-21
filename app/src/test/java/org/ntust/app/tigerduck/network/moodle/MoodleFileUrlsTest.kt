@@ -5,6 +5,7 @@ import okhttp3.Request
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class MoodleFileUrlsTest {
@@ -93,15 +94,35 @@ class MoodleFileUrlsTest {
     }
 
     @Test
-    fun `a segment encoded three times is read as iOS reads it, a dot segment or a slash downloading nothing`() {
+    fun `a dot segment encoded three times, as deep as iOS decodes it, downloads nothing`() {
         listOf(
             "$site/pluginfile.php/1/%25252e%25252e/a.pdf",
             "$site/webservice/pluginfile.php/1/%25252E%25252E%253B/a.pdf",
-            "$site/pluginfile.php/1/a%25252fb.pdf",
+            "$site/pluginfile.php/1/a%25252f..%25252fb.pdf",
         ).forEach {
             assertNoDownload(it)
             assertFalse(it, MoodleFileUrls.isFileSource(it))
         }
+    }
+
+    @Test
+    fun `a file whose own name holds a percent sign or an escaped slash downloads, as on dev, but is no page image`() {
+        // Moodle finds a stored file by its name, so a slash that name holds is no path of the server's.
+        assertEquals(
+            "$site/tokenpluginfile.php/abc/42/mod_folder/content/0/notes%252F2026.pdf?forcedownload=1",
+            MoodleFileUrls.downloadRequest("$site/webservice/pluginfile.php/42/mod_folder/content/0/notes%252F2026.pdf?forcedownload=1", "abc", "tok")!!.url.toString(),
+        )
+        assertEquals(
+            "$site/webservice/pluginfile.php/42/mod_folder/content/0/report%2520final.pdf",
+            MoodleFileUrls.downloadRequest("$site/pluginfile.php/42/mod_folder/content/0/report%2520final.pdf", null, "tok")!!.url.toString(),
+        )
+        for (name in listOf("notes%252F2026.pdf", "a%25252fb.pdf", "a%2Fb.pdf", "a%25252Fb%25252F2026.pdf")) {
+            val url = "$site/pluginfile.php/42/mod_folder/content/0/$name"
+            assertTrue(url, MoodleFileUrls.isMoodleFile(url))
+            // A page's image keeps the stricter rule: no segment that decodes to a slash.
+            assertFalse(url, MoodleFileUrls.isFileSource(url))
+        }
+        assertTrue(MoodleFileUrls.isFileSource("$site/pluginfile.php/42/mod_folder/content/0/report%2520final.pdf"))
     }
 
     @Test
