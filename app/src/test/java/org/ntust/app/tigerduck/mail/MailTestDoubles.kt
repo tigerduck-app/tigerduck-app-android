@@ -47,6 +47,26 @@ fun CoroutineScope.cancelAndJoinBlocking() {
     runBlocking { withTimeout(10_000) { job.cancelAndJoin() } }
 }
 
+/**
+ * [cancelAndJoinBlocking] for several scopes, none of which keeps another running: all are
+ * cancelled first, then [afterCancel] runs (to run a test scheduler the cancellations queued work
+ * on), then each is waited for, [timeoutMs] each. Every scope is waited for whatever the others
+ * did; after that, one that did not end, or a wait that failed, fails the test, naming them all.
+ */
+fun cancelAndJoinAllBlocking(scopes: List<CoroutineScope>, timeoutMs: Long = 10_000, afterCancel: () -> Unit = {}) {
+    val jobs = scopes.map { it.coroutineContext.job }
+    jobs.forEach { it.cancel() }
+    val failures = mutableListOf<Throwable>()
+    runCatching(afterCancel).onFailure { failures += it }
+    jobs.forEachIndexed { index, job ->
+        runCatching { runBlocking { withTimeout(timeoutMs) { job.join() } } }
+            .onFailure { failures += AssertionError("scope $index of ${jobs.size} did not end: $job", it) }
+    }
+    if (failures.isNotEmpty()) {
+        throw AssertionError("${failures.size} scope(s) did not end cleanly").apply { failures.forEach(::addSuppressed) }
+    }
+}
+
 /** The sign-in a test acts under, read as the layers that start account work read it. */
 @OptIn(StartsAccountWork::class)
 val MailAccount.signInNow: SignIn get() = currentSignIn
