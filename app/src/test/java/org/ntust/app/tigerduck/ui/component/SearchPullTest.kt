@@ -151,6 +151,68 @@ class SearchPullTest {
         assertEquals(40f, drawer.revealPx, 0.01f)
     }
 
+    /** A wheel's notch at the list's top: the list cannot move, so it comes after the list as well as before it. */
+    private fun SearchPull.pullDownNotch(deltaPx: Float) {
+        onPreScroll(Offset(0f, deltaPx), NestedScrollSource.UserInput)
+        onPostScroll(Offset.Zero, Offset(0f, deltaPx), NestedScrollSource.UserInput)
+    }
+
+    /** A drawer shut at a list's top, and the test's frames, for wheel notches that pull it down. */
+    private fun pullDown(test: suspend TestScope.(SearchPull, SteppedFrames) -> Unit) = runTest {
+        val frames = SteppedFrames(this)
+        test(SearchPull(drawer, backgroundScope + frames.clock), frames)
+    }
+
+    @Test
+    fun `pull-down notches leave no settle running until the wheel has been quiet after the last`() = pullDown { pull, frames ->
+        var opened = 0f
+        repeat(4) { notch ->
+            pull.pullDownNotch(8f)
+            opened += 8f
+            // 112 ms to the next notch; 128 after the last, short of the wait.
+            repeat(if (notch < 3) 7 else 8) { frame ->
+                frames.run(1)
+                assertEquals("notch ${notch + 1}, frame ${frame + 1}", opened, drawer.revealPx, 0.01f)
+            }
+        }
+
+        frames.run(60)
+
+        assertEquals("past half way once quiet, it settles open", 60f, drawer.revealPx, 0.01f)
+    }
+
+    @Test
+    fun `a drag after pull-down notches ends every wait they started`() = pullDown { pull, frames ->
+        pull.pullDownNotch(10f)
+        frames.run(2)
+        pull.pullDownNotch(10f)
+        frames.run(3)
+        pull.pressed = true
+        pull.onPreScroll(Offset(0f, -5f), NestedScrollSource.UserInput)
+
+        frames.run(60)
+
+        assertEquals("the finger holds it where it left it", 15f, drawer.revealPx, 0.01f)
+    }
+
+    @Test
+    fun `a fling after pull-down notches ends every wait they started`() = pullDown { pull, frames ->
+        pull.pullDownNotch(10f)
+        frames.run(2)
+        pull.pullDownNotch(10f)
+        frames.run(2)
+        backgroundScope.launch(frames.clock) { pull.onPreFling(Velocity.Zero) }
+        frames.run(60)
+        assertEquals("the release settles it shut from 20", 0f, drawer.revealPx, 0.01f)
+
+        // The fling's own scroll, not a finger's: nothing but its end may settle what it moves.
+        pull.onPostScroll(Offset.Zero, Offset(0f, 40f), NestedScrollSource.SideEffect)
+        drawer.consume(40f)
+        frames.run(60)
+
+        assertEquals(40f, drawer.revealPx, 0.01f)
+    }
+
     @Test
     fun `a fling takes over from a wheel's wait`() = wheel { pull, frames ->
         pull.notch(-20f)

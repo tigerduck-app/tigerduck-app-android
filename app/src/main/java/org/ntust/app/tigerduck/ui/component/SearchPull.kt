@@ -82,8 +82,12 @@ class SearchPull(
      * Settles the drawer a scroll left part way once scrolling has been quiet for [QUIET_MS], timed
      * on the frame clock: a wheel sends no fling to settle it. Not while a press is down, which
      * owns the drawer and settles it with its fling.
+     *
+     * Each call ends the wait before it, so there is only ever one: a scroll at the list's top
+     * calls this before the list and again after it, which the list could not move.
      */
     private fun settleWhenQuiet() {
+        quietSettle?.cancel()
         if (pressed || searchDrawerSettleTarget(reveal.revealPx, reveal.maxPx, reveal.pinned) == reveal.revealPx) return
         quietSettle = scope.launch {
             val start = withFrameNanos { it }
