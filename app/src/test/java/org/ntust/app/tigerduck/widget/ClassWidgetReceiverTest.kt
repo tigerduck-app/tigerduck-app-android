@@ -40,7 +40,10 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
+import org.robolectric.shadow.api.Shadow
+import org.robolectric.shadows.ShadowBroadcastPendingResult
 import java.time.ZonedDateTime
+import java.util.concurrent.TimeUnit
 
 /**
  * A class widget's update, which the system sends as the widget is placed, arms the class
@@ -104,6 +107,12 @@ class ClassWidgetReceiverTest {
         // A Today widget placed after the app armed nothing: the system binds it and sends its update.
         val today = ComponentName(app, TodayLightWidgetReceiver::class.java)
         shadowOf(AppWidgetManager.getInstance(app)).addBoundWidget(41, AppWidgetProviderInfo().apply { provider = today })
+        // The system gives an update naming Today's receiver to that receiver alone. Robolectric
+        // gives it to every receiver whose filter takes the action, so the other widgets' receivers
+        // armed too and hid a Today receiver that armed nothing (#954): here they hear nothing.
+        val receivers = shadowOf(app).registeredReceivers.map { it.broadcastReceiver }
+        receivers.filter { it is GlanceAppWidgetReceiver && it !is TodayLightWidgetReceiver }.forEach(app::unregisterReceiver)
+        val todayReceiver = receivers.filterIsInstance<TodayLightWidgetReceiver>().single()
         // The real clock, which an alarm's trigger is set on: AppClock.realTimeFor.
         val realNow = System.currentTimeMillis()
 
@@ -113,10 +122,13 @@ class ClassWidgetReceiverTest {
                 .putExtra(AppWidgetManager.EXTRA_APPWIDGET_IDS, intArrayOf(41)),
         )
         shadowOf(Looper.getMainLooper()).idle()
-        // Every arming the update started on the updater's scope, waited for to its end. Robolectric
-        // hands the update to each class widget's receiver, not only Today's, so six arm one after
-        // another, each cancelling the alarms and setting them again: read while a later one was
-        // between the two, the boundary or the tick was missing (#954).
+        // Glance's handling of the update, on a coroutine of its own that may read AppClock, ended
+        // before the teardown resets the clock: it ends the broadcast it went async for. This test
+        // app has no WorkManager, so Glance starts no session worker that could outlive it.
+        val update = Shadow.extract<ShadowBroadcastPendingResult>(shadowOf(todayReceiver).originalPendingResult)
+        update.future.get(5, TimeUnit.SECONDS)
+        // The arming the update started on the updater's scope, waited for to its end: alarms read
+        // while it ran, between cancelling them and setting them again, missed the tick (#954).
         withTimeout(5_000) { (scope.coroutineContext.job.children.toSet() - listening).forEach { it.join() } }
 
         val alarms = shadowOf(app.getSystemService(AlarmManager::class.java))
