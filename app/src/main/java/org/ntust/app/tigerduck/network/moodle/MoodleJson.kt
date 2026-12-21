@@ -122,8 +122,16 @@ object MoodleJson {
     }
 
     /**
+     * A file's or a picture's address from a Moodle answer as the app keeps it: without the
+     * credentials the scrub takes off the site's links, on any port of its host
+     * ([MoodleCredentialScrub.stripped]), so none reaches the cache. A download adds the account's
+     * own as it goes ([MoodleFileUrls.downloadRequest]).
+     */
+    fun keptFileUrl(url: String): String = MoodleCredentialScrub.stripped(url, wholeHost = true)
+
+    /**
      * A file in a Moodle answer: a post's attachment or a module's content. Moodle's file
-     * exporter names the link `url`; `external_files` names it `fileurl`.
+     * exporter names the link `url`; `external_files` names it `fileurl`. Kept by [keptFileUrl].
      */
     fun file(json: JsonElement): MoodleFile? {
         val o = json.objOrNull() ?: return null
@@ -132,7 +140,7 @@ object MoodleJson {
         return MoodleFile(
             name = name,
             size = o.long("filesize") ?: 0,
-            url = url,
+            url = keptFileUrl(url),
             mimeType = o.str("mimetype"),
             modified = o.long("timemodified")?.takeIf { it > 0 },
             path = o.str("filepath"),
@@ -171,7 +179,7 @@ object MoodleJson {
     fun members(json: JsonElement): List<MoodleMember> =
         json.arrayOrThrow("members").mapNotNull { el ->
             val o = el.objOrNull() ?: return@mapNotNull null
-            val picture = o.str("profileimageurl")
+            val picture = o.str("profileimageurl")?.let(::keptFileUrl)
             MoodleMember(
                 id = o.int("id") ?: return@mapNotNull null,
                 fullName = o.str("fullname").orEmpty(),

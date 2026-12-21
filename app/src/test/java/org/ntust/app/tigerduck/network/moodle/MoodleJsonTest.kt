@@ -83,6 +83,18 @@ class MoodleJsonTest {
     }
 
     @Test
+    fun `an attachment's or a member picture's address keeps no token, as it is cached`() {
+        val file = MoodleJson.file(
+            json("""{"filename": "a.pdf", "fileurl": "https://moodle2.ntust.edu.tw/webservice/pluginfile.php/1/mod_forum/attachment/2/a.pdf?token=SECRET1&forcedownload=1"}"""),
+        )!!
+        assertEquals("https://moodle2.ntust.edu.tw/webservice/pluginfile.php/1/mod_forum/attachment/2/a.pdf?forcedownload=1", file.url)
+        val members = MoodleJson.members(
+            json("""[{"id": 5, "fullname": "A", "profileimageurl": "https://moodle2.ntust.edu.tw/webservice/pluginfile.php/5/user/icon/boost/f1?rev=3&token=SECRET2"}]"""),
+        )
+        assertEquals("https://moodle2.ntust.edu.tw/webservice/pluginfile.php/5/user/icon/boost/f1?rev=3", members.single().pictureUrl)
+    }
+
+    @Test
     fun `members keep only their own pictures and drop unreadable fields`() {
         val members = MoodleJson.members(
             json(
