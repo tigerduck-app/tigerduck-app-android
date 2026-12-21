@@ -10,7 +10,8 @@ import org.ntust.app.tigerduck.util.SearchText
  * name holds the query keeps all it has; any other keeps the items that hold it, and its summary if
  * that does, or goes. An item holds it by its name or, a file by the file's name, a folder by its
  * files' names, keeping only those, and a label by its text; a link by its name alone. Case and
- * accents aside ([fold], [SearchText] but in a test); a blank query keeps every section whole.
+ * accents aside ([fold], [SearchText] but in a test); a blank query keeps every section whole, and
+ * one of marks alone, which folds to nothing, finds none.
  *
  * Every text a search reads is folded once, at the first query, and kept, so a keystroke folds only
  * the query and checks what it holds. A label's and a summary's text is the plain text of their
@@ -25,7 +26,8 @@ class MoodleMaterialSearch(
     fun sections(matching: String): List<MoodleMaterialSection> {
         val query = SearchText.trimmed(matching)
         if (query.isEmpty()) return materials.sections
-        val needle = fold(query)
+        // A query of marks alone, which the fold takes away, finds nothing, as on iOS.
+        val needle = fold(query).ifEmpty { return emptyList() }
         return folded.mapNotNull { it.matching(needle) }
     }
 

@@ -167,6 +167,14 @@ class MoodleMaterialSearchTest {
     }
 
     @Test
+    fun `a query of marks alone, which folds to nothing, matches nothing`() {
+        assertTrue("an emoji variation selector", sections("\uFE0F").isEmpty())
+        assertTrue("both selectors", sections("\uFE0E\uFE0F").isEmpty())
+        assertTrue("a combining accent", sections("\u0301").isEmpty())
+        assertTrue("accents among spaces", sections(" \u0301\u0308 ").isEmpty())
+    }
+
+    @Test
     fun `a query nothing holds matches no section`() {
         assertTrue(sections("final exam").isEmpty())
         assertTrue(sections("microscope").isEmpty())
