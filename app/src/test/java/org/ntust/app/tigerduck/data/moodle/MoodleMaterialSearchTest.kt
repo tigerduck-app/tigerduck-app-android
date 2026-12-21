@@ -1,0 +1,122 @@
+package org.ntust.app.tigerduck.data.moodle
+
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import org.ntust.app.tigerduck.network.model.moodle.MoodleCourseMaterials
+import org.ntust.app.tigerduck.network.model.moodle.MoodleMaterial
+import org.ntust.app.tigerduck.network.model.moodle.MoodleMaterialSection
+import org.ntust.app.tigerduck.network.model.moodle.MoodlePageText
+
+/**
+ * The Materials page's search, on the device: a section whose name matches keeps all it has, any
+ * other keeps the items and the summary that match. Ported from iOS `MoodleCourseSearchTests` and
+ * `MoodleMaterialsTests.searchFindsPageText`.
+ */
+class MoodleMaterialSearchTest {
+
+    private fun text(value: String) = MoodlePageText("<p>$value</p>", value, false, emptyList(), null)
+
+    private fun resource(id: Int, name: String, file: String) =
+        MoodleMaterial(id, id, MoodleMaterial.RESOURCE, name, listOf(testFile(file)), null)
+
+    private fun link(id: Int, name: String, url: String) = MoodleMaterial(id, id, MoodleMaterial.URL, name, emptyList(), url)
+
+    private fun folder(id: Int, name: String, vararg files: String) =
+        MoodleMaterial(id, id, MoodleMaterial.FOLDER, name, files.map { testFile(it) }, null)
+
+    private fun label(id: Int, name: String, value: String) =
+        MoodleMaterial(id, id, MoodleMaterial.LABEL, name, emptyList(), null, text(value))
+
+    private val materials = MoodleCourseMaterials(
+        listOf(
+            MoodleMaterialSection(1, "General", listOf(resource(11, "Syllabus", "syllabus.pdf")), 0),
+            MoodleMaterialSection(
+                2, "Week 1 Introduction",
+                listOf(resource(21, "Slides 1", "intro.pdf"), link(22, "Course website", "https://example.invalid/course")),
+                1,
+            ),
+            MoodleMaterialSection(
+                3, "Week 2",
+                listOf(
+                    folder(31, "Lab files", "lab1.zip", "lab1-solution.pdf", "readme.txt"),
+                    link(32, "Reading list", "https://example.invalid/reading"),
+                    label(33, "Quiz", "Quiz moves to Friday"),
+                ),
+                2,
+                summary = text("Bring a calculator"),
+            ),
+            MoodleMaterialSection(4, "Semana 3: Introducción", listOf(resource(41, "Café de lectura", "lectura.pdf")), 3),
+        ),
+    )
+
+    private fun sections(query: String) = MoodleMaterials.sections(materials, matching = query)
+
+    @Test
+    fun `a section whose name matches keeps every item and its summary`() {
+        assertEquals(listOf(materials.sections[1]), sections("introduction "))
+        assertEquals(listOf(materials.sections[2]), sections("week 2"))
+    }
+
+    @Test
+    fun `an item's name keeps that item alone in its section`() {
+        val found = sections("website")
+
+        assertEquals(listOf(2), found.map { it.id })
+        assertEquals("Week 1 Introduction", found.single().name)
+        assertEquals(1, found.single().number)
+        assertEquals(listOf(22), found.single().materials.map { it.id })
+    }
+
+    @Test
+    fun `a file's name keeps its item, and a folder keeps only its matching files`() {
+        assertEquals(listOf(21), sections("intro.pdf").flatMap { it.materials }.map { it.id })
+        val folder = sections("solution").single().materials.single()
+        assertEquals(31, folder.id)
+        assertEquals(listOf("lab1-solution.pdf"), folder.files.map { it.name })
+        assertEquals("a folder's name keeps all its files", listOf(materials.sections[2].materials[0]), sections("lab files").single().materials)
+    }
+
+    @Test
+    fun `a link matches by its name alone, not its address`() {
+        assertTrue(sections("example.invalid").isEmpty())
+    }
+
+    @Test
+    fun `a label's text keeps that label alone, without the section's summary`() {
+        val found = sections("friday").single()
+
+        assertEquals(listOf(33), found.materials.map { it.id })
+        assertNull(found.summary)
+    }
+
+    @Test
+    fun `a summary's text keeps the summary alone, with none of the section's items`() {
+        val found = sections("calculator").single()
+
+        assertEquals(emptyList<MoodleMaterial>(), found.materials)
+        assertEquals("Bring a calculator", found.summary?.text)
+    }
+
+    @Test
+    fun `a section and an item match whatever the case and accents`() {
+        assertEquals(listOf(materials.sections[3]), sections("INTRODUCCION"))
+        assertEquals(listOf(41), sections("CAFE").flatMap { it.materials }.map { it.id })
+        assertEquals("an accent in the query is set aside too", listOf(41), sections("cafè").flatMap { it.materials }.map { it.id })
+        assertEquals(listOf(33), sections("FRIDAY").flatMap { it.materials }.map { it.id })
+    }
+
+    @Test
+    fun `an empty or blank query keeps every section whole`() {
+        listOf("", "  ", "\n", "　").forEach { query ->
+            assertEquals("query '$query'", materials.sections, sections(query))
+        }
+    }
+
+    @Test
+    fun `a query nothing holds matches no section`() {
+        assertTrue(sections("final exam").isEmpty())
+        assertTrue(sections("microscope").isEmpty())
+    }
+}
