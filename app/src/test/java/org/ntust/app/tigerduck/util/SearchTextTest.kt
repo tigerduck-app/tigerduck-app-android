@@ -75,6 +75,13 @@ class SearchTextTest {
     }
 
     @Test
+    fun `a Devanagari virama keeps two words apart`() {
+        assertFalse(holds("कर्म", "करम"))
+        assertFalse(holds("करम", "कर्म"))
+        assertTrue(holds("कर्म फल", "कर्म"))
+    }
+
+    @Test
     fun `Latin still sets case and accents aside beside kana`() {
         assertTrue(holds("Café がっこう", "CAFE が"))
     }

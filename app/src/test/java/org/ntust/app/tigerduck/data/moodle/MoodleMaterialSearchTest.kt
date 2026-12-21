@@ -10,6 +10,7 @@ import org.ntust.app.tigerduck.network.model.moodle.MoodleCourseMaterials
 import org.ntust.app.tigerduck.network.model.moodle.MoodleMaterial
 import org.ntust.app.tigerduck.network.model.moodle.MoodleMaterialSection
 import org.ntust.app.tigerduck.network.model.moodle.MoodlePageText
+import org.ntust.app.tigerduck.network.moodle.MoodlePageTexts
 import org.ntust.app.tigerduck.util.SearchText
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
@@ -126,7 +127,7 @@ class MoodleMaterialSearchTest {
 
     @Test
     fun `an empty or blank query keeps every section whole`() {
-        listOf("", "  ", "\n", "　").forEach { query ->
+        listOf("", "  ", "\n", "\u3000", "\u0085", "\u2028 \u2029", "\u000B\u000C").forEach { query ->
             assertEquals("query '$query'", materials.sections, sections(query))
         }
     }
@@ -149,6 +150,20 @@ class MoodleMaterialSearchTest {
         MoodleMaterialSearch(materials) { folds++; it }.sections("  ")
 
         assertEquals(0, folds)
+    }
+
+    @Test
+    fun `a pasted query loses the Unicode whitespace around it, a next line included`() {
+        assertEquals(listOf(22), sections("\u0085website\u2028").flatMap { it.materials }.map { it.id })
+        assertEquals(listOf(22), sections("\u00A0\u2009website\u3000").flatMap { it.materials }.map { it.id })
+    }
+
+    @Test
+    fun `a summary spaced with a thin space is found by an ordinary one`() {
+        val summary = MoodlePageTexts.decoded("<p>Quiz&thinsp;Friday</p>", place = null, visible = true, reportable = false)
+        val course = MoodleCourseMaterials(listOf(MoodleMaterialSection(9, "Week 9", emptyList(), 9, summary)))
+
+        assertEquals(listOf(9), MoodleMaterialSearch(course).sections("quiz friday").map { it.id })
     }
 
     @Test

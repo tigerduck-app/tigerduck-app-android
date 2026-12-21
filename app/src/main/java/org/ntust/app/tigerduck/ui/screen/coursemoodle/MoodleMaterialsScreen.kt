@@ -132,7 +132,7 @@ internal fun MaterialsList(
         shown.value?.let { sections ->
             listOfNotNull(
                 FAILURE_KEY.takeIf { state.failureBesideCopy != null },
-                NO_MATCHES_KEY.takeIf { sections.isEmpty() && search.query.isNotBlank() },
+                NO_MATCHES_KEY.takeIf { sections.isEmpty() && search.hasQuery },
             ) + sections.map { it.id }
         }
     }
@@ -159,7 +159,7 @@ internal fun MaterialsList(
                 state.failureBesideCopy?.let { failure ->
                     item(key = FAILURE_KEY) { MoodleRefreshFailure(failure, onRetry = { scope.launch { store.refreshMaterials() } }) }
                 }
-                if (sections.isEmpty() && search.query.isNotBlank()) item(key = NO_MATCHES_KEY) { MaterialsNoMatches() }
+                if (sections.isEmpty() && search.hasQuery) item(key = NO_MATCHES_KEY) { MaterialsNoMatches() }
                 items(sections, key = { it.id }) { section ->
                     MaterialSection(store, section, section.id == currentWeek, snapshot, files, browserPreference, onOpenRoute)
                 }

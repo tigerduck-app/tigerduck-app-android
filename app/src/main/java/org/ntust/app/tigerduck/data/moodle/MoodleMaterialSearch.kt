@@ -23,7 +23,7 @@ class MoodleMaterialSearch(
     private val folded: List<FoldedSection> by lazy { materials.sections.map(::FoldedSection) }
 
     fun sections(matching: String): List<MoodleMaterialSection> {
-        val query = matching.trim()
+        val query = SearchText.trimmed(matching)
         if (query.isEmpty()) return materials.sections
         val needle = fold(query)
         return folded.mapNotNull { it.matching(needle) }

@@ -74,6 +74,9 @@ internal class MaterialsSearch(
     /** Set on the list: it opens the drawer with what is left of a pull at the top, and passes the rest on to the refresh. */
     val pull = SearchPull(reveal)
 
+    /** The query has something to search for once trimmed ([SearchText.trimmed]), as the filter trims it. */
+    val hasQuery: Boolean get() = SearchText.trimmed(query).isNotEmpty()
+
     /** The reader is searching: the field has the focus or holds text, iOS's `isActive`. */
     val isActive: Boolean get() = focused || query.isNotEmpty()
 }
@@ -137,7 +140,7 @@ internal fun MaterialsNoMatches() {
  */
 @Composable
 internal fun ScrollToTopOnSearch(search: MaterialsSearch, listState: LazyListState) {
-    val needle = search.query.trim()
+    val needle = SearchText.trimmed(search.query)
     var searched by remember { mutableStateOf(needle) }
     LaunchedEffect(needle) {
         if (needle == searched) return@LaunchedEffect
