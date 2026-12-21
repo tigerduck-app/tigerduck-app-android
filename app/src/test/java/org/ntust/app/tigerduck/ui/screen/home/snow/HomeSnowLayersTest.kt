@@ -154,6 +154,12 @@ class HomeSnowLayersTest {
         show(snowing = true)
         assertEquals("one listener while Home is on screen", 1, sensors.listeners.size)
 
+        // Paused but still on screen, as Home beside another app in multi-window: it keeps falling.
+        composeRule.runOnUiThread { owner.registry.currentState = Lifecycle.State.STARTED }
+        frames()
+        assertEquals("kept while Home is visible but paused", 1, sensors.listeners.size)
+        assertEquals("and its battery saver receiver", 1, powerSaveReceivers().size)
+
         composeRule.runOnUiThread { owner.registry.currentState = Lifecycle.State.CREATED }
         frames()
         assertTrue("let go once Home leaves the screen or the app the foreground", sensors.listeners.isEmpty())
@@ -165,6 +171,17 @@ class HomeSnowLayersTest {
 
     private fun powerSaveReceivers() =
         shadowOf(app as Application).getReceiversForIntent(Intent(PowerManager.ACTION_POWER_SAVE_MODE_CHANGED))
+
+    /** Home started and never resumed, as a window in multi-window that has not had focus: it snows. */
+    @Test
+    fun `a Home started but not resumed already falls`() {
+        owner.registry.currentState = Lifecycle.State.STARTED
+        show(snowing = true)
+
+        fall().assertExists()
+        assertEquals("the tilt watched", 1, sensors.listeners.size)
+        assertEquals("battery saver followed", 1, powerSaveReceivers().size)
+    }
 
     /**
      * A split-screen divider dragged lays Home out at many sizes in a row: the fall follows each
