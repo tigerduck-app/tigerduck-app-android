@@ -4,11 +4,14 @@ import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.job
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.test.StandardTestDispatcher
+import kotlinx.coroutines.withTimeout
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
 import org.junit.Before
@@ -145,15 +148,22 @@ class SchoolMailAppDemoTest {
             out.countDown()
             answer.await(5, TimeUnit.SECONDS)
         }
+        val before = vm.viewModelScope.coroutineContext.job.children.toSet()
         vm.load()
+        // The load: what the page started for the real account, its LIST included.
+        val loading = vm.viewModelScope.coroutineContext.job.children.toSet() - before
         assertTrue(out.await(5, TimeUnit.SECONDS))
 
         enterTheDemo()
         answer.countDown()
-        waitFor { vm.state.value.loadState !is LoadState.Loading }
+        // Not a wait for the page to stop loading: the demo set it idle before the answer came.
+        runBlocking { withTimeout(10_000) { loading.forEach { it.join() } } }
 
         assertFalse("私人資料夾" in vm.state.value.others)
         assertEquals(emptyList<SchoolMailListViewModel.FolderChip>(), vm.state.value.chips)
+        // The real account's own folder list, read where it is kept: the stored folders the
+        // repository serves in the demo are the demo's, whatever the real account's say.
+        assertNull(cache.loadFolderList("b10000001@mail.ntust.edu.tw"))
         assertEquals(DEMO_FOLDERS, runBlocking { repo.storedFolders() })
     }
 
