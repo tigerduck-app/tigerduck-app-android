@@ -24,6 +24,9 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.unit.dp
 import org.ntust.app.tigerduck.R
+import org.ntust.app.tigerduck.data.moodle.MoodleMaterialSearch
+import org.ntust.app.tigerduck.network.model.moodle.MoodleCourseMaterials
+import org.ntust.app.tigerduck.network.model.moodle.MoodleMaterialSection
 import org.ntust.app.tigerduck.ui.component.EmptyStateView
 import org.ntust.app.tigerduck.ui.component.FieldShape
 import org.ntust.app.tigerduck.ui.component.SearchDrawer
@@ -33,17 +36,35 @@ import org.ntust.app.tigerduck.ui.component.SearchRevealState
 import org.ntust.app.tigerduck.ui.component.TigerDuckTextField
 import org.ntust.app.tigerduck.ui.component.rememberSearchRevealState
 import org.ntust.app.tigerduck.ui.component.searchClearIcon
+import org.ntust.app.tigerduck.util.SearchText
 
 /**
  * The Materials page's search, as iOS's `MoodleMaterialsView` has it: its field waits in a drawer
  * above the list ([MaterialsSearchDrawer]), which a pull at the list's top opens ([pull]) and a
  * scroll of the list shuts, but not while the field has the focus or holds text. What it holds
- * filters the sections on the device ([org.ntust.app.tigerduck.data.moodle.MoodleMaterials.sections]).
+ * filters the sections on the device ([MoodleMaterialSearch]).
  */
 @Stable
-internal class MaterialsSearch(query: MutableState<String>, val reveal: SearchRevealState) {
+internal class MaterialsSearch(
+    query: MutableState<String>,
+    val reveal: SearchRevealState,
+    private val fold: (String) -> String = SearchText::fold,
+) {
     var query by query
     var focused by mutableStateOf(false)
+
+    /** The course last searched, its text folded once; a refresh's new copy of it is folded anew. */
+    private var course: MoodleMaterialSearch? = null
+
+    /**
+     * [materials]' sections that [query] leaves, every one while it is blank. Read inside a
+     * `derivedStateOf`, so it runs again only for a new query or a new copy of the course, and a
+     * keystroke folds only the query.
+     */
+    fun sections(materials: MoodleCourseMaterials): List<MoodleMaterialSection> {
+        val search = course?.takeIf { it.materials === materials } ?: MoodleMaterialSearch(materials, fold).also { course = it }
+        return search.sections(query)
+    }
 
     /** Set on the list: it opens the drawer with what is left of a pull at the top, and passes the rest on to the refresh. */
     val pull = SearchPull(reveal)

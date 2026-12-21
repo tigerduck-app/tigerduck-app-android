@@ -8,6 +8,7 @@ import org.ntust.app.tigerduck.network.model.moodle.MoodleCourseMaterials
 import org.ntust.app.tigerduck.network.model.moodle.MoodleMaterial
 import org.ntust.app.tigerduck.network.model.moodle.MoodleMaterialSection
 import org.ntust.app.tigerduck.network.model.moodle.MoodlePageText
+import org.ntust.app.tigerduck.util.SearchText
 
 /**
  * The Materials page's search, on the device: a section whose name matches keeps all it has, any
@@ -51,7 +52,7 @@ class MoodleMaterialSearchTest {
         ),
     )
 
-    private fun sections(query: String) = MoodleMaterials.sections(materials, matching = query)
+    private fun sections(query: String) = MoodleMaterialSearch(materials).sections(query)
 
     @Test
     fun `a section whose name matches keeps every item and its summary`() {
@@ -112,6 +113,26 @@ class MoodleMaterialSearchTest {
         listOf("", "  ", "\n", "　").forEach { query ->
             assertEquals("query '$query'", materials.sections, sections(query))
         }
+    }
+
+    @Test
+    fun `a course's text is folded once, however many queries search it`() {
+        var folds = 0
+        val search = MoodleMaterialSearch(materials) { folds++; SearchText.fold(it) }
+        search.sections("s")
+        val first = folds
+
+        listOf("sl", "sli", "slid").forEach { search.sections(it) }
+
+        assertEquals("each later query folds only itself", first + 3, folds)
+    }
+
+    @Test
+    fun `a blank query folds nothing`() {
+        var folds = 0
+        MoodleMaterialSearch(materials) { folds++; it }.sections("  ")
+
+        assertEquals(0, folds)
     }
 
     @Test

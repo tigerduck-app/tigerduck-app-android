@@ -120,7 +120,7 @@ internal fun MaterialsList(
     val listState = rememberLazyListState()
     val search = rememberMaterialsSearch()
     // The sections the search leaves, every one while it is blank; null before the materials show.
-    val shown = remember(search) { derivedStateOf { state.value?.let { MoodleMaterials.sections(it, matching = search.query) } } }
+    val shown = remember(search) { derivedStateOf { state.value?.let(search::sections) } }
     val currentWeek = rememberCurrentWeek(state.value, summary.value)
     // The list's index of this week's section, after the failure note when one shows.
     val currentWeekIndex = shown.value?.indexOfFirst { it.id == currentWeek }

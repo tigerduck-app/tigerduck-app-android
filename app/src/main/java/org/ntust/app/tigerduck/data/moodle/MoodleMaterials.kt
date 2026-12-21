@@ -5,7 +5,6 @@ import org.ntust.app.tigerduck.network.model.moodle.MoodleFile
 import org.ntust.app.tigerduck.network.model.moodle.MoodleMaterial
 import org.ntust.app.tigerduck.network.model.moodle.MoodleMaterialSection
 import org.ntust.app.tigerduck.network.model.moodle.MoodlePageText
-import org.ntust.app.tigerduck.util.SearchText
 
 /** A row of a section of the materials screen. */
 sealed interface MoodleMaterialRow {
@@ -69,35 +68,6 @@ object MoodleMaterials {
                 material.files.map { MoodleMaterialRow.File(material, it, inFolder = true) }
             else -> material.files.take(1).map { MoodleMaterialRow.File(material, it, inFolder = false) }
         }
-
-    /**
-     * The sections a search for [matching] shows, on the device, as iOS's `sections(matching:)`: a
-     * section whose name holds it keeps all it has; any other keeps the items that hold it, and its
-     * summary if that does, or goes. An item holds it by its name or, a file by the file's name, a
-     * folder by its files' names, keeping only those, and a label by its text; a link by its name
-     * alone. Case and diacritics aside ([SearchText]); a blank query keeps every section whole.
-     */
-    fun sections(materials: MoodleCourseMaterials, matching: String): List<MoodleMaterialSection> {
-        val query = matching.trim()
-        if (query.isEmpty()) return materials.sections
-        val needle = SearchText.fold(query)
-        val holds = { text: String -> SearchText.fold(text).contains(needle) }
-        return materials.sections.mapNotNull { section ->
-            if (holds(section.name)) return@mapNotNull section
-            val shown = section.materials.mapNotNull { matching(it, holds) }
-            val summary = section.summary?.takeIf { holds(it.text) }
-            if (shown.isEmpty() && summary == null) null else section.copy(materials = shown, summary = summary)
-        }
-    }
-
-    /** [material] as a search that [holds] shows it; null for one it leaves out. */
-    private fun matching(material: MoodleMaterial, holds: (String) -> Boolean): MoodleMaterial? = when {
-        holds(material.name) -> material
-        material.isLabel -> material.takeIf { material.text?.text?.let(holds) == true }
-        material.isLink -> null
-        material.isFolder -> material.files.filter { holds(it.name) }.takeIf { it.isNotEmpty() }?.let { material.copy(files = it) }
-        else -> material.takeIf { material.files.firstOrNull()?.name?.let(holds) == true }
-    }
 
     /** The module a summary's page is opened by: no module has 0 as its id. */
     const val SUMMARY = 0
