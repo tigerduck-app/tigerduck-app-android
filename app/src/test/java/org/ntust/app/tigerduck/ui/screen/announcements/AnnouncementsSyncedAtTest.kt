@@ -5,6 +5,7 @@ package org.ntust.app.tigerduck.ui.screen.announcements
 import android.app.Application
 import android.content.Context
 import androidx.lifecycle.SavedStateHandle
+import androidx.lifecycle.viewModelScope
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.runBlocking
@@ -16,6 +17,7 @@ import okhttp3.OkHttpClient
 import okhttp3.Protocol
 import okhttp3.Response
 import okhttp3.ResponseBody.Companion.toResponseBody
+import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -29,6 +31,7 @@ import org.ntust.app.tigerduck.data.cache.BulletinCache
 import org.ntust.app.tigerduck.data.preferences.AppPreferences
 import org.ntust.app.tigerduck.data.preferences.V3TokenStore
 import org.ntust.app.tigerduck.mail.MainDispatcherRule
+import org.ntust.app.tigerduck.mail.cancelAndJoinAllBlocking
 import org.ntust.app.tigerduck.network.BulletinApiClient
 import org.ntust.app.tigerduck.network.model.BulletinSummary
 import org.ntust.app.tigerduck.ui.screen.announcements.AnnouncementsViewModel.LoadState
@@ -94,6 +97,19 @@ class AnnouncementsSyncedAtTest {
         }
         .build()
 
+    /** The pages this test opened, left in [leaveThePages]. */
+    private val pages = mutableListOf<AnnouncementsViewModel>()
+
+    /**
+     * Leaves every page as its screen would, and waits for what each still has out to end, before
+     * the rule resets Main. A refresh shows its list as loaded before its save on Dispatchers.IO is
+     * back, and a test goes on as soon as the state it waits for shows. A save that came back to Main
+     * as the rule reset it made the next test's setMain throw and leave Main unset, so that test's
+     * page never ran (#954).
+     */
+    @After
+    fun leaveThePages() = cancelAndJoinAllBlocking(pages.map { it.viewModelScope })
+
     /** A page as the app builds one: [repository] is the process's, which an endpoint move lets go of. */
     private fun viewModel(repository: BulletinRepository = BulletinRepository()): AnnouncementsViewModel {
         val tokens = V3TokenStore(context.getSharedPreferences("v3-tokens-test", Context.MODE_PRIVATE))
@@ -101,7 +117,7 @@ class AnnouncementsSyncedAtTest {
         return AnnouncementsViewModel(
             SavedStateHandle(), api, cache, repository, BulletinReadStateStore(context),
             sessions, AppReturns(now = { 0L }, register = {}),
-        )
+        ).also { pages += it }
     }
 
     /** The list's IO runs on real threads, so this waits for it rather than for a test clock. */
