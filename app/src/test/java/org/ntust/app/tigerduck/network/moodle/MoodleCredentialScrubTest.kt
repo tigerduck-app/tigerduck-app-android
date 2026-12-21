@@ -208,6 +208,23 @@ class MoodleCredentialScrubTest {
     }
 
     @Test
+    fun `a wstoken segment or a key path escaped again and again, as deep as iOS decodes it, goes from the site's URLs and text`() {
+        assertEquals("$site/pluginfile.php/31/a.png", MoodleCredentialScrub.stripped("$site/pluginfile.php/%2577stoken/SECRETW2/31/a.png"))
+        assertEquals("$site/pluginfile.php/31/a.png", MoodleCredentialScrub.stripped("$site/%2574okenpluginfile.php/KEY2/31/a.png"))
+        // The `w` escaped three times: the segment as written and three decodings, as iOS's decodedForms reads it.
+        assertEquals("$site/pluginfile.php/31/a.png", MoodleCredentialScrub.stripped("$site/pluginfile.php/%252577stoken/SECRETW3/31/a.png"))
+        assertEquals("$site/pluginfile.php/31/a b.png", MoodleCredentialScrub.stripped("$site/%2574okenpluginfile.php/KEY4/31/a b.png"))
+        val html = MoodleCredentialScrub.strippedHtml(
+            "<p>/pluginfile.php/%2577stoken/SECRETW5/37/a.png and /%252574okenpluginfile.php/KEY6/37/b.png</p>",
+        )!!
+        for (secret in listOf("SECRETW5", "KEY6")) assertFalse("$secret left in $html", html.contains(secret))
+        assertEquals(
+            "https://forms.example/%2577stoken/x/1",
+            MoodleCredentialScrub.stripped("https://forms.example/%2577stoken/x/1"),
+        )
+    }
+
+    @Test
     fun `a relative path in text loses an escaped wstoken segment and an escaped key path`() {
         val html = MoodleCredentialScrub.strippedHtml(
             "<p>/pluginfile.php/%77stoken/SECRETW/37/a.png and /%74okenpluginfile.php/KEYX/37/b.png</p>",

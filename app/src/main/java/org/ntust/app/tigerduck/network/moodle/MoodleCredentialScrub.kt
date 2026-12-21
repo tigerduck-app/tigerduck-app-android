@@ -153,14 +153,19 @@ object MoodleCredentialScrub {
         return pinHostName(url.host) == pinHostName(MoodleSite.host) && url.port == MoodleSite.port
     }
 
+    /**
+     * [path] without a `/wstoken/<token>` pair, and with `/tokenpluginfile.php/<key>/` as
+     * `/pluginfile.php/`, each segment read at any of its decoded forms ([decodedForms]), in any
+     * case, as iOS's `stripped` reads it.
+     */
     private fun strippedPath(path: String): String {
         val segments = path.split('/').toMutableList()
         var index = 0
         while (index < segments.size) {
-            val name = lenientPercentDecoded(segments[index]).lowercase()
+            val names = decodedForms(segments[index]).map { it.lowercase() }
             when {
-                name == "wstoken" && index + 1 < segments.size -> repeat(2) { segments.removeAt(index) }
-                name == "tokenpluginfile.php" && index + 1 < segments.size -> {
+                "wstoken" in names && index + 1 < segments.size -> repeat(2) { segments.removeAt(index) }
+                "tokenpluginfile.php" in names && index + 1 < segments.size -> {
                     segments[index] = "pluginfile.php"
                     segments.removeAt(index + 1)
                     index++
