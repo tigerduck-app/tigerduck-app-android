@@ -6,6 +6,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.awaitCancellation
+import kotlinx.coroutines.cancel
 import kotlinx.coroutines.job
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
@@ -45,7 +46,10 @@ class CancelAndJoinAllTest {
             assertFalse(stuck.coroutineContext.job.isCompleted)
         } finally {
             release.complete(Unit)
-            runBlocking { stuck.coroutineContext.job.join() }
+            // Cancelled here as well: if the wait for it to enter gave up, the helper never ran, and
+            // its scope's Job(), which nothing else completes, would keep the join waiting for good.
+            stuck.cancel()
+            runBlocking { withTimeout(5_000) { stuck.coroutineContext.job.join() } }
         }
     }
 
