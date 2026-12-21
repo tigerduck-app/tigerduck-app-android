@@ -15,7 +15,9 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.emptyFlow
+import kotlinx.coroutines.job
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
 import okhttp3.OkHttpClient
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -97,9 +99,12 @@ class ClassWidgetReceiverTest {
             override fun widgetUpdater() = updater
             override fun appPreferences() = prefs
         }
+        // What the updater runs on its scope from the start: its listeners, which never end.
+        val listening = scope.coroutineContext.job.children.toSet()
         // A Today widget placed after the app armed nothing: the system binds it and sends its update.
         val today = ComponentName(app, TodayLightWidgetReceiver::class.java)
         shadowOf(AppWidgetManager.getInstance(app)).addBoundWidget(41, AppWidgetProviderInfo().apply { provider = today })
+        // The real clock, which an alarm's trigger is set on: AppClock.realTimeFor.
         val realNow = System.currentTimeMillis()
 
         app.sendBroadcast(
@@ -108,10 +113,13 @@ class ClassWidgetReceiverTest {
                 .putExtra(AppWidgetManager.EXTRA_APPWIDGET_IDS, intArrayOf(41)),
         )
         shadowOf(Looper.getMainLooper()).idle()
+        // Every arming the update started on the updater's scope, waited for to its end. Robolectric
+        // hands the update to each class widget's receiver, not only Today's, so six arm one after
+        // another, each cancelling the alarms and setting them again: read while a later one was
+        // between the two, the boundary or the tick was missing (#954).
+        withTimeout(5_000) { (scope.coroutineContext.job.children.toSet() - listening).forEach { it.join() } }
 
         val alarms = shadowOf(app.getSystemService(AlarmManager::class.java))
-        val deadline = System.currentTimeMillis() + 5_000
-        while (alarms.scheduledAlarms.size < 2 && System.currentTimeMillis() < deadline) Thread.sleep(50)
         val boundary = alarms.scheduledAlarms.single { it.getType() == AlarmManager.RTC_WAKEUP }
         assertEquals(200.0, (boundary.triggerAtMs - realNow) / 60_000.0, 1.0)
         val _ = alarms.scheduledAlarms.single { it.getType() == AlarmManager.RTC }
