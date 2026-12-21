@@ -49,6 +49,23 @@ class DebugSnowReceiverTest {
         assertFalse(HomeSnowOverride.on(context).value)
     }
 
+    /**
+     * The broadcasts as the docs and a script send them, resolved through the merged manifest's
+     * intent filters, so a typo in a declared action, or in the receiver's own, fails here.
+     */
+    @Test
+    fun `SET_SNOW and CLEAR_SNOW sent to the app reach the receiver`() {
+        val set = "org.ntust.app.tigerduck.debug.SET_SNOW"
+        val clear = "org.ntust.app.tigerduck.debug.CLEAR_SNOW"
+        assertEquals(set, DebugSnowReceiver.ACTION_SET)
+        assertEquals(clear, DebugSnowReceiver.ACTION_CLEAR)
+
+        listOf(set, clear).forEach { action ->
+            val found = context.packageManager.queryBroadcastReceivers(Intent(action).setPackage(context.packageName), 0)
+            assertEquals(action, listOf(DebugSnowReceiver::class.java.name), found.map { it.activityInfo.name })
+        }
+    }
+
     @Test
     fun `the merged debug manifest declares the receiver behind DUMP`() {
         val receiver = context.packageManager.getReceiverInfo(ComponentName(context, DebugSnowReceiver::class.java), 0)
