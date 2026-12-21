@@ -25,7 +25,9 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.graphics.toPixelMap
 import androidx.compose.ui.test.assert
+import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
@@ -46,6 +48,7 @@ import org.junit.runner.RunWith
 import org.ntust.app.tigerduck.ui.screen.home.HomeShell
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
+import org.robolectric.annotation.GraphicsMode
 import org.robolectric.shadows.ShadowSensor
 import org.robolectric.RobolectricTestRunner
 
@@ -163,10 +166,33 @@ class HomeSnowLayersTest {
         composeRule.runOnUiThread { owner.registry.currentState = Lifecycle.State.CREATED }
         frames()
         assertTrue("let go once Home leaves the screen or the app the foreground", sensors.listeners.isEmpty())
+        assertTrue("its battery saver receiver too", powerSaveReceivers().isEmpty())
 
         composeRule.runOnUiThread { owner.registry.currentState = Lifecycle.State.RESUMED }
         frames()
-        assertEquals("taken again on a return", 1, sensors.listeners.size)
+        assertEquals("taken again on a return, once", 1, sensors.listeners.size)
+        assertEquals("one battery saver receiver again, not a second", 1, powerSaveReceivers().size)
+    }
+
+    /**
+     * Paused but on screen, as Home beside another app in multi-window, the snow keeps falling, not
+     * just its tag and sensor: the fall drawn half a second apart differs. Read from pixels, so on
+     * Robolectric's native graphics.
+     */
+    @Test
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    fun `paused but on screen, the snow keeps falling`() {
+        show(snowing = true)
+        composeRule.runOnUiThread { owner.registry.currentState = Lifecycle.State.STARTED }
+        frames()
+
+        val before = fall().captureToImage().toPixelMap()
+        frames(count = 30)
+        val after = fall().captureToImage().toPixelMap()
+
+        var moved = 0
+        for (y in 0 until before.height) for (x in 0 until before.width) if (before[x, y] != after[x, y]) moved++
+        assertTrue("pixels the fall changed in half a second: $moved", moved > 100)
     }
 
     private fun powerSaveReceivers() =
