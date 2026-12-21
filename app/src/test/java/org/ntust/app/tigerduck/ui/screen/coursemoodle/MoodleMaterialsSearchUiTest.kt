@@ -15,8 +15,10 @@ import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsNotDisplayed
 import androidx.compose.ui.test.assertIsFocused
 import androidx.compose.ui.test.assertIsNotFocused
+import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasScrollToIndexAction
 import androidx.compose.ui.test.hasSetTextAction
+import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.onAllNodesWithText
@@ -190,7 +192,26 @@ class MoodleMaterialsSearchUiTest {
             ?.config?.getOrNull(SemanticsProperties.Text)?.joinToString { it.text }
     }
 
-    private fun assertTopHeader(label: String) = assertEquals("the first section shown", label, firstShownHeader())
+    /** What of the nodes labelled [label], by text or description, shows inside the list. */
+    private fun shownInList(label: String): Boolean {
+        val listTop = composeRule.onNode(hasScrollToIndexAction()).fetchSemanticsNode().boundsInRoot.top
+        return composeRule.onAllNodes(hasText(label) or hasContentDescription(label), useUnmergedTree = true)
+            .fetchSemanticsNodes()
+            .any { it.boundsInRoot.height > 0f && it.boundsInRoot.bottom > listTop }
+    }
+
+    /**
+     * The list opens at the section headed [label]: its header is the first on screen and sits at
+     * the list's top padding, with nothing of [above], the section before it, showing. A jump that
+     * landed part way through that section would leave its rows above the header.
+     */
+    private fun assertTopHeader(label: String, vararg above: String) {
+        assertEquals("the first section shown", label, firstShownHeader())
+        val listTop = composeRule.onNode(hasScrollToIndexAction()).fetchSemanticsNode().boundsInRoot.top
+        val headerTop = composeRule.onNodeWithText(label).fetchSemanticsNode().boundsInRoot.top
+        assertTrue("$label's header at the list's top, at $headerTop", headerTop <= listTop + 12f * density + 1f)
+        above.forEach { assertTrue("$it shows above $label", !shownInList(it)) }
+    }
 
     @Test
     fun `the field waits hidden until a pull at the list's top reveals it, without the keyboard`() {
@@ -371,7 +392,7 @@ class MoodleMaterialsSearchUiTest {
         composeRule.waitUntil(5_000) { firstShownHeader() == "Week 8" }
         composeRule.waitForIdle()
 
-        assertTopHeader("Week 8")
+        assertTopHeader("Week 8", "Week 7", "Slides 7")
         assertFieldHidden()
     }
 
