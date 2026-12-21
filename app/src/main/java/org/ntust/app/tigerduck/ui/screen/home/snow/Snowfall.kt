@@ -88,20 +88,9 @@ internal fun Snowfall(dark: Boolean, modifier: Modifier = Modifier) {
  * frame until the lifecycle stops it. A field not fitted to a size yet fills as it is fitted.
  */
 private suspend fun fall(context: Context, view: View, field: SnowField, frame: MutableLongState) {
-    field.powerSave = powerSave(context)
+    val saver = watchPowerSave(context) { field.powerSave = it }
     field.refill()
     val tilt = TiltSensor(context)
-    val saver = object : BroadcastReceiver() {
-        override fun onReceive(context: Context, intent: Intent) {
-            field.powerSave = powerSave(context)
-        }
-    }
-    ContextCompat.registerReceiver(
-        context,
-        saver,
-        IntentFilter(PowerManager.ACTION_POWER_SAVE_MODE_CHANGED),
-        ContextCompat.RECEIVER_NOT_EXPORTED,
-    )
     tilt.start(view.display)
     try {
         var last = 0L
@@ -127,6 +116,25 @@ private fun DrawScope.drawFlakes(field: SnowField, flake: Bitmap, paint: Paint, 
             native.drawBitmap(flake, null, rect, paint)
         }
     }
+}
+
+/**
+ * Hands [onChange] whether battery saver is on, now and at each switch, until the returned receiver
+ * is unregistered. The receiver goes in first and the state is read after, so a switch between the
+ * two is not missed.
+ */
+internal fun watchPowerSave(context: Context, onChange: (Boolean) -> Unit): BroadcastReceiver {
+    val receiver = object : BroadcastReceiver() {
+        override fun onReceive(received: Context, intent: Intent) = onChange(powerSave(context))
+    }
+    ContextCompat.registerReceiver(
+        context,
+        receiver,
+        IntentFilter(PowerManager.ACTION_POWER_SAVE_MODE_CHANGED),
+        ContextCompat.RECEIVER_NOT_EXPORTED,
+    )
+    onChange(powerSave(context))
+    return receiver
 }
 
 private fun powerSave(context: Context): Boolean =
