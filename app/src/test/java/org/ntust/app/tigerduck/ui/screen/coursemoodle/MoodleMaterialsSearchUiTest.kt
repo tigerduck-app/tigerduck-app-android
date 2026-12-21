@@ -12,6 +12,7 @@ import androidx.compose.ui.test.SemanticsNodeInteraction
 import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsNotDisplayed
+import androidx.compose.ui.test.assertIsFocused
 import androidx.compose.ui.test.assertIsNotFocused
 import androidx.compose.ui.test.hasScrollToIndexAction
 import androidx.compose.ui.test.hasSetTextAction
@@ -22,6 +23,7 @@ import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
+import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performImeAction
 import androidx.compose.ui.test.performScrollToIndex
 import androidx.compose.ui.test.performTextClearance
@@ -270,10 +272,11 @@ class MoodleMaterialsSearchUiTest {
         assertTopHeader("Week 10")
     }
 
-    @Test
-    fun `one long pull on the page reveals the field and still refreshes`() {
+    private var refreshes = 0
+
+    /** The list in its page, as the screen shows it, under the pull to refresh; a refresh counts in [refreshes]. */
+    private fun showInPage() {
         val store = store(course)
-        var refreshes = 0
         composeRule.setContent {
             MoodleListScaffold(title = "Materials", onBack = {}, moodlePath = null, refresh = { refreshes++ }) { padding ->
                 Box(Modifier.fillMaxSize().padding(padding)) { MaterialsList(store, rememberMoodleFileOpener(store, ""), browserPreference = "") }
@@ -281,11 +284,71 @@ class MoodleMaterialsSearchUiTest {
         }
         composeRule.waitUntil(5_000) { shows("General") }
         composeRule.waitForIdle()
+    }
+
+    /** A finger comes down on the search field and drags [distanceDp] down, or up for a negative one, and lets go. */
+    private fun dragFromField(distanceDp: Float) {
+        field().performTouchInput {
+            down(center)
+            repeat(20) { moveBy(Offset(0f, distanceDp / 20 * density), delayMillis = 16) }
+            up()
+        }
+        composeRule.waitForIdle()
+    }
+
+    /** The field pinned open by a query that leaves a long list, its keyboard put away. */
+    private fun pinnedBySlides() {
+        search("slides")
+        field().performImeAction()
+        composeRule.waitForIdle()
+        field().assertIsNotFocused()
+    }
+
+    private fun headerTop(label: String) = composeRule.onNodeWithText(label).fetchSemanticsNode().boundsInRoot.top
+
+    @Test
+    fun `one long pull on the page reveals the field and still refreshes`() {
+        showInPage()
 
         pull(distanceDp = 400f)
 
         assertEquals(1, refreshes)
         field().assertIsDisplayed()
+    }
+
+    @Test
+    fun `a pull that starts on the field refreshes, as one on the list does`() {
+        showInPage()
+        pinnedBySlides()
+
+        dragFromField(400f)
+
+        assertEquals(1, refreshes)
+        field().assertIsDisplayed()
+    }
+
+    @Test
+    fun `a tap on the revealed field still takes the keyboard`() {
+        show(store(course))
+        pull()
+
+        field().performClick()
+        composeRule.waitForIdle()
+
+        field().assertIsFocused()
+    }
+
+    @Test
+    fun `a drag up that starts on the field scrolls the list under it`() {
+        showInPage()
+        pinnedBySlides()
+        val before = headerTop("Week 3")
+
+        dragFromField(-200f)
+
+        assertTrue("the list moved up", !shows("Week 3") || headerTop("Week 3") < before - 100f * density)
+        field().assertIsDisplayed()
+        assertEquals(0, refreshes)
     }
 
     @Test

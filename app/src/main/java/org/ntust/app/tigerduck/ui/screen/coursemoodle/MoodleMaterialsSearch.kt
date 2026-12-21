@@ -1,5 +1,9 @@
 package org.ntust.app.tigerduck.ui.screen.coursemoodle
 
+import androidx.compose.foundation.gestures.Orientation
+import androidx.compose.foundation.gestures.ScrollableDefaults
+import androidx.compose.foundation.gestures.scrollable
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyListState
@@ -20,6 +24,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.unit.dp
@@ -84,30 +89,39 @@ internal fun rememberMaterialsSearch(): MaterialsSearch {
 }
 
 /**
- * The search field in its drawer. It asks for no focus of its own: a pull reveals it, and a
- * keyboard rising on every pull would cover the list the pull was for. Search on the keyboard puts
- * the keyboard away, as Return does on iOS.
+ * The search field in its drawer above [list]. It asks for no focus of its own: a pull reveals it,
+ * and a keyboard rising on every pull would cover the list the pull was for. Search on the keyboard
+ * puts the keyboard away, as Return does on iOS.
+ *
+ * A drag that starts on the field moves the list as one on the list does, as on iOS, where the
+ * field is in the scroll view: it scrolls [list]'s own state through the same nested scroll
+ * ([MaterialsSearch.pull], then the pull to refresh), so it pulls to refresh, shuts the drawer and
+ * scrolls. A tap still focuses the field.
  */
 @Composable
-internal fun MaterialsSearchDrawer(search: MaterialsSearch) {
+internal fun MaterialsSearchDrawer(search: MaterialsSearch, list: LazyListState) {
     val focusManager = LocalFocusManager.current
-    SearchDrawer(search.reveal) {
-        TigerDuckTextField(
-            value = search.query,
-            onValueChange = { search.query = it },
-            // As far from the bar as the list keeps its first card from the field.
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(start = 16.dp, end = 16.dp, top = 12.dp)
-                .onFocusChanged { search.focused = it.isFocused },
-            leadingIcon = { SearchFieldIcon() },
-            trailingIcon = searchClearIcon(search.query) { search.query = "" },
-            placeholder = { Text(stringResource(R.string.action_search)) },
-            singleLine = true,
-            shape = FieldShape,
-            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
-            keyboardActions = KeyboardActions(onSearch = { focusManager.clearFocus() }),
-        )
+    // As the list's own: a finger moves the content with it.
+    val reverse = ScrollableDefaults.reverseDirection(LocalLayoutDirection.current, Orientation.Vertical, false)
+    Box(Modifier.scrollable(list, Orientation.Vertical, reverseDirection = reverse)) {
+        SearchDrawer(search.reveal) {
+            TigerDuckTextField(
+                value = search.query,
+                onValueChange = { search.query = it },
+                // As far from the bar as the list keeps its first card from the field.
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(start = 16.dp, end = 16.dp, top = 12.dp)
+                    .onFocusChanged { search.focused = it.isFocused },
+                leadingIcon = { SearchFieldIcon() },
+                trailingIcon = searchClearIcon(search.query) { search.query = "" },
+                placeholder = { Text(stringResource(R.string.action_search)) },
+                singleLine = true,
+                shape = FieldShape,
+                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+                keyboardActions = KeyboardActions(onSearch = { focusManager.clearFocus() }),
+            )
+        }
     }
 }
 

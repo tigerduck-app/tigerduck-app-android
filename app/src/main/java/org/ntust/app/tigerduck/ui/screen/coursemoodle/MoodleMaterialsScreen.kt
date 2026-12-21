@@ -138,10 +138,11 @@ internal fun MaterialsList(
     }
     ScrollToWeekOnce(store, listState, itemKeys, currentWeekIndex, search.reveal)
     ScrollToTopOnSearch(search, listState)
-    Column(Modifier.fillMaxSize()) {
-        if (state.value != null) MaterialsSearchDrawer(search)
+    // The pull on both: a drag that starts on the drawer scrolls the list as one on the list does.
+    Column(Modifier.fillMaxSize().nestedScroll(search.pull)) {
+        if (state.value != null) MaterialsSearchDrawer(search, listState)
         LazyColumn(
-            modifier = Modifier.weight(1f).fillMaxWidth().nestedScroll(search.pull),
+            modifier = Modifier.weight(1f).fillMaxWidth(),
             state = listState,
             contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
             verticalArrangement = Arrangement.spacedBy(16.dp),
