@@ -1180,6 +1180,30 @@ class AuthTokenManagerRefreshTest {
         assertNull(tokens.refreshToken)
     }
 
+    /**
+     * The saved failure is the sign-in's it was sent for, and no other's: a request of one sign-in
+     * that got no token reads it after another sign-in's refresh may have saved its own. Here the
+     * first account's refresh fails and its pause outlives its sign-out, so the next account's
+     * request gets no token and reads what the first one saved.
+     */
+    @Test
+    fun `a failure saved for one sign-in is never another sign-in's cause`() = runTest {
+        val manager = networkManager("http://backend.localhost/v3") {
+            dns { host -> throw UnknownHostException(host) }
+        }
+        val first = manager.noHeader()
+        manager.logout()
+        manager.session.signIns.open()
+        tokens.save("access-next", "refresh-next", 0L)
+
+        val next = manager.noHeader()
+
+        assertTrue("${first?.cause}", first?.cause is UnknownHostException)
+        assertTrue("paused, no token", next != null)
+        assertNull("${next?.cause}", next?.cause)
+        assertEquals(1, calls.get())
+    }
+
     @Test
     fun `a departing refresh that never left is not the session's cause`() = runTest {
         val manager = manager(Reply.Unsent)

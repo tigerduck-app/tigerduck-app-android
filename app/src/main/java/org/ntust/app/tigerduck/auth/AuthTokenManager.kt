@@ -95,10 +95,10 @@ class AuthTokenManager(
     private val signIns = BackendServices(AuthApi::class.java, signInClient)
 
     // When a refresh last got a 429 or a 5xx, or could not be sent, read and written under
-    // refreshMutex; and what kept the session's last refresh send from an answer, the cause of the
-    // NotSignedInException a request gets without a header, until a refresh or a login is answered.
+    // refreshMutex; and what kept the session's last refresh send from an answer, with the sign-in
+    // it was sent for, until a refresh or a login is answered (requireAuthHeader).
     private var refreshPausedAt: Long? = null
-    @Volatile private var refreshFailure: IOException? = null
+    @Volatile private var refreshFailure: RefreshFailure? = null
 
     // Held from asking a sign-in through the token write that depends on it, so
     // a sign-out cannot fall between a reply's check and its save. Taken before
@@ -176,7 +176,8 @@ class AuthTokenManager(
     suspend fun requireAuthHeader(signIn: SignIn): String {
         if (!signIn.isCurrent) throw NotSignedInException()
         if (!signInAtCurrentBackend(under = signIn)) throw NotSignedInException()
-        val access = validTokenIfSignedIn(signIn) ?: refresh(signIn) ?: throw NotSignedInException(refreshFailure)
+        val access = validTokenIfSignedIn(signIn) ?: refresh(signIn)
+            ?: throw NotSignedInException(refreshFailure?.causeFor(signIn))
         if (!hasSessionAt(baseUrl)) throw NotSignedInException()
         return "Bearer $access"
     }
@@ -797,7 +798,7 @@ class AuthTokenManager(
                 refreshed
             }
         } catch (e: IOException) {
-            if (signIn != null) refreshFailure = e
+            if (signIn != null) refreshFailure = RefreshFailure(signIn, e)
             if (e.wasNeverSent() || progress.failedBeforeWriting) {
                 Log.w(TAG, "refresh not sent: ${e.logSummary()}; keeping the tokens")
                 countSends(refreshToken, sendsBefore, signIn)
