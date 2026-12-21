@@ -63,6 +63,32 @@ class MoodleMaterialsJsonTest {
     }
 
     @Test
+    fun `a link to the site's host is kept without its credentials, another site's as written`() {
+        val materials = MoodleMaterialsJson.materials(
+            json(
+                """
+                [{"id":10,"name":"Links","section":1,"modules":[
+                   {"id":201,"instance":21,"modname":"url","name":"Attachment","contents":[{"type":"url",
+                     "fileurl":"https://moodle2.ntust.edu.tw/webservice/pluginfile.php/1/mod_forum/attachment/2/a.pdf?token=SECRET1&forcedownload=1"}]},
+                   {"id":202,"instance":22,"modname":"url","name":"Other port","contents":[{"type":"url",
+                     "fileurl":"https://reader:pw@moodle2.ntust.edu.tw:8443/mod/page/view.php?id=3&WSTOKEN=SECRET2"}]},
+                   {"id":203,"instance":23,"modname":"url","name":"Form","contents":[{"type":"url",
+                     "fileurl":"https://reader:pw@forms.example/join?token=theirs&x=1"}]}]}]
+                """,
+            ),
+        )
+
+        assertEquals(
+            listOf(
+                "https://moodle2.ntust.edu.tw/webservice/pluginfile.php/1/mod_forum/attachment/2/a.pdf?forcedownload=1",
+                "https://moodle2.ntust.edu.tw:8443/mod/page/view.php?id=3",
+                "https://reader:pw@forms.example/join?token=theirs&x=1",
+            ),
+            materials.sections.single().materials.map { it.link },
+        )
+    }
+
+    @Test
     fun `a section Moodle sends without its number has none`() {
         val materials = MoodleMaterialsJson.materials(
             json(

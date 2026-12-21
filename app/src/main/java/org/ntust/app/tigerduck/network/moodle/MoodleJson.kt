@@ -2,6 +2,7 @@ package org.ntust.app.tigerduck.network.moodle
 
 import com.google.gson.JsonElement
 import com.google.gson.JsonObject
+import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import org.ntust.app.tigerduck.network.MoodleWebserviceError
 import org.ntust.app.tigerduck.network.model.MoodleSubmissionFeedback
 import org.ntust.app.tigerduck.network.model.moodle.MoodleAssignmentGrade
@@ -16,6 +17,7 @@ import org.ntust.app.tigerduck.network.model.moodle.MoodleMemberField
 import org.ntust.app.tigerduck.network.model.moodle.MoodleMemberRole
 import org.ntust.app.tigerduck.network.model.moodle.MoodleSubmissionComment
 import org.ntust.app.tigerduck.network.model.moodle.MoodlePost
+import org.ntust.app.tigerduck.shared.tls.pinHostName
 
 /**
  * Moodle's answers read into the app's models. Gson's tree API rather than reflection, so R8 has
@@ -128,6 +130,12 @@ object MoodleJson {
      * own as it goes ([MoodleFileUrls.downloadRequest]).
      */
     fun keptFileUrl(url: String): String = MoodleCredentialScrub.stripped(url, wholeHost = true)
+
+    /** A link from a Moodle answer as the app keeps it: on the site's host, any port, by [keptFileUrl]; another site's as written. */
+    fun keptLink(address: String): String {
+        val host = address.toHttpUrlOrNull()?.host ?: return address
+        return if (pinHostName(host) == pinHostName(MoodleSite.host)) keptFileUrl(address) else address
+    }
 
     /**
      * A file in a Moodle answer: a post's attachment or a module's content. Moodle's file
