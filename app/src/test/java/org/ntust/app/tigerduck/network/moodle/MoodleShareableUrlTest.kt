@@ -128,6 +128,23 @@ class MoodleShareableUrlTest {
     }
 
     @Test
+    fun `a token name escaped again and again and a wstoken segment go from the site's links too, as the scrub reads them`() {
+        assertEquals(
+            "https://moodle2.ntust.edu.tw:8443/pluginfile.php/1/a.pdf?forcedownload=1",
+            MoodleFileUrls.shareable("https://moodle2.ntust.edu.tw:8443/webservice/pluginfile.php/1/a.pdf?%2577stoken=S1&forcedownload=1"),
+        )
+        assertEquals(
+            "https://moodle2.ntust.edu.tw/mod/url/view.php?id=3",
+            MoodleFileUrls.shareable("https://moodle2.ntust.edu.tw/mod/url/view.php?id=3&%252574oken=S2"),
+        )
+        assertEquals(
+            "https://moodle2.ntust.edu.tw/pluginfile.php/1/a.pdf",
+            MoodleFileUrls.shareable("https://moodle2.ntust.edu.tw/webservice/pluginfile.php/1/wstoken/S3/a.pdf"),
+        )
+        assertEquals("https://example.com/a/wstoken/theirs/b", MoodleFileUrls.shareable("https://example.com/a/wstoken/theirs/b"))
+    }
+
+    @Test
     fun `a dotted local site's own links lose their credentials, dotted or not`() {
         MoodleSite.setLocalMoodle(MoodleSite.LocalMoodle.of("https://moodle.local.:8443", "local-made-up", null)!!)
 

@@ -23,20 +23,21 @@ object MoodleCredentialScrub {
      * The site's are those on its origin (https, its host and its port) and relative ones. Names
      * and segments compare after percent-decoding. One that does not parse loses its user
      * information and, on the site, what the string form removes ([strippedText]). [written] may
-     * have any run of slashes after a web scheme, as a browser reads it.
+     * have any run of slashes after a web scheme, as a browser reads it. With [wholeHost], for a link
+     * leaving the app, every scheme and port of the site's host counts as the site's.
      */
-    fun stripped(written: String): String {
+    fun stripped(written: String, wholeHost: Boolean = false): String {
         // A browser skips any run of slashes or backslashes after a web scheme to the authority,
         // which java.net.URI reads as a path: user information there goes too.
         val url = USER_AFTER_SLASHES.replace(written, "$1")
-        val uri = runCatching { URI(url) }.getOrNull() ?: return strippedUnparsed(url)
+        val uri = runCatching { URI(url) }.getOrNull() ?: return strippedUnparsed(url, wholeHost)
         // `https:path` with no slashes reads, in a browser, on the page's own origin: relative.
         if (uri.isOpaque) return if (uri.scheme.equals("https", ignoreCase = true)) "${uri.scheme}:" + strippedReference(url.substringAfter(':')) else url
         val authority = uri.rawAuthority
         // From the authority as written: one java.net.URI keeps as a registry name, such as an
         // escaped host's, has no user information of its own.
         val keptAuthority = authority?.substringAfterLast('@')
-        val onSite = keptAuthority == null || isSiteAuthority(uri.scheme, keptAuthority)
+        val onSite = keptAuthority == null || isSiteAuthority(uri.scheme, keptAuthority, wholeHost)
         val path = uri.rawPath.orEmpty()
         val query = uri.rawQuery
         val keptPath = if (onSite) strippedPath(path) else path
@@ -97,12 +98,12 @@ object MoodleCredentialScrub {
      * [url], which `java.net.URI` does not read, without user information, and on the site, or
      * relative, without its credential items (escaped names too) and segments.
      */
-    private fun strippedUnparsed(url: String): String {
+    private fun strippedUnparsed(url: String, wholeHost: Boolean): String {
         val match = AUTHORITY.find(url)
         val authority = match?.groups?.get(2)
         val hostPort = authority?.value?.substringAfterLast('@')
         val kept = if (authority != null && hostPort != null) url.replaceRange(authority.range, hostPort) else url
-        if (hostPort != null && !isSiteAuthority(match.groups[1]?.value, hostPort)) return kept
+        if (hostPort != null && !isSiteAuthority(match.groups[1]?.value, hostPort, wholeHost)) return kept
         val start = if (authority != null && hostPort != null) authority.range.first + hostPort.length else 0
         return kept.take(start) + strippedReference(kept.drop(start))
     }
@@ -145,12 +146,13 @@ object MoodleCredentialScrub {
     /**
      * Whether a URL of [scheme] (none for a scheme-relative one) and [hostPort], `host[:port]` as
      * written, is on the site's origin: its host read as OkHttp reads it (escapes decoded,
-     * lowercased, IDN), a trailing dot aside, and its port, 443 when none.
+     * lowercased, IDN), a trailing dot aside, and its port, 443 when none; with [wholeHost], its
+     * host alone, any scheme or port.
      */
-    private fun isSiteAuthority(scheme: String?, hostPort: String): Boolean {
-        if (scheme != null && !scheme.equals("https", ignoreCase = true)) return false
+    private fun isSiteAuthority(scheme: String?, hostPort: String, wholeHost: Boolean = false): Boolean {
+        if (!wholeHost && scheme != null && !scheme.equals("https", ignoreCase = true)) return false
         val url = "https://$hostPort/".toHttpUrlOrNull() ?: return false
-        return pinHostName(url.host) == pinHostName(MoodleSite.host) && url.port == MoodleSite.port
+        return pinHostName(url.host) == pinHostName(MoodleSite.host) && (wholeHost || url.port == MoodleSite.port)
     }
 
     /**

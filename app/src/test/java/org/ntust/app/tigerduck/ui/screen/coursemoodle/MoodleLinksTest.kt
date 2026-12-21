@@ -52,4 +52,20 @@ class MoodleLinksTest {
         val page = "https://moodle2.ntust.edu.tw/mod/page/view.php?id=1"
         assertEquals("any other link is left alone", page, moodleWebLink(page))
     }
+
+    @Test
+    fun `a link of the site's host, any port, loses wstoken in any case or escape, a wstoken segment and its user`() {
+        assertEquals(
+            "http://moodle2.ntust.edu.tw:8443/pluginfile.php/1/a.pdf?x=1",
+            moodleWebLink("http://u:p@moodle2.ntust.edu.tw:8443/webservice/pluginfile.php/1/a.pdf?WSTOKEN=S1&x=1&w%73token=S2&%252574oken=S3"),
+        )
+        assertEquals(
+            "https://moodle2.ntust.edu.tw/mod/page/view.php?id=1",
+            moodleWebLink("https://moodle2.ntust.edu.tw/mod/page/view.php?id=1&wstoken=S4"),
+        )
+        assertEquals(
+            "https://moodle2.ntust.edu.tw/pluginfile.php/1/a.pdf",
+            moodleWebLink("https://moodle2.ntust.edu.tw/tokenpluginfile.php/KEY5/1/a.pdf"),
+        )
+    }
 }

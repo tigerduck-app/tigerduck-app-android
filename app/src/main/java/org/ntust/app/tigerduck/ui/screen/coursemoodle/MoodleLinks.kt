@@ -21,6 +21,7 @@ import org.ntust.app.tigerduck.data.preferences.AppPreferences
 import org.ntust.app.tigerduck.di.ApplicationScope
 import org.ntust.app.tigerduck.mail.resolveAttachmentMimeType
 import org.ntust.app.tigerduck.network.moodle.MoodleAutologin
+import org.ntust.app.tigerduck.network.moodle.MoodleCredentialScrub
 import org.ntust.app.tigerduck.files.FileViewer
 import org.ntust.app.tigerduck.network.moodle.SHARED_NOT_VIEWED_EXTENSIONS
 import org.ntust.app.tigerduck.network.moodle.MoodleFileUrls
@@ -353,15 +354,16 @@ fun moodleFileType(
     return resolveAttachmentMimeType(declared.orEmpty(), fileName, extensionLookup)
 }
 
-/** [url] as the website serves it: the web-service file path becomes the web one, without a token. */
+/**
+ * [url], a link of the Moodle site's host, as the website serves it: without what the scrub takes
+ * off the site's links, on any scheme or port of its host ([MoodleCredentialScrub.stripped]: a
+ * `token` or `wstoken` item in any case or escape, a `/wstoken/` segment, the access key's path,
+ * user information), and the web-service file path as the web one.
+ */
 internal fun moodleWebLink(url: String): String {
-    val uri = url.toUri()
+    val scrubbed = MoodleCredentialScrub.stripped(url, wholeHost = true)
+    val uri = scrubbed.toUri()
     val path = uri.encodedPath.orEmpty()
-    if (!path.startsWith("/webservice/pluginfile.php/")) return url
-    val builder = uri.buildUpon().encodedPath(path.removePrefix("/webservice")).clearQuery()
-    for (name in uri.queryParameterNames) {
-        if (name == "token") continue
-        uri.getQueryParameters(name).forEach { builder.appendQueryParameter(name, it) }
-    }
-    return builder.build().toString()
+    if (!path.startsWith("/webservice/pluginfile.php/")) return scrubbed
+    return uri.buildUpon().encodedPath(path.removePrefix("/webservice")).build().toString()
 }

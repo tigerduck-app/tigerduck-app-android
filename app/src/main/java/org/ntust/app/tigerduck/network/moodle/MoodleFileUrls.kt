@@ -37,17 +37,21 @@ object MoodleFileUrls {
      * nothing to strip comes back byte for byte, its port, case, encoding and fragment untouched.
      *
      * What goes, on Moodle's host (NTUST's or a local site's, either spelled with or without a
-     * trailing dot), whatever the scheme or port: a query entry whose decoded name is `token`,
-     * `wstoken` or `privatetoken`, and a user. On Moodle's own credential paths, on any host, which
-     * covers links from a site the app used before: the same, the key of `tokenpluginfile.php/<key>`
-     * (the path then `pluginfile.php`'s), the web service's `pluginfile.php` path for the web one once
-     * its token goes, and an `autologin.php` link's one-time `key`; the REST script,
+     * trailing dot), whatever the scheme or port: first what the scrub takes off the site's links
+     * ([MoodleCredentialScrub.stripped]: a `/wstoken/` segment, a token name escaped any way), then a
+     * query entry whose name, at any of its decoded forms, is `token`, `wstoken` or `privatetoken`,
+     * and a user. On Moodle's own credential paths, on any host, which covers links from a site the
+     * app used before: the same query entries and user, the key of `tokenpluginfile.php/<key>` (the
+     * path then `pluginfile.php`'s), the web service's `pluginfile.php` path for the web one once its
+     * token goes, and an `autologin.php` link's one-time `key`; the REST script,
      * `webservice/rest/server.php`, is one too. A path is read as the server reads it ([serverPath]).
      * Moodle's links shared from the app ([org.ntust.app.tigerduck.ui.screen.coursemoodle.shareMoodleLink]),
      * and the TigerDuck browser's share, copy, open-elsewhere and leave-for, go through here.
      */
     fun shareable(url: String): String {
-        val parsed = url.toHttpUrlOrNull() ?: return url
+        val written = url.toHttpUrlOrNull() ?: return url
+        val scrubbed = if (isSiteHost(written.host)) MoodleCredentialScrub.stripped(url, wholeHost = true) else url
+        val parsed = scrubbed.toHttpUrlOrNull() ?: return scrubbed
         val segments = parsed.pathSegments.filter { it.isNotEmpty() }
         val path = serverPath(parsed)
         val keyInPath = path.firstOrNull() == "tokenpluginfile.php" && path.size >= 2
@@ -57,9 +61,11 @@ object MoodleFileUrls {
         val credentialPath = file != null || autologin || path.firstOrNull() == "tokenpluginfile.php" || path.take(REST.size) == REST
         if (!isSiteHost(parsed.host) && !credentialPath) return url
         val credentials = (0 until parsed.querySize).filter { i ->
-            parsed.queryParameterName(i).lowercase().let { it in SHARED_CREDENTIALS || autologin && it == "key" }
+            val name = parsed.queryParameterName(i)
+            MoodleCredentialScrub.decodedForms(name).any { it.lowercase() in SHARED_CREDENTIALS } || autologin && name.lowercase() == "key"
         }.toSet()
-        if (credentials.isEmpty() && !keyInPath && parsed.username.isEmpty() && parsed.password.isEmpty()) return url
+        val noUser = parsed.username.isEmpty() && parsed.password.isEmpty()
+        if (scrubbed == url && credentials.isEmpty() && !keyInPath && noUser) return url
         val builder = parsed.newBuilder().username("").password("")
         if (file != null) builder.encodedPath("/").addPathSegment("pluginfile.php").apply { file.forEach(::addPathSegment) }
         // The entries kept as they were written: one encoded piece per entry, as OkHttp splits them.
