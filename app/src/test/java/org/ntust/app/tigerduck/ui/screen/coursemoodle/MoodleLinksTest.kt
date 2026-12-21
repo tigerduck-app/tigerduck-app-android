@@ -63,6 +63,16 @@ class MoodleLinksTest {
     }
 
     @Test
+    fun `a link whose path a backslash separates opens without its wstoken or key`() {
+        assertEquals("https://moodle2.ntust.edu.tw/pluginfile.php/1/a.pdf", moodleWebLink("https://moodle2.ntust.edu.tw/pluginfile.php\\wstoken\\SECRET1/1/a.pdf"))
+        assertEquals("https://moodle2.ntust.edu.tw/pluginfile.php/1/a.pdf", moodleWebLink("https://moodle2.ntust.edu.tw/tokenpluginfile.php\\KEY2\\1/a.pdf"))
+        assertEquals(
+            "https://moodle2.ntust.edu.tw/pluginfile.php/1/a.pdf",
+            moodleWebLink("https://moodle2.ntust.edu.tw/webservice\\pluginfile.php/wstoken%5CSECRET3\\1/a.pdf"),
+        )
+    }
+
+    @Test
     fun `a link of the site's host, any port, loses wstoken in any case or escape, a wstoken segment and its user`() {
         assertEquals(
             "http://moodle2.ntust.edu.tw:8443/pluginfile.php/1/a.pdf?x=1",

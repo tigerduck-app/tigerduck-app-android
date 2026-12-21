@@ -46,12 +46,18 @@ object MoodleFileUrls {
      * path then `pluginfile.php`'s), the web service's `pluginfile.php` path for the web one once its
      * token goes, and an `autologin.php` link's one-time `key`; the REST script,
      * `webservice/rest/server.php`, is one too. A path is read as the server reads it ([serverPath]).
-     * Moodle's links shared from the app ([org.ntust.app.tigerduck.ui.screen.coursemoodle.shareMoodleLink]),
+     * A backslash before the query is a slash to OkHttp and a browser, so such a link goes as they
+     * read it. Moodle's links shared from the app ([org.ntust.app.tigerduck.ui.screen.coursemoodle.shareMoodleLink]),
      * and the TigerDuck browser's share, copy, open-elsewhere and leave-for, go through here.
      */
     fun shareable(url: String): String {
         val written = url.toHttpUrlOrNull() ?: return url
-        val scrubbed = if (isSiteHost(written.host)) MoodleCredentialScrub.strippedLeaving(url) else url
+        val scrubbed = when {
+            isSiteHost(written.host) -> MoodleCredentialScrub.strippedLeaving(url)
+            // Another site's goes as written, but a path a backslash separates as a browser reads it.
+            MoodleCredentialScrub.hasBackslashInPath(url) -> written.toString()
+            else -> url
+        }
         val parsed = scrubbed.toHttpUrlOrNull() ?: return scrubbed
         val segments = parsed.pathSegments.filter { it.isNotEmpty() }
         val path = serverPath(parsed)

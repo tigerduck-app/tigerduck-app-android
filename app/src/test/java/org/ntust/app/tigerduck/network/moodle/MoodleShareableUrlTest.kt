@@ -155,6 +155,14 @@ class MoodleShareableUrlTest {
     }
 
     @Test
+    fun `a path read past backslashes loses its wstoken and key, and another site's keeps its parameters as a browser reads it`() {
+        assertEquals("https://moodle2.ntust.edu.tw/pluginfile.php/1/a.pdf", MoodleFileUrls.shareable("https://moodle2.ntust.edu.tw/pluginfile.php\\wstoken\\SECRET1/1/a.pdf"))
+        assertEquals("https://moodle2.ntust.edu.tw/pluginfile.php/1/a.pdf", MoodleFileUrls.shareable("https://moodle2.ntust.edu.tw/tokenpluginfile.php\\KEY2\\1/a.pdf"))
+        assertEquals("https://moodle2.ntust.edu.tw/pluginfile.php/1/a.pdf", MoodleFileUrls.shareable("https://moodle2.ntust.edu.tw/pluginfile.php%5Cwstoken\\SECRET3/1/a.pdf"))
+        assertEquals("https://example.com/a/b?token=theirs", MoodleFileUrls.shareable("https://example.com/a\\b?token=theirs"))
+    }
+
+    @Test
     fun `a dotted local site's own links lose their credentials, dotted or not`() {
         MoodleSite.setLocalMoodle(MoodleSite.LocalMoodle.of("https://moodle.local.:8443", "local-made-up", null)!!)
 

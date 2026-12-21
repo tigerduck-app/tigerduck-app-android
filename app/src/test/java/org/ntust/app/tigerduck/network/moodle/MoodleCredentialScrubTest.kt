@@ -178,6 +178,27 @@ class MoodleCredentialScrubTest {
     }
 
     @Test
+    fun `a path read past backslashes, raw or escaped, loses its wstoken and key, as a browser reads it`() {
+        // OkHttp and a browser read a backslash in the path as a slash.
+        assertEquals("$site/pluginfile.php/1/a.pdf", MoodleCredentialScrub.stripped("$site/pluginfile.php\\wstoken\\SECRET1/1/a.pdf"))
+        assertEquals("$site/pluginfile.php/1/a.pdf", MoodleCredentialScrub.stripped("$site/tokenpluginfile.php\\KEY2\\1/a.pdf"))
+        assertEquals("$site/pluginfile.php/1/a.pdf", MoodleCredentialScrub.stripped("$site\\tokenpluginfile.php\\KEY3\\1\\a.pdf"))
+        assertEquals("$site/pluginfile.php/1/a.pdf", MoodleCredentialScrub.stripped("$site/pluginfile.php/wstoken\\SECRET4/1/a.pdf"))
+        // An escaped backslash a server may decode, at any depth decodedForms reads, separates segments too.
+        assertEquals("$site/pluginfile.php/1/a.pdf", MoodleCredentialScrub.stripped("$site/pluginfile.php%5Cwstoken%5cSECRET5/1/a.pdf"))
+        assertEquals("$site/pluginfile.php%25255C1/a.pdf", MoodleCredentialScrub.stripped("$site/tokenpluginfile.php%255CKEY6%25255C1/a.pdf"))
+        // A dot segment a browser resolves hides none either.
+        assertEquals("$site/x/y", MoodleCredentialScrub.stripped("$site/x/wstoken/./SECRET7/y"))
+        // In text, and in a URL nothing parses.
+        val html = MoodleCredentialScrub.strippedHtml(
+            """<p>/pluginfile.php\wstoken\SECRET8/1/a.png, \tokenpluginfile.php\KEY9\1\b.png and //moodle2.ntust.edu.tw/x\wstoken\SECRET10/y</p>""",
+        )!!
+        for (secret in listOf("SECRET8", "KEY9", "SECRET10")) assertFalse("$secret left in $html", html.contains(secret))
+        // Another site's keeps its parameters, read as a browser reads it.
+        assertEquals("https://example.com/a/b?token=theirs", MoodleCredentialScrub.stripped("https://example.com/a\\b?token=theirs"))
+    }
+
+    @Test
     fun `a URL that does not parse loses an escaped token name on the site`() {
         assertEquals("$site/a b.pdf?x=1", MoodleCredentialScrub.stripped("$site/a b.pdf?%74oken=S&x=1"))
         assertEquals("/a b.pdf#p", MoodleCredentialScrub.stripped("/a b.pdf?%77stoken=S#p"))
