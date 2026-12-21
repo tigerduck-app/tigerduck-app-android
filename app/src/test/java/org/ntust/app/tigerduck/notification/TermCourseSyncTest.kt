@@ -29,6 +29,7 @@ import org.ntust.app.tigerduck.data.model.GradeStatus
 import org.ntust.app.tigerduck.data.model.ScoreReport
 import org.ntust.app.tigerduck.data.preferences.AppPreferences
 import org.ntust.app.tigerduck.data.preferences.V3TokenStore
+import org.ntust.app.tigerduck.network.CourseSelectionLists
 import org.ntust.app.tigerduck.network.model.MoodleEnrolledCourse
 import org.ntust.app.tigerduck.network.resolveAnnouncementEndpoint
 import org.ntust.app.tigerduck.push.PushApiClient
@@ -67,7 +68,7 @@ class TermCourseSyncTest {
     private val sources = object : TermCourseSync.Sources {
         override fun servesSelection(semester: String) = semester == selectionTerm
 
-        override suspend fun selection(studentId: String, password: String, fresh: Boolean): List<String> {
+        override suspend fun selection(studentId: String, password: String, semester: String, fresh: Boolean): List<String> {
             selectionAsks += fresh
             return answer ?: error("course selection is down")
         }
@@ -477,6 +478,87 @@ class TermCourseSyncTest {
         assertEquals(listOf(HAND), cache.loadCourses(TERM).map { it.courseNo })
         assertEquals(listOf(listOf(HAND) to null), uploads())
     }
+
+    /**
+     * Course selection's list split on 2026-12-21 (CourseSelectionLists): a build before it read
+     * D01, which now lists the term in session, for the term selection is open for, and filed the
+     * one term's courses under the other, here and on the backend. A refresh of the open term now
+     * reads D03, whose link D01's menu names with that term: the term is D03's courses, the ones
+     * filed under it before are dropped here, so the backend's copies are not merged back, and
+     * only D03's go up, as the term's roster, which takes the others off the backend.
+     */
+    @Test
+    fun `a refresh of the term D03 lists replaces the courses D01 filed under it and sends only D03's`() = runTest {
+        selectionTerm = OTHER_TERM
+        // What a build before the fix left: D01's courses kept as the open term's answer, and saved under it.
+        cache.recordSelectionRoster(OTHER_TERM, listOf(CS1, CS2), testSignIn())
+        cache.saveCourses(listOf(CS1, CS2).map { Course(courseNo = it, courseName = it, moodleIdNumber = "$OTHER_TERM$it") }, OTHER_TERM, testSignIn())
+
+        termSync(split(d01 = listPage(OTHER_TERM, CS1, CS2), d03 = listPage(OTHER_TERM, CS3))).sync(STUDENT, PASSWORD, OTHER_TERM, signIn = signIn)
+
+        assertEquals(listOf(CS3), cache.loadCourses(OTHER_TERM).map { it.courseNo })
+        assertEquals(listOf(listOf(CS3) to listOf(OTHER_TERM)), uploads())
+        assertEquals(setOf(CS1, CS2), cache.loadSelectionDroppedNos()[OTHER_TERM].orEmpty().toSet())
+        assertEquals(listOf(CourseSelectionLists.CURRENT_LIST_URL, CourseSelectionLists.NEXT_LIST_URL), listsAsked)
+    }
+
+    /**
+     * A term neither list holds (D03 lists another term) is an empty answer, as iOS's `([], false)`:
+     * no failure to retry, no answer kept, and the term's courses stay as they are, nothing sent,
+     * the roster the backend asks for neither.
+     */
+    @Test
+    fun `a term neither list holds keeps its courses, sends nothing and is no failure`() = runTest {
+        selectionTerm = OTHER_TERM
+        cache.saveCourses(listOf(Course(courseNo = CS1, courseName = CS1)), OTHER_TERM, testSignIn())
+        val neither = split(d01 = listPage("1162", CS2), d03 = listPage("1162", CS3))
+
+        assertTrue(termSync(neither).sync(STUDENT, PASSWORD, OTHER_TERM, signIn = signIn))
+        assertTrue(termSync(neither).sync(STUDENT, PASSWORD, OTHER_TERM, rosterRequested = true, signIn = signIn))
+
+        assertEquals(listOf(CS1), cache.loadCourses(OTHER_TERM).map { it.courseNo })
+        assertEquals(emptyList<Any>(), uploads())
+        assertNull(cache.selectionAnswerIn(OTHER_TERM))
+        assertEquals(0, uploadFailures)
+        assertEquals(listOf(CourseSelectionLists.CURRENT_LIST_URL, CourseSelectionLists.CURRENT_LIST_URL), listsAsked)
+    }
+
+    /**
+     * A menu that links D03 but gives it no term to read is no answer, as on iOS: not D01's
+     * courses, which may be either term's. The fetch fails, to be retried, and nothing changes.
+     */
+    @Test
+    fun `a D03 link with no term to read is a failure that reads neither list and changes nothing`() = runTest {
+        selectionTerm = OTHER_TERM
+        cache.saveCourses(listOf(Course(courseNo = CS1, courseName = CS1)), OTHER_TERM, testSignIn())
+        val unreadable = split(d01 = listPage("", CS2), d03 = listPage("", CS3))
+
+        assertFalse(termSync(unreadable).sync(STUDENT, PASSWORD, OTHER_TERM, signIn = signIn))
+
+        assertEquals(listOf(CS1), cache.loadCourses(OTHER_TERM).map { it.courseNo })
+        assertEquals(emptyList<Any>(), uploads())
+        assertNull(cache.selectionAnswerIn(OTHER_TERM))
+        assertEquals(listOf(CourseSelectionLists.CURRENT_LIST_URL), listsAsked)
+    }
+
+    /** The pages course selection's answer was read from, in order. */
+    private val listsAsked = mutableListOf<String>()
+
+    /** [sources] but course selection, read through CourseSelectionLists off [d01] and [d03]. */
+    private fun split(d01: String, d03: String) = object : TermCourseSync.Sources by sources {
+        override suspend fun selection(studentId: String, password: String, semester: String, fresh: Boolean): List<String> =
+            CourseSelectionLists.courseNosFor(semester) { url ->
+                listsAsked += url
+                if (url == CourseSelectionLists.NEXT_LIST_URL) d03 else d01
+            }
+    }
+
+    /** A 選課清單 page listing [courseNos], whose menu, as the site's, names [nextTerm] as D03's, or no term when empty. */
+    private fun listPage(nextTerm: String, vararg courseNos: String) = """
+        <li> <a Style="font-size:18px;" href="/ChooseList/D01/D01">選課清單</a></li>
+        <li> <a Style="font-size:18px;" href="/ChooseList/D03/D03">選課清單${if (nextTerm.isEmpty()) "" else "($nextTerm)"}</a></li>
+        <table><tr><th>課程代碼</th></tr>${courseNos.joinToString("") { "<tr><td>$it</td><td>$it</td></tr>" }}</table>
+    """.trimIndent()
 
     /** A running term's transcript: [TERM] is the newest it lists, so the term only gains from it. */
     private fun transcriptListing(vararg codes: String) = ScoreReport(
