@@ -148,6 +148,17 @@ class MoodleCredentialScrubTest {
     }
 
     @Test
+    fun `a token name escaped again and again, as deep as iOS decodes it, goes from the site's URLs and text`() {
+        assertEquals("$site/pluginfile.php/31/a.pdf?a=1", MoodleCredentialScrub.stripped("$site/pluginfile.php/31/a.pdf?%2574oken=S1&a=1"))
+        // `w` escaped three times: the name as written and three decodings, as iOS's decodedForms reads it.
+        assertEquals("$site/pluginfile.php/31/a.pdf", MoodleCredentialScrub.stripped("$site/pluginfile.php/31/a.pdf?%252577stoken=S2"))
+        assertEquals("$site/a b.pdf?x=1", MoodleCredentialScrub.stripped("$site/a b.pdf?%2574oken=S3&x=1"))
+        val html = MoodleCredentialScrub.strippedHtml("""<p>Notes at /notes?%2574oken=S4&amp;x=1</p><a href="/x?%252574oken=S5">x</a>""")!!
+        for (secret in listOf("S4", "S5")) assertFalse("$secret left in $html", html.contains(secret))
+        assertEquals("https://forms.example/join?%2574oken=abc", MoodleCredentialScrub.stripped("https://forms.example/join?%2574oken=abc"))
+    }
+
+    @Test
     fun `a URL that does not parse loses an escaped token name on the site`() {
         assertEquals("$site/a b.pdf?x=1", MoodleCredentialScrub.stripped("$site/a b.pdf?%74oken=S&x=1"))
         assertEquals("/a b.pdf#p", MoodleCredentialScrub.stripped("/a b.pdf?%77stoken=S#p"))

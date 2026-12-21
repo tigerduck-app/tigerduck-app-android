@@ -180,11 +180,14 @@ object MoodleCredentialScrub {
         return kept.takeIf { it.isNotEmpty() }?.joinToString("&")
     }
 
-    /** Whether a query [item]'s name, decoded, in any case and after any doubled `&amp;`'s `amp;`, is a credential's. */
-    private fun isCredentialItem(item: String): Boolean {
-        var name = lenientPercentDecoded(item.substringBefore('=')).lowercase()
+    /**
+     * Whether a query [item]'s name, at any of its decoded forms ([decodedForms], as iOS's
+     * `isCredentialName` reads it), in any case and after any doubled `&amp;`'s `amp;`, is a credential's.
+     */
+    private fun isCredentialItem(item: String): Boolean = decodedForms(item.substringBefore('=')).any { form ->
+        var name = form.lowercase()
         while (name.startsWith("amp;")) name = name.removePrefix("amp;")
-        return name in PARAMETER_NAMES
+        name in PARAMETER_NAMES
     }
 
     /**

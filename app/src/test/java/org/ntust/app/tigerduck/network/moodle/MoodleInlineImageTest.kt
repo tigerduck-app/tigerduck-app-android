@@ -358,6 +358,24 @@ class MoodleInlineImageTest {
     }
 
     @Test
+    fun `a redirect hop carrying a token name or a wstoken segment escaped again and again, as iOS decodes them, is not followed`() = runTest {
+        val first = "$site/tokenpluginfile.php/KEY123/37/a.png"
+        for (target in listOf(
+            "$site/pluginfile.php/37/b.png?%2574oken=x",
+            "$site/pluginfile.php/37/b.png?a=1&%252577stoken=x",
+            "$site/pluginfile.php/%2577stoken/x/37/b.png",
+        )) {
+            sent.clear()
+            answers = mapOf(first to redirect(target), target to image())
+
+            val failure = runCatching { fetch("$site/pluginfile.php/37/a.png", "KEY123") }.exceptionOrNull()
+
+            assertTrue("$target: $failure", failure is MoodleWebserviceError.MalformedResponse)
+            assertEquals(target, listOf(first), sent.map { it.url })
+        }
+    }
+
+    @Test
     fun `the token's POST is not followed to a private access key's path, the key's GET is`() = runTest {
         val next = "$site/tokenpluginfile.php/OTHERKEY/37/b.png"
         answers = mapOf("$site/webservice/pluginfile.php/37/a.png" to redirect(next), next to image())

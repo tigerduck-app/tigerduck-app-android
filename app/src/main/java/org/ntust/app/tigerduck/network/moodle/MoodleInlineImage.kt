@@ -86,9 +86,15 @@ object MoodleInlineImage {
         return MoodlePageTexts.holdsAny(rest.toString(), secrets)
     }
 
-    /** Whether [url] carries a Moodle credential: a `token` or `wstoken` item in any case, or a `/wstoken/` segment. */
+    /**
+     * Whether [url] carries a Moodle credential: a `token` or `wstoken` item or a `/wstoken/`
+     * segment, in any case, at any decoded form of the name or segment as written
+     * ([MoodleCredentialScrub.decodedForms], as iOS's `carriesCredential` reads them).
+     */
     private fun carriesCredential(url: HttpUrl): Boolean =
-        url.queryParameterNames.any { it.lowercase() in CREDENTIAL_ITEMS } || url.pathSegments.any { it.lowercase() == "wstoken" }
+        url.encodedQuery?.split('&').orEmpty().any { item ->
+            MoodleCredentialScrub.decodedForms(item.substringBefore('=')).any { it.lowercase() in CREDENTIAL_ITEMS }
+        } || url.encodedPathSegments.any { segment -> MoodleCredentialScrub.decodedForms(segment).any { it.lowercase() == "wstoken" } }
 
     /** [request]'s image, its redirects followed by hand; see the class. Blocking reads run on IO. */
     internal suspend fun fetch(client: OkHttpClient, request: Request, secrets: List<String> = emptyList()): ByteArray {
