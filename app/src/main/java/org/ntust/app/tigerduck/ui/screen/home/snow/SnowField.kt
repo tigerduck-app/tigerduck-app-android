@@ -200,6 +200,15 @@ internal class SnowField(private val random: Random = Random.Default) {
     private fun capacity(depth: SnowDepth, lifetime: Float): Int =
         (Snow.birthRate(depth, fieldWidthDp, powerSave = false) * lifetime * 1.1f).roundToInt() + 16
 
+    /**
+     * Room for a layer that has [had] and now needs [needed]: at least twice as much, so a pane grown
+     * through many sizes reallocates a few times in all, and never more than twice the most any size
+     * it was fitted to needs. A cap at the widest density for the field's height would stop the
+     * doubling as soon as the width passes [Snow.MOST_PHONE_WIDTHS], and growth by height alone would
+     * reallocate at each size again.
+     */
+    private fun grown(had: Int, needed: Int): Int = maxOf(needed, had * 2)
+
     private fun resize(widthPx: Float, heightPx: Float) {
         val oldWidth = fieldWidthPx
         val oldHeight = fieldHeightPx
@@ -210,7 +219,11 @@ internal class SnowField(private val random: Random = Random.Default) {
             val old = layers[d]
             val lifetime = Snow.lifetime(old.depth, fieldHeightDp)
             val needed = capacity(old.depth, lifetime)
-            val layer = if (needed <= old.x.size) old else SnowLayer(old.depth, needed, lifetime).also(old::copyInto)
+            val layer = if (needed <= old.x.size) {
+                old
+            } else {
+                SnowLayer(old.depth, grown(old.x.size, needed), lifetime).also(old::copyInto)
+            }
             layer.lifetime = lifetime
             layer.rate = Snow.birthRate(layer.depth, fieldWidthDp, powerSave)
             for (i in 0 until layer.count) {

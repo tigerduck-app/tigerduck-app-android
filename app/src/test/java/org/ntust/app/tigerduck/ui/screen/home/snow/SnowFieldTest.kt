@@ -181,6 +181,29 @@ class SnowFieldTest {
         assertTrue(field.flakeCount > counts.sum())
     }
 
+    /**
+     * Home grown in split screen, 30 sizes in a row from a small pane to a tablet's: the arrays grow
+     * by doubling, so a few times in all, where growing each to its need would reallocate and copy
+     * them at nearly every size.
+     */
+    @Test
+    fun `growing across many sizes reallocates a few times, not at each`() {
+        val field = SnowField(Random(957)).apply { configure(200f * density, 400f * density, density, dark = true, powerSave = false) }
+        val allocated = field.layers.map { mutableListOf(it.x) }
+
+        repeat(30) { step ->
+            val t = (step + 1) / 30f
+            field.fit((200f + 1000f * t) * density, (400f + 1200f * t) * density, density, dark = true)
+            field.layers.forEachIndexed { d, layer -> if (allocated[d].none { it === layer.x }) allocated[d] += layer.x }
+        }
+
+        field.layers.forEachIndexed { d, layer ->
+            val grown = allocated[d].size - 1
+            assertTrue("${layer.depth.dpPerSecond} dp/s grew $grown times", grown in 1..4)
+            assertTrue("room for a full fall at the last size", layer.x.size >= layer.rate * layer.lifetime)
+        }
+    }
+
     @Test
     fun `the same size again changes nothing, and a new mode starts a full field of its own`() {
         val field = field()
