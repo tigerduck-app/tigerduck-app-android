@@ -20,8 +20,10 @@ import org.junit.Test
 import org.ntust.app.tigerduck.academic.AcademicCalendarStore
 import org.ntust.app.tigerduck.auth.AuthTokenManager
 import org.ntust.app.tigerduck.auth.ScriptedBackend
+import org.ntust.app.tigerduck.data.CourseTombstoneKeys
 import org.ntust.app.tigerduck.data.CourseUploader
 import org.ntust.app.tigerduck.data.PendingCourseAdds
+import org.ntust.app.tigerduck.data.PendingCourseOverrides
 import org.ntust.app.tigerduck.data.cache.DataCache
 import org.ntust.app.tigerduck.data.model.CourseGrade
 import org.ntust.app.tigerduck.data.model.CreditSummary
@@ -34,8 +36,13 @@ import org.ntust.app.tigerduck.network.model.MoodleEnrolledCourse
 import org.ntust.app.tigerduck.network.resolveAnnouncementEndpoint
 import org.ntust.app.tigerduck.push.PushApiClient
 import org.ntust.app.tigerduck.push.RosterRequestLog
+import org.ntust.app.tigerduck.push.WriteAnswer
+import org.ntust.app.tigerduck.push.parseFullSync
 import org.ntust.app.tigerduck.shared.Course
 import org.ntust.app.tigerduck.ui.screen.classtable.ClassTableTermReset
+import org.ntust.app.tigerduck.ui.screen.home.CourseMembership
+import org.ntust.app.tigerduck.ui.screen.home.CourseSyncReconciler
+import org.ntust.app.tigerduck.ui.screen.home.commitReconciledTerm
 import org.ntust.app.tigerduck.util.JvmContext
 import org.ntust.app.tigerduck.util.testSignIn
 
@@ -541,6 +548,30 @@ class TermCourseSyncTest {
         assertEquals(listOf(CourseSelectionLists.CURRENT_LIST_URL), listsAsked)
     }
 
+    /**
+     * The backend's cleanup (tigerduck-backend#399) replaces each wrong copy with a hide tombstone,
+     * `user_added` and `deleted_by_reset` false and no device, which a v4 snapshot sends as
+     * `kind: "hide"`. A pull hides the course here and takes it off the term, and it stays hidden
+     * though course selection's answer goes on listing it: no fetch shows it, and no upload, the
+     * roster included, sends it. As iOS.
+     */
+    @Test
+    fun `a course the backend hid stays hidden and goes in no upload though course selection lists it`() = runTest {
+        selectionTerm = OTHER_TERM
+        cache.saveCourses(listOf(CS1, CS2).map { Course(courseNo = it, courseName = it, moodleIdNumber = "$OTHER_TERM$it") }, OTHER_TERM, testSignIn())
+
+        pullHiding(CS1)
+        assertEquals(listOf(CS2), cache.loadCourses(OTHER_TERM).map { it.courseNo })
+
+        val listingIt = split(d01 = listPage(OTHER_TERM, CS2), d03 = listPage(OTHER_TERM, CS1, CS3))
+        termSync(listingIt).sync(STUDENT, PASSWORD, OTHER_TERM, signIn = signIn)
+        termSync(listingIt).sync(STUDENT, PASSWORD, OTHER_TERM, rosterRequested = true, signIn = signIn)
+
+        assertEquals(listOf(CS3), cache.loadCourses(OTHER_TERM).map { it.courseNo })
+        assertEquals(listOf(listOf(CS3) to listOf(OTHER_TERM), listOf(CS3) to listOf(OTHER_TERM)), uploads())
+        assertTrue(CS1 in CourseTombstoneKeys.hiddenIn(OTHER_TERM, cache.loadDeletedCourseNos()))
+    }
+
     /** The pages course selection's answer was read from, in order. */
     private val listsAsked = mutableListOf<String>()
 
@@ -559,6 +590,33 @@ class TermCourseSyncTest {
         <li> <a Style="font-size:18px;" href="/ChooseList/D03/D03">選課清單${if (nextTerm.isEmpty()) "" else "($nextTerm)"}</a></li>
         <table><tr><th>課程代碼</th></tr>${courseNos.joinToString("") { "<tr><td>$it</td><td>$it</td></tr>" }}</table>
     """.trimIndent()
+
+    /**
+     * A full sync whose snapshot holds the backend's hide of [courseNo] in [OTHER_TERM] and no row
+     * of it, reconciled and committed as HomeBackendSync does.
+     */
+    private suspend fun pullHiding(courseNo: String) {
+        val snapshot = parseFullSync(JSONObject(
+            """{"current_revision": 2, "assignments": [], "courses": [], "course_tombstones": [{"course_key": "client:$OTHER_TERM:$courseNo",
+            "course_no": "$courseNo", "semester": "$OTHER_TERM", "deleted_at": "2026-12-21T08:00:00+00:00", "hlc": 1798790400000000, "kind": "hide"}]}""",
+        ))
+        val overrides = PendingCourseOverrides(cache, { _, _, _, _, _ -> WriteAnswer.NOT_SENT }, records = { true }, sends = { false })
+        val courseSync = cache.beginCourseSync()
+        courseSync.fetching()
+        try {
+            val local = cache.loadCourses(OTHER_TERM)
+            val read = cache.loadDeletedCourseNos()
+            val membership = CourseMembership.reconcileTerm(OTHER_TERM, local, snapshot.serverCourses, snapshot.tombstones, read, keeps = { false })
+            val outcome = membership.outcome
+            commitReconciledTerm(
+                cache, courseSync, OTHER_TERM, read, outcome.tombstones, CourseSyncReconciler.tombstoneNosFor(OTHER_TERM, snapshot.tombstones),
+                local, CourseSyncReconciler.pruneHidden(OTHER_TERM, local, outcome.tombstones), outcome.left, outcome.droppedOnServer,
+                outcome.merged, outcome.handAddedNos, overrides, testSignIn(), membership.gone,
+            )
+        } finally {
+            cache.endCourseSync(courseSync)
+        }
+    }
 
     /** A running term's transcript: [TERM] is the newest it lists, so the term only gains from it. */
     private fun transcriptListing(vararg codes: String) = ScoreReport(
