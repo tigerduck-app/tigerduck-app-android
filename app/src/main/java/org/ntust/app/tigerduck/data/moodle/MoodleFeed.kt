@@ -42,6 +42,11 @@ class MoodleFeed<T : Any>(
     val ttlMs: Long,
     private val context: MoodleCacheContext,
     private val scope: CoroutineScope,
+    /**
+     * The value as the device may keep it, which may leave out what is only for the screen; a copy
+     * that leaves anything out (not the value itself) is kept as stale ([keep]).
+     */
+    private val kept: (T) -> T = { it },
 ) {
     data class State<T>(
         val value: T? = null,
@@ -131,7 +136,7 @@ class MoodleFeed<T : Any>(
             _state.update { it.copy(value = changed) }
             changed to fetchedAt
         }
-        scope.launch { context.cache.save(saved.first, saved.second, name) }
+        scope.launch { keep(saved.first, saved.second) }
     }
 
     /**
@@ -148,7 +153,17 @@ class MoodleFeed<T : Any>(
             _state.update { it.copy(fetchedAtMs = 0L) }
             value
         }
-        scope.launch { context.cache.save(value, 0L, name) }
+        scope.launch { keep(value, 0L) }
+    }
+
+    /**
+     * Saves [value] fetched at [fetchedAtMs] as the device may keep it. A copy that leaves part of it
+     * out is saved as fetched at no time, so the next screen after a restart fetches it whole
+     * rather than showing the part for a fresh copy.
+     */
+    private suspend fun keep(value: T, fetchedAtMs: Long) {
+        val copy = kept(value)
+        context.cache.save(copy, if (copy === value) fetchedAtMs else 0L, name)
     }
 
     private suspend fun run(fetch: suspend () -> T) {
@@ -165,7 +180,7 @@ class MoodleFeed<T : Any>(
                 changes.fold(answer) { value, change -> change(value) }
                     .also { kept -> _state.update { it.copy(value = kept, fetchedAtMs = now, failure = null) } }
             }
-            context.cache.save(fresh, now, name)
+            keep(fresh, now)
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {

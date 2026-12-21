@@ -161,6 +161,7 @@ class MoodleCourseRepository internal constructor(
             downloads = downloads,
             filesDir = filesDir,
             decodePicture = decode,
+            inlineImageDecoding = MoodleInlineImageDecoder,
             onOwnPictureChanged = { ownPictureChanged(account, courseId) },
             assignmentRecords = assignmentsLocked(account, api).records.map { it.orEmpty() },
             ownCourses = ownCourses,
@@ -261,6 +262,7 @@ class MoodleCourseRepository internal constructor(
         override suspend fun markViewed(discussionId: Int, isCurrent: () -> Boolean) = api.markViewed(discussionId, isCurrent)
         override suspend fun members(courseId: Int) = api.members(courseId)
         override suspend fun picture(url: String) = api.picture(url)
+        override suspend fun inlineImage(url: String, isCurrent: () -> Boolean) = api.inlineImage(url, isCurrent)
         override suspend fun gradeItems(courseId: Int) = api.gradeItems(courseId)
         override suspend fun summary(courseId: Int) = api.summary(courseId)
         override suspend fun submission(assignId: Int) = api.submission(assignId)

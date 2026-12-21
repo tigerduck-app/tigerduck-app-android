@@ -290,7 +290,7 @@ internal fun avatarLetterSize(size: Dp, density: Density): TextUnit = with(densi
 /**
  * Markdown from Moodle, whose links open as [openMoodleContentLink] opens them. Headings are
  * scaled to a post's body rather than to a page's; [compact] sets the body a size smaller, as for
- * a grade's feedback under its row.
+ * a grade's feedback under its row. Only with [images] does an image load, course page text's.
  */
 @Composable
 internal fun MoodleMarkdown(
@@ -298,6 +298,7 @@ internal fun MoodleMarkdown(
     browserPreference: String,
     modifier: Modifier = Modifier,
     compact: Boolean = false,
+    images: MoodlePageImages? = null,
 ) {
     val context = LocalContext.current
     val handler = remember(context, browserPreference) {
@@ -327,7 +328,11 @@ internal fun MoodleMarkdown(
         ),
     )
     CompositionLocalProvider(LocalUriHandler provides handler) {
-        Markdown(content = markdown, typography = typography, modifier = modifier)
+        if (images == null) {
+            Markdown(content = markdown, typography = typography, modifier = modifier)
+        } else {
+            Markdown(content = markdown, typography = typography, modifier = modifier, imageTransformer = images, components = images.components)
+        }
     }
 }
 

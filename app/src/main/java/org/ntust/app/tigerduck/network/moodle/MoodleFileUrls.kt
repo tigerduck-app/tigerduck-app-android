@@ -69,6 +69,9 @@ object MoodleFileUrls {
     /** Whether [host] is Moodle's, NTUST's or the site in use, each a trailing dot aside, in any case. */
     private fun isSiteHost(host: String): Boolean = pinHostName(host).let { it == MoodleSite.NTUST_HOST || it == pinHostName(MoodleSite.host) }
 
+    /** The query items a download request leaves out. */
+    private val DROPPED_ITEMS = setOf("token", "wstoken")
+
     /** The query items that carry a Moodle credential: the web service's token, its own name for it, the private token. */
     private val SHARED_CREDENTIALS = setOf("token", "wstoken", "privatetoken")
 
@@ -120,6 +123,7 @@ object MoodleFileUrls {
         }
         val builder = HttpUrl.Builder().scheme("https").host(url.host).port(url.port)
         val key = accessKey?.takeIf { it.isNotEmpty() }
+        if (key != null && !isAccessKey(key)) return null
         if (key != null) {
             builder.addPathSegment("tokenpluginfile.php").addPathSegment(key)
         } else {
@@ -128,10 +132,22 @@ object MoodleFileUrls {
         rest.forEach { builder.addPathSegment(it) }
         for (i in 0 until url.querySize) {
             val name = url.queryParameterName(i)
-            if (name != "token") builder.addQueryParameter(name, url.queryParameterValue(i))
+            // The key or the form carries the account's access; no other token rides along, in any case.
+            if (name.lowercase() !in DROPPED_ITEMS) builder.addQueryParameter(name, url.queryParameterValue(i))
         }
-        return builder.build().toString()
+        val built = builder.build()
+        // However the builder resolved a segment, the request stays under its own script.
+        val script = if (key != null) "/tokenpluginfile.php/$key/" else "/webservice/pluginfile.php/"
+        return built.toString().takeIf { built.encodedPath.startsWith(script) }
     }
+
+    /**
+     * Whether [key] has the form of Moodle's private access key, an MD5 in hex, letters and digits
+     * alone: nothing a path could read as a segment of its own, such as `..`.
+     */
+    fun isAccessKey(key: String): Boolean = ACCESS_KEY.matches(key)
+
+    private val ACCESS_KEY = Regex("[A-Za-z0-9]+")
 }
 
 /**

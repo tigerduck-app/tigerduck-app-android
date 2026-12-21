@@ -26,7 +26,6 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.selected
@@ -43,7 +42,6 @@ import org.ntust.app.tigerduck.AppConstants
 import org.ntust.app.tigerduck.R
 import org.ntust.app.tigerduck.data.moodle.MoodleCourseStore
 import org.ntust.app.tigerduck.data.moodle.MoodleCurrentWeek
-import org.ntust.app.tigerduck.data.moodle.MoodleDownloadState
 import org.ntust.app.tigerduck.data.moodle.MoodleFileDownloads
 import org.ntust.app.tigerduck.data.moodle.MoodleMaterialRow
 import org.ntust.app.tigerduck.data.moodle.MoodleMaterials
@@ -57,14 +55,16 @@ import org.ntust.app.tigerduck.ui.theme.ContentAlpha
 /**
  * A course's materials in the order of its Moodle page, which teachers arrange by week or topic,
  * so the screen keeps Moodle's sections rather than sorting by date or name: a card per section
- * of its files, folders (a heading row with the files under it) and links. A file downloads on a
- * tap and opens in another app; opening a file or link logs a view on Moodle. The bar's "Open in
- * Moodle" opens the course page. Ported from iOS `MoodleMaterialsView`.
+ * of its summary, files, folders (a heading row with the files under it), links and labels. A file
+ * downloads on a tap and opens in another app; opening a file or link logs a view on Moodle; a
+ * label or summary opens a page of its text ([MoodlePageTextScreen]). The bar's "Open in Moodle"
+ * opens the course page. Ported from iOS `MoodleMaterialsView`.
  */
 @Composable
 fun MoodleMaterialsScreen(
     browserPreference: String,
     onBack: () -> Unit,
+    onOpenRoute: (String) -> Unit,
     viewModel: MoodleCourseViewModel = hiltViewModel(),
 ) {
     val store by viewModel.store.collectAsStateWithLifecycle()
@@ -87,14 +87,19 @@ fun MoodleMaterialsScreen(
             if (current == null || files == null) {
                 MoodleFirstLoad(failure = null, onRetry = {})
             } else {
-                MaterialsList(current, files, browserPreference)
+                MaterialsList(current, files, browserPreference, onOpenRoute)
             }
         }
     }
 }
 
 @Composable
-internal fun MaterialsList(store: MoodleCourseStore, files: MoodleFileOpener, browserPreference: String) {
+internal fun MaterialsList(
+    store: MoodleCourseStore,
+    files: MoodleFileOpener,
+    browserPreference: String,
+    onOpenRoute: (String) -> Unit = {},
+) {
     val state by store.materials.state.collectAsStateWithLifecycle()
     val summary by store.summary.state.collectAsStateWithLifecycle()
     val snapshot = store.downloads?.snapshot?.collectAsStateWithLifecycle()?.value
@@ -140,7 +145,7 @@ internal fun MaterialsList(store: MoodleCourseStore, files: MoodleFileOpener, br
                 item(key = FAILURE_KEY) { MoodleRefreshFailure(failure, onRetry = { scope.launch { store.refreshMaterials() } }) }
             }
             items(materials.sections, key = { it.id }) { section ->
-                MaterialSection(store, section, section.id == currentWeek, snapshot, files, browserPreference)
+                MaterialSection(store, section, section.id == currentWeek, snapshot, files, browserPreference, onOpenRoute)
             }
         }
     }
@@ -213,9 +218,8 @@ private fun rememberCurrentWeek(materials: MoodleCourseMaterials?, summary: Mood
     val clockVersion by rememberAppClockVersion()
     return remember(materials, summary, clockVersion) {
         materials?.let {
-            MoodleCurrentWeek.sectionId(
-                it.sections, summary?.format, summary?.startDate, AppClock.instant(), AppConstants.TAIPEI_ZONE,
-            )
+            // Dated among every section Moodle listed, those the page does not show included.
+            MoodleCurrentWeek.sectionId(it, summary?.format, summary?.startDate, AppClock.instant(), AppConstants.TAIPEI_ZONE)
         }
     }
 }
@@ -228,8 +232,8 @@ private fun MaterialSection(
     snapshot: MoodleFileDownloads.Snapshot?,
     files: MoodleFileOpener,
     browserPreference: String,
+    onOpenRoute: (String) -> Unit,
 ) {
-    val context = LocalContext.current
     val rows = remember(section) { MoodleMaterials.rows(section) }
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         if (section.name.isNotEmpty()) {
@@ -256,43 +260,14 @@ private fun MaterialSection(
             Column {
                 rows.forEachIndexed { index, row ->
                     if (index > 0) {
-                        val indent = if ((row as? MoodleMaterialRow.File)?.inFolder == true) MoodleFolderIndent else 0.dp
-                        HorizontalDivider(Modifier.padding(start = MoodleRowTextInset + indent), color = cardDividerColor())
-                    }
-                    val material = row.material
-                    val openInMoodle = {
-                        files.forgetPendingOpen()
-                        openMoodlePage(context, MoodlePage.module(material.module, material.id))
-                    }
-                    when (row) {
-                        is MoodleMaterialRow.File -> {
-                            val state = snapshot?.let { store.downloadState(row.ref, it) } ?: MoodleDownloadState.NotDownloaded
-                            MoodleFileRow(
-                                title = if (row.inFolder) row.file.name else material.name.ifEmpty { row.file.name },
-                                file = row.file,
-                                state = state,
-                                indent = if (row.inFolder) MoodleFolderIndent else 0.dp,
-                                onTap = { files.tap(row.ref, state) { store.open(material) } },
-                                onShare = { files.share(row.ref) },
-                                onOpenInMoodle = openInMoodle,
-                            )
+                        val inset = when {
+                            row is MoodleMaterialRow.Text -> 16.dp
+                            (row as? MoodleMaterialRow.File)?.inFolder == true -> MoodleRowTextInset + MoodleFolderIndent
+                            else -> MoodleRowTextInset
                         }
-                        is MoodleMaterialRow.Link -> MoodleLinkRow(
-                            title = material.name,
-                            url = row.url,
-                            onOpen = {
-                                files.forgetPendingOpen()
-                                openMoodleContentLink(context, row.url, browserPreference)
-                                store.open(material)
-                            },
-                            onShare = {
-                                files.forgetPendingOpen()
-                                shareMoodleLink(context, material.name, row.url)
-                            },
-                            onOpenInMoodle = openInMoodle,
-                        )
-                        is MoodleMaterialRow.Folder -> MoodleFolderRow(material.name, row.fileCount)
+                        HorizontalDivider(Modifier.padding(start = inset), color = cardDividerColor())
                     }
+                    MaterialRow(store, section, row, snapshot, files, browserPreference, onOpenRoute)
                 }
             }
         }

@@ -43,6 +43,9 @@ import java.net.URLEncoder
  */
 object MoodlePage {
     fun course(courseId: Int) = "/course/view.php?id=$courseId"
+
+    /** The course page at [anchor], such as `module-5` or `section-3`; the top of it without one. */
+    fun course(courseId: Int, anchor: String?) = course(courseId) + anchor?.let { "#$it" }.orEmpty()
     fun forum(cmid: Int) = "/mod/forum/view.php?id=$cmid"
     fun forums(courseId: Int) = "/mod/forum/index.php?id=$courseId"
 

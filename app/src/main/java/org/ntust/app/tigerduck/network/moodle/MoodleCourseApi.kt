@@ -1,5 +1,6 @@
 package org.ntust.app.tigerduck.network.moodle
 
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -61,6 +62,9 @@ interface MoodleCourseApi {
 
     /** A member's own picture from [url], one [MoodleJson.isOwnPicture] accepts. */
     suspend fun picture(url: String): ByteArray
+
+    /** An image of course page text at [url], under [MoodleInlineImage]'s rules; [isCurrent] as for [markViewed]. */
+    suspend fun inlineImage(url: String, isCurrent: () -> Boolean): ByteArray = throw MoodleWebserviceError.MalformedResponse("no inline images")
 
     /** The signed-in student's grade items in course [courseId], in the gradebook's order. */
     suspend fun gradeItems(courseId: Int): List<MoodleGradeItem>
@@ -195,13 +199,26 @@ class LiveMoodleCourseApi internal constructor(
         withContext(parse) { MoodleJson.posts(answer) }
     }
 
+    /**
+     * Page text still holding the token or the access key is left out before anything keeps it;
+     * with no key to compare, as when its lookup fails or gives none, the page text is shown but never kept.
+     */
     override suspend fun materials(courseId: Int): MoodleCourseMaterials = webservice.withToken { token ->
-        val answer = webservice.call(
-            MoodleCourseApi.CONTENTS_FUNCTION,
-            token,
-            listOf("courseid" to courseId.toString()),
-        )
-        withContext(parse) { MoodleJson.materials(answer) }
+        val key = privateAccessKey(token)
+        val answer = webservice.call(MoodleCourseApi.CONTENTS_FUNCTION, token, listOf("courseid" to courseId.toString()))
+        withContext(parse) {
+            MoodlePageTexts.withoutCredentials(MoodleMaterialsJson.materials(answer), listOf(token, key.getOrNull()))
+                .copy(pageTextUnchecked = key.isFailure)
+        }
+    }
+
+    /** [token]'s private access key; a failure when the ask fails or gives none, as a key it cannot check against. */
+    private suspend fun privateAccessKey(token: String): Result<String> = try {
+        Result.success(webservice.siteInfo(token).privateAccessKey ?: throw MoodleWebserviceError.MalformedResponse("no access key"))
+    } catch (e: CancellationException) {
+        throw e
+    } catch (e: Exception) {
+        Result.failure(e)
     }
 
     override suspend fun markMaterialViewed(material: MoodleMaterial, isCurrent: () -> Boolean) {
@@ -280,6 +297,8 @@ class LiveMoodleCourseApi internal constructor(
             }
         }
     }
+
+    override suspend fun inlineImage(url: String, isCurrent: () -> Boolean) = MoodleInlineImage.load(webservice, url, isCurrent)
 
     override suspend fun gradeItems(courseId: Int): List<MoodleGradeItem> = webservice.withToken { token ->
         val userId = webservice.siteInfo(token).userId
