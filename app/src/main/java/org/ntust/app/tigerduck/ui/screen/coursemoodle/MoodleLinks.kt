@@ -26,6 +26,7 @@ import org.ntust.app.tigerduck.files.FileViewer
 import org.ntust.app.tigerduck.network.moodle.SHARED_NOT_VIEWED_EXTENSIONS
 import org.ntust.app.tigerduck.network.moodle.MoodleFileUrls
 import org.ntust.app.tigerduck.network.moodle.MoodleSite
+import org.ntust.app.tigerduck.shared.tls.pinHostName
 import org.ntust.app.tigerduck.ui.AppProcessing
 import org.ntust.app.tigerduck.ui.openLink
 import org.ntust.app.tigerduck.browser.BrowserAllowlistStore
@@ -247,10 +248,10 @@ internal interface MoodleLinksEntryPoint {
 }
 
 /**
- * Opens a link from Moodle content, such as an announcement's message: a page on the Moodle site
- * as [openMoodleWebPage] opens it, signed in where it may be, with a `webservice/pluginfile.php`
- * link rewritten to the web path and its token dropped, so no key leaves the app; any other web
- * page as the Browser setting asks; mail as a new message.
+ * Opens a link from Moodle content, such as an announcement's message: a page on the Moodle site,
+ * by the host a browser reads, as [openMoodleWebPage] opens it, signed in where it may be, scrubbed
+ * ([moodleWebLink]) with a `webservice/pluginfile.php` link rewritten to the web path, so no key
+ * leaves the app; any other web page as the Browser setting asks; mail as a new message.
  */
 fun openMoodleContentLink(
     context: Context,
@@ -259,10 +260,13 @@ fun openMoodleContentLink(
     pages: () -> MoodleWebPages = { MoodleWebPages.of(context) },
 ) {
     val uri = url.toUri()
+    // The host a browser reads, as OkHttp reads it: past extra slashes or backslashes after the
+    // scheme, where Android's Uri reads none.
+    val host = url.toHttpUrlOrNull()?.host ?: uri.host
     when {
         // openLink makes it a new message, and says so when no mail app can.
         uri.scheme.equals("mailto", ignoreCase = true) -> openLink(context, url, browserPreference)
-        MoodleSite.isHost(uri.host) ->
+        host != null && pinHostName(host) == pinHostName(MoodleSite.host) ->
             openMoodleWebPage(context, moodleWebLink(url), browserPreference, pages)
         else -> openLink(context, url, browserPreference)
     }
@@ -359,12 +363,13 @@ fun moodleFileType(
  * off the site's links, on any scheme or port of its host and on the host a browser reads
  * ([MoodleCredentialScrub.strippedLeaving]: a `token` or `wstoken` item in any case or escape, a
  * `/wstoken/` segment, the access key's path, user information), and the web-service file path as
- * the web one.
+ * the web one, written as OkHttp and a browser read it.
  */
 internal fun moodleWebLink(url: String): String {
     val scrubbed = MoodleCredentialScrub.strippedLeaving(url)
-    val uri = scrubbed.toUri()
-    val path = uri.encodedPath.orEmpty()
-    if (!path.startsWith("/webservice/pluginfile.php/")) return scrubbed
-    return uri.buildUpon().encodedPath(path.removePrefix("/webservice")).build().toString()
+    // As a browser reads it, extra slashes or backslashes included, so the browser opens no other.
+    val read = scrubbed.toHttpUrlOrNull() ?: return scrubbed
+    val path = read.encodedPath
+    if (!path.startsWith("/webservice/pluginfile.php/")) return read.toString()
+    return read.newBuilder().encodedPath(path.removePrefix("/webservice")).build().toString()
 }

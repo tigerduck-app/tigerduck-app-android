@@ -272,6 +272,19 @@ class MoodleWebPagesTest {
     }
 
     @Test
+    fun `a link whose host a browser reads past extra slashes or backslashes goes to Moodle's path, scrubbed`() {
+        // Android's Uri reads no host in these; a browser and OkHttp read Moodle's.
+        openMoodleContentLink(context, "https:///moodle2.ntust.edu.tw/mod/resource/view.php?id=1&wstoken=S1", "system") { recording }
+        openMoodleContentLink(context, "https:\\\\moodle2.ntust.edu.tw\\webservice\\pluginfile.php\\1\\a.pdf?token=S2", "system") { recording }
+
+        assertEquals(
+            listOf("https://moodle2.ntust.edu.tw/mod/resource/view.php?id=1", "https://moodle2.ntust.edu.tw/pluginfile.php/1/a.pdf"),
+            routed.map { it.first },
+        )
+        assertTrue("nothing went to another browser as written", started.isEmpty())
+    }
+
+    @Test
     fun `a link off the Moodle site, or mail, never goes near a key`() {
         openMoodleContentLink(context, "https://example.com/a", "system") { recording }
         openMoodleContentLink(context, "mailto:ta@mail.ntust.example", "system") { recording }
