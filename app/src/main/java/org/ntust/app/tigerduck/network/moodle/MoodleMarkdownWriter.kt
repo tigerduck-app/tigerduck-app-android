@@ -151,20 +151,23 @@ internal class MarkdownWriter(
                 return if (code.isBlank() || code.contains('`')) MoodleHtmlText.escaped(code) else "`$code`"
             }
         }
+        // Only an anchor that leads somewhere is a link; a named one (`<a id>`) holds what it would
+        // outside it, an image as an image.
+        val href = if (tag == "a") linkUrl(element.attr("href"), baseUrl) else null
         val content = StringBuilder()
         for (child in element.childNodes()) {
             if (child is TextNode) {
                 content.append(MoodleHtmlText.escaped(MoodleHtmlText.collapsedKeepingEdges(child.wholeText)))
             } else if (child is Element && child.tagName().lowercase() !in MoodleHtmlText.SKIPPED_TAGS) {
                 val apart = separated && (child.tagName().lowercase() == "br" || separatesText(child.tagName().lowercase()))
-                val text = inline(child, depth + 1, separated, inLink || tag == "a")
+                val text = inline(child, depth + 1, separated, inLink || href != null)
                 if (apart) content.append(' ').append(text).append(' ') else content.append(text)
             }
         }
         return when (tag) {
             "strong", "b" -> wrapped(content.toString(), "**")
             "em", "i", "cite" -> wrapped(content.toString(), "*")
-            "a" -> link(content.toString(), element.attr("href"))
+            "a" -> href?.let { link(content.toString(), it) } ?: content.toString()
             else -> content.toString()
         }
     }
@@ -178,8 +181,8 @@ internal class MarkdownWriter(
         return leading + marker + text + marker + trailing
     }
 
-    private fun link(content: String, href: String): String {
-        val url = linkUrl(href, baseUrl) ?: return content
+    /** [content] as a link to [url], which [linkUrl] made. */
+    private fun link(content: String, url: String): String {
         val text = content.trim(' ')
         val label = text.ifEmpty { MoodleHtmlText.escaped(url) }
         return "[$label](${destination(url)})"

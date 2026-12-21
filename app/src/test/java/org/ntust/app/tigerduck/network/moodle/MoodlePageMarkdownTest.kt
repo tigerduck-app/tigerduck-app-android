@@ -249,6 +249,21 @@ class MoodlePageMarkdownTest {
     }
 
     @Test
+    fun `a named anchor is no link, so its image is an image, or the link it was before`() {
+        val anchor = """<p><a id="campus-map"><img src="/pluginfile.php/37/map.png" alt="Campus map"></a></p>"""
+
+        // An announcement's, as on dev: a link to the image.
+        assertEquals("[Campus map]($site/pluginfile.php/37/map.png)", MoodleHtmlText.markdown(anchor))
+        // The page's: the site's image in its place.
+        val written = MoodlePageMarkdown.of(anchor)
+        assertEquals("![Campus map]($site/pluginfile.php/37/map.png#moodle-image-1)", written.markdown)
+        assertEquals(listOf("Campus map"), written.alts.values.toList())
+        // Another site's image is the link to it; an href that leads nowhere is no link either.
+        assertEquals("[Tracker](https://images.example/t.png)", page("""<p><a name="t"><img src="https://images.example/t.png" alt="Tracker"></a></p>"""))
+        assertEquals("[Tracker](https://images.example/t.png)", page("""<p><a href="javascript:void(0)"><img src="https://images.example/t.png" alt="Tracker"></a></p>"""))
+    }
+
+    @Test
     fun `a table inside a link keeps its cells apart in the link's text`() {
         val html = """<a href="https://example.com/t"><table><tr><td>Week 1</td><td>Intro</td></tr><tr><td>Week 2</td><td>Lab</td></tr></table></a>"""
 
