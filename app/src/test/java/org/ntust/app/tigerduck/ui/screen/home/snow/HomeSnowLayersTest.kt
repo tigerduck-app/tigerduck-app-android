@@ -51,6 +51,7 @@ import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 import org.robolectric.shadows.ShadowSensor
 import org.robolectric.RobolectricTestRunner
+import kotlin.random.Random
 
 /**
  * Home's snow on screen, as the iPhone's `HomeSnow`: a bank behind the content and a fall over it
@@ -85,7 +86,7 @@ class HomeSnowLayersTest {
         // The fall asks for every frame, so the clock moves only when a test moves it.
         composeRule.mainClock.autoAdvance = false
         composeRule.setContent {
-            CompositionLocalProvider(LocalLifecycleOwner provides owner) {
+            CompositionLocalProvider(LocalLifecycleOwner provides owner, LocalSnowRandom provides Random(SEED)) {
                 MaterialTheme(colorScheme = if (dark) darkColorScheme() else lightColorScheme()) {
                     HomeSnowLayers(snowing) {
                         Box(Modifier.fillMaxSize()) {
@@ -99,6 +100,16 @@ class HomeSnowLayersTest {
     }
 
     private fun frames(count: Int = 3) = repeat(count) { composeRule.mainClock.advanceTimeByFrame() }
+
+    /** Pixels of the fall that change over the next 30 frames, half a second; read on native graphics. */
+    private fun fallMotion(): Int {
+        val before = fall().captureToImage().toPixelMap()
+        frames(count = 30)
+        val after = fall().captureToImage().toPixelMap()
+        var moved = 0
+        for (y in 0 until before.height) for (x in 0 until before.width) if (before[x, y] != after[x, y]) moved++
+        return moved
+    }
 
     private fun bank() = composeRule.onNodeWithTag(HomeSnowTags.BANK, useUnmergedTree = true)
 
@@ -153,6 +164,7 @@ class HomeSnowLayersTest {
     }
 
     @Test
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
     fun `the fall watches the tilt only while Home is started`() {
         show(snowing = true)
         assertEquals("one listener while Home is on screen", 1, sensors.listeners.size)
@@ -167,6 +179,7 @@ class HomeSnowLayersTest {
         frames()
         assertTrue("let go once Home leaves the screen or the app the foreground", sensors.listeners.isEmpty())
         assertTrue("its battery saver receiver too", powerSaveReceivers().isEmpty())
+        assertEquals("and the fall stands still", 0, fallMotion())
 
         composeRule.runOnUiThread { owner.registry.currentState = Lifecycle.State.RESUMED }
         frames()
@@ -186,13 +199,8 @@ class HomeSnowLayersTest {
         composeRule.runOnUiThread { owner.registry.currentState = Lifecycle.State.STARTED }
         frames()
 
-        val before = fall().captureToImage().toPixelMap()
-        frames(count = 30)
-        val after = fall().captureToImage().toPixelMap()
-
-        var moved = 0
-        for (y in 0 until before.height) for (x in 0 until before.width) if (before[x, y] != after[x, y]) moved++
-        assertTrue("pixels the fall changed in half a second: $moved", moved > 100)
+        val moved = fallMotion()
+        assertTrue("pixels the fall changed in half a second: $moved", moved > MOVING)
     }
 
     private fun powerSaveReceivers() =
@@ -200,6 +208,7 @@ class HomeSnowLayersTest {
 
     /** Home started and never resumed, as a window in multi-window that has not had focus: it snows. */
     @Test
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
     fun `a Home started but not resumed already falls`() {
         owner.registry.currentState = Lifecycle.State.STARTED
         show(snowing = true)
@@ -207,6 +216,8 @@ class HomeSnowLayersTest {
         fall().assertExists()
         assertEquals("the tilt watched", 1, sensors.listeners.size)
         assertEquals("battery saver followed", 1, powerSaveReceivers().size)
+        val moved = fallMotion()
+        assertTrue("pixels the fall changed in half a second: $moved", moved > MOVING)
     }
 
     /**
@@ -277,5 +288,16 @@ class HomeSnowLayersTest {
 
         fall().assertExists()
         assertFalse(sensors.listeners.isNotEmpty())
+    }
+
+    private companion object {
+        /** The flakes' seed, so the pixels a frame changes are the same at every run. */
+        const val SEED = 957
+
+        /**
+         * Changed pixels that show the fall moving. The seed changes some 14,700 in half a second,
+         * and a still fall none, so this sits far from both.
+         */
+        const val MOVING = 2_000
     }
 }

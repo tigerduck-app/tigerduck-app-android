@@ -23,6 +23,7 @@ import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.drawscope.DrawScope
@@ -39,7 +40,11 @@ import androidx.core.content.ContextCompat
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.repeatOnLifecycle
+import kotlin.random.Random
 import android.graphics.Canvas as BitmapCanvas
+
+/** Where the fall's flakes take their chance from: the default's, but a test's seeded one, so its pixels repeat. */
+internal val LocalSnowRandom = staticCompositionLocalOf<Random> { Random.Default }
 
 /**
  * Snow falling over what is under it, [dark] or light, in three depths ([SnowField]), leaning with
@@ -56,7 +61,8 @@ internal fun Snowfall(dark: Boolean, modifier: Modifier = Modifier) {
     val view = LocalView.current
     val density = LocalDensity.current.density
     val lifecycle = LocalLifecycleOwner.current.lifecycle
-    val field = remember { SnowField() }
+    val random = LocalSnowRandom.current
+    val field = remember { SnowField(random) }
     val flake = remember(dark) { flake(dark) }
     val paint = remember { Paint(Paint.FILTER_BITMAP_FLAG) }
     val rect = remember { RectF() }

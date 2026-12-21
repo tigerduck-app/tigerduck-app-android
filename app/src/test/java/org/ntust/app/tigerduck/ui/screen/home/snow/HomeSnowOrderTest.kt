@@ -10,6 +10,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.darkColorScheme
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.PixelMap
@@ -26,6 +27,7 @@ import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
+import kotlin.random.Random
 
 /**
  * The snow's layers in their order, read back from pixels where they overlap Home's content: the
@@ -49,10 +51,12 @@ class HomeSnowOrderTest {
         // The fall asks for every frame, so the clock moves only when the test moves it.
         composeRule.mainClock.autoAdvance = false
         composeRule.setContent {
-            MaterialTheme(colorScheme = darkColorScheme(background = page)) {
-                Box(Modifier.fillMaxSize().background(page)) {
-                    HomeSnowLayers(snowing = true) {
-                        Box(Modifier.fillMaxHeight().fillMaxWidth(0.5f).background(content))
+            CompositionLocalProvider(LocalSnowRandom provides Random(SEED)) {
+                MaterialTheme(colorScheme = darkColorScheme(background = page)) {
+                    Box(Modifier.fillMaxSize().background(page)) {
+                        HomeSnowLayers(snowing = true) {
+                            Box(Modifier.fillMaxHeight().fillMaxWidth(0.5f).background(content))
+                        }
                     }
                 }
             }
@@ -87,6 +91,14 @@ class HomeSnowOrderTest {
         var flaked = 0
         for (y in 0 until pixels.height - 136 * density()) for (x in 0 until pixels.width / 2) if (pixels[x, y] != content) flaked++
 
-        assertTrue("pixels of the content a flake lies over: $flaked", flaked > 200)
+        assertTrue("pixels of the content a flake lies over: $flaked", flaked > FLAKED)
+    }
+
+    private companion object {
+        /** The flakes' seed, so the pixels they cover are the same at every run. */
+        const val SEED = 957
+
+        /** Pixels of the content flakes lie over: the seed's flakes cover some 6,300, a fall behind it none. */
+        const val FLAKED = 1_000
     }
 }
