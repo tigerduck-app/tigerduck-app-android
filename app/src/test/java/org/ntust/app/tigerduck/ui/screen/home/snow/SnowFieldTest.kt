@@ -29,6 +29,21 @@ class SnowFieldTest {
         repeat(frames) { field.step(1f / 60, from + it / 60.0, tilt = 0f) }
     }
 
+    /**
+     * Moves [field] one frame and holds that it lost no flake but those the frame carried past its
+     * bottom: a flake still in the field lives on, however long it has been falling.
+     */
+    private fun assertNoneLostInAFrame(field: SnowField) {
+        val frame = 1f / 60
+        val staying = field.layers.map { layer ->
+            (0 until layer.count).count { i -> layer.y[i] + layer.vy[i] * frame - layer.radius[i] <= field.fieldHeightPx }
+        }
+        field.step(frame, 0.0, tilt = 0f)
+        field.layers.forEachIndexed { d, layer ->
+            assertTrue("${layer.depth.dpPerSecond} dp/s: ${layer.count} after the frame, $staying in the field", layer.count >= staying[d])
+        }
+    }
+
     private fun visible(field: SnowField): List<FloatArray> = buildList {
         field.forEachVisible { x, y, radius, alpha -> add(floatArrayOf(x, y, radius, alpha)) }
     }
@@ -166,6 +181,18 @@ class SnowFieldTest {
             assertEquals("births per the new width", Snow.birthRate(layer.depth, fieldDp, powerSave = false), layer.rate, 1e-4f)
             assertEquals("lives per the new height", Snow.lifetime(layer.depth, field.fieldHeightPx / density), layer.lifetime, 1e-3f)
         }
+        // A shorter field means shorter lives; a flake kept on screen must not die of its old age.
+        assertNoneLostInAFrame(field)
+    }
+
+    @Test
+    fun `a much shorter size keeps every flake still in the field`() {
+        val field = field()
+        run(field, seconds = 2f)
+
+        field.fit(width, height * 0.4f, density, dark = true)
+
+        assertNoneLostInAFrame(field)
     }
 
     @Test
@@ -176,6 +203,7 @@ class SnowFieldTest {
         field.fit(width * 2.5f, height * 1.5f, density, dark = true)
         val grown = field.layers.map { it.x }
         assertEquals(counts, field.layers.map { it.count })
+        assertNoneLostInAFrame(field)
         run(field, seconds = 120f)
         field.layers.forEachIndexed { d, layer -> assertSame("grown once, then kept", grown[d], layer.x) }
         assertTrue(field.flakeCount > counts.sum())

@@ -215,6 +215,7 @@ internal class SnowField(private val random: Random = Random.Default) {
         measure(widthPx, heightPx)
         val across = fieldWidthPx / oldWidth
         val down = fieldHeightPx / oldHeight
+        val top = -Snow.EMITTER_ABOVE_DP * density
         for (d in layers.indices) {
             val old = layers[d]
             val lifetime = Snow.lifetime(old.depth, fieldHeightDp)
@@ -229,6 +230,10 @@ internal class SnowField(private val random: Random = Random.Default) {
             for (i in 0 until layer.count) {
                 layer.x[i] *= across
                 layer.y[i] *= down
+                // Its age follows its place: as old as a flake born on the line above that has fallen
+                // there at its speed. The new lifetime then lets it fall out of the new field, as it
+                // does a flake born in it, so a shorter field does not end flakes still on screen.
+                layer.age[i] = ((layer.y[i] - top) / layer.vy[i]).coerceIn(0f, lifetime)
             }
             layers[d] = layer
         }
