@@ -31,9 +31,35 @@ class SearchTextTest {
     }
 
     @Test
+    fun `a sharp s reads as the ss it capitalizes to, either way round`() {
+        assertTrue(holds("Straße", "STRASSE"))
+        assertTrue(holds("STRASSE", "straße"))
+        assertTrue(holds("Strasse", "Straße"))
+    }
+
+    @Test
+    fun `a kana's voicing marks keep it a different letter`() {
+        assertFalse(holds("が", "か"))
+        assertFalse(holds("か", "が"))
+        assertFalse(holds("ぱ", "は"))
+        assertFalse(holds("ば", "ぱ"))
+        assertTrue(holds("がっこう", "が"))
+        assertTrue("decomposed kana reads as composed", holds("か\u3099", "が"))
+        assertTrue(holds("ヴァイオリン", "ヴァ"))
+        assertFalse(holds("ヴァイオリン", "ウァ"))
+    }
+
+    @Test
+    fun `Latin still sets case and accents aside beside kana`() {
+        assertTrue(holds("Café がっこう", "CAFE が"))
+    }
+
+    @Test
     fun `Chinese is matched as typed`() {
         assertTrue(holds("第三週 期中考", "期中"))
         assertFalse(holds("第三週 期中考", "期末"))
+        assertTrue("a title as it is", holds("計算機概論（一）", "計算機概論（一）"))
+        assertTrue(holds("計算機概論（一）", "概論"))
     }
 
     @Test
