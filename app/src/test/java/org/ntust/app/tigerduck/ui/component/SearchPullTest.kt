@@ -214,6 +214,18 @@ class SearchPullTest {
     }
 
     @Test
+    fun `a finger that comes down during a wheel's wait is not settled from under`() = wheel { pull, frames ->
+        pull.notch(-20f)
+        frames.run(5)
+        // Down, and still within the touch slop: no scroll of its own has reached the pull yet.
+        pull.pressed = true
+
+        frames.run(60)
+
+        assertEquals(40f, drawer.revealPx, 0.01f)
+    }
+
+    @Test
     fun `a fling takes over from a wheel's wait`() = wheel { pull, frames ->
         pull.notch(-20f)
         frames.run(3)

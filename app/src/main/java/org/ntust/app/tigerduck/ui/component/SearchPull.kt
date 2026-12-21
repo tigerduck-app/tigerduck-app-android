@@ -84,7 +84,8 @@ class SearchPull(
      * owns the drawer and settles it with its fling.
      *
      * Each call ends the wait before it, so there is only ever one: a scroll at the list's top
-     * calls this before the list and again after it, which the list could not move.
+     * calls this before the list and again after it, which the list could not move. A press that
+     * comes down during the wait ends it too, though no scroll of its own has come yet.
      */
     private fun settleWhenQuiet() {
         quietSettle?.cancel()
@@ -92,7 +93,8 @@ class SearchPull(
         quietSettle = scope.launch {
             val start = withFrameNanos { it }
             while (withFrameNanos { it } - start < QUIET_MS * 1_000_000L) Unit
-            settle()
+            // A finger that came down during the wait, still within its touch slop, owns the drawer.
+            if (!pressed) settle()
         }
     }
 
