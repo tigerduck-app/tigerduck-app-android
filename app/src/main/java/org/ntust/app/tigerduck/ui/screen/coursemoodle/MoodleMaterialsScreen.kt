@@ -5,6 +5,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
@@ -17,6 +18,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -26,6 +28,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.selected
@@ -49,6 +52,7 @@ import org.ntust.app.tigerduck.network.model.moodle.MoodleCourseMaterials
 import org.ntust.app.tigerduck.network.model.moodle.MoodleCourseSummary
 import org.ntust.app.tigerduck.network.model.moodle.MoodleMaterialSection
 import org.ntust.app.tigerduck.shared.clock.AppClock
+import org.ntust.app.tigerduck.ui.component.SearchRevealState
 import org.ntust.app.tigerduck.ui.component.rememberAppClockVersion
 import org.ntust.app.tigerduck.ui.theme.ContentAlpha
 
@@ -57,8 +61,9 @@ import org.ntust.app.tigerduck.ui.theme.ContentAlpha
  * so the screen keeps Moodle's sections rather than sorting by date or name: a card per section
  * of its summary, files, folders (a heading row with the files under it), links and labels. A file
  * downloads on a tap and opens in another app; opening a file or link logs a view on Moodle; a
- * label or summary opens a page of its text ([MoodlePageTextScreen]). The bar's "Open in Moodle"
- * opens the course page. Ported from iOS `MoodleMaterialsView`.
+ * label or summary opens a page of its text ([MoodlePageTextScreen]). A pull at the list's top
+ * reveals a search, which filters the sections on the device ([MaterialsSearch]). The bar's "Open
+ * in Moodle" opens the course page. Ported from iOS `MoodleMaterialsView`.
  */
 @Composable
 fun MoodleMaterialsScreen(
@@ -113,39 +118,50 @@ internal fun MaterialsList(
     }
     val scope = rememberCoroutineScope()
     val listState = rememberLazyListState()
+    val search = rememberMaterialsSearch()
+    // The sections the search leaves, every one while it is blank; null before the materials show.
+    val shown = remember(search) { derivedStateOf { state.value?.let { MoodleMaterials.sections(it, matching = search.query) } } }
     val currentWeek = rememberCurrentWeek(state.value, summary.value)
     // The list's index of this week's section, after the failure note when one shows.
-    val currentWeekIndex = state.value?.sections?.indexOfFirst { it.id == currentWeek }
+    val currentWeekIndex = shown.value?.indexOfFirst { it.id == currentWeek }
         ?.takeIf { it >= 0 }
         ?.let { it + if (state.failureBesideCopy != null) 1 else 0 }
     // The keys of the list's items, as the list below gives them. Read where they are wanted, as the
     // list reads its items: the list can lay a change out before this page composes it again.
     val itemKeys = {
-        state.value?.let { materials ->
-            listOfNotNull(FAILURE_KEY.takeIf { state.failureBesideCopy != null }) + materials.sections.map { it.id }
+        shown.value?.let { sections ->
+            listOfNotNull(
+                FAILURE_KEY.takeIf { state.failureBesideCopy != null },
+                NO_MATCHES_KEY.takeIf { sections.isEmpty() && search.query.isNotBlank() },
+            ) + sections.map { it.id }
         }
     }
-    ScrollToWeekOnce(store, listState, itemKeys, currentWeekIndex)
-    LazyColumn(
-        modifier = Modifier.fillMaxSize(),
-        state = listState,
-        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
-        verticalArrangement = Arrangement.spacedBy(16.dp),
-    ) {
-        val materials = state.value
-        if (materials == null) {
-            item(key = FIRST_LOAD_KEY) {
-                MoodleFirstLoad(
-                    failure = if (state.isRefreshing) null else state.failure,
-                    onRetry = { scope.launch { store.refreshMaterials() } },
-                )
-            }
-        } else {
-            state.failureBesideCopy?.let { failure ->
-                item(key = FAILURE_KEY) { MoodleRefreshFailure(failure, onRetry = { scope.launch { store.refreshMaterials() } }) }
-            }
-            items(materials.sections, key = { it.id }) { section ->
-                MaterialSection(store, section, section.id == currentWeek, snapshot, files, browserPreference, onOpenRoute)
+    ScrollToWeekOnce(store, listState, itemKeys, currentWeekIndex, search.reveal)
+    ScrollToTopOnSearch(search, listState)
+    Column(Modifier.fillMaxSize()) {
+        if (state.value != null) MaterialsSearchDrawer(search)
+        LazyColumn(
+            modifier = Modifier.weight(1f).fillMaxWidth().nestedScroll(search.pull),
+            state = listState,
+            contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
+            verticalArrangement = Arrangement.spacedBy(16.dp),
+        ) {
+            val sections = shown.value
+            if (sections == null) {
+                item(key = FIRST_LOAD_KEY) {
+                    MoodleFirstLoad(
+                        failure = if (state.isRefreshing) null else state.failure,
+                        onRetry = { scope.launch { store.refreshMaterials() } },
+                    )
+                }
+            } else {
+                state.failureBesideCopy?.let { failure ->
+                    item(key = FAILURE_KEY) { MoodleRefreshFailure(failure, onRetry = { scope.launch { store.refreshMaterials() } }) }
+                }
+                if (sections.isEmpty() && search.query.isNotBlank()) item(key = NO_MATCHES_KEY) { MaterialsNoMatches() }
+                items(sections, key = { it.id }) { section ->
+                    MaterialSection(store, section, section.id == currentWeek, snapshot, files, browserPreference, onOpenRoute)
+                }
             }
         }
     }
@@ -156,7 +172,9 @@ internal fun MaterialsList(
  * summary, the summary's format decides how the week is found, so the scroll waits for a fetch
  * of it to end, answered or failed. It is the page's one chance: a week found later, as by a
  * summary that comes after a failed fetch, does not move the list; nor does a week found after
- * the reader has moved it, by touch, keys or TalkBack alike.
+ * the reader has moved it, by touch, keys or TalkBack alike, or has begun a search, which pins
+ * [search] open (its field focused or holding text). A drawer a pull only opened shuts as the list
+ * moves, as iOS's field folds once the list is scrolled.
  */
 @Composable
 private fun ScrollToWeekOnce(
@@ -165,6 +183,7 @@ private fun ScrollToWeekOnce(
     /** The keys of the list's items; null before the materials show. */
     itemKeys: () -> List<Any>?,
     currentWeekIndex: Int?,
+    search: SearchRevealState,
 ) {
     val summary by store.summary.state.collectAsStateWithLifecycle()
     var done by rememberSaveable { mutableStateOf(false) }
@@ -194,17 +213,27 @@ private fun ScrollToWeekOnce(
             }
         done = true
     }
+    LaunchedEffect(search) {
+        if (done) return@LaunchedEffect
+        snapshotFlow { search.pinned }.first { it }
+        done = true
+    }
     val summaryTried = summary.value != null || summary.fetchesEnded > fetchesAtOpen
     val ready = itemKeys() != null && summary.cacheLoaded && summaryTried
     val weekIndex by rememberUpdatedState(currentWeekIndex)
     LaunchedEffect(ready) {
         if (!ready || done) return@LaunchedEffect
         done = true
-        weekIndex?.let { listState.scrollToItem(it) }
+        weekIndex?.let {
+            search.consume(-search.revealPx)
+            listState.scrollToItem(it)
+        }
     }
 }
 
 private const val FAILURE_KEY = "failure"
+
+private const val NO_MATCHES_KEY = "no-matches"
 
 // Not left to the list's default, so the first load never passes for a section, whose key is its id.
 private const val FIRST_LOAD_KEY = "first-load"
