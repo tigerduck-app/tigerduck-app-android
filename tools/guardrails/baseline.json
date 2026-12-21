@@ -782,11 +782,6 @@
   },
   {
     "path": "app/src/main/java/org/ntust/app/tigerduck/ui/screen/home/HomeScreen.kt",
-    "kind": "long-file",
-    "count": 403
-  },
-  {
-    "path": "app/src/main/java/org/ntust/app/tigerduck/ui/screen/home/HomeScreen.kt",
     "kind": "long-function",
     "name": "HomePage(List<HomeSection>, Boolean, ()->Unit, Boolean, ()->Unit, (fromId:String,toId:String)->Unit, (sectionId:String)->Unit, (sectionId:String,widgetId:String)->Unit, (sectionId:String,widgetId:String,toIndex:Int)->Unit, (LayoutStep)->HomeSectionLayout.Step?, ()->Unit, @Composable()->Unit, (@Composable()->Unit)?, Modifier, LazyListState, @Composable(HomeSection)->Unit)",
     "lines": 135
@@ -795,7 +790,7 @@
     "path": "app/src/main/java/org/ntust/app/tigerduck/ui/screen/home/HomeScreen.kt",
     "kind": "long-function",
     "name": "HomeScreen(AppState, HomeViewModel, ()->Unit, (Assignment)->Unit, (CourseDetailSelection)->Unit, (AppFeature)->Unit)",
-    "lines": 185
+    "lines": 178
   },
   {
     "path": "app/src/main/java/org/ntust/app/tigerduck/ui/screen/home/HomeSections.kt",

@@ -51,6 +51,21 @@
         </receiver>
 
         <!--
+            Lets `adb shell am broadcast` make Home snow whatever the portal says, for a phone
+            check of the snow. Behind DUMP, as the Moodle one: see DebugSnowReceiver.
+        -->
+        <receiver
+            android:name="org.ntust.app.tigerduck.debug.DebugSnowReceiver"
+            android:enabled="true"
+            android:exported="true"
+            android:permission="android.permission.DUMP">
+            <intent-filter>
+                <action android:name="org.ntust.app.tigerduck.debug.SET_SNOW" />
+                <action android:name="org.ntust.app.tigerduck.debug.CLEAR_SNOW" />
+            </intent-filter>
+        </receiver>
+
+        <!--
             Applies the local Moodle kept for this start (Settings › Developer › Moodle backend
             or DebugMoodleReceiver), before Application.onCreate and ahead of the other providers
             (initOrder). Serves nothing.
