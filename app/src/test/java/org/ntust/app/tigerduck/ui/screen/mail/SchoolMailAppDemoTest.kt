@@ -1,6 +1,8 @@
 package org.ntust.app.tigerduck.ui.screen.mail
 
 import androidx.lifecycle.SavedStateHandle
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.viewModelScope
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.test.StandardTestDispatcher
@@ -58,8 +60,20 @@ class SchoolMailAppDemoTest {
 
     private val appScope = testApplicationScope()
 
+    /** The pages this test opened, each left in [leaveThePages]. */
+    private val pages = mutableListOf<ViewModel>()
+
+    /**
+     * Leaves every page as its screen would, and waits for what each still has out to end, before
+     * the app scope stops and the rule resets Main. A load the demo stopped still waits for the
+     * server's answer on Dispatchers.IO, then comes back to the page's Main: after the rule reset
+     * it, that failed a later runTest in the same JVM (#954).
+     */
     @After
-    fun stopTheAppScope() = appScope.cancelAndJoinBlocking()
+    fun leaveThePages() {
+        pages.forEach { it.viewModelScope.cancelAndJoinBlocking() }
+        appScope.cancelAndJoinBlocking()
+    }
 
     private val server = FakeMailServer().apply { folders["私人資料夾"] = mutableListOf() }
     private val state = InMemoryMailStateStore()
@@ -87,6 +101,7 @@ class SchoolMailAppDemoTest {
         server.deliver("the student's own mail")
         val checker = MailChecker(account, state, server.factory(), RecordingNotifier(), cache) { 0L }
         vm = SchoolMailListViewModel(repo, account, checker, schoolMailSite(), { 0L }, SentCopyNotices(account, CoroutineScope(main.dispatcher)))
+            .also { pages += it }
     }
 
     /** Runs the main dispatcher until [done], which the repository's own threads bring about; fails after ten seconds. */
@@ -186,7 +201,7 @@ class SchoolMailAppDemoTest {
             SavedStateHandle(mapOf("folder" to "INBOX", "uid" to 1001L)), watched, account, notifier, cache, schoolMailSite(),
             SentCopyNotices(account, appScope), main.dispatcher, MailBodyImages({ error("no fetch here") }, cache, main.dispatcher),
             AppPreferences(JvmContext()).mailTextSize,
-        )
+        ).also { pages += it }
 
         reader.load()
         // Read, the mail having been unread: past the reader's own path to its notification.
@@ -230,7 +245,7 @@ class SchoolMailAppDemoTest {
         SavedStateHandle(mapOf("folder" to "INBOX", "uid" to uid)), repo, account, RecordingNotifier(), cache, schoolMailSite(),
         SentCopyNotices(account, appScope), main.dispatcher, MailBodyImages({ error("no fetch here") }, cache, main.dispatcher),
         AppPreferences(JvmContext()).mailTextSize,
-    )
+    ).also { pages += it }
 
     @Test
     fun `a demo start whose preparing throws leaves an open mail readable, its source and a retry included`() {
