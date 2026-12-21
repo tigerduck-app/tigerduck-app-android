@@ -16,7 +16,7 @@ import kotlin.random.Random
  * moving [vx], [vy] a second, [radius] across and [alpha] opaque, [age] seconds old. [rate] flakes
  * are born a second and each lives [lifetime] seconds at most.
  */
-internal class SnowLayer(val depth: SnowDepth, capacity: Int, val lifetime: Float) {
+internal class SnowLayer(val depth: SnowDepth, capacity: Int, var lifetime: Float) {
     val x = FloatArray(capacity)
     val y = FloatArray(capacity)
     val vx = FloatArray(capacity)
@@ -29,6 +29,20 @@ internal class SnowLayer(val depth: SnowDepth, capacity: Int, val lifetime: Floa
 
     /** Flakes owed since the last birth, a fraction of one at most once a frame has paid them. */
     var owed = 0f
+
+    /** This layer's flakes, its rate and what it owes, copied into [other], which has room for them. */
+    fun copyInto(other: SnowLayer) {
+        x.copyInto(other.x, endIndex = count)
+        y.copyInto(other.y, endIndex = count)
+        vx.copyInto(other.vx, endIndex = count)
+        vy.copyInto(other.vy, endIndex = count)
+        radius.copyInto(other.radius, endIndex = count)
+        alpha.copyInto(other.alpha, endIndex = count)
+        age.copyInto(other.age, endIndex = count)
+        other.count = count
+        other.rate = rate
+        other.owed = owed
+    }
 
     /** Flake [i] gone: the last takes its place. */
     fun remove(i: Int) {
@@ -45,9 +59,9 @@ internal class SnowLayer(val depth: SnowDepth, capacity: Int, val lifetime: Floa
 
 /**
  * The fall over a screen [widthPx] by [heightPx], far, middle and near ([layers]), leaning [lean]
- * radians toward the right from straight down. [configure] sets it up for a screen and a mode,
- * [refill] fills it as a long fall would have, [step] moves it a frame, and [forEachVisible] hands
- * each flake on the screen to the drawing.
+ * radians toward the right from straight down. [fit] follows the screen's size and mode,
+ * [configure] sets it up anew, [refill] fills it as a long fall would have, [step] moves it a
+ * frame, and [forEachVisible] hands each flake on the screen to the drawing.
  */
 internal class SnowField(private val random: Random = Random.Default) {
     var layers: Array<SnowLayer> = emptyArray()
@@ -70,7 +84,9 @@ internal class SnowField(private val random: Random = Random.Default) {
         private set
 
     private var density = 1f
+    private var dark = true
     private var fieldWidthDp = 0f
+    private var fieldHeightDp = 0f
 
     /** Battery saver: half the flakes are born from now on, and the field thins as they fall. */
     var powerSave = false
@@ -81,24 +97,35 @@ internal class SnowField(private val random: Random = Random.Default) {
 
     val flakeCount: Int get() = layers.sumOf { it.count }
 
-    /** Sets the field up for a screen [widthPx] by [heightPx] at [density] px a dp, in [dark] or light, full unless not [prewarm]. */
+    /**
+     * Sets the field up anew for a screen [widthPx] by [heightPx] at [density] px a dp, in [dark] or
+     * light, full unless not [prewarm].
+     */
     fun configure(widthPx: Float, heightPx: Float, density: Float, dark: Boolean, powerSave: Boolean, prewarm: Boolean = true) {
-        this.widthPx = widthPx
-        this.heightPx = heightPx
         this.density = density
-        fieldWidthPx = Snow.fieldWidth(widthPx, heightPx)
-        fieldHeightPx = Snow.fieldHeight(widthPx, heightPx)
-        fieldWidthDp = fieldWidthPx / density
-        val fieldHeightDp = fieldHeightPx / density
+        this.dark = dark
+        measure(widthPx, heightPx)
         layers = Snow.depths(dark).map { depth ->
             val lifetime = Snow.lifetime(depth, fieldHeightDp)
-            // Room for the most a full fall holds, battery saver off, so neither switch allocates.
-            val most = Snow.birthRate(depth, fieldWidthDp, powerSave = false) * lifetime
-            SnowLayer(depth, capacity = (most * 1.1f).roundToInt() + 16, lifetime = lifetime)
+            SnowLayer(depth, capacity(depth, lifetime), lifetime)
         }.toTypedArray()
         this.powerSave = powerSave
         turn()
         if (prewarm) refill()
+    }
+
+    /**
+     * Fits the field to a screen [widthPx] by [heightPx]. A new size keeps every flake, moved to
+     * where it was in the field, and its arrays while they have room: a split-screen divider dragged
+     * across many sizes neither empties the fall nor allocates at each. The first fit, a new mode
+     * or a new density sets it up anew, full ([configure]).
+     */
+    fun fit(widthPx: Float, heightPx: Float, density: Float, dark: Boolean) {
+        when {
+            layers.isEmpty() || dark != this.dark || density != this.density ->
+                configure(widthPx, heightPx, density, dark, powerSave)
+            widthPx != this.widthPx || heightPx != this.heightPx -> resize(widthPx, heightPx)
+        }
     }
 
     /**
@@ -158,6 +185,41 @@ internal class SnowField(private val random: Random = Random.Default) {
                 draw(sx, sy, r, layer.alpha[i])
             }
         }
+    }
+
+    private fun measure(widthPx: Float, heightPx: Float) {
+        this.widthPx = widthPx
+        this.heightPx = heightPx
+        fieldWidthPx = Snow.fieldWidth(widthPx, heightPx)
+        fieldHeightPx = Snow.fieldHeight(widthPx, heightPx)
+        fieldWidthDp = fieldWidthPx / density
+        fieldHeightDp = fieldHeightPx / density
+    }
+
+    /** Room for the most a full fall of [depth] holds, battery saver off, so neither switch allocates. */
+    private fun capacity(depth: SnowDepth, lifetime: Float): Int =
+        (Snow.birthRate(depth, fieldWidthDp, powerSave = false) * lifetime * 1.1f).roundToInt() + 16
+
+    private fun resize(widthPx: Float, heightPx: Float) {
+        val oldWidth = fieldWidthPx
+        val oldHeight = fieldHeightPx
+        measure(widthPx, heightPx)
+        val across = fieldWidthPx / oldWidth
+        val down = fieldHeightPx / oldHeight
+        for (d in layers.indices) {
+            val old = layers[d]
+            val lifetime = Snow.lifetime(old.depth, fieldHeightDp)
+            val needed = capacity(old.depth, lifetime)
+            val layer = if (needed <= old.x.size) old else SnowLayer(old.depth, needed, lifetime).also(old::copyInto)
+            layer.lifetime = lifetime
+            layer.rate = Snow.birthRate(layer.depth, fieldWidthDp, powerSave)
+            for (i in 0 until layer.count) {
+                layer.x[i] *= across
+                layer.y[i] *= down
+            }
+            layers[d] = layer
+        }
+        turn()
     }
 
     private fun turn() {

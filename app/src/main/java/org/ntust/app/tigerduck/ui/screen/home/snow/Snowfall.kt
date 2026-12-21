@@ -57,17 +57,20 @@ internal fun Snowfall(dark: Boolean, modifier: Modifier = Modifier) {
     val density = LocalDensity.current.density
     val lifecycle = LocalLifecycleOwner.current.lifecycle
     val field = remember { SnowField() }
-    val tilt = remember(context) { TiltSensor(context) }
     val flake = remember(dark) { flake(dark) }
     val paint = remember { Paint(Paint.FILTER_BITMAP_FLAG) }
     val rect = remember { RectF() }
     val frame = remember { mutableLongStateOf(0L) }
     var size by remember { mutableStateOf(IntSize.Zero) }
 
-    LaunchedEffect(size, dark, density, lifecycle) {
-        if (size.width == 0 || size.height == 0) return@LaunchedEffect
-        field.configure(size.width.toFloat(), size.height.toFloat(), density, dark, powerSave(context), prewarm = false)
-        lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) { fall(context, view, field, tilt, frame) }
+    // The field follows the size, mode and density; a new size, as a split-screen divider dragged,
+    // keeps its flakes and arrays (SnowField.fit).
+    LaunchedEffect(size, dark, density) {
+        if (size.width > 0 && size.height > 0) field.fit(size.width.toFloat(), size.height.toFloat(), density, dark)
+    }
+    // The fall, its sensor and its receiver follow the lifecycle alone, so a new size leaves them be.
+    LaunchedEffect(lifecycle) {
+        lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) { fall(context, view, field, frame) }
     }
     Canvas(
         modifier
@@ -82,11 +85,12 @@ internal fun Snowfall(dark: Boolean, modifier: Modifier = Modifier) {
 
 /**
  * One start's fall: full at once, watching the tilt and battery saver, stepped and redrawn each
- * frame until the lifecycle stops it.
+ * frame until the lifecycle stops it. A field not fitted to a size yet fills as it is fitted.
  */
-private suspend fun fall(context: Context, view: View, field: SnowField, tilt: TiltSensor, frame: MutableLongState) {
+private suspend fun fall(context: Context, view: View, field: SnowField, frame: MutableLongState) {
     field.powerSave = powerSave(context)
     field.refill()
+    val tilt = TiltSensor(context)
     val saver = object : BroadcastReceiver() {
         override fun onReceive(context: Context, intent: Intent) {
             field.powerSave = powerSave(context)

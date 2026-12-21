@@ -143,6 +143,56 @@ class SnowFieldTest {
         }
     }
 
+    /** A split-screen divider dragged lays the fall out at many sizes in a row. */
+    @Test
+    fun `a new size keeps the flakes and their arrays, each where it was in the field`() {
+        val field = field()
+        run(field, seconds = 2f)
+        val arrays = field.layers.map { it.x }
+        val counts = field.layers.map { it.count }
+        val first = field.layers.map { it.x[0] / field.fieldWidthPx to it.y[0] / field.fieldHeightPx }
+
+        field.fit(width * 0.8f, height * 0.9f, density, dark = true)
+
+        assertEquals(Snow.fieldWidth(width * 0.8f, height * 0.9f), field.fieldWidthPx, 1e-2f)
+        field.layers.forEachIndexed { d, layer ->
+            assertSame("the arrays from before", arrays[d], layer.x)
+            assertEquals("no flake dropped or added", counts[d], layer.count)
+            assertEquals(first[d].first, layer.x[0] / field.fieldWidthPx, 1e-5f)
+            assertEquals(first[d].second, layer.y[0] / field.fieldHeightPx, 1e-5f)
+        }
+        field.layers.forEach { layer ->
+            val fieldDp = field.fieldWidthPx / density
+            assertEquals("births per the new width", Snow.birthRate(layer.depth, fieldDp, powerSave = false), layer.rate, 1e-4f)
+            assertEquals("lives per the new height", Snow.lifetime(layer.depth, field.fieldHeightPx / density), layer.lifetime, 1e-3f)
+        }
+    }
+
+    @Test
+    fun `a much larger size grows the arrays once and keeps the flakes`() {
+        val field = field()
+        val counts = field.layers.map { it.count }
+
+        field.fit(width * 2.5f, height * 1.5f, density, dark = true)
+        val grown = field.layers.map { it.x }
+        assertEquals(counts, field.layers.map { it.count })
+        run(field, seconds = 120f)
+        field.layers.forEachIndexed { d, layer -> assertSame("grown once, then kept", grown[d], layer.x) }
+        assertTrue(field.flakeCount > counts.sum())
+    }
+
+    @Test
+    fun `the same size again changes nothing, and a new mode starts a full field of its own`() {
+        val field = field()
+        val before = field.layers.map { it.x }
+        field.fit(width, height, density, dark = true)
+        field.layers.forEachIndexed { d, layer -> assertSame(before[d], layer.x) }
+
+        field.fit(width, height, density, dark = false)
+        assertEquals(Snow.depths(dark = false).map { it.scale }, field.layers.map { it.depth.scale })
+        assertTrue("full at once", visible(field).size > 300)
+    }
+
     @Test
     fun `a light page's flakes are its own, the nearest smaller`() {
         val light = field(dark = false)

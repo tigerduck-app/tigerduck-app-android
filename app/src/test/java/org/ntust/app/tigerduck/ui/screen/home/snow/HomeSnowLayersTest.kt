@@ -2,8 +2,10 @@ package org.ntust.app.tigerduck.ui.screen.home.snow
 
 import android.app.Application
 import android.content.Context
+import android.content.Intent
 import android.hardware.Sensor
 import android.hardware.SensorManager
+import android.os.PowerManager
 import android.provider.Settings
 import androidx.activity.ComponentActivity
 import androidx.compose.foundation.layout.Box
@@ -14,6 +16,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -27,12 +30,14 @@ import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleOwner
 import androidx.lifecycle.LifecycleRegistry
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Rule
@@ -156,6 +161,38 @@ class HomeSnowLayersTest {
         composeRule.runOnUiThread { owner.registry.currentState = Lifecycle.State.RESUMED }
         frames()
         assertEquals("taken again on a return", 1, sensors.listeners.size)
+    }
+
+    private fun powerSaveReceivers() =
+        shadowOf(app as Application).getReceiversForIntent(Intent(PowerManager.ACTION_POWER_SAVE_MODE_CHANGED))
+
+    /**
+     * A split-screen divider dragged lays Home out at many sizes in a row: the fall follows each
+     * size without letting go of its tilt sensor or its battery saver receiver and taking them again.
+     */
+    @Test
+    fun `a new size keeps the fall's sensor and battery saver receiver`() {
+        var width by mutableStateOf(400.dp)
+        composeRule.mainClock.autoAdvance = false
+        composeRule.setContent {
+            CompositionLocalProvider(LocalLifecycleOwner provides owner) {
+                MaterialTheme(colorScheme = darkColorScheme()) {
+                    Box(Modifier.size(width, 600.dp)) { HomeSnowLayers(snowing = true) { Text("The page") } }
+                }
+            }
+        }
+        frames()
+        val listener = sensors.listeners.single()
+        val saver = powerSaveReceivers().single()
+
+        repeat(5) {
+            composeRule.runOnUiThread { width -= 30.dp }
+            frames()
+        }
+
+        fall().assertExists()
+        assertSame("the sensor taken once", listener, sensors.listeners.single())
+        assertSame("the receiver taken once", saver, powerSaveReceivers().single())
     }
 
     @Test
