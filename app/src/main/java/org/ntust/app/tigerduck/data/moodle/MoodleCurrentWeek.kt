@@ -60,22 +60,54 @@ object MoodleCurrentWeek {
     /**
      * A name often gives only its week's first day, so a section lasts at least a week, and stops
      * at the next dated section. Dates that do not rise are likelier other numbers, such as
-     * "Quiz 1/2", than a schedule.
+     * "Quiz 1/2", than a schedule, unless at least three rise and make up three quarters of them:
+     * then the rest, such as a makeup week listed last, are the exceptions and lose only their own
+     * dates. As iOS `datesByNames` (tigerduck-app#1237).
      */
     private fun datesByNames(sections: List<MoodleSectionName>, reference: LocalDate): Map<Int, Pair<LocalDate, LocalDate>> {
-        val dated = sections.filter { it.number != 0 }.mapNotNull { section ->
+        val named = sections.filter { it.number != 0 }.mapNotNull { section ->
             val days = monthDays(section.name).mapNotNull { (month, day) -> date(month, day, reference) }
             val first = days.firstOrNull() ?: return@mapNotNull null
             DatedSection(section.id, first, maxOf(first.plusDays(7), days.last().plusDays(1)))
         }
-        if (dated.zipWithNext().any { (a, b) -> a.start > b.start }) return emptyMap()
+        val dated = longestRise(named)
+        if (dated.size != named.size && dated.size * 4 < named.size * 3) return emptyMap()
         return dated.mapIndexed { index, section ->
             val next = dated.getOrNull(index + 1)?.start ?: section.end
             section.id to (section.start to maxOf(section.start, minOf(section.end, next)))
         }.toMap()
     }
 
-    private val monthDay = Regex("""(?<!\d)(\d{1,2})(?:[/／]|\s*月\s*)(\d{1,2})(?!\d)""")
+    /**
+     * The longest run of [sections], in listed order, whose starts never fall. Of equal runs, the
+     * one ending first, and within it the earlier listed section, wins.
+     */
+    private fun longestRise(sections: List<DatedSection>): List<DatedSection> {
+        if (sections.isEmpty()) return emptyList()
+        val length = IntArray(sections.size) { 1 }
+        val previous = IntArray(sections.size) { -1 }
+        for (index in sections.indices) {
+            for (earlier in 0 until index) {
+                if (sections[earlier].start <= sections[index].start && length[earlier] + 1 > length[index]) {
+                    length[index] = length[earlier] + 1
+                    previous[index] = earlier
+                }
+            }
+        }
+        val run = mutableListOf<DatedSection>()
+        var index = length.indexOf(length.max())
+        while (index >= 0) {
+            run += sections[index]
+            index = previous[index]
+        }
+        return run.asReversed()
+    }
+
+    /**
+     * A month and day, in ASCII digits alone: Android's regex is ICU's, whose `\d` takes any digit,
+     * such as a full-width one, as iOS's did.
+     */
+    internal val monthDay = Regex("""(?<![0-9])([0-9]{1,2})(?:[/／]|\s*月\s*)([0-9]{1,2})(?![0-9])""")
 
     private fun monthDays(name: String): List<Pair<Int, Int>> =
         monthDay.findAll(name).map { it.groupValues[1].toInt() to it.groupValues[2].toInt() }.toList()

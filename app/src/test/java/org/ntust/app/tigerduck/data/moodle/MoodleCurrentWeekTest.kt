@@ -1,7 +1,9 @@
 package org.ntust.app.tigerduck.data.moodle
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.ntust.app.tigerduck.AppConstants
 import com.google.gson.JsonParser
@@ -11,6 +13,7 @@ import org.ntust.app.tigerduck.network.model.moodle.MoodleSectionName
 import java.time.Instant
 import java.time.LocalDate
 import java.time.ZonedDateTime
+import java.util.regex.Pattern
 
 /** Ported from iOS `MoodleCurrentWeekTests`. */
 class MoodleCurrentWeekTest {
@@ -100,6 +103,8 @@ class MoodleCurrentWeekTest {
         assertNull(current(weekly, now = date(2026, 9, 16)))
         val falling = sections("General", "Part 3/4", "Part 1/2", "Part 2/2")
         assertNull(current(falling, now = date(2026, 3, 5)))
+        // Two of three rising are not enough to make them dates.
+        assertNull(current(falling, now = date(2026, 1, 5)))
         val impossible = sections("General", "2/30 Intro", "13/1 Lab")
         assertNull(current(impossible, now = date(2026, 3, 1)))
         assertNull(current(emptyList(), "weeks", weeklyStart, date(2026, 9, 8)))
@@ -163,7 +168,7 @@ class MoodleCurrentWeekTest {
     }
 
     @Test
-    fun `a listed section dated out of order, such as a trailing makeup quiz, leaves no week, as on iOS`() {
+    fun `a makeup section listed out of order loses only its own date, as on iOS`() {
         val shown = listOf(
             MoodleMaterialSection(101, "9/7", emptyList(), 1),
             MoodleMaterialSection(102, "9/14", emptyList(), 2),
@@ -172,11 +177,21 @@ class MoodleCurrentWeekTest {
         // The makeup quiz's section has nothing the Materials page shows, but Moodle lists it.
         val listed = listOf(MoodleSectionName(100, 0, "General")) + shown.map { MoodleSectionName(it.id, it.number, it.name) } +
             MoodleSectionName(104, 4, "9/10 makeup")
-        val sep16 = date(2026, 9, 16)
+        val materials = MoodleCourseMaterials(shown, listed)
 
-        // iOS's datesByNames (tigerduck-app 0e2bd44f) drops every date once the listed ones do not rise.
-        assertNull(MoodleCurrentWeek.sectionId(MoodleCourseMaterials(shown, listed), "topics", null, sep16, AppConstants.TAIPEI_ZONE))
-        // Dated among the shown sections alone, as before the port, 9/14 was this week.
-        assertEquals(102, MoodleCurrentWeek.sectionId(MoodleCourseMaterials(shown), "topics", null, sep16, AppConstants.TAIPEI_ZONE))
+        // iOS's datesByNames (tigerduck-app#1237, e2a398f6): three of four rising make the schedule.
+        assertEquals(102, MoodleCurrentWeek.sectionId(materials, "topics", null, date(2026, 9, 16), AppConstants.TAIPEI_ZONE))
+        val dates = MoodleCurrentWeek.dates(listed, "topics", null, LocalDate.of(2026, 9, 16), AppConstants.TAIPEI_ZONE)
+        assertEquals(setOf(101, 102, 103), dates.keys)
+    }
+
+    @Test
+    fun `month and day are read from ASCII digits alone, as a device's regex would read any digit`() {
+        // Android's regex is ICU's, whose digit class takes any digit, such as a full-width one;
+        // the JVM's takes ASCII alone, so the shared file's full-width case passes here either way.
+        val asOnDevice = Pattern.compile(MoodleCurrentWeek.monthDay.pattern, Pattern.UNICODE_CHARACTER_CLASS)
+
+        assertFalse(asOnDevice.matcher("第１週 ９/１４").find())
+        assertTrue(asOnDevice.matcher("第1週 9/14").find())
     }
 }
