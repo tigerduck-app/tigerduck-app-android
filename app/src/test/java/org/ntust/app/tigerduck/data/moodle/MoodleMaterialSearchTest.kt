@@ -17,7 +17,8 @@ import org.ntust.app.tigerduck.util.SearchText
  */
 class MoodleMaterialSearchTest {
 
-    private fun text(value: String) = MoodlePageText("<p>$value</p>", value, false, emptyList(), null)
+    /** A page text whose [html] holds [plain] only once its tags and entities are read, as Moodle's often does. */
+    private fun text(html: String, plain: String) = MoodlePageText(html, plain, true, emptyList(), null)
 
     private fun resource(id: Int, name: String, file: String) =
         MoodleMaterial(id, id, MoodleMaterial.RESOURCE, name, listOf(testFile(file)), null)
@@ -27,8 +28,8 @@ class MoodleMaterialSearchTest {
     private fun folder(id: Int, name: String, vararg files: String) =
         MoodleMaterial(id, id, MoodleMaterial.FOLDER, name, files.map { testFile(it) }, null)
 
-    private fun label(id: Int, name: String, value: String) =
-        MoodleMaterial(id, id, MoodleMaterial.LABEL, name, emptyList(), null, text(value))
+    private fun label(id: Int, name: String, html: String, plain: String) =
+        MoodleMaterial(id, id, MoodleMaterial.LABEL, name, emptyList(), null, text(html, plain))
 
     private val materials = MoodleCourseMaterials(
         listOf(
@@ -43,10 +44,10 @@ class MoodleMaterialSearchTest {
                 listOf(
                     folder(31, "Lab files", "lab1.zip", "lab1-solution.pdf", "readme.txt"),
                     link(32, "Reading list", "https://example.invalid/reading"),
-                    label(33, "Quiz", "Quiz moves to Friday"),
+                    label(33, "Quiz", "<p>Quiz moves to fri<b>day</b></p>", "Quiz moves to Friday"),
                 ),
                 2,
-                summary = text("Bring a calculator"),
+                summary = text("""<p><a href="https://example.com/microscope">Bring a calcul&#97;tor</a></p>""", "Bring a calculator"),
             ),
             MoodleMaterialSection(4, "Semana 3: Introducción", listOf(resource(41, "Café de lectura", "lectura.pdf")), 3),
         ),
@@ -98,6 +99,15 @@ class MoodleMaterialSearchTest {
 
         assertEquals(emptyList<MoodleMaterial>(), found.materials)
         assertEquals("Bring a calculator", found.summary?.text)
+    }
+
+    @Test
+    fun `a page's text matches as it reads, never by its HTML`() {
+        assertTrue("a word only an attribute holds", sections("microscope").isEmpty())
+        assertTrue("a tag", sections("<b>").isEmpty())
+        assertTrue("markup", sections("href").isEmpty())
+        assertEquals("split by a tag", listOf(33), sections("friday").flatMap { it.materials }.map { it.id })
+        assertEquals("spelled with an entity", "Bring a calculator", sections("calculator").single().summary?.text)
     }
 
     @Test
