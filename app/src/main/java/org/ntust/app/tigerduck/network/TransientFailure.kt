@@ -3,6 +3,7 @@ package org.ntust.app.tigerduck.network
 import kotlinx.coroutines.CancellationException
 import okhttp3.internal.http2.ErrorCode
 import okhttp3.internal.http2.StreamResetException
+import org.ntust.app.tigerduck.auth.NotSignedInException
 import org.ntust.app.tigerduck.auth.PasswordSentFailure
 import org.ntust.app.tigerduck.auth.SessionNotForThisBackend
 import org.ntust.app.tigerduck.debug.DemoModeRefusedException
@@ -19,6 +20,7 @@ import java.net.SocketException
 import java.net.UnknownHostException
 import java.security.cert.CertificateException
 import javax.net.ssl.SSLException
+import javax.net.ssl.SSLPeerUnverifiedException
 
 /** Server errors, which the next attempt may not meet. */
 private val SERVER_ERRORS = 500..599
@@ -58,6 +60,9 @@ fun isTransientFailure(error: Throwable): Boolean {
         is BackendException -> isTransientStatus(error.error.status)
         is PushApiException -> error.statusCode?.let(::isTransientStatus) == true
         is SimulatedHttpFailure -> isTransientStatus(error.status)
+        // No header, whatever kept its renewal from an answer: asked again at once, the renewal is
+        // still paused, and a sign-in after it too.
+        is NotSignedInException -> false
         is NtustScoreError.InvalidResponse -> error.code?.let(::isTransientStatus) == true
         // A 200 the app cannot read.
         is NtustScoreError.ParseFailed, is UnreadableSyncAnswerException -> true
@@ -67,6 +72,26 @@ fun isTransientFailure(error: Throwable): Boolean {
         else -> error.causes().any { it.isTransport() || it is UnreadableAnswerException }
     }
 }
+
+/**
+ * Whether [error] is the device not reaching the server, rather than a server that answered no (iOS
+ * TransientRetry.isOffline, tigerduck-app#1230): a request that never got its answer at the
+ * transport, as [isTransientFailure] reads one. Any answer is the server's, whatever its status
+ * and an unreadable one too, and so is a refusal of the app's own. A cancellation is no failure.
+ * TLS is the network's only when the connection under it dropped, a [SocketException] or an
+ * [EOFException] among its causes, as Android's TLS stack reports a reset or a broken pipe; never
+ * a certificate or a pin not met, nor any other TLS failure. A sign-in's failure after its
+ * password went out is never asked again, yet a timeout under it is still the network's.
+ */
+fun isOffline(error: Throwable): Boolean {
+    val causes = error.causes()
+    if (causes.any { it.isCalledOff() || it.isCertificateFailure() }) return false
+    if (causes.any { it is SSLException }) return causes.any { it is SocketException || it is EOFException }
+    return causes.any { it.isTransport() }
+}
+
+/** A certificate or a pin not met, whose `PinMismatchException` is a [CertificateException]. */
+private fun Throwable.isCertificateFailure(): Boolean = this is SSLPeerUnverifiedException || this is CertificateException
 
 /** A status that says "not now" rather than "no": a server error, a request timeout, too many requests. */
 internal fun isTransientStatus(code: Int): Boolean =

@@ -19,11 +19,15 @@ import org.ntust.app.tigerduck.auth.NotSignedInException
 import org.ntust.app.tigerduck.data.preferences.AppPreferences
 import org.ntust.app.tigerduck.data.preferences.V3TokenStore
 import org.ntust.app.tigerduck.network.backend.BackendException
+import org.ntust.app.tigerduck.network.isOffline
 import org.ntust.app.tigerduck.network.resolveAnnouncementEndpoint
 import org.ntust.app.tigerduck.shared.account.SignIn
 import org.ntust.app.tigerduck.shared.account.SignInSeries
 import org.ntust.app.tigerduck.util.JvmContext
 import org.ntust.app.tigerduck.util.testSignIn
+import java.io.IOException
+import java.net.SocketTimeoutException
+import java.net.UnknownHostException
 import java.util.concurrent.ConcurrentLinkedQueue
 import java.util.concurrent.CopyOnWriteArrayList
 
@@ -34,7 +38,8 @@ import java.util.concurrent.CopyOnWriteArrayList
  */
 class PenPalClientTest {
 
-    private class Answer(val code: Int, val body: String = "", val etag: String? = null)
+    /** What the fake backend answers, or [fails] with, as a request that never reached it. */
+    private class Answer(val code: Int, val body: String = "", val etag: String? = null, val fails: IOException? = null)
 
     private val pairing = "0b6f2b0e-52c7-4b0c-9e0f-6a1f4c1d2e3f"
     private val codeId = "5d1c9a62-3b0e-4f4a-8a51-7c2d9e0f1a2b"
@@ -49,6 +54,7 @@ class PenPalClientTest {
             sent += request
             bodies += request.body?.let { body -> Buffer().also(body::writeTo).readUtf8() }.orEmpty()
             val answer = answers.poll() ?: Answer(500)
+            answer.fails?.let { throw it }
             Response.Builder()
                 .request(request)
                 .protocol(Protocol.HTTP_1_1)
@@ -212,6 +218,29 @@ class PenPalClientTest {
 
         assertEquals(500, (server as? BackendException)?.error?.status)
         assertEquals("not_found", (unknown as? BackendException)?.error?.code)
+    }
+
+    /** tigerduck-app#1230: a pen pal's page names the network only for a request that never reached the backend. */
+    @Test
+    fun `a switch or an end the backend refused is its answer, and one that never reached it the network's`() = runTest {
+        val signIn = testSignIn()
+        answers += Answer(400, """{"error": "bad_request", "message": "?"}""")
+        answers += Answer(401, """{"error": "session_revoked", "message": "?"}""")
+        answers += Answer(0, fails = UnknownHostException("Unable to resolve host"))
+        answers += Answer(0, fails = SocketTimeoutException("timeout"))
+
+        val refused = listOf(
+            runCatching { client.allow(PenPalAllowChange(clubs = true), pairing, signIn) }.exceptionOrNull(),
+            runCatching { client.end(pairing, signIn) }.exceptionOrNull(),
+        )
+        val unreached = listOf(
+            runCatching { client.allow(PenPalAllowChange(clubs = true), pairing, signIn) }.exceptionOrNull(),
+            runCatching { client.end(pairing, signIn) }.exceptionOrNull(),
+        )
+
+        assertEquals(listOf(400, 401), refused.map { (it as? BackendException)?.error?.status })
+        refused.forEach { assertFalse(it.toString(), isOffline(it!!)) }
+        unreached.forEach { assertTrue(it.toString(), it != null && isOffline(it)) }
     }
 
     @Test

@@ -16,12 +16,15 @@ import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
+import org.ntust.app.tigerduck.auth.NotSignedInException
 import org.ntust.app.tigerduck.auth.session.AccountSessions
 import org.ntust.app.tigerduck.auth.session.StartsAccountWork
 import org.ntust.app.tigerduck.data.sharing.ImportedClassTables
 import org.ntust.app.tigerduck.data.sharing.ImportedClassTableStore
 import org.ntust.app.tigerduck.data.sharing.ImportedPerson
 import org.ntust.app.tigerduck.di.ApplicationScope
+import org.ntust.app.tigerduck.network.NetworkChecker
+import org.ntust.app.tigerduck.network.isOffline
 import org.ntust.app.tigerduck.penpal.PenPalAllows
 import org.ntust.app.tigerduck.penpal.PenPalChanges
 import org.ntust.app.tigerduck.penpal.PenPalShared
@@ -31,8 +34,9 @@ import javax.inject.Inject
 /**
  * A pen pal's page (iOS PenPalSwitchesModel): the student's own three switches for them, and the
  * end of the pairing. One change goes at a time; a switch shows its new value while it is sent.
- * Each change runs on [scope], so leaving the page drops none, as the iPhone's tasks run on. The
- * page goes once the list no longer holds the pen pal, ended here or anywhere else.
+ * Each change runs on [scope], so leaving the page drops none, as the iPhone's tasks run on. One
+ * that fails is told by [Failure]. The page goes once the list no longer holds the pen pal, ended
+ * here or anywhere else.
  */
 @HiltViewModel
 class PenPalSwitchesViewModel internal constructor(
@@ -42,6 +46,8 @@ class PenPalSwitchesViewModel internal constructor(
     private val changes: PenPalChanges,
     /** The sign-in a change is made under, read as it is made. */
     private val signIn: () -> SignIn,
+    /** Whether the device has a network ([NetworkChecker.isAvailable]), read as a change fails. */
+    private val hasNetwork: () -> Boolean,
     private val scope: CoroutineScope,
 ) : ViewModel() {
     @OptIn(StartsAccountWork::class)
@@ -50,8 +56,9 @@ class PenPalSwitchesViewModel internal constructor(
         store: ImportedClassTableStore,
         changes: PenPalChanges,
         sessions: AccountSessions,
+        network: NetworkChecker,
         @ApplicationScope scope: CoroutineScope,
-    ) : this(savedState.get<String>(ARG_ID).orEmpty(), store, changes, { sessions.school.current }, scope)
+    ) : this(savedState.get<String>(ARG_ID).orEmpty(), store, changes, { sessions.school.current }, network::isAvailable, scope)
 
     /** The pen pal as the list holds them; null once they are gone. */
     val person: StateFlow<ImportedPerson?> = store.tables.map(::penPalIn)
@@ -74,10 +81,10 @@ class PenPalSwitchesViewModel internal constructor(
     val isBusy: StateFlow<Boolean> = combine(sending, ending) { sending, ending -> sending != null || ending }
         .stateIn(viewModelScope, SharingStarted.Eagerly, false)
 
-    private val _failed = MutableStateFlow(false)
+    private val _failure = MutableStateFlow<Failure?>(null)
 
-    /** A change the backend did not take, which the page tells until dismissed. */
-    val failed: StateFlow<Boolean> = _failed.asStateFlow()
+    /** A change that did not go through, which the page tells until dismissed. */
+    val failure: StateFlow<Failure?> = _failure.asStateFlow()
 
     init {
         // The page may open before the class table page ever read the list, as after a restore;
@@ -93,18 +100,18 @@ class PenPalSwitchesViewModel internal constructor(
         if (busyNow()) return null
         val stored = penPalIn(store.tables.value)?.penPal?.iAllow ?: return null
         sending.value = stored.with(shared, value)
-        return change(onEnd = { sending.value = null }) { changes.allow(shared, value, id, it) }
+        return change(Failure.CHANGE, onEnd = { sending.value = null }) { changes.allow(shared, value, id, it) }
     }
 
     /** Ends the pairing; null, with nothing sent, while another change is out. */
     fun end(): Job? {
         if (busyNow()) return null
         ending.value = true
-        return change(onEnd = { ending.value = false }) { changes.end(id, it) }
+        return change(Failure.END, onEnd = { ending.value = false }) { changes.end(id, it) }
     }
 
     fun dismissFailed() {
-        _failed.value = false
+        _failure.value = null
     }
 
     private fun busyNow() = sending.value != null || ending.value
@@ -112,9 +119,10 @@ class PenPalSwitchesViewModel internal constructor(
     /**
      * Runs [make] on [scope], on the main thread, then [onEnd]: the list's write wakes [person] on
      * the main thread before the change returns, so the page never shows the switch's old value
-     * between the two.
+     * between the two. A failure is [Failure.OFFLINE] when the backend was never reached
+     * ([reachedNoBackend]), else [failed].
      */
-    private fun change(onEnd: () -> Unit, make: suspend (SignIn) -> Unit): Job {
+    private fun change(failed: Failure, onEnd: () -> Unit, make: suspend (SignIn) -> Unit): Job {
         val signIn = signIn()
         return scope.launch(Dispatchers.Main.immediate) {
             try {
@@ -122,14 +130,38 @@ class PenPalSwitchesViewModel internal constructor(
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
-                _failed.value = true
+                _failure.value = if (reachedNoBackend(e)) Failure.OFFLINE else failed
             } finally {
                 onEnd()
             }
         }
     }
 
+    /**
+     * Whether [error] is the device not reaching the backend: a transport failure ([isOffline]),
+     * the one that kept the session's renewal from an answer included, which the
+     * [NotSignedInException] of a request with no header carries; or a request with no session at
+     * all while the device has no network. iOS says the change failed for a request with no session.
+     */
+    private fun reachedNoBackend(error: Exception): Boolean =
+        isOffline(error) || (error is NotSignedInException && !hasNetwork())
+
     private fun penPalIn(tables: ImportedClassTables): ImportedPerson? = tables.people.firstOrNull { it.id == id && it.penPal != null }
+
+    /**
+     * Why a change did not go through, which names the page's alert (iOS PenPalSwitchesModel.Failure,
+     * tigerduck-app#1230): the network only when the backend was never reached ([reachedNoBackend]).
+     */
+    enum class Failure {
+        /** The backend could not be reached. */
+        OFFLINE,
+
+        /** A switch the backend answered but did not take, or the list could not keep. */
+        CHANGE,
+
+        /** An end the backend answered but did not take, or the list could not drop. */
+        END,
+    }
 
     companion object {
         /** The route's argument naming the pen pal's pairing id. */

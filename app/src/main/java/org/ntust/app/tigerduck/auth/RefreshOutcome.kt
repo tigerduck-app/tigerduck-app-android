@@ -1,5 +1,8 @@
 package org.ntust.app.tigerduck.auth
 
+import org.ntust.app.tigerduck.shared.account.SignIn
+import java.io.IOException
+
 /** How a send of the refresh token ended, for [AuthTokenManager]. */
 internal sealed interface RefreshOutcome {
     // Not a data class, whose toString() would print the token.
@@ -29,4 +32,13 @@ internal sealed interface RefreshOutcome {
 
     /** Anything else, a 401 among them: the app signs in again, as after every failed refresh before. */
     data object Refused : RefreshOutcome
+}
+
+/**
+ * What kept a refresh sent for [signIn] from an answer, for [AuthTokenManager]: the cause of the
+ * [NotSignedInException] a request of that sign-in gets with no token, and of no other sign-in's.
+ */
+internal class RefreshFailure(private val signIn: SignIn, private val error: IOException) {
+    /** The failure, for a request of [asking]'s; null for one of any other sign-in. */
+    fun causeFor(asking: SignIn): IOException? = error.takeIf { asking === signIn }
 }
