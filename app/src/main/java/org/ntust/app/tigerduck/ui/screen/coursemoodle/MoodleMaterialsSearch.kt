@@ -19,6 +19,7 @@ import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
@@ -28,6 +29,7 @@ import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.unit.dp
+import kotlinx.coroutines.CoroutineScope
 import org.ntust.app.tigerduck.R
 import org.ntust.app.tigerduck.data.moodle.MoodleMaterialSearch
 import org.ntust.app.tigerduck.network.model.moodle.MoodleCourseMaterials
@@ -53,6 +55,8 @@ import org.ntust.app.tigerduck.util.SearchText
 internal class MaterialsSearch(
     query: MutableState<String>,
     val reveal: SearchRevealState,
+    /** The composition's, whose frame clock times the drawer's settle. */
+    scope: CoroutineScope,
     private val fold: (String) -> String = SearchText::fold,
 ) {
     var query by query
@@ -72,7 +76,7 @@ internal class MaterialsSearch(
     }
 
     /** Set on the list: it opens the drawer with what is left of a pull at the top, and passes the rest on to the refresh. */
-    val pull = SearchPull(reveal)
+    val pull = SearchPull(reveal, scope)
 
     /** The query has something to search for once trimmed ([SearchText.trimmed]), as the filter trims it. */
     val hasQuery: Boolean get() = SearchText.trimmed(query).isNotEmpty()
@@ -85,7 +89,8 @@ internal class MaterialsSearch(
 internal fun rememberMaterialsSearch(): MaterialsSearch {
     val query = rememberSaveable { mutableStateOf("") }
     val reveal = rememberSearchRevealState()
-    val search = remember(query, reveal) { MaterialsSearch(query, reveal) }
+    val scope = rememberCoroutineScope()
+    val search = remember(query, reveal, scope) { MaterialsSearch(query, reveal, scope) }
     // Pinning also opens the drawer, for a query kept across a rotation or a field focused without a pull.
     reveal.pinned = search.isActive
     return search

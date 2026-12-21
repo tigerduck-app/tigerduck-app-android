@@ -5,15 +5,21 @@ import androidx.compose.runtime.MonotonicFrameClock
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.input.nestedscroll.NestedScrollSource
 import androidx.compose.ui.unit.Velocity
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.plus
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
-/** The pull that opens a search drawer at a list's top leaves it open or shut, never part way, once a gesture ends. */
+/**
+ * The pull that opens a search drawer at a list's top leaves it open or shut, never part way, once
+ * a gesture ends or a wheel goes quiet, and never settles it from under a finger.
+ */
 class SearchPullTest {
 
     /** Frames at once, so a settle runs to its end inside the test. */
@@ -26,17 +32,28 @@ class SearchPullTest {
         }
     }
 
-    private val drawer = SearchRevealState(initialMaxPx = 60f)
-    private val pull = SearchPull(drawer)
+    /** A frame clock the test steps, 16 ms a frame, running what each frame resumes. */
+    private class SteppedFrames(private val test: TestScope) {
+        val clock = BroadcastFrameClock()
+        private var time = 0L
 
-    private fun assertAtRest() =
-        assertTrue("drawer at ${drawer.revealPx}", drawer.revealPx == 0f || drawer.revealPx == 60f)
+        fun run(frames: Int) = repeat(frames) {
+            time += 16_000_000L
+            clock.sendFrame(time)
+            test.runCurrent()
+        }
+    }
+
+    private val drawer = SearchRevealState(initialMaxPx = 60f)
 
     @Test
     fun `a fling's own scroll that shuts a drawer part way is settled once the fling ends`() = runBlocking(InstantFrames()) {
+        val pull = SearchPull(drawer, this)
         // Revealed by a pull at the top, then a short flick up, less than half the drawer.
+        pull.pressed = true
         pull.onPostScroll(Offset.Zero, Offset(0f, 60f), NestedScrollSource.UserInput)
         pull.onPreScroll(Offset(0f, -20f), NestedScrollSource.UserInput)
+        pull.pressed = false
         pull.onPreFling(Velocity(0f, -3_000f))
         assertEquals("the finger's release settles it open", 60f, drawer.revealPx, 0.01f)
 
@@ -47,47 +64,99 @@ class SearchPullTest {
         assertEquals("left past half way, it settles open", 60f, drawer.revealPx, 0.01f)
     }
 
+    @Test
+    fun `a drawer already at rest after a fling stays where it is`() = runBlocking(InstantFrames()) {
+        val pull = SearchPull(drawer, this)
+        pull.onPostScroll(Offset.Zero, Offset(0f, 60f), NestedScrollSource.UserInput)
+        pull.onPreFling(Velocity.Zero)
+        pull.onPostFling(Velocity.Zero, Velocity.Zero)
+
+        assertEquals(60f, drawer.revealPx, 0.01f)
+    }
+
     /**
-     * A drawer left past half way, its settle stepped a frame at a time by the test; a finger's
-     * drag comes in mid-spring, and must own the drawer from then on.
+     * A drawer a finger left past half way, its settle stepped a frame at a time by the test; a
+     * finger's drag comes in mid-spring, and must own the drawer from then on.
      */
-    private fun dragMidSettle(settle: suspend () -> Unit) = runTest {
+    private fun dragMidSettle(settle: suspend (SearchPull) -> Unit) = runTest {
+        val frames = SteppedFrames(this)
+        val pull = SearchPull(drawer, backgroundScope + frames.clock)
+        pull.pressed = true
         pull.onPostScroll(Offset.Zero, Offset(0f, 60f), NestedScrollSource.UserInput)
         pull.onPreScroll(Offset(0f, -25f), NestedScrollSource.UserInput)
-        val clock = BroadcastFrameClock()
-        var time = 0L
-        fun frame() {
-            time += 16_000_000L
-            clock.sendFrame(time)
-            runCurrent()
-        }
-        val settling = launch(clock) { settle() }
+        pull.pressed = false
+        backgroundScope.launch(frames.clock) { settle(pull) }
         runCurrent()
-        repeat(4) { frame() }
+        frames.run(4)
         val midSpring = drawer.revealPx
         assertTrue("the settle is under way at $midSpring", midSpring > 35f && midSpring < 60f)
 
+        pull.pressed = true
         val used = pull.onPreScroll(Offset(0f, -10f), NestedScrollSource.UserInput)
-        repeat(40) { frame() }
+        frames.run(40)
 
         assertEquals(-10f, used.y, 0.01f)
         assertEquals("the drag's deltas win", midSpring - 10f, drawer.revealPx, 0.01f)
-        settling.cancel()
     }
 
     @Test
     fun `a drag that comes in while a fling's settle springs owns the drawer`() =
-        dragMidSettle { pull.onPostFling(Velocity.Zero, Velocity.Zero) }
+        dragMidSettle { it.onPostFling(Velocity.Zero, Velocity.Zero) }
 
     @Test
     fun `a drag that comes in while a release's settle springs owns the drawer`() =
-        dragMidSettle { pull.onPreFling(Velocity.Zero) }
+        dragMidSettle { it.onPreFling(Velocity.Zero) }
+
+    /** An open drawer, a pull on it, and the test's frames, for scrolls with no press and no fling after them: a wheel's. */
+    private fun wheel(test: suspend TestScope.(SearchPull, SteppedFrames) -> Unit) = runTest {
+        val frames = SteppedFrames(this)
+        val pull = SearchPull(drawer, backgroundScope + frames.clock)
+        drawer.consume(60f)
+        test(pull, frames)
+    }
+
+    private fun SearchPull.notch(deltaPx: Float) = onPreScroll(Offset(0f, deltaPx), NestedScrollSource.UserInput)
 
     @Test
-    fun `a drawer already at rest after a fling stays where it is`() = runBlocking(InstantFrames()) {
-        pull.onPostScroll(Offset.Zero, Offset(0f, 60f), NestedScrollSource.UserInput)
-        pull.onPreFling(Velocity.Zero)
-        pull.onPostFling(Velocity.Zero, Velocity.Zero)
+    fun `a wheel's scroll that leaves the drawer part way settles it once the wheel goes quiet`() = wheel { pull, frames ->
+        pull.notch(-20f)
+        frames.run(6)
+        assertEquals("left alone while the wheel may turn again", 40f, drawer.revealPx, 0.01f)
+
+        frames.run(60)
+
+        assertEquals("past half way, it settles open", 60f, drawer.revealPx, 0.01f)
+    }
+
+    @Test
+    fun `each notch restarts the wait, and the drawer settles the way the last one left it`() = wheel { pull, frames ->
+        pull.notch(-20f)
+        frames.run(6)
+        pull.notch(-15f)
+        frames.run(6)
+        assertEquals("the second notch's wait is not over", 25f, drawer.revealPx, 0.01f)
+
+        frames.run(60)
+
+        assertEquals("short of half way, it settles shut", 0f, drawer.revealPx, 0.01f)
+    }
+
+    @Test
+    fun `a finger held still part way is not settled from under it`() = wheel { pull, frames ->
+        pull.pressed = true
+        pull.notch(-20f)
+
+        frames.run(60)
+
+        assertEquals(40f, drawer.revealPx, 0.01f)
+    }
+
+    @Test
+    fun `a fling takes over from a wheel's wait`() = wheel { pull, frames ->
+        pull.notch(-20f)
+        frames.run(3)
+        backgroundScope.launch(frames.clock) { pull.onPreFling(Velocity.Zero) }
+        frames.run(60)
 
         assertEquals(60f, drawer.revealPx, 0.01f)
     }

@@ -28,7 +28,6 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.selected
@@ -54,6 +53,7 @@ import org.ntust.app.tigerduck.network.model.moodle.MoodleMaterialSection
 import org.ntust.app.tigerduck.shared.clock.AppClock
 import org.ntust.app.tigerduck.ui.component.SearchRevealState
 import org.ntust.app.tigerduck.ui.component.rememberAppClockVersion
+import org.ntust.app.tigerduck.ui.component.searchPull
 import org.ntust.app.tigerduck.ui.theme.ContentAlpha
 
 /**
@@ -139,7 +139,7 @@ internal fun MaterialsList(
     ScrollToWeekOnce(store, listState, itemKeys, currentWeekIndex, search.reveal)
     ScrollToTopOnSearch(search, listState)
     // The pull on both: a drag that starts on the drawer scrolls the list as one on the list does.
-    Column(Modifier.fillMaxSize().nestedScroll(search.pull)) {
+    Column(Modifier.fillMaxSize().searchPull(search.pull)) {
         if (state.value != null) MaterialsSearchDrawer(search, listState)
         LazyColumn(
             modifier = Modifier.weight(1f).fillMaxWidth(),

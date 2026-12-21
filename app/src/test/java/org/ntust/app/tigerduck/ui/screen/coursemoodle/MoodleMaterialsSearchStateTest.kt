@@ -2,6 +2,8 @@ package org.ntust.app.tigerduck.ui.screen.coursemoodle
 
 import android.app.Application
 import androidx.compose.runtime.mutableStateOf
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Job
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -20,7 +22,7 @@ class MoodleMaterialsSearchStateTest {
     @Test
     fun `the page folds a course's text once per copy of it, not per keystroke`() {
         var folds = 0
-        val search = MaterialsSearch(mutableStateOf(""), SearchRevealState()) { folds++; SearchText.fold(it) }
+        val search = MaterialsSearch(mutableStateOf(""), SearchRevealState(), CoroutineScope(Job())) { folds++; SearchText.fold(it) }
         val materials = testMaterials()
         search.query = "s"
         search.sections(materials)

@@ -21,11 +21,11 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalFocusManager
@@ -49,6 +49,7 @@ import org.ntust.app.tigerduck.ui.component.PageHeaderPosition
 import org.ntust.app.tigerduck.ui.component.PageScaffold
 import org.ntust.app.tigerduck.ui.component.PageSettings
 import org.ntust.app.tigerduck.ui.component.SearchDrawer
+import org.ntust.app.tigerduck.ui.component.searchPull
 import org.ntust.app.tigerduck.ui.component.TigerDuckDialog
 import org.ntust.app.tigerduck.ui.component.rememberSearchRevealState
 import org.ntust.app.tigerduck.ui.screen.coursemoodle.rememberMoodleAppInstalled
@@ -147,7 +148,8 @@ internal fun SettingsList(
     val listState = rememberLazyListState()
     val searchReveal = rememberSearchRevealState()
     searchReveal.pinned = searchFocused || query.isNotEmpty()
-    val searchPull = remember(searchReveal, listState) { settingsSearchPull(searchReveal, listState) }
+    val pullScope = rememberCoroutineScope()
+    val searchPull = remember(searchReveal, listState, pullScope) { settingsSearchPull(searchReveal, listState, pullScope) }
     val focusManager = LocalFocusManager.current
     val parts = remember { RootPart.entries.filter { it != RootPart.DEVELOPER || BuildConfig.DEBUG } }
     val context = LocalContext.current
@@ -163,7 +165,7 @@ internal fun SettingsList(
     }
     LazyColumn(
         state = listState,
-        modifier = modifier.fillMaxSize().nestedScroll(searchPull),
+        modifier = modifier.fillMaxSize().searchPull(searchPull),
         contentPadding = PaddingValues(bottom = 32.dp),
     ) {
         item(key = "header") { header() }

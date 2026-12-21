@@ -22,6 +22,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.unit.dp
+import kotlinx.coroutines.CoroutineScope
 import org.ntust.app.tigerduck.R
 import org.ntust.app.tigerduck.ui.component.ContentCard
 import org.ntust.app.tigerduck.ui.component.FieldShape
@@ -63,8 +64,8 @@ internal const val SEARCH_DRAWER_INDEX = 1
  * Settings' search pull: its drawer is a row of the list, so it is on screen, and a scroll up
  * shuts it first, only while the list is at that row or above it.
  */
-internal fun settingsSearchPull(reveal: SearchRevealState, list: LazyListState): SearchPull =
-    SearchPull(reveal) { list.firstVisibleItemIndex <= SEARCH_DRAWER_INDEX }
+internal fun settingsSearchPull(reveal: SearchRevealState, list: LazyListState, scope: CoroutineScope): SearchPull =
+    SearchPull(reveal, scope) { list.firstVisibleItemIndex <= SEARCH_DRAWER_INDEX }
 
 /**
  * The rows [query] finds, each read as its path (`Pages › Page › Setting`): one on a page opens it
