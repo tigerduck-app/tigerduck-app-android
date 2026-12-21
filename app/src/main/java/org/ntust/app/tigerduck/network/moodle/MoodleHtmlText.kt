@@ -13,7 +13,11 @@ import org.jsoup.nodes.TextNode
  */
 object MoodleHtmlText {
 
-    /** The text of [html] with every run of whitespace, line breaks included, as one space. */
+    /**
+     * The text of [html] with every run of whitespace, line breaks included, as one space: Unicode's
+     * whitespace, as iOS's `isWhitespace`, so a thin or no-break space reads as an ordinary one to a
+     * search and a preview, and a text of spaces alone is empty.
+     */
     fun plainText(html: String): String {
         if (html.isEmpty()) return ""
         val body = runCatching { Jsoup.parseBodyFragment(html).body() }.getOrNull()
@@ -103,7 +107,8 @@ object MoodleHtmlText {
     private fun collapsed(text: String): String =
         text.split(WHITESPACE).filter { it.isNotEmpty() }.joinToString(" ")
 
-    private val WHITESPACE = Regex("[\\s\\u00A0\\u2028\\u2029\\u3000]+")
+    /** Unicode's White_Space: ASCII's, the space separators (no-break ones included), the line and paragraph separators, and next line. */
+    private val WHITESPACE = Regex("[\\s\\p{Z}\\u0085]+")
 
     internal val SKIPPED_TAGS = setOf("script", "style", "head", "title", "noscript", "template")
 

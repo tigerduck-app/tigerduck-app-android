@@ -57,6 +57,7 @@ class MoodlePageTextsTest {
         )
         assertNull("an audio with no source has nothing to link", decoded("<audio controls></audio>"))
         assertNull(decoded("<p>&nbsp;</p>"))
+        assertNull("a thin space alone is nothing to show", decoded("<p>&thinsp;</p>"))
         assertNull(decoded("  "))
     }
 
@@ -65,6 +66,17 @@ class MoodlePageTextsTest {
         assertFalse(decoded("<p>Bring a calculator.</p>")!!.hasRichContent)
         assertTrue(decoded("<table><tr><td>1</td></tr></table>")!!.hasRichContent)
         assertTrue(decoded("""<p><a href="https://example.com">Notes</a></p>""")!!.hasRichContent)
+    }
+
+    @Test
+    fun `a text's Unicode spaces read as ordinary ones, while its report version is still its HTML's`() {
+        val raw = "<p>Quiz&thinsp;Friday</p>"
+        val place = MoodleSectionPlace(3, "Week 3")
+        val text = MoodlePageTexts.decoded(raw, place, visible = true, reportable = true)
+
+        assertEquals("Quiz Friday", text?.text)
+        assertEquals(MoodlePageTexts.reportVersion(raw, place, visible = true), text?.reportVersion)
+        assertTrue(text?.reportVersion != MoodlePageTexts.reportVersion("<p>Quiz Friday</p>", place, visible = true))
     }
 
     @Test
