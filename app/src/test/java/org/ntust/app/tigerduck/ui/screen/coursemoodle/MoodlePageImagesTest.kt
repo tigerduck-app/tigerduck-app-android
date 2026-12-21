@@ -1,6 +1,7 @@
 package org.ntust.app.tigerduck.ui.screen.coursemoodle
 
 import android.app.Application
+import android.graphics.Bitmap
 import android.os.Looper
 import androidx.compose.ui.graphics.ImageBitmap
 import kotlinx.coroutines.CancellationException
@@ -15,7 +16,7 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
-import org.ntust.app.tigerduck.data.moodle.MoodleImagePixels
+import org.ntust.app.tigerduck.data.moodle.MoodleInlineImageDecoder
 import org.ntust.app.tigerduck.data.moodle.MoodleInlineImageDecoding
 import org.ntust.app.tigerduck.data.moodle.MoodleInlineImageLoader
 import org.ntust.app.tigerduck.data.moodle.MoodleInlineImageResult
@@ -27,6 +28,7 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
+import java.io.ByteArrayOutputStream
 
 /** A page's images load a few at a time, and none is asked for once the page's pixels are spent. */
 @RunWith(RobolectricTestRunner::class)
@@ -94,7 +96,7 @@ class MoodlePageImagesTest {
     }
 
     /** A site whose images all arrive once [arrive] completes. */
-    private class Site(private val arrive: CompletableDeferred<Unit>) : MoodleCourseApi {
+    private class Site(private val arrive: CompletableDeferred<Unit>, private val image: ByteArray = ByteArray(1)) : MoodleCourseApi {
         override suspend fun functions() = emptySet<String>()
         override suspend fun forums(courseIds: List<Int>) = emptyList<org.ntust.app.tigerduck.network.model.moodle.MoodleForum>()
         override suspend fun discussions(forumId: Int, page: Int) = emptyList<org.ntust.app.tigerduck.network.model.moodle.MoodleDiscussion>()
@@ -106,7 +108,7 @@ class MoodlePageImagesTest {
         override suspend fun download(file: MoodleFile, target: java.io.File, maxBytes: Long, progress: (Float) -> Unit) = Unit
         override suspend fun inlineImage(url: String, isCurrent: () -> Boolean): ByteArray {
             arrive.await()
-            return ByteArray(1)
+            return image
         }
     }
 
@@ -115,7 +117,7 @@ class MoodlePageImagesTest {
         val arrive = CompletableDeferred<Unit>()
         var decoded = 0
         val decoding = object : MoodleInlineImageDecoding {
-            override fun pixels(bytes: ByteArray, maxWidth: Int) = MoodleImagePixels(10_000L, 10_000L)
+            override fun pixels(bytes: ByteArray, maxWidth: Int) = 10_000L
             override fun decode(bytes: ByteArray, maxWidth: Int) = ImageBitmap(100, 100).also { decoded++ }
         }
         val loader = MoodleInlineImageLoader(Site(arrive), { true }, decoding, Dispatchers.Main.immediate)
@@ -170,9 +172,23 @@ class MoodlePageImagesTest {
     }
 
     @Test
-    fun `a page's pixels hold one picture at the cap while it decodes`() {
-        val cap = org.ntust.app.tigerduck.network.moodle.MoodleInlineImage.PIXEL_LIMIT.toLong()
-        assertTrue(MoodlePageImages.PAGE_PIXEL_BUDGET >= cap * cap)
+    fun `a page of ten 12 MP phone portraits at 1,080 px shows them all inline`() {
+        val portrait = ByteArrayOutputStream().also {
+            Bitmap.createBitmap(3024, 4032, Bitmap.Config.ARGB_8888).compress(Bitmap.CompressFormat.JPEG, 80, it)
+        }.toByteArray()
+        val decoding = object : MoodleInlineImageDecoding {
+            // Measured from the photo's own header, as on a device.
+            override fun pixels(bytes: ByteArray, maxWidth: Int) = MoodleInlineImageDecoder.pixels(bytes, maxWidth)
+            // The bitmap the decoder makes at 1,080 px, without decoding 12 MP ten times.
+            override fun decode(bytes: ByteArray, maxWidth: Int) = ImageBitmap(1080, 1440)
+        }
+        val loader = MoodleInlineImageLoader(Site(CompletableDeferred(Unit), portrait), { true }, decoding, Dispatchers.Main.immediate)
+        val images = MoodlePageImages(scope, loader::load, onOpen = {})
+
+        repeat(10) { images.start(link(it), 1080) }
+        idle()
+
+        assertEquals(10, (0 until 10).count { images.state(link(it)) is MoodlePageImages.State.Loaded })
     }
 
     @Test

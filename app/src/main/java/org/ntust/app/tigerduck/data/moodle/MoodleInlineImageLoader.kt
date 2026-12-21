@@ -49,24 +49,17 @@ class MoodlePixelBudget(private val limit: Long) {
     }
 }
 
-/**
- * The pixels an image of page text takes: at most [whileDecoding] as it decodes, since the decoder
- * may read the whole picture into a bitmap of its own before it resizes it, and [decoded] in the
- * bitmap it is drawn from.
- */
-data class MoodleImagePixels(val whileDecoding: Long, val decoded: Long)
-
 /** How an image of page text is measured and decoded; [MoodleInlineImageDecoder] on a device. */
 interface MoodleInlineImageDecoding {
-    /** What decoding [bytes] at most [maxWidth] wide takes, read from their header alone; null for no picture this decodes. */
-    fun pixels(bytes: ByteArray, maxWidth: Int): MoodleImagePixels?
+    /** The pixels [bytes] decode to at most [maxWidth] wide, read from their header alone; null for no picture this decodes. */
+    fun pixels(bytes: ByteArray, maxWidth: Int): Long?
 
     fun decode(bytes: ByteArray, maxWidth: Int): ImageBitmap?
 
     companion object {
         /** Decodes nothing, for a store with no images. */
         val NONE = object : MoodleInlineImageDecoding {
-            override fun pixels(bytes: ByteArray, maxWidth: Int): MoodleImagePixels? = null
+            override fun pixels(bytes: ByteArray, maxWidth: Int): Long? = null
             override fun decode(bytes: ByteArray, maxWidth: Int): ImageBitmap? = null
         }
     }
@@ -76,10 +69,11 @@ interface MoodleInlineImageDecoding {
  * The images of a course's page text for the page that shows them, as iOS
  * `MoodleCourseStore.inlineImage`: asked for only while the account that opened the page is signed
  * in, and dropped when it lands after a sign-out. Images download side by side but decode one at a
- * time in the whole app ([decodes]). An image takes what its header says decoding it takes from
- * the page's [MoodlePixelBudget] before it is decoded, the whole picture, and is never decoded when
- * that is not left; decoded, it keeps its bitmap's, and one that is not kept gives them back. A
- * failed one is [MoodleInlineImageResult.Failed], which the page shows as a link to it.
+ * time in the whole app ([decodes]), so the full-size bitmap a decoder may make before it resizes
+ * a picture is never more than one at the cap. An image takes the pixels its header says it
+ * decodes to from the page's [MoodlePixelBudget] before it is decoded, and is never decoded when
+ * they are not left; one that is not kept gives them back. A failed one is
+ * [MoodleInlineImageResult.Failed], which the page shows as a link to it.
  */
 internal class MoodleInlineImageLoader(
     private val api: MoodleCourseApi,
@@ -87,7 +81,10 @@ internal class MoodleInlineImageLoader(
     private val decoding: MoodleInlineImageDecoding,
     /** Where images are decoded, off the main thread. */
     private val background: CoroutineDispatcher,
-    /** The one decode at a time, every course's: each may hold a whole picture besides its bitmap. */
+    /**
+     * The one decode at a time, every course's: ImageDecoder may decode a picture at full size into
+     * a bitmap of its own before it resizes it, as Android 14's does for a PNG shrunk by less than half.
+     */
     private val decodes: Semaphore = DECODES,
 ) {
     suspend fun load(url: String, maxPixelSize: Int, budget: MoodlePixelBudget = MoodlePixelBudget(Long.MAX_VALUE)): MoodleInlineImageResult {
@@ -118,17 +115,16 @@ internal class MoodleInlineImageLoader(
     }
 
     /**
-     * [bytes] decoded at most [maxWidth] wide once [budget] grants the pixels their header says
-     * decoding takes, then settled to the bitmap's own; [hold] is told what the image holds at each step.
+     * [bytes] decoded at most [maxWidth] wide once [budget] grants the pixels their header says that
+     * takes, then settled to the bitmap's own; [hold] is told what the image holds at each step.
      */
     private fun decoded(bytes: ByteArray, maxWidth: Int, budget: MoodlePixelBudget, hold: (Long) -> Unit): MoodleInlineImageResult {
-        val pixels = decoding.pixels(bytes, maxWidth)?.whileDecoding ?: return MoodleInlineImageResult.Failed
+        val pixels = decoding.pixels(bytes, maxWidth) ?: return MoodleInlineImageResult.Failed
         if (!budget.reserve(pixels)) return MoodleInlineImageResult.OverBudget
         hold(pixels)
         val image = decoding.decode(bytes, maxWidth) ?: return MoodleInlineImageResult.Failed
         val actual = image.width.toLong() * image.height
-        // The whole picture's pixels go back once it is resized; what the header understated is
-        // taken, or the image let go.
+        // What the header overstated is given back; what it understated is taken, or the image let go.
         if (actual > pixels && !budget.reserve(actual - pixels)) return MoodleInlineImageResult.OverBudget
         if (actual < pixels) budget.release(pixels - actual)
         hold(actual)

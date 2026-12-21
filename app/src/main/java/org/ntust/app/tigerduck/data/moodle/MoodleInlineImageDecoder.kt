@@ -19,17 +19,14 @@ import kotlin.math.roundToInt
 object MoodleInlineImageDecoder : MoodleInlineImageDecoding {
 
     /**
-     * The pixels decoding [bytes] at most [maxWidth] wide takes, from the header alone: no pixel is
+     * The pixels [bytes] decode to at most [maxWidth] wide, from the header alone: no pixel is
      * decoded. Read by the decoder [decode] uses, its EXIF orientation applied as there, so a photo
-     * kept on its side and shown upright is measured upright. While it decodes, the whole picture:
-     * ImageDecoder may decode it at full size into a bitmap of its own before it resizes or turns
-     * it, as Android 14's does for a PNG shrunk by less than half.
+     * kept on its side and shown upright is measured upright.
      */
-    override fun pixels(bytes: ByteArray, maxWidth: Int): MoodleImagePixels? {
+    override fun pixels(bytes: ByteArray, maxWidth: Int): Long? {
         val (width, height) = bounds(bytes) ?: return null
         val (targetWidth, targetHeight) = targetSize(width, height, maxWidth)
-        val decoded = targetWidth.toLong() * targetHeight
-        return MoodleImagePixels(whileDecoding = maxOf(width.toLong() * height, decoded), decoded = decoded)
+        return targetWidth.toLong() * targetHeight
     }
 
     override fun decode(bytes: ByteArray, maxWidth: Int): ImageBitmap? {

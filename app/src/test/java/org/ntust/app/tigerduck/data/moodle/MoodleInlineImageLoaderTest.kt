@@ -71,7 +71,7 @@ class MoodleInlineImageLoaderTest {
 
         // Shown 300 by 400, so 200 wide and 267 tall: not the 200 by 150 its stored size gives.
         assertEquals(200 to 267, image.width to image.height)
-        assertEquals(MoodleImagePixels(whileDecoding = 120_000L, decoded = 200L * 267), MoodleInlineImageDecoder.pixels(bytes, 200))
+        assertEquals(200L * 267, MoodleInlineImageDecoder.pixels(bytes, 200))
     }
 
     @Test
@@ -167,15 +167,15 @@ class MoodleInlineImageLoaderTest {
     }
 
     @Test
-    fun `an image's pixels, whole while it decodes and resized after, are read from its header alone`() {
-        assertEquals(MoodleImagePixels(whileDecoding = 80_000L, decoded = 5_000L), MoodleInlineImageDecoder.pixels(png(400, 200), 100))
-        assertEquals(MoodleImagePixels(whileDecoding = 200L, decoded = 200L), MoodleInlineImageDecoder.pixels(png(20, 10), 100))
+    fun `an image's decoded pixels are read from its header alone`() {
+        assertEquals(5_000L, MoodleInlineImageDecoder.pixels(png(400, 200), 100))
+        assertEquals(200L, MoodleInlineImageDecoder.pixels(png(20, 10), 100))
         assertNull(MoodleInlineImageDecoder.pixels(png(MoodleInlineImage.PIXEL_LIMIT + 1, 1), 100))
         assertNull(MoodleInlineImageDecoder.pixels("<svg xmlns=\"http://www.w3.org/2000/svg\"/>".toByteArray(), 100))
     }
 
     @Test
-    fun `an image whose decoding would take more pixels than the page has left is never decoded`() = runTest {
+    fun `an image that would take more pixels than the page has left is never decoded`() = runTest {
         var decoded = 0
         val counting = object : MoodleInlineImageDecoding {
             override fun pixels(bytes: ByteArray, maxWidth: Int) = MoodleInlineImageDecoder.pixels(bytes, maxWidth)
@@ -184,13 +184,12 @@ class MoodleInlineImageLoaderTest {
         answer = { png(400, 200) }
         val loader = loader(StandardTestDispatcher(testScheduler), counting)
 
-        // Its bitmap would fit, but not the whole picture it is read from.
-        assertEquals(MoodleInlineImageResult.OverBudget, loader.load(url, 100, MoodlePixelBudget(79_999L)))
+        assertEquals(MoodleInlineImageResult.OverBudget, loader.load(url, 100, MoodlePixelBudget(4_999L)))
         assertEquals(0, decoded)
-        val budget = MoodlePixelBudget(80_000L)
+        val budget = MoodlePixelBudget(5_000L)
         assertTrue(loader.load(url, 100, budget) is MoodleInlineImageResult.Loaded)
         assertEquals(1, decoded)
-        assertEquals(75_000L, budget.left)
+        assertEquals(0L, budget.left)
     }
 
     @Test(timeout = 20_000)
@@ -219,7 +218,7 @@ class MoodleInlineImageLoaderTest {
     }
 
     @Test
-    fun `while an image decodes it holds its whole picture's pixels, then its bitmap's`() = runTest {
+    fun `while an image decodes it holds only its bitmap's pixels, not the picture it is read from`() = runTest {
         val budget = MoodlePixelBudget(200_000L)
         var whileDecoding = -1L
         val decoding = object : MoodleInlineImageDecoding {
@@ -231,15 +230,16 @@ class MoodleInlineImageLoaderTest {
         val image = loader(StandardTestDispatcher(testScheduler), decoding).load(url, 100, budget)
 
         assertTrue("$image", image is MoodleInlineImageResult.Loaded)
-        // The decoder may read all 400 by 400 before it resizes them to 100 by 100.
-        assertEquals(200_000L - 160_000L, whileDecoding)
+        // The 400 by 400 the decoder may read before it resizes them is bounded by decoding one
+        // image at a time, not by the page's budget, which counts the 100 by 100 kept.
+        assertEquals(200_000L - 10_000L, whileDecoding)
         assertEquals(200_000L - 10_000L, budget.left)
     }
 
     /** Says each image takes [estimate] pixels, and decodes it to [actual]'s size, or to none. */
     private class Measured(private val estimate: Long, private val actual: Pair<Int, Int>?) : MoodleInlineImageDecoding {
         var onDecode: () -> Unit = {}
-        override fun pixels(bytes: ByteArray, maxWidth: Int) = MoodleImagePixels(estimate, estimate)
+        override fun pixels(bytes: ByteArray, maxWidth: Int) = estimate
         override fun decode(bytes: ByteArray, maxWidth: Int) = actual?.let { (width, height) -> onDecode(); ImageBitmap(width, height) }
     }
 

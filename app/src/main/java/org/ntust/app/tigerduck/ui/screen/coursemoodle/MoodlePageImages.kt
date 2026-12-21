@@ -200,10 +200,11 @@ internal class MoodlePageImages(
         const val MAX_LOADS = 3
 
         /**
-         * 64 MiB of decoded pixels for one page's images together: one picture at the cap
-         * ([MoodleInlineImage.PIXEL_LIMIT] on each side), which an image holds whole while it decodes.
+         * About 64 MB of decoded pixels for one page's images together, the bitmaps they are drawn
+         * from. A decode may hold one more picture besides, at most one at the cap (64 MiB), since
+         * images decode one at a time.
          */
-        const val PAGE_PIXEL_BUDGET = MoodleInlineImage.PIXEL_LIMIT.toLong() * MoodleInlineImage.PIXEL_LIMIT
+        const val PAGE_PIXEL_BUDGET = 16_000_000L
 
         private const val DEFAULT_WIDTH_DP = 200f
         private const val LOADING_HEIGHT_DP = 120f
