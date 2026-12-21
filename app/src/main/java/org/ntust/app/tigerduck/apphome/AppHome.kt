@@ -21,15 +21,16 @@ class AppHome(
          * [body] read: an object with an `icon_order` list, of which only the names are kept. Throws
          * on anything else, which is no answer of the backend's. The greetings are read as far as
          * they can be: without a list there are none, and a rule this build cannot read is left
-         * out ([GreetingRule.list]), so neither costs the icon order. `snow` is false when absent, as
-         * from a backend before 4.19.0 or a copy stored before it, or unreadable.
+         * out ([GreetingRule.list]), so neither costs the icon order. `snow` is true only as a JSON
+         * true, as the iPhone reads it: absent, as from a backend before 4.19.0 or a copy stored
+         * before it, or anything else, the string "true" too, is false.
          */
         fun decode(body: String, fetchedAtMs: Long): AppHome {
             val answer = JSONObject(body)
             val order = answer.getJSONArray("icon_order")
             val names = (0 until order.length()).mapNotNull { order.opt(it) as? String }
             val greetings = GreetingRule.list(answer.optJSONArray("greetings"))
-            return AppHome(names, greetings, body, fetchedAtMs, snow = answer.optBoolean("snow", false))
+            return AppHome(names, greetings, body, fetchedAtMs, snow = answer.opt("snow") as? Boolean ?: false)
         }
     }
 }

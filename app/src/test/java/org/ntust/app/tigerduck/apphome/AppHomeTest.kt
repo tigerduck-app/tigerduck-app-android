@@ -29,9 +29,10 @@ class AppHomeTest {
         assertEquals(7L, home.fetchedAtMs)
     }
 
+    /** Only a JSON boolean, as the iPhone's `decodeIfPresent(Bool.self)`: not even the string "true". */
     @Test
     fun `a snow this build cannot read is no snow, and the rest is still read`() {
-        listOf(""","snow":null""", ""","snow":1""", ""","snow":{}""", ""","snow":"yes"""").forEach {
+        listOf(""","snow":null""", ""","snow":1""", ""","snow":{}""", ""","snow":"yes"""", ""","snow":"true"""").forEach {
             val home = decode(it)
             assertFalse(it, home.snow)
             assertEquals(it, listOf("Naihu"), home.iconOrder)
