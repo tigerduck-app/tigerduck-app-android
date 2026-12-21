@@ -10,6 +10,7 @@ import kotlinx.coroutines.job
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeout
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -20,11 +21,21 @@ class CancelAndJoinAllTest {
 
     @Test
     fun `every scope ends and is waited for, and a stuck one fails the teardown after the rest`() {
+        val entered = CompletableDeferred<Unit>()
         val release = CompletableDeferred<Unit>()
         val stuck = CoroutineScope(Job() + Dispatchers.Default)
-        stuck.launch { withContext(NonCancellable) { release.await() } }
-        val later = List(2) { CoroutineScope(Job() + Dispatchers.Default).also { it.launch { awaitCancellation() } } }
+        stuck.launch {
+            withContext(NonCancellable) {
+                entered.complete(Unit)
+                release.await()
+            }
+        }
         try {
+            // Past the point a cancellation could stop it: cancelled before it ran, it would end at once.
+            runBlocking { withTimeout(5_000) { entered.await() } }
+            // Unconfined: each runs to its wait at once, and ends inside the cancel, on no other thread.
+            val later = List(2) { CoroutineScope(Job() + Dispatchers.Unconfined).also { it.launch { awaitCancellation() } } }
+
             val failure = runCatching { cancelAndJoinAllBlocking(listOf(stuck) + later, timeoutMs = 200) }.exceptionOrNull()
 
             assertTrue("$failure", failure is AssertionError)
