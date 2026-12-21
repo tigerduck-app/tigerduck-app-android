@@ -225,6 +225,21 @@ class MoodleCredentialScrubTest {
         assertEquals("$site/pluginfile.php/12/a.pdf", MoodleCredentialScrub.stripped("$site/tokenpluginfile.php%5C%5CKEY7/12/a.pdf"))
     }
 
+    @Test(timeout = 2_000)
+    fun `a run of 50,000 slashes or escaped slashes in a URL or a label scrubs in linear time`() {
+        val slashes = "/".repeat(50_000)
+        val escaped = "%2F".repeat(50_000)
+        assertEquals("$site/a${slashes}b.pdf", MoodleCredentialScrub.stripped("$site/a${slashes}b.pdf"))
+        assertEquals("$site/a$escaped/b.pdf", MoodleCredentialScrub.stripped("$site/a$escaped/b.pdf?token=S1"))
+        assertEquals("$site/pluginfile.php/a.pdf", MoodleCredentialScrub.stripped("$site/pluginfile.php/wstoken${slashes}SECRET2/a.pdf"))
+        val ampersands = "&amp;" + "amp;".repeat(50_000)
+        val html = MoodleCredentialScrub.strippedHtml("<p>see ${slashes}x?token=S3 and /y$escaped?token=S4 and ?a=1${ampersands}token=S5</p>")!!
+        for (secret in listOf("S3", "S4", "S5")) assertFalse(secret, html.contains(secret))
+        assertTrue(html.contains(slashes) && html.contains(escaped))
+        // A label of them reads as the Materials page reads one.
+        assertTrue(MoodlePageTexts.decoded("<p>${slashes}wstoken${slashes}S6 $escaped</p>", null, visible = true, reportable = false)!!.text.isNotEmpty())
+    }
+
     @Test
     fun `a URL that does not parse loses an escaped token name on the site`() {
         assertEquals("$site/a b.pdf?x=1", MoodleCredentialScrub.stripped("$site/a b.pdf?%74oken=S&x=1"))

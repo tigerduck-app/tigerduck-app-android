@@ -223,49 +223,45 @@ object MoodleCredentialScrub {
      * the separators kept stay as written.
      */
     private fun strippedPath(path: String): String {
-        val segments = SEGMENT_SEPARATOR.split(path).toMutableList()
+        val segments = SEGMENT_SEPARATOR.split(path)
         // separators[i] stands between segments[i] and segments[i + 1].
-        val separators = SEGMENT_SEPARATOR.findAll(path).map { it.value }.toMutableList()
-        // [count] segments go from [at], each with the separator before it (the first, the one after).
-        fun remove(at: Int, count: Int) = repeat(count) {
-            segments.removeAt(at)
-            if (at > 0) separators.removeAt(at - 1) else if (separators.isNotEmpty()) separators.removeAt(0)
+        val separators = SEGMENT_SEPARATOR.findAll(path).map { it.value }.toList()
+        // One pass: a kept segment keeps the separator before it, but for the first one kept.
+        val out = StringBuilder(path.length)
+        var first = true
+        fun keep(at: Int, text: String) {
+            if (!first) out.append(separators[at - 1])
+            out.append(text)
+            first = false
         }
         // The segment a marker at [at] takes as its value: the next one not empty, past any empty
-        // ones a doubled or trailing separator leaves; else the next one; null at the end.
+        // ones a doubled or trailing separator leaves; else the next one; null at the end. Asked
+        // only at a marker, and the pass goes on after its value, so no segment is scanned twice.
         fun valueAt(at: Int): Int? =
             (at + 1 until segments.size).firstOrNull { segments[it].isNotEmpty() } ?: (at + 1).takeIf { it < segments.size }
         var index = 0
         while (index < segments.size) {
-            val names = decodedForms(segments[index]).map { it.lowercase() }
-            val hidden = hiddenMarker(segments[index])
-            val value = valueAt(index)
+            val segment = segments[index]
+            val names = if (segment.isEmpty()) emptyList() else decodedForms(segment).map { it.lowercase() }
+            val whole = PATH_MARKERS.firstOrNull { it in names }
+            val hidden = if (whole != null || segment.isEmpty()) null else hiddenMarker(segment)
+            val marker = whole ?: hidden?.first
+            // A marker parted from its value only by a decoding keeps its value in its own segment.
+            val value = if (marker == null || hidden?.second == true) null else valueAt(index)
             when {
+                marker == null || (whole != null && value == null) -> keep(index, segment)
                 // The marker and its value go, with any empty segment between; the separator after
-                // the value stays.
-                "wstoken" in names && value != null -> remove(index, value - index + 1)
-                "tokenpluginfile.php" in names && value != null -> {
-                    segments[index] = "pluginfile.php"
-                    remove(index + 1, value - index)
-                    index++
+                // the value stays. A hidden marker goes with its whole segment.
+                marker == "wstoken" -> index = value ?: index
+                // The key's path is pluginfile.php's, its key gone.
+                else -> {
+                    keep(index, "pluginfile.php")
+                    index = value ?: index
                 }
-                // A marker parted from its value only by a decoding goes with the whole segment, and
-                // its value too when that is a segment of its own.
-                hidden?.first == "wstoken" -> remove(index, if (hidden.second || value == null) 1 else value - index + 1)
-                hidden?.first == "tokenpluginfile.php" -> {
-                    segments[index] = "pluginfile.php"
-                    if (!hidden.second && value != null) remove(index + 1, value - index)
-                    index++
-                }
-                else -> index++
             }
+            index++
         }
-        return buildString {
-            segments.forEachIndexed { i, segment ->
-                if (i > 0) append(separators[i - 1])
-                append(segment)
-            }
-        }
+        return out.toString()
     }
 
     /**
@@ -354,8 +350,12 @@ object MoodleCredentialScrub {
         """(?<![A-Za-z0-9+.-])[A-Za-z][A-Za-z0-9+.-]*://[^\s<>"']+|(?<![A-Za-z0-9+.:/-])//[^\s<>"'/?#]+[^\s<>"']*""",
     )
 
-    /** A path run in text: `/` or `\` and segments, up to a query, a fragment, a space, a quote or a bracket. */
-    private val PATH_RUN = Regex("""(?:[/\\][^/\\?#"'\s<>]*)+""")
+    /**
+     * A path run in text: `/` or `\` and segments, up to a query, a fragment, a space, a quote or a
+     * bracket. One class after the first separator, with no repeated group: java.util.regex repeats
+     * a group by recursion, which a long run of slashes would take past the stack.
+     */
+    private val PATH_RUN = Regex("""[/\\][^?#"'\s<>]*""")
 
     /** A path's segment separator: a slash, or a backslash raw or escaped up to three times. */
     private val SEGMENT_SEPARATOR = Regex("""/|\\|%(?:25){0,2}5[Cc]""")
