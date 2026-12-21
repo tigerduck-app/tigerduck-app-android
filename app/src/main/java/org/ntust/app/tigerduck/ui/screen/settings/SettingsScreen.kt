@@ -69,7 +69,7 @@ internal enum class RootPart {
         fun of(section: SettingsSection): RootPart = valueOf(section.name)
 
         /** The list's items before the first part: the title and the search drawer. */
-        const val FIRST_INDEX = SearchPull.DRAWER_INDEX + 1
+        const val FIRST_INDEX = SEARCH_DRAWER_INDEX + 1
     }
 }
 
@@ -147,7 +147,7 @@ internal fun SettingsList(
     val listState = rememberLazyListState()
     val searchReveal = rememberSearchRevealState()
     searchReveal.pinned = searchFocused || query.isNotEmpty()
-    val searchPull = remember(searchReveal, listState) { SearchPull(searchReveal, listState) }
+    val searchPull = remember(searchReveal, listState) { settingsSearchPull(searchReveal, listState) }
     val focusManager = LocalFocusManager.current
     val parts = remember { RootPart.entries.filter { it != RootPart.DEVELOPER || BuildConfig.DEBUG } }
     val context = LocalContext.current
