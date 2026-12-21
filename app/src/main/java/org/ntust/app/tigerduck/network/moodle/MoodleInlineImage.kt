@@ -72,7 +72,6 @@ object MoodleInlineImage {
      * or whose request would still carry a credential in its URL beyond the key's own path.
      */
     fun request(source: String, accessKey: String?, token: String): Request? {
-        if (!MoodleFileUrls.isFileSource(source)) return null
         val request = MoodleFileUrls.downloadRequest(source, accessKey, token) ?: return null
         // The URL as built, which no normalization may have taken off the site's file paths.
         return request.takeIf { MoodleFileUrls.isUnder(it.url.toString(), FILE_HOPS) && !carriesCredential(it.url) }

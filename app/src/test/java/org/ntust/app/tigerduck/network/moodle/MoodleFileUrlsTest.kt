@@ -52,6 +52,46 @@ class MoodleFileUrlsTest {
         assertEquals(listOf("token" to "tok"), form(request))
     }
 
+    private val site = "https://moodle2.ntust.edu.tw"
+
+    /** No request either way, and not a file the app downloads. */
+    private fun assertNoDownload(url: String) {
+        assertNull(url, MoodleFileUrls.downloadRequest(url, accessKey = "abc", token = "tok"))
+        assertNull(url, MoodleFileUrls.downloadRequest(url, accessKey = null, token = "tok"))
+        assertFalse(url, MoodleFileUrls.isMoodleFile(url))
+    }
+
+    @Test
+    fun `a file downloads from the site's exact origin alone, port included, as on iOS`() {
+        assertEquals(
+            "$site/tokenpluginfile.php/abc/1/a.pdf",
+            MoodleFileUrls.downloadRequest("https://MOODLE2.ntust.edu.tw:443/pluginfile.php/1/a.pdf", "abc", "tok")!!.url.toString(),
+        )
+        listOf(
+            "https://moodle2.ntust.edu.tw:8443/pluginfile.php/1/a.pdf",
+            "https://moodle2.ntust.edu.tw:444/webservice/pluginfile.php/1/a.pdf",
+            "https://moodle2.ntust.edu.tw./pluginfile.php/1/a.pdf",
+            "https://user:pw@moodle2.ntust.edu.tw/pluginfile.php/1/a.pdf",
+        ).forEach(::assertNoDownload)
+    }
+
+    @Test
+    fun `a file path with a dot segment, raw or encoded, downloads nothing`() {
+        listOf(
+            // Each of these OkHttp, or the server, would read as another path than the one written.
+            "$site/pluginfile.php/1/../a.pdf",
+            "$site/pluginfile.php/1/./a.pdf",
+            "$site/pluginfile.php/1/%2e%2e/a.pdf",
+            "$site/webservice/pluginfile.php/1/%2E%2e/a.pdf",
+            "$site/pluginfile.php/1/%252e%252e/a.pdf",
+            "$site/pluginfile.php/1/..;/a.pdf",
+            "$site/pluginfile.php/1/a%2f..%2fb.pdf",
+            "$site/pluginfile.php/1/a%5C..%5Cb.pdf",
+            "$site/pluginfile.php/1/a\\..\\b.pdf",
+            "$site/plugin%66ile.php/1/a.pdf",
+        ).forEach(::assertNoDownload)
+    }
+
     @Test
     fun `no key ever goes to another site or path`() {
         assertNull(MoodleFileUrls.downloadRequest("https://example.com/pluginfile.php/1/a.pdf", "abc", "tok"))

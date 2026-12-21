@@ -93,8 +93,10 @@ object MoodleFileUrls {
     fun isMoodleFile(fileUrl: String): Boolean = downloadUrl(fileUrl, accessKey = null) != null
 
     /**
-     * The request that downloads [fileUrl], or null for a file not served by the Moodle site's
-     * `pluginfile.php`, which no key may be sent to. With the account's private access key, a GET
+     * The request that downloads [fileUrl], or null for one that is not a stored file of the site
+     * ([isFileSource]), which no key may be sent to: https at the site's exact origin, port
+     * included, under `pluginfile.php`, with no dot segment, raw or encoded, as iOS's
+     * `downloadRequest` takes since tigerduck-app#1229. With the account's private access key, a GET
      * under `tokenpluginfile.php`, as the Moodle app downloads files. Without it, a POST to the
      * web-service path with [token] in the form, never in the URL, which access logs record;
      * Moodle reads the token from either. A [token] of another site than the one in use, with the
@@ -113,8 +115,8 @@ object MoodleFileUrls {
 
     /** [fileUrl] on the path [downloadRequest] takes, with the key in it when there is one. */
     private fun downloadUrl(fileUrl: String, accessKey: String?): String? {
+        if (!isFileSource(fileUrl)) return null
         val url = fileUrl.toHttpUrlOrNull() ?: return null
-        if (!MoodleSite.isOnSite(url)) return null
         val segments = url.pathSegments
         val rest: List<String> = when {
             segments.size > 2 && segments[0] == "webservice" && segments[1] == "pluginfile.php" ->
@@ -150,7 +152,7 @@ object MoodleFileUrls {
 
     private val ACCESS_KEY = Regex("[A-Za-z0-9]+")
 
-    /** A stored file of the site, which [MoodleInlineImage.request] can fetch. */
+    /** A stored file of the site, which [downloadRequest] can fetch. */
     fun isFileSource(raw: String): Boolean = isUnder(raw, FILE_SOURCES)
 
     /**
