@@ -1,14 +1,20 @@
 package org.ntust.app.tigerduck.ui.screen.coursemoodle
 
+import android.app.Application
 import androidx.compose.runtime.mutableStateOf
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import org.junit.runner.RunWith
 import org.ntust.app.tigerduck.data.moodle.testMaterials
 import org.ntust.app.tigerduck.ui.component.SearchRevealState
 import org.ntust.app.tigerduck.util.SearchText
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
 
 /** The Materials page's search keeps a course's folded text while the reader types: a keystroke folds only the query. */
+@RunWith(RobolectricTestRunner::class)
+@Config(application = Application::class)
 class MoodleMaterialsSearchStateTest {
 
     @Test

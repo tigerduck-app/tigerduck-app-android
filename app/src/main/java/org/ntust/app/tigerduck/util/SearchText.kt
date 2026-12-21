@@ -1,7 +1,7 @@
 package org.ntust.app.tigerduck.util
 
+import android.icu.lang.UCharacter
 import java.text.Normalizer
-import java.util.Locale
 
 /**
  * Text as a search on the device compares it, as iOS's `localizedStandardContains` does: case and
@@ -17,13 +17,14 @@ object SearchText {
     private val ACCENTS = Regex("[\\p{Mn}&&[^\\u3099\\u309A\\u302A-\\u302F]]+")
 
     /**
-     * [text] uppercased (so `ß` turns into the `SS` it capitalizes to) and lowercased again a
-     * character at a time (so `İ` reads as `i` and a final `ς` as `σ`), decomposed (NFD), its
-     * accents dropped ([ACCENTS]), and composed again (NFC), so a Hangul syllable, which NFD takes
-     * apart into its letters, does not match part of another, and a kana keeps its marks.
+     * [text] case-folded by Unicode's full folding (ICU's, `FOLD_CASE_DEFAULT`): `ß` and `ẞ` read as
+     * `ss`, a final `ς` as `σ`, and `İ` as `i` with a dot the accents take away, while a dotless `ı`
+     * stays apart from `i`, as iOS keeps it outside Turkish. Then decomposed (NFD), its accents
+     * dropped ([ACCENTS]), and composed again (NFC), so a Hangul syllable, which NFD takes apart
+     * into its letters, does not match part of another, and a kana keeps its marks.
      */
     fun fold(text: String): String {
-        val cased = buildString(text.length) { text.uppercase(Locale.ROOT).forEach { append(it.lowercaseChar()) } }
+        val cased = UCharacter.foldCase(text, UCharacter.FOLD_CASE_DEFAULT)
         val bare = ACCENTS.replace(Normalizer.normalize(cased, Normalizer.Form.NFD), "")
         return Normalizer.normalize(bare, Normalizer.Form.NFC)
     }

@@ -1,20 +1,26 @@
 package org.ntust.app.tigerduck.data.moodle
 
+import android.app.Application
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import org.junit.runner.RunWith
 import org.ntust.app.tigerduck.network.model.moodle.MoodleCourseMaterials
 import org.ntust.app.tigerduck.network.model.moodle.MoodleMaterial
 import org.ntust.app.tigerduck.network.model.moodle.MoodleMaterialSection
 import org.ntust.app.tigerduck.network.model.moodle.MoodlePageText
 import org.ntust.app.tigerduck.util.SearchText
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
 
 /**
  * The Materials page's search, on the device: a section whose name matches keeps all it has, any
  * other keeps the items and the summary that match. Ported from iOS `MoodleCourseSearchTests` and
  * `MoodleMaterialsTests.searchFindsPageText`.
  */
+@RunWith(RobolectricTestRunner::class)
+@Config(application = Application::class)
 class MoodleMaterialSearchTest {
 
     /** A page text whose [html] holds [plain] only once its tags and entities are read, as Moodle's often does. */

@@ -1,10 +1,19 @@
 package org.ntust.app.tigerduck.util
 
+import android.app.Application
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
 
-/** A search on the device as iOS's `localizedStandardContains` makes it: case and diacritics aside. */
+/**
+ * A search on the device as iOS's `localizedStandardContains` makes it: case and diacritics aside.
+ * Under Robolectric, which has the `android.icu` the fold's case folding comes from.
+ */
+@RunWith(RobolectricTestRunner::class)
+@Config(application = Application::class)
 class SearchTextTest {
 
     private fun holds(text: String, query: String) = SearchText.fold(text).contains(SearchText.fold(query))
@@ -35,6 +44,22 @@ class SearchTextTest {
         assertTrue(holds("Straße", "STRASSE"))
         assertTrue(holds("STRASSE", "straße"))
         assertTrue(holds("Strasse", "Straße"))
+    }
+
+    @Test
+    fun `a capital sharp s folds to the ss it stands for too`() {
+        assertTrue(holds("STRAẞE", "strasse"))
+        assertTrue(holds("STRAẞE", "straße"))
+        assertTrue(holds("STRAẞE", "STRASSE"))
+        assertTrue(holds("Strasse", "STRAẞE"))
+    }
+
+    @Test
+    fun `a dotless i stays apart from i, as outside Turkish on iOS`() {
+        assertFalse(holds("ı", "i"))
+        assertFalse(holds("i", "ı"))
+        assertFalse(holds("kırmızı", "KIRMIZI"))
+        assertTrue(holds("kırmızı", "kır"))
     }
 
     @Test
