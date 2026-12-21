@@ -7,6 +7,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.SemanticsNodeInteraction
 import androidx.compose.ui.test.assert
@@ -176,11 +177,20 @@ class MoodleMaterialsSearchUiTest {
         composeRule.waitForIdle()
     }
 
-    private fun assertTopHeader(label: String) {
-        val height = composeRule.onRoot().fetchSemanticsNode().boundsInRoot.height
-        val top = composeRule.onNodeWithText(label).fetchSemanticsNode().boundsInRoot.top
-        assertTrue("$label at the top", top < height / 3)
+    /**
+     * The header of the first section the list shows: of the section headers on screen, the
+     * highest. Not merely one near the top, which a jump a section short would pass too.
+     */
+    private fun firstShownHeader(): String? {
+        val listTop = composeRule.onNode(hasScrollToIndexAction()).fetchSemanticsNode().boundsInRoot.top
+        return composeRule.onAllNodes(SemanticsMatcher.keyIsDefined(SemanticsProperties.Heading))
+            .fetchSemanticsNodes()
+            .filter { it.boundsInRoot.height > 0f && it.boundsInRoot.bottom > listTop }
+            .minByOrNull { it.boundsInRoot.top }
+            ?.config?.getOrNull(SemanticsProperties.Text)?.joinToString { it.text }
     }
+
+    private fun assertTopHeader(label: String) = assertEquals("the first section shown", label, firstShownHeader())
 
     @Test
     fun `the field waits hidden until a pull at the list's top reveals it, without the keyboard`() {
@@ -358,7 +368,7 @@ class MoodleMaterialsSearchUiTest {
         pull()
 
         gate.complete(Unit)
-        composeRule.waitUntil(5_000) { shows("Week 8") && composeRule.onNodeWithText("Week 8").fetchSemanticsNode().boundsInRoot.top < 400f * density }
+        composeRule.waitUntil(5_000) { firstShownHeader() == "Week 8" }
         composeRule.waitForIdle()
 
         assertTopHeader("Week 8")
