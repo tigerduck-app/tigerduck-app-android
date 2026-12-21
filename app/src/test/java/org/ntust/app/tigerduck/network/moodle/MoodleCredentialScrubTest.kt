@@ -159,6 +159,25 @@ class MoodleCredentialScrubTest {
     }
 
     @Test
+    fun `a host a backslash ends is the one OkHttp and a browser read, never one past it`() {
+        // OkHttp, Android's Uri and a browser end the authority at a backslash; java.net.URI rejects it.
+        assertEquals("$site/@evil.example/", MoodleCredentialScrub.stripped("https://moodle2.ntust.edu.tw\\@evil.example/?token=S1"))
+        assertEquals(
+            "$site/@evil.example/pluginfile.php/1/a.pdf",
+            MoodleCredentialScrub.stripped("https://moodle2.ntust.edu.tw\\@evil.example/tokenpluginfile.php/KEY2/1/a.pdf"),
+        )
+        // In text, a scheme-relative one too.
+        val html = MoodleCredentialScrub.strippedHtml("""<p>see //moodle2.ntust.edu.tw\@evil.example/a?token=S3</p>""")!!
+        assertFalse(html, html.contains("S3"))
+        // Another site's, read the same way, keeps its parameters, written as a browser reads it.
+        assertEquals("https://evil.example/?token=theirs", MoodleCredentialScrub.stripped("https://evil.example/?token=theirs"))
+        assertEquals(
+            "https://evil.example/@moodle2.ntust.edu.tw/?token=theirs",
+            MoodleCredentialScrub.stripped("https://evil.example\\@moodle2.ntust.edu.tw/?token=theirs"),
+        )
+    }
+
+    @Test
     fun `a URL that does not parse loses an escaped token name on the site`() {
         assertEquals("$site/a b.pdf?x=1", MoodleCredentialScrub.stripped("$site/a b.pdf?%74oken=S&x=1"))
         assertEquals("/a b.pdf#p", MoodleCredentialScrub.stripped("/a b.pdf?%77stoken=S#p"))

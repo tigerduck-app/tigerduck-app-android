@@ -145,6 +145,16 @@ class MoodleShareableUrlTest {
     }
 
     @Test
+    fun `a link whose host a backslash ends keeps that host, the one a browser opens, and loses its token and key`() {
+        assertEquals("https://moodle2.ntust.edu.tw/@evil.example/", MoodleFileUrls.shareable("https://moodle2.ntust.edu.tw\\@evil.example/?token=S1"))
+        assertEquals(
+            "https://moodle2.ntust.edu.tw/@evil.example/pluginfile.php/1/a.pdf",
+            MoodleFileUrls.shareable("https://moodle2.ntust.edu.tw\\@evil.example/tokenpluginfile.php/KEY2/1/a.pdf"),
+        )
+        assertEquals("https://evil.example/join?token=theirs", MoodleFileUrls.shareable("https://evil.example/join?token=theirs"))
+    }
+
+    @Test
     fun `a dotted local site's own links lose their credentials, dotted or not`() {
         MoodleSite.setLocalMoodle(MoodleSite.LocalMoodle.of("https://moodle.local.:8443", "local-made-up", null)!!)
 

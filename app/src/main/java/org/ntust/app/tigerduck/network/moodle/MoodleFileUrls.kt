@@ -37,8 +37,9 @@ object MoodleFileUrls {
      * nothing to strip comes back byte for byte, its port, case, encoding and fragment untouched.
      *
      * What goes, on Moodle's host (NTUST's or a local site's, either spelled with or without a
-     * trailing dot), whatever the scheme or port: first what the scrub takes off the site's links
-     * ([MoodleCredentialScrub.stripped]: a `/wstoken/` segment, a token name escaped any way), then a
+     * trailing dot, as OkHttp and a browser read it), whatever the scheme or port: first what the
+     * scrub takes off the site's links ([MoodleCredentialScrub.strippedLeaving]: a `/wstoken/`
+     * segment, a token name escaped any way), then a
      * query entry whose name, at any of its decoded forms, is `token`, `wstoken` or `privatetoken`,
      * and a user. On Moodle's own credential paths, on any host, which covers links from a site the
      * app used before: the same query entries and user, the key of `tokenpluginfile.php/<key>` (the
@@ -50,7 +51,7 @@ object MoodleFileUrls {
      */
     fun shareable(url: String): String {
         val written = url.toHttpUrlOrNull() ?: return url
-        val scrubbed = if (isSiteHost(written.host)) MoodleCredentialScrub.stripped(url, wholeHost = true) else url
+        val scrubbed = if (isSiteHost(written.host)) MoodleCredentialScrub.strippedLeaving(url) else url
         val parsed = scrubbed.toHttpUrlOrNull() ?: return scrubbed
         val segments = parsed.pathSegments.filter { it.isNotEmpty() }
         val path = serverPath(parsed)
@@ -59,7 +60,8 @@ object MoodleFileUrls {
         val autologin = path.take(AUTOLOGIN.size) == AUTOLOGIN
         // `tokenpluginfile.php` with its key in the query, as Moodle writes it without slash arguments, too.
         val credentialPath = file != null || autologin || path.firstOrNull() == "tokenpluginfile.php" || path.take(REST.size) == REST
-        if (!isSiteHost(parsed.host) && !credentialPath) return url
+        // Once scrubbed, never the address as written.
+        if (!isSiteHost(parsed.host) && !credentialPath) return scrubbed
         val credentials = (0 until parsed.querySize).filter { i ->
             val name = parsed.queryParameterName(i)
             MoodleCredentialScrub.decodedForms(name).any { it.lowercase() in SHARED_CREDENTIALS } || autologin && name.lowercase() == "key"

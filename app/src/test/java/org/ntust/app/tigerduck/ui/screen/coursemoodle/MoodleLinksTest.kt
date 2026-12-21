@@ -54,6 +54,15 @@ class MoodleLinksTest {
     }
 
     @Test
+    fun `a link whose host a backslash ends opens on that host, the one a browser reads, without its token or key`() {
+        assertEquals("https://moodle2.ntust.edu.tw/@evil.example/", moodleWebLink("https://moodle2.ntust.edu.tw\\@evil.example/?token=S1"))
+        assertEquals(
+            "https://moodle2.ntust.edu.tw/@evil.example/pluginfile.php/1/a.pdf",
+            moodleWebLink("https://moodle2.ntust.edu.tw\\@evil.example/tokenpluginfile.php/KEY2/1/a.pdf"),
+        )
+    }
+
+    @Test
     fun `a link of the site's host, any port, loses wstoken in any case or escape, a wstoken segment and its user`() {
         assertEquals(
             "http://moodle2.ntust.edu.tw:8443/pluginfile.php/1/a.pdf?x=1",

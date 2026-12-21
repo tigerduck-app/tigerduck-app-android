@@ -1,5 +1,6 @@
 package org.ntust.app.tigerduck.network.moodle
 
+import okhttp3.HttpUrl
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import org.jsoup.Jsoup
 import org.jsoup.nodes.Comment
@@ -24,13 +25,21 @@ object MoodleCredentialScrub {
      * and segments compare after percent-decoding. One that does not parse loses its user
      * information and, on the site, what the string form removes ([strippedText]). [written] may
      * have any run of slashes after a web scheme, as a browser reads it. With [wholeHost], for a link
-     * leaving the app, every scheme and port of the site's host counts as the site's.
+     * leaving the app, every scheme and port of the site's host counts as the site's. The host is
+     * the one OkHttp and a browser read: where java.net.URI or the fallback would read another, as
+     * past a backslash, which ends the authority to them, the address as OkHttp writes it out is
+     * the one scrubbed.
      */
     fun stripped(written: String, wholeHost: Boolean = false): String {
         // A browser skips any run of slashes or backslashes after a web scheme to the authority,
         // which java.net.URI reads as a path: user information there goes too.
         val url = USER_AFTER_SLASHES.replace(written, "$1")
-        val uri = runCatching { URI(url) }.getOrNull() ?: return strippedUnparsed(url, wholeHost)
+        val parsed = runCatching { URI(url) }.getOrNull()
+        url.toHttpUrlOrNull()?.let { read ->
+            val canonical = read.toString()
+            if (canonical != url && readsAnotherHost(parsed, url, read)) return stripped(canonical, wholeHost)
+        }
+        val uri = parsed ?: return strippedUnparsed(url, wholeHost)
         // `https:path` with no slashes reads, in a browser, on the page's own origin: relative.
         if (uri.isOpaque) return if (uri.scheme.equals("https", ignoreCase = true)) "${uri.scheme}:" + strippedReference(url.substringAfter(':')) else url
         val authority = uri.rawAuthority
@@ -92,6 +101,31 @@ object MoodleCredentialScrub {
             }
             if (scrubbed != value) element.attr(attribute.key, scrubbed)
         }
+    }
+
+    /**
+     * A link of the site's host as it leaves the app, for a browser or another app: [stripped] over
+     * every scheme and port of the host. Its host is the one OkHttp and a browser read in [url];
+     * were it ever another, that host's front page goes instead, nothing else of [url] with it.
+     */
+    fun strippedLeaving(url: String): String {
+        val scrubbed = stripped(url, wholeHost = true)
+        val read = url.toHttpUrlOrNull() ?: return scrubbed
+        val host = scrubbed.toHttpUrlOrNull()?.host
+        if (host != null && pinHostName(host) == pinHostName(read.host)) return scrubbed
+        return read.newBuilder().username("").password("").encodedPath("/").query(null).fragment(null).build().toString()
+    }
+
+    /**
+     * Whether the host java.net.URI read in [url] ([uri]), or, where it read nothing, a reader that
+     * ends the authority only at `/`, `?` or `#`, is another than the one OkHttp read ([read]): a
+     * backslash ends it to OkHttp and a browser. None read, as for `https:path`, is no other.
+     */
+    private fun readsAnotherHost(uri: URI?, url: String, read: HttpUrl): Boolean {
+        val authority = if (uri != null) uri.rawAuthority else URI_AUTHORITY.find(url)?.groups?.get(2)?.value
+        val hostPort = authority?.substringAfterLast('@') ?: return false
+        val host = "https://$hostPort/".toHttpUrlOrNull()?.host ?: return true
+        return pinHostName(host) != pinHostName(read.host)
     }
 
     /**
@@ -258,8 +292,14 @@ object MoodleCredentialScrub {
     /** A token item behind an `&` escaped more than once, which the string form's `&amp;` misses. */
     private val AMP_TOKEN = Regex("""&(?:amp;)+(?:ws)?token=[^&#"'\s<>]*""", RegexOption.IGNORE_CASE)
 
-    /** A URL's scheme, if any, and its authority, user information included, spaces in it too. */
-    private val AUTHORITY = Regex("""^\s*(?:([A-Za-z][A-Za-z0-9+.-]*):)?//([^/?#]*)""")
+    /**
+     * A URL's scheme, if any, and its authority, user information included, spaces in it too, up to
+     * a backslash too, where OkHttp and a browser end it.
+     */
+    private val AUTHORITY = Regex("""^\s*(?:([A-Za-z][A-Za-z0-9+.-]*):)?//([^/\\?#]*)""")
+
+    /** [AUTHORITY] as java.net.URI and readers like it end it: at `/`, `?` or `#` alone. */
+    private val URI_AUTHORITY = Regex("""^\s*(?:([A-Za-z][A-Za-z0-9+.-]*):)?//([^/?#]*)""")
 
     private val PARAMETER_NAMES = setOf("token", "wstoken")
 

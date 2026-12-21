@@ -356,12 +356,13 @@ fun moodleFileType(
 
 /**
  * [url], a link of the Moodle site's host, as the website serves it: without what the scrub takes
- * off the site's links, on any scheme or port of its host ([MoodleCredentialScrub.stripped]: a
- * `token` or `wstoken` item in any case or escape, a `/wstoken/` segment, the access key's path,
- * user information), and the web-service file path as the web one.
+ * off the site's links, on any scheme or port of its host and on the host a browser reads
+ * ([MoodleCredentialScrub.strippedLeaving]: a `token` or `wstoken` item in any case or escape, a
+ * `/wstoken/` segment, the access key's path, user information), and the web-service file path as
+ * the web one.
  */
 internal fun moodleWebLink(url: String): String {
-    val scrubbed = MoodleCredentialScrub.stripped(url, wholeHost = true)
+    val scrubbed = MoodleCredentialScrub.strippedLeaving(url)
     val uri = scrubbed.toUri()
     val path = uri.encodedPath.orEmpty()
     if (!path.startsWith("/webservice/pluginfile.php/")) return scrubbed
