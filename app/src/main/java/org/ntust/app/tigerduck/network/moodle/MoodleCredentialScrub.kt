@@ -226,19 +226,33 @@ object MoodleCredentialScrub {
         val segments = SEGMENT_SEPARATOR.split(path).toMutableList()
         // separators[i] stands between segments[i] and segments[i + 1].
         val separators = SEGMENT_SEPARATOR.findAll(path).map { it.value }.toMutableList()
+        // [count] segments go from [at], each with the separator before it (the first, the one after).
+        fun remove(at: Int, count: Int) = repeat(count) {
+            segments.removeAt(at)
+            if (at > 0) separators.removeAt(at - 1) else if (separators.isNotEmpty()) separators.removeAt(0)
+        }
         var index = 0
         while (index < segments.size) {
             val names = decodedForms(segments[index]).map { it.lowercase() }
+            val hidden = hiddenMarker(segments[index])
             when {
-                "wstoken" in names && index + 1 < segments.size -> {
-                    // The pair and the separators before each go; the one after the token stays.
-                    repeat(2) { segments.removeAt(index) }
-                    repeat(2) { if (index > 0) separators.removeAt(index - 1) else if (separators.isNotEmpty()) separators.removeAt(0) }
-                }
+                // The pair goes; the separator after the token stays.
+                "wstoken" in names && index + 1 < segments.size -> remove(index, 2)
                 "tokenpluginfile.php" in names && index + 1 < segments.size -> {
                     segments[index] = "pluginfile.php"
                     segments.removeAt(index + 1)
                     separators.removeAt(index)
+                    index++
+                }
+                // A marker parted from its value only by a decoding goes with the whole segment, and
+                // the next one too when that is its value.
+                hidden?.first == "wstoken" -> remove(index, if (hidden.second || index + 1 >= segments.size) 1 else 2)
+                hidden?.first == "tokenpluginfile.php" -> {
+                    segments[index] = "pluginfile.php"
+                    if (!hidden.second && index + 1 < segments.size) {
+                        segments.removeAt(index + 1)
+                        separators.removeAt(index)
+                    }
                     index++
                 }
                 else -> index++
@@ -251,6 +265,23 @@ object MoodleCredentialScrub {
             }
         }
     }
+
+    /**
+     * The credential marker, `wstoken` or `tokenpluginfile.php`, that a decoded form of [segment]
+     * holds among the parts a slash or backslash it decodes to makes, as in `wstoken%255%43<token>`,
+     * and whether its value is among them too; null for none.
+     */
+    private fun hiddenMarker(segment: String): Pair<String, Boolean>? {
+        for (form in decodedForms(segment)) {
+            val parts = form.split('/', '\\')
+            if (parts.size < 2) continue
+            val at = parts.indexOfFirst { it.lowercase() in PATH_MARKERS }
+            if (at >= 0) return parts[at].lowercase() to (at < parts.size - 1)
+        }
+        return null
+    }
+
+    private val PATH_MARKERS = setOf("wstoken", "tokenpluginfile.php")
 
     /** [query] without its credential items, or null when none is left; as written when it had none. */
     private fun strippedQuery(query: String?): String? {

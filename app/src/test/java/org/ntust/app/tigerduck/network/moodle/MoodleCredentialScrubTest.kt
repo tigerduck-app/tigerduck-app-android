@@ -199,6 +199,21 @@ class MoodleCredentialScrubTest {
     }
 
     @Test
+    fun `a wstoken or key path whose separator is escaped piece by piece goes, wherever a decoding parts it`() {
+        // `%255%43` decodes to `%5C`, then to a backslash: the marker and its value part only then.
+        assertEquals("$site/webservice/pluginfile.php/1/x/a.pdf", MoodleCredentialScrub.stripped("$site/webservice/pluginfile.php/1/x/wstoken%255%43SECRET1/a.pdf"))
+        // `%25%35%63` decodes to `%5c`, then to a backslash.
+        assertEquals("$site/pluginfile.php/1/a.pdf", MoodleCredentialScrub.stripped("$site/pluginfile.php/1/wstoken%25%35%63SECRET2/a.pdf"))
+        // A slash escaped piece by piece parts them the same way, other text in the segment going with them.
+        assertEquals("$site/pluginfile.php/1/a.pdf", MoodleCredentialScrub.stripped("$site/pluginfile.php/1/x%25%32%66wstoken%25%32%66SECRET3/a.pdf"))
+        // The marker last in its segment, its value the next one.
+        assertEquals("$site/pluginfile.php/1/a.pdf", MoodleCredentialScrub.stripped("$site/pluginfile.php/1/x%255%43wstoken/SECRET4/a.pdf"))
+        // The access key's path.
+        assertEquals("$site/pluginfile.php/a.pdf", MoodleCredentialScrub.stripped("$site/tokenpluginfile.php%255%43KEY5%255%431/a.pdf"))
+        assertEquals("$site/pluginfile.php/1/a.pdf", MoodleCredentialScrub.stripped("$site/x%255%43tokenpluginfile.php/KEY6/1/a.pdf"))
+    }
+
+    @Test
     fun `a URL that does not parse loses an escaped token name on the site`() {
         assertEquals("$site/a b.pdf?x=1", MoodleCredentialScrub.stripped("$site/a b.pdf?%74oken=S&x=1"))
         assertEquals("/a b.pdf#p", MoodleCredentialScrub.stripped("/a b.pdf?%77stoken=S#p"))
