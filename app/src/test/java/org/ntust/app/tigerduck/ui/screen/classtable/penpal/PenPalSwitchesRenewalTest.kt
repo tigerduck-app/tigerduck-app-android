@@ -1,6 +1,7 @@
 package org.ntust.app.tigerduck.ui.screen.classtable.penpal
 
 import android.content.Context
+import androidx.lifecycle.viewModelScope
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -20,6 +21,7 @@ import org.ntust.app.tigerduck.data.preferences.AppPreferences
 import org.ntust.app.tigerduck.data.preferences.V3TokenStore
 import org.ntust.app.tigerduck.data.sharing.ImportedClassTableStore
 import org.ntust.app.tigerduck.mail.MainDispatcherRule
+import org.ntust.app.tigerduck.mail.cancelAndJoinBlocking
 import org.ntust.app.tigerduck.network.resolveAnnouncementEndpoint
 import org.ntust.app.tigerduck.penpal.PenPalChanges
 import org.ntust.app.tigerduck.penpal.PenPalClient
@@ -105,14 +107,24 @@ class PenPalSwitchesRenewalTest {
     private fun failureOf(change: Change, baseUrl: String, client: OkHttpClient): Failure? {
         asked.clear()
         val viewModel = page(baseUrl, client)
-        runBlocking {
-            when (change) {
-                Change.SWITCH -> viewModel.set(PenPalShared.CLUBS, true)
-                Change.END -> viewModel.end()
-            }?.join()
+        try {
+            runBlocking {
+                when (change) {
+                    Change.SWITCH -> viewModel.set(PenPalShared.CLUBS, true)
+                    Change.END -> viewModel.end()
+                }?.join()
+            }
+            assertFalse(viewModel.gone.value)
+            return viewModel.failure.value
+        } finally {
+            // The test's Main, an UnconfinedTestDispatcher, runs a coroutine on whatever thread
+            // resumes it: the change came back from the client's Dispatchers.IO and ran on there,
+            // and so did the page's flows its end woke, still running after the join. One that
+            // reached for Main after the rule reset it failed a later runTest in the same JVM
+            // (#954). So the page is left, as a screen leaves it, and the test waits for all of
+            // its coroutines to end.
+            viewModel.viewModelScope.cancelAndJoinBlocking()
         }
-        assertFalse(viewModel.gone.value)
-        return viewModel.failure.value
     }
 
     /** What each request the backend was asked for went to, past `/api/`: the renewals and the sign-ins. */
