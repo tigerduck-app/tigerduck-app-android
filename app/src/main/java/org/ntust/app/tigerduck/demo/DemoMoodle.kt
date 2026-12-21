@@ -15,9 +15,11 @@ import org.ntust.app.tigerduck.network.model.moodle.MoodleMaterial
 import org.ntust.app.tigerduck.network.model.moodle.MoodleMaterialSection
 import org.ntust.app.tigerduck.network.model.moodle.MoodleMember
 import org.ntust.app.tigerduck.network.model.moodle.MoodleMemberRole
+import org.ntust.app.tigerduck.network.model.moodle.MoodlePageText
 import org.ntust.app.tigerduck.network.model.moodle.MoodlePost
 import org.ntust.app.tigerduck.network.model.moodle.MoodleSubmissionComment
 import org.ntust.app.tigerduck.network.moodle.MoodleHtmlText
+import org.ntust.app.tigerduck.network.moodle.MoodlePageTexts
 import java.time.LocalDateTime
 import java.time.ZoneId
 import java.time.format.DateTimeParseException
@@ -132,12 +134,23 @@ object DemoMoodleFixture {
                     null,
                 ).takeIf { it.files.isNotEmpty() }
                 "link" -> m.str("url")?.let { MoodleMaterial(cmid, cmid, MoodleMaterial.URL, localized(m, "name", lang), emptyList(), it) }
+                "label" -> {
+                    // An image the text shows, kept under the address its HTML names for the page to load.
+                    (m.get("file") as? JsonObject)?.let { file(it, "mod_label/intro/$cmid", null, content) }
+                    pageText(localized(m, "html", lang))?.let {
+                        MoodleMaterial(cmid, cmid, MoodleMaterial.LABEL, localized(m, "name", lang), emptyList(), null, it)
+                    }
+                }
                 else -> null
             }
         }
-        if (materials.isEmpty()) return null
-        return MoodleMaterialSection(id, localized(o, "name", lang), materials, null)
+        val summary = pageText(localized(o, "summary", lang))
+        if (materials.isEmpty() && summary == null) return null
+        return MoodleMaterialSection(id, localized(o, "name", lang), materials, null, summary)
     }
+
+    /** A label's or a summary's HTML as the real feed reads Moodle's ([MoodlePageTexts.decoded]); never reported. */
+    private fun pageText(html: String): MoodlePageText? = MoodlePageTexts.decoded(html, null, visible = true, reportable = false)
 
     /**
      * A file under the Moodle site's own web-service path, so a tap takes the path a real file
