@@ -209,7 +209,7 @@ class MoodleMaterialsSearchUiTest {
         assertEquals("the first section shown", label, firstShownHeader())
         val listTop = composeRule.onNode(hasScrollToIndexAction()).fetchSemanticsNode().boundsInRoot.top
         val headerTop = composeRule.onNodeWithText(label).fetchSemanticsNode().boundsInRoot.top
-        assertTrue("$label's header at the list's top, at $headerTop", headerTop <= listTop + 12f * density + 1f)
+        assertEquals("$label's header at the list's top padding", listTop + 12f * density, headerTop, 1f * density)
         above.forEach { assertTrue("$it shows above $label", !shownInList(it)) }
     }
 
@@ -262,6 +262,16 @@ class MoodleMaterialsSearchUiTest {
         composeRule.waitForIdle()
 
         assertTrue(!shows(none) && shows("General"))
+    }
+
+    @Test
+    fun `a query of marks alone says there are no matches`() {
+        show(store(course))
+
+        search("\u0301")
+
+        composeRule.onNodeWithText(composeRule.activity.getString(R.string.desktop_bulletins_no_matches)).assertIsDisplayed()
+        assertTrue(!shows("General") && !shows("Week 2"))
     }
 
     @Test
