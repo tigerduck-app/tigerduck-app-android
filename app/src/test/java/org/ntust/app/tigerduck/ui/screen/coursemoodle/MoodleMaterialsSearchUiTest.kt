@@ -22,6 +22,7 @@ import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
+import androidx.compose.ui.test.performImeAction
 import androidx.compose.ui.test.performScrollToIndex
 import androidx.compose.ui.test.performTextClearance
 import androidx.compose.ui.test.performTextInput
@@ -243,9 +244,12 @@ class MoodleMaterialsSearchUiTest {
     }
 
     @Test
-    fun `a field holding text stays as the list scrolls`() {
+    fun `a field holding text stays as the list scrolls, its keyboard put away`() {
         show(store(course))
         search("slides")
+        field().performImeAction()
+        composeRule.waitForIdle()
+        field().assertIsNotFocused()
 
         composeRule.onNode(hasScrollToIndexAction()).performTouchInput { swipeUp() }
         composeRule.waitForIdle()
