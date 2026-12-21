@@ -82,6 +82,21 @@ class SearchTextTest {
     }
 
     @Test
+    fun `a keycap matches its other spelling, and never a plain digit`() {
+        assertTrue("emoji form finds the bare keycap", holds("1\uFE0F\u20E3 Quiz", "1\u20E3"))
+        assertTrue("bare keycap finds the emoji form", holds("1\u20E3 Quiz", "1\uFE0F\u20E3"))
+        assertFalse(holds("Week 10", "1\u20E3"))
+        assertFalse(holds("Week 10", "1\uFE0F\u20E3"))
+    }
+
+    @Test
+    fun `a symbol's text and emoji forms match each other`() {
+        assertTrue(holds("\u260E\uFE0F Office hours", "\u260E\uFE0E"))
+        assertTrue(holds("\u260E\uFE0E Office hours", "\u260E\uFE0F"))
+        assertTrue(holds("\u260E Office hours", "\u260E\uFE0F"))
+    }
+
+    @Test
     fun `Latin still sets case and accents aside beside kana`() {
         assertTrue(holds("Café がっこう", "CAFE が"))
     }

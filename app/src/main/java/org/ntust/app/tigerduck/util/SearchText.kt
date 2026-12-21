@@ -12,11 +12,13 @@ import java.text.Normalizer
 object SearchText {
     /**
      * The marks a search sets aside: the combining diacritics of the Latin family alone (U+0300 to
-     * U+036F and their extended and supplement blocks, those for symbols, and the half marks). Every
-     * script's own marks stay, as they tell its words apart: the kana's voiced and semi-voiced sound
-     * marks, which NFD splits off `が` and `ぱ`, a Devanagari virama, the tone marks.
+     * U+036F, their extended and supplement blocks, and the half marks), and the text and emoji
+     * variation selectors (U+FE0E, U+FE0F), so the two forms of one symbol match. Every script's own
+     * marks stay, as they tell its words apart: the kana's voiced and semi-voiced sound marks, which
+     * NFD splits off `が` and `ぱ`, a Devanagari virama, the tone marks; and so do the marks for
+     * symbols, a keycap's among them, so `1⃣` is not a plain `1`.
      */
-    private val ACCENTS = Regex("[\\u0300-\\u036F\\u1AB0-\\u1AFF\\u1DC0-\\u1DFF\\u20D0-\\u20FF\\uFE20-\\uFE2F]+")
+    private val ACCENTS = Regex("[\\u0300-\\u036F\\u1AB0-\\u1AFF\\u1DC0-\\u1DFF\\uFE20-\\uFE2F\\uFE0E\\uFE0F]+")
 
     /**
      * [query] without the whitespace around it, as iOS trims `.whitespacesAndNewlines`: every space
