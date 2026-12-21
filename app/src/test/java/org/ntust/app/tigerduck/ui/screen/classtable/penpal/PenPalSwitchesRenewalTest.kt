@@ -95,37 +95,53 @@ class PenPalSwitchesRenewalTest {
         return PenPalSwitchesViewModel(MING, list, changes, { signIn }, { true }, CoroutineScope(SupervisorJob() + Dispatchers.Unconfined))
     }
 
+    /** A switch or an end, each made on a page of its own, so each renews the session itself. */
+    private enum class Change(val failed: Failure) { SWITCH(Failure.CHANGE), END(Failure.END) }
+
+    /**
+     * Makes [change] on a fresh page whose backend is [client]'s at [baseUrl], with a token of its
+     * own and no pause from an earlier change, and says how it failed; [asked] holds its requests.
+     */
+    private fun failureOf(change: Change, baseUrl: String, client: OkHttpClient): Failure? {
+        asked.clear()
+        val viewModel = page(baseUrl, client)
+        runBlocking {
+            when (change) {
+                Change.SWITCH -> viewModel.set(PenPalShared.CLUBS, true)
+                Change.END -> viewModel.end()
+            }?.join()
+        }
+        assertFalse(viewModel.gone.value)
+        return viewModel.failure.value
+    }
+
+    /** What each request the backend was asked for went to, past `/api/`: the renewals and the sign-ins. */
+    private fun routes() = asked.map { it.removePrefix("/api/") }
+
     @Test
     fun `a renewal the backend refused the connection for says the network failed, for a switch and an end`() {
         // Closed again at once, so nothing listens on the port and the connect is refused.
         val port = ServerSocket(0, 50, InetAddress.getLoopbackAddress()).use { it.localPort }
-        val viewModel = page("http://127.0.0.1:$port/api", OkHttpClient())
+        // The real network, each request noted on its way out.
+        val client = OkHttpClient.Builder()
+            .addInterceptor { chain -> chain.proceed(chain.request().also { asked += it.url.encodedPath }) }
+            .build()
 
-        // The failure is set in the change itself; the switches shown are derived on the main thread
-        // after it, which PenPalSwitchesViewModelTest holds.
-        runBlocking { viewModel.set(PenPalShared.CLUBS, true)?.join() }
-        assertEquals(Failure.OFFLINE, viewModel.failure.value)
-
-        viewModel.dismissFailed()
-        runBlocking { viewModel.end()?.join() }
-        assertEquals(Failure.OFFLINE, viewModel.failure.value)
-        assertFalse(viewModel.gone.value)
+        for (change in Change.entries) {
+            assertEquals("$change", Failure.OFFLINE, failureOf(change, "http://127.0.0.1:$port/api", client))
+            assertEquals("$change", listOf("auth/refresh"), routes())
+        }
     }
 
     @Test
     fun `a renewal the backend answered with an error says the change or the end failed`() {
         for (status in listOf(500, 401)) {
-            asked.clear()
-            val viewModel = page("http://127.0.0.1:9/api", answering(status))
-
-            runBlocking { viewModel.set(PenPalShared.CLUBS, true)?.join() }
-            assertEquals("HTTP $status", Failure.CHANGE, viewModel.failure.value)
-
-            viewModel.dismissFailed()
-            runBlocking { viewModel.end()?.join() }
-            assertEquals("HTTP $status", Failure.END, viewModel.failure.value)
-            // No change goes without a session.
-            assertTrue("HTTP $status: $asked", asked.none { it.contains("pen-pals") })
+            for (change in Change.entries) {
+                assertEquals("HTTP $status $change", change.failed, failureOf(change, "http://127.0.0.1:9/api", answering(status)))
+                // The renewal, then the sign-in after a refused one; no change goes without a session.
+                val sent = if (status == 401) listOf("auth/refresh", "auth/login") else listOf("auth/refresh")
+                assertEquals("HTTP $status $change", sent, routes())
+            }
         }
     }
 
@@ -133,17 +149,13 @@ class PenPalSwitchesRenewalTest {
     @Test
     fun `a sign-in the backend answered after a renewal with no answer says the change or the end failed`() {
         for (status in listOf(401, 503)) {
-            asked.clear()
-            val viewModel = page("http://127.0.0.1:9/api", answering(status, refreshes = false))
+            for (change in Change.entries) {
+                val failure = failureOf(change, "http://127.0.0.1:9/api", answering(status, refreshes = false))
 
-            runBlocking { viewModel.set(PenPalShared.CLUBS, true)?.join() }
-            assertEquals("HTTP $status: $asked", Failure.CHANGE, viewModel.failure.value)
-
-            viewModel.dismissFailed()
-            runBlocking { viewModel.end()?.join() }
-            assertEquals("HTTP $status", Failure.END, viewModel.failure.value)
-            assertTrue("HTTP $status: $asked", asked.any { it.endsWith("/auth/login") })
-            assertTrue("HTTP $status: $asked", asked.none { it.contains("pen-pals") })
+                assertEquals("HTTP $status $change", change.failed, failure)
+                // The renewal and its one resend, then the sign-in.
+                assertEquals("HTTP $status $change", listOf("auth/refresh", "auth/refresh", "auth/login"), routes())
+            }
         }
     }
 }
