@@ -19,11 +19,11 @@ import kotlinx.coroutines.launch
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import org.ntust.app.tigerduck.data.preferences.AppPreferences
 import org.ntust.app.tigerduck.di.ApplicationScope
+import org.ntust.app.tigerduck.files.ScriptedFiles
 import org.ntust.app.tigerduck.mail.resolveAttachmentMimeType
 import org.ntust.app.tigerduck.network.moodle.MoodleAutologin
 import org.ntust.app.tigerduck.network.moodle.MoodleCredentialScrub
 import org.ntust.app.tigerduck.files.FileViewer
-import org.ntust.app.tigerduck.network.moodle.SHARED_NOT_VIEWED_EXTENSIONS
 import org.ntust.app.tigerduck.network.moodle.MoodleFileUrls
 import org.ntust.app.tigerduck.network.moodle.MoodleSite
 import org.ntust.app.tigerduck.shared.tls.pinHostName
@@ -293,7 +293,7 @@ fun moodleFileIntent(
     val extension = file.extension.lowercase()
     val nameType = extension.takeIf { it.isNotEmpty() }?.let(extensionLookup)
     val sharedType = listOfNotNull(mimeType, nameType).firstOrNull(::isSharedNotViewed)
-        ?: mimeType.takeIf { share || extension in SHARED_NOT_VIEWED_EXTENSIONS }
+        ?: mimeType.takeIf { share || extension in ScriptedFiles.EXTENSIONS }
     val intent = if (sharedType != null) {
         Intent(Intent.ACTION_SEND).setTypeAndNormalize(sharedType).putExtra(Intent.EXTRA_STREAM, uri)
     } else {
@@ -340,10 +340,10 @@ private const val TAG = "MoodleLinks"
 
 private fun isSharedNotViewed(mimeType: String): Boolean {
     val base = mimeType.substringBefore(';').trim().lowercase()
-    return base in SHARED_NOT_VIEWED || base.endsWith("+xml")
+    return ScriptedFiles.isScriptedType(base) || base in XML_TYPES || base.endsWith("+xml")
 }
 
-private val SHARED_NOT_VIEWED = setOf("text/html", "text/xml", "application/xml")
+private val XML_TYPES = setOf("text/xml", "application/xml")
 
 /**
  * The type to open a Moodle file as: the one Moodle lists, unless that is its `document/unknown`

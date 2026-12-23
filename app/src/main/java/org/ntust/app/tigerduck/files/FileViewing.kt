@@ -1,6 +1,5 @@
 package org.ntust.app.tigerduck.files
 
-import org.ntust.app.tigerduck.network.moodle.SHARED_NOT_VIEWED_EXTENSIONS
 import java.io.InputStream
 import java.net.URI
 import java.nio.ByteBuffer
@@ -37,7 +36,7 @@ object FileViewing {
     fun opening(mimeType: String, fileName: String): FileOpening {
         val type = mimeType.substringBefore(';').trim().lowercase()
         val extension = fileName.substringAfterLast('.', missingDelimiterValue = "").lowercase()
-        if (isWebOrXml(type) || extension in SHARED_NOT_VIEWED_EXTENSIONS || extension in XML_EXTENSIONS) {
+        if (isWebOrXml(type) || extension in ScriptedFiles.EXTENSIONS || extension in XML_EXTENSIONS) {
             return FileOpening.ShareOnly
         }
         val kind = when {
@@ -49,7 +48,7 @@ object FileViewing {
     }
 
     private fun isWebOrXml(type: String) =
-        type == "text/html" || type == "text/xml" || type == "application/xml" || type.endsWith("+xml")
+        ScriptedFiles.isScriptedType(type) || type == "text/xml" || type == "application/xml" || type.endsWith("+xml")
 
     private fun kindOfType(type: String): ViewerKind? = when {
         type == "application/pdf" -> ViewerKind.PDF

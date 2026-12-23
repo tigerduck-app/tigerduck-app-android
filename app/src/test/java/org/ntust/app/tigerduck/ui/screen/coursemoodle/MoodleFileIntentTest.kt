@@ -60,6 +60,7 @@ class MoodleFileIntentTest {
             "notes.html" to "text/html", "page.xhtml" to "application/xhtml+xml", "logo.svg" to "image/svg+xml",
             "feed.xml" to "text/xml", "data.xml" to "application/xml", "news.rss" to "application/rss+xml",
             "upper.html" to "Text/HTML; charset=utf-8",
+            "saved.webarchive" to "application/x-webarchive", "saved.bin" to "multipart/related",
         )
         for ((name, type) in scripted) {
             val shareChooser = moodleFileIntent(context, file("moodle_files/a1/5/p90/s1/1/$name"), type)

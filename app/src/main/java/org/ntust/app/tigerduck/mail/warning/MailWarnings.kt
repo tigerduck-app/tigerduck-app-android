@@ -1,5 +1,6 @@
 package org.ntust.app.tigerduck.mail.warning
 
+import org.ntust.app.tigerduck.files.ScriptedFiles
 import org.ntust.app.tigerduck.mail.mime.TextCleaning
 import org.ntust.app.tigerduck.mail.model.MailAddress
 import org.ntust.app.tigerduck.mail.model.MailAttachment
@@ -37,9 +38,8 @@ object MailWarnings {
     private val RISKY_EXTENSIONS = setOf(
         "apk", "apks", "xapk", "aab", "exe", "msi", "msix", "appx", "bat", "cmd", "com", "scr", "pif", "cpl",
         "vbs", "vbe", "js", "jse", "wsf", "wsh", "ps1", "psm1", "jar", "lnk", "hta", "chm", "reg", "sh",
-        "command", "app", "ipa", "iso", "img", "vhd", "vhdx", "dmg", "pkg", "html", "htm", "shtml", "xhtml",
-        "mht", "mhtml", "svg", "docm", "xlsm", "pptm",
-    )
+        "command", "app", "ipa", "iso", "img", "vhd", "vhdx", "dmg", "pkg", "docm", "xlsm", "pptm",
+    ) + ScriptedFiles.EXTENSIONS
     private val DOCUMENT_EXTENSIONS = setOf("pdf", "doc", "docx", "xls", "xlsx", "ppt", "pptx", "jpg", "jpeg", "png", "gif", "txt", "zip")
     private val ARCHIVE_EXTENSIONS = setOf("zip", "rar", "7z", "tar", "gz", "tgz")
     private val ARCHIVE_PASSWORD_WORDS = listOf("密碼", "password", "解壓縮")
