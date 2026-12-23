@@ -660,7 +660,9 @@ class ImportedClassTableStoreTest {
         // A file from before the key was written by another build too.
         file.writeText(written.replace(",\"penPalsReadBy\":1", ""))
         assertNotEquals(written, file.readText())
-        assertNull(build(1).load().penPalsETag)
+        val legacy = build(1)
+        assertNull(legacy.load().penPalsETag)
+        assertEquals("the pen pal survives, to be read again", listOf(unread), legacy.tables.value.people)
 
         // A write before the first run's answer leaves them to be read again.
         file.writeText(written)
