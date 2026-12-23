@@ -2,6 +2,7 @@ package org.ntust.app.tigerduck.wear
 
 import android.app.Application
 import org.ntust.app.tigerduck.shared.clock.AppClock
+import org.ntust.app.tigerduck.wear.data.PhoneInbox
 import org.ntust.app.tigerduck.wear.data.WearDebugClockPrefsStore
 
 class WearApplication : Application() {
@@ -14,5 +15,8 @@ class WearApplication : Application() {
         if (BuildConfig.DEBUG) {
             WearDebugClockPrefsStore(this).load()?.let { AppClock.setOverride(it) }
         }
+        // What the phone sent and this watch missed, a sign-out included, whether a tile, a
+        // complication or the app started the process.
+        PhoneInbox.get(this).catchUp()
     }
 }

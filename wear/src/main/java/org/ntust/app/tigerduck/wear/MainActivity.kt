@@ -8,8 +8,12 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.appcompat.app.AppCompatDelegate
 import androidx.core.os.LocaleListCompat
+import androidx.lifecycle.lifecycleScope
+import kotlinx.coroutines.launch
 import org.ntust.app.tigerduck.wear.complication.ComplicationUpdateWorker
+import org.ntust.app.tigerduck.wear.data.PhoneInbox
 import org.ntust.app.tigerduck.wear.data.SchedulePersistenceHolder
+import org.ntust.app.tigerduck.wear.data.SyncRequester
 
 class MainActivity : ComponentActivity() {
 
@@ -38,5 +42,13 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         setContent { WearApp() }
         ComplicationUpdateWorker.ensureScheduled(this)
+    }
+
+    override fun onStart() {
+        super.onStart()
+        // At every return to the front: a change the watch failed to store is not told twice, and one
+        // the phone failed to send goes only when the watch asks.
+        PhoneInbox.get(this).catchUp()
+        lifecycleScope.launch { SyncRequester.request(applicationContext) }
     }
 }
