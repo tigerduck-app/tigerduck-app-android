@@ -64,17 +64,20 @@ object FileViewing {
             isXml(type, extension) -> FileOpening.ShareOnly
             kind != null -> FileOpening.InApp(kind)
             isAnotherApps(type, extension) -> FileOpening.OtherApp
-            else -> FileOpening.InApp(ViewerKind.TEXT_IF_READABLE)
+            // A type nobody knows says as little as a generic one: the name decides.
+            else -> FileOpening.InApp(kindOfExtension(extension) ?: ViewerKind.TEXT_IF_READABLE)
         }
     }
 
     /**
-     * Whether another app would run the file, though the text viewer shows it as text: XML. "Open in
-     * another app" then means the share sheet, as it does for a web page.
+     * Whether another app would run the file, though the text viewer shows it as text: XML, an XML
+     * format sent as no type in particular among them. "Open in another app" then means the share
+     * sheet, as it does for a web page.
      */
     fun runsElsewhere(mimeType: String, fileName: String): Boolean {
         val type = baseType(mimeType)
-        return type in WEB_TYPES || isXml(type, extensionOf(fileName))
+        val extension = extensionOf(fileName)
+        return type in WEB_TYPES || isXml(type, extension) || extension in XML_FORMATS
     }
 
     private fun baseType(mimeType: String) = mimeType.substringBefore(';').trim().lowercase()
@@ -89,7 +92,7 @@ object FileViewing {
         type in DOCUMENT_TYPES || DOCUMENT_TYPE_PREFIXES.any(type::startsWith) || extension in ZIPPED_FORMATS || extension in DOCUMENT_EXTENSIONS
 
     private fun kindOfType(type: String): ViewerKind? = when {
-        type == "application/pdf" -> ViewerKind.PDF
+        type == "application/pdf" || type == "application/x-pdf" -> ViewerKind.PDF
         type in DOCUMENT_TYPES -> null
         type in IMAGE_TYPES -> ViewerKind.IMAGE
         type in VIDEO_TYPES -> ViewerKind.VIDEO
@@ -136,7 +139,14 @@ object FileViewing {
         "woff", "woff2",
     )
 
-    private val GENERIC_TYPES = setOf("application/octet-stream", "document/unknown", "application/unknown")
+    /** Formats written in XML, whose names a server may not know. */
+    private val XML_FORMATS = setOf("rss", "atom", "rdf", "kml", "gpx", "opml", "xsd", "wsdl", "dae", "mml", "owl")
+
+    /** What a server sends for any file at all, some of them only to have it saved. */
+    private val GENERIC_TYPES = setOf(
+        "application/octet-stream", "binary/octet-stream", "application/x-octet-stream", "document/unknown", "application/unknown",
+        "application/download", "application/x-download", "application/force-download", "application/x-force-download",
+    )
 
     private val ZIP_TYPES = setOf("application/zip", "application/x-zip-compressed", "application/x-zip")
 

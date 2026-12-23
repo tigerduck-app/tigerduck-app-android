@@ -167,6 +167,16 @@ class FileViewingTest {
     }
 
     @Test
+    fun `a type sent only to have a file saved, or one nobody knows, leaves it to the name`() {
+        for (type in listOf("application/x-download", "application/force-download", "binary/octet-stream", "application/x-what-is-this")) {
+            assertEquals(type, InApp(ViewerKind.PDF), opening(type, "report.pdf"))
+            assertEquals(type, InApp(ViewerKind.IMAGE), opening(type, "photo.jpg"))
+            assertEquals(type, InApp(ViewerKind.TEXT_IF_READABLE), opening(type, "output"))
+        }
+        assertEquals(InApp(ViewerKind.PDF), opening("application/x-pdf", "report"))
+    }
+
+    @Test
     fun `a document another app shows isn't tried, though its bytes read as text`() {
         for ((type, name) in listOf(
             "application/rtf" to "notes.rtf",

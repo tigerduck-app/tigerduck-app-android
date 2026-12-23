@@ -6,6 +6,7 @@ import android.content.Context
 import android.content.ContextWrapper
 import android.content.Intent
 import android.net.Uri
+import android.webkit.MimeTypeMap
 import org.ntust.app.tigerduck.ui.screen.files.FileViewerActivity
 
 /**
@@ -52,10 +53,19 @@ object FileViewer {
 
     /**
      * What "Open in another app" does for [uri]: the chooser, or the share sheet for a file another
-     * app would run, which the viewer shows as text ([FileViewing.runsElsewhere]).
+     * app would run, which the viewer shows as text ([FileViewing.runsElsewhere]), by its own type
+     * or by the one its name has: the app picked asks the FileProvider, which goes by the name.
      */
-    fun leavingIntent(uri: Uri, mimeType: String, name: String): Intent =
-        if (FileViewing.runsElsewhere(mimeType, name)) shareIntent(uri, mimeType, name) else elsewhereIntent(uri, mimeType, name)
+    fun leavingIntent(
+        uri: Uri,
+        mimeType: String,
+        name: String,
+        extensionLookup: (String) -> String? = { MimeTypeMap.getSingleton().getMimeTypeFromExtension(it) },
+    ): Intent {
+        val nameType = extensionLookup(name.substringAfterLast('.', missingDelimiterValue = "").lowercase()).orEmpty()
+        val runs = FileViewing.runsElsewhere(mimeType, name) || FileViewing.runsElsewhere(nameType, name)
+        return if (runs) shareIntent(uri, mimeType, name) else elsewhereIntent(uri, mimeType, name)
+    }
 
     /** [uri] in the share sheet, as Share or Save does elsewhere in the app. */
     fun shareIntent(uri: Uri, mimeType: String, name: String): Intent =

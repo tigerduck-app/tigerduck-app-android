@@ -76,11 +76,24 @@ class FileViewerRoutingTest {
         for ((type, name, action) in listOf(
             Triple("application/xml", "data.xml", Intent.ACTION_SEND),
             Triple("text/plain", "data.xml", Intent.ACTION_SEND),
+            Triple("application/octet-stream", "feed.rss", Intent.ACTION_SEND),
+            Triple("application/octet-stream", "feed.atom", Intent.ACTION_SEND),
+            Triple("application/octet-stream", "graph.rdf", Intent.ACTION_SEND),
+            Triple("application/octet-stream", "map.KML", Intent.ACTION_SEND),
+            Triple("application/octet-stream", "output", Intent.ACTION_VIEW),
             Triple("text/plain", "main.c", Intent.ACTION_VIEW),
         )) {
             @Suppress("DEPRECATION")
             assertEquals(name, action, FileViewer.leavingIntent(uri, type, name).getParcelableExtra<Intent>(Intent.EXTRA_INTENT)!!.action)
         }
+    }
+
+    @Test
+    fun `a format the system knows as xml by its name is shared too`() {
+        @Suppress("DEPRECATION")
+        val inner = FileViewer.leavingIntent(uri, "application/octet-stream", "a.odd") { "application/odd+xml" }
+            .getParcelableExtra<Intent>(Intent.EXTRA_INTENT)!!
+        assertEquals(Intent.ACTION_SEND, inner.action)
     }
 
     @Test
