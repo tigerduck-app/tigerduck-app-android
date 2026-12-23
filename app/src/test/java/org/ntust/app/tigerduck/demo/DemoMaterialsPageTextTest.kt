@@ -5,7 +5,7 @@ import androidx.activity.ComponentActivity
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.hasContentDescription
-import androidx.compose.ui.test.hasScrollAction
+import androidx.compose.ui.test.hasScrollToNodeAction
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.onAllNodesWithText
@@ -88,7 +88,7 @@ class DemoMaterialsPageTextTest {
         }
         composeRule.waitUntil(5_000) { hasRow("Read chapter 1 this week") }
 
-        val list = composeRule.onNode(hasScrollAction())
+        val list = composeRule.onNode(hasScrollToNodeAction())
         list.performScrollToNode(hasContentDescription("9/25 23:59", substring = true))
         composeRule.waitUntil(5_000) {
             composeRule.onAllNodesWithContentDescription("9/25 23:59", substring = true).fetchSemanticsNodes().any { opens.matches(it) }

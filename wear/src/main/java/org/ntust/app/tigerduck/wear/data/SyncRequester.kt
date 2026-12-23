@@ -5,24 +5,15 @@ import android.util.Log
 import com.google.android.gms.wearable.Wearable
 import kotlinx.coroutines.tasks.await
 import org.ntust.app.tigerduck.shared.WearProtocol
-import java.util.concurrent.TimeUnit
 
 object SyncRequester {
 
     /**
-     * If the cached snapshot is older than [maxAgeMs] (or absent), sends a sync
-     * request to every connected node. Failures are silent — the staleness
-     * banner is the user-facing signal.
+     * Asks every connected phone for all it sends. However fresh the schedule is: a library sign-out
+     * the phone failed to send leaves no trace here. Failures are silent — the staleness banner is
+     * the user-facing signal, and the next start of the app asks again.
      */
-    suspend fun maybeRequest(
-        context: Context,
-        snapshot: WatchSnapshot,
-        maxAgeMs: Long = TimeUnit.MINUTES.toMillis(10),
-    ) {
-        val syncedAt = snapshot.syncedAtMs
-        val now = System.currentTimeMillis()
-        if (syncedAt != null && now - syncedAt < maxAgeMs) return
-
+    suspend fun request(context: Context) {
         try {
             val nodeIds = Wearable.getNodeClient(context).connectedNodes.await().map { it.id }
             for (nodeId in nodeIds) {
