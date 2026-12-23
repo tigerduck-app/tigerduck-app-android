@@ -91,8 +91,8 @@ class MoodleMaterialsCredentialsTest {
         """.replace("TOKEN", token)
         val api = LiveMoodleCourseApi(MoodleWebservice({ client }, tokens))
 
-        val kept = Gson().toJson(org.ntust.app.tigerduck.network.moodle.MoodlePageTexts.cacheable(api.materials(20120)))
-        val urls = api.materials(20120).sections.flatMap { s -> s.materials.flatMap { m -> m.files.map { it.url } } }
+        val kept = Gson().toJson(org.ntust.app.tigerduck.network.moodle.MoodlePageTexts.cacheable(api.materials(20120, shown = null)))
+        val urls = api.materials(20120, shown = null).sections.flatMap { s -> s.materials.flatMap { m -> m.files.map { it.url } } }
 
         for (secret in listOf(token, key, "token=", "tokenpluginfile")) assertFalse("$secret in $kept", kept.contains(secret, ignoreCase = true))
         assertEquals(
@@ -109,7 +109,7 @@ class MoodleMaterialsCredentialsTest {
     fun `a label or summary still holding the token or access key is left out, and a link loses its user information`() = runTest {
         val api = LiveMoodleCourseApi(MoodleWebservice({ client }, tokens))
 
-        val materials = api.materials(20120)
+        val materials = api.materials(20120, shown = null)
 
         val section = materials.sections.single()
         assertNull(section.summary)
@@ -119,26 +119,21 @@ class MoodleMaterialsCredentialsTest {
     }
 
     @Test
-    fun `page text checked against no access key, as when the renewed token's site info fails, is shown but never kept`() = runTest {
+    fun `a site info lookup that fails, as a renewed token's may, is a failed read, not a list to show`() = runTest {
         tokens.stored = "1111aaaa2222bbbb3333cccc4444dddd"
         siteInfoFails = true
         val api = LiveMoodleCourseApi(MoodleWebservice({ client }, tokens))
 
-        val materials = api.materials(20120)
+        val failure = runCatching { api.materials(20120, shown = null) }.exceptionOrNull()
 
-        assertTrue("the answer is marked unchecked", materials.pageTextUnchecked)
-        assertEquals("shown from memory", "Key KEYVALUE9", materials.sections.single().materials.single { it.id == 9702 }.text?.text)
-        val kept = MoodlePageTexts.cacheable(materials)
-        assertTrue(kept.sections.all { section -> section.summary == null && section.materials.none { it.isLabel } })
-        val stored = Gson().toJson(kept)
-        for (secret in listOf(key, "Key ", "Code ")) assertFalse("$secret is stored", stored.contains(secret))
+        assertTrue("$failure", failure is org.ntust.app.tigerduck.network.MoodleWebserviceError.HttpStatus)
     }
 
     @Test
     fun `an access key the site info gives is a known one`() = runTest {
         val api = LiveMoodleCourseApi(MoodleWebservice({ client }, tokens))
 
-        assertFalse(api.materials(20120).pageTextUnchecked)
+        assertFalse(api.materials(20120, shown = null).pageTextUnchecked)
     }
 
     @Test
@@ -147,7 +142,14 @@ class MoodleMaterialsCredentialsTest {
             keyJson = answer
             val api = LiveMoodleCourseApi(MoodleWebservice({ client }, tokens))
 
-            assertTrue("$answer", api.materials(20120).pageTextUnchecked)
+            val materials = api.materials(20120, shown = null)
+
+            assertTrue("$answer", materials.pageTextUnchecked)
+            assertFalse("$answer", materials.staysInMemory)
+            // Shown from memory, never kept.
+            assertEquals("Key KEYVALUE9", materials.sections.single().materials.single { it.id == 9702 }.text?.text)
+            val stored = Gson().toJson(MoodlePageTexts.cacheable(materials))
+            for (secret in listOf(key, "Key ", "Code ")) assertFalse("$secret is stored", stored.contains(secret))
         }
     }
 }

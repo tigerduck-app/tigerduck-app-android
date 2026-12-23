@@ -18,6 +18,7 @@ import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import org.ntust.app.tigerduck.auth.session.StartsAccountWork
 import org.ntust.app.tigerduck.data.preferences.MailTextSizePreference
 import org.ntust.app.tigerduck.di.IoDispatcher
+import org.ntust.app.tigerduck.files.ScriptedFiles
 import org.ntust.app.tigerduck.mail.MailAccount
 import org.ntust.app.tigerduck.mail.MailBodyImages
 import org.ntust.app.tigerduck.mail.MailError
@@ -506,9 +507,8 @@ class SchoolMailMessageViewModel @Inject constructor(
     fun needsConfirmation(attachment: MailAttachment): Boolean {
         val ready = _state.value.content as? Content.Ready
         val context = listOfNotNull(ready?.summary?.subject, ready?.plain).joinToString("\n")
-        val type = attachment.contentType.lowercase()
         return MailWarnings.riskReason(attachment.fileName, attachment.contentType, context) != null ||
-            type == "text/html" || type == "image/svg+xml"
+            ScriptedFiles.isScriptedType(attachment.contentType)
     }
 
     fun requestOpen(attachment: MailAttachment) = request(attachment, AttachmentAction.OPEN)

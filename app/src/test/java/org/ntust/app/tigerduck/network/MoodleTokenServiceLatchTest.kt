@@ -29,6 +29,7 @@ import org.ntust.app.tigerduck.data.preferences.AppPreferences
 import org.ntust.app.tigerduck.debug.DebugFixtureStore
 import org.ntust.app.tigerduck.debug.DemoModeInterceptor
 import org.ntust.app.tigerduck.network.moodle.MoodleWebservice
+import org.ntust.app.tigerduck.shared.account.SignInSeries
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
 import org.robolectric.annotation.Config
@@ -48,6 +49,7 @@ class MoodleTokenServiceLatchTest {
 
     private lateinit var latchPrefs: SharedPreferences
     private val tokens = Tokens()
+    private val account = SignInSeries()
     private val posts = CopyOnWriteArrayList<String>()
 
     /** Whether SSO takes the password posted to it. */
@@ -111,9 +113,54 @@ class MoodleTokenServiceLatchTest {
             tokenStore = tokens,
             passwordLatch = latch,
             scope = backgroundScope,
+            currentSignIn = { account.current },
             now = { 1_800_000_000_000L },
         )
         return service to latch
+    }
+
+    /** The account signs out and the same student signs in again, which the stored account alone does not show. */
+    private fun signOutAndIn() {
+        account.end()
+        account.open()
+    }
+
+    @Test
+    fun `a renewal whose sign-in ends between two requests sends no more, though the account is signed in again`() = runTest(UnconfinedTestDispatcher()) {
+        val (service, latch) = service()
+        onLaunch = ::signOutAndIn
+
+        val failure = runCatching { service.renewToken(null) }.exceptionOrNull()
+
+        assertTrue("got $failure", MoodleWebserviceError.isNetwork(failure))
+        assertEquals("no password", emptyList<String>(), posts)
+        assertNull(tokens.token)
+        assertNull(latch.rejection.value)
+
+        // The later sign-in renews for itself, with no pause left by the one that was stopped.
+        onLaunch = {}
+        assertEquals(WSTOKEN, service.renewToken(null))
+    }
+
+    @Test
+    fun `a token that lands after its sign-in ended is not stored for the next, of the same student too`() = runTest(UnconfinedTestDispatcher()) {
+        val (service, _) = service()
+        onPost = ::signOutAndIn
+
+        val failure = runCatching { service.renewToken(null) }.exceptionOrNull()
+
+        assertTrue("got $failure", failure != null)
+        assertNull(tokens.token)
+    }
+
+    @Test
+    fun `a sign-in by hand stops at the next request too`() = runTest(UnconfinedTestDispatcher()) {
+        val (service, _) = service()
+        onLaunch = ::signOutAndIn
+
+        assertTrue(runCatching { service.obtainToken(STUDENT, PASSWORD) }.isFailure)
+
+        assertEquals(emptyList<String>(), posts)
     }
 
     @Test

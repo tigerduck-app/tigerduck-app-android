@@ -34,12 +34,14 @@ object MoodleJson {
             ?.mapNotNull { it.objOrNull()?.str("name") }
             ?.toSet()
             .orEmpty()
+        // A string, or none: any other answer is no key to use or check against.
+        val key = o.get("userprivateaccesskey")?.takeIf { it.isJsonPrimitive && it.asJsonPrimitive.isString }
+            ?.asString?.takeIf { it.isNotBlank() }
         return MoodleSiteInfo(
             userId = userId,
             functions = functions,
-            // A string of Moodle's key form, or none: any other answer is no key to use or check against.
-            privateAccessKey = o.get("userprivateaccesskey")?.takeIf { it.isJsonPrimitive && it.asJsonPrimitive.isString }
-                ?.asString?.takeIf(MoodleFileUrls::isAccessKey),
+            privateAccessKey = key?.takeIf(MoodleFileUrls::isAccessKey),
+            unusableKey = key?.takeUnless(MoodleFileUrls::isAccessKey),
         )
     }
 
@@ -132,10 +134,13 @@ object MoodleJson {
      */
     fun keptFileUrl(url: String): String = MoodleCredentialScrub.stripped(url, wholeHost = true)
 
-    /** A link from a Moodle answer as the app keeps it: on the site's host, any port, by [keptFileUrl]; another site's as written. */
+    /**
+     * A link from a Moodle answer as the app keeps it: on the site's host, any port, by
+     * [keptFileUrl]; another site's scrubbed as a link in page text is, which takes its user alone.
+     */
     fun keptLink(address: String): String {
         val host = address.toHttpUrlOrNull()?.host ?: return address
-        return if (pinHostName(host) == pinHostName(MoodleSite.host)) keptFileUrl(address) else address
+        return if (pinHostName(host) == pinHostName(MoodleSite.host)) keptFileUrl(address) else MoodleCredentialScrub.stripped(address)
     }
 
     /**

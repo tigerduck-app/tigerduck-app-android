@@ -1,6 +1,5 @@
 package org.ntust.app.tigerduck.files
 
-import org.ntust.app.tigerduck.network.moodle.SHARED_NOT_VIEWED_EXTENSIONS
 import java.net.URI
 import kotlin.math.roundToInt
 
@@ -52,7 +51,7 @@ object FileViewing {
     fun opening(mimeType: String, fileName: String): FileOpening {
         val type = baseType(mimeType)
         val extension = extensionOf(fileName)
-        if (type in WEB_TYPES || extension in SHARED_NOT_VIEWED_EXTENSIONS || extension in MORE_WEB_EXTENSIONS) return FileOpening.ShareOnly
+        if (ScriptedFiles.isScriptedType(type) || extension in ScriptedFiles.EXTENSIONS) return FileOpening.ShareOnly
         val kind = when {
             type.isEmpty() || type in GENERIC_TYPES -> kindOfExtension(extension)
             type in ZIP_TYPES && extension in ZIPPED_FORMATS -> kindOfExtension(extension)
@@ -77,7 +76,7 @@ object FileViewing {
     fun runsElsewhere(mimeType: String, fileName: String): Boolean {
         val type = baseType(mimeType)
         val extension = extensionOf(fileName)
-        return type in WEB_TYPES || isXml(type, extension) || extension in XML_FORMATS
+        return ScriptedFiles.isScriptedType(type) || isXml(type, extension) || extension in XML_FORMATS
     }
 
     private fun baseType(mimeType: String) = mimeType.substringBefore(';').trim().lowercase()
@@ -117,13 +116,6 @@ object FileViewing {
         in ARCHIVE_EXTENSIONS -> ViewerKind.ARCHIVE
         else -> null
     }
-
-    private val WEB_TYPES = setOf(
-        "text/html", "application/xhtml+xml", "image/svg+xml", "multipart/related", "application/x-mimearchive", "application/x-webarchive",
-    )
-
-    /** The rest of the web page and drawing names the iPhone never renders (tigerduck-app#1257). */
-    private val MORE_WEB_EXTENSIONS = setOf("shtm", "xhtm", "xht", "webarchive", "svgz")
 
     private val XML_EXTENSIONS = setOf("xml", "xsl", "xslt")
 

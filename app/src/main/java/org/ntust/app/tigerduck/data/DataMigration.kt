@@ -117,6 +117,8 @@ class DataMigration @Inject constructor(
                 5 -> migrate5to6()
                 // Not stamped with no storage left to finish it: the next launch tries again.
                 6 -> if (!migrate6to7()) return Outcome.Ok
+                // Nor with a copy it could not delete.
+                7 -> if (!migrate7to8()) return Outcome.Ok
             }
             current++
             prefs.dataSchemaVersion = current
@@ -220,6 +222,9 @@ class DataMigration @Inject constructor(
      */
     private fun migrate6to7(): Boolean =
         MisfiledSelectionLists.drop(File(context.cacheDir, CACHE_SUBDIR), File(context.filesDir, USER_DATA_SUBDIR))
+
+    /** See [MoodleUncheckedCopies]. */
+    private fun migrate7to8(): Boolean = MoodleUncheckedCopies.purge(File(context.cacheDir, CACHE_SUBDIR), context.filesDir)
 
     companion object {
         private const val TAG = "DataMigration"
@@ -330,7 +335,7 @@ class DataMigration @Inject constructor(
         private const val LEGACY_SYNC_CLOCK_PREFS = "tigerduck_sync_clock"
 
         /** Highest schema this build writes. Bump when adding a new step. */
-        const val CURRENT_SCHEMA = 7
+        const val CURRENT_SCHEMA = 8
 
         /**
          * Lowest schema this build can migrate forward from. Anything below

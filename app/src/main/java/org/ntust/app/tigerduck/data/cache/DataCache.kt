@@ -1718,7 +1718,7 @@ class DataCache @Inject constructor(
         private const val MOODLE_DOWNLOADS_DIR = "moodle_files"
 
         /** See saveMoodleData: bump with any change to the classes in network/model/moodle. */
-        internal const val MOODLE_CACHE_SCHEMA = 6
+        internal const val MOODLE_CACHE_SCHEMA = 7
 
         // Sentinel literal present in any course JSON written by a build
         // with un-obfuscated field names. Used by loadCourses to reject

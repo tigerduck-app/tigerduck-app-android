@@ -2,12 +2,7 @@ package org.ntust.app.tigerduck.network
 
 import android.util.Base64
 import android.util.Log
-import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.CoroutineDispatcher
-import kotlinx.coroutines.currentCoroutineContext
-import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.async
 import kotlinx.coroutines.withContext
 import okhttp3.Cookie
 import okhttp3.FormBody
@@ -24,7 +19,11 @@ import org.ntust.app.tigerduck.auth.StoredPasswordLatch
 import org.ntust.app.tigerduck.data.preferences.CredentialManager
 import org.ntust.app.tigerduck.di.ApplicationScope
 import org.ntust.app.tigerduck.network.moodle.MoodleSite
+import org.ntust.app.tigerduck.network.moodle.forOneSignIn
+import org.ntust.app.tigerduck.network.moodle.moodleSignIn
 import org.ntust.app.tigerduck.shared.CredentialPost
+import org.ntust.app.tigerduck.shared.account.SignIn
+import org.ntust.app.tigerduck.shared.account.SignInSeries
 import org.ntust.app.tigerduck.shared.executeCredentialPost
 import java.net.SocketTimeoutException
 import java.security.SecureRandom
@@ -67,6 +66,8 @@ class MoodleTokenService internal constructor(
     scope: CoroutineScope,
     /** A jar for one sign-in to Moodle's website, its own; see [signInToWebsite]. */
     private val newCookieJar: () -> SignInCookieJar = { SignInCookieJar() },
+    /** The school's sign-in now, which a sign-in here is made for from start to end; by default one that never ends, for tests. */
+    private val currentSignIn: () -> SignIn = SignInSeries().let { series -> { series.current } },
     now: () -> Long,
 ) {
     @Inject
@@ -95,6 +96,7 @@ class MoodleTokenService internal constructor(
         },
         passwordLatch = passwordLatch,
         scope = appScope,
+        currentSignIn = sessionManager::signIn,
         now = System::currentTimeMillis,
     )
 
@@ -168,9 +170,11 @@ class MoodleTokenService internal constructor(
      * found its token dead. The stored token is replaced only once a new one is in hand, so a
      * renewal that fails, as during Moodle maintenance, leaves the old one rather than none.
      * Concurrent callers share one SSO sign-in, a failed one pauses the next, and credentials SSO
-     * refused are not sent again until they change; see [MoodleTokenRenewal]. A local Moodle's token comes back as it is.
+     * refused are not sent again until they change; see [MoodleTokenRenewal]. It is for one account
+     * sign-in, and stops at the next request once that ends. A local Moodle's token comes back as it is.
      */
-    suspend fun renewToken(rejected: String?): String = MoodleSite.local?.token ?: coordinator.renew(rejected)
+    suspend fun renewToken(rejected: String?): String =
+        MoodleSite.local?.token ?: forOneSignIn(currentSignIn) { coordinator.renew(rejected) }
     fun tokenCameFromPost(token: String): Boolean = coordinator.cameFromPost(token) // A renewal that posted the password (#882).
 
     /**
@@ -181,14 +185,15 @@ class MoodleTokenService internal constructor(
      * session can be had; a sign-out meanwhile leaves none of it. A local Moodle has no SSO: it throws at once.
      */
     suspend fun signInToWebsite(): List<Cookie> =
-        if (MoodleSite.local != null) throw SsoSessionMissing() else withContext(Dispatchers.IO) { walkWebsiteSignIn(RunningCalls()) }
+        if (MoodleSite.local != null) throw SsoSessionMissing() else forOneSignIn(currentSignIn) { signIn -> withContext(Dispatchers.IO) { walkWebsiteSignIn(signIn, RunningCalls()) } }
 
     /**
      * Fetch a fresh token using the supplied credentials (first-time login). It is stored only
      * while [studentId] is still the stored account, so a sign-out during the sign-in leaves none
      * of the departing student's; then this throws. A local Moodle's token comes back as it is, nothing stored.
      */
-    suspend fun obtainToken(studentId: String, password: String): String = MoodleSite.local?.token ?: coordinator.obtain(studentId, password)
+    suspend fun obtainToken(studentId: String, password: String): String =
+        MoodleSite.local?.token ?: forOneSignIn(currentSignIn) { coordinator.obtain(studentId, password) }
 
     private data class TokenTriple(
         val signature: String,
@@ -221,11 +226,12 @@ class MoodleTokenService internal constructor(
         // `launchUrl` carries the `passport` HMAC key in its query; never log the
         // full URL. Emit a redacted hint instead.
         Log.i("MoodleTokenService", "launch GET ${launchUrl.redactForLog()}")
-        val (html, finalUrl) = getPage(tokenClient, launchUrl)
+        val client = moodleSignIn()?.let(tokenClient::boundTo) ?: tokenClient
+        val (html, finalUrl) = getPage(client, launchUrl)
         // Terminal state: the mobile launch confirmation page embeds a
         // custom-scheme URL `moodlemobile://token=BASE64`. That's our token.
         walkOidc(
-            client = tokenClient,
+            client = client,
             html = html,
             responseUrl = finalUrl,
             studentId = studentId,
@@ -245,11 +251,11 @@ class MoodleTokenService internal constructor(
      * gets ([SIGNED_IN_CHECK]) opens there rather than sending it back to sign in. Moodle's
      * session cookies are what it hands back; nothing goes back into the shared jar.
      */
-    private suspend fun walkWebsiteSignIn(calls: RunningCalls): List<Cookie> {
+    private suspend fun walkWebsiteSignIn(signIn: SignIn, calls: RunningCalls): List<Cookie> {
         val account = tokens.studentId ?: throw MoodleWebserviceError.MissingStoredCredentials()
         val jar = newCookieJar()
         jar.saveFromResponse(SSO_SITE, clientFor().cookieJar.loadForRequest(SSO_SITE))
-        val client = tokenClient.newBuilder()
+        val client = tokenClient.boundTo(signIn).newBuilder()
             .cookieJar(jar)
             // Each call as it starts, whatever its interceptors do with it.
             .eventListener(calls)
@@ -641,30 +647,6 @@ class MoodleTokenService internal constructor(
         val EDITOR_BODY = Regex("""<body[^>]*\bid="page-user-edit"""", RegexOption.IGNORE_CASE)
         val EDITOR_FORM = Regex("""<form[^>]*\baction="""" + Regex.escape("${MoodleSite.NTUST_ORIGIN}$SIGNED_IN_CHECK\""), RegexOption.IGNORE_CASE)
         val NOT_LOGGED_IN_BODY = Regex("""<body[^>]*\bclass="[^"]*\bnotloggedin\b""", RegexOption.IGNORE_CASE)
-    }
-}
-
-/**
- * Runs [call], a blocking one, apart from its caller on [dispatcher], and hands its answer over
- * only while the caller is still there for it. Cancelled (at a deadline, say), the caller stops
- * waiting at once: a blocking call does not stop for a cancelled coroutine, and one stuck where
- * Call.cancel cannot reach (an address lookup) would hold the caller till it ended. Then
- * [onCancel] cancels what the call is doing, and its answer is never read, even one that came
- * in just as the caller was cancelled: no session taken from a run given up on.
- */
-internal suspend fun <T> awaitApart(
-    onCancel: () -> Unit,
-    dispatcher: CoroutineDispatcher = Dispatchers.IO,
-    call: () -> T,
-): T {
-    currentCoroutineContext().ensureActive()
-    val running = CoroutineScope(dispatcher).async { call() }
-    return try {
-        running.await().also { currentCoroutineContext().ensureActive() }
-    } catch (e: CancellationException) {
-        onCancel()
-        running.cancel()
-        throw e
     }
 }
 

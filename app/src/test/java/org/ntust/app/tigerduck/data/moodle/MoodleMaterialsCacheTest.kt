@@ -58,7 +58,7 @@ class MoodleMaterialsCacheTest {
         override suspend fun gradeItems(courseId: Int) = emptyList<org.ntust.app.tigerduck.network.model.moodle.MoodleGradeItem>()
         override suspend fun summary(courseId: Int) = MoodleCourseSummary.EMPTY
         override suspend fun download(file: MoodleFile, target: java.io.File, maxBytes: Long, progress: (Float) -> Unit) = Unit
-        override suspend fun materials(courseId: Int) = answer
+        override suspend fun materials(courseId: Int, shown: MoodleCourseMaterials?) = answer
     }
 
     private val saved = mutableMapOf<String, Any>()
@@ -110,7 +110,7 @@ class MoodleMaterialsCacheTest {
     @Test
     fun `a copy kept whole keeps its time`() = runTest(dispatcher) {
         val checked = object : MoodleCourseApi by api {
-            override suspend fun materials(courseId: Int) = answer.copy(pageTextUnchecked = false)
+            override suspend fun materials(courseId: Int, shown: MoodleCourseMaterials?) = answer.copy(pageTextUnchecked = false)
         }
         val store = MoodleCourseStore(5, emptyList(), emptyList(), checked, MoodleCacheContext("B1", cache, { true }), scope, background = dispatcher)
         store.refreshMaterials()
@@ -122,7 +122,7 @@ class MoodleMaterialsCacheTest {
     @Test
     fun `an unchecked copy that holds no page text to leave out keeps its time`() = runTest(dispatcher) {
         val filesOnly = object : MoodleCourseApi by api {
-            override suspend fun materials(courseId: Int) = MoodleCourseMaterials(
+            override suspend fun materials(courseId: Int, shown: MoodleCourseMaterials?) = MoodleCourseMaterials(
                 listOf(MoodleMaterialSection(200, "Week 1", listOf(answer.sections.first().materials.first()), 1)),
                 pageTextUnchecked = true,
             )

@@ -13,6 +13,7 @@ import org.ntust.app.tigerduck.auth.session.StartsAccountWork
 import org.ntust.app.tigerduck.data.preferences.AppPreferences
 import org.ntust.app.tigerduck.debug.DemoModeInterceptor
 import org.ntust.app.tigerduck.network.moodle.MoodleSite
+import org.ntust.app.tigerduck.shared.account.SignIn
 import org.ntust.app.tigerduck.shared.account.SignInSeries
 import org.ntust.app.tigerduck.shared.tls.PinnedTls
 import org.ntust.app.tigerduck.shared.tls.pinnedClientBuilder
@@ -143,6 +144,10 @@ class NtustSessionManager @Inject constructor(
     }
 
     private val accountGuard = AccountSessionGuard(session)
+
+    /** The school's sign-in now, which the guard marks a call with. */
+    @OptIn(StartsAccountWork::class)
+    internal val signIn: SignIn get() = session.current
 
     val client: OkHttpClient = pinnedClientBuilder(tls)
         // Ahead of the pin-mismatch retry, so a call tried again keeps the account it started

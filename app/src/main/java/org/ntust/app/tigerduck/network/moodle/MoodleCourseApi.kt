@@ -1,6 +1,5 @@
 package org.ntust.app.tigerduck.network.moodle
 
-import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -41,8 +40,8 @@ interface MoodleCourseApi {
     /** Every post of discussion [discussionId], oldest first: Moodle answers with the whole thread. */
     suspend fun posts(discussionId: Int): List<MoodlePost> = emptyList()
 
-    /** Course [courseId]'s materials: its sections with their files, folders and links. */
-    suspend fun materials(courseId: Int): MoodleCourseMaterials = MoodleCourseMaterials(emptyList())
+    /** Course [courseId]'s materials: its sections with their files, folders and links. [shown] is the list on screen, if any. */
+    suspend fun materials(courseId: Int, shown: MoodleCourseMaterials?): MoodleCourseMaterials = MoodleCourseMaterials(emptyList())
 
     /**
      * Logs a view of [material], which may count toward its completion. [isCurrent] is asked once
@@ -200,25 +199,19 @@ class LiveMoodleCourseApi internal constructor(
     }
 
     /**
-     * Page text still holding the token or the access key is left out before anything keeps it;
-     * with no key to compare, as when its lookup fails or gives none, the page text is shown but never kept.
+     * Nothing listed still holds the token or an access key ([MoodlePageTexts.checked]). Moodle can
+     * change the key while the token stays, so a list that differs from [shown] is also checked
+     * with the key of a lookup sent once it had arrived. A lookup that fails fails the read.
      */
-    override suspend fun materials(courseId: Int): MoodleCourseMaterials = webservice.withToken { token ->
-        val key = privateAccessKey(token)
+    override suspend fun materials(courseId: Int, shown: MoodleCourseMaterials?): MoodleCourseMaterials = webservice.withToken { token ->
+        val known = webservice.siteInfo(token)
         val answer = webservice.call(MoodleCourseApi.CONTENTS_FUNCTION, token, listOf("courseid" to courseId.toString()))
-        withContext(parse) {
-            MoodlePageTexts.withoutCredentials(MoodleMaterialsJson.materials(answer), listOf(token, key.getOrNull()))
-                .copy(pageTextUnchecked = key.isFailure)
-        }
-    }
-
-    /** [token]'s private access key; a failure when the ask fails or gives none, as a key it cannot check against. */
-    private suspend fun privateAccessKey(token: String): Result<String> = try {
-        Result.success(webservice.siteInfo(token).privateAccessKey ?: throw MoodleWebserviceError.MalformedResponse("no access key"))
-    } catch (e: CancellationException) {
-        throw e
-    } catch (e: Exception) {
-        Result.failure(e)
+        val arrived = webservice.siteInfoMark()
+        val listed = withContext(parse) { MoodleMaterialsJson.materials(answer) }
+        val unchanged = withContext(parse) { MoodlePageTexts.checked(listed, token, listOf(known)) }
+        if (unchanged == shown) return@withToken unchanged
+        val now = webservice.siteInfo(token, sentAfter = arrived)
+        withContext(parse) { MoodlePageTexts.checked(listed, token, listOf(known, now)) }
     }
 
     override suspend fun markMaterialViewed(material: MoodleMaterial, isCurrent: () -> Boolean) {

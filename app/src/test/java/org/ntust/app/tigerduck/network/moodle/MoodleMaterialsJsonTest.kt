@@ -63,7 +63,7 @@ class MoodleMaterialsJsonTest {
     }
 
     @Test
-    fun `a link to the site's host is kept without its credentials, another site's as written`() {
+    fun `a link to the site's host is kept without its credentials, another site's loses its user alone`() {
         val materials = MoodleMaterialsJson.materials(
             json(
                 """
@@ -84,7 +84,7 @@ class MoodleMaterialsJsonTest {
             listOf(
                 "https://moodle2.ntust.edu.tw/webservice/pluginfile.php/1/mod_forum/attachment/2/a.pdf?forcedownload=1",
                 "https://moodle2.ntust.edu.tw:8443/mod/page/view.php?id=3",
-                "https://reader:pw@forms.example/join?token=theirs&x=1",
+                "https://forms.example/join?token=theirs&x=1",
                 "https://moodle2.ntust.edu.tw/mod/quiz/view.php?id=9",
             ),
             materials.sections.single().materials.map { it.link },

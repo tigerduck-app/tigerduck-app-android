@@ -88,7 +88,7 @@ class DemoMoodleCourseApi(
         return if (discussionId in readIds()) posts.map { it.copy(isUnread = false) } else posts
     }
 
-    override suspend fun materials(courseId: Int): MoodleCourseMaterials =
+    override suspend fun materials(courseId: Int, shown: MoodleCourseMaterials?): MoodleCourseMaterials =
         course(courseId)?.materials ?: MoodleCourseMaterials(emptyList())
 
     /** Nothing to count a view toward without a server. */

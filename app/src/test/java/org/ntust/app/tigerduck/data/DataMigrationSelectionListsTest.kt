@@ -52,7 +52,7 @@ class DataMigrationSelectionListsTest {
         val credentials = CredentialManager(context.getSharedPreferences("credentials", Context.MODE_PRIVATE))
         assertEquals(DataMigration.Outcome.Ok, DataMigration(context, prefs, credentials, sessions).run())
         scope.cancel()
-        assertEquals(if (finishes) 7 else 6, prefs.dataSchemaVersion)
+        assertEquals(if (finishes) 8 else 6, prefs.dataSchemaVersion)
     }
 
     private fun write(dir: File, name: String, body: String) = File(dir, name).apply { writeText(body) }
