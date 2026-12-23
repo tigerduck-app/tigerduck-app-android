@@ -301,6 +301,7 @@ internal sealed interface ChangeFeedPlan {
  */
 internal suspend fun pollRevisionOnce(
     syncEnabled: () -> Boolean,
+    signedIn: () -> Boolean,
     online: suspend () -> Boolean,
     signIn: suspend () -> Boolean,
     fetchRevision: suspend (SignIn) -> Long,
@@ -313,7 +314,8 @@ internal suspend fun pollRevisionOnce(
     fullSync: suspend () -> Unit,
     report: SyncApplyReport?,
 ): RevisionPollOutcome {
-    if (!syncEnabled()) return RevisionPollOutcome.UNCHANGED
+    // Before the network, which may be asked about with a probe: with nobody signed in, not on a timer.
+    if (!syncEnabled() || !signedIn()) return RevisionPollOutcome.UNCHANGED
     if (!online()) return RevisionPollOutcome.OFFLINE
     // Before the sign-in below, as a request's is: a sign-out during it leaves this poll nothing to ask.
     val startedIn = currentSignIn()

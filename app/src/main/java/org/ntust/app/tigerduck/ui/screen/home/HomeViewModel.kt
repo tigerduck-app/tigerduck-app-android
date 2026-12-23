@@ -642,6 +642,7 @@ class HomeViewModel @Inject constructor(
     // TigerSync as SyncPolicy reads it: off on fdroid whatever the switch says.
     private suspend fun pollRevision(): RevisionPollOutcome = pollRevisionOnce(
         syncEnabled = { SyncPolicies(prefs).current.tigerSyncOn },
+        signedIn = authService.authState::value,
         online = networkChecker::isReachable,
         signIn = authTokenManager::signInIfSignedOut,
         fetchRevision = syncApiClient::fetchRevision,

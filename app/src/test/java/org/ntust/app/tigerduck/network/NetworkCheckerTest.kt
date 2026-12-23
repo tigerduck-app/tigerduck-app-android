@@ -8,17 +8,20 @@ import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitCancellation
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.TestCoroutineScheduler
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
+import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.currentTime
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -52,6 +55,15 @@ class NetworkCheckerTest {
     /** The default network's state, as the system says it. */
     private fun system(validated: Boolean) =
         shadowOf(connectivity).setNetworkCapabilities(connectivity.activeNetwork, capabilities(validated))
+
+    /** The other of Wi-Fi and mobile data becomes the default network. */
+    private fun switchDefault(validated: Boolean) {
+        val before = connectivity.activeNetwork
+        val other = if (connectivity.activeNetworkInfo?.type == ConnectivityManager.TYPE_WIFI) ConnectivityManager.TYPE_MOBILE else ConnectivityManager.TYPE_WIFI
+        shadowOf(connectivity).setActiveNetworkInfo(connectivity.getNetworkInfo(other))
+        assertNotEquals("the default network changed", before, connectivity.activeNetwork)
+        system(validated)
+    }
 
     @Test
     fun `a validated network is one, with no probe`() = runTest {
@@ -164,10 +176,26 @@ class NetworkCheckerTest {
     @Test
     fun `no answer in 3 s is a no, however often the network changes`() = runTest {
         system(validated = false)
-        gets = { awaitCancellation() }
+        // Each probe fails after its network has given way to the other one.
+        gets = { delay(700); switchDefault(validated = false); false }
 
         assertFalse(checker().isReachable())
 
+        assertEquals(3_000L, currentTime)
+        assertEquals("each network was asked about", 5, probes)
+    }
+
+    @Test
+    fun `a default network validated while a probe hangs is a yes once the 3 s are over`() = runTest {
+        system(validated = false)
+        gets = { awaitCancellation() }
+        val checker = checker()
+
+        val answer = async { checker.isReachable() }
+        advanceTimeBy(1_000)
+        switchDefault(validated = true)
+
+        assertTrue(answer.await())
         assertEquals(3_000L, currentTime)
     }
 

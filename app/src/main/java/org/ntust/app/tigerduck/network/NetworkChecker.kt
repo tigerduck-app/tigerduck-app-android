@@ -65,7 +65,7 @@ class NetworkChecker internal constructor(
     /**
      * Whether there is a network, asked with a probe unless the system says so or one got through in
      * the last [REACHED_FOR_MS]. A network that changed, or was validated, meanwhile is asked about
-     * anew; all of it takes [ANSWER_WITHIN_MS] at most, and no answer by then is a no.
+     * anew; all of it takes [ANSWER_WITHIN_MS] at most, and what is known by then is the answer.
      */
     suspend fun isReachable(): Boolean = withTimeoutOrNull(ANSWER_WITHIN_MS) {
         while (!isKnown(REACHED_FOR_MS)) {
@@ -74,7 +74,7 @@ class NetworkChecker internal constructor(
             if (!answered && activeNetwork() == network && !isValidated()) return@withTimeoutOrNull false
         }
         true
-    } ?: false
+    } ?: isKnown(REACHED_FOR_MS)
 
     // Kept here, as the probe ends, not by its callers: one resumed late would put an older answer over a newer.
     private suspend fun ask(network: Long): Boolean = probe().also { answered ->

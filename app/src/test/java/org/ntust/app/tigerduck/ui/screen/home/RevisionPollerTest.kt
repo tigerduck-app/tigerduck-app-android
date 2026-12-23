@@ -379,6 +379,10 @@ class PollRevisionOnceTest {
     private var syncOn = true
     private var online = true
     private var signedIn = true
+    private var accountSignedIn = true
+
+    /** How often the network was asked about, which may send a probe. */
+    private var probes = 0
     private var serverRevision: suspend () -> Long = { 5L }
     private var lastKnown = 5L
     private var inFlight = 0
@@ -415,7 +419,8 @@ class PollRevisionOnceTest {
 
     private suspend fun poll() = pollRevisionOnce(
         syncEnabled = { syncOn },
-        online = { online },
+        signedIn = { accountSignedIn },
+        online = { probes++; online },
         signIn = {
             onSignIn()
             signedIn
@@ -460,6 +465,17 @@ class PollRevisionOnceTest {
         signedIn = false
         assertEquals(UNCHANGED, poll())
         assertEquals(0, fetches)
+    }
+
+    @Test
+    fun `with sync off or nobody signed in the network is not asked about either`() = kotlinx.coroutines.test.runTest {
+        online = false
+        accountSignedIn = false
+        assertEquals(UNCHANGED, poll())
+        accountSignedIn = true
+        syncOn = false
+        assertEquals(UNCHANGED, poll())
+        assertEquals(0, probes)
     }
 
     @Test
