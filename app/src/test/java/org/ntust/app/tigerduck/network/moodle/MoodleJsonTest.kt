@@ -83,6 +83,34 @@ class MoodleJsonTest {
     }
 
     @Test
+    fun `an attachment's or a member picture's address keeps no token, as it is cached`() {
+        val file = MoodleJson.file(
+            json("""{"filename": "a.pdf", "fileurl": "https://moodle2.ntust.edu.tw/webservice/pluginfile.php/1/mod_forum/attachment/2/a.pdf?token=SECRET1&forcedownload=1"}"""),
+        )!!
+        assertEquals("https://moodle2.ntust.edu.tw/webservice/pluginfile.php/1/mod_forum/attachment/2/a.pdf?forcedownload=1", file.url)
+        val members = MoodleJson.members(
+            json("""[{"id": 5, "fullname": "A", "profileimageurl": "https://moodle2.ntust.edu.tw/webservice/pluginfile.php/5/user/icon/boost/f1?rev=3&token=SECRET2"}]"""),
+        )
+        assertEquals("https://moodle2.ntust.edu.tw/webservice/pluginfile.php/5/user/icon/boost/f1?rev=3", members.single().pictureUrl)
+    }
+
+    @Test
+    fun `a file's address with no credential is kept byte for byte, as downloads already kept know it`() {
+        listOf(
+            "https://moodle2.ntust.edu.tw/webservice/pluginfile.php/12/mod_resource/content/1/a.pdf?forcedownload=1",
+            "https://moodle2.ntust.edu.tw/webservice/pluginfile.php/12/mod_folder/content/0/Week%201%20notes.pdf",
+            "https://moodle2.ntust.edu.tw/webservice/pluginfile.php/12/mod_folder/content/0/Week 1 notes.pdf",
+            "https://moodle2.ntust.edu.tw/webservice/pluginfile.php/12/mod_folder/content/0/第一週講義.pdf",
+            "https://moodle2.ntust.edu.tw/webservice/pluginfile.php/12/mod_folder/content/0/%E7%AC%AC%e4%b8%80%E9%80%B1.pdf?forcedownload=1",
+            "https://moodle2.ntust.edu.tw/webservice/pluginfile.php/12/mod_folder/content/0/C++%20notes+v2.pdf",
+            "https://moodle2.ntust.edu.tw:8443/webservice/pluginfile.php/12/mod_assign/introattachment/0/spec.pdf?forcedownload=1",
+            "https://moodle2.ntust.edu.tw/pluginfile.php/5/user/icon/boost/f1?rev=123",
+            "https://moodle2.ntust.edu.tw/webservice/pluginfile.php/12/mod_folder/content/0/notes%252F2026%2Bv1.pdf",
+            "https://moodle2.ntust.edu.tw/webservice/pluginfile.php/12/mod_folder/content/0/..%3Brubric%20(1).pdf",
+        ).forEach { assertEquals(it, it, MoodleJson.keptFileUrl(it)) }
+    }
+
+    @Test
     fun `members keep only their own pictures and drop unreadable fields`() {
         val members = MoodleJson.members(
             json(

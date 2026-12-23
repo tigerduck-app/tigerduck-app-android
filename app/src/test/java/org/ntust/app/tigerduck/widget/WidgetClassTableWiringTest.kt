@@ -148,7 +148,10 @@ class WidgetClassTableWiringTest {
                 emptyState()
             },
         ) {}
-        val drawing = launch(Dispatchers.Default) {
+        // One task at a time, as Glance's own session runs on the main thread: on Dispatchers.Default
+        // itself, the recomposer changed the widget's tree while the session copied it on another
+        // thread, a ConcurrentModificationException in RemoteViewsRoot.copy (#954).
+        val drawing = launch(Dispatchers.Default.limitedParallelism(1)) {
             widget.runComposition(app, state = preferencesOf(WidgetClassTable.PersonKey to "ming")).collect {}
         }
         try {

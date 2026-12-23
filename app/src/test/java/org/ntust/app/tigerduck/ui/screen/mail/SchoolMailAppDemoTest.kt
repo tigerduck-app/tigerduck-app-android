@@ -1,12 +1,17 @@
 package org.ntust.app.tigerduck.ui.screen.mail
 
 import androidx.lifecycle.SavedStateHandle
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.viewModelScope
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.job
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.test.StandardTestDispatcher
+import kotlinx.coroutines.withTimeout
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
 import org.junit.Before
@@ -30,7 +35,7 @@ import org.ntust.app.tigerduck.mail.RecordingNotifier
 import org.ntust.app.tigerduck.mail.RecordingScheduler
 import org.ntust.app.tigerduck.mail.SchoolMailRepository
 import org.ntust.app.tigerduck.mail.SentCopyNotices
-import org.ntust.app.tigerduck.mail.cancelAndJoinBlocking
+import org.ntust.app.tigerduck.mail.cancelAndJoinAllBlocking
 import org.ntust.app.tigerduck.mail.compose.MessageBuilder
 import org.ntust.app.tigerduck.mail.imap.ResolvedFolders
 import org.ntust.app.tigerduck.mail.index.InMemoryMailSearchIndex
@@ -46,6 +51,7 @@ import org.ntust.app.tigerduck.ui.screen.mail.SchoolMailListViewModel.LoadState
 import org.ntust.app.tigerduck.util.JvmContext
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
+import kotlin.coroutines.CoroutineContext
 
 /**
  * The app-wide demo begins over a real School Mail account: what the mail list shows of the real
@@ -58,8 +64,24 @@ class SchoolMailAppDemoTest {
 
     private val appScope = testApplicationScope()
 
+    /** Every scope this test starts work on: the app's, each page's, and those it hands the pages and the reader. */
+    private val scopes = mutableListOf(appScope)
+
+    /**
+     * Leaves every page as its screen would and stops the rest, then waits for all of it to end,
+     * before the rule resets Main. A load the demo stopped still waits for the server's answer on
+     * Dispatchers.IO, then comes back to the page's Main: after the rule reset it, that failed a
+     * later runTest in the same JVM (#954). The scheduler runs what the cancellations queued on a
+     * StandardTestDispatcher, such as the reader's that never ran.
+     */
     @After
-    fun stopTheAppScope() = appScope.cancelAndJoinBlocking()
+    fun stopEverything() = cancelAndJoinAllBlocking(scopes) { main.dispatcher.scheduler.advanceUntilIdle() }
+
+    /** A scope of this test's own on [context], stopped in [stopEverything]. */
+    private fun scope(context: CoroutineContext) = CoroutineScope(context).also { scopes += it }
+
+    /** [page], left in [stopEverything]. */
+    private fun <T : ViewModel> opened(page: T): T = page.also { scopes += it.viewModelScope }
 
     private val server = FakeMailServer().apply { folders["私人資料夾"] = mutableListOf() }
     private val state = InMemoryMailStateStore()
@@ -86,7 +108,9 @@ class SchoolMailAppDemoTest {
         runBlocking { account.signIn("b10000001", "pw") }
         server.deliver("the student's own mail")
         val checker = MailChecker(account, state, server.factory(), RecordingNotifier(), cache) { 0L }
-        vm = SchoolMailListViewModel(repo, account, checker, schoolMailSite(), { 0L }, SentCopyNotices(account, CoroutineScope(main.dispatcher)))
+        vm = opened(
+            SchoolMailListViewModel(repo, account, checker, schoolMailSite(), { 0L }, SentCopyNotices(account, scope(main.dispatcher))),
+        )
     }
 
     /** Runs the main dispatcher until [done], which the repository's own threads bring about; fails after ten seconds. */
@@ -122,17 +146,27 @@ class SchoolMailAppDemoTest {
         server.onListFolders = {
             server.onListFolders = null
             out.countDown()
-            answer.await(5, TimeUnit.SECONDS)
+            // No limit: an answer sent before the demo began would be the real account's to keep.
+            answer.await()
         }
+        val before = vm.viewModelScope.coroutineContext.job.children.toSet()
         vm.load()
-        assertTrue(out.await(5, TimeUnit.SECONDS))
-
-        enterTheDemo()
-        answer.countDown()
-        waitFor { vm.state.value.loadState !is LoadState.Loading }
+        // The load: what the page started for the real account, its LIST included.
+        val loading = vm.viewModelScope.coroutineContext.job.children.toSet() - before
+        try {
+            assertTrue(out.await(5, TimeUnit.SECONDS))
+            enterTheDemo()
+        } finally {
+            answer.countDown()
+        }
+        // Not a wait for the page to stop loading: the demo set it idle before the answer came.
+        runBlocking { withTimeout(10_000) { loading.forEach { it.join() } } }
 
         assertFalse("私人資料夾" in vm.state.value.others)
         assertEquals(emptyList<SchoolMailListViewModel.FolderChip>(), vm.state.value.chips)
+        // The real account's own folder list, read where it is kept: the stored folders the
+        // repository serves in the demo are the demo's, whatever the real account's say.
+        assertNull(cache.loadFolderList("b10000001@mail.ntust.edu.tw"))
         assertEquals(DEMO_FOLDERS, runBlocking { repo.storedFolders() })
     }
 
@@ -182,10 +216,12 @@ class SchoolMailAppDemoTest {
             override suspend fun folders(stillWanted: () -> Boolean) =
                 repo.folders(stillWanted).let { it.copy(others = it.others + "伺服器") }.also { served = it }
         }
-        val reader = SchoolMailMessageViewModel(
-            SavedStateHandle(mapOf("folder" to "INBOX", "uid" to 1001L)), watched, account, notifier, cache, schoolMailSite(),
-            SentCopyNotices(account, appScope), main.dispatcher, MailBodyImages({ error("no fetch here") }, cache, main.dispatcher),
-            AppPreferences(JvmContext()).mailTextSize,
+        val reader = opened(
+            SchoolMailMessageViewModel(
+                SavedStateHandle(mapOf("folder" to "INBOX", "uid" to 1001L)), watched, account, notifier, cache, schoolMailSite(),
+                SentCopyNotices(account, appScope), main.dispatcher, MailBodyImages({ error("no fetch here") }, cache, main.dispatcher),
+                AppPreferences(JvmContext()).mailTextSize,
+            ),
         )
 
         reader.load()
@@ -218,7 +254,7 @@ class SchoolMailAppDemoTest {
     @Test
     fun `the reader does not follow mail into the demo before it hears the demo began`() {
         // A scope that never runs: the reader has not heard of the move yet.
-        val reader = OpenMailReader(CoroutineScope(StandardTestDispatcher()), account) {}
+        val reader = OpenMailReader(scope(StandardTestDispatcher(main.dispatcher.scheduler)), account) {}
         val opened = reader.signIn()
 
         school.startDemo(school.current) {}
@@ -226,10 +262,12 @@ class SchoolMailAppDemoTest {
         assertSame("not the demo's sign-in", opened, reader.signIn())
     }
 
-    private fun reader(uid: Long) = SchoolMailMessageViewModel(
-        SavedStateHandle(mapOf("folder" to "INBOX", "uid" to uid)), repo, account, RecordingNotifier(), cache, schoolMailSite(),
-        SentCopyNotices(account, appScope), main.dispatcher, MailBodyImages({ error("no fetch here") }, cache, main.dispatcher),
-        AppPreferences(JvmContext()).mailTextSize,
+    private fun reader(uid: Long) = opened(
+        SchoolMailMessageViewModel(
+            SavedStateHandle(mapOf("folder" to "INBOX", "uid" to uid)), repo, account, RecordingNotifier(), cache, schoolMailSite(),
+            SentCopyNotices(account, appScope), main.dispatcher, MailBodyImages({ error("no fetch here") }, cache, main.dispatcher),
+            AppPreferences(JvmContext()).mailTextSize,
+        ),
     )
 
     @Test

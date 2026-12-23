@@ -33,7 +33,7 @@ object MoodleHtmlText {
     /**
      * Markdown for [html]: paragraphs, line breaks, headings, lists, quotes, emphasis and links,
      * with the text escaped so it never reads as Markdown. An image becomes a link to it, but in
-     * [Style.PAGE_TEXT] one of the site's own files ([MoodleInlineImage.isFileSource]). Links resolve
+     * [Style.PAGE_TEXT] one of the site's own files ([MoodleFileUrls.isFileSource]). Links resolve
      * against [baseUrl], lose any Moodle credential ([MoodleCredentialScrub]), and only http, https
      * and mailto ones stay links.
      */
