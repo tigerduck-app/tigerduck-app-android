@@ -276,6 +276,10 @@ the display sizes `DisplayScale` names and the device ID `PushIdentity` keeps th
 | tigerduck_prefs | `syncCourses` | device | |
 | tigerduck_prefs | `syncLiveActivity` | device | |
 | tigerduck_prefs | `syncedCategories` | school | `AppPreferences.kt` `clearSyncStamps` |
+| tigerduck_prefs | `textFileDarkTheme` | device | |
+| tigerduck_prefs | `textFileShowsLineNumbers` | device | |
+| tigerduck_prefs | `textFileTextZoom` | device | |
+| tigerduck_prefs | `textFileWrapsLines` | device | |
 | tigerduck_prefs | `themeMode` | device | |
 | tigerduck_prefs | `useEnglishClassroomAbbreviation` | device | |
 | tigerduck_prefs | `useEnglishCourseAbbreviation` | device | |
