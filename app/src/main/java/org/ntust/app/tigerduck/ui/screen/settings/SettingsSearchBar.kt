@@ -16,22 +16,20 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.onFocusChanged
-import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
-import androidx.compose.ui.input.nestedscroll.NestedScrollSource
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.input.ImeAction
-import androidx.compose.ui.unit.Velocity
 import androidx.compose.ui.unit.dp
+import kotlinx.coroutines.CoroutineScope
 import org.ntust.app.tigerduck.R
 import org.ntust.app.tigerduck.ui.component.ContentCard
 import org.ntust.app.tigerduck.ui.component.FieldShape
 import org.ntust.app.tigerduck.ui.component.FlashRequests
 import org.ntust.app.tigerduck.ui.component.PageSettings
 import org.ntust.app.tigerduck.ui.component.SearchFieldIcon
+import org.ntust.app.tigerduck.ui.component.SearchPull
 import org.ntust.app.tigerduck.ui.component.SearchRevealState
 import org.ntust.app.tigerduck.ui.component.TigerDuckTextField
 import org.ntust.app.tigerduck.ui.component.searchClearIcon
@@ -59,28 +57,15 @@ internal fun SettingsSearchField(query: String, onQueryChange: (String) -> Unit,
     )
 }
 
+/** The search drawer's place in Settings' list, under the title. */
+internal const val SEARCH_DRAWER_INDEX = 1
+
 /**
- * Pulls the search drawer open, as iOS pulls its search bar down: a drag past the top of [list]
- * opens it, and the list scrolling on shuts it first while it is in view. A finger let go part way
- * sends it the rest of the way.
+ * Settings' search pull: its drawer is a row of the list, so it is on screen, and a scroll up
+ * shuts it first, only while the list is at that row or above it.
  */
-internal class SearchPull(private val reveal: SearchRevealState, private val list: LazyListState) : NestedScrollConnection {
-    override fun onPreScroll(available: Offset, source: NestedScrollSource): Offset =
-        if (available.y < 0f && list.firstVisibleItemIndex <= DRAWER_INDEX) Offset(0f, reveal.consume(available.y)) else Offset.Zero
-
-    override fun onPostScroll(consumed: Offset, available: Offset, source: NestedScrollSource): Offset =
-        if (available.y > 0f && source == NestedScrollSource.UserInput) Offset(0f, reveal.consume(available.y)) else Offset.Zero
-
-    override suspend fun onPreFling(available: Velocity): Velocity {
-        reveal.settle()
-        return Velocity.Zero
-    }
-
-    companion object {
-        /** The drawer's place in the list, under the title. */
-        const val DRAWER_INDEX = 1
-    }
-}
+internal fun settingsSearchPull(reveal: SearchRevealState, list: LazyListState, scope: CoroutineScope): SearchPull =
+    SearchPull(reveal, scope) { list.firstVisibleItemIndex <= SEARCH_DRAWER_INDEX }
 
 /**
  * The rows [query] finds, each read as its path (`Pages › Page › Setting`): one on a page opens it
