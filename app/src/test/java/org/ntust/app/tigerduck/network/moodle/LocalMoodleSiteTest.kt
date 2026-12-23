@@ -68,6 +68,24 @@ class LocalMoodleSiteTest {
     }
 
     @Test
+    fun `a local site's file downloads at its exact origin, its port kept, and a dot segment there downloads nothing`() {
+        assertEquals("$LOCAL/webservice/pluginfile.php/1/a.pdf", MoodleFileUrls.downloadRequest("$LOCAL/pluginfile.php/1/a.pdf", null, TOKEN)!!.url.toString())
+        assertTrue(MoodleFileUrls.isMoodleFile("$LOCAL/pluginfile.php/1/a.pdf"))
+        listOf("$LOCAL/pluginfile.php/1/../a.pdf", "$LOCAL/pluginfile.php/1/%2e%2e/a.pdf", "$LOCAL/pluginfile.php/1/%252E%252E/a.pdf").forEach {
+            assertNull(it, MoodleFileUrls.downloadRequest(it, accessKey = "abc", token = TOKEN))
+            assertNull(it, MoodleFileUrls.downloadRequest(it, accessKey = null, token = TOKEN))
+            assertFalse(it, MoodleFileUrls.isMoodleFile(it))
+        }
+
+        MoodleSite.setLocalMoodle(MoodleSite.LocalMoodle.of("https://[::1]:8443", TOKEN, PRIVATE))
+        assertEquals(
+            "https://[::1]:8443/tokenpluginfile.php/abc/1/a.pdf",
+            MoodleFileUrls.downloadRequest("https://[::1]:8443/pluginfile.php/1/a.pdf", "abc", TOKEN)!!.url.toString(),
+        )
+        assertNull(MoodleFileUrls.downloadRequest("https://[::1]/pluginfile.php/1/a.pdf", "abc", TOKEN))
+    }
+
+    @Test
     fun `the browser signs in to the exact local origin alone`() {
         assertTrue(MoodleAutologin.isSignInTarget("$LOCAL/course/view.php?id=2"))
         listOf(
