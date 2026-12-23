@@ -40,8 +40,9 @@ class WithdrawnCourseRowsTest {
 
     private suspend fun takeOff(enrolled: List<String>, withdrawn: Set<String> = emptySet(), waiting: Set<String> = emptySet()) {
         val listed = ListedCourses(enrolled, withdrawn)
-        cache.recordSelectionRoster(TERM, enrolled, signIn, listed.readAtMs)
+        // In the order the app's fetches do.
         val _ = WithdrawnCourses.takeOff(cache, TERM, listed, null, signIn, listed.readAtMs) { waiting }
+        val _ = cache.recordSelectionRoster(TERM, enrolled, signIn, listed.readAtMs)
     }
 
     private suspend fun shown() = rows.shownIn(TERM).map { it.courseNo }
@@ -115,6 +116,17 @@ class WithdrawnCourseRowsTest {
         holding(course(A))
 
         assertEquals(listOf(C), shown())
+    }
+
+    @Test
+    fun `an answer older than the term's takes no course back`() = runBlocking {
+        holding(course(A), course(B))
+        takeOff(listOf(A), setOf(B))
+
+        val _ = cache.recordSelectionRoster(TERM, listOf(A, B), signIn, answeredAt = 1L)
+
+        holding(course(A))
+        assertEquals(listOf(B), shown())
     }
 
     @Test

@@ -62,7 +62,7 @@ internal object WithdrawnCourses {
         }
         // Off the term either way; a class table set to show them reads them there.
         val dropped = dropped()
-        dataCache.withdrawnRows.keep(semester, left intersect dropped, held, takenAgain = listed?.enrolled.orEmpty().toSet() - dropped, signIn)
+        dataCache.withdrawnRows.keep(semester, left intersect dropped, held, signIn)
         return if (isListed) left intersect dropped else dropped - byHand
     }
 

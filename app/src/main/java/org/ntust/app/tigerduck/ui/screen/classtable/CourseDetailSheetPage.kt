@@ -117,10 +117,10 @@ internal fun CourseDetailSheetPage(
     val classroom = viewModel.selectedCourseClassroom
     val timeRange = viewModel.selectedCourseTimeRange
     // The school's changes are read once, as the detail opens, as on iOS.
-    val meeting = remember(course) { viewModel.selectedMeeting.takeUnless { isWithdrawn } }
+    val meeting = remember(course, isWithdrawn) { viewModel.selectedMeeting.takeUnless { isWithdrawn } }
     val words = courseChangeWords()
     val locale = LocalConfiguration.current.locales[0]
-    val changeRows = remember(course, meeting, words, locale) { if (isWithdrawn) emptyList() else viewModel.selectedChangeRows(meeting, words, locale) }
+    val changeRows = remember(course, isWithdrawn, meeting, words, locale) { if (isWithdrawn) emptyList() else viewModel.selectedChangeRows(meeting, words, locale) }
     val assignments = sheetAssignments(viewModel, course.courseNo, readOnly)
     val moodleCourseId = remember(course.courseNo, moodleIds) { viewModel.moodleCourseIdFor(course) }
     LaunchedEffect(moodleCourseId, showsMoodle) {

@@ -558,7 +558,7 @@ class DataCache @Inject constructor(
             val kept = saveToUserData(loadSelectionRosters() + (semester to roster), SELECTION_ROSTERS_FILE, signIn) &&
                 recordAnswerLocked(semester, roster, answeredAt, signIn)
             if (!kept) return@withLock RecordedSelection.Refused
-            liftHandAddedHides(semester, roster, signIn)
+            liftHandAddedHides(semester, roster, signIn); withdrawnRows.takeBack(semester, roster, signIn)
             recordDropsLocked(semester, roster, alsoListed = emptyList(), isFinal = false, signIn)
             RecordedSelection.Kept(SelectionAnswer(roster.toSet(), answeredAt))
         }

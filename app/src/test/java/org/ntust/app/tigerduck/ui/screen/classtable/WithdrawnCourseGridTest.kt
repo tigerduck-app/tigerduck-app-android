@@ -20,6 +20,8 @@ import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.ntust.app.tigerduck.R
+import org.ntust.app.tigerduck.clubs.ClubActivityKind
+import org.ntust.app.tigerduck.clubs.ClubOccurrence
 import org.ntust.app.tigerduck.data.model.TimetablePeriod
 import org.ntust.app.tigerduck.shared.Course
 import org.robolectric.RobolectricTestRunner
@@ -51,6 +53,16 @@ class WithdrawnCourseGridTest {
         assertEquals(listOf(listOf("2"), listOf("4")), monday.map(::rows))
         assertEquals(listOf(listOf("6", "7")), WithdrawnBlock.of(listOf(discrete), listOf(compilers), periods, weekday = 3).map(::rows))
         assertTrue(WithdrawnBlock.of(listOf(discrete), listOf(compilers), periods, weekday = 2).isEmpty())
+    }
+
+    @Test
+    fun `a period a club's activity meets is the club's`() {
+        val club = ClubOccurrence(
+            id = 1, clubId = 1, clubName = "Chess", color = 0x336699, priority = 0, day = "2026-11-11",
+            start = 14 * 60 + 30, end = 15 * 60, location = "", kind = ClubActivityKind.Event, name = "Practice", content = "",
+        )
+
+        assertEquals(listOf(listOf("6")), WithdrawnBlock.of(listOf(discrete), emptyList(), periods, weekday = 3, listOf(club)).map(::rows))
     }
 
     @Test

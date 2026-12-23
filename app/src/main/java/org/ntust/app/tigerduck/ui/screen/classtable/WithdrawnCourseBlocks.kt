@@ -42,6 +42,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import org.ntust.app.tigerduck.R
+import org.ntust.app.tigerduck.clubs.ClubOccurrence
 import org.ntust.app.tigerduck.data.model.TimetablePeriod
 import org.ntust.app.tigerduck.shared.Course
 import org.ntust.app.tigerduck.ui.theme.ContentAlpha
@@ -53,12 +54,17 @@ internal data class WithdrawnBlock(val course: Course, val weekday: Int, val fir
     companion object {
         /**
          * The blocks of [withdrawn] on [weekday]. A row one of the term's [courses] takes is that
-         * course's, whose class the student goes to, and one two withdrawn courses share is the first's.
+         * course's, whose class the student goes to, and one the day's [clubs] meet is theirs. One two
+         * withdrawn courses share is the first's.
          */
-        fun of(withdrawn: List<Course>, courses: List<Course>, periods: List<TimetablePeriod>, weekday: Int): List<WithdrawnBlock> {
+        fun of(
+            withdrawn: List<Course>, courses: List<Course>, periods: List<TimetablePeriod>, weekday: Int, clubs: List<ClubOccurrence> = emptyList(),
+        ): List<WithdrawnBlock> {
             val blocks = mutableListOf<WithdrawnBlock>()
             periods.forEachIndexed { row, period ->
                 if (ClassTableCellLayout.coursesAt(courses, weekday, period.id).isNotEmpty()) return@forEachIndexed
+                val time = ClassTableClubLayout.times(period)
+                if (clubs.any { it.start < time.end && time.start < it.end }) return@forEachIndexed
                 val course = ClassTableCellLayout.coursesAt(withdrawn, weekday, period.id).firstOrNull() ?: return@forEachIndexed
                 val above = blocks.lastOrNull()?.takeIf { it.course == course && it.firstRow + it.span == row }
                 if (above == null) blocks += WithdrawnBlock(course, weekday, row, 1) else blocks[blocks.lastIndex] = above.copy(span = above.span + 1)
@@ -87,10 +93,12 @@ internal fun WithdrawnCourseBlocks(
     dayColWidth: Dp,
     cellHeight: Dp,
     actions: WithdrawnBlockActions,
+    clubs: Map<Int, List<ClubOccurrence>> = emptyMap(),
 ) {
     if (withdrawn.isEmpty()) return
     weekdays.forEachIndexed { dayIndex, weekday ->
-        val blocks = remember(withdrawn, courses, periods, weekday) { WithdrawnBlock.of(withdrawn, courses, periods, weekday) }
+        val day = clubs[weekday].orEmpty()
+        val blocks = remember(withdrawn, courses, periods, weekday, day) { WithdrawnBlock.of(withdrawn, courses, periods, weekday, day) }
         for (block in blocks) key(weekday, block.firstRow) {
             WithdrawnCourseCell(
                 block, periods[block.firstRow].id, cellHeight, actions,

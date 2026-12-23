@@ -33,16 +33,19 @@ class WithdrawnCourseRows internal constructor(private val dataCache: DataCache)
 
     /**
      * Keeps [withdrawn], which a fetch took off [semester], as the term [held] them. One it did not
-     * hold has its number alone until [lookUpMissing]. [takenAgain], listed as any other course
-     * since, are withdrawn no more.
+     * hold has its number alone until [lookUpMissing].
      */
-    internal suspend fun keep(semester: String, withdrawn: Set<String>, held: List<Course>, takenAgain: Set<String>, signIn: SignIn) {
-        if (withdrawn.isEmpty() && takenAgain.isEmpty()) return
+    internal suspend fun keep(semester: String, withdrawn: Set<String>, held: List<Course>, signIn: SignIn) {
+        if (withdrawn.isEmpty()) return
         val rows = held.filter { it.courseNo in withdrawn }.associateBy { it.courseNo }
         update(semester, signIn) { current ->
-            val known = current.filter { it.courseNo !in takenAgain && !(it.isMissing && it.courseNo in rows) }
-            known + withdrawn.map { rows[it] ?: Course(courseNo = it, courseName = "") }
+            current.filterNot { it.isMissing && it.courseNo in rows } + withdrawn.map { rows[it] ?: Course(courseNo = it, courseName = "") }
         }
+    }
+
+    /** Course selection lists [roster] as [semester]'s courses, so none is withdrawn from any more; its latest answer alone says so. */
+    internal suspend fun takeBack(semester: String, roster: List<String>, signIn: SignIn) {
+        update(semester, signIn) { current -> current.filter { it.courseNo !in roster } }
     }
 
     /** Fills in [semester]'s courses that no term held, by [lookUp]; one it has no answer for is asked for again. */

@@ -187,7 +187,7 @@ internal fun TimetableGrid(
 
                 WithdrawnCourseBlocks(
                     withdrawn, courses, weekdays, periods, periodColWidth, dayColWidth, cellHeight,
-                    WithdrawnBlockActions(onSelect, onLongPress, onDelete),
+                    WithdrawnBlockActions(onSelect, onLongPress, onDelete), clubs,
                 )
 
                 // The clubs' activities, in what room the courses and higher clubs leave them.
