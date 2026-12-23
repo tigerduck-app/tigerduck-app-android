@@ -7,11 +7,13 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.async
 import kotlinx.coroutines.cancelAndJoin
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.job
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeout
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
@@ -234,12 +236,17 @@ class MoodleKeyCheckTest {
                     answer.await(10, TimeUnit.SECONDS)
                 }
             }
-            val refresh = CoroutineScope(Dispatchers.Default).launch { store.refreshMaterials() }
-            asked.await()
-            assertEquals(shown, store.materials.value)
-            assertEquals(mapOf<String, Any>(MATERIALS to shown), copies.saved)
-            answer.countDown()
-            refresh.join()
+            coroutineScope {
+                val refresh = launch { store.refreshMaterials() }
+                try {
+                    withTimeout(10_000) { asked.await() }
+                    assertEquals(shown, store.materials.value)
+                    assertEquals(mapOf<String, Any>(MATERIALS to shown), copies.saved)
+                } finally {
+                    answer.countDown()
+                }
+                refresh.join()
+            }
 
             assertNotNull(store.materials.state.value.failure)
             assertEquals(shown, store.materials.value)
