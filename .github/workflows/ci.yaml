@@ -21,9 +21,10 @@ jobs:
     # (~7 min), yet none of them needs another's output, so the gate now takes
     # as long as its slowest leg. The phone's two release builds are a leg each
     # for the same reason: together, R8 over both flavors took ~13 min, twice
-    # any other leg. Every leg restores the same dependency and transform
-    # caches the release workflow writes on main, so the split does not mean
-    # downloading the world once per leg.
+    # any other leg. Every leg restores the dependency and transform caches
+    # dependency-cache.yaml writes on dev (or, into main, the release
+    # workflow's), so the split does not mean downloading the world once per
+    # leg.
     name: build-and-test (${{ matrix.leg }})
     runs-on: ubuntu-latest
     strategy:

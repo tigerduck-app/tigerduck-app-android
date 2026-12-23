@@ -102,6 +102,7 @@ android {
 // Wear strings live alongside the phone's in app-translation's source/*.json
 // (under the `shared` group, since they're reused on Apple Watch).
 apply(from = rootProject.file("gradle/app-translation.gradle.kts"))
+apply(from = rootProject.file("gradle/robolectric-sdks.gradle.kts"))
 val appTranslationStrings = tasks.named("generateAppTranslationStrings")
 
 androidComponents {
