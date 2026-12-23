@@ -66,6 +66,7 @@ import org.ntust.app.tigerduck.liveactivity.LiveActivityManager
 import org.ntust.app.tigerduck.network.CourseService
 import org.ntust.app.tigerduck.network.MoodleService
 import org.ntust.app.tigerduck.network.NetworkChecker
+import org.ntust.app.tigerduck.network.OfflineRetry
 import org.ntust.app.tigerduck.network.SemesterCatalog
 import org.ntust.app.tigerduck.notification.AssignmentNotificationScheduler
 import org.ntust.app.tigerduck.review.ReviewPrompt
@@ -268,8 +269,10 @@ class HomeViewModel @Inject constructor(
     val isRefreshing: StateFlow<Boolean> = combine(_isLoading, refreshAsks) { loading, asks -> loading || asks > 0 }
         .stateIn(viewModelScope, SharingStarted.Eagerly, false)
 
+    private val offlineRetry = OfflineRetry(networkChecker, viewModelScope) { if (authService.authState.value) fetchOnReturn() }
+
     /** The no-network check before a refresh, looked at again after the retries' waits (#882). */
-    private val networkWait = NetworkWait(networkChecker::isAvailable)
+    private val networkWait = NetworkWait(isOnline = offlineRetry::online)
 
     // Every remote fetch goes through this, so launch, a sign-in and a pull
     // that land together run the pipeline once. Above `init`, whose
@@ -289,10 +292,7 @@ class HomeViewModel @Inject constructor(
     /** For the sync dot's "Last synced" row; see [AppPreferences.schoolDataSyncedAtMs]. */
     val schoolDataSyncedAtMs: StateFlow<Long> = prefs.schoolDataSyncedAtMs
 
-    private val _noNetworkEvent = MutableSharedFlow<Unit>(
-        extraBufferCapacity = 1,
-        onBufferOverflow = kotlinx.coroutines.channels.BufferOverflow.DROP_OLDEST
-    )
+    private val _noNetworkEvent = MutableSharedFlow<Unit>(extraBufferCapacity = 1, onBufferOverflow = kotlinx.coroutines.channels.BufferOverflow.DROP_OLDEST)
     val noNetworkEvent: SharedFlow<Unit> = _noNetworkEvent.asSharedFlow()
 
 
@@ -545,13 +545,12 @@ class HomeViewModel @Inject constructor(
     }
 
     private fun fetchOnReturn() {
-        // Quietly: nobody asked, so no snackbar, and a fetch bound to fail
-        // would only mark Moodle as failing on every return.
-        if (!networkChecker.isAvailable()) return
-        // Ahead of the ON_RESUME that follows, so its syncOnForeground leaves
-        // the backend to the pull this fetch starts with.
+        // Ahead of the ON_RESUME that follows, and of a probe: its syncOnForeground leaves the backend to this fetch.
         backendPullStarting()
-        viewModelScope.launch { fetchRemote() }
+        viewModelScope.launch {
+            // Quietly: nobody asked, so no snackbar, nor a fetch bound to fail, which would mark Moodle failing.
+            if (offlineRetry.online() && authService.authState.value) refetchRemote()
+        }
     }
 
     /** A pull to refresh: what the schools have now, not an answer kept for sharing. */
@@ -566,6 +565,7 @@ class HomeViewModel @Inject constructor(
         // In place: the ask counts before this returns, and until the fetch it asks for ends.
         viewModelScope.launch(start = CoroutineStart.UNDISPATCHED) {
             refreshAsks.update { it + 1 }
+            if (!rerun) offlineRetry.pull()
             try {
                 // What the fetch asks spins while it waits; null: a check already waits, and goes on.
                 val online = networkWait.online(listOf(ServerKind.MOODLE, ServerKind.COURSE_SELECTION, ServerKind.BACKEND))
@@ -577,20 +577,18 @@ class HomeViewModel @Inject constructor(
                     return@launch
                 }
                 if (!authService.authState.value) return@launch // Signed out while it waited (#882).
-                if (rerun) {
-                    fetchFlight.rerun { fetchData(forceRemote = true) }
-                } else {
-                    // A pull: what was just submitted, confirmed ones included.
-                    moodleService.recheckingSubmissions { fetchRemote() }
-                }
+                if (rerun) fetchFlight.rerun { fetchData(forceRemote = true) } else refetchRemote()
             } finally {
                 refreshAsks.update { it - 1 }
             }
         }
     }
 
+    /** [fetchRemote], and for a pull, one made offline too, what was just submitted, confirmed ones included. */
+    private suspend fun refetchRemote(): Unit = offlineRetry.fetch(moodleService::recheckingSubmissions) { fetchRemote() }
+
     /** The full fetch — backend, NTUST and Moodle — or the one already running. */
-    private suspend fun fetchRemote() = fetchFlight.join { fetchData(forceRemote = true) }
+    private suspend fun fetchRemote() = offlineRetry.watch { fetchFlight.join { fetchData(forceRemote = true) } }
 
     // When a pull from the backend last started, whatever started it. A full
     // fetch begins with one, so a foreground sync on its heels would only
@@ -606,7 +604,7 @@ class HomeViewModel @Inject constructor(
         if (now - lastBackendPullMs < 30_000) return
         lastBackendPullMs = now
         viewModelScope.launch {
-            if (!networkChecker.isAvailable()) return@launch
+            if (!networkChecker.isReachable()) return@launch
             val _ = runCatching {
                 syncAndRepublish()
             }
@@ -643,7 +641,8 @@ class HomeViewModel @Inject constructor(
     // TigerSync as SyncPolicy reads it: off on fdroid whatever the switch says.
     private suspend fun pollRevision(): RevisionPollOutcome = pollRevisionOnce(
         syncEnabled = { SyncPolicies(prefs).current.tigerSyncOn },
-        online = networkChecker::isAvailable,
+        signedIn = authService.authState::value,
+        online = networkChecker::isReachable,
         signIn = authTokenManager::signInIfSignedOut,
         fetchRevision = syncApiClient::fetchRevision,
         fetchChanges = syncApiClient::fetchChanges,

@@ -6,6 +6,7 @@ import okhttp3.HttpUrl
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import okhttp3.OkHttpClient
 import okhttp3.Request
+import okhttp3.Response
 import org.json.JSONObject
 import java.util.concurrent.TimeUnit
 import javax.inject.Inject
@@ -74,10 +75,7 @@ class EndpointHealthCheck @Inject constructor(client: OkHttpClient) {
             .build()
         try {
             probeClient.newCall(request).execute().use { response ->
-                if (!response.isSuccessful) return@withContext Result.NotTigerDuck
-                val body = response.body.string()
-                val status = runCatching { JSONObject(body).optString("status") }.getOrNull()
-                if (status?.lowercase() == "ok") Result.Ok else Result.NotTigerDuck
+                if (isHealthy(response)) Result.Ok else Result.NotTigerDuck
             }
         } catch (e: Exception) {
             Result.Unreachable(e.message ?: e::class.java.simpleName)
@@ -91,6 +89,13 @@ class EndpointHealthCheck @Inject constructor(client: OkHttpClient) {
          * past the user's patience.
          */
         private const val PROBE_TIMEOUT_SECONDS = 10L
+
+        /** Whether [response] is the backend's own health, not some page served in its place. */
+        internal fun isHealthy(response: Response): Boolean {
+            if (!response.isSuccessful) return false
+            val body = response.body.string()
+            return runCatching { JSONObject(body).optString("status") }.getOrNull()?.lowercase() == "ok"
+        }
 
         /**
          * The health URL for a given API base.

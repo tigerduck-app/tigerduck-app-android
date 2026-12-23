@@ -43,7 +43,7 @@ class CourseChangeListsTest {
     private val signIn = SignInSeries().current
     private var pausesPenPals = false
     private val people = ImportedClassTableStore(
-        { File(context.noBackupFilesDir, "imported.json") }, { "B11300000" }, Dispatchers.Unconfined, { pausesPenPals },
+        { File(context.noBackupFilesDir, "imported.json") }, { "B11300000" }, Dispatchers.Unconfined, pausesPenPals = { pausesPenPals },
     )
     private var signedIn = true
     private val lists = CourseChangeLists(dataCache, people, calendar) { signedIn }

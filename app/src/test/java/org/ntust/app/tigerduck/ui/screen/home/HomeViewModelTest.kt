@@ -14,6 +14,7 @@ import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.drop
+import kotlinx.coroutines.flow.emptyFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.job
 import kotlinx.coroutines.launch
@@ -60,6 +61,8 @@ import org.ntust.app.tigerduck.liveactivity.LiveActivityPreferences
 import org.ntust.app.tigerduck.network.CourseService
 import org.ntust.app.tigerduck.network.MoodleService
 import org.ntust.app.tigerduck.network.NetworkChecker
+import org.ntust.app.tigerduck.network.OfflineRetry
+import org.ntust.app.tigerduck.network.networkChecker
 import org.ntust.app.tigerduck.notification.AssignmentNotificationScheduler
 import org.ntust.app.tigerduck.notification.NotificationChannelRegistrar
 import org.ntust.app.tigerduck.data.model.Assignment
@@ -516,12 +519,31 @@ class HomeViewModelTest {
         }
     }
 
+    /** The return's fetch pulls from the backend itself, once its probe answers: the ON_RESUME after it starts no sync beside it. */
+    @Test
+    fun `a return whose network is still being asked about starts one backend sync`() = runTest {
+        try {
+            dispatcher.scheduler.runCurrent()
+            val probe = CompletableDeferred<Boolean>()
+            home.set("offlineRetry", OfflineRetry({ probe.await() }, emptyFlow(), home.viewModelScope) {})
+            home.javaClass.getDeclaredMethod("fetchOnReturn").apply { isAccessible = true }.invoke(home)
+            dispatcher.scheduler.runCurrent()
+            val asked = home.viewModelScope.coroutineContext.job.children.toSet()
+
+            home.syncOnForeground()
+
+            assertEquals(asked, home.viewModelScope.coroutineContext.job.children.toSet())
+        } finally {
+            home.viewModelScope.cancel()
+        }
+    }
+
     /**
      * Home with no network, whose pull reaches only what it asks before the wait: the shared answers
      * it expires, and the rating ask a failed load withdraws.
      */
     private fun offline() {
-        home.set("networkWait", NetworkWait { false })
+        home.set("networkWait", NetworkWait({ dispatcher.scheduler.currentTime }) { false })
         val idle = CoroutineScope(Job().apply { cancel() })
         fun shared() = SharedFetch<String, Unit>(idle, 0L) { 0L }
         home.set("moodleService", bare<MoodleService>().also { it.set("sharedEnrolled", shared()); it.set("sharedAssignments", shared()) })
@@ -537,7 +559,7 @@ class HomeViewModelTest {
         shadowOf(capabilities).addCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
         shadowOf(capabilities).addCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED)
         shadowOf(connectivity).setNetworkCapabilities(connectivity.activeNetwork, capabilities)
-        return NetworkChecker(context).also { assertTrue("online", it.isAvailable()) }
+        return networkChecker(context).also { assertTrue("online", it.isAvailable()) }
     }
 
     /**

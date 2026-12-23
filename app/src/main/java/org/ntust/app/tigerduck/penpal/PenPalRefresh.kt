@@ -281,7 +281,7 @@ class PenPalRefresh internal constructor(
         when (shared) {
             PenPalShared.CLASS_TABLE -> Unit
             PenPalShared.CLUBS -> {
-                if (record(id)?.applied?.clubs == null) return
+                if (record(id)?.run { applied.clubs == null && clubs.isEmpty() } != false) return
                 store.update(signIn) { people -> people.map { if (it.id == id) it.copy(penPal = it.penPal?.withoutClubs()) else it } }
             }
             PenPalShared.ASSIGNMENTS -> signIn.ifCurrent { _assignments.update { it - id } }
