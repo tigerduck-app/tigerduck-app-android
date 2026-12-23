@@ -23,12 +23,18 @@ class WatchLibraryCredentialStoreTest {
 
     private var version = 0L
 
-    private fun push(username: String?, sentAt: Long = System.currentTimeMillis()) = store.applyPush(
+    private fun push(
+        username: String?,
+        sentAt: Long = System.currentTimeMillis(),
+        password: String = "pw",
+        token: String? = null,
+        tokenExpiry: Long = 0L,
+    ) = store.applyPush(
         hasCredentials = username != null,
         username = username,
-        password = username?.let { "pw" },
-        token = null,
-        tokenExpiry = 0L,
+        password = username?.let { password },
+        token = token,
+        tokenExpiry = tokenExpiry,
         version = ++version,
         issuedAtMs = sentAt,
     )
@@ -101,6 +107,51 @@ class WatchLibraryCredentialStoreTest {
 
         assertFalse(signIn(generation))
         assertNull(store.libraryUsername)
+    }
+
+    private val now = System.currentTimeMillis()
+
+    /** The watch holds a token of its own, good for an hour. */
+    private fun signedInOnTheWatch(expiry: Long = now + 3_600_000) {
+        push("B10000001")
+        assertTrue(store.saveLibrarySignIn(store.libraryAccountGeneration, "B10000001", "pw", "watch", expiry, byUser = false))
+    }
+
+    @Test
+    fun `the phone's expired, missing or shorter token does not replace the watch's live one`() {
+        signedInOnTheWatch()
+
+        push("B10000001", token = "phone", tokenExpiry = now - 1_000)
+        push("B10000001", token = null)
+        push("b10000001", token = "phone", tokenExpiry = now + 60_000)
+
+        assertEquals("watch", store.libraryToken)
+        assertEquals(now + 3_600_000, store.libraryTokenExpiry)
+    }
+
+    @Test
+    fun `the phone's longer token replaces the watch's, and any of its replaces one that ran out`() {
+        signedInOnTheWatch()
+        push("B10000001", token = "phone", tokenExpiry = now + 7_200_000)
+        assertEquals("phone", store.libraryToken)
+
+        push(null)
+        signedInOnTheWatch(expiry = now - 1_000)
+        push("B10000001", token = null)
+        assertNull(store.libraryToken)
+    }
+
+    @Test
+    fun `another password or account takes the watch's live token away`() {
+        signedInOnTheWatch()
+        push("B10000001", password = "new")
+        assertNull(store.libraryToken)
+
+        push(null)
+        signedInOnTheWatch()
+        push("B10000002")
+        assertNull(store.libraryToken)
+        assertEquals(0L, store.libraryTokenExpiry)
     }
 
     @Test

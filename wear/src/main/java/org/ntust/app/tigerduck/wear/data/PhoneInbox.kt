@@ -84,7 +84,7 @@ internal class PhoneInbox(
                 if (schedules.isEmpty()) return@submit
                 val stored = schedule().flow.first()
                 val item = if (stored.phoneNode == null) schedules.singleOrNull() else schedules.find { it.node == stored.phoneNode }
-                if (item != null && item.map.getLong(WearProtocol.Schedule.KEY_SYNCED_AT) != stored.syncedAtMs) store(item, told = false)
+                if (item != null) store(item, told = false)
             } finally {
                 catchingUp.set(false)
             }
@@ -119,10 +119,13 @@ internal class PhoneInbox(
         }
     }
 
+    /** Not one the watch holds already: a change that starts the process is found by [catchUp] and told as well. */
     private suspend fun storeSchedule(item: PhoneItem) {
         val map = item.map
         val courses = map.getByteArray(WearProtocol.Schedule.KEY_COURSES) ?: return
         val syncedAt = map.getLong(WearProtocol.Schedule.KEY_SYNCED_AT)
+        val stored = schedule().flow.first()
+        if (stored.phoneNode == item.node && stored.syncedAtMs == syncedAt) return
         schedule().write(
             coursesGzipped = courses,
             accentHex = map.getString(WearProtocol.Schedule.KEY_ACCENT) ?: SchedulePersistence.DEFAULT_ACCENT,

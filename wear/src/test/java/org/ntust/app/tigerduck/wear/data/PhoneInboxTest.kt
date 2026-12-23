@@ -20,6 +20,7 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
+import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.ntust.app.tigerduck.shared.WearProtocol
@@ -53,6 +54,16 @@ class PhoneInboxTest {
     @Volatile private var redraws = 0
 
     private val inbox = PhoneInbox(scope, { schedule }, { storage() }, { onPins(); pins }, { held() }, { redraws++ })
+
+    // The schedule's store outlives a test: each starts from one no item here equals.
+    @Before
+    fun emptyTheSchedule() = runBlocking {
+        val none = ByteArrayOutputStream().also { out -> GZIPOutputStream(out).use { it.write("[]".toByteArray()) } }
+        schedule.write(
+            none.toByteArray(), SchedulePersistence.DEFAULT_ACCENT, accentGradient = null, syncedAtMs = 0, loggedIn = false, languageTag = null,
+            disableScreenCaptureProtection = false, quietDays = null, visualPreset = null, courseChanges = null, phoneNode = null,
+        )
+    }
 
     @After
     fun stopTheInbox() = runBlocking { withTimeout(10_000) { scope.coroutineContext.job.cancelAndJoin() } }
@@ -253,6 +264,19 @@ class PhoneInboxTest {
         catchUp(courses(1_000, "CC900"))
 
         assertEquals(1, redraws)
+    }
+
+    @Test
+    fun `a push that starts the process is stored and drawn once, though the start's catch up finds it too`() {
+        catchUp(courses(1_000, "CC900"))
+
+        tell(courses(1_000, "CC900"))
+        assertEquals(1, redraws)
+
+        // Another phone's of the same moment is another schedule.
+        tell(courses(1_000, node = "new"))
+        assertEquals(2, redraws)
+        assertFalse(stored().loggedIn)
     }
 
     @Test
