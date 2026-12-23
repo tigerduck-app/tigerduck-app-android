@@ -543,7 +543,7 @@ class HomeViewModelTest {
      * it expires, and the rating ask a failed load withdraws.
      */
     private fun offline() {
-        home.set("networkWait", NetworkWait { false })
+        home.set("networkWait", NetworkWait({ dispatcher.scheduler.currentTime }) { false })
         val idle = CoroutineScope(Job().apply { cancel() })
         fun shared() = SharedFetch<String, Unit>(idle, 0L) { 0L }
         home.set("moodleService", bare<MoodleService>().also { it.set("sharedEnrolled", shared()); it.set("sharedAssignments", shared()) })
