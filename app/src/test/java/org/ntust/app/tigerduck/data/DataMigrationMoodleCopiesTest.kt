@@ -58,6 +58,7 @@ class DataMigrationMoodleCopiesTest {
             cache.saveMoodleData(MoodleCourseMaterials(emptyList()), 1L, "courses/20119/materials", ACCOUNT, signIn)
             cache.saveMoodleData(MoodleCourseGrades(emptyList()), 1L, "courses/20119/grades", ACCOUNT, signIn)
             val list = File(cache.moodleFilesDir(ACCOUNT), "courses/20119/materials.json")
+            list.writeText(list.readText().replace("\"v\":${DataCache.MOODLE_CACHE_SCHEMA}", "\"v\":6"))
             val grades = File(cache.moodleFilesDir(ACCOUNT), "courses/20119/grades.json")
             val downloads = cache.moodleDownloadsDir(ACCOUNT)
             val file = File(downloads, "20119/m9301/0123456789abcdef/1/slides.pdf")
@@ -75,6 +76,25 @@ class DataMigrationMoodleCopiesTest {
             assertFalse("$schema: the file", file.exists())
             assertTrue("$schema: the rest", grades.exists() && picture.exists())
         }
+    }
+
+    @Test
+    fun `a file that cannot be deleted leaves the step to the next launch`() {
+        val file = File(context.filesDir, "moodle_files/a1b2/20119/m1/0123456789abcdef/1/a.pdf")
+        file.parentFile!!.mkdirs()
+        file.writeText("x")
+        assertTrue(file.parentFile!!.setWritable(false))
+        try {
+            upgrade(7)
+        } finally {
+            file.parentFile!!.setWritable(true)
+        }
+        assertEquals("not stamped", 7, prefs.dataSchemaVersion)
+        assertTrue(file.exists())
+
+        upgrade(7)
+        assertEquals(8, prefs.dataSchemaVersion)
+        assertFalse(file.exists())
     }
 
     private companion object {

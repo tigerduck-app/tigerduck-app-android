@@ -117,7 +117,8 @@ class DataMigration @Inject constructor(
                 5 -> migrate5to6()
                 // Not stamped with no storage left to finish it: the next launch tries again.
                 6 -> if (!migrate6to7()) return Outcome.Ok
-                7 -> migrate7to8()
+                // Nor with a copy it could not delete.
+                7 -> if (!migrate7to8()) return Outcome.Ok
             }
             current++
             prefs.dataSchemaVersion = current
@@ -223,7 +224,7 @@ class DataMigration @Inject constructor(
         MisfiledSelectionLists.drop(File(context.cacheDir, CACHE_SUBDIR), File(context.filesDir, USER_DATA_SUBDIR))
 
     /** See [MoodleUncheckedCopies]. */
-    private fun migrate7to8() = MoodleUncheckedCopies.purge(File(context.cacheDir, CACHE_SUBDIR), context.filesDir)
+    private fun migrate7to8(): Boolean = MoodleUncheckedCopies.purge(File(context.cacheDir, CACHE_SUBDIR), context.filesDir)
 
     companion object {
         private const val TAG = "DataMigration"

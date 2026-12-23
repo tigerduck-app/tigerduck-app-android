@@ -42,7 +42,7 @@ class MoodleUncheckedCopiesTest {
             write(filesDir, "TigerDuckData/manual_courses_1151.json"),
         )
 
-        MoodleUncheckedCopies.purge(cacheDir, filesDir)
+        assertTrue(MoodleUncheckedCopies.purge(cacheDir, filesDir))
 
         assertEquals(emptyList<File>(), unchecked.filter(File::exists))
         assertEquals(emptyList<File>(), kept.filterNot(File::exists))
@@ -53,15 +53,54 @@ class MoodleUncheckedCopiesTest {
         val loose = listOf(write(cacheDir, "moodle/.x"), write(filesDir, "moodle_files/.x"), write(filesDir, "moodle_files/a1b2/7"))
         val list = write(cacheDir, "moodle/B11300001/courses/20119/materials.json")
 
-        MoodleUncheckedCopies.purge(cacheDir, filesDir)
+        assertTrue(MoodleUncheckedCopies.purge(cacheDir, filesDir))
 
         assertFalse(list.exists())
         assertTrue(loose.all(File::exists))
     }
 
     @Test
+    fun `a copy that cannot be deleted is tried again, and nothing this build keeps goes with it`() {
+        val stuck = write(filesDir, "moodle_files/a1b2/20119/m9301/0123456789abcdef/1/slides.pdf")
+        val old = write(cacheDir, "moodle/B11300001/courses/20119/materials.json").apply { writeText("""{"v":6,"fetchedAt":1,"value":{}}""") }
+        val folder = stuck.parentFile!!
+        assertTrue(folder.setWritable(false))
+        try {
+            assertFalse(MoodleUncheckedCopies.purge(cacheDir, filesDir))
+            assertTrue(stuck.exists())
+            assertFalse("the rest goes all the same", old.exists())
+
+            // What this build keeps before the next launch.
+            val list = write(cacheDir, "moodle/B11300001/courses/20119/materials.json").apply { writeText("""{"v":7,"fetchedAt":1,"value":{}}""") }
+            val file = write(filesDir, "moodle_files/a1b2/files/20119/m9301/0123456789abcdef/1/slides.pdf")
+            assertFalse(MoodleUncheckedCopies.purge(cacheDir, filesDir))
+            assertTrue(list.exists() && file.exists())
+
+            assertTrue(folder.setWritable(true))
+            assertTrue(MoodleUncheckedCopies.purge(cacheDir, filesDir))
+            assertFalse(stuck.exists())
+            assertTrue(list.exists() && file.exists())
+        } finally {
+            folder.setWritable(true)
+        }
+    }
+
+    @Test
+    fun `a folder that cannot be looked into is tried again`() {
+        val list = write(cacheDir, "moodle/B11300001/courses/20119/materials.json")
+        val account = File(cacheDir, "moodle/B11300001/courses")
+        assertTrue(account.setReadable(false))
+        try {
+            assertFalse(MoodleUncheckedCopies.purge(cacheDir, filesDir))
+        } finally {
+            account.setReadable(true)
+        }
+        assertTrue(list.exists())
+    }
+
+    @Test
     fun `an install with nothing kept is left as it is`() {
-        MoodleUncheckedCopies.purge(cacheDir, filesDir)
+        assertTrue(MoodleUncheckedCopies.purge(cacheDir, filesDir))
 
         assertEquals(0, tmp.root.list()!!.size)
     }

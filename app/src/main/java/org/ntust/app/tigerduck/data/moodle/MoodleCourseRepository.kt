@@ -148,7 +148,7 @@ class MoodleCourseRepository internal constructor(
         val api = apiLocked() ?: return@withLock null
         val ids = idMap()
         val accountDownloads = downloads?.let { withContext(Dispatchers.IO) { downloadsDir(account) } }
-        val filesDir = accountDownloads?.let { File(it, courseId.toString()) }
+        val filesDir = accountDownloads?.let { File(it, "${MoodleFileDownloads.FILES_DIR}/$courseId") }
         val context = contextLocked(account)
         MoodleCourseStore(
             courseId = courseId,

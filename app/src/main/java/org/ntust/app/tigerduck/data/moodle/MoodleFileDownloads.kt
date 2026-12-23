@@ -346,6 +346,9 @@ class MoodleFileDownloads internal constructor(
          */
         const val PICTURES_DIR = "pictures"
 
+        /** The folder in each account's that its course folders are in, apart from those earlier builds kept beside it. */
+        const val FILES_DIR = "files"
+
         private fun totalBytes(dir: File): Long =
             dir.walkTopDown().filter { it.isFile }.sumOf { it.length() }
 
