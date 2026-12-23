@@ -200,6 +200,26 @@ class NetworkCheckerTest {
     }
 
     @Test
+    fun `a page left offline refreshes once another's probe gets through the same network`() = runTest {
+        system(validated = false)
+        val checker = checker()
+        var refreshes = 0
+        val page = OfflineRetry(checker::isReachable, checker.changes(), backgroundScope) { refreshes++ }
+        runCurrent()
+        assertFalse(page.online())
+
+        gets = { true }
+        assertTrue("the revision poll's", checker.isReachable())
+        runCurrent()
+        assertEquals(1, refreshes)
+
+        now += 30_000
+        checker.isReachable()
+        runCurrent()
+        assertEquals("nothing is due any more", 1, refreshes)
+    }
+
+    @Test
     fun `it tells of a start and of a network that changed, not of its signal`() = runTest {
         val checker = checker()
         var told = 0

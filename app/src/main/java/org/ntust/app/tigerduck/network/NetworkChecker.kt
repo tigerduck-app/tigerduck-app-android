@@ -9,17 +9,21 @@ import android.util.Log
 import androidx.lifecycle.ProcessLifecycleOwner
 import androidx.lifecycle.flowWithLifecycle
 import dagger.hilt.android.qualifiers.ApplicationContext
+import javax.inject.Inject
+import javax.inject.Singleton
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.channels.awaitClose
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.callbackFlow
 import kotlinx.coroutines.flow.conflate
+import kotlinx.coroutines.flow.drop
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.merge
 import kotlinx.coroutines.withTimeoutOrNull
 import org.ntust.app.tigerduck.di.ApplicationScope
 import org.ntust.app.tigerduck.util.SharedFetch
 import org.ntust.app.tigerduck.util.logSummary
-import javax.inject.Inject
-import javax.inject.Singleton
 
 /**
  * Whether the device can reach the internet.
@@ -50,6 +54,9 @@ class NetworkChecker internal constructor(
     @Volatile
     private var reached: Reached? = null
 
+    /** Counts the probes that got through a network none had, which the system tells nothing of. */
+    private val gotThrough = MutableStateFlow(0)
+
     /** One probe per network at a time, which every caller meanwhile waits on; no answer is kept here. */
     private val probes = SharedFetch<Long, Boolean>(scope, windowMs = 0L, now = now)
 
@@ -78,7 +85,10 @@ class NetworkChecker internal constructor(
 
     // Kept here, as the probe ends, not by its callers: one resumed late would put an older answer over a newer.
     private suspend fun ask(network: Long): Boolean = probe().also { answered ->
-        if (activeNetwork() == network) reached = if (answered) Reached(network, now()) else null
+        if (activeNetwork() != network) return@also
+        val isNews = answered && reached?.network != network
+        reached = if (answered) Reached(network, now()) else null
+        if (isNews) gotThrough.value++
     }
 
     private fun isKnown(withinMs: Long): Boolean =
@@ -87,12 +97,15 @@ class NetworkChecker internal constructor(
     /**
      * Emits each time a request that found no network is worth another try, while the app is in
      * front: on the return to it, which may bring no network change, and as the network changes,
-     * is validated, leaves its sign-in page or is no longer blocked.
+     * is validated, leaves its sign-in page or is no longer blocked. And as anyone's probe gets
+     * through where the last one did not.
      */
     val returns: Flow<Unit> get() = changes().flowWithLifecycle(ProcessLifecycleOwner.get().lifecycle)
 
     /** [returns], for as long as it is collected. */
-    internal fun changes(): Flow<Unit> = callbackFlow {
+    internal fun changes(): Flow<Unit> = merge(systemChanges(), gotThrough.drop(1).map { })
+
+    private fun systemChanges(): Flow<Unit> = callbackFlow {
         trySend(Unit)
         val callback = object : ConnectivityManager.NetworkCallback() {
             private var last: Any? = null
