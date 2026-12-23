@@ -2,6 +2,7 @@ package org.ntust.app.tigerduck.network.moodle
 
 import com.google.gson.JsonElement
 import com.google.gson.JsonObject
+import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import org.ntust.app.tigerduck.network.MoodleWebserviceError
 import org.ntust.app.tigerduck.network.model.MoodleSubmissionFeedback
 import org.ntust.app.tigerduck.network.model.moodle.MoodleAssignmentGrade
@@ -16,6 +17,7 @@ import org.ntust.app.tigerduck.network.model.moodle.MoodleMemberField
 import org.ntust.app.tigerduck.network.model.moodle.MoodleMemberRole
 import org.ntust.app.tigerduck.network.model.moodle.MoodleSubmissionComment
 import org.ntust.app.tigerduck.network.model.moodle.MoodlePost
+import org.ntust.app.tigerduck.shared.tls.pinHostName
 
 /**
  * Moodle's answers read into the app's models. Gson's tree API rather than reflection, so R8 has
@@ -122,8 +124,23 @@ object MoodleJson {
     }
 
     /**
+     * A file's or a picture's address from a Moodle answer as the app keeps it: without the
+     * credentials the scrub takes off the site's links, on any port of its host
+     * ([MoodleCredentialScrub.stripped]), so none reaches the cache. A download adds the account's
+     * own as it goes ([MoodleFileUrls.downloadRequest]). One the scrub dropped is the site's front
+     * page ([MoodleCredentialScrub.isDropped]), which a file's row says it cannot open.
+     */
+    fun keptFileUrl(url: String): String = MoodleCredentialScrub.stripped(url, wholeHost = true)
+
+    /** A link from a Moodle answer as the app keeps it: on the site's host, any port, by [keptFileUrl]; another site's as written. */
+    fun keptLink(address: String): String {
+        val host = address.toHttpUrlOrNull()?.host ?: return address
+        return if (pinHostName(host) == pinHostName(MoodleSite.host)) keptFileUrl(address) else address
+    }
+
+    /**
      * A file in a Moodle answer: a post's attachment or a module's content. Moodle's file
-     * exporter names the link `url`; `external_files` names it `fileurl`.
+     * exporter names the link `url`; `external_files` names it `fileurl`. Kept by [keptFileUrl].
      */
     fun file(json: JsonElement): MoodleFile? {
         val o = json.objOrNull() ?: return null
@@ -132,7 +149,7 @@ object MoodleJson {
         return MoodleFile(
             name = name,
             size = o.long("filesize") ?: 0,
-            url = url,
+            url = keptFileUrl(url),
             mimeType = o.str("mimetype"),
             modified = o.long("timemodified")?.takeIf { it > 0 },
             path = o.str("filepath"),
@@ -171,7 +188,7 @@ object MoodleJson {
     fun members(json: JsonElement): List<MoodleMember> =
         json.arrayOrThrow("members").mapNotNull { el ->
             val o = el.objOrNull() ?: return@mapNotNull null
-            val picture = o.str("profileimageurl")
+            val picture = o.str("profileimageurl")?.let(::keptFileUrl)
             MoodleMember(
                 id = o.int("id") ?: return@mapNotNull null,
                 fullName = o.str("fullname").orEmpty(),

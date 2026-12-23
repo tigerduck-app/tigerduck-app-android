@@ -35,6 +35,9 @@ class MoodleMaterialsCredentialsTest {
          ]}]
     """.replace("TOKEN", token)
 
+    /** What `core_course_get_contents` answers. */
+    private var answer = contents
+
     /** Whether the site info call fails, as it may at the moment a renewed token is first used. */
     private var siteInfoFails = false
 
@@ -53,7 +56,7 @@ class MoodleMaterialsCredentialsTest {
             field("wstoken") != liveToken -> 200 to """{"errorcode": "invalidtoken", "message": "x"}"""
             function == MoodleWebservice.SITE_INFO_FUNCTION ->
                 200 to """{"userid": 7, "functions": []${keyJson?.let { ", \"userprivateaccesskey\": $it" }.orEmpty()}}"""
-            function == MoodleCourseApi.CONTENTS_FUNCTION -> 200 to contents
+            function == MoodleCourseApi.CONTENTS_FUNCTION -> 200 to answer
             else -> 200 to "{}"
         }
         Response.Builder()
@@ -69,6 +72,37 @@ class MoodleMaterialsCredentialsTest {
         var stored = token
         override fun stored() = stored
         override suspend fun renew(rejected: String?) = liveToken.also { stored = it }
+    }
+
+    @Test
+    fun `the materials kept hold no token or key in a file's address, on any port of the site's host`() = runTest {
+        answer = """
+            [{"id": 301, "name": "Week 2", "visible": 1, "section": 2, "uservisible": true, "modules": [
+               {"id": 9711, "name": "Slides", "instance": 911, "visible": 1, "uservisible": true, "modname": "resource",
+                "contents": [{"type": "file", "filename": "a.pdf", "filesize": 9, "mimetype": "application/pdf",
+                  "fileurl": "https://moodle2.ntust.edu.tw/webservice/pluginfile.php/12/mod_resource/content/1/a.pdf?token=TOKEN&forcedownload=1"}]},
+               {"id": 9712, "name": "Notes", "instance": 912, "visible": 1, "uservisible": true, "modname": "folder",
+                "contents": [
+                  {"type": "file", "filename": "b.pdf", "filesize": 9,
+                   "fileurl": "https://moodle2.ntust.edu.tw/tokenpluginfile.php/KEYVALUE9/12/mod_folder/content/0/b.pdf"},
+                  {"type": "file", "filename": "c.pdf", "filesize": 9,
+                   "fileurl": "https://moodle2.ntust.edu.tw:8443/webservice/pluginfile.php/12/mod_folder/content/0/c.pdf?WsToken=TOKEN"}]}
+             ]}]
+        """.replace("TOKEN", token)
+        val api = LiveMoodleCourseApi(MoodleWebservice({ client }, tokens))
+
+        val kept = Gson().toJson(org.ntust.app.tigerduck.network.moodle.MoodlePageTexts.cacheable(api.materials(20120)))
+        val urls = api.materials(20120).sections.flatMap { s -> s.materials.flatMap { m -> m.files.map { it.url } } }
+
+        for (secret in listOf(token, key, "token=", "tokenpluginfile")) assertFalse("$secret in $kept", kept.contains(secret, ignoreCase = true))
+        assertEquals(
+            listOf(
+                "https://moodle2.ntust.edu.tw/webservice/pluginfile.php/12/mod_resource/content/1/a.pdf?forcedownload=1",
+                "https://moodle2.ntust.edu.tw/pluginfile.php/12/mod_folder/content/0/b.pdf",
+                "https://moodle2.ntust.edu.tw:8443/webservice/pluginfile.php/12/mod_folder/content/0/c.pdf",
+            ),
+            urls,
+        )
     }
 
     @Test

@@ -258,6 +258,33 @@ class MoodleWebPagesTest {
     }
 
     @Test
+    fun `an attachment the app does not download opens on the website without a token in any case or escape, a wstoken segment or a user`() {
+        // Refused for a download here (another port), so its row hands the browser its own address.
+        val refused = "https://reader:pw@moodle2.ntust.edu.tw:8443/webservice/pluginfile.php/1/mod_forum/attachment/9/a.pdf" +
+            "?wstoken=S1&WSTOKEN=S2&%2577stoken=S3&Token=S4&forcedownload=1"
+        assertFalse(org.ntust.app.tigerduck.network.moodle.MoodleFileUrls.isMoodleFile(refused))
+
+        openMoodleContentLink(context, refused, "system") { recording }
+        openMoodleContentLink(context, "https://moodle2.ntust.edu.tw/webservice/pluginfile.php/1/wstoken/S5/mod_forum/attachment/9/b.pdf", "system") { recording }
+
+        assertEquals("https://moodle2.ntust.edu.tw:8443/pluginfile.php/1/mod_forum/attachment/9/a.pdf?forcedownload=1", routed[0].first)
+        assertEquals("https://moodle2.ntust.edu.tw/pluginfile.php/1/mod_forum/attachment/9/b.pdf", routed[1].first)
+    }
+
+    @Test
+    fun `a link whose host a browser reads past extra slashes or backslashes goes to Moodle's path, scrubbed`() {
+        // Android's Uri reads no host in these; a browser and OkHttp read Moodle's.
+        openMoodleContentLink(context, "https:///moodle2.ntust.edu.tw/mod/resource/view.php?id=1&wstoken=S1", "system") { recording }
+        openMoodleContentLink(context, "https:\\\\moodle2.ntust.edu.tw\\webservice\\pluginfile.php\\1\\a.pdf?token=S2", "system") { recording }
+
+        assertEquals(
+            listOf("https://moodle2.ntust.edu.tw/mod/resource/view.php?id=1", "https://moodle2.ntust.edu.tw/pluginfile.php/1/a.pdf"),
+            routed.map { it.first },
+        )
+        assertTrue("nothing went to another browser as written", started.isEmpty())
+    }
+
+    @Test
     fun `a link off the Moodle site, or mail, never goes near a key`() {
         openMoodleContentLink(context, "https://example.com/a", "system") { recording }
         openMoodleContentLink(context, "mailto:ta@mail.ntust.example", "system") { recording }

@@ -29,8 +29,9 @@ import org.ntust.app.tigerduck.util.JvmContext
 /**
  * With no local Moodle set, as in every release build, each check that moved to [MoodleSite]
  * answers as the NTUST check it replaced did (029be1e6d), alternate ports and all: each is held
- * here against a copy of the old code over the same addresses. A local site's exact origin is
- * [LocalMoodleSiteTest]'s.
+ * here against a copy of the old code over the same addresses. The one change since is a file
+ * download, which takes the site's exact origin, as iOS's has since tigerduck-app#1229. A local
+ * site's exact origin is [LocalMoodleSiteTest]'s.
  */
 class NtustMoodleChecksTest {
 
@@ -73,10 +74,16 @@ class NtustMoodleChecksTest {
     fun `no local Moodle is set here`() = assertNull(MoodleSite.local)
 
     @Test
-    fun `file downloads take NTUST's host on any port, as before`() {
-        assertSame("downloadRequest(key)", { MoodleFileUrls.downloadRequest(it, "abc", "tok")?.url?.toString() }, { Old.downloadUrl(it, "abc") })
-        assertSame("downloadRequest(token)", { MoodleFileUrls.downloadRequest(it, null, "tok")?.url?.toString() }, { Old.downloadUrl(it, null) })
-        assertSame("isMoodleFile", MoodleFileUrls::isMoodleFile) { Old.downloadUrl(it, null) != null }
+    fun `file downloads take NTUST's exact origin, as before but for another port, which iOS refuses since tigerduck-app#1229`() {
+        val otherPort = { url: String -> url.toHttpUrlOrNull()?.port.let { it != null && it != 443 } }
+        assertTrue(urls.any { otherPort(it) && Old.downloadUrl(it, null) != null })
+        assertSame("downloadRequest(key)", { MoodleFileUrls.downloadRequest(it, "abc", "tok")?.url?.toString() }) {
+            if (otherPort(it)) null else Old.downloadUrl(it, "abc")
+        }
+        assertSame("downloadRequest(token)", { MoodleFileUrls.downloadRequest(it, null, "tok")?.url?.toString() }) {
+            if (otherPort(it)) null else Old.downloadUrl(it, null)
+        }
+        assertSame("isMoodleFile", MoodleFileUrls::isMoodleFile) { !otherPort(it) && Old.downloadUrl(it, null) != null }
     }
 
     @Test
