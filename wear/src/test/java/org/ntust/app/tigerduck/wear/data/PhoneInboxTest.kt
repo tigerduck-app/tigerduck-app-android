@@ -224,6 +224,29 @@ class PhoneInboxTest {
     }
 
     @Test
+    fun `classes told before a sign-out do not come back when the Data Layer cannot be read`() {
+        tell(courses(500, "CC900"))
+        catchUp(courses(2_000))
+
+        held = { throw IllegalStateException("made-up failure") }
+        tell(courses(1_000, "CC900"))
+
+        assertEquals(2_000L, stored().syncedAtMs)
+        assertFalse(stored().loggedIn)
+    }
+
+    @Test
+    fun `a new phone's sign-out whose store failed is stored by the next catch up`() {
+        tell(courses(9_000, "CC900"))
+        tell(courses(1_000, gzipped = byteArrayOf(1, 2, 3), node = "new"))
+        assertTrue(stored().loggedIn)
+
+        catchUp(courses(9_000, "CC900"), courses(1_000, node = "new"))
+
+        assertFalse(stored().loggedIn)
+    }
+
+    @Test
     fun `an earlier phone's classes never replace this one's sign-out, whatever its clock says and wherever it comes`() {
         val earlier = courses(9_000, "CC900", node = "earlier")
         tell(courses(1_000, "CC100"))

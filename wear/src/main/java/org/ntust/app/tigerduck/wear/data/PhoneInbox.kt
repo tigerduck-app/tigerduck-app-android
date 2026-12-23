@@ -55,16 +55,25 @@ internal class PhoneInbox(
 
     private val catchingUp = AtomicBoolean()
 
+    /** The phone last told of a schedule, stored or not: one whose write failed is still the watch's phone. */
+    @Volatile
+    private var toldBy: String? = null
+
     /**
      * Stores [items], which the watch was just told of. A schedule is stored as its phone's item
      * stands now: by its turn the one told of may be older than what [catchUp] has read, and their
-     * dates cannot say so, as a phone's clock can move back.
+     * dates cannot say so, as a phone's clock can move back. When that item cannot be read the dates
+     * are all there is: one older than the phone's stored one waits for the next [catchUp].
      */
     fun receive(items: List<PhoneItem>) {
         inOrder.submit {
             val now = if (items.any { it.isSchedule }) readHeld() else emptyList()
             items.forEach { told ->
-                store(now.find { told.isSchedule && it.isSchedule && it.node == told.node } ?: told, told = true)
+                if (told.isSchedule) {
+                    toldBy = told.node
+                    if (now == null && isOlderThanStored(told)) return@forEach
+                }
+                store(now?.find { told.isSchedule && it.isSchedule && it.node == told.node } ?: told, told = true)
             }
         }
     }
@@ -79,11 +88,11 @@ internal class PhoneInbox(
         if (!catchingUp.compareAndSet(false, true)) return
         inOrder.submit {
             try {
-                val (schedules, others) = readHeld().partition { it.isSchedule }
+                val (schedules, others) = readHeld().orEmpty().partition { it.isSchedule }
                 others.forEach { store(it, told = false) }
                 if (schedules.isEmpty()) return@submit
-                val stored = schedule().flow.first()
-                val item = if (stored.phoneNode == null) schedules.singleOrNull() else schedules.find { it.node == stored.phoneNode }
+                val phone = toldBy ?: schedule().flow.first().phoneNode
+                val item = if (phone == null) schedules.singleOrNull() else schedules.find { it.node == phone }
                 if (item != null) store(item, told = false)
             } finally {
                 catchingUp.set(false)
@@ -91,13 +100,23 @@ internal class PhoneInbox(
         }
     }
 
-    /** What the Data Layer holds, or nothing when it fails or, so as not to hold back what comes after, is slow. */
-    private suspend fun readHeld(): List<PhoneItem> = try {
-        withTimeoutOrNull(READ_TIMEOUT_MS) { held() }.orEmpty()
+    /** What the Data Layer holds, or null when it fails or, so as not to hold back what comes after, is slow. */
+    private suspend fun readHeld(): List<PhoneItem>? = try {
+        withTimeoutOrNull(READ_TIMEOUT_MS) { held() }
     } catch (e: Exception) {
         currentCoroutineContext().ensureActive()
         logFailure(e)
-        emptyList()
+        null
+    }
+
+    /** No when what is stored cannot be read: that must not stop the items beside [told]. */
+    private suspend fun isOlderThanStored(told: PhoneItem): Boolean = try {
+        val stored = schedule().flow.first()
+        stored.phoneNode == told.node && told.map.getLong(WearProtocol.Schedule.KEY_SYNCED_AT) < (stored.syncedAtMs ?: 0L)
+    } catch (e: Exception) {
+        currentCoroutineContext().ensureActive()
+        logFailure(e)
+        false
     }
 
     private val PhoneItem.isSchedule: Boolean get() = path == WearProtocol.Schedule.PATH
