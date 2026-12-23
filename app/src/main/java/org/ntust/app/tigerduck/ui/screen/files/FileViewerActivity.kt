@@ -9,8 +9,13 @@ import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.appcompat.app.AppCompatActivity
 import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.getValue
+import androidx.core.view.WindowCompat
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import dagger.hilt.android.AndroidEntryPoint
 import org.ntust.app.tigerduck.R
+import org.ntust.app.tigerduck.data.preferences.AppPreferences
 import org.ntust.app.tigerduck.ui.AppScale
 import org.ntust.app.tigerduck.files.FileViewer
 import org.ntust.app.tigerduck.files.ViewerKind
@@ -29,6 +34,7 @@ import javax.inject.Inject
 class FileViewerActivity : AppCompatActivity() {
 
     @Inject lateinit var appState: AppState
+    @Inject lateinit var preferences: AppPreferences
 
     private var appScale = AppScale.DEFAULT
     private var attachedConfiguration: Configuration? = null
@@ -52,11 +58,15 @@ class FileViewerActivity : AppCompatActivity() {
         }
         enableEdgeToEdge()
         setContent {
-            val dark = when (appState.themeMode) {
-                "dark" -> true
-                "light" -> false
+            val textOptions by preferences.textFile.flow.collectAsStateWithLifecycle()
+            // Text has a theme of its own, bars and all.
+            val dark = when {
+                kind.isText -> textOptions.darkTheme
+                appState.themeMode == "dark" -> true
+                appState.themeMode == "light" -> false
                 else -> isSystemInDarkTheme()
             }
+            if (kind.isText) SideEffect { showBarIcons(onLight = !dark) }
             TigerDuckAppTheme(
                 darkTheme = dark,
                 accentColor = appState.accentColor(dark),
@@ -70,7 +80,13 @@ class FileViewerActivity : AppCompatActivity() {
                     browserPreference = appState.browserPreference,
                     onBack = ::finish,
                     onShare = { start(FileViewer.shareIntent(uri, type, name)) },
-                    onOpenElsewhere = { start(FileViewer.elsewhereIntent(uri, type, name)) },
+                    onOpenElsewhere = { start(FileViewer.leavingIntent(uri, type, name)) },
+                    textOptions = textOptions,
+                    onTextOptions = preferences.textFile::set,
+                    onUnreadable = {
+                        start(FileViewer.leavingIntent(uri, type, name))
+                        finish()
+                    },
                 )
             }
         }
@@ -80,6 +96,12 @@ class FileViewerActivity : AppCompatActivity() {
         super.onConfigurationChanged(newConfig)
         // A new font scale or density: the stored sizes apply over it again.
         if (attachedConfiguration?.let { appScale.isStale(it, newConfig) } == true) recreate()
+    }
+
+    /** Dark icons in the system's bars over a light page, light ones over a dark page. */
+    private fun showBarIcons(onLight: Boolean) = WindowCompat.getInsetsController(window, window.decorView).run {
+        isAppearanceLightStatusBars = onLight
+        isAppearanceLightNavigationBars = onLight
     }
 
     private fun start(intent: android.content.Intent) {

@@ -23,8 +23,9 @@ class FileViewingTest {
         assertEquals(InApp(ViewerKind.AUDIO), opening("audio/mp4", "lecture.m4a"))
         assertEquals(InApp(ViewerKind.AUDIO), opening("audio/ogg", "lecture.ogg"))
         assertEquals(InApp(ViewerKind.TEXT), opening("text/plain", "notes.txt"))
-        assertEquals(InApp(ViewerKind.TEXT), opening("application/json", "data.json"))
-        assertEquals(InApp(ViewerKind.TEXT), opening("text/x-java-source", "Main.java"))
+        assertEquals(InApp(ViewerKind.TEXT), opening("text/csv", "grades.csv"))
+        assertEquals(InApp(ViewerKind.CODE), opening("application/json", "data.json"))
+        assertEquals(InApp(ViewerKind.CODE), opening("text/x-java-source", "Main.java"))
         assertEquals(InApp(ViewerKind.MARKDOWN), opening("text/markdown", "README.md"))
     }
 
@@ -101,21 +102,84 @@ class FileViewingTest {
     }
 
     @Test
-    fun `web pages, svg and xml never render here, by type or by name`() {
+    fun `web pages, svg and xml types never render here, by type or by name`() {
         assertEquals(ShareOnly, opening("text/html", "page.html"))
         assertEquals(ShareOnly, opening("application/xhtml+xml", "page.xhtml"))
         assertEquals(ShareOnly, opening("image/svg+xml", "logo.svg"))
-        assertEquals(ShareOnly, opening("text/xml", "data.xml"))
-        assertEquals(ShareOnly, opening("application/xml", "data.xml"))
+        assertEquals(ShareOnly, opening("text/xml", "feed"))
+        assertEquals(ShareOnly, opening("application/rss+xml", "feed.rss"))
+        assertEquals(ShareOnly, opening("application/xml", "sheet.xsl"))
         // Named as a page, whatever type it was sent with.
         assertEquals(ShareOnly, opening("text/plain", "page.html"))
         assertEquals(ShareOnly, opening("image/png", "logo.svg"))
     }
 
     @Test
-    fun `an xml file never renders here, whatever it was sent as`() {
-        assertEquals(ShareOnly, opening("text/plain", "data.xml"))
-        assertEquals(ShareOnly, opening("text/markdown", "feed.xml"))
+    fun `every kind of web page and drawing is shared, never shown even as text`() {
+        for (name in listOf("page.xht", "page.xhtm", "page.shtm", "page.webarchive", "diagram.svgz", "page.mht", "Page.HTM")) {
+            for (type in listOf("application/octet-stream", "", "text/plain", "application/x-tex")) assertEquals("$type $name", ShareOnly, opening(type, name))
+        }
+        for (type in listOf("application/xhtml+xml", "Multipart/Related; boundary=x", "image/svg+xml", "text/html", "application/x-mimearchive", "application/x-webarchive")) {
+            assertEquals(type, ShareOnly, opening(type, "attachment"))
+            // Not by a source file's name either.
+            assertEquals(type, ShareOnly, opening(type, "main.c"))
+        }
+    }
+
+    @Test
+    fun `an xml file is shown as its source, as on the iPhone, whichever text it was sent as`() {
+        for (type in listOf("application/xml", "text/xml", "text/plain", "text/markdown", "application/octet-stream")) {
+            assertEquals(type, InApp(ViewerKind.CODE), opening(type, "data.xml"))
+        }
+        // Sent as something else, it isn't believed to be either.
+        assertEquals(ShareOnly, opening("image/png", "data.xml"))
+    }
+
+    @Test
+    fun `source code opens as code by its name, whatever a type map made of it`() {
+        for ((type, name) in listOf(
+            "text/plain" to "main.c",
+            "application/octet-stream" to "Makefile",
+            "application/rls-services+xml" to "lib.RS",
+            "video/mp2t" to "app.ts",
+            "application/x-tex" to "report.tex",
+            "application/x-httpd-php" to "index.php",
+            "document/unknown" to "notes.ipynb",
+        )) {
+            assertEquals(name, InApp(ViewerKind.CODE), opening(type, name))
+        }
+        // A type another viewer shows is believed.
+        assertEquals(InApp(ViewerKind.IMAGE), opening("image/png", "main.c"))
+        assertEquals(InApp(ViewerKind.ARCHIVE), opening("application/zip", "main.c"))
+    }
+
+    @Test
+    fun `a file nothing else shows is tried as text`() {
+        for ((type, name) in listOf(
+            "application/octet-stream" to "output",
+            "application/octet-stream" to "data.zzzq",
+            "application/octet-stream" to "blob.bin",
+            "" to "LICENSE",
+            "application/x-unknown-thing" to "input.dat",
+        )) {
+            assertEquals(name, InApp(ViewerKind.TEXT_IF_READABLE), opening(type, name))
+        }
+    }
+
+    @Test
+    fun `a document another app shows isn't tried, though its bytes read as text`() {
+        for ((type, name) in listOf(
+            "application/rtf" to "notes.rtf",
+            "text/rtf" to "notes.rtf",
+            "application/octet-stream" to "notes.rtf",
+            "application/postscript" to "figure.ps",
+            "application/octet-stream" to "figure.eps",
+            "application/octet-stream" to "grades.xls",
+            "application/octet-stream" to "app.apk",
+            "image/x-xbitmap" to "icon.xbm",
+        )) {
+            assertEquals("$type $name", OtherApp, opening(type, name))
+        }
     }
 
     @Test
@@ -148,7 +212,6 @@ class FileViewingTest {
         assertEquals(InApp(ViewerKind.PDF), opening("application/octet-stream", "week 3.pdf"))
         assertEquals(InApp(ViewerKind.DOCX), opening("document/unknown", "report.docx"))
         assertEquals(InApp(ViewerKind.TEXT), opening("", "notes.log"))
-        assertEquals(OtherApp, opening("application/octet-stream", "blob.bin"))
     }
 
     @Test
@@ -178,15 +241,15 @@ class FileViewingTest {
     @Test
     fun `big5 text, which school systems still send, reads as big5`() {
         val bytes = "課程大綱".toByteArray(charset("Big5"))
-        assertEquals("課程大綱", TextPreviews.read(ByteArrayInputStream(bytes)).text)
+        assertEquals("課程大綱", TextPreviews.read(ByteArrayInputStream(bytes))?.text)
     }
 
     @Test
     fun `a byte order mark picks the encoding, and is left out`() {
         val utf8 = byteArrayOf(0xEF.toByte(), 0xBB.toByte(), 0xBF.toByte()) + "ok".toByteArray()
-        assertEquals("ok", TextPreviews.read(ByteArrayInputStream(utf8)).text)
+        assertEquals("ok", TextPreviews.read(ByteArrayInputStream(utf8))?.text)
         val utf16 = byteArrayOf(0xFF.toByte(), 0xFE.toByte()) + "ok".toByteArray(Charsets.UTF_16LE)
-        assertEquals("ok", TextPreviews.read(ByteArrayInputStream(utf16)).text)
+        assertEquals("ok", TextPreviews.read(ByteArrayInputStream(utf16))?.text)
     }
 
     @Test
@@ -196,19 +259,6 @@ class FileViewingTest {
             val bytes = mark + "ab🦆".toByteArray(charset)
             assertEquals(TextPreview("ab", truncated = true), TextPreviews.read(ByteArrayInputStream(bytes), limitBytes = 8))
         }
-    }
-
-    @Test
-    fun `a line too long to lay out at once is shown in pieces`() {
-        val minified = "x".repeat(5_000)
-        val lines = TextPreviews.lines("first\n$minified\nlast", maxLine = 2_000)
-        assertEquals(listOf("first", "x".repeat(2_000), "x".repeat(2_000), "x".repeat(1_000), "last"), lines)
-    }
-
-    @Test
-    fun `a piece never ends between a character's two halves`() {
-        val line = "x".repeat(1_999) + "🦆" + "y"
-        assertEquals(listOf("x".repeat(1_999), "🦆y"), TextPreviews.lines(line, maxLine = 2_000))
     }
 
     @Test

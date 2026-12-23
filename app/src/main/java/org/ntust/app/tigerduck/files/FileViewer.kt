@@ -22,7 +22,7 @@ object FileViewer {
      */
     fun open(context: Context, uri: Uri, mimeType: String, name: String, elsewhere: () -> Boolean): Boolean {
         return when (val opening = FileViewing.opening(mimeType, name)) {
-            // A web page or an XML file would run in whatever browser or app took it, so every
+            // A web page would run in whatever browser or app took it, so every
             // caller sends it to the share sheet, never to [elsewhere].
             FileOpening.ShareOnly -> start(context, shareIntent(uri, mimeType, name))
             is FileOpening.InApp -> start(context, intent(context, uri, mimeType, name, opening.kind)) || elsewhere()
@@ -49,6 +49,13 @@ object FileViewer {
             Intent(Intent.ACTION_VIEW).setDataAndTypeAndNormalize(uri, mimeType).granting(uri, name),
             null,
         )
+
+    /**
+     * What "Open in another app" does for [uri]: the chooser, or the share sheet for a file another
+     * app would run, which the viewer shows as text ([FileViewing.runsElsewhere]).
+     */
+    fun leavingIntent(uri: Uri, mimeType: String, name: String): Intent =
+        if (FileViewing.runsElsewhere(mimeType, name)) shareIntent(uri, mimeType, name) else elsewhereIntent(uri, mimeType, name)
 
     /** [uri] in the share sheet, as Share or Save does elsewhere in the app. */
     fun shareIntent(uri: Uri, mimeType: String, name: String): Intent =

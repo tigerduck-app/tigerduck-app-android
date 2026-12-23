@@ -63,6 +63,27 @@ class FileViewerRoutingTest {
     }
 
     @Test
+    fun `source code opens in the viewer, and an unknown file is tried in it`() {
+        for ((name, kind) in listOf("B00015999-main.c" to ViewerKind.CODE, "output" to ViewerKind.TEXT_IF_READABLE)) {
+            assertTrue(open("application/octet-stream", name))
+            assertEquals(kind.name, shadowOf(app).nextStartedActivity.getStringExtra(FileViewer.EXTRA_KIND))
+        }
+        assertEquals(0, elsewhere)
+    }
+
+    @Test
+    fun `an xml file leaves the viewer only through the share sheet, which runs nothing`() {
+        for ((type, name, action) in listOf(
+            Triple("application/xml", "data.xml", Intent.ACTION_SEND),
+            Triple("text/plain", "data.xml", Intent.ACTION_SEND),
+            Triple("text/plain", "main.c", Intent.ACTION_VIEW),
+        )) {
+            @Suppress("DEPRECATION")
+            assertEquals(name, action, FileViewer.leavingIntent(uri, type, name).getParcelableExtra<Intent>(Intent.EXTRA_INTENT)!!.action)
+        }
+    }
+
+    @Test
     fun `a web page never opens in the viewer or in another app, only in the share sheet`() {
         assertTrue(open("text/html", "B00015999-page.html"))
 
