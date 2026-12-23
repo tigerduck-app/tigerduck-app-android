@@ -62,17 +62,20 @@ jobs:
       # --test-dry-run, and runs no test: Robolectric's Android jars too, which robolectricSdks
       # resolves. ci.yaml's :shared:test is testDebugUnitTest alone, as AGP makes no unit test task
       # for the release build.
+      #
+      # One leg after another, each in daemons of its own: all in one build, the four variants
+      # compiled side by side and ran the Kotlin daemon out of memory.
       - name: Fetch what ci.yaml's legs use
-        run: >-
-          ./gradlew
-          -Dorg.gradle.jvmargs="-Xmx6g -Dfile.encoding=UTF-8"
-          -Pkotlin.daemon.jvmargs=-Xmx3g
-          :shared:testDebugUnitTest --test-dry-run
-          :app:testPlayDebugUnitTest --test-dry-run
-          :app:testFdroidDebugUnitTest --test-dry-run
-          :wear:testDebugUnitTest --test-dry-run
-          :app:assemblePlayRelease :app:assembleFdroidRelease
-          :wear:assembleRelease :wear:bundleRelease
+        run: |
+          leg() {
+            ./gradlew -Dorg.gradle.jvmargs="-Xmx6g -Dfile.encoding=UTF-8" -Pkotlin.daemon.jvmargs=-Xmx3g "$@"
+            ./gradlew --stop
+          }
+          leg :shared:testDebugUnitTest --test-dry-run :app:testPlayDebugUnitTest --test-dry-run
+          leg :app:testFdroidDebugUnitTest --test-dry-run :wear:testDebugUnitTest --test-dry-run
+          leg :app:assemblePlayRelease
+          leg :app:assembleFdroidRelease
+          leg :wear:assembleRelease :wear:bundleRelease
 
       # As licenses-up-to-date.yaml and licenses-update.yaml run it.
       - name: Fetch what the licence export uses
