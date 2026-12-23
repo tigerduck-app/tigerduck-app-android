@@ -100,8 +100,11 @@ class ScoreViewModel internal constructor(
         if (storedStudentId() != null) accountScope.launch { refresh(force = false) }
     }
 
+    /** Whether a pull is among what found no network: the refresh made again passes the day-long cache as it would have. */
+    private var pullOwed = false
+
     /** The no-network check before a refresh, looked at again after the retries' waits (#882). */
-    private val networkWait = NetworkWait(offlineRetry::online)
+    private val networkWait = NetworkWait(isOnline = offlineRetry::online)
 
     /** A refresh found no network; the page says so, as the other tabs do. */
     private val _noNetworkEvent = MutableSharedFlow<Unit>(extraBufferCapacity = 1)
@@ -209,6 +212,7 @@ class ScoreViewModel internal constructor(
         if (to == reportStudentId) return
         reportStudentId = to
         loadedFor = null
+        pullOwed = false
         accountScope.cancel()
         accountScope = newAccountScope()
         _report.value = ScoreReport.EMPTY
@@ -264,16 +268,19 @@ class ScoreViewModel internal constructor(
         _isRefreshing.value = true
         try {
             if (networkWait.online() != true) {
+                pullOwed = pullOwed || force
                 _noNetworkEvent.tryEmit(Unit)
                 return
             }
+            val pastCache = force || pullOwed
+            pullOwed = false
             // The demo account has no scores and no server to ask for them: the
             // empty state, not the refusal reported as a load failure.
             if (session.isDemo) return
 
             _errorMessage.value = null
             val fresh = syncedAt.afterRefresh(studentId) {
-                retryingTransient(ServerKind.SCORE_SYSTEM) { fetchReport(studentId, password, force) }
+                retryingTransient(ServerKind.SCORE_SYSTEM) { fetchReport(studentId, password, pastCache) }
             }
             // The student signed out while the school answered; cancelled with
             // the account's work, unless the fetch could not be stopped.

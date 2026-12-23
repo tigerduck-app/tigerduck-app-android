@@ -46,6 +46,8 @@ class ScoreViewModelRetryTest {
     @After
     fun tearDown() = ServerStatusTracker.reset()
 
+    /** Whether each fetch was to pass the day-long cache. */
+    private val forced = mutableListOf<Boolean>()
     private val networkReturns = MutableSharedFlow<Unit>()
 
     private fun viewModel() = ScoreViewModel(
@@ -54,7 +56,8 @@ class ScoreViewModelRetryTest {
         storedStudentId = { STUDENT },
         storedPassword = { "not-a-password" },
         cachedSnapshot = { null },
-        fetchReport = { _, _, _ ->
+        fetchReport = { _, _, force ->
+            forced += force
             attemptsAt += scheduler.currentTime
             if (attemptsAt.size <= failures) throw failure()
             ScoreReport.EMPTY.copy(student = STUDENT, courses = listOf(CourseGrade(term = "1141", code = "CS1001301", name = "Course")))
@@ -188,6 +191,22 @@ class ScoreViewModelRetryTest {
         assertEquals(STUDENT, vm.report.value.student)
         assertEquals(1, events.size)
         collector.cancel()
+    }
+
+    /** The day-long cache would answer it with the grades from before the pull. */
+    @Test
+    fun `a pull that found no network passes the cache once it is back`() {
+        val vm = viewModel()
+        scheduler.advanceUntilIdle()
+        online = false
+        vm.triggerRefresh()
+        scheduler.advanceUntilIdle()
+
+        online = true
+        CoroutineScope(main.dispatcher).launch { networkReturns.emit(Unit) }
+        scheduler.advanceUntilIdle()
+
+        assertEquals("the launch, then the pull", listOf(false, true), forced)
     }
 
     private companion object {
