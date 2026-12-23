@@ -13,6 +13,7 @@ import org.junit.Before
 import org.junit.Test
 import org.ntust.app.tigerduck.auth.session.AccountSessions
 import org.ntust.app.tigerduck.auth.session.SignOutOwed
+import org.ntust.app.tigerduck.data.cache.DataCache
 import org.ntust.app.tigerduck.data.preferences.AppPreferences
 import org.ntust.app.tigerduck.data.preferences.CredentialManager
 import org.ntust.app.tigerduck.debug.DebugFixtureStore
@@ -95,6 +96,28 @@ class DataMigrationSelectionListsTest {
             assertTrue("$selection", inSession.exists())
             assertFalse("$selection", misfiled.exists())
         }
+    }
+
+    /** DataCache leaves out such a row alone; the rest still say what 1151 holds. */
+    @Test
+    fun `a row with no course number does not hide the rest of 1151's`() {
+        write(cacheDir, "courses_1151.json", """[{"courseNo":null},{"courseNo":"XA0000001","courseName":"A"}]""")
+        val own = courses("1152", "XN0000005")
+
+        upgrade()
+
+        assertTrue(own.exists())
+    }
+
+    @Test
+    fun `an answer that cannot be written again without its misfiled term goes whole`() {
+        val rosters = rosters("""{"1151":["XA0000001"],"1152":["XA0000001"]}""")
+        // In the way of the write's temporary file, as storage that has run out is.
+        File(userDataDir, rosters.name + DataCache.TEMP_SUFFIX).apply { mkdirs() }.resolve("x").writeText("x")
+
+        upgrade()
+
+        assertFalse(rosters.exists())
     }
 
     /** One a build before this read once D01 listed 1152: right, and with the colors picked on it. */

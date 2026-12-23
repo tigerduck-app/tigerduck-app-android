@@ -64,9 +64,9 @@ internal object MisfiledSelectionLists {
     private fun answeredNos(rosters: JsonObject?, term: String): Set<String> =
         runCatching { rosters?.getAsJsonArray(term)?.map { it.asString } }.getOrNull().orEmpty().toSet()
 
-    private fun cachedNos(file: File): Set<String> = runCatching {
-        JsonParser.parseString(file.readText()).asJsonArray.map { it.asJsonObject["courseNo"].asString }
-    }.getOrNull().orEmpty().toSet()
+    // A row that cannot be read is left out alone, as DataCache leaves it out.
+    private fun cachedNos(file: File): Set<String> = runCatching { JsonParser.parseString(file.readText()).asJsonArray }
+        .getOrNull()?.mapNotNull { row -> runCatching { row.asJsonObject["courseNo"].asString }.getOrNull() }.orEmpty().toSet()
 
     // By term. One that cannot be read says nothing of any term, and its readers take it as none.
     private fun readObjectOrDelete(file: File): JsonObject? {
@@ -80,6 +80,8 @@ internal object MisfiledSelectionLists {
         if (stored == null || terms.none(stored::has)) return
         terms.forEach(stored::remove)
         atomicWrite(file, stored.toString())
+        // It reports no failure, as with no storage left, and this step runs once: the whole file goes then.
+        if (readObjectOrDelete(file)?.let { kept -> terms.any(kept::has) } == true) delete(file)
     }
 
     private fun delete(file: File) {

@@ -57,27 +57,34 @@ internal object CourseSelectionLists {
      * selection site, however its href is written (quoted or not, absolute or relative), with
      * the term the first such link's text holds in its first brackets, as iOS reads
      * `選課清單(1152)`; [NextList.Of] with no term too for a page that names D03's path in any other
-     * way, as iOS's check does; [NextList.Absent] for a page that names it nowhere. What the page
-     * has in a comment is not on it.
+     * way, as iOS's check does; [NextList.Absent] for a page that names it nowhere. A link in a
+     * comment counts only when nothing outside one names D03: iOS reads it, and to take D03 for
+     * gone would file D01 under its term. [base] is the page the links are relative to.
      */
-    fun nextListIn(page: String): NextList {
-        val html = page.replace(COMMENT, "")
+    fun nextListIn(page: String, base: HttpUrl = current): NextList {
+        val live = nextListInHtml(page.replace(COMMENT, ""), base)
+        return if (live is NextList.Absent) nextListInHtml(page, base) else live
+    }
+
+    private fun nextListInHtml(html: String, base: HttpUrl): NextList {
         var linked = html.contains(nextPath, ignoreCase = true)
         for (anchor in ANCHOR.findAll(html)) {
-            if (!goesToNextList(anchor.groupValues[1])) continue
+            if (!goesToNextList(anchor.groupValues[1], base)) continue
             linked = true
             termIn(anchor.groupValues[2])?.let { return NextList.Of(it) }
         }
         return if (linked) NextList.Of(null) else NextList.Absent
     }
 
-    private fun goesToNextList(attributes: String): Boolean {
+    private fun goesToNextList(attributes: String, base: HttpUrl): Boolean {
         val href = HREF.find(attributes)?.groupValues?.drop(1)?.firstOrNull { it.isNotEmpty() } ?: return false
-        return isNextList(current.resolve(href.trim().decodeHtmlEntities()) ?: return false)
+        return isNextList(base.resolve(href.trim().decodeHtmlEntities()) ?: return false)
     }
 
-    private fun isNextList(url: HttpUrl): Boolean =
-        url.host == current.host && url.encodedPath.trimEnd('/').equals(nextPath, ignoreCase = true)
+    private fun isNextList(url: HttpUrl): Boolean = isPage(url, nextPath)
+
+    private fun isPage(url: HttpUrl, path: String): Boolean =
+        url.host == current.host && url.encodedPath.trimEnd('/').equals(path, ignoreCase = true)
 
     // The brackets hold a term's four-character code and nothing else, as iOS's `\d{3}[12H]`.
     private fun termIn(content: String): AcademicTerm? {
@@ -109,13 +116,18 @@ internal object CourseSelectionLists {
      * [CourseServiceError.NoCourseData] for a menu that links D03 without a term to read: either
      * list may then hold either term, and D01 is not read for one (iOS: `noCourseData`). And for
      * a request the site sent to the other list, or one for D03 it sent anywhere else: the rows
-     * carry no term, so the page they came from is all that says whose they are.
+     * carry no term, so the page they came from is all that says whose they are. A request for D01
+     * sent to any other page, such as the site's front page, is no answer either, and no failure.
      */
     suspend fun courseNosFor(term: String, read: suspend (url: String) -> ListAnswer): List<String> {
         val currentAnswer = read(CURRENT_LIST_URL)
         if (isNextList(currentAnswer.landedAt)) throw elsewhere("D01", term)
         val currentPage = currentAnswer.html
-        val next = nextListIn(currentPage)
+        if (!isPage(currentAnswer.landedAt, current.encodedPath)) {
+            Log.w(LOG_TAG, "D01 was answered with another page; no list is read for $term")
+            return emptyList()
+        }
+        val next = nextListIn(currentPage, currentAnswer.landedAt)
         if (next is NextList.Of && next.term == null) {
             Log.w(LOG_TAG, "D03 is linked with no term to read; no list is read for $term")
             throw CourseServiceError.NoCourseData()

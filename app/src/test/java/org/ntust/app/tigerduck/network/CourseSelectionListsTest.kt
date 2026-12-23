@@ -133,6 +133,16 @@ class CourseSelectionListsTest {
     fun `a request for D01 that ends on a page with no list has no courses`() = runTest {
         val home = "<html><body><p>選課系統</p></body></html>"
         assertEquals(emptyList<String>(), courseNosFor("1151", current = home, currentAt = "https://courseselection.ntust.edu.tw/Home/Index"))
+        // Nor when that page has courses of its own: they are no term's that was asked for.
+        for (landed in listOf("https://courseselection.ntust.edu.tw/ChooseList/D02/D02", "https://courseselection.ntust.edu.tw/")) {
+            assertEquals(landed, emptyList<String>(), courseNosFor("1151", current = d01, currentAt = landed))
+        }
+    }
+
+    @Test
+    fun `a relative D03 link is read from the page the request ended on`() = runTest {
+        val menu = """<a href="../../D03/D03">選課清單(1152)</a>"""
+        assertEquals(d03Courses, courseNosFor("1152", current = menu, currentAt = "$CURRENT_LIST_URL/"))
     }
 
     @Test
@@ -143,14 +153,14 @@ class CourseSelectionListsTest {
     }
 
     @Test
-    fun `a commented-out D03 link does not count`() = runTest {
+    fun `a commented-out D03 link counts only when no other names D03`() = runTest {
         val live = """<a href="/ChooseList/D03/D03">選課清單(1152)</a>"""
         val old = """<a href="/ChooseList/D03/D03">選課清單(1161)</a>"""
         for (html in listOf("<!-- $old -->$live", "<!--\n$old\n-->\n$live", "<!--$old-->$live<!--$old-->", "<!-->$live<!--$old", "$live<!-- $old")) {
             assertEquals(html, "1152", listedIn(html))
         }
         for (html in listOf("<!-- $live -->", "<!-- $live", "<!--[if IE]>$live<![endif]-->")) {
-            assertEquals(html, NextList.Absent, CourseSelectionLists.nextListIn(html))
+            assertEquals(html, "1152", listedIn(html))
         }
         val menu = d01.replace("""<li> <a Style="font-size:18px;" href="/ChooseList/D03""", """<!-- $old --><li> <a Style="font-size:18px;" href="/ChooseList/D03""")
         assertTrue("the fixture's menu changed", old in menu)
