@@ -94,7 +94,7 @@ class FirstPullAbsenceTest {
             w.dataCache,
             sources = object : TermCourseSync.Sources {
                 override fun servesSelection(semester: String) = semester == term
-                override suspend fun selection(studentId: String, password: String, fresh: Boolean) = listOf(OLD, NEW)
+                override suspend fun selection(studentId: String, password: String, semester: String, fresh: Boolean) = listOf(OLD, NEW)
                 override suspend fun moodle(): List<MoodleEnrolledCourse> = emptyList()
                 override suspend fun lookUp(semester: String, courseNo: String, moodle: MoodleEnrolledCourse?, kept: Course?) =
                     Course(courseNo = courseNo, courseName = "School $courseNo", moodleIdNumber = "$semester$courseNo")

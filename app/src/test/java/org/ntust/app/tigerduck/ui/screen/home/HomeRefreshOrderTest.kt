@@ -68,7 +68,7 @@ class HomeRefreshOrderTest {
         val body = body("fetchCoursesAndAssignments")
         val afterPull = at(body, "afterPull()")
         val enrolled = at(body, "enrolledMoodleCourses(moodleService)")
-        val selection = at(body, "enrolledCourseNos(courseService, studentId, password)")
+        val selection = at(body, "enrolledCourseNos(courseService, studentId, password, semester)")
         assertTrue("the school's answers no longer go beside the pull", enrolled < afterPull && selection < afterPull)
         for (read in listOf(
             "dataCache.recordSelectionRoster(", "dataCache.loadCourses(semester)", "dataCache.loadScoreReport(studentId)",
@@ -89,7 +89,7 @@ class HomeRefreshOrderTest {
     @Test
     fun `Home dates its course selection answer when it came, not when it is recorded after the pull`() {
         val body = body("fetchCoursesAndAssignments")
-        val fetched = at(body, "enrolledCourseNos(courseService, studentId, password)")
+        val fetched = at(body, "enrolledCourseNos(courseService, studentId, password, semester)")
         val dated = at(body, "answeredAt = System.currentTimeMillis()")
         val afterPull = at(body, "afterPull()")
         val recorded = at(body, "dataCache.recordSelectionRoster(semester, it, signIn, answeredAt)")
