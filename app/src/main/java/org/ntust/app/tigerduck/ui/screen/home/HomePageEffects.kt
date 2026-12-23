@@ -1,13 +1,16 @@
-// What Home does as its page comes, goes, resumes and pauses.
+// What Home does as its page comes, goes, resumes and pauses, and its no-network snackbar.
 
 package org.ntust.app.tigerduck.ui.screen.home
 
+import androidx.compose.material3.SnackbarHostState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.ui.platform.LocalResources
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
+import org.ntust.app.tigerduck.R
 import org.ntust.app.tigerduck.ui.component.PageLeftEffect
 
 /**
@@ -46,5 +49,19 @@ internal fun HomePageEffects(viewModel: HomeViewModel) {
         }
         lifecycleOwner.lifecycle.addObserver(observer)
         onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+    }
+}
+
+/** Says in [snackbarHostState] that there is no network, each time [viewModel] finds none. */
+@Composable
+internal fun NoNetworkSnackbar(viewModel: HomeViewModel, snackbarHostState: SnackbarHostState) {
+    val resources = LocalResources.current
+    // Key on viewModel so a fresh collector is launched on each remount;
+    // collecting on Unit means events emitted while the screen is in the back
+    // stack stay attached to a stale collector and can be lost.
+    LaunchedEffect(viewModel) {
+        viewModel.noNetworkEvent.collect {
+            snackbarHostState.showSnackbar(resources.getString(R.string.error_network_unavailable))
+        }
     }
 }
