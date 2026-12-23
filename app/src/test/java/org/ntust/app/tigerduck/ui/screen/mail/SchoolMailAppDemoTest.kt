@@ -146,16 +146,19 @@ class SchoolMailAppDemoTest {
         server.onListFolders = {
             server.onListFolders = null
             out.countDown()
-            answer.await(5, TimeUnit.SECONDS)
+            // No limit: an answer sent before the demo began would be the real account's to keep.
+            answer.await()
         }
         val before = vm.viewModelScope.coroutineContext.job.children.toSet()
         vm.load()
         // The load: what the page started for the real account, its LIST included.
         val loading = vm.viewModelScope.coroutineContext.job.children.toSet() - before
-        assertTrue(out.await(5, TimeUnit.SECONDS))
-
-        enterTheDemo()
-        answer.countDown()
+        try {
+            assertTrue(out.await(5, TimeUnit.SECONDS))
+            enterTheDemo()
+        } finally {
+            answer.countDown()
+        }
         // Not a wait for the page to stop loading: the demo set it idle before the answer came.
         runBlocking { withTimeout(10_000) { loading.forEach { it.join() } } }
 
