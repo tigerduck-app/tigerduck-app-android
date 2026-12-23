@@ -171,13 +171,15 @@ fun AppNavigation(
         OnboardingScreen()
     } else {
         PageSettingsHost { navController ->
-            MainNavigation(
-                navController = navController,
-                appState = appState,
-                analyticsLogger = analyticsLogger,
-                widgetStartRoute = widgetStartRoute,
-                onStartRouteConsumed = onStartRouteConsumed,
-            )
+            HomeSnowfallOver(navController) {
+                MainNavigation(
+                    navController = navController,
+                    appState = appState,
+                    analyticsLogger = analyticsLogger,
+                    widgetStartRoute = widgetStartRoute,
+                    onStartRouteConsumed = onStartRouteConsumed,
+                )
+            }
         }
         PermissionWarningDialogHost(appState.systemPermissions)
         NtustSignInSheetHost()
@@ -741,12 +743,6 @@ fun MainNavigation(
             openTab(Screen.ClassTable.route)
         }
     }
-}
-
-/** The tab the bottom bar shows selected on [route]: a page's own tab, or the one it was opened from. */
-internal fun selectedTabRoute(route: String?): String? = when {
-    route == Screen.Settings.route || route == Screen.TabEditor.route -> Screen.More.route
-    else -> route
 }
 
 /**

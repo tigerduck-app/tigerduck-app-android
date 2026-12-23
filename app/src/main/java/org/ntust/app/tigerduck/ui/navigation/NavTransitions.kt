@@ -17,6 +17,7 @@ import androidx.navigation.NamedNavArgument
 import androidx.navigation.NavBackStackEntry
 import androidx.navigation.NavGraphBuilder
 import androidx.navigation.compose.composable
+import org.ntust.app.tigerduck.ui.screen.home.snow.HomeSnowBankFading
 
 // One slide for every push and pop, the back swipe included: NavHost's own
 // predictive-back default is a scale-down to 70%, which Android 16 plays on
@@ -92,7 +93,8 @@ internal fun AnimatedContentTransitionScope<NavBackStackEntry>.popExit(tabRoutes
 /**
  * A [composable] destination painted with the theme background. Many screens
  * leave their background to the outer Scaffold; while two screens slide past
- * each other, one would show through the other.
+ * each other, one would show through the other. Home's snow bank fades out over
+ * the page the app leaves Home for ([HomeSnowBankFading]).
  */
 internal fun NavGraphBuilder.page(
     route: String,
@@ -101,5 +103,6 @@ internal fun NavGraphBuilder.page(
 ) = composable(route, arguments) { entry ->
     Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
         content(entry)
+        HomeSnowBankFading(page = entry.id, isHome = route == Screen.Home.route)
     }
 }
