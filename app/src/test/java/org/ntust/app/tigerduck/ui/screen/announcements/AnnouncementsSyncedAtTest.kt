@@ -68,7 +68,10 @@ class AnnouncementsSyncedAtTest {
     /** Whether the list has a page behind its first, so the walk through older pages runs. */
     @Volatile private var paged = false
 
-    /** A list answer waits on the gate under its cursor ([FIRST] for the newest page) before it goes out. */
+    /**
+     * A list answer waits on the gate under its cursor ([FIRST] for the newest page) before it goes
+     * out: until the test opens it, however long that takes, or [leaveThePages] does.
+     */
     private val listGates = ConcurrentHashMap<String, CountDownLatch>()
     private val listRequests = AtomicInteger()
 
@@ -79,7 +82,7 @@ class AnnouncementsSyncedAtTest {
             val cursor = request.url.queryParameter("cursor") ?: FIRST
             if (ok) {
                 listRequests.incrementAndGet()
-                listGates[cursor]?.await(5, TimeUnit.SECONDS)
+                listGates[cursor]?.await()
             }
             val body = when {
                 !ok -> "{}"
@@ -108,7 +111,9 @@ class AnnouncementsSyncedAtTest {
      * page never ran (#954).
      */
     @After
-    fun leaveThePages() = cancelAndJoinAllBlocking(pages.map { it.viewModelScope })
+    fun leaveThePages() = cancelAndJoinAllBlocking(pages.map { it.viewModelScope }) {
+        listGates.values.forEach { it.countDown() }
+    }
 
     /** A page as the app builds one: [repository] is the process's, which an endpoint move lets go of. */
     private fun viewModel(repository: BulletinRepository = BulletinRepository()): AnnouncementsViewModel {
@@ -128,6 +133,9 @@ class AnnouncementsSyncedAtTest {
             Thread.sleep(10)
         }
     }
+
+    /** Waits for a refresh's list in the cache: the page shows it as loaded before it is saved. */
+    private fun eventuallySaved(what: String) = eventually("$what is saved") { runBlocking { cache.loadFetchedAt() } != 0L }
 
     /**
      * What [org.ntust.app.tigerduck.auth.AuthService.logout] does to the bulletins: the school's
@@ -154,7 +162,7 @@ class AnnouncementsSyncedAtTest {
         val before = System.currentTimeMillis()
         val vm = viewModel()
         vm.load()
-        eventually("the first refresh is saved") { runBlocking { cache.loadFetchedAt() } != 0L }
+        eventuallySaved("the first refresh")
         val fetched = runBlocking { cache.loadFetchedAt() }
         assertTrue("$fetched is not this refresh's time", fetched in before..System.currentTimeMillis())
         assertEquals(fetched, vm.state.value.syncedAtMs)
@@ -173,7 +181,7 @@ class AnnouncementsSyncedAtTest {
     fun `a failed refresh leaves the date where it was`() {
         val vm = viewModel()
         vm.load()
-        eventually("the first refresh is saved") { runBlocking { cache.loadFetchedAt() } != 0L }
+        eventuallySaved("the first refresh")
         val fetched = vm.state.value.syncedAtMs
         assertTrue(fetched > 0L)
 
@@ -222,7 +230,7 @@ class AnnouncementsSyncedAtTest {
         // The next visit starts over, from the feed.
         listGates.clear()
         vm.load()
-        eventually("the next visit's refresh lands") { vm.state.value.loadState == LoadState.Loaded }
+        eventuallySaved("the next visit's refresh")
         assertEquals(listOf(1), vm.state.value.items.map { it.id })
         assertTrue(vm.state.value.syncedAtMs > 0L)
         assertEquals(listOf(1), runBlocking { cache.load() }.map { it.id })
@@ -251,7 +259,7 @@ class AnnouncementsSyncedAtTest {
         // The next visit lists the new backend's.
         listGates.clear()
         vm.load()
-        eventually("the next visit's refresh lands") { vm.state.value.loadState == LoadState.Loaded }
+        eventuallySaved("the next visit's refresh")
         assertEquals(listOf(1), runBlocking { cache.load() }.map { it.id })
     }
 
