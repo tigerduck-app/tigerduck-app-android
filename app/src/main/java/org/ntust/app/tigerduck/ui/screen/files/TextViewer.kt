@@ -208,7 +208,7 @@ private fun widthOf(text: String, style: TextStyle): Dp {
 @Composable
 private fun maxLayoutWidth(): Dp = with(LocalDensity.current) { 250_000.toDp() }
 
-/** A row ready to draw: its text, and the room each run of [tabs] in it takes. */
+/** A row ready to draw: its text, and the room each of the [tabs] in it takes. */
 private class RowText(val text: AnnotatedString, val tabs: Map<String, InlineTextContent>)
 
 /**
@@ -219,23 +219,20 @@ private fun LoadedText.colored(row: Int, colors: CodeColors, letter: Float, dens
     val line = rows.text(row)
     val tabs = HashMap<String, InlineTextContent>()
     val text = buildAnnotatedString {
+        // In thirds of a letter, as Chinese doesn't take whole ones.
         var column = 0
-        var at = 0
-        var runs = 0
-        while (at < line.length) {
-            val tab = if (runs++ < MAX_TAB_RUNS) line.indexOf('\t', at) else -1
-            val stop = if (tab < 0) line.length else tab
-            append(line, at, stop)
-            if (tab < 0) break
-            for (i in at until stop) column += if (line[i] >= '\u1100') 2 else 1
-            var end = tab
-            while (end < line.length && line[end] == '\t') end++
-            val columns = (end - tab) * TextRows.TAB_COLUMNS - column % TextRows.TAB_COLUMNS
-            val id = "tab$columns"
-            if (id !in tabs) tabs[id] = InlineTextContent(tabRoom(letter * columns, density)) {}
-            appendInlineContent(id, line.substring(tab, end))
-            column += columns
-            at = end
+        for (c in line) {
+            if (c != '\t') {
+                append(c)
+                column += TextRows.thirdsOf(c)
+            } else {
+                // One at a time, each no wider than a stop: a long run then breaks where the page ends.
+                val room = TextRows.TAB_THIRDS - column % TextRows.TAB_THIRDS
+                val id = "tab$room"
+                if (id !in tabs) tabs[id] = InlineTextContent(tabRoom(letter * room / 3, density)) {}
+                appendInlineContent(id, "\t")
+                column += room
+            }
         }
         spans.within(rows.start(row), rows.end(row)) { start, end, token -> addStyle(SpanStyle(color = colors.of(token)), start, end) }
     }
@@ -244,9 +241,6 @@ private fun LoadedText.colored(row: Int, colors: CodeColors, letter: Float, dens
 
 private fun tabRoom(width: Float, density: Density) =
     Placeholder(with(density) { width.toSp() }, 1.em, PlaceholderVerticalAlign.TextCenter)
-
-/** Past these the tabs of a row keep Android's stops: each run drawn costs a layout of its own. */
-private const val MAX_TAB_RUNS = 100
 
 @Composable
 internal fun TruncatedNote(text: String, color: Color, modifier: Modifier = Modifier.padding(bottom = 8.dp)) {

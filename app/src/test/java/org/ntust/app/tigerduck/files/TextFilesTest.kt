@@ -78,6 +78,14 @@ class TextFilesTest {
     }
 
     @Test
+    fun `a line with too many tabs for a row goes on in the next`() {
+        val tabs = "\t".repeat(TextRows.MAX_TABS)
+
+        assertEquals(listOf(1 to tabs, null to "\ta"), rows("$tabs\ta"))
+        assertEquals(listOf(1 to tabs, 2 to "a"), rows("$tabs\na"))
+    }
+
+    @Test
     fun `a row never ends between a character's two halves`() {
         assertEquals(listOf(1 to "x".repeat(1_999), null to "🦆y"), rows("x".repeat(1_999) + "🦆y"))
     }
@@ -88,6 +96,15 @@ class TextFilesTest {
         assertEquals(setOf(0, 1), TextRows.of("abcdefg\n期中考試\nab").widest.toSet())
         assertTrue(1 in TextRows.of("abcdef\n\t\ta").widest)
         assertEquals(listOf(0), TextRows.of("").widest)
+    }
+
+    @Test
+    fun `chinese is five thirds of a letter wide, and dashes, ellipses and boxes a letter`() {
+        for (c in "期。，カ한Ａ") assertEquals("$c", 5, TextRows.thirdsOf(c))
+        for (c in "aé—…─│“→") assertEquals("$c", 3, TextRows.thirdsOf(c))
+        // An emoji's two halves are one character.
+        assertEquals(5, "🦆".sumOf(TextRows::thirdsOf))
+        assertEquals(1, TextRows.of("————\nabcde").widest.first())
     }
 
     @Test

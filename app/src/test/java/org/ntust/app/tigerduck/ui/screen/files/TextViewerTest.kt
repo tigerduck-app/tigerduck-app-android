@@ -13,6 +13,7 @@ import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.text.TextLayoutResult
@@ -26,8 +27,10 @@ import org.junit.runner.RunWith
 import org.ntust.app.tigerduck.R
 import org.ntust.app.tigerduck.data.preferences.TextFileOptions
 import org.ntust.app.tigerduck.files.CodeToken
+import org.ntust.app.tigerduck.files.TextRows
 import org.ntust.app.tigerduck.files.ViewerKind
 import org.robolectric.RobolectricTestRunner
+import org.robolectric.RuntimeEnvironment
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 import java.io.File
@@ -77,7 +80,7 @@ class TextViewerTest {
     private fun layoutOf(text: String): TextLayoutResult {
         val found = mutableListOf<TextLayoutResult>()
         composeRule.runOnIdle {}
-        val _ = composeRule.onNodeWithText(text).fetchSemanticsNode().config.getOrNull(SemanticsActions.GetTextLayoutResult)!!.action!!(found)
+        val _ = composeRule.onAllNodesWithText(text).onFirst().fetchSemanticsNode().config.getOrNull(SemanticsActions.GetTextLayoutResult)!!.action!!(found)
         return found.single()
     }
 
@@ -158,6 +161,45 @@ class TextViewerTest {
         val letters = layoutOf("abcdefghx").getHorizontalPosition(8, true)
         assertEquals(letters, layoutOf("\t\tx").getHorizontalPosition(2, true), 2f)
         assertEquals(letters, layoutOf("ab\t\tx").getHorizontalPosition(4, true), 2f)
+    }
+
+    /** The heaviest rows there are, at the largest sizes, on a dense screen. */
+    private fun showHeaviest(line: String, wraps: Boolean, row: String = line) {
+        RuntimeEnvironment.setFontScale(2f)
+        show("a.tsv", "$line\nend".toByteArray(), ViewerKind.TEXT, TextFileOptions(wrapsLines = wraps, textZoom = 200))
+        waitFor(row)
+        assertTrue("on a screen of density 4", composeRule.density.density == 4f)
+        val layout = layoutOf(row)
+        if (wraps) assertTrue("a long row breaks", layout.lineCount > 1)
+        for (i in 0 until layout.lineCount) assertTrue("line $i: ${layout.getLineRight(i)} in ${layout.size.width}", layout.getLineRight(i) <= layout.size.width + 1f)
+    }
+
+    @Test
+    @Config(qualifiers = "xxxhdpi")
+    fun `two thousand tabs in a row are drawn with wrapping on`() =
+        showHeaviest("\t".repeat(2_000), wraps = true, row = "\t".repeat(TextRows.MAX_TABS))
+
+    @Test
+    @Config(qualifiers = "xxxhdpi")
+    fun `two thousand tabs in a row are drawn with wrapping off`() =
+        showHeaviest("\t".repeat(2_000), wraps = false, row = "\t".repeat(TextRows.MAX_TABS))
+
+    @Test
+    @Config(qualifiers = "xxxhdpi")
+    fun `two thousand chinese characters are drawn with wrapping on`() = showHeaviest("期".repeat(2_000), wraps = true)
+
+    @Test
+    @Config(qualifiers = "xxxhdpi")
+    fun `two thousand chinese characters are drawn with wrapping off, broken where the page can go no wider`() =
+        showHeaviest("期".repeat(2_000), wraps = false)
+
+    @Test
+    fun `columns after chinese line up with columns after letters`() {
+        show("a.tsv", "期中考試\tx\nabcdef\tx".toByteArray(), ViewerKind.TEXT)
+        waitFor("abcdef\tx")
+
+        // Four characters are six letters and two thirds, so both rows go on at the second stop.
+        assertEquals(layoutOf("abcdef\tx").getHorizontalPosition(7, true), layoutOf("期中考試\tx").getHorizontalPosition(5, true), 2f)
     }
 
     @Test
