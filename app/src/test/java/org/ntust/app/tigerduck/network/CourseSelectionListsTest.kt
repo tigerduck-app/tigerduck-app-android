@@ -79,6 +79,15 @@ class CourseSelectionListsTest {
         assertEquals(listOf(CURRENT_LIST_URL), asked)
     }
 
+    @Test
+    fun `a course withdrawn in the second drop period is left out of either list`() = runTest {
+        fun withdrawn(page: String, name: String) =
+            page.replace("<td>$name</td>", "<td>$name</td><td>二次退選</td>").also { assertTrue("no $name in the fixture", it != page) }
+
+        assertEquals(d01Courses - "3CS1010002", courseNosFor("1151", current = withdrawn(d01, "離散數學")))
+        assertEquals(d03Courses - "3EE2020002", courseNosFor("1152", next = withdrawn(d03, "電路學")))
+    }
+
     /** No failure, and as course selection's empty answer, no answer: the term keeps its courses. */
     @Test
     fun `any other term reads neither list, and is no failure`() = runTest {

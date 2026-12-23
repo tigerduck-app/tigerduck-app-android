@@ -327,18 +327,18 @@ class CourseService @Inject constructor(
          */
         internal val COURSE_NO = Regex("(3[A-Z]{2}|[A-Z]{2}|3[A-Z])([A-Z0-9]{6,7})")
 
-        /** A row's first cell on the 選課清單 page, where a course lists its number. */
-        private val LIST_ROW_FIRST_CELL = Regex("<tr>\\s*<td>\\s*([A-Z0-9]+)\\s*</td>")
+        /** A row on the 選課清單 page: its first cell, where a course lists its number, and the rest, up to the row's or the table's end. */
+        private val LIST_ROW = Regex("<tr>\\s*<td>\\s*([A-Z0-9]+)\\s*</td>((?s:.*?))(?=</?tr\\b|</table\\b|\\z)")
 
         /** Whether the whole of [text] is a course number of [COURSE_NO]'s shape. */
         fun isCourseNo(text: String): Boolean = COURSE_NO.matches(text)
 
         /**
          * The course numbers on the 選課清單 page, in its order: each row's first cell that holds
-         * one, so a header row or the credit total is left out.
+         * one, so a header row or the credit total is left out, as is a course whose remark says 二次退選.
          */
         internal fun courseNosInListPage(html: String): List<String> =
-            LIST_ROW_FIRST_CELL.findAll(html).map { it.groupValues[1] }.filter(::isCourseNo).toList()
+            LIST_ROW.findAll(html).filter { "二次退選" !in it.groupValues[2] }.map { it.groupValues[1] }.filter(::isCourseNo).toList()
 
         fun firstNonEmpty(values: List<String?>): String? =
             values.firstOrNull { !it.isNullOrBlank() }?.trim()

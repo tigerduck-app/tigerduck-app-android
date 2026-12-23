@@ -32,6 +32,39 @@ class CourseNoRuleTest {
         )
     }
 
+    /** The page goes on listing the course, with 二次退選 in its last cell, 備註. */
+    @Test
+    fun `a course withdrawn in the second drop period is left out, and only that one`() {
+        val html = """
+            <table>
+            <tr><th>課程代碼</th><th>課程名稱</th><th>備註</th></tr>
+            <tr><td>CS1010001</td><td>程式設計</td><td></td></tr>
+            <tr>
+                <td>CS1010002</td>
+                <td>離散數學</td>
+                <td><font color="red">
+                    二次退選
+                </font></td>
+            </tr>
+            <tr><td>CS1010003</td><td>機器學習</td><td>二次退選</td></tr>
+            <tr><td>CS1010004</td><td>教育心理學</td><td>已選上</td></tr>
+            </table>
+        """.trimIndent()
+
+        assertEquals(listOf("CS1010001", "CS1010004"), CourseService.courseNosInListPage(html))
+    }
+
+    @Test
+    fun `a withdrawal's remark counts for its own row, closed or not, and the page's text for none`() {
+        val unclosed = "<table><tr><td>CS1010001</td><td><tr><td>CS1010002</td><td>二次退選<tr><td>CS1010003</td><td></table>"
+        val closed = "<table><tr><td>CS1010001</td><td></td></tr></table>"
+        val note = "<p>二次退選期間請至系統辦理</p>"
+
+        assertEquals(listOf("CS1010001", "CS1010003"), CourseService.courseNosInListPage(unclosed))
+        assertEquals(listOf("CS1010001", "CS1010003"), CourseService.courseNosInListPage(unclosed + note))
+        assertEquals(listOf("CS1010001"), CourseService.courseNosInListPage(note + closed + note))
+    }
+
     @Test
     fun `a course number is a head of 3 and two letters, two letters, or 3 and one letter, then 6 or 7 letters or digits`() {
         val shapes = mapOf(

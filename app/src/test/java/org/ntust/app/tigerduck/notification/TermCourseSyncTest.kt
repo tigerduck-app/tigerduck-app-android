@@ -510,6 +510,21 @@ class TermCourseSyncTest {
         assertEquals(listOf(CourseSelectionLists.CURRENT_LIST_URL, CourseSelectionLists.NEXT_LIST_URL), listsAsked)
     }
 
+    /** Course selection goes on listing the course, 二次退選 in its remark; the term drops it as one no longer listed. */
+    @Test
+    fun `a refresh takes a course withdrawn in the second drop period off the term and the upload`() = runTest {
+        cache.saveCourses(listOf(CS1, CS2).map { Course(courseNo = it, courseName = it, moodleIdNumber = "$TERM$it") }, TERM, testSignIn())
+        val listed = listPage(OTHER_TERM, CS1, CS2)
+        val d01 = listed.replace("<td>$CS2</td></tr>", "<td>$CS2</td><td>二次退選</td></tr>")
+        assertTrue("the page lost its row", d01 != listed)
+
+        termSync(split(d01 = d01, d03 = listPage(OTHER_TERM, CS3))).sync(STUDENT, PASSWORD, TERM, signIn = signIn)
+
+        assertEquals(listOf(CS1), cache.loadCourses(TERM).map { it.courseNo })
+        assertEquals(listOf(listOf(CS1) to listOf(TERM)), uploads())
+        assertEquals(setOf(CS2), cache.loadSelectionDroppedNos()[TERM].orEmpty().toSet())
+    }
+
     /**
      * A term neither list holds (D03 lists another term) is an empty answer, as iOS's `([], false)`:
      * no failure to retry, no answer kept, and the term's courses stay as they are, nothing sent,
