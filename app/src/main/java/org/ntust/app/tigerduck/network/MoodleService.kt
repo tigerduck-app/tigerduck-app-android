@@ -432,7 +432,7 @@ class MoodleService @Inject constructor(
                             MoodleFile(
                                 name = f.filename ?: return@mapNotNull null,
                                 size = f.filesize ?: 0,
-                                url = f.fileurl ?: return@mapNotNull null,
+                                url = f.fileurl?.let(org.ntust.app.tigerduck.network.moodle.MoodleJson::keptFileUrl) ?: return@mapNotNull null,
                                 mimeType = f.mimetype,
                                 modified = f.timemodified?.takeIf { it > 0 },
                                 path = f.filepath,

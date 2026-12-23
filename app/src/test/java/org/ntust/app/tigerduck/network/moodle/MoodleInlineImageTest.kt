@@ -106,9 +106,9 @@ class MoodleInlineImageTest {
 
     @Test
     fun `only the site's own files under pluginfile php are a source`() {
-        assertTrue(MoodleInlineImage.isFileSource("$site/pluginfile.php/37/a.png"))
-        assertTrue(MoodleInlineImage.isFileSource("$site/webservice/pluginfile.php/37/a.png"))
-        assertTrue(MoodleInlineImage.isFileSource("https://MOODLE2.ntust.edu.tw:443/pluginfile.php/37/a.png"))
+        assertTrue(MoodleFileUrls.isFileSource("$site/pluginfile.php/37/a.png"))
+        assertTrue(MoodleFileUrls.isFileSource("$site/webservice/pluginfile.php/37/a.png"))
+        assertTrue(MoodleFileUrls.isFileSource("https://MOODLE2.ntust.edu.tw:443/pluginfile.php/37/a.png"))
         val refused = listOf(
             "https://other.invalid/pluginfile.php/37/a.png",
             "$site/mod/page/view.php?id=1",
@@ -124,7 +124,7 @@ class MoodleInlineImageTest {
             "not a url",
         )
         for (source in refused) {
-            assertFalse(source, MoodleInlineImage.isFileSource(source))
+            assertFalse(source, MoodleFileUrls.isFileSource(source))
             assertNull(source, MoodleInlineImage.request(source, "KEY123", "t0k3n"))
         }
     }
@@ -331,7 +331,7 @@ class MoodleInlineImageTest {
             "$site/pluginfile.php/37/%252e%252e/x.png",
             "$site/pluginfile.php/37/..;/x.png",
         )) {
-            assertFalse(source, MoodleInlineImage.isFileSource(source))
+            assertFalse(source, MoodleFileUrls.isFileSource(source))
             assertNull(source, MoodleInlineImage.request(source, "KEY123", "t0k3n"))
         }
     }
@@ -346,6 +346,24 @@ class MoodleInlineImageTest {
             "$site/pluginfile.php/wstoken/x/37/b.png",
             "$site/pluginfile.php/37/a%5Cb.png",
             "https://u:p@moodle2.ntust.edu.tw/pluginfile.php/37/b.png",
+        )) {
+            sent.clear()
+            answers = mapOf(first to redirect(target), target to image())
+
+            val failure = runCatching { fetch("$site/pluginfile.php/37/a.png", "KEY123") }.exceptionOrNull()
+
+            assertTrue("$target: $failure", failure is MoodleWebserviceError.MalformedResponse)
+            assertEquals(target, listOf(first), sent.map { it.url })
+        }
+    }
+
+    @Test
+    fun `a redirect hop carrying a token name or a wstoken segment escaped again and again, as iOS decodes them, is not followed`() = runTest {
+        val first = "$site/tokenpluginfile.php/KEY123/37/a.png"
+        for (target in listOf(
+            "$site/pluginfile.php/37/b.png?%2574oken=x",
+            "$site/pluginfile.php/37/b.png?a=1&%252577stoken=x",
+            "$site/pluginfile.php/%2577stoken/x/37/b.png",
         )) {
             sent.clear()
             answers = mapOf(first to redirect(target), target to image())
@@ -416,7 +434,7 @@ class MoodleInlineImageTest {
             "$site/pluginfile.php/37/a%252fb.png",
             "https://moodle2.ntust.edu.tw./pluginfile.php/37/a.png",
         )) {
-            assertFalse(source, MoodleInlineImage.isFileSource(source))
+            assertFalse(source, MoodleFileUrls.isFileSource(source))
             assertNull(source, MoodleInlineImage.request(source, "KEY123", "t0k3n"))
         }
     }

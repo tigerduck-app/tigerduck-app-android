@@ -47,8 +47,9 @@ object MoodleMaterialsJson {
 
     /**
      * A file, folder, link or label the account can open, else null. A resource shows its first
-     * file, which Moodle lists as the main one; a link only an http or https address; a label its
-     * text, when it shows any. [place] and [sectionReportable] are its section's.
+     * file, which Moodle lists as the main one; a link only an http or https address, one of the
+     * site's host kept without credentials ([MoodleJson.keptLink]); a label its text, when it shows
+     * any. [place] and [sectionReportable] are its section's.
      */
     private fun material(json: JsonElement, place: MoodleSectionPlace?, sectionReportable: Boolean): MoodleMaterial? {
         val o = json.objOrNull() ?: return null
@@ -65,7 +66,7 @@ object MoodleMaterialsJson {
                 val address = contents.firstOrNull { it.str("type") == "url" }?.str("fileurl") ?: return null
                 val scheme = runCatching { java.net.URI(address).scheme }.getOrNull()?.lowercase()
                 if (scheme != "http" && scheme != "https") return null
-                link = address
+                link = MoodleJson.keptLink(address)
                 emptyList()
             }
             MoodleMaterial.LABEL -> {
