@@ -20,6 +20,16 @@ class MoodleHtmlTextTest {
     }
 
     @Test
+    fun `plain text reads every Unicode space as an ordinary one, as iOS does`() {
+        assertEquals("Quiz Friday", MoodleHtmlText.plainText("<p>Quiz&thinsp;Friday</p>"))
+        assertEquals(
+            "a b c d e f g h",
+            MoodleHtmlText.plainText("<p>a&#x2009;b&#x202F;c&#x205F;d&#x1680;e&#x2003;f\u0085g&#x3000;h</p>"),
+        )
+        assertEquals("", MoodleHtmlText.plainText("<p>&thinsp;&#x200A;</p>"))
+    }
+
+    @Test
     fun `markdown keeps structure and escapes the text`() {
         val md = MoodleHtmlText.markdown(
             "<h2>Exam</h2><p>Bring a <strong>pen</strong> and *paper*.</p><ol><li>Part A</li><li>Part B</li></ol>" +
