@@ -1,4 +1,4 @@
-package org.ntust.app.tigerduck.ui.screen.mail
+package org.ntust.app.tigerduck.ui.component
 
 import android.app.Application
 import androidx.activity.ComponentActivity
@@ -29,12 +29,12 @@ import org.robolectric.annotation.Config
  */
 @RunWith(RobolectricTestRunner::class)
 @Config(application = Application::class)
-class MailTextSizeRowTest {
+class TextSizeRowTest {
     @get:Rule val composeRule = createAndroidComposeRule<ComponentActivity>()
 
-    private val smaller by lazy { composeRule.activity.getString(R.string.school_mail_text_smaller) }
-    private val larger by lazy { composeRule.activity.getString(R.string.school_mail_text_larger) }
-    private val reset by lazy { composeRule.activity.getString(R.string.school_mail_text_size_reset) }
+    private val smaller by lazy { composeRule.activity.getString(R.string.text_size_smaller) }
+    private val larger by lazy { composeRule.activity.getString(R.string.text_size_larger) }
+    private val reset by lazy { composeRule.activity.getString(R.string.text_size_reset) }
 
     private var shown = 0
 
@@ -42,7 +42,7 @@ class MailTextSizeRowTest {
         composeRule.setContent {
             var percent by remember { mutableIntStateOf(start) }
             shown = percent
-            Column { MailTextSizeRow(percent) { percent = it } }
+            Column { TextSizeRow(percent) { percent = it } }
         }
     }
 

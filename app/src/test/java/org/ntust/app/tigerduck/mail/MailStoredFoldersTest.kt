@@ -209,9 +209,12 @@ class MailStoredFoldersTest {
         // Whether each LIST from here on found the trash, in the order the server answered them.
         val foundTrash = CopyOnWriteArrayList<Boolean>()
         val firstOut = CountDownLatch(1)
+        // Answered at once, the first LIST could come back within the runCurrent that sent it.
+        val firstMayAnswer = CountDownLatch(1)
         server.onListFolders = {
             foundTrash += "回收筒" in server.folders
             firstOut.countDown()
+            firstMayAnswer.await()
         }
         // The first LIST's answer, held on its way back to the caller until this scheduler runs.
         val paused = StandardTestDispatcher()
@@ -220,6 +223,7 @@ class MailStoredFoldersTest {
             val first = scope.async { repo.folders() }
             paused.scheduler.runCurrent()
             assertTrue("the first LIST never went out", firstOut.await(10, TimeUnit.SECONDS))
+            firstMayAnswer.countDown()
             // A delete creates the trash, and lists the folders again. It waits for the connection
             // the first LIST holds, so the server has answered that one.
             assertFalse(runBlocking { repo.deletesPermanently("INBOX") })
@@ -235,6 +239,7 @@ class MailStoredFoldersTest {
             }
             assertEquals("回收筒", runBlocking { first.await() }.nameOf(SpecialFolder.TRASH))
         } finally {
+            firstMayAnswer.countDown()
             scope.cancel()
             paused.scheduler.runCurrent()
         }

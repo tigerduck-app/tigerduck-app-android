@@ -294,8 +294,8 @@ internal class AccountStateInventory(
      * Sources handed a file another source opens, under no constant of their own: the token stores,
      * the owed unregister and the device secret share the credential store CredentialManager opens,
      * and the school's keys, the accent's upgrade step, the members list's pin, the app icon,
-     * School Mail's text size and the per-app locale's marker the preferences AppPreferences opens;
-     * the sync switches' owed PATCH and the version report keep theirs in the diagnostics file
+     * School Mail's text size, the text viewer's options and the per-app locale's marker the
+     * preferences AppPreferences opens; the sync switches' owed PATCH and the version report keep theirs in the diagnostics file
      * PushRegistrationService opens.
      */
     private val sharedFiles = mapOf(
@@ -307,6 +307,7 @@ internal class AccountStateInventory(
         "PinMyselfPreference.kt" to "tigerduck_prefs",
         "AppIconPreference.kt" to "tigerduck_prefs",
         "MailTextSizePreference.kt" to "tigerduck_prefs",
+        "TextFilePreferences.kt" to "tigerduck_prefs",
         "PerAppLocaleMarker.kt" to "tigerduck_prefs",
         "SyncPreferencePatches.kt" to "push_diagnostics",
         "VersionReport.kt" to "push_diagnostics",

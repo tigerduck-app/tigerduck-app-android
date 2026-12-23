@@ -1,4 +1,4 @@
-package org.ntust.app.tigerduck.ui.screen.mail
+package org.ntust.app.tigerduck.ui.component
 
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Row
@@ -28,22 +28,23 @@ import org.ntust.app.tigerduck.R
 import org.ntust.app.tigerduck.util.PageZoom
 
 /**
- * The text size row at the top of the message's ⋮, as the iPhone's (tigerduck-app#1047): smaller,
- * the percentage, which puts it back to 100%, and larger, in [PageZoom]'s steps. None of them
- * closes the menu, so the mail behind it shows each size as it is picked.
+ * The text size row at the top of a page's ⋮, a mail's (tigerduck-app#1047) and a text file's
+ * (tigerduck-app#1238), as the iPhone's: smaller, the percentage, which puts it back to 100%, and
+ * larger, in [PageZoom]'s steps. None of them closes the menu, so the text behind it shows each
+ * size as it is picked.
  */
 @Composable
-internal fun MailTextSizeRow(percent: Int, onChange: (Int) -> Unit) {
+internal fun TextSizeRow(percent: Int, onChange: (Int) -> Unit) {
     val locale = LocalConfiguration.current.locales[0]
     val label = remember(percent, locale) { PageZoom.label(percent, locale) }
-    val reset = stringResource(R.string.school_mail_text_size_reset)
+    val reset = stringResource(R.string.text_size_reset)
     Row(
         Modifier.fillMaxWidth().padding(horizontal = 4.dp),
         horizontalArrangement = Arrangement.SpaceBetween,
         verticalAlignment = Alignment.CenterVertically,
     ) {
         IconButton(onClick = { onChange(PageZoom.zoomOut(percent)) }, enabled = PageZoom.canZoomOut(percent)) {
-            Icon(Icons.Filled.TextDecrease, contentDescription = stringResource(R.string.school_mail_text_smaller))
+            Icon(Icons.Filled.TextDecrease, contentDescription = stringResource(R.string.text_size_smaller))
         }
         // Read as what a tap does, then the size it is at.
         TextButton(
@@ -57,7 +58,7 @@ internal fun MailTextSizeRow(percent: Int, onChange: (Int) -> Unit) {
             Text(label, modifier = Modifier.widthIn(min = 48.dp), maxLines = 1, textAlign = TextAlign.Center)
         }
         IconButton(onClick = { onChange(PageZoom.zoomIn(percent)) }, enabled = PageZoom.canZoomIn(percent)) {
-            Icon(Icons.Filled.TextIncrease, contentDescription = stringResource(R.string.school_mail_text_larger))
+            Icon(Icons.Filled.TextIncrease, contentDescription = stringResource(R.string.text_size_larger))
         }
     }
     HorizontalDivider()
