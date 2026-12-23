@@ -24,6 +24,7 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import org.ntust.app.tigerduck.auth.PersistedStoredPasswordLatch
 import org.ntust.app.tigerduck.auth.SIGN_IN_CALL_TIMEOUT_SECONDS
+import org.ntust.app.tigerduck.auth.StoredPasswordLatch
 import org.ntust.app.tigerduck.auth.markRejected
 import org.ntust.app.tigerduck.data.preferences.AppPreferences
 import org.ntust.app.tigerduck.debug.DebugFixtureStore
@@ -119,16 +120,20 @@ class MoodleTokenServiceLatchTest {
         return service to latch
     }
 
-    /** The account signs out and the same student signs in again, which the stored account alone does not show. */
-    private fun signOutAndIn() {
+    /**
+     * The account signs out and the same student signs in again with the same password, which the
+     * stored account alone does not show; storing it clears [latch], as TypedAccountSignIn does.
+     */
+    private fun signOutAndIn(latch: StoredPasswordLatch) {
         account.end()
         account.open()
+        latch.clear()
     }
 
     @Test
     fun `a renewal whose sign-in ends between two requests sends no more, though the account is signed in again`() = runTest(UnconfinedTestDispatcher()) {
         val (service, latch) = service()
-        onLaunch = ::signOutAndIn
+        onLaunch = { signOutAndIn(latch) }
 
         val failure = runCatching { service.renewToken(null) }.exceptionOrNull()
 
@@ -144,8 +149,8 @@ class MoodleTokenServiceLatchTest {
 
     @Test
     fun `a token that lands after its sign-in ended is not stored for the next, of the same student too`() = runTest(UnconfinedTestDispatcher()) {
-        val (service, _) = service()
-        onPost = ::signOutAndIn
+        val (service, latch) = service()
+        onPost = { signOutAndIn(latch) }
 
         val failure = runCatching { service.renewToken(null) }.exceptionOrNull()
 
@@ -155,8 +160,8 @@ class MoodleTokenServiceLatchTest {
 
     @Test
     fun `a sign-in by hand stops at the next request too`() = runTest(UnconfinedTestDispatcher()) {
-        val (service, _) = service()
-        onLaunch = ::signOutAndIn
+        val (service, latch) = service()
+        onLaunch = { signOutAndIn(latch) }
 
         assertTrue(runCatching { service.obtainToken(STUDENT, PASSWORD) }.isFailure)
 
