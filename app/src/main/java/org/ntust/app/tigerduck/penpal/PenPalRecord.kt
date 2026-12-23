@@ -62,6 +62,9 @@ data class PenPalRecord(
     /** Without the clubs, and without the version they were read at, so the next read takes them again. */
     fun withoutClubs(): PenPalRecord = copy(clubs = emptyList(), applied = applied.copy(clubs = null))
 
+    /** As last read, but at no version, so the next run reads the class table and the clubs again. */
+    fun unread(): PenPalRecord = copy(applied = Applied())
+
     companion object {
         /** A new pen pal's record: what [listed] says, with nothing read yet. */
         fun of(listed: ListedPenPal): PenPalRecord =

@@ -83,7 +83,7 @@ class DemoPenPalTest {
     )
 
     private val store = ImportedClassTableStore(
-        { ImportedClassTableStore.fileIn(context) }, { null }, Dispatchers.Unconfined, gate::ownSyncPausesPenPalsNow,
+        { ImportedClassTableStore.fileIn(context) }, { null }, Dispatchers.Unconfined, pausesPenPals = gate::ownSyncPausesPenPalsNow,
     )
 
     /** Fails a test at any request: the demo sends none. */

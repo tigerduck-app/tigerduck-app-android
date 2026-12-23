@@ -16,6 +16,11 @@ data class ImportedClassTablesFileDto(
     val people: List<ImportedPersonDto?>?,
     /** The ETag of the pen pal list the pen pals were last read from; none before pen pals. */
     val penPalsETag: String?,
+    /**
+     * The versionCode of the build that read the pen pals from the backend; none without pen pals
+     * or an ETag, and in a file from before the key, which counts as another build's.
+     */
+    val penPalsReadBy: Int?,
 )
 
 data class ImportedPersonDto(

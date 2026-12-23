@@ -7,6 +7,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
+import org.ntust.app.tigerduck.BuildConfig
 import org.ntust.app.tigerduck.data.preferences.CredentialManager
 import org.ntust.app.tigerduck.data.sharing.ImportedClassTableFile.Loaded
 import org.ntust.app.tigerduck.di.IoDispatcher
@@ -37,6 +38,8 @@ class ImportedClassTableStore internal constructor(
     locateFile: () -> File,
     private val signedInStudentId: () -> String?,
     private val ioDispatcher: CoroutineDispatcher,
+    /** This build's versionCode: pen pals another build read are read again ([ImportedClassTableFile]). */
+    appVersion: Int = BuildConfig.VERSION_CODE,
     /** Whether the device's own sync pauses its pen pals, so no class table draws them; read live, and see [redraw]. */
     pausesPenPals: () -> Boolean = { false },
 ) : org.ntust.app.tigerduck.auth.session.LateAccountScoped {
@@ -53,7 +56,7 @@ class ImportedClassTableStore internal constructor(
         pausesPenPals = gate::ownSyncPausesPenPalsNow,
     )
 
-    private val file = ImportedClassTableFile(locateFile)
+    private val file = ImportedClassTableFile(appVersion, locateFile)
     private val mutex = Mutex()
 
     private val shown = ShownClassTables(pausesPenPals)

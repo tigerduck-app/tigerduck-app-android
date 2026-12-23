@@ -638,6 +638,41 @@ class ImportedClassTableStoreTest {
         assertEquals("W/\"7\"", relaunched.tables.value.penPalsETag)
     }
 
+    /** The file keeps what the build before could read: the same ETag would hide what this one reads besides (tigerduck-backend#402). */
+    @Test
+    fun `after an app update the pen pals show as they were, with no ETag and no version read`() = runTest {
+        fun build(version: Int) = ImportedClassTableStore({ file }, { account }, Dispatchers.Unconfined, appVersion = version)
+        val lin = penPal("B11300001").withPenPal {
+            copy(
+                listed = PenPalVersions("3", "5", "8"), applied = PenPalRecord.Applied("3", "5"),
+                clubs = listOf(PenPalClub(12, null)), colors = mapOf("1151" to mapOf("CS1010001" to "#FF8000")),
+            )
+        }
+        build(1).update(signIn, ETagChange.Set("W/\"7\"")) { listOf(lin) }
+        val written = file.readText()
+        assertEquals("W/\"7\"", build(1).load().penPalsETag)
+
+        val unread = lin.withPenPal { copy(applied = PenPalRecord.Applied()) }
+        val updated = build(2)
+        assertNull(updated.load().penPalsETag)
+        assertEquals(listOf(unread), updated.tables.value.people)
+
+        // A file from before the key was written by another build too.
+        file.writeText(written.replace(",\"penPalsReadBy\":1", ""))
+        assertNotEquals(written, file.readText())
+        assertNull(build(1).load().penPalsETag)
+
+        // A write before the first run's answer leaves them to be read again.
+        file.writeText(written)
+        val renaming = build(2)
+        renaming.rename(lin.id, "Mei", signIn)
+        val relaunched = build(2)
+        assertNull(relaunched.load().penPalsETag)
+        assertEquals(listOf(unread.copy(nickname = "Mei")), relaunched.tables.value.people)
+        relaunched.update(signIn, ETagChange.Set("W/\"8\"")) { it }
+        assertEquals("W/\"8\"", build(2).load().penPalsETag)
+    }
+
     @Test
     fun `a pen pal's value this build does not know, or a key it does not know, reads as absent`() = runTest {
         val lin = penPal("B11300001").withPenPal { copy(pausedBy = PausedBy.BOTH) }
