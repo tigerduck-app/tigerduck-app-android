@@ -10,6 +10,7 @@ import okhttp3.OkHttpClient
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
+import org.junit.Assume.assumeTrue
 import org.junit.Test
 import org.ntust.app.tigerduck.academic.AcademicCalendarStore
 import org.ntust.app.tigerduck.auth.session.AccountSessions
@@ -83,7 +84,7 @@ class DataMigrationMoodleCopiesTest {
         val file = File(context.filesDir, "moodle_files/a1b2/20119/m1/0123456789abcdef/1/a.pdf")
         file.parentFile!!.mkdirs()
         file.writeText("x")
-        assertTrue(file.parentFile!!.setWritable(false))
+        assumeTrue(file.parentFile!!.setWritable(false) && !file.parentFile!!.canWrite())
         try {
             upgrade(7)
         } finally {

@@ -3,6 +3,7 @@ package org.ntust.app.tigerduck.data
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
+import org.junit.Assume.assumeTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
@@ -64,7 +65,7 @@ class MoodleUncheckedCopiesTest {
         val stuck = write(filesDir, "moodle_files/a1b2/20119/m9301/0123456789abcdef/1/slides.pdf")
         val old = write(cacheDir, "moodle/B11300001/courses/20119/materials.json").apply { writeText("""{"v":6,"fetchedAt":1,"value":{}}""") }
         val folder = stuck.parentFile!!
-        assertTrue(folder.setWritable(false))
+        assumeTrue(folder.setWritable(false) && !folder.canWrite())
         try {
             assertFalse(MoodleUncheckedCopies.purge(cacheDir, filesDir))
             assertTrue(stuck.exists())
@@ -89,7 +90,7 @@ class MoodleUncheckedCopiesTest {
     fun `a folder that cannot be looked into is tried again`() {
         val list = write(cacheDir, "moodle/B11300001/courses/20119/materials.json")
         val account = File(cacheDir, "moodle/B11300001/courses")
-        assertTrue(account.setReadable(false))
+        assumeTrue(account.setReadable(false) && !account.canRead())
         try {
             assertFalse(MoodleUncheckedCopies.purge(cacheDir, filesDir))
         } finally {
