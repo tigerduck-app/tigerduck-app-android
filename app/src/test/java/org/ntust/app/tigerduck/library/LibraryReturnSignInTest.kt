@@ -39,6 +39,14 @@ class LibraryReturnSignInTest {
     }
 
     @Test
+    fun `a demo begun while the network is asked about reaches no server`() = runBlocking {
+        val asking = LibraryReturnSignIn(session, service, school, { school.signIns.startDemo(); true })
+
+        assertFalse(asking.onAppResumed())
+        assertEquals(0, server.signIns)
+    }
+
+    @Test
     fun `offline a return does not sign in`() = runBlocking {
         online = false
 

@@ -186,5 +186,10 @@ class PenPalRefusedException(val refusal: PenPalRefusal, val status: Int) : IOEx
 /** An answer that is not the shape the contract gives it. Its message names a field, never a value. */
 class PenPalUnreadableException(message: String) : IOException(message)
 
-/** A value with the ETag it came with, which a later read sends back as `If-None-Match`. */
+/**
+ * A value with the ETag it came with, which a later read sends back as `If-None-Match`. A store
+ * that keeps the decoded value rather than the answer's body keeps the build that decoded it too,
+ * and drops the ETag under another ([org.ntust.app.tigerduck.data.sharing.ImportedClassTableFile]):
+ * a later build may read more of the same answer.
+ */
 data class ETagged<T>(val value: T, val etag: String?)

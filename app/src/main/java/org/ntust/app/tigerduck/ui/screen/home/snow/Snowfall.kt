@@ -1,5 +1,5 @@
-// The falling snow over Home, as the iPhone's Snowfall (HomeSnowfall.swift). The iPhone hands its
-// flakes to a CAEmitterLayer; Android has none, so a Canvas draws a SnowField each frame.
+// The falling snow, as the iPhone's Snowfall (Snowfall.swift): SpriteKit draws the iPhone's flakes,
+// a Canvas these. SnowField moves them on both.
 
 package org.ntust.app.tigerduck.ui.screen.home.snow
 
@@ -18,11 +18,11 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.MutableLongState
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableLongStateOf
-import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Modifier
@@ -35,7 +35,6 @@ import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalView
-import androidx.compose.ui.unit.IntSize
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
@@ -47,16 +46,17 @@ import android.graphics.Canvas as BitmapCanvas
 internal val LocalSnowRandom = staticCompositionLocalOf<Random> { Random.Default }
 
 /**
- * Snow falling over what is under it, [dark] or light, in three depths ([SnowField]), leaning with
- * the wind, a gust and the phone's tilt ([TiltSensor]). It runs only while the page's lifecycle is
- * started: Home on screen with the app in the foreground. Each start opens on a full fall, so Home
- * opens already snowing, and so does a return to it. Battery saver halves the flakes. It draws in
- * its own layer, from a state only the draw phase reads, so a frame neither recomposes nor redraws
- * the page under it, and allocates nothing in its drawing. It takes no touches: nothing in it
- * handles a pointer.
+ * Snow falling over what is under it, [dark] or light, in three depths ([SnowField]), along a
+ * gravity the wind, a gust and the phone's tilt ([TiltSensor]) turn. It starts at the top while
+ * [emitting]; once not, the flakes in the air fall out, and [onEmpty] is called as the last leaves,
+ * for the caller to take it away. It runs only while the lifecycle is started, on screen with the
+ * app in the foreground, and picks up where it stood. Battery saver halves the flakes and the
+ * frames. It draws in its own layer, from a state only the draw phase reads, so a frame neither
+ * recomposes nor redraws the page under it, and allocates nothing in its drawing. It takes no
+ * touches: nothing in it handles a pointer.
  */
 @Composable
-internal fun Snowfall(dark: Boolean, modifier: Modifier = Modifier) {
+internal fun Snowfall(emitting: Boolean, dark: Boolean, onEmpty: () -> Unit, modifier: Modifier = Modifier) {
     val context = LocalContext.current.applicationContext
     val view = LocalView.current
     val density = LocalDensity.current.density
@@ -64,47 +64,53 @@ internal fun Snowfall(dark: Boolean, modifier: Modifier = Modifier) {
     val random = LocalSnowRandom.current
     val field = remember { SnowField(random) }
     val flake = remember(dark) { flake(dark) }
+    val looks = remember(dark) { Snow.looks(dark) }
     val paint = remember { Paint(Paint.FILTER_BITMAP_FLAG) }
     val rect = remember { RectF() }
     val frame = remember { mutableLongStateOf(0L) }
-    var size by remember { mutableStateOf(IntSize.Zero) }
+    val latestOnEmpty by rememberUpdatedState(onEmpty)
 
-    // The field follows the size, mode and density; a new size, as a split-screen divider dragged,
-    // keeps its flakes and arrays (SnowField.fit).
-    LaunchedEffect(size, dark, density) {
-        if (size.width > 0 && size.height > 0) field.fit(size.width.toFloat(), size.height.toFloat(), density, dark)
-    }
-    // The fall, its sensor and its receiver follow the lifecycle alone, so a new size leaves them be.
+    // As the composition applies, before the next frame's step: a fall turned on again as its last
+    // flake leaves is not called empty.
+    SideEffect { field.emitting = emitting }
+    // The fall, its sensor and its receiver follow the lifecycle alone, so a new size, a new mode or
+    // the fall's stop leaves them be.
     LaunchedEffect(lifecycle) {
-        lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) { fall(context, view, field, frame) }
+        lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) { fall(context, view, field, frame) { latestOnEmpty() } }
     }
     Canvas(
         modifier
-            .onSizeChanged { size = it }
+            .onSizeChanged { field.resize(it.width / density, it.height / density) }
             .graphicsLayer { clip = true },
     ) {
         // The one state read per frame, here in the draw phase alone.
         val _ = frame.longValue
-        drawFlakes(field, flake, paint, rect)
+        drawFlakes(field, looks, flake, paint, rect)
     }
 }
 
 /**
- * One start's fall: full at once, watching the tilt and battery saver, stepped and redrawn each
- * frame until the lifecycle stops it. A field not fitted to a size yet fills as it is fitted.
+ * One start's fall: watching the tilt and battery saver, stepped and redrawn each frame it is due
+ * until the lifecycle stops it, or the caller takes it away on [onEmpty].
  */
-private suspend fun fall(context: Context, view: View, field: SnowField, frame: MutableLongState) {
-    val saver = watchPowerSave(context) { field.powerSave = it }
-    field.refill()
+private suspend fun fall(context: Context, view: View, field: SnowField, frame: MutableLongState, onEmpty: () -> Unit) {
+    val pacer = FramePacer()
+    val saver = watchPowerSave(context) { saving ->
+        field.thickness = if (saving) Snow.POWER_SAVE_SHARE else 1f
+        pacer.framesPerSecond = if (saving) Snow.POWER_SAVE_FRAMES_PER_SECOND else Snow.FRAMES_PER_SECOND
+    }
     val tilt = TiltSensor(context)
     tilt.start(view.display)
     try {
         var last = 0L
         // One lambda for every frame.
         val onFrame: (Long) -> Unit = { now ->
-            if (last != 0L) field.step((now - last) / NANOS_A_SECOND.toFloat(), now / NANOS_A_SECOND, tilt.tilt)
-            last = now
-            frame.longValue = now
+            if (pacer.due(now)) {
+                if (last != 0L) field.step((now - last) / NANOS_A_SECOND.toFloat(), Snow.gravity(now / NANOS_A_SECOND, tilt.tilt))
+                last = now
+                frame.longValue = now
+                if (!field.emitting && field.isEmpty) onEmpty()
+            }
         }
         while (true) withFrameNanos(onFrame)
     } finally {
@@ -113,12 +119,17 @@ private suspend fun fall(context: Context, view: View, field: SnowField, frame: 
     }
 }
 
-private fun DrawScope.drawFlakes(field: SnowField, flake: Bitmap, paint: Paint, rect: RectF) {
+private fun DrawScope.drawFlakes(field: SnowField, looks: Array<SnowLook>, flake: Bitmap, paint: Paint, rect: RectF) {
     drawIntoCanvas { canvas ->
         val native = canvas.nativeCanvas
-        field.forEachVisible { x, y, radius, alpha ->
+        for (i in 0 until field.count) {
+            val look = looks[field.depth[i]]
+            val x = field.x[i] * density
+            val y = field.y[i] * density
+            val radius = Snow.FLAKE_DP / 2 * look.scale * field.sizeFactor[i] * density
+            if (x < -radius || x > size.width + radius || y < -radius || y > size.height + radius) continue
             rect.set(x - radius, y - radius, x + radius, y + radius)
-            paint.alpha = (alpha * 255).toInt()
+            paint.alpha = (Snow.alpha(look, field.alphaOffset[i]) * 255).toInt()
             native.drawBitmap(flake, null, rect, paint)
         }
     }

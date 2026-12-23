@@ -101,6 +101,32 @@ class PenPalRefreshTest {
         assertEquals(listOf("list", "class-table $MING", "list"), backend.requests)
     }
 
+    /** The list and the shares are kept decoded, so an update that reads more of them asks for them whole (tigerduck-backend#402). */
+    @Test
+    fun `after an app update one run reads the list and every share again, and a refused share goes`() {
+        val allows = allows(clubs = true)
+        listing("\"v1\"", listed(allowsMe = allows, versions = versions(clubs = "b1")))
+        backend.answer("class-table $MING") { classTable("a1") }
+        backend.answer("clubs $MING") { PenPalClubs(listOf(PenPalClub(93, "#2ECC71")), "b1") }
+        refreshed()
+
+        val updated = ImportedClassTableStore({ file }, { "B11300000" }, Dispatchers.Unconfined, appVersion = -1)
+        val job = SupervisorJob()
+        val afterUpdate = PenPalRefresh(
+            updated, { preferences }, backend, gate, { documentSyncs += it }, { clock }, CoroutineScope(job + Dispatchers.Unconfined),
+        )
+        listing("\"v1\"", listed(allowsMe = allows, versions = versions(clubs = "b1")))
+        unchanged()
+        backend.answer("class-table $MING") { classTable("a1") }
+        repeat(2) { backend.answer("clubs $MING") { throw PenPalRefusedException(PenPalRefusal.NOT_ALLOWED, 403) } }
+        runBlocking { repeat(2) { afterUpdate.refresh(signIn) } }
+        job.cancel()
+
+        assertEquals(listOf(null, null, "\"v1\""), backend.listETags)
+        assertEquals("read once more, then unchanged", 2, backend.count("class-table $MING"))
+        assertEquals(emptyList<PenPalClub>(), updated.tables.value.people.single().penPal!!.clubs)
+    }
+
     @Test
     fun `only the read whose version changed is made, and it keeps the version the answer names`() {
         val allows = allows(clubs = true)

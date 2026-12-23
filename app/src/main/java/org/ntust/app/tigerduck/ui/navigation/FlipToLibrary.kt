@@ -320,8 +320,8 @@ private fun flipDetectorIfSupported(context: Context, onFaceDown: () -> Unit): F
 private fun navigateToLibrary(navController: NavController): Boolean {
     val currentRoute = navController.currentDestination?.route
     if (currentRoute == Screen.Library.route) return false
-    navController.navigate(Screen.Library.route) {
-        launchSingleTop = true
+    navController.openLink(Screen.Library.route) {
+        navController.navigate(Screen.Library.route) { launchSingleTop = true }
     }
     return true
 }

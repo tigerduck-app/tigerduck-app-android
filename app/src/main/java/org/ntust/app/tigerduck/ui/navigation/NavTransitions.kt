@@ -11,12 +11,15 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.IntOffset
 import androidx.navigation.NamedNavArgument
 import androidx.navigation.NavBackStackEntry
 import androidx.navigation.NavGraphBuilder
 import androidx.navigation.compose.composable
+import org.ntust.app.tigerduck.ui.screen.home.snow.HomeSnowBankFading
+import org.ntust.app.tigerduck.ui.screen.home.snow.LocalHomeSnowBankFade
 
 // One slide for every push and pop, the back swipe included: NavHost's own
 // predictive-back default is a scale-down to 70%, which Android 16 plays on
@@ -92,7 +95,8 @@ internal fun AnimatedContentTransitionScope<NavBackStackEntry>.popExit(tabRoutes
 /**
  * A [composable] destination painted with the theme background. Many screens
  * leave their background to the outer Scaffold; while two screens slide past
- * each other, one would show through the other.
+ * each other, one would show through the other. Home's snow bank fades out over
+ * the page the app leaves Home for ([HomeSnowBankFading]).
  */
 internal fun NavGraphBuilder.page(
     route: String,
@@ -100,6 +104,9 @@ internal fun NavGraphBuilder.page(
     content: @Composable (NavBackStackEntry) -> Unit,
 ) = composable(route, arguments) { entry ->
     Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
-        content(entry)
+        val fade = LocalHomeSnowBankFade.current
+        // One copy, on the app's own pages: none on a page of a navigation inside one, the course sheet's.
+        CompositionLocalProvider(LocalHomeSnowBankFade provides null) { content(entry) }
+        if (fade != null) HomeSnowBankFading(fade, page = entry.id, isHome = route == Screen.Home.route)
     }
 }

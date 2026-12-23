@@ -43,7 +43,7 @@ import javax.inject.Inject
 class ShownPersonActions internal constructor(
     private val store: ImportedClassTableStore,
     /** [ImportedCourseLookup.refreshed]: a term's courses looked up again, null when no lookup went through. */
-    private val lookUpTerm: suspend (semester: String, courseNos: List<String>, current: List<Course>) -> List<Course>?,
+    private val lookUpTerm: suspend (semester: String, courseNos: List<String>, current: List<Course>, signIn: SignIn) -> List<Course>?,
     /** Reads the pen pals for a sign-in, and the club feed they may come to need ([PenPalTriggers.read]). */
     private val read: suspend (SignIn) -> Unit,
     /** [read] on the application's scope ([PenPalTriggers.requestRead]). */
@@ -128,9 +128,9 @@ class ShownPersonActions internal constructor(
             // From the store, which the read has written, rather than the page, which may not have drawn it yet.
             val person = table.person?.let { drawn -> store.tables.value.people.firstOrNull { it.id == drawn.id } } ?: return
             val term = person.terms.firstOrNull { it.semester == semester } ?: return
-            val refreshed = lookUpTerm(term.semester, term.courseNos, term.courses)
+            val refreshed = lookUpTerm(term.semester, term.courseNos, term.courses, signIn)
             if (refreshed == null) {
-                if (store.tables.value.people.any { it.id == person.id }) _problems.tryEmit(ImportedTableProblem.LOOKUP_FAILED)
+                if (signIn.isCurrent && store.tables.value.people.any { it.id == person.id }) _problems.tryEmit(ImportedTableProblem.LOOKUP_FAILED)
                 return
             }
             val change = store.updateCourses(person.id, term.semester, term.courseNos, refreshed, person.importedAt, signIn)

@@ -54,14 +54,15 @@ class HomeSnowOrderTest {
             CompositionLocalProvider(LocalSnowRandom provides Random(SEED)) {
                 MaterialTheme(colorScheme = darkColorScheme(background = page)) {
                     Box(Modifier.fillMaxSize().background(page)) {
-                        HomeSnowLayers(snowing = true) {
-                            Box(Modifier.fillMaxHeight().fillMaxWidth(0.5f).background(content))
+                        HomeSnowfall(onHome = true, snowing = true) {
+                            HomeWithSnowBank(snowing = true) { Box(Modifier.fillMaxHeight().fillMaxWidth(0.5f).background(content)) }
                         }
                     }
                 }
             }
         }
-        repeat(5) { composeRule.mainClock.advanceTimeByFrame() }
+        // Past the bank's second to fade in, and long enough for the fall, from the top, to come down.
+        composeRule.mainClock.advanceTimeBy(FALLEN_MILLIS)
         return composeRule.onRoot().captureToImage().toPixelMap()
     }
 
@@ -95,10 +96,12 @@ class HomeSnowOrderTest {
     }
 
     private companion object {
+        const val FALLEN_MILLIS = 8_000L
+
         /** The flakes' seed, so the pixels they cover are the same at every run. */
         const val SEED = 957
 
-        /** Pixels of the content flakes lie over: the seed's flakes cover some 6,300, a fall behind it none. */
+        /** Pixels of the content flakes lie over: the seed's flakes cover well more, a fall behind it none. */
         const val FLAKED = 1_000
     }
 }

@@ -59,7 +59,7 @@ class ShownPersonActionsTest {
 
     private val actions = ShownPersonActions(
         store = store,
-        lookUpTerm = { _, nos, _ -> ran += "lookup ${nos.joinToString()}"; lookup(nos) },
+        lookUpTerm = { _, nos, _, _ -> ran += "lookup ${nos.joinToString()}"; lookup(nos) },
         read = { assertEquals(signIn, it); ran += "read"; onRead() },
         requestRead = { assertEquals(signIn, it); ran += "request read" },
         lookUpPenPal = { id, term, _ -> ran += "pen pal $id $term" },
@@ -149,7 +149,7 @@ class ShownPersonActionsTest {
         val series = SignInSeries()
         val before = series.current
         holding(lin)
-        val ended = ShownPersonActions(store, { _, nos, _ -> series.end(); nos.map { Course(courseNo = it, courseName = "Late") } }, {}, {}, { _, _, _ -> }, emptyFlow(), edits = edits)
+        val ended = ShownPersonActions(store, { _, nos, _, _ -> series.end(); nos.map { Course(courseNo = it, courseName = "Late") } }, {}, {}, { _, _, _ -> }, emptyFlow(), edits = edits)
 
         runBlocking { ended.refresh(shown(LIN), before) }
 
@@ -160,7 +160,7 @@ class ShownPersonActionsTest {
     fun `a pull in the demo reads the pen pals and asks the school to look nothing up`() {
         val demo = SignInSeries(demo = true).current
         val inDemo = ShownPersonActions(
-            store, { _, nos, _ -> ran += "lookup ${nos.joinToString()}"; null }, { ran += "read" }, {}, { _, _, _ -> }, emptyFlow(),
+            store, { _, nos, _, _ -> ran += "lookup ${nos.joinToString()}"; null }, { ran += "read" }, {}, { _, _, _ -> }, emptyFlow(),
             demo = DemoPenPals()::covers, edits = edits,
         )
         holding(lin, person("ming", listOf("CS1010001"), penPal = false))

@@ -32,7 +32,7 @@ import org.ntust.app.tigerduck.auth.session.StartsAccountWork
 import org.ntust.app.tigerduck.debug.DebugFixtureStore
 import org.ntust.app.tigerduck.emptyclassroom.ClassroomDemoData
 import org.ntust.app.tigerduck.emptyclassroom.ClassroomUsageService
-import org.ntust.app.tigerduck.network.NetworkChecker
+import org.ntust.app.tigerduck.network.networkChecker
 import org.ntust.app.tigerduck.shared.Course
 import org.ntust.app.tigerduck.ui.screen.emptyclassroom.AppFinderEnvironment
 import org.robolectric.RobolectricTestRunner
@@ -268,7 +268,7 @@ class DemoSessionTest {
         world.credentials.signOutSchoolAccount()
         val environment = AppFinderEnvironment(
             world.auth, world.academicCalendar, world.dataCache, world.courseService, world.appPrefs,
-            NetworkChecker(context), world.demoShows.courseChanges, world.sessions,
+            networkChecker(context), world.demoShows.courseChanges, world.sessions,
         )
 
         assertEquals(AcademicCalendar.EMPTY, environment.calendar())
