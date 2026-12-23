@@ -74,7 +74,7 @@ class SchoolUploadsTest {
 
     private val sources = object : TermCourseSync.Sources {
         override fun servesSelection(semester: String) = semester == TERM
-        override suspend fun selection(studentId: String, password: String, fresh: Boolean) = answer
+        override suspend fun selection(studentId: String, password: String, semester: String, fresh: Boolean) = answer
         override suspend fun moodle(): List<MoodleEnrolledCourse> = emptyList()
         override suspend fun lookUp(semester: String, courseNo: String, moodle: MoodleEnrolledCourse?, kept: Course?): Course =
             Course.fromSchedule(courseNo, courseNo, classroom = "IB-202", schedule = mapOf(2 to listOf("5")), moodleIdNumber = "$semester$courseNo")

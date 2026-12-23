@@ -1649,7 +1649,7 @@ class ClassTableViewModel @Inject constructor(
                 val selectionDef = async {
                     if (servesSelectionSemester) {
                         try {
-                            courseService.fetchEnrolledCourseNos(studentId, password)
+                            courseService.fetchEnrolledCourseNos(studentId, password, semester)
                         } catch (e: Exception) {
                             Log.e("ClassTableVM", "Failed to fetch course list: ${e.logSummary()}")
                             emptyList()
@@ -1966,7 +1966,7 @@ class ClassTableViewModel @Inject constructor(
         val servesSelection = semester == semesterCatalog.selectionSemesterCode()
         val selectionNos = if (servesSelection) {
             try {
-                courseService.fetchEnrolledCourseNos(studentId, password)
+                courseService.fetchEnrolledCourseNos(studentId, password, semester)
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {

@@ -52,8 +52,8 @@ internal suspend fun enrolledMoodleCourses(moodleService: MoodleService): List<M
         moodleService.fetchEnrolledCourses()
     }
 
-/** Course selection's enrolled course numbers, which its status then says, or null once asking failed. */
-internal suspend fun enrolledCourseNos(courseService: CourseService, studentId: String, password: String): List<String>? =
+/** Course selection's enrolled course numbers of [semester], which its status then says, or null once asking failed. */
+internal suspend fun enrolledCourseNos(courseService: CourseService, studentId: String, password: String, semester: String): List<String>? =
     retryingOrNull(
         ServerKind.COURSE_SELECTION,
         failed = { e ->
@@ -62,5 +62,5 @@ internal suspend fun enrolledCourseNos(courseService: CourseService, studentId: 
         },
     ) {
         if (BuildConfig.DEBUG) ServerFailureSimulator.check(ServerKind.COURSE_SELECTION)
-        courseService.fetchEnrolledCourseNos(studentId, password)
+        courseService.fetchEnrolledCourseNos(studentId, password, semester)
     }?.also { ServerStatusTracker.set(ServerStatus.OK, ServerKind.COURSE_SELECTION) }

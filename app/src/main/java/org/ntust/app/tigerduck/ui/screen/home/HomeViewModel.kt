@@ -825,7 +825,7 @@ class HomeViewModel @Inject constructor(
         val courseNosDef = async {
             if (!servesSelectionSemester) return@async emptyList()
             if (!signedInForCourseSelection { authService.ensureAuthenticated() }) return@async null
-            enrolledCourseNos(courseService, studentId, password)?.also { answeredAt = System.currentTimeMillis() }
+            enrolledCourseNos(courseService, studentId, password, semester)?.also { answeredAt = System.currentTimeMillis() }
         }
 
         val courseNos = courseNosDef.await()

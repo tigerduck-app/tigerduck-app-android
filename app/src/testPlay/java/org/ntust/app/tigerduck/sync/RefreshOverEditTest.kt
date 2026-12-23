@@ -123,7 +123,7 @@ class RefreshOverEditTest {
         var once = false
         val sources = object : TermCourseSync.Sources {
             override fun servesSelection(semester: String) = semester == term
-            override suspend fun selection(studentId: String, password: String, fresh: Boolean) = listOf(CS1, CS2)
+            override suspend fun selection(studentId: String, password: String, semester: String, fresh: Boolean) = listOf(CS1, CS2)
             override suspend fun moodle(): List<MoodleEnrolledCourse> = emptyList()
             override suspend fun lookUp(semester: String, courseNo: String, moodle: MoodleEnrolledCourse?, kept: Course?): Course {
                 if (!once) {
