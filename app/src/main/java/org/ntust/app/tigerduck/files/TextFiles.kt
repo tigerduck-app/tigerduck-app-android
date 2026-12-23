@@ -50,9 +50,9 @@ object TextPreviews {
         val bytes = if (truncated) buffer.copyOf(limitBytes) else buffer
         val text = decoded(bytes, mayEndMidCharacter = truncated) ?: when (kind) {
             ViewerKind.TEXT_IF_READABLE -> null
-            ViewerKind.CODE -> if (isBinary(bytes)) null else marked(bytes)
+            ViewerKind.CODE -> if (isBinary(bytes)) null else knownText(bytes, mayEndMidCharacter = truncated)
             // Known to be text, so a NUL or control characters in it don't matter.
-            else -> characters(bytes, mayEndMidCharacter = truncated) ?: marked(bytes)
+            else -> knownText(bytes, mayEndMidCharacter = truncated)
         }
         return text?.let { TextPreview(it.replace("\r\n", "\n").replace('\r', '\n'), truncated) }
     }
@@ -63,8 +63,15 @@ object TextPreviews {
         return characters(bytes, mayEndMidCharacter)?.takeIf { text -> looksLikeText(minOf(text.length, SAMPLE)) { text[it].code } }
     }
 
-    /** [bytes] in the encoding every one of them fits, control characters or not; null when none does. */
-    private fun characters(bytes: ByteArray, mayEndMidCharacter: Boolean): String? {
+    /** [bytes] of a file known to be text: any that fit Big5 are, rare characters too, before any is marked as bad. */
+    private fun knownText(bytes: ByteArray, mayEndMidCharacter: Boolean): String =
+        characters(bytes, mayEndMidCharacter, anyBig5 = true) ?: marked(bytes)
+
+    /**
+     * [bytes] in the encoding every one of them fits, control characters or not; null when none
+     * does. Big5 only when they look like Chinese ([isLikelyBig5]), or whenever they fit with [anyBig5].
+     */
+    private fun characters(bytes: ByteArray, mayEndMidCharacter: Boolean, anyBig5: Boolean = false): String? {
         val cuts = if (mayEndMidCharacter) 0..3 else 0..0
         fun decode(from: Int, charset: Charset, unit: Int = 1): String? {
             val size = (bytes.size - from) / unit * unit
@@ -72,7 +79,7 @@ object TextPreviews {
         }
         utf16Of(bytes)?.let { return decode(2, it, unit = 2) }
         val start = if (bytes.startsWith(0xEF, 0xBB, 0xBF)) 3 else 0
-        return decode(start, Charsets.UTF_8) ?: if (isLikelyBig5(bytes, start)) decode(start, BIG5) else null
+        return decode(start, Charsets.UTF_8) ?: if (anyBig5 || isLikelyBig5(bytes, start)) decode(start, BIG5) else null
     }
 
     private fun utf16Of(bytes: ByteArray): Charset? = when {

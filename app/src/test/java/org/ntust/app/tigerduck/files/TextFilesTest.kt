@@ -107,6 +107,15 @@ class TextFilesTest {
         assertEquals(1, TextRows.of("————\nabcde").widest.first())
     }
 
+    /** 彧 leads with a byte Latin-1's accented letters use too: a guess for an unknown file, not for a known one. */
+    @Test
+    fun `text and source of rare big5 characters are read, not marked as bad`() {
+        val rare = "荀彧".toByteArray(Charset.forName("Big5")).drop(2).toByteArray()
+        assertEquals("彧", load(rare, "a.txt", ViewerKind.TEXT)!!.rows.text)
+        assertEquals("// 彧", load("// ".toByteArray() + rare, "a.c", ViewerKind.CODE)!!.rows.text)
+        assertNull(load(rare, "output", ViewerKind.TEXT_IF_READABLE))
+    }
+
     @Test
     fun `plain big5 text with a NUL or control characters is still big5`() {
         val big5 = "課程大綱".toByteArray(Charset.forName("Big5"))
