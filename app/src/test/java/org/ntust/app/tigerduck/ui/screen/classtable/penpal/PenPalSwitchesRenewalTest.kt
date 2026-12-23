@@ -1,6 +1,7 @@
 package org.ntust.app.tigerduck.ui.screen.classtable.penpal
 
 import android.content.Context
+import androidx.lifecycle.viewModelScope
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -20,6 +21,7 @@ import org.ntust.app.tigerduck.data.preferences.AppPreferences
 import org.ntust.app.tigerduck.data.preferences.V3TokenStore
 import org.ntust.app.tigerduck.data.sharing.ImportedClassTableStore
 import org.ntust.app.tigerduck.mail.MainDispatcherRule
+import org.ntust.app.tigerduck.mail.cancelAndJoinAllBlocking
 import org.ntust.app.tigerduck.network.resolveAnnouncementEndpoint
 import org.ntust.app.tigerduck.penpal.PenPalChanges
 import org.ntust.app.tigerduck.penpal.PenPalClient
@@ -76,9 +78,10 @@ class PenPalSwitchesRenewalTest {
     /**
      * The page of the pen pal [MING], whose changes go to [baseUrl] through [client] under a
      * session whose access token has 10 s left, so each renews it first. A renewal refused, or with
-     * no answer, is followed by a sign-in through `login`, as StoredAccountSignIn's.
+     * no answer, is followed by a sign-in through `login`, as StoredAccountSignIn's. Its changes
+     * run on [changes], as the app's on its application scope.
      */
-    private fun page(baseUrl: String, client: OkHttpClient): PenPalSwitchesViewModel {
+    private fun page(baseUrl: String, client: OkHttpClient, changes: CoroutineScope): PenPalSwitchesViewModel {
         val prefs = AppPreferences(context).apply { announcementApiBaseUrlOverride = baseUrl }
         // Never the real backend.
         assertTrue(resolveAnnouncementEndpoint(prefs).overrideApplied)
@@ -91,8 +94,8 @@ class PenPalSwitchesRenewalTest {
         }
         val signIn = manager.session.signIns.current
         runBlocking { list.update(signIn) { listOf(penPal(MING)) } }
-        val changes = PenPalChanges(PenPalClient(client, prefs, manager) { false }, covers = { false }, store = list, readListAgain = {})
-        return PenPalSwitchesViewModel(MING, list, changes, { signIn }, { true }, CoroutineScope(SupervisorJob() + Dispatchers.Unconfined))
+        val penPals = PenPalChanges(PenPalClient(client, prefs, manager) { false }, covers = { false }, store = list, readListAgain = {})
+        return PenPalSwitchesViewModel(MING, list, penPals, { signIn }, { true }, changes)
     }
 
     /** A switch or an end, each made on a page of its own, so each renews the session itself. */
@@ -104,15 +107,27 @@ class PenPalSwitchesRenewalTest {
      */
     private fun failureOf(change: Change, baseUrl: String, client: OkHttpClient): Failure? {
         asked.clear()
-        val viewModel = page(baseUrl, client)
-        runBlocking {
-            when (change) {
-                Change.SWITCH -> viewModel.set(PenPalShared.CLUBS, true)
-                Change.END -> viewModel.end()
-            }?.join()
+        val changes = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined)
+        val viewModel = page(baseUrl, client, changes)
+        try {
+            runBlocking {
+                when (change) {
+                    Change.SWITCH -> viewModel.set(PenPalShared.CLUBS, true)
+                    Change.END -> viewModel.end()
+                }?.join()
+            }
+            assertFalse(viewModel.gone.value)
+            return viewModel.failure.value
+        } finally {
+            // The test's Main, an UnconfinedTestDispatcher, runs a coroutine on whatever thread
+            // resumes it: the change came back from the client's Dispatchers.IO and ran on there,
+            // and so did the page's flows its end woke, still running after the join. One that
+            // reached for Main after the rule reset it failed a later runTest in the same JVM
+            // (#954). So the page is left, as a screen leaves it, and its changes are stopped,
+            // the one still out when a join above did not end included, and the test waits for
+            // all of them to end.
+            cancelAndJoinAllBlocking(listOf(changes, viewModel.viewModelScope))
         }
-        assertFalse(viewModel.gone.value)
-        return viewModel.failure.value
     }
 
     /** What each request the backend was asked for went to, past `/api/`: the renewals and the sign-ins. */

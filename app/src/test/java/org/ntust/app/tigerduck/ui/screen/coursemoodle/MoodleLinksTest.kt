@@ -52,4 +52,46 @@ class MoodleLinksTest {
         val page = "https://moodle2.ntust.edu.tw/mod/page/view.php?id=1"
         assertEquals("any other link is left alone", page, moodleWebLink(page))
     }
+
+    @Test
+    fun `a link whose host a backslash ends opens on that host, the one a browser reads, without its token or key`() {
+        assertEquals("https://moodle2.ntust.edu.tw/@evil.example/", moodleWebLink("https://moodle2.ntust.edu.tw\\@evil.example/?token=S1"))
+        assertEquals(
+            "https://moodle2.ntust.edu.tw/@evil.example/pluginfile.php/1/a.pdf",
+            moodleWebLink("https://moodle2.ntust.edu.tw\\@evil.example/tokenpluginfile.php/KEY2/1/a.pdf"),
+        )
+    }
+
+    @Test
+    fun `a link whose path a backslash separates opens without its wstoken or key`() {
+        assertEquals("https://moodle2.ntust.edu.tw/pluginfile.php/1/a.pdf", moodleWebLink("https://moodle2.ntust.edu.tw/pluginfile.php\\wstoken\\SECRET1/1/a.pdf"))
+        assertEquals("https://moodle2.ntust.edu.tw/pluginfile.php/1/a.pdf", moodleWebLink("https://moodle2.ntust.edu.tw/tokenpluginfile.php\\KEY2\\1/a.pdf"))
+        assertEquals(
+            "https://moodle2.ntust.edu.tw/",
+            moodleWebLink("https://moodle2.ntust.edu.tw/webservice\\pluginfile.php/wstoken%5CSECRET3\\1/a.pdf"),
+        )
+    }
+
+    @Test
+    fun `an autologin link opens the page it goes on to, which the app signs in to itself, without the link's key`() {
+        val link = moodleWebLink("https://moodle2.ntust.edu.tw/admin/tool/mobile/autologin.php?userid=7&key=S1&urltogo=https%3A%2F%2Fmoodle2.ntust.edu.tw%2Fmod%2Fpage%2Fview.php%3Fid%3D3")
+        assertEquals("https://moodle2.ntust.edu.tw/mod/page/view.php?id=3", link)
+        assertEquals(true, org.ntust.app.tigerduck.network.moodle.MoodleAutologin.isSignInTarget(link))
+    }
+
+    @Test
+    fun `a link of the site's host, any port, loses wstoken in any case or escape, a wstoken segment and its user`() {
+        assertEquals(
+            "http://moodle2.ntust.edu.tw:8443/pluginfile.php/1/a.pdf?x=1",
+            moodleWebLink("http://u:p@moodle2.ntust.edu.tw:8443/webservice/pluginfile.php/1/a.pdf?WSTOKEN=S1&x=1&w%73token=S2&%252574oken=S3"),
+        )
+        assertEquals(
+            "https://moodle2.ntust.edu.tw/mod/page/view.php?id=1",
+            moodleWebLink("https://moodle2.ntust.edu.tw/mod/page/view.php?id=1&wstoken=S4"),
+        )
+        assertEquals(
+            "https://moodle2.ntust.edu.tw/pluginfile.php/1/a.pdf",
+            moodleWebLink("https://moodle2.ntust.edu.tw/tokenpluginfile.php/KEY5/1/a.pdf"),
+        )
+    }
 }

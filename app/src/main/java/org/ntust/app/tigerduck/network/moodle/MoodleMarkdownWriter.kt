@@ -208,7 +208,7 @@ internal class MarkdownWriter(
         val name = alt.ifEmpty { fileName(url) }
         val label = MoodleHtmlText.escaped(name.ifEmpty { url })
         // The source as written, before resolving it took any dot segment out, and as resolved.
-        val inline = !MoodleInlineImage.hasUnsafePath(source.trim().replace(" ", "%20")) && MoodleInlineImage.isFileSource(url)
+        val inline = !MoodleFileUrls.hasUnsafePath(source.trim().replace(" ", "%20")) && MoodleFileUrls.isFileSource(url)
         // Its alt text alone, which names it to TalkBack; none falls back to the Image label.
         if (style == MoodleHtmlText.Style.PAGE_TEXT && inline) {
             return "![${MoodleHtmlText.escaped(alt)}](${run.image(destination(url), alt)})"
