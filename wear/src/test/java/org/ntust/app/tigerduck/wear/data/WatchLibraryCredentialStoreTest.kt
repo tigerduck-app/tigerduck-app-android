@@ -18,20 +18,19 @@ import org.robolectric.RuntimeEnvironment
 class WatchLibraryCredentialStoreTest {
 
     // Plain preferences: Robolectric has no Android keystore for the encrypted ones.
-    private val store = WatchLibraryCredentialStore(
-        RuntimeEnvironment.getApplication().getSharedPreferences("watch-library-test", Context.MODE_PRIVATE),
-    )
+    private val prefs = RuntimeEnvironment.getApplication().getSharedPreferences("watch-library-test", Context.MODE_PRIVATE)
+    private val store = WatchLibraryCredentialStore(prefs)
 
     private var version = 0L
 
-    private fun push(username: String?) = store.applyPush(
+    private fun push(username: String?, sentAt: Long = System.currentTimeMillis()) = store.applyPush(
         hasCredentials = username != null,
         username = username,
         password = username?.let { "pw" },
         token = null,
         tokenExpiry = 0L,
         version = ++version,
-        issuedAtMs = System.currentTimeMillis(),
+        issuedAtMs = sentAt,
     )
 
     // The watch signing in with what the phone sent, as LibraryService does once the library answers.
@@ -102,5 +101,15 @@ class WatchLibraryCredentialStoreTest {
 
         assertFalse(signIn(generation))
         assertNull(store.libraryUsername)
+    }
+
+    @Test
+    fun `an account sent over seven days ago is never written to the watch`() {
+        val old = System.currentTimeMillis() - WatchLibraryCredentialStore.CREDENTIAL_TTL_MS - 1_000
+
+        assertEquals(WatchLibraryCredentialStore.ApplyResult.REJECTED_EXPIRED, push("B10000001", sentAt = old))
+
+        // The stored values themselves: the getters purge what is too old.
+        assertTrue(prefs.all.isEmpty())
     }
 }
