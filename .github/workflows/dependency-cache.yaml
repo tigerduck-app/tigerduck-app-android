@@ -59,7 +59,9 @@ jobs:
       # One job, not ci.yaml's legs: each leg would keep a copy of nearly the same gigabyte, and a
       # repository's caches share 10 GB. What a job does not use is dropped from the cache it
       # writes, so this runs all the legs' tasks. A test task gets everything it needs under
-      # --test-dry-run, and runs no test.
+      # --test-dry-run, and runs no test: Robolectric's Android jars too, which robolectricSdks
+      # resolves. ci.yaml's :shared:test is testDebugUnitTest alone, as AGP makes no unit test task
+      # for the release build.
       - name: Fetch what ci.yaml's legs use
         run: >-
           ./gradlew
