@@ -5,8 +5,12 @@ package org.ntust.app.tigerduck.mail
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.async
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.job
+import kotlinx.coroutines.joinAll
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.test.StandardTestDispatcher
+import kotlinx.coroutines.withTimeout
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -29,6 +33,9 @@ import org.ntust.app.tigerduck.mail.smtp.MailTransport
 import org.ntust.app.tigerduck.mail.store.MailCache
 import org.ntust.app.tigerduck.shared.account.SignInSeries
 import java.io.File
+import java.util.concurrent.CopyOnWriteArrayList
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
 
 /**
  * The folders a LIST resolved, kept on the phone with the account's other mail so that the next run
@@ -82,13 +89,19 @@ class MailStoredFoldersTest {
 
     private fun stored(repo: MailRepository) = runBlocking { repo.storedFolders() }
 
-    /** Waits for a sign-out's cleanup on the IO dispatcher to have emptied the phone's mail. */
-    private fun awaitMailEmptied() {
-        val deadline = System.currentTimeMillis() + 10_000
-        while (mailDir.walkTopDown().any { it.isFile }) {
-            check(System.currentTimeMillis() < deadline) { "the mail was never emptied" }
-            Thread.sleep(10)
-        }
+    /** The first student's folders in the phone's files, which a repository that listed them itself never reads. */
+    private fun storedOnDisk() = MailCache(mailDir).loadFolderList("b10000001@mail.ntust.edu.tw")
+
+    /**
+     * Signs [phone] out and waits for the cleanup it starts on the app's scope to end. Not by looking
+     * at the files until they are gone: a walk that meets a folder deleted under it fails.
+     */
+    private fun signOutAndAwaitCleanup(phone: Phone) = runBlocking {
+        val job = appScope.coroutineContext.job
+        val before = job.children.toSet()
+        phone.account.signOut(SignOutReason.MAIL)
+        withTimeout(10_000) { (job.children.toSet() - before).joinAll() }
+        assertFalse("the mail was never emptied", mailDir.walkTopDown().any { it.isFile })
     }
 
     @Test
@@ -123,10 +136,9 @@ class MailStoredFoldersTest {
     fun `a sign-out takes the stored folders with the rest of the mail`() {
         val phone = Phone()
         runBlocking { phone.signedIn().folders() }
-        assertNotNull(stored(phone.repo))
+        assertNotNull(storedOnDisk())
 
-        phone.account.signOut(SignOutReason.MAIL)
-        awaitMailEmptied()
+        signOutAndAwaitCleanup(phone)
 
         // The same student back, on the next run of the app, before any LIST: nothing kept.
         assertNull(stored(Phone().signedIn()))
@@ -136,7 +148,7 @@ class MailStoredFoldersTest {
     fun `the folders of a student who left are never read as the next one's`() {
         val phone = Phone()
         runBlocking { phone.signedIn().folders() }
-        assertNotNull(stored(phone.repo))
+        assertNotNull(storedOnDisk())
         // What the first student's files would be on the phone if their clear lost a race with a
         // write of theirs: copied aside, and put back once the next student has signed in.
         val aside = tmp.newFolder("aside")
@@ -194,21 +206,37 @@ class MailStoredFoldersTest {
         server.folders.remove("回收筒")
         val phone = Phone()
         val repo = phone.signedIn()
-        // The first LIST's answer, held on its way back to the caller.
-        val paused = StandardTestDispatcher()
-        val first = CoroutineScope(paused).async { repo.folders() }
-        paused.scheduler.runCurrent()
-        val deadline = System.currentTimeMillis() + 5_000
-        while (server.listCalls < 1) {
-            check(System.currentTimeMillis() < deadline) { "the first LIST never went out" }
-            Thread.sleep(5)
+        // Whether each LIST from here on found the trash, in the order the server answered them.
+        val foundTrash = CopyOnWriteArrayList<Boolean>()
+        val firstOut = CountDownLatch(1)
+        server.onListFolders = {
+            foundTrash += "回收筒" in server.folders
+            firstOut.countDown()
         }
-        // A delete creates the trash, and lists the folders again, after the first LIST.
-        assertFalse(runBlocking { repo.deletesPermanently("INBOX") })
-        while (!first.isCompleted) {
-            check(System.currentTimeMillis() < deadline + 5_000) { "the first LIST never came back" }
+        // The first LIST's answer, held on its way back to the caller until this scheduler runs.
+        val paused = StandardTestDispatcher()
+        val scope = CoroutineScope(paused)
+        try {
+            val first = scope.async { repo.folders() }
             paused.scheduler.runCurrent()
-            Thread.sleep(5)
+            assertTrue("the first LIST never went out", firstOut.await(10, TimeUnit.SECONDS))
+            // A delete creates the trash, and lists the folders again. It waits for the connection
+            // the first LIST holds, so the server has answered that one.
+            assertFalse(runBlocking { repo.deletesPermanently("INBOX") })
+            assertEquals("the first LIST came before the trash", false, foundTrash.first())
+            assertEquals("the last one after it", true, foundTrash.last())
+            assertFalse("the first LIST's answer is still held", first.isCompleted)
+
+            val deadline = System.currentTimeMillis() + 10_000
+            while (!first.isCompleted) {
+                check(System.currentTimeMillis() < deadline) { "the first LIST never came back" }
+                paused.scheduler.runCurrent()
+                Thread.sleep(5)
+            }
+            assertEquals("回收筒", runBlocking { first.await() }.nameOf(SpecialFolder.TRASH))
+        } finally {
+            scope.cancel()
+            paused.scheduler.runCurrent()
         }
 
         assertEquals("回收筒", stored(repo)?.nameOf(SpecialFolder.TRASH))

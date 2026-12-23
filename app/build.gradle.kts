@@ -725,6 +725,7 @@ dependencies {
 
 // The strings, generated from app-translation's source/*.json on every build.
 apply(from = rootProject.file("gradle/app-translation.gradle.kts"))
+apply(from = rootProject.file("gradle/robolectric-sdks.gradle.kts"))
 val appTranslationStrings = tasks.named("generateAppTranslationStrings")
 
 androidComponents {
