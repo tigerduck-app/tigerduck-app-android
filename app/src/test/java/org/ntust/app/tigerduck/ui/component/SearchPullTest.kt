@@ -117,6 +117,15 @@ class SearchPullTest {
 
     private fun SearchPull.notch(deltaPx: Float) = onPreScroll(Offset(0f, deltaPx), NestedScrollSource.UserInput)
 
+    /**
+     * A release whose settle runs to its end at once, before any of the test's own frames: a wait it
+     * left running is still to come, for the test to see.
+     */
+    private fun TestScope.flingSettlesAtOnce(pull: SearchPull) {
+        backgroundScope.launch(InstantFrames()) { pull.onPreFling(Velocity.Zero) }
+        runCurrent()
+    }
+
     @Test
     fun `a wheel's scroll that leaves the drawer part way settles it once the wheel goes quiet`() = wheel { pull, frames ->
         pull.notch(-20f)
@@ -133,7 +142,9 @@ class SearchPullTest {
         pull.notch(-20f)
         frames.run(6)
         pull.notch(-15f)
-        frames.run(6)
+        // 144 ms after the second notch and 240 after the first: a wait the first one left running
+        // would have the drawer visibly on its way by now.
+        frames.run(9)
         assertEquals("the second notch's wait is not over", 25f, drawer.revealPx, 0.01f)
 
         frames.run(60)
@@ -201,8 +212,7 @@ class SearchPullTest {
         frames.run(2)
         pull.pullDownNotch(10f)
         frames.run(2)
-        backgroundScope.launch(frames.clock) { pull.onPreFling(Velocity.Zero) }
-        frames.run(60)
+        flingSettlesAtOnce(pull)
         assertEquals("the release settles it shut from 20", 0f, drawer.revealPx, 0.01f)
 
         // The fling's own scroll, not a finger's: nothing but its end may settle what it moves.
@@ -245,8 +255,7 @@ class SearchPullTest {
         pull.pressed = true
         pull.notch(-20f)
         pull.pressed = false
-        backgroundScope.launch(frames.clock) { pull.onPreFling(Velocity.Zero) }
-        frames.run(60)
+        flingSettlesAtOnce(pull)
         assertEquals("the fling's release settles it open", 60f, drawer.revealPx, 0.01f)
 
         // The fling's own scroll, not a finger's: nothing but its end may settle what it moves.
@@ -254,15 +263,5 @@ class SearchPullTest {
         frames.run(60)
 
         assertEquals(30f, drawer.revealPx, 0.01f)
-    }
-
-    @Test
-    fun `a fling takes over from a wheel's wait`() = wheel { pull, frames ->
-        pull.notch(-20f)
-        frames.run(3)
-        backgroundScope.launch(frames.clock) { pull.onPreFling(Velocity.Zero) }
-        frames.run(60)
-
-        assertEquals(60f, drawer.revealPx, 0.01f)
     }
 }
