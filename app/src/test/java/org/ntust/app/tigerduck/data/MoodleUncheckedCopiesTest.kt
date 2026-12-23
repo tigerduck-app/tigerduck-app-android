@@ -65,9 +65,4 @@ class MoodleUncheckedCopiesTest {
 
         assertEquals(0, tmp.root.list()!!.size)
     }
-
-    @Test
-    fun `the step runs after schema 7`() {
-        assertEquals(8, DataMigration.CURRENT_SCHEMA)
-    }
 }

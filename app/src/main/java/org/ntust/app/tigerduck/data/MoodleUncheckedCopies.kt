@@ -6,10 +6,11 @@ import java.io.File
 import java.io.IOException
 
 /**
- * Builds before the key checks of tigerduck-app#1251 stored a course's Materials list, and course
- * files under the names it gave, that may hold a private access key they were never checked for.
- * [DataMigration]'s step from schema 7 deletes them, once: the list is fetched again, and a file
- * downloads again when it is opened. Member pictures and every other copy stay. As iOS
+ * Builds before the key checks of tigerduck-app#1251 stored a course's Materials list, and every
+ * downloaded course file under the name Moodle gave it, a post's and a submission's as well as a
+ * material's, with neither checked for a private access key. [DataMigration]'s step from schema 7
+ * deletes them, once: the list is fetched again, and a file downloads again when it is opened.
+ * Member pictures, named by the app, and every other copy stay. As iOS
  * `MoodleUncheckedCopiesPurgeMigration`.
  */
 internal object MoodleUncheckedCopies {
