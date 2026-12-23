@@ -118,13 +118,17 @@ internal class HomeSnowBankFade {
         timesLeft++
     }
 
+    /** Fades the copy of the latest [leave]. One left behind by a newer, not yet called off, no longer writes. */
     suspend fun play() {
-        animate(1f, 0f, animationSpec = tween(FADE_MILLIS, easing = { it * it * (3 - 2 * it) })) { value, _ -> opacity = value }
+        val time = timesLeft
+        animate(1f, 0f, animationSpec = tween(FADE_MILLIS, easing = { it * it * (3 - 2 * it) })) { value, _ ->
+            if (time == timesLeft) opacity = value
+        }
     }
 }
 
-/** The fade every page draws; one that never plays outside [HomeSnowfall]. */
-internal val LocalHomeSnowBankFade = staticCompositionLocalOf { HomeSnowBankFade() }
+/** The fade every page of the app's own navigation draws; null outside [HomeSnowfall] and within a page. */
+internal val LocalHomeSnowBankFade = staticCompositionLocalOf<HomeSnowBankFade?> { null }
 
 /**
  * [content], the whole app, with snow falling over it from the time [onHome] is while [snowing]:
@@ -183,12 +187,11 @@ internal fun HomeWithSnowBank(snowing: Boolean, content: @Composable () -> Unit)
 }
 
 /**
- * Over the page [page], Home's bank fading out after the app left Home ([HomeSnowBankFade]), in the
+ * Over the page [page], Home's bank fading out after the app left Home ([fade]), in the
  * place it had there; nothing over Home itself ([isHome]) or the page Home was left from.
  */
 @Composable
-internal fun BoxScope.HomeSnowBankFading(page: String, isHome: Boolean) {
-    val fade = LocalHomeSnowBankFade.current
+internal fun BoxScope.HomeSnowBankFading(fade: HomeSnowBankFade, page: String, isHome: Boolean) {
     if (isHome || !fade.shows || page == fade.leftPage) return
     SnowBank(
         onDarkPage(),

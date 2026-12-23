@@ -171,7 +171,7 @@ fun AppNavigation(
         OnboardingScreen()
     } else {
         PageSettingsHost { navController ->
-            HomeSnowfallOver(navController) {
+            HomeSnowfallOver(navController, appState.configuredTabs) {
                 MainNavigation(
                     navController = navController,
                     appState = appState,

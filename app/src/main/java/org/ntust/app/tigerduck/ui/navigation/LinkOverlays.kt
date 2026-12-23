@@ -53,6 +53,6 @@ internal fun NavController.followLink(target: String, leaveGuard: LeaveGuard, ov
     if (currentBackStackEntry.showsPage(target)) return
     leaveGuard.leave {
         overlays.closeFor(target)
-        open()
+        openLink(target, open)
     }
 }

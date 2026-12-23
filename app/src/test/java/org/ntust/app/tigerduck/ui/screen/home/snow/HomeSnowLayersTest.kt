@@ -5,6 +5,7 @@ import android.content.Context
 import android.content.Intent
 import android.hardware.Sensor
 import android.hardware.SensorManager
+import android.os.Looper
 import android.os.PowerManager
 import android.provider.Settings
 import androidx.activity.ComponentActivity
@@ -170,6 +171,31 @@ class HomeSnowLayersTest {
         bank().assertExists()
         fall().assertDoesNotExist()
         assertTrue("nothing watches the tilt", sensors.listeners.isEmpty())
+    }
+
+    @Test
+    fun `animations removed while it snows take the fall away, and let go of what it watched`() {
+        show(snowing = true)
+        fallAWhile()
+        fall().assertExists()
+        assertEquals(1, sensors.listeners.size)
+
+        val scale = Settings.Global.getUriFor(Settings.Global.ANIMATOR_DURATION_SCALE)
+        fun animate(scaleTo: Float) = set {
+            Settings.Global.putFloat(app.contentResolver, Settings.Global.ANIMATOR_DURATION_SCALE, scaleTo)
+            app.contentResolver.notifyChange(scale, null)
+            shadowOf(Looper.getMainLooper()).idle()
+        }
+        animate(0f)
+        frames()
+        bank().assertExists()
+        fall().assertDoesNotExist()
+        assertTrue(sensors.listeners.isEmpty())
+        assertTrue(powerSaveReceivers().isEmpty())
+
+        animate(1f)
+        frames()
+        fall().assertExists()
     }
 
     @Test

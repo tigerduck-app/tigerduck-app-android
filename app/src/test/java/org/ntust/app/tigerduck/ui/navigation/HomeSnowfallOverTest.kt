@@ -10,7 +10,9 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assert
+import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
+import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.navigation.NavHostController
@@ -42,15 +44,16 @@ class HomeSnowfallOverTest {
 
     private val pages = listOf(
         Screen.Home.route, Screen.ClassTable.route, Screen.More.route, Screen.Library.route,
-        MoodleRoutes.COURSE_DETAIL, Screen.OpenSourceLicenses.route,
+        MoodleRoutes.COURSE_DETAIL, Screen.OpenSourceLicenses.route, Screen.Score.route, Screen.Assignment.route,
     )
+    private val tabs = listOf(AppFeature.HOME, AppFeature.CLASS_TABLE)
 
     private fun show(start: String = Screen.Home.route) {
         // The fall asks for every frame, so the clock moves only when a test moves it.
         composeRule.mainClock.autoAdvance = false
         composeRule.setContent {
             nav = rememberNavController()
-            HomeSnowfallOver(nav, snowing) {
+            HomeSnowfallOver(nav, tabs, snowing) {
                 NavHost(nav, startDestination = start) {
                     pages.forEach { route -> page(route) { Text("page $route") } }
                 }
@@ -113,22 +116,63 @@ class HomeSnowfallOverTest {
     }
 
     @Test
-    fun `Home opened from More snows until it is closed, a feature opened over Home does not`() {
-        show(start = Screen.More.route)
-        fall().assertDoesNotExist()
-
-        go { navigate(Screen.Home.route) }
+    fun `a feature opened from Home that is no tab keeps the snow, as on Home's own stack`() {
+        show()
+        go(millis = 500) { navigate(Screen.Score.route) }
+        copy().assertDoesNotExist()
+        runOut()
         fall().assertExists()
-        go(millis = 500) { popBackStack() }
+
+        tab(Screen.ClassTable.route)
         copy().assertExists()
         runOut()
         fall().assertDoesNotExist()
+    }
+
+    @Test
+    fun `Home opened from More snows until it is closed, over a feature opened from it too`() {
+        show(start = Screen.More.route)
+        go { navigate(Screen.Score.route) }
+        fall().assertDoesNotExist()
+        go(millis = 500) { popBackStack() }
 
         go { navigate(Screen.Home.route) }
+        fall().assertExists()
         go { navigate(Screen.Library.route) }
         runOut()
+        fall().assertExists()
+
+        go(millis = 500) { popBackStack(Screen.More.route, inclusive = false) }
+        copy().assertExists()
+        runOut()
         fall().assertDoesNotExist()
-        go { popBackStack() }
+    }
+
+    @Test
+    fun `a link away from Home ends the snow, and a back to Home starts it again`() {
+        show()
+        go { followLink(Screen.Library.route, LeaveGuard(), NO_OVERLAYS) { navigate(Screen.Library.route) } }
+        copy().assertExists()
+        go { navigate(Screen.OpenSourceLicenses.route) }
+        runOut()
+        fall().assertDoesNotExist()
+
+        go { popBackStack(Screen.Home.route, inclusive = false) }
+        fall().assertExists()
+        go { navigate(Screen.Library.route) }
+        runOut()
+        fall().assertExists()
+    }
+
+    @Test
+    fun `a link to an assignment is on Home, as iOS opens it`() {
+        show()
+        tab(Screen.ClassTable.route)
+        runOut()
+        fall().assertDoesNotExist()
+
+        val assignment = Screen.Assignment.route("5")
+        go { followLink(assignment, LeaveGuard(), NO_OVERLAYS) { navigate(assignment) } }
         fall().assertExists()
     }
 
@@ -136,13 +180,37 @@ class HomeSnowfallOverTest {
     fun `a page comes back as it was opened, over Home or not`() {
         show()
         go { navigate(MoodleRoutes.COURSE_DETAIL) }
-        go { navigate(Screen.Library.route) }
+        go { navigate(Screen.More.route) }
         go { navigate(Screen.OpenSourceLicenses.route) }
         runOut()
         fall().assertDoesNotExist()
 
         go { popBackStack(MoodleRoutes.COURSE_DETAIL, inclusive = false) }
         fall().assertExists()
+    }
+
+    /** The course sheet has a navigation of its own on the page it is over, whose page is a page too. */
+    @Test
+    fun `a page with a navigation inside shows one fading bank, not one more in there`() {
+        composeRule.mainClock.autoAdvance = false
+        composeRule.setContent {
+            nav = rememberNavController()
+            HomeSnowfallOver(nav, tabs, snowing = true) {
+                NavHost(nav, startDestination = Screen.Home.route) {
+                    page(Screen.Home.route) { Text("page home") }
+                    page(Screen.ClassTable.route) {
+                        NavHost(rememberNavController(), startDestination = MoodleRoutes.COURSE_DETAIL) {
+                            page(MoodleRoutes.COURSE_DETAIL) { Text("the sheet's page") }
+                        }
+                    }
+                }
+            }
+        }
+        pass(500)
+
+        tab(Screen.ClassTable.route)
+        composeRule.onNodeWithText("the sheet's page").assertExists()
+        composeRule.onAllNodesWithTag(HomeSnowTags.BANK_COPY, useUnmergedTree = true).assertCountEquals(1)
     }
 
     @Test
@@ -167,13 +235,17 @@ class HomeSnowfallOverTest {
     }
 
     @Test
-    fun `Home is Home, a feature's page is not, and any other is where it was opened`() {
-        assertEquals(true, homeShows(Screen.Home.route))
-        AppFeature.entries.filter { it != AppFeature.HOME }.forEach { assertEquals(it.name, false, homeShows(it.toRoute())) }
-        assertEquals("opened by a notification", false, homeShows(Screen.SchoolMailMessage.route))
-        assertEquals(false, homeShows(Screen.AnnouncementDetail.route))
-        assertNull(homeShows(MoodleRoutes.COURSE_DETAIL))
-        assertNull(homeShows(Screen.Assignment.route))
-        assertNull(homeShows(null))
+    fun `Home is Home, a tab, More and Settings are not, and any other is where it was opened`() {
+        assertEquals(true, homeShows(Screen.Home.route, tabs))
+        listOf(Screen.ClassTable, Screen.More, Screen.Settings).forEach { assertEquals(it.route, false, homeShows(it.route, tabs)) }
+        listOf(
+            Screen.Score.route, Screen.Library.route, "placeholder/{feature}", Screen.Assignment.route,
+            Screen.SchoolMailMessage.route, MoodleRoutes.COURSE_DETAIL, null,
+        ).forEach { assertNull(it, homeShows(it, tabs)) }
+        assertEquals("once it is a tab", false, homeShows(Screen.Score.route, tabs + AppFeature.SCORE))
+    }
+
+    private companion object {
+        val NO_OVERLAYS = LinkOverlays({}, {}, {}, {}, {})
     }
 }
