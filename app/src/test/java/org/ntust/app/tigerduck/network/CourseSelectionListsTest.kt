@@ -47,7 +47,7 @@ class CourseSelectionListsTest {
             NEXT_LIST_URL -> ListAnswer(nextAt.toHttpUrl(), next)
             else -> error("asked for $url")
         }
-    }
+    }.enrolled
 
     private suspend fun assertNoAnswer(message: String, ask: suspend () -> List<String>) {
         val answer = try {
@@ -177,12 +177,12 @@ class CourseSelectionListsTest {
             CURRENT_LIST_URL to iosListPage(nextTerm = "1152", courseNo = "CS3009301"),
             NEXT_LIST_URL to iosListPage(nextTerm = "1152", courseNo = "CS3010301"),
         )
-        assertEquals(listOf("CS3010301"), CourseSelectionLists.courseNosFor("1152") { ListAnswer(it.toHttpUrl(), pages.getValue(it)) })
+        assertEquals(listOf("CS3010301"), CourseSelectionLists.courseNosFor("1152") { ListAnswer(it.toHttpUrl(), pages.getValue(it)) }.enrolled)
 
         val unserved = iosListPage(nextTerm = "0992", courseNo = "CS3009301")
         assertEquals(emptyList<String>(), CourseSelectionLists.courseNosFor("1152") { url ->
             if (url == NEXT_LIST_URL) error("D03 asked for") else ListAnswer(url.toHttpUrl(), unserved)
-        })
+        }.enrolled)
     }
 
     /** iOS `listPageOfTerm`. */

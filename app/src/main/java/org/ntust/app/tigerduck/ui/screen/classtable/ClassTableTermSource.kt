@@ -44,7 +44,8 @@ internal sealed class ClassTableTermSource {
          * [term]'s source, from course selection's answer, [selection]; the
          * transcript, [report]; and [cached], the term's list as it stands.
          * [servedBySelection] says course selection serves the term, which
-         * is then never rebuilt.
+         * is then never rebuilt. [withdrawn] are the courses the fetch took off
+         * the term, see TranscriptTerms.termFrom.
          */
         fun of(
             term: String,
@@ -52,11 +53,12 @@ internal sealed class ClassTableTermSource {
             report: ScoreReport?,
             servedBySelection: Boolean,
             cached: List<Course>,
+            withdrawn: Set<String> = emptySet(),
         ): ClassTableTermSource {
             if (report != null && TranscriptTerms.rebuildsFromTranscript(report, term, servedBySelection)) {
                 return Rebuild(TranscriptTerms.classRows(report, term).map { it.code }.distinct(), report)
             }
-            val courses = TranscriptTerms.termFrom(selection, report, term, cached) ?: return Unanswered
+            val courses = TranscriptTerms.termFrom(selection, report, term, cached, withdrawn) ?: return Unanswered
             return if (courses.roster != null) Selection(courses.courseNos) else Gaining(courses.courseNos)
         }
     }

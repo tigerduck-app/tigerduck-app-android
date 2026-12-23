@@ -33,6 +33,7 @@ import org.ntust.app.tigerduck.data.model.ScoreReport
 import org.ntust.app.tigerduck.data.preferences.AppPreferences
 import org.ntust.app.tigerduck.data.preferences.V3TokenStore
 import org.ntust.app.tigerduck.network.CourseSelectionLists
+import org.ntust.app.tigerduck.network.ListedCourses
 import org.ntust.app.tigerduck.network.model.MoodleEnrolledCourse
 import org.ntust.app.tigerduck.network.resolveAnnouncementEndpoint
 import org.ntust.app.tigerduck.push.PushApiClient
@@ -68,6 +69,8 @@ class TermCourseSyncTest {
 
     /** What course selection answers, or null for a fetch that fails. */
     private var answer: List<String>? = listOf(CS1, CS2)
+    /** What it lists as withdrawn from, beside [answer]. */
+    private var withdrawn = emptySet<String>()
     private val selectionAsks = mutableListOf<Boolean>()
     private var selectionTerm = TERM
     private var now = 1_800_000_000_000L
@@ -76,9 +79,9 @@ class TermCourseSyncTest {
     private val sources = object : TermCourseSync.Sources {
         override fun servesSelection(semester: String) = semester == selectionTerm
 
-        override suspend fun selection(studentId: String, password: String, semester: String, fresh: Boolean): List<String> {
+        override suspend fun selection(studentId: String, password: String, semester: String, fresh: Boolean): ListedCourses {
             selectionAsks += fresh
-            return answer ?: error("course selection is down")
+            return ListedCourses(answer ?: error("course selection is down"), withdrawn)
         }
 
         override suspend fun moodle(): List<MoodleEnrolledCourse> = emptyList()
@@ -573,12 +576,115 @@ class TermCourseSyncTest {
         assertTrue(CS1 in CourseTombstoneKeys.hiddenIn(OTHER_TERM, cache.loadDeletedCourseNos()))
     }
 
+    /** Still on the list with its note: the roster goes up without it, which drops it elsewhere. */
+    @Test
+    fun `a course the list says was withdrawn from leaves the term and the roster`() = runTest {
+        cache.saveCourses(listOf(fetchedRow(CS1), fetchedRow(CS2)), TERM, testSignIn())
+        answer = listOf(CS1)
+        withdrawn = setOf(CS2)
+
+        sync.sync(STUDENT, PASSWORD, TERM, signIn = signIn)
+
+        assertEquals(listOf(CS1), cache.loadCourses(TERM).map { it.courseNo })
+        assertEquals(listOf(listOf(CS1) to listOf(TERM)), uploads())
+        assertEquals(mapOf(TERM to listOf(CS2)), cache.loadSelectionDroppedNos())
+    }
+
+    /** A kept transcript is older than the list. */
+    @Test
+    fun `a list that names a course decides alone, whatever the transcript says`() = runTest {
+        cache.saveCourses(listOf(fetchedRow(CS1), fetchedRow(CS2)), TERM, testSignIn())
+        cache.saveScoreReport(transcriptWithdrawn(CS2), STUDENT, testSignIn())
+
+        sync.sync(STUDENT, PASSWORD, TERM, signIn = signIn)
+
+        assertEquals(listOf(CS1, CS2), cache.loadCourses(TERM).map { it.courseNo })
+        assertEquals(listOf(listOf(CS1, CS2) to listOf(TERM)), uploads())
+        assertEquals(emptyMap<String, List<String>>(), cache.loadSelectionDroppedNos())
+    }
+
+    /** The transcript on disk still says 成績未到 of it, and the answer kept from before lists it. */
+    @Test
+    fun `the term's only course goes once the list says it was withdrawn from, and stays gone`() = runTest {
+        answer = listOf(CS2)
+        sync.sync(STUDENT, PASSWORD, TERM, signIn = signIn)
+        assertEquals(listOf(CS2), cache.loadCourses(TERM).map { it.courseNo })
+        cache.saveScoreReport(transcriptListing(CS2), STUDENT, testSignIn())
+
+        answer = emptyList()
+        withdrawn = setOf(CS2)
+        assertTrue(sync.sync(STUDENT, PASSWORD, TERM, signIn = signIn))
+        assertEquals(emptyList<String>(), cache.loadCourses(TERM).map { it.courseNo })
+        assertNull("the kept answer", cache.selectionAnswerIn(TERM))
+
+        // The site down since, the old transcript does not bring it back.
+        answer = null
+        sync.sync(STUDENT, PASSWORD, TERM, signIn = signIn)
+        assertEquals(emptyList<String>(), cache.loadCourses(TERM).map { it.courseNo })
+    }
+
+    /** 1151 since the lists split: course selection serves 1152, and the term only gains. */
+    @Test
+    fun `a term course selection no longer serves loses its withdrawn courses, the last one too`() = runTest {
+        selectionTerm = OTHER_TERM
+        cache.saveCourses(listOf(fetchedRow(CS1), fetchedRow(CS2)), TERM, testSignIn())
+        cache.saveScoreReport(transcriptWithdrawn(CS2), STUDENT, testSignIn())
+        assertTrue(sync.sync(STUDENT, PASSWORD, TERM, signIn = signIn))
+        assertEquals(listOf(CS1), cache.loadCourses(TERM).map { it.courseNo })
+
+        cache.saveScoreReport(transcriptWithdrawn(CS1, CS2), STUDENT, testSignIn())
+        assertTrue(sync.sync(STUDENT, PASSWORD, TERM, signIn = signIn))
+        assertEquals(emptyList<String>(), cache.loadCourses(TERM).map { it.courseNo })
+    }
+
+    /** A failed or empty page alone clears nothing; what the transcript says goes all the same. */
+    @Test
+    fun `with no answer from course selection only the withdrawn course goes`() = runTest {
+        for (none in listOf(null, emptyList<String>())) {
+            answer = none
+            cache.invalidateScoreReport(STUDENT)
+            cache.saveCourses(listOf(fetchedRow(CS1), fetchedRow(CS2)), TERM, testSignIn())
+            sync.sync(STUDENT, PASSWORD, TERM, signIn = signIn)
+            assertEquals(listOf(CS1, CS2), cache.loadCourses(TERM).map { it.courseNo })
+
+            cache.saveScoreReport(transcriptWithdrawn(CS2), STUDENT, testSignIn())
+            sync.sync(STUDENT, PASSWORD, TERM, signIn = signIn)
+            assertEquals(listOf(CS1), cache.loadCourses(TERM).map { it.courseNo })
+        }
+    }
+
+    /** The transcript on disk is from before the withdrawal, and the list cannot be read. */
+    @Test
+    fun `with no list the transcript looks up and adds no course recorded as dropped`() = runTest {
+        cache.saveCourses(listOf(fetchedRow(CS1)), TERM, testSignIn())
+        cache.saveSelectionDroppedNos(mapOf(TERM to listOf(CS2)), testSignIn())
+        cache.saveScoreReport(transcriptListing(CS1, CS2, CS3), STUDENT, testSignIn())
+        val lookedUp = mutableListOf<String>()
+        val counting = object : TermCourseSync.Sources by sources {
+            override suspend fun lookUp(semester: String, courseNo: String, moodle: MoodleEnrolledCourse?, kept: Course?): Course? {
+                lookedUp += courseNo
+                return sources.lookUp(semester, courseNo, moodle, kept)
+            }
+        }
+        answer = null
+
+        termSync(counting).sync(STUDENT, PASSWORD, TERM, signIn = signIn)
+
+        assertEquals(listOf(CS1, CS3), lookedUp.sorted())
+        assertEquals(listOf(CS1, CS3), cache.loadCourses(TERM).map { it.courseNo }.sorted())
+    }
+
+    private fun fetchedRow(courseNo: String) = Course(courseNo = courseNo, courseName = courseNo)
+
+    private fun transcriptWithdrawn(vararg codes: String) =
+        transcriptListing(*codes).let { report -> report.copy(courses = report.courses.map { it.copy(status = GradeStatus.WITHDREW) }) }
+
     /** The pages course selection's answer was read from, in order. */
     private val listsAsked = mutableListOf<String>()
 
     /** [sources] but course selection, read through CourseSelectionLists off [d01] and [d03]. */
     private fun split(d01: String, d03: String) = object : TermCourseSync.Sources by sources {
-        override suspend fun selection(studentId: String, password: String, semester: String, fresh: Boolean): List<String> =
+        override suspend fun selection(studentId: String, password: String, semester: String, fresh: Boolean): ListedCourses =
             CourseSelectionLists.courseNosFor(semester) { url ->
                 listsAsked += url
                 CourseSelectionLists.ListAnswer(url.toHttpUrl(), if (url == CourseSelectionLists.NEXT_LIST_URL) d03 else d01)

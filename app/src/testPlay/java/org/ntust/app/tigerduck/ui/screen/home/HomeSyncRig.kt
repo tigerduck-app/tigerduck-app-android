@@ -10,6 +10,7 @@ import org.ntust.app.tigerduck.data.PendingCourseDeletes
 import org.ntust.app.tigerduck.data.PendingCourseOverrides
 import org.ntust.app.tigerduck.data.PendingHolidayOverrides
 import org.ntust.app.tigerduck.data.UnsentMarks
+import org.ntust.app.tigerduck.network.ListedCourses
 import org.ntust.app.tigerduck.notification.AssignmentNotificationScheduler
 import org.ntust.app.tigerduck.notification.TermCourseSync
 import org.ntust.app.tigerduck.push.SyncApiClient
@@ -98,7 +99,7 @@ internal fun idleTermSync(w: AccountWorld, asked: MutableList<String> = mutableL
     w.dataCache,
     sources = object : TermCourseSync.Sources {
         override fun servesSelection(semester: String) = false.also { asked += semester }
-        override suspend fun selection(studentId: String, password: String, semester: String, fresh: Boolean) = emptyList<String>()
+        override suspend fun selection(studentId: String, password: String, semester: String, fresh: Boolean) = ListedCourses(emptyList())
         override suspend fun moodle() = emptyList<org.ntust.app.tigerduck.network.model.MoodleEnrolledCourse>()
         override suspend fun lookUp(
             semester: String,

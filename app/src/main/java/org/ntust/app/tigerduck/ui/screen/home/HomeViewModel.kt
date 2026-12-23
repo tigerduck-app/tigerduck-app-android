@@ -4,6 +4,7 @@ import android.os.SystemClock
 import android.util.Log
 import org.ntust.app.tigerduck.data.CourseRosterMerge
 import org.ntust.app.tigerduck.data.TranscriptTerms
+import org.ntust.app.tigerduck.data.WithdrawnCourses
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import dagger.hilt.android.lifecycle.HiltViewModel
@@ -64,6 +65,7 @@ import org.ntust.app.tigerduck.data.model.HomeSection
 import org.ntust.app.tigerduck.data.preferences.AppPreferences
 import org.ntust.app.tigerduck.liveactivity.LiveActivityManager
 import org.ntust.app.tigerduck.network.CourseService
+import org.ntust.app.tigerduck.network.ListedCourses
 import org.ntust.app.tigerduck.network.MoodleService
 import org.ntust.app.tigerduck.network.NetworkChecker
 import org.ntust.app.tigerduck.network.SemesterCatalog
@@ -794,10 +796,8 @@ class HomeViewModel @Inject constructor(
      * enrolled-courses) run in parallel, then per-course detail lookups run in parallel while
      * assignments are fetched alongside. The term's courses are course selection's, else the
      * transcript's on disk added to the cached ones (see [TranscriptTerms.termFrom]); Moodle gives
-     * their names and links, and the assignments' courses. Returns (null, null) for any piece that
-     * failed so the caller can fall back to cached data cleanly, null courses when no source named
-     * any or course selection's answer was refused ([RecordedSelection.Refused]), and null
-     * assignments when there was no course to ask Moodle about. Only the enrolments are fetched
+     * their names and links, and the assignments' courses. Returns null for a piece that failed, null courses when no source named any or the
+     * answer was refused ([RecordedSelection.Refused]), and null assignments with no course to ask about. Only the enrolments are fetched
      * beside the pull: [afterPull] is awaited before anything reads or writes this phone's data.
      */
     private suspend fun fetchCoursesAndAssignments(
@@ -816,33 +816,33 @@ class HomeViewModel @Inject constructor(
         // them here would file the *next* term's enrolments into this term's cache.
         val servesSelectionSemester = semester == semesterCatalog.selectionSemesterCode()
 
-        // Moodle webservice calls auth with a long-lived wstoken, not the NTUST SSO cookies
-        // ensureAuthenticated refreshes: they run beside the SSO and course-selection scrape.
-        // Each asked again while it fails for a moment, its status recorded once after (#882).
+        // Moodle auths with a long-lived wstoken, not the SSO cookies, so it runs beside the scrape (#882).
         val moodleEnrolledDef = async { enrolledMoodleCourses(moodleService) }
         // When course selection answered, before any wait: the answer's age, recorded with it (finding 4, round 4).
         var answeredAt = 0L
         val courseNosDef = async {
-            if (!servesSelectionSemester) return@async emptyList()
+            if (!servesSelectionSemester) return@async ListedCourses(emptyList())
             if (!signedInForCourseSelection { authService.ensureAuthenticated() }) return@async null
             enrolledCourseNos(courseService, studentId, password, semester)?.also { answeredAt = System.currentTimeMillis() }
         }
 
-        val courseNos = courseNosDef.await()
+        val listed = courseNosDef.await()
         val moodleEnrolled = moodleEnrolledDef.await()
         // What follows reads or writes this phone's data, the pull's writes in it, as on dev.
         afterPull()
-        // Before anything overwrites the cache: a course that was in the portal roster and is not
-        // in this answer was dropped in 加退選, and the backend keeps serving it until deleted by hand.
+        // The transcript on disk: Home never signs in to the score system. What was withdrawn from leaves the term.
+        val report = dataCache.loadScoreReport(studentId)?.report
+        val withdrawn = WithdrawnCourses.takeOff(dataCache, semester, listed, report, signIn) { pendingCourseAdds.waitingIn(semester) }
+        val courseNos = listed?.enrolled
+        // Before anything overwrites the cache: a portal course not in this answer was dropped in 加退選.
         val recorded = courseNos?.let { dataCache.recordSelectionRoster(semester, it, signIn, answeredAt) }
-        val moodleForSemester = CourseRosterMerge.moodleCoursesFor(semester, moodleEnrolled)
+        val moodleForSemester = CourseRosterMerge.moodleCoursesFor(semester, moodleEnrolled).filterNot { it.courseNo in withdrawn }
         val moodleByNo = moodleForSemester.associateBy { it.courseNo }
         // Moodle adds no course to the term, but its courses' assignments are asked for when course selection gave nothing.
         val rosterCourseNos = CourseRosterMerge.assignmentCourseNos(courseNos, moodleForSemester).toSet()
         val cached = dataCache.loadCourses(semester)
-        // Course selection's answer, else the transcript's classes added to the term, else the term stays
-        // as it is (tigerduck-app#890). The transcript on disk: Home never signs in to the score system.
-        val term = TranscriptTerms.termFrom(courseNos, dataCache.loadScoreReport(studentId)?.report, semester, cached)
+        // Course selection's answer, else the transcript's classes added, else the term as it is (tigerduck-app#890).
+        val term = TranscriptTerms.termFrom(courseNos, report, semester, cached, withdrawn)
 
         val coursesDef = async {
             // A newer answer's fetch, or a wipe, has the term already: these rows are none to commit.

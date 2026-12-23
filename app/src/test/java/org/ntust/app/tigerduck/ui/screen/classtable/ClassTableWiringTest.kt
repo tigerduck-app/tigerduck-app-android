@@ -402,7 +402,7 @@ class ClassTableWiringTest {
     fun `the transcript is asked for only when course selection gave nothing, and handed to the warm`() {
         assertCalls(
             "fetchData",
-            "if (selectionDef.await().isEmpty()) transcript.fetched() else transcript.cachedOnly()",
+            "if (selectionDef.await().enrolled.isEmpty()) transcript.fetched() else transcript.cachedOnly()",
             "scoreService.fetchScoreReport(studentId, password, signIn)",
             "ServerStatusTracker.set(it, ServerKind.SCORE_SYSTEM)",
             "warmTerms(studentId, password, moodleAll, transcript, signIn)",
@@ -411,6 +411,24 @@ class ClassTableWiringTest {
         assertTrue("fetchData forces the transcript past its cache", "forceRefresh" !in body("fetchData"))
         assertCalls("warmTerms", "shared = { transcript.fetched() }")
         assertCalls("warmTerm", "ClassTableTermSource.of(semester, selectionNos, report, servesSelection,")
+    }
+
+    /** What was withdrawn from (二次退選) leaves the term before its answer is recorded; see WithdrawnCoursesTest. */
+    @Test
+    fun `a withdrawn course leaves before the answer is recorded, and the widget and the Live Update follow`() {
+        for (name in listOf("fetchData", "warmTerm")) {
+            val body = body(name)
+            val taken = body.indexOf("WithdrawnCourses.takeOff(dataCache, semester, listed, report, signIn) { pendingCourseAdds.waitingIn(semester) }")
+            val listed = body.indexOf("val selectionNos = listed.enrolled")
+            val recorded = body.indexOf("dataCache.recordSelectionRoster(semester, selectionNos, signIn)")
+            assertTrue("$name records an answer before the withdrawn courses leave", taken in 0 until listed && listed < recorded)
+        }
+        assertCalls("fetchData", "if (withdrawn.isNotEmpty()) { widgetUpdater.requestUpdate(); liveActivityManager.refresh() }")
+        val commit = body("fetchTermCourses")
+        assertTrue(
+            "a committed term no longer reaches the Live Update",
+            commit.indexOf("dataCache.updateCourses(") in 0 until commit.indexOf("if (semester == liveSemesterCode) liveActivityManager.refresh()"),
+        )
     }
 
     /** Moodle's sites add no course to any term; they still decide whose assignments are asked for. */
