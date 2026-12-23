@@ -135,11 +135,11 @@ class CourseService @Inject constructor(
         } }
 
     /** A 選課清單 page, or null when the request was bounced to SSO. */
-    private fun fetchCourseListPage(url: String): String? {
+    private fun fetchCourseListPage(url: String): CourseSelectionLists.ListAnswer? {
         val request = Request.Builder().url(url).get().build()
         client.newCall(request).execute().use { response ->
             if (response.request.url.host.contains("ssoam2.ntust.edu.tw")) return null
-            return response.body.string()
+            return CourseSelectionLists.ListAnswer(response.request.url, response.body.string())
         }
     }
 

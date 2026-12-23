@@ -6,6 +6,7 @@
 package org.ntust.app.tigerduck.network
 
 import android.util.Log
+import okhttp3.HttpUrl
 import okhttp3.HttpUrl.Companion.toHttpUrl
 import org.ntust.app.tigerduck.shared.time.AcademicTerm
 
@@ -25,8 +26,14 @@ internal object CourseSelectionLists {
         data class Of(val term: AcademicTerm?) : NextList
     }
 
+    /** A list page's [html], and [landedAt], the page the request for it ended on: another one after a redirect. */
+    class ListAnswer(val landedAt: HttpUrl, val html: String)
+
     private val current = CURRENT_LIST_URL.toHttpUrl()
     private val nextPath = NEXT_LIST_URL.toHttpUrl().encodedPath
+
+    // A comment, up to the page's end when it is never closed, as a browser reads one.
+    private val COMMENT = Regex("""<!--(?:-?>|.*?(?:--!?>|\z))""", RegexOption.DOT_MATCHES_ALL)
 
     // An <a> tag, its attributes, a quoted value holding a '>' too, and what it holds up to its </a>.
     private val ANCHOR = Regex(
@@ -46,13 +53,15 @@ internal object CourseSelectionLists {
     private val FIRST_BRACKETS = Regex("""^[^(（]*[(（]([^()（）]*)[)）]""")
 
     /**
-     * What [html], a list page, says of D03: [NextList.Of] once a link goes to D03 on the course
+     * What [page], a list page's HTML, says of D03: [NextList.Of] once a link goes to D03 on the course
      * selection site, however its href is written (quoted or not, absolute or relative), with
      * the term the first such link's text holds in its first brackets, as iOS reads
      * `選課清單(1152)`; [NextList.Of] with no term too for a page that names D03's path in any other
-     * way, as iOS's check does; [NextList.Absent] for a page that names it nowhere.
+     * way, as iOS's check does; [NextList.Absent] for a page that names it nowhere. What the page
+     * has in a comment is not on it.
      */
-    fun nextListIn(html: String): NextList {
+    fun nextListIn(page: String): NextList {
+        val html = page.replace(COMMENT, "")
         var linked = html.contains(nextPath, ignoreCase = true)
         for (anchor in ANCHOR.findAll(html)) {
             if (!goesToNextList(anchor.groupValues[1])) continue
@@ -64,13 +73,16 @@ internal object CourseSelectionLists {
 
     private fun goesToNextList(attributes: String): Boolean {
         val href = HREF.find(attributes)?.groupValues?.drop(1)?.firstOrNull { it.isNotEmpty() } ?: return false
-        val url = current.resolve(href.trim().decodeHtmlEntities()) ?: return false
-        return url.host == current.host && url.encodedPath.trimEnd('/').equals(nextPath, ignoreCase = true)
+        return isNextList(current.resolve(href.trim().decodeHtmlEntities()) ?: return false)
     }
 
+    private fun isNextList(url: HttpUrl): Boolean =
+        url.host == current.host && url.encodedPath.trimEnd('/').equals(nextPath, ignoreCase = true)
+
+    // The brackets hold a term's four-character code and nothing else, as iOS's `\d{3}[12H]`.
     private fun termIn(content: String): AcademicTerm? {
         val text = content.replace(TAG, " ").decodeHtmlEntities().replace(SPACES, "")
-        return AcademicTerm.parse(FIRST_BRACKETS.find(text)?.groupValues?.get(1) ?: return null)
+        return AcademicTerm.parseExact(FIRST_BRACKETS.find(text)?.groupValues?.get(1) ?: return null)
     }
 
     /**
@@ -95,10 +107,14 @@ internal object CourseSelectionLists {
      * D03 not asked for, when neither list holds the term: no failure, and as course selection's
      * empty answer, no answer, which takes no course off the term. Throws
      * [CourseServiceError.NoCourseData] for a menu that links D03 without a term to read: either
-     * list may then hold either term, and D01 is not read for one (iOS: `noCourseData`).
+     * list may then hold either term, and D01 is not read for one (iOS: `noCourseData`). And for
+     * a request the site sent to the other list, or one for D03 it sent anywhere else: the rows
+     * carry no term, so the page they came from is all that says whose they are.
      */
-    suspend fun courseNosFor(term: String, read: suspend (url: String) -> String): List<String> {
-        val currentPage = read(CURRENT_LIST_URL)
+    suspend fun courseNosFor(term: String, read: suspend (url: String) -> ListAnswer): List<String> {
+        val currentAnswer = read(CURRENT_LIST_URL)
+        if (isNextList(currentAnswer.landedAt)) throw elsewhere("D01", term)
+        val currentPage = currentAnswer.html
         val next = nextListIn(currentPage)
         if (next is NextList.Of && next.term == null) {
             Log.w(LOG_TAG, "D03 is linked with no term to read; no list is read for $term")
@@ -109,9 +125,18 @@ internal object CourseSelectionLists {
         if (nextTerm != null) Log.i(LOG_TAG, "D03 lists ${nextTerm.code}; $term is read from ${page ?: "neither list"}")
         return when (page) {
             Page.TERM_IN_SESSION -> CourseService.courseNosInListPage(currentPage)
-            Page.NEXT_TERM -> CourseService.courseNosInListPage(read(NEXT_LIST_URL))
+            Page.NEXT_TERM -> {
+                val nextAnswer = read(NEXT_LIST_URL)
+                if (!isNextList(nextAnswer.landedAt)) throw elsewhere("D03", term)
+                CourseService.courseNosInListPage(nextAnswer.html)
+            }
             null -> emptyList()
         }
+    }
+
+    private fun elsewhere(list: String, term: String): CourseServiceError {
+        Log.w(LOG_TAG, "$list was answered with another page; no list is read for $term")
+        return CourseServiceError.NoCourseData()
     }
 
     private const val LOG_TAG = "CourseSelectionLists"

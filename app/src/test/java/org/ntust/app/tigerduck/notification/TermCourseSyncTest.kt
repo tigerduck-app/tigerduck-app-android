@@ -8,6 +8,7 @@ import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.runTest
+import okhttp3.HttpUrl.Companion.toHttpUrl
 import okhttp3.OkHttpClient
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
@@ -580,7 +581,7 @@ class TermCourseSyncTest {
         override suspend fun selection(studentId: String, password: String, semester: String, fresh: Boolean): List<String> =
             CourseSelectionLists.courseNosFor(semester) { url ->
                 listsAsked += url
-                if (url == CourseSelectionLists.NEXT_LIST_URL) d03 else d01
+                CourseSelectionLists.ListAnswer(url.toHttpUrl(), if (url == CourseSelectionLists.NEXT_LIST_URL) d03 else d01)
             }
     }
 

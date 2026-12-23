@@ -1,12 +1,14 @@
 package org.ntust.app.tigerduck.network
 
 import kotlinx.coroutines.test.runTest
+import okhttp3.HttpUrl.Companion.toHttpUrl
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Assert.fail
 import org.junit.Test
 import org.ntust.app.tigerduck.network.CourseSelectionLists.CURRENT_LIST_URL
+import org.ntust.app.tigerduck.network.CourseSelectionLists.ListAnswer
 import org.ntust.app.tigerduck.network.CourseSelectionLists.NEXT_LIST_URL
 import org.ntust.app.tigerduck.network.CourseSelectionLists.NextList
 import org.ntust.app.tigerduck.network.CourseSelectionLists.Page
@@ -31,15 +33,30 @@ class CourseSelectionListsTest {
     /** The pages asked for, in order. */
     private val asked = mutableListOf<String>()
 
-    private suspend fun courseNosFor(term: String, current: String = d01): List<String> =
-        CourseSelectionLists.courseNosFor(term) { url ->
-            asked += url
-            when (url) {
-                CURRENT_LIST_URL -> current
-                NEXT_LIST_URL -> d03
-                else -> error("asked for $url")
-            }
+    /** [currentAt] and [nextAt] are where the requests for D01 and D03 end, elsewhere after a redirect. */
+    private suspend fun courseNosFor(
+        term: String,
+        current: String = d01,
+        next: String = d03,
+        currentAt: String = CURRENT_LIST_URL,
+        nextAt: String = NEXT_LIST_URL,
+    ): List<String> = CourseSelectionLists.courseNosFor(term) { url ->
+        asked += url
+        when (url) {
+            CURRENT_LIST_URL -> ListAnswer(currentAt.toHttpUrl(), current)
+            NEXT_LIST_URL -> ListAnswer(nextAt.toHttpUrl(), next)
+            else -> error("asked for $url")
         }
+    }
+
+    private suspend fun assertNoAnswer(message: String, ask: suspend () -> List<String>) {
+        val answer = try {
+            ask()
+        } catch (expected: CourseServiceError.NoCourseData) {
+            return
+        }
+        fail("$message had an answer: $answer")
+    }
 
     /** iOS `SSOServiceLoginTests.listPage`: the menu's D03 link with [nextTerm], or with none when empty. */
     private fun iosListPage(nextTerm: String, courseNo: String) = """
@@ -85,13 +102,59 @@ class CourseSelectionListsTest {
     @Test
     fun `a D03 link whose term cannot be read is no answer, and D01 is not read for it`() = runTest {
         for (term in listOf("1152", "1151", "1142")) {
-            try {
-                courseNosFor(term, current = iosListPage(nextTerm = "", courseNo = "CS3009301"))
-                fail("$term had an answer")
-            } catch (expected: CourseServiceError.NoCourseData) {
-            }
+            assertNoAnswer(term) { courseNosFor(term, current = iosListPage(nextTerm = "", courseNo = "CS3009301")) }
         }
         assertEquals(listOf(CURRENT_LIST_URL, CURRENT_LIST_URL, CURRENT_LIST_URL), asked)
+    }
+
+    /** Else the term in session's courses on D01 would be filed under the next term again. */
+    @Test
+    fun `a request for D03 that ends on another page is no answer`() = runTest {
+        for (landed in listOf(
+            CURRENT_LIST_URL,
+            "https://courseselection.ntust.edu.tw/",
+            "https://courseselection.ntust.edu.tw/Home/Index",
+            "https://example.com/ChooseList/D03/D03",
+        )) {
+            assertNoAnswer(landed) { courseNosFor("1152", next = d01, nextAt = landed) }
+        }
+    }
+
+    @Test
+    fun `a request for D01 that ends on D03 is no answer`() = runTest {
+        for (term in listOf("1151", "1152")) {
+            assertNoAnswer(term) { courseNosFor(term, current = d03, currentAt = NEXT_LIST_URL) }
+        }
+        assertEquals(listOf(CURRENT_LIST_URL, CURRENT_LIST_URL), asked)
+    }
+
+    /** With selection closed the site may send D01 elsewhere: no courses, and no failure, as before. */
+    @Test
+    fun `a request for D01 that ends on a page with no list has no courses`() = runTest {
+        val home = "<html><body><p>選課系統</p></body></html>"
+        assertEquals(emptyList<String>(), courseNosFor("1151", current = home, currentAt = "https://courseselection.ntust.edu.tw/Home/Index"))
+    }
+
+    @Test
+    fun `D03 is known by its path however the site spells it`() = runTest {
+        for (landed in listOf("$NEXT_LIST_URL/", "$NEXT_LIST_URL?tab=1", "https://courseselection.ntust.edu.tw/chooselist/d03/d03")) {
+            assertEquals(landed, d03Courses, courseNosFor("1152", nextAt = landed))
+        }
+    }
+
+    @Test
+    fun `a commented-out D03 link does not count`() = runTest {
+        val live = """<a href="/ChooseList/D03/D03">選課清單(1152)</a>"""
+        val old = """<a href="/ChooseList/D03/D03">選課清單(1161)</a>"""
+        for (html in listOf("<!-- $old -->$live", "<!--\n$old\n-->\n$live", "<!--$old-->$live<!--$old-->", "<!-->$live<!--$old", "$live<!-- $old")) {
+            assertEquals(html, "1152", listedIn(html))
+        }
+        for (html in listOf("<!-- $live -->", "<!-- $live", "<!--[if IE]>$live<![endif]-->")) {
+            assertEquals(html, NextList.Absent, CourseSelectionLists.nextListIn(html))
+        }
+        val menu = d01.replace("""<li> <a Style="font-size:18px;" href="/ChooseList/D03""", """<!-- $old --><li> <a Style="font-size:18px;" href="/ChooseList/D03""")
+        assertTrue("the fixture's menu changed", old in menu)
+        assertEquals(d03Courses, courseNosFor("1152", current = menu))
     }
 
     /** iOS `nextTermCoursesComeFromItsList` and `unreadOrUnservedTermReadsNoList`, on their pages. */
@@ -101,11 +164,11 @@ class CourseSelectionListsTest {
             CURRENT_LIST_URL to iosListPage(nextTerm = "1152", courseNo = "CS3009301"),
             NEXT_LIST_URL to iosListPage(nextTerm = "1152", courseNo = "CS3010301"),
         )
-        assertEquals(listOf("CS3010301"), CourseSelectionLists.courseNosFor("1152") { pages.getValue(it) })
+        assertEquals(listOf("CS3010301"), CourseSelectionLists.courseNosFor("1152") { ListAnswer(it.toHttpUrl(), pages.getValue(it)) })
 
         val unserved = iosListPage(nextTerm = "0992", courseNo = "CS3009301")
         assertEquals(emptyList<String>(), CourseSelectionLists.courseNosFor("1152") { url ->
-            if (url == NEXT_LIST_URL) error("D03 asked for") else unserved
+            if (url == NEXT_LIST_URL) error("D03 asked for") else ListAnswer(url.toHttpUrl(), unserved)
         })
     }
 
@@ -202,7 +265,6 @@ class CourseSelectionListsTest {
             "選課清單&nbsp;(1152)" to "1152",
             "<i class=\"fa fa-list\"></i> <span>選課清單</span><span>(1152)</span>" to "1152",
             "選課清單(&#49;152)" to "1152",
-            "選課清單(11502)" to "1152",
             "選課清單(1152) 加退選" to "1152",
             "選課清單(115H)" to "115H",
             "選課清單(1161)" to "1161",
@@ -212,7 +274,7 @@ class CourseSelectionListsTest {
 
     @Test
     fun `a link whose first brackets hold no term names none`() {
-        for (text in listOf("選課清單", "選課清單(115-2)", "選課清單(abcd)", "選課清單()", "選課清單(加退選)(1152)", "(1152", "1152")) {
+        for (text in listOf("選課清單", "選課清單(115-2)", "選課清單(abcd)", "選課清單()", "選課清單(加退選)(1152)", "(1152", "1152", "選課清單(11502)", "選課清單(115h)", "選課清單(1153)")) {
             assertEquals(text, NextList.Of(null), CourseSelectionLists.nextListIn("""<a href="/ChooseList/D03/D03">$text</a>"""))
         }
     }
