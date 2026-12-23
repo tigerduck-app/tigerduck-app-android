@@ -198,19 +198,15 @@ class MoodleService @Inject constructor(
         rosterCourseNos: Set<String>? = null,
     ): AssignmentsAnswer? = withContext(Dispatchers.IO) {
         val token = tokenService.currentToken()
+        val signIn = sessions.school.current
         val currentSemester = courseService.currentSemesterCode()
         // What the class table holds right now, hand-added rows included. It
         // decides which of a 合開 course's codes an assignment is filed under.
-        val cachedCourseNos = dataCache.loadCourses().map { it.courseNo }.toSet()
-        val rosterNos = rosterCourseNos ?: cachedCourseNos
-        // Matched on every code a course answers to (MoodleCourseIds.forRoster):
-        // the roster holds the student's own department's code, which for a
-        // co-listed course is not always the one in its idnumber.
-        val relevant = if (rosterNos.isEmpty()) {
-            enrolledCourses.filter { it.semesterCode == currentSemester }
-        } else {
-            MoodleCourseIds.forRoster(enrolledCourses, rosterNos)
-        }
+        val held = dataCache.loadCourses()
+        val cachedCourseNos = held.map { it.courseNo }.toSet()
+        val dropped = dataCache.loadSelectionDroppedNos()[currentSemester].orEmpty().toSet()
+        val courses = AssignmentCourses.of(enrolledCourses, currentSemester, rosterCourseNos, held, dropped)
+        val relevant = courses.asked
         if (relevant.isEmpty()) {
             // Moodle answered, and has nothing for this term: the weeks before
             // its courses open, or a break between terms. Dated like any other
@@ -218,10 +214,11 @@ class MoodleService @Inject constructor(
             // "Last synced" row would never move. No courses at all is not
             // dated: it is also what an upstream failing quietly looks like,
             // and what the class table passes when its enrolment fetch fails.
-            if (enrolledCourses.isNotEmpty()) markSynced(askedWith = token, sessions.school.current)
-            return@withContext null
+            if (enrolledCourses.isNotEmpty()) markSynced(askedWith = token, signIn)
+            // Every course dropped or withdrawn from: none is left to have assignments.
+            return@withContext if (courses.onlyDropped) AssignmentsAnswer(emptyList(), emptyMap(), signIn) else null
         }
-        val localCourseNos = rosterNos + cachedCourseNos
+        val localCourseNos = rosterCourseNos.orEmpty() + cachedCourseNos
         // Once per course rather than once per assignment: the alias scan
         // runs a regex over the fullname.
         val courseNoById = relevant.associate {

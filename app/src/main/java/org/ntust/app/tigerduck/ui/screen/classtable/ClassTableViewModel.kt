@@ -40,6 +40,7 @@ import org.ntust.app.tigerduck.data.OutstandingAssignments
 import org.ntust.app.tigerduck.data.RecordedSelection
 import org.ntust.app.tigerduck.data.RefreshPolicy
 import org.ntust.app.tigerduck.data.RefreshTriggers
+import org.ntust.app.tigerduck.data.WithdrawnCourses
 import org.ntust.app.tigerduck.data.cache.DataCache
 import org.ntust.app.tigerduck.data.sharing.ClassTableShare
 import org.ntust.app.tigerduck.data.sharing.ImportedClassTableStore
@@ -54,6 +55,7 @@ import org.ntust.app.tigerduck.data.model.TimetablePeriod
 import org.ntust.app.tigerduck.data.preferences.AppLanguageManager
 import org.ntust.app.tigerduck.data.preferences.AppPreferences
 import org.ntust.app.tigerduck.network.CourseService
+import org.ntust.app.tigerduck.network.ListedCourses
 import org.ntust.app.tigerduck.network.MoodleCourseIds
 import org.ntust.app.tigerduck.network.MoodleService
 import org.ntust.app.tigerduck.network.NetworkChecker
@@ -1610,8 +1612,7 @@ class ClassTableViewModel @Inject constructor(
             // This fetch's rows are newer than a warm of the term still in flight.
             termWarm.supersede(semester)
             _availableSemesters.value = semesterOptions(semester)
-            // Assignments are "upcoming from now", so they belong to the term
-            // in session.
+            // Assignments are "upcoming from now", so they belong to the term in session.
             val isCurrentSemester = semester == courseService.currentSemesterCode()
             // 選課 serves exactly one term and its 選課清單 page has no term marker, so its course
             // numbers belong to whichever term the catalogue reports as open — not to whatever term
@@ -1644,16 +1645,17 @@ class ClassTableViewModel @Inject constructor(
             //             the assignments' courses. It adds no course to a term (tigerduck-app#890).
             //   Source 3: the transcript, once course selection gave nothing: past terms are built
             //             from it, and the open term falls back on it.
-            val (selectionNos, moodleAll, report) = coroutineScope {
+            val startedAt = System.currentTimeMillis()
+            val (listed, moodleAll, report) = coroutineScope {
                 val selectionDef = async {
                     if (servesSelectionSemester) {
                         try {
                             courseService.fetchEnrolledCourseNos(studentId, password, semester)
                         } catch (e: Exception) {
                             Log.e("ClassTableVM", "Failed to fetch course list: ${e.logSummary()}")
-                            emptyList()
+                            ListedCourses(emptyList(), readAtMs = startedAt)
                         }
-                    } else emptyList()
+                    } else ListedCourses(emptyList())
                 }
                 val moodleDef = async {
                     try {
@@ -1664,14 +1666,17 @@ class ClassTableViewModel @Inject constructor(
                     }
                 }
                 val reportDef = async {
-                    if (selectionDef.await().isEmpty()) transcript.fetched() else transcript.cachedOnly()
+                    if (selectionDef.await().enrolled.isEmpty()) transcript.fetched() else transcript.cachedOnly()
                 }
                 Triple(selectionDef.await(), moodleDef.await(), reportDef.await())
             }
+            // What was withdrawn from leaves the term, the widget and the Live Update.
+            val withdrawn = WithdrawnCourses.takeOff(dataCache, semester, listed, report, signIn, listed.readAtMs) { pendingCourseAdds.waitingIn(semester) }
+            if (withdrawn.isNotEmpty()) { widgetUpdater.requestUpdate(); liveActivityManager.refresh() }
+            val selectionNos = listed.enrolled
             Log.i("ClassTableVM", "selectionNos=${selectionNos.size} -> $selectionNos")
-            // Before the merge below rewrites the cache — see
-            // DataCache.recordSelectionRoster. The fetch's version of the term.
-            val recorded = dataCache.recordSelectionRoster(semester, selectionNos, signIn)
+            // Before the merge below rewrites the cache: see DataCache.recordSelectionRoster.
+            val recorded = dataCache.recordSelectionRoster(semester, selectionNos, signIn, listed.readAtMs)
             Log.i(
                 "ClassTableVM",
                 "moodleAll=${moodleAll.size} sampleIdnums=${
@@ -1693,21 +1698,15 @@ class ClassTableViewModel @Inject constructor(
 
             val moodleForSem = CourseRosterMerge.moodleCoursesFor(semester, moodleAll)
             val moodleByNo = moodleForSem.associateBy { it.courseNo }
-            Log.i(
-                "ClassTableVM",
-                "moodleForSem[$semester]=${moodleForSem.size} -> ${moodleForSem.map { it.courseNo }}"
-            )
+            Log.i("ClassTableVM", "moodleForSem[$semester]=${moodleForSem.size} -> ${moodleForSem.map { it.courseNo }}")
 
-            val source = ClassTableTermSource.of(semester, selectionNos, report, servesSelectionSemester, cached = latestCourses(semester))
+            val cached = latestCourses(semester)
+            val source = ClassTableTermSource.of(semester, selectionNos, report, servesSelectionSemester, cached, withdrawn)
             Log.i("ClassTableVM", "source[$semester]=$source")
-            // Whose assignments are asked for: course selection's courses,
-            // else every Moodle course of the term, as before Moodle stopped
-            // adding courses to it.
-            val assignmentNos = CourseRosterMerge.assignmentCourseNos(selectionNos, moodleForSem)
+            // Whose assignments are asked for: course selection's courses, else every Moodle course of the term.
+            val assignmentNos = CourseRosterMerge.assignmentCourseNos(selectionNos, moodleForSem, withdrawn, held = cached.mapTo(mutableSetOf()) { it.courseNo })
 
-            // Course detail lookups and assignment fetching are fully
-            // independent — run them concurrently and apply each result as
-            // soon as it lands.
+            // Independent, so run concurrently, each result applied as soon as it lands.
             coroutineScope {
                 val coursesJob = launch {
                     fetchTermCourses(semester, source, moodleByNo, recorded, signIn, countsAsUse = true) { signIn.isCurrent }
@@ -1881,16 +1880,15 @@ class ClassTableViewModel @Inject constructor(
             }
             // The class table loaded: a day of use towards the Play rating ask (issue #332).
             if (countsAsUse) reviewPrompt.classTableLoaded()
-            // Superseded during the save: the reset's wipe, or the newer fetch's save, takes the file, and
-            // these rows need not go up to be taken down again. A newer answer's roster would be undone.
+            // Superseded during the save, by a reset's wipe or a newer fetch: these rows need not go up.
             if (!mayCommit()) return@uploading
             if (answer != null && !dataCache.isLatestAnswer(semester, answer)) return@uploading
-            // After this process's first pull; until then the term waits, as it stands once it opens.
             schoolUploads.term(signIn, semester, merged, roster(), { pendingCourseAdds.uploading(it) }, mayCommit) { upload ->
                 runCatching { pushApiClient.uploadCourses(upload.courses, semester, signIn, rosterTerms = upload.rosterTerms) }
                     .onFailure { Log.w("ClassTableVM", "uploadCourses failed (non-fatal): ${it.logSummary()}") }
             }
             widgetUpdater.requestUpdate()
+            if (semester == liveSemesterCode) liveActivityManager.refresh()
         }
         return answers.answered
     }
@@ -1959,11 +1957,10 @@ class ClassTableViewModel @Inject constructor(
         report: ScoreReport?,
         signIn: SignIn,
     ): Boolean {
-        // A reset in progress wipes the term; a roster saved under it would
-        // be the old one, kept. Its own refetch fills the term.
+        // A reset in progress wipes the term, and its own refetch fills it.
         if (semester in dataCache.resettingSemesters()) return true
         val servesSelection = semester == semesterCatalog.selectionSemesterCode()
-        val selectionNos = if (servesSelection) {
+        val listed = if (servesSelection) {
             try {
                 courseService.fetchEnrolledCourseNos(studentId, password, semester)
             } catch (e: CancellationException) {
@@ -1973,11 +1970,13 @@ class ClassTableViewModel @Inject constructor(
                 return false
             }
         } else {
-            emptyList()
+            ListedCourses(emptyList())
         }
-        val recorded = dataCache.recordSelectionRoster(semester, selectionNos, signIn)
+        val withdrawn = WithdrawnCourses.takeOff(dataCache, semester, listed, report, signIn, listed.readAtMs) { pendingCourseAdds.waitingIn(semester) }
+        val selectionNos = listed.enrolled
+        val recorded = dataCache.recordSelectionRoster(semester, selectionNos, signIn, listed.readAtMs)
         val moodleByNo = CourseRosterMerge.moodleCoursesFor(semester, moodleAll).associateBy { it.courseNo }
-        val source = ClassTableTermSource.of(semester, selectionNos, report, servesSelection, cached = latestCourses(semester))
+        val source = ClassTableTermSource.of(semester, selectionNos, report, servesSelection, cached = latestCourses(semester), withdrawn)
         Log.i("ClassTableVM", "warm: $semester $source")
         // Nothing to draw an uncached term from.
         if (source == ClassTableTermSource.Unanswered) return true

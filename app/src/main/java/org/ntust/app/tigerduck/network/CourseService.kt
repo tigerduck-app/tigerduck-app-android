@@ -55,7 +55,7 @@ class CourseService @Inject constructor(
     // Home, the class table and the worker all scrape the 選課清單 page, within
     // seconds of each other on launch. Keyed by student and term, so one account's
     // roster never reaches another's, nor one term's another's.
-    private val sharedCourseNos = SharedFetch<String, List<String>>(
+    private val sharedCourseNos = SharedFetch<String, ListedCourses>(
         appScope, SHARED_ANSWER_WINDOW_MS, SystemClock::elapsedRealtime,
     )
 
@@ -114,7 +114,7 @@ class CourseService @Inject constructor(
     private var classroomNameAbbr: Map<String, ClassroomAbbrEntry> = emptyMap()
 
     /** The course numbers course selection lists for [semester], the term it is open for: see [CourseSelectionLists]. */
-    suspend fun fetchEnrolledCourseNos(studentId: String, password: String, semester: String): List<String> =
+    suspend fun fetchEnrolledCourseNos(studentId: String, password: String, semester: String): ListedCourses =
         sharedCourseNos.get("$studentId:$semester") { org.ntust.app.tigerduck.auth.passwordAttempt { // Final once it posted (#882).
             withContext(Dispatchers.IO) {
                 // AuthService.ensureAuthenticated logs in to this very service, so a session it
@@ -327,18 +327,11 @@ class CourseService @Inject constructor(
          */
         internal val COURSE_NO = Regex("(3[A-Z]{2}|[A-Z]{2}|3[A-Z])([A-Z0-9]{6,7})")
 
-        /** A row's first cell on the 選課清單 page, where a course lists its number. */
-        private val LIST_ROW_FIRST_CELL = Regex("<tr>\\s*<td>\\s*([A-Z0-9]+)\\s*</td>")
-
         /** Whether the whole of [text] is a course number of [COURSE_NO]'s shape. */
         fun isCourseNo(text: String): Boolean = COURSE_NO.matches(text)
 
-        /**
-         * The course numbers on the 選課清單 page, in its order: each row's first cell that holds
-         * one, so a header row or the credit total is left out.
-         */
-        internal fun courseNosInListPage(html: String): List<String> =
-            LIST_ROW_FIRST_CELL.findAll(html).map { it.groupValues[1] }.filter(::isCourseNo).toList()
+        /** The courses on the 選課清單 page: see [CourseListRows.read]. */
+        internal fun courseNosInListPage(html: String): ListedCourses = CourseListRows.read(html)
 
         fun firstNonEmpty(values: List<String?>): String? =
             values.firstOrNull { !it.isNullOrBlank() }?.trim()

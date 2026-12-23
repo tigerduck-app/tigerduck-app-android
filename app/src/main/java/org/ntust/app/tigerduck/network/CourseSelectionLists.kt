@@ -120,13 +120,13 @@ internal object CourseSelectionLists {
      * carry no term, so the page they came from is all that says whose they are. A request for D01
      * sent to any other page, such as the site's front page, is no answer either, and no failure.
      */
-    suspend fun courseNosFor(term: String, read: suspend (url: String) -> ListAnswer): List<String> {
+    suspend fun courseNosFor(term: String, read: suspend (url: String) -> ListAnswer): ListedCourses {
         val currentAnswer = read(CURRENT_LIST_URL)
         if (isNextList(currentAnswer.landedAt)) throw elsewhere("D01", term)
         val currentPage = currentAnswer.html
         if (!isPage(currentAnswer.landedAt, current.encodedPath)) {
             Log.w(LOG_TAG, "D01 was answered with another page; no list is read for $term")
-            return emptyList()
+            return ListedCourses(emptyList())
         }
         val next = nextListIn(currentPage, currentAnswer.landedAt)
         if (next is NextList.Of && next.term == null) {
@@ -143,7 +143,7 @@ internal object CourseSelectionLists {
                 if (!isNextList(nextAnswer.landedAt)) throw elsewhere("D03", term)
                 CourseService.courseNosInListPage(nextAnswer.html)
             }
-            null -> emptyList()
+            null -> ListedCourses(emptyList())
         }
     }
 

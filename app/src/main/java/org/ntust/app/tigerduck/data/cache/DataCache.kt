@@ -527,10 +527,7 @@ class DataCache @Inject constructor(
      * before the fetch's merge reads the hides, so a course whose hide this
      * lifts is shown, saved and uploaded with the roster.
      *
-     * Lives here rather than in the three fetch paths that call it — Home,
-     * the class table and the background worker — because those three have
-     * already grown one duplicated roster merge between them, and this is
-     * load and save either side of one line of rule.
+     * Here, not in its three callers: Home, the class table and the worker.
      *
      * Nothing is written once [signIn], the fetch's, has ended: the answer is
      * the account's that left.
@@ -584,19 +581,33 @@ class DataCache @Inject constructor(
      * term is final. Called before the rebuild saves the term, as
      * [recordSelectionRoster] is.
      *
-     * Not a course selection answer: kept as none, and lifts no hide of a
-     * course added by hand, which only the school's enrolment brings back.
-     *
-     * As iOS `DataCache.recordSelectionRoster(isFinal: true)` (tigerduck-app#890).
-     *
-     * Nothing is written once [signIn] has ended, as [recordSelectionRoster].
+     * Not a course selection answer: kept as none, and lifts no hide of a course added by hand.
+     * As iOS `DataCache.recordSelectionRoster(isFinal: true)` (tigerduck-app#890). Nothing once [signIn] has ended.
      */
     suspend fun recordFinalRoster(
         semester: String,
         roster: List<String>,
         alsoListed: Collection<String>,
         signIn: SignIn,
-    ) = recordDrops(semester, roster, alsoListed, isFinal = true, signIn)
+    ) = selectionDropsMutex.withLock { recordDropsLocked(semester, roster, alsoListed, isFinal = true, signIn) }
+
+    /**
+     * Adds [courseNos], withdrawn from (`WithdrawnCourses`), to [semester]'s dropped set, and takes them out of its kept answer,
+     * forgotten once empty or when a list named only such courses ([forgetsAnswer]). A list that told of them ([isByList]) dates the
+     * term, so an older one is refused. Nothing for a fetch [answeredAt] before the kept answer, or once [signIn] has ended.
+     */
+    suspend fun recordWithdrawn(semester: String, courseNos: Set<String>, isByList: Boolean, forgetsAnswer: Boolean, signIn: SignIn, answeredAt: Long) = selectionDropsMutex.withLock {
+        val times = loadSelectionAnsweredAt()
+        if ((times[semester] ?: 0L) > answeredAt) return@withLock
+        if (isByList) saveToUserData(times + (semester to answeredAt), SELECTION_ANSWERED_AT_FILE, signIn)
+        val kept = loadSelectionRosters()
+        val answer = if (forgetsAnswer) emptyList() else kept[semester].orEmpty() - courseNos
+        if (answer != kept[semester].orEmpty()) saveToUserData(if (answer.isEmpty()) kept - semester else kept + (semester to answer), SELECTION_ROSTERS_FILE, signIn)
+        val stored = loadSelectionDroppedNos()
+        val dropped = stored[semester].orEmpty().toSet()
+        if (!dropped.containsAll(courseNos)) saveSelectionDroppedNos(stored + (semester to (dropped + courseNos).toList()), signIn)
+        Unit
+    }
 
     // Every read, change and write of the drop list and the rosters, one at a time: a past term's
     // rebuild and another term's course selection answer each rewrite the whole file, and the later
@@ -606,14 +617,6 @@ class DataCache @Inject constructor(
     private val selectionDropsMutex = Mutex()
 
     // A course added by hand here is a manual row, never in the portal rows diffed against.
-    private suspend fun recordDrops(
-        semester: String,
-        roster: List<String>,
-        alsoListed: Collection<String>,
-        isFinal: Boolean,
-        signIn: SignIn,
-    ) = selectionDropsMutex.withLock { recordDropsLocked(semester, roster, alsoListed, isFinal, signIn) }
-
     private suspend fun recordDropsLocked(
         semester: String,
         roster: List<String>,
@@ -630,10 +633,7 @@ class DataCache @Inject constructor(
             isFinal = isFinal,
         )
         if (updated == previous) return
-        saveSelectionDroppedNos(
-            if (updated.isEmpty()) stored - semester else stored + (semester to updated.toList()),
-            signIn,
-        )
+        saveSelectionDroppedNos(if (updated.isEmpty()) stored - semester else stored + (semester to updated.toList()), signIn)
     }
 
     /** False, and nothing written, once [signIn] has ended. */

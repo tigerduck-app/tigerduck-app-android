@@ -355,7 +355,7 @@ class ClassTableWiringTest {
     @Test
     fun `a fetch or warm of a refused course selection answer looks up, saves and uploads nothing`() {
         for (name in listOf("fetchData", "warmTerm")) {
-            assertCalls(name, "val recorded = dataCache.recordSelectionRoster(semester, selectionNos, signIn)")
+            assertCalls(name, "val recorded = dataCache.recordSelectionRoster(semester, selectionNos, signIn, listed.readAtMs)")
         }
         assertCalls("fetchData", "fetchTermCourses(semester, source, moodleByNo, recorded, signIn, countsAsUse = true)")
         assertCalls("warmTerm", "fetchTermCourses(semester, source, moodleByNo, recorded, signIn)")
@@ -402,7 +402,7 @@ class ClassTableWiringTest {
     fun `the transcript is asked for only when course selection gave nothing, and handed to the warm`() {
         assertCalls(
             "fetchData",
-            "if (selectionDef.await().isEmpty()) transcript.fetched() else transcript.cachedOnly()",
+            "if (selectionDef.await().enrolled.isEmpty()) transcript.fetched() else transcript.cachedOnly()",
             "scoreService.fetchScoreReport(studentId, password, signIn)",
             "ServerStatusTracker.set(it, ServerKind.SCORE_SYSTEM)",
             "warmTerms(studentId, password, moodleAll, transcript, signIn)",
@@ -413,6 +413,33 @@ class ClassTableWiringTest {
         assertCalls("warmTerm", "ClassTableTermSource.of(semester, selectionNos, report, servesSelection,")
     }
 
+    /** What was withdrawn from (二次退選) leaves the term before its answer is recorded; see WithdrawnCoursesTest. */
+    @Test
+    fun `a withdrawn course leaves before the answer is recorded, and the widget and the Live Update follow`() {
+        for (name in listOf("fetchData", "warmTerm")) {
+            val body = body(name)
+            val taken = body.indexOf("WithdrawnCourses.takeOff(dataCache, semester, listed, report, signIn, listed.readAtMs) { pendingCourseAdds.waitingIn(semester) }")
+            val listed = body.indexOf("val selectionNos = listed.enrolled")
+            val recorded = body.indexOf("dataCache.recordSelectionRoster(semester, selectionNos, signIn, listed.readAtMs)")
+            assertTrue("$name records an answer before the withdrawn courses leave", taken in 0 until listed && listed < recorded)
+        }
+        assertCalls("fetchData", "if (withdrawn.isNotEmpty()) { widgetUpdater.requestUpdate(); liveActivityManager.refresh() }")
+        val commit = body("fetchTermCourses")
+        assertTrue(
+            "a committed term no longer reaches the Live Update",
+            commit.indexOf("dataCache.updateCourses(") in 0 until commit.indexOf("if (semester == liveSemesterCode) liveActivityManager.refresh()"),
+        )
+    }
+
+    /** A list that could not be had is as old as its fetch: another fetch may have kept a newer one while it failed. */
+    @Test
+    fun `a failed course selection fetch is dated by its start`() {
+        val body = body("fetchData")
+        val started = body.indexOf("val startedAt = System.currentTimeMillis()")
+        assertTrue("not dated before the fetch", started in 0 until body.indexOf("courseService.fetchEnrolledCourseNos("))
+        assertCalls("fetchData", "ListedCourses(emptyList(), readAtMs = startedAt)")
+    }
+
     /** Moodle's sites add no course to any term; they still decide whose assignments are asked for. */
     @Test
     fun `Moodle's sites are no term's roster`() {
@@ -420,6 +447,8 @@ class ClassTableWiringTest {
             assertFalse("$name still takes Moodle's sites for a roster", "rosterOrder" in body(name))
         }
         assertCalls("fetchData", "rosterCourseNos = assignmentNos.toSet()")
+        // A co-listed course goes by the code kept: see AssignmentCoursesTest.
+        assertCalls("fetchData", "CourseRosterMerge.assignmentCourseNos(selectionNos, moodleForSem, withdrawn, held = cached.mapTo(mutableSetOf()) { it.courseNo })")
         assertFalse("the warm asks for assignments", "assignmentCourseNos" in body("warmTerm"))
     }
 

@@ -28,7 +28,7 @@ class CourseNoRuleTest {
 
         assertEquals(
             listOf("CS1010001", "3CS1010002", "3N1010003", "3T1010004"),
-            CourseService.courseNosInListPage(html),
+            CourseService.courseNosInListPage(html).enrolled,
         )
     }
 

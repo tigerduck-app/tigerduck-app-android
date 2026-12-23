@@ -9,6 +9,7 @@ import android.util.Log
 import kotlinx.coroutines.CancellationException
 import org.ntust.app.tigerduck.BuildConfig
 import org.ntust.app.tigerduck.network.CourseService
+import org.ntust.app.tigerduck.network.ListedCourses
 import org.ntust.app.tigerduck.network.MoodleService
 import org.ntust.app.tigerduck.network.model.MoodleEnrolledCourse
 import org.ntust.app.tigerduck.ui.component.ServerFailureSimulator
@@ -53,7 +54,7 @@ internal suspend fun enrolledMoodleCourses(moodleService: MoodleService): List<M
     }
 
 /** Course selection's enrolled course numbers of [semester], which its status then says, or null once asking failed. */
-internal suspend fun enrolledCourseNos(courseService: CourseService, studentId: String, password: String, semester: String): List<String>? =
+internal suspend fun enrolledCourseNos(courseService: CourseService, studentId: String, password: String, semester: String): ListedCourses? =
     retryingOrNull(
         ServerKind.COURSE_SELECTION,
         failed = { e ->

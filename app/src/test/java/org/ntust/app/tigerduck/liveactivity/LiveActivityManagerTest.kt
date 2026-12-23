@@ -34,7 +34,11 @@ import org.ntust.app.tigerduck.shared.timeline.CourseChangeFixture
 import org.ntust.app.tigerduck.shared.timeline.CourseChangeFixture.changes
 import org.ntust.app.tigerduck.shared.timeline.CourseChangeFixture.row
 import org.ntust.app.tigerduck.shared.timeline.CourseChanges
+import org.ntust.app.tigerduck.data.WithdrawnCourses
 import org.ntust.app.tigerduck.data.cache.DataCache
+import org.ntust.app.tigerduck.data.model.CourseGrade
+import org.ntust.app.tigerduck.data.model.GradeStatus
+import org.ntust.app.tigerduck.data.model.ScoreReport
 import org.ntust.app.tigerduck.data.preferences.AppPreferences
 import org.ntust.app.tigerduck.notification.NotificationChannelRegistrar
 import org.ntust.app.tigerduck.shared.Course
@@ -176,6 +180,34 @@ class LiveActivityManagerTest {
         val at = ZonedDateTime.of(2026, 10, 12, 20, 0, 0, 0, AppConstants.TAIPEI_ZONE).toInstant().toEpochMilli()
         val wake = refreshWakes().single()
         assertTrue("woke at ${wake - at} ms", wake in at + 30 * 60_000L..at + 31 * 60_000L)
+    }
+
+    /** Withdrawn from (二次退選) with its Live Update up: the notification and its alarms go at the next refresh. */
+    @Test
+    fun `a course withdrawn from loses its Live Update and the alarms armed for it`() {
+        liveUpdate.isEnabled = true
+        // Monday, during the course's periods 2 and 3.
+        val manager = overTwoTerms(day = 12, hour = 9, minute = 30, month = 10)
+        runBlocking {
+            dataCache.saveCourses(listOf(course), "1151", testSignIn())
+            manager.refreshAndWait()
+        }
+        val notifications = shadowOf(context.getSystemService(android.app.NotificationManager::class.java))
+        assertEquals(1, notifications.size())
+        val armed = refreshWakes()
+
+        val withdrew = ScoreReport.EMPTY.copy(
+            courses = listOf(CourseGrade(term = "1151", code = course.courseNo, name = "", status = GradeStatus.WITHDREW)),
+        )
+        runBlocking {
+            WithdrawnCourses.takeOff(dataCache, "1151", listed = null, withdrew, testSignIn(), System.currentTimeMillis()) { emptySet() }
+            manager.refreshAndWait()
+        }
+
+        assertEquals(0, notifications.size())
+        // Only the half-hourly look is left, no boundary of the class.
+        val at = ZonedDateTime.of(2026, 10, 12, 9, 30, 0, 0, AppConstants.TAIPEI_ZONE).toInstant().toEpochMilli()
+        assertTrue("armed $armed, left ${refreshWakes()}", refreshWakes().none { it in armed } && refreshWakes().all { it >= at + 30 * 60_000L })
     }
 
     private fun managerOn(session: AccountSession) = LiveActivityManager(
