@@ -71,6 +71,7 @@ class SchedulePersistence(private val context: Context) {
         quietDays: List<String>?,
         visualPreset: String?,
         courseChanges: String?,
+        phoneNode: String?,
     ) {
         val coursesJson = decompress(coursesGzipped)
         // Under the lock with the start-up copy, so [syncLanguageTag] never writes between the two.
@@ -79,7 +80,7 @@ class SchedulePersistence(private val context: Context) {
                 writeSnapshot(
                     prefs, coursesJson, accentHex, accentGradient, syncedAtMs,
                     loggedIn, languageTag, disableScreenCaptureProtection, quietDays, visualPreset,
-                    courseChanges,
+                    courseChanges, phoneNode,
                 )
             }
             if (languageTag != null) commitLanguageTag(languageTag)
@@ -210,6 +211,7 @@ class SchedulePersistence(private val context: Context) {
         private val KEY_QUIET_DAYS = stringSetPreferencesKey("quiet_days")
         private val KEY_VISUAL_PRESET = stringPreferencesKey("visual_preset")
         private val KEY_COURSE_CHANGES = stringPreferencesKey("course_changes")
+        private val KEY_PHONE_NODE = stringPreferencesKey("phone_node")
         private const val BOOTSTRAP_KEY_LANGUAGE = "language_tag"
 
         private val gson = Gson()
@@ -227,6 +229,7 @@ class SchedulePersistence(private val context: Context) {
             quietDays: List<String>?,
             visualPreset: String? = null,
             courseChanges: String? = null,
+            phoneNode: String? = null,
         ) {
             prefs[KEY_COURSES_JSON] = coursesJson
             prefs[KEY_ACCENT_HEX] = accentHex
@@ -252,6 +255,7 @@ class SchedulePersistence(private val context: Context) {
             // it. Kept as sent and read leniently in readSnapshot, so a malformed one costs only the
             // changes.
             if (courseChanges != null) prefs[KEY_COURSE_CHANGES] = courseChanges else prefs.remove(KEY_COURSE_CHANGES)
+            if (phoneNode != null) prefs[KEY_PHONE_NODE] = phoneNode else prefs.remove(KEY_PHONE_NODE)
         }
 
         internal fun readSnapshot(prefs: Preferences): WatchSnapshot {
@@ -273,6 +277,7 @@ class SchedulePersistence(private val context: Context) {
                 visualPreset = prefs[KEY_VISUAL_PRESET],
                 // Absent from an older phone's or watch build's, and dropped when malformed: no changes.
                 courseChanges = WearProtocol.Schedule.decodeCourseChanges(prefs[KEY_COURSE_CHANGES]),
+                phoneNode = prefs[KEY_PHONE_NODE],
             )
         }
 
@@ -335,6 +340,8 @@ data class WatchSnapshot(
     val visualPreset: String? = null,
     /** The classes the school changed, by course and day; empty from an older phone or watch build. */
     val courseChanges: WatchCourseChanges = WatchCourseChanges.EMPTY,
+    /** The phone this came from, by the Data Layer's name for it; null when an older watch build stored it. */
+    val phoneNode: String? = null,
 ) {
     /**
      * Now and next at [minuteOfDay] on [today], leaving out the classes of quiet days, and with
