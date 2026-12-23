@@ -14,6 +14,7 @@ import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.drop
+import kotlinx.coroutines.flow.emptyFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.job
 import kotlinx.coroutines.launch
@@ -60,6 +61,7 @@ import org.ntust.app.tigerduck.liveactivity.LiveActivityPreferences
 import org.ntust.app.tigerduck.network.CourseService
 import org.ntust.app.tigerduck.network.MoodleService
 import org.ntust.app.tigerduck.network.NetworkChecker
+import org.ntust.app.tigerduck.network.OfflineRetry
 import org.ntust.app.tigerduck.network.networkChecker
 import org.ntust.app.tigerduck.notification.AssignmentNotificationScheduler
 import org.ntust.app.tigerduck.notification.NotificationChannelRegistrar
@@ -512,6 +514,25 @@ class HomeViewModelTest {
             dispatcher.scheduler.runCurrent()
             assertFalse("still refreshing after the wait", home.isRefreshing.value)
             assertEquals("said no network once, for both asks", 1, saidOffline.size)
+        } finally {
+            home.viewModelScope.cancel()
+        }
+    }
+
+    /** The return's fetch pulls from the backend itself, once its probe answers: the ON_RESUME after it starts no sync beside it. */
+    @Test
+    fun `a return whose network is still being asked about starts one backend sync`() = runTest {
+        try {
+            dispatcher.scheduler.runCurrent()
+            val probe = CompletableDeferred<Boolean>()
+            home.set("offlineRetry", OfflineRetry({ probe.await() }, emptyFlow(), home.viewModelScope) {})
+            home.javaClass.getDeclaredMethod("fetchOnReturn").apply { isAccessible = true }.invoke(home)
+            dispatcher.scheduler.runCurrent()
+            val asked = home.viewModelScope.coroutineContext.job.children.toSet()
+
+            home.syncOnForeground()
+
+            assertEquals(asked, home.viewModelScope.coroutineContext.job.children.toSet())
         } finally {
             home.viewModelScope.cancel()
         }

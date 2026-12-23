@@ -327,6 +327,19 @@ class RevisionPollerTest {
     }
 
     @Test
+    fun `offline for long, it looks once a minute, not every 10 seconds`() = runTest {
+        val poll = scriptedPoll()
+        repeat(100) { poll.outcomes += OFFLINE }
+        val poller = poller(poll)
+
+        poller.start(pollNow = true)
+        runCurrent()
+        advanceSeconds(600)
+
+        assertEquals(60_000L, poll.times.zipWithNext { a, b -> b - a }.last())
+    }
+
+    @Test
     fun `offline asks nothing and keeps to the schedule`() = runTest {
         val poll = scriptedPoll()
         poll.outcomes += listOf(OFFLINE, OFFLINE)

@@ -5,6 +5,7 @@ package org.ntust.app.tigerduck.ui.component
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.async
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.currentTime
@@ -416,6 +417,18 @@ class TransientRetryTest {
 
         assertEquals(listOf(0L, 1_000L, 4_000L, 9_000L), checkedAt)
         assertNull(ServerStatusTracker.retrying.value[ServerKind.MOODLE])
+    }
+
+    /** A probe left unanswered takes 3 s, and four of them on top of the waits held a pull for 21 s. */
+    @Test
+    fun `the looks' own time comes off the waits, so no network is said within 12 s`() = runTest {
+        val checkedAt = mutableListOf<Long>()
+        val wait = NetworkWait({ currentTime }) { checkedAt += currentTime; delay(3_000); false }
+
+        assertEquals(false, wait.online())
+
+        assertEquals(listOf(0L, 3_000L, 6_000L, 9_000L), checkedAt)
+        assertEquals(12_000L, currentTime)
     }
 
     @Test

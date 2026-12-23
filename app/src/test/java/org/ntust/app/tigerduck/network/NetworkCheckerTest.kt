@@ -5,11 +5,16 @@ import android.net.ConnectivityManager
 import android.net.NetworkCapabilities
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.test.StandardTestDispatcher
+import kotlinx.coroutines.test.TestCoroutineScheduler
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
+import kotlinx.coroutines.test.currentTime
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
@@ -38,7 +43,8 @@ class NetworkCheckerTest {
 
     private fun TestScope.checker() = networkChecker(context, backgroundScope, { now }) { probes++; gets() }
 
-    private fun capabilities(validated: Boolean): NetworkCapabilities = ShadowNetworkCapabilities.newInstance().also {
+    private fun capabilities(validated: Boolean, captive: Boolean = false): NetworkCapabilities = ShadowNetworkCapabilities.newInstance().also {
+        if (captive) shadowOf(it).addCapability(NetworkCapabilities.NET_CAPABILITY_CAPTIVE_PORTAL)
         shadowOf(it).addCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
         if (validated) shadowOf(it).addCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED)
     }
@@ -118,6 +124,54 @@ class NetworkCheckerTest {
     }
 
     @Test
+    fun `a success is known for five minutes to the callers that do not ask`() = runTest {
+        system(validated = false)
+        gets = { true }
+        val checker = checker()
+        checker.isReachable()
+
+        now += 5 * 60_000 - 1
+        assertTrue(checker.isAvailable())
+        now += 1
+        assertFalse(checker.isAvailable())
+    }
+
+    /** The first caller's thread is busy as its probe gets through, and a second probe has failed by the time it runs. */
+    @Test
+    fun `a caller resumed late does not put its older success over a newer failure`() = runTest {
+        system(validated = false)
+        val first = CompletableDeferred<Boolean>()
+        gets = { first.await() }
+        val checker = checker()
+        val busy = TestCoroutineScheduler()
+        val late = CoroutineScope(StandardTestDispatcher(busy)).launch { checker.isReachable() }
+        busy.runCurrent()
+
+        first.complete(true)
+        runCurrent()
+        now += 30_000
+        gets = { false }
+        assertFalse(checker.isReachable())
+        // Late, it finds its answer outdated and asks again, which fails too.
+        busy.runCurrent()
+        runCurrent()
+        busy.advanceUntilIdle()
+
+        assertTrue(late.isCompleted)
+        assertFalse(checker.isAvailable())
+    }
+
+    @Test
+    fun `no answer in 3 s is a no, however often the network changes`() = runTest {
+        system(validated = false)
+        gets = { awaitCancellation() }
+
+        assertFalse(checker().isReachable())
+
+        assertEquals(3_000L, currentTime)
+    }
+
+    @Test
     fun `it tells of a start and of a network that changed, not of its signal`() = runTest {
         val checker = checker()
         var told = 0
@@ -133,7 +187,8 @@ class NetworkCheckerTest {
             runCurrent()
             return told - before
         }
-        assertEquals(1, heard { onCapabilitiesChanged(network, capabilities(validated = false)) })
+        assertEquals(1, heard { onCapabilitiesChanged(network, capabilities(validated = false, captive = true)) })
+        assertEquals("signed in at its page, still not validated", 1, heard { onCapabilitiesChanged(network, capabilities(validated = false)) })
         assertEquals(0, heard { onCapabilitiesChanged(network, capabilities(validated = false)) })
         assertEquals(1, heard { onCapabilitiesChanged(network, capabilities(validated = true)) })
         assertEquals(0, heard { onBlockedStatusChanged(network, true) })

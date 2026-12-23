@@ -272,7 +272,7 @@ class HomeViewModel @Inject constructor(
     private val offlineRetry = OfflineRetry(networkChecker, viewModelScope) { if (authService.authState.value) fetchOnReturn() }
 
     /** The no-network check before a refresh, looked at again after the retries' waits (#882). */
-    private val networkWait = NetworkWait(offlineRetry::online)
+    private val networkWait = NetworkWait(isOnline = offlineRetry::online)
 
     // Every remote fetch goes through this, so launch, a sign-in and a pull
     // that land together run the pipeline once. Above `init`, whose
@@ -545,12 +545,11 @@ class HomeViewModel @Inject constructor(
     }
 
     private fun fetchOnReturn() {
+        // Ahead of the ON_RESUME that follows, and of a probe: its syncOnForeground leaves the backend to this fetch.
+        backendPullStarting()
         viewModelScope.launch {
             // Quietly: nobody asked, so no snackbar, nor a fetch bound to fail, which would mark Moodle failing.
-            if (!offlineRetry.online() || !authService.authState.value) return@launch
-            // Ahead of the ON_RESUME that follows: its syncOnForeground leaves the backend to this fetch's pull.
-            backendPullStarting()
-            fetchRemote()
+            if (offlineRetry.online() && authService.authState.value) fetchRemote()
         }
     }
 
@@ -643,7 +642,7 @@ class HomeViewModel @Inject constructor(
     // TigerSync as SyncPolicy reads it: off on fdroid whatever the switch says.
     private suspend fun pollRevision(): RevisionPollOutcome = pollRevisionOnce(
         syncEnabled = { SyncPolicies(prefs).current.tigerSyncOn },
-        online = networkChecker::isAvailable,
+        online = networkChecker::isReachable,
         signIn = authTokenManager::signInIfSignedOut,
         fetchRevision = syncApiClient::fetchRevision,
         fetchChanges = syncApiClient::fetchChanges,

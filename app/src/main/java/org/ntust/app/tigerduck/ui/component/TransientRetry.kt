@@ -120,7 +120,7 @@ suspend fun <T : Any> retryingOrNull(source: ServerKind, failed: (Exception) -> 
  * [RETRY_DELAYS_MS] as a failed request is: a network coming back a moment later is not reported
  * as missing. One check waits at a time per page; see [online].
  */
-class NetworkWait(private val isOnline: suspend () -> Boolean) {
+class NetworkWait(private val now: () -> Long = { System.nanoTime() / 1_000_000 }, private val isOnline: suspend () -> Boolean) {
     private val waiting = AtomicBoolean(false)
 
     /**
@@ -130,14 +130,22 @@ class NetworkWait(private val isOnline: suspend () -> Boolean) {
      * on a page that shows no load of its own yet.
      */
     suspend fun online(sources: List<ServerKind> = emptyList()): Boolean? {
-        if (isOnline()) return true
+        // How long the looks took, a probe each, which comes off the waits: 12 s in all at most, not 21.
+        var spent = 0L
+        suspend fun look(): Boolean {
+            val from = now()
+            return isOnline().also { spent += now() - from }
+        }
+        if (look()) return true
         if (!ServerStatusTracker.mayWait) return false // The demo never waits.
         if (!waiting.compareAndSet(false, true)) return null
         sources.forEach(ServerStatusTracker::retryStarted)
         try {
             for (wait in RETRY_DELAYS_MS) {
-                RetryWaits.await(wait)
-                if (isOnline()) return true
+                val off = minOf(spent, wait)
+                spent -= off
+                RetryWaits.await(wait - off)
+                if (look()) return true
             }
             return false
         } finally {

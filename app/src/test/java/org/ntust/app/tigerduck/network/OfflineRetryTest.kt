@@ -19,10 +19,13 @@ import org.junit.Test
 class OfflineRetryTest {
     private var network = false
     private var refreshes = 0
+
+    /** What a look waits for before it answers. */
+    private var answer: suspend () -> Unit = {}
     private val returns = MutableSharedFlow<Unit>()
 
     private fun TestScope.retry() = OfflineRetry(
-        { network }, returns, CoroutineScope(backgroundScope.coroutineContext + UnconfinedTestDispatcher(testScheduler)),
+        { answer(); network }, returns, CoroutineScope(backgroundScope.coroutineContext + UnconfinedTestDispatcher(testScheduler)),
     ) { refreshes++ }
 
     @Test
@@ -36,6 +39,24 @@ class OfflineRetryTest {
         network = true
         returns.emit(Unit)
         returns.emit(Unit)
+        assertEquals(1, refreshes)
+    }
+
+    @Test
+    fun `a return while the look is out is not lost`() = runTest {
+        val retry = retry()
+        val timingOut = CompletableDeferred<Unit>()
+        var answers = true
+        answer = { timingOut.await(); network = !answers; answers = false }
+        val look = launch { retry.online() }
+        runCurrent()
+
+        returns.emit(Unit)
+        assertEquals(0, refreshes)
+        timingOut.complete(Unit) // The old look fails; the one the return is owed finds the network.
+        look.join()
+        runCurrent()
+
         assertEquals(1, refreshes)
     }
 

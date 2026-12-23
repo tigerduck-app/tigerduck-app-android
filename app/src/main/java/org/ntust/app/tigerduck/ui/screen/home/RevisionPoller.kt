@@ -66,6 +66,11 @@ class RevisionPollSchedule(nowMs: Long) {
     /** The wait after an answer: the active cadence, or twice the last idle wait up to the cap. */
     fun delayAfterAnswer(nowMs: Long): Long {
         failures = 0
+        return delayOffline(nowMs)
+    }
+
+    /** The wait with no network: as after an answer, but a failing server's own backoff goes on. */
+    fun delayOffline(nowMs: Long): Long {
         if (nowMs < activeUntil) return ACTIVE_INTERVAL_MS
         idleInterval = min(IDLE_CAP_MS, idleInterval * 2)
         return idleInterval
@@ -189,7 +194,7 @@ class RevisionPoller(
                     schedule.delayAfterAnswer(now())
                 }
                 RevisionPollOutcome.UNCHANGED -> schedule.delayAfterAnswer(now())
-                RevisionPollOutcome.OFFLINE -> schedule.currentInterval(now())
+                RevisionPollOutcome.OFFLINE -> schedule.delayOffline(now())
                 RevisionPollOutcome.FAILED -> schedule.delayAfterFailure(now(), jitter())
                 RevisionPollOutcome.UNAUTHORIZED -> {
                     if (reloginTried || !tryRelogin()) {
@@ -296,7 +301,7 @@ internal sealed interface ChangeFeedPlan {
  */
 internal suspend fun pollRevisionOnce(
     syncEnabled: () -> Boolean,
-    online: () -> Boolean,
+    online: suspend () -> Boolean,
     signIn: suspend () -> Boolean,
     fetchRevision: suspend (SignIn) -> Long,
     fetchChanges: suspend (sinceRevision: Long, SignIn) -> SyncChangesPage?,

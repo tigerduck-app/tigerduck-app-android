@@ -14,6 +14,7 @@ import kotlinx.coroutines.channels.awaitClose
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.callbackFlow
 import kotlinx.coroutines.flow.conflate
+import kotlinx.coroutines.withTimeoutOrNull
 import org.ntust.app.tigerduck.di.ApplicationScope
 import org.ntust.app.tigerduck.util.SharedFetch
 import org.ntust.app.tigerduck.util.logSummary
@@ -45,7 +46,7 @@ class NetworkChecker internal constructor(
 
     private class Reached(val network: Long, val atMs: Long)
 
-    /** The network the last probe got through, null once one did not. */
+    /** The network the last probe got through, null once one did not. Written by the probe alone ([ask]). */
     @Volatile
     private var reached: Reached? = null
 
@@ -57,30 +58,36 @@ class NetworkChecker internal constructor(
 
     /**
      * What is known without asking anything: the system validated the network, or a probe got
-     * through this one. For a caller that cannot wait, or must not send a request to find out.
+     * through this one in the last [KNOWN_FOR_MS]. For a caller that cannot wait.
      */
-    fun isAvailable(): Boolean = isValidated() || reached?.network == activeNetwork()
+    fun isAvailable(): Boolean = isKnown(KNOWN_FOR_MS)
 
     /**
-     * [isAvailable], asked with a probe when the system says no and none got through in the last
-     * [REACHED_FOR_MS]. A network that changed, or was validated, meanwhile is asked about anew.
+     * Whether there is a network, asked with a probe unless the system says so or one got through in
+     * the last [REACHED_FOR_MS]. A network that changed, or was validated, meanwhile is asked about
+     * anew; all of it takes [ANSWER_WITHIN_MS] at most, and no answer by then is a no.
      */
-    suspend fun isReachable(): Boolean {
-        while (true) {
-            if (isValidated()) return true
+    suspend fun isReachable(): Boolean = withTimeoutOrNull(ANSWER_WITHIN_MS) {
+        while (!isKnown(REACHED_FOR_MS)) {
             val network = activeNetwork()
-            if (reached?.let { it.network == network && now() - it.atMs < REACHED_FOR_MS } == true) return true
-            val answered = probes.get(network, probe)
-            if (activeNetwork() != network || (!answered && isValidated())) continue
-            reached = if (answered) Reached(network, now()) else null
-            return answered
+            val answered = probes.get(network) { ask(network) }
+            if (!answered && activeNetwork() == network && !isValidated()) return@withTimeoutOrNull false
         }
+        true
+    } ?: false
+
+    // Kept here, as the probe ends, not by its callers: one resumed late would put an older answer over a newer.
+    private suspend fun ask(network: Long): Boolean = probe().also { answered ->
+        if (activeNetwork() == network) reached = if (answered) Reached(network, now()) else null
     }
+
+    private fun isKnown(withinMs: Long): Boolean =
+        isValidated() || reached?.let { it.network == activeNetwork() && now() - it.atMs < withinMs } == true
 
     /**
      * Emits each time a request that found no network is worth another try, while the app is in
      * front: on the return to it, which may bring no network change, and as the network changes,
-     * is validated or is no longer blocked.
+     * is validated, leaves its sign-in page or is no longer blocked.
      */
     val returns: Flow<Unit> get() = changes().flowWithLifecycle(ProcessLifecycleOwner.get().lifecycle)
 
@@ -88,11 +95,12 @@ class NetworkChecker internal constructor(
     internal fun changes(): Flow<Unit> = callbackFlow {
         trySend(Unit)
         val callback = object : ConnectivityManager.NetworkCallback() {
-            private var last: Pair<Network, Boolean>? = null
+            private var last: Any? = null
 
             // Called for each change of signal or speed too, which is no news.
             override fun onCapabilitiesChanged(network: Network, networkCapabilities: NetworkCapabilities) {
-                val state = network to networkCapabilities.isValidated
+                val captive = networkCapabilities.hasCapability(NetworkCapabilities.NET_CAPABILITY_CAPTIVE_PORTAL)
+                val state = Triple(network, networkCapabilities.isValidated, captive)
                 if (state != last) trySend(Unit)
                 last = state
             }
@@ -126,6 +134,12 @@ class NetworkChecker internal constructor(
 
         /** As long as iOS trusts a probe that got through. */
         const val REACHED_FOR_MS = 30_000L
+
+        /** Longer, for the callers that do not ask: between two of the probes that keep it fresh. */
+        const val KNOWN_FOR_MS = 5 * 60_000L
+
+        /** As long as iOS waits for its probe. */
+        const val ANSWER_WITHIN_MS = 3_000L
         const val NO_NETWORK = 0L
     }
 }

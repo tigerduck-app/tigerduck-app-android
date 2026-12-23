@@ -420,7 +420,7 @@ class ClassTableViewModel @Inject constructor(
     private val offlineRetry = OfflineRetry(networkChecker, viewModelScope) {
         if (authService.authState.value) viewModelScope.launch { fetchFlight.join(::fetchData) }
     }
-    private val networkWait = NetworkWait(offlineRetry::online) // A refresh's no-network check (#882).
+    private val networkWait = NetworkWait(isOnline = offlineRetry::online) // A refresh's no-network check (#882).
 
     private val _syncCompleteEvent = MutableSharedFlow<Unit>(
         extraBufferCapacity = 1,
@@ -1599,7 +1599,7 @@ class ClassTableViewModel @Inject constructor(
         val signIn = signInNow()
         val studentId = authService.storedStudentId ?: run { _isLoading.value = false; return }
         val password = authService.storedPassword ?: run { _isLoading.value = false; return }
-        if (!offlineRetry.online()) { _isLoading.value = false; return }
+        if (!offlineRetry.online() || !signIn.isCurrent) { _isLoading.value = false; return }
         _isLoading.value = true
         try {
             // Before anything else, so a newly-published term is offered by the picker and 選課

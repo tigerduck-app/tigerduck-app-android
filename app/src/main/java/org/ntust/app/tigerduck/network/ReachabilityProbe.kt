@@ -3,6 +3,7 @@ package org.ntust.app.tigerduck.network
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import okhttp3.CacheControl
+import okhttp3.ConnectionPool
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import org.ntust.app.tigerduck.data.preferences.AppPreferences
@@ -24,6 +25,8 @@ class ReachabilityProbe internal constructor(client: OkHttpClient, private val e
 
     private val client = client.newBuilder()
         .cache(null)
+        // A connection of its own each time: a pooled one may still go over the network before this.
+        .connectionPool(ConnectionPool(0, 1, TimeUnit.SECONDS))
         .followRedirects(false)
         .followSslRedirects(false)
         .retryOnConnectionFailure(false)
@@ -36,14 +39,14 @@ class ReachabilityProbe internal constructor(client: OkHttpClient, private val e
         val request = Request.Builder().url(url).cacheControl(CacheControl.FORCE_NETWORK).build()
         try {
             // A debug build's own backend may be plain HTTP, which a portal could answer: its health only.
-            client.newCall(request).execute().use { url.isHttps || it.isSuccessful }
+            client.newCall(request).execute().use { url.isHttps || EndpointHealthCheck.isHealthy(it) }
         } catch (_: IOException) {
             false
         }
     }
 
     private companion object {
-        /** As iOS's probe: a page waits for it. */
+        /** As long as [NetworkChecker] waits for it. */
         const val TIMEOUT_SECONDS = 3L
     }
 }
