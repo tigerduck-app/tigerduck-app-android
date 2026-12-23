@@ -53,8 +53,8 @@ class CourseService @Inject constructor(
     private val gson = Gson()
 
     // Home, the class table and the worker all scrape the 選課清單 page, within
-    // seconds of each other on launch. Keyed by student, so one account's
-    // roster never reaches another's.
+    // seconds of each other on launch. Keyed by student and term, so one account's
+    // roster never reaches another's, nor one term's another's.
     private val sharedCourseNos = SharedFetch<String, List<String>>(
         appScope, SHARED_ANSWER_WINDOW_MS, SystemClock::elapsedRealtime,
     )
@@ -90,7 +90,6 @@ class CourseService @Inject constructor(
     fun cancelSharedFetches() = sharedCourseNos.cancelAll()
 
     private val courseSelectionRoot = "https://courseselection.ntust.edu.tw/"
-    private val courseListUrl = "https://courseselection.ntust.edu.tw/ChooseList/D01/D01"
     private val courseSearchApiBaseUrl = "https://querycourse.ntust.edu.tw/QueryCourse/api/courses"
 
 
@@ -114,33 +113,33 @@ class CourseService @Inject constructor(
     @Volatile
     private var classroomNameAbbr: Map<String, ClassroomAbbrEntry> = emptyMap()
 
-    suspend fun fetchEnrolledCourseNos(studentId: String, password: String): List<String> =
-        sharedCourseNos.get(studentId) { org.ntust.app.tigerduck.auth.passwordAttempt { // Final once it posted (#882).
+    /** The course numbers course selection lists for [semester], the term it is open for: see [CourseSelectionLists]. */
+    suspend fun fetchEnrolledCourseNos(studentId: String, password: String, semester: String): List<String> =
+        sharedCourseNos.get("$studentId:$semester") { org.ntust.app.tigerduck.auth.passwordAttempt { // Final once it posted (#882).
             withContext(Dispatchers.IO) {
-                // AuthService.ensureAuthenticated logs in to this very
-                // service, so a session it left is used as it is — see
-                // fetchWithSsoSession.
-                val html = fetchWithSsoSession(
-                    sessionWarm = sessionManager.cookiesValid,
-                    logIn = {
-                        val loggedIn = ssoLoginService.ensureServiceLogin(
-                            courseSelectionRoot, studentId, password,
-                        )
-                        if (!loggedIn) throw CourseServiceError.NotAuthenticated()
-                    },
-                    fetch = { fetchCourseListPage() },
-                    bounced = { throw CourseServiceError.RedirectedToSSO() },
-                )
-                courseNosInListPage(html)
+                // AuthService.ensureAuthenticated logs in to this very service, so a session it
+                // left is used as it is — see fetchWithSsoSession. D03, read after D01, finds it warm.
+                var sessionWarm = sessionManager.cookiesValid
+                CourseSelectionLists.courseNosFor(semester) { url ->
+                    fetchWithSsoSession(
+                        sessionWarm = sessionWarm,
+                        logIn = {
+                            val loggedIn = ssoLoginService.ensureServiceLogin(courseSelectionRoot, studentId, password)
+                            if (!loggedIn) throw CourseServiceError.NotAuthenticated()
+                        },
+                        fetch = { fetchCourseListPage(url) },
+                        bounced = { throw CourseServiceError.RedirectedToSSO() },
+                    ).also { sessionWarm = true }
+                }
             }
         } }
 
-    /** The 選課清單 page, or null when the request was bounced to SSO. */
-    private fun fetchCourseListPage(): String? {
-        val request = Request.Builder().url(courseListUrl).get().build()
+    /** A 選課清單 page, or null when the request was bounced to SSO. */
+    private fun fetchCourseListPage(url: String): CourseSelectionLists.ListAnswer? {
+        val request = Request.Builder().url(url).get().build()
         client.newCall(request).execute().use { response ->
             if (response.request.url.host.contains("ssoam2.ntust.edu.tw")) return null
-            return response.body.string()
+            return CourseSelectionLists.ListAnswer(response.request.url, response.body.string())
         }
     }
 

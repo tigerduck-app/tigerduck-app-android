@@ -65,10 +65,10 @@ class TermCourseSync internal constructor(
             // enrolments in this term's cache.
             override fun servesSelection(semester: String) = semester == semesterCatalog.selectionSemesterCode()
 
-            override suspend fun selection(studentId: String, password: String, fresh: Boolean): List<String> {
+            override suspend fun selection(studentId: String, password: String, semester: String, fresh: Boolean): List<String> {
                 // A pull's reason too: what the school says now, not an answer a screen fetched a minute ago.
                 if (fresh) courseService.expireSharedResults()
-                return courseService.fetchEnrolledCourseNos(studentId, password)
+                return courseService.fetchEnrolledCourseNos(studentId, password, semester)
             }
 
             override suspend fun moodle(): List<MoodleEnrolledCourse> = moodleService.fetchEnrolledCourses()
@@ -91,8 +91,8 @@ class TermCourseSync internal constructor(
         /** Whether course selection serves [semester]: its list page names no term of its own. */
         fun servesSelection(semester: String): Boolean
 
-        /** Course selection's answer; throws when it cannot be had. [fresh] asks the school, past a shared answer. */
-        suspend fun selection(studentId: String, password: String, fresh: Boolean): List<String>
+        /** Course selection's answer for [semester]; throws when it cannot be had. [fresh] asks the school, past a shared answer. */
+        suspend fun selection(studentId: String, password: String, semester: String, fresh: Boolean): List<String>
 
         /** Moodle's enrolments, every term's; throws when it cannot be had. */
         suspend fun moodle(): List<MoodleEnrolledCourse>
@@ -178,7 +178,7 @@ class TermCourseSync internal constructor(
             val selectionDef = async {
                 if (!servesSelection) return@async emptyList()
                 try {
-                    sources.selection(studentId, password, fresh = rosterRequested)
+                    sources.selection(studentId, password, semester, fresh = rosterRequested)
                 } catch (e: CancellationException) {
                     throw e
                 } catch (e: Exception) {
