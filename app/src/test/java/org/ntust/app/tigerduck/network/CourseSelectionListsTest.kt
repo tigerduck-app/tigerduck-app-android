@@ -162,6 +162,9 @@ class CourseSelectionListsTest {
         for (html in listOf("<!-- $live -->", "<!-- $live", "<!--[if IE]>$live<![endif]-->")) {
             assertEquals(html, "1152", listedIn(html))
         }
+        for (html in listOf("<!-- /ChooseList/D03/D03 -->", """<!-- <a href="/ChooseList/D03/D03">選課清單</a> -->""")) {
+            assertEquals(html, NextList.Absent, CourseSelectionLists.nextListIn(html))
+        }
         val menu = d01.replace("""<li> <a Style="font-size:18px;" href="/ChooseList/D03""", """<!-- $old --><li> <a Style="font-size:18px;" href="/ChooseList/D03""")
         assertTrue("the fixture's menu changed", old in menu)
         assertEquals(d03Courses, courseNosFor("1152", current = menu))

@@ -58,12 +58,13 @@ internal object CourseSelectionLists {
      * the term the first such link's text holds in its first brackets, as iOS reads
      * `選課清單(1152)`; [NextList.Of] with no term too for a page that names D03's path in any other
      * way, as iOS's check does; [NextList.Absent] for a page that names it nowhere. A link in a
-     * comment counts only when nothing outside one names D03: iOS reads it, and to take D03 for
-     * gone would file D01 under its term. [base] is the page the links are relative to.
+     * comment counts only when it holds a term and nothing outside one names D03: iOS reads it,
+     * and to take D03 for gone would file D01 under its term. [base] is the page the links are relative to.
      */
     fun nextListIn(page: String, base: HttpUrl = current): NextList {
         val live = nextListInHtml(page.replace(COMMENT, ""), base)
-        return if (live is NextList.Absent) nextListInHtml(page, base) else live
+        if (live !is NextList.Absent) return live
+        return (nextListInHtml(page, base) as? NextList.Of)?.takeIf { it.term != null } ?: live
     }
 
     private fun nextListInHtml(html: String, base: HttpUrl): NextList {

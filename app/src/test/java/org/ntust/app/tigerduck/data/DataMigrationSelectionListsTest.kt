@@ -110,6 +110,16 @@ class DataMigrationSelectionListsTest {
     }
 
     @Test
+    fun `a null in 1151's answer does not hide the rest of it`() {
+        rosters("""{"1151":[null,"XA0000001"],"1152":["XN0000005"]}""")
+        val own = courses("1152", "XN0000005")
+
+        upgrade()
+
+        assertTrue(own.exists())
+    }
+
+    @Test
     fun `an answer that cannot be written again without its misfiled term goes whole`() {
         val rosters = rosters("""{"1151":["XA0000001"],"1152":["XA0000001"]}""")
         // In the way of the write's temporary file, as storage that has run out is.

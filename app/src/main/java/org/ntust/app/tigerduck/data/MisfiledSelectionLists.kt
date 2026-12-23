@@ -62,7 +62,8 @@ internal object MisfiledSelectionLists {
         .associateBy { it.name.removePrefix(COURSES_PREFIX).removeSuffix(COURSES_SUFFIX) }
 
     private fun answeredNos(rosters: JsonObject?, term: String): Set<String> =
-        runCatching { rosters?.getAsJsonArray(term)?.map { it.asString } }.getOrNull().orEmpty().toSet()
+        runCatching { rosters?.getAsJsonArray(term) }.getOrNull()
+            ?.mapNotNull { no -> runCatching { no.asString }.getOrNull() }.orEmpty().toSet()
 
     // A row that cannot be read is left out alone, as DataCache leaves it out.
     private fun cachedNos(file: File): Set<String> = runCatching { JsonParser.parseString(file.readText()).asJsonArray }
