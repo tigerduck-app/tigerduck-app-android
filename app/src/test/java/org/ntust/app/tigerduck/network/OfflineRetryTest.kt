@@ -61,6 +61,23 @@ class OfflineRetryTest {
     }
 
     @Test
+    fun `a pull that found no network is made as one by the next fetch alone, and stays owed while that one finds none`() = runTest {
+        val retry = retry()
+        val made = mutableListOf<String>()
+        suspend fun fetch() = retry.fetch({ made += "as a pull"; it() }) { if (retry.online()) made += "fetched" }
+        retry.pull()
+        retry.online()
+
+        fetch()
+        assertEquals(listOf("as a pull"), made)
+
+        network = true
+        fetch()
+        fetch()
+        assertEquals(listOf("as a pull", "as a pull", "fetched", "fetched"), made)
+    }
+
+    @Test
     fun `a refresh that had a network is not made again`() = runTest {
         val retry = retry()
         returns.emit(Unit)

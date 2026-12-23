@@ -355,16 +355,16 @@ class CalendarViewModel @Inject constructor(
 
     // Quietly, and not at all offline: nobody asked, so no snackbar.
     private fun fetchOnReturn() {
-        viewModelScope.launch { if (offlineRetry.online() && authService.authState.value) fetchFlight.join(::fetchData) }
+        viewModelScope.launch { if (offlineRetry.online() && authService.authState.value) refetch() }
     }
+
+    /** The fetch, and for a pull, one made offline too, what was just submitted, confirmed ones included. */
+    private suspend fun refetch(): Unit = offlineRetry.fetch(moodleService::recheckingSubmissions) { fetchFlight.join(::fetchData) }
 
     private val _noNetworkEvent = MutableSharedFlow<Unit>(extraBufferCapacity = 1, onBufferOverflow = BufferOverflow.DROP_OLDEST)
     val noNetworkEvent: SharedFlow<Unit> = _noNetworkEvent.asSharedFlow()
 
-    private val _syncCompleteEvent = MutableSharedFlow<Unit>(
-        extraBufferCapacity = 1,
-        onBufferOverflow = BufferOverflow.DROP_OLDEST
-    )
+    private val _syncCompleteEvent = MutableSharedFlow<Unit>(extraBufferCapacity = 1, onBufferOverflow = BufferOverflow.DROP_OLDEST)
     val syncCompleteEvent: SharedFlow<Unit> = _syncCompleteEvent.asSharedFlow()
 
     fun refresh() {
@@ -375,6 +375,7 @@ class CalendarViewModel @Inject constructor(
         if (!authService.authState.value) return
         // What Moodle has now, not an answer kept for sharing.
         moodleService.expireSharedResults()
+        offlineRetry.pull()
         viewModelScope.launch {
             _isLoading.value = true
             if (org.ntust.app.tigerduck.ui.component.NetworkWait(isOnline = offlineRetry::online).online() != true) { // After 1/3/5 s (#882).
@@ -383,8 +384,7 @@ class CalendarViewModel @Inject constructor(
                 return@launch
             }
             if (!authService.authState.value) { _isLoading.value = false; return@launch } // Signed out while it waited (#882).
-            // What was just submitted, confirmed ones included.
-            moodleService.recheckingSubmissions { fetchFlight.join(::fetchData) }
+            refetch()
         }
     }
 

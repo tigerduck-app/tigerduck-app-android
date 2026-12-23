@@ -31,6 +31,9 @@ class OfflineRetry(
     /** A refresh is due once [returned] is past this; null for none. */
     private val dueAfter = MutableStateFlow<Int?>(null)
 
+    /** Whether a pull is still to be made: asked for, with no fetch made for it yet. */
+    private var pullOwed = false
+
     init {
         scope.launch { returns.collect { returned.value++ } }
         scope.launch {
@@ -55,6 +58,21 @@ class OfflineRetry(
         dueAfter.value = null
         fetch()
         if (!begunOnline) dueAfter.value = AT_ONCE
+    }
+
+    /** A pull was asked for: whichever fetch comes next, a retry or a return's, is made as the pull it is ([takePull]). */
+    fun pull() {
+        pullOwed = true
+    }
+
+    /** Whether the fetch starting now is to be made as a pull, which it then no longer owes. */
+    fun takePull(): Boolean = pullOwed.also { pullOwed = false }
+
+    /** Runs [fetch], inside [asPull] when it makes up for a pull, which stays owed if it found no network after all. */
+    suspend fun fetch(asPull: suspend (suspend () -> Unit) -> Unit, fetch: suspend () -> Unit) {
+        if (!takePull()) return fetch()
+        asPull(fetch)
+        if (dueAfter.value != null) pullOwed = true
     }
 
     private fun isDue(): Boolean = dueAfter.value?.let { returned.value > it } == true

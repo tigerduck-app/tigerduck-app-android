@@ -100,9 +100,6 @@ class ScoreViewModel internal constructor(
         if (storedStudentId() != null) accountScope.launch { refresh(force = false) }
     }
 
-    /** Whether a pull is among what found no network: the refresh made again passes the day-long cache as it would have. */
-    private var pullOwed = false
-
     /** The no-network check before a refresh, looked at again after the retries' waits (#882). */
     private val networkWait = NetworkWait(isOnline = offlineRetry::online)
 
@@ -212,7 +209,7 @@ class ScoreViewModel internal constructor(
         if (to == reportStudentId) return
         reportStudentId = to
         loadedFor = null
-        pullOwed = false
+        offlineRetry.takePull() // The student's who left.
         accountScope.cancel()
         accountScope = newAccountScope()
         _report.value = ScoreReport.EMPTY
@@ -266,14 +263,14 @@ class ScoreViewModel internal constructor(
         // Refreshing from here, the waits for the network and between retries included, so a
         // pull meanwhile starts no second request beside this one (#882).
         _isRefreshing.value = true
+        if (force) offlineRetry.pull()
         try {
             if (networkWait.online() != true) {
-                pullOwed = pullOwed || force
                 _noNetworkEvent.tryEmit(Unit)
                 return
             }
-            val pastCache = force || pullOwed
-            pullOwed = false
+            // A pull made offline passes the day-long cache once it is made again, as it would have.
+            val pastCache = offlineRetry.takePull()
             // The demo account has no scores and no server to ask for them: the
             // empty state, not the refusal reported as a load failure.
             if (session.isDemo) return

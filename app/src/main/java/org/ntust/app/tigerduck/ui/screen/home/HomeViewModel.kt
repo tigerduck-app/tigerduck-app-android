@@ -549,7 +549,7 @@ class HomeViewModel @Inject constructor(
         backendPullStarting()
         viewModelScope.launch {
             // Quietly: nobody asked, so no snackbar, nor a fetch bound to fail, which would mark Moodle failing.
-            if (offlineRetry.online() && authService.authState.value) fetchRemote()
+            if (offlineRetry.online() && authService.authState.value) refetchRemote()
         }
     }
 
@@ -565,6 +565,7 @@ class HomeViewModel @Inject constructor(
         // In place: the ask counts before this returns, and until the fetch it asks for ends.
         viewModelScope.launch(start = CoroutineStart.UNDISPATCHED) {
             refreshAsks.update { it + 1 }
+            if (!rerun) offlineRetry.pull()
             try {
                 // What the fetch asks spins while it waits; null: a check already waits, and goes on.
                 val online = networkWait.online(listOf(ServerKind.MOODLE, ServerKind.COURSE_SELECTION, ServerKind.BACKEND))
@@ -576,17 +577,15 @@ class HomeViewModel @Inject constructor(
                     return@launch
                 }
                 if (!authService.authState.value) return@launch // Signed out while it waited (#882).
-                if (rerun) {
-                    fetchFlight.rerun { fetchData(forceRemote = true) }
-                } else {
-                    // A pull: what was just submitted, confirmed ones included.
-                    moodleService.recheckingSubmissions { fetchRemote() }
-                }
+                if (rerun) fetchFlight.rerun { fetchData(forceRemote = true) } else refetchRemote()
             } finally {
                 refreshAsks.update { it - 1 }
             }
         }
     }
+
+    /** [fetchRemote], and for a pull, one made offline too, what was just submitted, confirmed ones included. */
+    private suspend fun refetchRemote(): Unit = offlineRetry.fetch(moodleService::recheckingSubmissions) { fetchRemote() }
 
     /** The full fetch — backend, NTUST and Moodle — or the one already running. */
     private suspend fun fetchRemote() = offlineRetry.watch { fetchFlight.join { fetchData(forceRemote = true) } }

@@ -418,7 +418,7 @@ class ClassTableViewModel @Inject constructor(
     val noNetworkEvent: SharedFlow<Unit> = _noNetworkEvent.asSharedFlow()
     // The page fetches at launch alone, so one that found no network is made again once there is one.
     private val offlineRetry = OfflineRetry(networkChecker, viewModelScope) {
-        if (authService.authState.value) viewModelScope.launch { fetchFlight.join(::fetchData) }
+        if (authService.authState.value) viewModelScope.launch { refetch() }
     }
     private val networkWait = NetworkWait(isOnline = offlineRetry::online) // A refresh's no-network check (#882).
 
@@ -1433,14 +1433,14 @@ class ClassTableViewModel @Inject constructor(
     /** The app came back to the foreground. */
     fun onAppForeground() {
         if (!hasLoaded || !authService.authState.value) return
-        if (refreshTriggers.onForeground()) viewModelScope.launch { fetchFlight.join(::fetchData) }
+        if (refreshTriggers.onForeground()) viewModelScope.launch { refetch() }
     }
 
     /** The class table was shown: on launch, or on coming back to it from another page. */
     fun onPageShown() {
         if (!authService.authState.value) return
         if (refreshTriggers.onShown()) {
-            viewModelScope.launch { fetchFlight.join(::fetchData) }
+            viewModelScope.launch { refetch() }
         } else {
             // A visit that fetches looks every course up anyway.
             lookUpMissingRooms()
@@ -1573,6 +1573,7 @@ class ClassTableViewModel @Inject constructor(
     }
 
     private fun requestRefresh(rerun: Boolean) {
+        if (!rerun) offlineRetry.pull()
         viewModelScope.launch {
             _isLoading.value = true
             if (!(networkWait.online(ServerKind.classTableSources) ?: return@launch)) { // After 1/3/5 s; null: one already waits (#882).
@@ -1583,14 +1584,12 @@ class ClassTableViewModel @Inject constructor(
                 return@launch
             }
             if (!authService.authState.value) { _isLoading.value = false; return@launch } // Signed out while it waited (#882).
-            if (rerun) {
-                fetchFlight.rerun(::fetchData)
-            } else {
-                // A pull: what was just submitted, confirmed ones included.
-                moodleService.recheckingSubmissions { fetchFlight.join(::fetchData) }
-            }
+            if (rerun) fetchFlight.rerun(::fetchData) else refetch()
         }
     }
+
+    /** The fetch, and for a pull, one made offline too, what was just submitted, confirmed ones included. */
+    private suspend fun refetch(): Unit = offlineRetry.fetch(moodleService::recheckingSubmissions) { fetchFlight.join(::fetchData) }
 
     private suspend fun fetchData() {
         // Whatever asked for it, a pull included — see RefreshPolicy.minInterval.

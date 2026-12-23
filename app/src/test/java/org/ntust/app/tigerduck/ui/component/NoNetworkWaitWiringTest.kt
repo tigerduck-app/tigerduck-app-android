@@ -57,9 +57,9 @@ class NoNetworkWaitWiringTest {
 
     @Test
     fun `a sign-out during the wait fetches nothing`() {
-        assertSignedInAfterTheWait("home/HomeViewModel.kt", "requestRefresh", "fetchRemote()")
-        assertSignedInAfterTheWait("classtable/ClassTableViewModel.kt", "requestRefresh", "fetchFlight.join(::fetchData)")
-        assertSignedInAfterTheWait("calendar/CalendarViewModel.kt", "refresh", "fetchFlight.join(::fetchData)")
+        assertSignedInAfterTheWait("home/HomeViewModel.kt", "requestRefresh", "refetchRemote()")
+        assertSignedInAfterTheWait("classtable/ClassTableViewModel.kt", "requestRefresh", "refetch()")
+        assertSignedInAfterTheWait("calendar/CalendarViewModel.kt", "refresh", "refetch()")
     }
 
     /** A language change's rerun during a pull's wait starts no second wait beside it. */
@@ -89,6 +89,24 @@ class NoNetworkWaitWiringTest {
 
     @Test
     fun `the calendar's pull waits for the network`() = assertWaitsForTheNetwork("calendar/CalendarViewModel.kt", "refresh")
+
+    /** A pull made offline asks Moodle about the confirmed submissions too once it is made again, by a retry or a return. */
+    @Test
+    fun `what makes up for an offline pull is made as a pull`() {
+        fun screen(file: String) = "src/main/java/org/ntust/app/tigerduck/ui/screen/$file"
+        val recheck = "offlineRetry.fetch(moodleService::recheckingSubmissions)"
+        assertTrue(recheck in body(screen("home/HomeViewModel.kt"), "refetchRemote"))
+        assertTrue("refetchRemote()" in body(screen("home/HomeViewModel.kt"), "fetchOnReturn"))
+        assertTrue("offlineRetry.pull()" in body(screen("home/HomeViewModel.kt"), "requestRefresh"))
+        assertTrue(recheck in body(screen("calendar/CalendarViewModel.kt"), "refetch"))
+        assertTrue("refetch()" in body(screen("calendar/CalendarViewModel.kt"), "fetchOnReturn"))
+        assertTrue("offlineRetry.pull()" in body(screen("calendar/CalendarViewModel.kt"), "refresh"))
+        assertTrue(recheck in body(screen("classtable/ClassTableViewModel.kt"), "refetch"))
+        assertTrue("offlineRetry.pull()" in body(screen("classtable/ClassTableViewModel.kt"), "requestRefresh"))
+        val classTable = source(screen("classtable/ClassTableViewModel.kt"))
+        val retry = classTable.indexOfFirst { "val offlineRetry = OfflineRetry(" in it }
+        assertTrue("refetch()" in classTable[retry + 1])
+    }
 
     /**
      * What found no network is made again once there is one (OfflineRetry, tigerduck-app#1249): each
