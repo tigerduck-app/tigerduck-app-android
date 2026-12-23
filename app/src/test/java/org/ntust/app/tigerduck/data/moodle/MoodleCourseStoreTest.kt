@@ -403,6 +403,23 @@ class MoodleCourseStoreTest {
     }
 
     @Test
+    fun `a file whose address the scrub could not keep says it cannot be opened, and neither downloads nor opens Moodle's front page`() = runTest(UnconfinedTestDispatcher()) {
+        val store = store()
+        // The file's own name reads as a credential's path: the address is dropped, the row and its name stay.
+        val listed = org.ntust.app.tigerduck.network.moodle.MoodleJson.file(
+            com.google.gson.JsonParser.parseString(
+                """{"filename": "notes%2Fwstoken%2F2026.pdf", "fileurl": "https://moodle2.ntust.edu.tw/webservice/pluginfile.php/1/mod_folder/content/0/notes%252Fwstoken%252F2026.pdf"}""",
+            ),
+        )!!
+
+        val result = store.download(ref(listed))
+
+        assertEquals("notes%2Fwstoken%2F2026.pdf", listed.name)
+        assertTrue("$result", (result as? MoodleAttachment.Failed)?.error is org.ntust.app.tigerduck.network.MoodleWebserviceError.MalformedResponse)
+        assertEquals(0, api.downloads)
+    }
+
+    @Test
     fun `a member's picture is decoded off the thread that asked`() = runTest(UnconfinedTestDispatcher()) {
         val background = object : kotlinx.coroutines.CoroutineDispatcher() {
             var used = 0
