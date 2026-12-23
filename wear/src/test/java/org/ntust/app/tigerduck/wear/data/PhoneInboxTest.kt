@@ -1,6 +1,8 @@
 package org.ntust.app.tigerduck.wear.data
 
 import android.content.Context
+import com.google.android.gms.common.api.Releasable
+import com.google.android.gms.tasks.TaskCompletionSource
 import com.google.android.gms.wearable.DataMap
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
@@ -9,7 +11,9 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.job
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.tasks.await
 import kotlinx.coroutines.withTimeout
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -45,32 +49,36 @@ class PhoneInboxTest {
     /** The items the Data Layer holds. */
     @Volatile private var held: suspend () -> List<PhoneItem> = { emptyList() }
     @Volatile private var storage: () -> WatchLibraryCredentialStore = { credentials }
+    @Volatile private var onPins: () -> Unit = {}
     @Volatile private var redraws = 0
 
-    private val inbox = PhoneInbox(scope, { schedule }, { storage() }, { pins }, { held() }, { redraws++ })
+    private val inbox = PhoneInbox(scope, { schedule }, { storage() }, { onPins(); pins }, { held() }, { redraws++ })
 
     @After
     fun stopTheInbox() = runBlocking { withTimeout(10_000) { scope.coroutineContext.job.cancelAndJoin() } }
 
-    /** Waits for all handed to the inbox so far: a read of the Data Layer handed over last comes last. */
+    /** Waits for all handed to the inbox so far: TLS pins handed over last are stored last. */
     private fun settle() = runBlocking {
-        val items = held
         val reached = CompletableDeferred<Unit>()
-        held = { reached.complete(Unit); emptyList() }
-        inbox.catchUp()
+        onPins = { reached.complete(Unit) }
+        inbox.receive(listOf(PhoneItem(PHONE, WearProtocol.TlsPins.PATH, DataMap())))
         withTimeout(10_000) { reached.await() }
-        held = items
+        onPins = {}
     }
 
-    private fun catchUp(vararg items: PhoneItem) = runBlocking {
-        val read = CompletableDeferred<Unit>()
-        held = { read.complete(Unit); items.toList() }
+    private fun tell(vararg items: PhoneItem) {
+        inbox.receive(items.toList())
+        settle()
+    }
+
+    private fun catchUp(vararg items: PhoneItem) {
+        held = { items.toList() }
         inbox.catchUp()
-        withTimeout(10_000) { read.await() }
         settle()
     }
 
     private fun account(version: Long, username: String?, sentAt: Long = System.currentTimeMillis()) = PhoneItem(
+        PHONE,
         WearProtocol.LibraryCredentials.PATH,
         DataMap().apply {
             putBoolean(WearProtocol.LibraryCredentials.KEY_HAS_CREDENTIALS, username != null)
@@ -84,7 +92,8 @@ class PhoneInboxTest {
         },
     )
 
-    private fun courses(syncedAt: Long, vararg courseNos: String, gzipped: ByteArray? = null) = PhoneItem(
+    private fun courses(syncedAt: Long, vararg courseNos: String, gzipped: ByteArray? = null, node: String = PHONE) = PhoneItem(
+        node,
         WearProtocol.Schedule.PATH,
         DataMap().apply {
             val json = courseNos.joinToString(",", "[", "]") {
@@ -101,8 +110,7 @@ class PhoneInboxTest {
 
     @Test
     fun `a sign-out the watch was never told of clears its library account and classes at its next start`() {
-        inbox.receive(listOf(account(1, "B10000001"), courses(1_000, "CC900")))
-        settle()
+        tell(account(1, "B10000001"), courses(1_000, "CC900"))
         assertEquals("B10000001", credentials.libraryUsername)
         assertEquals(listOf("CC900"), stored().courses.map { it.courseNo })
 
@@ -117,14 +125,12 @@ class PhoneInboxTest {
 
     @Test
     fun `a sign-out whose store failed is stored by the next catch up`() {
-        inbox.receive(listOf(account(1, "B10000001")))
-        settle()
+        tell(account(1, "B10000001"))
         storage = { throw SecurityException("the encrypted storage would not open") }
-        inbox.receive(listOf(account(2, username = null)))
-        settle()
-        assertEquals("B10000001", credentials.libraryUsername)
+        tell(account(2, username = null))
 
         storage = { credentials }
+        assertEquals("B10000001", credentials.libraryUsername)
         catchUp(account(2, username = null))
 
         assertNull(credentials.libraryUsername)
@@ -132,14 +138,13 @@ class PhoneInboxTest {
 
     @Test
     fun `an account switched while the watch was away is the next one's, and the one before does not come back`() {
-        inbox.receive(listOf(account(1, "B10000001")))
+        tell(account(1, "B10000001"))
 
         catchUp(account(3, "B10000002"))
         assertEquals("B10000002", credentials.libraryUsername)
 
         // The first account's change, told late.
-        inbox.receive(listOf(account(2, "B10000001")))
-        settle()
+        tell(account(2, "B10000001"))
         assertEquals("B10000002", credentials.libraryUsername)
     }
 
@@ -147,14 +152,14 @@ class PhoneInboxTest {
     fun `an account told late does not undo the sign-out read before it`() {
         catchUp(account(2, username = null))
 
-        inbox.receive(listOf(account(1, "B10000001")))
-        settle()
+        tell(account(1, "B10000001"))
 
         assertNull(credentials.libraryUsername)
     }
 
     @Test
-    fun `a change told while the Data Layer is read is stored after what was read`() {
+    fun `a sign-out told while the Data Layer is read is stored after what was read`() {
+        tell(courses(500, "CC800"))
         val reading = CompletableDeferred<Unit>()
         val answer = CompletableDeferred<Unit>()
         held = {
@@ -166,27 +171,84 @@ class PhoneInboxTest {
         runBlocking { withTimeout(10_000) { reading.await() } }
 
         inbox.receive(listOf(courses(2_000)))
+        held = { listOf(courses(2_000)) }
         answer.complete(Unit)
         settle()
+
+        assertEquals(2_000L, stored().syncedAtMs)
+        assertFalse(stored().loggedIn)
+        assertEquals("told, read, told", 3, redraws)
+    }
+
+    @Test
+    fun `a schedule told before a sign-out that was read first does not bring the classes back`() {
+        tell(courses(500, "CC900"))
+        catchUp(courses(2_000))
+
+        tell(courses(1_000, "CC900"))
+
+        assertEquals(2_000L, stored().syncedAtMs)
+        assertFalse(stored().loggedIn)
+    }
+
+    @Test
+    fun `a sign-out told by a phone whose clock moved back is stored`() {
+        tell(courses(5_000, "CC900"))
+
+        held = { listOf(courses(1_000)) }
+        tell(courses(1_000))
+
+        assertEquals(1_000L, stored().syncedAtMs)
+        assertFalse(stored().loggedIn)
+    }
+
+    @Test
+    fun `a schedule told is stored when the Data Layer cannot be read`() {
+        tell(courses(1_000, "CC900"))
+
+        held = { throw IllegalStateException("made-up failure") }
+        tell(courses(2_000))
 
         assertFalse(stored().loggedIn)
     }
 
     @Test
-    fun `of the items two phones left, the newest schedule and account are kept`() {
-        catchUp(
-            account(9, username = null), courses(9_000),
-            account(1, "B10000001"), courses(1_000, "CC900"),
-        )
+    fun `an earlier phone's classes never replace this one's sign-out, whatever its clock says and wherever it comes`() {
+        val earlier = courses(9_000, "CC900", node = "earlier")
+        tell(courses(1_000, "CC100"))
 
-        assertNull(credentials.libraryUsername)
+        // The sign-out missed, then found, then held already.
+        for (items in listOf(listOf(earlier, courses(2_000)), listOf(courses(2_000), earlier), listOf(earlier))) {
+            catchUp(*items.toTypedArray())
+            assertEquals(2_000L, stored().syncedAtMs)
+            assertFalse(stored().loggedIn)
+        }
+    }
+
+    @Test
+    fun `a new phone's schedule is taken once told, and caught up with from then on`() {
+        tell(courses(9_000, "CC900"))
+
+        tell(courses(1_000, "CC100", node = "new"))
+        assertEquals(listOf("CC100"), stored().courses.map { it.courseNo })
+
+        catchUp(courses(9_000, "CC900"), courses(2_000, node = "new"))
+        assertEquals(2_000L, stored().syncedAtMs)
         assertFalse(stored().loggedIn)
+    }
+
+    @Test
+    fun `of two phones' accounts the newest version is kept, in either order`() {
+        catchUp(account(1, "B10000001"), account(9, username = null))
+        assertNull(credentials.libraryUsername)
+
+        catchUp(account(11, "B10000002"), account(10, "B10000001"))
+        assertEquals("B10000002", credentials.libraryUsername)
     }
 
     @Test
     fun `a schedule the watch holds already is not stored or drawn again`() {
-        inbox.receive(listOf(courses(1_000, "CC900")))
-        settle()
+        tell(courses(1_000, "CC900"))
 
         catchUp(courses(1_000, "CC900"))
 
@@ -194,11 +256,46 @@ class PhoneInboxTest {
     }
 
     @Test
-    fun `a schedule that cannot be read does not hold back the sign-out beside it`() {
-        inbox.receive(listOf(account(1, "B10000001")))
-
-        inbox.receive(listOf(courses(2_000, gzipped = byteArrayOf(1, 2, 3)), account(2, username = null)))
+    fun `a catch up asked for during another does not read again`() {
+        var reads = 0
+        val reading = CompletableDeferred<Unit>()
+        val answer = CompletableDeferred<Unit>()
+        held = {
+            reads++
+            reading.complete(Unit)
+            answer.await()
+            emptyList()
+        }
+        inbox.catchUp()
+        runBlocking { withTimeout(10_000) { reading.await() } }
+        inbox.catchUp()
+        answer.complete(Unit)
         settle()
+        assertEquals(1, reads)
+
+        inbox.catchUp()
+        settle()
+        assertEquals("one after it does", 2, reads)
+    }
+
+    @Test
+    fun `a buffer that comes after the wait for it ended is released`() = runBlocking {
+        val released = CompletableDeferred<Unit>()
+        val source = TaskCompletionSource<Releasable>()
+        val copied = source.task.copied { "items" }
+        val waiting = launch { copied.await() }
+        waiting.cancelAndJoin()
+
+        source.setResult(Releasable { released.complete(Unit) })
+
+        withTimeout(10_000) { released.await() }
+    }
+
+    @Test
+    fun `a schedule that cannot be read does not hold back the sign-out beside it`() {
+        tell(account(1, "B10000001"))
+
+        tell(courses(2_000, gzipped = byteArrayOf(1, 2, 3)), account(2, username = null))
 
         assertNull(credentials.libraryUsername)
     }
@@ -208,8 +305,11 @@ class PhoneInboxTest {
         catchUp(account(1, "B10000001", sentAt = 0))
         assertNull(credentials.libraryUsername)
 
-        inbox.receive(listOf(account(1, "B10000001", sentAt = 0)))
-        settle()
+        tell(account(1, "B10000001", sentAt = 0))
         assertEquals("B10000001", credentials.libraryUsername)
+    }
+
+    private companion object {
+        const val PHONE = "phone"
     }
 }

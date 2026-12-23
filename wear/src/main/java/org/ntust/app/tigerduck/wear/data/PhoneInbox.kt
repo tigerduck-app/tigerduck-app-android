@@ -2,6 +2,8 @@ package org.ntust.app.tigerduck.wear.data
 
 import android.content.Context
 import android.util.Log
+import com.google.android.gms.common.api.Releasable
+import com.google.android.gms.tasks.Task
 import com.google.android.gms.wearable.DataItem
 import com.google.android.gms.wearable.DataMap
 import com.google.android.gms.wearable.DataMapItem
@@ -10,19 +12,21 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.asExecutor
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.tasks.await
 import kotlinx.coroutines.withTimeoutOrNull
 import org.ntust.app.tigerduck.shared.WearProtocol
+import java.util.concurrent.atomic.AtomicBoolean
 
-/** A Data Layer item from the phone, copied out of the platform's buffer. */
-internal class PhoneItem(val path: String?, val map: DataMap)
+/** A Data Layer item copied out of the platform's buffer, and the phone it is from ([node], the Data Layer's name for it). */
+internal class PhoneItem(val node: String?, val path: String?, val map: DataMap)
 
 /** [item] copied out of its buffer, or null for one that is no data map. */
 internal fun phoneItem(item: DataItem): PhoneItem? = try {
-    PhoneItem(item.uri.path, DataMapItem.fromDataItem(item.freeze()).dataMap)
+    PhoneItem(item.uri.host, item.uri.path, DataMapItem.fromDataItem(item.freeze()).dataMap)
 } catch (e: Exception) {
     Log.e(TAG, "unreadable item: ${e.javaClass.simpleName}")
     null
@@ -49,31 +53,60 @@ internal class PhoneInbox(
 ) {
     private val inOrder = InArrivalOrder(scope, ::logFailure)
 
-    /** Stores [items] as they came. */
+    private val catchingUp = AtomicBoolean()
+
+    /**
+     * Stores [items], which the watch was just told of. A schedule is stored as its phone's item
+     * stands now: by its turn the one told of may be older than what [catchUp] has read, and their
+     * dates cannot say so, as a phone's clock can move back.
+     */
     fun receive(items: List<PhoneItem>) {
-        inOrder.submit { items.forEach { store(it, told = true) } }
+        inOrder.submit {
+            val now = if (items.any { it.isSchedule }) readHeld() else emptyList()
+            items.forEach { told ->
+                store(now.find { told.isSchedule && it.isSchedule && it.node == told.node } ?: told, told = true)
+            }
+        }
     }
 
     /**
-     * Stores what the Data Layer holds and the watch does not. Read in its turn, so a change told
-     * meanwhile is stored after it. Phones the watch was paired with before may still have items:
-     * the library credentials' and TLS pins' versions tell the newest, and the schedule's date does.
+     * Stores what the Data Layer holds and the watch does not; one at a time, so a call made during
+     * another is that one's. Phones the watch was paired with before may still have items. The
+     * library credentials' and TLS pins' versions tell the newest; a schedule is taken only from the
+     * phone the watch last had one from, or from the only one there is, and any other phone's when told.
      */
     fun catchUp() {
+        if (!catchingUp.compareAndSet(false, true)) return
         inOrder.submit {
-            // Bounded: a Data Layer that never answers must not hold back what comes after.
-            val items = withTimeoutOrNull(READ_TIMEOUT_MS) { held() } ?: return@submit
-            val (schedules, others) = items.partition { it.path == WearProtocol.Schedule.PATH }
-            others.forEach { store(it, told = false) }
-            schedules.maxByOrNull { it.syncedAt }?.let { store(it, told = false) }
+            try {
+                val (schedules, others) = readHeld().partition { it.isSchedule }
+                others.forEach { store(it, told = false) }
+                if (schedules.isEmpty()) return@submit
+                val stored = schedule().flow.first()
+                val item = if (stored.phoneNode == null) schedules.singleOrNull() else schedules.find { it.node == stored.phoneNode }
+                if (item != null && item.map.getLong(WearProtocol.Schedule.KEY_SYNCED_AT) != stored.syncedAtMs) store(item, told = false)
+            } finally {
+                catchingUp.set(false)
+            }
         }
     }
+
+    /** What the Data Layer holds, or nothing when it fails or, so as not to hold back what comes after, is slow. */
+    private suspend fun readHeld(): List<PhoneItem> = try {
+        withTimeoutOrNull(READ_TIMEOUT_MS) { held() }.orEmpty()
+    } catch (e: Exception) {
+        currentCoroutineContext().ensureActive()
+        logFailure(e)
+        emptyList()
+    }
+
+    private val PhoneItem.isSchedule: Boolean get() = path == WearProtocol.Schedule.PATH
 
     /** One item that fails stops none of the others. [told] of a change, rather than found by [catchUp]. */
     private suspend fun store(item: PhoneItem, told: Boolean) {
         try {
             when (item.path) {
-                WearProtocol.Schedule.PATH -> if (told || !holdsSchedule(item)) storeSchedule(item.map)
+                WearProtocol.Schedule.PATH -> storeSchedule(item)
                 WearProtocol.LibraryCredentials.PATH -> storeLibraryCredentials(item.map, told)
                 WearProtocol.TlsPins.PATH -> storeTlsPins(item.map)
             }
@@ -86,11 +119,8 @@ internal class PhoneInbox(
         }
     }
 
-    private val PhoneItem.syncedAt: Long get() = map.getLong(WearProtocol.Schedule.KEY_SYNCED_AT)
-
-    private suspend fun holdsSchedule(item: PhoneItem): Boolean = schedule().flow.first().syncedAtMs == item.syncedAt
-
-    private suspend fun storeSchedule(map: DataMap) {
+    private suspend fun storeSchedule(item: PhoneItem) {
+        val map = item.map
         val courses = map.getByteArray(WearProtocol.Schedule.KEY_COURSES) ?: return
         val syncedAt = map.getLong(WearProtocol.Schedule.KEY_SYNCED_AT)
         schedule().write(
@@ -109,6 +139,7 @@ internal class PhoneInbox(
             visualPreset = map.getString(WearProtocol.Schedule.KEY_VISUAL_PRESET),
             // Null from a phone that predates the key: every class as the timetable has it.
             courseChanges = map.getString(WearProtocol.Schedule.KEY_COURSE_CHANGES),
+            phoneNode = item.node,
         )
         Log.d(TAG, "received snapshot, lag=${System.currentTimeMillis() - syncedAt} ms")
         onSchedule()
@@ -154,16 +185,19 @@ internal class PhoneInbox(
             schedule = { SchedulePersistenceHolder.get(app) },
             credentials = { WatchLibraryCredentialStore.get(app) },
             pins = { WatchTlsPins.get(app) },
-            held = {
-                val buffer = Wearable.getDataClient(app).dataItems.await()
-                try {
-                    buffer.mapNotNull(::phoneItem)
-                } finally {
-                    buffer.release()
-                }
-            },
+            held = { Wearable.getDataClient(app).dataItems.copied { it.mapNotNull(::phoneItem) }.await() },
             onSchedule = { notifyTileAndComplication(app) },
         )
+    }
+}
+
+/** The buffer's contents through [copy], and the buffer released, also when no one waits for them any more. */
+internal fun <B : Releasable, T> Task<B>.copied(copy: (B) -> T): Task<T> = continueWith(Dispatchers.IO.asExecutor()) { read ->
+    val buffer = read.result
+    try {
+        copy(buffer)
+    } finally {
+        buffer.release()
     }
 }
 
