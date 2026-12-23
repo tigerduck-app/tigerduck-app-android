@@ -5,8 +5,11 @@ package org.ntust.app.tigerduck.mail
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.async
+import kotlinx.coroutines.job
+import kotlinx.coroutines.joinAll
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.test.StandardTestDispatcher
+import kotlinx.coroutines.withTimeout
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -82,13 +85,16 @@ class MailStoredFoldersTest {
 
     private fun stored(repo: MailRepository) = runBlocking { repo.storedFolders() }
 
-    /** Waits for a sign-out's cleanup on the IO dispatcher to have emptied the phone's mail. */
-    private fun awaitMailEmptied() {
-        val deadline = System.currentTimeMillis() + 10_000
-        while (mailDir.walkTopDown().any { it.isFile }) {
-            check(System.currentTimeMillis() < deadline) { "the mail was never emptied" }
-            Thread.sleep(10)
-        }
+    /**
+     * Signs [phone] out and waits for the cleanup it starts on the app's scope to end. Not by looking
+     * at the files until they are gone: a walk that meets a folder deleted under it fails.
+     */
+    private fun signOutAndAwaitCleanup(phone: Phone) = runBlocking {
+        val job = appScope.coroutineContext.job
+        val before = job.children.toSet()
+        phone.account.signOut(SignOutReason.MAIL)
+        withTimeout(10_000) { (job.children.toSet() - before).joinAll() }
+        assertFalse("the mail was never emptied", mailDir.walkTopDown().any { it.isFile })
     }
 
     @Test
@@ -125,8 +131,7 @@ class MailStoredFoldersTest {
         runBlocking { phone.signedIn().folders() }
         assertNotNull(stored(phone.repo))
 
-        phone.account.signOut(SignOutReason.MAIL)
-        awaitMailEmptied()
+        signOutAndAwaitCleanup(phone)
 
         // The same student back, on the next run of the app, before any LIST: nothing kept.
         assertNull(stored(Phone().signedIn()))
