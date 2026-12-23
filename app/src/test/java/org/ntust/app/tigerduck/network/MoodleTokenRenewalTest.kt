@@ -116,6 +116,23 @@ class MoodleTokenRenewalTest {
         assertEquals(2, harvests)
     }
 
+    /** However late the failure is written: it belongs to the sign-in it was for. */
+    @Test
+    fun `a pause ends with its account sign-in, the same student's next one renewing at once`() = runTest(UnconfinedTestDispatcher()) {
+        val account = SignInSeries()
+        harvest = { throw MoodleWebserviceError.MalformedResponse("sso page changed") }
+        val renewal = renewal()
+        suspend fun renew() = withContext(MoodleSignIn(account.current)) { runCatching { renewal.renew("old") } }
+        repeat(2) { assertTrue(renew().exceptionOrNull() is MoodleWebserviceError.MalformedResponse) }
+        assertEquals("paused while its sign-in lasts", 1, harvests)
+
+        account.end()
+        account.open()
+        harvest = { "fresh" }
+
+        assertEquals("fresh", renew().getOrThrow())
+    }
+
     @Test
     fun `a network failure starts no pause`() = runTest(UnconfinedTestDispatcher()) {
         harvest = { throw MoodleWebserviceError.TransientNetwork("offline") }

@@ -87,10 +87,10 @@ internal class MoodleSignInGate<T : Any>(
     /** The account sign-in [inFlight] is for; null when its caller had none. */
     private var inFlightFor: SignIn? = null
 
-    /** The last failure that was not the network's, with when and for which credentials. */
+    /** The last failure that was not the network's, with when, and for which credentials and account sign-in. */
     private var lastFailure: Failure? = null
 
-    private class Failure(val atMs: Long, val error: Throwable, val credentials: String)
+    private class Failure(val atMs: Long, val error: Throwable, val credentials: String, val account: SignIn?)
 
     /** What [kept] holds unless it is [rejected], else a sign-in's answer. */
     suspend fun take(rejected: T?): T {
@@ -106,7 +106,7 @@ internal class MoodleSignInGate<T : Any>(
                 lastFailure?.let { failure ->
                     // Measured from the failure, so a clock set back does not stretch the pause.
                     val age = now() - failure.atMs
-                    if (failure.credentials == key && age in 0 until pauseMs) throw failure.error
+                    if (failure.account === account && failure.credentials == key && age in 0 until pauseMs) throw failure.error
                 }
                 scope.async(account?.let(::MoodleSignIn) ?: EmptyCoroutineContext) {
                     try {
@@ -154,7 +154,7 @@ internal class MoodleSignInGate<T : Any>(
         // (#882), a 5xx before any password went out: an answer from memory would keep it red.
         if (!MoodleWebserviceError.isNetwork(e) && !isTransientFailure(e)) {
             lock.withLock {
-                if (credentials()?.let(::fingerprint) == key) lastFailure = Failure(now(), e, key)
+                if (credentials()?.let(::fingerprint) == key) lastFailure = Failure(now(), e, key, moodleSignIn())
             }
         }
         throw e
