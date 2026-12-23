@@ -818,25 +818,25 @@ class HomeViewModel @Inject constructor(
 
         // Moodle auths with a long-lived wstoken, not the SSO cookies, so it runs beside the scrape (#882).
         val moodleEnrolledDef = async { enrolledMoodleCourses(moodleService) }
-        // When course selection answered, before any wait: the answer's age, recorded with it (finding 4, round 4).
-        var answeredAt = 0L
+        // When course selection's answer was read, before any wait: its age, recorded with it (finding 4, round 4).
+        var answeredAt = System.currentTimeMillis()
         val courseNosDef = async {
             if (!servesSelectionSemester) return@async ListedCourses(emptyList())
             if (!signedInForCourseSelection { authService.ensureAuthenticated() }) return@async null
-            enrolledCourseNos(courseService, studentId, password, semester)?.also { answeredAt = System.currentTimeMillis() }
+            enrolledCourseNos(courseService, studentId, password, semester)?.also { answeredAt = it.readAtMs }
         }
 
         val listed = courseNosDef.await()
         val moodleEnrolled = moodleEnrolledDef.await()
         // What follows reads or writes this phone's data, the pull's writes in it, as on dev.
         afterPull()
-        // The transcript on disk: Home never signs in to the score system. What was withdrawn from leaves the term.
+        // The transcript on disk: Home never signs in to the score system. What was withdrawn from leaves the term and the widgets.
         val report = dataCache.loadScoreReport(studentId)?.report
-        val withdrawn = WithdrawnCourses.takeOff(dataCache, semester, listed, report, signIn) { pendingCourseAdds.waitingIn(semester) }
-        val courseNos = listed?.enrolled
-        // Before anything overwrites the cache: a portal course not in this answer was dropped in 加退選.
+        val withdrawn = WithdrawnCourses.takeOff(dataCache, semester, listed, report, signIn, answeredAt) { pendingCourseAdds.waitingIn(semester) }
+        if (withdrawn.isNotEmpty()) widgetUpdater.requestUpdate()
+        val courseNos = listed?.enrolled // Recorded before the cache is written: a portal course not in it was dropped in 加退選.
         val recorded = courseNos?.let { dataCache.recordSelectionRoster(semester, it, signIn, answeredAt) }
-        val moodleForSemester = CourseRosterMerge.moodleCoursesFor(semester, moodleEnrolled).filterNot { it.courseNo in withdrawn }
+        val moodleForSemester = CourseRosterMerge.moodleCoursesFor(semester, moodleEnrolled).filterNot { course -> course.courseNos.any { it in withdrawn } }
         val moodleByNo = moodleForSemester.associateBy { it.courseNo }
         // Moodle adds no course to the term, but its courses' assignments are asked for when course selection gave nothing.
         val rosterCourseNos = CourseRosterMerge.assignmentCourseNos(courseNos, moodleForSemester).toSet()

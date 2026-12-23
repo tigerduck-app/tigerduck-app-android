@@ -6,8 +6,13 @@ package org.ntust.app.tigerduck.network
  * What a 選課清單 page lists: the courses [enrolled] in, in its order, and apart from them the ones
  * [withdrawn] from in the second round (二次退選), whose rows stay on it. With no [enrolled] it is
  * no answer, as a drifted page reads the same, but its [withdrawn] still leave the term.
+ * [readAtMs] is when it was read, by which an answer older than the term's kept one is refused.
  */
-data class ListedCourses(val enrolled: List<String>, val withdrawn: Set<String> = emptySet())
+data class ListedCourses(
+    val enrolled: List<String>,
+    val withdrawn: Set<String> = emptySet(),
+    val readAtMs: Long = System.currentTimeMillis(),
+)
 
 internal object CourseListRows {
     /** What the school puts in a cell of its own for a course withdrawn from. */

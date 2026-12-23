@@ -1,6 +1,9 @@
 package org.ntust.app.tigerduck.data
 
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.runTest
+import kotlinx.coroutines.yield
 import okhttp3.OkHttpClient
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
@@ -46,7 +49,7 @@ class WithdrawnCoursesTest {
     private fun mergedCopy(no: String) = Course(courseNo = no, courseName = no, isManual = true, moodleIdNumber = "$TERM$no")
 
     private suspend fun takeOff(report: ScoreReport?, signIn: SignIn = testSignIn(), waiting: Set<String> = emptySet(), listed: ListedCourses? = null) =
-        WithdrawnCourses.takeOff(cache, TERM, listed, report, signIn) { waiting }
+        WithdrawnCourses.takeOff(cache, TERM, listed, report, signIn, listed?.readAtMs ?: System.currentTimeMillis()) { waiting }
 
     private suspend fun held(term: String = TERM) = cache.loadCourses(term).map { it.courseNo }
     private suspend fun dropped() = cache.loadSelectionDroppedNos()[TERM].orEmpty().toSet()
@@ -104,7 +107,7 @@ class WithdrawnCoursesTest {
         val retaken = report(Triple(TERM, B, GradeStatus.WITHDREW), Triple(LATER, B, GradeStatus.PENDING))
 
         takeOff(retaken)
-        assertEquals(emptySet<String>(), WithdrawnCourses.takeOff(cache, LATER, null, retaken, testSignIn()) { emptySet() })
+        assertEquals(emptySet<String>(), WithdrawnCourses.takeOff(cache, LATER, null, retaken, testSignIn(), System.currentTimeMillis()) { emptySet() })
 
         assertEquals(emptyList<String>(), held())
         assertEquals(listOf(B), held(LATER))
@@ -178,6 +181,53 @@ class WithdrawnCoursesTest {
 
         takeOff(null, listed = ListedCourses(emptyList(), setOf(B)))
         assertNull(cache.selectionAnswerIn(TERM))
+    }
+
+    /** Greptile on PR #972: Home waits for its pull while the class table keeps a newer list that enrolls the course. */
+    @Test
+    fun `a fetch older than the kept answer takes nothing off`() = runTest {
+        cache.saveCourses(listOf(fetched(A), fetched(B)), TERM, testSignIn())
+        cache.recordSelectionRoster(TERM, listOf(A, B), testSignIn(), answeredAt = 2_000L)
+
+        for (older in listOf(ListedCourses(listOf(A), setOf(B), 1_000L), ListedCourses(emptyList(), setOf(A, B), 1_000L), ListedCourses(emptyList(), readAtMs = 1_000L))) {
+            assertEquals(emptySet<String>(), takeOff(withdrewB, listed = older))
+        }
+
+        assertEquals(listOf(A, B), held())
+        assertEquals(emptySet<String>(), dropped())
+        assertEquals(SelectionAnswer(setOf(A, B), 2_000L), cache.selectionAnswerIn(TERM))
+        assertEquals(setOf(B), takeOff(null, listed = ListedCourses(listOf(A), setOf(B), 3_000L)))
+    }
+
+    @Test
+    fun `a newer answer that lists the course between the drop and the write keeps it`() = runTest {
+        cache.saveCourses(listOf(fetched(A), fetched(B)), TERM, testSignIn())
+        val holding = CompletableDeferred<Unit>()
+        // Another fetch's write holds the courses as this one records its drop.
+        val other = launch {
+            cache.updateCourses(TERM, testSignIn()) { current, _ ->
+                holding.complete(Unit)
+                while (B !in dropped()) yield()
+                cache.recordSelectionRoster(TERM, listOf(A, B), testSignIn(), answeredAt = 2_000L)
+                current
+            }
+        }
+        holding.await()
+
+        assertEquals(emptySet<String>(), takeOff(null, listed = ListedCourses(listOf(A), setOf(B), 1_000L)))
+        other.join()
+
+        assertEquals(listOf(A, B), held())
+        assertEquals(emptySet<String>(), dropped())
+    }
+
+    @Test
+    fun `an answer older than a list that named only withdrawn courses is refused`() = runTest {
+        cache.saveCourses(listOf(fetched(B)), TERM, testSignIn())
+        takeOff(null, listed = ListedCourses(emptyList(), setOf(B), 2_000L))
+
+        assertEquals(RecordedSelection.Refused, cache.recordSelectionRoster(TERM, listOf(B), testSignIn(), answeredAt = 1_000L))
+        assertEquals(setOf(B), dropped())
     }
 
     /** No list at all, a page that failed or drifted, clears nothing. */

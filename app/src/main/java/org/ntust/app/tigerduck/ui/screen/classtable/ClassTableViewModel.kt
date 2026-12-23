@@ -1671,12 +1671,12 @@ class ClassTableViewModel @Inject constructor(
                 Triple(selectionDef.await(), moodleDef.await(), reportDef.await())
             }
             // What was withdrawn from leaves the term, the widget and the Live Update.
-            val withdrawn = WithdrawnCourses.takeOff(dataCache, semester, listed, report, signIn) { pendingCourseAdds.waitingIn(semester) }
+            val withdrawn = WithdrawnCourses.takeOff(dataCache, semester, listed, report, signIn, listed.readAtMs) { pendingCourseAdds.waitingIn(semester) }
             if (withdrawn.isNotEmpty()) { widgetUpdater.requestUpdate(); liveActivityManager.refresh() }
             val selectionNos = listed.enrolled
             Log.i("ClassTableVM", "selectionNos=${selectionNos.size} -> $selectionNos")
             // Before the merge below rewrites the cache: see DataCache.recordSelectionRoster.
-            val recorded = dataCache.recordSelectionRoster(semester, selectionNos, signIn)
+            val recorded = dataCache.recordSelectionRoster(semester, selectionNos, signIn, listed.readAtMs)
             Log.i(
                 "ClassTableVM",
                 "moodleAll=${moodleAll.size} sampleIdnums=${
@@ -1696,7 +1696,7 @@ class ClassTableViewModel @Inject constructor(
                 courseColorStore.saveMoodleIds(fresh, moodleAll.mapTo(mutableSetOf()) { it.id }, _courses.value, signIn)
             }
 
-            val moodleForSem = CourseRosterMerge.moodleCoursesFor(semester, moodleAll).filterNot { it.courseNo in withdrawn }
+            val moodleForSem = CourseRosterMerge.moodleCoursesFor(semester, moodleAll).filterNot { course -> course.courseNos.any { it in withdrawn } }
             val moodleByNo = moodleForSem.associateBy { it.courseNo }
             Log.i(
                 "ClassTableVM",
@@ -1974,9 +1974,9 @@ class ClassTableViewModel @Inject constructor(
         } else {
             ListedCourses(emptyList())
         }
-        val withdrawn = WithdrawnCourses.takeOff(dataCache, semester, listed, report, signIn) { pendingCourseAdds.waitingIn(semester) }
+        val withdrawn = WithdrawnCourses.takeOff(dataCache, semester, listed, report, signIn, listed.readAtMs) { pendingCourseAdds.waitingIn(semester) }
         val selectionNos = listed.enrolled
-        val recorded = dataCache.recordSelectionRoster(semester, selectionNos, signIn)
+        val recorded = dataCache.recordSelectionRoster(semester, selectionNos, signIn, listed.readAtMs)
         val moodleByNo = CourseRosterMerge.moodleCoursesFor(semester, moodleAll).associateBy { it.courseNo }
         val source = ClassTableTermSource.of(semester, selectionNos, report, servesSelection, cached = latestCourses(semester), withdrawn)
         Log.i("ClassTableVM", "warm: $semester $source")

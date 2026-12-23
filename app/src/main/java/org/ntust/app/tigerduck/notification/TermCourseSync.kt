@@ -176,6 +176,7 @@ class TermCourseSync internal constructor(
         if (!signIn.isCurrent) return true
         val servesSelection = sources.servesSelection(semester)
         if (rosterRequested && !servesSelection) return true
+        val startedAt = System.currentTimeMillis()
         val (listed, moodleAll) = coroutineScope {
             val selectionDef = async {
                 if (!servesSelection) return@async ListedCourses(emptyList())
@@ -200,16 +201,16 @@ class TermCourseSync internal constructor(
             }
             selectionDef.await() to moodleDef.await()
         }
-        // Courses withdrawn from leave the term, whatever else the fetch brings.
-        // The transcript on disk: the background never signs in to the score system.
+        // Courses withdrawn from leave the term, whatever else comes. The transcript on disk: the background never asks for one.
         val report = dataCache.loadScoreReport(studentId)?.report
-        val withdrawn = WithdrawnCourses.takeOff(dataCache, semester, listed, report, signIn) { waitingAdds(semester) }
+        val answeredAt = listed?.readAtMs ?: startedAt
+        val withdrawn = WithdrawnCourses.takeOff(dataCache, semester, listed, report, signIn, answeredAt) { waitingAdds(semester) }
         val selectionNos = listed?.enrolled
         // Nothing answered the request: the backend asks again until a roster arrives.
         if (rosterRequested && selectionNos.isNullOrEmpty()) return true
 
         // Before the merge below: see DataCache.recordSelectionRoster. A newer answer recorded meanwhile supersedes its rows.
-        val recorded = selectionNos?.let { dataCache.recordSelectionRoster(semester, it, signIn) }
+        val recorded = selectionNos?.let { dataCache.recordSelectionRoster(semester, it, signIn, answeredAt) }
         // A newer answer's fetch, or a wipe, has the term already: nothing to commit, send or retry.
         if (recorded == RecordedSelection.Refused) return true
         val answer = recorded?.answer
@@ -218,8 +219,7 @@ class TermCourseSync internal constructor(
         val moodleByNo = CourseRosterMerge.moodleCoursesFor(semester, moodleAll).associateBy { it.courseNo }
         // The list the merge below folds onto.
         val before = dataCache.loadCourses(semester)
-        // Course selection's answer, else the transcript's classes added
-        // to the term, else the term stays as it is (tigerduck-app#890).
+        // Course selection's answer, else the transcript's classes added, else the term as it is (tigerduck-app#890).
         val term = TranscriptTerms.termFrom(selectionNos, report, semester, before, withdrawn)
             // Course selection serves the term and could not be reached,
             // and nothing stands in for it: retried.

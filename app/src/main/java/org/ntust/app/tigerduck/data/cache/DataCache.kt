@@ -581,12 +581,8 @@ class DataCache @Inject constructor(
      * term is final. Called before the rebuild saves the term, as
      * [recordSelectionRoster] is.
      *
-     * Not a course selection answer: kept as none, and lifts no hide of a
-     * course added by hand, which only the school's enrolment brings back.
-     *
-     * As iOS `DataCache.recordSelectionRoster(isFinal: true)` (tigerduck-app#890).
-     *
-     * Nothing is written once [signIn] has ended, as [recordSelectionRoster].
+     * Not a course selection answer: kept as none, and lifts no hide of a course added by hand.
+     * As iOS `DataCache.recordSelectionRoster(isFinal: true)` (tigerduck-app#890). Nothing once [signIn] has ended.
      */
     suspend fun recordFinalRoster(
         semester: String,
@@ -597,9 +593,13 @@ class DataCache @Inject constructor(
 
     /**
      * Adds [courseNos], withdrawn from (`WithdrawnCourses`), to [semester]'s dropped set, and takes them out of its kept
-     * answer, forgotten once empty or when a newer list named only such courses ([forgetsAnswer]). Nothing once [signIn] has ended.
+     * answer, forgotten once empty or when a list named only such courses ([forgetsAnswer]), which then dates it. Nothing for a
+     * fetch [answeredAt] before the kept answer, as [recordSelectionRoster] refuses it, or once [signIn] has ended.
      */
-    suspend fun recordWithdrawn(semester: String, courseNos: Set<String>, forgetsAnswer: Boolean, signIn: SignIn) = selectionDropsMutex.withLock {
+    suspend fun recordWithdrawn(semester: String, courseNos: Set<String>, forgetsAnswer: Boolean, signIn: SignIn, answeredAt: Long) = selectionDropsMutex.withLock {
+        val times = loadSelectionAnsweredAt()
+        if ((times[semester] ?: 0L) > answeredAt) return@withLock
+        if (forgetsAnswer) saveToUserData(times + (semester to answeredAt), SELECTION_ANSWERED_AT_FILE, signIn)
         val kept = loadSelectionRosters()
         val answer = if (forgetsAnswer) emptyList() else kept[semester].orEmpty() - courseNos
         if (answer != kept[semester].orEmpty()) saveToUserData(if (answer.isEmpty()) kept - semester else kept + (semester to answer), SELECTION_ROSTERS_FILE, signIn)

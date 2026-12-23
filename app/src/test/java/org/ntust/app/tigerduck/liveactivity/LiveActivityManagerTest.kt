@@ -200,7 +200,7 @@ class LiveActivityManagerTest {
             courses = listOf(CourseGrade(term = "1151", code = course.courseNo, name = "", status = GradeStatus.WITHDREW)),
         )
         runBlocking {
-            WithdrawnCourses.takeOff(dataCache, "1151", listed = null, withdrew, testSignIn()) { emptySet() }
+            WithdrawnCourses.takeOff(dataCache, "1151", listed = null, withdrew, testSignIn(), System.currentTimeMillis()) { emptySet() }
             manager.refreshAndWait()
         }
 

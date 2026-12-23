@@ -67,14 +67,13 @@ class CourseListRowsTest {
 
     @Test
     fun `withdrawn courses are told apart from the enrolled, with no course enrolled too`() {
+        fun read(html: String) = CourseService.courseNosInListPage(html).let { it.enrolled to it.withdrawn }
+
+        assertEquals(listOf("CS1010001") to setOf("CS1010002"), read(page(row("CS1010001", ""), row("CS1010002", "二次退選"))))
         assertEquals(
-            ListedCourses(listOf("CS1010001"), setOf("CS1010002")),
-            CourseService.courseNosInListPage(page(row("CS1010001", ""), row("CS1010002", "二次退選"))),
+            emptyList<String>() to setOf("CS1010001", "CS1010002"),
+            read(page(row("CS1010001", "二次退選"), row("CS1010002", "二次退選"), row("", "二次退選"))),
         )
-        assertEquals(
-            ListedCourses(emptyList(), setOf("CS1010001", "CS1010002")),
-            CourseService.courseNosInListPage(page(row("CS1010001", "二次退選"), row("CS1010002", "二次退選"), row("", "二次退選"))),
-        )
-        assertEquals(ListedCourses(emptyList()), CourseService.courseNosInListPage(menu))
+        assertEquals(emptyList<String>() to emptySet<String>(), read(menu))
     }
 }

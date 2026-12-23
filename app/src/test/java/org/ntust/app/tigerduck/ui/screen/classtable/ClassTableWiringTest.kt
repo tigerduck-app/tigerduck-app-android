@@ -355,7 +355,7 @@ class ClassTableWiringTest {
     @Test
     fun `a fetch or warm of a refused course selection answer looks up, saves and uploads nothing`() {
         for (name in listOf("fetchData", "warmTerm")) {
-            assertCalls(name, "val recorded = dataCache.recordSelectionRoster(semester, selectionNos, signIn)")
+            assertCalls(name, "val recorded = dataCache.recordSelectionRoster(semester, selectionNos, signIn, listed.readAtMs)")
         }
         assertCalls("fetchData", "fetchTermCourses(semester, source, moodleByNo, recorded, signIn, countsAsUse = true)")
         assertCalls("warmTerm", "fetchTermCourses(semester, source, moodleByNo, recorded, signIn)")
@@ -418,9 +418,9 @@ class ClassTableWiringTest {
     fun `a withdrawn course leaves before the answer is recorded, and the widget and the Live Update follow`() {
         for (name in listOf("fetchData", "warmTerm")) {
             val body = body(name)
-            val taken = body.indexOf("WithdrawnCourses.takeOff(dataCache, semester, listed, report, signIn) { pendingCourseAdds.waitingIn(semester) }")
+            val taken = body.indexOf("WithdrawnCourses.takeOff(dataCache, semester, listed, report, signIn, listed.readAtMs) { pendingCourseAdds.waitingIn(semester) }")
             val listed = body.indexOf("val selectionNos = listed.enrolled")
-            val recorded = body.indexOf("dataCache.recordSelectionRoster(semester, selectionNos, signIn)")
+            val recorded = body.indexOf("dataCache.recordSelectionRoster(semester, selectionNos, signIn, listed.readAtMs)")
             assertTrue("$name records an answer before the withdrawn courses leave", taken in 0 until listed && listed < recorded)
         }
         assertCalls("fetchData", "if (withdrawn.isNotEmpty()) { widgetUpdater.requestUpdate(); liveActivityManager.refresh() }")
