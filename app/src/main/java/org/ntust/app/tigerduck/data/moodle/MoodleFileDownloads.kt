@@ -81,17 +81,12 @@ class MoodleFileDownloads internal constructor(
 
     /**
      * Where [file] of [owner] is kept in [courseDir], the account's folder for the course: one
-     * folder per file, by its link, place and name, so two files of one name stay apart, then one
+     * folder per file ([MoodleFile.downloadDigest]), so two files of one name stay apart, then one
      * per version, so a replaced file gets a copy of its own. The copy keeps the file's name, made
      * safe, for the app it is opened in.
      */
-    fun location(courseDir: File, file: MoodleFile, owner: MoodleFileOwner): File {
-        val slot = java.security.MessageDigest.getInstance("SHA-256")
-            .digest("${file.url}|${file.path ?: "/"}|${file.name}".toByteArray())
-            .take(8)
-            .joinToString("") { "%02x".format(it) }
-        return File(courseDir, "${owner.folderName}/$slot/${file.modified ?: 0}/${safeFileName(file.name)}")
-    }
+    fun location(courseDir: File, file: MoodleFile, owner: MoodleFileOwner): File =
+        File(courseDir, "${owner.folderName}/${file.downloadDigest}/${file.modified ?: 0}/${safeFileName(file.name)}")
 
     fun state(location: File?, snapshot: Snapshot = _snapshot.value): MoodleDownloadState {
         location ?: return MoodleDownloadState.NotDownloaded

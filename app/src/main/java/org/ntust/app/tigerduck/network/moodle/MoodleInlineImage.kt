@@ -11,15 +11,12 @@ import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
 import okhttp3.Call
-import okhttp3.HttpUrl
-import okhttp3.Interceptor
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.Response
 import org.ntust.app.tigerduck.browser.await
 import org.ntust.app.tigerduck.network.MoodleWebserviceError
 import java.io.ByteArrayOutputStream
-import java.io.InterruptedIOException
 import java.util.concurrent.atomic.AtomicBoolean
 
 /**
@@ -49,22 +46,8 @@ object MoodleInlineImage {
             val key = webservice.siteInfo(token).privateAccessKey
             if (!isCurrent()) throw CancellationException("signed out before the image was asked for")
             val request = request(url, key, token) ?: throw MoodleWebserviceError.MalformedResponse("image URL")
-            fetch(webservice.httpClient(), request.newBuilder().tag(SignedIn::class.java, SignedIn(isCurrent)).build(), listOfNotNull(token, key))
+            fetch(webservice.httpClient(), MoodleFileRedirects.boundTo(request, isCurrent))
         }
-    }
-
-    /**
-     * The sign-in a request's credentials are of, which every call of its fetch, each redirect hop
-     * included, asks again as it runs: a call that waited in OkHttp's queue past a sign-out goes out
-     * under no one.
-     */
-    class SignedIn(val isCurrent: () -> Boolean)
-
-    private val refusesStale = Interceptor { chain ->
-        if (chain.request().tag(SignedIn::class.java)?.isCurrent?.invoke() == false) {
-            throw InterruptedIOException("the account this image was asked for has signed out")
-        }
-        chain.proceed(chain.request())
     }
 
     /**
@@ -76,65 +59,21 @@ object MoodleInlineImage {
         if (!MoodleFileUrls.isFileSource(source)) return null
         val request = MoodleFileUrls.downloadRequest(source, accessKey, token) ?: return null
         // The URL as built, which no normalization may have taken off the site's file paths.
-        return request.takeIf { MoodleFileUrls.isUnder(it.url.toString(), FILE_HOPS) && !carriesCredential(it.url) }
+        return request.takeIf { MoodleFileRedirects.isFileHop(it.url) }
     }
 
-    /**
-     * Whether [url] holds one of [secrets], the token or the key, anywhere, written any way
-     * ([MoodlePageTexts.holdsAny]), but for a key in its own place, `/tokenpluginfile.php/<key>/`.
-     */
-    private fun holdsSecret(url: HttpUrl, secrets: List<String>): Boolean {
-        val rest = if (url.pathSegments.firstOrNull() == "tokenpluginfile.php") url.newBuilder().removePathSegment(1).build() else url
-        return MoodlePageTexts.holdsAny(rest.toString(), secrets)
-    }
-
-    /**
-     * Whether [url] carries a Moodle credential: a `token` or `wstoken` item or a `/wstoken/`
-     * segment, in any case, at any decoded form of the name or segment as written
-     * ([MoodleCredentialScrub.decodedForms], as iOS's `carriesCredential` reads them).
-     */
-    private fun carriesCredential(url: HttpUrl): Boolean =
-        url.encodedQuery?.split('&').orEmpty().any { item ->
-            MoodleCredentialScrub.decodedForms(item.substringBefore('=')).any { it.lowercase() in CREDENTIAL_ITEMS }
-        } || url.encodedPathSegments.any { segment -> MoodleCredentialScrub.decodedForms(segment).any { it.lowercase() == "wstoken" } }
-
-    /** [request]'s image, its redirects followed by hand; see the class. Blocking reads run on IO. */
-    internal suspend fun fetch(client: OkHttpClient, request: Request, secrets: List<String> = emptyList()): ByteArray {
-        val noRedirects = client.newBuilder()
-            .followRedirects(false)
-            .followSslRedirects(false)
-            // First, as the call runs, and again just before each request goes out.
-            .apply { interceptors().add(0, refusesStale) }
-            .addNetworkInterceptor(refusesStale)
-            .build()
-        val posts = request.method == "POST"
+    /** [request]'s image, its redirects followed by [MoodleFileRedirects]' rule. Blocking reads run on IO. */
+    internal suspend fun fetch(client: OkHttpClient, request: Request): ByteArray {
+        val noRedirects = MoodleFileRedirects.client(client)
         var next = request
-        repeat(MAX_HOPS + 1) {
+        repeat(MoodleFileRedirects.MAX_HOPS + 1) {
             val call = noRedirects.newCall(next)
             val response = call.await()
             if (!response.isRedirect) return readImage(call, response)
-            next = leftBehind(call, response) { followed(it, posts, secrets) } ?: throw MoodleWebserviceError.MalformedResponse("redirected")
+            next = leftBehind(call, response) { MoodleFileRedirects.next(it, staysOnFiles = true) }
+                ?: throw MoodleWebserviceError.MalformedResponse("redirected")
         }
         throw MoodleWebserviceError.MalformedResponse("redirected")
-    }
-
-    /**
-     * The request [response]'s redirect is followed with, or null where it may not go: off the site's
-     * file paths (a POST's never to the private access key's), with a credential or user information
-     * in it, or a 307 or 308, which resends the body, of a POST that carries the token.
-     */
-    private fun followed(response: Response, posts: Boolean, secrets: List<String>): Request? {
-        val location = response.header("Location") ?: return null
-        if (MoodleFileUrls.hasUnsafePath(location) || MoodleFileUrls.hasTrailingDotHost(location)) return null
-        val target = response.request.url.resolve(location) ?: return null
-        val paths = if (posts) MoodleFileUrls.FILE_SOURCES else FILE_HOPS
-        if (!MoodleFileUrls.isUnder(target.toString(), paths) || carriesCredential(target)) return null
-        if (holdsSecret(target, secrets)) return null
-        return when {
-            response.code in FOLLOWED_AS_GET -> response.request.newBuilder().url(target).get().build()
-            !posts && response.code in KEEPS_METHOD -> response.request.newBuilder().url(target).build()
-            else -> null
-        }
     }
 
     /**
@@ -201,15 +140,6 @@ object MoodleInlineImage {
             out.write(chunk, 0, read)
         }
     }
-
-    private val FILE_HOPS = MoodleFileUrls.FILE_SOURCES + "/tokenpluginfile.php/"
-
-    private val CREDENTIAL_ITEMS = setOf("token", "wstoken")
-    private val FOLLOWED_AS_GET = setOf(301, 302, 303)
-    private val KEEPS_METHOD = setOf(307, 308)
-
-    /** Hops a fetch follows at most before it counts as a loop. */
-    private const val MAX_HOPS = 5
 
     /** A Moodle error is a few hundred bytes. */
     private const val ERROR_REPLY_LIMIT = 64 * 1024L

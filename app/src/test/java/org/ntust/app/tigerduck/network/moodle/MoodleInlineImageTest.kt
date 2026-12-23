@@ -80,7 +80,7 @@ class MoodleInlineImageTest {
 
     private suspend fun fetch(source: String, key: String?): ByteArray {
         val request = MoodleInlineImage.request(source, key, "t0k3n") ?: throw MoodleWebserviceError.MalformedResponse("image URL")
-        return MoodleInlineImage.fetch(client, request, listOfNotNull("t0k3n", key))
+        return MoodleInlineImage.fetch(client, request)
     }
 
     @Test
@@ -376,7 +376,7 @@ class MoodleInlineImageTest {
     }
 
     @Test
-    fun `the token's POST is not followed to a private access key's path, the key's GET is`() = runTest {
+    fun `neither the token's POST nor the key's GET is followed to another key's path`() = runTest {
         val next = "$site/tokenpluginfile.php/OTHERKEY/37/b.png"
         answers = mapOf("$site/webservice/pluginfile.php/37/a.png" to redirect(next), next to image())
         val failure = runCatching { fetch("$site/pluginfile.php/37/a.png", key = null) }.exceptionOrNull()
@@ -385,7 +385,9 @@ class MoodleInlineImageTest {
 
         sent.clear()
         answers = mapOf("$site/tokenpluginfile.php/KEY123/37/a.png" to redirect(next), next to image())
-        assertArrayEquals(png, fetch("$site/pluginfile.php/37/a.png", "KEY123"))
+        val other = runCatching { fetch("$site/pluginfile.php/37/a.png", "KEY123") }.exceptionOrNull()
+        assertTrue("$other", other is MoodleWebserviceError.MalformedResponse)
+        assertEquals(1, sent.size)
     }
 
     @Test

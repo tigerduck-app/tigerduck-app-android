@@ -4,6 +4,7 @@ import okhttp3.FormBody
 import okhttp3.HttpUrl
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import okhttp3.Request
+import org.ntust.app.tigerduck.files.ScriptedFiles
 import org.ntust.app.tigerduck.shared.tls.pinHostName
 import java.net.URI
 
@@ -82,7 +83,7 @@ object MoodleFileUrls {
     }
 
     /** Whether [host] is Moodle's, NTUST's or the site in use, each a trailing dot aside, in any case. */
-    private fun isSiteHost(host: String): Boolean = pinHostName(host).let { it == MoodleSite.NTUST_HOST || it == pinHostName(MoodleSite.host) }
+    internal fun isSiteHost(host: String): Boolean = pinHostName(host).let { it == MoodleSite.NTUST_HOST || it == pinHostName(MoodleSite.host) }
 
     /** The query items a download request leaves out. */
     private val DROPPED_ITEMS = setOf("token", "wstoken")
@@ -120,6 +121,7 @@ object MoodleFileUrls {
         val url = downloadUrl(fileUrl, accessKey) ?: return null
         MoodleWebservice.checkOwned(token)
         val request = Request.Builder().url(url)
+            .tag(MoodleFileRedirects.Credentials::class.java, MoodleFileRedirects.Credentials(token, accessKey))
         return if (accessKey.isNullOrEmpty()) {
             request.post(FormBody.Builder().add("token", token).build()).build()
         } else {
@@ -258,12 +260,4 @@ fun org.ntust.app.tigerduck.network.model.moodle.MoodleFile.checkableMimeType():
 
 /** Whether the file's own name says it is a web page. */
 fun org.ntust.app.tigerduck.network.model.moodle.MoodleFile.isWebPage(): Boolean =
-    name.substringAfterLast('.', "").lowercase() in WEB_PAGE_EXTENSIONS
-
-private val WEB_PAGE_EXTENSIONS = setOf("html", "htm", "shtml", "xhtml", "mht", "mhtml")
-
-/**
- * The extensions of a web page or an SVG, which a browser renders and may run scripts in: such a
- * file never opens in a viewer but goes to the share sheet, as iOS keeps it out of Quick Look.
- */
-val SHARED_NOT_VIEWED_EXTENSIONS = WEB_PAGE_EXTENSIONS + "svg"
+    name.substringAfterLast('.', "").lowercase() in ScriptedFiles.PAGE_EXTENSIONS

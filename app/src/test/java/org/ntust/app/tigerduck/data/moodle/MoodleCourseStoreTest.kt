@@ -16,6 +16,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.ntust.app.tigerduck.network.MoodleWebserviceError
 import org.ntust.app.tigerduck.network.moodle.MoodleCourseApi
+import org.ntust.app.tigerduck.network.model.moodle.MoodleCourseMaterials
 import org.ntust.app.tigerduck.network.model.moodle.MoodleCourseGrades
 import org.ntust.app.tigerduck.network.model.moodle.MoodleCourseSummary
 import org.ntust.app.tigerduck.network.model.moodle.MoodleDiscussion
@@ -128,7 +129,7 @@ class MoodleCourseStoreTest {
         }
 
         var materialsAnswer: () -> org.ntust.app.tigerduck.network.model.moodle.MoodleCourseMaterials = { testMaterials() }
-        override suspend fun materials(courseId: Int) = materialsAnswer()
+        override suspend fun materials(courseId: Int, shown: MoodleCourseMaterials?) = materialsAnswer()
 
         val materialViews = mutableListOf<Int>()
         override suspend fun markMaterialViewed(

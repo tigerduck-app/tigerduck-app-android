@@ -9,8 +9,6 @@ import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.sync.Mutex
-import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import okhttp3.FormBody
 import okhttp3.MediaType.Companion.toMediaType
@@ -26,21 +24,14 @@ import org.ntust.app.tigerduck.network.MoodleWebserviceError
 import org.ntust.app.tigerduck.network.NtustSessionManager
 import org.ntust.app.tigerduck.network.UnreadableAnswerException
 import org.ntust.app.tigerduck.network.parseRetryAfter
+import org.ntust.app.tigerduck.shared.account.SignIn
+import org.ntust.app.tigerduck.shared.account.SignInSeries
 import org.ntust.app.tigerduck.shared.executeCredentialPost
 import java.io.IOException
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicReference
 import javax.inject.Inject
 import javax.inject.Singleton
-
-/** What `core_webservice_get_site_info` says about the account a token belongs to. */
-data class MoodleSiteInfo(
-    val userId: Int,
-    /** The web-service functions the site lets this token call. A feature whose call is missing hides. */
-    val functions: Set<String>,
-    /** `userprivateaccesskey`, which file URLs carry in place of the token. A secret: never logged. */
-    val privateAccessKey: String?,
-)
 
 /**
  * Every call to Moodle's REST web service goes through here: the request, the error mapping and
@@ -53,6 +44,8 @@ data class MoodleSiteInfo(
 class MoodleWebservice internal constructor(
     private val client: () -> OkHttpClient,
     private val tokens: TokenSource,
+    /** The school's sign-in now; by default one that never ends, for tests that are not about it. */
+    private val currentSignIn: () -> SignIn = SignInSeries().let { series -> { series.current } },
 ) {
     @Inject
     constructor(sessionManager: NtustSessionManager, tokenService: MoodleTokenService) : this(
@@ -62,6 +55,7 @@ class MoodleWebservice internal constructor(
             override suspend fun renew(rejected: String?): String = tokenService.renewToken(rejected)
             override fun cameFromPost(token: String) = tokenService.tokenCameFromPost(token)
         },
+        currentSignIn = sessionManager::signIn,
     )
 
     /** Where [withToken] reads and renews the token. Tests pass stand-ins. */
@@ -76,14 +70,6 @@ class MoodleWebservice internal constructor(
     }
 
     /**
-     * The token [siteInfo] last answered for, with its answer; another token asks again. Read
-     * outside the lock on the fast path, so written where every thread sees it at once.
-     */
-    @Volatile
-    private var siteInfoCache: Pair<String, MoodleSiteInfo>? = null
-    private val siteInfoLock = Mutex()
-
-    /**
      * Runs [body] with the stored token, or a renewed one when none is stored. Once Moodle calls
      * that token invalid, a renewed one replaces it and [body] runs once more. A call that needs
      * the token's user id asks [siteInfo] inside [body], so a stale token there is renewed too.
@@ -91,13 +77,24 @@ class MoodleWebservice internal constructor(
      * An access error gets one more try with the same token: Moodle answers an expired token with
      * `accessexception` once and deletes it, then answers `invalidtoken`. A function the site does
      * not allow fails the same way twice and starts no renewal.
+     *
+     * All of it is for one sign-in ([MoodleSignIn]), the caller's or the one now: once that ends, no
+     * token is read or renewed for it and none of [body]'s requests goes out.
      */
     suspend fun <T> withToken(body: suspend (token: String) -> T): T {
+        val signIn = signIn()
+        return withContext(MoodleSignIn(signIn)) { withToken(signIn, body) }
+    }
+
+    private suspend fun <T> withToken(signIn: SignIn, body: suspend (token: String) -> T): T {
         var renewed: String? = null
         // A renewal that posted the stored password makes this the last attempt, whatever fails
         // after it: asked again, a dead new token would post the password once more (#882).
         return failingAfterPost(posted = { renewed?.let(tokens::cameFromPost) == true }) {
+            signIn.orStop()
             val token = tokens.stored() ?: tokens.renew(null).also { renewed = it }
+            // Read before the sign-in ended, it is this sign-in's.
+            signIn.orStop()
             try {
                 try {
                     body(token)
@@ -105,7 +102,10 @@ class MoodleWebservice internal constructor(
                     body(token)
                 }
             } catch (_: MoodleWebserviceError.InvalidToken) {
-                body(tokens.renew(token).also { renewed = it })
+                signIn.orStop()
+                val fresh = tokens.renew(token).also { renewed = it }
+                signIn.orStop()
+                body(fresh)
             }
         }
     }
@@ -116,6 +116,7 @@ class MoodleWebservice internal constructor(
         token: String,
         params: List<Pair<String, String>> = emptyList(),
     ): JsonElement = withContext(Dispatchers.IO) {
+        signIn().orStop()
         val body = execute(client(), request(function, token, params))
         try {
             JsonParser.parseString(body)
@@ -127,10 +128,11 @@ class MoodleWebservice internal constructor(
     /**
      * The bytes [request] downloads, when the reply's type passes [accepts]. A Moodle error,
      * which comes as JSON, throws its own case; a page standing in for the file, such as a
-     * sign-in page, throws [MoodleWebserviceError.MalformedResponse]. Blocking: call on IO.
+     * sign-in page, throws [MoodleWebserviceError.MalformedResponse]. Redirects go by
+     * [MoodleFileRedirects]. Blocking: call on IO.
      */
-    fun download(request: Request, accepts: (contentType: String?) -> Boolean): ByteArray =
-        send(client(), request).use { response ->
+    suspend fun download(request: Request, accepts: (contentType: String?) -> Boolean): ByteArray =
+        MoodleFileRedirects.execute(client(), bound(request)).use { response ->
             // The bare type: Moodle sends its errors as `application/json; charset=utf-8`.
             val type = baseType(response.body.contentType()?.toString() ?: response.header("Content-Type"))
             if (type == "application/json") {
@@ -149,8 +151,8 @@ class MoodleWebservice internal constructor(
      * renewal; anything other than the file Moodle listed, such as a sign-in page, or more than
      * [maxBytes], throws [MoodleWebserviceError.MalformedResponse]. With no [expectedMime] to check,
      * [refusesPage] refuses a web page in its place. [onProgress] gets the bytes read so far and
-     * the length the reply gives, -1 without one. Cancelling the caller cancels the request,
-     * which a blocking read would otherwise sit out.
+     * the length the reply gives, -1 without one. Redirects go by [MoodleFileRedirects]. Cancelling
+     * the caller cancels the request, which a blocking read would otherwise sit out.
      */
     suspend fun downloadTo(
         request: Request,
@@ -162,6 +164,7 @@ class MoodleWebservice internal constructor(
     ) {
         // The call in flight, which a redirect handled by hand may replace with another.
         val inFlight = AtomicReference<Call?>()
+        val bound = bound(request)
         val cancelled = AtomicBoolean(false)
         coroutineScope {
             val cancelOnCancel = launch(start = CoroutineStart.UNDISPATCHED) {
@@ -174,7 +177,7 @@ class MoodleWebservice internal constructor(
             }
             try {
                 withContext(Dispatchers.IO) {
-                    val response = send(client(), request) { call ->
+                    val response = MoodleFileRedirects.execute(client(), bound) { call ->
                         inFlight.set(call)
                         if (cancelled.get()) call.cancel()
                     }
@@ -190,6 +193,9 @@ class MoodleWebservice internal constructor(
             }
         }
     }
+
+    /** [request] for the sign-in the call is made for, sent on by no redirect once that ends. */
+    private suspend fun bound(request: Request): Request = signIn().let { MoodleFileRedirects.boundTo(request) { it.isCurrent } }
 
     private suspend fun readFile(
         response: Response,
@@ -236,6 +242,7 @@ class MoodleWebservice internal constructor(
     suspend fun uploadDraft(token: String, fileName: String, mimeType: String, bytes: ByteArray): Long =
         withContext(Dispatchers.IO) {
             checkOwned(token)
+            signIn().orStop()
             val form = MultipartBody.Builder()
                 .setType(MultipartBody.FORM)
                 .addFormDataPart("token", token)
@@ -256,16 +263,19 @@ class MoodleWebservice internal constructor(
     /** The client every request goes through, for a fetch that follows its redirects by hand ([MoodleInlineImage]). */
     internal fun httpClient(): OkHttpClient = client()
 
-    /** The site info for [token], asked once per token. Concurrent callers share one request. */
-    suspend fun siteInfo(token: String): MoodleSiteInfo {
-        siteInfoCache?.takeIf { it.first == token }?.let { return it.second }
-        return siteInfoLock.withLock {
-            siteInfoCache?.takeIf { it.first == token }?.let { return@withLock it.second }
-            val info = MoodleJson.siteInfo(call(SITE_INFO_FUNCTION, token))
-            siteInfoCache = token to info
-            info
-        }
-    }
+    private val siteInfos = MoodleSiteInfos { token -> MoodleJson.siteInfo(call(SITE_INFO_FUNCTION, token)) }
+
+    /**
+     * The site info for [token], asked once per token for the sign-in the call is made for; with
+     * [sentAfter], from a lookup sent since that [siteInfoMark]. See [MoodleSiteInfos.get].
+     */
+    suspend fun siteInfo(token: String, sentAfter: Long? = null): MoodleSiteInfo = siteInfos.get(token, signIn(), sentAfter)
+
+    /** This moment, for [siteInfo]'s `sentAfter`. */
+    fun siteInfoMark(): Long = siteInfos.mark()
+
+    /** The sign-in the call is made for: [withToken]'s, or the one now. */
+    private suspend fun signIn(): SignIn = currentCoroutineContext()[MoodleSignIn]?.signIn ?: currentSignIn()
 
     companion object {
         /** On the site in use ([MoodleSite]), read at each request. */
@@ -317,17 +327,15 @@ class MoodleWebservice internal constructor(
          * [request]'s answer through [client]. A POST carries a token in its body, so it goes by
          * [executeCredentialPost]: a 307 or a 308 would make OkHttp send the same body again to
          * wherever the redirect points, and that body stays with the Moodle site. A redirect the
-         * POST may not follow throws [MoodleWebserviceError.MalformedResponse]. [onCall] gets each
-         * call before it runs, so a caller can cancel it. The caller closes the response.
+         * POST may not follow throws [MoodleWebserviceError.MalformedResponse]. The caller closes the
+         * response.
          */
-        private fun send(client: OkHttpClient, request: Request, onCall: (Call) -> Unit = {}): Response {
-            if (request.method != "POST") return client.newCall(request).also(onCall).execute()
+        private fun send(client: OkHttpClient, request: Request): Response {
+            if (request.method != "POST") return client.newCall(request).execute()
             // A dropped connection is still tried again, as it was before: these calls name no
             // password and count toward no lockout.
-            return client.executeCredentialPost(request, retryOnConnectionFailure = true) { call ->
-                onCall(call)
-                call.execute()
-            } ?: throw MoodleWebserviceError.MalformedResponse("redirected")
+            return client.executeCredentialPost(request, retryOnConnectionFailure = true)
+                ?: throw MoodleWebserviceError.MalformedResponse("redirected")
         }
 
         /** What a sign-in or error page is served as. */

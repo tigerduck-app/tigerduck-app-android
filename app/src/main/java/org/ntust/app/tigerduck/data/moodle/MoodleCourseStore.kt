@@ -99,7 +99,7 @@ class MoodleCourseStore(
     val members = feed<MoodleMemberList>("courses/$courseId/members", MoodleRefreshInterval.MEMBERS_MS)
     val summary = feed<MoodleCourseSummary>("courses/$courseId/summary", MoodleRefreshInterval.SUMMARY_MS)
 
-    private inline fun <reified T : Any> feed(name: String, ttlMs: Long, noinline kept: (T) -> T = { it }) =
+    private inline fun <reified T : Any> feed(name: String, ttlMs: Long, noinline kept: (T) -> T? = { it }) =
         MoodleFeed<T>(name, object : TypeToken<T>() {}.type, ttlMs, context, scope, kept)
 
     /** Returns once every cached copy is read, so a screen's first refresh knows their age. */
@@ -328,7 +328,7 @@ class MoodleCourseStore(
     suspend fun refreshMaterials() {
         materials.refresh {
             if (MoodleCourseApi.CONTENTS_FUNCTION !in api.functions()) return@refresh MoodleCourseMaterials(emptyList())
-            api.materials(courseId)
+            api.materials(courseId, shown = materials.value)
         }
         val state = materials.state.value
         val fresh = state.value ?: return
@@ -500,7 +500,7 @@ class MoodleCourseStore(
         val copy = downloads.download(
             location,
             fetch = { target, progress ->
-                api.download(file, target, maxBytes = if (file.size > 0) file.size else MAX_DOWNLOAD_BYTES, progress)
+                withContext(context.calls) { api.download(file, target, if (file.size > 0) file.size else MAX_DOWNLOAD_BYTES, progress) }
             },
             isCurrent = context.isCurrent,
         )

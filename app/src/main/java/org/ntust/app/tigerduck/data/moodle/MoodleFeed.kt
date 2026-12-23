@@ -12,7 +12,11 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import org.ntust.app.tigerduck.network.moodle.MoodleSignIn
+import org.ntust.app.tigerduck.shared.account.SignIn
 import java.lang.reflect.Type
+import kotlin.coroutines.CoroutineContext
+import kotlin.coroutines.EmptyCoroutineContext
 
 /** Where a course's Moodle data is cached. [org.ntust.app.tigerduck.data.cache.DataCache] in the app. */
 interface MoodleCachePort {
@@ -28,7 +32,12 @@ class MoodleCacheContext(
     val isCurrent: () -> Boolean,
     /** Real time, not the debug clock: the age of fetched data is real. */
     val now: () -> Long = System::currentTimeMillis,
-)
+    /** The sign-in the account's Moodle calls are made for; null leaves each call the one it starts in. */
+    signIn: SignIn? = null,
+) {
+    /** What a coroutine that calls Moodle for the account runs in; see [MoodleSignIn]. */
+    val calls: CoroutineContext = signIn?.let(::MoodleSignIn) ?: EmptyCoroutineContext
+}
 
 /**
  * One kind of a course's Moodle data as its screen shows it: the cached copy as soon as it is
@@ -44,9 +53,10 @@ class MoodleFeed<T : Any>(
     private val scope: CoroutineScope,
     /**
      * The value as the device may keep it, which may leave out what is only for the screen; a copy
-     * that leaves anything out (not the value itself) is kept as stale ([keep]).
+     * that leaves anything out (not the value itself) is kept as stale ([keep]). Null keeps none of
+     * it, and the copy kept before stays.
      */
-    private val kept: (T) -> T = { it },
+    private val kept: (T) -> T? = { it },
 ) {
     data class State<T>(
         val value: T? = null,
@@ -162,7 +172,7 @@ class MoodleFeed<T : Any>(
      * rather than showing the part for a fresh copy.
      */
     private suspend fun keep(value: T, fetchedAtMs: Long) {
-        val copy = kept(value)
+        val copy = kept(value) ?: return
         context.cache.save(copy, if (copy === value) fetchedAtMs else 0L, name)
     }
 

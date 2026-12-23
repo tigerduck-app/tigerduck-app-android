@@ -108,7 +108,7 @@ class MoodleMaterialsWeekPageTest {
         override suspend fun picture(url: String) = ByteArray(0)
         override suspend fun gradeItems(courseId: Int) = emptyList<MoodleGradeItem>()
         override suspend fun download(file: MoodleFile, target: File, maxBytes: Long, progress: (Float) -> Unit) = Unit
-        override suspend fun materials(courseId: Int): MoodleCourseMaterials {
+        override suspend fun materials(courseId: Int, shown: MoodleCourseMaterials?): MoodleCourseMaterials {
             materialsGate?.await()
             if (materialsFailures > 0) {
                 materialsFailures--
