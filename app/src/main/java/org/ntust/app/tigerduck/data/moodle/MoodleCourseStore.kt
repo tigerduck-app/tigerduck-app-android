@@ -407,7 +407,7 @@ class MoodleCourseStore(
 
     /** Whether the site lets the account change its profile picture (#446), as the iPhone asks. */
     suspend fun canChangePicture(): Boolean = try {
-        MoodleCourseApi.UPDATE_PICTURE_FUNCTION in api.functions()
+        MoodleCourseApi.UPDATE_PICTURE_FUNCTION in withContext(context.calls) { api.functions() }
     } catch (e: CancellationException) {
         throw e
     } catch (e: Exception) {
@@ -543,7 +543,7 @@ class MoodleCourseStore(
         val bytes = pictureTurn.withLock {
             if (url in _pictures.value) return
             try {
-                api.picture(url)
+                withContext(context.calls) { api.picture(url) }
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
@@ -560,7 +560,7 @@ class MoodleCourseStore(
     private val inlineImages by lazy { MoodleInlineImageLoader(api, context.isCurrent, inlineImageDecoding, background) }
 
     /** An image of the course's page text at [url], at most [maxPixelSize] wide, within [budget]; see [MoodleInlineImageLoader]. */
-    suspend fun inlineImage(url: String, maxPixelSize: Int, budget: MoodleImageBudget) = inlineImages.load(url, maxPixelSize, budget)
+    suspend fun inlineImage(url: String, maxPixelSize: Int, budget: MoodleImageBudget) = withContext(context.calls) { inlineImages.load(url, maxPixelSize, budget) }
 
     /** One file per member and picture revision, which a new upload changes. */
     private fun pictureFile(memberId: Int, url: String): File? {
@@ -598,7 +598,7 @@ class MoodleCourseStore(
                 return kept.takeIf { context.isCurrent() }
             }
             val large = try {
-                api.picture(largePictureUrl(url))
+                withContext(context.calls) { api.picture(largePictureUrl(url)) }
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
