@@ -58,14 +58,15 @@ class FileViewerActivity : AppCompatActivity() {
         }
         enableEdgeToEdge()
         setContent {
-            val textOptions by preferences.textFile.flow.collectAsStateWithLifecycle()
-            // Text has a theme of its own, bars and all.
-            val dark = when {
-                kind.isText -> textOptions.darkTheme
-                appState.themeMode == "dark" -> true
-                appState.themeMode == "light" -> false
+            val appIsDark = when (appState.themeMode) {
+                "dark" -> true
+                "light" -> false
                 else -> isSystemInDarkTheme()
             }
+            val choices by preferences.textFile.flow.collectAsStateWithLifecycle()
+            val textOptions = choices.options(plain = kind == ViewerKind.TEXT, appIsDark = appIsDark)
+            // Text may have a theme of its own, bars and all.
+            val dark = if (kind.isText) textOptions.darkTheme else appIsDark
             if (kind.isText) SideEffect { showBarIcons(onLight = !dark) }
             TigerDuckAppTheme(
                 darkTheme = dark,
@@ -82,7 +83,7 @@ class FileViewerActivity : AppCompatActivity() {
                     onShare = { start(FileViewer.shareIntent(uri, type, name)) },
                     onOpenElsewhere = { start(FileViewer.leavingIntent(uri, type, name)) },
                     textOptions = textOptions,
-                    onTextOptions = preferences.textFile::set,
+                    onTextOptions = { preferences.textFile.change(from = textOptions, to = it) },
                     onUnreadable = {
                         start(FileViewer.leavingIntent(uri, type, name))
                         finish()
