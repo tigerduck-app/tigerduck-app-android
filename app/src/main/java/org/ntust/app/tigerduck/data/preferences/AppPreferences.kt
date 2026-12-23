@@ -457,6 +457,7 @@ class AppPreferences @Inject constructor(@ApplicationContext context: Context) :
     val pinMyselfInCourseMembers = PinMyselfPreference(prefs)
     val appIcon = AppIconPreference(prefs)
     val mailTextSize = MailTextSizePreference(prefs)
+    val textFile = TextFilePreferences(prefs)
     val perAppLocale = PerAppLocaleMarker(prefs)
 
     /** One of "system", "dark", "light". */
@@ -1060,9 +1061,7 @@ class AppPreferences @Inject constructor(@ApplicationContext context: Context) :
         if (watchAccent() != accentBefore) _accentColorChanged.tryEmit(Unit)
         if (visualPreset != presetBefore) _visualPresetChanged.tryEmit(Unit)
         forgetLegacyLastCourseSyncAt()
-        // `alwaysShowAllPeriods`, the class table's display switches and the app icon are read from
-        // in-memory mirrors rather than the file, so clearing the file alone leaves the class table
-        // pinned, and the Settings rows reading "on", until the next process start.
+        // In-memory mirrors of the file, which would otherwise keep their old values until a restart.
         _alwaysShowAllPeriods.value = false
         _showClassroomInClassTable.value = true
         _pinTodayCoursesOnClassTable.value = false
@@ -1070,6 +1069,7 @@ class AppPreferences @Inject constructor(@ApplicationContext context: Context) :
         pinMyselfInCourseMembers.reload()
         appIcon.reload()
         mailTextSize.reload()
+        textFile.reload()
         _schoolDataSyncedAtMs.value = 0L
         _librarySyncedAtMs.value = 0L
     }

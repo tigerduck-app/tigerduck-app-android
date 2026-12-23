@@ -5,6 +5,7 @@ package org.ntust.app.tigerduck.ui.component
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.async
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.currentTime
@@ -390,7 +391,7 @@ class TransientRetryTest {
     fun `under the demo no network is said at once`() = runTest {
         ServerStatusTracker.enterDemoMode()
         try {
-            assertEquals(false, NetworkWait { false }.online(listOf(ServerKind.MOODLE)))
+            assertEquals(false, NetworkWait({ currentTime }) { false }.online(listOf(ServerKind.MOODLE)))
             assertEquals(0L, currentTime)
         } finally {
             ServerStatusTracker.exitDemoMode()
@@ -402,7 +403,7 @@ class TransientRetryTest {
     @Test
     fun `online at once asks nothing more`() = runTest {
         var checks = 0
-        assertEquals(true, NetworkWait { checks++; true }.online())
+        assertEquals(true, NetworkWait({ currentTime }) { checks++; true }.online())
         assertEquals(1, checks)
         assertEquals(0L, currentTime)
     }
@@ -410,7 +411,7 @@ class TransientRetryTest {
     @Test
     fun `no network is checked again after 1 s, 3 s and 5 s before it is reported`() = runTest {
         val checkedAt = mutableListOf<Long>()
-        val wait = NetworkWait { checkedAt += currentTime; false }
+        val wait = NetworkWait({ currentTime }) { checkedAt += currentTime; false }
 
         assertEquals(false, wait.online(listOf(ServerKind.MOODLE)))
 
@@ -418,10 +419,22 @@ class TransientRetryTest {
         assertNull(ServerStatusTracker.retrying.value[ServerKind.MOODLE])
     }
 
+    /** A probe left unanswered takes 3 s, and four of them on top of the waits held a pull for 21 s. */
+    @Test
+    fun `the looks' own time comes off the waits, so no network is said within 12 s`() = runTest {
+        val checkedAt = mutableListOf<Long>()
+        val wait = NetworkWait({ currentTime }) { checkedAt += currentTime; delay(3_000); false }
+
+        assertEquals(false, wait.online())
+
+        assertEquals(listOf(0L, 3_000L, 6_000L, 9_000L), checkedAt)
+        assertEquals(12_000L, currentTime)
+    }
+
     @Test
     fun `a network back within the waits goes on to the refresh`() = runTest {
         var online = false
-        val wait = NetworkWait { online }
+        val wait = NetworkWait({ currentTime }) { online }
         val result = async { wait.online() }
 
         advanceTimeBy(2_000)
@@ -434,7 +447,7 @@ class TransientRetryTest {
 
     @Test
     fun `the page's sources spin while it waits for the network`() = runTest {
-        val wait = NetworkWait { false }
+        val wait = NetworkWait({ currentTime }) { false }
         val result = async { wait.online(listOf(ServerKind.MOODLE, ServerKind.BACKEND)) }
 
         runCurrent()
@@ -448,7 +461,7 @@ class TransientRetryTest {
     @Test
     fun `a second refresh while one waits starts no second wait, and hurries the first`() = runTest {
         val checkedAt = mutableListOf<Long>()
-        val wait = NetworkWait { checkedAt += currentTime; false }
+        val wait = NetworkWait({ currentTime }) { checkedAt += currentTime; false }
         val first = async { wait.online() }
         advanceTimeBy(500)
 

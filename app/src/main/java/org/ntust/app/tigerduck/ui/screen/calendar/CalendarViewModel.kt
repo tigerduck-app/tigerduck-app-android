@@ -40,6 +40,7 @@ import org.ntust.app.tigerduck.data.preferences.AppPreferences
 import org.ntust.app.tigerduck.data.preferences.UiLanguageMonitor
 import org.ntust.app.tigerduck.liveactivity.LiveActivityManager
 import org.ntust.app.tigerduck.network.NetworkChecker
+import org.ntust.app.tigerduck.network.OfflineRetry
 import org.ntust.app.tigerduck.shared.clock.AppClock
 import org.ntust.app.tigerduck.util.SingleFlight
 import org.ntust.app.tigerduck.widget.WidgetUpdater
@@ -63,7 +64,7 @@ internal val CalendarRefreshPolicy = RefreshPolicy(
 
 @HiltViewModel
 class CalendarViewModel @Inject constructor(
-    private val networkChecker: NetworkChecker,
+    networkChecker: NetworkChecker,
     private val calendarService: CalendarService,
     private val moodleService: MoodleService,
     private val authService: AuthService,
@@ -106,6 +107,7 @@ class CalendarViewModel @Inject constructor(
     private val fetchFlight = SingleFlight(viewModelScope)
 
     private val refreshTriggers = RefreshTriggers(CalendarRefreshPolicy, SystemClock::elapsedRealtime)
+    private val offlineRetry = OfflineRetry(networkChecker, viewModelScope) { if (authService.authState.value) fetchOnReturn() }
 
     /**
      * Semester boundaries and school holidays, from the published academic calendar.
@@ -331,7 +333,7 @@ class CalendarViewModel @Inject constructor(
             // The school ICS is public, but the user expects a logged-out
             // calendar to stay completely idle (no spinner, no network).
             if (authService.authState.value && fetch) {
-                fetchFlight.join(::fetchData)
+                offlineRetry.watch { fetchFlight.join(::fetchData) }
             }
         }
     }
@@ -353,20 +355,16 @@ class CalendarViewModel @Inject constructor(
 
     // Quietly, and not at all offline: nobody asked, so no snackbar.
     private fun fetchOnReturn() {
-        if (!networkChecker.isAvailable()) return
-        viewModelScope.launch { fetchFlight.join(::fetchData) }
+        viewModelScope.launch { if (offlineRetry.online() && authService.authState.value) refetch() }
     }
 
-    private val _noNetworkEvent = MutableSharedFlow<Unit>(
-        extraBufferCapacity = 1,
-        onBufferOverflow = BufferOverflow.DROP_OLDEST
-    )
+    /** The fetch, and for a pull, one made offline too, what was just submitted, confirmed ones included. */
+    private suspend fun refetch(): Unit = offlineRetry.fetch(moodleService::recheckingSubmissions) { fetchFlight.join(::fetchData) }
+
+    private val _noNetworkEvent = MutableSharedFlow<Unit>(extraBufferCapacity = 1, onBufferOverflow = BufferOverflow.DROP_OLDEST)
     val noNetworkEvent: SharedFlow<Unit> = _noNetworkEvent.asSharedFlow()
 
-    private val _syncCompleteEvent = MutableSharedFlow<Unit>(
-        extraBufferCapacity = 1,
-        onBufferOverflow = BufferOverflow.DROP_OLDEST
-    )
+    private val _syncCompleteEvent = MutableSharedFlow<Unit>(extraBufferCapacity = 1, onBufferOverflow = BufferOverflow.DROP_OLDEST)
     val syncCompleteEvent: SharedFlow<Unit> = _syncCompleteEvent.asSharedFlow()
 
     fun refresh() {
@@ -377,16 +375,16 @@ class CalendarViewModel @Inject constructor(
         if (!authService.authState.value) return
         // What Moodle has now, not an answer kept for sharing.
         moodleService.expireSharedResults()
+        offlineRetry.pull()
         viewModelScope.launch {
             _isLoading.value = true
-            if (org.ntust.app.tigerduck.ui.component.NetworkWait(networkChecker::isAvailable).online() != true) { // After 1/3/5 s (#882).
+            if (org.ntust.app.tigerduck.ui.component.NetworkWait(isOnline = offlineRetry::online).online() != true) { // After 1/3/5 s (#882).
                 _noNetworkEvent.tryEmit(Unit)
                 _isLoading.value = false
                 return@launch
             }
             if (!authService.authState.value) { _isLoading.value = false; return@launch } // Signed out while it waited (#882).
-            // What was just submitted, confirmed ones included.
-            moodleService.recheckingSubmissions { fetchFlight.join(::fetchData) }
+            refetch()
         }
     }
 

@@ -36,14 +36,15 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import org.ntust.app.tigerduck.R
+import org.ntust.app.tigerduck.data.preferences.TextFileOptions
 import org.ntust.app.tigerduck.files.ViewerKind
 import org.ntust.app.tigerduck.ui.component.PageDefaults
 import org.ntust.app.tigerduck.ui.component.PageScaffold
 
 /**
- * A downloaded file, shown by its kind's viewer under a bar with Share or Save and Open in
- * another app. A file its viewer can't read says so, and why when the viewer knows, then the
- * error it failed on, with Open in another app beside it.
+ * A downloaded file, shown by its kind's viewer under a bar with Share or Save, Open in another
+ * app, and a ⋮ for how text is shown. A file its viewer can't read says so, and why when the viewer
+ * knows, then the error it failed on, with Open in another app beside it.
  */
 @Composable
 internal fun FileViewerScreen(
@@ -52,6 +53,10 @@ internal fun FileViewerScreen(
     onBack: () -> Unit,
     onShare: () -> Unit,
     onOpenElsewhere: () -> Unit,
+    textOptions: TextFileOptions = TextFileOptions(),
+    onTextOptions: (TextFileOptions) -> Unit = {},
+    /** A file only its bytes could say was text turned out not to be: another app has it instead. */
+    onUnreadable: () -> Unit = onOpenElsewhere,
 ) {
     var failed by rememberSaveable(file.uri) { mutableStateOf(false) }
     var reason by rememberSaveable(file.uri) { mutableStateOf<Int?>(null) }
@@ -82,6 +87,7 @@ internal fun FileViewerScreen(
                 )
             }
         },
+        menu = if (file.kind.isText && !failed) textFileMenu(textOptions, onTextOptions) else null,
         // An activity of its own, so no host has padded the page.
         barWindowInsets = PageDefaults.systemBarWindowInsets,
     ) { padding ->
@@ -94,8 +100,8 @@ internal fun FileViewerScreen(
                     ViewerKind.IMAGE -> ImageViewer(file.uri, onFailed = fail)
                     ViewerKind.VIDEO -> MediaViewer(file.uri, audio = false, onFailed = fail)
                     ViewerKind.AUDIO -> MediaViewer(file.uri, audio = true, onFailed = fail)
-                    ViewerKind.TEXT -> TextViewer(file.uri, markdown = false, browserPreference, onFailed = fail)
-                    ViewerKind.MARKDOWN -> TextViewer(file.uri, markdown = true, browserPreference, onFailed = fail)
+                    ViewerKind.TEXT, ViewerKind.CODE, ViewerKind.TEXT_IF_READABLE -> TextViewer(file, textOptions, onFailed = fail, onUnreadable)
+                    ViewerKind.MARKDOWN -> MarkdownViewer(file.uri, browserPreference, onFailed = fail)
                     ViewerKind.DOCX, ViewerKind.PPTX -> OfficeViewer(file.uri, file.kind, onFailed = fail)
                     ViewerKind.ARCHIVE -> ArchiveViewer(file, onFailed = { why, failure -> reason = why; failWith(failure) }, onOpenElsewhere)
                 }

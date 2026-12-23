@@ -27,7 +27,8 @@ import org.robolectric.annotation.Config
 
 /**
  * The gate on screen, as Home mounts it: a real [AppHomeStore] behind [HomeSnowViewModel] and
- * [homeSnowing], whose answer turns the snow on. The snow goes once the stored answer turns stale,
+ * [homeSnowing], whose answer turns the snow on. The snow stops, the bank fading out and the fall
+ * running out, once the stored answer turns stale,
  * at the next of Home's minute ticks, and comes and goes as an answer comes in, without waiting for
  * one; HomeSnowGateTest holds the rule itself.
  */
@@ -67,11 +68,15 @@ class HomeSnowGateComposeTest {
         composeRule.mainClock.autoAdvance = false
         composeRule.setContent {
             MaterialTheme(colorScheme = darkColorScheme()) {
-                HomeSnowLayers(homeSnowing(clock, gate)) { Text("The page") }
+                val snowing = homeSnowing(clock, gate)
+                HomeSnowfall(onHome = true, snowing = snowing) { HomeWithSnowBank(snowing) { Text("The page") } }
             }
         }
         settle()
     }
+
+    /** The bank's second to fade, and the just started fall's to run out: it ends once empty. */
+    private fun runOut() = repeat(90) { composeRule.mainClock.advanceTimeBy(1_000) }
 
     private fun settle() {
         composeRule.waitForIdle()
@@ -97,6 +102,7 @@ class HomeSnowGateComposeTest {
         now += SEVEN_DAYS
         composeRule.runOnUiThread { clock++ }
         settle()
+        runOut()
 
         bank().assertDoesNotExist()
         fall().assertDoesNotExist()
@@ -113,6 +119,7 @@ class HomeSnowGateComposeTest {
 
         answer = answerWith(snow = false) to "W/\"2\""
         refresh()
+        runOut()
         bank().assertDoesNotExist()
         fall().assertDoesNotExist()
     }

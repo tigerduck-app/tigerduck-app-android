@@ -42,7 +42,7 @@ class MailMessageMenuTest {
     private val formatted = context.getString(R.string.school_mail_view_formatted)
     private val plain = context.getString(R.string.school_mail_view_plain)
     private val source = context.getString(R.string.school_mail_view_source)
-    private val larger = context.getString(R.string.school_mail_text_larger)
+    private val larger = context.getString(R.string.text_size_larger)
 
     private fun hasRole(role: Role) = SemanticsMatcher.expectValue(SemanticsProperties.Role, role)
 

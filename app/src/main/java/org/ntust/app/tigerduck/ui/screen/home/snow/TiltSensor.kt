@@ -11,12 +11,13 @@ import android.os.Looper
 import android.view.Display
 
 /**
- * The phone's tilt toward the ground across the screen ([Snow.screenTilt]), which the fall leans
- * by, as the iPhone's `CMMotionManager` gravity: from the gravity sensor, else the rotation vector,
- * read 30 times a second, and none on a phone with neither. The screen's turn is read as it
- * changes, so a landscape phone flipped over leans the right way. Readings come on the main thread.
+ * The phone's tilt toward the ground across the screen ([Snow.screenTilt]), which turns the fall's
+ * gravity, as the iPhone's `CMMotionManager` gravity: from the gravity sensor, else the rotation
+ * vector, read 30 times a second, and none on a phone with neither. The screen's turn is read as it
+ * changes, so a landscape phone flipped over turns it the right way. Readings come on the main
+ * thread.
  *
- * Listens only between [start] and [stop], which the fall calls as Home starts and stops.
+ * Listens only between [start] and [stop], which the fall calls as the app starts and stops.
  */
 internal class TiltSensor(context: Context) : SensorEventListener {
     private val sensors = context.getSystemService(SensorManager::class.java)

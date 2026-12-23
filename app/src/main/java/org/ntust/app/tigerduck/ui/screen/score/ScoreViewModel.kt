@@ -19,6 +19,7 @@ import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.emptyFlow
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
@@ -33,6 +34,7 @@ import org.ntust.app.tigerduck.data.cache.DataCache
 import org.ntust.app.tigerduck.data.model.CourseGrade
 import org.ntust.app.tigerduck.data.model.ScoreReport
 import org.ntust.app.tigerduck.network.NetworkChecker
+import org.ntust.app.tigerduck.network.OfflineRetry
 import org.ntust.app.tigerduck.network.NtustScoreError
 import org.ntust.app.tigerduck.network.NtustScoreService
 import org.ntust.app.tigerduck.notification.SyncSource
@@ -56,13 +58,15 @@ class ScoreViewModel internal constructor(
     /** The student's cached grades, with when they were fetched; see [NtustScoreService.cachedScoreReport]. */
     private val cachedSnapshot: suspend (studentId: String) -> DataCache.ScoreReportSnapshot?,
     private val fetchReport: suspend (studentId: String, password: String, force: Boolean) -> ScoreReport,
-    private val isOnline: () -> Boolean,
+    isOnline: suspend () -> Boolean,
     private val session: AccountSession,
     private val strings: (Int) -> String,
     /** The class table's cached courses of a term, portal and hand-added together; see [DataCache.loadCourses]. */
     private val rosterCourses: suspend (term: String) -> List<Course>,
     /** Where the score system's answer is reported, for the sync dot; [ServerStatusTracker] in the app. */
     private val recordStatus: (ServerKind, ServerStatus) -> Unit = { server, status -> ServerStatusTracker.set(status, server) },
+    /** When a refresh that found no network is worth another try: [NetworkChecker.returns]. */
+    networkReturns: Flow<Unit> = emptyFlow(),
 ) : ViewModel() {
 
     @OptIn(StartsAccountWork::class)
@@ -84,14 +88,20 @@ class ScoreViewModel internal constructor(
             if (BuildConfig.DEBUG) ServerFailureSimulator.check(ServerKind.SCORE_SYSTEM)
             scoreService.fetchScoreReport(id, password, sessions.school.current, forceRefresh = force)
         },
-        isOnline = networkChecker::isAvailable,
+        isOnline = networkChecker::isReachable,
         session = sessions.school,
         strings = context::getString,
         rosterCourses = { term -> dataCache.loadCourses(term) },
+        networkReturns = networkChecker.returns,
     )
 
+    /** This page alone fetches the scores, at launch and on a pull, so it makes its own offline refresh again. */
+    private val offlineRetry = OfflineRetry(isOnline, networkReturns, viewModelScope) {
+        if (storedStudentId() != null) accountScope.launch { refresh(force = false) }
+    }
+
     /** The no-network check before a refresh, looked at again after the retries' waits (#882). */
-    private val networkWait = NetworkWait(isOnline)
+    private val networkWait = NetworkWait(isOnline = offlineRetry::online)
 
     /** A refresh found no network; the page says so, as the other tabs do. */
     private val _noNetworkEvent = MutableSharedFlow<Unit>(extraBufferCapacity = 1)
@@ -199,6 +209,7 @@ class ScoreViewModel internal constructor(
         if (to == reportStudentId) return
         reportStudentId = to
         loadedFor = null
+        offlineRetry.takePull() // The student's who left.
         accountScope.cancel()
         accountScope = newAccountScope()
         _report.value = ScoreReport.EMPTY
@@ -252,18 +263,21 @@ class ScoreViewModel internal constructor(
         // Refreshing from here, the waits for the network and between retries included, so a
         // pull meanwhile starts no second request beside this one (#882).
         _isRefreshing.value = true
+        if (force) offlineRetry.pull()
         try {
             if (networkWait.online() != true) {
                 _noNetworkEvent.tryEmit(Unit)
                 return
             }
+            // A pull made offline passes the day-long cache once it is made again, as it would have.
+            val pastCache = offlineRetry.takePull()
             // The demo account has no scores and no server to ask for them: the
             // empty state, not the refusal reported as a load failure.
             if (session.isDemo) return
 
             _errorMessage.value = null
             val fresh = syncedAt.afterRefresh(studentId) {
-                retryingTransient(ServerKind.SCORE_SYSTEM) { fetchReport(studentId, password, force) }
+                retryingTransient(ServerKind.SCORE_SYSTEM) { fetchReport(studentId, password, pastCache) }
             }
             // The student signed out while the school answered; cancelled with
             // the account's work, unless the fetch could not be stopped.

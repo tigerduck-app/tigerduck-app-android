@@ -13,14 +13,10 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.MusicNote
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
@@ -38,7 +34,6 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.platform.UriHandler
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.lifecycle.Lifecycle
@@ -186,12 +181,11 @@ private fun chosenTrack(tracks: Tracks): Format? {
 }
 
 /**
- * Text, line after line in a fixed-width face, or Markdown rendered; up to
- * [TextPreviews.LIMIT_BYTES], with a line saying so when the file goes on. A Markdown link opens
- * as the Browser setting says, as an announcement's does.
+ * Markdown, rendered; up to [TextPreviews.LIMIT_BYTES], with a line saying so when the file goes
+ * on. A link opens as the Browser setting says, as an announcement's does.
  */
 @Composable
-internal fun TextViewer(uri: Uri, markdown: Boolean, browserPreference: String, onFailed: (ViewerFailure) -> Unit) {
+internal fun MarkdownViewer(uri: Uri, browserPreference: String, onFailed: (ViewerFailure) -> Unit) {
     val context = LocalContext.current
     var preview by remember(uri) { mutableStateOf<TextPreview?>(null) }
     LaunchedEffect(uri) {
@@ -205,46 +199,24 @@ internal fun TextViewer(uri: Uri, markdown: Boolean, browserPreference: String, 
     val text = preview ?: return Reading()
     val limit = android.text.format.Formatter.formatShortFileSize(context, TextPreviews.LIMIT_BYTES.toLong())
     val truncated = if (text.truncated) stringResource(R.string.file_viewer_text_truncated, limit) else null
-    if (markdown) {
-        val handler = remember(context, browserPreference) {
-            object : UriHandler {
-                override fun openUri(uri: String) {
-                    openLink(context, uri, browserPreference)
-                }
-            }
-        }
-        CompositionLocalProvider(LocalUriHandler provides handler) {
-            Column(Modifier.fillMaxSize()) {
-                truncated?.let { TruncatedNote(it) }
-                // Block by block in a lazy list, so a long file lays out only what shows.
-                Markdown(
-                    content = text.text,
-                    modifier = Modifier.weight(1f),
-                    success = { state, components, modifier ->
-                        LazyMarkdownSuccess(state, components, modifier, contentPadding = PaddingValues(16.dp))
-                    },
-                )
-            }
-        }
-    } else {
-        val lines = remember(text) { TextPreviews.lines(text.text) }
-        SelectionContainer {
-            LazyColumn(Modifier.fillMaxSize().padding(horizontal = 12.dp)) {
-                items(lines) { line ->
-                    Text(line, style = MaterialTheme.typography.bodySmall, fontFamily = FontFamily.Monospace)
-                }
-                truncated?.let { item { TruncatedNote(it) } }
+    val handler = remember(context, browserPreference) {
+        object : UriHandler {
+            override fun openUri(uri: String) {
+                openLink(context, uri, browserPreference)
             }
         }
     }
-}
-
-@Composable
-private fun TruncatedNote(text: String) {
-    Text(
-        text,
-        style = MaterialTheme.typography.labelMedium,
-        color = MaterialTheme.colorScheme.onSurfaceVariant,
-        modifier = Modifier.padding(16.dp),
-    )
+    CompositionLocalProvider(LocalUriHandler provides handler) {
+        Column(Modifier.fillMaxSize()) {
+            truncated?.let { TruncatedNote(it, MaterialTheme.colorScheme.onSurfaceVariant, Modifier.padding(16.dp)) }
+            // Block by block in a lazy list, so a long file lays out only what shows.
+            Markdown(
+                content = text.text,
+                modifier = Modifier.weight(1f),
+                success = { state, components, modifier ->
+                    LazyMarkdownSuccess(state, components, modifier, contentPadding = PaddingValues(16.dp))
+                },
+            )
+        }
+    }
 }

@@ -19,7 +19,7 @@ class LibraryReturnSignIn internal constructor(
     private val libraryService: LibraryService,
     /** The school's: the demo account is signed in there, and reaches no server. */
     private val school: AccountSession,
-    private val isOnline: () -> Boolean,
+    private val isOnline: suspend () -> Boolean,
 ) {
     @Inject
     constructor(
@@ -27,12 +27,14 @@ class LibraryReturnSignIn internal constructor(
         libraryService: LibraryService,
         school: AccountSession,
         networkChecker: NetworkChecker,
-    ) : this(session, libraryService, school, networkChecker::isAvailable)
+    ) : this(session, libraryService, school, networkChecker::isReachable)
 
     /** Returns whether it signed in. */
     suspend fun onAppResumed(): Boolean {
         session.refresh()
+        // Asked first: a probe would come between these checks and the sign-in. The demo's is refused on the device.
+        val online = isOnline()
         if (school.isDemo) return false
-        return libraryService.signInIfCredentialed(isOnline)
+        return libraryService.signInIfCredentialed { online }
     }
 }

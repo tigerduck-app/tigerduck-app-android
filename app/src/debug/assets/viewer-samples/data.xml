@@ -1,0 +1,3 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- Shown as text, in color. -->
+<course code="CS3010301"><name>演算法</name><script>alert("never runs")</script></course>

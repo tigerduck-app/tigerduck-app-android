@@ -37,6 +37,9 @@ Archives	readme.txt.gz	application/g-zip	121
 Edge cases	sheet.xlsx	application/vnd.openxmlformats-officedocument.spreadsheetml.sheet	1634
 Edge cases	vector.svg	image/svg+xml	195
 Edge cases	page.html	text/html	188
+Edge cases	data.xml	application/xml	166
+Edge cases	readable.dat	application/octet-stream	20
+Edge cases	binary.dat	application/octet-stream	256
 Edge cases	zero-bytes.pdf	application/pdf	0
 Edge cases	truncated.mp4	video/mp4	33232
 Edge cases	mp4-named.mov	video/quicktime	99697

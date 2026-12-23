@@ -206,6 +206,7 @@ class V4EndToEndTest {
 
     private suspend fun poll() = pollRevisionOnce(
         syncEnabled = { w.appPrefs.cloudSyncEnabled },
+        signedIn = { true },
         online = { true },
         signIn = { true },
         fetchRevision = rig.syncApi::fetchRevision,

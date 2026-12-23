@@ -22,8 +22,14 @@ import java.time.Instant
  * The file [ImportedClassTableStore] keeps its people in (iOS `ImportedClassTableFile`): read
  * whole, and written whole to a temporary file that is then moved over the old one. Imported
  * class tables and pen pals share it, with the pen pal list's ETag, at one [FILE_VERSION].
+ *
+ * It keeps the pen pals decoded, so a value the backend already sent that only a later build reads
+ * is not in it, and the ETag would answer that build's reads with a 304 for good
+ * (tigerduck-backend#402). [appVersion] is kept with them: another build reads the people, but
+ * neither the ETag nor the versions their class tables and clubs were read at, so its first run
+ * reads all of it once more.
  */
-internal class ImportedClassTableFile(locate: () -> File) {
+internal class ImportedClassTableFile(private val appVersion: Int, locate: () -> File) {
     /** What a [load] found. */
     sealed interface Loaded {
         data object Missing : Loaded
@@ -60,7 +66,8 @@ internal class ImportedClassTableFile(locate: () -> File) {
         }
         if (stored == null || stored.version != FILE_VERSION) return null
         val people = stored.people?.map { it?.toPerson() ?: return null } ?: return null
-        return Loaded.Contents(stored.owner, people, stored.penPalsETag)
+        if (stored.penPalsReadBy == appVersion) return Loaded.Contents(stored.owner, people, stored.penPalsETag)
+        return Loaded.Contents(stored.owner, people.map { it.copy(penPal = it.penPal?.unread()) }, penPalsETag = null)
     }
 
     /**
@@ -69,7 +76,8 @@ internal class ImportedClassTableFile(locate: () -> File) {
      * relaunch reads back.
      */
     fun save(owner: String?, people: List<ImportedPerson>, penPalsETag: String?): Boolean {
-        val stored = ImportedClassTablesFileDto(FILE_VERSION, owner, people.map { it.toDto() }, penPalsETag)
+        val readBy = appVersion.takeIf { penPalsETag != null || people.any { it.penPal != null } }
+        val stored = ImportedClassTablesFileDto(FILE_VERSION, owner, people.map { it.toDto() }, penPalsETag, readBy)
         // Written whole and moved over the old file, so a crash mid-write leaves the last good one.
         val tmp = unfinishedWrite()
         return try {

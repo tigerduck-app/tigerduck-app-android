@@ -17,6 +17,8 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.ntust.app.tigerduck.network.model.CourseSearchResult
 import org.ntust.app.tigerduck.shared.Course
+import org.ntust.app.tigerduck.shared.account.SignInSeries
+import org.ntust.app.tigerduck.util.testSignIn
 import java.io.IOException
 
 /**
@@ -39,6 +41,9 @@ class ImportedCourseLookupTest {
         node = null, contents = null,
     )
 
+    /** What happens while the network is asked about. */
+    private var onLook: () -> Unit = {}
+
     /** The lookup's workers run here, on the test's clock, and stop with the test. */
     private fun TestScope.lookup(): Pair<ImportedCourseLookup, CoroutineScope> {
         val workers = CoroutineScope(StandardTestDispatcher(testScheduler) + Job())
@@ -55,7 +60,7 @@ class ImportedCourseLookupTest {
                 }
             },
             courseFrom = { rows -> Course(courseNo = rows.first().courseNo, courseName = rows.first().courseName) },
-            isOnline = { true },
+            isOnline = { onLook(); true },
             scope = workers,
         )
         return lookup to workers
@@ -96,10 +101,23 @@ class ImportedCourseLookupTest {
     }
 
     @Test
+    fun `a sign-out while the network is asked about looks nothing up`() = runTest {
+        val (lookup, workers) = lookup()
+        val signIns = SignInSeries()
+        onLook = { signIns.end() }
+        gate.complete(Unit)
+
+        assertNull(lookup.refreshed("1151", codes(3), emptyList(), signIns.current))
+
+        assertEquals(0, mostInFlight)
+        workers.cancel()
+    }
+
+    @Test
     fun `an import and a refresh at once share the same four`() = runTest {
         val (lookup, workers) = lookup()
         launch { lookup.courses("1151", codes(20)) }
-        launch { lookup.refreshed("1142", codes(20), emptyList()) }
+        launch { lookup.refreshed("1142", codes(20), emptyList(), testSignIn()) }
         advanceUntilIdle()
 
         assertEquals(4, mostInFlight)
@@ -129,11 +147,11 @@ class ImportedCourseLookupTest {
         val kept = listOf(Course(courseNo = "CS1000001", courseName = "Kept"), Course(courseNo = "XX1000002", courseName = "Old"))
         failing += "CS1000001"
 
-        val refreshed = lookup.refreshed("1151", listOf("CS1000001", "XX1000002", "CS1000003"), kept)
+        val refreshed = lookup.refreshed("1151", listOf("CS1000001", "XX1000002", "CS1000003"), kept, testSignIn())
         assertEquals(listOf("Kept", "Old", "Course CS1000003"), refreshed?.map { it.courseName })
 
         failing += listOf("XX1000002", "CS1000003")
-        assertNull(lookup.refreshed("1151", listOf("CS1000001", "XX1000002", "CS1000003"), kept))
+        assertNull(lookup.refreshed("1151", listOf("CS1000001", "XX1000002", "CS1000003"), kept, testSignIn()))
         workers.cancel()
     }
 

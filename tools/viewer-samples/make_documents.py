@@ -284,6 +284,11 @@ HTML = """<!doctype html>
 <html><head><meta charset="utf-8"><title>TigerDuck viewer sample</title></head>
 <body><h1>A web page</h1><p>Goes to the share sheet, never into a viewer.</p></body></html>
 """
+# Shown as its source: never rendered, its script never run.
+XML = """<?xml version="1.0" encoding="UTF-8"?>
+<!-- Shown as text, in color. -->
+<course code="CS3010301"><name>演算法</name><script>alert("never runs")</script></course>
+"""
 
 write_pdf(OUT / "three-pages.pdf", 3)
 write_docx(OUT / "document.docx")
@@ -296,6 +301,10 @@ write_xlsx(OUT / "sheet.xlsx")
 (OUT / "sample.kt").write_text(KOTLIN, encoding="utf-8")
 (OUT / "vector.svg").write_text(SVG, encoding="utf-8")
 (OUT / "page.html").write_text(HTML, encoding="utf-8")
+(OUT / "data.xml").write_text(XML, encoding="utf-8")
+# A name that says nothing: one reads as text, the other doesn't.
+(OUT / "readable.dat").write_text("3 4\n1 2\n2 3\n1 3\n1 1\n", encoding="utf-8")
+(OUT / "binary.dat").write_bytes(bytes(range(256)))
 
 # The archives all hold the same few files, a folder, a Chinese name and an image among them.
 members = {
