@@ -1,0 +1,77 @@
+name: Dependency cache
+
+# Downloads every dependency the pull request jobs use and keeps them in the
+# Gradle cache those jobs restore.
+#
+# setup-gradle writes its cache only on the default branch, main, where Gradle
+# runs only for a release. A dependency that reached dev since the last
+# release was in no cache, so every job of every pull request downloaded it
+# again, and Maven Central's 429s failed jobs (#958). What only the tests,
+# lint or the licence export use was never cached at all, as a release runs
+# none of them.
+#
+# A cache written on dev is read by pull requests into dev alone: main, and so
+# a release, cannot see it.
+
+on:
+  push:
+    branches: [ dev ]
+    # Where a dependency, a plugin or Gradle itself changes.
+    paths:
+      - gradle/**
+      - '**/*.gradle.kts'
+      - gradle.properties
+      - .github/workflows/dependency-cache.yaml
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+# Only the newest dev is worth caching: a round of merges leaves one run.
+concurrency:
+  group: dependency-cache
+  cancel-in-progress: true
+
+jobs:
+  # Named as ci.yaml's job, which setup-gradle looks for before any other job's cache.
+  build-and-test:
+    name: dependency cache
+    if: github.ref == 'refs/heads/dev'
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          submodules: true
+          persist-credentials: false
+
+      - name: Set up JDK
+        uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version: '21'
+
+      - name: Setup Gradle
+        uses: gradle/actions/setup-gradle@0723195856401067f7a2779048b490ace7a47d7c # v5.0.2
+        with:
+          cache-read-only: false
+
+      # One job, not ci.yaml's legs: each leg would keep a copy of nearly the same gigabyte, and a
+      # repository's caches share 10 GB. What a job does not use is dropped from the cache it
+      # writes, so this runs all the legs' tasks. A test task gets everything it needs under
+      # --test-dry-run, and runs no test.
+      - name: Fetch what ci.yaml's legs use
+        run: >-
+          ./gradlew
+          -Dorg.gradle.jvmargs="-Xmx6g -Dfile.encoding=UTF-8"
+          -Pkotlin.daemon.jvmargs=-Xmx3g
+          :shared:testDebugUnitTest --test-dry-run
+          :app:testPlayDebugUnitTest --test-dry-run
+          :app:testFdroidDebugUnitTest --test-dry-run
+          :wear:testDebugUnitTest --test-dry-run
+          :app:assemblePlayRelease :app:assembleFdroidRelease
+          :wear:assembleRelease :wear:bundleRelease
+
+      # As licenses-up-to-date.yaml and licenses-update.yaml run it.
+      - name: Fetch what the licence export uses
+        run: ./gradlew --no-daemon -PexportLicenses :app:exportLibraryDefinitionsPlayRelease :app:exportLibraryDefinitionsFdroidRelease :wear:exportLibraryDefinitionsRelease
