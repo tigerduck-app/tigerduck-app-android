@@ -155,6 +155,22 @@ class WithdrawnCoursesTest {
         assertEquals(listOf(B), sync(listOf(fetched(A)), "user_added").merged.map { it.courseNo })
     }
 
+    /** As iOS tigerduck-app#1261's `droppedMerges`: with course sync off no pull would come to take it. */
+    @Test
+    fun `a copy of the school's own row leaves at once, in its term alone, and one added by hand anywhere stays`() = runTest {
+        cache.saveCourses(listOf(fetched(A), mergedCopy(B).copy(isUserAddedOnServer = false)), TERM, testSignIn())
+        cache.saveCourses(listOf(mergedCopy(B).copy(isUserAddedOnServer = false)), LATER, testSignIn())
+        assertEquals(setOf(B), takeOff(withdrewB))
+        assertEquals(listOf(A), held())
+        assertEquals(listOf(B), held(LATER))
+
+        for (byHand in listOf(mergedCopy(B).copy(isUserAddedOnServer = true), addedHere(B), addedHere(B).copy(isUserAddedOnServer = false))) {
+            cache.saveCourses(listOf(fetched(A), byHand), TERM, testSignIn())
+            assertEquals(emptySet<String>(), takeOff(withdrewB))
+            assertEquals(listOf(A, B), held())
+        }
+    }
+
     /** A fetch whose lookups began before the drop does not bring the course back. */
     @Test
     fun `a gaining fetch that looked the course up already leaves it out`() = runTest {
