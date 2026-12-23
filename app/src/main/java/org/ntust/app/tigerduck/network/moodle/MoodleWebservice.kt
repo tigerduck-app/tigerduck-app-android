@@ -81,10 +81,7 @@ class MoodleWebservice internal constructor(
      * All of it is for one sign-in ([MoodleSignIn]), the caller's or the one now: once that ends, no
      * token is read or renewed for it and none of [body]'s requests goes out.
      */
-    suspend fun <T> withToken(body: suspend (token: String) -> T): T {
-        val signIn = signIn()
-        return withContext(MoodleSignIn(signIn)) { withToken(signIn, body) }
-    }
+    suspend fun <T> withToken(body: suspend (token: String) -> T): T = forOneSignIn(currentSignIn) { withToken(it, body) }
 
     private suspend fun <T> withToken(signIn: SignIn, body: suspend (token: String) -> T): T {
         var renewed: String? = null
@@ -275,7 +272,7 @@ class MoodleWebservice internal constructor(
     fun siteInfoMark(): Long = siteInfos.mark()
 
     /** The sign-in the call is made for: [withToken]'s, or the one now. */
-    private suspend fun signIn(): SignIn = currentCoroutineContext()[MoodleSignIn]?.signIn ?: currentSignIn()
+    private suspend fun signIn(): SignIn = moodleSignIn() ?: currentSignIn()
 
     companion object {
         /** On the site in use ([MoodleSite]), read at each request. */

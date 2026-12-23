@@ -1,7 +1,9 @@
 package org.ntust.app.tigerduck.network.moodle
 
+import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
 import org.ntust.app.tigerduck.shared.account.SignIn
 import org.ntust.app.tigerduck.shared.account.SignInBound
 import java.io.InterruptedIOException
@@ -28,11 +30,21 @@ data class MoodleSiteInfo(
 
 /**
  * The sign-in the Moodle calls of a coroutine are made for, which [MoodleWebservice.withToken]
- * sets around its body: its token, renewal, lookups and requests stop once that sign-in ends. As
- * iOS's `MoodleWebserviceClient.signIn`.
+ * sets around its body: its token, renewal, lookups and requests stop once that sign-in ends. A
+ * renewal keeps it through its own scope and every request of the school sign-in it walks. As iOS's
+ * `MoodleWebserviceClient.signIn`.
  */
 class MoodleSignIn(val signIn: SignIn) : AbstractCoroutineContextElement(MoodleSignIn) {
     companion object Key : CoroutineContext.Key<MoodleSignIn>
+}
+
+/** The sign-in this coroutine's Moodle calls are made for; null when nothing set one. */
+internal suspend fun moodleSignIn(): SignIn? = currentCoroutineContext()[MoodleSignIn]?.signIn
+
+/** Runs [block] for one sign-in from start to end: the caller's, or the one [now] gives. */
+internal suspend fun <T> forOneSignIn(now: () -> SignIn, block: suspend (SignIn) -> T): T {
+    val signIn = moodleSignIn() ?: now()
+    return withContext(MoodleSignIn(signIn)) { block(signIn) }
 }
 
 /** Throws as `AccountSessionGuard` refuses a request, which nothing retries, once this sign-in has ended. */

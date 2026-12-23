@@ -6,7 +6,12 @@ import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.async
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import org.ntust.app.tigerduck.network.moodle.MoodleSignIn
+import org.ntust.app.tigerduck.network.moodle.moodleSignIn
+import org.ntust.app.tigerduck.network.moodle.orStop
+import org.ntust.app.tigerduck.shared.account.SignIn
 import java.security.MessageDigest
+import kotlin.coroutines.EmptyCoroutineContext
 
 /**
  * When the Moodle token is renewed, which posts the stored password to NTUST's SSO. Every Moodle
@@ -59,7 +64,9 @@ internal class MoodleTokenRenewal(
  *
  * [kept] is what an earlier sign-in left that a caller may take instead of signing in, unless it
  * is the one the caller was refused ([take]'s `rejected`); null for nothing. [signIn] runs in
- * [scope], so a caller that goes away does not cancel a sign-in others wait on.
+ * [scope], so a caller that goes away does not cancel a sign-in others wait on. It runs for its
+ * callers' account sign-in ([MoodleSignIn]) and only they share it: a caller of the next one starts
+ * its own.
  */
 internal class MoodleSignInGate<T : Any>(
     private val kept: () -> T?,
@@ -77,6 +84,9 @@ internal class MoodleSignInGate<T : Any>(
      */
     private var inFlight: Deferred<Result<T>>? = null
 
+    /** The account sign-in [inFlight] is for; null when its caller had none. */
+    private var inFlightFor: SignIn? = null
+
     /** The last failure that was not the network's, with when and for which credentials. */
     private var lastFailure: Failure? = null
 
@@ -84,8 +94,10 @@ internal class MoodleSignInGate<T : Any>(
 
     /** What [kept] holds unless it is [rejected], else a sign-in's answer. */
     suspend fun take(rejected: T?): T {
+        val account = moodleSignIn()
         val pending = lock.withLock {
-            inFlight?.takeIf { it.isActive } ?: run {
+            account?.orStop()
+            inFlight?.takeIf { it.isActive && inFlightFor === account } ?: run {
                 val stored = kept()
                 if (stored != null && stored != rejected) return stored
                 val key = credentials()?.let(::fingerprint)
@@ -96,7 +108,7 @@ internal class MoodleSignInGate<T : Any>(
                     val age = now() - failure.atMs
                     if (failure.credentials == key && age in 0 until pauseMs) throw failure.error
                 }
-                scope.async {
+                scope.async(account?.let(::MoodleSignIn) ?: EmptyCoroutineContext) {
                     try {
                         Result.success(signInFor(key, rejected))
                     } catch (e: CancellationException) {
@@ -104,7 +116,10 @@ internal class MoodleSignInGate<T : Any>(
                     } catch (e: Exception) {
                         Result.failure(e)
                     }
-                }.also { inFlight = it }
+                }.also {
+                    inFlight = it
+                    inFlightFor = account
+                }
             }
         }
         return pending.await().getOrThrow()
