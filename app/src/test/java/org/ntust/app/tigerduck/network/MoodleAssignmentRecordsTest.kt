@@ -33,6 +33,17 @@ class MoodleAssignmentRecordsTest {
     """
 
     @Test
+    fun `an attachment's address keeps no token, as the records are kept`() {
+        val tokened = body.replace("/introattachment/0/spec.pdf\"", "/introattachment/0/spec.pdf?wstoken=SECRET\"")
+        val records = MoodleService.assignmentRecords(MoodleService.decodeAssignments(tokened))
+
+        assertEquals(
+            "https://moodle2.ntust.edu.tw/webservice/pluginfile.php/123/mod_assign/introattachment/0/spec.pdf",
+            records[0].introAttachments.single().url,
+        )
+    }
+
+    @Test
     fun `each record keeps its description, attachments and whether a group submits together`() {
         val records = MoodleService.assignmentRecords(MoodleService.decodeAssignments(body))
 

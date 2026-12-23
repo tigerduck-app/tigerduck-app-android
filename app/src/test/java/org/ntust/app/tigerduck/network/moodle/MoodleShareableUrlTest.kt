@@ -49,9 +49,9 @@ class MoodleShareableUrlTest {
     }
 
     @Test
-    fun `an autologin link goes without its one-time key`() {
+    fun `an autologin link goes as the page it opens, without its one-time key`() {
         assertEquals(
-            "https://moodle2.ntust.edu.tw/admin/tool/mobile/autologin.php?userid=7&urltogo=https%3A%2F%2Fmoodle2.ntust.edu.tw%2Fmy%2F",
+            "https://moodle2.ntust.edu.tw/my/",
             MoodleFileUrls.shareable("https://moodle2.ntust.edu.tw/admin/tool/mobile/autologin.php?userid=7&key=secret&urltogo=https%3A%2F%2Fmoodle2.ntust.edu.tw%2Fmy%2F"),
         )
         // As the server reads the path: a doubled slash, %-encoding, a path parameter or path info.
@@ -125,6 +125,41 @@ class MoodleShareableUrlTest {
             "https://old.example//webservice/pluginfile.php/1/a.pdf?token=secret",
             "https://old.example/WEBSERVICE/pluginfile.php/1/a.pdf?TOKEN=secret",
         ).forEach { assertFalse(it, MoodleFileUrls.shareable(it).contains("secret")) }
+    }
+
+    @Test
+    fun `a token name escaped again and again and a wstoken segment go from the site's links too, as the scrub reads them`() {
+        assertEquals(
+            "https://moodle2.ntust.edu.tw:8443/pluginfile.php/1/a.pdf?forcedownload=1",
+            MoodleFileUrls.shareable("https://moodle2.ntust.edu.tw:8443/webservice/pluginfile.php/1/a.pdf?%2577stoken=S1&forcedownload=1"),
+        )
+        assertEquals(
+            "https://moodle2.ntust.edu.tw/mod/url/view.php?id=3",
+            MoodleFileUrls.shareable("https://moodle2.ntust.edu.tw/mod/url/view.php?id=3&%252574oken=S2"),
+        )
+        assertEquals(
+            "https://moodle2.ntust.edu.tw/pluginfile.php/1/a.pdf",
+            MoodleFileUrls.shareable("https://moodle2.ntust.edu.tw/webservice/pluginfile.php/1/wstoken/S3/a.pdf"),
+        )
+        assertEquals("https://example.com/a/wstoken/theirs/b", MoodleFileUrls.shareable("https://example.com/a/wstoken/theirs/b"))
+    }
+
+    @Test
+    fun `a link whose host a backslash ends keeps that host, the one a browser opens, and loses its token and key`() {
+        assertEquals("https://moodle2.ntust.edu.tw/@evil.example/", MoodleFileUrls.shareable("https://moodle2.ntust.edu.tw\\@evil.example/?token=S1"))
+        assertEquals(
+            "https://moodle2.ntust.edu.tw/@evil.example/pluginfile.php/1/a.pdf",
+            MoodleFileUrls.shareable("https://moodle2.ntust.edu.tw\\@evil.example/tokenpluginfile.php/KEY2/1/a.pdf"),
+        )
+        assertEquals("https://evil.example/join?token=theirs", MoodleFileUrls.shareable("https://evil.example/join?token=theirs"))
+    }
+
+    @Test
+    fun `a path read past backslashes loses its wstoken and key, and another site's keeps its parameters as a browser reads it`() {
+        assertEquals("https://moodle2.ntust.edu.tw/pluginfile.php/1/a.pdf", MoodleFileUrls.shareable("https://moodle2.ntust.edu.tw/pluginfile.php\\wstoken\\SECRET1/1/a.pdf"))
+        assertEquals("https://moodle2.ntust.edu.tw/pluginfile.php/1/a.pdf", MoodleFileUrls.shareable("https://moodle2.ntust.edu.tw/tokenpluginfile.php\\KEY2\\1/a.pdf"))
+        assertEquals("https://moodle2.ntust.edu.tw/", MoodleFileUrls.shareable("https://moodle2.ntust.edu.tw/pluginfile.php%5Cwstoken\\SECRET3/1/a.pdf"))
+        assertEquals("https://example.com/a/b?token=theirs", MoodleFileUrls.shareable("https://example.com/a\\b?token=theirs"))
     }
 
     @Test

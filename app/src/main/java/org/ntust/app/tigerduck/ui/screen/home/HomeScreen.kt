@@ -53,6 +53,7 @@ import org.ntust.app.tigerduck.ui.component.TigerPullToRefresh
 import org.ntust.app.tigerduck.ui.component.rememberAppClockVersion
 import org.ntust.app.tigerduck.ui.screen.signin.AutoSignInFailedBanner
 import org.ntust.app.tigerduck.ui.screen.signin.NtustSignInViewModel
+import org.ntust.app.tigerduck.ui.screen.home.snow.homeSnowing
 import org.ntust.app.tigerduck.ui.screen.signin.bannerRejection
 import java.util.Date
 
@@ -126,15 +127,7 @@ fun HomeScreen(
     BackHandler(enabled = isEditing, onBack = editing::finish)
 
     HomePageEffects(viewModel)
-
-    // Key on viewModel so a fresh collector is launched on each remount;
-    // collecting on Unit means events emitted while the screen is in the back
-    // stack stay attached to a stale collector and can be lost.
-    LaunchedEffect(viewModel) {
-        viewModel.noNetworkEvent.collect {
-            snackbarHostState.showSnackbar(resources.getString(R.string.error_network_unavailable))
-        }
-    }
+    NoNetworkSnackbar(viewModel, snackbarHostState)
 
     // Stable lambda reference: a fresh `viewModel::hasUnfinishedAssignment`
     // bound-method allocation per recomposition would defeat skipping for
@@ -145,6 +138,7 @@ fun HomeScreen(
 
     HomeShell(
         greeting = homeGreeting(termClockVersion, hiltViewModel()),
+        snowing = homeSnowing(termClockVersion, hiltViewModel()),
         isEditing = isEditing,
         isLoading = isRefreshing,
         syncedAtMs = schoolDataSyncedAtMs,
