@@ -130,7 +130,7 @@ class MoodleMaterialsSearchUiTest {
     ): MoodleCourseStore {
         val api = object : StubMoodleCourseApi() {
             override suspend fun functions() = setOf(MoodleCourseApi.CONTENTS_FUNCTION, MoodleCourseApi.COURSES_FUNCTION)
-            override suspend fun materials(courseId: Int) = materials
+            override suspend fun materials(courseId: Int, shown: MoodleCourseMaterials?) = materials
             override suspend fun summary(courseId: Int): MoodleCourseSummary {
                 summaryGate?.await()
                 return summary

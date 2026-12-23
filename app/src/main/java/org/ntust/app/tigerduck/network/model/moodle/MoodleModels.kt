@@ -12,6 +12,8 @@
 
 package org.ntust.app.tigerduck.network.model.moodle
 
+import java.security.MessageDigest
+
 /**
  * A course's forum, from `mod_forum_get_forums_by_courses`. Every course has one `news` forum,
  * which holds its announcements.
@@ -41,7 +43,18 @@ data class MoodleFile(
     val modified: Long?,
     /** The folder it is in, such as `/week1/`, which tells apart two files of one name. */
     val path: String?,
-)
+    /** [downloadDigest] of the file as Moodle sent it, where the name or path here was changed; else null. */
+    val digest: String? = null,
+) {
+    /** Tells the file from every other of its owner, by its link, place and name as Moodle sent them. */
+    val downloadDigest: String
+        get() = digest ?: MessageDigest.getInstance("SHA-256").digest("$url|${path ?: "/"}|$name".toByteArray())
+            .take(8).joinToString("") { "%02x".format(it) }
+
+    /** Under another [name] and [path], still told apart as before, from a file that ends up with the same ones too. */
+    fun renamed(name: String, path: String?): MoodleFile =
+        if (name == this.name && path == this.path) this else copy(name = name, path = path, digest = downloadDigest)
+}
 
 /**
  * A discussion as `mod_forum_get_forum_discussions` lists it: its first post, with the
@@ -296,10 +309,12 @@ data class MoodleCourseMaterials(
     val sectionNames: List<MoodleSectionName>? = null,
     /**
      * True for an answer whose page text could not be checked against the account's private access
-     * key, its lookup having failed: shown, never kept ([org.ntust.app.tigerduck.network.moodle.MoodlePageTexts.cacheable]).
+     * key, Moodle having named none: shown, never kept ([org.ntust.app.tigerduck.network.moodle.MoodlePageTexts.cacheable]).
      * Transient, so Gson neither writes nor reads it.
      */
     @Transient val pageTextUnchecked: Boolean = false,
+    /** True when Moodle's private access key is one the app cannot use, which keeps the whole answer off the device. */
+    @Transient val staysInMemory: Boolean = false,
 )
 
 /** A section as Moodle listed it, for dating: its name entities decoded, whitespace collapsed and credentials removed. */

@@ -5,6 +5,7 @@ import org.jsoup.Jsoup
 import org.jsoup.nodes.Element
 import org.jsoup.parser.Parser
 import org.ntust.app.tigerduck.network.model.moodle.MoodleCourseMaterials
+import org.ntust.app.tigerduck.network.model.moodle.MoodleFile
 import org.ntust.app.tigerduck.network.model.moodle.MoodlePageMedia
 import org.ntust.app.tigerduck.network.model.moodle.MoodlePageText
 import org.ntust.app.tigerduck.shared.tls.pinHostName
@@ -79,9 +80,10 @@ object MoodlePageTexts {
     /**
      * [materials] as the device may keep them: as they are, or, when their page text could not be
      * checked against the access key ([MoodleCourseMaterials.pageTextUnchecked]), without any, a
-     * section left with nothing gone.
+     * section left with nothing gone. Null for those that stay in memory ([MoodleCourseMaterials.staysInMemory]).
      */
-    fun cacheable(materials: MoodleCourseMaterials): MoodleCourseMaterials {
+    fun cacheable(materials: MoodleCourseMaterials): MoodleCourseMaterials? {
+        if (materials.staysInMemory) return null
         // The same value when nothing is left out, which the feed keeps with its time (MoodleFeed.keep).
         val holdsPageText = materials.sections.any { section -> section.summary != null || section.materials.any { it.isLabel } }
         if (!materials.pageTextUnchecked || !holdsPageText) return materials
@@ -96,40 +98,52 @@ object MoodlePageTexts {
      * Whether [value] holds one of [secrets] in any case, as written or with its HTML entities and
      * percent escapes decoded, a few times over, a malformed escape kept as it is.
      */
-    internal fun holdsAny(value: String, secrets: List<String>): Boolean {
-        var form = value
-        repeat(MAX_DECODES) {
-            if (secrets.any { form.contains(it, ignoreCase = true) }) return true
-            val next = MoodleCredentialScrub.lenientPercentDecoded(Parser.unescapeEntities(form, false))
-            if (next == form) return false
-            form = next
-        }
-        return secrets.any { form.contains(it, ignoreCase = true) }
-    }
+    internal fun holdsAny(value: String, secrets: List<String>): Boolean =
+        forms(value).any { form -> secrets.any { form.contains(it, ignoreCase = true) } }
+
+    /** [value] as written, then with one more layer of encoding taken off each time. */
+    private fun forms(value: String): Sequence<String> = generateSequence(value) { form ->
+        MoodleCredentialScrub.lenientPercentDecoded(Parser.unescapeEntities(form, false)).takeIf { it != form }
+    }.take(MAX_DECODES + 1)
 
     /** How many layers of encoding [holdsAny] takes off. */
     private const val MAX_DECODES = 4
 
     /**
-     * The scrub removes the credential forms it knows; this compares the values themselves. A label
-     * or summary that still holds one of [credentials] ([holdsAny]) is left out, a section left with
-     * nothing goes, and any other name, a section's or a listed section's included, loses it, by the
-     * same check.
+     * [listed] checked for [token] and the keys [infos] name ([withoutCredentials]). A site that
+     * names no key leaves page text unchecked; one whose key the app cannot use, all of it in memory.
+     */
+    fun checked(listed: MoodleCourseMaterials, token: String, infos: List<MoodleSiteInfo>): MoodleCourseMaterials =
+        withoutCredentials(listed, listOf(token) + infos.flatMap { it.keys }).copy(
+            pageTextUnchecked = infos.any { it.keys.isEmpty() },
+            staysInMemory = infos.any { it.unusableKey != null },
+        )
+
+    /**
+     * The scrub removes the credential forms it knows; this compares the values themselves. A label,
+     * summary, link or file address that still holds one of [credentials] ([holdsAny]) is left out, a
+     * folder or section left with nothing goes, and any other name, a file's or a listed section's
+     * included, loses it, by the same check.
      */
     fun withoutCredentials(materials: MoodleCourseMaterials, credentials: List<String?>): MoodleCourseMaterials {
         val secrets = credentials.filterNotNull().filter { it.isNotEmpty() }
         if (secrets.isEmpty()) return materials
         fun holds(value: String): Boolean = holdsAny(value, secrets)
-        // A name loses each value as written; one still holding a value in another form ([holdsAny]) goes blank.
-        fun masked(name: String) = secrets.fold(name) { kept, secret -> kept.replace(secret, "", ignoreCase = true) }
-            .let { if (holds(it)) "" else it }
+        // A name loses each value as written; one still holding a value in another form ([holdsAny])
+        // loses it from its decoded form, or goes blank.
+        fun masked(name: String): String {
+            if (!holds(name)) return name
+            return listOf(name, forms(name).last()).map { without(it, secrets) }.firstOrNull { !holds(it) }.orEmpty()
+        }
+        fun safe(file: MoodleFile) = file.takeUnless { holds(it.url) }?.renamed(masked(file.name), file.path?.let(::masked))
         fun safe(text: MoodlePageText?) = text?.takeUnless { holds(it.html) || holds(it.text) }
         val sections = materials.sections.mapNotNull { section ->
             val kept = section.materials.mapNotNull { material ->
-                if (material.isLabel) {
-                    material.takeIf { safe(it.text) != null && !holds(it.name) }
-                } else {
-                    material.copy(name = masked(material.name))
+                val files = material.files.mapNotNull(::safe)
+                when {
+                    material.isLabel -> material.takeIf { safe(it.text) != null && !holds(it.name) }
+                    material.link?.let(::holds) == true || files.isEmpty() && material.files.isNotEmpty() -> null
+                    else -> material.copy(name = masked(material.name), files = files)
                 }
             }
             val summary = safe(section.summary)
@@ -140,5 +154,14 @@ object MoodlePageTexts {
             sections = sections,
             sectionNames = materials.sectionNames?.map { it.copy(name = masked(it.name)) },
         )
+    }
+
+    /** [name] with every one of [secrets] gone, one its own removal puts together too. */
+    private fun without(name: String, secrets: List<String>): String {
+        var kept = name
+        while (true) {
+            val secret = secrets.firstOrNull { kept.contains(it, ignoreCase = true) } ?: return kept
+            kept = kept.replace(secret, "", ignoreCase = true)
+        }
     }
 }

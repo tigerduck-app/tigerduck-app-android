@@ -6,9 +6,12 @@ import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
+import kotlinx.coroutines.withContext
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import org.ntust.app.tigerduck.network.moodle.MoodleSignIn
+import org.ntust.app.tigerduck.shared.account.SignInSeries
 
 /**
  * Renewing the Moodle token posts the stored password to NTUST's SSO. Every Moodle call that
@@ -46,6 +49,30 @@ class MoodleTokenRenewalTest {
         stored = "newer"
         assertEquals("newer", renewal().renew(rejected = "old"))
         assertEquals(0, harvests)
+    }
+
+    @Test
+    fun `callers of one account sign-in share a renewal, the next one's start their own`() = runTest(UnconfinedTestDispatcher()) {
+        val account = SignInSeries()
+        val renewal = renewal()
+        val left = account.current
+        gate = CompletableDeferred()
+        val before = List(2) { async { runCatching { withContext(MoodleSignIn(left)) { renewal.renew("old") } } } }
+        runCurrent()
+        assertEquals(1, harvests)
+
+        account.end()
+        account.open()
+        val after = async { withContext(MoodleSignIn(account.current)) { renewal.renew("old") } }
+        runCurrent()
+        assertEquals("not the departed sign-in's", 2, harvests)
+        val late = runCatching { withContext(MoodleSignIn(left)) { renewal.renew("old") } }.exceptionOrNull()
+        assertTrue("$late", late is java.io.InterruptedIOException)
+
+        gate!!.complete(Unit)
+        assertEquals("fresh", after.await())
+        before.forEach { it.await() }
+        assertEquals(2, harvests)
     }
 
     @Test

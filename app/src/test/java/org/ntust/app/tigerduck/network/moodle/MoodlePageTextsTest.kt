@@ -182,10 +182,9 @@ class MoodlePageTextsTest {
 
         val materials = MoodlePageTexts.withoutCredentials(MoodleMaterialsJson.materials(JsonParser.parseString(json)), listOf(token))
 
-        // A name still holding the value in another form goes blank; one holding it as written loses it.
-        assertEquals(listOf("", ""), materials.sections.map { it.name })
+        assertEquals(listOf("Week 1 ", "Week 2 "), materials.sections.map { it.name })
         assertEquals(listOf("Slides ", "Notes"), materials.sections.first().materials.map { it.name })
-        assertEquals(listOf("", ""), materials.sectionNames.orEmpty().map { it.name })
+        assertEquals(listOf("Week 1 ", "Week 2 "), materials.sectionNames.orEmpty().map { it.name })
     }
 
     private fun JsonObject.string(key: String): String = get(key).asString

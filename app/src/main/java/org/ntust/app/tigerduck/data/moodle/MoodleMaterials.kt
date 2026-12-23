@@ -14,7 +14,7 @@ sealed interface MoodleMaterialRow {
 
     /** A resource's file, or one of a folder's, listed under it. */
     data class File(override val material: MoodleMaterial, val file: MoodleFile, val inFolder: Boolean) : MoodleMaterialRow {
-        override val key: String get() = "f${material.id}${file.path ?: "/"}${file.name}"
+        override val key: String get() = "f${material.id}" + (file.digest ?: "${file.path ?: "/"}${file.name}")
         val ref: MoodleFileRef get() = MoodleFileRef(file, MoodleFileOwner.Module(material.id))
     }
 

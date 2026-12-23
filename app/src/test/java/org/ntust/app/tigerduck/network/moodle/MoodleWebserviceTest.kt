@@ -507,7 +507,7 @@ class MoodleWebserviceTest {
         }.build()
 
         assertThrows(MoodleWebserviceError.InvalidToken::class.java) {
-            MoodleWebservice({ client }, Tokens("t1")).download(fileRequest) { it?.startsWith("image/") == true }
+            kotlinx.coroutines.runBlocking { MoodleWebservice({ client }, Tokens("t1")).download(fileRequest) { it?.startsWith("image/") == true } }
         }
     }
 
@@ -540,7 +540,7 @@ class MoodleWebserviceTest {
         }.build()
 
         assertThrows(MoodleWebserviceError.MalformedResponse::class.java) {
-            MoodleWebservice({ client }, Tokens("t1")).download(fileRequest) { it?.startsWith("image/") == true }
+            kotlinx.coroutines.runBlocking { MoodleWebservice({ client }, Tokens("t1")).download(fileRequest) { it?.startsWith("image/") == true } }
         }
         assertTrue("read $served", served <= 128 * 1024L)
     }

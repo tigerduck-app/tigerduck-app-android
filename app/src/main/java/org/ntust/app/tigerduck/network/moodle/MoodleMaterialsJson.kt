@@ -3,6 +3,7 @@ package org.ntust.app.tigerduck.network.moodle
 import com.google.gson.JsonElement
 import com.google.gson.JsonObject
 import org.ntust.app.tigerduck.network.model.moodle.MoodleCourseMaterials
+import org.ntust.app.tigerduck.network.model.moodle.MoodleFile
 import org.ntust.app.tigerduck.network.model.moodle.MoodleMaterial
 import org.ntust.app.tigerduck.network.model.moodle.MoodleMaterialSection
 import org.ntust.app.tigerduck.network.model.moodle.MoodlePageText
@@ -47,15 +48,14 @@ object MoodleMaterialsJson {
 
     /**
      * A file, folder, link or label the account can open, else null. A resource shows its first
-     * file, which Moodle lists as the main one; a link only an http or https address, one of the
-     * site's host kept without credentials ([MoodleJson.keptLink]); a label its text, when it shows
-     * any. [place] and [sectionReportable] are its section's.
+     * file, which Moodle lists as the main one; a link only an http or https address, kept without
+     * credentials ([MoodleJson.keptLink]); a label its text, when it shows any. [place] and [sectionReportable] are its section's.
      */
     private fun material(json: JsonElement, place: MoodleSectionPlace?, sectionReportable: Boolean): MoodleMaterial? {
         val o = json.objOrNull() ?: return null
         if (o.bool("uservisible") == false) return null
         val contents = o.array("contents").orEmpty().mapNotNull { it.objOrNull() }
-        val files = contents.filter { it.str("type") == "file" }.mapNotNull(MoodleJson::file)
+        val files = contents.filter { it.str("type") == "file" }.mapNotNull(::file)
         val module = o.str("modname") ?: return null
         var link: String? = null
         var text: MoodlePageText? = null
@@ -84,6 +84,11 @@ object MoodleMaterialsJson {
             link = link,
             text = text,
         )
+    }
+
+    /** A module's file, its name and folder without the credentials page text loses. Its address has none ([MoodleJson.file]). */
+    private fun file(json: JsonObject): MoodleFile? = MoodleJson.file(json)?.let { file ->
+        file.renamed(MoodleCredentialScrub.strippedFreeText(file.name), file.path?.let(MoodleCredentialScrub::strippedFreeText))
     }
 
     /** [o]'s HTML under [key] as page text; a missing `visible` counts as visible, as iOS reads it. */

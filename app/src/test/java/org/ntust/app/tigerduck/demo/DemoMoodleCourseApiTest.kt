@@ -104,7 +104,7 @@ class DemoMoodleCourseApiTest {
     @Test
     fun `the demo course's materials hold files, a folder and links`() = runTest {
         val api = DemoMoodleCourseApi(moodle, readIds = { emptySet() }, markRead = {})
-        val materials = api.materials(dataStructures.moodleId)
+        val materials = api.materials(dataStructures.moodleId, shown = null)
         val all = materials.sections.flatMap { it.materials }
 
         assertTrue(all.any { it.isFolder && it.files.size > 1 })
@@ -113,7 +113,7 @@ class DemoMoodleCourseApiTest {
             org.ntust.app.tigerduck.network.moodle.MoodleFileUrls.isMoodleFile(it.url) && it.modified != null
         })
         assertTrue(org.ntust.app.tigerduck.network.moodle.MoodleCourseApi.CONTENTS_FUNCTION in api.functions())
-        assertTrue("another course has none", api.materials(-1).sections.isEmpty())
+        assertTrue("another course has none", api.materials(-1, shown = null).sections.isEmpty())
     }
 
     @Test
@@ -141,7 +141,7 @@ class DemoMoodleCourseApiTest {
     @Test
     fun `the demo course shows a section summary, a label and an image label whose image loads offline`() = runTest {
         val api = DemoMoodleCourseApi(moodle, readIds = { emptySet() }, markRead = {})
-        val sections = api.materials(dataStructures.moodleId).sections
+        val sections = api.materials(dataStructures.moodleId, shown = null).sections
         val week1 = sections.single { it.id == 2 }
         val week5 = sections.single { it.id == 3 }
 
