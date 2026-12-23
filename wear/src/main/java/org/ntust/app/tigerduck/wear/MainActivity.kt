@@ -9,6 +9,7 @@ import androidx.activity.compose.setContent
 import androidx.appcompat.app.AppCompatDelegate
 import androidx.core.os.LocaleListCompat
 import org.ntust.app.tigerduck.wear.complication.ComplicationUpdateWorker
+import org.ntust.app.tigerduck.wear.data.PhoneInbox
 import org.ntust.app.tigerduck.wear.data.SchedulePersistenceHolder
 
 class MainActivity : ComponentActivity() {
@@ -36,6 +37,8 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        // Again for a process still running since: a change it failed to store is not told twice.
+        PhoneInbox.get(this).catchUp()
         setContent { WearApp() }
         ComplicationUpdateWorker.ensureScheduled(this)
     }
