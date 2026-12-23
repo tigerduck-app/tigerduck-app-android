@@ -17,6 +17,11 @@ internal object MisfiledSelectionLists {
     // The term in session, on D01, when course selection split its list (2026-12-21).
     private const val SPLIT_TERM = "1151"
 
+    // 2027-02-01 in Taipei, the first day of the term after it, before which D01 does not list that
+    // term. Builds before this read D01 alone, so what they kept of a later term until then is
+    // [SPLIT_TERM]'s, whatever the courses kept of it from before say.
+    private const val LATER_TERM_ON_D01_FROM_MS = 1_801_411_200_000L
+
     // Mirror DataCache.
     private const val ROSTERS_FILE = "selection_rosters.json"
     private const val ANSWERED_AT_FILE = "selection_answered_at.json"
@@ -25,31 +30,37 @@ internal object MisfiledSelectionLists {
 
     /**
      * Deletes the course selection answer, its time and the fetched courses of each term after
-     * [SPLIT_TERM] that holds any of [SPLIT_TERM]'s courses, which D01 went on listing. A term's
-     * answer and cache are judged together, as the cache holds only the courses the later term
-     * offers too. With nothing known of [SPLIT_TERM] every later term goes: a wrong table could
-     * stay for good, and a right one is fetched again. A later term's list with none of those courses
-     * is its own and stays, with the colors picked on it. [SPLIT_TERM] and the terms before it
-     * always stay: D01 was theirs.
+     * [SPLIT_TERM], but for one that is its own: answered since [LATER_TERM_ON_D01_FROM_MS], and
+     * with none of [SPLIT_TERM]'s courses, of which some are known. That one stays, with the colors
+     * picked on it. A term's answer and cache are judged together, as the cache holds only the
+     * courses the later term offers too. In doubt a term goes: a wrong table could stay for good,
+     * and a right one is fetched again. [SPLIT_TERM] and the terms before it always stay: D01 was
+     * theirs. False when a file could not be written again, as with no storage left: it is as it
+     * was, and the next call drops what is still to go.
      *
      * Not the drop lists, which the next answer updates, nor a course added by hand or merged down
      * from the backend, which lives apart (`manual_courses_<term>.json`).
      */
-    fun drop(cacheDir: File, userDataDir: File) {
+    fun drop(cacheDir: File, userDataDir: File): Boolean {
         val rostersFile = File(userDataDir, ROSTERS_FILE)
         val rosters = readObjectOrDelete(rostersFile)
+        val answeredAtFile = File(userDataDir, ANSWERED_AT_FILE)
+        val answeredAt = readObjectOrDelete(answeredAtFile)
         val caches = courseCaches(cacheDir)
         fun courseNosOf(term: String) = answeredNos(rosters, term) + caches[term]?.let(::cachedNos).orEmpty()
 
         val onD01 = courseNosOf(SPLIT_TERM)
         val misfiled = (caches.keys + rosters?.keySet().orEmpty()).filter { term ->
-            isAfterSplit(term) && (onD01.isEmpty() || courseNosOf(term).any { it in onD01 })
+            isAfterSplit(term) &&
+                (answeredAtMs(answeredAt, term) < LATER_TERM_ON_D01_FROM_MS || onD01.isEmpty() || courseNosOf(term).any { it in onD01 })
         }
         misfiled.mapNotNull(caches::get).forEach(::delete)
-        dropTerms(rostersFile, rosters, misfiled)
-        val answeredAtFile = File(userDataDir, ANSWERED_AT_FILE)
-        dropTerms(answeredAtFile, readObjectOrDelete(answeredAtFile), misfiled)
+        // The times last, and only with the answers gone: a call after a failed write judges by them again.
+        return dropTerms(rostersFile, rosters, misfiled) && dropTerms(answeredAtFile, answeredAt, misfiled)
     }
+
+    /** When [term]'s answer was given; 0 when no build kept it. */
+    private fun answeredAtMs(answeredAt: JsonObject?, term: String): Long = runCatching { answeredAt?.get(term)?.asLong }.getOrNull() ?: 0L
 
     private fun isAfterSplit(term: String): Boolean {
         val split = AcademicTerm.parseExact(SPLIT_TERM) ?: return false
@@ -77,12 +88,13 @@ internal object MisfiledSelectionLists {
             .getOrNull()
     }
 
-    private fun dropTerms(file: File, stored: JsonObject?, terms: List<String>) {
-        if (stored == null || terms.none(stored::has)) return
+    /** Whether [file] now holds none of [terms]. */
+    private fun dropTerms(file: File, stored: JsonObject?, terms: List<String>): Boolean {
+        if (stored == null || terms.none(stored::has)) return true
         terms.forEach(stored::remove)
         atomicWrite(file, stored.toString())
-        // It reports no failure, as with no storage left, and this step runs once: the whole file goes then.
-        if (readObjectOrDelete(file)?.let { kept -> terms.any(kept::has) } == true) delete(file)
+        // It reports no failure.
+        return readObjectOrDelete(file)?.let { kept -> terms.none(kept::has) } != false
     }
 
     private fun delete(file: File) {

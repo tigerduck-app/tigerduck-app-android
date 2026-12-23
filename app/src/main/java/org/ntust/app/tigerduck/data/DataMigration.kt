@@ -115,7 +115,8 @@ class DataMigration @Inject constructor(
                 3 -> migrate3to4()
                 4 -> migrate4to5()
                 5 -> migrate5to6()
-                6 -> migrate6to7()
+                // Not stamped with no storage left to finish it: the next launch tries again.
+                6 -> if (!migrate6to7()) return Outcome.Ok
             }
             current++
             prefs.dataSchemaVersion = current
@@ -217,7 +218,7 @@ class DataMigration @Inject constructor(
      * the term as it is. As iOS `SelectionNextTermCacheMigration`, which drops the term the
      * catalogue last gave; here the files say which term was misfiled ([MisfiledSelectionLists]).
      */
-    private fun migrate6to7() =
+    private fun migrate6to7(): Boolean =
         MisfiledSelectionLists.drop(File(context.cacheDir, CACHE_SUBDIR), File(context.filesDir, USER_DATA_SUBDIR))
 
     companion object {

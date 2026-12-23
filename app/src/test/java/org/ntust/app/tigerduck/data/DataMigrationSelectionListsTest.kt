@@ -42,7 +42,7 @@ class DataMigrationSelectionListsTest {
     }
 
     /** The app's first launch after an upgrade from a schema 6 build. */
-    private fun upgrade() {
+    private fun upgrade(finishes: Boolean = true) {
         prefs.dataSchemaVersion = 6
         val scope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined)
         val sessions = AccountSessions(
@@ -52,7 +52,7 @@ class DataMigrationSelectionListsTest {
         val credentials = CredentialManager(context.getSharedPreferences("credentials", Context.MODE_PRIVATE))
         assertEquals(DataMigration.Outcome.Ok, DataMigration(context, prefs, credentials, sessions).run())
         scope.cancel()
-        assertEquals(7, prefs.dataSchemaVersion)
+        assertEquals(if (finishes) 7 else 6, prefs.dataSchemaVersion)
     }
 
     private fun write(dir: File, name: String, body: String) = File(dir, name).apply { writeText(body) }
@@ -102,6 +102,7 @@ class DataMigrationSelectionListsTest {
     @Test
     fun `a row with no course number does not hide the rest of 1151's`() {
         write(cacheDir, "courses_1151.json", """[{"courseNo":null},{"courseNo":"XA0000001","courseName":"A"}]""")
+        answeredAt("""{"1152":1803000000000}""")
         val own = courses("1152", "XN0000005")
 
         upgrade()
@@ -112,6 +113,7 @@ class DataMigrationSelectionListsTest {
     @Test
     fun `a null in 1151's answer does not hide the rest of it`() {
         rosters("""{"1151":[null,"XA0000001"],"1152":["XN0000005"]}""")
+        answeredAt("""{"1152":1803000000000}""")
         val own = courses("1152", "XN0000005")
 
         upgrade()
@@ -120,14 +122,33 @@ class DataMigrationSelectionListsTest {
     }
 
     @Test
-    fun `an answer that cannot be written again without its misfiled term goes whole`() {
+    fun `answers that cannot be written again stay whole, and the next launch drops the misfiled term`() {
         val rosters = rosters("""{"1151":["XA0000001"],"1152":["XA0000001"]}""")
+        val before = rosters.readText()
         // In the way of the write's temporary file, as storage that has run out is.
-        File(userDataDir, rosters.name + DataCache.TEMP_SUFFIX).apply { mkdirs() }.resolve("x").writeText("x")
+        val inTheWay = File(userDataDir, rosters.name + DataCache.TEMP_SUFFIX).apply { mkdirs() }
+        File(inTheWay, "x").writeText("x")
+
+        upgrade(finishes = false)
+        assertEquals(before, rosters.readText())
+
+        inTheWay.deleteRecursively()
+        upgrade()
+        assertJson("""{"1151":["XA0000001"]}""", rosters)
+    }
+
+    /** 1151 last synced with other courses than D01 listed later: no course in common says nothing. */
+    @Test
+    fun `a later term answered while D01 still listed 1151 goes with no course in common`() {
+        val rosters = rosters("""{"1151":["XA0000001"],"1152":["XB0000002"]}""")
+        val answeredAt = answeredAt("""{"1151":1790000000000,"1152":1797800000000}""")
+        val misfiled = courses("1152", "XB0000002")
 
         upgrade()
 
-        assertFalse(rosters.exists())
+        assertFalse(misfiled.exists())
+        assertJson("""{"1151":["XA0000001"]}""", rosters)
+        assertJson("""{"1151":1790000000000}""", answeredAt)
     }
 
     /** One a build before this read once D01 listed 1152: right, and with the colors picked on it. */
@@ -171,11 +192,12 @@ class DataMigrationSelectionListsTest {
     fun `with no answer kept the caches tell`() {
         val inSession = courses("1151", "XA0000001", "XB0000002")
         val misfiled = courses("1152", "XB0000002")
-        val own = courses("1161", "XN0000005")
+        val untold = courses("1161", "XN0000005")
 
         upgrade()
 
-        assertEquals(listOf(true, false, true), listOf(inSession, misfiled, own).map { it.exists() })
+        // No time either, so none is known to be its own.
+        assertEquals(listOf(true, false, false), listOf(inSession, misfiled, untold).map { it.exists() })
     }
 
     @Test
