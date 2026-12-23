@@ -15,6 +15,8 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.text.InlineTextContent
+import androidx.compose.foundation.text.appendInlineContent
 import androidx.compose.foundation.text.selection.DisableSelection
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material3.MaterialTheme
@@ -22,6 +24,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
@@ -33,12 +36,15 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.Placeholder
+import androidx.compose.ui.text.PlaceholderVerticalAlign
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.em
@@ -111,23 +117,32 @@ private fun TextLines(loaded: LoadedText, options: TextFileOptions, note: String
         color = colors.text,
     )
     val gutter = if (options.showsLineNumbers) widthOf("8".repeat(rows.size.toString().length), style) else null
+    val letter = letterWidth(style)
     val state = rememberLazyListState()
     val sideways = rememberScrollState()
     BoxWithConstraints(Modifier.fillMaxSize().background(colors.background)) {
-        val width = if (options.wrapsLines) {
+        // The widest a row has been drawn, for one the guess below falls short of: it is never cut off.
+        var drawn by remember(rows, style) { mutableFloatStateOf(0f) }
+        var wraps = options.wrapsLines
+        val width = if (wraps) {
             Modifier.fillMaxWidth()
         } else {
             // As wide as the widest row from the start, so the page doesn't widen as rows scroll in.
-            val widest = widthOf(remember(rows) { rows.text(rows.widest) }, style)
+            val candidates = remember(rows) { rows.widest.map { rows.text(it).replace("\t", " ".repeat(TextRows.TAB_COLUMNS)) } }
+            val measured = candidates.map { widthOf(it, style) }.reduce { a, b -> max(a, b) }
+            val widest = max(measured, with(LocalDensity.current) { (drawn + 1).toDp() })
             val content = widest + (gutter?.let { it + GUTTER_GAP } ?: 0.dp) + PAGE_PADDING * 2
+            // A row past what can be laid out wraps there.
+            wraps = content > maxLayoutWidth()
             Modifier.horizontalScroll(sideways).width(max(maxWidth, content).coerceAtMost(maxLayoutWidth()))
         }
         SelectionContainer {
             LazyColumn(width.fillMaxHeight(), state, contentPadding = PaddingValues(PAGE_PADDING)) {
                 note?.let { item(contentType = "note") { DisableSelection { TruncatedNote(it, colors.secondary) } } }
                 items(rows.size, contentType = { "row" }) { row ->
-                    val text = remember(loaded, row, colors) { loaded.colored(row, colors) }
-                    TextRow(text, rows.lineNumber(row), gutter, style, colors, wraps = options.wrapsLines)
+                    val density = LocalDensity.current
+                    val text = remember(loaded, row, colors, letter, density) { loaded.colored(row, colors, letter, density) }
+                    TextRow(text, rows.lineNumber(row), gutter, style, colors, wraps) { if (it > drawn) drawn = it }
                 }
             }
         }
@@ -135,7 +150,15 @@ private fun TextLines(loaded: LoadedText, options: TextFileOptions, note: String
 }
 
 @Composable
-private fun TextRow(text: AnnotatedString, lineNumber: Int?, gutter: Dp?, style: TextStyle, colors: CodeColors, wraps: Boolean) {
+private fun TextRow(
+    row: RowText,
+    lineNumber: Int?,
+    gutter: Dp?,
+    style: TextStyle,
+    colors: CodeColors,
+    wraps: Boolean,
+    onWidth: (Float) -> Unit,
+) {
     Row {
         if (gutter != null) {
             DisableSelection {
@@ -150,7 +173,23 @@ private fun TextRow(text: AnnotatedString, lineNumber: Int?, gutter: Dp?, style:
                 )
             }
         }
-        Text(text, Modifier.weight(1f), softWrap = wraps, style = style)
+        Text(
+            row.text,
+            Modifier.weight(1f),
+            softWrap = wraps,
+            inlineContent = row.tabs,
+            onTextLayout = { if (!wraps) onWidth(it.multiParagraph.maxIntrinsicWidth) },
+            style = style,
+        )
+    }
+}
+
+/** How wide one letter is, in pixels and parts of one: over many, so a rounded pixel doesn't add up along a row. */
+@Composable
+private fun letterWidth(style: TextStyle): Float {
+    val measurer = rememberTextMeasurer(cacheSize = 1)
+    return remember(style, LocalDensity.current) {
+        measurer.measure("0".repeat(100), style, softWrap = false).multiParagraph.maxIntrinsicWidth / 100
     }
 }
 
@@ -165,15 +204,49 @@ private fun widthOf(text: String, style: TextStyle): Dp {
     }
 }
 
-/** The widest a page is laid out: Compose can't hold a size much past it, and a row that long is scrolled to by nobody. */
+/** The widest a page is laid out: Compose can't hold a size much past it. */
 @Composable
 private fun maxLayoutWidth(): Dp = with(LocalDensity.current) { 250_000.toDp() }
 
-/** [row]'s text in its colors. */
-private fun LoadedText.colored(row: Int, colors: CodeColors): AnnotatedString = buildAnnotatedString {
-    append(rows.text(row))
-    spans.within(rows.start(row), rows.end(row)) { start, end, token -> addStyle(SpanStyle(color = colors.of(token)), start, end) }
+/** A row ready to draw: its text, and the room each run of [tabs] in it takes. */
+private class RowText(val text: AnnotatedString, val tabs: Map<String, InlineTextContent>)
+
+/**
+ * [row]'s text in its colors, a tab as far as the next stop, four [letter]s apart: Android's own
+ * stops are 20 pixels apart, which hardly shows. The tab stays in the text, so a copy has it.
+ */
+private fun LoadedText.colored(row: Int, colors: CodeColors, letter: Float, density: Density): RowText {
+    val line = rows.text(row)
+    val tabs = HashMap<String, InlineTextContent>()
+    val text = buildAnnotatedString {
+        var column = 0
+        var at = 0
+        var runs = 0
+        while (at < line.length) {
+            val tab = if (runs++ < MAX_TAB_RUNS) line.indexOf('\t', at) else -1
+            val stop = if (tab < 0) line.length else tab
+            append(line, at, stop)
+            if (tab < 0) break
+            for (i in at until stop) column += if (line[i] >= '\u1100') 2 else 1
+            var end = tab
+            while (end < line.length && line[end] == '\t') end++
+            val columns = (end - tab) * TextRows.TAB_COLUMNS - column % TextRows.TAB_COLUMNS
+            val id = "tab$columns"
+            if (id !in tabs) tabs[id] = InlineTextContent(tabRoom(letter * columns, density)) {}
+            appendInlineContent(id, line.substring(tab, end))
+            column += columns
+            at = end
+        }
+        spans.within(rows.start(row), rows.end(row)) { start, end, token -> addStyle(SpanStyle(color = colors.of(token)), start, end) }
+    }
+    return RowText(text, tabs)
 }
+
+private fun tabRoom(width: Float, density: Density) =
+    Placeholder(with(density) { width.toSp() }, 1.em, PlaceholderVerticalAlign.TextCenter)
+
+/** Past these the tabs of a row keep Android's stops: each run drawn costs a layout of its own. */
+private const val MAX_TAB_RUNS = 100
 
 @Composable
 internal fun TruncatedNote(text: String, color: Color, modifier: Modifier = Modifier.padding(bottom = 8.dp)) {

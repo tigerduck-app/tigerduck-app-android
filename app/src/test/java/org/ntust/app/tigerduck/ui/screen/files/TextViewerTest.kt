@@ -139,6 +139,28 @@ class TextViewerTest {
     }
 
     @Test
+    fun `no row is cut off with wrapping off, whatever it is made of`() {
+        val lines = listOf("a".repeat(170), "期".repeat(100), "—".repeat(150), "…".repeat(150), "─".repeat(150), "\tx".repeat(40), "🦆".repeat(60))
+        show("a.c", lines.joinToString("\n").toByteArray(), ViewerKind.CODE, TextFileOptions(wrapsLines = false))
+        waitFor(lines[0])
+        for (line in lines) {
+            val layout = layoutOf(line)
+            assertEquals(1, layout.lineCount)
+            assertTrue("${line.take(2)}: ${layout.multiParagraph.maxIntrinsicWidth} in ${layout.size.width}", layout.multiParagraph.maxIntrinsicWidth <= layout.size.width)
+        }
+    }
+
+    @Test
+    fun `a tab reaches the next stop of four letters, and stays a tab in the text`() {
+        show("a.c", "\t\tx\nabcdefghx\nab\t\tx".toByteArray(), ViewerKind.CODE)
+        waitFor("abcdefghx")
+
+        val letters = layoutOf("abcdefghx").getHorizontalPosition(8, true)
+        assertEquals(letters, layoutOf("\t\tx").getHorizontalPosition(2, true), 2f)
+        assertEquals(letters, layoutOf("ab\t\tx").getHorizontalPosition(4, true), 2f)
+    }
+
+    @Test
     fun `a binary file guessed to be text goes to another app, once`() {
         show("output", byteArrayOf(0x7F, 0x45, 0x4C, 0x46, 0, 0), ViewerKind.TEXT_IF_READABLE)
         composeRule.waitUntil(5_000) { unreadable > 0 }

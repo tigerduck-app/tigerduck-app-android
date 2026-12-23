@@ -83,8 +83,21 @@ class TextFilesTest {
     }
 
     @Test
-    fun `the widest row counts a chinese character as two`() {
-        assertEquals(1, TextRows.of("abcde\n期中考試\nab").widest)
+    fun `the longest row and the one with the most chinese are both measured for the widest`() {
+        // How wide 期 is beside a letter is the font's to say.
+        assertEquals(setOf(0, 1), TextRows.of("abcdefg\n期中考試\nab").widest.toSet())
+        assertTrue(1 in TextRows.of("abcdef\n\t\ta").widest)
+        assertEquals(listOf(0), TextRows.of("").widest)
+    }
+
+    @Test
+    fun `plain big5 text with a NUL or control characters is still big5`() {
+        val big5 = "課程大綱".toByteArray(Charset.forName("Big5"))
+
+        assertEquals("課程大綱\u0000", load(big5 + 0, "a.txt", ViewerKind.TEXT)!!.rows.text)
+        assertEquals("\u0001\u0002課程大綱", load(bytes(1, 2) + big5, "a.txt", ViewerKind.TEXT)!!.rows.text)
+        assertEquals("\u0000課程大", load(bytes(0) + big5, "a.txt", ViewerKind.TEXT, limit = 8)!!.rows.text)
+        assertNull(load(big5 + 0, "output", ViewerKind.TEXT_IF_READABLE))
     }
 
     @Test

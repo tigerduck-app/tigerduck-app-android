@@ -51,22 +51,26 @@ object TextPreviews {
         val text = decoded(bytes, mayEndMidCharacter = truncated) ?: when (kind) {
             ViewerKind.TEXT_IF_READABLE -> null
             ViewerKind.CODE -> if (isBinary(bytes)) null else marked(bytes)
-            else -> marked(bytes)
+            // Known to be text, so a NUL or control characters in it don't matter.
+            else -> characters(bytes, mayEndMidCharacter = truncated) ?: marked(bytes)
         }
         return text?.let { TextPreview(it.replace("\r\n", "\n").replace('\r', '\n'), truncated) }
     }
 
     /** [bytes] as text, or null when they are none; the last character may be cut short when [mayEndMidCharacter]. */
     fun decoded(bytes: ByteArray, mayEndMidCharacter: Boolean = false): String? {
+        if (utf16Of(bytes) == null) return if (isBinary(bytes)) null else characters(bytes, mayEndMidCharacter)
+        return characters(bytes, mayEndMidCharacter)?.takeIf { text -> looksLikeText(minOf(text.length, SAMPLE)) { text[it].code } }
+    }
+
+    /** [bytes] in the encoding every one of them fits, control characters or not; null when none does. */
+    private fun characters(bytes: ByteArray, mayEndMidCharacter: Boolean): String? {
         val cuts = if (mayEndMidCharacter) 0..3 else 0..0
         fun decode(from: Int, charset: Charset, unit: Int = 1): String? {
             val size = (bytes.size - from) / unit * unit
             return cuts.firstNotNullOfOrNull { cut -> strict(bytes, from, size - cut * unit, charset) }
         }
-        utf16Of(bytes)?.let { charset ->
-            return decode(2, charset, unit = 2)?.takeIf { text -> looksLikeText(minOf(text.length, SAMPLE)) { text[it].code } }
-        }
-        if (isBinary(bytes)) return null
+        utf16Of(bytes)?.let { return decode(2, it, unit = 2) }
         val start = if (bytes.startsWith(0xEF, 0xBB, 0xBF)) 3 else 0
         return decode(start, Charsets.UTF_8) ?: if (isLikelyBig5(bytes, start)) decode(start, BIG5) else null
     }

@@ -10,8 +10,12 @@ class TextRows private constructor(
     private val ends: IntArray,
     /** Each row's line, counted from one; 0 on a row that goes on with the line above. */
     private val lines: IntArray,
-    /** The row that takes the most room on one line. */
-    val widest: Int,
+    /**
+     * The rows likeliest to take the most room on one line, for a screen to measure: how wide a
+     * Chinese character or a box is drawn beside a letter is the font's to say. By their length, by
+     * their wide characters, and by the two together.
+     */
+    val widest: List<Int>,
 ) {
     val size: Int get() = starts.size
 
@@ -27,8 +31,8 @@ class TextRows private constructor(
         private var ends = IntArray(1_024)
         private var lines = IntArray(1_024)
         private var size = 0
-        private var widest = 0
-        private var widestCells = -1
+        private val widest = IntArray(3)
+        private val most = intArrayOf(-1, -1, -1)
 
         /** The line from [start] to [end], in rows that never end between a character's two halves. */
         fun addLine(start: Int, end: Int, number: Int) {
@@ -50,24 +54,34 @@ class TextRows private constructor(
             starts[size] = start
             ends[size] = end
             lines[size] = line
-            var cells = 0
-            for (i in start until end) cells += cells(text[i])
-            if (cells > widestCells) {
-                widestCells = cells
-                widest = size
+            var narrow = 0
+            var wide = 0
+            for (i in start until end) {
+                val c = text[i]
+                if (c == '\t') narrow += TAB_COLUMNS else if (c >= '\u1100') wide++ else narrow++
             }
+            // A Chinese character is about five thirds of a letter in Android's fixed-width face.
+            keepWidest(0, narrow + wide)
+            keepWidest(1, wide)
+            keepWidest(2, narrow * 3 + wide * 5)
             size++
         }
 
-        /** Roughly how wide [c] is drawn, in Latin letters: a Chinese character takes two, a tab a few. */
-        private fun cells(c: Char): Int = if (c == '\t') 4 else if (c >= 'ᄀ') 2 else 1
+        private fun keepWidest(measure: Int, amount: Int) {
+            if (amount <= most[measure]) return
+            most[measure] = amount
+            widest[measure] = size
+        }
 
-        fun build() = TextRows(text, starts.copyOf(size), ends.copyOf(size), lines.copyOf(size), widest)
+        fun build() = TextRows(text, starts.copyOf(size), ends.copyOf(size), lines.copyOf(size), widest.distinct())
     }
 
     companion object {
         /** The longest row, in characters, so a minified file's one line can still be drawn. */
         const val MAX_ROW = 2_000
+
+        /** How many letters apart a tab's stops are. */
+        const val TAB_COLUMNS = 4
 
         /** [text]'s rows, at least one. A line break at the very end starts no line of its own. */
         fun of(text: String): TextRows {
