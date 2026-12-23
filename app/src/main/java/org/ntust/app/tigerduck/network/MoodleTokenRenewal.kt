@@ -138,6 +138,9 @@ internal class MoodleSignInGate<T : Any>(
     } catch (e: CancellationException) {
         throw e
     } catch (e: Exception) {
+        // Whatever failed once its account sign-in ended says nothing of the next one's, which may be
+        // the same student's: no pause for it, nor a refusal.
+        moodleSignIn()?.orStop()
         // A refusal's wait held it back, and holds the next back by itself, without the pause.
         if (e is MoodleWebserviceError.SignInWaiting) throw e
         if (MoodleWebserviceError.isRefusal(e)) {
