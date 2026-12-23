@@ -73,7 +73,9 @@ class MoodleMaterialsJsonTest {
                    {"id":202,"instance":22,"modname":"url","name":"Other port","contents":[{"type":"url",
                      "fileurl":"https://reader:pw@moodle2.ntust.edu.tw:8443/mod/page/view.php?id=3&WSTOKEN=SECRET2"}]},
                    {"id":203,"instance":23,"modname":"url","name":"Form","contents":[{"type":"url",
-                     "fileurl":"https://reader:pw@forms.example/join?token=theirs&x=1"}]}]}]
+                     "fileurl":"https://reader:pw@forms.example/join?token=theirs&x=1"}]},
+                   {"id":204,"instance":24,"modname":"url","name":"Signed in","contents":[{"type":"url",
+                     "fileurl":"https://moodle2.ntust.edu.tw/admin/tool/mobile/autologin.php?userid=7&key=SECRET4&urltogo=https%3A%2F%2Fmoodle2.ntust.edu.tw%2Fmod%2Fquiz%2Fview.php%3Fid%3D9"}]}]}]
                 """,
             ),
         )
@@ -83,6 +85,7 @@ class MoodleMaterialsJsonTest {
                 "https://moodle2.ntust.edu.tw/webservice/pluginfile.php/1/mod_forum/attachment/2/a.pdf?forcedownload=1",
                 "https://moodle2.ntust.edu.tw:8443/mod/page/view.php?id=3",
                 "https://reader:pw@forms.example/join?token=theirs&x=1",
+                "https://moodle2.ntust.edu.tw/mod/quiz/view.php?id=9",
             ),
             materials.sections.single().materials.map { it.link },
         )
