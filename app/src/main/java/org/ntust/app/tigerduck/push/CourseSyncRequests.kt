@@ -55,6 +55,8 @@ internal class CourseSyncRequests(
     private val ages: FieldAges,
     // Told of each upload that landed; none for a client a test builds alone.
     private val news: dagger.Lazy<CourseUploadListener>? = null,
+    // A term's courses withdrawn from in the second round, which an upload of it says apart; null says nothing of them.
+    private val withdrawnIn: suspend (semester: String) -> List<Course>? = { null },
 ) {
     private val gson = Gson()
     private val jsonType = "application/json".toMediaType()
@@ -130,13 +132,14 @@ internal class CourseSyncRequests(
         val sent = CourseUploadPayload.sendable(courses, semester, forceKeys, addedAt)
         // Every course left out: nothing the backend would change.
         if (sent.isEmpty() && courses.isNotEmpty()) return@withContext CourseUploadAnswer(emptyList(), emptyList())
+        val withdrawn = withdrawnIn(semester)?.filter { course -> sent.none { it.courseNo == course.courseNo } }
         // What the accepted list enrolled as the term's roster, for serverDropped.
         val roster = if (semester in rosterTerms) sent.map { it.courseNo } else null
         var accepted = CourseUploadAnswer(emptyList(), emptyList())
         var landed = false
         try {
             courseUploads(semester).sendIfDue(
-                fingerprint = courseUploadFingerprint(base, sent, semester, rosterTerms),
+                fingerprint = courseUploadFingerprint(base, sent, semester, rosterTerms, withdrawn),
                 // The pair in one step, so a sign-out's clear cannot fall between
                 // the check and the record; see UploadLedger.sendIfDue.
                 record = { fingerprint, atMs ->
@@ -158,7 +161,7 @@ internal class CourseSyncRequests(
                 // Course sync is the upload's gate: the list's re-enable check holds nothing it sends.
                 val gate = { policies.current.uploadsCourses }
                 accepted = ages.sendEach(fields, adds.values, timed, signIn, gate, { stampOf ->
-                    service.coursesUpload(header, body(sent, semester, rosterTerms, adds.mapValues { (_, madeAt) -> stampOf(madeAt) }))
+                    service.coursesUpload(header, body(sent, semester, rosterTerms, adds.mapValues { (_, madeAt) -> stampOf(madeAt) }, withdrawn))
                 }, ::answered) ?: throw GateClosed()
                 landed = true
             }
@@ -186,8 +189,10 @@ internal class CourseSyncRequests(
     }
 
     // The body of an upload of [courses] with their hand-adds' stamps [adds], by course key.
-    private fun body(courses: List<Course>, semester: String, rosterTerms: List<String>, adds: Map<String, EditStamp>): RequestBody =
-        gson.toJson(CourseUploadPayload.build(courses, semester, rosterTerms, adds)).toRequestBody(jsonType)
+    private fun body(
+        courses: List<Course>, semester: String, rosterTerms: List<String>, adds: Map<String, EditStamp>, withdrawn: List<Course>?,
+    ): RequestBody =
+        gson.toJson(CourseUploadPayload.build(courses, semester, rosterTerms, adds, withdrawn)).toRequestBody(jsonType)
 
     // The courses an upload's answer took, and the timed adds it refused.
     private fun answered(response: Response): CourseUploadAnswer {

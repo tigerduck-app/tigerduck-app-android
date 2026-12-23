@@ -25,7 +25,15 @@ data class ShownClassTable(
      * selection moves a term ahead weeks before it begins (iOS PenPalRecord.sharedClubs, 4.2.6).
      */
     val onClubTerm: Boolean = false,
+    /** The term's courses withdrawn from in the second round, drawn grey; none is in [courses]. */
+    val withdrawn: List<Course> = emptyList(),
 ) {
+    /** Every course the page draws, for its rows, its columns and whether it has any; the rest reads [courses]. */
+    val drawnCourses: List<Course> = if (withdrawn.isEmpty()) courses else courses + withdrawn
+
+    /** Whether the page draws [courseNo] as withdrawn from. */
+    fun isWithdrawn(courseNo: String): Boolean = withdrawn.any { it.courseNo == courseNo }
+
     val isSomeoneElses: Boolean get() = person != null
 
     /**
@@ -47,7 +55,7 @@ data class ShownClassTable(
      * Whether the screenshot export is offered: with a course to draw, as the exported picture
      * leaves the clubs out (iOS ClassTableView.swift:143, canExportPicture).
      */
-    val exportsPicture: Boolean get() = courses.isNotEmpty()
+    val exportsPicture: Boolean get() = drawnCourses.isNotEmpty()
 
     /**
      * Whether the page says the term has no courses. Someone else's says so whenever it is empty.
@@ -55,7 +63,7 @@ data class ShownClassTable(
      * before, the list is one not read yet, and the state would flash ahead of the courses.
      */
     fun showsNoCourses(settled: Boolean, isLoading: Boolean): Boolean =
-        courses.isEmpty() && (person != null || (settled && !isLoading))
+        drawnCourses.isEmpty() && (person != null || (settled && !isLoading))
 }
 
 /** Whose class table the page shows and on which term, which a switch sets together. */
@@ -64,6 +72,8 @@ internal data class DisplayedTable(val personId: String?, val semester: String?,
 /**
  * Someone else's class table on [displayed], or the user's own [courses] on [semester]; [semesters]
  * are the user's own terms, newest first, and [currentTerm] the calendar's, which clubs are drawn on.
+ * [withdrawn] are the user's own of [semester], and null draws nobody's: someone else's come with
+ * their class table.
  */
 internal fun shownTableOf(
     courses: List<Course>,
@@ -72,12 +82,13 @@ internal fun shownTableOf(
     tables: ImportedClassTables,
     displayed: DisplayedTable,
     currentTerm: String,
+    withdrawn: List<Course>? = null,
 ): ShownClassTable {
     val person = displayed.personId?.let { id -> tables.people.firstOrNull { it.id == id } }
-        ?: return ShownClassTable(null, semester, semesters, courses, displayed.switches, semester == currentTerm)
+        ?: return ShownClassTable(null, semester, semesters, courses, displayed.switches, semester == currentTerm, withdrawn.orEmpty())
     // A new import of the person may have dropped the term on screen.
     val term = displayed.semester?.takeIf { it in person.semesters } ?: person.semester(keeping = semester)
-    return ShownClassTable(person, term, person.semesters, person.courses(term), displayed.switches, term == currentTerm)
+    return ShownClassTable(person, term, person.semesters, person.courses(term), displayed.switches, term == currentTerm, if (withdrawn == null) emptyList() else person.withdrawnCourses(term))
 }
 
 /**

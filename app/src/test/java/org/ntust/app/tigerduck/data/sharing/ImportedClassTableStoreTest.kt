@@ -25,6 +25,7 @@ import org.ntust.app.tigerduck.shared.account.SignInSeries
 import java.io.File
 import java.time.Instant
 import org.ntust.app.tigerduck.util.JvmContext
+import org.ntust.app.tigerduck.util.testSignIn
 import android.content.Context
 
 /**
@@ -52,6 +53,37 @@ class ImportedClassTableStoreTest {
     @Test
     fun `the file is in the no-backup folder`() {
         assertEquals(context.noBackupFilesDir, file.parentFile)
+    }
+
+    private fun withdrawing() = ImportedPerson(
+        id = "ming", studentId = "B11300001", nickname = "Ming", importedAt = Instant.EPOCH, sharedAt = null,
+        terms = listOf(ImportedPerson.Term("1151", listOf("CS1010001"), emptyList(), withdrawnNos = listOf("MA1010001"))),
+    )
+
+    @Test
+    fun `a term's withdrawn courses are looked up with the rest, kept apart, and read back from the file`() = runTest {
+        val signIn = testSignIn()
+        val store = store()
+        store.update(signIn) { listOf(withdrawing()) }
+        val term = store.tables.value.people.single().terms.single()
+        assertTrue(store.tables.value.people.single().lacksDetails("1151"))
+
+        store.updateCourses("ming", "1151", term.allNos, term.allNos.map { Course(courseNo = it, courseName = it) }, Instant.EPOCH, signIn)
+
+        for (person in listOf(store.tables.value.people.single(), store().also { it.load() }.tables.value.people.single())) {
+            assertEquals(listOf("CS1010001"), person.courses("1151").map { it.courseNo })
+            assertEquals(listOf("MA1010001"), person.withdrawnCourses("1151").map { it.courseNo })
+            assertFalse(person.lacksDetails("1151"))
+        }
+    }
+
+    @Test
+    fun `a file from before withdrawn courses reads as having none, and one with none is written as before`() = runTest {
+        val store = store()
+        store.update(testSignIn()) { listOf(withdrawing().let { it.copy(terms = it.terms.map { term -> term.copy(withdrawnNos = emptyList()) }) }) }
+
+        assertFalse("withdrawn" in file.readText())
+        assertEquals(emptyList<String>(), store().also { it.load() }.tables.value.people.single().terms.single().withdrawnNos)
     }
 
     @Test

@@ -260,6 +260,7 @@ class ClassTableViewModel @Inject constructor(
     val hasSettled: StateFlow<Boolean> = _hasSettled
 
     val isLoggedIn: StateFlow<Boolean> = authService.authState
+    private val showsWithdrawn = combine(isLoggedIn, appPreferences.showWithdrawnCourses.flow) { isSignedIn, shows -> isSignedIn && shows }
 
     /** For the sync dot's "Last synced" row; see [AppPreferences.schoolDataSyncedAtMs]. */
     val schoolDataSyncedAtMs: StateFlow<Long> = appPreferences.schoolDataSyncedAtMs
@@ -458,13 +459,13 @@ class ClassTableViewModel @Inject constructor(
      * [courses] and [currentSemester] while someone else's shows, and shows again on the way back.
      */
     val shownTable: StateFlow<ShownClassTable> = combine(
-        combine(_courses, _currentSemester, ::Pair),
+        combine(_courses, _currentSemester, dataCache.withdrawnRows.shown(_currentSemester, showsWithdrawn), ::Triple),
         _availableSemesters,
         importedTables,
         _displayed,
         currentTerm,
-    ) { (courses, semester), semesters, tables, displayed, current ->
-        shownTableOf(courses, semester, semesters, tables, displayed, current)
+    ) { (courses, semester, withdrawn), semesters, tables, displayed, current ->
+        shownTableOf(courses, semester, semesters, tables, displayed, current, withdrawn.on(semester)?.let(::resolveCustomNames))
     }.stateIn(
         viewModelScope,
         SharingStarted.Eagerly,
@@ -527,6 +528,7 @@ class ClassTableViewModel @Inject constructor(
             importedTables.collect(::followShownTable)
         }
         viewModelScope.launch { people.lookUpShown(shownTable, ::signInNow) }
+        viewModelScope.launch { dataCache.withdrawnRows.lookUpShown(_currentSemester, showsWithdrawn, _isLoading, ::signInNow, courseService::lookUpAtSchool) }
         viewModelScope.launch {
             // Each minute boundary, so a class shows as ongoing the moment it starts. The first tick
             // is at once; the field dedupes by equality, so only a changed minute wakes collectors.
@@ -1008,7 +1010,7 @@ class ClassTableViewModel @Inject constructor(
             weekday,
             periodId,
             ClassTableCellLayout.activePeriods(
-                shownTable.value.courses,
+                shownTable.value.drawnCourses,
                 showAllPeriods = appPreferences.alwaysShowAllPeriods,
             ).map { it.id },
         )

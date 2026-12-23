@@ -43,6 +43,7 @@ internal object PenPalWire {
                 PenPalClassTable.Term(
                     semester = term.string("semester"),
                     courses = term.objects("courses").map { PenPalClassTable.Course(it.string("course_no"), it.optionalString("color")) },
+                    withdrawn = if (term.present("withdrawn") == null) emptyList() else term.objects("withdrawn").map { it.string("course_no") },
                 )
             },
             version = root.string("version"),

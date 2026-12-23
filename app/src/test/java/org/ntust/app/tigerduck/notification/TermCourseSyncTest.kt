@@ -107,8 +107,8 @@ class TermCourseSyncTest {
         tokens = V3TokenStore(context.getSharedPreferences("v3-tokens-term-course-sync-test", Context.MODE_PRIVATE))
         tokens.save("access", "refresh", Long.MAX_VALUE)
         auth = AuthTokenManager(tokens, backend.client, prefs, "device-1")
-        api = PushApiClient(backend.client, prefs, auth)
         cache = DataCache(context, AcademicCalendarStore(context, OkHttpClient(), prefs))
+        api = PushApiClient(backend.client, prefs, auth, dataCache = cache)
         sync = termSync(sources)
     }
 
@@ -588,6 +588,30 @@ class TermCourseSyncTest {
         assertEquals(listOf(CS1), cache.loadCourses(TERM).map { it.courseNo })
         assertEquals(listOf(listOf(CS1) to listOf(TERM)), uploads())
         assertEquals(mapOf(TERM to listOf(CS2)), cache.loadSelectionDroppedNos())
+    }
+
+    /** The backend, and a pen pal through it, hears of a withdrawal only once the user shows them. */
+    @Test
+    fun `an upload says what was withdrawn from only while the class table shows it`() = runTest {
+        cache.saveCourses(listOf(fetchedRow(CS1), fetchedRow(CS2)), TERM, testSignIn())
+        answer = listOf(CS1)
+        withdrawn = setOf(CS2)
+        fun said() = backend.received(UPLOAD).map { request ->
+            JSONObject(request.body).optJSONArray("withdrawn_courses")?.let { list -> List(list.length()) { list.getJSONObject(it).getString("course_no") } }
+        }
+
+        sync.sync(STUDENT, PASSWORD, TERM, signIn = signIn)
+        assertEquals(listOf(null), said())
+
+        prefs.showWithdrawnCourses.value = true
+        sync.sync(STUDENT, PASSWORD, TERM, signIn = signIn)
+        sync.sync(STUDENT, PASSWORD, TERM, signIn = signIn)
+        assertEquals("once, and never among the term's courses", listOf(null, listOf(CS2)), said())
+        assertEquals(List(2) { listOf(CS1) to listOf(TERM) }, uploads())
+
+        prefs.showWithdrawnCourses.value = false
+        sync.sync(STUDENT, PASSWORD, TERM, signIn = signIn)
+        assertEquals(listOf(null, listOf(CS2), null), said())
     }
 
     /** A kept transcript is older than the list. */

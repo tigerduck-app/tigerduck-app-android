@@ -128,12 +128,12 @@ class ShownPersonActions internal constructor(
             // From the store, which the read has written, rather than the page, which may not have drawn it yet.
             val person = table.person?.let { drawn -> store.tables.value.people.firstOrNull { it.id == drawn.id } } ?: return
             val term = person.terms.firstOrNull { it.semester == semester } ?: return
-            val refreshed = lookUpTerm(term.semester, term.courseNos, term.courses, signIn)
+            val refreshed = lookUpTerm(term.semester, term.allNos, term.allCourses, signIn)
             if (refreshed == null) {
                 if (signIn.isCurrent && store.tables.value.people.any { it.id == person.id }) _problems.tryEmit(ImportedTableProblem.LOOKUP_FAILED)
                 return
             }
-            val change = store.updateCourses(person.id, term.semester, term.courseNos, refreshed, person.importedAt, signIn)
+            val change = store.updateCourses(person.id, term.semester, term.allNos, refreshed, person.importedAt, signIn)
             if (change == ImportedClassTableChange.FAILED) _problems.tryEmit(ImportedTableProblem.SAVE_FAILED)
         } finally {
             _isRefreshing.value = false

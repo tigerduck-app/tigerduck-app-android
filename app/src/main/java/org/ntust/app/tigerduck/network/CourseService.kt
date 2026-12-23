@@ -214,6 +214,9 @@ class CourseService @Inject constructor(
         dataCache.saveCourseLookups(lookupCache.toMap(), signIn)
     }
 
+    /** The course as the school answers for it, with no Moodle to stand in; null without an answer. */
+    suspend fun lookUpAtSchool(semester: String, courseNo: String): Course? = lookupOrFallback(semester, courseNo, moodle = null).course
+
     /**
      * Resolve one course number into a [Course], from QueryCourse if it knows
      * the course and from Moodle enrolment metadata if it does not.

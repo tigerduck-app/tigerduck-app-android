@@ -56,6 +56,7 @@ internal class ClassTableTermReset(
         // this device's upload releases its own reset tombstones, so the
         // reset would undo itself.
         dataCache.saveCourses(emptyList(), semester, signIn)
+        dataCache.withdrawnRows.forget(semester, signIn)
         return held
     }
 

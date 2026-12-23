@@ -271,6 +271,7 @@ the display sizes `DisplayScale` names and the device ID `PushIdentity` keeps th
 | tigerduck_prefs | `semesterCatalogSelection` | device | |
 | tigerduck_prefs | `semesterCatalogTerms` | device | |
 | tigerduck_prefs | `showClassroomInClassTable` | device | |
+| tigerduck_prefs | `showWithdrawnCourses` | device | |
 | tigerduck_prefs | `skippedUpdateVersionCode` | device | |
 | tigerduck_prefs | `ssoLoginTimestamp` | school | `AppPreferences.kt` `clearSsoTimestamp` |
 | tigerduck_prefs | `syncAssignmentReminders` | device | |
@@ -527,6 +528,7 @@ Under `cacheDir/TigerDuckCache/`, `filesDir/TigerDuckData/` and, for the downloa
 | cache | `skipped_dates.json` | school | `DataCache.kt` `clearAllUserData` |
 | cache | `unsent_marks.json` | school | `DataCache.kt` `clearAllUserData` |
 | cache | `*.tmp` | school | `DataCache.kt` `clearAllUserData` |
+| cache | `withdrawn_courses.json` | school | `DataCache.kt` `clearAllUserData` |
 
 `*.tmp` is what a write a process death cut short leaves beside the file it was to replace.
 

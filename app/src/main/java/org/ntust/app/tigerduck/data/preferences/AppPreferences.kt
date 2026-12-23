@@ -455,6 +455,7 @@ class AppPreferences @Inject constructor(@ApplicationContext context: Context) :
         set(value) = prefs.edit().putString(MOODLE_OPEN_IN_KEY, value).apply()
 
     val pinMyselfInCourseMembers = PinMyselfPreference(prefs)
+    val showWithdrawnCourses = ShowWithdrawnPreference(prefs)
     val appIcon = AppIconPreference(prefs)
     val mailTextSize = MailTextSizePreference(prefs)
     val textFile = TextFilePreferences(prefs)
@@ -1066,9 +1067,8 @@ class AppPreferences @Inject constructor(@ApplicationContext context: Context) :
         _showClassroomInClassTable.value = true
         _pinTodayCoursesOnClassTable.value = false
         _outlineRequiredCourses.value = false
-        pinMyselfInCourseMembers.reload()
-        appIcon.reload()
-        mailTextSize.reload()
+        pinMyselfInCourseMembers.reload(); showWithdrawnCourses.reload()
+        appIcon.reload(); mailTextSize.reload()
         textFile.reload()
         _schoolDataSyncedAtMs.value = 0L
         _librarySyncedAtMs.value = 0L

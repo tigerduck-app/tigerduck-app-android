@@ -34,7 +34,20 @@ data class ImportedPerson(
         val courseNos: List<String>,
         /** The courses' names, times and rooms from NTUST's course query. */
         val courses: List<Course>,
-    )
+        /** The courses withdrawn from in the second round, which a pen pal's class table draws grey; none is in [courseNos]. */
+        val withdrawnNos: List<String> = emptyList(),
+        val withdrawnCourses: List<Course> = emptyList(),
+    ) {
+        /** Every course to look up, and every one looked up. */
+        val allNos: List<String> get() = courseNos + withdrawnNos
+        val allCourses: List<Course> get() = courses + withdrawnCourses
+
+        /** This term with [found] as the courses looked up, of [allNos]. */
+        fun with(found: List<Course>): Term {
+            val (withdrawn, taken) = found.partition { it.courseNo in withdrawnNos }
+            return copy(courses = taken, withdrawnCourses = withdrawn)
+        }
+    }
 
     /**
      * Where the class table switcher lists someone: in the double tap's rotation, which the menus
@@ -61,10 +74,12 @@ data class ImportedPerson(
 
     fun courses(semester: String): List<Course> = terms.firstOrNull { it.semester == semester }?.courses.orEmpty()
 
+    fun withdrawnCourses(semester: String): List<Course> = terms.firstOrNull { it.semester == semester }?.withdrawnCourses.orEmpty()
+
     /** Whether [semester]'s term lists a course whose details it lacks, which a lookup may fill (iOS PenPalRecord.swift:86-89). */
     fun lacksDetails(semester: String): Boolean {
         val term = terms.firstOrNull { it.semester == semester } ?: return false
-        return !term.courses.mapTo(HashSet()) { it.courseNo }.containsAll(term.courseNos)
+        return !term.allCourses.mapTo(HashSet()) { it.courseNo }.containsAll(term.allNos)
     }
 
     /** The name shown where the nickname is blank: the school's name for a pen pal, else the student ID. */
@@ -93,7 +108,7 @@ internal fun ImportedPerson.toDto() = ImportedPersonDto(
     nickname = nickname,
     importedAtMillis = importedAt.toEpochMilli(),
     sharedAtMillis = sharedAt?.toEpochMilli(),
-    terms = terms.map { ImportedTermDto(it.semester, it.courseNos, it.courses) },
+    terms = terms.map { ImportedTermDto(it.semester, it.courseNos, it.courses, it.withdrawnNos.ifEmpty { null }, it.withdrawnCourses.ifEmpty { null }) },
     placement = placement.stored,
     penPal = penPal?.let(ImportedClassTableFile::penPalJson),
 )
@@ -123,5 +138,8 @@ private fun ImportedTermDto.toTerm(): ImportedPerson.Term? {
     val semester = semester ?: return null
     val courseNos = courseNos?.map { it ?: return null } ?: return null
     val courses = courses?.filterNotNull() ?: return null
-    return ImportedPerson.Term(semester, courseNos, DataCache.usableRows(courses))
+    return ImportedPerson.Term(
+        semester, courseNos, DataCache.usableRows(courses),
+        withdrawnNos.orEmpty().filterNotNull(), DataCache.usableRows(withdrawnCourses.orEmpty().filterNotNull()),
+    )
 }

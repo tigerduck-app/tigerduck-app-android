@@ -74,5 +74,6 @@ internal class CurrentTermCourses(
         dataCache.updateCoursesIfChanged(semester, signIn) { courses ->
             CourseMembership.followingRows(courses, semester, rows, CourseMembership.heldIn(result, semester)) { courseSync.retoldSince(semester, it) }
         }
+        dataCache.followWithdrawn(semester, rows, signIn)
     }
 }
