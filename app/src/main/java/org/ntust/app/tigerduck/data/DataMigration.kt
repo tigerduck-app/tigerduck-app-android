@@ -115,6 +115,8 @@ class DataMigration @Inject constructor(
                 3 -> migrate3to4()
                 4 -> migrate4to5()
                 5 -> migrate5to6()
+                // 6 to 7 is the course selection lists' step (#963).
+                7 -> migrate7to8()
             }
             current++
             prefs.dataSchemaVersion = current
@@ -206,6 +208,9 @@ class DataMigration @Inject constructor(
      * install's, has nothing to delete.
      */
     private fun migrate5to6() = deleteLegacySyncClock(context)
+
+    /** See [MoodleUncheckedCopies]. */
+    private fun migrate7to8() = MoodleUncheckedCopies.purge(File(context.cacheDir, CACHE_SUBDIR), context.filesDir)
 
     companion object {
         private const val TAG = "DataMigration"
@@ -316,7 +321,7 @@ class DataMigration @Inject constructor(
         private const val LEGACY_SYNC_CLOCK_PREFS = "tigerduck_sync_clock"
 
         /** Highest schema this build writes. Bump when adding a new step. */
-        const val CURRENT_SCHEMA = 6
+        const val CURRENT_SCHEMA = 8
 
         /**
          * Lowest schema this build can migrate forward from. Anything below
