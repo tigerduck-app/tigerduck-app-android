@@ -1,7 +1,12 @@
 package org.ntust.app.tigerduck.network
 
+import android.app.Application
 import org.junit.Assert.assertEquals
 import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+import org.robolectric.shadows.ShadowLog
 
 /**
  * A course withdrawn from in the second round (二次退選) stays on the 選課清單 page with a note, and is
@@ -75,5 +80,28 @@ class CourseListRowsTest {
             read(page(row("CS1010001", "二次退選"), row("CS1010002", "二次退選"), row("", "二次退選"))),
         )
         assertEquals(emptyList<String>() to emptySet<String>(), read(menu))
+    }
+}
+
+/** A cell with the words that is not the note is told to the log, for a note the school words otherwise, and nothing of the row with it. */
+@RunWith(RobolectricTestRunner::class)
+@Config(application = Application::class)
+class CourseListRowsLogTest {
+
+    private fun logged(vararg cells: String): List<String> {
+        ShadowLog.clear()
+        CourseListRows.read(cells.joinToString("") { "<tr><td>CS1010001</td><td>Course</td><td>$it</td></tr>" })
+        return ShadowLog.getLogs().map { it.msg }.filter { "二次退選" in it }
+    }
+
+    @Test
+    fun `cells that mention the note without being it make one line, with no course in it`() {
+        val line = "2 cells of the course list mention 二次退選 but are not the note, 1 of them with a control"
+        assertEquals(listOf(line), logged("二次退選 12/01", "<a href=\"/x\">二次退選</a>", "二次退選", ""))
+    }
+
+    @Test
+    fun `the note itself, or no mention of it, makes none`() {
+        assertEquals(emptyList<String>(), logged("<b>二次退選</b>", "", "加選"))
     }
 }
