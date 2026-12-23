@@ -11,37 +11,49 @@ import kotlinx.coroutines.test.setMain
 import org.junit.rules.TestWatcher
 import org.junit.runner.Description
 
-/** viewModelScope runs on Dispatchers.Main, which the plain JVM doesn't have. */
-class MainDispatcherRule(val dispatcher: TestDispatcher = UnconfinedTestDispatcher()) : TestWatcher() {
-    override fun starting(description: Description) = set { Dispatchers.setMain(dispatcher) }
-    override fun finished(description: Description) = set { Dispatchers.resetMain() }
+/**
+ * viewModelScope runs on Dispatchers.Main, which the plain JVM doesn't have.
+ *
+ * kotlinx-coroutines-test throws when another thread read Main while it was being set (#954). It
+ * throws from that set, or, when the read saw the set but was over before the set was, from the
+ * next one, which then sets nothing. So the rule sets Main until two sets in a row met no read:
+ * the second one throws what the first left behind.
+ */
+class MainDispatcherRule(
+    val dispatcher: TestDispatcher = UnconfinedTestDispatcher(),
+    /** Sets Main, or resets it given null: kotlinx-coroutines-test's, but for this rule's own test. */
+    private val setMain: (TestDispatcher?) -> Unit = { if (it != null) Dispatchers.setMain(it) else Dispatchers.resetMain() },
+) : TestWatcher() {
 
-    /**
-     * [change]s Main. kotlinx-coroutines-test throws when another thread read Main while it was
-     * being set, by this rule or by the last one in the JVM, often before it sets anything: the
-     * test would then run on a Main not its own, and fail some other way (#954). So Main is set
-     * again, a few times at most, and the test fails here, naming the code that read it.
-     */
-    private fun set(change: () -> Unit) {
-        var concurrent: IllegalStateException? = null
+    /** A read met here is an earlier test's, so it is only reported: this test did nothing yet. */
+    override fun starting(description: Description) {
+        set(dispatcher)?.let { System.err.println("MainDispatcherRule: before $description, ${it.message}") }
+    }
+
+    /** A read met here fails this test, which left something running, and not the next one. */
+    override fun finished(description: Description) {
+        set(null)?.let { throw it }
+    }
+
+    /** Sets Main to [to], and returns an error naming the code whose read met a set, if any did. */
+    private fun set(to: TestDispatcher?): AssertionError? {
+        var met: AssertionError? = null
+        var clean = 0
         repeat(TRIES) {
             try {
-                change()
+                setMain(to)
+                if (++clean == 2) return met
             } catch (e: IllegalStateException) {
                 if (e.message?.contains("concurrently") != true) throw e
-                if (concurrent == null) concurrent = e
-                return@repeat
+                met = met ?: AssertionError("Dispatchers.Main was read on another thread while a rule set it, by ${readerOf(e)}", e)
+                clean = 0
             }
-            concurrent?.let { throw readAsSet(it) } ?: return
         }
-        throw readAsSet(concurrent!!)
+        throw checkNotNull(met)
     }
 
     private companion object {
-        const val TRIES = 5
-
-        fun readAsSet(concurrent: IllegalStateException) =
-            AssertionError("Dispatchers.Main was read on another thread while a rule set it, by ${readerOf(concurrent)}", concurrent)
+        const val TRIES = 10
 
         /**
          * The frames, outside kotlinx-coroutines, of the code that read Main: the exception's own
