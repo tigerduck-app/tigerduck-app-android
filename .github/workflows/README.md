@@ -164,6 +164,16 @@ track is sent, the staged rollout, the commit and its fallback), ,
 scratch checkout, and `tools/github/test_back_merge.py` runs the pull request
 that merges `main` back into `dev` against a fake `gh`.
 
+### `dependency-cache.yaml`
+
+Runs on a push to `dev` that changes a dependency, a plugin or Gradle itself,
+or by hand on `dev`. Fetches everything `ci.yaml`'s legs and the licence export
+use, Robolectric's Android jars included (`gradle/robolectric-sdks.gradle.kts`),
+runs no test, and writes the Gradle cache that pull requests into `dev` restore. Without it the only cache was the last release's, on `main`: a
+dependency newer than that was downloaded by every job of every pull request,
+until Maven Central answered 429 and failed one (#958). A release reads `main`'s
+caches only, never this one. A task added to a leg of `ci.yaml` belongs in it too.
+
 ### `submodules-up-to-date.yaml`
 
 Runs on PRs to `main` and `dev`. Verifies every git submodule (e.g.

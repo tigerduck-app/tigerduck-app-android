@@ -5,6 +5,7 @@ package org.ntust.app.tigerduck.ui.screen.announcements
 import android.app.Application
 import android.content.Context
 import androidx.lifecycle.SavedStateHandle
+import androidx.lifecycle.viewModelScope
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.runBlocking
@@ -16,6 +17,7 @@ import okhttp3.OkHttpClient
 import okhttp3.Protocol
 import okhttp3.Response
 import okhttp3.ResponseBody.Companion.toResponseBody
+import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -29,6 +31,7 @@ import org.ntust.app.tigerduck.data.cache.BulletinCache
 import org.ntust.app.tigerduck.data.preferences.AppPreferences
 import org.ntust.app.tigerduck.data.preferences.V3TokenStore
 import org.ntust.app.tigerduck.mail.MainDispatcherRule
+import org.ntust.app.tigerduck.mail.cancelAndJoinAllBlocking
 import org.ntust.app.tigerduck.network.BulletinApiClient
 import org.ntust.app.tigerduck.network.model.BulletinSummary
 import org.ntust.app.tigerduck.ui.screen.announcements.AnnouncementsViewModel.LoadState
@@ -65,7 +68,10 @@ class AnnouncementsSyncedAtTest {
     /** Whether the list has a page behind its first, so the walk through older pages runs. */
     @Volatile private var paged = false
 
-    /** A list answer waits on the gate under its cursor ([FIRST] for the newest page) before it goes out. */
+    /**
+     * A list answer waits on the gate under its cursor ([FIRST] for the newest page) before it goes
+     * out: until the test opens it, however long that takes, or [leaveThePages] does.
+     */
     private val listGates = ConcurrentHashMap<String, CountDownLatch>()
     private val listRequests = AtomicInteger()
 
@@ -76,7 +82,7 @@ class AnnouncementsSyncedAtTest {
             val cursor = request.url.queryParameter("cursor") ?: FIRST
             if (ok) {
                 listRequests.incrementAndGet()
-                listGates[cursor]?.await(5, TimeUnit.SECONDS)
+                listGates[cursor]?.await()
             }
             val body = when {
                 !ok -> "{}"
@@ -94,6 +100,21 @@ class AnnouncementsSyncedAtTest {
         }
         .build()
 
+    /** The pages this test opened, left in [leaveThePages]. */
+    private val pages = mutableListOf<AnnouncementsViewModel>()
+
+    /**
+     * Leaves every page as its screen would, and waits for what each still has out to end, before
+     * the rule resets Main. A refresh shows its list as loaded before its save on Dispatchers.IO is
+     * back, and a test goes on as soon as the state it waits for shows. A save that came back to Main
+     * as the rule reset it made the next test's setMain throw and leave Main unset, so that test's
+     * page never ran (#954).
+     */
+    @After
+    fun leaveThePages() = cancelAndJoinAllBlocking(pages.map { it.viewModelScope }) {
+        listGates.values.forEach { it.countDown() }
+    }
+
     /** A page as the app builds one: [repository] is the process's, which an endpoint move lets go of. */
     private fun viewModel(repository: BulletinRepository = BulletinRepository()): AnnouncementsViewModel {
         val tokens = V3TokenStore(context.getSharedPreferences("v3-tokens-test", Context.MODE_PRIVATE))
@@ -101,7 +122,7 @@ class AnnouncementsSyncedAtTest {
         return AnnouncementsViewModel(
             SavedStateHandle(), api, cache, repository, BulletinReadStateStore(context),
             sessions, AppReturns(now = { 0L }, register = {}),
-        )
+        ).also { pages += it }
     }
 
     /** The list's IO runs on real threads, so this waits for it rather than for a test clock. */
@@ -112,6 +133,9 @@ class AnnouncementsSyncedAtTest {
             Thread.sleep(10)
         }
     }
+
+    /** Waits for a refresh's list in the cache: the page shows it as loaded before it is saved. */
+    private fun eventuallySaved(what: String) = eventually("$what is saved") { runBlocking { cache.loadFetchedAt() } != 0L }
 
     /**
      * What [org.ntust.app.tigerduck.auth.AuthService.logout] does to the bulletins: the school's
@@ -138,7 +162,7 @@ class AnnouncementsSyncedAtTest {
         val before = System.currentTimeMillis()
         val vm = viewModel()
         vm.load()
-        eventually("the first refresh is saved") { runBlocking { cache.loadFetchedAt() } != 0L }
+        eventuallySaved("the first refresh")
         val fetched = runBlocking { cache.loadFetchedAt() }
         assertTrue("$fetched is not this refresh's time", fetched in before..System.currentTimeMillis())
         assertEquals(fetched, vm.state.value.syncedAtMs)
@@ -157,7 +181,7 @@ class AnnouncementsSyncedAtTest {
     fun `a failed refresh leaves the date where it was`() {
         val vm = viewModel()
         vm.load()
-        eventually("the first refresh is saved") { runBlocking { cache.loadFetchedAt() } != 0L }
+        eventuallySaved("the first refresh")
         val fetched = vm.state.value.syncedAtMs
         assertTrue(fetched > 0L)
 
@@ -206,7 +230,7 @@ class AnnouncementsSyncedAtTest {
         // The next visit starts over, from the feed.
         listGates.clear()
         vm.load()
-        eventually("the next visit's refresh lands") { vm.state.value.loadState == LoadState.Loaded }
+        eventuallySaved("the next visit's refresh")
         assertEquals(listOf(1), vm.state.value.items.map { it.id })
         assertTrue(vm.state.value.syncedAtMs > 0L)
         assertEquals(listOf(1), runBlocking { cache.load() }.map { it.id })
@@ -235,7 +259,7 @@ class AnnouncementsSyncedAtTest {
         // The next visit lists the new backend's.
         listGates.clear()
         vm.load()
-        eventually("the next visit's refresh lands") { vm.state.value.loadState == LoadState.Loaded }
+        eventuallySaved("the next visit's refresh")
         assertEquals(listOf(1), runBlocking { cache.load() }.map { it.id })
     }
 
