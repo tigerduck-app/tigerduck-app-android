@@ -4,6 +4,7 @@ package org.ntust.app.tigerduck.ui.screen.score
 
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.StandardTestDispatcher
@@ -45,6 +46,8 @@ class ScoreViewModelRetryTest {
     @After
     fun tearDown() = ServerStatusTracker.reset()
 
+    private val networkReturns = MutableSharedFlow<Unit>()
+
     private fun viewModel() = ScoreViewModel(
         authState = MutableStateFlow(true),
         accountChanges = MutableStateFlow(true),
@@ -61,6 +64,7 @@ class ScoreViewModelRetryTest {
         strings = { "string $it" },
         rosterCourses = { emptyList() },
         recordStatus = { server, status -> recorded += server to status },
+        networkReturns = networkReturns,
     )
 
     @Test
@@ -161,6 +165,29 @@ class ScoreViewModelRetryTest {
 
         assertEquals(listOf(4_000L), attemptsAt)
         assertEquals(STUDENT, vm.report.value.student)
+    }
+
+    /** The page fetches at launch and on a pull alone: an offline launch used to leave it empty until a pull (tigerduck-app#1249). */
+    @Test
+    fun `scores that found no network are fetched once it is back, saying no network once`() {
+        online = false
+        val vm = viewModel()
+        val events = mutableListOf<Unit>()
+        val collector = CoroutineScope(main.dispatcher).launch { vm.noNetworkEvent.collect { events += it } }
+        scheduler.advanceUntilIdle()
+        fun back() = CoroutineScope(main.dispatcher).launch { networkReturns.emit(Unit) }.also { scheduler.advanceUntilIdle() }
+
+        back()
+        assertEquals("still offline: nothing asked, nothing said again", 0 to 1, attemptsAt.size to events.size)
+
+        online = true
+        back()
+        back()
+
+        assertEquals(1, attemptsAt.size)
+        assertEquals(STUDENT, vm.report.value.student)
+        assertEquals(1, events.size)
+        collector.cancel()
     }
 
     private companion object {

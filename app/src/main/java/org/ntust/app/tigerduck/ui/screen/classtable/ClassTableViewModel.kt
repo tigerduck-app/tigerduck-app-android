@@ -58,6 +58,7 @@ import org.ntust.app.tigerduck.network.MoodleCourseIds
 import org.ntust.app.tigerduck.network.MoodleService
 import org.ntust.app.tigerduck.network.NetworkChecker
 import org.ntust.app.tigerduck.network.NtustScoreService
+import org.ntust.app.tigerduck.network.OfflineRetry
 import org.ntust.app.tigerduck.network.SemesterCatalog
 import org.ntust.app.tigerduck.network.model.MoodleEnrolledCourse
 import org.ntust.app.tigerduck.review.ReviewPrompt
@@ -413,12 +414,13 @@ class ClassTableViewModel @Inject constructor(
     )
     val tripleConflictEvent: SharedFlow<TripleConflictError> = _tripleConflictEvent.asSharedFlow()
 
-    private val _noNetworkEvent = MutableSharedFlow<Unit>(
-        extraBufferCapacity = 1,
-        onBufferOverflow = BufferOverflow.DROP_OLDEST
-    )
+    private val _noNetworkEvent = MutableSharedFlow<Unit>(extraBufferCapacity = 1, onBufferOverflow = BufferOverflow.DROP_OLDEST)
     val noNetworkEvent: SharedFlow<Unit> = _noNetworkEvent.asSharedFlow()
-    private val networkWait = NetworkWait(networkChecker::isAvailable) // A refresh's no-network check (#882).
+    // The page fetches at launch alone, so one that found no network is made again once there is one.
+    private val offlineRetry = OfflineRetry(networkChecker, viewModelScope) {
+        if (authService.authState.value) viewModelScope.launch { fetchFlight.join(::fetchData) }
+    }
+    private val networkWait = NetworkWait(offlineRetry::online) // A refresh's no-network check (#882).
 
     private val _syncCompleteEvent = MutableSharedFlow<Unit>(
         extraBufferCapacity = 1,
@@ -1597,9 +1599,7 @@ class ClassTableViewModel @Inject constructor(
         val signIn = signInNow()
         val studentId = authService.storedStudentId ?: run { _isLoading.value = false; return }
         val password = authService.storedPassword ?: run { _isLoading.value = false; return }
-        if (!networkChecker.isAvailable()) {
-            _isLoading.value = false; return
-        }
+        if (!offlineRetry.online()) { _isLoading.value = false; return }
         _isLoading.value = true
         try {
             // Before anything else, so a newly-published term is offered by the picker and 選課

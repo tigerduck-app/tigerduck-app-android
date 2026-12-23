@@ -30,7 +30,7 @@ class ImportedCourseLookup internal constructor(
     private val query: suspend (semester: String, courseNo: String, fresh: Boolean) -> List<CourseSearchResult>,
     /** One course from the rows the query returned for it. */
     private val courseFrom: (List<CourseSearchResult>) -> Course,
-    private val isOnline: () -> Boolean,
+    private val isOnline: suspend () -> Boolean,
     /** Where the workers run, for as long as the app does. */
     private val scope: CoroutineScope,
 ) {
@@ -42,7 +42,7 @@ class ImportedCourseLookup internal constructor(
     ) : this(
         query = { semester, courseNo, fresh -> courseService.lookupCourse(semester, courseNo, fresh = fresh) },
         courseFrom = { CourseService.courseFrom(it, moodle = null) },
-        isOnline = networkChecker::isAvailable,
+        isOnline = networkChecker::isReachable,
         scope = appScope,
     )
 

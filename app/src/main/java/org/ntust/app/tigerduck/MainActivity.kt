@@ -403,8 +403,8 @@ class MainActivityHost : AppCompatActivity() {
         // session it dropped. Does nothing with a session, without an account,
         // or within five minutes of a failed sign-in. Not offline, where it
         // could only fail and start that wait.
-        if (networkChecker.isAvailable()) {
-            lifecycleScope.launch { authTokenManager.signInIfSignedOut() }
+        lifecycleScope.launch {
+            if (networkChecker.isReachable()) authTokenManager.signInIfSignedOut()
         }
         // Retries a device registration that failed while the process stayed
         // warm. Whether one is due, and the consent and flavor gates, are

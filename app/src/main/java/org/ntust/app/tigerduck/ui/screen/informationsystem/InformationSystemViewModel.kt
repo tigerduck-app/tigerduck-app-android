@@ -159,7 +159,7 @@ class InformationSystemViewModel @Inject constructor(
 
         accountScope.launch {
             if (!isCurrent(signIn, studentId, useEnglish)) return@launch
-            if (!networkChecker.isAvailable()) {
+            if (!networkChecker.isReachable()) {
                 forgetIfNothingLoaded()
                 return@launch
             }

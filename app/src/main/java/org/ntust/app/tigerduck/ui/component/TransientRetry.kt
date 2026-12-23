@@ -120,7 +120,7 @@ suspend fun <T : Any> retryingOrNull(source: ServerKind, failed: (Exception) -> 
  * [RETRY_DELAYS_MS] as a failed request is: a network coming back a moment later is not reported
  * as missing. One check waits at a time per page; see [online].
  */
-class NetworkWait(private val isOnline: () -> Boolean) {
+class NetworkWait(private val isOnline: suspend () -> Boolean) {
     private val waiting = AtomicBoolean(false)
 
     /**

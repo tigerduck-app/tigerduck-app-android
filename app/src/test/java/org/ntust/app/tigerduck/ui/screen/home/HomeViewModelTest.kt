@@ -60,6 +60,7 @@ import org.ntust.app.tigerduck.liveactivity.LiveActivityPreferences
 import org.ntust.app.tigerduck.network.CourseService
 import org.ntust.app.tigerduck.network.MoodleService
 import org.ntust.app.tigerduck.network.NetworkChecker
+import org.ntust.app.tigerduck.network.networkChecker
 import org.ntust.app.tigerduck.notification.AssignmentNotificationScheduler
 import org.ntust.app.tigerduck.notification.NotificationChannelRegistrar
 import org.ntust.app.tigerduck.data.model.Assignment
@@ -537,7 +538,7 @@ class HomeViewModelTest {
         shadowOf(capabilities).addCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
         shadowOf(capabilities).addCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED)
         shadowOf(connectivity).setNetworkCapabilities(connectivity.activeNetwork, capabilities)
-        return NetworkChecker(context).also { assertTrue("online", it.isAvailable()) }
+        return networkChecker(context).also { assertTrue("online", it.isAvailable()) }
     }
 
     /**
