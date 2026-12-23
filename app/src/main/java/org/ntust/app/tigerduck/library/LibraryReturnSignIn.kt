@@ -32,9 +32,9 @@ class LibraryReturnSignIn internal constructor(
     /** Returns whether it signed in. */
     suspend fun onAppResumed(): Boolean {
         session.refresh()
-        if (school.isDemo) return false
-        // Asked first: a probe inside would come between the service's checks and its sign-in.
+        // Asked first: a probe would come between these checks and the sign-in. The demo's is refused on the device.
         val online = isOnline()
+        if (school.isDemo) return false
         return libraryService.signInIfCredentialed { online }
     }
 }
