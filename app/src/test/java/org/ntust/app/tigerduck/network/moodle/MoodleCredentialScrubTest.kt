@@ -376,6 +376,7 @@ class MoodleCredentialScrubTest {
         ).forEach {
             for (left in listOf(MoodleCredentialScrub.stripped(it), MoodleCredentialScrub.strippedLeaving(it))) {
                 assertFalse("$it -> $left", left.contains("SECRET"))
+                assertTrue("$it: nothing left to open", left.isNotEmpty())
                 assertEquals("$it -> $left", MoodleSite.NTUST_HOST, base.resolve(left)!!.host)
             }
         }

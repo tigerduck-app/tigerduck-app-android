@@ -53,10 +53,10 @@ object MoodleCredentialScrub {
         // What a dot segment takes out of the path as read is still in the address as written.
         if (clean == read && !(onSite && namesCredential(url))) return null
         if (HAS_AUTHORITY.containsMatchIn(url)) return clean.toString()
-        // A relative one stays relative, unless what is left would read as another address.
+        // A relative one stays relative, unless what is left is empty, which is no link, or would read as another address.
         val rooted = clean.toString().removePrefix(frontPage(clean).toString().removeSuffix("/"))
         val relative = if (url.trimStart().startsWith('/') || url.trimStart().startsWith('\\')) rooted else rooted.removePrefix("/")
-        return relative.takeIf { site.resolve(it) == clean }.orEmpty()
+        return relative.takeIf { it.isNotEmpty() && site.resolve(it) == clean } ?: clean.toString()
     }
 
     /** [read], an address of the site, without its credentials: its front page when its path is ambiguous. */
