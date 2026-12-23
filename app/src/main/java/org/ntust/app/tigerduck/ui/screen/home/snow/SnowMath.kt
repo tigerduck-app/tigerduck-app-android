@@ -1,5 +1,5 @@
-// The falling snow's numbers and its lean, as the iPhone's SnowfallView (tigerduck-app#1241) and
-// tigerduck-app-android#957 give them. Plain math, so it is tested without a screen.
+// The falling snow's look and the gravity it falls along, as the iPhone's SnowfallView
+// (tigerduck-app#1244) gives them. Plain math, so it is tested without a screen.
 
 package org.ntust.app.tigerduck.ui.screen.home.snow
 
@@ -7,17 +7,11 @@ import androidx.compose.ui.graphics.Color
 import kotlin.math.PI
 import kotlin.math.abs
 import kotlin.math.atan2
-import kotlin.math.cos
-import kotlin.math.min
-import kotlin.math.pow
 import kotlin.math.sin
 import kotlin.math.sqrt
 
-/**
- * One depth of the fall, as one of the iPhone's emitter cells: [flakesPerSecond] per 393 dp of the
- * field's width, falling [dpPerSecond], each flake [scale] of a 48 dp soft dot at [alpha].
- */
-internal class SnowDepth(val flakesPerSecond: Float, val dpPerSecond: Float, val scale: Float, val alpha: Float)
+/** How the flakes of one of [SnowField.depths] look: each about [scale] of a 48 dp soft dot, at about [alpha]. */
+internal class SnowLook(val scale: Float, val alpha: Float)
 
 internal object Snow {
     /** The fall's lean from straight down with the phone upright, in radians toward the right. */
@@ -27,45 +21,31 @@ internal object Snow {
     const val GUST = 0.05f
     const val GUST_PERIOD_SECONDS = 9.0
 
-    /** How much of the phone's tilt toward the ground the fall leans by. */
-    const val TILT_SHARE = 0.6f
-
-    /** Added to gravity's downward part, so a phone lying flat leans the fall next to nothing. */
+    /** Added to gravity's downward part, so a phone lying flat turns gravity next to nothing. */
     const val FLAT = 0.35f
 
-    /** The most the fall leans either way, in radians. */
-    const val STEEPEST = 0.38f
-
-    /** The share of the way to its target the lean goes each thirtieth of a second. */
-    const val EASE = 0.08f
-    private const val EASE_FRAMES_PER_SECOND = 30f
-
-    /** Rates are per this many dp of the field's width, a phone's, up to [MOST_PHONE_WIDTHS] of them. */
-    const val PHONE_WIDTH_DP = 393f
-    const val MOST_PHONE_WIDTHS = 2.2f
+    /** The soft dot a flake is a [SnowLook.scale] of, in dp. */
+    const val FLAKE_DP = 48f
 
     /** Battery saver keeps this share of the flakes. */
     const val POWER_SAVE_SHARE = 0.5f
 
-    /** The soft dot a flake is a [SnowDepth.scale] of. */
-    const val FLAKE_DP = 48f
+    /** Frames drawn a second, and with battery saver on. */
+    const val FRAMES_PER_SECOND = 60
+    const val POWER_SAVE_FRAMES_PER_SECOND = 30
 
-    /** Each flake's speed, size and opacity vary by these either side; its direction by [DIRECTION_RANGE]. */
-    const val SPEED_RANGE = 0.35f
-    const val SIZE_RANGE = 0.8f
-    const val ALPHA_RANGE = 0.2f
-    const val DIRECTION_RANGE = (PI / 18).toFloat()
-
-    /** Flakes are born on a line this far above the field, [EMITTER_WIDTH_SHARE] of its width. */
-    const val EMITTER_ABOVE_DP = 16f
-    const val EMITTER_WIDTH_SHARE = 1.1f
-
-    /** Over a light page the flakes are fainter and the nearest smaller, since they cross dark text. */
-    fun depths(dark: Boolean): List<SnowDepth> = listOf(
-        SnowDepth(flakesPerSecond = 12f, dpPerSecond = 26f, scale = 0.08f, alpha = if (dark) 0.35f else 0.5f),
-        SnowDepth(flakesPerSecond = 8f, dpPerSecond = 44f, scale = 0.15f, alpha = if (dark) 0.6f else 0.7f),
-        SnowDepth(flakesPerSecond = 2.5f, dpPerSecond = 78f, scale = if (dark) 0.28f else 0.22f, alpha = if (dark) 0.9f else 0.8f),
+    /**
+     * How each depth looks. Over a light page the flakes are fainter and the nearest smaller, since
+     * they cross dark text.
+     */
+    fun looks(dark: Boolean): Array<SnowLook> = arrayOf(
+        SnowLook(scale = 0.08f, alpha = if (dark) 0.35f else 0.5f),
+        SnowLook(scale = 0.15f, alpha = if (dark) 0.6f else 0.7f),
+        SnowLook(scale = if (dark) 0.28f else 0.22f, alpha = if (dark) 0.9f else 0.8f),
     )
+
+    /** A flake's opacity: its depth's and its own [offset], never quite gone. */
+    fun alpha(look: SnowLook, offset: Float): Float = (look.alpha + offset).coerceIn(0.05f, 1f)
 
     /**
      * A flake's soft dot, center to edge: on a dark page a near white; white would vanish on a light
@@ -105,31 +85,30 @@ internal object Snow {
         return tilt(right = -upRight / length, down = upScreen / length)
     }
 
-    /** Where the lean heads at [seconds] on the frame clock with the phone at [tilt]: wind, gust and tilt, clamped. */
-    fun targetLean(seconds: Double, tilt: Float): Float {
-        val gust = GUST * sin(seconds * 2 * PI / GUST_PERIOD_SECONDS).toFloat()
-        return (WIND + gust + tilt * TILT_SHARE).coerceIn(-STEEPEST, STEEPEST)
+    /**
+     * Gravity's direction at [seconds] on the frame clock with the phone at [tilt], in radians toward
+     * the right: wind, gust and tilt. [SnowField] turns toward it, up to its steepest.
+     */
+    fun gravity(seconds: Double, tilt: Float): Float =
+        WIND + GUST * sin(seconds * 2 * PI / GUST_PERIOD_SECONDS).toFloat() + tilt
+}
+
+/**
+ * Holds the fall to [framesPerSecond] on a faster screen: whole screen frames are skipped, so the
+ * motion stays even, and never so many that it falls below that, so a 90 Hz screen draws them all.
+ */
+internal class FramePacer {
+    var framesPerSecond = Snow.FRAMES_PER_SECOND
+    private var lastSeen = 0L
+    private var lastDue = 0L
+
+    /** Whether the screen frame at [now] nanoseconds is drawn: when waiting for the next would be too late. */
+    fun due(now: Long): Boolean {
+        val interval = now - lastSeen
+        lastSeen = now
+        // A tenth over, so frames a little uneven still count as on time.
+        if (now - lastDue + interval <= 1_100_000_000L / framesPerSecond) return false
+        lastDue = now
+        return true
     }
-
-    /** [lean] eased toward [target] over [seconds]: [EASE] of the way each thirtieth, at any frame rate. */
-    fun eased(lean: Float, target: Float, seconds: Float): Float {
-        if (seconds <= 0f) return lean
-        val kept = (1f - EASE).pow(seconds * EASE_FRAMES_PER_SECOND)
-        return target + (lean - target) * kept
-    }
-
-    /** The field is the screen's bounds turned [STEEPEST] either way, so it covers the screen at any lean. */
-    fun fieldWidth(width: Float, height: Float): Float = width * cos(STEEPEST) + height * sin(STEEPEST)
-
-    fun fieldHeight(width: Float, height: Float): Float = width * sin(STEEPEST) + height * cos(STEEPEST)
-
-    /** Flakes of [depth] a second over a field [fieldWidthDp] wide: per phone width, capped, halved by [powerSave]. */
-    fun birthRate(depth: SnowDepth, fieldWidthDp: Float, powerSave: Boolean): Float {
-        val widths = min(fieldWidthDp / PHONE_WIDTH_DP, MOST_PHONE_WIDTHS)
-        return depth.flakesPerSecond * widths * if (powerSave) POWER_SAVE_SHARE else 1f
-    }
-
-    /** Long enough for the slowest flake of [depth] to cross a field [fieldHeightDp] tall and a flake past it. */
-    fun lifetime(depth: SnowDepth, fieldHeightDp: Float): Float =
-        (fieldHeightDp + FLAKE_DP) / (depth.dpPerSecond * (1f - SPEED_RANGE))
 }

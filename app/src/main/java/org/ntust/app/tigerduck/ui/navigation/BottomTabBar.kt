@@ -65,6 +65,12 @@ internal fun NavController.openSettingsOnMore(goToTab: (route: String) -> Unit) 
     navigate(Screen.Settings.route)
 }
 
+/** The tab the bottom bar shows selected on [route]: a page's own tab, or the one it was opened from. */
+internal fun selectedTabRoute(route: String?): String? = when {
+    route == Screen.Settings.route || route == Screen.TabEditor.route -> Screen.More.route
+    else -> route
+}
+
 /**
  * The bottom bar: [tabs] in the user's order, with More last, the one the page on screen belongs
  * to selected ([selectedTabRoute]). The class table tab holds its switcher, open while
