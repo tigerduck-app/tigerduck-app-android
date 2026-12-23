@@ -45,7 +45,9 @@ internal sealed class ClassTableTermSource {
          * transcript, [report]; and [cached], the term's list as it stands.
          * [servedBySelection] says course selection serves the term, which
          * is then never rebuilt. [withdrawn] are the courses the fetch took off
-         * the term, see TranscriptTerms.termFrom.
+         * the term, see TranscriptTerms.termFrom. Not asked of a rebuild: an
+         * ended term's transcript is final, leaves withdrawn rows out itself, and
+         * is all that can bring back a course dropped by mistake.
          */
         fun of(
             term: String,
