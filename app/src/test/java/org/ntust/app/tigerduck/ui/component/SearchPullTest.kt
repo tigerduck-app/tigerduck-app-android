@@ -264,4 +264,34 @@ class SearchPullTest {
 
         assertEquals(30f, drawer.revealPx, 0.01f)
     }
+
+    @Test
+    fun `a press during a wheel's settle stops it, and settles the drawer once let go`() = wheel { pull, frames ->
+        pull.notch(-35f)
+        // Past the wait and a few frames into the spring, which is shutting the drawer.
+        frames.run(15)
+        val midSpring = drawer.revealPx
+        assertTrue("the settle is under way at $midSpring", midSpring > 0f && midSpring < 25f)
+
+        pull.pressed = true
+        frames.run(60)
+        assertEquals("held under the press", midSpring, drawer.revealPx, 0.01f)
+
+        pull.pressed = false
+        frames.run(60)
+        assertEquals("let go, it settles shut", 0f, drawer.revealPx, 0.01f)
+    }
+
+    @Test
+    fun `a fling that ends under a new press leaves the settle to that press's release`() = wheel { pull, frames ->
+        drawer.consume(-20f)
+        pull.pressed = true
+        backgroundScope.launch(frames.clock) { pull.onPostFling(Velocity.Zero, Velocity.Zero) }
+        frames.run(60)
+        assertEquals("held under the press", 40f, drawer.revealPx, 0.01f)
+
+        pull.pressed = false
+        frames.run(60)
+        assertEquals("let go, it settles open", 60f, drawer.revealPx, 0.01f)
+    }
 }

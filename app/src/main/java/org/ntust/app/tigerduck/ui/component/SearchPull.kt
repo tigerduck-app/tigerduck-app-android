@@ -18,7 +18,7 @@ import kotlinx.coroutines.launch
  * Pulls a [SearchDrawer] open, as iOS pulls its search field down: a drag past the top of the list
  * this is set on opens it, and the list scrolling on shuts it first while [drawerInView]. A finger
  * let go part way, or a fling that ends with it part way, sends it the rest of the way, and a pinned
- * drawer stays ([SearchRevealState.pinned]). A drag that starts while it is on its way stops it.
+ * drawer stays ([SearchRevealState.pinned]). A press or a scroll that comes while it is on its way stops it.
  * A scroll with no press behind it and no fling after it, a mouse wheel's, that leaves it part way
  * settles it once scrolling has been quiet for [QUIET_MS]; a finger held still is never fought.
  *
@@ -35,18 +35,19 @@ class SearchPull(
 ) : NestedScrollConnection {
     /**
      * Whether a finger, a pen or a mouse button is down on the list, as [searchPull] watches it.
-     * The last press let go restarts the quiet wait: one that never dragged sends no fling to
-     * settle a drawer left part way, while a drag's fling, which follows its release, ends the wait
-     * and settles the drawer itself.
+     * A press stops a settle still springing, before any drag of its own: the drawer must not shut
+     * from under it. The last press let go restarts the quiet wait: one that never dragged sends no
+     * fling to settle a drawer left part way, while a drag's fling, which follows its release, ends
+     * the wait and settles the drawer itself.
      */
     internal var pressed = false
         set(value) {
-            val letGo = field && !value
+            if (field == value) return
             field = value
-            if (letGo) settleWhenQuiet()
+            if (value) settling?.cancel() else settleWhenQuiet()
         }
 
-    /** The settle running, which the next drag stops: from then on the finger owns the drawer. */
+    /** The settle running, which the next press or scroll stops: from then on that owns the drawer. */
     private var settling: Job? = null
 
     /** The wait for scrolling to go quiet before a settle, which each scroll restarts and a fling ends. */
@@ -103,13 +104,17 @@ class SearchPull(
         quietSettle = scope.launch {
             val start = withFrameNanos { it }
             while (withFrameNanos { it } - start < QUIET_MS * 1_000_000L) Unit
-            // A finger that came down during the wait, still within its touch slop, owns the drawer.
-            if (!pressed) settle()
+            settle()
         }
     }
 
-    /** [SearchRevealState.settle] as a job of its own, kept in [settling] for a drag to stop. */
+    /**
+     * [SearchRevealState.settle] as a job of its own, kept in [settling] for a press or a scroll to
+     * stop. Not under a press, which owns the drawer, even one still within its touch slop: its
+     * release settles it.
+     */
     private suspend fun settle() = coroutineScope {
+        if (pressed) return@coroutineScope
         val job = launch { reveal.settle() }
         settling = job
         try {
