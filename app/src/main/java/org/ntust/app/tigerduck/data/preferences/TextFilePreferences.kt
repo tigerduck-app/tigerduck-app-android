@@ -3,7 +3,6 @@ package org.ntust.app.tigerduck.data.preferences
 import android.content.SharedPreferences
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
-import kotlinx.coroutines.flow.asStateFlow
 import org.ntust.app.tigerduck.util.PageZoom
 
 /** How the file viewer shows a text file, as its ⋮ sets it. The defaults are source code's, the iPhone's. */
@@ -39,47 +38,63 @@ data class TextFileChoices(
 }
 
 /**
- * The [TextFileChoices], one set for plain text and source code alike: a switch once turned holds
- * for both. Device-local and kept at a sign-out, in [AppPreferences]' file, whose full reset
- * forgets them ([reload]).
+ * The [TextFileChoices] for source code, under the iPhone's names for them, and for plain text, which
+ * the iPhone leaves to Quick Look: a pick for one never touches the other. Device-local and kept at a
+ * sign-out, in [AppPreferences]' file, whose full reset forgets them ([reload]).
  */
 class TextFilePreferences internal constructor(private val prefs: SharedPreferences) {
-    private val state = MutableStateFlow(read())
+    private val source = MutableStateFlow(readSource())
+    private val plain = MutableStateFlow(readPlain())
 
-    val flow: StateFlow<TextFileChoices> = state.asStateFlow()
+    /** What was picked for [plain][isPlain] text, or for source code. */
+    fun flow(isPlain: Boolean): StateFlow<TextFileChoices> = if (isPlain) plain else source
 
     /** Keeps what [to] changes in [from], how the file was shown, and nothing else: the rest stays the kind's to decide. */
-    fun change(from: TextFileOptions, to: TextFileOptions) {
-        prefs.edit().apply {
-            if (to.wrapsLines != from.wrapsLines) putBoolean(WRAPS_LINES_KEY, to.wrapsLines)
-            if (to.showsLineNumbers != from.showsLineNumbers) putBoolean(LINE_NUMBERS_KEY, to.showsLineNumbers)
-            if (to.darkTheme != from.darkTheme) putBoolean(DARK_THEME_KEY, to.darkTheme)
-            if (to.textZoom != from.textZoom) putInt(TEXT_ZOOM_KEY, PageZoom.clamp(to.textZoom))
-        }.apply()
-        state.value = read()
+    fun change(isPlain: Boolean, from: TextFileOptions, to: TextFileOptions) {
+        if (isPlain) {
+            write(from, to, PLAIN_WRAPS_LINES_KEY, PLAIN_LINE_NUMBERS_KEY, PLAIN_DARK_THEME_KEY, PLAIN_TEXT_ZOOM_KEY)
+        } else {
+            write(from, to, WRAPS_LINES_KEY, LINE_NUMBERS_KEY, DARK_THEME_KEY, TEXT_ZOOM_KEY)
+        }
+        reload()
     }
 
     /** Reads the file again, once [AppPreferences.clearAllPrefs] has emptied it. */
     internal fun reload() {
-        state.value = read()
+        source.value = readSource()
+        plain.value = readPlain()
     }
 
+    private fun readSource() = read(WRAPS_LINES_KEY, LINE_NUMBERS_KEY, DARK_THEME_KEY, TEXT_ZOOM_KEY)
+    private fun readPlain() = read(PLAIN_WRAPS_LINES_KEY, PLAIN_LINE_NUMBERS_KEY, PLAIN_DARK_THEME_KEY, PLAIN_TEXT_ZOOM_KEY)
+
+    private fun write(from: TextFileOptions, to: TextFileOptions, wrapsKey: String, numbersKey: String, darkKey: String, zoomKey: String) =
+        prefs.edit().apply {
+            if (to.wrapsLines != from.wrapsLines) putBoolean(wrapsKey, to.wrapsLines)
+            if (to.showsLineNumbers != from.showsLineNumbers) putBoolean(numbersKey, to.showsLineNumbers)
+            if (to.darkTheme != from.darkTheme) putBoolean(darkKey, to.darkTheme)
+            if (to.textZoom != from.textZoom) putInt(zoomKey, PageZoom.clamp(to.textZoom))
+        }.apply()
+
     /** What is stored; null for nothing, or for what is of another type. */
-    private fun read() = TextFileChoices(
-        wrapsLines = stored(WRAPS_LINES_KEY) { prefs.getBoolean(WRAPS_LINES_KEY, true) },
-        showsLineNumbers = stored(LINE_NUMBERS_KEY) { prefs.getBoolean(LINE_NUMBERS_KEY, true) },
-        darkTheme = stored(DARK_THEME_KEY) { prefs.getBoolean(DARK_THEME_KEY, true) },
-        textZoom = stored(TEXT_ZOOM_KEY) { PageZoom.clamp(prefs.getInt(TEXT_ZOOM_KEY, PageZoom.DEFAULT)) },
+    private fun read(wrapsKey: String, numbersKey: String, darkKey: String, zoomKey: String) = TextFileChoices(
+        wrapsLines = stored(wrapsKey) { prefs.getBoolean(wrapsKey, true) },
+        showsLineNumbers = stored(numbersKey) { prefs.getBoolean(numbersKey, true) },
+        darkTheme = stored(darkKey) { prefs.getBoolean(darkKey, true) },
+        textZoom = stored(zoomKey) { PageZoom.clamp(prefs.getInt(zoomKey, PageZoom.DEFAULT)) },
     )
 
     private fun <T : Any> stored(storedKey: String, value: () -> T): T? =
         if (prefs.contains(storedKey)) runCatching(value).getOrNull() else null
 
-    /** The iPhone's names for them. */
     private companion object {
         const val WRAPS_LINES_KEY = "textFileWrapsLines"
         const val LINE_NUMBERS_KEY = "textFileShowsLineNumbers"
         const val DARK_THEME_KEY = "textFileDarkTheme"
         const val TEXT_ZOOM_KEY = "textFileTextZoom"
+        const val PLAIN_WRAPS_LINES_KEY = "plainTextFileWrapsLines"
+        const val PLAIN_LINE_NUMBERS_KEY = "plainTextFileShowsLineNumbers"
+        const val PLAIN_DARK_THEME_KEY = "plainTextFileDarkTheme"
+        const val PLAIN_TEXT_ZOOM_KEY = "plainTextFileTextZoom"
     }
 }

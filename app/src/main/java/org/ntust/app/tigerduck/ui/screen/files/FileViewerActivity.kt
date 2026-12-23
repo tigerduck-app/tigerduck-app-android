@@ -63,8 +63,9 @@ class FileViewerActivity : AppCompatActivity() {
                 "light" -> false
                 else -> isSystemInDarkTheme()
             }
-            val choices by preferences.textFile.flow.collectAsStateWithLifecycle()
-            val textOptions = choices.options(plain = kind == ViewerKind.TEXT, appIsDark = appIsDark)
+            val isPlain = kind == ViewerKind.TEXT
+            val choices by preferences.textFile.flow(isPlain).collectAsStateWithLifecycle()
+            val textOptions = choices.options(isPlain, appIsDark)
             // Text may have a theme of its own, bars and all.
             val dark = if (kind.isText) textOptions.darkTheme else appIsDark
             if (kind.isText) SideEffect { showBarIcons(onLight = !dark) }
@@ -83,7 +84,7 @@ class FileViewerActivity : AppCompatActivity() {
                     onShare = { start(FileViewer.shareIntent(uri, type, name)) },
                     onOpenElsewhere = { start(FileViewer.leavingIntent(uri, type, name)) },
                     textOptions = textOptions,
-                    onTextOptions = { preferences.textFile.change(from = textOptions, to = it) },
+                    onTextOptions = { preferences.textFile.change(isPlain, from = textOptions, to = it) },
                     onUnreadable = {
                         start(FileViewer.leavingIntent(uri, type, name))
                         finish()

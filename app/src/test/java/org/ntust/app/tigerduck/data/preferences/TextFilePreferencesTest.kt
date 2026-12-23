@@ -20,7 +20,7 @@ class TextFilePreferencesTest {
     private fun raw() = context.getSharedPreferences("tigerduck_prefs", Context.MODE_PRIVATE)
 
     private fun AppPreferences.shown(plain: Boolean = false, appIsDark: Boolean = false) =
-        textFile.flow.value.options(plain, appIsDark)
+        textFile.flow(plain).value.options(plain, appIsDark)
 
     @Test
     fun `source code is on the dark theme with line numbers until picked otherwise, whatever the app's theme`() {
@@ -43,21 +43,39 @@ class TextFilePreferencesTest {
     fun `turning one switch leaves the others to the file's kind`() {
         val prefs = AppPreferences(context)
         val plain = prefs.shown(plain = true)
-        prefs.textFile.change(from = plain, to = plain.copy(wrapsLines = false))
+        prefs.textFile.change(isPlain = true, from = plain, to = plain.copy(wrapsLines = false))
 
-        assertEquals(setOf("textFileWrapsLines"), raw().all.keys)
+        assertEquals(setOf("plainTextFileWrapsLines"), raw().all.keys)
         assertEquals(plain.copy(wrapsLines = false), prefs.shown(plain = true))
-        assertEquals(TextFileOptions(wrapsLines = false), prefs.shown())
+        assertEquals(true, prefs.shown(plain = true, appIsDark = true).darkTheme)
+    }
+
+    @Test
+    fun `a switch turned on and off again in one kind never touches the other`() {
+        for (isPlain in listOf(true, false)) {
+            val prefs = AppPreferences(context)
+            val other = prefs.shown(plain = !isPlain)
+            val before = prefs.shown(plain = isPlain)
+            val turned = TextFileOptions(!before.wrapsLines, !before.showsLineNumbers, !before.darkTheme, 150)
+            prefs.textFile.change(isPlain, from = before, to = turned)
+            assertEquals(turned, prefs.shown(plain = isPlain))
+            prefs.textFile.change(isPlain, from = turned, to = before)
+
+            assertEquals(before, prefs.shown(plain = isPlain))
+            assertEquals(other, prefs.shown(plain = !isPlain))
+            assertEquals(TextFileChoices(), prefs.textFile.flow(!isPlain).value)
+            prefs.clearAllPrefs()
+        }
     }
 
     @Test
     fun `a pick reaches the flow, is kept under its own key and survives a restart`() {
         val prefs = AppPreferences(context)
         val picked = TextFileOptions(wrapsLines = false, showsLineNumbers = false, darkTheme = false, textZoom = 130)
-        prefs.textFile.change(from = prefs.shown(), to = picked)
+        prefs.textFile.change(isPlain = false, from = prefs.shown(), to = picked)
 
         assertEquals(picked, prefs.shown())
-        assertEquals(picked, AppPreferences(context).shown(plain = true, appIsDark = true))
+        assertEquals(picked, AppPreferences(context).shown())
         assertEquals(
             listOf(false, false, false, 130),
             listOf("textFileWrapsLines", "textFileShowsLineNumbers", "textFileDarkTheme", "textFileTextZoom").map(raw().all::get),
@@ -67,20 +85,20 @@ class TextFilePreferencesTest {
     @Test
     fun `a size past the ends is held to them, and a value of another type is none`() {
         val prefs = AppPreferences(context)
-        prefs.textFile.change(from = TextFileOptions(), to = TextFileOptions(textZoom = 900))
+        prefs.textFile.change(isPlain = false, from = TextFileOptions(), to = TextFileOptions(textZoom = 900))
         assertEquals(200, prefs.shown().textZoom)
 
         raw().edit().putString("textFileDarkTheme", "no").putString("textFileTextZoom", "large").commit()
-        assertEquals(TextFileChoices(), AppPreferences(context).textFile.flow.value)
+        assertEquals(TextFileChoices(), AppPreferences(context).textFile.flow(false).value)
     }
 
     @Test
     fun `a full reset forgets them`() {
         val prefs = AppPreferences(context)
-        prefs.textFile.change(from = TextFileOptions(), to = TextFileOptions(darkTheme = false, textZoom = 150))
+        prefs.textFile.change(isPlain = false, from = TextFileOptions(), to = TextFileOptions(darkTheme = false, textZoom = 150))
 
         prefs.clearAllPrefs()
 
-        assertEquals(TextFileChoices(), prefs.textFile.flow.value)
+        assertEquals(TextFileChoices(), prefs.textFile.flow(false).value)
     }
 }
