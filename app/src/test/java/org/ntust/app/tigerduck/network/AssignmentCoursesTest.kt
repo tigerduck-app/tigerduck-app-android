@@ -4,6 +4,7 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import org.ntust.app.tigerduck.data.CourseRosterMerge
 import org.ntust.app.tigerduck.network.model.MoodleEnrolledCourse
 import org.ntust.app.tigerduck.shared.Course
 
@@ -50,6 +51,27 @@ class AssignmentCoursesTest {
         // Its copy merged down, until the sync takes it.
         val copy = course(B, manual = true).copy(moodleIdNumber = "$TERM$B")
         assertEquals(listOf(1), ids(of(null, cached = listOf(course(A), copy), dropped = setOf(B))))
+    }
+
+    /** A 合開 course's one Moodle site answers to both codes; with no list, as 1151 now, the roster is Moodle's own. */
+    @Test
+    fun `a co-listed course is asked, under the code kept, when only its other code was dropped`() {
+        fun coListed(own: String, other: String) =
+            MoodleEnrolledCourse(id = 4, fullname = "$TERM $own Course 合開 $other", shortname = null, idnumber = "$TERM$own", startdate = null, enddate = null)
+
+        for (site in listOf(coListed(own = A, other = B), coListed(own = B, other = A))) {
+            val sites = listOf(site, moodle(5, C))
+            fun asked(dropped: Set<String>, cached: List<Course>): Map<Int, String> {
+                val held = cached.mapTo(mutableSetOf()) { it.courseNo }
+                val roster = CourseRosterMerge.assignmentCourseNos(null, sites, dropped, held).toSet()
+                return of(roster, cached, dropped, sites).asked.associate { it.id to MoodleCourseIds.assignmentCourseNo(it, roster + held) }
+            }
+            assertEquals(mapOf(4 to A, 5 to C), asked(setOf(B), listOf(course(A), course(C))))
+            // The code dropped is the one the student had, the other another department's; or a copy of it is still held.
+            assertEquals(mapOf(5 to C), asked(setOf(B), listOf(course(C))))
+            assertEquals(mapOf(5 to C), asked(setOf(B), listOf(course(B), course(C))))
+            assertEquals(mapOf(5 to C), asked(setOf(A, B), listOf(course(A), course(C))))
+        }
     }
 
     private companion object {

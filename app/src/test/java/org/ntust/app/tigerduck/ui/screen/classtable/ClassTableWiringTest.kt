@@ -438,6 +438,8 @@ class ClassTableWiringTest {
             assertFalse("$name still takes Moodle's sites for a roster", "rosterOrder" in body(name))
         }
         assertCalls("fetchData", "rosterCourseNos = assignmentNos.toSet()")
+        // A co-listed course goes by the code kept: see AssignmentCoursesTest.
+        assertCalls("fetchData", "CourseRosterMerge.assignmentCourseNos(selectionNos, moodleForSem, withdrawn, held = cached.mapTo(mutableSetOf()) { it.courseNo })")
         assertFalse("the warm asks for assignments", "assignmentCourseNos" in body("warmTerm"))
     }
 

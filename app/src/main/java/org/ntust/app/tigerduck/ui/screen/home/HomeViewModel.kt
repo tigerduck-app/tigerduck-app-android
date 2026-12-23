@@ -835,11 +835,11 @@ class HomeViewModel @Inject constructor(
         if (withdrawn.isNotEmpty()) widgetUpdater.requestUpdate()
         val courseNos = listed?.enrolled // Recorded before the cache is written: a portal course not in it was dropped in 加退選.
         val recorded = courseNos?.let { dataCache.recordSelectionRoster(semester, it, signIn, answeredAt) }
-        val moodleForSemester = CourseRosterMerge.moodleCoursesFor(semester, moodleEnrolled).filterNot { course -> course.courseNos.any { it in withdrawn } }
+        val moodleForSemester = CourseRosterMerge.moodleCoursesFor(semester, moodleEnrolled)
         val moodleByNo = moodleForSemester.associateBy { it.courseNo }
         // Moodle adds no course to the term, but its courses' assignments are asked for when course selection gave nothing.
-        val rosterCourseNos = CourseRosterMerge.assignmentCourseNos(courseNos, moodleForSemester).toSet()
         val cached = dataCache.loadCourses(semester)
+        val rosterCourseNos = CourseRosterMerge.assignmentCourseNos(courseNos, moodleForSemester, withdrawn, held = cached.mapTo(mutableSetOf()) { it.courseNo }).toSet()
         // Course selection's answer, else the transcript's classes added, else the term as it is (tigerduck-app#890).
         val term = TranscriptTerms.termFrom(courseNos, report, semester, cached, withdrawn)
 

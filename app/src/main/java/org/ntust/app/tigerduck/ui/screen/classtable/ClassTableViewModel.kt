@@ -1695,17 +1695,15 @@ class ClassTableViewModel @Inject constructor(
                 courseColorStore.saveMoodleIds(fresh, moodleAll.mapTo(mutableSetOf()) { it.id }, _courses.value, signIn)
             }
 
-            val moodleForSem = CourseRosterMerge.moodleCoursesFor(semester, moodleAll).filterNot { course -> course.courseNos.any { it in withdrawn } }
+            val moodleForSem = CourseRosterMerge.moodleCoursesFor(semester, moodleAll)
             val moodleByNo = moodleForSem.associateBy { it.courseNo }
-            Log.i(
-                "ClassTableVM",
-                "moodleForSem[$semester]=${moodleForSem.size} -> ${moodleForSem.map { it.courseNo }}"
-            )
+            Log.i("ClassTableVM", "moodleForSem[$semester]=${moodleForSem.size} -> ${moodleForSem.map { it.courseNo }}")
 
-            val source = ClassTableTermSource.of(semester, selectionNos, report, servesSelectionSemester, cached = latestCourses(semester), withdrawn)
+            val cached = latestCourses(semester)
+            val source = ClassTableTermSource.of(semester, selectionNos, report, servesSelectionSemester, cached, withdrawn)
             Log.i("ClassTableVM", "source[$semester]=$source")
             // Whose assignments are asked for: course selection's courses, else every Moodle course of the term.
-            val assignmentNos = CourseRosterMerge.assignmentCourseNos(selectionNos, moodleForSem)
+            val assignmentNos = CourseRosterMerge.assignmentCourseNos(selectionNos, moodleForSem, withdrawn, held = cached.mapTo(mutableSetOf()) { it.courseNo })
 
             // Independent, so run concurrently, each result applied as soon as it lands.
             coroutineScope {

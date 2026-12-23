@@ -110,6 +110,12 @@ class HomeRefreshOrderTest {
         assertTrue("the widgets keep the course", at(body, "if (withdrawn.isNotEmpty()) widgetUpdater.requestUpdate()") > taken)
     }
 
+    /** A co-listed course's homework goes by the code kept: see AssignmentCoursesTest. */
+    @Test
+    fun `Home asks for the homework of what the term holds, whatever other code of it was dropped`() {
+        at(body("fetchCoursesAndAssignments"), "CourseRosterMerge.assignmentCourseNos(courseNos, moodleForSemester, withdrawn, held = cached.mapTo(mutableSetOf()) { it.courseNo })")
+    }
+
     /** A sign-in that does not get through is course selection's failure, red at once (#882). */
     @Test
     fun `a sign-in ahead of course selection that fails is reported`() {
