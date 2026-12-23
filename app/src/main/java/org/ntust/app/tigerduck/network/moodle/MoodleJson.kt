@@ -129,7 +129,8 @@ object MoodleJson {
      * A file's or a picture's address from a Moodle answer as the app keeps it: without the
      * credentials the scrub takes off the site's links, on any port of its host
      * ([MoodleCredentialScrub.stripped]), so none reaches the cache. A download adds the account's
-     * own as it goes ([MoodleFileUrls.downloadRequest]).
+     * own as it goes ([MoodleFileUrls.downloadRequest]). One the scrub dropped is the site's front
+     * page ([MoodleCredentialScrub.isDropped]), which a file's row says it cannot open.
      */
     fun keptFileUrl(url: String): String = MoodleCredentialScrub.stripped(url, wholeHost = true)
 

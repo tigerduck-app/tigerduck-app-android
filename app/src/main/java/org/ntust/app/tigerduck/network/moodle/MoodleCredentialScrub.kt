@@ -1,6 +1,7 @@
 package org.ntust.app.tigerduck.network.moodle
 
 import okhttp3.HttpUrl
+import okhttp3.HttpUrl.Companion.toHttpUrl
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import org.jsoup.Jsoup
 import org.jsoup.nodes.Comment
@@ -8,82 +9,94 @@ import org.jsoup.nodes.DataNode
 import org.jsoup.nodes.Element
 import org.jsoup.nodes.TextNode
 import org.ntust.app.tigerduck.shared.tls.pinHostName
-import java.net.URI
 
 /**
- * The places a Moodle credential rides in a URL: `token` and `wstoken` parameters, a
- * `/wstoken/<token>` segment, and the private access key in `/tokenpluginfile.php/<key>/`. Course
- * page text (labels and section summaries) goes through here before it is kept. Ported from iOS
- * `MoodleCredentialScrub`.
+ * The places a Moodle credential rides in a URL: `token`, `wstoken` and `privatetoken` parameters, a
+ * `/wstoken/<token>` segment, the private access key in `/tokenpluginfile.php/<key>/`, and the
+ * one-time `key` of an `autologin.php` link. Every address the app keeps, opens or shares goes
+ * through here. Ported from iOS `MoodleCredentialScrub`.
+ *
+ * An address is read once, as OkHttp and a browser read it, and scrubbed in that form. Only a
+ * credential in its plain place is taken out; a path that names one in any other way, at any of
+ * its decoded forms, is not picked apart but dropped whole, the site's front page left.
  */
 object MoodleCredentialScrub {
 
     /**
-     * A site [url] without its credentials and otherwise as written, the key's file under
-     * `/pluginfile.php/`; any other URL loses only its user information, which every URL loses.
-     * The site's are those on its origin (https, its host and its port) and relative ones. Names
-     * and segments compare after percent-decoding. One that does not parse loses its user
-     * information and, on the site, what the string form removes ([strippedText]). [written] may
-     * have any run of slashes after a web scheme, as a browser reads it. With [wholeHost], for a link
-     * leaving the app, every scheme and port of the site's host counts as the site's.
-     *
-     * The address as OkHttp and a browser read it is scrubbed too: a backslash before its query is
-     * a slash to them, java.net.URI may read another host, and they resolve dot segments. It is
-     * taken as the site's wherever the reading as written takes it so (a relative `https:path`
-     * among them). Where [written] has a backslash there or another host to java.net.URI, the
-     * result is their reading, scrubbed; otherwise it stays as written unless, read their way, it
-     * differs from their reading scrubbed, which then goes instead.
+     * A site [url] without its credentials, as OkHttp and a browser read it; one that carries none
+     * is as written, but for a backslash in its path, which goes as the slash they read. Any other
+     * site's URL loses only its user information, which every URL loses. The site's are those on
+     * its origin (https, its host and its port) and relative ones; with [wholeHost], for an address
+     * the app keeps or a link leaving it, every scheme and port of the site's host counts. The host
+     * is always the one read in [url].
      */
-    fun stripped(written: String, wholeHost: Boolean = false): String {
-        // A browser skips any run of slashes or backslashes after a web scheme to the authority,
-        // which java.net.URI reads as a path: user information there goes too.
-        val url = USER_AFTER_SLASHES.replace(written, "$1")
-        val asWritten = strippedAsWritten(url, wholeHost)
-        val read = url.toHttpUrlOrNull() ?: return asWritten.text
-        val browserForm = read.toString()
-        if (browserForm == url) return asWritten.text
-        val clean = strippedAsWritten(browserForm, wholeHost, site = asWritten.onSite).text
-        if (hasBackslashInPath(url) || readsAnotherHost(url, read)) return clean
-        return if (asWritten.text.toHttpUrlOrNull()?.toString() == clean) asWritten.text else clean
-    }
+    fun stripped(url: String, wholeHost: Boolean = false): String =
+        scrubbed(url, wholeHost) ?: if (hasBackslashInPath(url)) url.toHttpUrlOrNull()?.toString() ?: url else url
 
-    /** What the scrub made of a URL, and whether it took it as the site's. */
-    private class Scrubbed(val text: String, val onSite: Boolean)
+    /** A link of the site's host as it leaves the app, for a browser or another app: [stripped] over every scheme and port of the host. */
+    fun strippedLeaving(url: String): String = stripped(url, wholeHost = true)
+
+    /** Whether [url] is what the scrub leaves of an address it dropped: the site's front page, on any port. */
+    fun isDropped(url: String): Boolean =
+        url.toHttpUrlOrNull()?.let { isSite(it, wholeHost = true) && it == frontPage(it) } == true
 
     /** Whether [url] has a backslash before its query or fragment, which a browser reads as a slash. */
     internal fun hasBackslashInPath(url: String): Boolean = '\\' in url.substringBefore('?').substringBefore('#')
 
-    /**
-     * [stripped] of [url] as java.net.URI, or where it reads nothing the fallback, reads it; with
-     * [site], taken as the site's whatever its host.
-     */
-    private fun strippedAsWritten(url: String, wholeHost: Boolean, site: Boolean = false): Scrubbed {
-        val uri = runCatching { URI(url) }.getOrNull() ?: return strippedUnparsed(url, wholeHost, site)
-        // `https:path` with no slashes reads, in a browser, on the page's own origin: relative.
-        if (uri.isOpaque) {
-            val relative = uri.scheme.equals("https", ignoreCase = true)
-            return Scrubbed(if (relative) "${uri.scheme}:" + strippedReference(url.substringAfter(':')) else url, relative)
+    /** [url] without what [stripped] takes out, or null when it carries nothing to take. */
+    private fun scrubbed(url: String, wholeHost: Boolean): String? {
+        val site = "${MoodleSite.origin}/".toHttpUrl()
+        // On its own first where no page's address stands behind it: `https:host/x` names a host there.
+        val read = (if (wholeHost) url.toHttpUrlOrNull() else null) ?: site.resolve(url) ?: return scrubbedUnread(url, wholeHost)
+        val onSite = isSite(read, wholeHost)
+        val clean = if (onSite) cleaned(read) else withoutUser(read)
+        // What a dot segment takes out of the path as read is still in the address as written.
+        if (clean == read && !(onSite && namesCredential(url))) return null
+        if (HAS_AUTHORITY.containsMatchIn(url)) return clean.toString()
+        // A relative one stays relative, unless what is left is empty, which is no link, or would read as another address.
+        val rooted = clean.toString().removePrefix(frontPage(clean).toString().removeSuffix("/"))
+        val relative = if (url.trimStart().startsWith('/') || url.trimStart().startsWith('\\')) rooted else rooted.removePrefix("/")
+        return relative.takeIf { it.isNotEmpty() && site.resolve(it) == clean } ?: clean.toString()
+    }
+
+    /** [read], an address of the site, without its credentials: its front page when its path is ambiguous. */
+    private fun cleaned(read: HttpUrl): HttpUrl {
+        if (isAutologin(read)) {
+            // Without its key the link only fails: the page it goes on to opens as any other does.
+            val page = read.queryParameter("urltogo")?.let(read::resolve)
+            return if (page == null || page.host != read.host || isAutologin(page)) frontPage(read) else cleaned(page)
         }
-        val authority = uri.rawAuthority
-        // From the authority as written: one java.net.URI keeps as a registry name, such as an
-        // escaped host's, has no user information of its own.
-        val keptAuthority = authority?.substringAfterLast('@')
-        val onSite = site || keptAuthority == null || isSiteAuthority(uri.scheme, keptAuthority, wholeHost)
-        val path = uri.rawPath.orEmpty()
-        val query = uri.rawQuery
-        val keptPath = if (onSite) strippedPath(path) else path
-        val keptQuery = if (onSite) strippedQuery(query) else query
-        if (keptPath == path && keptQuery == query && keptAuthority == authority) return Scrubbed(url, onSite)
-        return Scrubbed(
-            buildString {
-                uri.scheme?.let { append(it).append(':') }
-                keptAuthority?.let { append("//").append(it) }
-                append(keptPath)
-                keptQuery?.let { append('?').append(it) }
-                uri.rawFragment?.let { append('#').append(it) }
-            },
-            onSite,
-        )
+        val segments = strippedSegments(read.encodedPathSegments) ?: return frontPage(read)
+        val clean = withoutUser(read).newBuilder()
+            .encodedPath(segments.joinToString("/", prefix = "/"))
+            .encodedQuery(strippedQuery(read.encodedQuery))
+            .encodedFragment(read.encodedFragment?.takeUnless(::namesCredential))
+            .build()
+        return if (isAutologin(clean)) frontPage(read) else clean
+    }
+
+    private fun withoutUser(url: HttpUrl): HttpUrl =
+        if (url.username.isEmpty() && url.password.isEmpty()) url else url.newBuilder().username("").password("").build()
+
+    private fun frontPage(url: HttpUrl): HttpUrl = withoutUser(url).newBuilder().encodedPath("/").query(null).fragment(null).build()
+
+    /** Whether [url] is Moodle's one-time sign-in link, its path read as leniently as a server might. */
+    private fun isAutologin(url: HttpUrl): Boolean {
+        val path = decodedForms(url.encodedPath).last().lowercase().split('/', '\\').filter { it.isNotEmpty() }
+        return path.take(AUTOLOGIN.size).map { it.substringBefore(';') } == AUTOLOGIN
+    }
+
+    /**
+     * [url], which OkHttp does not read, such as one of another scheme, without user information;
+     * on the site's host, or with none, one that names a credential goes, but for its host.
+     */
+    private fun scrubbedUnread(url: String, wholeHost: Boolean): String? {
+        val match = AUTHORITY.find(url)
+        val authority = match?.groups?.get(2) ?: return if (namesCredential(url)) "" else null
+        val hostPort = authority.value.substringAfterLast('@')
+        val kept = url.replaceRange(authority.range, hostPort)
+        val drops = isSiteAuthority(match.groups[1]?.value, hostPort, wholeHost) && namesCredential(kept)
+        return (if (drops) kept.take(authority.range.first + hostPort.length) + "/" else kept).takeIf { it != url }
     }
 
     /**
@@ -129,56 +142,6 @@ object MoodleCredentialScrub {
     }
 
     /**
-     * A link of the site's host as it leaves the app, for a browser or another app: [stripped] over
-     * every scheme and port of the host. Its host is the one OkHttp and a browser read in [url];
-     * were it ever another, that host's front page goes instead, nothing else of [url] with it.
-     */
-    fun strippedLeaving(url: String): String {
-        val scrubbed = stripped(url, wholeHost = true)
-        val read = url.toHttpUrlOrNull() ?: return scrubbed
-        val host = scrubbed.toHttpUrlOrNull()?.host
-        if (host != null && pinHostName(host) == pinHostName(read.host)) return scrubbed
-        return read.newBuilder().username("").password("").encodedPath("/").query(null).fragment(null).build().toString()
-    }
-
-    /**
-     * Whether the host java.net.URI reads in [url], or, where it reads nothing, a reader that
-     * ends the authority only at `/`, `?` or `#`, is another than the one OkHttp read ([read]): a
-     * backslash ends it to OkHttp and a browser. None read, as for `https:path`, is no other.
-     */
-    private fun readsAnotherHost(url: String, read: HttpUrl): Boolean {
-        val uri = runCatching { URI(url) }.getOrNull()
-        val authority = if (uri != null) uri.rawAuthority else URI_AUTHORITY.find(url)?.groups?.get(2)?.value
-        val hostPort = authority?.substringAfterLast('@') ?: return false
-        val host = "https://$hostPort/".toHttpUrlOrNull()?.host ?: return true
-        return pinHostName(host) != pinHostName(read.host)
-    }
-
-    /**
-     * [url], which `java.net.URI` does not read, without user information, and on the site, or
-     * relative, without its credential items (escaped names too) and segments.
-     */
-    private fun strippedUnparsed(url: String, wholeHost: Boolean, site: Boolean): Scrubbed {
-        val match = AUTHORITY.find(url)
-        val authority = match?.groups?.get(2)
-        val hostPort = authority?.value?.substringAfterLast('@')
-        val kept = if (authority != null && hostPort != null) url.replaceRange(authority.range, hostPort) else url
-        if (!site && hostPort != null && !isSiteAuthority(match.groups[1]?.value, hostPort, wholeHost)) return Scrubbed(kept, false)
-        val start = if (authority != null && hostPort != null) authority.range.first + hostPort.length else 0
-        return Scrubbed(kept.take(start) + strippedReference(kept.drop(start)), true)
-    }
-
-    /** [reference], a path with its query and fragment, without the site's credentials. */
-    private fun strippedReference(reference: String): String {
-        val fragmentAt = reference.indexOf('#').takeIf { it >= 0 } ?: reference.length
-        val target = reference.take(fragmentAt)
-        val queryAt = target.indexOf('?')
-        val path = if (queryAt < 0) target else target.take(queryAt)
-        val query = strippedQuery(if (queryAt < 0) null else target.drop(queryAt + 1))
-        return strippedText(strippedPath(path)) + query?.let { "?$it" }.orEmpty() + reference.drop(fragmentAt)
-    }
-
-    /**
      * Text that is not one URL, a text node's or an attribute's: each absolute URL in it as
      * [stripped] takes it, so another site's keeps its parameters, and the rest by the string form,
      * relative and bare credentials taken as the site's.
@@ -195,12 +158,13 @@ object MoodleCredentialScrub {
 
     /**
      * Text with no absolute or scheme-relative URL in it, its relative URLs and bare query items
-     * taken as the site's: the string form, then each query run's credential items, escaped or
-     * behind doubled `&amp;`s, too.
+     * taken as the site's: each relative URL by [scrubbed], then what is left by the string form
+     * and as query items, escaped or behind doubled `&amp;`s.
      */
     private fun strippedRest(text: String): String {
-        val paths = PATH_RUN.replace(AMP_TOKEN.replace(strippedText(text), "")) { run -> strippedPath(run.value) }
-        return QUERY_RUN.replace(paths) { run -> strippedQuery(run.value.drop(1))?.let { "?$it" }.orEmpty() }
+        val urls = RELATIVE_IN_TEXT.replace(text) { run -> scrubbed(run.value, wholeHost = false) ?: run.value }
+        val bare = AMP_TOKEN.replace(strippedText(urls), "")
+        return QUERY_RUN.replace(bare) { run -> strippedQuery(run.value.drop(1))?.let { "?$it" }.orEmpty() }
     }
 
     /**
@@ -211,94 +175,52 @@ object MoodleCredentialScrub {
      */
     private fun isSiteAuthority(scheme: String?, hostPort: String, wholeHost: Boolean = false): Boolean {
         if (!wholeHost && scheme != null && !scheme.equals("https", ignoreCase = true)) return false
-        val url = "https://$hostPort/".toHttpUrlOrNull() ?: return false
-        return pinHostName(url.host) == pinHostName(MoodleSite.host) && (wholeHost || url.port == MoodleSite.port)
+        return "https://$hostPort/".toHttpUrlOrNull()?.let { isSite(it, wholeHost) } == true
     }
 
+    /** Whether [url] is on the site's origin, a trailing dot of its host aside; with [wholeHost], on its host, any scheme or port. */
+    private fun isSite(url: HttpUrl, wholeHost: Boolean): Boolean =
+        pinHostName(url.host) == pinHostName(MoodleSite.host) && (wholeHost || url.isHttps && url.port == MoodleSite.port)
+
     /**
-     * [path] without a `/wstoken/<token>` pair, and with `/tokenpluginfile.php/<key>/` as
-     * `/pluginfile.php/`, each segment read at any of its decoded forms ([decodedForms]), in any
-     * case, as iOS's `stripped` reads it. A backslash separates segments as a slash does, raw, as a
-     * browser reads it, or escaped at any depth [decodedForms] reads, as a server may decode it;
-     * the separators kept stay as written.
+     * A path's [segments] without a `wstoken` and its value, and with `tokenpluginfile.php` and its
+     * key as `pluginfile.php`, the marker read at any of its decoded forms, as iOS's `stripped`
+     * reads it, and its value the next segment not empty. Null when they are ambiguous: a value
+     * that is no plain key, or a segment that names a credential in any other way.
      */
-    private fun strippedPath(path: String): String {
-        val segments = SEGMENT_SEPARATOR.split(path)
-        // separators[i] stands between segments[i] and segments[i + 1].
-        val separators = SEGMENT_SEPARATOR.findAll(path).map { it.value }.toList()
-        // One pass: a kept segment keeps the separator before it, but for the first one kept.
-        val out = StringBuilder(path.length)
-        var first = true
-        fun keep(at: Int, text: String) {
-            if (!first) out.append(separators[at - 1])
-            out.append(text)
-            first = false
-        }
-        // The segment a marker at [at] takes as its value: the next one not empty, past any empty
-        // ones a doubled or trailing separator leaves; else the next one; null at the end. Asked
-        // only at a marker, and the pass goes on after its value, so no segment is scanned twice.
-        fun valueAt(at: Int): Int? =
-            (at + 1 until segments.size).firstOrNull { segments[it].isNotEmpty() } ?: (at + 1).takeIf { it < segments.size }
+    private fun strippedSegments(segments: List<String>): List<String>? {
+        val kept = ArrayList<String>(segments.size)
         var index = 0
         while (index < segments.size) {
-            val segment = segments[index]
-            val names = if (segment.isEmpty()) emptyList() else decodedForms(segment).map { it.lowercase() }
-            val whole = PATH_MARKERS.firstOrNull { it in names }
-            val hidden = if (whole != null || segment.isEmpty()) null else hiddenMarker(segment)
-            val marker = whole ?: hidden?.first
-            // A marker parted from its value only by a decoding keeps its value in its own segment.
-            val value = if (marker == null || hidden?.second == true) null else valueAt(index)
-            when {
-                marker == null || (whole != null && value == null) -> keep(index, segment)
-                // The marker and its value go, with any empty segment between; the separator after
-                // the value stays. A hidden marker goes with its whole segment.
-                marker == "wstoken" -> index = value ?: index
-                // The key's path is pluginfile.php's, its key gone.
-                else -> {
-                    keep(index, "pluginfile.php")
-                    index = value ?: index
-                }
+            val segment = segments[index++]
+            val marker = decodedForms(segment).map { it.lowercase() }.firstOrNull { it in PATH_MARKERS }
+            if (marker == null) {
+                if (namesCredential(segment)) return null
+                kept += segment
+                continue
             }
-            index++
+            while (index < segments.size && segments[index].isEmpty()) index++
+            val value = segments.getOrNull(index++)
+            when {
+                // Nothing after it: a name of its own.
+                value == null -> kept += segment
+                !PLAIN_KEY.matches(value) || value.lowercase() in PATH_MARKERS -> return null
+                marker == KEY_SCRIPT -> kept += "pluginfile.php"
+            }
         }
-        return out.toString()
+        return kept
     }
 
-    /**
-     * The credential marker, `wstoken` or `tokenpluginfile.php`, that a decoded form of [segment]
-     * holds among the parts a slash or backslash it decodes to makes, as in `wstoken%255%43<token>`,
-     * and whether its value is among them too: a part not empty after it, so a form ending in a
-     * separator, such as `wstoken%2F`, leaves its value to the next segment; null for none.
-     */
-    private fun hiddenMarker(segment: String): Pair<String, Boolean>? {
-        for (form in decodedForms(segment)) {
-            val parts = form.split('/', '\\')
-            if (parts.size < 2) continue
-            val at = parts.indexOfFirst { it.lowercase() in PATH_MARKERS }
-            if (at >= 0) return parts[at].lowercase() to parts.drop(at + 1).any { it.isNotEmpty() }
-        }
-        return null
-    }
+    /** Whether [value] names a credential between separators, or as a query item, at any of its decoded forms. */
+    private fun namesCredential(value: String): Boolean = decodedForms(value).any(CREDENTIAL::containsMatchIn)
 
-    private val PATH_MARKERS = setOf("wstoken", "tokenpluginfile.php")
-
-    /** [query] without its credential items, or null when none is left; as written when it had none. */
+    /** [query] without the items that name a credential, or null when none is left; as written when it had none. */
     private fun strippedQuery(query: String?): String? {
         query ?: return null
         val items = query.split('&')
-        val kept = items.filterNot { isCredentialItem(it) }
+        val kept = items.filterNot { item -> item.lowercase() in PARAMETER_NAMES || namesCredential(item) }
         if (kept.size == items.size) return query
         return kept.takeIf { it.isNotEmpty() }?.joinToString("&")
-    }
-
-    /**
-     * Whether a query [item]'s name, at any of its decoded forms ([decodedForms], as iOS's
-     * `isCredentialName` reads it), in any case and after any doubled `&amp;`'s `amp;`, is a credential's.
-     */
-    private fun isCredentialItem(item: String): Boolean = decodedForms(item.substringBefore('=')).any { form ->
-        var name = form.lowercase()
-        while (name.startsWith("amp;")) name = name.removePrefix("amp;")
-        name in PARAMETER_NAMES
     }
 
     /**
@@ -351,17 +273,11 @@ object MoodleCredentialScrub {
     )
 
     /**
-     * A path run in text: `/` or `\` and segments, up to a query, a fragment, a space, a quote or a
-     * bracket. One class after the first separator, with no repeated group: java.util.regex repeats
-     * a group by recursion, which a long run of slashes would take past the stack.
+     * A relative URL in text: from a `/` or `\`, the last of a run of them, up to a space, a quote or
+     * a bracket. No repeated group: java.util.regex repeats one by recursion, which a long run of
+     * slashes would take past the stack.
      */
-    private val PATH_RUN = Regex("""[/\\][^?#"'\s<>]*""")
-
-    /** A path's segment separator: a slash, or a backslash raw or escaped up to three times. */
-    private val SEGMENT_SEPARATOR = Regex("""/|\\|%(?:25){0,2}5[Cc]""")
-
-    /** User information after a web scheme and any run of slashes or backslashes a browser skips. */
-    private val USER_AFTER_SLASHES = Regex("""^(\s*(?:https?|wss?|ftp):[/\\]{2,})[^/\\?#@]*@""", RegexOption.IGNORE_CASE)
+    private val RELATIVE_IN_TEXT = Regex("""[/\\](?![/\\])[^"'\s<>]*""")
 
     /** A query run in text: a `?` and what follows up to a space, quote, bracket or fragment. */
     private val QUERY_RUN = Regex("""\?[^\s#"'<>]*""")
@@ -370,15 +286,31 @@ object MoodleCredentialScrub {
     private val AMP_TOKEN = Regex("""&(?:amp;)+(?:ws)?token=[^&#"'\s<>]*""", RegexOption.IGNORE_CASE)
 
     /**
-     * A URL's scheme, if any, and its authority, user information included, spaces in it too, up to
-     * a backslash too, where OkHttp and a browser end it.
+     * A URL's scheme, if any, and its authority, user information included, spaces in it too, past
+     * any run of slashes or backslashes and up to the next, as a browser reads them.
      */
-    private val AUTHORITY = Regex("""^\s*(?:([A-Za-z][A-Za-z0-9+.-]*):)?//([^/\\?#]*)""")
+    private val AUTHORITY = Regex("""^\s*(?:([A-Za-z][A-Za-z0-9+.-]*):)?[/\\]{2,}([^/\\?#]*)""")
 
-    /** [AUTHORITY] as java.net.URI and readers like it end it: at `/`, `?` or `#` alone. */
-    private val URI_AUTHORITY = Regex("""^\s*(?:([A-Za-z][A-Za-z0-9+.-]*):)?//([^/?#]*)""")
+    /** An address that names its scheme or its host, rather than a relative one. */
+    private val HAS_AUTHORITY = Regex("""^\s*(?:[A-Za-z][A-Za-z0-9+.-]*:|[/\\]{2})""")
 
-    private val PARAMETER_NAMES = setOf("token", "wstoken")
+    private const val KEY_SCRIPT = "tokenpluginfile.php"
+
+    private val PATH_MARKERS = setOf("wstoken", KEY_SCRIPT)
+
+    /** Moodle's sign-in for the app's links, whose `key` signs in once. */
+    private val AUTOLOGIN = listOf("admin", "tool", "mobile", "autologin.php")
+
+    /** What a marker's value may be to be taken out with it: the letters and digits Moodle makes a token or key of. */
+    private val PLAIN_KEY = Regex("[A-Za-z0-9_-]+")
+
+    /** A path marker between separators, or a credential's query item. */
+    private val CREDENTIAL = Regex(
+        """(?:^|[/\\?&;])(?:(?:wstoken|tokenpluginfile\.php)(?:$|[/\\?&;=])|(?:ws|private)?token=)""",
+        RegexOption.IGNORE_CASE,
+    )
+
+    private val PARAMETER_NAMES = setOf("token", "wstoken", "privatetoken")
 
     private val URL_ATTRIBUTES = setOf("href", "src", "poster", "data", "action", "cite", "background")
 

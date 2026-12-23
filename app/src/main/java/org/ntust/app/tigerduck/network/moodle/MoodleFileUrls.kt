@@ -40,9 +40,9 @@ object MoodleFileUrls {
      * What goes, on Moodle's host (NTUST's or a local site's, either spelled with or without a
      * trailing dot, as OkHttp and a browser read it), whatever the scheme or port: first what the
      * scrub takes off the site's links ([MoodleCredentialScrub.strippedLeaving]: a `/wstoken/`
-     * segment, a token name escaped any way), then a
-     * query entry whose name, at any of its decoded forms, is `token`, `wstoken` or `privatetoken`,
-     * and a user. On Moodle's own credential paths, on any host, which covers links from a site the
+     * segment, a token name escaped any way, an `autologin.php` link for the page it opens; an
+     * address whose path hides a credential goes as the site's front page), then a query entry whose
+     * name, at any of its decoded forms, is `token`, `wstoken` or `privatetoken`, and a user. On Moodle's own credential paths, on any host, which covers links from a site the
      * app used before: the same query entries and user, the key of `tokenpluginfile.php/<key>` (the
      * path then `pluginfile.php`'s), the web service's `pluginfile.php` path for the web one once its
      * token goes, and an `autologin.php` link's one-time `key`; the REST script,

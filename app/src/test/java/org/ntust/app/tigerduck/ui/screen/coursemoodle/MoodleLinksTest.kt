@@ -67,9 +67,16 @@ class MoodleLinksTest {
         assertEquals("https://moodle2.ntust.edu.tw/pluginfile.php/1/a.pdf", moodleWebLink("https://moodle2.ntust.edu.tw/pluginfile.php\\wstoken\\SECRET1/1/a.pdf"))
         assertEquals("https://moodle2.ntust.edu.tw/pluginfile.php/1/a.pdf", moodleWebLink("https://moodle2.ntust.edu.tw/tokenpluginfile.php\\KEY2\\1/a.pdf"))
         assertEquals(
-            "https://moodle2.ntust.edu.tw/pluginfile.php/1/a.pdf",
+            "https://moodle2.ntust.edu.tw/",
             moodleWebLink("https://moodle2.ntust.edu.tw/webservice\\pluginfile.php/wstoken%5CSECRET3\\1/a.pdf"),
         )
+    }
+
+    @Test
+    fun `an autologin link opens the page it goes on to, which the app signs in to itself, without the link's key`() {
+        val link = moodleWebLink("https://moodle2.ntust.edu.tw/admin/tool/mobile/autologin.php?userid=7&key=S1&urltogo=https%3A%2F%2Fmoodle2.ntust.edu.tw%2Fmod%2Fpage%2Fview.php%3Fid%3D3")
+        assertEquals("https://moodle2.ntust.edu.tw/mod/page/view.php?id=3", link)
+        assertEquals(true, org.ntust.app.tigerduck.network.moodle.MoodleAutologin.isSignInTarget(link))
     }
 
     @Test

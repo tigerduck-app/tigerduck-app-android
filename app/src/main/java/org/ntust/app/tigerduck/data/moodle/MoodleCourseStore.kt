@@ -490,7 +490,7 @@ class MoodleCourseStore(
      */
     suspend fun download(ref: MoodleFileRef): MoodleAttachment {
         val file = ref.file
-        if (!MoodleFileUrls.isMoodleFile(file.url)) return MoodleAttachment.Link(file.url)
+        if (!MoodleFileUrls.isMoodleFile(file.url)) return MoodleAttachment.notDownloaded(file.url)
         if (file.size > MAX_DOWNLOAD_BYTES) return MoodleAttachment.Link(MoodleFileUrls.webUrl(file.url) ?: file.url)
         val downloads = downloads
         val location = location(ref)

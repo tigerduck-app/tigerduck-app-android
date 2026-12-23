@@ -49,9 +49,9 @@ class MoodleShareableUrlTest {
     }
 
     @Test
-    fun `an autologin link goes without its one-time key`() {
+    fun `an autologin link goes as the page it opens, without its one-time key`() {
         assertEquals(
-            "https://moodle2.ntust.edu.tw/admin/tool/mobile/autologin.php?userid=7&urltogo=https%3A%2F%2Fmoodle2.ntust.edu.tw%2Fmy%2F",
+            "https://moodle2.ntust.edu.tw/my/",
             MoodleFileUrls.shareable("https://moodle2.ntust.edu.tw/admin/tool/mobile/autologin.php?userid=7&key=secret&urltogo=https%3A%2F%2Fmoodle2.ntust.edu.tw%2Fmy%2F"),
         )
         // As the server reads the path: a doubled slash, %-encoding, a path parameter or path info.
@@ -158,7 +158,7 @@ class MoodleShareableUrlTest {
     fun `a path read past backslashes loses its wstoken and key, and another site's keeps its parameters as a browser reads it`() {
         assertEquals("https://moodle2.ntust.edu.tw/pluginfile.php/1/a.pdf", MoodleFileUrls.shareable("https://moodle2.ntust.edu.tw/pluginfile.php\\wstoken\\SECRET1/1/a.pdf"))
         assertEquals("https://moodle2.ntust.edu.tw/pluginfile.php/1/a.pdf", MoodleFileUrls.shareable("https://moodle2.ntust.edu.tw/tokenpluginfile.php\\KEY2\\1/a.pdf"))
-        assertEquals("https://moodle2.ntust.edu.tw/pluginfile.php/1/a.pdf", MoodleFileUrls.shareable("https://moodle2.ntust.edu.tw/pluginfile.php%5Cwstoken\\SECRET3/1/a.pdf"))
+        assertEquals("https://moodle2.ntust.edu.tw/", MoodleFileUrls.shareable("https://moodle2.ntust.edu.tw/pluginfile.php%5Cwstoken\\SECRET3/1/a.pdf"))
         assertEquals("https://example.com/a/b?token=theirs", MoodleFileUrls.shareable("https://example.com/a\\b?token=theirs"))
     }
 
