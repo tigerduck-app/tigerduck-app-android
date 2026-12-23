@@ -1,59 +1,160 @@
 package org.ntust.app.tigerduck.data
 
+import android.content.Context
+import com.google.gson.JsonParser
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Before
-import org.junit.Rule
 import org.junit.Test
-import org.junit.rules.TemporaryFolder
+import org.ntust.app.tigerduck.auth.session.AccountSessions
+import org.ntust.app.tigerduck.auth.session.SignOutOwed
+import org.ntust.app.tigerduck.data.preferences.AppPreferences
+import org.ntust.app.tigerduck.data.preferences.CredentialManager
+import org.ntust.app.tigerduck.debug.DebugFixtureStore
+import org.ntust.app.tigerduck.mail.store.SharedPrefsMailStateStore
+import org.ntust.app.tigerduck.util.JvmContext
 import java.io.File
 
 /**
  * The schema 6 → 7 step: course selection split its list on 2026-12-21, and builds before it
  * filed D01's courses, the term in session's (1151), under the term selection is open for (1152).
- * The step drops what they kept of that: every term's course selection answer, with its time,
- * and the open term's course cache, so the next fetch reads the right list and rebuilds the
- * term. Made-up course numbers.
+ * The step drops what they kept of that, told by the files themselves: a later term's course
+ * selection answer, with its time, and its course cache, when they hold 1151's courses. Run as an
+ * upgrade runs it, from schema 6. Made-up course numbers.
  */
 class DataMigrationSelectionListsTest {
 
-    @get:Rule
-    val tmp = TemporaryFolder()
-
+    private val context = JvmContext()
+    private val prefs = AppPreferences(context)
     private lateinit var cacheDir: File
     private lateinit var userDataDir: File
 
     @Before
     fun setUp() {
-        cacheDir = tmp.newFolder("cache", "TigerDuckCache")
-        userDataDir = tmp.newFolder("files", "TigerDuckData")
+        cacheDir = File(context.cacheDir, "TigerDuckCache").apply { mkdirs() }
+        userDataDir = File(context.filesDir, "TigerDuckData").apply { mkdirs() }
+    }
+
+    /** The app's first launch after an upgrade from a schema 6 build. */
+    private fun upgrade() {
+        prefs.dataSchemaVersion = 6
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined)
+        val sessions = AccountSessions(
+            DebugFixtureStore(context), scope,
+            SignOutOwed(context.getSharedPreferences("wipe", Context.MODE_PRIVATE)), SharedPrefsMailStateStore(context),
+        )
+        val credentials = CredentialManager(context.getSharedPreferences("credentials", Context.MODE_PRIVATE))
+        assertEquals(DataMigration.Outcome.Ok, DataMigration(context, prefs, credentials, sessions).run())
+        scope.cancel()
+        assertEquals(7, prefs.dataSchemaVersion)
     }
 
     private fun write(dir: File, name: String, body: String) = File(dir, name).apply { writeText(body) }
 
+    private fun courses(term: String, vararg nos: String) =
+        write(cacheDir, "courses_$term.json", nos.joinToString(",", "[", "]") { """{"courseNo":"$it","courseName":"A"}""" })
+
+    private fun rosters(body: String) = write(userDataDir, "selection_rosters.json", body)
+
+    private fun answeredAt(body: String) = write(userDataDir, "selection_answered_at.json", body)
+
+    private fun assertJson(expected: String, file: File) =
+        assertEquals(JsonParser.parseString(expected), JsonParser.parseString(file.readText()))
+
     @Test
-    fun `drops every term's course selection answer and when it came`() {
-        val rosters = write(userDataDir, "selection_rosters.json", """{"1151":["XA0000001"],"1152":["XA0000001","XB0000002"]}""")
-        val answeredAt = write(userDataDir, "selection_answered_at.json", """{"1151":1800000000000,"1152":1800000000001}""")
+    fun `an upgrade drops 1151's courses filed under 1152, and keeps 1151's own`() {
+        val rosters = rosters("""{"1142":["XC0000003"],"1151":["XA0000001","XB0000002"],"1152":["XA0000001","XB0000002"]}""")
+        val answeredAt = answeredAt("""{"1151":1790000000000,"1152":1797800000000}""")
+        val misfiled = courses("1152", "XA0000001")
+        val kept = listOf(courses("1151", "XA0000001", "XB0000002"), courses("1142", "XC0000003"))
 
-        DataMigration.dropSelectionLists(cacheDir, userDataDir, selectionTerm = "1152")
+        upgrade()
 
-        assertFalse(rosters.exists())
-        assertFalse(answeredAt.exists())
+        assertFalse(misfiled.exists())
+        assertEquals(listOf(true, true), kept.map { it.exists() })
+        assertJson("""{"1142":["XC0000003"],"1151":["XA0000001","XB0000002"]}""", rosters)
+        assertJson("""{"1151":1790000000000}""", answeredAt)
+    }
+
+    /** The catalogue last read says 1151 on a phone that has not asked since, and 1161 on one that upgrades late. */
+    @Test
+    fun `the term the catalogue last gave does not matter`() {
+        for (selection in listOf("1151", "1152", "1161", null)) {
+            prefs.semesterCatalogSelection = selection
+            val inSession = courses("1151", "XA0000001")
+            val misfiled = courses("1152", "XA0000001")
+            rosters("""{"1151":["XA0000001"],"1152":["XA0000001"]}""")
+
+            upgrade()
+
+            assertTrue("$selection", inSession.exists())
+            assertFalse("$selection", misfiled.exists())
+        }
+    }
+
+    /** One a build before this read once D01 listed 1152: right, and with the colors picked on it. */
+    @Test
+    fun `a later term's list with none of 1151's courses stays`() {
+        val rosters = rosters("""{"1151":["XA0000001"],"1152":["XN0000005"]}""")
+        val answeredAt = answeredAt("""{"1151":1790000000000,"1152":1803000000000}""")
+        val own = courses("1152", "XN0000005")
+        val before = listOf(rosters, answeredAt, own).map { it.readText() }
+
+        upgrade()
+
+        assertEquals(before, listOf(rosters, answeredAt, own).map { it.readText() })
+    }
+
+    /** The cache keeps only the courses the later term also offers; the answer lists all of 1151's. */
+    @Test
+    fun `the answer and the cache of a term are judged together`() {
+        val rosters = rosters("""{"1151":["XA0000001"],"1152":["XA0000001","XN0000005"]}""")
+        val cached = courses("1152", "XN0000005")
+
+        upgrade()
+
+        assertFalse(cached.exists())
+        assertJson("""{"1151":["XA0000001"]}""", rosters)
     }
 
     @Test
-    fun `drops the open term's course cache, and no other term's`() {
-        val open = write(cacheDir, "courses_1152.json", """[{"courseNo":"XA0000001","courseName":"A"}]""")
-        val inSession = write(cacheDir, "courses_1151.json", """[{"courseNo":"XA0000001","courseName":"A"}]""")
-        val past = write(cacheDir, "courses_1142.json", """[{"courseNo":"XC0000003","courseName":"C"}]""")
+    fun `with nothing known of 1151 a later term's list goes`() {
+        val cached = courses("1152", "XN0000005")
+        val rosters = rosters("""{"1152":["XN0000005"]}""")
 
-        DataMigration.dropSelectionLists(cacheDir, userDataDir, selectionTerm = "1152")
+        upgrade()
 
-        assertFalse(open.exists())
-        assertTrue(inSession.exists())
-        assertTrue(past.exists())
+        assertFalse(cached.exists())
+        assertJson("{}", rosters)
+    }
+
+    /** A build before the answers were kept, or with 1151's answer never given: the caches tell. */
+    @Test
+    fun `with no answer kept the caches tell`() {
+        val inSession = courses("1151", "XA0000001", "XB0000002")
+        val misfiled = courses("1152", "XB0000002")
+        val own = courses("1161", "XN0000005")
+
+        upgrade()
+
+        assertEquals(listOf(true, false, true), listOf(inSession, misfiled, own).map { it.exists() })
+    }
+
+    @Test
+    fun `answers that cannot be read go, and the caches still tell`() {
+        val unreadable = listOf(rosters("""{"1152":["""), answeredAt("[]"))
+        val inSession = courses("1151", "XA0000001")
+        val misfiled = courses("1152", "XA0000001")
+
+        upgrade()
+
+        assertEquals(listOf(false, false), unreadable.map { it.exists() })
+        assertEquals(listOf(true, false), listOf(inSession, misfiled).map { it.exists() })
     }
 
     /**
@@ -65,49 +166,27 @@ class DataMigrationSelectionListsTest {
         val kept = listOf(
             write(userDataDir, "selection_dropped.json", """{"1152":["XD0000004"]}"""),
             write(userDataDir, "server_dropped.json", """{"1152":["XD0000004"]}"""),
-            write(userDataDir, "manual_courses_1152.json", """[{"courseNo":"XH0000008","courseName":"H","isManual":true}]"""),
+            write(userDataDir, "manual_courses_1152.json", """[{"courseNo":"XA0000001","courseName":"H","isManual":true}]"""),
             write(userDataDir, "deleted_courses.json", """["1152:XE0000005"]"""),
             write(cacheDir, "assignments.json", "[]"),
+            write(cacheDir, "courses.json", """[{"courseNo":"XA0000001","courseName":"A"}]"""),
+            write(cacheDir, "courses_later.json", """[{"courseNo":"XA0000001","courseName":"A"}]"""),
         )
+        courses("1151", "XA0000001")
 
-        DataMigration.dropSelectionLists(cacheDir, userDataDir, selectionTerm = "1152")
+        upgrade()
 
         assertEquals(kept.map { true }, kept.map { it.exists() })
     }
 
     @Test
-    fun `with no open term known, only the answers go`() {
-        val rosters = write(userDataDir, "selection_rosters.json", """{"1151":["XA0000001"]}""")
-        val courses = write(cacheDir, "courses_1151.json", """[{"courseNo":"XA0000001","courseName":"A"}]""")
-
-        DataMigration.dropSelectionLists(cacheDir, userDataDir, selectionTerm = null)
-
-        assertFalse(rosters.exists())
-        assertTrue(courses.exists())
-    }
-
-    @Test
-    fun `an open term that is not a term code names no file`() {
-        val outside = write(tmp.root, "courses_x.json", "[]")
-        val legacy = write(cacheDir, "courses.json", """[{"courseNo":"XA0000001","courseName":"A"}]""")
-
-        for (term in listOf("../../courses_x", "", "abcd", "1152/..")) {
-            DataMigration.dropSelectionLists(cacheDir, userDataDir, selectionTerm = term)
-        }
-
-        assertTrue(outside.exists())
-        assertTrue(legacy.exists())
-    }
-
-    @Test
     fun `an install with nothing kept is left as it is`() {
-        DataMigration.dropSelectionLists(File(tmp.root, "none"), File(tmp.root, "none either"), selectionTerm = "1152")
+        cacheDir.delete()
+        userDataDir.delete()
 
-        assertEquals(listOf("cache", "files"), tmp.root.list()!!.sorted())
-    }
+        upgrade()
 
-    @Test
-    fun `the step runs after schema 6`() {
-        assertEquals(7, DataMigration.CURRENT_SCHEMA)
+        assertFalse(cacheDir.exists())
+        assertFalse(userDataDir.exists())
     }
 }
