@@ -592,14 +592,14 @@ class DataCache @Inject constructor(
     ) = selectionDropsMutex.withLock { recordDropsLocked(semester, roster, alsoListed, isFinal = true, signIn) }
 
     /**
-     * Adds [courseNos], withdrawn from (`WithdrawnCourses`), to [semester]'s dropped set, and takes them out of its kept
-     * answer, forgotten once empty or when a list named only such courses ([forgetsAnswer]), which then dates it. Nothing for a
-     * fetch [answeredAt] before the kept answer, as [recordSelectionRoster] refuses it, or once [signIn] has ended.
+     * Adds [courseNos], withdrawn from (`WithdrawnCourses`), to [semester]'s dropped set, and takes them out of its kept answer,
+     * forgotten once empty or when a list named only such courses ([forgetsAnswer]). A list that told of them ([isByList]) dates the
+     * term, so an older one is refused. Nothing for a fetch [answeredAt] before the kept answer, or once [signIn] has ended.
      */
-    suspend fun recordWithdrawn(semester: String, courseNos: Set<String>, forgetsAnswer: Boolean, signIn: SignIn, answeredAt: Long) = selectionDropsMutex.withLock {
+    suspend fun recordWithdrawn(semester: String, courseNos: Set<String>, isByList: Boolean, forgetsAnswer: Boolean, signIn: SignIn, answeredAt: Long) = selectionDropsMutex.withLock {
         val times = loadSelectionAnsweredAt()
         if ((times[semester] ?: 0L) > answeredAt) return@withLock
-        if (forgetsAnswer) saveToUserData(times + (semester to answeredAt), SELECTION_ANSWERED_AT_FILE, signIn)
+        if (isByList) saveToUserData(times + (semester to answeredAt), SELECTION_ANSWERED_AT_FILE, signIn)
         val kept = loadSelectionRosters()
         val answer = if (forgetsAnswer) emptyList() else kept[semester].orEmpty() - courseNos
         if (answer != kept[semester].orEmpty()) saveToUserData(if (answer.isEmpty()) kept - semester else kept + (semester to answer), SELECTION_ROSTERS_FILE, signIn)

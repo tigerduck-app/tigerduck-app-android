@@ -116,11 +116,15 @@ class WithdrawnCoursesTest {
 
     @Test
     fun `a withdrawn course added by hand stays, before and after its drop, its add still waiting included`() = runTest {
+        // Its add still waiting, with no row of it here yet.
+        cache.saveCourses(listOf(fetched(A)), TERM, testSignIn())
+        assertEquals(emptySet<String>(), takeOff(withdrewB, waiting = setOf(B)))
+        assertEquals(emptySet<String>(), dropped())
+
         cache.saveCourses(listOf(fetched(A), addedHere(B)), TERM, testSignIn())
         assertEquals(emptySet<String>(), takeOff(withdrewB))
         assertEquals(listOf(A, B), held())
         assertEquals(emptySet<String>(), dropped())
-        assertEquals(emptySet<String>(), takeOff(withdrewB, waiting = setOf(B)))
 
         // Dropped first, then added back by hand: the next fetch, which only gains, keeps it.
         cache.saveCourses(listOf(fetched(A), fetched(B)), TERM, testSignIn())
@@ -137,7 +141,7 @@ class WithdrawnCoursesTest {
     fun `the backend's row is not merged back and its copy leaves, but one another device added by hand stays`() = runTest {
         cache.saveCourses(listOf(fetched(A), mergedCopy(B)), TERM, testSignIn())
         takeOff(withdrewB)
-        assertEquals("a manual row is the sync's to take", listOf(A, B), held())
+        assertEquals("a copy no snapshot has told of is the sync's to take", listOf(A, B), held())
 
         fun sync(local: List<Course>, source: String) = CourseMembership.reconcileTerm(
             TERM, local, listOf(ServerCourse(A, A, TERM, moodleId = "$TERM$A", source = "ntust_portal"), ServerCourse(B, B, TERM, moodleId = "$TERM$B", source = source)),
@@ -228,6 +232,27 @@ class WithdrawnCoursesTest {
 
         assertEquals(RecordedSelection.Refused, cache.recordSelectionRoster(TERM, listOf(B), testSignIn(), answeredAt = 1_000L))
         assertEquals(setOf(B), dropped())
+    }
+
+    /** The list is dated with its withdrawals, before its own courses are recorded. */
+    @Test
+    fun `an answer older than a list with a withdrawn course is refused, before that list is recorded too`() = runTest {
+        cache.saveCourses(listOf(fetched(A), fetched(B)), TERM, testSignIn())
+        cache.recordSelectionRoster(TERM, listOf(A, B), testSignIn(), answeredAt = 500L)
+        takeOff(null, listed = ListedCourses(listOf(A), setOf(B), 2_000L))
+
+        assertEquals(RecordedSelection.Refused, cache.recordSelectionRoster(TERM, listOf(A, B), testSignIn(), answeredAt = 1_000L))
+        cache.recordSelectionRoster(TERM, listOf(A), testSignIn(), answeredAt = 2_000L)
+        assertEquals(setOf(B), dropped())
+        assertEquals(SelectionAnswer(setOf(A), 2_000L), cache.selectionAnswerIn(TERM))
+    }
+
+    /** The transcript is no answer of course selection's: the kept one keeps its own time, which `listsSince` reads. */
+    @Test
+    fun `a withdrawal only the transcript tells dates no kept answer`() = runTest {
+        cache.recordSelectionRoster(TERM, listOf(A, B), testSignIn(), answeredAt = 500L)
+        takeOff(withdrewB)
+        assertEquals(SelectionAnswer(setOf(A), 500L), cache.selectionAnswerIn(TERM))
     }
 
     /** No list at all, a page that failed or drifted, clears nothing. */

@@ -431,6 +431,15 @@ class ClassTableWiringTest {
         )
     }
 
+    /** A list that could not be had is as old as its fetch: another fetch may have kept a newer one while it failed. */
+    @Test
+    fun `a failed course selection fetch is dated by its start`() {
+        val body = body("fetchData")
+        val started = body.indexOf("val startedAt = System.currentTimeMillis()")
+        assertTrue("not dated before the fetch", started in 0 until body.indexOf("courseService.fetchEnrolledCourseNos("))
+        assertCalls("fetchData", "ListedCourses(emptyList(), readAtMs = startedAt)")
+    }
+
     /** Moodle's sites add no course to any term; they still decide whose assignments are asked for. */
     @Test
     fun `Moodle's sites are no term's roster`() {

@@ -13,8 +13,7 @@ internal object WithdrawnCourses {
     /**
      * Takes the courses withdrawn from in [semester] off the term: into its drop list, as a course
      * 加退選 dropped, so neither the backend's row nor a transcript kept from before brings one back
-     * and a copy merged down leaves at the next sync, and out of its cached courses at once, with
-     * no lookup to wait for and whatever else the fetch brings. So the term's only course goes
+     * and out of its cached courses at once, with no lookup to wait for and whatever else the fetch brings. So the term's only course goes
      * too, which an empty list, no answer, could not say.
      *
      * [listed], course selection's answer, decides alone while it names a course enrolled in:
@@ -26,8 +25,7 @@ internal object WithdrawnCourses {
      * newer answer that lists a course again between the drop and the write keeps it.
      *
      * One added by hand stays: one added here or in [waitingAdds] is not dropped, and a row
-     * another device added by hand is the sync's to keep (`CourseMembership`). Nothing is written
-     * once [signIn] has ended.
+     * another device added by hand is the sync's to keep (`CourseMembership`). Nothing is written once [signIn] has ended.
      *
      * Returns the courses the fetch's other sources add to the term no more, a transcript kept from
      * before a withdrawal above all: those taken off now and, with no list naming a course, every
@@ -51,7 +49,7 @@ internal object WithdrawnCourses {
         val left = withdrawn - byHand
         if (left.isNotEmpty()) {
             // The drop first: a fetch committing in between leaves out what the list names.
-            dataCache.recordWithdrawn(semester, left, forgetsAnswer = !isListed && byList.isNotEmpty(), signIn, answeredAt)
+            dataCache.recordWithdrawn(semester, left, isByList = byList.isNotEmpty(), forgetsAnswer = !isListed && byList.isNotEmpty(), signIn, answeredAt)
             val saved = dataCache.updateCoursesIfChanged(semester, signIn) { current ->
                 val gone = left intersect dropped()
                 current.filter { it.isManual || it.courseNo !in gone }

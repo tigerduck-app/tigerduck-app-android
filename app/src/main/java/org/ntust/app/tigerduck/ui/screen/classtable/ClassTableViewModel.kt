@@ -1645,6 +1645,7 @@ class ClassTableViewModel @Inject constructor(
             //             the assignments' courses. It adds no course to a term (tigerduck-app#890).
             //   Source 3: the transcript, once course selection gave nothing: past terms are built
             //             from it, and the open term falls back on it.
+            val startedAt = System.currentTimeMillis()
             val (listed, moodleAll, report) = coroutineScope {
                 val selectionDef = async {
                     if (servesSelectionSemester) {
@@ -1652,7 +1653,7 @@ class ClassTableViewModel @Inject constructor(
                             courseService.fetchEnrolledCourseNos(studentId, password, semester)
                         } catch (e: Exception) {
                             Log.e("ClassTableVM", "Failed to fetch course list: ${e.logSummary()}")
-                            ListedCourses(emptyList())
+                            ListedCourses(emptyList(), readAtMs = startedAt)
                         }
                     } else ListedCourses(emptyList())
                 }
