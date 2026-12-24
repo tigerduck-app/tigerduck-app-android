@@ -91,9 +91,11 @@ class PenPalTriggers internal constructor(
         scope.launch { gate.ownSyncPausesPenPals.collect { redraw() } }
         // Each read on its own, so one that fails ends no trigger, and none is cancelled by a trip
         // to the background, as the iPhone's tasks are not.
-        val reading = { scope.launch { read(currentSignIn()) } }
-        lifecycle.addObserver(LifecycleEventObserver { _, event -> if (event == Lifecycle.Event.ON_START) reading() })
-        scope.launch { backendSignIns.collect { reading() } }
+        fun startRead() {
+            scope.launch { read(currentSignIn()) }
+        }
+        lifecycle.addObserver(LifecycleEventObserver { _, event -> if (event == Lifecycle.Event.ON_START) startRead() })
+        scope.launch { backendSignIns.collect { startRead() } }
         scope.launch { tigerSyncTakenOn.collect { signIn -> scope.launch { read(signIn) } } }
     }
 
