@@ -3,8 +3,10 @@ package org.ntust.app.tigerduck.ui.screen.update
 import android.app.Application
 import androidx.activity.ComponentActivity
 import androidx.activity.ComponentDialog
+import androidx.activity.compose.setContent
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
@@ -58,6 +60,26 @@ class UpdatePromptsTest {
         composeRule.onNodeWithText("Got it").performClick()
         prompts().assertCountEquals(0)
         assertEquals(0, opened)
+    }
+
+    @Test
+    fun `closed, it stays closed through a rotation and comes back with a new process`() {
+        var run by mutableStateOf("one")
+        val content = @Composable { MaterialTheme { UpdatePrompts(true, false, openStore = {}, run = run) {} } }
+        fun recreate() {
+            composeRule.activityRule.scenario.recreate()
+            composeRule.runOnUiThread { composeRule.activity.setContent(content = content) }
+            composeRule.waitForIdle()
+        }
+        composeRule.setContent(content)
+        composeRule.onNodeWithText("Got it").performClick()
+
+        recreate()
+        prompts().assertCountEquals(0)
+
+        run = "two"
+        recreate()
+        prompts().assertCountEquals(1)
     }
 
     @Test

@@ -17,6 +17,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import org.ntust.app.tigerduck.R
 import org.ntust.app.tigerduck.update.UpdateChecker
 import org.ntust.app.tigerduck.update.UpdateStore
+import java.util.UUID
 
 /**
  * Observes [UpdateChecker.pendingUpdate] and renders [UpdatePromptDialog]
@@ -53,21 +54,25 @@ internal fun UpdatePrompts(
     tooOld: Boolean,
     setupPageShowing: Boolean,
     openStore: (Context) -> Unit = { UpdateStore.open(it) },
+    run: String = THIS_RUN,
     held: @Composable () -> Unit,
 ) {
-    // Per window, not kept: the gate never un-latches, so without this the
-    // notice would come straight back.
-    var read by rememberSaveable { mutableStateOf(false) }
+    // The gate never un-latches, so without this the notice would come straight back. The run of the
+    // app it was read in, as a window the system rebuilds in a new process is a launch: told again.
+    var readIn by rememberSaveable { mutableStateOf<String?>(null) }
     // A notice can come up over a prompt already open: what it saved comes back with it.
     val kept = rememberSaveableStateHolder()
-    if (tooOld && !read) {
-        UpdateNotice(onRead = { read = true }, openStore)
+    if (tooOld && readIn != run) {
+        UpdateNotice(onRead = { readIn = run }, openStore)
     } else if (!setupPageShowing) {
         kept.SaveableStateProvider(HELD) { held() }
     }
 }
 
 private const val HELD = "held"
+
+/** Names this process, as no other one is named. */
+private val THIS_RUN = UUID.randomUUID().toString()
 
 /**
  * The one notice for a build the backend no longer serves, whichever way it said so; [openStore]
