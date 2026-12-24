@@ -17,7 +17,9 @@ import javax.inject.Inject
  * Only [MailError.Network] is asked again: any answer of the server's, a refused password or a busy
  * server among them, is reported at once. And a try that sent the password is the last, whatever it
  * failed with: a reconnect logs in, the school may count a login whose answer was lost, and enough
- * of those lock the account. So one [Load] never logs in twice for its retries.
+ * of those lock the account. So one [Load] never logs in twice for its retries. Within one try, a
+ * connection the waiting marks lost may still be opened anew ([WaitingMarks]): its login had been
+ * accepted by then, so the password is known to be right, and no retry follows the second.
  */
 class MailRetry internal constructor(private val online: (suspend () -> Boolean)?) {
     @Inject
