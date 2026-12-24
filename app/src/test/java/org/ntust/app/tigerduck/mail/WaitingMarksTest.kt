@@ -185,6 +185,26 @@ class WaitingMarksTest {
         assertTrue(repo.cachedPage("INBOX")!!.messages.single().flags.seen)
     }
 
+    /** A send that lands as its student is replaced keeps nothing of theirs for the reads under way. */
+    @Test
+    fun `a mark that lands as another student signs in is not kept past them`() = runTest {
+        server.passwords["B10000002"] = "pw"
+        val uid = server.deliver("a")
+        account.signIn("b10000001", "pw")
+        readOffline(uid)
+        MarkLedger.reading {
+            account.onLockWait = {
+                account.onLockWait = null
+                sendElsewhere()
+            }
+
+            account.signIn("b10000002", "pw")
+
+            assertTrue(seenOnServer(uid))
+            assertEquals(0, MarkLedger.size)
+        }
+    }
+
     @Test
     fun `a mark the server refuses is put back and told as refused`() = runTest {
         val uid = server.deliver("a")
