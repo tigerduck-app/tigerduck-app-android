@@ -171,14 +171,17 @@ fun AppNavigation(
         OnboardingScreen()
     } else {
         PageSettingsHost { navController ->
-            HomeSnowfallOver(navController, appState.configuredTabs) {
-                MainNavigation(
-                    navController = navController,
-                    appState = appState,
-                    analyticsLogger = analyticsLogger,
-                    widgetStartRoute = widgetStartRoute,
-                    onStartRouteConsumed = onStartRouteConsumed,
-                )
+            CourseDetailSheetOver(navController, appState) { courseSheet ->
+                HomeSnowfallOver(navController, appState.configuredTabs) {
+                    MainNavigation(
+                        navController = navController,
+                        courseSheet = courseSheet,
+                        appState = appState,
+                        analyticsLogger = analyticsLogger,
+                        widgetStartRoute = widgetStartRoute,
+                        onStartRouteConsumed = onStartRouteConsumed,
+                    )
+                }
             }
         }
         PermissionWarningDialogHost(appState.systemPermissions)
@@ -223,8 +226,9 @@ internal fun NavHostController.navigateToStartRoute(route: String): Boolean =
         .isSuccess
 
 @Composable
-fun MainNavigation(
+internal fun MainNavigation(
     navController: NavHostController,
+    courseSheet: CourseSheet,
     appState: AppState,
     analyticsLogger: AnalyticsLogger,
     widgetStartRoute: String? = null,
@@ -458,7 +462,7 @@ fun MainNavigation(
             // Scaffold doesn't inset by the navigation bar (or, in landscape,
             // the side bars and cutout) a second time.
             modifier = Modifier
-                .padding(innerPadding)
+                .padding(innerPadding).pagesUnder(courseSheet)
                 .consumeWindowInsets(innerPadding),
             enterTransition = { pushEnter(tabRoutes, tabTap) },
             exitTransition = { pushExit(tabRoutes, tabTap) },
@@ -495,12 +499,7 @@ fun MainNavigation(
                     },
                 )
                 // The class table's course detail sheet, as iOS opens the same sheet from Home.
-                CourseDetailSheetHost(
-                    classTableViewModel,
-                    appState.browserPreference,
-                    pageOnTop = navController.isOnTop(entry),
-                    onOpenPage = { navController.navigate(it) },
-                )
+                CourseDetailSheetOn(courseSheet, classTableViewModel, entry)
             }
             page(
                 Screen.Assignment.route,
@@ -518,12 +517,7 @@ fun MainNavigation(
                     onRequestImport = classTableImportViewModel::start,
                     onShare = classTableSheets.shareAction(classTableExportable),
                 )
-                CourseDetailSheetHost(
-                    classTableViewModel,
-                    appState.browserPreference,
-                    pageOnTop = navController.isOnTop(entry),
-                    onOpenPage = { navController.navigate(it) },
-                )
+                CourseDetailSheetOn(courseSheet, classTableViewModel, entry)
             }
             coursePages(navController, classTableViewModel.penPalAssignments, browserPreference = { appState.browserPreference })
             page(Screen.Calendar.route) {

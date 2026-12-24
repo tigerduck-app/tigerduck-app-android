@@ -70,6 +70,7 @@ import org.ntust.app.tigerduck.ui.firsttrigger.FirstTriggerPromptController
 import org.ntust.app.tigerduck.ui.firsttrigger.FirstTriggerPromptHost
 import org.ntust.app.tigerduck.ui.firsttrigger.firstTriggerPromptMayShow
 import org.ntust.app.tigerduck.ui.navigation.AppNavigation
+import org.ntust.app.tigerduck.ui.navigation.CourseSheetPresence
 import org.ntust.app.tigerduck.ui.navigation.Screen
 import org.ntust.app.tigerduck.ui.screen.classtable.sharing.ClassTableImportViewModel
 import org.ntust.app.tigerduck.ui.screen.update.UpdatePromptDialog
@@ -843,10 +844,9 @@ private fun ReviewPromptHost(
         if (flow == null) {
             reviewPrompt.refused()
         } else {
-            // A dialog, a sheet or a system prompt opened meanwhile is a
-            // window of its own and holds the focus, whatever page owns it;
-            // the page's own state says whether it is still on screen.
-            reviewPrompt.launchIfStillCalm(windowFocused = { activity.hasWindowFocus() }) {
+            // A dialog, a sheet or a system prompt opened meanwhile holds the focus, or is the course
+            // sheet, whatever page owns it; the page's own state says whether it is still on screen.
+            reviewPrompt.launchIfStillCalm(windowFocused = { activity.hasWindowFocus() && !CourseSheetPresence.isUp }) {
                 inAppReview.launch(activity, flow)
             }
         }

@@ -84,7 +84,7 @@ internal fun ClassTableWeekdayHeader(
     dayLabels: List<String>,
     periodColWidth: Dp,
     dayColWidth: Dp,
-    /** Today's weekday in a week from today, whose label alone takes the accent; null for a plain timetable. */
+    /** Today's weekday in a week from today, whose label alone takes the accent; null for a plain timetable, whose labels all stay secondary, as iOS's. */
     today: Int? = null,
     /** The term's week, over the period column; null for none. */
     week: Int? = null,
@@ -107,7 +107,7 @@ internal fun ClassTableWeekdayHeader(
                     color = when {
                         // As iOS: a holiday's label fades even on today.
                         day in holidays -> MaterialTheme.colorScheme.onSurfaceVariant.let { it.copy(alpha = it.alpha * TimetableFade.HOLIDAY) }
-                        today == null || day == today -> MaterialTheme.colorScheme.primary
+                        day == today -> MaterialTheme.colorScheme.primary
                         else -> MaterialTheme.colorScheme.onSurfaceVariant
                     },
                 )
