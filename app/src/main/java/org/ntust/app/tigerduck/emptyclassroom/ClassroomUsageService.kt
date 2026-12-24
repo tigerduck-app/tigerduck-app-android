@@ -15,6 +15,8 @@ import okhttp3.Request
 import okhttp3.Response
 import org.ntust.app.tigerduck.network.NtustSessionManager
 import org.ntust.app.tigerduck.network.SsoLoginService
+import org.ntust.app.tigerduck.network.isTransientStatus
+import org.ntust.app.tigerduck.network.retryAfterMs
 import org.ntust.app.tigerduck.shared.account.SignIn
 import org.ntust.app.tigerduck.shared.clock.AppClock
 import org.ntust.app.tigerduck.util.logSummary
@@ -36,8 +38,11 @@ sealed class ClassroomUsageError : Exception() {
     /** The sign-in did not get past the school's SSO. */
     class NotSignedIn : ClassroomUsageError()
 
-    /** The site answered with a server error, which a new sign-in would not mend. */
-    class ServerError(val code: Int) : ClassroomUsageError()
+    /**
+     * The site answered with a server error, or a status as passing ([isTransientStatus]), which a
+     * new sign-in would not mend; [retryAfterMs] is what its `Retry-After` asks (#884).
+     */
+    class ServerError(val code: Int, val retryAfterMs: Long? = null) : ClassroomUsageError()
 
     /** A sign-out happened while the read waited or ran; what it read belongs to no one now. */
     class SignedOut : ClassroomUsageError()
@@ -47,7 +52,8 @@ sealed class ClassroomUsageError : Exception() {
 interface Cour01Transport {
     /**
      * The page at the end of the request, or null when it ended on another host, such as the SSO
-     * sign-in a lapsed session is sent to. Throws [ClassroomUsageError.ServerError] for a 5xx.
+     * sign-in a lapsed session is sent to. Throws [ClassroomUsageError.ServerError] for a status
+     * that says "not now" ([isTransientStatus]).
      */
     suspend fun get(url: String): String?
 
@@ -296,7 +302,7 @@ internal class OkHttpCour01Transport(
                     response.use {
                         when {
                             it.request.url.host != host -> null
-                            it.code >= 500 -> throw ClassroomUsageError.ServerError(it.code)
+                            isTransientStatus(it.code) -> throw ClassroomUsageError.ServerError(it.code, it.retryAfterMs())
                             else -> it.body.string()
                         }
                     }

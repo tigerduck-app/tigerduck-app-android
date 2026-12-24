@@ -3,6 +3,7 @@ package org.ntust.app.tigerduck.network
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import okhttp3.Request
+import okhttp3.Response
 import org.ntust.app.tigerduck.data.cache.PortalLinksCache
 import org.ntust.app.tigerduck.data.cache.PortalLinksSnapshot
 import org.ntust.app.tigerduck.network.model.PortalLink
@@ -14,7 +15,9 @@ import javax.inject.Singleton
 sealed class NtustPortalError : Exception() {
     class NotAuthenticated : NtustPortalError()
     class RedirectedToSSO : NtustPortalError()
-    class InvalidResponse : NtustPortalError()
+
+    /** The portal answered [code], a failure status, in place of its page; [retryAfterMs] is what its `Retry-After` asks (#884). */
+    class InvalidResponse(val code: Int? = null, val retryAfterMs: Long? = null) : NtustPortalError()
     class ParseFailed : NtustPortalError()
 }
 
@@ -79,14 +82,16 @@ class NtustPortalService @Inject constructor(
 
     private fun get(url: String): Pair<String, String> {
         val request = Request.Builder().url(url).get().build()
-        sessionManager.client.newCall(request).execute().use { response ->
-            if (!response.isSuccessful) throw NtustPortalError.InvalidResponse()
-            val html = response.body.string()
-            return html to response.request.url.host
-        }
+        return sessionManager.client.newCall(request).execute().use(::pageOf)
     }
 
     companion object {
+        /** The page [response] holds and the host it came from; throws [NtustPortalError.InvalidResponse] for a failure status. */
+        internal fun pageOf(response: Response): Pair<String, String> {
+            if (!response.isSuccessful) throw NtustPortalError.InvalidResponse(response.code, response.retryAfterMs())
+            return response.body.string() to response.request.url.host
+        }
+
         const val PORTAL_HOST = "i.ntust.edu.tw"
         const val PORTAL_URL_ZH = "https://$PORTAL_HOST/student"
         const val PORTAL_URL_EN = "https://$PORTAL_HOST/EN/student"

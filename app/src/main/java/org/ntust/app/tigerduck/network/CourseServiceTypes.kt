@@ -23,5 +23,11 @@ sealed class CourseServiceError : Exception() {
     class NotAuthenticated : CourseServiceError()
     class RedirectedToSSO : CourseServiceError()
     class NoCourseData : CourseServiceError()
+
+    /**
+     * Course selection, or SSO on the way to it, answered with a status that says "not now" in
+     * place of its page ([isTransientStatus]); [retryAfterMs] is what its `Retry-After` asks (#884).
+     */
+    data class HttpStatus(val code: Int, val retryAfterMs: Long? = null) : CourseServiceError()
     data class NetworkError(val cause_: Exception) : CourseServiceError()
 }

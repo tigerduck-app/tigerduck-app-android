@@ -76,6 +76,9 @@ interface FinderEnvironment {
 
     fun isOffline(error: Throwable): Boolean
 
+    /** Whether there is a network, asked as a failed read's next try comes due (#884). */
+    suspend fun isReachable(): Boolean = true
+
     /** The school's course changes, which cancel, move or retime the user's classes on a date. */
     fun courseChanges(): CourseChanges = CourseChanges.EMPTY
 
@@ -148,6 +151,8 @@ class AppFinderEnvironment @Inject constructor(
     override val courseChangesChanged: Flow<Unit> get() = courseChangeStore.changes.drop(1).map { }
 
     override fun opensWebPage(): Boolean = sessions.school.opensSchoolWebPages
+
+    override suspend fun isReachable(): Boolean = networkChecker.isReachable()
 
     override fun isOffline(error: Throwable): Boolean {
         if (!networkChecker.isAvailable()) return true

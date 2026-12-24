@@ -31,6 +31,7 @@ import org.ntust.app.tigerduck.network.SsoLoginError
 import org.ntust.app.tigerduck.network.model.PortalCategory
 import org.ntust.app.tigerduck.network.model.PortalLink
 import org.ntust.app.tigerduck.shared.account.SignIn
+import org.ntust.app.tigerduck.ui.component.retryingForPage
 import java.io.IOException
 import javax.inject.Inject
 
@@ -171,7 +172,8 @@ class InformationSystemViewModel @Inject constructor(
                 if (isCurrent(signIn, studentId, useEnglish)) _state.update(change)
             }
             try {
-                val links = portalService.fetchPortalLinks(studentId, password, useEnglish, signIn)
+                val asked = { isCurrent(signIn, studentId, useEnglish) }
+                val links = retryingForPage(networkChecker::isReachable, asked) { portalService.fetchPortalLinks(studentId, password, useEnglish, signIn) }
                 publish { applyFilters(it.copy(items = links, loadState = LoadState.Loaded)) }
                 // Then the other page, which a search in its language reads too. It only widens the
                 // search: failed, it leaves this page's list as it is.

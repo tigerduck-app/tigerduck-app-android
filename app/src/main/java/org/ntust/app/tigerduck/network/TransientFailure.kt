@@ -7,6 +7,7 @@ import org.ntust.app.tigerduck.auth.NotSignedInException
 import org.ntust.app.tigerduck.auth.PasswordSentFailure
 import org.ntust.app.tigerduck.auth.SessionNotForThisBackend
 import org.ntust.app.tigerduck.debug.DemoModeRefusedException
+import org.ntust.app.tigerduck.emptyclassroom.ClassroomUsageError
 import org.ntust.app.tigerduck.evaluation.CourseEvaluationError
 import org.ntust.app.tigerduck.network.backend.BackendException
 import org.ntust.app.tigerduck.push.PushApiException
@@ -64,6 +65,10 @@ fun isTransientFailure(error: Throwable): Boolean {
         // still paused, and a sign-in after it too.
         is NotSignedInException -> false
         is NtustScoreError.InvalidResponse -> error.code?.let(::isTransientStatus) == true
+        // The school's HTML pages, their status read before their body (#884).
+        is CourseServiceError.HttpStatus -> isTransientStatus(error.code)
+        is NtustPortalError.InvalidResponse -> error.code?.let(::isTransientStatus) == true
+        is ClassroomUsageError.ServerError -> isTransientStatus(error.code)
         // A 200 the app cannot read.
         is NtustScoreError.ParseFailed, is UnreadableSyncAnswerException -> true
         // The course evaluation's entry and list answering 5xx: a passing server error (#926).
@@ -108,6 +113,9 @@ fun retryAfterMs(error: Throwable): Long? {
         is BackendException -> error.error.status to error.error.retryAfterMs
         is PushApiException -> (error.statusCode ?: return null) to error.retryAfterMs
         is NtustScoreError.InvalidResponse -> (error.code ?: return null) to error.retryAfterMs
+        is CourseServiceError.HttpStatus -> error.code to error.retryAfterMs
+        is NtustPortalError.InvalidResponse -> (error.code ?: return null) to error.retryAfterMs
+        is ClassroomUsageError.ServerError -> error.code to error.retryAfterMs
         else -> return null
     }
     return asked.takeIf { status == TOO_MANY_REQUESTS }

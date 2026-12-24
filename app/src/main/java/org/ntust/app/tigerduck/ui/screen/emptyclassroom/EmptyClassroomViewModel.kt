@@ -26,6 +26,7 @@ import org.ntust.app.tigerduck.emptyclassroom.KeptUsage
 import org.ntust.app.tigerduck.emptyclassroom.RoomUsage
 import org.ntust.app.tigerduck.shared.Course
 import org.ntust.app.tigerduck.ui.component.ServerStatus
+import org.ntust.app.tigerduck.ui.component.retryingForPage
 import java.time.LocalDate
 import java.time.LocalDateTime
 import javax.inject.Inject
@@ -311,7 +312,7 @@ class EmptyClassroomViewModel internal constructor(
         val signIn = env.signIn()
         loadJob = viewModelScope.launch {
             val outcome = try {
-                Result.success(service.usage(day, isToday, force, credentials, signIn))
+                Result.success(retryingForPage(env::isReachable, { isStarted }) { service.usage(day, isToday, force, credentials, signIn) })
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {

@@ -11,6 +11,7 @@ import org.ntust.app.tigerduck.auth.NotSignedInException
 import org.ntust.app.tigerduck.auth.PasswordSentFailure
 import org.ntust.app.tigerduck.auth.SessionNotForThisBackend
 import org.ntust.app.tigerduck.debug.DemoModeRefusedException
+import org.ntust.app.tigerduck.emptyclassroom.ClassroomUsageError
 import org.ntust.app.tigerduck.network.backend.BackendError
 import org.ntust.app.tigerduck.network.backend.BackendException
 import org.ntust.app.tigerduck.push.PushApiException
@@ -307,5 +308,28 @@ class TransientFailureTest {
         answered(IOException("Canceled"))
         answered(StreamResetException(ErrorCode.CANCEL))
         answered(CancellationException("left the page"))
+    }
+
+    /** The school's HTML pages answering 5xx are the server's trouble, whatever their body (#884). */
+    @Test
+    fun `a 5xx from a school page is retried, and what the page says is not`() {
+        for (code in listOf(500, 503, 408, 429)) {
+            transient(CourseServiceError.HttpStatus(code))
+            transient(NtustPortalError.InvalidResponse(code))
+            transient(ClassroomUsageError.ServerError(code))
+        }
+        final(CourseServiceError.HttpStatus(404))
+        final(NtustPortalError.InvalidResponse(403))
+        final(NtustPortalError.InvalidResponse())
+        final(CourseServiceError.NoCourseData())
+        final(CourseServiceError.RedirectedToSSO())
+        final(NtustPortalError.ParseFailed())
+        final(NtustPortalError.RedirectedToSSO())
+        final(ClassroomUsageError.Unreadable())
+        final(ClassroomUsageError.NotSignedIn())
+        final(ClassroomUsageError.SignedOut())
+        assertEquals(4_000L, retryAfterMs(CourseServiceError.HttpStatus(429, 4_000L)))
+        assertEquals(4_000L, retryAfterMs(NtustPortalError.InvalidResponse(429, 4_000L)))
+        assertEquals(4_000L, retryAfterMs(ClassroomUsageError.ServerError(429, 4_000L)))
     }
 }

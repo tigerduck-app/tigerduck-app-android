@@ -376,7 +376,7 @@ class AuthService @Inject constructor(
         }
     }
 
-    suspend fun ensureAuthenticated(): Boolean = loginMutex.withLock {
+    suspend fun ensureAuthenticated(failed: (Exception) -> Unit = {}): Boolean = loginMutex.withLock {
         // No session to build: every caller then reads its cache, which is
         // where the demo data is.
         if (sessions.school.isDemo) return@withLock false
@@ -384,8 +384,8 @@ class AuthService @Inject constructor(
             schoolSignIn.stored()
         } catch (e: CancellationException) {
             throw e
-        } catch (_: Exception) {
-            false
+        } catch (e: Exception) {
+            false.also { failed(e) }
         }
     }
 
