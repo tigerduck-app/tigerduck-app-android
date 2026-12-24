@@ -74,13 +74,13 @@ internal sealed interface PenPalAnswer {
 
 /**
  * The dialog the code owner's [PenPalCodeModel.State] shows (iOS PenPalCodeSheet.swift:75-79): the
- * pairing, else a failure other than no answer, which the sheet shows in the code's place, else a
- * request.
+ * pairing, else a failure but one that may pass by itself, which the sheet shows in the code's
+ * place, else a request.
  */
 internal val PenPalCodeModel.State.prompt: PenPalPrompt?
     get() {
         paired?.let { return PenPalPrompt.Paired(it) }
-        failure?.takeIf { it != PenPalPairingFailure.UNREACHABLE }?.let { return PenPalPrompt.Failed(it) }
+        failure?.takeUnless { it.mayPassByItself }?.let { return PenPalPrompt.Failed(it) }
         return asker?.let(PenPalPrompt::Asked)
     }
 
@@ -107,6 +107,7 @@ internal val PenPalPairingFailure.title: Int
         PenPalPairingFailure.FDROID -> R.string.sync_fdroid_unavailable_title
         PenPalPairingFailure.SIGNED_OUT -> R.string.common_sign_in_required_feature
         PenPalPairingFailure.OWN_CODE -> R.string.class_table_import_failed
+        PenPalPairingFailure.TOO_MANY_TRIES -> R.string.pen_pal_code_too_many
         PenPalPairingFailure.UNREACHABLE -> R.string.error_network_unavailable
     }
 

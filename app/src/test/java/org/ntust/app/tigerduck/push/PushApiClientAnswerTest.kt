@@ -87,7 +87,6 @@ class PushApiClientAnswerTest {
     fun `a write its switch stops answers not sent, and sends nothing`() = runTest {
         prefs.syncAssignments = false
         prefs.syncCourses = false
-        prefs.syncCourseColors = false
 
         assertEquals(WriteAnswer.NOT_SENT, client.patchAssignmentOverrideAnswered(7, "ignored", signIn, madeAt = null))
         assertEquals(WriteAnswer.NOT_SENT, client.patchCourseOverrideAnswered(key, signIn, colorHex = "#FF0000"))

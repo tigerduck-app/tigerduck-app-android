@@ -411,7 +411,7 @@ class SettingsViewModel @Inject constructor(
             backend = PushCourseSyncBackend(pushApiClient, prefs, pendingCourseOverrides, signIn, version, dataCache, termResets),
             // A reset takes its term's names off the server; with name sync off none goes back (the
             // PATCH honours the switch), and names set elsewhere on the term are lost.
-            customNames = if (prefs.syncCourseNames) dataCache.loadCourseCustomNames() else emptyMap(),
+            customNames = if ("course_names" in categoriesSwitchedOn(prefs)) dataCache.loadCourseCustomNames() else emptyMap(),
             portalCached = { it in portalCached },
             latch = latch,
             host = useLocalHost(signIn),

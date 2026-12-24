@@ -1,7 +1,8 @@
 package org.ntust.app.tigerduck.sync
 
 /**
- * The four kinds of data TigerSync syncs, each behind a switch of its own.
+ * The four kinds of data TigerSync syncs. Colors and custom names have no switch of their own: they
+ * sync with the class table ([SyncPolicies.switchedOn]), and the backend still hears a flag for each.
  *
  * [stored] is the name this phone has always kept a category by, in `syncedCategories` and
  * `pendingConflictCategories`, and [wireName] the device row's flag the backend keeps its switch

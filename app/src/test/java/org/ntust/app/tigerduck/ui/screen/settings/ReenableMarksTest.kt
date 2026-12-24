@@ -62,17 +62,15 @@ class ReenableMarksTest {
     @Test
     fun `a category switched off in every sync since the sign-in is left to its first sync`() {
         prefs.syncCourses = false
-        prefs.syncCourseColors = false
         prefs.syncAssignments = false
         syncFully()
 
-        // Courses back on, which takes their colours with them, and assignments.
+        // The class table back on, with colors, names and assignments.
         prefs.syncCourses = true
-        prefs.syncCourseColors = true
         prefs.syncAssignments = true
         turnTigerSyncOn()
 
-        assertEquals(setOf("course_names"), prefs.school.pendingConflictCategories.get())
+        assertEquals(emptySet<String>(), prefs.school.pendingConflictCategories.get())
     }
 
     @Test

@@ -24,6 +24,13 @@ on:
 permissions:
   contents: read
 
+# A new push to a pull request cancels the older push's run, which nobody waits
+# for any more and whose jobs hold the runners the new one queues for. It
+# only checks, and comments once on a failure; see ci.yaml.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
 jobs:
   check:
     runs-on: ubuntu-latest

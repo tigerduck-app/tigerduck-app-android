@@ -2,6 +2,8 @@ package org.ntust.app.tigerduck.push
 
 import com.google.gson.annotations.SerializedName
 import org.ntust.app.tigerduck.data.preferences.AppPreferences
+import org.ntust.app.tigerduck.sync.SyncCategory
+import org.ntust.app.tigerduck.sync.SyncPolicies
 import org.ntust.app.tigerduck.sync.EditStamp
 
 // v3 device registration DTOs.
@@ -169,14 +171,22 @@ data class DevicePreferencesResponse(
  */
 internal val COURSE_SYNC_OFF = UpdateDevicePreferencesRequest(syncCourses = false)
 
-/** Every 同步內容 switch as [prefs] stores it now: the body that sends them all (iOS PushDeviceRequests.sendSyncPreferences). */
-internal fun syncPreferencesOf(prefs: AppPreferences) = UpdateDevicePreferencesRequest(
-    syncCourses = prefs.syncCourses,
-    syncCourseColors = prefs.syncCourseColors,
-    syncCourseNames = prefs.syncCourseNames,
-    syncAssignments = prefs.syncAssignments,
-    syncAssignmentReminders = prefs.syncAssignmentReminders,
-    syncLiveActivity = prefs.syncLiveActivity,
+/**
+ * What this device syncs now by its 同步內容 switches: the body that sends them all (iOS
+ * PushDeviceRequests.sendSyncPreferences). Colors and names go as the class table does. The
+ * backend's reminder flag goes with assignments and its Live Activity flag with the class table, as
+ * iOS sends them: this phone needs neither, as it raises both itself, and the backend keeps the
+ * assignment list while any device has the reminders' on.
+ */
+internal fun syncPreferencesOf(prefs: AppPreferences) = syncPreferencesOf(SyncPolicies(prefs).switchedOn())
+
+internal fun syncPreferencesOf(on: Set<SyncCategory>) = UpdateDevicePreferencesRequest(
+    syncCourses = SyncCategory.COURSES in on,
+    syncCourseColors = SyncCategory.COURSES in on,
+    syncCourseNames = SyncCategory.COURSES in on,
+    syncAssignments = SyncCategory.ASSIGNMENTS in on,
+    syncAssignmentReminders = SyncCategory.ASSIGNMENTS in on,
+    syncLiveActivity = SyncCategory.COURSES in on,
 )
 
 /** Whether this answer says the backend holds the device's TigerSync switch as [on]. */

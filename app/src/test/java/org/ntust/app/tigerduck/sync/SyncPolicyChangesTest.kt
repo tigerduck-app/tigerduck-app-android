@@ -8,7 +8,6 @@ import org.junit.Assert.assertEquals
 import org.junit.Test
 import org.ntust.app.tigerduck.data.preferences.AppPreferences
 import org.ntust.app.tigerduck.sync.SyncCategory.ASSIGNMENTS
-import org.ntust.app.tigerduck.sync.SyncCategory.COURSES
 import org.ntust.app.tigerduck.util.JvmContext
 
 /** [changes]: a reading of the switches as it is collected, and another after each write to them. */
@@ -26,11 +25,12 @@ class SyncPolicyChangesTest {
         val watching = launch(UnconfinedTestDispatcher(testScheduler)) { policies.changes(context).collect { seen += it.switchedOn } }
 
         prefs.syncCourses = false
+        prefs.syncCourses = true
         prefs.syncAssignments = false
         watching.cancel()
-        prefs.syncCourses = true
+        prefs.syncCourses = false
 
-        assertEquals(every, seen.first())
-        assertEquals("the last write, and nothing once collecting stopped", every - COURSES - ASSIGNMENTS, seen.last())
+        // The class table off takes every category with it; and nothing once collecting stopped.
+        assertEquals(listOf(every, emptySet(), every, every - ASSIGNMENTS), seen)
     }
 }
