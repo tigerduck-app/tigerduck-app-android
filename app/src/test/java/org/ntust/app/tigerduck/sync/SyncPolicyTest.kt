@@ -75,43 +75,47 @@ class SyncPolicyTest {
             val policy = policies.current
             val pending = prefs.school.pendingConflictCategories.get()
             val row = "master=$master on=$on held=$held"
+            // Everything else hangs on the class table: without it none is on, whatever its own choice.
+            val colors = prefs.syncCourses && prefs.syncCourseColors
+            val names = prefs.syncCourses && prefs.syncCourseNames
+            val assignments = prefs.syncCourses && prefs.syncAssignments
             fun check(what: String, today: Boolean, ours: Boolean) = assertEquals("$what at $row", today, ours)
 
             // Last writer wins: kept whatever the switches say, where the build has TigerSync.
             check("keeps(ASSIGNMENTS)", policy.flavorSyncs, policy.keeps(ASSIGNMENTS))
-            check("sends(ASSIGNMENTS)", prefs.cloudSyncEnabled && prefs.syncAssignments && ASSIGNMENTS.stored !in pending, policy.sends(ASSIGNMENTS))
+            check("sends(ASSIGNMENTS)", prefs.cloudSyncEnabled && assignments && ASSIGNMENTS.stored !in pending, policy.sends(ASSIGNMENTS))
             check("keeps(COURSE_COLORS)", policy.flavorSyncs, policy.keeps(COURSE_COLORS))
             check("keeps(COURSE_NAMES)", policy.flavorSyncs, policy.keeps(COURSE_NAMES))
             check(
                 "sends(COURSE_COLORS)",
-                prefs.cloudSyncEnabled && prefs.syncCourseColors && COURSE_COLORS.stored !in pending, policy.sends(COURSE_COLORS),
+                prefs.cloudSyncEnabled && colors && COURSE_COLORS.stored !in pending, policy.sends(COURSE_COLORS),
             )
             check(
                 "sends(COURSE_NAMES)",
-                prefs.cloudSyncEnabled && prefs.syncCourseNames && COURSE_NAMES.stored !in pending, policy.sends(COURSE_NAMES),
+                prefs.cloudSyncEnabled && names && COURSE_NAMES.stored !in pending, policy.sends(COURSE_NAMES),
             )
-            check("applies(COURSE_COLORS)", prefs.syncCourseColors && COURSE_COLORS.stored !in pending, policy.applies(COURSE_COLORS))
-            check("applies(COURSE_NAMES)", prefs.syncCourseNames && COURSE_NAMES.stored !in pending, policy.applies(COURSE_NAMES))
+            check("applies(COURSE_COLORS)", colors && COURSE_COLORS.stored !in pending, policy.applies(COURSE_COLORS))
+            check("applies(COURSE_NAMES)", names && COURSE_NAMES.stored !in pending, policy.applies(COURSE_NAMES))
             check("applies(COURSES)", prefs.syncCourses && COURSES.stored !in pending, policy.applies(COURSES))
             check(
                 "applies(ASSIGNMENTS)",
-                AssignmentOverrideReconciler.reasonToLeaveMarks(prefs.syncAssignments, pending) == null,
+                AssignmentOverrideReconciler.reasonToLeaveMarks(assignments, pending) == null,
                 policy.applies(ASSIGNMENTS),
             )
             check("tigerSyncOn", prefs.cloudSyncEnabled, policy.tigerSyncOn)
             // The backend client's own gates, which read the switches and never the hold.
             check("syncs(COURSES)", prefs.cloudSyncEnabled && prefs.syncCourses, policy.syncs(COURSES))
-            check("syncs(COURSE_COLORS)", prefs.cloudSyncEnabled && prefs.syncCourseColors, policy.syncs(COURSE_COLORS))
-            check("syncs(COURSE_NAMES)", prefs.cloudSyncEnabled && prefs.syncCourseNames, policy.syncs(COURSE_NAMES))
-            check("syncs(ASSIGNMENTS)", prefs.cloudSyncEnabled && prefs.syncAssignments, policy.syncs(ASSIGNMENTS))
+            check("syncs(COURSE_COLORS)", prefs.cloudSyncEnabled && colors, policy.syncs(COURSE_COLORS))
+            check("syncs(COURSE_NAMES)", prefs.cloudSyncEnabled && names, policy.syncs(COURSE_NAMES))
+            check("syncs(ASSIGNMENTS)", prefs.cloudSyncEnabled && assignments, policy.syncs(ASSIGNMENTS))
             for (color in listOf(false, true)) for (name in listOf(false, true)) check(
                 "syncsOverride(color=$color, name=$name)",
-                prefs.cloudSyncEnabled && (!color || prefs.syncCourseColors) && (!name || prefs.syncCourseNames),
+                prefs.cloudSyncEnabled && (!color || colors) && (!name || names),
                 policy.syncsOverride(color, name),
             )
             check(
                 "sendsCourseIgnores and sends(ASSIGNMENTS)",
-                CourseIgnoreSync.syncsCourseIgnores(prefs), policy.sendsCourseIgnores && policy.sends(ASSIGNMENTS),
+                prefs.cloudSyncEnabled && assignments && ASSIGNMENTS.stored !in pending, policy.sendsCourseIgnores && policy.sends(ASSIGNMENTS),
             )
             check("sendsCourseIgnores", client.patchCourseIgnoreAnswered(KEY, true, null, signIn, madeAt = null).sent, policy.sendsCourseIgnores)
             check("uploadsCourses", client.uploadCoursesAnswered(roster, "1151", signIn) != null, policy.uploadsCourses)
@@ -121,6 +125,18 @@ class SyncPolicyTest {
             rows++
         }
         assertEquals(512, rows)
+    }
+
+    @Test
+    fun `turning the class table off keeps the other choices, which come back with it`() {
+        store(master = true, on = setOf(COURSES, ASSIGNMENTS), held = emptySet())
+        policies.choose(COURSES, false)
+        assertEquals(emptySet<SyncCategory>(), policies.current.switchedOn)
+        assertTrue(prefs.syncAssignments)
+        assertEquals(setOf(COURSES, ASSIGNMENTS), policies.switchedOn(COURSES to true))
+
+        policies.choose(COURSES, true)
+        assertEquals(setOf(COURSES, ASSIGNMENTS), policies.current.switchedOn)
     }
 
     @Test

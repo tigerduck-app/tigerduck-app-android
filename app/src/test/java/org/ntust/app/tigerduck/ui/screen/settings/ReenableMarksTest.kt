@@ -66,13 +66,13 @@ class ReenableMarksTest {
         prefs.syncAssignments = false
         syncFully()
 
-        // Courses back on, which takes their colours with them, and assignments.
+        // The class table back on, with what hangs on it: names too, though their own choice stayed on.
         prefs.syncCourses = true
         prefs.syncCourseColors = true
         prefs.syncAssignments = true
         turnTigerSyncOn()
 
-        assertEquals(setOf("course_names"), prefs.school.pendingConflictCategories.get())
+        assertEquals(emptySet<String>(), prefs.school.pendingConflictCategories.get())
     }
 
     @Test

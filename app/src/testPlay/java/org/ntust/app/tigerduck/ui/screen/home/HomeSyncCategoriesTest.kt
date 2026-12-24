@@ -129,12 +129,15 @@ class HomeSyncCategoriesTest {
     @Test
     fun `a sync records each category switched on and not held`() = everyCombination(
         listOf(Course(courseNo = COURSE, courseName = "Kept", moodleIdNumber = MOODLE_ID)),
-    ) { switchedOn, held -> switchedOn - held }
+    ) { switchedOn, held -> synced(switchedOn) - held }
 
     @Test
     fun `colors and names are not recorded while Home has no course list to put them on`() = everyCombination(emptyList()) { switchedOn, held ->
-        switchedOn - held - "course_colors" - "course_names"
+        synced(switchedOn) - held - "course_colors" - "course_names"
     }
+
+    /** Without the class table nothing syncs, whatever the other choices. */
+    private fun synced(switchedOn: Set<String>) = if ("courses" in switchedOn) switchedOn else emptySet()
 
     private companion object {
         val CATEGORIES = listOf("courses", "course_colors", "course_names", "assignments")

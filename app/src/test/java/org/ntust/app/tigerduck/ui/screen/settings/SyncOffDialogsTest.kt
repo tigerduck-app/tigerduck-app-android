@@ -62,11 +62,11 @@ class SyncOffDialogsTest {
     @Test
     fun `the question names the switch and turns it off with Turn off`() {
         composeRule.setContent { SyncOffDialogs(question) }
-        for ((which, name) in listOf(PenPalPausingSwitch.TIGER_SYNC to R.string.sync_courses_toggle, PenPalPausingSwitch.COURSES to R.string.sync_content_class_table_all)) {
+        for ((which, name) in listOf(PenPalPausingSwitch.TIGER_SYNC to R.string.sync_courses_toggle, PenPalPausingSwitch.COURSES to R.string.cloud_sync_class_table)) {
             on = true
             composeRule.runOnIdle { question.set(which, false) { on = it } }
 
-            composeRule.onNodeWithText(string(R.string.sync_off_pen_pals_title).replaceIosArg(1, string(name))).assertExists()
+            composeRule.onNodeWithText(string(R.string.sync_off_title).replaceIosArg(1, string(name))).assertExists()
             composeRule.onNodeWithText(string(R.string.sync_off_pen_pals_message)).assertExists()
             composeRule.onNodeWithText(string(R.string.action_turn_off)).performClick()
 

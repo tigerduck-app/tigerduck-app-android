@@ -72,7 +72,7 @@ class DataMigrationMoodleCopiesTest {
 
             upgrade(schema)
 
-            assertEquals(8, prefs.dataSchemaVersion)
+            assertEquals(DataMigration.CURRENT_SCHEMA, prefs.dataSchemaVersion)
             assertFalse("$schema: the list", list.exists())
             assertFalse("$schema: the file", file.exists())
             assertTrue("$schema: the rest", grades.exists() && picture.exists())
@@ -94,7 +94,7 @@ class DataMigrationMoodleCopiesTest {
         assertTrue(file.exists())
 
         upgrade(7)
-        assertEquals(8, prefs.dataSchemaVersion)
+        assertEquals(DataMigration.CURRENT_SCHEMA, prefs.dataSchemaVersion)
         assertFalse(file.exists())
     }
 

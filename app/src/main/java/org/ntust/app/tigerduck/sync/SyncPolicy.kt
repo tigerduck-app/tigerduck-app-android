@@ -15,7 +15,7 @@ import javax.inject.Singleton
  * - [flavorSyncs] says whether this build has TigerSync at all. It is an input of its own, so a
  *   rule that holds whatever the switches say ([keeps]) still holds nothing on a build that never
  *   sends.
- * - [switchedOn] holds the categories whose switch is on, and [held] those the re-enable check
+ * - [switchedOn] holds the categories that sync by their switches ([SyncPolicies.switchedOn]), and [held] those the re-enable check
  *   holds (`pendingConflictCategories`) until the user answers it.
  *
  * The backend settles each field by its stamp (`/v4`, last writer wins), so an edit is kept while
@@ -97,21 +97,41 @@ class SyncPolicy(
 @Singleton
 class SyncPolicies @Inject constructor(private val prefs: AppPreferences) {
 
+    /**
+     * The categories that sync by the student's choices, those in [turning] as given there rather
+     * than as stored. The others hang on the class table: without it none is on, whatever its own
+     * stored choice, which comes back with it (iOS SyncPolicy.switchedOnNow).
+     */
+    fun switchedOn(vararg turning: Pair<SyncCategory, Boolean>): Set<SyncCategory> {
+        val turned = turning.toMap()
+        val chosen = SyncCategory.entries.filterTo(LinkedHashSet()) { turned[it] ?: chooses(it) }
+        return if (SyncCategory.COURSES in chosen) chosen else emptySet()
+    }
+
+    /** Whether the student has [category]'s own switch on, whatever it hangs on. */
+    fun chooses(category: SyncCategory): Boolean = when (category) {
+        SyncCategory.COURSES -> prefs.syncCourses
+        SyncCategory.COURSE_COLORS -> prefs.syncCourseColors
+        SyncCategory.COURSE_NAMES -> prefs.syncCourseNames
+        SyncCategory.ASSIGNMENTS -> prefs.syncAssignments
+    }
+
+    /** Stores [category]'s own switch. */
+    fun choose(category: SyncCategory, on: Boolean) = when (category) {
+        SyncCategory.COURSES -> prefs.syncCourses = on
+        SyncCategory.COURSE_COLORS -> prefs.syncCourseColors = on
+        SyncCategory.COURSE_NAMES -> prefs.syncCourseNames = on
+        SyncCategory.ASSIGNMENTS -> prefs.syncAssignments = on
+    }
+
     /** One reading of the switches and the hold; each read is a new one. */
     val current: SyncPolicy
         get() = SyncPolicy(
             cloudSync = prefs.cloudSyncEnabled,
             flavorSyncs = FLAVOR_SYNCS,
-            switchedOn = SyncCategory.entries.filterTo(LinkedHashSet()) { prefs.switchOf(it) },
+            switchedOn = switchedOn(),
             held = SyncCategory.of(prefs.school.pendingConflictCategories.get()),
         )
-
-    private fun AppPreferences.switchOf(category: SyncCategory): Boolean = when (category) {
-        SyncCategory.COURSES -> syncCourses
-        SyncCategory.COURSE_COLORS -> syncCourseColors
-        SyncCategory.COURSE_NAMES -> syncCourseNames
-        SyncCategory.ASSIGNMENTS -> syncAssignments
-    }
 
     private companion object {
         /** Whether this build's flavor has TigerSync: the master switch's own rule, the switch on. */

@@ -50,6 +50,7 @@ import org.ntust.app.tigerduck.push.PendingUnregisterStore
 import org.ntust.app.tigerduck.push.PushApiClient
 import org.ntust.app.tigerduck.push.PushIdentity
 import org.ntust.app.tigerduck.push.PushRegistrationService
+import org.ntust.app.tigerduck.push.SyncPreferencePatches
 import org.ntust.app.tigerduck.push.preferencesPatchBlockedOnFdroid
 import org.ntust.app.tigerduck.shared.account.SignIn
 import org.ntust.app.tigerduck.shared.account.SignInSeries
@@ -273,13 +274,36 @@ class PausingSwitchSenderTest {
 
         assertEquals(1, registers.size)
         assertEquals(
-            "every switch, as this phone has it",
+            "every switch as this phone has it, the reminders' and the Live Activity's as what they show",
             JSONObject(
                 """{"sync_courses":true,"sync_course_colors":false,"sync_course_names":true,"sync_assignments":false,""" +
-                    """"sync_assignment_reminders":true,"sync_live_activity":false}""",
+                    """"sync_assignment_reminders":false,"sync_live_activity":true}""",
             ).toMap(),
             patches.single().toMap(),
         )
+    }
+
+    /**
+     * A build before Assignments hung on the class table left its row at the backend with the class
+     * table off and assignments and reminders on, which keeps the assignment list there: the first
+     * registration after the update (`DataMigration`) says every one is off, once.
+     */
+    @Test
+    fun `an update with the class table off tells the backend nothing under it syncs, once`() = runTest {
+        assumePlay()
+        prefs.syncCourses = false
+        SyncPreferencePatches.oweAfterUpdate(context)
+
+        for (start in 1..2) {
+            val service = service()
+            service.update("fcm-1")
+            service.awaitRegistrations()
+            awaitUntil { patches.isNotEmpty() }
+            runCurrent()
+            withContext(Dispatchers.Default) { delay(200) }
+        }
+
+        assertEquals(setOf<Any?>(false), patches.single().toMap().values.toSet())
     }
 
     /** Once every switch went as stored, nothing is owed, and a registration sends none. */

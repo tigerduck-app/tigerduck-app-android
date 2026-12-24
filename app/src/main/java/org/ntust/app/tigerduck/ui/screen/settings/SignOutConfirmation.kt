@@ -146,12 +146,13 @@ class SignOutLossCheck @Inject constructor(
             ignoredCourses = dataCache.loadIgnoredCourses().isNotEmpty(),
             holidays = prefs.holidayNotifyOverrides.isNotEmpty(),
         )
+        val switchedOn = categoriesSwitchedOn(prefs)
         val synced = SyncedKinds(
             enabled = prefs.cloudSyncEnabled,
-            courses = prefs.syncCourses,
-            courseNames = prefs.syncCourseNames,
-            courseColours = prefs.syncCourseColors,
-            assignments = prefs.syncAssignments,
+            courses = "courses" in switchedOn,
+            courseNames = "course_names" in switchedOn,
+            courseColours = "course_colors" in switchedOn,
+            assignments = "assignments" in switchedOn,
             // The background worker's full sync records only that it took the marks.
             syncedOnce = prefs.school.syncedCategories.get() + if (prefs.school.assignmentMarksSyncedOnce.get()) setOf("assignments") else emptySet(),
         )

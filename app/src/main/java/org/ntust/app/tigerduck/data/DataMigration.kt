@@ -7,7 +7,10 @@ import org.ntust.app.tigerduck.auth.session.AccountSessions
 import org.ntust.app.tigerduck.auth.session.StartsAccountWork
 import org.ntust.app.tigerduck.data.preferences.AppPreferences
 import org.ntust.app.tigerduck.data.preferences.CredentialManager
+import org.ntust.app.tigerduck.push.SyncPreferencePatches
 import org.ntust.app.tigerduck.shared.account.SignIn
+import org.ntust.app.tigerduck.sync.SyncCategory
+import org.ntust.app.tigerduck.sync.SyncPolicies
 import org.ntust.app.tigerduck.ui.screen.settings.REENABLE_CATEGORIES
 import org.ntust.app.tigerduck.util.logSummary
 import java.io.File
@@ -119,6 +122,7 @@ class DataMigration @Inject constructor(
                 6 -> if (!migrate6to7()) return Outcome.Ok
                 // Nor with a copy it could not delete.
                 7 -> if (!migrate7to8()) return Outcome.Ok
+                8 -> migrate8to9()
             }
             current++
             prefs.dataSchemaVersion = current
@@ -225,6 +229,18 @@ class DataMigration @Inject constructor(
 
     /** See [MoodleUncheckedCopies]. */
     private fun migrate7to8(): Boolean = MoodleUncheckedCopies.purge(File(context.cacheDir, CACHE_SUBDIR), context.filesDir)
+
+    /**
+     * Since 4.2.0 everything else hangs on the class table's sync ([SyncPolicies.switchedOn]), and
+     * the backend's reminder and Live Activity flags follow what this phone uploads. An earlier build
+     * told the backend each switch as it stood, and the backend keeps the assignment list by them, so
+     * an install with one off tells it again. All on means the same in every build.
+     */
+    private fun migrate8to9() {
+        val policies = SyncPolicies(prefs)
+        val allOn = SyncCategory.entries.all(policies::chooses) && prefs.syncAssignmentReminders && prefs.syncLiveActivity
+        if (!allOn) SyncPreferencePatches.oweAfterUpdate(context)
+    }
 
     companion object {
         private const val TAG = "DataMigration"
@@ -335,7 +351,7 @@ class DataMigration @Inject constructor(
         private const val LEGACY_SYNC_CLOCK_PREFS = "tigerduck_sync_clock"
 
         /** Highest schema this build writes. Bump when adding a new step. */
-        const val CURRENT_SCHEMA = 8
+        const val CURRENT_SCHEMA = 9
 
         /**
          * Lowest schema this build can migrate forward from. Anything below
