@@ -75,8 +75,9 @@ private const val HELD = "held"
 private val THIS_RUN = UUID.randomUUID().toString()
 
 /**
- * The one notice for a build the backend no longer serves, whichever way it said so; [openStore]
- * opens the store the build came from, Play or F-Droid.
+ * The notice of a build a self-hosted backend no longer serves, or that was answered a 410 naming no
+ * code; [openStore] opens the store the build came from, Play or F-Droid. One the official backend
+ * names retired gets the page that cannot be closed instead ([RequiredUpdateWall]).
  *
  * Not a hard wall: only what goes through our backend stops, syncing and pen pals above all. The
  * class table, the school's own pages and the mail go on, so it can be closed once read, and

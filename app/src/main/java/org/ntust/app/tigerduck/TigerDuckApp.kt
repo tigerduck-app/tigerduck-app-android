@@ -12,6 +12,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.conflate
 import kotlinx.coroutines.flow.merge
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.plus
 import kotlinx.coroutines.withContext
 import org.ntust.app.tigerduck.academic.AcademicCalendarStore
 import org.ntust.app.tigerduck.apphome.AppHomeRefresh
@@ -34,6 +35,7 @@ import org.ntust.app.tigerduck.data.preferences.AppPreferences
 import org.ntust.app.tigerduck.data.preferences.UiLanguageMonitor
 import org.ntust.app.tigerduck.network.tls.PinManager
 import org.ntust.app.tigerduck.notification.BackgroundSyncWorker
+import org.ntust.app.tigerduck.shared.RequestStop
 import org.ntust.app.tigerduck.ui.component.ServerStatusTracker
 import org.ntust.app.tigerduck.debug.DebugClockController
 import org.ntust.app.tigerduck.di.ApplicationScope
@@ -43,6 +45,9 @@ import org.ntust.app.tigerduck.notification.NotificationChannelRegistrar
 import org.ntust.app.tigerduck.analytics.AnalyticsLogger
 import org.ntust.app.tigerduck.push.FcmBootstrap
 import org.ntust.app.tigerduck.push.PushRegistrationService
+import org.ntust.app.tigerduck.update.AppInUse
+import org.ntust.app.tigerduck.update.RequiredUpdate
+import org.ntust.app.tigerduck.update.sendWhatWaitedForAnUpdate
 import org.ntust.app.tigerduck.wear.WearScheduleBridge
 import org.ntust.app.tigerduck.widget.WidgetUpdater
 import org.ntust.app.tigerduck.ui.theme.preloadKeptCjkCorrections
@@ -60,6 +65,9 @@ class TigerDuckApp : Application(), Configuration.Provider {
 
     @Inject
     lateinit var fcmBootstrap: FcmBootstrap
+
+    @Inject
+    lateinit var requiredUpdate: RequiredUpdate
 
     @Inject
     lateinit var pushRegistration: PushRegistrationService
@@ -170,9 +178,7 @@ class TigerDuckApp : Application(), Configuration.Provider {
         // TLS pins (TLS pins spec, A5, A6 and A8): TigerSync's document on coming to the
         // foreground and every 6 hours while the app stays there; the watch told of every new
         // document and acceptance; and after a Continue, a sync, as after a network error.
-        appScope.launch(Dispatchers.Main) {
-            ProcessLifecycleOwner.get().lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) { pinManager.keepFresh() }
-        }
+        inUse.atEachReturn(appScope) { pinManager.keepFresh() }
         appScope.launch { wearBridge.publishTlsPins() }
         appScope.launch { pinManager.changes.collect { wearBridge.publishTlsPins() } }
         appScope.launch {
@@ -190,11 +196,7 @@ class TigerDuckApp : Application(), Configuration.Provider {
     @OptIn(StartsAccountWork::class)
     private fun startDeviceReports() {
         pushRegistration.startVersionReport()
-        appScope.launch(Dispatchers.Main) {
-            ProcessLifecycleOwner.get().lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
-                permissionReport.sendIfChanged(sessions.school.current)
-            }
-        }
+        inUse.atEachReturn(appScope) { permissionReport.sendIfChanged(sessions.school.current) }
     }
 
     /**
@@ -204,14 +206,10 @@ class TigerDuckApp : Application(), Configuration.Provider {
      */
     @OptIn(StartsAccountWork::class)
     private fun startClubFeeds() {
-        appScope.launch(Dispatchers.Main) {
-            ProcessLifecycleOwner.get().lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
-                clubFeeds.refresh(sessions.school.current)
-            }
-        }
-        penPalTriggers.start(appScope) { sessions.school.current }
-        courseChangeTriggers.start(appScope) { sessions.school.current }
-        evaluationTriggers.start(appScope) { sessions.school.current }
+        inUse.atEachReturn(appScope) { clubFeeds.refresh(sessions.school.current) }
+        penPalTriggers.start(appScope, { sessions.school.current }, inUse.lifecycle)
+        courseChangeTriggers.start(appScope, { sessions.school.current }, inUse.lifecycle)
+        evaluationTriggers.start(appScope, { sessions.school.current }, inUse.lifecycle)
     }
 
     /**
@@ -240,23 +238,23 @@ class TigerDuckApp : Application(), Configuration.Provider {
     @OptIn(StartsAccountWork::class)
     private fun startCrashReports() {
         crashReports.start(appScope, sessions.school.current)
-        appScope.launch(Dispatchers.Main) {
-            ProcessLifecycleOwner.get().lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
-                crashReports.send(sessions.school.current)
-            }
-        }
+        inUse.atEachReturn(appScope) { crashReports.send(sessions.school.current) }
     }
+
+    /** The app in front, and free to ask its servers: what asks them at each return to it follows this. */
+    private val inUse by lazy { AppInUse(ProcessLifecycleOwner.get().lifecycle, RequestStop.stopped, appScope + Dispatchers.Main.immediate) }
 
     override fun onCreate() {
         super.onCreate()
+        requiredUpdate.start() // before anything is sent, drawn or signed out
         val signOutCutShort = signOutPlans.finishOwedSignOut() // before anything acts on the account, the migration too
         crashReports.install() // next, as it reads the account: a crash from here on is recorded, on Play
         // The theme reads it on its first frame: start loading it from disk now.
         preloadKeptCjkCorrections(this)
         // Debug builds: the developer settings' "pretend an app is missing" switches.
         PretendMissingApps.init(this)
-        // Before anything can read or write DataCache: the owed sign-out above clears none of its
-        // files, and its wipe below does. BootReceiver and BackgroundSyncWorker both run without an
+        // Before anything uses DataCache: the owed sign-out above clears none of its files, and its
+        // wipe below does. BootReceiver and BackgroundSyncWorker both run without an
         // Activity, so leaving this to AppState let WorkManager's persisted periodic sync fire on the
         // upgrade launch and rebuild caches that a pending migration step then deleted. AppState
         // re-reads the cached outcome for the reset prompt.
@@ -266,9 +264,8 @@ class TigerDuckApp : Application(), Configuration.Provider {
         // What class reminders left, once (#854): their alarms, banners and channel.
         appScope.launch(Dispatchers.IO) { ClassRemindersRemoval.runOnce(this@TigerDuckApp, appPreferences) }
         analyticsLogger.setEnabled(appPreferences.analyticsEnabled)
-        // Seeded here so a cold launch with cloud sync off does not show the
-        // status dot's backend row as "unknown" until the first sync guard
-        // runs — which, sync being off, may be never.
+        // Seeded so a cold launch with cloud sync off does not show the
+        // status dot's backend row as "unknown" until a sync guard runs, if one ever does.
         ServerStatusTracker.setCloudSyncEnabled(org.ntust.app.tigerduck.sync.SyncPolicies(appPreferences).current.tigerSyncOn)
         analyticsLogger.setUserProperty("app_version", BuildConfig.VERSION_NAME)
         debugClockController.bootstrap()
@@ -277,7 +274,11 @@ class TigerDuckApp : Application(), Configuration.Provider {
         // The launcher's icon follows the pick, Default the portal's order, and a full reset.
         startAppIcon()
         uiLanguage.onLocales(resources.configuration.locales.toLanguageTags())
-        fcmBootstrap.start()
+        // Firebase's own requests stop for a required update too. The token is fetched once; a later
+        // one, and every registration, waits for the end of a stop by itself (PushRegistrationService).
+        analyticsLogger.followRequestStop(appScope)
+        appScope.launch(Dispatchers.Main.immediate) { RequestStop.awaitLifted(); fcmBootstrap.start() }
+        appScope.sendWhatWaitedForAnUpdate(this)
         // After an update, the backend learns this build's version, and at each return a changed notification permission.
         startDeviceReports()
         warnIfPinsNearExpiry()
@@ -305,8 +306,7 @@ class TigerDuckApp : Application(), Configuration.Provider {
                 )
             }
         }
-        // The watch hides classes on the quiet days it was last sent, so a new
-        // calendar or a flipped "Still have class?" switch needs a publish.
+        // The watch hides classes on the quiet days last sent: a new calendar or a flipped switch publishes.
         appScope.launch {
             academicCalendar.changes.collect { wearBridge.publish() }
         }
@@ -318,17 +318,13 @@ class TigerDuckApp : Application(), Configuration.Provider {
         }
         // Switching language recreates the Activities but not the process, so
         // without this the channel names in system Settings would stay in the
-        // old language until the next cold start. One collector, so renames
-        // run one after another and each reads the language as it is when it
-        // runs; conflated, because only the last of a burst matters. The
-        // widgets follow the language in WidgetUpdater.
+        // old language until the next cold start. One collector, conflated, so each
+        // reads the language as it is then. The widgets follow it in WidgetUpdater.
         appScope.launch {
             uiLanguage.changes.conflate().collect { relocalizeSystemSurfaces() }
         }
-        // Mirror the debug screen-capture override so flipping the toggle
-        // takes effect on the paired watch's LibraryQR window without a
-        // wear-app restart. No-op in release builds (the toggle row is
-        // hidden and the pref can't change).
+        // Mirror the debug screen-capture override, so flipping it takes effect on the paired watch's
+        // LibraryQR window without a restart. No-op in release builds, whose toggle row is hidden.
         appScope.launch { appPreferences.disableScreenCaptureProtectionChanged.collect { wearBridge.publish() } }
         appScope.launch { wearBridge.publish() }  // safety-net publish at launch
         appScope.launch { wearBridge.publishLibraryCredentials() }

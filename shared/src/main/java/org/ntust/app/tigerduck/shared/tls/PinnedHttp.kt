@@ -8,6 +8,7 @@ import java.io.IOException
 import java.util.Collections
 import java.util.WeakHashMap
 import javax.net.ssl.SSLSocket
+import org.ntust.app.tigerduck.shared.RequestStop
 
 /**
  * The one way TigerDuck starts an OkHttp client (A9): with [tls]'s pinned trust, and a call
@@ -15,7 +16,7 @@ import javax.net.ssl.SSLSocket
  * made from it with `newBuilder()` keep both. AllHttpsClientsPinnedTest fails on an
  * `OkHttpClient.Builder()` anywhere else.
  *
- * [tls] is null only in tests, for the platform's trust.
+ * [tls] is null only in tests, for the platform's trust. Every client carries [RequestStop].
  */
 fun pinnedClientBuilder(tls: PinnedTls?): OkHttpClient.Builder {
     val builder = OkHttpClient.Builder()
@@ -35,7 +36,8 @@ fun pinnedClientBuilder(tls: PinnedTls?): OkHttpClient.Builder {
         // Once the connection's pins are met: only then is a hop on its way out.
         builder.addNetworkInterceptor(retry.noteSent)
     }
-    return builder
+    // After the retry, which waits for an answer first and so asks again.
+    return builder.addInterceptor(RequestStop).addNetworkInterceptor(RequestStop.BeforeFirstHop)
 }
 
 /**

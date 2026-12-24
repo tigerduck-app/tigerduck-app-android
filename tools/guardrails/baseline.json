@@ -2,13 +2,13 @@
   {
     "path": "app/src/main/java/org/ntust/app/tigerduck/MainActivity.kt",
     "kind": "long-file",
-    "count": 802
+    "count": 797
   },
   {
     "path": "app/src/main/java/org/ntust/app/tigerduck/TigerDuckApp.kt",
     "kind": "long-function",
     "name": "TigerDuckApp.onCreate()",
-    "lines": 86
+    "lines": 85
   },
   {
     "path": "app/src/main/java/org/ntust/app/tigerduck/auth/AuthService.kt",
@@ -135,7 +135,7 @@
   {
     "path": "app/src/main/java/org/ntust/app/tigerduck/mail/imap/AngusMailSession.kt",
     "kind": "long-file",
-    "count": 663
+    "count": 662
   },
   {
     "path": "app/src/main/java/org/ntust/app/tigerduck/mail/sanitize/MailReadableHtml.kt",
@@ -156,7 +156,7 @@
     "path": "app/src/main/java/org/ntust/app/tigerduck/mail/sync/MailChecker.kt",
     "kind": "long-function",
     "name": "MailChecker.run(CheckSource)",
-    "lines": 88
+    "lines": 85
   },
   {
     "path": "app/src/main/java/org/ntust/app/tigerduck/mail/sync/MailScheduling.kt",
@@ -172,7 +172,7 @@
   {
     "path": "app/src/main/java/org/ntust/app/tigerduck/network/CourseService.kt",
     "kind": "long-file",
-    "count": 642
+    "count": 639
   },
   {
     "path": "app/src/main/java/org/ntust/app/tigerduck/network/MoodleService.kt",
@@ -490,7 +490,7 @@
     "path": "app/src/main/java/org/ntust/app/tigerduck/ui/screen/browser/InAppBrowserActivity.kt",
     "kind": "long-function",
     "name": "InAppBrowserActivity.onCreate(Bundle?)",
-    "lines": 89
+    "lines": 88
   },
   {
     "path": "app/src/main/java/org/ntust/app/tigerduck/ui/screen/browser/InAppBrowserScreen.kt",

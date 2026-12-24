@@ -20,6 +20,7 @@ import org.ntust.app.tigerduck.ui.AppScale
 import org.ntust.app.tigerduck.files.FileViewer
 import org.ntust.app.tigerduck.files.ViewerKind
 import org.ntust.app.tigerduck.ui.AppState
+import org.ntust.app.tigerduck.ui.screen.update.closesForRequiredUpdate
 import org.ntust.app.tigerduck.ui.theme.TigerDuckAppTheme
 import javax.inject.Inject
 
@@ -48,6 +49,7 @@ class FileViewerActivity : AppCompatActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        if (closesForRequiredUpdate()) return
         val uri: Uri? = intent.data
         val type = intent.type
         val name = intent.getStringExtra(FileViewer.EXTRA_NAME)

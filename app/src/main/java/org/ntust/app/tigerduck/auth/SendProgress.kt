@@ -10,6 +10,7 @@ import java.net.InetSocketAddress
 import java.net.NoRouteToHostException
 import java.net.Proxy
 import java.net.UnknownHostException
+import org.ntust.app.tigerduck.shared.RequestsStoppedException
 
 /**
  * What a refresh call got to before it failed. One that began to connect
@@ -46,6 +47,6 @@ internal fun RequestBody.oneShot(): RequestBody = object : RequestBody() {
 // UnknownHostException as is, and a refused or unreachable connect as a
 // ConnectException or NoRouteToHostException. A timeout or a reset may
 // come after the token went out, so either stays a NoReply unless the
-// call's SendProgress saw it fail before writing the request.
+// call's SendProgress saw it fail before writing the request. RequestStop refuses one before OkHttp has it.
 internal fun IOException.wasNeverSent(): Boolean =
-    this is UnknownHostException || this is ConnectException || this is NoRouteToHostException
+    this is UnknownHostException || this is ConnectException || this is NoRouteToHostException || this is RequestsStoppedException

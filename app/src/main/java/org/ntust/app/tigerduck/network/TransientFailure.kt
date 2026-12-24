@@ -13,6 +13,7 @@ import org.ntust.app.tigerduck.mail.MailError
 import org.ntust.app.tigerduck.network.backend.BackendException
 import org.ntust.app.tigerduck.push.PushApiException
 import org.ntust.app.tigerduck.push.UnreadableSyncAnswerException
+import org.ntust.app.tigerduck.shared.RequestsStoppedException
 import org.ntust.app.tigerduck.ui.component.SimulatedHttpFailure
 import java.io.EOFException
 import java.io.IOException
@@ -128,13 +129,14 @@ fun retryAfterMs(error: Throwable): Long? {
 
 /**
  * [error] is no failure but the request being called off: a coroutine's cancellation, or OkHttp's
- * `IOException("Canceled")` for a call cancelled underneath (#928), however it is wrapped. Its
+ * `IOException("Canceled")` for a call cancelled underneath (#928), or the stop of every request
+ * while this version must be updated ([RequestsStoppedException]), however it is wrapped. Its
  * caller neither asks again nor records it failed.
  */
 fun isCancellation(error: Throwable): Boolean = error.causes().any { it.isCalledOff() }
 
 private fun Throwable.isCalledOff(): Boolean =
-    this is CancellationException || (this is IOException && this !is InterruptedIOException && message == CANCELED)
+    this is CancellationException || this is RequestsStoppedException || (this is IOException && this !is InterruptedIOException && message == CANCELED)
 
 /** The message OkHttp's own cancel fails a call with. */
 private const val CANCELED = "Canceled"

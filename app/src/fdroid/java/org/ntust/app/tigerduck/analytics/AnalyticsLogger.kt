@@ -3,6 +3,7 @@ package org.ntust.app.tigerduck.analytics
 import org.ntust.app.tigerduck.data.preferences.AppPreferences
 import javax.inject.Inject
 import javax.inject.Singleton
+import kotlinx.coroutines.CoroutineScope
 
 /**
  * F-Droid stub. The fdroid flavor ships without Google Play Services or any
@@ -16,4 +17,5 @@ class AnalyticsLogger @Inject constructor(@Suppress("unused") prefs: AppPreferen
     fun log(event: String, params: Map<String, Any?> = emptyMap()) = Unit
     fun setUserProperty(name: String, value: String?) = Unit
     fun setEnabled(enabled: Boolean) = Unit
+    fun followRequestStop(scope: CoroutineScope) = Unit
 }

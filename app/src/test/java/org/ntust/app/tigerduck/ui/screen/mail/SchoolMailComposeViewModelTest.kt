@@ -8,10 +8,13 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.ViewModelStore
 import androidx.lifecycle.viewModelScope
+import kotlin.coroutines.CoroutineContext
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.Runnable
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.runBlocking
@@ -55,12 +58,14 @@ import org.ntust.app.tigerduck.mail.smtp.SentCopy
 import org.ntust.app.tigerduck.mail.store.HeldSendStore
 import org.ntust.app.tigerduck.mail.store.MailCache
 import org.ntust.app.tigerduck.mail.testApplicationScope
+import org.ntust.app.tigerduck.shared.RequestStop
 import org.ntust.app.tigerduck.shared.account.SignInSeries
 import org.ntust.app.tigerduck.ui.screen.mail.SchoolMailComposeViewModel.ComposeError
 import org.ntust.app.tigerduck.ui.screen.mail.SchoolMailComposeViewModel.RecipientSlot
 import java.io.ByteArrayInputStream
 import java.io.File
 import org.ntust.app.tigerduck.mail.schoolMailSite
+import org.ntust.app.tigerduck.util.RequestStopRule
 
 /** The To field as it hands [value] over once it has been typed and the field left: one bubble per recipient. */
 private fun SchoolMailComposeViewModel.setTo(value: String) =
@@ -69,6 +74,7 @@ private fun SchoolMailComposeViewModel.setTo(value: String) =
 class SchoolMailComposeViewModelTest {
     @get:Rule val main = MainDispatcherRule()
     @get:Rule val tmp = TemporaryFolder()
+    @get:Rule val stop = RequestStopRule()
 
     // What the account and the notices launch, joined before TemporaryFolder deletes the cache
     // a sign-out may still be wiping there.
@@ -1346,6 +1352,204 @@ class SchoolMailComposeViewModelTest {
         assertEquals(listOf("slides.pdf"), state.attachments.map { it.fileName })
         assertEquals(listOf("notes.txt"), state.lostAttachments)
         assertNull("not a failure of the form's", state.error)
+    }
+
+    /** The update page comes up during the hold: the mail stays, unsent, for the update or the end of the block. */
+    @Test
+    fun `a held mail stays kept, unsent, when requests are stopped before it goes`() {
+        signedIn()
+        val vm = heldVm()
+        vm.send()
+        RequestStop.set(true)
+        // The page under the update page is gone, which ends the hold.
+        vm.sendHeldNow()
+        runOutTheHold()
+
+        assertTrue(repo.sent.isEmpty())
+        val kept = afterRestart().orphan(owner)
+        assertNotNull("kept", kept)
+        assertNull("not as one that may have gone out", kept?.sendingSinceMs)
+        assertFalse(vm.state.value.sending)
+        assertNull(vm.state.value.error)
+
+        RequestStop.set(false)
+        vm.send(holdMs = 0)
+        main.dispatcher.scheduler.runCurrent()
+        assertEquals(1, repo.sent.size)
+        assertNull(afterRestart().orphan(owner))
+    }
+
+    @Test
+    fun `nor is one lost when the stop comes as it goes out`() {
+        signedIn()
+        val vm = heldVm()
+        repo.onSend = { RequestStop.set(true) }
+        repo.sendError = MailError.Network()
+        vm.send()
+        runOutTheHold()
+
+        val kept = afterRestart().orphan(owner)
+        assertNotNull("kept", kept)
+        assertNull("it never went", kept?.sendingSinceMs)
+        assertFalse(vm.state.value.sending)
+    }
+
+    /** The update page covers the composer, and the update ends the app: the mail opens again after it. */
+    @Test
+    fun `a mail half written as requests are stopped is kept for after the update, and let go if the app is freed`() {
+        signedIn()
+        val vm = heldVm()
+        vm.setBody("half a sentence")
+        assertNull(afterRestart().orphan(owner))
+
+        RequestStop.set(true)
+        main.dispatcher.scheduler.runCurrent()
+        val kept = afterRestart().orphan(owner)
+        assertEquals("half a sentence", kept?.fields?.body)
+        assertNull("nothing went out", kept?.sendingSinceMs)
+        assertNull("still this composer's in this process", heldSends.orphan(owner))
+
+        RequestStop.set(false)
+        main.dispatcher.scheduler.runCurrent()
+        assertEquals("half a sentence", vm.state.value.body)
+        assertNull("on screen again, as before", afterRestart().orphan(owner))
+        assertTrue(repo.sent.isEmpty())
+    }
+
+    @Test
+    fun `an untouched composer leaves nothing behind`() {
+        signedIn()
+        vm(ComposeMode.NEW)
+        RequestStop.set(true)
+        main.dispatcher.scheduler.runCurrent()
+        assertNull(afterRestart().orphan(owner))
+    }
+
+    @Test
+    fun `a mail that may have gone out still says so after the update`() {
+        signedIn()
+        val vm = vm(ComposeMode.NEW)
+        vm.setTo("amy@mail.ntust.edu.tw")
+        repo.sendError = MailError.SendUnconfirmed()
+        vm.send()
+        RequestStop.set(true)
+        main.dispatcher.scheduler.runCurrent()
+        assertNotNull(afterRestart().orphan(owner)?.sendingSinceMs)
+        RequestStop.set(false)
+        main.dispatcher.scheduler.runCurrent()
+        assertNotNull(afterRestart().orphan(owner)?.sendingSinceMs)
+    }
+
+    /** The IO threads take what waits for them in any order. */
+    private class AnyOrderIo : CoroutineDispatcher() {
+        private val waiting = mutableListOf<Runnable>()
+
+        override fun dispatch(context: CoroutineContext, block: Runnable) {
+            waiting += block
+        }
+
+        /** Runs what waits and what that brings, the [newest] first or the oldest. */
+        fun drain(newest: Boolean = false) {
+            while (waiting.isNotEmpty()) waiting.removeAt(if (newest) waiting.lastIndex else 0).run()
+        }
+    }
+
+    private fun writtenVm(io: CoroutineDispatcher) =
+        SchoolMailComposeViewModel(handle(ComposeMode.NEW), repo, account, cache, noPicks, notices, io, heldSends)
+            .also { it.prefill(labels); it.setTo("amy@mail.ntust.edu.tw"); it.setSubject("Hi") }
+
+    @Test
+    fun `a mail sent as the block ends keeps the record of its own send, whichever the disk takes first`() {
+        signedIn()
+        for (newest in listOf(true, false)) {
+            val io = AnyOrderIo()
+            val vm = writtenVm(io)
+            RequestStop.set(true)
+            io.drain()
+            assertNotNull("kept for the block", afterRestart().orphan(owner))
+            var whileSending: Long? = null
+            repo.onSend = { whileSending = afterRestart().orphan(owner)?.sendingSinceMs }
+            val before = repo.sent.size
+
+            // The clean-up after the block waits for the disk as the student sends.
+            RequestStop.set(false)
+            vm.send()
+            io.drain(newest)
+            assertNotNull("newest first: $newest, the held mail has its copy", afterRestart().orphan(owner))
+            main.dispatcher.scheduler.advanceTimeBy(SchoolMailComposeViewModel.SEND_HOLD_MS + 1)
+            io.drain(newest)
+
+            assertEquals(before + 1, repo.sent.size)
+            assertNotNull("newest first: $newest, says it may have gone out", whileSending)
+            assertNull("gone once sent", afterRestart().orphan(owner))
+        }
+    }
+
+    @Test
+    fun `a mail sent before the block's own record was written is not taken over by it`() {
+        signedIn()
+        for (newest in listOf(true, false)) {
+            val io = AnyOrderIo()
+            val vm = writtenVm(io)
+            var whileSending: Long? = null
+            repo.onSend = { whileSending = afterRestart().orphan(owner)?.sendingSinceMs }
+            // Over before the disk took any of it.
+            RequestStop.set(true)
+            RequestStop.set(false)
+            vm.send(holdMs = 0)
+            repeat(3) {
+                io.drain(newest)
+                main.dispatcher.scheduler.advanceTimeBy(1)
+            }
+
+            assertNotNull("newest first: $newest", whileSending)
+            assertNull("newest first: $newest, nothing left of a mail that went out", afterRestart().orphan(owner))
+            assertFalse(vm.state.value.sending)
+        }
+    }
+
+    /** The other way round: the block falls while the send is keeping or marking its record. */
+    @Test
+    fun `a block that falls at any step of a send's record leaves the mail kept as unsent`() {
+        signedIn()
+        for (step in 0..2) {
+            val io = HeldDispatcher()
+            val vm = writtenVm(io)
+            vm.send(holdMs = 0)
+            repeat(step) {
+                if (io.pending > 0) io.runNext()
+                main.dispatcher.scheduler.advanceTimeBy(1)
+            }
+            RequestStop.set(true)
+            repeat(4) {
+                io.drain()
+                main.dispatcher.scheduler.advanceTimeBy(1)
+            }
+
+            assertTrue("step $step", repo.sent.isEmpty())
+            assertFalse("step $step", vm.state.value.sending)
+            val kept = afterRestart().orphan(owner)
+            assertNotNull("step $step: kept", kept)
+            assertNull("step $step: as unsent", kept?.sendingSinceMs)
+            RequestStop.set(false)
+            vm.discard()
+            io.drain()
+        }
+    }
+
+    @Test
+    fun `a second block that falls as the first one's record is let go keeps the mail again`() {
+        signedIn()
+        val io = AnyOrderIo()
+        writtenVm(io)
+        RequestStop.set(true)
+        io.drain()
+
+        RequestStop.set(false)
+        RequestStop.set(true)
+        io.drain()
+
+        assertNotNull(afterRestart().orphan(owner))
     }
 }
 

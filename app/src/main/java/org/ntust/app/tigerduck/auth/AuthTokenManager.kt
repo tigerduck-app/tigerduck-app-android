@@ -30,6 +30,7 @@ import org.ntust.app.tigerduck.network.canonicalBackend
 import org.ntust.app.tigerduck.network.resolveAnnouncementEndpoint
 import org.ntust.app.tigerduck.push.OwedUnregister
 import org.ntust.app.tigerduck.push.loginDeviceInfo
+import org.ntust.app.tigerduck.shared.RequestStop
 import org.ntust.app.tigerduck.shared.account.SignIn
 import org.ntust.app.tigerduck.shared.account.SignInSeries
 import org.ntust.app.tigerduck.util.logSummary
@@ -169,11 +170,11 @@ class AuthTokenManager(
 
     /**
      * The header of a request of [signIn]'s, signing in first with no session at this backend. Without
-     * one the request is not sent, as the backend could only refuse it with 401; and once [signIn]
-     * has ended none either, rather than the next account's token. The sign-in it may start is
-     * [signIn]'s own, and it gets a token only while [signIn] stands.
+     * one it is not sent, as the backend could only refuse it; nor once [signIn] has ended, rather than
+     * with the next account's token, nor while requests are stopped, before anything is counted.
      */
     suspend fun requireAuthHeader(signIn: SignIn): String {
+        RequestStop.check()
         if (!signIn.isCurrent) throw NotSignedInException()
         if (!signInAtCurrentBackend(under = signIn)) throw NotSignedInException()
         val access = validTokenIfSignedIn(signIn) ?: refresh(signIn)
@@ -189,7 +190,7 @@ class AuthTokenManager(
     suspend fun signInIfSignedOut(): Boolean = signInAtCurrentBackend()
 
     private suspend fun signInAtCurrentBackend(under: SignIn? = null, waitOutPause: Boolean = true): Boolean {
-        if (under != null && !under.isCurrent) return false
+        if (RequestStop.isStopped || under != null && !under.isCurrent) return false
         if (!hasSessionAt(baseUrl)) signInAutomatically(under, waitOutPause)
         return hasSessionAt(baseUrl)
     }
@@ -351,7 +352,9 @@ class AuthTokenManager(
         return signedIn
     }
 
-    private fun settleSignIn(signIn: SignIn, attempt: SignInAttempt): Boolean = synchronized(signInLock) {
+    private fun settleSignIn(signIn: SignIn, answer: SignInAttempt): Boolean = synchronized(signInLock) {
+        // Called off as requests were stopped (RequestStop), it failed at nothing: no pause after it.
+        val attempt = if (answer == SignInAttempt.FAILED && RequestStop.isStopped) SignInAttempt.NOTHING_TO_SEND else answer
         // Signed out since: the attempt was the departing account's, and the
         // sign-out ended any pause.
         if (!signIn.isCurrent) return@synchronized false
@@ -364,8 +367,7 @@ class AuthTokenManager(
         attempt == SignInAttempt.SIGNED_IN
     }
 
-    // Measured from the failure, as the refresh pause is, so a clock set back
-    // does not stretch it.
+    // Measured from the failure, as the refresh pause is.
     private fun isSignInPaused(): Boolean {
         val failedAt = signInFailedAt ?: return false
         return now() - failedAt in 0 until SIGN_IN_PAUSE_MS
@@ -596,8 +598,7 @@ class AuthTokenManager(
         }
     }
 
-    // The stored access token while it has more than 30 s left and is still
-    // [signIn]'s.
+    // [signIn]'s stored access token while it has more than 30 s left.
     private fun validTokenIfSignedIn(signIn: SignIn): String? = synchronized(signInLock) {
         val access = tokens.accessToken
         if (!signIn.isCurrent || access == null || now() >= tokens.expiresAt - 30_000) null else issued(access)
@@ -680,7 +681,7 @@ class AuthTokenManager(
                 return outcome.accessToken
             }
             RefreshOutcome.Unavailable, RefreshOutcome.Unused -> {
-                refreshPausedAt = now()
+                refreshPausedAt = now().takeUnless { RequestStop.isStopped }
                 return null
             }
             RefreshOutcome.Uncounted -> {
@@ -714,8 +715,7 @@ class AuthTokenManager(
     private fun accessTokenIfSignedIn(signIn: SignIn): String? =
         synchronized(signInLock) { if (signIn.isCurrent) tokens.accessToken?.let(::issued) else null }
 
-    // Measured from the failure rather than to a deadline, so a clock set back
-    // does not stretch the pause.
+    // Measured from the failure, so a clock set back does not stretch the pause.
     private fun isRefreshPaused(): Boolean {
         val pausedAt = refreshPausedAt ?: return false
         return now() - pausedAt in 0 until REFRESH_PAUSE_MS

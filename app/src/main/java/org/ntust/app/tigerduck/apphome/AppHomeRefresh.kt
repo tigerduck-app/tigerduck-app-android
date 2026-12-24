@@ -3,6 +3,7 @@ package org.ntust.app.tigerduck.apphome
 import org.ntust.app.tigerduck.data.preferences.AppIconPreference
 import org.ntust.app.tigerduck.data.preferences.AppPreferences
 import org.ntust.app.tigerduck.data.preferences.finishedCurrentOnboarding
+import org.ntust.app.tigerduck.shared.RequestStop
 import javax.inject.Inject
 
 /**
@@ -27,7 +28,10 @@ class AppHomeRefresh internal constructor(
     )
 
     suspend fun run() {
-        if (!onboarded()) return
+        // While this version must be updated, asked in the wizard too, which an update can show again
+        // under the update page: this answer alone can free the app (#611). Only a device that has
+        // asked the backend before can be blocked, so it is told nothing new; no icon follows.
+        if (!onboarded() && !RequestStop.isStopped) return
         val since = icon.resetCount
         store.refresh()
         val answer = store.fresh() ?: return

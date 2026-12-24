@@ -9,6 +9,7 @@ import org.ntust.app.tigerduck.BuildConfig
 import org.ntust.app.tigerduck.R
 import org.ntust.app.tigerduck.network.MoodleWebserviceError
 import org.ntust.app.tigerduck.network.isCancellation
+import org.ntust.app.tigerduck.shared.RequestStop
 
 enum class ServerKind {
     MOODLE,
@@ -147,9 +148,10 @@ object ServerStatusTracker {
 
     /**
      * Whether a failed request or a missing network may be waited out (#882): never under the
-     * demo, whose requests are refused as offline, so a wait only adds 9 s to every refresh.
+     * demo, whose requests are refused as offline, so a wait only adds 9 s to every refresh. Nor
+     * while requests are stopped.
      */
-    internal val mayWait: Boolean get() = !demoMode
+    internal val mayWait: Boolean get() = !demoMode && !RequestStop.isStopped
 
     /** Sign-out: drop the held OKs so real results fill the dots in again. */
     fun exitDemoMode() {
@@ -167,7 +169,8 @@ object ServerStatusTracker {
     val notes: StateFlow<Map<ServerKind, Int>> = _notes.asStateFlow()
 
     fun set(status: ServerStatus, server: ServerKind, @StringRes note: Int? = null) {
-        if (demoMode) return
+        // Requests called off while this version must be updated say nothing of a server.
+        if (demoMode || (status == ServerStatus.FAILED && RequestStop.isStopped)) return
         _statuses.update { it + (server to status) }
         _notes.update { if (note == null) it - server else it + (server to note) }
     }

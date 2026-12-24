@@ -15,6 +15,7 @@ import kotlinx.coroutines.withContext
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
+import org.junit.Rule
 import org.junit.Test
 import org.ntust.app.tigerduck.auth.PasswordAttempt
 import org.ntust.app.tigerduck.mail.imap.MailSession
@@ -23,8 +24,12 @@ import java.util.Collections
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 import kotlin.concurrent.thread
+import org.ntust.app.tigerduck.shared.RequestStop
+import org.ntust.app.tigerduck.util.RequestStopRule
 
 class SessionHolderTest {
+    @get:Rule val stop = RequestStopRule()
+
     private val server = FakeMailServer()
     private val creds = MailCredentials("b10000001", "pw")
 
@@ -304,5 +309,47 @@ class SessionHolderTest {
 
         assertFalse(sentPassword { holder.use(creds) { it.listFolders() } })
         assertTrue(sentPassword { holder.use(creds) { logins++; throw MailError.Network() } })
+    }
+
+    /** On the connection a page holds open too, and with no password sent anywhere. */
+    @Test
+    fun `while requests are stopped nothing is asked, and the connection answers again after`() = runTest {
+        val holder = SessionHolder(server.factory(), backgroundScope)
+        holder.use(creds) { it.listFolders() }
+        var blockRuns = 0
+        RequestStop.set(true)
+        assertTrue(runCatching { holder.use(creds) { blockRuns++ } }.exceptionOrNull() is MailError.Network)
+        assertEquals(0, blockRuns)
+
+        RequestStop.set(false)
+        holder.use(creds) { blockRuns++ }
+        assertEquals(1, blockRuns)
+    }
+
+    /** The open and the NOOP that asks whether a held connection lives each take a while. */
+    @Test
+    fun `a stop that falls while the connection is opened or probed sends nothing after`() = runTest {
+        val opening = object : MailSessionFactory {
+            override fun open(credentials: MailCredentials): MailSession = server.factory().open(credentials).also { RequestStop.set(true) }
+        }
+        var blockRuns = 0
+        assertTrue(runCatching { SessionHolder(opening, backgroundScope).use(creds) { blockRuns++ } }.exceptionOrNull() is MailError.Network)
+
+        RequestStop.set(false)
+        var probed = false
+        val probing = MailSessionFactory { credentials ->
+            val session = server.factory().open(credentials)
+            object : MailSession by session {
+                override fun noop() {
+                    probed = true
+                    RequestStop.set(true)
+                }
+            }
+        }
+        val holder = SessionHolder(probing, backgroundScope)
+        holder.use(creds) { it.listFolders() }
+        assertTrue(runCatching { holder.use(creds) { blockRuns++ } }.exceptionOrNull() is MailError.Network)
+        assertTrue(probed)
+        assertEquals(0, blockRuns)
     }
 }

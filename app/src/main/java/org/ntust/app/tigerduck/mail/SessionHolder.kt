@@ -15,6 +15,8 @@ import kotlinx.coroutines.withContext
 import org.ntust.app.tigerduck.auth.PasswordAttempt
 import org.ntust.app.tigerduck.mail.imap.MailSession
 import org.ntust.app.tigerduck.mail.imap.MailSessionFactory
+import org.ntust.app.tigerduck.shared.RequestStop
+import org.ntust.app.tigerduck.shared.RequestsStoppedException
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicReference
 import kotlin.coroutines.AbstractCoroutineContextElement
@@ -79,6 +81,8 @@ class SessionHolder(
         lock()
         return try {
             if (!stillWanted()) throw MailError.Abandoned()
+            // The connection held open sends nothing either while requests are stopped.
+            refuseWhileStopped()
             cancelCloseJob()
         if (owner != credentials.loginName) closeLocked()
         // The attempt this runs in, which no retry follows once the password went out (#883).
@@ -98,6 +102,7 @@ class SessionHolder(
         try {
             // Opening may have taken a while; the command itself is what the caller may no longer want.
             if (!stillWanted()) throw MailError.Abandoned()
+            refuseWhileStopped()
             block(s)
         } catch (e: Exception) {
             val classified = MailErrors.classify(e)
@@ -116,6 +121,12 @@ class SessionHolder(
         } finally {
             mutex.unlock()
         }
+    }
+
+    private fun refuseWhileStopped() = try {
+        RequestStop.check()
+    } catch (e: RequestsStoppedException) {
+        throw MailErrors.classify(e)
     }
 
     /**

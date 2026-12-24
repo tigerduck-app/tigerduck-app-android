@@ -3,6 +3,7 @@ package org.ntust.app.tigerduck.mail.smtp
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
+import org.junit.Rule
 import org.junit.Test
 import org.ntust.app.tigerduck.mail.MailCredentials
 import org.ntust.app.tigerduck.mail.MailEndpoint
@@ -12,6 +13,8 @@ import org.ntust.app.tigerduck.mail.MailTransportSecurity
 import org.ntust.app.tigerduck.mail.compose.MessageBuilder
 import org.ntust.app.tigerduck.mail.compose.OutgoingMail
 import org.ntust.app.tigerduck.mail.model.MailAddress
+import org.ntust.app.tigerduck.shared.RequestStop
+import org.ntust.app.tigerduck.util.RequestStopRule
 import java.io.BufferedReader
 import java.io.InputStreamReader
 import java.io.OutputStreamWriter
@@ -28,6 +31,8 @@ import kotlin.concurrent.thread
  * username and password lines included, so a second password line fails it.
  */
 class AngusMailTransportAuthTest {
+
+    @get:Rule val stop = RequestStopRule()
 
     private val server = ServerSocket(0)
     private val afterAuth = CopyOnWriteArrayList<String>()
@@ -184,5 +189,19 @@ class AngusMailTransportAuthTest {
 
         assertTrue("got $error", error is MailError.Protocol)
         assertEquals(emptyList<String>(), afterAuth.toList())
+    }
+
+    @Test
+    fun `a stop that falls once the server is reached sends no password, and after it no message`() {
+        onLine = { if (it.startsWith("EHLO")) RequestStop.set(true) }
+        assertTrue(send(mechanisms = "LOGIN", reply = "235 accepted") is MailError.Network)
+        assertEquals(emptyList<String>(), afterAuth.filter { it != "QUIT" })
+    }
+
+    @Test
+    fun `nor a message when it falls as the password is taken`() {
+        onLine = { if (it.startsWith("AUTH")) RequestStop.set(true) }
+        assertTrue(send(mechanisms = "LOGIN", reply = "235 accepted") is MailError.Network)
+        assertEquals(oneLoginPost + "QUIT", afterAuth.toList())
     }
 }

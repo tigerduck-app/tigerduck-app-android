@@ -8,15 +8,17 @@ import org.ntust.app.tigerduck.auth.session.AccountSession
 import org.ntust.app.tigerduck.network.ApiVersionGate
 
 /**
- * Whether the backend no longer serves this version: it is below the minimum the maintainers set
- * ([belowMinimum], #611), or a request was answered with a 410. Never while [school] is the demo:
- * its requests are refused, but an answer to one sent before it began still lands on either, and
- * must not cover the demo. Leaving the demo shows again what still holds.
+ * Whether the closable notice of a version no longer served is due: a request was answered with a
+ * 410 that does not say so for the official backend ([ApiVersionGate.isRetired]). Never while
+ * [school] is the demo: its requests are refused, but an answer to one sent before it began still
+ * lands, and must not cover the demo. Leaving the demo shows again what still holds.
  */
 @Composable
-internal fun tooOldOutsideDemo(school: AccountSession, belowMinimum: StateFlow<Boolean>): Boolean {
+internal fun tooOldOutsideDemo(school: AccountSession): Boolean {
     val retired by ApiVersionGate.isRetired.collectAsStateWithLifecycle()
-    val below by belowMinimum.collectAsStateWithLifecycle()
     val demo by school.demoNow.collectAsStateWithLifecycle()
-    return !demo && (retired || below)
+    return !demo && retired
 }
+
+/** Whether this account's demo shows, for the required update ([org.ntust.app.tigerduck.update.RequiredUpdate]), which never covers it. */
+internal val AccountSession.demoShowing: StateFlow<Boolean> get() = demoNow

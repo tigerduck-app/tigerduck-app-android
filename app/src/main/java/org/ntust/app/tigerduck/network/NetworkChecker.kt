@@ -18,10 +18,12 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.callbackFlow
 import kotlinx.coroutines.flow.conflate
 import kotlinx.coroutines.flow.drop
+import kotlinx.coroutines.flow.filter
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.merge
 import kotlinx.coroutines.withTimeoutOrNull
 import org.ntust.app.tigerduck.di.ApplicationScope
+import org.ntust.app.tigerduck.shared.RequestStop
 import org.ntust.app.tigerduck.util.SharedFetch
 import org.ntust.app.tigerduck.util.logSummary
 
@@ -74,8 +76,9 @@ class NetworkChecker internal constructor(
      * the last [REACHED_FOR_MS]. A network that changed, or was validated, meanwhile is asked about
      * anew; all of it takes [ANSWER_WITHIN_MS] at most, and what is known by then is the answer.
      */
-    suspend fun isReachable(): Boolean = withTimeoutOrNull(ANSWER_WITHIN_MS) {
+    suspend fun isReachable(): Boolean = !RequestStop.isStopped && withTimeoutOrNull(ANSWER_WITHIN_MS) {
         while (!isKnown(REACHED_FOR_MS)) {
+            if (RequestStop.isStopped) return@withTimeoutOrNull false
             val network = activeNetwork()
             val answered = probes.get(network) { ask(network) }
             if (!answered && activeNetwork() == network && !isValidated()) return@withTimeoutOrNull false
@@ -91,19 +94,24 @@ class NetworkChecker internal constructor(
         if (isNews) gotThrough.value++
     }
 
-    private fun isKnown(withinMs: Long): Boolean =
-        isValidated() || reached?.let { it.network == activeNetwork() && now() - it.atMs < withinMs } == true
+    // None while requests are stopped (RequestStop), so nothing is asked that could not go out.
+    private fun isKnown(withinMs: Long): Boolean = !RequestStop.isStopped &&
+        (isValidated() || reached?.let { it.network == activeNetwork() && now() - it.atMs < withinMs } == true)
 
     /**
      * Emits each time a request that found no network is worth another try, while the app is in
      * front: on the return to it, which may bring no network change, and as the network changes,
      * is validated, leaves its sign-in page or is no longer blocked. And as anyone's probe gets
-     * through where the last one did not.
+     * through where the last one did not, and once requests are no longer stopped.
      */
     val returns: Flow<Unit> get() = changes().flowWithLifecycle(ProcessLifecycleOwner.get().lifecycle)
 
     /** [returns], for as long as it is collected. */
-    internal fun changes(): Flow<Unit> = merge(systemChanges(), gotThrough.drop(1).map { })
+    internal fun changes(): Flow<Unit> = merge(
+        systemChanges(),
+        gotThrough.drop(1).map { },
+        RequestStop.stopped.drop(1).filter { !it }.map { },
+    )
 
     private fun systemChanges(): Flow<Unit> = callbackFlow {
         trySend(Unit)

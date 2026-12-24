@@ -17,6 +17,7 @@ import org.junit.Test
 import org.ntust.app.tigerduck.evaluation.EvaluationFixtures.page
 import org.ntust.app.tigerduck.network.isTransientFailure
 import org.ntust.app.tigerduck.network.retryAfterMs
+import org.ntust.app.tigerduck.shared.RequestsStoppedException
 import org.ntust.app.tigerduck.shared.account.SignInSeries
 import org.ntust.app.tigerduck.util.JvmContext
 import java.io.IOException
@@ -284,7 +285,7 @@ class SchoolEvaluationSiteTest {
     @Test
     fun `a post that certainly never left lets go of the mark it set, and only that`() = runTest {
         val form = EvaluationFixtures.form("CourseEvaluationFormA")
-        for (failure in listOf(java.net.UnknownHostException("no name"), java.net.ConnectException("refused"))) {
+        for (failure in listOf(java.net.UnknownHostException("no name"), java.net.ConnectException("refused"), RequestsStoppedException())) {
             serve = { if (it.method == "POST") throw failure else Served(listUrl, 200, page("CourseEvaluationList")) }
             assertEquals(EvaluationOutcome.Unknown, site().submit("x=1", form, list).outcome)
             assertTrue("$failure", memory.unsure.value.isEmpty())
@@ -293,7 +294,7 @@ class SchoolEvaluationSiteTest {
         memory.markUnsure(form.courseNo, series.current)
         assertEquals(EvaluationOutcome.Unknown, site().submit("x=1", form, list).outcome)
         assertEquals(setOf(form.courseNo), memory.unsure.value)
-        assertEquals(3, posts().size)
+        assertEquals(4, posts().size)
     }
 
     @Test
