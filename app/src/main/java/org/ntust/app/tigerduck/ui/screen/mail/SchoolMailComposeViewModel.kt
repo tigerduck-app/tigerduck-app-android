@@ -60,7 +60,7 @@ import javax.inject.Inject
  * A mail confirmed for sending is the one exception (tigerduck-app#555): from the confirmation until
  * it has gone out or been taken back it is kept on the phone ([HeldSendStore]), and after the
  * system ends the app it opens here again for review ([reopen]), never sent on its own. A mail half
- * written as an update becomes required, which ends the app, is kept alike ([keepForUpdate], #611).
+ * written as an update becomes required, which ends the app, is kept alike ([KeptForUpdate], #611).
  */
 @OptIn(StartsAccountWork::class)
 @HiltViewModel
@@ -98,6 +98,7 @@ class SchoolMailComposeViewModel @Inject constructor(
      * read the mail still lets go of it ([onCleared]).
      */
     @Volatile private var heldId: String? = null
+    private val forUpdate = KeptForUpdate(io)
 
     /**
      * The screen this compose closes back to, which is where a missing sent copy is told: the mail
@@ -226,7 +227,7 @@ class SchoolMailComposeViewModel @Inject constructor(
             }
         }
         loadContacts()
-        viewModelScope.launch { RequestStop.stopped.collect { if (it) keepForUpdate() } }
+        viewModelScope.launch { forUpdate.follow(::writtenForUpdate) }
     }
 
     /**
@@ -571,28 +572,28 @@ class SchoolMailComposeViewModel @Inject constructor(
         heldSend = answer
         val id = heldId ?: UUID.randomUUID().toString()
         heldId = id
+        forUpdate.sendBegins()
         _state.update { it.copy(sending = true, holding = true, undone = false, lostAttachments = emptyList()) }
         viewModelScope.launch {
-            // Kept first, so the hold never runs with the mail on screen alone. A mail that cannot
-            // be kept is still sent: keeping it is a safeguard, and sending is the point.
-            withContext(io) { keep(id, s, confirmedUnder) }
+            // Kept first, so the hold never runs with the mail on screen alone; still sent if it cannot be.
+            forUpdate.writing { keep(id, s, confirmedUnder) }
             val goes = withTimeoutOrNull(holdMs) { answer.await() } ?: true
             heldSend = null
             if (!goes || !confirmedUnder.isCurrent || RequestStop.isStopped) {
-                if (!goes || account.hasLeft(confirmedUnder)) withContext(io) { heldSends.forget(id) } // else kept: the student is here
+                if (!goes || account.hasLeft(confirmedUnder)) forUpdate.writing { heldSends.forget(id) } // else kept: the student is here
                 _state.update { it.copy(sending = false, holding = false, undone = !goes) }
                 return@launch
             }
             // From here the mail may reach the server: after a restart it says it may have gone out.
-            val mark = withContext(io) { heldSends.markSending(id) }
-            // The sign-in again, after that write: the mail is the confirming student's alone, kept as it was while they are here.
+            val mark = forUpdate.writing { heldSends.markSending(id) }
+            // Asked again after that write: the mail is the confirming student's alone, kept while they are here.
             if (!confirmedUnder.isCurrent || RequestStop.isStopped) {
-                withContext(io) { if (account.hasLeft(confirmedUnder)) heldSends.forget(id) else mark?.let { heldSends.unmarkSending(id, it) } }
+                forUpdate.writing { if (account.hasLeft(confirmedUnder)) heldSends.forget(id) else mark?.let { heldSends.unmarkSending(id, it) } }
                 _state.update { it.copy(sending = false, holding = false) }
                 return@launch
             }
             // Unmarked, it is not kept at all, rather than offered again as unsent.
-            if (mark == null) withContext(io) { heldSends.forget(id) }
+            if (mark == null) forUpdate.writing { heldSends.forget(id) }
             _state.update { it.copy(holding = false) }
             ship(s, confirmedUnder, mark)
         }
@@ -622,20 +623,19 @@ class SchoolMailComposeViewModel @Inject constructor(
     }
 
     /**
-     * Keeps what is written once requests are stopped and a send or a load under way has ended. One
-     * that may have gone out says so again. Let go as they go on, the mail being on screen again.
+     * What to keep once requests are stopped and a send or a load under way has ended; null for a
+     * form left as it opened. One that may have gone out says so again, and stays kept.
      */
-    private suspend fun keepForUpdate() {
+    private suspend fun writtenForUpdate(): KeptForUpdate.Mail? {
         val s = _state.first { !it.sending && !it.loading && it.pendingPicks == 0 }
-        if (!s.dirty || s.done || !RequestStop.isStopped) return
-        val id = heldId ?: UUID.randomUUID().toString()
+        if (!s.dirty || s.done || !RequestStop.isStopped) return null
+        val id = heldId ?: UUID.randomUUID().toString().also { heldId = it }
+        val signIn = account.currentSignIn
         val mayHaveGone = (s.error as? ComposeError.SendFailed)?.error is MailError.SendUnconfirmed
-        withContext(io + NonCancellable) {
-            if (keep(id, s, account.currentSignIn)) heldId = id
-            if (mayHaveGone) heldSends.markSending(id)
-        }
-        RequestStop.awaitLifted()
-        if (!mayHaveGone) withContext(io + NonCancellable) { heldSends.forget(id) }
+        return KeptForUpdate.Mail(
+            keep = { if (!_state.value.done && keep(id, s, signIn) && mayHaveGone) heldSends.markSending(id) },
+            letGo = { if (!mayHaveGone) heldSends.forget(id) },
+        )
     }
 
     /**
@@ -645,7 +645,7 @@ class SchoolMailComposeViewModel @Inject constructor(
     private suspend fun dropHeld() {
         val id = heldId ?: return
         heldId = null
-        withContext(io + NonCancellable) { heldSends.delete(id) }
+        withContext(NonCancellable) { forUpdate.writing { heldSends.delete(id) } }
     }
 
     /**
@@ -677,7 +677,7 @@ class SchoolMailComposeViewModel @Inject constructor(
             // have gone out stays kept as sending, to say so after a restart. Before the form can
             // be sent again: a retry keeps the mail under the same id. Stopped requests keep it, unsent.
             if (error !is MailError.SendUnconfirmed) heldId?.let { id ->
-                withContext(io) { if (mark != null && RequestStop.isStopped) heldSends.unmarkSending(id, mark) else heldSends.forget(id) }
+                forUpdate.writing { if (mark != null && RequestStop.isStopped) heldSends.unmarkSending(id, mark) else heldSends.forget(id) }
             }
             ComposeError.SendFailed(error)
         }) { attachments ->

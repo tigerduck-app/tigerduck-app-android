@@ -8,10 +8,13 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.ViewModelStore
 import androidx.lifecycle.viewModelScope
+import kotlin.coroutines.CoroutineContext
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.Runnable
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.runBlocking
@@ -1435,6 +1438,118 @@ class SchoolMailComposeViewModelTest {
         RequestStop.set(false)
         main.dispatcher.scheduler.runCurrent()
         assertNotNull(afterRestart().orphan(owner)?.sendingSinceMs)
+    }
+
+    /** The IO threads take what waits for them in any order. */
+    private class AnyOrderIo : CoroutineDispatcher() {
+        private val waiting = mutableListOf<Runnable>()
+
+        override fun dispatch(context: CoroutineContext, block: Runnable) {
+            waiting += block
+        }
+
+        /** Runs what waits and what that brings, the [newest] first or the oldest. */
+        fun drain(newest: Boolean = false) {
+            while (waiting.isNotEmpty()) waiting.removeAt(if (newest) waiting.lastIndex else 0).run()
+        }
+    }
+
+    private fun writtenVm(io: CoroutineDispatcher) =
+        SchoolMailComposeViewModel(handle(ComposeMode.NEW), repo, account, cache, noPicks, notices, io, heldSends)
+            .also { it.prefill(labels); it.setTo("amy@mail.ntust.edu.tw"); it.setSubject("Hi") }
+
+    @Test
+    fun `a mail sent as the block ends keeps the record of its own send, whichever the disk takes first`() {
+        signedIn()
+        for (newest in listOf(true, false)) {
+            val io = AnyOrderIo()
+            val vm = writtenVm(io)
+            RequestStop.set(true)
+            io.drain()
+            assertNotNull("kept for the block", afterRestart().orphan(owner))
+            var whileSending: Long? = null
+            repo.onSend = { whileSending = afterRestart().orphan(owner)?.sendingSinceMs }
+            val before = repo.sent.size
+
+            // The clean-up after the block waits for the disk as the student sends.
+            RequestStop.set(false)
+            vm.send()
+            io.drain(newest)
+            assertNotNull("newest first: $newest, the held mail has its copy", afterRestart().orphan(owner))
+            main.dispatcher.scheduler.advanceTimeBy(SchoolMailComposeViewModel.SEND_HOLD_MS + 1)
+            io.drain(newest)
+
+            assertEquals(before + 1, repo.sent.size)
+            assertNotNull("newest first: $newest, says it may have gone out", whileSending)
+            assertNull("gone once sent", afterRestart().orphan(owner))
+        }
+    }
+
+    @Test
+    fun `a mail sent before the block's own record was written is not taken over by it`() {
+        signedIn()
+        for (newest in listOf(true, false)) {
+            val io = AnyOrderIo()
+            val vm = writtenVm(io)
+            var whileSending: Long? = null
+            repo.onSend = { whileSending = afterRestart().orphan(owner)?.sendingSinceMs }
+            // Over before the disk took any of it.
+            RequestStop.set(true)
+            RequestStop.set(false)
+            vm.send(holdMs = 0)
+            repeat(3) {
+                io.drain(newest)
+                main.dispatcher.scheduler.advanceTimeBy(1)
+            }
+
+            assertNotNull("newest first: $newest", whileSending)
+            assertNull("newest first: $newest, nothing left of a mail that went out", afterRestart().orphan(owner))
+            assertFalse(vm.state.value.sending)
+        }
+    }
+
+    /** The other way round: the block falls while the send is keeping or marking its record. */
+    @Test
+    fun `a block that falls at any step of a send's record leaves the mail kept as unsent`() {
+        signedIn()
+        for (step in 0..2) {
+            val io = HeldDispatcher()
+            val vm = writtenVm(io)
+            vm.send(holdMs = 0)
+            repeat(step) {
+                if (io.pending > 0) io.runNext()
+                main.dispatcher.scheduler.advanceTimeBy(1)
+            }
+            RequestStop.set(true)
+            repeat(4) {
+                io.drain()
+                main.dispatcher.scheduler.advanceTimeBy(1)
+            }
+
+            assertTrue("step $step", repo.sent.isEmpty())
+            assertFalse("step $step", vm.state.value.sending)
+            val kept = afterRestart().orphan(owner)
+            assertNotNull("step $step: kept", kept)
+            assertNull("step $step: as unsent", kept?.sendingSinceMs)
+            RequestStop.set(false)
+            vm.discard()
+            io.drain()
+        }
+    }
+
+    @Test
+    fun `a second block that falls as the first one's record is let go keeps the mail again`() {
+        signedIn()
+        val io = AnyOrderIo()
+        writtenVm(io)
+        RequestStop.set(true)
+        io.drain()
+
+        RequestStop.set(false)
+        RequestStop.set(true)
+        io.drain()
+
+        assertNotNull(afterRestart().orphan(owner))
     }
 }
 
