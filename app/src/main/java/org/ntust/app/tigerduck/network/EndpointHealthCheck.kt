@@ -69,14 +69,16 @@ class EndpointHealthCheck @Inject constructor(client: OkHttpClient) {
     suspend fun probe(base: String): Result = withContext(Dispatchers.IO) {
         val health = healthUrl(base) ?: return@withContext Result.Unreachable("Invalid URL")
         val version = metaUrl(base, "version") ?: return@withContext Result.Unreachable("Invalid URL")
+        // One wait for both requests.
+        val deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(PROBE_TIMEOUT_SECONDS)
         try {
-            if (answers(health, ::isHealthy) && answers(version, ::servesV4)) Result.Ok else Result.NotTigerDuck
+            if (answers(health, deadline, ::isHealthy) && answers(version, deadline, ::servesV4)) Result.Ok else Result.NotTigerDuck
         } catch (e: Exception) {
             Result.Unreachable(e.message ?: e::class.java.simpleName)
         }
     }
 
-    private fun answers(url: HttpUrl, isExpected: (Response) -> Boolean): Boolean {
+    private fun answers(url: HttpUrl, deadline: Long, isExpected: (Response) -> Boolean): Boolean {
         val request = Request.Builder()
             .url(url)
             .get()
@@ -85,7 +87,10 @@ class EndpointHealthCheck @Inject constructor(client: OkHttpClient) {
             // answer.
             .cacheControl(okhttp3.CacheControl.FORCE_NETWORK)
             .build()
-        return probeClient.newCall(request).execute().use(isExpected)
+        val call = probeClient.newCall(request)
+        // At least a millisecond: OkHttp reads 0 as no limit.
+        call.timeout().timeout((deadline - System.nanoTime()).coerceAtLeast(1_000_000L), TimeUnit.NANOSECONDS)
+        return call.execute().use(isExpected)
     }
 
     companion object {

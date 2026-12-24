@@ -58,6 +58,23 @@ class EndpointHealthCheckTest {
         }
     }
 
+    /** Settings waits for the whole check, so a slow health leaves version what is left of the wait. */
+    @Test
+    fun `both requests share one wait`() {
+        val waits = mutableListOf<Long>()
+        val client = OkHttpClient.Builder().addInterceptor { chain ->
+            waits += chain.call().timeout().timeoutNanos()
+            Thread.sleep(50)
+            val body = if (chain.request().url.encodedPath == "/health") health else version
+            Response.Builder().request(chain.request()).protocol(Protocol.HTTP_1_1).message("").code(200)
+                .body(body.toResponseBody("application/json".toMediaType())).build()
+        }.build()
+
+        assertEquals(EndpointHealthCheck.Result.Ok, runBlocking { EndpointHealthCheck(client).probe("http://192.168.1.5:40100/v4") })
+        assertEquals(2, waits.size)
+        assertTrue("$waits", waits[1] <= waits[0] - 50_000_000L)
+    }
+
     @Test
     fun `an unhealthy backend is refused, and no answer is unreachable`() {
         assertEquals(EndpointHealthCheck.Result.NotTigerDuck, probe("/health" to """{"status":"down"}""", "/version" to version))
