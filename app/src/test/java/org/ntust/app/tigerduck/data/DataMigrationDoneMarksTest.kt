@@ -20,6 +20,7 @@ import org.ntust.app.tigerduck.data.preferences.AppPreferences
 import org.ntust.app.tigerduck.data.preferences.CredentialManager
 import org.ntust.app.tigerduck.debug.DebugFixtureStore
 import org.ntust.app.tigerduck.mail.store.SharedPrefsMailStateStore
+import org.ntust.app.tigerduck.shared.account.SignInSeries
 import org.ntust.app.tigerduck.util.JvmContext
 import java.io.File
 
@@ -133,6 +134,19 @@ class DataMigrationDoneMarksTest {
         assertEquals(DataMigration.Outcome.Ok, start())
         assertEquals(DataMigration.CURRENT_SCHEMA, prefs.dataSchemaVersion)
         assertEquals(setOf("7"), cache.loadIgnoredAssignments())
+    }
+
+    @Test
+    fun `a mark taken off before the step could be made does not come back at the next launch`() = runTest {
+        prefs.dataSchemaVersion = 9
+        done.writeText("""["7","8"]""")
+        val signIn = SignInSeries().current
+
+        cache.updateIgnoredAssignments(signIn) { ignored, _ -> ignored + "7" }
+        cache.updateIgnoredAssignments(signIn) { ignored, _ -> ignored - "7" }
+        assertEquals(DataMigration.Outcome.Ok, start())
+
+        assertEquals(setOf("8"), cache.loadIgnoredAssignments())
     }
 
     @Test

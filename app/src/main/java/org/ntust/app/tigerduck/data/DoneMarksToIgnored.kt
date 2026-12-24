@@ -27,11 +27,15 @@ internal object DoneMarksToIgnored {
      * about the "ignored" of another device, and the backend's `locally_completed` reads as ignored.
      * A done mark that waits in `unsent_marks.json` stays there and goes as it was made.
      *
+     * Called again before each change of the ignored ones, so a move the update could not make is
+     * made first, and the next launch cannot bring back a mark the student has taken off since.
+     *
      * Both files are the school account's, in one folder that its sign-out wipes together, so the
      * merge puts no data where a sign-out still owed would miss it.
      */
     fun merge(userDataDir: File): Boolean {
         val doneFile = File(userDataDir, DONE_FILE)
+        if (!doneFile.exists()) return true
         val ignoredFile = File(userDataDir, IGNORED_FILE)
         try {
             val done = ids(doneFile)
@@ -46,7 +50,7 @@ internal object DoneMarksToIgnored {
             return false
         }
         // One left behind is read by nothing, and merged again it would bring back a mark undone since.
-        if (doneFile.exists() && !doneFile.delete()) Log.w(TAG, "Failed to delete ${doneFile.name}")
+        if (!doneFile.delete()) Log.w(TAG, "Failed to delete ${doneFile.name}")
         return true
     }
 

@@ -9,6 +9,7 @@ import dagger.hilt.android.qualifiers.ApplicationContext
 import org.ntust.app.tigerduck.data.CourseIgnores
 import org.ntust.app.tigerduck.data.CourseRosterMerge
 import org.ntust.app.tigerduck.data.CourseTombstoneKeys
+import org.ntust.app.tigerduck.data.DoneMarksToIgnored
 import org.ntust.app.tigerduck.data.RecordedSelection
 import org.ntust.app.tigerduck.data.SelectionAnswer
 import org.ntust.app.tigerduck.data.OutstandingAssignments
@@ -125,6 +126,8 @@ class DataCache @Inject constructor(
         val (ignored, wrote) = userDataMutex.withLock {
             if (!signIn.isCurrent) return@withLock null
             val (stored, waiting) = withContext(Dispatchers.IO) {
+                // First what an update with no storage left could not move, or the next start undoes [change].
+                DoneMarksToIgnored.merge(userDataDir)
                 readJson<List<String>>(ignoredFile, ids)?.toSet().orEmpty() to
                     readJson<List<UnsentMark?>>(waitingFile, object : TypeToken<List<UnsentMark?>>() {}.type).orEmpty()
                         .filterNotNull().filter { it.assignmentId != null && it.status != null }
@@ -1199,14 +1202,11 @@ class DataCache @Inject constructor(
     }
 
     suspend fun loadIgnoredAssignments(): Set<String> {
-        val type = object : TypeToken<List<String>>() {}.type
-        return loadFromUserData<List<String>>(type, "ignored_assignments.json")?.toSet()
-            ?: emptySet()
+        return loadFromUserData<List<String>>(object : TypeToken<List<String>>() {}.type, "ignored_assignments.json")?.toSet().orEmpty()
     }
 
     // --- Ignored Courses (set of CourseIgnores keys) ---
-    // Every assignment of these courses counts as ignored. In filesDir with
-    // the per-assignment list it extends.
+    // Every assignment of these courses counts as ignored. In filesDir with the list it extends.
 
     /** False, and nothing written, once [signIn] has ended. */
     suspend fun saveIgnoredCourses(keys: Set<String>, signIn: SignIn): Boolean {
