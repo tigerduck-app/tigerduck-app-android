@@ -101,7 +101,7 @@ class TileLayoutTest {
         // The service's own configuration is English here, as it stays on a watch before API 33.
         val layout = tileLayout(tileText(context, snapshot(languageTag = "zh-TW"), monday, 11 * 60 + 15), "org.example")
         assertEquals(
-            listOf("現在 · 12:10 結束", "Databases", "TR-412 · Prof. Lin", "下一節:Artificial Intelligence · 14:20"),
+            listOf("現在 · 12:10 結束", "Databases", "TR-412 · Prof. Lin", "下一節：Artificial Intelligence · 14:20"),
             layout.lines(),
         )
         assertEquals("14:20 開始", tileText(context, snapshot(languageTag = "zh-TW"), monday, 12 * 60 + 30).label)
