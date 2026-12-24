@@ -33,7 +33,7 @@ class SnowFieldTest {
     @Test
     fun `the depths and the drag are the iPhone's`() {
         assertEquals(
-            listOf(12f to 26f, 8f to 44f, 2.5f to 78f),
+            listOf(6f to 26f, 4f to 44f, 1.25f to 78f),
             SnowField.depths.map { it.flakesPerPhoneWidthPerSecond to it.dpPerSecond },
         )
         assertEquals(
@@ -43,6 +43,15 @@ class SnowFieldTest {
                 SnowField.MOST_PHONE_WIDTHS, SnowField.MARGIN, SnowField.LONGEST_STEP,
             ),
         )
+    }
+
+    @Test
+    fun `each flake's own opacity is at most a tenth off its depth's, either way`() {
+        val field = field(seed = 1)
+        field.run(seconds = 20)
+
+        val offsets = (0 until field.count).map { field.alphaOffset[it] }
+        assertTrue("${offsets.min()} to ${offsets.max()}", offsets.min() in -0.1f..-0.05f && offsets.max() in 0.05f..0.1f)
     }
 
     @Test
