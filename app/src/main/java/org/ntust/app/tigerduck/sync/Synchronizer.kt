@@ -79,7 +79,7 @@ class SyncPass(
 
     /**
      * Whether the marks step changed this phone's marks, set as it runs: the background worker
-     * arms the assignment reminders again then, as homework ignored or marked done on another
+     * arms the assignment reminders again then, as homework ignored on another
      * device takes its reminders with it.
      */
     var marksChanged: Boolean = false

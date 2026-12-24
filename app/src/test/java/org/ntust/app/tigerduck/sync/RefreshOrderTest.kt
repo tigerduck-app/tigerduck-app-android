@@ -220,7 +220,7 @@ class RefreshOrderTest {
     /** A synchronizer whose every step but the snapshot's [fetch] does nothing. */
     private fun synchronizer(fetch: suspend () -> Unit): Synchronizer {
         val result = BackendSyncResult(
-            ignoredIds = emptySet(), completedIds = emptySet(), courseOverrides = emptyList(), serverCourseNos = emptySet(), currentRevision = 1,
+            ignoredIds = emptySet(), courseOverrides = emptyList(), serverCourseNos = emptySet(), currentRevision = 1,
         )
         val policy = SyncPolicy(
             cloudSync = true, flavorSyncs = true, switchedOn = SyncCategory.entries.toSet(), held = emptySet(),

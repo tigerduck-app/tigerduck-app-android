@@ -54,7 +54,6 @@ class AssignmentItemDueTimeTest {
     private fun show(
         assignment: Assignment,
         ignored: Boolean = false,
-        marked: Boolean = false,
         courseIgnored: Boolean = false,
         roster: Course? = null,
     ) {
@@ -64,7 +63,6 @@ class AssignmentItemDueTimeTest {
                     AssignmentItem(
                         assignment,
                         course = roster,
-                        markedCompleted = marked,
                         isIgnored = ignored,
                         isCourseIgnored = courseIgnored,
                         onClick = {},
@@ -114,7 +112,7 @@ class AssignmentItemDueTimeTest {
 
     @Test
     fun `a submitted assignment shows no status word, only its time, with no star`() {
-        show(assignment(past, submitted = true, submittedAt = past), marked = true)
+        show(assignment(past, submitted = true, submittedAt = past), ignored = true)
 
         composeRule.onNodeWithText(formatAbsolute(past), useUnmergedTree = true).assertExists()
         composeRule.onAllNodesWithText(HAND_SET_MARK, substring = true, useUnmergedTree = true).assertCountEquals(0)
@@ -135,18 +133,6 @@ class AssignmentItemDueTimeTest {
         composeRule.onNodeWithText(formatAbsolute(future) + HAND_SET_MARK, useUnmergedTree = true).assertExists()
         composeRule.onNodeWithText(relative + HAND_SET_MARK, useUnmergedTree = true).assertExists()
         composeRule.onAllNodesWithText(text(R.string.assignment_filter_ignored), useUnmergedTree = true).assertCountEquals(0)
-    }
-
-    @Test
-    fun `marked done says so to TalkBack, and that it is past due`() {
-        show(assignment(past), marked = true)
-
-        composeRule.onNodeWithText(formatAbsolute(past) + HAND_SET_MARK, useUnmergedTree = true).assertExists()
-        assertEquals(
-            course + listOf(formatAbsolute(past), text(R.string.assignment_mark_complete), text(R.string.assignment_status_overdue))
-                .joinToString(", "),
-            spoken(),
-        )
     }
 
     @Test

@@ -192,13 +192,11 @@ class ReenableCheck @Inject constructor(
 
         if ("assignments" in pending) {
             val localIgnored = dataCache.loadIgnoredAssignments()
-            val localCompleted = dataCache.loadMarkedCompletedAssignments()
             val ignoredMatch = localIgnored == result.ignoredIds
-            val completedMatch = localCompleted == result.completedIds
             // Course ignores follow course sync too, so with it off there is nothing to compare.
             val coursesMatch = !prefs.syncCourses || courseIgnoreSync.agreesWith(result)
-            Log.i(TAG, "[reenable] assignments: localIgnored=${localIgnored.size} serverIgnored=${result.ignoredIds.size} match=$ignoredMatch | localCompleted=${localCompleted.size} serverCompleted=${result.completedIds.size} match=$completedMatch | ignoredCourses match=$coursesMatch")
-            if (!ignoredMatch || !completedMatch || !coursesMatch) {
+            Log.i(TAG, "[reenable] assignments: localIgnored=${localIgnored.size} serverIgnored=${result.ignoredIds.size} match=$ignoredMatch | ignoredCourses match=$coursesMatch")
+            if (!ignoredMatch || !coursesMatch) {
                 diffs.add(context.getString(R.string.sync_conflict_reenable_assignments_differ))
             }
         }

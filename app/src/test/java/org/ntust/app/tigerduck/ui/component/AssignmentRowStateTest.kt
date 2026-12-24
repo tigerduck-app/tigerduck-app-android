@@ -38,9 +38,8 @@ class AssignmentRowStateTest {
     private fun state(
         assignment: Assignment,
         ignored: Boolean = false,
-        marked: Boolean = false,
         courseIgnored: Boolean = false,
-    ) = AssignmentRowState.of(assignment, isIgnored = ignored, isMarkedDone = marked, isCourseIgnored = courseIgnored, now = now)
+    ) = AssignmentRowState.of(assignment, isIgnored = ignored, isCourseIgnored = courseIgnored, now = now)
 
     @Test
     fun `an unsubmitted assignment reads by its dates`() {
@@ -55,10 +54,9 @@ class AssignmentRowStateTest {
         val onTime = assignment(due = at(-5), submitted = true, submittedAt = at(-6))
         val late = assignment(due = at(-5), submitted = true, submittedAt = at(-4))
 
-        for (marks in listOf(Triple(true, false, false), Triple(false, true, false), Triple(false, false, true))) {
-            val (ignored, marked, course) = marks
-            assertEquals(AssignmentRowState.SUBMITTED, state(onTime, ignored, marked, course))
-            assertEquals(AssignmentRowState.SUBMITTED_LATE, state(late, ignored, marked, course))
+        for ((ignored, course) in listOf(true to false, false to true, true to true)) {
+            assertEquals(AssignmentRowState.SUBMITTED, state(onTime, ignored, course))
+            assertEquals(AssignmentRowState.SUBMITTED_LATE, state(late, ignored, course))
         }
     }
 
@@ -68,18 +66,15 @@ class AssignmentRowStateTest {
     }
 
     @Test
-    fun `the course's ignore outweighs the assignment's own marks, which outweigh the dates`() {
-        assertEquals(AssignmentRowState.COURSE_IGNORED, state(assignment(), marked = true, courseIgnored = true))
+    fun `the course's ignore outweighs the assignment's own, which outweighs the dates`() {
         assertEquals(AssignmentRowState.COURSE_IGNORED, state(assignment(), ignored = true, courseIgnored = true))
         assertEquals(AssignmentRowState.IGNORED, state(assignment(due = at(-5), cutoff = at(-1)), ignored = true))
-        assertEquals(AssignmentRowState.MARKED_DONE, state(assignment(due = at(-5)), marked = true))
     }
 
     @Test
     fun `each state's time has its color`() {
         assertEquals(DueTimeTone.PRIMARY, AssignmentRowState.OPEN.dueTimeTone)
         assertEquals(DueTimeTone.GREEN, AssignmentRowState.SUBMITTED.dueTimeTone)
-        assertEquals(DueTimeTone.GREEN, AssignmentRowState.MARKED_DONE.dueTimeTone)
         assertEquals(DueTimeTone.ORANGE, AssignmentRowState.SUBMITTED_LATE.dueTimeTone)
         assertEquals(DueTimeTone.RED, AssignmentRowState.OVERDUE.dueTimeTone)
         assertEquals(DueTimeTone.RED_BOLD, AssignmentRowState.CLOSED.dueTimeTone)
@@ -88,25 +83,19 @@ class AssignmentRowStateTest {
     }
 
     @Test
-    fun `a submitted assignment marked done reads green, not red (Sam's bug)`() {
+    fun `a submitted assignment with a mark of its own reads green, not red (Sam's bug)`() {
         val submittedPastDue = assignment(due = at(-5), submitted = true, submittedAt = at(-6))
-        assertEquals(DueTimeTone.GREEN, state(submittedPastDue, marked = true).dueTimeTone)
+        assertEquals(DueTimeTone.GREEN, state(submittedPastDue, ignored = true).dueTimeTone)
     }
 
     @Test
     fun `only what the user set is marked by hand, and only an ignore grays the title`() {
-        val byHand = AssignmentRowState.entries.filter { it.isSetByHand }
-        assertEquals(
-            listOf(AssignmentRowState.MARKED_DONE, AssignmentRowState.IGNORED, AssignmentRowState.COURSE_IGNORED),
-            byHand,
-        )
-        assertEquals(
-            listOf(AssignmentRowState.IGNORED, AssignmentRowState.COURSE_IGNORED),
-            AssignmentRowState.entries.filter { it.isIgnored },
-        )
+        val ignored = listOf(AssignmentRowState.IGNORED, AssignmentRowState.COURSE_IGNORED)
+        assertEquals(ignored, AssignmentRowState.entries.filter { it.isSetByHand })
+        assertEquals(ignored, AssignmentRowState.entries.filter { it.isIgnored })
         assertTrue(AssignmentRowState.SUBMITTED.isSubmitted)
         assertTrue(AssignmentRowState.SUBMITTED_LATE.isSubmitted)
-        assertFalse(AssignmentRowState.MARKED_DONE.isSubmitted)
+        assertFalse(AssignmentRowState.IGNORED.isSubmitted)
     }
 
     @Test
@@ -147,7 +136,6 @@ class AssignmentRowStateTest {
     @Test
     fun `a time set by hand ends in a star`() {
         assertEquals("12/21 23:59*", withHandMark("12/21 23:59", AssignmentRowState.IGNORED))
-        assertEquals("—*", withHandMark(NO_DUE_DATE, AssignmentRowState.MARKED_DONE))
         assertEquals("—*", withHandMark(NO_DUE_DATE, AssignmentRowState.COURSE_IGNORED))
         assertEquals("12/21 23:59", withHandMark("12/21 23:59", AssignmentRowState.SUBMITTED))
         assertEquals("—", withHandMark(NO_DUE_DATE, AssignmentRowState.OPEN))
@@ -166,7 +154,6 @@ class AssignmentRowStateTest {
         )
         assertEquals(listOf(R.string.assignment_status_submitted), words(AssignmentRowState.SUBMITTED))
         assertEquals(listOf(R.string.assignment_status_submitted_late), words(AssignmentRowState.SUBMITTED_LATE))
-        assertEquals(listOf(R.string.assignment_mark_complete), words(AssignmentRowState.MARKED_DONE))
         assertEquals(listOf(R.string.assignment_filter_ignored), words(AssignmentRowState.IGNORED))
         assertEquals(listOf(R.string.assignment_filter_ignored), words(AssignmentRowState.COURSE_IGNORED))
     }
@@ -176,10 +163,6 @@ class AssignmentRowStateTest {
         val overdue = assignment(due = at(-5))
         val closed = assignment(due = at(-5), cutoff = at(-1))
 
-        assertEquals(
-            listOf(R.string.assignment_mark_complete, R.string.assignment_status_overdue),
-            AssignmentRowState.MARKED_DONE.spokenWords(overdue, now),
-        )
         assertEquals(
             listOf(R.string.assignment_filter_ignored, R.string.assignment_status_overdue_rejected),
             AssignmentRowState.IGNORED.spokenWords(closed, now),

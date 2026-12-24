@@ -21,28 +21,25 @@ class OutstandingAssignmentsTest {
     )
 
     @Test
-    fun `submitted, ignored and marked-done work is left out`() {
+    fun `submitted and ignored work is left out`() {
         val all = listOf(
             assignment("open"),
             assignment("submitted", completed = true),
             assignment("ignored"),
-            assignment("marked"),
         )
 
         val outstanding = OutstandingAssignments.of(
             all,
             ignoredIds = setOf("ignored"),
-            markedCompletedIds = setOf("marked"),
         )
 
         assertEquals(listOf("open"), outstanding.map { it.assignmentId })
     }
 
     @Test
-    fun `a course whose open work is all ignored or marked done carries no badge`() {
+    fun `a course whose open work is all ignored carries no badge`() {
         val all = listOf(
             assignment("ignored", courseNo = "AAA"),
-            assignment("marked", courseNo = "AAA"),
             assignment("submitted", completed = true, courseNo = "BBB"),
             assignment("open", courseNo = "CCC"),
         )
@@ -50,7 +47,6 @@ class OutstandingAssignmentsTest {
         val courseNos = OutstandingAssignments.courseNos(
             all,
             ignoredIds = setOf("ignored"),
-            markedCompletedIds = setOf("marked"),
         )
 
         assertEquals(setOf("CCC"), courseNos)
@@ -60,7 +56,7 @@ class OutstandingAssignmentsTest {
     fun `the order of the input is kept`() {
         val all = listOf(assignment("b"), assignment("a"), assignment("c"))
 
-        val outstanding = OutstandingAssignments.of(all, emptySet(), emptySet())
+        val outstanding = OutstandingAssignments.of(all, emptySet())
 
         assertEquals(listOf("b", "a", "c"), outstanding.map { it.assignmentId })
     }

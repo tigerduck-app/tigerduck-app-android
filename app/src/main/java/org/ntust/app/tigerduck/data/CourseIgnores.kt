@@ -11,7 +11,7 @@ import org.ntust.app.tigerduck.shared.Course
  *
  * An assignment keeps no record of its own for this. It counts as ignored
  * while its course is, new ones included, and goes back to whatever it was,
- * marked done or ignored on its own, once the course no longer is.
+ * ignored on its own or not, once the course no longer is.
  */
 object CourseIgnores {
 

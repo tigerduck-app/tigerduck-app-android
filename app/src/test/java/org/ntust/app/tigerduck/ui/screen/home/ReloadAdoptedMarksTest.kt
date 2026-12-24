@@ -12,25 +12,25 @@ import org.junit.Test
  */
 class ReloadAdoptedMarksTest {
 
-    private var applied: Pair<Set<String>, Set<String>>? = null
+    private var applied: Set<String>? = null
     private var taps = 0
     private var signedIn = true
 
     private suspend fun reload(duringRead: () -> Unit = {}) = reloadAdoptedMarks(
         read = {
             duringRead()
-            setOf("server-ignored") to setOf("server-done")
+            setOf("server-ignored")
         },
         tapsMade = { taps },
         stillSignedIn = { signedIn },
-        apply = { ignored, completed -> applied = ignored to completed },
+        apply = { applied = it },
     )
 
     @Test
     fun `the adopted marks replace the ones Home holds`() = runTest {
         reload()
 
-        assertEquals(setOf("server-ignored") to setOf("server-done"), applied)
+        assertEquals(setOf("server-ignored"), applied)
     }
 
     @Test

@@ -313,7 +313,7 @@ class SynchronizerBackgroundTest {
     )
 
     private val result = BackendSyncResult(
-        ignoredIds = emptySet(), completedIds = emptySet(), courseOverrides = emptyList(), serverCourseNos = emptySet(), currentRevision = 1,
+        ignoredIds = emptySet(), courseOverrides = emptyList(), serverCourseNos = emptySet(), currentRevision = 1,
     )
 
     @Test
@@ -359,7 +359,6 @@ class SynchronizerBackgroundTest {
 
     private fun homeState() = HomeSyncState(
         ignoredAssignmentIds = MutableStateFlow(emptySet()),
-        markedCompletedIds = MutableStateFlow(emptySet()),
         ignoredCourseKeys = MutableStateFlow(emptySet()),
         allAssignments = MutableStateFlow(emptyList()),
         allCourses = MutableStateFlow(emptyList()),

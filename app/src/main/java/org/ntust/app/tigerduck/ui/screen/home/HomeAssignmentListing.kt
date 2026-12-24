@@ -21,14 +21,13 @@ import org.ntust.app.tigerduck.shared.time.TaipeiClock
 import java.util.Date
 
 /**
- * What Home's list is made of: every assignment, the ids ignored on their own, the keys of the
- * courses ignored, and the ids marked done.
+ * What Home's list is made of: every assignment, the ids ignored on their own, and the keys of the
+ * courses ignored.
  */
 internal data class HomeListInputs(
     val all: List<Assignment>,
     val ignoredIds: Set<String>,
     val courseKeys: Set<String>,
-    val markedCompletedIds: Set<String>,
 ) {
     /**
      * What Home shows at [nowMillis] with [filter] chosen and the 已忽略 tab [pinned] or not, the ids
@@ -48,7 +47,7 @@ internal data class HomeListInputs(
         val tab = shownTab(filter, hasIgnored, pinned)
         return ShownAssignments(
             filter = tab,
-            list = HomeAssignmentFilters.visible(all, ignored, markedCompletedIds, tab, Date(nowMillis)),
+            list = HomeAssignmentFilters.visible(all, ignored, tab, Date(nowMillis)),
             courseIgnoredIds = byCourse,
             hasIgnored = hasIgnored,
             ignoredTabShown = ignoredTabShown(hasIgnored, pinned),

@@ -154,12 +154,12 @@ class SignOutConfirmationTest {
     }
 
     @Test
-    fun `a picked colour and a marked assignment are the user's own`() = runTest {
+    fun `a picked colour and an ignored assignment are the user's own`() = runTest {
         dataCache.saveCourses(listOf(course("CS1001301").copy(customColorHex = "#FF0000")), "1141", testSignIn())
         assertEquals(setOf(UNSYNCED_DATA), check.losses())
 
         dataCache.saveCourses(listOf(course("CS1001301")), "1141", testSignIn())
-        dataCache.saveMarkedCompletedAssignments(setOf("a1"), testSignIn())
+        dataCache.saveIgnoredAssignments(setOf("a1"), testSignIn())
         assertEquals(setOf(UNSYNCED_DATA), check.losses())
     }
 
@@ -318,11 +318,11 @@ class SignOutConfirmationTest {
     }
 
     @Test
-    fun `a done or ignored mark the server has not confirmed is asked about`() = runTest {
+    fun `a mark the server has not confirmed is asked about`() = runTest {
         syncOn()
         assertEquals(emptySet<SignOutLoss>(), check.losses())
 
-        // Marked done offline: the mark waits in unsent_marks.json for the next sync, and the
+        // Marked done offline before the update: the mark waits in unsent_marks.json for the next sync, and the
         // sign-out would delete it before the server ever had it.
         dataCache.saveUnsentMarks(listOf(UnsentMark("a1", "locally_completed")), testSignIn())
 
@@ -356,7 +356,7 @@ class SignOutConfirmationTest {
     fun `marks a background sync has taken are kept, before any sync from Home`() = runTest {
         syncOn()
         prefs.school.syncedCategories.set(emptySet(), testSignIn())
-        dataCache.saveMarkedCompletedAssignments(setOf("a1"), testSignIn())
+        dataCache.saveIgnoredAssignments(setOf("a1"), testSignIn())
         assertEquals(setOf(UNSYNCED_DATA), check.losses())
 
         // BackgroundSyncWorker took the account's marks, which records only this.

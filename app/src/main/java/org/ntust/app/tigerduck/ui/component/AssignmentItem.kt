@@ -80,9 +80,8 @@ internal const val STACKED_ROW_FONT_SCALE = 1.5f
 
 /**
  * A Home assignment row (tigerduck-app-android#930): its title and course, and its time, whose
- * color says its state ([AssignmentRowState]), as no word does any more. [markedCompleted] and
- * [isIgnored] are the assignment's own marks, [isCourseIgnored] its course's ignore. A long press
- * is [onLongClick]'s, which Home opens the row's menu on.
+ * color says its state ([AssignmentRowState]), as no word does any more. [isIgnored] is
+ * the assignment's own mark, [isCourseIgnored] its course's ignore. A long press is [onLongClick]'s, which Home opens the row's menu on.
  */
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
@@ -90,7 +89,6 @@ fun AssignmentItem(
     assignment: Assignment,
     modifier: Modifier = Modifier,
     course: Course? = null,
-    markedCompleted: Boolean = false,
     isIgnored: Boolean = false,
     isCourseIgnored: Boolean = false,
     onClick: (() -> Unit)? = null,
@@ -102,8 +100,8 @@ fun AssignmentItem(
     // Re-evaluates the state and the time as the clock, the debug one included, moves on;
     // they would otherwise stay as they were when this row first composed.
     val now = rememberRowNow(assignment)
-    val state = remember(assignment, isIgnored, markedCompleted, isCourseIgnored, now) {
-        AssignmentRowState.of(assignment, isIgnored, markedCompleted, isCourseIgnored, now)
+    val state = remember(assignment, isIgnored, isCourseIgnored, now) {
+        AssignmentRowState.of(assignment, isIgnored, isCourseIgnored, now)
     }
     val stacked = LocalDensity.current.fontScale >= STACKED_ROW_FONT_SCALE
     val time = rowTime(assignment, state, now)

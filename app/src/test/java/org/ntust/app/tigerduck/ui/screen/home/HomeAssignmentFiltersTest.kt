@@ -25,16 +25,15 @@ class HomeAssignmentFiltersTest {
     private fun ids(list: List<Assignment>) = list.map { it.assignmentId }
 
     @Test
-    fun `未完成 hides done, locally-marked, and ignored work, soonest first`() {
+    fun `未完成 hides submitted and ignored work, soonest first`() {
         val all = listOf(
             assignment("late", at(48)),
             assignment("soon", at(1)),
             assignment("done", at(2), completed = true),
-            assignment("marked", at(3)),
             assignment("ignored", at(4)),
         )
         val visible = HomeAssignmentFilters.visible(
-            all, ignoredIds = setOf("ignored"), markedCompletedIds = setOf("marked"),
+            all, ignoredIds = setOf("ignored"),
             filter = AssignmentFilter.INCOMPLETE, now = now,
         )
         assertEquals(listOf("soon", "late"), ids(visible))
@@ -53,7 +52,7 @@ class HomeAssignmentFiltersTest {
             assignment("future-near", at(1)),
         )
         val visible = HomeAssignmentFilters.visible(
-            all, emptySet(), emptySet(), AssignmentFilter.ALL, now,
+            all, emptySet(), AssignmentFilter.ALL, now,
         )
         assertEquals(listOf("future-near", "future-far", "past-recent", "past-old"), ids(visible))
     }
@@ -63,24 +62,22 @@ class HomeAssignmentFiltersTest {
         val all = listOf(
             assignment("ignored-open", at(1)),
             assignment("submitted", at(4), completed = true),
-            assignment("marked", at(3)),
             assignment("open", at(5)),
             assignment("ignored-past", at(-2)),
             assignment("past", at(-1)),
         )
         val visible = HomeAssignmentFilters.visible(
             all, ignoredIds = setOf("ignored-open", "ignored-past"),
-            markedCompletedIds = setOf("marked"),
             filter = AssignmentFilter.ALL, now = now,
         )
-        assertEquals(listOf("ignored-open", "marked", "submitted", "open", "past", "ignored-past"), ids(visible))
+        assertEquals(listOf("ignored-open", "submitted", "open", "past", "ignored-past"), ids(visible))
     }
 
     @Test
     fun `全部 shows an ignored course's work too`() {
         val all = listOf(inCourse("kept", "C1"), inCourse("course-open", "C2"), inCourse("course-done", "C2", completed = true))
         val visible = HomeAssignmentFilters.visible(
-            all, ignoredWithCourses(all), emptySet(), AssignmentFilter.ALL, now,
+            all, ignoredWithCourses(all), AssignmentFilter.ALL, now,
         )
         assertEquals(setOf("kept", "course-open", "course-done"), ids(visible).toSet())
     }
@@ -89,7 +86,7 @@ class HomeAssignmentFiltersTest {
     fun `未完成 still leaves ignored work out, on its own or with its course`() {
         val all = listOf(inCourse("kept", "C1"), inCourse("course-open", "C2"), inCourse("own", "C1"))
         val visible = HomeAssignmentFilters.visible(
-            all, ignoredWithCourses(all, setOf("own")), emptySet(), AssignmentFilter.INCOMPLETE, now,
+            all, ignoredWithCourses(all, setOf("own")), AssignmentFilter.INCOMPLETE, now,
         )
         assertEquals(listOf("kept"), ids(visible))
     }
@@ -98,7 +95,7 @@ class HomeAssignmentFiltersTest {
     fun `an assignment due exactly now counts as future, not overdue`() {
         val all = listOf(assignment("now", now), assignment("past", at(-1)))
         val visible = HomeAssignmentFilters.visible(
-            all, emptySet(), emptySet(), AssignmentFilter.ALL, now,
+            all, emptySet(), AssignmentFilter.ALL, now,
         )
         assertEquals(listOf("now", "past"), ids(visible))
     }
@@ -114,7 +111,7 @@ class HomeAssignmentFiltersTest {
         )
         val visible = HomeAssignmentFilters.visible(
             all, ignoredIds = setOf("ignored-done", "ignored-open"),
-            markedCompletedIds = emptySet(), filter = AssignmentFilter.IGNORED, now = now,
+            filter = AssignmentFilter.IGNORED, now = now,
         )
         assertEquals(listOf("ignored-open"), ids(visible))
     }
@@ -126,7 +123,7 @@ class HomeAssignmentFiltersTest {
 
         assertEquals(
             listOf("course-open"),
-            ids(HomeAssignmentFilters.visible(all, ignored, emptySet(), AssignmentFilter.IGNORED, now)),
+            ids(HomeAssignmentFilters.visible(all, ignored, AssignmentFilter.IGNORED, now)),
         )
         assertEquals(false, HomeAssignmentFilters.isIgnored(all[1], ignored))
         assertEquals(true, HomeAssignmentFilters.isIgnored(all[0], ignored))
@@ -139,7 +136,7 @@ class HomeAssignmentFiltersTest {
     }
 
     @Test
-    fun `the course dot ignores work the user has ignored or marked done`() {
+    fun `the course dot ignores work the user has ignored`() {
         val all = listOf(
             assignment("a", at(1)),
             assignment("b", at(2)),
@@ -147,11 +144,11 @@ class HomeAssignmentFiltersTest {
         )
         assertEquals(
             listOf("a"),
-            ids(HomeAssignmentFilters.unfinishedFor(all, "C1", setOf("b"), emptySet())),
+            ids(HomeAssignmentFilters.unfinishedFor(all, "C1", setOf("b"))),
         )
         assertEquals(
             emptyList<String>(),
-            ids(HomeAssignmentFilters.unfinishedFor(all, "C1", setOf("b"), setOf("a"))),
+            ids(HomeAssignmentFilters.unfinishedFor(all, "C1", setOf("a", "b"))),
         )
     }
 
@@ -178,20 +175,20 @@ class HomeAssignmentFiltersTest {
 
     @Test
     fun `an ignored course's work leaves the incomplete tab for the ignored one`() {
-        val all = listOf(inCourse("kept", "C1"), inCourse("new", "C2"), inCourse("marked", "C2"))
-        val ignored = ignoredWithCourses(all)
+        val all = listOf(inCourse("kept", "C1"), inCourse("new", "C2"), inCourse("own", "C2"))
+        val ignored = ignoredWithCourses(all, setOf("own"))
 
         val incomplete = HomeAssignmentFilters.visible(
-            all, ignored, markedCompletedIds = setOf("marked"),
+            all, ignored,
             filter = AssignmentFilter.INCOMPLETE, now = now,
         )
         val ignoredTab = HomeAssignmentFilters.visible(
-            all, ignored, markedCompletedIds = setOf("marked"),
+            all, ignored,
             filter = AssignmentFilter.IGNORED, now = now,
         )
 
         assertEquals(listOf("kept"), ids(incomplete))
-        assertEquals(setOf("new", "marked"), ids(ignoredTab).toSet())
+        assertEquals(setOf("new", "own"), ids(ignoredTab).toSet())
         assertEquals(true, HomeAssignmentFilters.hasIgnored(all, ignored))
     }
 
@@ -201,11 +198,11 @@ class HomeAssignmentFiltersTest {
 
         assertEquals(
             false,
-            HomeAssignmentFilters.anyUnfinishedFor(all, "C2", ignoredWithCourses(all), emptySet()),
+            HomeAssignmentFilters.anyUnfinishedFor(all, "C2", ignoredWithCourses(all)),
         )
         assertEquals(
             emptyList<String>(),
-            ids(HomeAssignmentFilters.unfinishedFor(all, "C2", ignoredWithCourses(all), emptySet())),
+            ids(HomeAssignmentFilters.unfinishedFor(all, "C2", ignoredWithCourses(all))),
         )
     }
 
@@ -216,9 +213,9 @@ class HomeAssignmentFiltersTest {
             assignment("soon", at(5)),
             assignment("past", at(-1)),
         )
-        val incomplete = HomeAssignmentFilters.visible(all, emptySet(), emptySet(), AssignmentFilter.INCOMPLETE, now)
+        val incomplete = HomeAssignmentFilters.visible(all, emptySet(), AssignmentFilter.INCOMPLETE, now)
         assertEquals(listOf("past", "soon", "extended"), ids(incomplete))
-        val everything = HomeAssignmentFilters.visible(all, emptySet(), emptySet(), AssignmentFilter.ALL, now)
+        val everything = HomeAssignmentFilters.visible(all, emptySet(), AssignmentFilter.ALL, now)
         assertEquals(listOf("soon", "extended", "past"), ids(everything))
     }
 
@@ -231,30 +228,28 @@ class HomeAssignmentFiltersTest {
             assignment("soon", at(1)),
         )
 
-        fun visible(filter: AssignmentFilter) = ids(HomeAssignmentFilters.visible(all, emptySet(), emptySet(), filter, now))
+        fun visible(filter: AssignmentFilter) = ids(HomeAssignmentFilters.visible(all, emptySet(), filter, now))
 
         assertEquals(listOf("undated-a", "undated-b", "past", "soon"), visible(AssignmentFilter.INCOMPLETE))
         assertEquals(listOf("undated-a", "undated-b", "soon", "past"), visible(AssignmentFilter.ALL))
     }
 
     @Test
-    fun `undated work ignored, marked done or submitted comes last, by title`() {
+    fun `undated work ignored or submitted comes last, by title`() {
         val all = listOf(
             assignment("undated-ignored", null),
             assignment("undated-open", null),
             assignment("past", at(-1)),
-            assignment("undated-marked", null),
             assignment("undated-submitted", null, completed = true),
             assignment("soon", at(1)),
             assignment("ignored-soon", at(2)),
         )
         val ignored = setOf("undated-ignored", "ignored-soon")
-        val marked = setOf("undated-marked")
 
-        fun visible(filter: AssignmentFilter) = ids(HomeAssignmentFilters.visible(all, ignored, marked, filter, now))
+        fun visible(filter: AssignmentFilter) = ids(HomeAssignmentFilters.visible(all, ignored, filter, now))
 
         assertEquals(
-            listOf("undated-open", "soon", "ignored-soon", "past", "undated-ignored", "undated-marked", "undated-submitted"),
+            listOf("undated-open", "soon", "ignored-soon", "past", "undated-ignored", "undated-submitted"),
             visible(AssignmentFilter.ALL),
         )
         assertEquals(listOf("ignored-soon", "undated-ignored"), visible(AssignmentFilter.IGNORED))
@@ -268,7 +263,6 @@ class HomeAssignmentFiltersTest {
     @Test
     fun `an undated submitted assignment is ordered by when it was handed in`() {
         val all = listOf(
-            assignment("marked", null),
             assignment("future", at(2)),
             assignment("ignored", null),
             assignment("B", null),
@@ -278,8 +272,8 @@ class HomeAssignmentFiltersTest {
         )
 
         assertEquals(
-            listOf("A", "B", "future", "handedIn", "ignoredPast", "ignored", "marked"),
-            ids(HomeAssignmentFilters.visible(all, setOf("ignored", "ignoredPast"), setOf("marked"), AssignmentFilter.ALL, now)),
+            listOf("A", "B", "future", "handedIn", "ignoredPast", "ignored"),
+            ids(HomeAssignmentFilters.visible(all, setOf("ignored", "ignoredPast"), AssignmentFilter.ALL, now)),
         )
     }
 
@@ -288,18 +282,18 @@ class HomeAssignmentFiltersTest {
         val all = listOf(assignment("10", null).copy(title = "HW 10"), assignment("9", null).copy(title = "HW 9"))
         assertEquals(
             listOf("9", "10"),
-            ids(HomeAssignmentFilters.visible(all, emptySet(), emptySet(), AssignmentFilter.ALL, now)),
+            ids(HomeAssignmentFilters.visible(all, emptySet(), AssignmentFilter.ALL, now)),
         )
     }
 
     @Test
     fun `work with no due date counts for its course's dot`() {
-        assertEquals(true, HomeAssignmentFilters.anyUnfinishedFor(listOf(assignment("undated", null)), "C1", emptySet(), emptySet()))
+        assertEquals(true, HomeAssignmentFilters.anyUnfinishedFor(listOf(assignment("undated", null)), "C1", emptySet()))
     }
 
     /**
      * 全部 orders anew as the next due time still to come passes, the moment its row turns past
-     * due, whatever is ignored, marked or handed in; the other tabs by date alone. A cutoff moves
+     * due, whatever is ignored or handed in; the other tabs by date alone. A cutoff moves
      * nothing: an assignment Moodle no longer takes stays where its due time puts it.
      */
     @Test
@@ -320,8 +314,8 @@ class HomeAssignmentFiltersTest {
         assertEquals(null, HomeAssignmentFilters.untilReorder(all, AssignmentFilter.IGNORED, ms))
 
         // A millisecond before and at that moment: the ignored one moves among the past ones then.
-        val before = HomeAssignmentFilters.visible(all, setOf("ignored"), emptySet(), AssignmentFilter.ALL, at(1))
-        val after = HomeAssignmentFilters.visible(all, setOf("ignored"), emptySet(), AssignmentFilter.ALL, Date(at(1).time + 1))
+        val before = HomeAssignmentFilters.visible(all, setOf("ignored"), AssignmentFilter.ALL, at(1))
+        val after = HomeAssignmentFilters.visible(all, setOf("ignored"), AssignmentFilter.ALL, Date(at(1).time + 1))
         assertEquals(listOf("undated", "ignored", "handedIn", "later", "past"), ids(before))
         assertEquals(listOf("undated", "handedIn", "later", "ignored", "past"), ids(after))
     }

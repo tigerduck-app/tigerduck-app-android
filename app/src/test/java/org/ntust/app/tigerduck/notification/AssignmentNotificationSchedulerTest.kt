@@ -58,12 +58,11 @@ class AssignmentNotificationSchedulerTest {
         armed().map { it.getStringExtra(AssignmentNotificationReceiver.EXTRA_ASSIGNMENT_ID) }
 
     @Test
-    fun `homework ignored or marked done gets no reminder, not even one`() = runTest {
+    fun `ignored homework gets no reminder, not even one`() = runTest {
         cache.saveAssignments(
-            listOf(dueInDays("open", 3), dueInDays("ignored", 3), dueInDays("marked", 3)), testSignIn()
+            listOf(dueInDays("open", 3), dueInDays("ignored", 3)), testSignIn()
         )
         cache.saveIgnoredAssignments(setOf("ignored"), testSignIn())
-        cache.saveMarkedCompletedAssignments(setOf("marked"), testSignIn())
 
         scheduler.scheduleAll(
             cache.loadOutstandingAssignments(),

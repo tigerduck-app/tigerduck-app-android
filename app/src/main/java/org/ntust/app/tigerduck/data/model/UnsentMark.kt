@@ -3,7 +3,7 @@ package org.ntust.app.tigerduck.data.model
 import org.ntust.app.tigerduck.sync.EditTime
 
 /**
- * A done or ignored mark tapped on this phone that the backend has not
+ * An assignment's mark tapped on this phone that the backend has not
  * confirmed, kept in `unsent_marks.json` and sent again on the next sync;
  * see `UnsentMarks`.
  *
@@ -14,7 +14,10 @@ import org.ntust.app.tigerduck.sync.EditTime
 data class UnsentMark(
     /** The Moodle assignment id. */
     val assignmentId: String?,
-    /** The status the tap set: `ignored`, `locally_completed` or `none`. */
+    /**
+     * The status the tap set: `ignored` or `none`, or `locally_completed` from a build that still
+     * marked assignments done, which is sent as it is and read back as ignored.
+     */
     val status: String?,
     /** How many times the backend refused it; `UnsentMarks` parks it after five. */
     val attempts: Int = 0,

@@ -7,7 +7,6 @@ data class CachedReminderAssignment(
     /** The student's own due date; null for one with none, which no reminder is for. */
     val dueAtMs: Long?,
     val submitted: Boolean,
-    val markedDone: Boolean,
     val ignored: Boolean,
     val courseIgnored: Boolean,
     /** An assignment that takes no submission (Moodle's `nosubmissions`), done once graded (#891). */
@@ -32,7 +31,6 @@ sealed interface ReminderStatusAnswer {
 enum class ReminderDropReason {
     NOT_IN_CACHE,
     SUBMITTED_IN_CACHE,
-    MARKED_DONE,
     IGNORED,
     COURSE_IGNORED,
     DUE_DATE_CHANGED,
@@ -87,7 +85,6 @@ object AssignmentReminderPolicy {
         when {
             cached == null -> ReminderDropReason.NOT_IN_CACHE
             cached.submitted -> ReminderDropReason.SUBMITTED_IN_CACHE
-            cached.markedDone -> ReminderDropReason.MARKED_DONE
             cached.ignored -> ReminderDropReason.IGNORED
             cached.courseIgnored -> ReminderDropReason.COURSE_IGNORED
             cached.dueAtMs == null -> ReminderDropReason.DUE_DATE_CHANGED

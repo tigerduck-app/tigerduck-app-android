@@ -11,7 +11,6 @@ import org.junit.Assert.assertEquals
 import org.junit.Test
 import org.ntust.app.tigerduck.data.model.Assignment
 import org.ntust.app.tigerduck.shared.account.SignIn
-import org.ntust.app.tigerduck.ui.screen.home.AssignmentOverrideReconciler.STATUS_COMPLETED
 import org.ntust.app.tigerduck.ui.screen.home.AssignmentOverrideReconciler.STATUS_IGNORED
 import org.ntust.app.tigerduck.ui.screen.home.AssignmentOverrideReconciler.STATUS_NONE
 import org.ntust.app.tigerduck.util.testSignIn
@@ -24,7 +23,6 @@ import java.util.Date
 class HomeMarkWritesTest {
 
     private val ignored = MutableStateFlow<Set<String>>(emptySet())
-    private val completed = MutableStateFlow<Set<String>>(emptySet())
     private val pending = mutableSetOf<String>()
     private val saves = Channel<Triple<String, String, SignIn>>(Channel.UNLIMITED)
     private val sent = mutableListOf<Pair<String, String>>()
@@ -33,7 +31,6 @@ class HomeMarkWritesTest {
 
     private val writes = HomeMarkWrites(
         ignored = ignored,
-        completed = completed,
         pending = pending,
         saves = saves,
         send = { id, status, _ -> sent += id to status },
@@ -54,13 +51,10 @@ class HomeMarkWritesTest {
         .map { (id, status, _) -> id to status }.toList()
 
     @Test
-    fun `ignoring clears a mark done, and the later action wins`() {
-        completed.value = setOf("1")
-
-        writes.toggle(assignment("1"), STATUS_IGNORED, signIn)
+    fun `ignoring shows, saves and sends the mark`() {
+        writes.toggle(assignment("1"), signIn)
 
         assertEquals(setOf("1"), ignored.value)
-        assertEquals(emptySet<String>(), completed.value)
         assertEquals(listOf("1" to STATUS_IGNORED), saved())
         assertEquals(listOf("1" to STATUS_IGNORED), sent)
         assertEquals(1, writesTold)
@@ -68,33 +62,20 @@ class HomeMarkWritesTest {
     }
 
     @Test
-    fun `marking done clears an ignore`() {
-        ignored.value = setOf("1")
-
-        writes.toggle(assignment("1"), STATUS_COMPLETED, signIn)
-
-        assertEquals(emptySet<String>(), ignored.value)
-        assertEquals(setOf("1"), completed.value)
-        assertEquals(listOf("1" to STATUS_COMPLETED), sent)
-    }
-
-    @Test
     fun `a mark tapped again is cleared`() {
         ignored.value = setOf("1")
 
-        writes.toggle(assignment("1"), STATUS_IGNORED, signIn)
+        writes.toggle(assignment("1"), signIn)
 
         assertEquals(emptySet<String>(), ignored.value)
         assertEquals(listOf("1" to STATUS_NONE), sent)
     }
 
     @Test
-    fun `a submitted assignment is neither ignored nor marked done`() {
-        writes.toggle(assignment("1", submitted = true), STATUS_IGNORED, signIn)
-        writes.toggle(assignment("1", submitted = true), STATUS_COMPLETED, signIn)
+    fun `a submitted assignment is not ignored`() {
+        writes.toggle(assignment("1", submitted = true), signIn)
 
         assertEquals(emptySet<String>(), ignored.value)
-        assertEquals(emptySet<String>(), completed.value)
         assertEquals(emptyList<Pair<String, String>>(), saved())
         assertEquals(emptyList<Pair<String, String>>(), sent)
         assertEquals(0, writesTold)
@@ -102,11 +83,11 @@ class HomeMarkWritesTest {
 
     @Test
     fun `a mark a submitted assignment still holds can be cleared`() {
-        completed.value = setOf("1")
+        ignored.value = setOf("1")
 
-        writes.toggle(assignment("1", submitted = true), STATUS_COMPLETED, signIn)
+        writes.toggle(assignment("1", submitted = true), signIn)
 
-        assertEquals(emptySet<String>(), completed.value)
+        assertEquals(emptySet<String>(), ignored.value)
         assertEquals(listOf("1" to STATUS_NONE), sent)
     }
 }

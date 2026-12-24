@@ -57,16 +57,16 @@ class LiveActivityResolverTest {
     fun `an ignored assignment due soon starts nothing`() {
         val all = listOf(dueInHours("ignored", 1))
 
-        val snapshot = resolve(OutstandingAssignments.of(all, setOf("ignored"), emptySet()))
+        val snapshot = resolve(OutstandingAssignments.of(all, setOf("ignored")))
 
         assertNull(snapshot)
     }
 
     @Test
-    fun `the next outstanding assignment is shown, not an earlier one marked done`() {
-        val all = listOf(dueInHours("marked", 1), dueInHours("open", 2))
+    fun `the next outstanding assignment is shown, not an earlier one ignored`() {
+        val all = listOf(dueInHours("ignored", 1), dueInHours("open", 2))
 
-        val snapshot = resolve(OutstandingAssignments.of(all, emptySet(), setOf("marked")))
+        val snapshot = resolve(OutstandingAssignments.of(all, setOf("ignored")))
 
         assertEquals("assignment-open", snapshot?.sourceId)
     }

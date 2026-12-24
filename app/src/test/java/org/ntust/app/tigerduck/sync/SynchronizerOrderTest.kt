@@ -29,7 +29,7 @@ class SynchronizerOrderTest {
         cloudSync = true, flavorSyncs = true, switchedOn = SyncCategory.entries.toSet(), held = emptySet(),
     )
     private var result = BackendSyncResult(
-        ignoredIds = emptySet(), completedIds = emptySet(), courseOverrides = emptyList(), serverCourseNos = emptySet(), currentRevision = 1,
+        ignoredIds = emptySet(), courseOverrides = emptyList(), serverCourseNos = emptySet(), currentRevision = 1,
     )
 
     /** What the fetch does instead of answering, when set. */

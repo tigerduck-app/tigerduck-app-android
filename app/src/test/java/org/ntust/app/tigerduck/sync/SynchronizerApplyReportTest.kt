@@ -29,7 +29,7 @@ class SynchronizerApplyReportTest {
         cloudSync = true, flavorSyncs = true, switchedOn = SyncCategory.entries.toSet(), held = emptySet(),
     )
     private val result = BackendSyncResult(
-        ignoredIds = emptySet(), completedIds = emptySet(), courseOverrides = emptyList(), serverCourseNos = emptySet(), currentRevision = 1,
+        ignoredIds = emptySet(), courseOverrides = emptyList(), serverCourseNos = emptySet(), currentRevision = 1,
     )
 
     private var mayRun = true

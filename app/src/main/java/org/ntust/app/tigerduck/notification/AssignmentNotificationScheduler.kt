@@ -34,7 +34,7 @@ class AssignmentNotificationScheduler @Inject constructor(
      *
      * [assignments] are the ones that may still remind the user, which is
      * what [org.ntust.app.tigerduck.data.cache.DataCache.loadOutstandingAssignments]
-     * returns: an assignment ignored or marked done gets no reminder at all.
+     * returns: an ignored assignment gets no reminder at all.
      *
      * Soft cap of 60 pending alarms matches the iOS scheduler so power-users
      * with many courses don't drift toward Android's 500-alarm budget. The

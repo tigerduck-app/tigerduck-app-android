@@ -76,25 +76,17 @@ internal suspend fun keepLocalMarks(
     conflict: SettingsViewModel.ReenableConflict,
     fetch: suspend () -> BackendSyncResult,
     marksVersion: () -> Int,
-    localMarks: suspend () -> Pair<Set<String>, Set<String>>,
+    localIgnored: suspend () -> Set<String>,
     send: suspend (assignmentId: Int, status: String) -> Unit,
     keep: suspend (assignmentId: String, status: String) -> Unit,
     pushCourseIgnores: suspend (BackendSyncResult?) -> Unit,
 ) {
     val server = serverForUseLocal(fetch, conflict.checked)
     val serverIgnored = server?.ignoredIds.orEmpty()
-    val serverCompleted = server?.completedIds.orEmpty()
+    val serverDone = server?.markedDoneIds.orEmpty()
     sendKeptMarks(
         marksVersion = marksVersion,
-        marksNow = {
-            val (ignored, completed) = localMarks()
-            AssignmentOverrideReconciler.keepLocal(
-                localIgnored = ignored,
-                localCompleted = completed,
-                serverIgnored = serverIgnored,
-                serverCompleted = serverCompleted,
-            )
-        },
+        marksNow = { AssignmentOverrideReconciler.keepLocal(localIgnored(), serverIgnored, serverDone) },
         send = send,
         keep = keep,
     )

@@ -104,7 +104,7 @@ class LiveActivityNotifier @Inject constructor(
         val scenarioChanged = lastScenario != snapshot.scenario
         // A deadline coming within its lead time during a class takes the
         // Live Update over quietly, and gives it back to the class just as
-        // quietly once it passes or is marked done: the class goes on, and a
+        // quietly once it passes or is ignored: the class goes on, and a
         // chime in it is the one alert nobody wants. Only while a class runs
         // under both: a deadline that shows as the class ends, or a class
         // that starts as a deadline passes, sounds as usual.

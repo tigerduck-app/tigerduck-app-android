@@ -151,10 +151,9 @@ class ClassTableViewModel @Inject constructor(
 
     private val _assignments = MutableStateFlow<List<Assignment>>(emptyList())
 
-    // Home owns these two sets and writes them; the class table reads them
+    // Home owns this set and writes it; the class table reads it
     // back from the cache, so its badges leave out the same assignments.
     private val _ignoredAssignmentIds = MutableStateFlow<Set<String>>(emptySet())
-    private val _markedCompletedIds = MutableStateFlow<Set<String>>(emptySet())
 
     // The ignored courses; see CourseIgnores. Edited here first, so a menu
     // opened again at once already reads the new value.
@@ -232,20 +231,18 @@ class ClassTableViewModel @Inject constructor(
     val outstandingAssignments: StateFlow<List<Assignment>> = combine(
         _assignments,
         _ignoredAssignmentIds,
-        _markedCompletedIds,
         ignoredCourses.keys,
-    ) { all, ignored, marked, courseKeys ->
-        OutstandingAssignments.of(all, ignoredIncludingCourses(all, ignored, courseKeys), marked)
+    ) { all, ignored, courseKeys ->
+        OutstandingAssignments.of(all, ignoredIncludingCourses(all, ignored, courseKeys))
     }.stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
 
     /** The courses whose cells and cards carry the "has assignments" badge. */
     val courseNosWithAssignments: StateFlow<Set<String>> = combine(
         _assignments,
         _ignoredAssignmentIds,
-        _markedCompletedIds,
         ignoredCourses.keys,
-    ) { all, ignored, marked, courseKeys ->
-        OutstandingAssignments.courseNos(all, ignoredIncludingCourses(all, ignored, courseKeys), marked)
+    ) { all, ignored, courseKeys ->
+        OutstandingAssignments.courseNos(all, ignoredIncludingCourses(all, ignored, courseKeys))
     }.stateIn(viewModelScope, SharingStarted.Eagerly, emptySet())
 
     private val _isLoading = MutableStateFlow(false)
@@ -601,7 +598,6 @@ class ClassTableViewModel @Inject constructor(
                     _shareTerms.value = emptyList()
                     _assignments.value = emptyList()
                     _ignoredAssignmentIds.value = emptySet()
-                    _markedCompletedIds.value = emptySet()
                     ignoredCourses.clear()
                     tombstoneEdits.clear()
                     clearSelection()
@@ -692,12 +688,10 @@ class ClassTableViewModel @Inject constructor(
         val signIn = signInNow()
         val readAt = dataCache.assignmentMarksVersion.value
         val ignored = dataCache.loadIgnoredAssignments()
-        val marked = dataCache.loadMarkedCompletedAssignments()
         val courseKeys = dataCache.loadIgnoredCourses()
         if (!authService.authState.value) return
         signIn.ifCurrent {
             _ignoredAssignmentIds.value = ignored
-            _markedCompletedIds.value = marked
             ignoredCourses.reloaded(courseKeys, readAt)
         }
     }

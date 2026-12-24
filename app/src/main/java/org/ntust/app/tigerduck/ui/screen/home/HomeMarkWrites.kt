@@ -6,16 +6,14 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import org.ntust.app.tigerduck.data.UnsentMarks
-import org.ntust.app.tigerduck.data.cache.AssignmentMarks
 import org.ntust.app.tigerduck.data.model.Assignment
 import org.ntust.app.tigerduck.shared.account.SignIn
 
 /**
- * Home's one path for an assignment's own mark, 已忽略 or 標示為完成: the user's taps, from a swipe
- * or the row's menu (tigerduck-app-android#930).
+ * Home's one path for an assignment's own mark, 已忽略: the user's taps, from a swipe or the row's
+ * menu (tigerduck-app-android#930).
  *
- * The two marks are mutually exclusive, so setting either clears the other: the later action
- * wins. A submitted assignment takes neither, whatever offers it. A mark it still holds, from
+ * A submitted assignment takes none, whatever offers it. A mark it still holds, from
  * before Moodle saw the hand-in or from another device, stays stored, as iOS keeps it: Home only
  * stops showing it, and a tap may still clear it.
  *
@@ -27,7 +25,6 @@ import org.ntust.app.tigerduck.shared.account.SignIn
  */
 internal class HomeMarkWrites(
     private val ignored: MutableStateFlow<Set<String>>,
-    private val completed: MutableStateFlow<Set<String>>,
     private val pending: MutableSet<String>,
     /** Home's saves of each mark onto the marks as stored, in the order made. */
     private val saves: SendChannel<Triple<String, String, SignIn>>,
@@ -39,21 +36,19 @@ internal class HomeMarkWrites(
 ) {
 
     /**
-     * Turns [assignment]'s [status] mark on, clearing the other one, or off when it is the mark the
-     * assignment holds; never on for one Moodle reports submitted. [assignment] is Home's latest.
+     * Ignores [assignment], or stops ignoring it when it is; never ignores one Moodle reports
+     * submitted. [assignment] is Home's latest.
      */
-    fun toggle(assignment: Assignment, status: String, signIn: SignIn) {
+    fun toggle(assignment: Assignment, signIn: SignIn) {
         val id = assignment.assignmentId
-        val held = AssignmentOverrideReconciler.statusIn(AssignmentMarks(ignored.value, completed.value), id)
         when {
-            held == status -> write(id, AssignmentOverrideReconciler.STATUS_NONE, signIn)
-            !assignment.isCompleted -> write(id, status, signIn)
+            id in ignored.value -> write(id, AssignmentOverrideReconciler.STATUS_NONE, signIn)
+            !assignment.isCompleted -> write(id, AssignmentOverrideReconciler.STATUS_IGNORED, signIn)
         }
     }
 
     private fun write(id: String, status: String, signIn: SignIn) {
-        ignored.update { if (status == AssignmentOverrideReconciler.STATUS_IGNORED) it + id else it - id }
-        completed.update { if (status == AssignmentOverrideReconciler.STATUS_COMPLETED) it + id else it - id }
+        ignored.update { AssignmentOverrideReconciler.withStatus(it, id, status) }
         saves.trySend(Triple(id, status, signIn))
         afterWrite()
         pending.add(id)

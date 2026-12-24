@@ -42,7 +42,6 @@ class SwipeableAssignmentRowA11yTest {
         dueDate = Date(System.currentTimeMillis() + 86_400_000L),
     )
 
-    private var marked = 0
     private var ignored = 0
     private var coursesIgnored = 0
     private var moodleOpened = 0
@@ -51,7 +50,6 @@ class SwipeableAssignmentRowA11yTest {
 
     private fun show(
         isIgnored: Boolean = false,
-        isMarkedCompleted: Boolean = false,
         isCourseIgnored: Boolean = false,
         assignment: Assignment = this.assignment,
     ) {
@@ -60,12 +58,10 @@ class SwipeableAssignmentRowA11yTest {
                 assignment = assignment,
                 course = null,
                 isIgnored = isIgnored,
-                isMarkedCompleted = isMarkedCompleted,
                 isCourseIgnored = isCourseIgnored,
                 actions = HomeAssignmentActions(
                     open = {},
                     toggleIgnore = { ignored++ },
-                    toggleMarkDone = { marked++ },
                     toggleIgnoreCourse = { coursesIgnored++ },
                     canIgnoreCourse = { true },
                     openInMoodle = { moodleOpened++ },
@@ -87,7 +83,6 @@ class SwipeableAssignmentRowA11yTest {
         val actions = actions()
         assertEquals(
             listOf(
-                text(R.string.assignment_mark_complete),
                 text(R.string.assignment_ignore),
                 text(R.string.action_open_in_moodle),
                 text(R.string.assignment_ignore_course),
@@ -97,25 +92,15 @@ class SwipeableAssignmentRowA11yTest {
         actions.forEach { val _ = it.action() }
         composeRule.waitForIdle()
 
-        assertEquals(listOf(1, 1, 1, 1), listOf(marked, ignored, moodleOpened, coursesIgnored))
+        assertEquals(listOf(1, 1, 1), listOf(ignored, moodleOpened, coursesIgnored))
     }
 
     @Test
-    fun `a marked row offers to undo the mark, or ignore it instead`() {
-        show(isMarkedCompleted = true)
-
-        assertEquals(
-            listOf(text(R.string.assignment_mark_complete_undo), text(R.string.assignment_ignore), text(R.string.assignment_ignore_course)),
-            actions().map { it.label },
-        )
-    }
-
-    @Test
-    fun `an ignored row offers to mark it done instead, or stop ignoring it`() {
+    fun `an ignored row offers to stop ignoring it`() {
         show(isIgnored = true)
 
         assertEquals(
-            listOf(text(R.string.assignment_mark_complete), text(R.string.assignment_ignore_undo), text(R.string.assignment_ignore_course)),
+            listOf(text(R.string.assignment_ignore_undo), text(R.string.assignment_ignore_course)),
             actions().map { it.label },
         )
     }
@@ -128,8 +113,8 @@ class SwipeableAssignmentRowA11yTest {
     }
 
     @Test
-    fun `a submitted row offers no mark of its own, whatever marks it holds`() {
-        show(isMarkedCompleted = true, assignment = assignment.copy(isCompleted = true))
+    fun `a submitted row offers no mark of its own, whatever mark it holds`() {
+        show(isIgnored = true, assignment = assignment.copy(isCompleted = true))
 
         assertEquals(listOf(text(R.string.assignment_ignore_course)), actions().map { it.label })
     }
@@ -159,7 +144,7 @@ class SwipeableAssignmentRowA11yTest {
 
         composeRule.onNodeWithText("Homework 3").assertHasClickAction()
         assertEquals(
-            listOf(text(R.string.assignment_mark_complete), text(R.string.assignment_ignore), text(R.string.assignment_ignore_course)),
+            listOf(text(R.string.assignment_ignore), text(R.string.assignment_ignore_course)),
             actions().map { it.label },
         )
     }

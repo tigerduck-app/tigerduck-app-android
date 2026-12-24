@@ -313,7 +313,6 @@ class UnsentMarksChannelTest {
         v4Marks().send("7", "ignored", signIn)
 
         assertEquals("this phone's mark, until the next pull", setOf("7", "9"), cache.loadIgnoredAssignments())
-        assertEquals(emptySet<String>(), cache.loadMarkedCompletedAssignments())
         assertEquals("nothing written", written, cache.assignmentMarksVersion.value)
         assertEquals(adopted, cache.marksAdoptedVersion.value)
         assertEquals("answered, so let go", emptyList<UnsentMark>(), cache.loadUnsentMarks())
@@ -330,7 +329,6 @@ class UnsentMarksChannelTest {
         v4Marks().send("7", "ignored", signIn)
 
         assertEquals(emptySet<String>(), cache.loadIgnoredAssignments())
-        assertEquals(emptySet<String>(), cache.loadMarkedCompletedAssignments())
         assertEquals("nothing written", written, cache.assignmentMarksVersion.value)
         assertEquals(adopted, cache.marksAdoptedVersion.value)
         assertEquals(emptyList<UnsentMark>(), cache.loadUnsentMarks())
@@ -373,8 +371,7 @@ class UnsentMarksChannelTest {
         newer.join()
 
         assertEquals(listOf("ignored", "none"), sent)
-        assertEquals("the backend's mark was not taken", emptySet<String>(), cache.loadMarkedCompletedAssignments())
-        assertEquals("the newer tap's stays", emptySet<String>(), cache.loadIgnoredAssignments())
+        assertEquals("the backend's mark was not taken, the newer tap's stays", emptySet<String>(), cache.loadIgnoredAssignments())
         assertEquals(emptyList<UnsentMark>(), cache.loadUnsentMarks())
     }
 
@@ -443,8 +440,7 @@ class UnsentMarksChannelTest {
         newer.join()
 
         assertEquals(listOf("ignored", "none"), sent)
-        assertEquals("the newer tap's mark stays", emptySet<String>(), cache.loadMarkedCompletedAssignments())
-        assertEquals(emptySet<String>(), cache.loadIgnoredAssignments())
+        assertEquals("the newer tap's mark stays", emptySet<String>(), cache.loadIgnoredAssignments())
         assertEquals(emptyList<UnsentMark>(), cache.loadUnsentMarks())
     }
 
@@ -487,7 +483,6 @@ class UnsentMarksChannelTest {
 
         assertEquals(listOf("ignored", "none"), sent)
         assertEquals("the clear stays", emptySet<String>(), cache.loadIgnoredAssignments())
-        assertEquals(emptySet<String>(), cache.loadMarkedCompletedAssignments())
         assertEquals("nor is Home told to read the older mark", adopted, cache.marksAdoptedVersion.value)
         assertEquals("the clear still waits", listOf("7" to "none"), cache.loadUnsentMarks().map { it.assignmentId to it.status })
     }
@@ -613,7 +608,6 @@ class UnsentMarksChannelTest {
 
         marks.send("7", "ignored", signIn)
 
-        assertEquals(emptySet<String>(), cache.loadMarkedCompletedAssignments())
         assertEquals(emptySet<String>(), cache.loadIgnoredAssignments())
         assertEquals(emptyList<UnsentMark>(), cache.loadUnsentMarks())
         assertNull("nor is the departing student's acknowledgment the next one's", ack.lastAck(SyncField.mark("7")))

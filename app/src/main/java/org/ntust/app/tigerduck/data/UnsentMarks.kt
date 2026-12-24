@@ -49,7 +49,7 @@ internal fun interface MarkWriter {
 }
 
 /**
- * Done and ignored marks tapped here that the backend has not confirmed, by
+ * Assignment marks tapped here that the backend has not confirmed, by
  * assignment id, with the status the tap set: the outbox's marks channel.
  *
  * A failed PATCH used to be only logged. Once the account's marks had been
@@ -65,6 +65,11 @@ internal fun interface MarkWriter {
  * was read under. A refusal is counted in the mark itself, and at
  * [MAX_ATTEMPTS] it parks: kept at this phone's value, and tried once more
  * per process and again [PARKED_RETRY_MS] after its last refusal.
+ *
+ * A done mark an older build queued (`locally_completed`) goes as it was made:
+ * the app marks nothing done any more, but every device reads one back as
+ * ignored, and sent as `ignored` it could differ from the done mark a
+ * released app holds.
  *
  * Whether a tap is kept is [records] (`SyncPolicy.keeps`), whether it goes
  * [sends] (`SyncPolicy.sends`). A tap is kept while the Assignments switch or

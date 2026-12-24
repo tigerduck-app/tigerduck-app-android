@@ -242,23 +242,23 @@ class AssignmentReminderCheckTest {
 
     @Test
     fun `what the cache rules out asks Moodle nothing`() = runBlocking {
-        val marked = dueInThreeDays("20977")
+        val ignored = dueInThreeDays("20977")
         val ofIgnoredCourse = dueInThreeDays("20978").copy(courseNo = "IGNORED")
         val moved = dueInThreeDays("20979")
-        dataCache.saveAssignments(listOf(marked, ofIgnoredCourse, moved), testSignIn())
-        dataCache.saveMarkedCompletedAssignments(setOf("20977"), testSignIn())
+        dataCache.saveAssignments(listOf(ignored, ofIgnoredCourse, moved), testSignIn())
+        dataCache.saveIgnoredAssignments(setOf("20977"), testSignIn())
         dataCache.saveIgnoredCourses(setOf(CourseIgnores.key(dataCache.currentSemesterCode(), "IGNORED")), testSignIn())
         moodle = { answer(own = "new") }
 
         assertEquals(
             listOf(
-                ReminderVerdict.Drop(ReminderDropReason.MARKED_DONE),
+                ReminderVerdict.Drop(ReminderDropReason.IGNORED),
                 ReminderVerdict.Drop(ReminderDropReason.COURSE_IGNORED),
                 ReminderVerdict.Drop(ReminderDropReason.DUE_DATE_CHANGED),
                 ReminderVerdict.Drop(ReminderDropReason.NOT_IN_CACHE),
             ),
             listOf(
-                check.verdict("20977", marked.dueDate!!.time, series.current),
+                check.verdict("20977", ignored.dueDate!!.time, series.current),
                 check.verdict("20978", ofIgnoredCourse.dueDate!!.time, series.current),
                 check.verdict("20979", moved.dueDate!!.time - DAY_MS, series.current),
                 check.verdict("20980", null, series.current),
@@ -269,17 +269,17 @@ class AssignmentReminderCheckTest {
 
     @Test
     fun `a change to the cache while Moodle answered drops the reminder`() = runBlocking {
-        val marked = dueInThreeDays("20977")
+        val ignored = dueInThreeDays("20977")
         val ofIgnoredCourse = dueInThreeDays("20978").copy(courseNo = "IGNORED")
         val moved = dueInThreeDays("20979")
-        dataCache.saveAssignments(listOf(marked, ofIgnoredCourse, moved), testSignIn())
+        dataCache.saveAssignments(listOf(ignored, ofIgnoredCourse, moved), testSignIn())
         fun changingMeanwhile(change: suspend () -> Unit): () -> String = {
             runBlocking { change() }
             answer(own = "new")
         }
 
-        moodle = changingMeanwhile { dataCache.saveMarkedCompletedAssignments(setOf("20977"), testSignIn()) }
-        val afterMark = check.verdict("20977", marked.dueDate!!.time, series.current)
+        moodle = changingMeanwhile { dataCache.saveIgnoredAssignments(setOf("20977"), testSignIn()) }
+        val afterMark = check.verdict("20977", ignored.dueDate!!.time, series.current)
         moodle = changingMeanwhile {
             dataCache.saveIgnoredCourses(setOf(CourseIgnores.key(dataCache.currentSemesterCode(), "IGNORED")), testSignIn())
         }
@@ -293,7 +293,7 @@ class AssignmentReminderCheckTest {
 
         assertEquals(
             listOf(
-                ReminderVerdict.Drop(ReminderDropReason.MARKED_DONE),
+                ReminderVerdict.Drop(ReminderDropReason.IGNORED),
                 ReminderVerdict.Drop(ReminderDropReason.COURSE_IGNORED),
                 ReminderVerdict.Drop(ReminderDropReason.DUE_DATE_CHANGED),
             ),

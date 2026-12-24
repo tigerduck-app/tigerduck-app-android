@@ -227,15 +227,14 @@ class HomeViewModelTest {
             prefs.notifyAssignments = false
             cache.saveIgnoredAssignments(setOf("7"), testSignIn())
 
-            home.toggleMarkCompleted(assignment("8", taipei("12:00:00")))
+            home.toggleIgnore(assignment("8", taipei("12:00:00")))
             repeat(400) {
                 dispatcher.scheduler.runCurrent()
-                if (cache.loadMarkedCompletedAssignments().isNotEmpty()) return@repeat
+                if (cache.loadIgnoredAssignments().size == 2) return@repeat
                 Thread.sleep(5)
             }
 
-            assertEquals(setOf("8"), cache.loadMarkedCompletedAssignments())
-            assertEquals("the pull's mark of another assignment", setOf("7"), cache.loadIgnoredAssignments())
+            assertEquals("beside the pull's mark of another assignment", setOf("7", "8"), cache.loadIgnoredAssignments())
         } finally {
             home.viewModelScope.cancel()
         }
@@ -246,10 +245,10 @@ class HomeViewModelTest {
         try {
             dispatcher.scheduler.runCurrent()
             // What the student who left has on the page.
-            home.markedCompletedIds.let { (it as MutableStateFlow<Set<String>>).value = setOf("7") }
+            home.ignoredAssignmentIds.let { (it as MutableStateFlow<Set<String>>).value = setOf("7") }
             // The page stops as it clears: the sign-in's load reaches what this test leaves bare.
             backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) {
-                home.markedCompletedIds.first { it.isEmpty() }
+                home.ignoredAssignmentIds.first { it.isEmpty() }
                 home.viewModelScope.cancel()
             }
 
@@ -257,7 +256,7 @@ class HomeViewModelTest {
             signedIn.set(true) { session.emit(AccountEvent.SignedIn(Account.SCHOOL, byHand = false)) }
             dispatcher.scheduler.runCurrent()
 
-            assertEquals(emptySet<String>(), home.markedCompletedIds.value)
+            assertEquals(emptySet<String>(), home.ignoredAssignmentIds.value)
         } finally {
             home.viewModelScope.cancel()
         }
@@ -300,12 +299,12 @@ class HomeViewModelTest {
         try {
             dispatcher.scheduler.runCurrent()
             // A swipe still on its way to disk: Home holds the id, the file does not.
-            home.markedCompletedIds.let { (it as MutableStateFlow<Set<String>>).value = setOf("7") }
+            home.ignoredAssignmentIds.let { (it as MutableStateFlow<Set<String>>).value = setOf("7") }
 
             cache.saveCourses(listOf(Course(courseNo = "CS1001", courseName = "Added in the class table")), testSignIn())
             assertEquals(listOf("CS1001"), homeCourseNos())
 
-            assertEquals(setOf("7"), home.markedCompletedIds.value)
+            assertEquals(setOf("7"), home.ignoredAssignmentIds.value)
         } finally {
             home.viewModelScope.cancel()
         }
@@ -374,13 +373,12 @@ class HomeViewModelTest {
      * stops it showing (tigerduck-app-android#930).
      */
     @Test
-    fun `a submission leaves the assignment's own marks as stored, and sends nothing`() = runTest {
+    fun `a submission leaves the assignment's own mark as stored, and sends nothing`() = runTest {
         try {
             dispatcher.scheduler.runCurrent()
             marksSync = true
             prefs.notifyAssignments = false
             cache.saveIgnoredAssignments(setOf("7", "9"), testSignIn())
-            cache.saveMarkedCompletedAssignments(setOf("8"), testSignIn())
             val submitted = { id: String -> assignment(id, taipei("12:00:00")).copy(isCompleted = true) }
             cache.saveAssignments(listOf(submitted("7"), submitted("8"), assignment("9", taipei("12:00:00"))), testSignIn())
 
@@ -398,9 +396,7 @@ class HomeViewModelTest {
             }
 
             assertEquals(setOf("7", "9"), home.ignoredAssignmentIds.value)
-            assertEquals(setOf("8"), home.markedCompletedIds.value)
             assertEquals(setOf("7", "9"), cache.loadIgnoredAssignments())
-            assertEquals(setOf("8"), cache.loadMarkedCompletedAssignments())
             assertEquals(emptyList<Pair<Int, String>>(), marksSent)
         } finally {
             home.viewModelScope.cancel()
@@ -409,7 +405,7 @@ class HomeViewModelTest {
 
     /** A submitted assignment takes no mark of its own, even from a row drawn before Moodle saw it. */
     @Test
-    fun `a submitted assignment is neither ignored nor marked done`() = runTest {
+    fun `a submitted assignment is not ignored`() = runTest {
         try {
             dispatcher.scheduler.runCurrent()
             prefs.notifyAssignments = false
@@ -417,11 +413,9 @@ class HomeViewModelTest {
             showAssignments(open.copy(isCompleted = true))
 
             home.toggleIgnore(open)
-            home.toggleMarkCompleted(open)
             dispatcher.scheduler.runCurrent()
 
             assertEquals(emptySet<String>(), home.ignoredAssignmentIds.value)
-            assertEquals(emptySet<String>(), home.markedCompletedIds.value)
         } finally {
             home.viewModelScope.cancel()
         }
@@ -658,7 +652,7 @@ class HomeViewModelTest {
 
     /** [assignment]'s row as it reads at Home's clock now, with no mark of the user's. */
     private fun rowState(assignment: Assignment) =
-        AssignmentRowState.of(assignment, isIgnored = false, isMarkedDone = false, isCourseIgnored = false, Date(home.minuteClock()))
+        AssignmentRowState.of(assignment, isIgnored = false, isCourseIgnored = false, Date(home.minuteClock()))
 
     /**
      * A running clock at 11:19:30. An assignment due at 11:19:55 sits first in 全部 while it is

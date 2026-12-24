@@ -768,9 +768,7 @@ class SyncWiringTest {
     @Test
     fun `a tap's save and a lookup's write hold the sign-in of their start`() {
         // A tap reads its sign-in at the tap and hands it to the write, which saves and sends with it.
-        for (tap in listOf("toggleIgnore", "toggleMarkCompleted")) {
-            assertCalls("ui/screen/home/HomeViewModel.kt", tap, "markWrites.toggle(", "signInNow())")
-        }
+        assertCalls("ui/screen/home/HomeViewModel.kt", "toggleIgnore", "markWrites.toggle(", "signInNow())")
         assertCalls("ui/screen/home/HomeMarkWrites.kt", "write", "saves.trySend(Triple(id, status, signIn))", "send(id, status, signIn)")
         val home = source("ui/screen/home/HomeViewModel.kt").joinToString("\n")
         assertTrue("Home's mark writes no longer save on markSaves and send through UnsentMarks", "pendingOverrides, markSaves, unsentMarks::send" in home)

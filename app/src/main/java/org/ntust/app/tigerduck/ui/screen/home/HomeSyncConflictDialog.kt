@@ -22,8 +22,7 @@ internal fun SyncConflictDialog(
 ) {
     @Composable
     fun statusLabel(s: String) = when (s) {
-        "ignored", "archived" -> stringResource(R.string.sync_conflict_status_ignored)
-        "locally_completed" -> stringResource(R.string.sync_conflict_status_completed)
+        "ignored", "archived", "locally_completed" -> stringResource(R.string.sync_conflict_status_ignored)
         "none" -> stringResource(R.string.sync_conflict_status_none)
         else -> s
     }

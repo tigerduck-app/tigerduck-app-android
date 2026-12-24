@@ -1,6 +1,5 @@
 package org.ntust.app.tigerduck.ui.screen.home
 
-import org.ntust.app.tigerduck.data.cache.AssignmentMarks
 import org.ntust.app.tigerduck.data.cache.DataCache
 import org.ntust.app.tigerduck.data.preferences.AppPreferences
 import org.ntust.app.tigerduck.push.BackendSyncResult
@@ -34,7 +33,7 @@ internal class BackgroundMarkStep(
      */
     suspend fun pull(result: BackendSyncResult, signIn: SignIn, holds: PullHolds, syncedBefore: Boolean): Outcome {
         if (!syncedBefore || AssignmentOverrideReconciler.reasonToLeaveMarks(switchOn(), pendingConflicts()) != null) return NOT_TAKEN
-        val server = AssignmentMarks(result.ignoredIds, result.completedIds)
+        val server = result.ignoredIds
         var taken: Outcome = NOT_TAKEN
         store.update(signIn) { stored, waiting ->
             if (!switchOn()) return@update stored
@@ -55,7 +54,7 @@ internal class BackgroundMarkStep(
             BackgroundMarkStep(
                 switchOn = { SyncCategory.ASSIGNMENTS in policies.current.switchedOn },
                 pendingConflicts = { policies.current.held.mapTo(HashSet()) { it.stored } },
-                store = AssignmentMarkStep.MarkStore { signIn, change -> dataCache.updateAssignmentMarks(signIn, change) },
+                store = AssignmentMarkStep.MarkStore { signIn, change -> dataCache.updateIgnoredAssignments(signIn, change) },
             )
         }
     }

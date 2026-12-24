@@ -98,8 +98,8 @@ data class CourseTombstone(
 )
 
 data class BackendSyncResult(
+    /** The assignments the backend holds as ignored, each done mark an app before made among them ([markedDoneIds]). */
     val ignoredIds: Set<String>,
-    val completedIds: Set<String>,
     val courseOverrides: List<CourseOverrideResult>,
     val serverCourseNos: Set<String>,
     val serverCourses: List<ServerCourse> = emptyList(),
@@ -132,7 +132,17 @@ data class BackendSyncResult(
     val marks: Map<String, StampedValue<String>>? = null,
     /** Every holiday choice the backend holds, by holiday id, `notify: false` included. Protocol 2. */
     val holidays: Map<Int, StampedValue<Boolean>>? = null,
-)
+) {
+    /**
+     * Those of [ignoredIds] the backend holds as `locally_completed`, the done mark this app no
+     * longer sets. This phone's ignore of one is the same mark, and is not sent over it: a released
+     * app that holds the done mark would find another there, and ask which to keep.
+     */
+    val markedDoneIds: Set<String> get() = marks.orEmpty().filterValues { it.value == MARK_LOCALLY_COMPLETED }.keys
+}
+
+/** The done mark in `local_status`, read as ignored since the app dropped it, and written only by a mark queued before. */
+private const val MARK_LOCALLY_COMPLETED = "locally_completed"
 
 /**
  * The snapshot `GET /sync/full` answers, as the syncs read it; its `roster_requests` are
@@ -144,7 +154,7 @@ internal fun parseFullSync(json: JSONObject): BackendSyncResult {
     // only key the overrides below by server row id, for a server whose
     // overrides carry no moodle_assignment_id of their own.
     val arr = json.optJSONArray("assignments") ?: return BackendSyncResult(
-        emptySet(), emptySet(), emptyList(), emptySet(), emptyList(), json.optLong("current_revision", 0)
+        emptySet(), emptyList(), emptySet(), emptyList(), json.optLong("current_revision", 0)
     )
     val marks = parseMarks(json, assignmentKeys(arr))
     val courses = parseCourses(json)
@@ -154,7 +164,6 @@ internal fun parseFullSync(json: JSONObject): BackendSyncResult {
     val courseOverrides = parseCourseOverrides(json, courses.moodleIdToNo)
     val result = BackendSyncResult(
         ignoredIds = marks.ignored,
-        completedIds = marks.completed,
         courseOverrides = courseOverrides,
         serverCourseNos = courses.numbers,
         serverCourses = courses.rows,
@@ -179,12 +188,14 @@ private fun assignmentKeys(arr: JSONArray): Map<Int, String> {
     return pkToMoodleId
 }
 
+/** What `local_status` says of an ignored assignment, as every device reads it. */
+private val IGNORED_STATUSES = setOf("ignored", "archived", MARK_LOCALLY_COMPLETED)
+
 /** The marks of `assignment_overrides`, by Moodle assignment id; [stamped] null without the section. */
-private class SnapshotMarks(val ignored: Set<String>, val completed: Set<String>, val stamped: Map<String, StampedValue<String>>?)
+private class SnapshotMarks(val ignored: Set<String>, val stamped: Map<String, StampedValue<String>>?)
 
 private fun parseMarks(json: JSONObject, pkToMoodleId: Map<Int, String>): SnapshotMarks {
     val ignoredIds = mutableSetOf<String>()
-    val completedIds = mutableSetOf<String>()
     val overArr = json.optJSONArray("assignment_overrides")
     val stamped = if (overArr != null) mutableMapOf<String, StampedValue<String>>() else null
     if (overArr != null) {
@@ -194,14 +205,11 @@ private fun parseMarks(json: JSONObject, pkToMoodleId: Map<Int, String>): Snapsh
             val mid = o.optInt("moodle_assignment_id", -1)
             val moodleId = if (mid > 0) mid.toString()
                 else pkToMoodleId[o.optInt("user_assignment_id", -1)] ?: continue
-            when (status) {
-                "ignored", "archived" -> ignoredIds.add(moodleId)
-                "locally_completed" -> completedIds.add(moodleId)
-            }
+            if (status in IGNORED_STATUSES) ignoredIds.add(moodleId)
             stamped?.keepLater(moodleId, StampedValue(nullableString(o, "local_status") ?: "none", nullableLong(o, "local_status_hlc")))
         }
     }
-    return SnapshotMarks(ignoredIds, completedIds, stamped)
+    return SnapshotMarks(ignoredIds, stamped)
 }
 
 /**

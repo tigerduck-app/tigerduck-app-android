@@ -94,7 +94,6 @@ class AssignmentReminderCheck internal constructor(
             // As the scheduler armed it, an extension included, or every reminder would read as moved.
             dueAtMs = assignment.studentDueDate?.time,
             submitted = assignment.isCompleted,
-            markedDone = assignmentId in dataCache.loadMarkedCompletedAssignments(),
             ignored = assignmentId in dataCache.loadIgnoredAssignments(),
             courseIgnored = assignmentId in ofIgnoredCourse,
             takesNoSubmission = dataCache.loadAssignmentRecords().any { it.assignId.toString() == assignmentId && it.noSubmissions },
