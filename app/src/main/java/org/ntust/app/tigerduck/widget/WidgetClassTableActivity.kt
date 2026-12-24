@@ -54,6 +54,7 @@ import org.ntust.app.tigerduck.ui.AppState
 import org.ntust.app.tigerduck.ui.component.ContentCard
 import org.ntust.app.tigerduck.ui.component.PageScaffold
 import org.ntust.app.tigerduck.ui.component.SectionHeader
+import org.ntust.app.tigerduck.ui.theme.AppSystemBars
 import org.ntust.app.tigerduck.ui.theme.TigerDuckAppTheme
 import javax.inject.Inject
 
@@ -105,6 +106,7 @@ class WidgetClassTableActivity : AppCompatActivity() {
                     "light" -> false
                     else -> isSystemInDarkTheme()
                 }
+                AppSystemBars(dark)
                 TigerDuckAppTheme(
                     darkTheme = dark,
                     accentColor = appState.accentColor(dark),

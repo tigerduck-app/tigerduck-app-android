@@ -77,6 +77,7 @@ import org.ntust.app.tigerduck.ui.screen.whatsnew.WhatsNewCatalog
 import org.ntust.app.tigerduck.ui.screen.whatsnew.WhatsNewFlow
 import org.ntust.app.tigerduck.ui.screen.whatsnew.WhatsNewScreen
 import org.ntust.app.tigerduck.ui.screen.whatsnew.ranRelease23x
+import org.ntust.app.tigerduck.ui.theme.AppSystemBars
 import org.ntust.app.tigerduck.ui.theme.TigerDuckAppTheme
 import org.ntust.app.tigerduck.ui.theme.TigerDuckTheme
 import org.ntust.app.tigerduck.update.UpdateChecker
@@ -258,21 +259,20 @@ class MainActivityHost : AppCompatActivity() {
     /** Every screen, in the theme the settings pick, with the sheets and prompts that open over any of them. */
     @Composable
     private fun AppRoot() {
-        // Re-apply orientation whenever the user changes the setting from within the app: Settings
-        // lives inside this Activity, so onResume never fires on return.
+        // Again as the setting changes: Settings is inside this Activity, so no onResume follows.
         LaunchedEffect(appState.rotationMode) { applyRotationPreference() }
         // A new display or text size, or a reset to the phone's own, takes a new Activity: the
         // sizes are its configuration.
         val pickedScale = appState.appScale
         LaunchedEffect(pickedScale) { if (pickedScale != appScale) recreate() }
 
-        val systemDark = isSystemInDarkTheme()
         val dark = when (appState.themeMode) {
             "dark" -> true
             "light" -> false
-            else -> systemDark
+            else -> isSystemInDarkTheme()
         }
         TigerDuckTheme.setDarkMode(dark)
+        AppSystemBars(dark)
 
         TigerDuckAppTheme(
             darkTheme = dark,
