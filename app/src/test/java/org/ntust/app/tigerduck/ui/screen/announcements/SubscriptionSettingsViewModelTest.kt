@@ -110,7 +110,8 @@ class SubscriptionSettingsViewModelTest {
         val rule = page.backend.sent(PUT).single().json.getJSONArray("rules").getJSONObject(0)
         assertEquals("a rule without a name leaves it out", setOf("client_id", "orgs", "tags", "mode", "enabled"), rule.keys().asSequence().toSet())
         assertIsUuid(rule.getString("client_id"))
-        assertEquals("OR", rule.getString("mode"))
+        // The side left empty matches everything, so OR would push every bulletin.
+        assertEquals("AND", rule.getString("mode"))
         assertEquals("scholarship", rule.getJSONArray("tags").getString(0))
         assertEquals(listOf(null to true), vm.shown())
     }
