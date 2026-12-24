@@ -49,17 +49,19 @@ jobs:
           # so the test tasks cover the flavor compiles on their own.
           - leg: play
             tasks: :shared:test :app:testPlayDebugUnitTest
-          - leg: fdroid + wear
-            tasks: :app:testFdroidDebugUnitTest :wear:testDebugUnitTest
+          - leg: fdroid
+            tasks: :app:testFdroidDebugUnitTest
           # :wear's release build is minified with its own proguard-rules.pro,
           # and nothing else in the PR gate runs R8 over it — a keep-rule gap
           # would otherwise surface for the first time on release day, which is
           # exactly the failure mode this workflow exists to prevent. Unsigned
           # on purpose: PRs from forks cannot read KEYSTORE_* secrets, and
           # signing is the release workflow's job. Output lands as
-          # wear-release-unsigned.apk.
-          - leg: wear release
-            tasks: :wear:assembleRelease :wear:bundleRelease
+          # wear-release-unsigned.apk. The watch's unit tests run here too: they
+          # took a minute or more of the fdroid leg, one of the two slowest,
+          # while the watch's own release builds were done in about 200 s.
+          - leg: wear
+            tasks: :wear:testDebugUnitTest :wear:assembleRelease :wear:bundleRelease
           # The phone's release builds, minified like the watch's, so a missing
           # keep rule shows up here and not on release day: the last two
           # upgrade crashes came from R8 renaming what Gson reads. Unsigned for
