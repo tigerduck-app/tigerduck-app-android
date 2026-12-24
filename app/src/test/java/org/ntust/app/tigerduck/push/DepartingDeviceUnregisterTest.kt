@@ -13,12 +13,15 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
+import org.junit.Rule
 import org.junit.Test
 import org.ntust.app.tigerduck.auth.DepartingRefresh
 import org.ntust.app.tigerduck.auth.DepartingSession
 import org.ntust.app.tigerduck.network.backend.ApiBase
 import org.ntust.app.tigerduck.push.DepartingDeviceUnregister.Outcome
 import java.io.IOException
+import org.ntust.app.tigerduck.shared.RequestStop
+import org.ntust.app.tigerduck.util.RequestStopRule
 
 /**
  * The sign-out's device unregister, which goes out as the departing account and is kept until the
@@ -26,6 +29,7 @@ import java.io.IOException
  * registered to the account and went on getting its reminders.
  */
 class DepartingDeviceUnregisterTest {
+    @get:Rule val stop = RequestStopRule()
 
     private var now = 1_800_000_000_000L
 
@@ -757,5 +761,20 @@ class DepartingDeviceUnregisterTest {
         const val BACKEND = "https://backend.example/v3"
         const val ELSEWHERE = "https://elsewhere.example/v3"
         const val LAN = "http://192.168.1.10:8000/v3"
+    }
+
+    /** Asked to send, a stopped refresh would count as a send that got no reply, and two give the debt up. */
+    @Test
+    fun `while requests are stopped the debt waits uncounted, and goes once they are not`() = runTest {
+        owe(expiresAt = now - 1)
+        refreshReplies += refreshed("access-2", "refresh-2")
+        RequestStop.set(true)
+        repeat(3) { assertEquals(Outcome.RETRY, unregister().send()) }
+        assertEquals(emptyList<String>(), refreshes)
+        assertEquals(0, store.pending?.unansweredRefreshes)
+
+        RequestStop.set(false)
+        assertEquals(Outcome.DONE, unregister().send())
+        assertEquals(listOf("device-1 access-2"), deletes)
     }
 }

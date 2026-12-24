@@ -4,6 +4,7 @@ import okhttp3.CacheControl
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import java.util.concurrent.TimeUnit
+import org.ntust.app.tigerduck.shared.RequestStop
 
 /** Where the pin document comes from: TigerSync, or a test's hand-made envelopes. */
 fun interface PinDocumentSource {
@@ -20,10 +21,7 @@ fun interface PinDocumentSource {
  */
 class PinDocumentClient(
     private val url: String = URL,
-    private val client: OkHttpClient = OkHttpClient.Builder()
-        .callTimeout(10, TimeUnit.SECONDS)
-        .followRedirects(false)
-        .build(),
+    private val client: OkHttpClient = newClient(),
 ) : PinDocumentSource {
 
     override fun fetch(fresh: Boolean): ByteArray? = runCatching {
@@ -45,5 +43,11 @@ class PinDocumentClient(
 
         /** A document of a few sets and Mozilla's ~150 roots is a few tens of kilobytes. */
         private const val MAX_BYTES = 1 shl 20
+
+        internal fun newClient(): OkHttpClient = OkHttpClient.Builder()
+            .addInterceptor(RequestStop)
+            .callTimeout(10, TimeUnit.SECONDS)
+            .followRedirects(false)
+            .build()
     }
 }

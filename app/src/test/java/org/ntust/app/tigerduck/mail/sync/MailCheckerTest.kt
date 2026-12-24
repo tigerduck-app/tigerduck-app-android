@@ -44,8 +44,11 @@ import java.time.ZoneId
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 import kotlin.concurrent.thread
+import org.ntust.app.tigerduck.shared.RequestStop
+import org.ntust.app.tigerduck.util.RequestStopRule
 
 class MailCheckerTest {
+    @get:Rule val stop = RequestStopRule()
     @get:Rule val tmp = TemporaryFolder()
 
     // What the account and the notices launch, joined before TemporaryFolder deletes the cache
@@ -712,5 +715,22 @@ class MailCheckerTest {
         checker(cache = cache).check(CheckSource.ALARM)
 
         assertEquals(0, server.bodyFetches)
+    }
+
+    /** Nothing is asked, and the return to the app that frees it checks at once rather than wait a minute. */
+    @Test
+    fun `while requests are stopped a check opens nothing, tells no failure and starts no wait`() = runTest {
+        account.signIn("b10000001", "pw")
+        checker().check(CheckSource.ALARM)
+        server.deliver("new one")
+        val opens = server.opens
+        RequestStop.set(true)
+        assertTrue(checker().check(CheckSource.FOREGROUND) is CheckOutcome.Failed)
+        assertEquals(opens, server.opens)
+        assertFalse(state.authFailed)
+        assertTrue(notifier.posted.isEmpty())
+
+        RequestStop.set(false)
+        assertEquals(CheckOutcome.NewMail(1), checker().check(CheckSource.FOREGROUND))
     }
 }

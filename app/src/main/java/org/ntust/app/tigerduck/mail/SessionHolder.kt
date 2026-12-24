@@ -15,6 +15,7 @@ import kotlinx.coroutines.withContext
 import org.ntust.app.tigerduck.auth.PasswordAttempt
 import org.ntust.app.tigerduck.mail.imap.MailSession
 import org.ntust.app.tigerduck.mail.imap.MailSessionFactory
+import org.ntust.app.tigerduck.shared.RequestStop
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicReference
 import kotlin.coroutines.AbstractCoroutineContextElement
@@ -79,6 +80,8 @@ class SessionHolder(
         lock()
         return try {
             if (!stillWanted()) throw MailError.Abandoned()
+            // The connection held open sends nothing either while requests are stopped.
+            runCatching { RequestStop.check() }.onFailure { throw MailErrors.classify(it) }
             cancelCloseJob()
         if (owner != credentials.loginName) closeLocked()
         // The attempt this runs in, which no retry follows once the password went out (#883).

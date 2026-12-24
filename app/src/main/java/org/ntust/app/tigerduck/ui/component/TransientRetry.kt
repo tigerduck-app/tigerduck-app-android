@@ -20,7 +20,9 @@ package org.ntust.app.tigerduck.ui.component
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.filter
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.merge
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.withTimeoutOrNull
 import org.ntust.app.tigerduck.auth.PasswordSentFailure
@@ -28,6 +30,7 @@ import org.ntust.app.tigerduck.auth.passwordAttempt
 import org.ntust.app.tigerduck.network.isCancellation
 import org.ntust.app.tigerduck.network.isTransientFailure
 import org.ntust.app.tigerduck.network.retryAfterMs
+import org.ntust.app.tigerduck.shared.RequestStop
 import java.util.concurrent.atomic.AtomicBoolean
 
 /** The waits before each retry: the fourth attempt is the last. */
@@ -59,10 +62,10 @@ object RetryWaits {
 
     fun hurry() = hurries.update { it + 1 }
 
-    /** Waits [ms], or until [hurry] is called, whichever is first. */
+    /** Waits [ms], or until [hurry] is called or requests are stopped, whichever is first. */
     suspend fun await(ms: Long) {
         val seen = hurries.value
-        withTimeoutOrNull(ms) { hurries.first { it != seen } }
+        withTimeoutOrNull(ms) { merge(hurries.filter { it != seen }, RequestStop.stopped.filter { it }).first() }
     }
 }
 
@@ -107,6 +110,8 @@ suspend fun <T> retryingTransient(
             // The server's own wait first, which a pull does not end, then the schedule's.
             delay(next.heldMs)
             RetryWaits.await(next.restMs)
+            // Requests were stopped meanwhile: the next one would only be called off.
+            if (RequestStop.isStopped) throw failure
         }
         throw checkNotNull(failure)
     } finally {
@@ -179,6 +184,7 @@ class NetworkWait(private val now: () -> Long = { System.nanoTime() / 1_000_000 
                 val off = minOf(spent, wait)
                 spent -= off
                 RetryWaits.await(wait - off)
+                if (!ServerStatusTracker.mayWait) return false
                 if (look()) return true
             }
             return false

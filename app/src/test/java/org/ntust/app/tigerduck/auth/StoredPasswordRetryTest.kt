@@ -11,8 +11,11 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Before
+import org.junit.Rule
 import org.junit.Test
+import org.ntust.app.tigerduck.shared.RequestStop
 import org.ntust.app.tigerduck.util.JvmContext
+import org.ntust.app.tigerduck.util.RequestStopRule
 
 /**
  * The try of a stored password the school refused, once its wait is over, which takes the place
@@ -20,6 +23,7 @@ import org.ntust.app.tigerduck.util.JvmContext
  */
 @OptIn(ExperimentalCoroutinesApi::class)
 class StoredPasswordRetryTest {
+    @get:Rule val stop = RequestStopRule()
 
     private lateinit var prefs: SharedPreferences
     private var stored: Pair<String, String>? = STUDENT to PASSWORD
@@ -251,5 +255,20 @@ class StoredPasswordRetryTest {
         const val PASSWORD = "old-password"
         const val START = 1_800_000_000_000L
         const val DAY = 86_400_000L
+    }
+
+    /** Each try meanwhile would only miss, and push the next one toward six hours. */
+    @Test
+    fun `a try due while requests are stopped waits for the end of that, and then goes at once`() = runTest {
+        val latch = latch()
+        latch.refuse()
+        val runs = retries(latch) { true }
+        RequestStop.set(true)
+        advanceTimeBy(DAY)
+        assertEquals(0, runs())
+
+        RequestStop.set(false)
+        runCurrent()
+        assertEquals(1, runs())
     }
 }

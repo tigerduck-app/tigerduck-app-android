@@ -15,6 +15,7 @@ import kotlinx.coroutines.withContext
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
+import org.junit.Rule
 import org.junit.Test
 import org.ntust.app.tigerduck.auth.PasswordAttempt
 import org.ntust.app.tigerduck.mail.imap.MailSession
@@ -23,8 +24,12 @@ import java.util.Collections
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 import kotlin.concurrent.thread
+import org.ntust.app.tigerduck.shared.RequestStop
+import org.ntust.app.tigerduck.util.RequestStopRule
 
 class SessionHolderTest {
+    @get:Rule val stop = RequestStopRule()
+
     private val server = FakeMailServer()
     private val creds = MailCredentials("b10000001", "pw")
 
@@ -304,5 +309,20 @@ class SessionHolderTest {
 
         assertFalse(sentPassword { holder.use(creds) { it.listFolders() } })
         assertTrue(sentPassword { holder.use(creds) { logins++; throw MailError.Network() } })
+    }
+
+    /** On the connection a page holds open too, and with no password sent anywhere. */
+    @Test
+    fun `while requests are stopped nothing is asked, and the connection answers again after`() = runTest {
+        val holder = SessionHolder(server.factory(), backgroundScope)
+        holder.use(creds) { it.listFolders() }
+        var blockRuns = 0
+        RequestStop.set(true)
+        assertTrue(runCatching { holder.use(creds) { blockRuns++ } }.exceptionOrNull() is MailError.Network)
+        assertEquals(0, blockRuns)
+
+        RequestStop.set(false)
+        holder.use(creds) { blockRuns++ }
+        assertEquals(1, blockRuns)
     }
 }

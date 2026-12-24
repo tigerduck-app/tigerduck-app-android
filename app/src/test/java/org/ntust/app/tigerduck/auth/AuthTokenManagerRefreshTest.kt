@@ -30,6 +30,7 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
 import org.junit.Before
+import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.ntust.app.tigerduck.auth.AuthTokenManager.SignInAttempt
@@ -42,6 +43,9 @@ import org.ntust.app.tigerduck.data.preferences.V3TokenStore.Companion.KEY_REFRE
 import org.ntust.app.tigerduck.data.preferences.V3TokenStore.Companion.KEY_REFRESH_TOKEN_SENDS
 import org.ntust.app.tigerduck.data.preferences.V3TokenStore.Companion.KEY_STUDENT_ID
 import org.ntust.app.tigerduck.network.resolveAnnouncementEndpoint
+import org.ntust.app.tigerduck.shared.RequestStop
+import org.ntust.app.tigerduck.shared.RequestsStoppedException
+import org.ntust.app.tigerduck.util.RequestStopRule
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
 import org.robolectric.annotation.Config
@@ -71,6 +75,7 @@ import kotlin.concurrent.thread
 @RunWith(RobolectricTestRunner::class)
 @Config(application = Application::class)
 class AuthTokenManagerRefreshTest {
+    @get:Rule val stop = RequestStopRule()
 
     private lateinit var context: Application
     private lateinit var file: SavesRecorder
@@ -1510,6 +1515,9 @@ class AuthTokenManagerRefreshTest {
         /** The request never leaves the phone: the connect is refused. */
         data object Unsent : Reply
 
+        /** The stop of every request comes as the refresh is about to go. */
+        data object Stopped : Reply
+
         data class Status(val code: Int) : Reply
     }
 
@@ -1519,6 +1527,11 @@ class AuthTokenManagerRefreshTest {
         return OkHttpClient.Builder()
             .addInterceptor { chain ->
                 val request = chain.request()
+                if (script.first() == Reply.Stopped) {
+                    script.removeFirst()
+                    RequestStop.set(true)
+                    RequestStop.check()
+                }
                 // Before the fake backend sees the request, as OkHttp raises it.
                 if (script.first() == Reply.Unsent) {
                     script.removeFirst()
@@ -1533,7 +1546,7 @@ class AuthTokenManagerRefreshTest {
                 }
                 when (val reply = script.removeFirst()) {
                     Reply.Lost -> throw SocketTimeoutException("timeout")
-                    Reply.Unsent -> error("raised above")
+                    Reply.Unsent, Reply.Stopped -> error("raised above")
                     is Reply.Status -> answer(request, reply.code, """{"detail":"error"}""")
                     is Reply.Pair -> answer(request, 200, pairJson(reply.access, reply.refresh))
                 }
@@ -1548,6 +1561,32 @@ class AuthTokenManagerRefreshTest {
         .message("")
         .body(body.toResponseBody("application/json".toMediaType()))
         .build()
+
+    /** A stopped refresh never left: the pair stays, uncounted, and nothing waits out a pause after. */
+    @Test
+    fun `while requests are stopped the session keeps its pair, and refreshes once they are not`() = runTest {
+        val manager = manager(Reply.Pair("access-2", "refresh-2"))
+        RequestStop.set(true)
+        repeat(3) { assertTrue(runCatching { manager.authHeader() }.exceptionOrNull() is RequestsStoppedException) }
+        assertFalse(manager.signInIfSignedOut())
+        assertEquals("refresh-1", tokens.refreshToken)
+        assertEquals(0, tokens.refreshTokenSends)
+
+        RequestStop.set(false)
+        assertEquals("Bearer access-2", manager.authHeader())
+    }
+
+    @Test
+    fun `a refresh the stop overtakes keeps the pair too`() = runTest {
+        val manager = manager(Reply.Stopped, Reply.Pair("access-2", "refresh-2"))
+        val _ = runCatching { manager.authHeader() }
+        assertEquals("refresh-1", tokens.refreshToken)
+        assertEquals(0, tokens.refreshTokenSends)
+        assertEquals("no sign-in in its place", 0, relogins)
+
+        RequestStop.set(false)
+        assertEquals("nor a pause", "Bearer access-2", manager.authHeader())
+    }
 }
 
 /** What saving or dropping a pair writes, in one commit. */

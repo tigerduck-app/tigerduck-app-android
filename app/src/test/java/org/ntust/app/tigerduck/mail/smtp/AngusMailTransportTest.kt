@@ -4,6 +4,7 @@ import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Assert.fail
+import org.junit.Rule
 import org.junit.Test
 import org.ntust.app.tigerduck.mail.MailCredentials
 import org.ntust.app.tigerduck.mail.MailEndpoint
@@ -12,6 +13,7 @@ import org.ntust.app.tigerduck.mail.MailServerConfig
 import org.ntust.app.tigerduck.mail.MailTransportSecurity
 import org.ntust.app.tigerduck.mail.compose.MessageBuilder
 import org.ntust.app.tigerduck.mail.compose.OutgoingMail
+import org.ntust.app.tigerduck.mail.imap.AngusMailSessionFactory
 import org.ntust.app.tigerduck.mail.model.MailAddress
 import java.io.BufferedReader
 import java.io.InputStreamReader
@@ -19,6 +21,10 @@ import java.io.OutputStreamWriter
 import java.net.ServerSocket
 import java.net.Socket
 import kotlin.concurrent.thread
+import org.ntust.app.tigerduck.shared.RequestStop
+import org.ntust.app.tigerduck.shared.RequestsStoppedException
+import org.ntust.app.tigerduck.util.RequestStopRule
+import java.net.SocketTimeoutException
 
 /**
  * How a send that breaks off is reported (tigerduck-app-android#377, as the iPhone's
@@ -27,6 +33,7 @@ import kotlin.concurrent.thread
  * Against a hand-made SMTP server that ends the session where each case needs it.
  */
 class AngusMailTransportTest {
+    @get:Rule val stop = RequestStopRule()
 
     private enum class Ending {
         /** Hangs up after RCPT TO, before the mail is sent. */
@@ -153,5 +160,24 @@ class AngusMailTransportTest {
         val error = send(Ending.ACCEPTED)
         if (error != null) fail("got $error")
         assertEquals(true, "body" in received.toString())
+    }
+
+    @Test
+    fun `while requests are stopped no server is reached, for a mail or for the mailbox`() {
+        RequestStop.set(true)
+        server.soTimeout = 200
+        val mail = OutgoingMail(MailAddress(null, credentials.address), listOf(MailAddress(null, "a@example.com")), emptyList(), emptyList(), "hi", "body")
+        val config = MailServerConfig(
+            domain = MailServerConfig.DOMAIN,
+            imap = MailEndpoint("127.0.0.1", server.localPort, MailTransportSecurity.NONE),
+            smtp = MailEndpoint("127.0.0.1", server.localPort, MailTransportSecurity.NONE),
+        )
+        val errors = listOf(
+            runCatching { transport.send(credentials, MessageBuilder().build(mail)) },
+            runCatching { AngusMailSessionFactory(config).open(credentials) },
+        ).map { it.exceptionOrNull() }
+
+        errors.forEach { assertTrue("got $it", it is MailError.Network && it.cause is RequestsStoppedException) }
+        assertTrue("a connection was made", runCatching { server.accept() }.exceptionOrNull() is SocketTimeoutException)
     }
 }
