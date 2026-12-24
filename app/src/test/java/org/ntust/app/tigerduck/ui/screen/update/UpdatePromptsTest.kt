@@ -4,6 +4,7 @@ import android.app.Application
 import androidx.activity.ComponentActivity
 import androidx.activity.ComponentDialog
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
@@ -14,7 +15,6 @@ import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -22,12 +22,11 @@ import org.ntust.app.tigerduck.update.UpdateNeed
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 import org.robolectric.shadows.ShadowDialog
-import java.io.File
 
 /** The one update notice: firm below the minimum version (#611), one that can be read and closed after a 410. */
 @RunWith(RobolectricTestRunner::class)
 @Config(application = Application::class, qualifiers = "en")
-class UpdateRequiredHostTest {
+class UpdatePromptsTest {
 
     @get:Rule
     val composeRule = createAndroidComposeRule<ComponentActivity>()
@@ -37,10 +36,12 @@ class UpdateRequiredHostTest {
 
     private fun show(first: UpdateNeed) {
         need = first
-        composeRule.setContent { MaterialTheme { UpdateRequiredHost(need, openStore = { opened++ }) } }
+        composeRule.setContent { MaterialTheme { UpdatePrompts(need, openStore = { opened++ }) { Text("Another prompt") } } }
     }
 
     private fun prompts() = composeRule.onAllNodesWithText("Update Required")
+
+    private fun others() = composeRule.onAllNodesWithText("Another prompt")
 
     @Test
     fun `nothing shows while the backend serves this version`() {
@@ -78,15 +79,33 @@ class UpdateRequiredHostTest {
         composeRule.onAllNodesWithText("Got it").assertCountEquals(0)
     }
 
-    /**
-     * Where the two signals meet, read from the source, as the Activity cannot be built here: the
-     * optional prompt gives way to this one.
-     */
+    /** The optional update prompt, What's New and the first-trigger prompts, all of them [others] here. */
     @Test
-    fun `the Activity shows one update prompt at a time`() {
-        val rel = "src/main/java/org/ntust/app/tigerduck/MainActivity.kt"
-        val activity = listOf(File(rel), File("app/$rel")).first { it.isFile }.readText()
-        assertTrue("UpdatePromptHost(updateChecker, held = need != UpdateNeed.NONE" in activity)
-        assertTrue("UpdateNeed.of(apiRetired, belowMinimum)" in activity)
+    fun `the prompts that wait show without a notice, and again once the 410's is read`() {
+        show(UpdateNeed.NONE)
+        others().assertCountEquals(1)
+
+        need = UpdateNeed.ADVISED
+        prompts().assertCountEquals(1)
+        others().assertCountEquals(0)
+
+        composeRule.onNodeWithText("Got it").performClick()
+        prompts().assertCountEquals(0)
+        others().assertCountEquals(1)
+    }
+
+    @Test
+    fun `below the minimum they wait for as long as it holds, the 410's notice read or not`() {
+        show(UpdateNeed.ADVISED)
+        composeRule.onNodeWithText("Got it").performClick()
+        need = UpdateNeed.REQUIRED
+        prompts().assertCountEquals(1)
+        others().assertCountEquals(0)
+
+        composeRule.onNodeWithText("Update").performClick()
+        others().assertCountEquals(0)
+
+        need = UpdateNeed.NONE
+        others().assertCountEquals(1)
     }
 }

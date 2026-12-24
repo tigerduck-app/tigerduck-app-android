@@ -47,9 +47,15 @@ internal enum class UpdateNeed {
     /** The backend refused a request over it: told once a launch, and the app stays usable. */
     ADVISED,
 
-    /** It is below the minimum the backend answered with: told until the app is updated. */
+    /** It is below the minimum the backend answered this process with: told as long as that answer stands. */
     REQUIRED,
     ;
+
+    /**
+     * Whether the notice is up, [read] being whether the student has closed it in this window. What
+     * waits for it waits no longer than that.
+     */
+    fun noticeShowing(read: Boolean): Boolean = this == REQUIRED || (this == ADVISED && !read)
 
     companion object {
         /** One answer for both signals, so a signed-in student, who meets both, sees one prompt. */

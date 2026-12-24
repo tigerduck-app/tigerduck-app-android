@@ -5,8 +5,10 @@ import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asSharedFlow
+import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.onSubscription
@@ -119,6 +121,15 @@ class AccountSession(
      */
     val isDemo: Boolean get() = signIns.isDemo || demoFromElsewhere
 
+    private val _demoNow = MutableStateFlow(signIns.isDemo)
+
+    /**
+     * [isDemo] of the session's own series as a state, for what a screen shows of it: on once the
+     * demo's sign-in is made, off once the demo is left. The school's, which alone moves its series
+     * through [startDemo] and [leaveDemo].
+     */
+    val demoNow: StateFlow<Boolean> = _demoNow.asStateFlow()
+
     /**
      * Whether the session this one follows is the demo, whatever this account's own series says:
      * a real account stored here is then shut, and no sign-in of a real one may reach a server.
@@ -140,6 +151,7 @@ class AccountSession(
             started = from.ifCurrent {
                 prepare()
                 signIns.startDemo()
+                _demoNow.value = true
                 signIns.current
             }?.also { cancelWork() }
             started != null
@@ -151,6 +163,7 @@ class AccountSession(
     fun leaveDemo() {
         movingDemo(entering = false) {
             signIns.leaveDemo()
+            _demoNow.value = false
             true
         }
     }
