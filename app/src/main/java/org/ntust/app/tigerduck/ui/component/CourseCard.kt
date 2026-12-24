@@ -193,10 +193,13 @@ fun CurrentClassCard(
                     .fillMaxSize()
                     .padding(12.dp)
             ) {
+                val nameStyle = MaterialTheme.typography.bodyMedium
+                    .copy(fontWeight = FontWeight.SemiBold)
                 CourseName(
                     text = courseNameForDisplay(course.displayName, maxChars = 28), isAssessment = change?.assessment != null,
-                    style = MaterialTheme.typography.bodyMedium
-                        .copy(fontWeight = FontWeight.SemiBold),
+                    style = nameStyle.copy(
+                        fontSize = nameStyle.fontSize * TigerDuckTheme.courseNameScale
+                    ),
                     color = textColor,
                     maxLines = 2,
                     overflow = TextOverflow.Ellipsis

@@ -8,11 +8,13 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.height
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.ProgressBarRangeInfo
+import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.assertRangeInfoEquals
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.unit.dp
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -21,6 +23,7 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import org.ntust.app.tigerduck.R
 import org.ntust.app.tigerduck.shared.timeline.CourseChangeFixture.course
+import org.ntust.app.tigerduck.ui.theme.TigerDuckTheme
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 
@@ -68,5 +71,24 @@ class CurrentClassCardTest {
         show(Modifier.height(200.dp))
         assertEquals(top("Later"), top("Going on"), 1f)
         assertEquals(bottom("13:20-15:10"), bottom("09:10 - 12:10"), 1f)
+    }
+
+    @Test
+    fun `its name takes the size set for course names, as the other cards' does`() {
+        val before = TigerDuckTheme.courseNameScale
+        try {
+            TigerDuckTheme.setCourseNameScale(1.35f)
+            show()
+            assertEquals(fontSize("Later"), fontSize("Going on"), 0f)
+            assertEquals(14f * 1.35f, fontSize("Going on"), 0.01f)
+        } finally {
+            TigerDuckTheme.setCourseNameScale(before)
+        }
+    }
+
+    private fun fontSize(text: String): Float {
+        val layouts = mutableListOf<TextLayoutResult>()
+        val _ = composeRule.onNodeWithText(text, useUnmergedTree = true).fetchSemanticsNode().config[SemanticsActions.GetTextLayoutResult].action?.invoke(layouts)
+        return layouts.single().layoutInput.style.fontSize.value
     }
 }
