@@ -68,6 +68,7 @@ import org.ntust.app.tigerduck.ui.navigation.AppNavigation
 import org.ntust.app.tigerduck.ui.navigation.CourseSheetPresence
 import org.ntust.app.tigerduck.ui.navigation.Screen
 import org.ntust.app.tigerduck.ui.screen.classtable.sharing.ClassTableImportViewModel
+import org.ntust.app.tigerduck.ui.screen.onboarding.NotificationAskAfterPrivacyPage
 import org.ntust.app.tigerduck.ui.screen.update.UpdatePromptHost
 import org.ntust.app.tigerduck.ui.screen.update.UpdatePrompts
 import org.ntust.app.tigerduck.ui.screen.whatsnew.WhatsNewCatalog
@@ -226,7 +227,7 @@ class MainActivityHost : AppCompatActivity() {
             BackgroundSyncWorker.schedule(applicationContext)
         }
 
-        widgetStartRoute.value = resolveStartRoute(intent, restored = savedInstanceState != null)
+        widgetStartRoute.value = resolveStartRoute(intent, savedInstanceState)
         handleServerPushIntent(intent)
         openSharedClassTable(intent, restored = savedInstanceState != null)
         // On every creation, a configuration change's included: a lookup the change cut short is
@@ -304,17 +305,15 @@ class MainActivityHost : AppCompatActivity() {
                         },
                     )
 
-                    // "Your build is too old": the backend says it no longer serves this version
-                    // (#611), or answered a request with a 410. These wait for it.
+                    // "Your build is too old", by the minimum version (#611) or a 410. What is inside
+                    // waits for it, and for the wizard or the privacy page shown again.
                     val updateNeed = updateNeedOutsideDemo(accountSession, appHomeStore.belowMinimum)
-                    UpdatePrompts(updateNeed) {
-                        // "An update is available" prompt — three actions: Update now (Play Store
-                        // deep link), Later (7-day same-version cooldown), Skip this version
-                        // (indefinite per-version suppression). Mounted at app root so a tab swap
-                        // can't strand it.
+                    UpdatePrompts(updateNeed, setupPageShowing = appState.showsSetupPage) {
+                        // "An update is available": Update now, Later (7-day same-version cooldown)
+                        // or Skip this version. At the app's root, so a tab swap can't strand it.
                         UpdatePromptHost(updateChecker)
                         WhatsNewHost()
-                        FirstTriggerPrompts()
+                        PromptsAfterWhatsNew()
                     }
                     RootPrompts(updateNeed)
                 }
@@ -323,13 +322,12 @@ class MainActivityHost : AppCompatActivity() {
     }
 
     /**
-     * What's new. Held back while the wizard owns the screen — an upgrade re-runs it, and a dialog
-     * stacked on top of page 1 would be the first thing that user sees. The state stays set, so it
-     * opens the moment the wizard is done, which is also the better place for it.
+     * What's new. [UpdatePrompts] holds it back while the wizard, which an upgrade can show again,
+     * or the privacy page owns the screen. The state stays set, so it opens the moment that is done.
      */
     @Composable
     private fun WhatsNewHost() {
-        whatsNewFlow.value?.takeIf { !appState.showOnboarding }?.let { flow ->
+        whatsNewFlow.value?.let { flow ->
             WhatsNewScreen(
                 flow = flow,
                 onDismiss = {
@@ -343,13 +341,15 @@ class MainActivityHost : AppCompatActivity() {
     }
 
     /**
-     * First-trigger opt-in prompts (e.g. flip-to-library): root-level so the prompt can surface over
-     * any tab, independent of the nav back stack. A pending one waits for What's New and the update
-     * prompt to close, as on the iPhone, and the flip one for the Library page to be left.
+     * What waits for What's New and the update prompt to close, as on the iPhone: the notification
+     * prompt a start with the privacy page owes, and the first-trigger opt-in prompts, over any tab,
+     * the flip-to-library one once the Library page is left.
      */
     @Composable
-    private fun FirstTriggerPrompts() {
+    private fun PromptsAfterWhatsNew() {
         val updatePending by updateChecker.pendingUpdate.collectAsStateWithLifecycle()
+        val othersAsking = whatsNewFlow.value != null || updatePending != null
+        NotificationAskAfterPrivacyPage(appState.privacyPage, othersAsking, ::requestNotificationPermissionIfNeeded)
         val pendingPrompt by firstTriggerPromptController.pending.collectAsStateWithLifecycle()
         val libraryPageShown by libraryPagePresence.shown.collectAsStateWithLifecycle()
         if (firstTriggerPromptMayShow(
@@ -490,7 +490,7 @@ class MainActivityHost : AppCompatActivity() {
         // that re-reads it (Compose recomposition, lifecycle observers) sees
         // the deep-link URI rather than the launcher MAIN intent.
         setIntent(intent)
-        widgetStartRoute.value = resolveStartRoute(intent, restored = false)
+        widgetStartRoute.value = resolveStartRoute(intent, saved = null)
         handleServerPushIntent(intent)
         openSharedClassTable(intent, restored = false)
     }
@@ -540,17 +540,15 @@ class MainActivityHost : AppCompatActivity() {
 
     /**
      * The NavHost route [intent] asks for; see [linkedStartRoute]. `widgetStartRoute` then drives
-     * the LaunchedEffect that navigates once Compose is ready. An assignment link, from a
-     * reminder, the due-soon Live Update or another app, opens the assignment's page in the app.
-     * It opens once per delivery: the link is dropped from the intent, and an Activity rebuilt from
-     * saved state ([restored]) or relaunched from Recents does not open it again. The page itself
-     * shows only an assignment this account has cached, so a link from elsewhere can open nothing
-     * but the user's own homework.
+     * the LaunchedEffect that navigates once Compose is ready. An assignment link opens once per
+     * delivery: it is dropped from the intent, and an Activity rebuilt from [saved] state or
+     * relaunched from Recents opens only a route still waiting then, as behind the privacy page.
+     * Only an assignment this account has cached shows, so no link opens anything but one's own.
      */
-    private fun resolveStartRoute(intent: Intent?, restored: Boolean): String? {
+    private fun resolveStartRoute(intent: Intent?, saved: Bundle?): String? {
         intent ?: return null
         val hadData = intent.data != null
-        val route = linkedStartRoute(intent, restored)
+        val route = linkedStartRoute(intent, restored = saved != null, saved?.getString(KEY_START_ROUTE))
         if (hadData && intent.data == null) setIntent(intent)
         return route
     }
@@ -674,16 +672,16 @@ class MainActivityHost : AppCompatActivity() {
 
     override fun onSaveInstanceState(outState: Bundle) {
         super.onSaveInstanceState(outState)
+        outState.putString(KEY_START_ROUTE, widgetStartRoute.value)
         whatsNewFlow.value?.let {
             outState.putStringArrayList(KEY_WHATS_NEW_PAGE_IDS, ArrayList(it.pageIds))
         }
     }
 
     private fun requestNotificationPermissionIfNeeded() {
-        // During onboarding, the dedicated permission page triggers the prompt
-        // with context. Skip the bare auto-prompt on cold start until that's
-        // done — including an upgrade re-run, which shows that page again.
-        if (appState.showOnboarding) return
+        // The wizard asks on a page of its own; the privacy page shown again owes it for after.
+        if (appState.showsSetupPage) return
+        appState.privacyPage.notificationAskDone()
         if (appState.systemPermissions.shouldRequestNotificationsAtLaunch()) {
             requestNotificationPermission.launch(Manifest.permission.POST_NOTIFICATIONS)
         }
@@ -728,11 +726,11 @@ internal fun heldMailRoute(store: HeldSendStore, owner: String?): String? =
 /**
  * The NavHost route [intent] opens: the page of the assignment a `tigerduck://assignment/<id>`
  * link names, once per delivery and not for an Activity [restored] from saved state (see
- * [takeLinkedAssignmentId]), else whatever [startRouteOf] makes of it.
+ * [takeLinkedAssignmentId]), else whatever [startRouteOf] makes of it, else the one still [waiting].
  */
-internal fun linkedStartRoute(intent: Intent, restored: Boolean): String? {
+internal fun linkedStartRoute(intent: Intent, restored: Boolean, waiting: String? = null): String? {
     takeLinkedAssignmentId(intent, restored)?.let { return Screen.Assignment.route(it) }
-    return startRouteOf(intent)
+    return startRouteOf(intent) ?: waiting
 }
 
 /**
@@ -765,6 +763,7 @@ internal fun startRouteFor(link: AppLink): String? = when (link) {
 
 /** Page ids of a pending What's New, kept across a config-change recreation. */
 private const val KEY_WHATS_NEW_PAGE_IDS = "whatsNewPageIds"
+private const val KEY_START_ROUTE = "startRoute"
 
 /**
  * Launches Play's in-app review when [ReviewPrompt] says the moment has come

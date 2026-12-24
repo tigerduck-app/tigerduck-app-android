@@ -33,6 +33,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.saveable.LocalSaveableStateRegistry
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
@@ -84,6 +85,9 @@ fun WhatsNewScreen(flow: WhatsNewFlow, onDismiss: () -> Unit) {
         closing = true
         shown.targetState = false
     }
+    // The dialog's window saves into the activity's state alone. The page and the answers go where
+    // this screen's own state goes, so a caller that takes it down for a while gets them back.
+    val saved = LocalSaveableStateRegistry.current
     Dialog(
         onDismissRequest = close,
         properties = DialogProperties(
@@ -100,7 +104,10 @@ fun WhatsNewScreen(flow: WhatsNewFlow, onDismiss: () -> Unit) {
             exit = if (animate) slideOutVertically { it } else ExitTransition.None,
         ) {
             Surface(modifier = Modifier.fillMaxSize()) {
-                CompositionLocalProvider(LocalWhatsNewLanguage provides language) {
+                CompositionLocalProvider(
+                    LocalWhatsNewLanguage provides language,
+                    LocalSaveableStateRegistry provides saved,
+                ) {
                     WhatsNewFlowContent(
                         flow = flow,
                         animate = animate,

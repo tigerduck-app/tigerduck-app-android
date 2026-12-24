@@ -46,7 +46,7 @@ class UpdateNeedOutsideDemoTest {
 
     private fun show(school: AccountSession) = composeRule.setContent {
         MaterialTheme {
-            UpdatePrompts(updateNeedOutsideDemo(school, belowMinimum), openStore = {}) { Text("Another prompt") }
+            UpdatePrompts(updateNeedOutsideDemo(school, belowMinimum), setupPageShowing = false, openStore = {}) { Text("Another prompt") }
         }
     }
 
