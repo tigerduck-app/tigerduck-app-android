@@ -110,5 +110,8 @@ class PrivacyPageStateTest {
         // What UpdatePrompts does with it is PrivacyPageAgainTest's.
         assertTrue("the prompts that wait come after", "UpdatePrompts(updateNeed, setupPageShowing = appState.showsSetupPage)" in activity)
         assertTrue("and so does the system's notification prompt", "if (appState.showsSetupPage) return" in activity)
+        // When it is asked after the page is NotificationAskAfterPrivacyPageTest's; the permission and mute checks are one.
+        assertTrue("which the page's close asks", "NotificationAskAfterPrivacyPage(appState.privacyPage, othersAsking, ::requestNotificationPermissionIfNeeded)" in activity)
+        assertTrue("nothing owed by the wizard's page", completed.indexOf("privacyPage.agree()") < completed.indexOf("hasCompletedOnboarding = true"))
     }
 }

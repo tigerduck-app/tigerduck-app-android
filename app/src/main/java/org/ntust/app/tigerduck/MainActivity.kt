@@ -68,6 +68,7 @@ import org.ntust.app.tigerduck.ui.navigation.AppNavigation
 import org.ntust.app.tigerduck.ui.navigation.CourseSheetPresence
 import org.ntust.app.tigerduck.ui.navigation.Screen
 import org.ntust.app.tigerduck.ui.screen.classtable.sharing.ClassTableImportViewModel
+import org.ntust.app.tigerduck.ui.screen.onboarding.NotificationAskAfterPrivacyPage
 import org.ntust.app.tigerduck.ui.screen.update.UpdatePromptHost
 import org.ntust.app.tigerduck.ui.screen.update.UpdatePrompts
 import org.ntust.app.tigerduck.ui.screen.whatsnew.WhatsNewCatalog
@@ -308,13 +309,11 @@ class MainActivityHost : AppCompatActivity() {
                     // waits for it, and for the wizard or the privacy page shown again.
                     val updateNeed = updateNeedOutsideDemo(accountSession, appHomeStore.belowMinimum)
                     UpdatePrompts(updateNeed, setupPageShowing = appState.showsSetupPage) {
-                        // "An update is available" prompt — three actions: Update now (Play Store
-                        // deep link), Later (7-day same-version cooldown), Skip this version
-                        // (indefinite per-version suppression). Mounted at app root so a tab swap
-                        // can't strand it.
+                        // "An update is available": Update now, Later (7-day same-version cooldown)
+                        // or Skip this version. At the app's root, so a tab swap can't strand it.
                         UpdatePromptHost(updateChecker)
                         WhatsNewHost()
-                        FirstTriggerPrompts()
+                        PromptsAfterWhatsNew()
                     }
                     RootPrompts(updateNeed)
                 }
@@ -342,13 +341,15 @@ class MainActivityHost : AppCompatActivity() {
     }
 
     /**
-     * First-trigger opt-in prompts (e.g. flip-to-library): root-level so the prompt can surface over
-     * any tab, independent of the nav back stack. A pending one waits for What's New and the update
-     * prompt to close, as on the iPhone, and the flip one for the Library page to be left.
+     * What waits for What's New and the update prompt to close, as on the iPhone: the notification
+     * prompt a start with the privacy page owes, and the first-trigger opt-in prompts, over any tab,
+     * the flip-to-library one once the Library page is left.
      */
     @Composable
-    private fun FirstTriggerPrompts() {
+    private fun PromptsAfterWhatsNew() {
         val updatePending by updateChecker.pendingUpdate.collectAsStateWithLifecycle()
+        val othersAsking = whatsNewFlow.value != null || updatePending != null
+        NotificationAskAfterPrivacyPage(appState.privacyPage, othersAsking, ::requestNotificationPermissionIfNeeded)
         val pendingPrompt by firstTriggerPromptController.pending.collectAsStateWithLifecycle()
         val libraryPageShown by libraryPagePresence.shown.collectAsStateWithLifecycle()
         if (firstTriggerPromptMayShow(
@@ -679,10 +680,9 @@ class MainActivityHost : AppCompatActivity() {
     }
 
     private fun requestNotificationPermissionIfNeeded() {
-        // During onboarding, the dedicated permission page triggers the prompt
-        // with context. Skip the bare auto-prompt on cold start until that's
-        // done — including an upgrade re-run, which shows that page again.
+        // The wizard asks on a page of its own; the privacy page shown again owes it for after.
         if (appState.showsSetupPage) return
+        appState.privacyPage.notificationAskDone()
         if (appState.systemPermissions.shouldRequestNotificationsAtLaunch()) {
             requestNotificationPermission.launch(Manifest.permission.POST_NOTIFICATIONS)
         }

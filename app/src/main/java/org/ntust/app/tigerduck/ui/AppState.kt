@@ -591,8 +591,8 @@ class AppState @Inject constructor(
 
     @OptIn(org.ntust.app.tigerduck.auth.session.StartsAccountWork::class)
     fun completeOnboarding() {
+        privacyPage.agree() // stamped, as the wizard is, only on the way out, and while it is still the wizard's
         hasCompletedOnboarding = true
-        privacyPage.agree() // stamped, as the wizard is, only on the way out: one left halfway is offered again
         onboardingVersionState = AppPreferences.ONBOARDING_VERSION
         prefs.onboardingVersion = AppPreferences.ONBOARDING_VERSION
         // Held back until the privacy page was seen; nothing else registers a user who never signs in.

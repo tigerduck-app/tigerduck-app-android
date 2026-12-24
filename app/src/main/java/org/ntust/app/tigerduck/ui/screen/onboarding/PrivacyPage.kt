@@ -14,6 +14,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -148,5 +149,19 @@ internal fun PrivacyPageAgain(
             whatChanged = PrivacyPageBuild.whatChanged?.let { stringResource(it) },
             onLater = state::postpone,
         )
+    }
+}
+
+/**
+ * The launch's notification prompt for a run that opened with the privacy page: [ask], once, after
+ * the page has closed and nothing else is asking ([othersAsking]: What's New, which opens as the
+ * page closes, comes first). Among what waits for the update notice, so never over one.
+ */
+@Composable
+internal fun NotificationAskAfterPrivacyPage(state: PrivacyPageState, othersAsking: Boolean, ask: () -> Unit) {
+    if (!state.owesNotificationAsk || othersAsking) return
+    LaunchedEffect(state) {
+        state.notificationAskDone()
+        ask()
     }
 }

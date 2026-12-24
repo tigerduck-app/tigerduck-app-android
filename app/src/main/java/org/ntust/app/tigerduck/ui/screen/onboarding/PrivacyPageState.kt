@@ -25,17 +25,31 @@ class PrivacyPageState internal constructor(
     private var agreedTo by mutableIntStateOf(prefs.privacyPageVersion)
     private var postponed by mutableStateOf(false)
 
+    /**
+     * Whether this run still owes the launch's notification prompt, which waited for this page to
+     * close: the page, unlike the wizard, has no permission step. In memory, as a start asks anew.
+     */
+    var owesNotificationAsk by mutableStateOf(false)
+        private set
+
+    /** The launch's notification prompt was seen to, asked or not needed. */
+    fun notificationAskDone() {
+        owesNotificationAsk = false
+    }
+
     val isDue: Boolean get() = agreedTo < current && !postponed && mayShow()
 
     /** The student agreed, here or on the wizard's page. A newer version agreed to before a downgrade stays. */
     fun agree() {
         if (agreedTo >= current) return
+        if (isDue) owesNotificationAsk = true
         agreedTo = current
         prefs.privacyPageVersion = current
     }
 
     /** Later: closed for this process, and nothing stored, so the next start asks again. */
     fun postpone() {
+        if (isDue) owesNotificationAsk = true
         postponed = true
     }
 
@@ -43,5 +57,6 @@ class PrivacyPageState internal constructor(
     fun reload() {
         agreedTo = prefs.privacyPageVersion
         postponed = false
+        owesNotificationAsk = false
     }
 }
