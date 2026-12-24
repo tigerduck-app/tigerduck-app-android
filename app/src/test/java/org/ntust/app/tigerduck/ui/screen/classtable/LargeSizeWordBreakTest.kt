@@ -99,7 +99,7 @@ class LargeSizeWordBreakTest {
         // Room, not hyphens: the button goes under the name.
         assertTrue(
             "the button is still beside the name",
-            bounds("Revert to default").top >= bounds("Default: Operating Systems").bottom,
+            bounds("Reset to default").top >= bounds("Default: Operating Systems").bottom,
         )
     }
 
@@ -108,7 +108,7 @@ class LargeSizeWordBreakTest {
         showRenameRow(defaultName = "Operating Systems", fontScale = 1f)
 
         val label = bounds("Default: Operating Systems")
-        val button = bounds("Revert to default")
+        val button = bounds("Reset to default")
         assertTrue("the default name moved off the button's row", label.top < button.bottom && button.top < label.bottom)
         assertTrue("the default name is not beside the button", button.left > label.right)
     }

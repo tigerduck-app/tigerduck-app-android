@@ -90,11 +90,11 @@ class PrivacyPageAgainTest {
                 UpdatePrompts(tooOld, setupPageShowing = state.isDue, openStore = {}) { Text("What's New") }
             }
         }
-        composeRule.onAllNodesWithText("Update Required").assertCountEquals(1)
+        composeRule.onAllNodesWithText("Update required").assertCountEquals(1)
         composeRule.onAllNodesWithText("What's New").assertCountEquals(0)
 
         tooOld = false
-        composeRule.onAllNodesWithText("Update Required").assertCountEquals(0)
+        composeRule.onAllNodesWithText("Update required").assertCountEquals(0)
         composeRule.onAllNodesWithText("What's New").assertCountEquals(0)
 
         composeRule.onNodeWithText("Later").performScrollTo().performClick()

@@ -54,7 +54,7 @@ class UpdateNoticeOutsideDemoTest {
     private fun assertNotices(count: Int) {
         composeRule.waitForIdle()
         composeRule.onAllNodesWithText("Another prompt").assertCountEquals(1 - count)
-        composeRule.onAllNodesWithText("Update Required").assertCountEquals(count)
+        composeRule.onAllNodesWithText("Update required").assertCountEquals(count)
     }
 
     @Test
