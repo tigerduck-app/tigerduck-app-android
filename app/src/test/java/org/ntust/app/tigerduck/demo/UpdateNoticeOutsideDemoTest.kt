@@ -7,6 +7,8 @@ import androidx.compose.material3.Text
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -28,7 +30,7 @@ import org.robolectric.annotation.Config
 /** The demo never shows the update notice, whatever answer landed; outside it the notice follows the answers. */
 @RunWith(RobolectricTestRunner::class)
 @Config(application = Application::class, qualifiers = "en")
-class UpdateNeedOutsideDemoTest {
+class UpdateNoticeOutsideDemoTest {
 
     @get:Rule
     val composeRule = createAndroidComposeRule<ComponentActivity>()
@@ -46,7 +48,7 @@ class UpdateNeedOutsideDemoTest {
 
     private fun show(school: AccountSession) = composeRule.setContent {
         MaterialTheme {
-            UpdatePrompts(updateNeedOutsideDemo(school, belowMinimum), setupPageShowing = false, openStore = {}) { Text("Another prompt") }
+            UpdatePrompts(tooOldOutsideDemo(school, belowMinimum), setupPageShowing = false, openStore = {}) { Text("Another prompt") }
         }
     }
 
@@ -91,5 +93,20 @@ class UpdateNeedOutsideDemoTest {
 
         school.leaveDemo()
         assertNotices(1)
+    }
+
+    /** A signed-in student below the minimum meets the 410 as well as the answer. */
+    @Test
+    fun `both signals make one notice, and the second does not bring a closed one back`() {
+        show(AccountSession(SignInSeries(), scope))
+        ApiVersionGate.note(BackendError(410, "app_version_retired"))
+        belowMinimum.value = true
+        assertNotices(1)
+
+        composeRule.onNodeWithText("Got it").performClick()
+        assertNotices(0)
+        belowMinimum.value = false
+        belowMinimum.value = true
+        assertNotices(0)
     }
 }

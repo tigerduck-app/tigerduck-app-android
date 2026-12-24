@@ -33,7 +33,6 @@ import org.ntust.app.tigerduck.ui.screen.whatsnew.WhatsNewFlow
 import org.ntust.app.tigerduck.ui.screen.whatsnew.WhatsNewPage
 import org.ntust.app.tigerduck.ui.screen.whatsnew.WhatsNewScreen
 import org.ntust.app.tigerduck.ui.screen.whatsnew.WhatsNewStep
-import org.ntust.app.tigerduck.update.UpdateNeed
 import org.ntust.app.tigerduck.util.JvmContext
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
@@ -47,7 +46,7 @@ class UpdateNoticeKeepsPlaceTest {
     @get:Rule
     val composeRule = createAndroidComposeRule<ComponentActivity>()
 
-    private var need by mutableStateOf(UpdateNeed.NONE)
+    private var tooOld by mutableStateOf(false)
     private var dismissals = 0
 
     private fun summary(versionCode: Int, title: String) = WhatsNewStep.Summary(
@@ -71,7 +70,7 @@ class UpdateNoticeKeepsPlaceTest {
 
     private val screen = @Composable {
         MaterialTheme {
-            UpdatePrompts(need, setupPageShowing = false, openStore = {}) {
+            UpdatePrompts(tooOld, setupPageShowing = false, openStore = {}) {
                 WhatsNewScreen(flow, onDismiss = { dismissals++ })
             }
         }
@@ -83,7 +82,7 @@ class UpdateNoticeKeepsPlaceTest {
     }
 
     private fun noticeUp() {
-        need = UpdateNeed.ADVISED
+        tooOld = true
         composeRule.onNodeWithText("Update Required").assertIsDisplayed()
         composeRule.onAllNodesWithText("Page two").assertCountEquals(0)
     }
@@ -127,7 +126,7 @@ class UpdateNoticeKeepsPlaceTest {
         composeRule.setContent {
             MaterialTheme {
                 PrivacyPageAgain(page, initialAnalytics = false, onAnalyticsEnabled = {})
-                UpdatePrompts(need, setupPageShowing = page.isDue, openStore = {}) {}
+                UpdatePrompts(tooOld, setupPageShowing = page.isDue, openStore = {}) {}
             }
         }
         composeRule.onAllNodes(isToggleable())[0].performScrollTo().performClick()

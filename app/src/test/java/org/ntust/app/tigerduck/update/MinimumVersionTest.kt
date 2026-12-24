@@ -44,27 +44,8 @@ class MinimumVersionTest {
     }
 
     @Test
-    fun `a self-hosted backend's minimum never shuts the app`() {
+    fun `a self-hosted backend's minimum says nothing of this build`() {
         assertFalse(refuses("9.0.0", base = "https://duck.example.test/v4"))
-    }
-
-    /** A signed-in student below the minimum meets the 410 as well as the answer: one prompt, the firm one. */
-    @Test
-    fun `both signals make one need`() {
-        assertEquals(UpdateNeed.NONE, UpdateNeed.of(apiRetired = false, belowMinimum = false))
-        assertEquals(UpdateNeed.ADVISED, UpdateNeed.of(apiRetired = true, belowMinimum = false))
-        assertEquals(UpdateNeed.REQUIRED, UpdateNeed.of(apiRetired = false, belowMinimum = true))
-        assertEquals(UpdateNeed.REQUIRED, UpdateNeed.of(apiRetired = true, belowMinimum = true))
-    }
-
-    /** Closed, the 410 notice holds back no other prompt; the firm one holds them all. */
-    @Test
-    fun `the notice is up until it is read, and below the minimum for good`() {
-        assertFalse(UpdateNeed.NONE.noticeShowing(read = false))
-        assertTrue(UpdateNeed.ADVISED.noticeShowing(read = false))
-        assertFalse(UpdateNeed.ADVISED.noticeShowing(read = true))
-        assertTrue(UpdateNeed.REQUIRED.noticeShowing(read = false))
-        assertTrue(UpdateNeed.REQUIRED.noticeShowing(read = true))
     }
 
     private companion object {

@@ -23,7 +23,6 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import org.ntust.app.tigerduck.data.preferences.AppPreferences
 import org.ntust.app.tigerduck.ui.screen.update.UpdatePrompts
-import org.ntust.app.tigerduck.update.UpdateNeed
 import org.ntust.app.tigerduck.util.JvmContext
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
@@ -83,18 +82,18 @@ class PrivacyPageAgainTest {
 
     /** The start as MainActivityHost lays it out: the notice, then this page, then what waits for both. */
     @Test
-    fun `a firm update notice comes before the page, and the page before What's New`() {
-        var need by mutableStateOf(UpdateNeed.REQUIRED)
+    fun `an update notice comes before the page, and the page before What's New`() {
+        var tooOld by mutableStateOf(true)
         composeRule.setContent {
             MaterialTheme {
                 if (state.isDue) PrivacyPageAgain(state, initialAnalytics = false, onAnalyticsEnabled = {})
-                UpdatePrompts(need, setupPageShowing = state.isDue, openStore = {}) { Text("What's New") }
+                UpdatePrompts(tooOld, setupPageShowing = state.isDue, openStore = {}) { Text("What's New") }
             }
         }
         composeRule.onAllNodesWithText("Update Required").assertCountEquals(1)
         composeRule.onAllNodesWithText("What's New").assertCountEquals(0)
 
-        need = UpdateNeed.NONE
+        tooOld = false
         composeRule.onAllNodesWithText("Update Required").assertCountEquals(0)
         composeRule.onAllNodesWithText("What's New").assertCountEquals(0)
 

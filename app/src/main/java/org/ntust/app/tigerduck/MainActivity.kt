@@ -79,12 +79,11 @@ import org.ntust.app.tigerduck.ui.theme.AppSystemBars
 import org.ntust.app.tigerduck.ui.theme.TigerDuckAppTheme
 import org.ntust.app.tigerduck.ui.theme.TigerDuckTheme
 import org.ntust.app.tigerduck.update.UpdateChecker
-import org.ntust.app.tigerduck.update.UpdateNeed
 import org.ntust.app.tigerduck.update.WhatsNewGate
 import org.ntust.app.tigerduck.update.WhatsNewRepository
 import org.ntust.app.tigerduck.widget.LibraryShortcutWidget
 import org.ntust.app.tigerduck.debug.PretendMissingApps
-import org.ntust.app.tigerduck.demo.updateNeedOutsideDemo
+import org.ntust.app.tigerduck.demo.tooOldOutsideDemo
 
 /**
  * The app's one page activity, which hosts every screen. The launcher opens it through the app
@@ -307,15 +306,15 @@ class MainActivityHost : AppCompatActivity() {
 
                     // "Your build is too old", by the minimum version (#611) or a 410. What is inside
                     // waits for it, and for the wizard or the privacy page shown again.
-                    val updateNeed = updateNeedOutsideDemo(accountSession, appHomeStore.belowMinimum)
-                    UpdatePrompts(updateNeed, setupPageShowing = appState.showsSetupPage) {
+                    val tooOld = tooOldOutsideDemo(accountSession, appHomeStore.belowMinimum)
+                    UpdatePrompts(tooOld, setupPageShowing = appState.showsSetupPage) {
                         // "An update is available": Update now, Later (7-day same-version cooldown)
                         // or Skip this version. At the app's root, so a tab swap can't strand it.
                         UpdatePromptHost(updateChecker)
                         WhatsNewHost()
                         PromptsAfterWhatsNew()
                     }
-                    RootPrompts(updateNeed)
+                    RootPrompts(tooOld)
                 }
             }
         }
@@ -365,7 +364,7 @@ class MainActivityHost : AppCompatActivity() {
 
     /** The other prompts that open over any screen, each when nothing else is asking. */
     @Composable
-    private fun RootPrompts(updateNeed: UpdateNeed) {
+    private fun RootPrompts(tooOld: Boolean) {
         val updatePending by updateChecker.pendingUpdate.collectAsStateWithLifecycle()
         val pendingPrompt by firstTriggerPromptController.pending.collectAsStateWithLifecycle()
         // The one Play Store rating ask (issue #332), at a moment ReviewPrompt picks and, like the
@@ -384,7 +383,7 @@ class MainActivityHost : AppCompatActivity() {
             inAppReview = inAppReview,
             otherPromptShowing = whatsNewFlow.value != null || updatePending != null ||
                 pendingPrompt != null || popupPending != null || permissionWarning ||
-                needsReset || updateNeed != UpdateNeed.NONE || appState.ntustSignInSheetRequested ||
+                needsReset || tooOld || appState.ntustSignInSheetRequested ||
                 processingHolds > 0 || pinPrompt != null,
         )
 

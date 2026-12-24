@@ -14,7 +14,6 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import org.ntust.app.tigerduck.data.preferences.AppPreferences
 import org.ntust.app.tigerduck.ui.screen.update.UpdatePrompts
-import org.ntust.app.tigerduck.update.UpdateNeed
 import org.ntust.app.tigerduck.util.JvmContext
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
@@ -32,13 +31,13 @@ class NotificationAskAfterPrivacyPageTest {
 
     private var inWizard by mutableStateOf(false)
     private var whatsNew by mutableStateOf(false)
-    private var need by mutableStateOf(UpdateNeed.NONE)
+    private var tooOld by mutableStateOf(false)
     private val page = PrivacyPageState(AppPreferences(JvmContext()), current = 1) { !inWizard }
     private var asked = 0
 
     private fun show() = composeRule.setContent {
         MaterialTheme {
-            UpdatePrompts(need, setupPageShowing = inWizard || page.isDue, openStore = {}) {
+            UpdatePrompts(tooOld, setupPageShowing = inWizard || page.isDue, openStore = {}) {
                 NotificationAskAfterPrivacyPage(page, othersAsking = whatsNew, ask = { asked++ })
             }
         }
@@ -79,13 +78,13 @@ class NotificationAskAfterPrivacyPageTest {
     }
 
     @Test
-    fun `an update notice holds it, a firm one for as long as it is up`() {
-        need = UpdateNeed.REQUIRED
+    fun `an update notice holds it for as long as it is up`() {
+        tooOld = true
         show()
         composeRule.runOnIdle { page.agree() }
         assertAsked(0)
 
-        need = UpdateNeed.NONE
+        tooOld = false
         assertAsked(1)
     }
 
