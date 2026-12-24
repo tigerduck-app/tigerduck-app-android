@@ -214,7 +214,7 @@ internal class MailSeenSync(
     suspend fun send(): Boolean {
         val owner = withContext(Dispatchers.IO) { account.snapshot()?.takeIf { queue.of(it.owner).isNotEmpty() } } ?: return false
         return try {
-            host.withSession(owner) { }
+            withContext(WaitingMarks.ONLY) { host.withSession(owner) { } }
             withContext(Dispatchers.IO) { queue.of(owner.owner).isNotEmpty() }
         } catch (e: CancellationException) {
             throw e
@@ -223,19 +223,9 @@ internal class MailSeenSync(
         }
     }
 
-    /**
-     * Runs [request], a hold of the connection as [owner], to send the queue first in it with the
-     * function it is handed ([sendOn]); what the server could not take is settled once the hold is
-     * over ([settle]), whatever became of the request.
-     */
-    suspend fun <T> sendingFirst(owner: MailAccount.Snapshot, request: suspend (sendQueue: (MailSession) -> Unit) -> T): T {
-        val drops = PendingSeenDrops()
-        try {
-            return request { session -> sendOn(session, owner, drops) }
-        } finally {
-            if (!drops.isEmpty) withContext(NonCancellable) { settle(owner, drops) }
-        }
-    }
+    /** Runs [request], a hold of the connection as [owner], with the queue sent first in it: see [sendingMarksFirst]. */
+    suspend fun <T> sendingFirst(owner: MailAccount.Snapshot, request: suspend (sendQueue: (MailSession) -> Unit) -> T): T =
+        sendingMarksFirst({ session, drops -> sendOn(session, owner, drops) }, { settle(owner, it) }, request)
 
     /**
      * Sends [owner]'s queue on [session], in a hold of the connection before its own command; what
@@ -247,12 +237,16 @@ internal class MailSeenSync(
 
     /**
      * What a send dropped, told once its hold is over: a list of a folder recreated reads it again,
-     * and the mail of a STORE refused, maybe once some of it was marked, is read back. The one place
-     * for every sender's, the background check's on its own connection included.
+     * and the mail of a STORE refused, maybe once some of it was marked, is read back, then told as
+     * refused ([MailChange.Refused]) but for mail marked again since. The one place for every
+     * sender's, the background check's on its own connection included.
      */
     suspend fun settle(owner: MailAccount.Snapshot, drops: PendingSeenDrops) {
         drops.recreated.forEach { host.changed(MailChange.Changed(it, owner.signIn)) }
-        drops.refused.forEach { part -> part.first().let { reconcile(owner, it.folder, it.uidValidity, part.map { c -> c.uid }, it.flag) } }
+        drops.refused.groupBy { it.first().folder }.forEach { (folder, parts) ->
+            val refused = parts.flatMapTo(HashSet()) { part -> part.first().let { reconcile(owner, folder, it.uidValidity, part.map { c -> c.uid }, it.flag) } }
+            if (refused.isNotEmpty()) host.changed(MailChange.Refused(folder, refused, owner.signIn))
+        }
     }
 
     /**
@@ -351,7 +345,7 @@ internal class MailSeenSync(
      * begun before the refused mark takes the server's flag, not the mark. One marked since stands
      * as it was marked, gone out already or not. If the read-back fails, they leave the
      * index, but for those, so pages ask the server, and the folder is read again. Run to its end
-     * whatever becomes of the caller; a read-back past [SEEN_READ_BACK_MS] failed.
+     * whatever becomes of the caller; a read-back past [SEEN_READ_BACK_MS] failed. Gives those of [uids] not marked since.
      */
     private suspend fun reconcile(owner: MailAccount.Snapshot, folder: String, uidValidity: Long?, uids: List<Long>, flag: MarkFlag) =
         withContext(Dispatchers.IO + NonCancellable) { MarkLedger.reading { since -> readBack(owner, folder, uidValidity, uids, flag, since) } }
@@ -360,7 +354,7 @@ internal class MailSeenSync(
      * [reconcile]'s read-back of [flag], begun at [since]: what was marked of it since stands over
      * it, as what is queued of it does, and any other flag queued or marked stands over the server's.
      */
-    private suspend fun readBack(owner: MailAccount.Snapshot, folder: String, uidValidity: Long?, uids: List<Long>, flag: MarkFlag, since: Long) {
+    private suspend fun readBack(owner: MailAccount.Snapshot, folder: String, uidValidity: Long?, uids: List<Long>, flag: MarkFlag, since: Long): List<Long> {
         val signIn = owner.signIn
         val read = try {
             withTimeoutOrNull(SEEN_READ_BACK_MS) {
@@ -371,14 +365,15 @@ internal class MailSeenSync(
                 }
             }
         } catch (_: MailError) { null }
-        markLock.withLock {
+        return markLock.withLock {
             val version = read?.first ?: uidValidity
             val queued = queue.of(owner.owner).filter { it.folder == folder }
             val ledger = version?.let { MarkLedger.markedSince(since, owner.owner, folder, it) }.orEmpty()
             val marked = queued.filter { it.flag == flag }.mapTo(HashSet()) { it.uid } + ledger.filterValues { it.has(flag) }.keys
             if (read == null) {
                 inIndex(signIn, folder, uidValidity) { w, v -> searchIndex.remove(w.address, folder, v, uids - marked) { host.stillIndexOwner(w) } }
-                return host.changed(MailChange.Changed(folder, signIn))
+                host.changed(MailChange.Changed(folder, signIn))
+                return@withLock uids - marked
             }
             val (current, flags) = read
             // A mail's other flag queued or marked stands over the server's too: it has not gone out, or went out since.
@@ -390,6 +385,7 @@ internal class MailSeenSync(
             inIndex(signIn, folder, current) { w, v -> searchIndex.updateFlags(w.address, folder, v, settled) { host.stillIndexOwner(w) } }
             host.updateCached(folder, current, { signIn.isCurrent }) { s -> settled[s.uid]?.let { s.copy(flags = it) } ?: s }
             settled.forEach { (uid, now) -> host.changed(flag.change(folder, uid, flag.of(now), signIn)) }
+            uids - marked
         }
     }
 

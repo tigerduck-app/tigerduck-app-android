@@ -93,7 +93,20 @@ class MailChecker @Inject constructor(
         // since, and the date would land in the state its sign-out just cleared.
         val reached = outcome is CheckOutcome.Baseline || outcome is CheckOutcome.NoChange || outcome is CheckOutcome.NewMail
         if (reached) state.setFetchedAtIf(INBOX, clock.now()) { signIn.isCurrent }
+        // The app opened, and the check had nothing of its own to ask: the marks go all the same.
+        if (source == CheckSource.FOREGROUND && (outcome is CheckOutcome.Disabled || outcome is CheckOutcome.Throttled)) sendPendingAlone()
         return outcome
+    }
+
+    /** What is queued, on the mail screens' connection. One that fails stays queued, with the run that sends it still asked for. */
+    private suspend fun sendPendingAlone() {
+        try {
+            if (withContext(Dispatchers.IO) { state.pendingSeen().isNotEmpty() }) repository?.get()?.sendPendingSeen()
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            // See above.
+        }
     }
 
     /**
@@ -153,9 +166,7 @@ class MailChecker @Inject constructor(
         // writes, files and posts nothing more, so it asks again right before each of those.
         val stillSignedIn = { signIn.isCurrent }
         try {
-            sessions.open(credentials, stillSignedIn).use { session ->
-                // First: a mail read on the phone offline is read on the server by the time it is fetched.
-                sendPending(session, signedIn)
+            openSendingPending(signedIn, stillSignedIn).use { session ->
                 val status = session.status(INBOX)
                 val marker = synchronized(markerLock) {
                     if (!stillSignedIn()) return@withContext CheckOutcome.NotSignedIn
@@ -224,14 +235,32 @@ class MailChecker @Inject constructor(
     }
 
     /**
+     * The check's connection, the read changes queued on the phone sent on it first: a mail read here
+     * offline is read on the server by the time it is fetched. A STORE that cuts it off costs a fresh
+     * one, without them: the check goes on, as any request behind the marks ([sendingMarksFirst]).
+     */
+    private suspend fun openSendingPending(signedIn: MailAccount.Snapshot, stillSignedIn: () -> Boolean): MailSession {
+        val session = sessions.open(signedIn.credentials, stillSignedIn)
+        try {
+            sendPending(session, signedIn)
+            return session
+        } catch (e: Exception) {
+            val _ = runCatching { session.close() }
+            if (e !is MailError.Network) throw e
+        }
+        return sessions.open(signedIn.credentials, stillSignedIn)
+    }
+
+    /**
      * The read changes queued on the phone, sent on the check's own connection before it reads the
      * inbox, as Thunderbird runs its pending commands before a sync (#840); what the server could
-     * not take is read back by the repository, as its own sends' is.
+     * not take is read back by the repository, as its own sends' is. Not waiting for another
+     * connection that is sending them.
      */
     private suspend fun sendPending(session: MailSession, signedIn: MailAccount.Snapshot) {
         val drops = PendingSeenDrops()
         try {
-            pending.sendOn(session, signedIn.credentials.address.lowercase(), signedIn.clears, drops)
+            pending.sendOn(session, signedIn.credentials.address.lowercase(), signedIn.clears, drops, waits = false)
         } finally {
             // What was dropped before a later part failed too, as the repository's sends do.
             if (!drops.isEmpty) withContext(NonCancellable) { repository?.get()?.settlePendingSeen(signedIn, drops) }

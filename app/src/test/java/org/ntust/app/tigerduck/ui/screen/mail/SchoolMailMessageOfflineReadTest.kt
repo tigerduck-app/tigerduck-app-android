@@ -190,6 +190,6 @@ class SchoolMailMessageOfflineReadTest {
         assertTrue("read, as the server still has it", (vm.state.value.content as Content.Ready).summary.flags.seen)
         assertTrue(server.folders.getValue("INBOX").single().summary.flags.seen)
         assertFalse(vm.state.value.closed)
-        assertNull(vm.state.value.actionError)
+        assertTrue("with the usual error", vm.state.value.actionError is MailError.Protocol)
     }
 }

@@ -730,7 +730,7 @@ class MailRepository @Inject constructor(
         // A null here -- no sent folder, none could be created, or the attempt did not complete
         // -- still sends: filing the copy is a convenience, and [MailSender] reports it as
         // [SentCopy.NotAttempted] rather than failing. Sending is the point.
-        val sent = ensureFolderOrNull(SpecialFolder.SENT) { signIn.isCurrent }
+        val sent = withContext(WaitingMarks.LEFT) { ensureFolderOrNull(SpecialFolder.SENT) { signIn.isCurrent } }
         // Asked again: the folder's lookup can have met the rejection, or waited out a login that
         // did, and dropped it with whatever else kept the sent copy from being filed.
         refuseWhileAuthFailed()
