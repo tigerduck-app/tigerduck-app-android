@@ -146,27 +146,26 @@ class EvaluationCaptchaSolver(private val site: EvaluationSite, private val read
         data object Unavailable : Answer
     }
 
-    /** The code, or an image for the student, or null when no captcha could be fetched. */
-    suspend fun solve(): Solved? {
-        var image: ByteArray? = null
-        repeat(READS) {
-            val png = orNull { site.captcha() } ?: return image?.let(Solved::Typed)
-            image = png
+    /** The code, or an image for the student. Throws when not even the first image came. */
+    suspend fun solve(): Solved {
+        var image = site.captcha()
+        repeat(READS) { read ->
             val code = try {
-                reader.readCaptcha(png, site.signIn)
+                reader.readCaptcha(image, site.signIn)
             } catch (e: CancellationException) {
                 throw e
             } catch (_: Exception) {
-                return Solved.Typed(png)
+                return Solved.Typed(image)
             }
             if (code != null) return Solved.Code(code)
+            if (read < READS - 1) image = orNull { site.captcha() } ?: return Solved.Typed(image)
         }
-        return image?.let(Solved::Typed)
+        return Solved.Typed(image)
     }
 
     /** For one tap: a code the student types goes through [request], asked only while [owns] still holds. */
     suspend fun code(request: EvaluationCodeRequest, owns: () -> Boolean): Answer {
-        val solved = solve()
+        val solved = orNull { solve() }
         if (!owns()) return Answer.Cancelled
         return when (solved) {
             is Solved.Code -> Answer.Code(solved.code)

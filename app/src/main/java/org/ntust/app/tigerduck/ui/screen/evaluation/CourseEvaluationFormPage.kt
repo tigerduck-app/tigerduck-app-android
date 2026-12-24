@@ -134,6 +134,23 @@ internal fun CourseEvaluationFormPage(
         })
     }
     if (state.notSent) NotSentDialog(onDismiss = draft::dismissNotSent)
+    state.sendFailure?.let { SendFailureDialog(it, onDismiss = draft::dismissSendFailure) }
+}
+
+/** Why Send sent nothing while no captcha came: the form keeps its answers for another. */
+@Composable
+private fun SendFailureDialog(failure: EvaluationDraft.SendFailure, onDismiss: () -> Unit) {
+    TigerDuckDialog(
+        onDismissRequest = onDismiss,
+        title = stringResource(
+            when (failure) {
+                EvaluationDraft.SendFailure.OFFLINE -> R.string.error_network_unavailable
+                EvaluationDraft.SendFailure.NOT_LOADED -> R.string.course_evaluation_load_failed
+            },
+        ),
+        confirmText = stringResource(R.string.action_ok),
+        onConfirm = onDismiss,
+    )
 }
 
 /** Asked before the wand changes a choice, a checked option or text the student gave. */
