@@ -2,6 +2,12 @@ package org.ntust.app.tigerduck.sync
 
 import android.app.Application
 import android.content.Context
+import org.robolectric.Shadows.shadowOf
+import org.ntust.app.tigerduck.ui.screen.settings.ReenableCheck
+import org.ntust.app.tigerduck.push.SyncApiClient
+import org.ntust.app.tigerduck.data.preferences.AppPreferences
+import org.junit.Assert.assertFalse
+import android.os.Looper
 import androidx.work.testing.WorkManagerTestInitHelper
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
@@ -307,7 +313,89 @@ class LwwOverridesTest {
         assertEquals(listOf<String?>(null), state.allCourses.value.map { it.customCourseName })
     }
 
+    /**
+     * The update that took colors' own switch away, with the switch off and a color picked since: a
+     * build from 4.1.0 kept that pick with its time, so it goes up aged from when it was made. The
+     * backend keeps the newest: an older value there gives way, a newer one comes back here. A color
+     * nothing waits for is the server's.
+     */
+    @Test
+    fun `a color picked while colors were off goes up with its own time once the update syncs them, and the newest wins`() = runBlocking {
+        context.getSharedPreferences(AppPreferences.PREFS_FILE, Context.MODE_PRIVATE).edit().putBoolean("syncCourseColors", false).commit()
+        for (serverIsNewer in listOf(false, true)) {
+            show(
+                Course(courseNo = "C1", courseName = "C", moodleIdNumber = "${term}C1", customColorHex = "#FF0000"),
+                Course(courseNo = "D1", courseName = "D", moodleIdNumber = "${term}D1", customColorHex = "#00FFFF"),
+            )
+            val madeAt = System.currentTimeMillis() - HOUR_MS
+            w.dataCache.savePendingCourseOverrides(
+                listOf(
+                    PendingCourseOverride(
+                        "${term}C1", colorHex = "#FF0000", customName = null, locale = null, changedAtMs = madeAt,
+                        semester = term, courseNo = "C1", madeAtMs = madeAt,
+                    ),
+                ),
+                signIn,
+            )
+
+            // The pull: what waits stays, the rest is the server's, and nothing is asked.
+            reconciler().reconcile(pass(snapshot(colorRow("C1", "#00FF00"), colorRow("D1", "#222222"))))
+            assertEquals(listOf("#FF0000", "#222222"), w.dataCache.loadCourses(term).map { it.customColorHex })
+            assertEquals(emptySet<String>(), w.appPrefs.school.pendingConflictCategories.get())
+
+            val patch = "PATCH /v4/sync/courses/client:$term:C1/override"
+            val kept = if (serverIsNewer) "#00FF00" else "#FF0000"
+            val applied = if (serverIsNewer) "[]" else """["color_hex"]"""
+            backend.answer(patch, 200, """{"color_hex":"$kept","applied":$applied}""")
+            overrides.drain(signIn)
+
+            val body = JSONObject(backend.received(patch).last().body)
+            assertEquals("#FF0000", body.getString("color_hex"))
+            assertTrue("aged from the pick: $body", body.getLong("age_ms") in HOUR_MS..HOUR_MS + 60_000)
+            assertEquals(kept, w.dataCache.loadCourses(term).first().customColorHex)
+            assertEquals(emptyList<PendingCourseOverride>(), w.dataCache.loadPendingCourseOverrides())
+        }
+    }
+
+    /** Held for the re-enable check since before the update: the question still comes, and its end lets colors go. */
+    @Test
+    fun `colors held since before the update can still be answered, and are let go once nothing differs`() = runBlocking {
+        show(Course(courseNo = "C1", courseName = "C", moodleIdNumber = "${term}C1", customColorHex = "#FF0000"))
+        w.appPrefs.school.pendingConflictCategories.set(setOf("course_colors"), signIn)
+        val asked = mutableListOf<List<String>>()
+        val check = ReenableCheck(
+            w.appPrefs, SyncApiClient(w.tokens, w.appPrefs, backend.client), w.dataCache, w.semesterCatalog,
+            CourseIgnoreSync(w.dataCache, w.pushApi, w.appPrefs, AssignmentNotificationScheduler(context), policies),
+            w.auth, w.sessions, appScope, context,
+        )
+        fun full(hex: String) = JSONObject().put("current_revision", 1).put("assignments", JSONArray()).put("courses", JSONArray())
+            .put("course_overrides", JSONArray().put(colorRow("C1", hex))).toString()
+
+        backend.answer("GET /v4/sync/full", 200, full("#00FF00"))
+        check.check { asked += it.categories }
+        awaitOnMain { asked.isNotEmpty() }
+        assertEquals(listOf(listOf("course_colors")), asked)
+        assertFalse(policies.current.applies(SyncCategory.COURSE_COLORS))
+
+        backend.answer("GET /v4/sync/full", 200, full("#FF0000"))
+        check.check { asked += it.categories }
+        awaitOnMain { w.appPrefs.school.pendingConflictCategories.get().isEmpty() }
+        assertEquals(1, asked.size)
+        assertTrue(policies.current.applies(SyncCategory.COURSE_COLORS))
+    }
+
+    // The check answers on the main thread, which is this test's, so its looper is run while waiting.
+    private fun awaitOnMain(condition: () -> Boolean) {
+        val until = System.nanoTime() + 10_000_000_000
+        while (!condition()) {
+            assertTrue("timed out", System.nanoTime() < until)
+            shadowOf(Looper.getMainLooper()).idle()
+            Thread.sleep(10)
+        }
+    }
+
     private companion object {
+        const val HOUR_MS = 3_600_000L
         const val STUDENT = "B00015999"
     }
 }

@@ -3,6 +3,7 @@ package org.ntust.app.tigerduck.ui.screen.settings
 import android.util.Log
 import org.ntust.app.tigerduck.data.preferences.AppPreferences
 import org.ntust.app.tigerduck.shared.account.SignIn
+import org.ntust.app.tigerduck.sync.SyncPolicies
 
 private const val TAG = "SyncReenable"
 
@@ -14,12 +15,8 @@ internal val REENABLE_CATEGORIES = setOf("courses", "course_colors", "course_nam
  * reads them once for its course steps and, when it succeeds, adds them to
  * [AppPreferences.syncedCategories].
  */
-internal fun categoriesSwitchedOn(prefs: AppPreferences): Set<String> = buildSet {
-    if (prefs.syncCourses) add("courses")
-    if (prefs.syncCourseColors) add("course_colors")
-    if (prefs.syncCourseNames) add("course_names")
-    if (prefs.syncAssignments) add("assignments")
-}
+internal fun categoriesSwitchedOn(prefs: AppPreferences): Set<String> =
+    SyncPolicies(prefs).switchedOn().mapTo(LinkedHashSet()) { it.stored }
 
 /**
  * What a full sync that read [switchedOn] records in
@@ -34,7 +31,7 @@ internal fun categoriesSynced(
     prefs: AppPreferences,
 ): Set<String> {
     val synced = switchedOn intersect took
-    return if (prefs.syncAssignments) synced else synced - "assignments"
+    return if ("assignments" in categoriesSwitchedOn(prefs)) synced else synced - "assignments"
 }
 
 /**

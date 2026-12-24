@@ -177,7 +177,7 @@ class SchoolMailMessageViewModel @Inject constructor(
     private val reader = OpenMailReader(viewModelScope, account) { update { UiState(folder = folder, closed = true) } }
 
     /** The read state and flag shown, as each mark settles (one the server refuses later is read back), and [canFlag]. */
-    private val openSeen = OpenMailSeen(viewModelScope, repository, folder, uid, reader::signIn, _state, ::showSeen)
+    private val openSeen = OpenMailSeen(viewModelScope, repository, folder, uid, reader::signIn, _state, { e -> update { it.copy(actionError = e) } }, ::showSeen)
 
     /** The mail's folder's kind, and where the menu moves it: the phone's at once, the server's once the mail is in hand. */
     private val openFolders = OpenMailFolders(viewModelScope, repository, account, notifier, folder, uid, _state)

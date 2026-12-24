@@ -267,8 +267,8 @@ class MailRepository @Inject constructor(
             holder.use(
                 signedIn.credentials,
                 // Asked again under the connection's lock: a request that waited out a login the
-                // server rejected must not send one of its own.
-                stillWanted = { refuseWhileAuthFailed(); stillWanted() },
+                // server rejected must not send one of its own, nor one whose student has left since.
+                stillWanted = { refuseWhileAuthFailed(); signedIn.signIn.isCurrent && stillWanted() },
                 // Told to the account before that lock is let go, for the sign-in these credentials
                 // are: the refusal of one that has left since must not stop the next.
                 onRefused = { account.onAuthFailure(signedIn.signIn) },
@@ -730,7 +730,7 @@ class MailRepository @Inject constructor(
         // A null here -- no sent folder, none could be created, or the attempt did not complete
         // -- still sends: filing the copy is a convenience, and [MailSender] reports it as
         // [SentCopy.NotAttempted] rather than failing. Sending is the point.
-        val sent = ensureFolderOrNull(SpecialFolder.SENT) { signIn.isCurrent }
+        val sent = withContext(WaitingMarks.LEFT) { ensureFolderOrNull(SpecialFolder.SENT) { signIn.isCurrent } }
         // Asked again: the folder's lookup can have met the rejection, or waited out a login that
         // did, and dropped it with whatever else kept the sent copy from being filed.
         refuseWhileAuthFailed()

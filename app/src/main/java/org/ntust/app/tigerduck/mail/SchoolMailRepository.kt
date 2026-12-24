@@ -91,6 +91,15 @@ sealed interface MailChange {
     data class Removed(override val folder: String, val uid: Long, override val signIn: SignIn) : MailChange
 
     /**
+     * The server refused marks of [uids] made on the phone earlier, which stood there until now. What
+     * the server holds of them was told just before ([Marked], or [Changed] where it could not be
+     * read); this says why, for the usual error. Not told of a mail marked again since.
+     */
+    data class Refused(override val folder: String, val uids: Set<Long>, override val signIn: SignIn) : MailChange {
+        val error: MailError get() = MailError.Protocol("mark refused by the server")
+    }
+
+    /**
      * [folder] holds mail the repository cannot describe without a fetch -- one moved in, a sent
      * copy filed, a draft saved -- or was found recreated on the server and its cache dropped.
      * A list of it has to show the server's page again.

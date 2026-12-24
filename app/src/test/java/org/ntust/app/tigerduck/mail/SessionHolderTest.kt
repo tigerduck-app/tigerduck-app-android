@@ -146,6 +146,30 @@ class SessionHolderTest {
         assertEquals(0, server.openSessions)
     }
 
+    /** A run in the background with no mail page opened: nobody will ever release the connection. */
+    @Test
+    fun `a connection no page holds closes on the idle timeout`() = runTest {
+        val holder = SessionHolder(server.factory(), backgroundScope, idleMillis = 1_000)
+        holder.use(creds) { it.listFolders() }
+        advanceTimeBy(1_500); runCurrent()
+        assertEquals(0, server.openSessions)
+
+        // Nor after a sign-out, which closes it, once the next student is in.
+        holder.closeNow()
+        holder.use(creds) { it.listFolders() }
+        advanceTimeBy(1_500); runCurrent()
+        assertEquals(0, server.openSessions)
+    }
+
+    @Test
+    fun `a connection whose password was refused is closed`() = runTest {
+        val holder = SessionHolder(server.factory(), backgroundScope)
+        server.nextCallError = MailError.AuthFailed()
+        val result = runCatching { holder.use(creds) { it.listFolders() } }
+        assertEquals(true, result.exceptionOrNull() is MailError.AuthFailed)
+        assertEquals(0, server.openSessions)
+    }
+
     @Test
     fun `hold cancels a pending idle close and stops it from re-arming`() = runTest {
         val holder = SessionHolder(server.factory(), backgroundScope, idleMillis = 1_000)

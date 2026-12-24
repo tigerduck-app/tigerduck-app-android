@@ -144,7 +144,7 @@ class SyncOffQuestionTest {
         turnOff(PenPalPausingSwitch.COURSES)
         val asked = question.asked.value!!
         assertEquals(PenPalPausingSwitch.COURSES, asked.which)
-        assertEquals(R.string.sync_content_class_table_all, asked.name)
+        assertEquals(R.string.cloud_sync_class_table, asked.name)
         assertEquals(series.current, asked.signIn)
     }
 

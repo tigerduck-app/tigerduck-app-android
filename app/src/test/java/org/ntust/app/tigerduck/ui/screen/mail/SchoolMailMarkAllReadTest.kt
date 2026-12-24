@@ -21,6 +21,7 @@ import org.ntust.app.tigerduck.mail.FakeSchoolMailRepository
 import org.ntust.app.tigerduck.mail.InMemoryCredentialStore
 import org.ntust.app.tigerduck.mail.InMemoryMailStateStore
 import org.ntust.app.tigerduck.mail.MailAccount
+import org.ntust.app.tigerduck.mail.MailChange
 import org.ntust.app.tigerduck.mail.MailError
 import org.ntust.app.tigerduck.mail.MainDispatcherRule
 import org.ntust.app.tigerduck.mail.RecordingNotifier
@@ -30,6 +31,7 @@ import org.ntust.app.tigerduck.mail.cancelAndJoinBlocking
 import org.ntust.app.tigerduck.mail.imap.FolderSelection
 import org.ntust.app.tigerduck.mail.imap.SpecialFolder
 import org.ntust.app.tigerduck.mail.mailSummary
+import org.ntust.app.tigerduck.mail.openSignIn
 import org.ntust.app.tigerduck.mail.schoolMailSite
 import org.ntust.app.tigerduck.mail.signInNow
 import org.ntust.app.tigerduck.mail.store.MailCache
@@ -79,6 +81,17 @@ class SchoolMailMarkAllReadTest {
         assertEquals(1, repo.seenBatches.size)
         assertTrue(vm.state.value.displayed.all { it.summary.flags.seen })
         assertEquals(emptySet<String>(), vm.state.value.writing)
+    }
+
+    /** The mark has gone, and its mail read back; the student is told once why the row changed (iOS #1271). */
+    @Test
+    fun `a mark the server refused later shows the usual error`() {
+        repo.tell(MailChange.Refused("INBOX", setOf(4L), account.signInNow))
+        assertTrue(vm.state.value.actionError is MailError.Protocol)
+
+        vm.dismissActionError()
+        repo.tell(MailChange.Refused("INBOX", setOf(4L), openSignIn()))
+        assertEquals("another sign-in's", null, vm.state.value.actionError)
     }
 
     @Test

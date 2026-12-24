@@ -115,7 +115,7 @@ class PenPalCodeModel internal constructor(
 
     /**
      * Issues a code when there is none, else reads the one there is. Nothing while closed, paired,
-     * answering a request, showing a failure other than [PenPalPairingFailure.UNREACHABLE], or
+     * answering a request, showing a failure that stays ([PenPalPairingFailure.mayPassByItself]), or
      * while another poll is under way.
      */
     suspend fun poll() {
@@ -132,7 +132,7 @@ class PenPalCodeModel internal constructor(
         val asked = answers.get()
         val now = _state.value
         if (closed || now.paired != null || now.isAnswering) return
-        if (now.failure != null && now.failure != PenPalPairingFailure.UNREACHABLE) return
+        if (now.failure?.mayPassByItself == false) return
         if (demoAccount) return showDemoCode(now.code)
         val code = now.code ?: return issue()
         val read = try {

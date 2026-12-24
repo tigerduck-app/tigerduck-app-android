@@ -130,7 +130,8 @@ class MailRepositorySeenBatchTest {
         runCurrent()
 
         // On the phone at once (#840); then, the STORE refused, what the server holds.
-        assertEquals(uids.mapIndexed { i, uid -> MailChange.Seen("INBOX", uid, i < 2, signIn) }.toSet(), changes.drop(uids.size).toSet())
+        val told = uids.mapIndexed { i, uid -> MailChange.Seen("INBOX", uid, i < 2, signIn) } + MailChange.Refused("INBOX", uids.toSet(), signIn)
+        assertEquals(told.toSet(), changes.drop(uids.size).toSet())
         // Read again, the folder shows what the server holds: the two the STORE reached, read.
         server.refuseSeenAfter = null
         val page = repo.loadPage("INBOX", null)

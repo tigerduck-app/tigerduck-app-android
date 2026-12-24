@@ -241,8 +241,8 @@ private fun CodeBody(state: PenPalCodeModel.State, icon: AppIcon, clock: () -> I
         ) {
             when {
                 code != null -> PenPalQrImage(code, icon, stringResource(R.string.a11y_pen_pal_code_qr), Modifier.fillMaxSize())
-                state.failure == PenPalPairingFailure.UNREACHABLE -> Text(
-                    text = stringResource(R.string.error_network_unavailable),
+                state.failure?.mayPassByItself == true -> Text(
+                    text = stringResource(state.failure.title),
                     style = MaterialTheme.typography.bodyMedium,
                     color = Color.DarkGray,
                     textAlign = TextAlign.Center,

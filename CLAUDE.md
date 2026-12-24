@@ -201,7 +201,9 @@ some. The same check fails a new Kotlin file over 400 lines or function over 80.
   no `else`, so a new category does not compile until every rule answers for it.
 - `SyncPolicy` (`app/.../sync/SyncPolicy.kt`): whether a category keeps,
   sends or applies, from the master switch, the flavor, the category switches and the
-  re-enable hold, read once through `SyncPolicies.current`. The backend settles every
+  re-enable hold, read once through `SyncPolicies.current`. Everything else hangs on the class
+  table (`SyncPolicies.switchedOn`): with its switch off nothing of a course or an assignment
+  goes up. Assignment reminders and Live Updates run on this phone and never wait for a switch. The backend settles every
   field by its stamp (last writer wins), so an edit is kept whatever its switches say
   and sent once they are on. The `sync-switch-read` ratchet counts lines naming a switch
   or the hold anywhere but there and the files that store or send them.

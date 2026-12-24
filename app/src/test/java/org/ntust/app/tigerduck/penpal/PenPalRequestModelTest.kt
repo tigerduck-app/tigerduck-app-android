@@ -123,8 +123,7 @@ class PenPalRequestModelTest {
         val expected = listOf(
             PenPalRefusedException(PenPalRefusal.CODE_NOT_FOUND, 404) to PenPalPairingFailure.CODE_GONE,
             PenPalRefusedException(PenPalRefusal.OWN_CODE, 409) to PenPalPairingFailure.OWN_CODE,
-            // As iOS shows it (plan Q10).
-            PenPalRefusedException(PenPalRefusal.TOO_MANY_CODES, 429) to PenPalPairingFailure.UNREACHABLE,
+            PenPalRefusedException(PenPalRefusal.TOO_MANY_CODES, 429) to PenPalPairingFailure.TOO_MANY_TRIES,
             IOException("offline") to PenPalPairingFailure.UNREACHABLE,
         )
         for ((error, failure) in expected) {
@@ -175,7 +174,7 @@ class PenPalRequestModelTest {
             PenPalRefusal.SYNC_OFF to PenPalPairingFailure.NEEDS_SYNC,
             PenPalRefusal.PEN_PAL_UNAVAILABLE to PenPalPairingFailure.OTHER_SYNC_OFF,
             PenPalRefusal.PEN_PAL_LIMIT to PenPalPairingFailure.LIMIT,
-            PenPalRefusal.TOO_MANY_CODES to PenPalPairingFailure.UNREACHABLE,
+            PenPalRefusal.TOO_MANY_CODES to PenPalPairingFailure.TOO_MANY_TRIES,
         )
         for ((refusal, failure) in expected) {
             val request = confirming()

@@ -476,9 +476,8 @@ class SchoolMailListViewModel @Inject constructor(
     /**
      * A write made on another screen, applied to the list it comes back to, as the iPhone's list
      * is told (`markSeenLocally` / `removeLocally` there): the mail opened from this list read,
-     * moved or deleted, a draft saved, a mail sent. What can be applied is applied here, at once
-     * and without a fetch; a folder with mail only a fetch can describe is noted for the next
-     * time it is on screen ([staleFolders]).
+     * moved or deleted, a draft saved, a mail sent. Applied here at once where it can be, without a
+     * fetch; a folder only a fetch can describe is noted for the next time it is on screen ([staleFolders]).
      *
      * Only a change of the account this list loaded for, and still the signed-in one. A write can
      * end after another student signed in over the one who made it -- held on the connection
@@ -494,6 +493,7 @@ class SchoolMailListViewModel @Inject constructor(
         when (change) {
             is MailChange.Marked -> updateMessage(MailRow.key(change.folder, change.uid), change::applyTo)
             is MailChange.Removed -> removeMessage(MailRow.key(change.folder, change.uid))
+            is MailChange.Refused -> actionFail(change.error, change.signIn)
             is MailChange.Changed -> staleFolders[change.folder] = changeSeq
         }
     }
