@@ -1,7 +1,9 @@
 package org.ntust.app.tigerduck.push
 
+import android.content.Context
 import android.content.SharedPreferences
 import android.util.Log
+import androidx.core.content.edit
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -63,8 +65,13 @@ internal class SyncPreferencePatches(
         if (signIn.isCurrent) storeCourseSyncOff()
     }
 
-    private companion object {
-        const val TAG = "Push.SyncPreferences"
-        const val KEY_OWED = "sync_preferences_owed"
+    companion object {
+        private const val TAG = "Push.SyncPreferences"
+        private const val KEY_OWED = "sync_preferences_owed"
+
+        /** For an update after which the switches mean something else: the next registration that lands sends them. */
+        fun oweAfterUpdate(context: Context) {
+            context.getSharedPreferences("push_diagnostics", Context.MODE_PRIVATE).edit { putBoolean(KEY_OWED, true) }
+        }
     }
 }

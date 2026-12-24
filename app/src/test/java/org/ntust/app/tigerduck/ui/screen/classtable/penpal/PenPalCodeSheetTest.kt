@@ -179,6 +179,10 @@ class PenPalCodeSheetTest {
         composeRule.onNodeWithText(string(R.string.class_table_import_own_code_message)).assertExists()
         composeRule.onNodeWithText(string(R.string.action_confirm)).performClick()
 
+        // The one who scanned is told in a dialog.
+        composeRule.runOnIdle { failure = PenPalPairingFailure.TOO_MANY_TRIES }
+        composeRule.onNodeWithText(string(R.string.pen_pal_code_too_many)).assertExists()
+
         assertEquals(
             listOf(
                 PenPalAnswer.OpenSyncSettings,
@@ -197,6 +201,7 @@ class PenPalCodeSheetTest {
         assertEquals(PenPalPrompt.Asked(asker), asked.prompt)
         assertEquals(PenPalPrompt.Failed(PenPalPairingFailure.LIMIT), asked.copy(failure = PenPalPairingFailure.LIMIT).prompt)
         assertEquals(PenPalPrompt.Asked(asker), asked.copy(failure = PenPalPairingFailure.UNREACHABLE).prompt)
+        assertEquals(PenPalPrompt.Asked(asker), asked.copy(failure = PenPalPairingFailure.TOO_MANY_TRIES).prompt)
         assertEquals(PenPalPrompt.Paired(paired), asked.copy(paired = paired, failure = PenPalPairingFailure.LIMIT).prompt)
         assertNull(PenPalCodeModel.State().prompt)
     }

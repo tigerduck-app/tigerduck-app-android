@@ -215,13 +215,9 @@ class AppPreferences @Inject constructor(@ApplicationContext context: Context) :
         get() = prefs.getBoolean("syncCourses", true)
         set(value) = setSyncSwitch("syncCourses", value)
 
-    var syncCourseColors: Boolean
-        get() = prefs.getBoolean("syncCourseColors", true)
-        set(value) = setSyncSwitch("syncCourseColors", value)
-
-    var syncCourseNames: Boolean
-        get() = prefs.getBoolean("syncCourseNames", true)
-        set(value) = setSyncSwitch("syncCourseNames", value)
+    /** Whether a build before 4.2.0 left course colors' or custom names' own switch off; nothing writes either now. */
+    val removedSyncSwitchOff: Boolean
+        get() = !prefs.getBoolean("syncCourseColors", true) || !prefs.getBoolean("syncCourseNames", true)
 
     var syncAssignments: Boolean
         get() = prefs.getBoolean("syncAssignments", true)

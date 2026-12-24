@@ -253,11 +253,11 @@ class SynchronizerBackgroundTest {
         .toString()
 
     @Test
-    fun `a color switch turned off while the background ignores step runs keeps the snapshot's color off this phone`() = runBlocking {
+    fun `a class table switch turned off while the background ignores step runs keeps the snapshot's color off this phone`() = runBlocking {
         syncedBefore()
         val term = w.courseService.currentSemesterCode()
         w.dataCache.saveCourses(listOf(Course(courseNo = "CS1001", courseName = "Kept", moodleIdNumber = "${term}CS1001")), term, signIn)
-        val rig = rigTurning({ w.appPrefs.syncCourseColors = false })
+        val rig = rigTurning({ w.appPrefs.syncCourses = false })
         backend.answer("GET /sync/full", 200, ignoreAndColor(term))
 
         assertEquals(SyncOutcome.SYNCED, rig.synchronizer.sync(SyncMode.BACKGROUND, signIn))
