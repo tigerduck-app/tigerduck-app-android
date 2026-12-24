@@ -162,7 +162,7 @@ class AccountSession(
      */
     private inline fun movingDemo(entering: Boolean, move: () -> Boolean) {
         if (signIns.isDemo == entering) {
-            move()
+            val _ = move()
             return
         }
         val closed = mutableListOf<DemoFollower>()
