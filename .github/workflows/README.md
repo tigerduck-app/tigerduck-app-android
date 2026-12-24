@@ -142,6 +142,13 @@ watch build to ship. It is signed with the same keystore as the phone (same
 
 ## PR check workflows
 
+Each of these cancels the run of an older push once a newer one reaches the same
+pull request (`concurrency`, a group per workflow and pull request number). Only
+workflows that just check may: one that releases, commits to a branch or fills
+`dev`'s cache keeps rules of its own. Only a newer run cancels one, and it runs
+every check again, so none is left missing on the newest commit. Rerunning a run of an older commit cancels the
+newest one's, so rerun only the newest.
+
 ### `ci.yaml`
 
 Runs on PRs to `main` and `dev`. Compiles both phone flavors plus `:wear`,

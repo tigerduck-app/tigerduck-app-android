@@ -15,6 +15,18 @@ on:
 permissions:
   contents: read
 
+# A new push to a pull request cancels the older push's run, which nobody waits
+# for any more and whose jobs hold the runners the new one queues for. The
+# group is the pull request's alone, so no other one's run is touched. Safe
+# because this workflow only checks: it writes to no branch and fills no cache
+# others restore. Only a newer run cancels one, and it runs every check, with
+# no path filter, so a canceled run leaves no check missing on the newest
+# commit. Rerunning an older commit's run would cancel the newest
+# one's: rerun only the newest.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
 jobs:
   build-and-test:
     # One runner per leg. The three used to run back to back in a single job

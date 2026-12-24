@@ -4,6 +4,13 @@ on:
   pull_request:
     branches: [ main ]
 
+# A new push to a pull request cancels the older push's run, which nobody waits
+# for any more and whose jobs hold the runners the new one queues for. It
+# only checks; see ci.yaml.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
 jobs:
   check:
     runs-on: ubuntu-latest
