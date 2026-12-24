@@ -39,8 +39,8 @@ class SessionHolder(
     /** Only ever touched via its atomic ops, never plain-read-then-written, so [releaseLater] (non-suspend) and [use]/[closeNow] (mutex-guarded) never race on it. */
     private val closeJob = AtomicReference<Job?>(null)
 
-    /** True once [releaseLater] has run and no [hold]/[closeNow] has happened since: every later [use] (e.g. a background retry after the page closed) keeps re-arming the idle close instead of leaving the connection open forever. */
-    private val released = AtomicBoolean(false)
+    /** True while no page holds the connection: from the start, and from [releaseLater] until the next [hold]. Every [use] meanwhile (a background run, a retry after the page closed) re-arms the idle close instead of leaving the connection open forever. */
+    private val released = AtomicBoolean(true)
 
     /** How many [ahead] blocks run now. */
     private val aheadBlocks = MutableStateFlow(0)
@@ -155,7 +155,6 @@ class SessionHolder(
     }
 
     suspend fun closeNow() {
-        released.set(false)
         cancelCloseJob()
         mutex.withLock { closeLocked() }
     }
@@ -169,8 +168,9 @@ class SessionHolder(
     }
 
     /**
-     * Only a dead socket ([MailError.Network]) or a broken TLS/pin check
-     * ([MailError.Certificate]) invalidates the connection. Everything else
+     * Only a dead socket ([MailError.Network]), a broken TLS/pin check
+     * ([MailError.Certificate]) or a refused password ([MailError.AuthFailed])
+     * invalidates the connection. Everything else
      * -- including [MailErrors.classify]'s catch-all [MailError.Protocol],
      * which can't be told apart from a genuinely unrecognized failure --
      * says nothing about the connection itself, so it stays open for the
@@ -178,7 +178,7 @@ class SessionHolder(
      * catches staleness.
      */
     private fun shouldCloseOn(e: MailError): Boolean = when (e) {
-        is MailError.Network, is MailError.Certificate -> true
+        is MailError.Network, is MailError.Certificate, is MailError.AuthFailed -> true
         else -> false
     }
 

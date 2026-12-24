@@ -108,7 +108,8 @@ class MailRepositoryTest {
         val repository = MailRepository(
             account, sessions, cache, state,
             MailSender(MessageBuilder(), transport, pause = {}), MessageBuilder(), demo, wrapIndex(searchIndex), indexScheduler, scope,
-        )
+            // The mail page is open, holding the connection, so the test's own clock never closes it.
+        ).also { it.holder.hold() }
 
         /**
          * Starts [action] on a thread of its own from inside a call that may hold the connection,
