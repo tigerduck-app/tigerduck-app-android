@@ -86,6 +86,36 @@ class EvaluationMemoryTest {
     }
 
     @Test
+    fun `a read under way as the password is refused brings no dot back, and one after the refusal or the fix counts`() {
+        val refusedAt = start + 60_000
+        memory.forgetPending(refusedAt, signIn)
+        memory.record(list(false), start, signIn, nowMs = refusedAt + 1)
+        assertNull(memory.check.value)
+        assertNull(EvaluationMemory(context).check.value)
+
+        // Nothing left to fill is no dot, whenever it was read.
+        memory.record(list(true), start, signIn, nowMs = refusedAt + 1)
+        assertEquals(EvaluationCheck.Outcome.AllDone, memory.check.value?.outcome)
+        memory.record(list(false), refusedAt, signIn, nowMs = refusedAt + 1)
+        assertEquals(EvaluationCheck.Outcome.Pending(1), memory.check.value?.outcome)
+
+        // The school took a password again: no refusal holds, whatever the clock says since.
+        memory.forgetAccount()
+        memory.forgetPending(refusedAt, signIn)
+        memory.forgetPending(null, signIn)
+        memory.record(list(false), start, signIn, nowMs = refusedAt + 1)
+        assertEquals(EvaluationCheck.Outcome.Pending(1), memory.check.value?.outcome)
+    }
+
+    @Test
+    fun `a refusal says nothing of the next account`() {
+        memory.forgetPending(start + 60_000, signIn)
+        memory.forgetAccount()
+        memory.record(list(false), start, signIn, nowMs = start + 60_000)
+        assertEquals(EvaluationCheck.Outcome.Pending(1), memory.check.value?.outcome)
+    }
+
+    @Test
     fun `a refusal of a sign-in that ended drops nothing`() {
         memory.record(list(false), start, signIn, nowMs = start)
         series.end()

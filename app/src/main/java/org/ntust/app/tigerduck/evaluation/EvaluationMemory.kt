@@ -79,6 +79,9 @@ class EvaluationMemory internal constructor(private val prefs: SharedPreferences
         this(context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE))
 
     private val lock = Any()
+    /** When the school called the stored password wrong, while it still does ([forgetPending]). */
+    private var passwordRefusedAtMs: Long? = null
+
     private val _check = MutableStateFlow(readCheck())
     private val _unsure = MutableStateFlow(readUnsure())
 
@@ -96,7 +99,8 @@ class EvaluationMemory internal constructor(private val prefs: SharedPreferences
     /**
      * Keeps [list]'s result, read from [readStartedAtMs]; one whose read began before the stored
      * one's is dropped, so a check that started before a post cannot bring back a course the post
-     * finished, unless the stored one is ahead of the clock.
+     * finished, unless the stored one is ahead of the clock. So is one with courses left that began
+     * before the refusal of the stored password that still holds ([forgetPending]).
      */
     fun record(list: EvaluationList?, readStartedAtMs: Long, signIn: SignIn, nowMs: Long = System.currentTimeMillis()) {
         signIn.ifCurrent {
@@ -104,6 +108,10 @@ class EvaluationMemory internal constructor(private val prefs: SharedPreferences
                 val stored = _check.value
                 if (stored != null && stored.readStartedAtMs > readStartedAtMs && stored.readStartedAtMs <= nowMs) return@ifCurrent
                 val check = EvaluationCheck.of(list, readStartedAtMs)
+                val refusedAt = passwordRefusedAtMs
+                if (check.outcome is EvaluationCheck.Outcome.Pending && refusedAt != null && refusedAt in (readStartedAtMs + 1)..nowMs) {
+                    return@ifCurrent
+                }
                 val (kind, count) = when (val outcome = check.outcome) {
                     is EvaluationCheck.Outcome.Pending -> OUTCOME_PENDING to outcome.count
                     is EvaluationCheck.Outcome.AllDone -> OUTCOME_ALL_DONE to 0
@@ -182,11 +190,17 @@ class EvaluationMemory internal constructor(private val prefs: SharedPreferences
     /**
      * Drops a result with courses left whose read began before [refusedAtMs], when the school called
      * the stored password wrong: no check runs until it takes one again, so nothing else would clear
-     * its dot. One read since stands.
+     * its dot. One read since stands. Held until the school takes a password again (null), so that a
+     * read under way as it was refused brings no dot back once it ends ([record]).
      */
-    fun forgetPending(refusedAtMs: Long, signIn: SignIn) {
+    fun forgetPending(refusedAtMs: Long?, signIn: SignIn) {
+        if (refusedAtMs == null) {
+            synchronized(lock) { passwordRefusedAtMs = null }
+            return
+        }
         signIn.ifCurrent {
             synchronized(lock) {
+                passwordRefusedAtMs = refusedAtMs
                 val stored = _check.value ?: return@ifCurrent
                 if (stored.outcome !is EvaluationCheck.Outcome.Pending || stored.readStartedAtMs >= refusedAtMs) return@ifCurrent
                 prefs.edit().remove(KEY_OUTCOME).remove(KEY_PENDING).remove(KEY_READ_STARTED_AT).apply()
@@ -198,6 +212,7 @@ class EvaluationMemory internal constructor(private val prefs: SharedPreferences
     override fun forgetAccount() {
         synchronized(lock) {
             clear()
+            passwordRefusedAtMs = null
             _check.value = null
             _unsure.value = emptySet()
         }

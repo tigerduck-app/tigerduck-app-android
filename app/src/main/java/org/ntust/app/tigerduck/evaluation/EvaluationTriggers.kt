@@ -7,8 +7,8 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.emptyFlow
-import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import org.ntust.app.tigerduck.auth.StoredPasswordLatch
@@ -29,7 +29,7 @@ import javax.inject.Singleton
 class EvaluationTriggers internal constructor(
     /** When the school last called the stored password wrong, at each change of it; null while it has not. */
     private val passwordRefusals: Flow<Long?> = emptyFlow(),
-    private val passwordRefused: (atMs: Long, SignIn) -> Unit = { _, _ -> },
+    private val passwordRefused: (atMs: Long?, SignIn) -> Unit = { _, _ -> },
     private val check: (SignIn) -> Unit,
 ) {
     @Inject constructor(reminder: EvaluationReminder, memory: EvaluationMemory, latch: StoredPasswordLatch) : this(
@@ -44,7 +44,7 @@ class EvaluationTriggers internal constructor(
     fun start(scope: CoroutineScope, currentSignIn: () -> SignIn) = start(scope, currentSignIn, ProcessLifecycleOwner.get().lifecycle)
 
     internal fun start(scope: CoroutineScope, currentSignIn: () -> SignIn, lifecycle: Lifecycle) {
-        scope.launch { passwordRefusals.filterNotNull().collect { passwordRefused(it, currentSignIn()) } }
+        scope.launch { passwordRefusals.distinctUntilChanged().collect { passwordRefused(it, currentSignIn()) } }
         lifecycle.addObserver(LifecycleEventObserver { _, event ->
             when (event) {
                 Lifecycle.Event.ON_START -> {
