@@ -61,7 +61,7 @@ class ClassTableImportModel(
 
         data object OwnCode : Prompt
 
-        /** The code's student is a pen pal already ([id]): nothing is saved, and the pen pal is shown (plan Q6). */
+        /** The code's student is a pen pal ([id]) whose class table is live: nothing is saved, and the pen pal is shown (plan Q6). */
         data class AlreadyPenPal(val id: String) : Prompt
 
         /** The code's student ID is imported already; updating keeps that person's nickname. */
@@ -239,7 +239,7 @@ class ClassTableImportModel(
             }
             val person = store.tables.value.person(studentId)
             if (person != null) {
-                val prompt = if (person.penPal != null) Prompt.AlreadyPenPal(person.id) else Prompt.Replace(ImportJob(code, person.nickname))
+                val prompt = if (store.takesShareCode(person)) Prompt.Replace(ImportJob(code, person.nickname)) else Prompt.AlreadyPenPal(person.id)
                 _state.update { it.copy(prompt = prompt) }
                 return
             }

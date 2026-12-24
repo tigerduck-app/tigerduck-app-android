@@ -12,6 +12,7 @@ import org.ntust.app.tigerduck.data.preferences.CredentialManager
 import org.ntust.app.tigerduck.data.sharing.ImportedClassTableFile.Loaded
 import org.ntust.app.tigerduck.di.IoDispatcher
 import org.ntust.app.tigerduck.penpal.PenPalGate
+import org.ntust.app.tigerduck.penpal.PenPalShared
 import org.ntust.app.tigerduck.shared.Course
 import org.ntust.app.tigerduck.shared.account.SignIn
 import org.ntust.app.tigerduck.shared.clock.AppClock
@@ -41,7 +42,7 @@ class ImportedClassTableStore internal constructor(
     /** This build's versionCode: pen pals another build read are read again ([ImportedClassTableFile]). */
     appVersion: Int = BuildConfig.VERSION_CODE,
     /** Whether the device's own sync pauses its pen pals, so no class table draws them; read live, and see [redraw]. */
-    pausesPenPals: () -> Boolean = { false },
+    private val pausesPenPals: () -> Boolean = { false },
 ) : org.ntust.app.tigerduck.auth.session.LateAccountScoped {
     @Inject
     constructor(
@@ -110,9 +111,10 @@ class ImportedClassTableStore internal constructor(
     /**
      * Adds the person [code] is from, each term with its course details from [courses], keyed by
      * semester. A student ID already here keeps its entry, place and nickname, and takes the code's
-     * terms, its share time and [importedAt]; a pen pal's is returned unchanged, as the backend
-     * serves theirs. Null, with nothing changed, for a blank new nickname, a file not written, or
-     * once [stillCurrent], asked under [clearForSignOut]'s lock, says no.
+     * terms, its share time and [importedAt]. A pen pal who does not take one ([takesShareCode]) is
+     * returned unchanged; one who does is read again once their class table is live. Null, with
+     * nothing changed, for a blank new nickname, a file not written, or once [stillCurrent], asked
+     * under [clearForSignOut]'s lock, says no.
      */
     suspend fun add(
         code: ClassTableShareCode,
@@ -133,13 +135,14 @@ class ImportedClassTableStore internal constructor(
         val at = importedAt.truncatedTo(ChronoUnit.MILLIS)
 
         val people = tables.value.people
-        people.firstOrNull { it.penPal != null && it.studentId != null && it.studentId == code.studentId }
-            ?.let { return@locked it }
         val index = code.studentId?.let { studentId -> people.indexOfFirst { it.studentId == studentId } } ?: -1
         val person: ImportedPerson
         val updated: List<ImportedPerson>
         if (index >= 0) {
-            person = people[index].copy(importedAt = at, sharedAt = code.sharedAt, terms = terms)
+            val old = people[index]
+            if (!takesShareCode(old)) return@locked old
+            val penPal = old.penPal?.let { it.copy(applied = it.applied.copy(classTable = null)) }
+            person = old.copy(importedAt = at, sharedAt = code.sharedAt, terms = terms, penPal = penPal)
             updated = people.mapIndexed { i, old -> if (i == index) person else old }
         } else {
             val name = nickname.trim()
@@ -153,6 +156,13 @@ class ImportedClassTableStore internal constructor(
         shown.publish { it.copy(people = updated) }
         person
     }
+
+    /**
+     * Whether a share code's class table takes the place of [person]'s: not a pen pal's that the
+     * backend serves live, nor one no class table draws now (iOS ImportedClassTableStore.takesShareCode).
+     */
+    fun takesShareCode(person: ImportedPerson): Boolean =
+        person.penPal == null || (!pausesPenPals() && !person.penPal.mayRead(PenPalShared.CLASS_TABLE))
 
     /** Names [id] [nickname], trimmed; a blank one is SKIPPED, as is any write once [signIn] has ended. */
     suspend fun rename(id: String, nickname: String, signIn: SignIn): ImportedClassTableChange = locked {

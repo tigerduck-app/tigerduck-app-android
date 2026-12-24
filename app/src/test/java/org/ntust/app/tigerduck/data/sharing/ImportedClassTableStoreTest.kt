@@ -739,9 +739,47 @@ class ImportedClassTableStoreTest {
     }
 
     @Test
+    fun `the share code of a pen pal whose class table is not live takes its place, and a live one is read again`() = runTest {
+        val store = store()
+        val at = Instant.ofEpochMilli(1_791_950_000_000)
+        val sharedAt = Instant.ofEpochSecond(1_791_871_500)
+        val circuits = listOf(Course(courseNo = "EE1010002", courseName = "Circuits"))
+        val read = penPal("B11300001").copy(nickname = "Lin", placement = ImportedPerson.Placement.OTHER).withPenPal {
+            copy(listed = PenPalVersions("3", "5", ""), applied = PenPalRecord.Applied("3", "5"))
+        }
+        val notLive = listOf(
+            read.withPenPal { copy(allowsMe = allowsMe.copy(liveClassTable = false)) },
+            read.withPenPal { copy(paused = true) },
+            read.withPenPal { copy(listed = PenPalVersions(PenPalVersions.REFUSED, "5", "")) },
+        )
+        for (person in notLive) {
+            store.update(signIn) { listOf(person) }
+            assertTrue(store.takesShareCode(person))
+
+            val added = store.add(code("B11300001", spring, sharedAt = sharedAt), "Someone", mapOf("1142" to circuits), importedAt = at)
+
+            // The code's table under the pen pal's own id, name and place; read again once it is live.
+            val expected = person.copy(
+                importedAt = at, sharedAt = sharedAt, terms = listOf(ImportedPerson.Term("1142", spring.courseNos, circuits)),
+            ).withPenPal { copy(applied = applied.copy(classTable = null)) }
+            assertEquals(expected, added)
+            assertEquals(listOf(expected), store.tables.value.people)
+            assertEquals(listOf(expected), store().load().people)
+        }
+    }
+
+    @Test
+    fun `no pen pal takes a share code while the device's own sync hides them`() = runTest {
+        val person = penPal("B11300001").withPenPal { copy(allowsMe = allowsMe.copy(liveClassTable = false)) }
+        val hidden = ImportedClassTableStore({ file }, { "B11300000" }, Dispatchers.Unconfined) { true }
+        assertFalse(hidden.takesShareCode(person))
+        assertTrue(hidden.takesShareCode(person.copy(penPal = null)))
+    }
+
+    @Test
     fun `a pen pal's share code adds nothing and returns the pen pal`() = runTest {
         val store = store()
-        val lin = penPal("B11300001")
+        val lin = penPal("B11300001").withPenPal { copy(listed = PenPalVersions("3", "5", "")) }
         store.update(signIn) { listOf(lin) }
         val kept = file.readText()
 
