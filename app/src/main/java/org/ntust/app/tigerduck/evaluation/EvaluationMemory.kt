@@ -22,7 +22,14 @@ data class EvaluationCheck(val outcome: Outcome, val readStartedAtMs: Long) {
         data object NoList : Outcome
     }
 
-    val showsDot: Boolean get() = outcome is Outcome.Pending
+    /** Whether courses are left on a list read lately: a dot no check renews goes out after three days. */
+    fun showsDot(nowMs: Long): Boolean = dotTimeLeftMs(nowMs) != null
+
+    /** How much longer [showsDot] holds, or null when it does not, as under a clock set back past the read. */
+    internal fun dotTimeLeftMs(nowMs: Long): Long? {
+        val age = nowMs - readStartedAtMs
+        return (PENDING_DOT_LIFETIME_MS - age).takeIf { outcome is Outcome.Pending && age in 0 until PENDING_DOT_LIFETIME_MS }
+    }
 
     /**
      * Whether the result still stands at [nowMs], so an automatic check waits: every course done
@@ -39,6 +46,7 @@ data class EvaluationCheck(val outcome: Outcome, val readStartedAtMs: Long) {
     }
 
     companion object {
+        const val PENDING_DOT_LIFETIME_MS = 3 * 24 * 60 * 60 * 1000L
         const val ALL_DONE_LIFETIME_MS = 3 * 24 * 60 * 60 * 1000L
         const val NO_LIST_LIFETIME_MS = 24 * 60 * 60 * 1000L
 
@@ -167,6 +175,22 @@ class EvaluationMemory internal constructor(private val prefs: SharedPreferences
                 if (next == _unsure.value) return@ifCurrent
                 prefs.edit().putStringSet(KEY_UNSURE, next).apply()
                 _unsure.value = next
+            }
+        }
+    }
+
+    /**
+     * Drops a result with courses left whose read began before [refusedAtMs], when the school called
+     * the stored password wrong: no check runs until it takes one again, so nothing else would clear
+     * its dot. One read since stands.
+     */
+    fun forgetPending(refusedAtMs: Long, signIn: SignIn) {
+        signIn.ifCurrent {
+            synchronized(lock) {
+                val stored = _check.value ?: return@ifCurrent
+                if (stored.outcome !is EvaluationCheck.Outcome.Pending || stored.readStartedAtMs >= refusedAtMs) return@ifCurrent
+                prefs.edit().remove(KEY_OUTCOME).remove(KEY_PENDING).remove(KEY_READ_STARTED_AT).apply()
+                _check.value = null
             }
         }
     }
