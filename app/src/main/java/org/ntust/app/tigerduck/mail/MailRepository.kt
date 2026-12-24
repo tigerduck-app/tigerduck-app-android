@@ -267,8 +267,8 @@ class MailRepository @Inject constructor(
             holder.use(
                 signedIn.credentials,
                 // Asked again under the connection's lock: a request that waited out a login the
-                // server rejected must not send one of its own.
-                stillWanted = { refuseWhileAuthFailed(); stillWanted() },
+                // server rejected must not send one of its own, nor one whose student has left since.
+                stillWanted = { refuseWhileAuthFailed(); signedIn.signIn.isCurrent && stillWanted() },
                 // Told to the account before that lock is let go, for the sign-in these credentials
                 // are: the refusal of one that has left since must not stop the next.
                 onRefused = { account.onAuthFailure(signedIn.signIn) },

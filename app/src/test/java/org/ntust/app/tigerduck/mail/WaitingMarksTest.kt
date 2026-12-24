@@ -1,6 +1,7 @@
 @file:OptIn(ExperimentalCoroutinesApi::class)
 
 package org.ntust.app.tigerduck.mail
+import org.ntust.app.tigerduck.auth.session.SignOutReason
 
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -365,5 +366,20 @@ class WaitingMarksTest {
         assertTrue(runCatching { repo.loadPage("INBOX", null) }.exceptionOrNull() is MailError.AuthFailed)
         assertEquals("and the page's first", opens + 2, server.opens)
         assertEquals(1, queued().size)
+    }
+
+    /** The request asks nothing of its own, as saving a draft does not: the account's sign-in stands for it. */
+    @Test
+    fun `marks cut off as the student signs out open no connection as them again`() = runTest {
+        val uid = server.deliver("a")
+        account.signIn("b10000001", "pw")
+        readOffline(uid)
+        storeError = MailError.Network()
+        onStore = { account.signOut(SignOutReason.MAIL) }
+        val opens = server.opens
+
+        assertTrue(runCatching { repo.loadPage("INBOX", null) }.exceptionOrNull() is MailError.Abandoned)
+
+        assertEquals("the page's first only", opens + 1, server.opens)
     }
 }
