@@ -18,6 +18,7 @@ import org.ntust.app.tigerduck.BuildConfig
 import org.ntust.app.tigerduck.data.preferences.AppPreferences
 import org.ntust.app.tigerduck.network.BackendServices
 import org.ntust.app.tigerduck.network.resolveAnnouncementEndpoint
+import org.ntust.app.tigerduck.update.MinimumVersion
 import org.ntust.app.tigerduck.util.logSummary
 import javax.inject.Inject
 import javax.inject.Singleton
@@ -41,6 +42,9 @@ class AppHomeStore internal constructor(
     private val endpoint: () -> String,
     private val appVersion: String,
     private val now: () -> Long,
+    // The flavors carry the names of the portal's channels.
+    private val minimum: MinimumVersion =
+        MinimumVersion(BuildConfig.FLAVOR, appVersion, resolveAnnouncementEndpoint(null).url),
 ) {
     @Inject constructor(
         @ApplicationContext context: Context,
@@ -94,6 +98,15 @@ class AppHomeStore internal constructor(
      */
     val revision: StateFlow<Long> = _revision.asStateFlow()
 
+    private val _belowMinimum = MutableStateFlow(false)
+
+    /**
+     * Whether the backend no longer serves the running version, by its last answer to this process,
+     * a 304 included. Never by the stored answer alone: it can be older than an update or than a
+     * lowered minimum, and offline nothing would take the prompt down. A failure changes nothing.
+     */
+    val belowMinimum: StateFlow<Boolean> = _belowMinimum.asStateFlow()
+
     /** The stored answer, when it is this endpoint's and was fetched less than [SHOWN_FOR_MS] ago; else null. */
     fun fresh(): AppHome? = synchronized(lock) {
         stored(endpoint())?.takeIf { now() - it.fetchedAtMs < SHOWN_FOR_MS }
@@ -101,16 +114,18 @@ class AppHomeStore internal constructor(
 
     // A 304 to [etag] at [base]: the stored answer is fetched again, while it is still that one.
     private fun fetchedAgain(base: String, etag: String) = synchronized(lock) {
-        if (endpoint() != base || stored(base) == null || prefs.getString(KEY_ETAG, null) != etag) return@synchronized
+        val answer = stored(base)
+        if (endpoint() != base || answer == null || prefs.getString(KEY_ETAG, null) != etag) return@synchronized
         prefs.edit().putLong(KEY_FETCHED_AT, now()).apply()
         _revision.update { it + 1 }
+        judge(base, answer)
     }
 
     // A 200 from [base]: kept in place of the stored answer, unless the endpoint moved meanwhile.
     // Throws, keeping nothing, on a body this build cannot read.
     private fun keep(base: String, body: String, etag: String?): Boolean {
         val fetchedAt = now()
-        AppHome.decode(body, fetchedAt)
+        val answer = AppHome.decode(body, fetchedAt)
         return synchronized(lock) {
             if (endpoint() != base) return@synchronized false
             prefs.edit()
@@ -120,8 +135,14 @@ class AppHomeStore internal constructor(
                 .putLong(KEY_FETCHED_AT, fetchedAt)
                 .apply()
             _revision.update { it + 1 }
+            judge(base, answer)
             true
         }
+    }
+
+    // What the backend at [base] has just answered with, or confirmed, says of the running version.
+    private fun judge(base: String, answer: AppHome) {
+        _belowMinimum.value = minimum.refuses(answer.minimumVersions, base)
     }
 
     // The stored answer if it is [base]'s; one this build cannot read is dropped with its ETag, so

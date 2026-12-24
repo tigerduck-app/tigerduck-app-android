@@ -14,6 +14,7 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.ntust.app.tigerduck.ui.component.ServerStatusTracker
+import org.ntust.app.tigerduck.update.MinimumVersion
 import org.ntust.app.tigerduck.util.JvmContext
 import java.io.IOException
 
@@ -51,7 +52,8 @@ class AppHomeStoreTest {
         }
         .build()
 
-    private fun store() = AppHomeStore(prefs, client, { base }, "4.1.1", { now })
+    private fun store(version: String = "4.1.1", channel: String = "play") =
+        AppHomeStore(prefs, client, { base }, version, { now }, MinimumVersion(channel, version, "https://api.example.test/v4"))
 
     @Test
     fun `it asks without an account for this app and version, at the backend's base`() = runTest {
@@ -190,6 +192,109 @@ class AppHomeStoreTest {
         assertNull("the answer came from a backend no longer the one", store.fresh())
     }
 
+    /** #611: told without an account, on Play and F-Droid each by its own minimum. */
+    @Test
+    fun `an answer whose minimum is above the running version says so, and one lowered or gone takes it back`() = runTest {
+        val store = store()
+        assertFalse(store.belowMinimum.value)
+        answer = Triple(200, minimums("4.2.0", "4.1.1"), "W/\"min\"")
+        store.refresh()
+        assertTrue(store.belowMinimum.value)
+        store("4.1.1-fdroid", "fdroid").let {
+            it.refresh()
+            assertFalse("F-Droid's is its own", it.belowMinimum.value)
+        }
+
+        answer = Triple(200, minimums("4.1.1", "4.1.1"), "W/\"lower\"")
+        store.refresh()
+        assertFalse(store.belowMinimum.value)
+        answer = Triple(200, minimums("4.2.0", "4.1.1"), "W/\"min\"")
+        store.refresh()
+        answer = Triple(200, ANSWER, "W/\"1\"")
+        store.refresh()
+        assertFalse("a backend that names none", store.belowMinimum.value)
+    }
+
+    @Test
+    fun `a failure, an error or a page in the way of the answer changes nothing, whichever way it stood`() = runTest {
+        val inTheWay = listOf(
+            null,
+            Triple(503, "", null),
+            Triple(410, """{"error":"api_retired"}""", null),
+            Triple(200, "<html>Sign in to the Wi-Fi</html>", null),
+            Triple(200, """{"minimum_versions":{"play":"9.0"}}""", null),
+        )
+        val served = store()
+        for (it in inTheWay) {
+            answer = it
+            served.refresh()
+            assertFalse("$it", served.belowMinimum.value)
+        }
+
+        val refused = store()
+        answer = Triple(200, minimums("4.2.0", null), "W/\"min\"")
+        refused.refresh()
+        for (it in inTheWay) {
+            answer = it
+            refused.refresh()
+            assertTrue("$it", refused.belowMinimum.value)
+        }
+    }
+
+    @Test
+    fun `a stored answer says nothing until the backend confirms it, and never of a newer build`() = runTest {
+        answer = Triple(200, minimums("4.2.0", null), "W/\"min\"")
+        store().refresh()
+
+        answer = null
+        val offline = store()
+        offline.refresh()
+        assertFalse("the next launch, offline", offline.belowMinimum.value)
+
+        answer = Triple(304, "", null)
+        offline.refresh()
+        assertTrue("the backend says it still holds", offline.belowMinimum.value)
+
+        val updated = store("4.2.0")
+        updated.refresh()
+        assertFalse("the update meets it", updated.belowMinimum.value)
+    }
+
+    /** The clock decides how long a greeting shows, and must not decide this. */
+    @Test
+    fun `a clock far off changes nothing`() = runTest {
+        answer = Triple(200, minimums("4.1.1", null), "W/\"min\"")
+        val store = store()
+        for (clock in listOf(0L, Long.MAX_VALUE / 2)) {
+            now = clock
+            store.refresh()
+            assertFalse(store.belowMinimum.value)
+        }
+    }
+
+    @Test
+    fun `a self-hosted backend's minimum is not followed, and moving to one takes the official one's back`() = runTest {
+        answer = Triple(200, minimums("4.2.0", null), "W/\"min\"")
+        val store = store()
+        store.refresh()
+        assertTrue(store.belowMinimum.value)
+
+        base = "https://duck.example.test/v4"
+        store.refresh()
+        assertFalse(store.belowMinimum.value)
+    }
+
+    @Test
+    fun `minimums this build cannot read cost nothing else of the answer`() = runTest {
+        val store = store()
+        for (field in listOf("null", "[]", "\"9.0\"", "{\"play\":9}", "{\"play\":null}", "{\"play\":{}}")) {
+            answer = Triple(200, """{"icon_order":["Naihu"],"minimum_versions":$field}""", null)
+            assertTrue(field, store.refresh())
+            assertFalse(field, store.belowMinimum.value)
+            assertEquals(listOf("Naihu"), store.fresh()?.iconOrder)
+        }
+    }
+
     /** The calendar's GET tells the status dot whether the backend is up; this one does not. */
     @Test
     fun `it tells the server status nothing`() = runTest {
@@ -215,6 +320,12 @@ class AppHomeStoreTest {
             "weight":1,"text_zh":"你好","text_en":"Hello"}],
             "icon_order":["TigerDuckChristmas","NotInThisBuild","TigerDuck"],"fetched_at":"2026-12-02T00:00:00Z"}
         """.trimIndent()
+
+        /** An answer with [play]'s and [fdroid]'s minimums, as the backend is asked to give them (#611). */
+        fun minimums(play: String?, fdroid: String?): String {
+            fun json(version: String?) = version?.let { "\"$it\"" } ?: "null"
+            return """{"greetings":[],"icon_order":[],"minimum_versions":{"apple":null,"play":${json(play)},"fdroid":${json(fdroid)}}}"""
+        }
 
         const val CHANGED = """{"greetings":[],"icon_order":["Naihu"],"fetched_at":"2026-12-02T00:02:00Z"}"""
     }

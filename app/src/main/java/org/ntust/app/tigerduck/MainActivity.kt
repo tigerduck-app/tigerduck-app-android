@@ -16,19 +16,13 @@ import androidx.appcompat.app.AppCompatActivity
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Surface
-import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.saveable.rememberSaveable
-import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -41,6 +35,7 @@ import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.ntust.app.tigerduck.analytics.AnalyticsLogger
+import org.ntust.app.tigerduck.apphome.AppHomeStore
 import org.ntust.app.tigerduck.auth.AuthService
 import org.ntust.app.tigerduck.auth.AuthTokenManager
 import org.ntust.app.tigerduck.data.preferences.AppPreferences
@@ -73,7 +68,8 @@ import org.ntust.app.tigerduck.ui.navigation.AppNavigation
 import org.ntust.app.tigerduck.ui.navigation.CourseSheetPresence
 import org.ntust.app.tigerduck.ui.navigation.Screen
 import org.ntust.app.tigerduck.ui.screen.classtable.sharing.ClassTableImportViewModel
-import org.ntust.app.tigerduck.ui.screen.update.UpdatePromptDialog
+import org.ntust.app.tigerduck.ui.screen.update.UpdatePromptHost
+import org.ntust.app.tigerduck.ui.screen.update.UpdateRequiredHost
 import org.ntust.app.tigerduck.ui.screen.whatsnew.WhatsNewCatalog
 import org.ntust.app.tigerduck.ui.screen.whatsnew.WhatsNewFlow
 import org.ntust.app.tigerduck.ui.screen.whatsnew.WhatsNewScreen
@@ -82,7 +78,7 @@ import org.ntust.app.tigerduck.ui.theme.AppSystemBars
 import org.ntust.app.tigerduck.ui.theme.TigerDuckAppTheme
 import org.ntust.app.tigerduck.ui.theme.TigerDuckTheme
 import org.ntust.app.tigerduck.update.UpdateChecker
-import org.ntust.app.tigerduck.update.UpdateStore
+import org.ntust.app.tigerduck.update.UpdateNeed
 import org.ntust.app.tigerduck.update.WhatsNewGate
 import org.ntust.app.tigerduck.update.WhatsNewRepository
 import org.ntust.app.tigerduck.widget.LibraryShortcutWidget
@@ -114,6 +110,9 @@ class MainActivityHost : AppCompatActivity() {
 
     @Inject
     lateinit var updateChecker: UpdateChecker
+
+    @Inject
+    lateinit var appHomeStore: AppHomeStore
 
     @Inject
     lateinit var whatsNewRepository: WhatsNewRepository
@@ -301,18 +300,18 @@ class MainActivityHost : AppCompatActivity() {
                         },
                     )
 
+                    // "Your build is too old": the backend says it no longer serves this version
+                    // (#611), or answered a request with a 410. While it is up nothing asks beside
+                    // it, the optional prompt least of all.
+                    val need = updateNeed()
+                    UpdateRequiredHost(need)
+
                     // "An update is available" prompt — three actions: Update now (Play Store deep
                     // link), Later (7-day same-version cooldown), Skip this version (indefinite
                     // per-version suppression). Mounted at app root so a tab swap can't strand it.
-                    UpdatePromptHost(updateChecker)
+                    UpdatePromptHost(updateChecker, held = need != UpdateNeed.NONE)
 
-                    // "Your build is too old" — fires on a 410 from our backend, which is how the
-                    // server retires an API version. Separate from UpdatePromptHost above: that one
-                    // is an optional nudge while the app still works, this one means every backend
-                    // call is now failing and only a new build fixes it.
-                    UpdateRequiredHost()
-
-                    WhatsNewHost()
+                    if (need != UpdateNeed.REQUIRED) WhatsNewHost()
                     RootPrompts()
                 }
             }
@@ -339,6 +338,14 @@ class MainActivityHost : AppCompatActivity() {
         }
     }
 
+    /** What the student is told of this version; the demo, whose requests are all refused, hears nothing. */
+    @Composable
+    private fun updateNeed(): UpdateNeed {
+        val apiRetired by ApiVersionGate.isRetired.collectAsStateWithLifecycle()
+        val belowMinimum by appHomeStore.belowMinimum.collectAsStateWithLifecycle()
+        return UpdateNeed.of(apiRetired, belowMinimum)
+    }
+
     /** The prompts that open over any screen, each when nothing else is asking. */
     @Composable
     private fun RootPrompts() {
@@ -350,7 +357,7 @@ class MainActivityHost : AppCompatActivity() {
         val libraryPageShown by libraryPagePresence.shown.collectAsStateWithLifecycle()
         if (firstTriggerPromptMayShow(
                 whatsNewShowing = whatsNewFlow.value != null,
-                updatePromptShowing = updatePending != null,
+                updatePromptShowing = updatePending != null || updateNeed() == UpdateNeed.REQUIRED,
                 pending = pendingPrompt?.key,
                 libraryPageShown = libraryPageShown,
             )
@@ -360,12 +367,12 @@ class MainActivityHost : AppCompatActivity() {
 
         // The one Play Store rating ask (issue #332), at a moment ReviewPrompt picks and, like the
         // prompt above, not over another prompt: the root-level ones here, AppNavigation's
-        // permission warning, reset dialog and sign-in sheet, the retired-API dialog, and the
+        // permission warning, reset dialog and sign-in sheet, the update-required dialog, and the
         // processing spinner. A dialog a page owns is the page's to hold the moment back for.
         val popupPending by serverPushPopupCoordinator.pending.collectAsStateWithLifecycle()
         val permissionWarning by appState.systemPermissions.warningShowing.collectAsStateWithLifecycle()
         val needsReset by appState.needsUserReset.collectAsStateWithLifecycle()
-        val apiRetired by ApiVersionGate.isRetired.collectAsStateWithLifecycle()
+        val updateNeed = updateNeed()
         val processingHolds by appProcessing.holds.collectAsStateWithLifecycle()
         val pinPrompt by pinManager.prompts.pending.collectAsStateWithLifecycle()
         ReviewPromptHost(
@@ -373,7 +380,7 @@ class MainActivityHost : AppCompatActivity() {
             inAppReview = inAppReview,
             otherPromptShowing = whatsNewFlow.value != null || updatePending != null ||
                 pendingPrompt != null || popupPending != null || permissionWarning ||
-                needsReset || apiRetired || appState.ntustSignInSheetRequested ||
+                needsReset || updateNeed != UpdateNeed.NONE || appState.ntustSignInSheetRequested ||
                 processingHolds > 0 || pinPrompt != null,
         )
 
@@ -691,68 +698,6 @@ private fun ServerPushPopupHost(coordinator: ServerPushPopupCoordinator) {
             onConfirm = { coordinator.acknowledge() },
         )
     }
-}
-
-/**
- * Observes [UpdateChecker.pendingUpdate] and renders [UpdatePromptDialog]
- * when an update is awaiting the user's choice. Flavor-safe: on fdroid the
- * flow is permanently null, so the dialog never mounts.
- *
- * Pulls the hosting Activity from `LocalActivity` because the "Update Now"
- * deep link needs an Activity context (FLAG_ACTIVITY_NEW_TASK is required
- * for the Play Store intent, and using the application context for that
- * silently no-ops on some OEM launchers).
- */
-@Composable
-private fun UpdatePromptHost(updateChecker: UpdateChecker) {
-    val pending by updateChecker.pendingUpdate.collectAsStateWithLifecycle()
-    val activity = LocalActivity.current ?: return
-    if (pending != null) {
-        UpdatePromptDialog(
-            onUpdateNow = { updateChecker.onUpdateNow(activity) },
-            onLater = { updateChecker.onLater() },
-            onSkipThisVersion = { updateChecker.onSkipThisVersion() },
-            onDismissRequest = { updateChecker.dismissPrompt() },
-        )
-    }
-}
-
-/**
- * Blocking-ish notice for a build the server no longer answers.
- *
- * Not a hard wall: much of the app is local — the class table, the time
- * machine, cached announcements — and locking a student out of their own
- * timetable would be worse than letting them read it while sync stays
- * broken. So there is no Cancel, but it can be dismissed once read, and it
- * returns on the next launch because [ApiVersionGate] stays latched.
- */
-@Composable
-private fun UpdateRequiredHost() {
-    val retired by ApiVersionGate.isRetired.collectAsStateWithLifecycle()
-    // Per-composition, not persisted: the gate never un-latches, so without
-    // this the dialog would immediately re-show itself.
-    var acknowledged by rememberSaveable { mutableStateOf(false) }
-    val context = LocalContext.current
-    if (!retired || acknowledged) return
-
-    AlertDialog(
-        onDismissRequest = { acknowledged = true },
-        title = { Text(stringResource(R.string.update_required_title)) },
-        text = { Text(stringResource(R.string.update_required_message)) },
-        confirmButton = {
-            TextButton(onClick = {
-                UpdateStore.open(context)
-                acknowledged = true
-            }) {
-                Text(stringResource(R.string.update_required_action))
-            }
-        },
-        dismissButton = {
-            TextButton(onClick = { acknowledged = true }) {
-                Text(stringResource(R.string.action_got_it))
-            }
-        },
-    )
 }
 
 /**
