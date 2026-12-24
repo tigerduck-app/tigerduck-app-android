@@ -127,6 +127,7 @@ class AppState @Inject constructor(
     private val browserData: org.ntust.app.tigerduck.browser.BrowserDataCleaner,
     private val courseChangeStore: org.ntust.app.tigerduck.coursechanges.CourseChangeStore,
     private val crashReports: org.ntust.app.tigerduck.crash.CrashReports,
+    private val appHome: org.ntust.app.tigerduck.apphome.AppHomeRefresh,
 ) {
     /**
      * Whether the demo account was signed in when this process started. Sampled once, for what
@@ -135,17 +136,14 @@ class AppState @Inject constructor(
      */
     private val demoMode = session.isDemo
 
-    init {
-        if (demoMode) {
-            org.ntust.app.tigerduck.ui.component.ServerStatusTracker.enterDemoMode()
-        }
-    }
-
     private val scope = CoroutineScope(Dispatchers.Main + SupervisorJob())
     private var syncJob: Job? = null
 
     init {
-        if (demoMode) scope.launch { demoAccount.reapply() }
+        if (demoMode) {
+            org.ntust.app.tigerduck.ui.component.ServerStatusTracker.enterDemoMode()
+            scope.launch { demoAccount.reapply() }
+        }
     }
 
     private val _loadingState = MutableStateFlow(LoadingState.IDLE)
@@ -603,6 +601,7 @@ class AppState @Inject constructor(
         // Asked nothing until now, and no return to the app comes at the wizard's end; nor are crash reports sent before it.
         scope.launch { courseChangeStore.refresh(session.current) }
         scope.launch { crashReports.send(session.current) }
+        scope.launch { appHome.afterWizard() }
     }
 
     /**

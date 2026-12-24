@@ -35,4 +35,14 @@ class AppHomeRefresh internal constructor(
         // out sent the student back to the wizard, and this answer was asked for before it.
         icon.follow(answer.iconOrder, since, onboarded)
     }
+
+    /**
+     * The wizard's end, a rerun's and one after a full reset included: the answer nothing asked for
+     * until now, as no return to the app comes then, so a build below the minimum version is told at
+     * once (#611). The icon order waits for the next launch or return, which follows it as always: a
+     * new icon could close the window the wizard has just ended in, with Home or the update dialog up.
+     */
+    suspend fun afterWizard() {
+        if (onboarded()) store.refresh()
+    }
 }
