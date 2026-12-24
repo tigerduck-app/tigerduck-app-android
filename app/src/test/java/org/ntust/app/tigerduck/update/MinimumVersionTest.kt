@@ -2,19 +2,14 @@ package org.ntust.app.tigerduck.update
 
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
 /** Which running versions a minimum leaves out, by the backend's own comparison (`version_below`). */
 class MinimumVersionTest {
 
-    private fun refuses(
-        minimum: String?,
-        running: String = "4.2.0",
-        channel: String = "play",
-        base: String = OFFICIAL,
-    ) = MinimumVersion(channel, running, OFFICIAL)
-        .refuses(if (minimum == null) emptyMap() else mapOf("play" to minimum), base)
+    private fun refuses(minimum: String?, running: String = "4.2.0") = MinimumVersion("play", running, OFFICIAL).refuses(minimum)
 
     @Test
     fun `an older version is refused, the minimum itself and a newer one are not`() {
@@ -29,10 +24,12 @@ class MinimumVersionTest {
 
     @Test
     fun `each channel has its own minimum, F-Droid's version name read past its suffix`() {
-        assertFalse("Play's minimum is not F-Droid's", refuses("9.0.0", channel = "fdroid"))
+        val minimums = mapOf("play" to "9.0.0", "fdroid" to "4.2.0")
+        assertEquals("9.0.0", MinimumVersion("play", "4.2.0", OFFICIAL).of(minimums))
         val fdroid = MinimumVersion("fdroid", "4.2.0-fdroid", OFFICIAL)
-        assertTrue(fdroid.refuses(mapOf("play" to "1.0", "fdroid" to "4.3.0"), OFFICIAL))
-        assertFalse(fdroid.refuses(mapOf("play" to "9.0", "fdroid" to "4.2.0"), OFFICIAL))
+        assertFalse(fdroid.refuses(fdroid.of(minimums)))
+        assertTrue(fdroid.refuses("4.3.0"))
+        assertNull(MinimumVersion("other", "4.2.0", OFFICIAL).of(minimums))
     }
 
     @Test
@@ -44,8 +41,11 @@ class MinimumVersionTest {
     }
 
     @Test
-    fun `a self-hosted backend's minimum says nothing of this build`() {
-        assertFalse(refuses("9.0.0", base = "https://duck.example.test/v4"))
+    fun `only the official backend counts, whichever API version names it`() {
+        val minimum = MinimumVersion("play", "4.2.0", OFFICIAL)
+        assertTrue(minimum.isOfficial(OFFICIAL))
+        assertTrue(minimum.isOfficial("https://API.example.test:443/v3/"))
+        assertFalse(minimum.isOfficial("https://duck.example.test/v4"))
     }
 
     private companion object {

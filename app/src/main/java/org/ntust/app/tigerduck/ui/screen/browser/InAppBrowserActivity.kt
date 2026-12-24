@@ -85,6 +85,7 @@ import org.ntust.app.tigerduck.browser.BrowserSignIns
 import org.ntust.app.tigerduck.browser.BrowserSiteSignIn
 import org.ntust.app.tigerduck.browser.BrowserUpload
 import org.ntust.app.tigerduck.browser.BrowserUserAgent
+import org.ntust.app.tigerduck.ui.screen.update.closesForRequiredUpdate
 import org.ntust.app.tigerduck.util.PageZoom
 import org.ntust.app.tigerduck.browser.FindMode
 import org.ntust.app.tigerduck.browser.CertificateInfo
@@ -233,7 +234,7 @@ class InAppBrowserActivity : AppCompatActivity() {
         super.onCreate(savedInstanceState)
         anyPage = BuildConfig.DEBUG && intent.getBooleanExtra(InAppBrowser.EXTRA_ANY_PAGE, false)
         val target = InAppBrowser.startPage(intent.getStringExtra(InAppBrowser.EXTRA_URL), anyPage)
-        if (target == null || !takeOpening()) {
+        if (target == null || closesForRequiredUpdate() || !takeOpening()) {
             finish()
             return
         }
@@ -259,10 +260,9 @@ class InAppBrowserActivity : AppCompatActivity() {
 
         pendingPage = SavedPage.readFrom(savedInstanceState)
         loads.signInTarget = pendingPage?.signInTarget
-        // The first WebView in a process loads the WebView provider, and making one takes the main
-        // thread for a while even then. Made here, it held the window's first frame back, and the
-        // opening animation waited for it: the browser felt slow to open. Made after the first
-        // frame, the bars are on screen from the start, over a light page area.
+        // The first WebView in a process loads the WebView provider, and making one holds the main
+        // thread for a while even then. Made here, it held the window's first frame and its opening
+        // animation back. Made after it, the bars are on screen from the start, over a light page area.
         afterFirstFrame(window.decorView) {
             if (isFinishing || isDestroyed) return@afterFirstFrame
             webView = createWebView() ?: return@afterFirstFrame finish()

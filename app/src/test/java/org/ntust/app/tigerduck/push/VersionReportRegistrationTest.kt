@@ -22,8 +22,10 @@ import org.json.JSONObject
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
+import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.ntust.app.tigerduck.BuildConfig
@@ -35,6 +37,8 @@ import org.ntust.app.tigerduck.data.preferences.V3TokenStore
 import org.ntust.app.tigerduck.network.ApiVersionGate
 import org.ntust.app.tigerduck.network.backend.BackendError
 import org.ntust.app.tigerduck.network.resolveAnnouncementEndpoint
+import org.ntust.app.tigerduck.shared.RequestStop
+import org.ntust.app.tigerduck.util.RequestStopRule
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
 import org.robolectric.annotation.Config
@@ -49,6 +53,7 @@ import java.util.concurrent.TimeUnit
 @RunWith(RobolectricTestRunner::class)
 @Config(application = Application::class)
 class VersionReportRegistrationTest {
+    @get:Rule val stop = RequestStopRule()
 
     private lateinit var context: Application
     private lateinit var prefs: AppPreferences
@@ -279,5 +284,28 @@ class VersionReportRegistrationTest {
 
         assertFalse("a 503 says nothing about the version the backend holds", ApiVersionGate.isRetired.value)
         assertEquals(2, registers.size)
+    }
+
+    /**
+     * A student updates the app from the update page: the new build starts free, and its version goes
+     * out though nothing could before. One that is still below the minimum sends it once it is freed.
+     */
+    @Test
+    fun `an app that was blocked tells the backend its version once it may, and is not blocked by the build before`() = runTest {
+        RequestStop.set(true)
+        val service = service()
+        service.startVersionReport()
+        awaitUntil { runCatching { service.startVersionReport() }.isSuccess }
+        assertTrue(registers.isEmpty())
+        assertTrue("the backend still holds the build before", holds())
+
+        RequestStop.set(false)
+        ApiVersionGate.note(BackendError(410, "app_version_retired"), official = true)
+        assertNull("judged by the build before", ApiVersionGate.retirement.value)
+        awaitUntil { registers.isNotEmpty() && !holds() }
+
+        assertEquals(BuildConfig.VERSION_NAME, JSONObject(registers.last().first).getString("app_version"))
+        ApiVersionGate.note(BackendError(410, "app_version_retired"), official = true)
+        assertEquals("now it is about this build", ApiVersionGate.Retirement.VERSION, ApiVersionGate.retirement.value)
     }
 }

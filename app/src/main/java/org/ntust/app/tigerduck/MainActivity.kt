@@ -23,7 +23,6 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.res.stringResource
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.lifecycleScope
@@ -32,10 +31,10 @@ import dagger.hilt.android.AndroidEntryPoint
 import javax.inject.Inject
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.ntust.app.tigerduck.analytics.AnalyticsLogger
-import org.ntust.app.tigerduck.apphome.AppHomeStore
 import org.ntust.app.tigerduck.auth.AuthService
 import org.ntust.app.tigerduck.auth.AuthTokenManager
 import org.ntust.app.tigerduck.auth.session.AccountSession
@@ -55,12 +54,13 @@ import org.ntust.app.tigerduck.review.ReviewPrompt
 import org.ntust.app.tigerduck.serverpush.ServerPopupRequest
 import org.ntust.app.tigerduck.serverpush.ServerPushIntentToken
 import org.ntust.app.tigerduck.serverpush.ServerPushPopupCoordinator
+import org.ntust.app.tigerduck.serverpush.ServerPushPopupHost
+import org.ntust.app.tigerduck.shared.RequestStop
 import org.ntust.app.tigerduck.ui.AppProcessing
 import org.ntust.app.tigerduck.ui.AppScale
 import org.ntust.app.tigerduck.ui.AppState
 import org.ntust.app.tigerduck.ui.component.AppProcessingHost
 import org.ntust.app.tigerduck.ui.component.PinMismatchHost
-import org.ntust.app.tigerduck.ui.component.TigerDuckDialog
 import org.ntust.app.tigerduck.ui.firsttrigger.FirstTriggerPromptController
 import org.ntust.app.tigerduck.ui.firsttrigger.FirstTriggerPromptHost
 import org.ntust.app.tigerduck.ui.firsttrigger.firstTriggerPromptMayShow
@@ -69,6 +69,7 @@ import org.ntust.app.tigerduck.ui.navigation.CourseSheetPresence
 import org.ntust.app.tigerduck.ui.navigation.Screen
 import org.ntust.app.tigerduck.ui.screen.classtable.sharing.ClassTableImportViewModel
 import org.ntust.app.tigerduck.ui.screen.onboarding.NotificationAskAfterPrivacyPage
+import org.ntust.app.tigerduck.ui.screen.update.RequiredUpdateWall
 import org.ntust.app.tigerduck.ui.screen.update.UpdatePromptHost
 import org.ntust.app.tigerduck.ui.screen.update.UpdatePrompts
 import org.ntust.app.tigerduck.ui.screen.whatsnew.WhatsNewCatalog
@@ -114,9 +115,6 @@ class MainActivityHost : AppCompatActivity() {
 
     @Inject
     lateinit var accountSession: AccountSession
-
-    @Inject
-    lateinit var appHomeStore: AppHomeStore
 
     @Inject
     lateinit var whatsNewRepository: WhatsNewRepository
@@ -233,19 +231,19 @@ class MainActivityHost : AppCompatActivity() {
         // asked again, and a mail a composer has open is not offered (HeldSendStore.orphan).
         reopenHeldMail()
         // A share link held while no one could import it opens once someone signs in and onboarding
-        // is finished, in either order. Only in the Activity on screen: another one, stopped in
-        // another app's task, would take it and open its import where no one sees it.
+        // is finished, in either order, and no update is required. Only in the Activity on screen:
+        // another one, stopped in another app's task, would open its import where no one sees it.
         lifecycleScope.launch {
             repeatOnLifecycle(Lifecycle.State.STARTED) {
-                combine(authService.authState, snapshotFlow { appState.showOnboarding }) { signedIn, onboarding ->
-                    signedIn && !onboarding
+                combine(authService.authState, snapshotFlow { appState.showOnboarding }, RequestStop.stopped) { signedIn, onboarding, stopped ->
+                    signedIn && !onboarding && !stopped
                 }.collect { mayImport -> heldShareLink.release(mayImport)?.let(::importSharedClassTable) }
             }
         }
 
         // Re-prompt for app updates only on a genuine fresh start, never on a
         // rotation/config-change recreation (issue #89).
-        if (savedInstanceState == null) {
+        if (savedInstanceState == null && !RequestStop.isStopped) {
             updateChecker.maybePromptForUpdate()
         }
         // Resolve "What's new" on every onCreate, including config-change
@@ -257,6 +255,10 @@ class MainActivityHost : AppCompatActivity() {
         // pages that were on screen.
         resolveWhatsNew(savedInstanceState)
 
+        // The app is free again while in front: as at a return to it.
+        lifecycleScope.launch {
+            RequestStop.stopped.drop(1).collect { if (!it && lifecycle.currentState == Lifecycle.State.RESUMED) askServersOnReturn() }
+        }
         setContent { AppRoot() }
     }
 
@@ -287,34 +289,37 @@ class MainActivityHost : AppCompatActivity() {
             visualPreset = appState.visualPreset,
         ) {
             Surface(modifier = Modifier.fillMaxSize()) {
-                Box(modifier = Modifier.fillMaxSize()) {
-                    AppNavigation(
-                        appState = appState,
-                        analyticsLogger = analyticsLogger,
-                        widgetStartRoute = widgetStartRoute.value,
-                        onStartRouteConsumed = {
-                            widgetStartRoute.value = null
-                            // Clear the deep-link payload so a later onCreate (e.g. after
-                            // rotation) doesn't re-navigate to the route the user already consumed.
-                            intent?.let {
-                                it.data = null
-                                it.removeExtra(StartRoute.EXTRA)
-                                intent = it
-                            }
-                        },
-                    )
+                // Nothing of the app is composed while this version must be updated (#611).
+                RequiredUpdateWall {
+                    Box(modifier = Modifier.fillMaxSize()) {
+                        AppNavigation(
+                            appState = appState,
+                            analyticsLogger = analyticsLogger,
+                            widgetStartRoute = widgetStartRoute.value,
+                            onStartRouteConsumed = {
+                                widgetStartRoute.value = null
+                                // Clear the deep-link payload so a later onCreate (e.g. after
+                                // rotation) doesn't re-navigate to the route the user already consumed.
+                                intent?.let {
+                                    it.data = null
+                                    it.removeExtra(StartRoute.EXTRA)
+                                    intent = it
+                                }
+                            },
+                        )
 
-                    // "Your build is too old", by the minimum version (#611) or a 410. What is inside
-                    // waits for it, and for the wizard or the privacy page shown again.
-                    val tooOld = tooOldOutsideDemo(accountSession, appHomeStore.belowMinimum)
-                    UpdatePrompts(tooOld, setupPageShowing = appState.showsSetupPage) {
-                        // "An update is available": Update now, Later (7-day same-version cooldown)
-                        // or Skip this version. At the app's root, so a tab swap can't strand it.
-                        UpdatePromptHost(updateChecker)
-                        WhatsNewHost()
-                        PromptsAfterWhatsNew()
+                        // "Your build is too old", by a self-hosted backend or a 410 with no code. What is
+                        // inside waits for it, and for the wizard or the privacy page shown again.
+                        val tooOld = tooOldOutsideDemo(accountSession)
+                        UpdatePrompts(tooOld, setupPageShowing = appState.showsSetupPage) {
+                            // "An update is available": Update now, Later (7-day same-version cooldown)
+                            // or Skip this version. At the app's root, so a tab swap can't strand it.
+                            UpdatePromptHost(updateChecker)
+                            WhatsNewHost()
+                            PromptsAfterWhatsNew()
+                        }
+                        RootPrompts(tooOld)
                     }
-                    RootPrompts(tooOld)
                 }
             }
         }
@@ -402,13 +407,17 @@ class MainActivityHost : AppCompatActivity() {
 
     override fun onResume() {
         super.onResume()
+        liveActivityManager.refresh()
+        applyRotationPreference()
+        if (!RequestStop.isStopped) askServersOnReturn()
+    }
+
+    private fun askServersOnReturn() {
         // The library sign-in state read again, and a sign-in with the stored
         // credentials once the day-long token has run out.
         lifecycleScope.launch { libraryReturnSignIn.onAppResumed() }
         refreshAcademicCalendar()
-        liveActivityManager.refresh()
         updateChecker.resume(this)
-        applyRotationPreference()
         refreshMoodleCredentials()
         // Signs in to the backend again after a sign-in that failed or a
         // session it dropped. Does nothing with a session, without an account,
@@ -583,7 +592,7 @@ class MainActivityHost : AppCompatActivity() {
         val text = takeSharedClassTableCode(intent, restored)
         if (hadData && intent.data == null) setIntent(intent)
         text ?: return
-        val mayImport = authService.authState.value && !appState.showOnboarding
+        val mayImport = authService.authState.value && !appState.showOnboarding && !RequestStop.isStopped
         heldShareLink.arrived(text, mayImport)?.let(::importSharedClassTable)
     }
 
@@ -678,26 +687,13 @@ class MainActivityHost : AppCompatActivity() {
     }
 
     private fun requestNotificationPermissionIfNeeded() {
+        if (RequestStop.isStopped) return // not over the update page: the next start asks
         // The wizard asks on a page of its own; the privacy page shown again owes it for after.
         if (appState.showsSetupPage) return
         appState.privacyPage.notificationAskDone()
         if (appState.systemPermissions.shouldRequestNotificationsAtLaunch()) {
             requestNotificationPermission.launch(Manifest.permission.POST_NOTIFICATIONS)
         }
-    }
-}
-
-@Composable
-private fun ServerPushPopupHost(coordinator: ServerPushPopupCoordinator) {
-    val popup by coordinator.pending.collectAsStateWithLifecycle()
-    popup?.let { req ->
-        TigerDuckDialog(
-            onDismissRequest = { coordinator.acknowledge() },
-            title = req.title,
-            message = req.body,
-            confirmText = stringResource(android.R.string.ok),
-            onConfirm = { coordinator.acknowledge() },
-        )
     }
 }
 

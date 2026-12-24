@@ -54,6 +54,7 @@ import org.ntust.app.tigerduck.ui.AppState
 import org.ntust.app.tigerduck.ui.component.ContentCard
 import org.ntust.app.tigerduck.ui.component.PageScaffold
 import org.ntust.app.tigerduck.ui.component.SectionHeader
+import org.ntust.app.tigerduck.ui.screen.update.closesForRequiredUpdate
 import org.ntust.app.tigerduck.ui.theme.AppSystemBars
 import org.ntust.app.tigerduck.ui.theme.TigerDuckAppTheme
 import javax.inject.Inject
@@ -86,6 +87,7 @@ class WidgetClassTableActivity : AppCompatActivity() {
         setResult(RESULT_CANCELED, result())
         // Exported for the launcher, so only an id of this app's Today or Week widgets is taken.
         val provider = AppWidgetManager.getInstance(this).getAppWidgetInfo(appWidgetId)?.provider
+        if (closesForRequiredUpdate()) return
         if (!WidgetClassTable.takesChoice(provider, packageName)) {
             finish()
             return

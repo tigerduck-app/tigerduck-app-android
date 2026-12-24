@@ -3,6 +3,7 @@ package org.ntust.app.tigerduck.network
 import okhttp3.Interceptor
 import okhttp3.Response
 import org.ntust.app.tigerduck.data.preferences.AppPreferences
+import org.ntust.app.tigerduck.network.backend.ApiBase
 import org.ntust.app.tigerduck.network.backend.BackendError
 
 /**
@@ -23,11 +24,13 @@ import org.ntust.app.tigerduck.network.backend.BackendError
  * follow it.
  */
 class ApiVersionInterceptor internal constructor(
+    // The official backend's base URL, whose retirement by name blocks the app; a self-hosted one's only tells.
+    private val official: String? = null,
     // Our backend's base URL as the endpoint setting names it now; null when it cannot be read.
     private val backend: () -> String?,
 ) : Interceptor {
 
-    constructor(prefs: AppPreferences) : this({ backendBase(prefs) })
+    constructor(prefs: AppPreferences) : this(resolveAnnouncementEndpoint(null).url, { backendBase(prefs) })
 
     override fun intercept(chain: Interceptor.Chain): Response {
         // Read before it goes: an answer that comes back after this build's version reached the
@@ -37,8 +40,16 @@ class ApiVersionInterceptor internal constructor(
         // Only a 410 can retire the app, so only a 410's body is read for its code, and only a
         // code that retires it latches (BackendError.retiresApp). Peeked, so the caller still
         // reads the whole body.
-        if (response.code == 410 && isBackendRequest(backend(), chain.request().url.toString())) {
-            ApiVersionGate.note(BackendError.of(response), sentAt)
+        if (response.code == 410) {
+            // Who answered decides, not the endpoint set by now: a late answer of a self-hosted
+            // backend never blocks a student back at the official one, and the official one's
+            // retirement is not lost to a move away, though it blocks only once back (RequiredUpdate).
+            val url = chain.request().url
+            val byOfficial = official != null && ApiBase.serves(official, url)
+            val error = BackendError.of(response)
+            if (byOfficial && error.code != null || isBackendRequest(backend(), url.toString())) {
+                ApiVersionGate.note(error, sentAt, byOfficial)
+            }
         }
         return response
     }

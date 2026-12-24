@@ -9,6 +9,7 @@ import okhttp3.ResponseBody.Companion.toResponseBody
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
@@ -26,9 +27,9 @@ class ApiVersionInterceptorTest {
     @After fun tearDown() = ApiVersionGate.resetForTesting()
 
     /** Sends a GET to [url] and has it answered [code] with [body], read in full as a caller would. */
-    private fun answer(url: String, code: Int, body: String): String {
+    private fun answer(url: String, code: Int, body: String, official: String? = null, backend: String = BACKEND): String {
         val client = OkHttpClient.Builder()
-            .addInterceptor(ApiVersionInterceptor { BACKEND })
+            .addInterceptor(ApiVersionInterceptor(official) { backend })
             .addInterceptor { chain ->
                 Response.Builder()
                     .request(chain.request())
@@ -152,6 +153,42 @@ class ApiVersionInterceptorTest {
         client.newCall(Request.Builder().url("$BACKEND/sync/revision").build()).execute().close()
 
         assertTrue("sent before it was answered", sentAt!! - answeredAt < 0)
+        assertFalse(ApiVersionGate.isRetired.value)
+    }
+
+    /** The official backend's blocks the app until it is updated; another's, and one without a code, only tells. */
+    @Test
+    fun `what the official backend retires by name is told apart from the rest`() {
+        val version = """{"error": "app_version_retired"}"""
+        answer("$BACKEND/sync/full", 410, version, official = "https://official.example.test/v4")
+        assertNull("a self-hosted backend's", ApiVersionGate.retirement.value)
+        assertTrue(ApiVersionGate.isRetired.value)
+
+        ApiVersionGate.resetForTesting()
+        answer("$BACKEND/sync/full", 410, "", official = BACKEND)
+        assertNull("no code", ApiVersionGate.retirement.value)
+        assertTrue(ApiVersionGate.isRetired.value)
+
+        ApiVersionGate.resetForTesting()
+        answer("$BACKEND/sync/full", 410, version, official = "https://api.example.test/v4")
+        assertEquals("one backend whatever its version", ApiVersionGate.Retirement.VERSION, ApiVersionGate.retirement.value)
+        answer("$BACKEND/sync/full", 410, """{"error": "api_retired"}""", official = BACKEND)
+        answer("$BACKEND/sync/full", 410, version, official = BACKEND)
+        assertEquals(ApiVersionGate.Retirement.API, ApiVersionGate.retirement.value)
+        assertFalse(ApiVersionGate.isRetired.value)
+    }
+
+    /** The endpoint setting can move while a request is out: who answered decides, not what is set by then. */
+    @Test
+    fun `a late answer counts for the server that gave it, not for the one set by now`() {
+        val selfHosted = "https://duck.example.test/v4"
+        val version = """{"error": "app_version_retired"}"""
+        answer("$selfHosted/sync/full", 410, version, official = BACKEND, backend = BACKEND)
+        assertNull("back at the official one, a self-hosted one's blocks nothing", ApiVersionGate.retirement.value)
+        assertFalse(ApiVersionGate.isRetired.value)
+
+        answer("$BACKEND/sync/full", 410, version, official = BACKEND, backend = selfHosted)
+        assertEquals("the official one's is not lost", ApiVersionGate.Retirement.VERSION, ApiVersionGate.retirement.value)
         assertFalse(ApiVersionGate.isRetired.value)
     }
 }
