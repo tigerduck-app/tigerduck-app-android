@@ -144,7 +144,7 @@ class ReviewPromptWiringTest {
         val call = text.substring(text.indexOf("ReviewPromptHost("), text.indexOf("// Operator-issued popup"))
         for (state in listOf(
             "whatsNewFlow.value != null", "updatePending != null", "pendingPrompt != null", "popupPending != null",
-            "permissionWarning", "needsReset", "updateNeed != UpdateNeed.NONE", "ntustSignInSheetRequested",
+            "permissionWarning", "needsReset", "tooOld", "ntustSignInSheetRequested",
         )) {
             assertTrue("ReviewPromptHost no longer stays off $state", state in call)
         }

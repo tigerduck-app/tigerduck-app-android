@@ -13,12 +13,11 @@ import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.window.DialogProperties
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import org.ntust.app.tigerduck.R
 import org.ntust.app.tigerduck.update.UpdateChecker
-import org.ntust.app.tigerduck.update.UpdateNeed
 import org.ntust.app.tigerduck.update.UpdateStore
+import java.util.UUID
 
 /**
  * Observes [UpdateChecker.pendingUpdate] and renders [UpdatePromptDialog]
@@ -45,25 +44,26 @@ internal fun UpdatePromptHost(updateChecker: UpdateChecker) {
 }
 
 /**
- * The update notice [need] calls for, and one prompt at a time: [held], the prompts that wait for
- * it, shows while the notice is not up, so none stays held once a notice that can be closed is.
- * They wait for the wizard or the privacy page shown again too ([setupPageShowing]), which the
- * notice comes up over: it is answered first.
+ * The notice of a build the backend no longer serves ([tooOld]), and one prompt at a time: [held],
+ * the prompts that wait for it, shows while the notice is not up, so none stays held once it was
+ * closed. They wait for the wizard or the privacy page shown again too ([setupPageShowing]), which
+ * the notice comes up over: it is answered first.
  */
 @Composable
 internal fun UpdatePrompts(
-    need: UpdateNeed,
+    tooOld: Boolean,
     setupPageShowing: Boolean,
     openStore: (Context) -> Unit = { UpdateStore.open(it) },
+    run: String = THIS_RUN,
     held: @Composable () -> Unit,
 ) {
-    // Per window, not kept: the gate never un-latches, so without this the
-    // notice would come straight back.
-    var read by rememberSaveable { mutableStateOf(false) }
+    // The gate never un-latches, so without this the notice would come straight back. The run of the
+    // app it was read in, as a window the system rebuilds in a new process is a launch: told again.
+    var readIn by rememberSaveable { mutableStateOf<String?>(null) }
     // A notice can come up over a prompt already open: what it saved comes back with it.
     val kept = rememberSaveableStateHolder()
-    if (need.noticeShowing(read)) {
-        UpdateNotice(need, onRead = { read = true }, openStore)
+    if (tooOld && readIn != run) {
+        UpdateNotice(onRead = { readIn = run }, openStore)
     } else if (!setupPageShowing) {
         kept.SaveableStateProvider(HELD) { held() }
     }
@@ -71,26 +71,22 @@ internal fun UpdatePrompts(
 
 private const val HELD = "held"
 
+/** Names this process, as no other one is named. */
+private val THIS_RUN = UUID.randomUUID().toString()
+
 /**
- * The one notice for a build the server no longer answers, whichever way it said so; [openStore]
+ * The one notice for a build the backend no longer serves, whichever way it said so; [openStore]
  * opens the store the build came from, Play or F-Droid.
  *
- * [UpdateNeed.ADVISED], after a 410, is not a hard wall: much of the app is local — the class
- * table, the time machine, cached announcements — so it can be closed once read, and returns
- * at the next launch's 410.
- *
- * [UpdateNeed.REQUIRED], below the minimum version the maintainers set (#611), cannot be closed.
- * It goes when the backend answers with a minimum this build meets, and lasts no longer than the
- * process: the next one shows it once the backend has answered it too, so not while offline.
+ * Not a hard wall: only what goes through our backend stops, syncing and pen pals above all. The
+ * class table, the school's own pages and the mail go on, so it can be closed once read, and
+ * returns at the next launch once the backend has answered that one too, so not while offline.
  */
 @Composable
-private fun UpdateNotice(need: UpdateNeed, onRead: () -> Unit, openStore: (Context) -> Unit) {
-    val required = need == UpdateNeed.REQUIRED
+private fun UpdateNotice(onRead: () -> Unit, openStore: (Context) -> Unit) {
     val context = LocalContext.current
-
     AlertDialog(
-        onDismissRequest = { if (!required) onRead() },
-        properties = DialogProperties(dismissOnBackPress = !required, dismissOnClickOutside = !required),
+        onDismissRequest = onRead,
         title = { Text(stringResource(R.string.update_required_title)) },
         text = { Text(stringResource(R.string.update_required_message)) },
         confirmButton = {
@@ -101,11 +97,9 @@ private fun UpdateNotice(need: UpdateNeed, onRead: () -> Unit, openStore: (Conte
                 Text(stringResource(R.string.update_required_action))
             }
         },
-        dismissButton = if (required) null else {
-            {
-                TextButton(onClick = onRead) {
-                    Text(stringResource(R.string.action_got_it))
-                }
+        dismissButton = {
+            TextButton(onClick = onRead) {
+                Text(stringResource(R.string.action_got_it))
             }
         },
     )

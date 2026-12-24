@@ -7,7 +7,7 @@ package org.ntust.app.tigerduck.update
  * GET needs no account, so a signed-out student is told too; a signed-in one's requests answer
  * 410 besides ([org.ntust.app.tigerduck.network.ApiVersionGate]).
  *
- * Only [officialBase]'s answer counts: a self-hosted backend set in Settings must not shut the app.
+ * Only [officialBase]'s answer counts: a self-hosted backend set in Settings says nothing of this build.
  * [channel] and [running] are this build's.
  */
 internal class MinimumVersion(
@@ -36,33 +36,5 @@ internal class MinimumVersion(
 
     private companion object {
         val LEADING_NUMBERS = Regex("""^\d+(?:\.\d+)*""")
-    }
-}
-
-/** What the student is told of the running version. */
-internal enum class UpdateNeed {
-    /** Nothing: the backend serves it, or has said nothing. */
-    NONE,
-
-    /** The backend refused a request over it: told once a launch, and the app stays usable. */
-    ADVISED,
-
-    /** It is below the minimum the backend answered this process with: told as long as that answer stands. */
-    REQUIRED,
-    ;
-
-    /**
-     * Whether the notice is up, [read] being whether the student has closed it in this window. What
-     * waits for it waits no longer than that.
-     */
-    fun noticeShowing(read: Boolean): Boolean = this == REQUIRED || (this == ADVISED && !read)
-
-    companion object {
-        /** One answer for both signals, so a signed-in student, who meets both, sees one prompt. */
-        fun of(apiRetired: Boolean, belowMinimum: Boolean): UpdateNeed = when {
-            belowMinimum -> REQUIRED
-            apiRetired -> ADVISED
-            else -> NONE
-        }
     }
 }
