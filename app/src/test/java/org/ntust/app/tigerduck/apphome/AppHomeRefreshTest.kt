@@ -132,6 +132,54 @@ class AppHomeRefreshTest {
     }
 
     /**
+     * The wizard's end brings no return to the app, so it asks itself (#611): the first one's, a
+     * rerun's, and one after a full reset. The icon order waits for the next return, as a new icon
+     * could close the window the wizard ended in.
+     */
+    @Test
+    fun `the wizard's end fetches the answer at once, and leaves the icon to the next return`() = runTest {
+        val app = AppPreferences(context)
+        val refresh = AppHomeRefresh(store, app)
+        refresh.afterWizard()
+        assertEquals("never before it is finished", 0, calls)
+
+        app.hasCompletedOnboarding = true
+        app.onboardingVersion = AppPreferences.ONBOARDING_VERSION - 1
+        refresh.run()
+        refresh.afterWizard()
+        assertEquals("nor while it is shown again", 0, calls)
+
+        app.onboardingVersion = AppPreferences.ONBOARDING_VERSION
+        refresh.afterWizard()
+        assertEquals(1, calls)
+        assertEquals("fetched", listOf("TigerDuckChristmas"), store.fresh()?.iconOrder)
+        assertNull("not followed", app.appIcon.appliedOrder.value)
+
+        refresh.run()
+        assertEquals(listOf("TigerDuckChristmas"), app.appIcon.appliedOrder.value)
+    }
+
+    @Test
+    fun `the end of the wizard a full reset sent the student back to fetches again`() = runBlocking {
+        val app = finishedApp()
+        val refresh = AppHomeRefresh(store, app)
+        refresh.run()
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+        try {
+            fullReset(app).start(scope) {}.join()
+        } finally {
+            scope.cancel()
+        }
+        refresh.afterWizard()
+        assertEquals("back in the wizard", 1, calls)
+
+        val finished = finishedApp()
+        AppHomeRefresh(store, finished).afterWizard()
+        assertEquals(2, calls)
+        assertNull(finished.appIcon.appliedOrder.value)
+    }
+
+    /**
      * A full reset while the answer is on its way: the reset clears the pick and the order and
      * sends the student back to the wizard. The answer that lands after it applies nothing, so the
      * launcher stays on the build's own icon and the wizard's window stays open.
