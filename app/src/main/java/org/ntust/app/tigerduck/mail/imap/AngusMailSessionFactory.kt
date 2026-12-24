@@ -66,6 +66,7 @@ private class AskingStore(
     override fun preLogin(p: IMAPProtocol) {
         val asked = stillWanted ?: { true }
         val refusal = try {
+            RequestStop.check()
             if (asked()) {
                 logins.incrementAndGet()
                 return

@@ -41,6 +41,7 @@ import org.ntust.app.tigerduck.mail.model.MailBody
 import org.ntust.app.tigerduck.mail.model.MailFlags
 import org.ntust.app.tigerduck.mail.model.MailPage
 import org.ntust.app.tigerduck.mail.model.MailSummary
+import org.ntust.app.tigerduck.shared.RequestStop
 import java.io.ByteArrayInputStream
 import java.io.ByteArrayOutputStream
 import java.io.InputStream
@@ -68,7 +69,9 @@ class AngusMailSession internal constructor(private val store: IMAPStore, privat
 
     // --- plumbing ------------------------------------------------------------
 
+    // Each command asks first (RequestStop), between two of one hold too; a move is one, and finishes.
     private inline fun <T> io(block: () -> T): T = try {
+        RequestStop.check()
         block()
     } catch (e: Exception) {
         throw MailErrors.classify(e)
@@ -84,13 +87,10 @@ class AngusMailSession internal constructor(private val store: IMAPStore, privat
         if (current != null && current.isOpen && current.fullName == name &&
             (current.mode == mode || current.mode == Folder.READ_WRITE)
         ) {
-            // A held-open folder only learns about mail delivered by another
-            // connection through an untagged EXISTS, and the server attaches
-            // that to the *next* command's response rather than retroactively
-            // to whatever command happened to be racing the delivery. Without
-            // this NOOP, the first fetch after new mail arrives can see the
-            // updated count but miss that message's data in the same round
-            // trip (reproduced against GreenMail; not a test-double quirk).
+            // A held-open folder only learns about mail another connection delivered through an
+            // untagged EXISTS, which the server attaches to the *next* command's response. Without
+            // this NOOP, the first fetch after new mail arrives can see the updated count but miss
+            // that message's data (reproduced against GreenMail; not a test-double quirk).
             current.doCommand(IMAPFolder.ProtocolCommand { p: IMAPProtocol -> p.simpleCommand("NOOP", null) })
             return current
         }
@@ -259,6 +259,7 @@ class AngusMailSession internal constructor(private val store: IMAPStore, privat
         val attachments = mutableListOf<MailAttachment>()
         val inline = LinkedHashMap<String, InlineImage>()
         for (leaf in MimeWalker.leaves(m)) {
+            RequestStop.check() // each part is a FETCH
             when (val kind = kindOf(leaf.part)) {
                 is PartKind.Text -> if (kind.html) html += readText(leaf.part) else plain += readText(leaf.part)
                 // [kindOf] only names a part inline once BODYSTRUCTURE has put it under the
@@ -402,8 +403,7 @@ class AngusMailSession internal constructor(private val store: IMAPStore, privat
         val f = folder(folder, Folder.READ_WRITE)
         f.requireUidValidity(uidValidity)
         val m = message(f, uid)
-        // If copyMessages throws (e.g. target doesn't exist), we return here
-        // and never reach setFlag below, so uid is not left \Deleted.
+        // If this throws (no such target, say), setFlag is never reached: uid is not left \Deleted.
         f.copyMessages(arrayOf(m), store.getFolder(target))
         m.setFlag(Flags.Flag.DELETED, true)
         expungeIfOnlyOurs(f, ownedDeleted + uid)

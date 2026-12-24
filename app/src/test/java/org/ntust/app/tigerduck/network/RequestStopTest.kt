@@ -1,5 +1,9 @@
 package org.ntust.app.tigerduck.network
 
+import java.net.InetAddress
+import java.net.ServerSocket
+import java.util.concurrent.CopyOnWriteArrayList
+import kotlin.concurrent.thread
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.async
 import kotlinx.coroutines.test.advanceTimeBy
@@ -30,6 +34,7 @@ import org.ntust.app.tigerduck.di.NetworkModule
 import org.ntust.app.tigerduck.mail.MailBodyImages
 import org.ntust.app.tigerduck.mail.MailError
 import org.ntust.app.tigerduck.mail.MailErrors
+import org.ntust.app.tigerduck.network.tls.PinDocumentClient
 import org.ntust.app.tigerduck.shared.RequestStop
 import org.ntust.app.tigerduck.shared.RequestsStoppedException
 import org.ntust.app.tigerduck.shared.tls.PinPolicy
@@ -96,6 +101,53 @@ class RequestStopTest {
         assertTrue(runCatching { client.get() }.exceptionOrNull() is RequestsStoppedException)
     }
 
+    /** A server on this machine that answers each request with the next of [answers], and says what it was asked. */
+    private class LocalServer(private vararg val answers: String, private val onRequest: () -> Unit = {}) : AutoCloseable {
+        private val socket = ServerSocket(0, 5, InetAddress.getLoopbackAddress())
+        val port get() = socket.localPort
+        val asked = CopyOnWriteArrayList<String>()
+
+        init {
+            thread(isDaemon = true) {
+                runCatching {
+                    for (answer in answers) socket.accept().use { client ->
+                        val reader = client.getInputStream().bufferedReader()
+                        asked += reader.readLine() ?: return@use
+                        while (reader.readLine()?.isNotEmpty() == true) Unit
+                        onRequest()
+                        client.getOutputStream().write("$answer\r\nContent-Length: 0\r\nConnection: close\r\n\r\n".toByteArray())
+                    }
+                }
+            }
+        }
+
+        override fun close() = socket.close()
+    }
+
+    /** The app's own check ran before the address was looked up and the connection made, which can take seconds. */
+    @Test
+    fun `a stop that falls while the connection is made still keeps the request in`() {
+        LocalServer("HTTP/1.1 200 OK").use { local ->
+            for (builder in listOf(MailBodyImages.client(null, noDemo), PinDocumentClient.newClient())) {
+                RequestStop.set(false)
+                val client = builder.newBuilder().dns { RequestStop.set(true); listOf(InetAddress.getLoopbackAddress()) }.build()
+                val sent = runCatching { client.newCall(Request.Builder().url("http://school.example.test:${local.port}/a").build()).execute().close() }
+                assertTrue("${sent.exceptionOrNull()}", sent.exceptionOrNull() is RequestsStoppedException)
+            }
+            assertEquals(emptyList<String>(), local.asked)
+        }
+    }
+
+    /** A sign-in's post went out: where its answer sends it on is the end of the same request. */
+    @Test
+    fun `a request already answered with a redirect is let finish`() {
+        LocalServer("HTTP/1.1 302 Found\r\nLocation: /b", "HTTP/1.1 200 OK", onRequest = { RequestStop.set(true) }).use { local ->
+            val client = MailBodyImages.client(null, noDemo)
+            client.newCall(Request.Builder().url("http://127.0.0.1:${local.port}/a").build()).execute().use { assertEquals(200, it.code) }
+            assertEquals(listOf("GET /a HTTP/1.1", "GET /b HTTP/1.1"), local.asked)
+        }
+    }
+
     // --- every way out ---
 
     private val noDemo = DemoModeInterceptor(DebugFixtureStore(JvmContext()))
@@ -110,10 +162,11 @@ class RequestStopTest {
             "a mail's images" to MailBodyImages.client(tls, noDemo),
             "a page's certificate" to PinnedPageCertificate.client(tls, noDemo),
             "the browser's downloads" to MediaStoreDownloadTransfer.client(tls),
-            "the pin document" to org.ntust.app.tigerduck.network.tls.PinDocumentClient.newClient(),
+            "the pin document" to PinDocumentClient.newClient(),
         )
         clients.forEach { (name, client) ->
             assertEquals(name, 1, client.interceptors.count { it === RequestStop })
+            assertEquals(name, 1, client.networkInterceptors.count { it === RequestStop.BeforeFirstHop })
         }
         // The library's is built inside LibraryService, from the pinned builder as the others are.
         assertTrue("pinnedClientBuilder(" in source("shared/LibraryService.kt"))
@@ -135,6 +188,7 @@ class RequestStopTest {
         )
         for (file in listOf("shared/tls/PinnedHttp.kt", "network/tls/PinDocumentClient.kt")) {
             assertTrue(file, "addInterceptor(RequestStop)" in source(file))
+            assertTrue(file, "addNetworkInterceptor(RequestStop.BeforeFirstHop)" in source(file))
         }
     }
 
@@ -152,6 +206,11 @@ class RequestStopTest {
         val files = sources.filterValues(opens::containsMatchIn)
         assertEquals(setOf("mail/imap/AngusMailSessionFactory.kt", "mail/smtp/MailTransport.kt", "mail/MailConnectionProbe.kt"), files.keys)
         files.forEach { (path, text) -> assertTrue(path, "RequestStop.check()" in text) }
+        // Every command of a session asks, between two of one hold too; a move or an append is one.
+        val session = source("mail/imap/AngusMailSession.kt")
+        assertTrue(Regex("""fun <T> io\(block: \(\) -> T\): T = try \{\s*RequestStop\.check\(\)""").containsMatchIn(session))
+        val unasked = session.split("override fun ").drop(1).filterNot { Regex("""\b(io|store\([^{\n]*\)) \{""").containsMatchIn(it) }.map { it.substringBefore('(') }
+        assertEquals("only the close goes unasked", listOf("close"), unasked)
         // A connection held open is no new one: each request on it asks.
         assertTrue("RequestStop.check()" in source("mail/SessionHolder.kt"))
     }

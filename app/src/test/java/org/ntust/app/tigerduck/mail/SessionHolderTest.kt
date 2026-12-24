@@ -325,4 +325,31 @@ class SessionHolderTest {
         holder.use(creds) { blockRuns++ }
         assertEquals(1, blockRuns)
     }
+
+    /** The open and the NOOP that asks whether a held connection lives each take a while. */
+    @Test
+    fun `a stop that falls while the connection is opened or probed sends nothing after`() = runTest {
+        val opening = object : MailSessionFactory {
+            override fun open(credentials: MailCredentials): MailSession = server.factory().open(credentials).also { RequestStop.set(true) }
+        }
+        var blockRuns = 0
+        assertTrue(runCatching { SessionHolder(opening, backgroundScope).use(creds) { blockRuns++ } }.exceptionOrNull() is MailError.Network)
+
+        RequestStop.set(false)
+        var probed = false
+        val probing = MailSessionFactory { credentials ->
+            val session = server.factory().open(credentials)
+            object : MailSession by session {
+                override fun noop() {
+                    probed = true
+                    RequestStop.set(true)
+                }
+            }
+        }
+        val holder = SessionHolder(probing, backgroundScope)
+        holder.use(creds) { it.listFolders() }
+        assertTrue(runCatching { holder.use(creds) { blockRuns++ } }.exceptionOrNull() is MailError.Network)
+        assertTrue(probed)
+        assertEquals(0, blockRuns)
+    }
 }

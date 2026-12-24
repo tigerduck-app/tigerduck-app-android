@@ -37,7 +37,7 @@ fun pinnedClientBuilder(tls: PinnedTls?): OkHttpClient.Builder {
         builder.addNetworkInterceptor(retry.noteSent)
     }
     // After the retry, which waits for an answer first and so asks again.
-    return builder.addInterceptor(RequestStop)
+    return builder.addInterceptor(RequestStop).addNetworkInterceptor(RequestStop.BeforeFirstHop)
 }
 
 /**

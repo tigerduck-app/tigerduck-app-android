@@ -46,6 +46,7 @@ class PinDocumentClient(
 
         internal fun newClient(): OkHttpClient = OkHttpClient.Builder()
             .addInterceptor(RequestStop)
+            .addNetworkInterceptor(RequestStop.BeforeFirstHop)
             .callTimeout(10, TimeUnit.SECONDS)
             .followRedirects(false)
             .build()

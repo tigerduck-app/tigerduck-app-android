@@ -85,6 +85,7 @@ private class EndOfMailWatchingTransport(
 ) : SMTPTransport(session, url, protocol, ssl) {
     /** The server's greeting is over and the password not yet sent, which Angus does right after. */
     override fun ehlo(domain: String?): Boolean = super.ehlo(domain).also {
+        RequestStop.check()
         if (!stillWanted()) throw MailError.Abandoned()
     }
 

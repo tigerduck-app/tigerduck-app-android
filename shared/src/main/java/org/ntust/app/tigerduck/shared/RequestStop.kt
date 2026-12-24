@@ -46,6 +46,20 @@ object RequestStop : Interceptor {
         _stopped = MutableStateFlow(false)
     }
 
+    /**
+     * The network interceptor beside it: asked again as a request is about to be written, since looking
+     * its server up and connecting can take seconds. Only for the request the call began with. One it
+     * goes on to, after a redirect, is let finish: the first has reached the server by then.
+     */
+    object BeforeFirstHop : Interceptor {
+        override fun intercept(chain: Interceptor.Chain): Response {
+            val request = chain.request()
+            val first = chain.call().request()
+            if (request.url == first.url && request.method == first.method) check()
+            return chain.proceed(request)
+        }
+    }
+
     override fun intercept(chain: Interceptor.Chain): Response {
         check()
         return chain.proceed(chain.request())

@@ -69,7 +69,10 @@ class AppHomeStore internal constructor(
     // a minimum set wrongly is lowered again. The only client that goes without it (RequestStopTest).
     private val api = BackendServices(
         AppHomeApi::class.java,
-        client.newBuilder().cache(null).apply { interceptors().remove(RequestStop) }.build(),
+        client.newBuilder().cache(null).apply {
+            interceptors().remove(RequestStop)
+            networkInterceptors().remove(RequestStop.BeforeFirstHop)
+        }.build(),
     )
     private val refreshMutex = Mutex()
 
