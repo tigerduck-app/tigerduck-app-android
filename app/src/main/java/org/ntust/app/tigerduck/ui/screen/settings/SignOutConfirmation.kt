@@ -4,9 +4,11 @@ import androidx.annotation.StringRes
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import org.ntust.app.tigerduck.R
+import org.ntust.app.tigerduck.clubs.ClubSubscriptions
 import org.ntust.app.tigerduck.data.cache.DataCache
 import org.ntust.app.tigerduck.data.preferences.AppPreferences
 import org.ntust.app.tigerduck.data.sharing.ImportedClassTableStore
+import org.ntust.app.tigerduck.demo.DemoPenPals
 import org.ntust.app.tigerduck.penpal.PenPalPreferences
 import org.ntust.app.tigerduck.shared.Course
 import javax.inject.Inject
@@ -51,7 +53,8 @@ data class LocalEdits(
  * ([holdsLocalOnlyCourseNames]), a holiday choice still waiting to go up
  * (PendingHolidayOverrides), an ignore not yet confirmed, a done or ignored mark still waiting to
  * be sent (UnsentMarks), edits whose upload the re-enable check holds back (the sign-out
- * drops the hold), and a change of the pen pals' document not yet sent (iOS SignOutCheck.swift:14).
+ * drops the hold), and a change of the pen pals' or the clubs' document not yet sent (iOS
+ * SignOutCheck.swift:14).
  */
 data class Unconfirmed(
     val courses: Boolean = false,
@@ -64,6 +67,8 @@ data class Unconfirmed(
      * or place, or the student's own nickname ([PenPalPreferences.hasUnsentChanges]).
      */
     val penPals: Boolean = false,
+    /** A club's subscription, color, order or ignored activity the backend has not taken ([ClubSubscriptions.hasUnsentChanges]). */
+    val clubs: Boolean = false,
 )
 
 /** What TigerSync keeps for the account; on fdroid, nothing. */
@@ -100,7 +105,7 @@ fun signOutLosses(
         (edits.ignoredCourses && !(keepsAssignments && keepsCourses)) ||
         // No switch of their own: a full sync sends and takes them with TigerSync on.
         (edits.holidays && !synced.enabled) ||
-        unconfirmed.holidays || unconfirmed.penPals ||
+        unconfirmed.holidays || unconfirmed.penPals || unconfirmed.clubs ||
         unconfirmed.courses || unconfirmed.courseNames || unconfirmed.courseColours || unconfirmed.assignments
     return buildSet {
         if (unsynced) add(SignOutLoss.UNSYNCED_DATA)
@@ -132,6 +137,9 @@ class SignOutLossCheck @Inject constructor(
     private val importedClassTables: ImportedClassTableStore,
     /** Built here at the first check, off the main thread, rather than with the Settings page. */
     private val penPals: dagger.Lazy<PenPalPreferences>,
+    private val clubs: dagger.Lazy<ClubSubscriptions>,
+    /** The demo marks its club changes unsent too, and never sends them. */
+    private val demo: DemoPenPals,
 ) {
     suspend fun losses(): Set<SignOutLoss> {
         val terms = dataCache.loadEveryTermCourses()
@@ -178,6 +186,7 @@ class SignOutLossCheck @Inject constructor(
             holidays = prefs.holidayOverridesAwaitingUpload.isNotEmpty(),
             // Asked from the main thread: built there, they would read and decode their file on it.
             penPals = withContext(Dispatchers.IO) { penPals.get().hasUnsentChanges },
+            clubs = !demo.isSignedIn() && withContext(Dispatchers.IO) { clubs.get().hasUnsentChanges },
         )
         return signOutLosses(edits, synced, importedClassTables.load().hasImportedClassTables, unconfirmed)
     }

@@ -14,6 +14,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Assume.assumeTrue
 import org.junit.Test
 import org.ntust.app.tigerduck.academic.AcademicCalendarStore
+import org.ntust.app.tigerduck.clubs.ClubSubscriptions
 import org.ntust.app.tigerduck.data.cache.DataCache
 import org.ntust.app.tigerduck.data.model.PendingCourseIgnore
 import org.ntust.app.tigerduck.data.model.PendingCourseOverride
@@ -22,6 +23,7 @@ import org.ntust.app.tigerduck.data.preferences.AppPreferences
 import org.ntust.app.tigerduck.data.sharing.ClassTableShareCode
 import org.ntust.app.tigerduck.data.sharing.ImportedClassTableStore
 import org.ntust.app.tigerduck.data.sharing.ImportedPerson
+import org.ntust.app.tigerduck.demo.DemoPenPals
 import org.ntust.app.tigerduck.penpal.PenPalAllows
 import org.ntust.app.tigerduck.penpal.PenPalPreferences
 import org.ntust.app.tigerduck.penpal.PenPalRecord
@@ -131,7 +133,9 @@ class SignOutConfirmationTest {
     private val dataCache = DataCache(context, AcademicCalendarStore(context, OkHttpClient(), prefs))
     private val imported = ImportedClassTableStore({ ImportedClassTableStore.fileIn(context) }, { "B11300000" }, Dispatchers.Unconfined)
     private val penPals = PenPalPreferences(context.getSharedPreferences("pen_pals", 0), imported, covers = { false })
-    private val check = SignOutLossCheck(dataCache, prefs, imported, { penPals })
+    private val clubs = ClubSubscriptions(context.getSharedPreferences("clubs", 0))
+    private var demo = false
+    private val check = SignOutLossCheck(dataCache, prefs, imported, { penPals }, { clubs }, DemoPenPals({ demo }))
 
     private fun course(no: String) = Course(courseNo = no, courseName = "Course $no")
 
@@ -205,6 +209,22 @@ class SignOutConfirmationTest {
         )
     }
 
+    // iOS SignOutCheck.clubChangesAreUnsent: a club's subscription, color, order or ignored activity.
+    @Test
+    fun `a club change the backend has not taken is asked about, whatever TigerSync keeps, but not the demo's`() = runTest {
+        clubs.subscribe(12, testSignIn())
+
+        assertEquals(setOf(UNSYNCED_DATA), check.losses())
+        // The demo marks its clubs unsent too, and never sends them.
+        demo = true
+        assertEquals(emptySet<SignOutLoss>(), check.losses())
+        demo = false
+        syncOn()
+        assertEquals(setOf(UNSYNCED_DATA), check.losses())
+        clubs.adopt(clubs.document.value, testSignIn())
+        assertEquals(emptySet<SignOutLoss>(), check.losses())
+    }
+
     /**
      * The check is asked from the main thread, and the pen pals' preferences may still be loading
      * from disk at the first one after a cold launch: they are built and read off the thread that asks.
@@ -213,7 +233,7 @@ class SignOutConfirmationTest {
     fun `the pen pals' preferences are built off the thread that asks`() = runBlocking {
         val asking = Executors.newSingleThreadExecutor().asCoroutineDispatcher()
         var builtOn: Thread? = null
-        val checking = SignOutLossCheck(dataCache, prefs, imported, { builtOn = Thread.currentThread(); penPals })
+        val checking = SignOutLossCheck(dataCache, prefs, imported, { builtOn = Thread.currentThread(); penPals }, { clubs }, DemoPenPals())
 
         val askedOn = asking.use { withContext(it) { checking.losses(); Thread.currentThread() } }
 
