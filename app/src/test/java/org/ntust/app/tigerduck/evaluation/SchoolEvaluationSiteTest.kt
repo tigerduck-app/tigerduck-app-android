@@ -113,6 +113,18 @@ class SchoolEvaluationSiteTest {
     }
 
     @Test
+    fun `an entry page answering anything but 2xx is a failed read, not a closed evaluation`() = runTest {
+        for (status in listOf(302, 403, 404, 429)) {
+            serve = { Served("$origin/JudgeCourseServ/", status, "") }
+            val read = runCatching { site().openList() }
+            assertTrue("$status", read.exceptionOrNull() is CourseEvaluationError.InvalidResponse)
+        }
+        // While none is open, the service answers 200 at the entry page itself.
+        serve = { Served("$origin/JudgeCourseServ/", 200, "<html></html>") }
+        assertNull(site().openList())
+    }
+
+    @Test
     fun `a list that changed is reported only when it came back 2xx`() = runTest {
         val changed = page("CourseEvaluationList").replace("[一般課程]", "[一般]")
         serve = { Served(listUrl, 200, changed) }
@@ -151,6 +163,38 @@ class SchoolEvaluationSiteTest {
         assertEquals(origin + EvaluationTerm.FINAL.listPath, request.header("Referer"))
         assertEquals("courseNo=CC9901101&subKind=0&givelessonteach=T002&__RequestVerificationToken=REDACTED-1", bodies.single())
         assertEquals(EvaluationReport.Kind.UNKNOWN_FORM, reports.single().first)
+    }
+
+    /** Answers the form's posts with [forms] in turn, and the list with [listed]. */
+    private fun serveForms(vararg forms: Served, listed: String) {
+        val answers = ArrayDeque(forms.toList())
+        serve = { if (it.method == "POST") answers.removeFirst() else Served(listUrl, 200, listed) }
+    }
+
+    @Test
+    fun `a form the school asked to sign in for again is opened with the token and row of the list read after it`() = runTest {
+        val course = list.courses.first()
+        val opened = Served(origin + EvaluationTerm.FINAL.formPath, 200, page("CourseEvaluationFormA").replace("T002", "T902"))
+        val signInPage = Served("https://ssoam2.ntust.edu.tw/account/login", 200, "<form id=\"loginForm\"></form>")
+        for (bounce in listOf(signInPage, Served(origin + EvaluationTerm.FINAL.formPath, 400, ""))) {
+            requests.clear()
+            bodies.clear()
+            serveForms(bounce, opened, listed = page("CourseEvaluationList").replace(list.token, "RENEWED").replace("T002", "T902"))
+            assertEquals(course.courseNo, site().form(course, list).courseNo)
+            assertEquals(listOf("POST", "GET", "POST"), requests.map { it.method })
+            assertEquals("courseNo=CC9901101&subKind=0&givelessonteach=T002&__RequestVerificationToken=REDACTED-1", bodies.first())
+            assertEquals("courseNo=CC9901101&subKind=0&givelessonteach=T902&__RequestVerificationToken=RENEWED", bodies.last())
+        }
+    }
+
+    @Test
+    fun `a form whose course the list read again leaves out, or that bounces twice, fails and is asked no more`() = runTest {
+        val course = list.courses.first()
+        val bounce = Served(origin + EvaluationTerm.FINAL.formPath, 400, "")
+        serveForms(bounce, listed = page("CourseEvaluationList").replace(course.courseNo, "CC9901999"))
+        assertTrue(runCatching { site().form(course, list) }.exceptionOrNull() is CourseEvaluationError.InvalidResponse)
+        serveForms(bounce, bounce, listed = page("CourseEvaluationList"))
+        assertTrue(runCatching { site().form(course, list) }.exceptionOrNull() is CourseEvaluationError.NotAuthenticated)
     }
 
     @Test
@@ -211,6 +255,20 @@ class SchoolEvaluationSiteTest {
         serve = { if (it.method == "POST") throw IOException("connection reset") else Served(listUrl, 200, page("CourseEvaluationList")) }
         val answer = site().submit("x=1", form, list)
         assertEquals(EvaluationOutcome.Unknown, answer.outcome)
+        assertEquals(1, posts().size)
+        assertEquals(setOf(form.courseNo), memory.unsure.value)
+    }
+
+    @Test
+    fun `a post after which the list cannot be read is unsure, never sent again, and the course stays held`() = runTest {
+        val form = EvaluationFixtures.form("CourseEvaluationFormA")
+        serve = {
+            if (it.method == "POST") Served(origin + EvaluationTerm.FINAL.submitPath, 302, "", location = EvaluationTerm.FINAL.listPath)
+            else Served(listUrl, 503, "busy")
+        }
+        val answer = site().submit("x=1", form, list)
+        assertEquals(EvaluationOutcome.Unknown, answer.outcome)
+        assertNull(answer.list)
         assertEquals(1, posts().size)
         assertEquals(setOf(form.courseNo), memory.unsure.value)
     }
