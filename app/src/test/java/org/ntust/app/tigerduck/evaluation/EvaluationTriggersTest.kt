@@ -51,22 +51,22 @@ class EvaluationTriggersTest {
     }
 
     @Test
-    fun `each refusal of the stored password is handed on, whichever page asked for the sign-in`() = runTest {
+    fun `each refusal of the stored password and its end are handed on, whichever page asked for the sign-in`() = runTest {
         val owner = object : LifecycleOwner {
             override val lifecycle = LifecycleRegistry.createUnsafe(this)
         }
         val refusals = MutableStateFlow<Long?>(null)
-        val refused = mutableListOf<Pair<Long, SignIn>>()
+        val refused = mutableListOf<Pair<Long?, SignIn>>()
         EvaluationTriggers(refusals, { at, by -> refused += at to by }) { checked += it }.start(backgroundScope, { signIn }, owner.lifecycle)
         runCurrent()
-        assertEquals(0, refused.size)
+        assertEquals(listOf<Long?>(null), refused.map { it.first })
         refusals.value = 5L
         runCurrent()
         refusals.value = null
         runCurrent()
         refusals.value = 9L
         runCurrent()
-        assertEquals(listOf(5L to signIn, 9L to signIn), refused)
+        assertEquals(listOf(null to signIn, 5L to signIn, null to signIn, 9L to signIn), refused)
     }
 
     @Test

@@ -742,7 +742,7 @@ class MailRepository @Inject constructor(
             val signedIn = account.snapshot()
             if (signedIn == null || !signIn.isCurrent) throw MailError.Abandoned()
             try {
-                sender.send(signedIn.credentials, mail, sent, { block -> withSession({ signIn.isCurrent }, block = block) }) { signIn.isCurrent }
+                sender.send(signedIn.credentials, mail, sent, { block -> withSession({ signIn.isCurrent }, block = block) }) { refuseWhileAuthFailed(); signIn.isCurrent }
             } catch (e: MailError.AuthFailed) {
                 account.onAuthFailure(signedIn.signIn)
                 throw e

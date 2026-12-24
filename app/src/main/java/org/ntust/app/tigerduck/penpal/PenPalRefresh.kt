@@ -313,7 +313,7 @@ private fun List<ImportedPerson>.taking(penPals: List<ListedPenPal>, now: Instan
             known >= 0 -> people[known] = people[known].let { it.copy(penPal = it.penPal?.took(penPal)) }
             copy >= 0 -> {
                 replaced[people[copy].id] = penPal.id
-                people[copy] = people[copy].copy(id = penPal.id, penPal = PenPalRecord.of(penPal))
+                people[copy] = people[copy].copy(id = penPal.id, penPal = PenPalRecord.of(penPal).copy(tableFromCode = true))
             }
             else -> {
                 val person = ImportedPerson(penPal.id, penPal.studentId, "", now, null, emptyList(), penPal = PenPalRecord.of(penPal))
@@ -345,6 +345,6 @@ private fun ImportedPerson.takingClassTable(answer: PenPalClassTable, at: Instan
     return copy(
         terms = terms,
         importedAt = at,
-        penPal = penPal.copy(colors = colors, applied = penPal.applied.copy(classTable = answer.version)),
+        penPal = penPal.copy(colors = colors, applied = penPal.applied.copy(classTable = answer.version), tableFromCode = false),
     )
 }

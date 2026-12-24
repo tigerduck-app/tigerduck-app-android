@@ -152,8 +152,7 @@ class MailChecker @Inject constructor(
         // even the same student's again, makes this check's results the sign-in before's.
         val signedIn = account.snapshot() ?: return@withContext CheckOutcome.NotSignedIn
         val signIn = signedIn.signIn
-        val credentials = signedIn.credentials
-        val owner = credentials.address.lowercase()
+        val owner = signedIn.credentials.address.lowercase()
         if (state.authFailed || !state.notificationsEnabled) return@withContext CheckOutcome.Disabled
         if (source == CheckSource.FOREGROUND) {
             val now = clock.now()
@@ -161,12 +160,12 @@ class MailChecker @Inject constructor(
             state.lastForegroundCheckAt = now
         }
         if (demo) return@withContext CheckOutcome.Demo
-        // The state, the cache and the notifications belong to whoever is signed in now. A check
-        // that outlives its account -- a sign-out, or another student signing in meanwhile --
-        // writes, files and posts nothing more, so it asks again right before each of those.
+        // The state, the cache and the notifications belong to whoever is signed in now. A check that outlives its
+        // account writes, files and posts nothing more, so it asks again right before each of those. Nor does it log
+        // in with a password another login was refused with meanwhile (spec §7.4).
         val stillSignedIn = { signIn.isCurrent }
         try {
-            openSendingPending(signedIn, stillSignedIn).use { session ->
+            openSendingPending(signedIn) { stillSignedIn() && !state.authFailed }.use { session ->
                 val status = session.status(INBOX)
                 val marker = synchronized(markerLock) {
                     if (!stillSignedIn()) return@withContext CheckOutcome.NotSignedIn
@@ -216,14 +215,14 @@ class MailChecker @Inject constructor(
                 CheckOutcome.NewMail(toNotify.size)
             }
         } catch (e: CancellationException) {
-            // The one place in the package that used to let a cancellation through to classify,
-            // which has no case for one: the check ended as Failed:Protocol before the
-            // surrounding withContext rethrew it anyway.
+            // Never on to classify, which has no case for one: the check would end as Failed:Protocol before
+            // the surrounding withContext rethrew it.
             throw e
         } catch (e: Exception) {
             // A rejection of an account that has signed out would stop the next one's checks.
             if (!stillSignedIn()) return@withContext CheckOutcome.NotSignedIn
             val error = MailErrors.classify(e)
+            if (error is MailError.Abandoned && state.authFailed) return@withContext CheckOutcome.Disabled
             if (error is MailError.AuthFailed) {
                 // Asked again in the same step as the mark: a sign-in since is the server's
                 // answer to a password it took.
@@ -238,9 +237,10 @@ class MailChecker @Inject constructor(
      * The check's connection, the read changes queued on the phone sent on it first: a mail read here
      * offline is read on the server by the time it is fetched. A STORE that cuts it off costs a fresh
      * one, without them: the check goes on, as any request behind the marks ([sendingMarksFirst]).
+     * [mayLogIn] is asked right before the password goes, for either: another login can be refused it meanwhile.
      */
-    private suspend fun openSendingPending(signedIn: MailAccount.Snapshot, stillSignedIn: () -> Boolean): MailSession {
-        val session = sessions.open(signedIn.credentials, stillSignedIn)
+    private suspend fun openSendingPending(signedIn: MailAccount.Snapshot, mayLogIn: () -> Boolean): MailSession {
+        val session = sessions.open(signedIn.credentials, mayLogIn)
         try {
             sendPending(session, signedIn)
             return session
@@ -248,7 +248,7 @@ class MailChecker @Inject constructor(
             val _ = runCatching { session.close() }
             if (e !is MailError.Network) throw e
         }
-        return sessions.open(signedIn.credentials, stillSignedIn)
+        return sessions.open(signedIn.credentials, mayLogIn)
     }
 
     /**

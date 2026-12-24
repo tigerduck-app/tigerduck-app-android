@@ -57,6 +57,9 @@ class WaitingMarksTest {
     /** Set, every STORE fails with it, whichever connection it goes out on. */
     @Volatile private var storeError: MailError? = null
 
+    /** Runs as a STORE goes out, before [storeError]. */
+    @Volatile private var onStore: () -> Unit = {}
+
     private fun factory(online: () -> Boolean, afterFetch: () -> Unit = {}) = MailSessionFactory { creds ->
         if (!online()) throw MailError.Network()
         val session = server.factory().open(creds)
@@ -67,6 +70,7 @@ class WaitingMarksTest {
             }
 
             override fun setFlag(flag: MarkFlag, folder: String, uids: List<Long>, on: Boolean, uidValidity: Long?) {
+                onStore()
                 storeError?.let { throw it }
                 session.setFlag(flag, folder, uids, on, uidValidity)
             }
@@ -340,6 +344,26 @@ class WaitingMarksTest {
         assertEquals(CheckOutcome.Disabled, checker().check(CheckSource.FOREGROUND))
 
         assertEquals(opens, server.opens)
+        assertEquals(1, queued().size)
+    }
+
+    /** Spec §7.4: the fresh connection a cut-off STORE costs is a login too. */
+    @Test
+    fun `marks cut off as another login is refused the password log in no more`() = runTest {
+        val uid = server.deliver("a")
+        account.signIn("b10000001", "pw")
+        val checker = checker()
+        readOffline(uid)
+        storeError = MailError.Network()
+        onStore = { account.onAuthFailure() }
+        val opens = server.opens
+
+        assertEquals(CheckOutcome.Disabled, checker.check(CheckSource.WORKER))
+        assertEquals("the check's first only", opens + 1, server.opens)
+
+        state.authFailed = false
+        assertTrue(runCatching { repo.loadPage("INBOX", null) }.exceptionOrNull() is MailError.AuthFailed)
+        assertEquals("and the page's first", opens + 2, server.opens)
         assertEquals(1, queued().size)
     }
 }

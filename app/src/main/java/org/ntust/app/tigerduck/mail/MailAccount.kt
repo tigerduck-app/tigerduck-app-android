@@ -305,10 +305,8 @@ class MailAccount @Inject constructor(
         val _ = runCatching { searchIndex?.clearUnless { owner -> owner != null && owner != left && owner == ownAddress?.lowercase() } }
     }
 
-    /**
-     * A password typed again keeps what the student chose; see [MailStateStore.clearSignIn]. Else all goes,
-     * then the marks kept for reads: one sent before the clear leaves none after it.
-     */
+    // A password typed again keeps what the student chose ([MailStateStore.clearSignIn]). Else all goes, then
+    // the marks kept for reads, in that order: one sent before the clear leaves none after it.
     private fun resetState(sameStudent: Boolean) = if (sameStudent) state.clearSignIn() else state.clear().also { MarkLedger.clear() }
 
     /**

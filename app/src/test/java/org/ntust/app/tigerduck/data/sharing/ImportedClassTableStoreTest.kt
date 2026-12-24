@@ -761,10 +761,14 @@ class ImportedClassTableStoreTest {
             // The code's table under the pen pal's own id, name and place; read again once it is live.
             val expected = person.copy(
                 importedAt = at, sharedAt = sharedAt, terms = listOf(ImportedPerson.Term("1142", spring.courseNos, circuits)),
-            ).withPenPal { copy(applied = applied.copy(classTable = null)) }
+            ).withPenPal { copy(applied = applied.copy(classTable = null), tableFromCode = true) }
             assertEquals(expected, added)
             assertEquals(listOf(expected), store.tables.value.people)
             assertEquals(listOf(expected), store().load().people)
+            // On this phone alone, so a sign-out asks first; a table the backend serves again is not.
+            assertFalse(ImportedClassTables(listOf(person)).hasImportedClassTables)
+            assertTrue(store().load().hasImportedClassTables)
+            assertFalse(ImportedClassTables(listOf(expected.copy(penPal = read.penPal!!.copy(tableFromCode = true)))).hasImportedClassTables)
         }
     }
 

@@ -41,6 +41,7 @@ import org.ntust.app.tigerduck.mail.model.MailAddress
 import org.ntust.app.tigerduck.mail.model.MailBody
 import org.ntust.app.tigerduck.mail.model.MailPage
 import org.ntust.app.tigerduck.mail.model.MailSummary
+import org.ntust.app.tigerduck.mail.compose.BuiltMessage
 import org.ntust.app.tigerduck.mail.smtp.MailSender
 import org.ntust.app.tigerduck.mail.smtp.MailTransport
 import org.ntust.app.tigerduck.mail.smtp.SentCopy
@@ -75,10 +76,19 @@ class MailRepositoryTest {
     @Volatile private var smtpRefusal: MailError? = null
     /** Runs once the SMTP send took the mail. */
     @Volatile private var afterSmtp: (() -> Unit)? = null
-    private val transport = MailTransport { _, message ->
-        smtpRefusal?.let { throw it }
-        sent += message.messageId
-        afterSmtp?.invoke()
+    /** Runs once the SMTP server is reached, before its login is asked about. */
+    @Volatile private var onSmtpReached: (() -> Unit)? = null
+    private val transport = object : MailTransport {
+        override fun send(credentials: MailCredentials, message: BuiltMessage) {
+            smtpRefusal?.let { throw it }
+            sent += message.messageId
+            afterSmtp?.invoke()
+        }
+
+        override fun send(credentials: MailCredentials, message: BuiltMessage, stillWanted: () -> Boolean) {
+            onSmtpReached?.invoke()
+            super.send(credentials, message, stillWanted)
+        }
     }
 
     private suspend fun TestSetup.signedIn(studentId: String = "b10000001", password: String = "pw"): MailRepository {
@@ -1833,6 +1843,18 @@ class MailRepositoryTest {
         assertTrue(runCatching { repo.send(mail, null) }.exceptionOrNull() is MailError.AuthFailed)
 
         assertTrue("spec §7.4: no SMTP login with the rejected password", sent.isEmpty())
+    }
+
+    /** A login elsewhere, as a background check's, can be refused while the send reaches the server. */
+    @Test
+    fun `a send that reaches the server as the password is rejected does not send it again`() = runTest {
+        val repo = TestSetup(backgroundScope).signedIn()
+        val mail = OutgoingMail(repo.selfAddress(), listOf(MailAddress(null, "a@x.tw")), emptyList(), emptyList(), "s", "b")
+        onSmtpReached = { state.authFailed = true }
+
+        assertTrue(runCatching { repo.send(mail, null) }.exceptionOrNull() is MailError.AuthFailed)
+
+        assertTrue(sent.isEmpty())
     }
 
     @Test

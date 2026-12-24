@@ -160,7 +160,7 @@ private fun PenPalRow(row: ClassTableListRows.Person, actions: ClassTableListAct
                 awaitEachGesture {
                     touch.down(awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial).position, slop, ltr)
                     try {
-                        while (awaitPointerEvent(PointerEventPass.Final).changes.any { it.pressed }) Unit
+                        while (awaitPointerEvent(PointerEventPass.Final).changes.any { it.pressed }) { }
                     } finally {
                         touch.forget()
                     }
