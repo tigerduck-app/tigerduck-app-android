@@ -77,7 +77,6 @@ class FirstSyncTest {
 
     private val state = HomeSyncState(
         ignoredAssignmentIds = MutableStateFlow(emptySet()),
-        markedCompletedIds = MutableStateFlow(emptySet()),
         ignoredCourseKeys = MutableStateFlow(emptySet()),
         allAssignments = MutableStateFlow(emptyList()),
         allCourses = MutableStateFlow(emptyList()),
@@ -153,12 +152,10 @@ class FirstSyncTest {
         ),
     )
 
-    /** This phone's values from before the update: a mark of each kind, an ignored course, a color, a name and a hide. */
+    /** This phone's values from before the update: two marks, an ignored course, a color, a name and a hide. */
     private fun seed() = runBlocking {
-        w.dataCache.saveIgnoredAssignments(setOf("7"), signIn)
-        w.dataCache.saveMarkedCompletedAssignments(setOf("8"), signIn)
-        state.ignoredAssignmentIds.value = setOf("7")
-        state.markedCompletedIds.value = setOf("8")
+        w.dataCache.saveIgnoredAssignments(setOf("7", "8"), signIn)
+        state.ignoredAssignmentIds.value = setOf("7", "8")
         w.dataCache.saveIgnoredCourses(setOf("$term:XA1"), signIn)
         val courses = listOf(Course(courseNo = "XA1", courseName = "Course One", moodleIdNumber = "${term}XA1", customColorHex = "#123456"))
         w.dataCache.saveCourses(courses, term, signIn)
@@ -175,8 +172,7 @@ class FirstSyncTest {
 
         run(pass(emptySnapshot(), syncedBefore = emptySet()))
 
-        assertEquals(setOf("7"), w.dataCache.loadIgnoredAssignments())
-        assertEquals(setOf("8"), w.dataCache.loadMarkedCompletedAssignments())
+        assertEquals(setOf("7", "8"), w.dataCache.loadIgnoredAssignments())
         assertEquals(mapOf("7" to 0L, "8" to 0L), w.dataCache.loadUnsentMarks().associate { it.assignmentId to it.madeAtMs })
         assertEquals(setOf("$term:XA1"), w.dataCache.loadIgnoredCourses())
         assertEquals(listOf("$term:XA1" to 0L), w.dataCache.loadPendingCourseIgnores().map { it.key to it.madeAtMs })
@@ -191,6 +187,26 @@ class FirstSyncTest {
         assertEquals(setOf("XA2"), deletes.waitingIn(term))
     }
 
+    /**
+     * The backend holds "8" as marked done, set by a released app that may still hold it so: ignored
+     * here, it is the same mark, and nothing goes up over it for that app to ask about.
+     */
+    @Test
+    fun `a first sync sends nothing for an assignment the backend holds as marked done`() = runBlocking {
+        seed()
+        val held = JSONObject(
+            """{"current_revision": 1, "server_hlc": 1793000000000000, "assignments": [],
+            "assignment_overrides": [{"moodle_assignment_id": 8, "local_status": "locally_completed"}]}""",
+        )
+
+        run(pass(parseFullSync(held), syncedBefore = emptySet()))
+
+        assertEquals(setOf("7", "8"), w.dataCache.loadIgnoredAssignments())
+        assertEquals(setOf("7", "8"), state.ignoredAssignmentIds.value)
+        assertEquals(listOf("7" to "ignored"), w.dataCache.loadUnsentMarks().map { it.assignmentId to it.status })
+        assertEquals("no conflict is offered", emptyList<Any>(), state.conflicts.value)
+    }
+
     /** "Upgraded device that synced marks before": a value the server lacks is dropped, and none goes up. */
     @Test
     fun `a category synced before queues nothing, and the snapshot replaces its values`() = runBlocking {
@@ -199,7 +215,6 @@ class FirstSyncTest {
         run(pass(emptySnapshot(), syncedBefore = SyncCategory.entries.toSet()))
 
         assertEquals(emptySet<String>(), w.dataCache.loadIgnoredAssignments())
-        assertEquals(emptySet<String>(), w.dataCache.loadMarkedCompletedAssignments())
         assertEquals(emptySet<String>(), w.dataCache.loadIgnoredCourses())
         assertEquals(null, w.dataCache.loadCourses(term).single { it.courseNo == "XA1" }.customColorHex)
         assertEquals(emptyMap<String, Map<String, String>>(), w.dataCache.loadCourseCustomNames())

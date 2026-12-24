@@ -297,9 +297,7 @@ class SettingsViewModel @Inject constructor(
                     conflict = conflict,
                     fetch = { syncApiClient.fetchFullSync(signIn) },
                     marksVersion = { dataCache.assignmentMarksVersion.value },
-                    localMarks = {
-                        dataCache.loadIgnoredAssignments() to dataCache.loadMarkedCompletedAssignments()
-                    },
+                    localIgnored = dataCache::loadIgnoredAssignments,
                     send = { id, status -> pushApiClient.patchAssignmentOverrideAnswered(id, status, signIn, madeAt = null) },
                     keep = { id, status -> unsentMarks.keep(id, status, signIn) },
                     pushCourseIgnores = { server ->
@@ -323,7 +321,7 @@ class SettingsViewModel @Inject constructor(
                 // The server's marks win, so taps still waiting to go up are dropped.
                 unsentMarks.forget(signIn)
                 // Adopted, not replaced: Home reads them again at once.
-                dataCache.adoptAssignmentMarks(emptySet(), emptySet(), signIn)
+                dataCache.adoptAssignmentMarks(emptySet(), signIn)
             }
             val result = runCatching { syncApiClient.fetchFullSync(signIn) }.getOrNull()
             if (result != null) {
@@ -377,7 +375,7 @@ class SettingsViewModel @Inject constructor(
                     }
                 }
                 if ("assignments" in conflict.categories) {
-                    dataCache.adoptAssignmentMarks(result.ignoredIds, result.completedIds, signIn)
+                    dataCache.adoptAssignmentMarks(result.ignoredIds, signIn)
                 }
             }
             if ("assignments" in conflict.categories && prefs.syncCourses) {

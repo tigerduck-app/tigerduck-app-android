@@ -74,7 +74,6 @@ class V4MergedCoursesTest {
 
     private val state = HomeSyncState(
         ignoredAssignmentIds = MutableStateFlow(emptySet()),
-        markedCompletedIds = MutableStateFlow(emptySet()),
         ignoredCourseKeys = MutableStateFlow(emptySet()),
         allAssignments = MutableStateFlow(emptyList()),
         allCourses = MutableStateFlow(emptyList()),

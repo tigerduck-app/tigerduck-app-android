@@ -5,7 +5,6 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
-import org.ntust.app.tigerduck.data.cache.AssignmentMarks
 import org.ntust.app.tigerduck.data.model.UnsentMark
 import org.ntust.app.tigerduck.push.BackendSyncResult
 import org.ntust.app.tigerduck.sync.AckClock
@@ -21,7 +20,6 @@ class BackgroundMarkStepTest {
     private var switchOn = true
     private var pending = emptySet<String>()
     private var ignored = emptySet<String>()
-    private var completed = emptySet<String>()
     private var writes = 0
     private var unsent = emptyMap<String, String>()
 
@@ -33,21 +31,19 @@ class BackgroundMarkStepTest {
     private val step = BackgroundMarkStep(
         switchOn = { switchOn },
         pendingConflicts = { pending },
-        // As DataCache.updateAssignmentMarks: the marks and those waiting read in one step, written only when changed.
+        // As DataCache.updateIgnoredAssignments: the marks and those waiting read in one step, written only when changed.
         store = AssignmentMarkStep.MarkStore { _, change ->
             val waiting = unsent.map { (id, status) -> UnsentMark(id, status) }.also { onUnsentRead() }
-            val stored = AssignmentMarks(ignored, completed)
+            val stored = ignored
             change(stored, waiting).also {
                 if (it != stored) writes++
-                ignored = it.ignored
-                completed = it.completed
+                ignored = it
             }
         },
     )
 
     private fun server(ignored: Set<String> = emptySet()) = BackendSyncResult(
         ignoredIds = ignored,
-        completedIds = emptySet(),
         courseOverrides = emptyList(),
         serverCourseNos = emptySet(),
         currentRevision = 1,
@@ -64,14 +60,14 @@ class BackgroundMarkStepTest {
 
     @Test
     fun `a switch turned off while the waiting marks were read leaves this phone's marks alone`() = runTest {
-        completed = setOf("2")
+        ignored = setOf("2")
         onUnsentRead = { switchOn = false }
 
         val outcome = step.pull(server(ignored = setOf("1")), testSignIn(), holds, syncedBefore = true)
 
         assertFalse(outcome.taken)
         assertEquals(0, writes)
-        assertEquals(setOf("2"), completed)
+        assertEquals(setOf("2"), ignored)
     }
 
     @Test

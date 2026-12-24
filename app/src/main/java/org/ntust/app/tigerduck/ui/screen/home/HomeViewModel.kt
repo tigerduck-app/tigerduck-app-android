@@ -157,13 +157,6 @@ class HomeViewModel @Inject constructor(
     private val _ignoredAssignmentIds = MutableStateFlow<Set<String>>(emptySet())
     val ignoredAssignmentIds: StateFlow<Set<String>> = _ignoredAssignmentIds
 
-    // Flagged "done" by hand, with a swipe or the row's menu. Distinct from
-    // Moodle's `isCompleted`, so the flag holds where Moodle never records a
-    // submission; once Moodle records one the flag stays stored, unshown, as
-    // iOS keeps it (#930).
-    private val _markedCompletedIds = MutableStateFlow<Set<String>>(emptySet())
-    val markedCompletedIds: StateFlow<Set<String>> = _markedCompletedIds
-
     // Courses whose assignments are ignored, from the class table or a row's menu; see CourseIgnores.
     private val courseKeys = HomeCourseKeys(dataCache)
     private val ignoredCourseKeys = courseKeys.edits.keys
@@ -181,7 +174,6 @@ class HomeViewModel @Inject constructor(
     // than as it was when the network call started.
     private val syncState = HomeSyncState(
         ignoredAssignmentIds = _ignoredAssignmentIds,
-        markedCompletedIds = _markedCompletedIds,
         ignoredCourseKeys = pulledCourseKeys,
         allAssignments = _allAssignments,
         allCourses = _allCourses,
@@ -226,7 +218,7 @@ class HomeViewModel @Inject constructor(
     internal var minuteClock: () -> Long = AppClock::nowMillis
 
     private val listing = HomeAssignmentListing(
-        combine(_allAssignments, _ignoredAssignmentIds, ignoredCourseKeys, _markedCompletedIds, ::HomeListInputs),
+        combine(_allAssignments, _ignoredAssignmentIds, ignoredCourseKeys, ::HomeListInputs),
         tabs,
         viewModelScope,
         clock = { minuteClock() },
@@ -250,7 +242,7 @@ class HomeViewModel @Inject constructor(
 
     // A tap's mark, from a swipe or the row's menu (#930).
     private val markWrites = HomeMarkWrites(
-        _ignoredAssignmentIds, _markedCompletedIds, pendingOverrides, markSaves, unsentMarks::send, viewModelScope,
+        _ignoredAssignmentIds, pendingOverrides, markSaves, unsentMarks::send, viewModelScope,
     ) {
         markTaps++
         if (prefs.notifyAssignments) rescheduleAssignmentNotifications(_allAssignments.value)
@@ -334,7 +326,7 @@ class HomeViewModel @Inject constructor(
         // }
         viewModelScope.launch {
             for ((id, status, signIn) in markSaves) {
-                dataCache.updateAssignmentMarks(signIn) { marks, _ -> AssignmentOverrideReconciler.withStatus(marks, id, status) }
+                dataCache.updateIgnoredAssignments(signIn) { ignored, _ -> AssignmentOverrideReconciler.withStatus(ignored, id, status) }
             }
         }
         viewModelScope.launch {
@@ -369,7 +361,6 @@ class HomeViewModel @Inject constructor(
                     _allAssignments.value = emptyList()
                     // _skippedDates.value = emptyMap()
                     _ignoredAssignmentIds.value = emptySet()
-                    _markedCompletedIds.value = emptySet()
                     courseKeys.edits.clear()
                     hasLoaded = false
                     _initialLoadComplete.value = true
@@ -409,19 +400,14 @@ class HomeViewModel @Inject constructor(
                 if (!authService.authState.value) return@collect
                 val signIn = signInNow()
                 reloadAdoptedMarks(
-                    read = { dataCache.loadIgnoredAssignments() to dataCache.loadMarkedCompletedAssignments() },
+                    read = dataCache::loadIgnoredAssignments,
                     tapsMade = { markTaps },
                     stillSignedIn = { signIn.isCurrent },
-                ) { ignored, completed ->
-                    signIn.ifCurrent {
-                        _ignoredAssignmentIds.value = ignored
-                        _markedCompletedIds.value = completed
-                    }
-                }
+                ) { ignored -> signIn.ifCurrent { _ignoredAssignmentIds.value = ignored } }
             }
         }
         viewModelScope.launch {
-            // Only the ignored courses: Home writes the other two sets itself,
+            // Only the ignored courses: Home writes the ignored assignments itself,
             // and reading them back here could undo a newer swipe.
             merge(dataCache.assignmentMarksVersion.drop(1), pulledCourseKeys.drop(1))
                 .collect { if (authService.authState.value) courseKeys.reload(signInNow()) }
@@ -482,7 +468,6 @@ class HomeViewModel @Inject constructor(
         loadJob = viewModelScope.launch {
             // _skippedDates.value = dataCache.loadSkippedDates()
             _ignoredAssignmentIds.value = dataCache.loadIgnoredAssignments()
-            _markedCompletedIds.value = dataCache.loadMarkedCompletedAssignments()
             courseKeys.reload(signInNow())
 
             // Load cached data immediately
@@ -899,12 +884,10 @@ class HomeViewModel @Inject constructor(
         val courses = dataCache.loadCourses()
         val assignments = dataCache.loadAssignments()
         val ignored = dataCache.loadIgnoredAssignments()
-        val marked = dataCache.loadMarkedCompletedAssignments()
         courseKeys.reload(signIn)
         // Signed out while the files were read: what they held was the departing account's.
         signIn.ifCurrent {
             _ignoredAssignmentIds.value = ignored
-            _markedCompletedIds.value = marked
         } ?: return
         TigerDuckTheme.buildCourseColorMap(courses)
         updateCoursesAndAssignments(courses, assignments, signIn = signIn)
@@ -942,11 +925,9 @@ class HomeViewModel @Inject constructor(
         liveActivityManager.refresh()
     }
 
-    /** Re-arm every assignment alarm against the current ignored and marked-done sets, while [signIn] stands. */
+    /** Re-arm every assignment alarm against what is ignored now, while [signIn] stands. */
     private fun rescheduleAssignmentNotifications(assignments: List<Assignment>, signIn: SignIn? = null) {
-        val outstanding = OutstandingAssignments.of(
-            assignments, ignoredIds = ignoredIncludingCourses(assignments), markedCompletedIds = _markedCompletedIds.value,
-        )
+        val outstanding = OutstandingAssignments.of(assignments, ignoredIds = ignoredIncludingCourses(assignments))
         // Asked under the scheduler's lock, which the sign-out's cancelling takes too.
         notificationScheduler.scheduleAll(outstanding, prefs.notifyAssignmentOffsets) { signIn?.isCurrent != false }
     }
@@ -967,7 +948,6 @@ class HomeViewModel @Inject constructor(
             all = _allAssignments.value,
             courseNo = courseNo,
             ignoredIds = ignoredIncludingCourses(_allAssignments.value),
-            markedCompletedIds = _markedCompletedIds.value,
         )
 
     fun setAssignmentFilter(filter: AssignmentFilter) = tabs.select(filter)
@@ -979,11 +959,7 @@ class HomeViewModel @Inject constructor(
     fun onHomePaused() =
         tabs.onPaused { HomeAssignmentFilters.hasIgnored(_allAssignments.value, ignoredIncludingCourses(_allAssignments.value)) }
 
-    fun toggleIgnore(assignment: Assignment) =
-        markWrites.toggle(latest(assignment), AssignmentOverrideReconciler.STATUS_IGNORED, signInNow())
-
-    fun toggleMarkCompleted(assignment: Assignment) =
-        markWrites.toggle(latest(assignment), AssignmentOverrideReconciler.STATUS_COMPLETED, signInNow())
+    fun toggleIgnore(assignment: Assignment) = markWrites.toggle(latest(assignment), signInNow())
 
     // As Home holds it now: the row may show one from before Moodle reported it submitted.
     private fun latest(assignment: Assignment): Assignment =
@@ -1083,14 +1059,14 @@ class HomeViewModel @Inject constructor(
  * account signed out, whose marks they were.
  */
 internal suspend fun reloadAdoptedMarks(
-    read: suspend () -> Pair<Set<String>, Set<String>>,
+    read: suspend () -> Set<String>,
     tapsMade: () -> Int,
     stillSignedIn: () -> Boolean,
-    apply: (ignored: Set<String>, completed: Set<String>) -> Unit,
+    apply: (ignored: Set<String>) -> Unit,
 ) {
     val tapsBefore = tapsMade()
-    val (ignored, completed) = read()
+    val ignored = read()
     if (tapsMade() != tapsBefore || !stillSignedIn()) return
-    apply(ignored, completed)
+    apply(ignored)
 }
 

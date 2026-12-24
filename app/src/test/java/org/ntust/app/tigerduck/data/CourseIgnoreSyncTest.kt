@@ -89,7 +89,6 @@ class CourseIgnoreSyncTest {
     /** A snapshot whose [ignores] a device set; the courses are AAA and BBB. */
     private fun snapshot(fetchedAtMs: Long, vararg ignores: Pair<String, Boolean>) = BackendSyncResult(
         ignoredIds = emptySet(),
-        completedIds = emptySet(),
         courseOverrides = ignores.map { (courseNo, ignore) ->
             CourseOverrideResult(
                 moodleCourseId = "1141$courseNo",

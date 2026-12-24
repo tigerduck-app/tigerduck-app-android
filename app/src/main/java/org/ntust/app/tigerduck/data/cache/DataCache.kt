@@ -92,7 +92,7 @@ class DataCache @Inject constructor(
 
     private val _assignmentMarksVersion = MutableStateFlow(0)
 
-    /** Bumped after every write of the ignored, marked-done and ignored-course sets, for a screen that only reads them. */
+    /** Bumped after every write of the ignored assignments and the ignored courses, for a screen that only reads them. */
     val assignmentMarksVersion: StateFlow<Int> = _assignmentMarksVersion.asStateFlow()
 
     private val _marksAdoptedVersion = MutableStateFlow(0)
@@ -103,46 +103,38 @@ class DataCache @Inject constructor(
     val marksAdoptedVersion: StateFlow<Int> = _marksAdoptedVersion.asStateFlow()
 
     /**
-     * Replaces the ignored and marked-done sets with the ones a re-enable answer took (Use Server), and
+     * Replaces the ignored assignments with the ones a re-enable answer took (Use Server), and
      * says so on [marksAdoptedVersion]. Not for Home's own writes: reading those back could undo a newer swipe.
      */
-    suspend fun adoptAssignmentMarks(ignored: Set<String>, completed: Set<String>, signIn: SignIn) {
-        val ignoredKept = saveIgnoredAssignments(ignored, signIn)
-        if (saveMarkedCompletedAssignments(completed, signIn) or ignoredKept) _marksAdoptedVersion.update { it + 1 }
+    suspend fun adoptAssignmentMarks(ignored: Set<String>, signIn: SignIn) {
+        if (saveIgnoredAssignments(ignored, signIn)) _marksAdoptedVersion.update { it + 1 }
     }
 
     suspend fun replaceIgnoredAssignments(ids: Set<String>, signIn: SignIn) = saveIgnoredAssignments(ids, signIn)
 
-    suspend fun replaceMarkedCompletedAssignments(ids: Set<String>, signIn: SignIn) =
-        saveMarkedCompletedAssignments(ids, signIn)
-
     /**
-     * Writes the ignored and marked-done sets as [change] makes them of the sets as stored and the marks
+     * Writes the ignored assignments as [change] makes them of the ones as stored and the marks
      * waiting to go up, read in one step under the folder's lock every save of each takes, so a tap's
-     * write and a pull's never undo each other's. [change] runs on the caller's thread. The marks as
+     * write and a pull's never undo each other's. [change] runs on the caller's thread. The ids as
      * they stand after, or null, with nothing written, once [signIn] has ended.
      */
-    suspend fun updateAssignmentMarks(signIn: SignIn, change: (AssignmentMarks, List<UnsentMark>) -> AssignmentMarks): AssignmentMarks? {
+    suspend fun updateIgnoredAssignments(signIn: SignIn, change: (Set<String>, List<UnsentMark>) -> Set<String>): Set<String>? {
         val ids = object : TypeToken<List<String>>() {}.type
         val ignoredFile = File(userDataDir, "ignored_assignments.json")
-        val completedFile = File(userDataDir, "marked_completed_assignments.json")
         val waitingFile = File(userDataDir, QueueFile.UNSENT_MARKS.fileName)
-        val (marks, wrote) = userDataMutex.withLock {
+        val (ignored, wrote) = userDataMutex.withLock {
             if (!signIn.isCurrent) return@withLock null
             val (stored, waiting) = withContext(Dispatchers.IO) {
-                AssignmentMarks(readJson<List<String>>(ignoredFile, ids)?.toSet().orEmpty(), readJson<List<String>>(completedFile, ids)?.toSet().orEmpty()) to
+                readJson<List<String>>(ignoredFile, ids)?.toSet().orEmpty() to
                     readJson<List<UnsentMark?>>(waitingFile, object : TypeToken<List<UnsentMark?>>() {}.type).orEmpty()
                         .filterNotNull().filter { it.assignmentId != null && it.status != null }
             }
             val next = change(stored, waiting)
-            withContext(Dispatchers.IO) {
-                if (next.ignored != stored.ignored) atomicWrite(ignoredFile, gson.toJson(next.ignored.toList()))
-                if (next.completed != stored.completed) atomicWrite(completedFile, gson.toJson(next.completed.toList()))
-            }
+            if (next != stored) withContext(Dispatchers.IO) { atomicWrite(ignoredFile, gson.toJson(next.toList())) }
             next to (next != stored)
         } ?: return null
         if (wrote) _assignmentMarksVersion.update { it + 1 }
-        return marks
+        return ignored
     }
     private val userDataMutex = Mutex()
     private val gson: Gson = GsonBuilder()
@@ -440,7 +432,7 @@ class DataCache @Inject constructor(
         val all = loadAssignments()
         val ignored = loadIgnoredAssignments() +
             CourseIgnores.assignmentIds(all, loadIgnoredCourses(), currentSemesterCode())
-        return OutstandingAssignments.of(all, ignored, loadMarkedCompletedAssignments())
+        return OutstandingAssignments.of(all, ignored)
     }
 
     // --- Skipped Dates (courseNo -> list of ISO date strings "yyyy-MM-dd") ---
@@ -1261,25 +1253,6 @@ class DataCache @Inject constructor(
             .toMap()
     }
 
-    // --- Marked-Completed Assignments (set of assignmentIds) ---
-    // Independent from Moodle's `isCompleted`: lets the user manually flag a
-    // homework as done from the swipe gesture even when Moodle hasn't (or
-    // won't) record a submission. Persisted in filesDir alongside the ignore
-    // list so it survives remote re-fetches.
-
-    /** False, and nothing written, once [signIn] has ended. */
-    suspend fun saveMarkedCompletedAssignments(ids: Set<String>, signIn: SignIn): Boolean {
-        if (!saveToUserData(ids.toList(), "marked_completed_assignments.json", signIn)) return false
-        _assignmentMarksVersion.update { it + 1 }
-        return true
-    }
-
-    suspend fun loadMarkedCompletedAssignments(): Set<String> {
-        val type = object : TypeToken<List<String>>() {}.type
-        return loadFromUserData<List<String>>(type, "marked_completed_assignments.json")?.toSet()
-            ?: emptySet()
-    }
-
     // --- Unsent assignment marks (assignmentId → status) ---
     // Marks tapped here whose PATCH the backend has not confirmed; see
     // UnsentMarks, the only writer. In filesDir with the marks themselves.
@@ -1612,7 +1585,6 @@ class DataCache @Inject constructor(
                         "ignored_assignments.json",
                         "ignored_courses.json",
                         QueueFile.COURSE_IGNORES.fileName,
-                        "marked_completed_assignments.json",
                         QueueFile.UNSENT_MARKS.fileName,
                         QueueFile.COURSE_ADDS.fileName,
                         QueueFile.COURSE_ADD_TIMES.fileName,
@@ -1632,6 +1604,8 @@ class DataCache @Inject constructor(
                     ).forEach { name ->
                         val _ = runCatching { File(userDataDir, name).delete() }
                     }
+                    // An older build's done marks, which DataMigration may not have moved yet (DoneMarksToIgnored).
+                    val _ = runCatching { File(userDataDir, "marked_completed_assignments.json").delete() }
                     for (clocks in listOf(QueueFile.COURSE_ADD_CLOCKS.fileName, QueueFile.COURSE_DELETE_CLOCKS.fileName)) { val _ = runCatching { File(userDataDir, clocks).delete() } }
                     val _ = runCatching {
                         userDataDir.listFiles { _, name -> name.startsWith("manual_courses_") && name.endsWith(".json") }?.forEach { it.delete() }

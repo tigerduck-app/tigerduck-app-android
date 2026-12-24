@@ -532,7 +532,6 @@ class CourseIgnoreChannelTest {
     /** A snapshot of the courses AAA and BBB whose [ignores] a device set. */
     private fun snapshot(fetchedAtMs: Long, vararg ignores: Pair<String, Boolean>) = BackendSyncResult(
         ignoredIds = emptySet(),
-        completedIds = emptySet(),
         courseOverrides = ignores.map { (courseNo, ignore) ->
             CourseOverrideResult(
                 moodleCourseId = "$term$courseNo", courseNo = courseNo, colorHex = null, semester = term,
@@ -585,7 +584,6 @@ class CourseIgnoreChannelTest {
         cache.saveCourses(listOf(Course(courseNo = "AAA", courseName = "A", moodleIdNumber = "${term}AAA", moodleNumericCourseId = 41)), term, signIn)
         val snapshot = BackendSyncResult(
             ignoredIds = emptySet(),
-            completedIds = emptySet(),
             courseOverrides = listOf(
                 CourseOverrideResult(
                     moodleCourseId = "${term}AAA", courseNo = "AAA", colorHex = null, semester = term,

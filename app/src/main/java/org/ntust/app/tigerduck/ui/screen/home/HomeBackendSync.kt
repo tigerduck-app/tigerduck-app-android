@@ -45,7 +45,6 @@ import javax.inject.Inject
  */
 class HomeSyncState(
     val ignoredAssignmentIds: MutableStateFlow<Set<String>>,
-    val markedCompletedIds: MutableStateFlow<Set<String>>,
     /** The ignored courses; see [org.ntust.app.tigerduck.data.CourseIgnores]. */
     val ignoredCourseKeys: MutableStateFlow<Set<String>>,
     val allAssignments: MutableStateFlow<List<Assignment>>,

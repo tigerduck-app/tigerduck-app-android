@@ -48,7 +48,7 @@ class FirstSyncReconciler @Inject constructor(
         for (category in SyncCategory.entries) {
             if (category in pass.syncedBefore || !pass.policy.applies(category) || !signIn.isCurrent) continue
             when (category) {
-                SyncCategory.ASSIGNMENTS -> queueMarksAndIgnores(signIn)
+                SyncCategory.ASSIGNMENTS -> queueMarksAndIgnores(pass.result.markedDoneIds, signIn)
                 SyncCategory.COURSE_COLORS -> queueColors(signIn)
                 SyncCategory.COURSE_NAMES -> queueNames(signIn)
                 SyncCategory.COURSES -> queueHides(signIn)
@@ -57,9 +57,9 @@ class FirstSyncReconciler @Inject constructor(
         return false
     }
 
-    private suspend fun queueMarksAndIgnores(signIn: SignIn) {
-        for (id in dataCache.loadIgnoredAssignments()) unsentMarks.queueAsOldest(id, AssignmentOverrideReconciler.STATUS_IGNORED, signIn)
-        for (id in dataCache.loadMarkedCompletedAssignments()) unsentMarks.queueAsOldest(id, AssignmentOverrideReconciler.STATUS_COMPLETED, signIn)
+    // One the backend holds as marked done ([markedDone]) is ignored there already; see BackendSyncResult.markedDoneIds.
+    private suspend fun queueMarksAndIgnores(markedDone: Set<String>, signIn: SignIn) {
+        for (id in dataCache.loadIgnoredAssignments() - markedDone) unsentMarks.queueAsOldest(id, AssignmentOverrideReconciler.STATUS_IGNORED, signIn)
         for (key in dataCache.loadIgnoredCourses()) {
             val term = CourseIgnores.semesterOf(key)
             val courseNo = key.substringAfter(':')

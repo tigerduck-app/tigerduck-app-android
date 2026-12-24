@@ -49,7 +49,6 @@ class HomeSyncCategoriesTest {
 
     private fun state(courses: List<Course>) = HomeSyncState(
         ignoredAssignmentIds = MutableStateFlow(emptySet()),
-        markedCompletedIds = MutableStateFlow(emptySet()),
         ignoredCourseKeys = MutableStateFlow(emptySet()),
         allAssignments = MutableStateFlow(emptyList()),
         allCourses = MutableStateFlow(courses),

@@ -37,7 +37,7 @@ data class LocalEdits(
     val courses: Boolean = false,
     val courseNames: Boolean = false,
     val courseColours: Boolean = false,
-    /** Assignments ignored or marked done. */
+    /** Assignments ignored on their own. */
     val assignmentMarks: Boolean = false,
     /** Courses whose assignments are ignored, which sync only with assignments and courses both. */
     val ignoredCourses: Boolean = false,
@@ -51,7 +51,7 @@ data class LocalEdits(
  * a removal whose DELETE still waits (PendingCourseDeletes), a colour or name still waiting to go
  * up (PendingCourseOverrides), a name on a course with no Moodle ID, which never goes up
  * ([holdsLocalOnlyCourseNames]), a holiday choice still waiting to go up
- * (PendingHolidayOverrides), an ignore not yet confirmed, a done or ignored mark still waiting to
+ * (PendingHolidayOverrides), an ignore not yet confirmed, an assignment's mark still waiting to
  * be sent (UnsentMarks), edits whose upload the re-enable check holds back (the sign-out
  * drops the hold), and a change of the pen pals' or the clubs' document not yet sent (iOS
  * SignOutCheck.swift:14).
@@ -149,8 +149,7 @@ class SignOutLossCheck @Inject constructor(
             courses = courses.any { it.isManual } || dataCache.loadDeletedCourseNos().isNotEmpty(),
             courseNames = courses.any { it.customCourseName != null } || names.values.any { it.isNotEmpty() },
             courseColours = courses.any { it.customColorHex != null },
-            assignmentMarks = dataCache.loadIgnoredAssignments().isNotEmpty() ||
-                dataCache.loadMarkedCompletedAssignments().isNotEmpty(),
+            assignmentMarks = dataCache.loadIgnoredAssignments().isNotEmpty(),
             ignoredCourses = dataCache.loadIgnoredCourses().isNotEmpty(),
             holidays = prefs.holidayNotifyOverrides.isNotEmpty(),
         )

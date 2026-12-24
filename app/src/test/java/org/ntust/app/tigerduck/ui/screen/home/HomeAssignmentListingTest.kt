@@ -62,7 +62,7 @@ class HomeAssignmentListingTest {
         composeRule.mainClock.autoAdvance = false
         val start = composeRule.mainClock.currentTime
         val clock = { opened + composeRule.mainClock.currentTime - start }
-        val inputs = HomeListInputs(assignments.toList(), emptySet(), emptySet(), emptySet())
+        val inputs = HomeListInputs(assignments.toList(), emptySet(), emptySet())
         val tabs = HomeAssignmentTabs(AppPreferences(composeRule.activity)).apply { select(AssignmentFilter.ALL) }
         composeRule.setContent {
             val scope = rememberCoroutineScope()

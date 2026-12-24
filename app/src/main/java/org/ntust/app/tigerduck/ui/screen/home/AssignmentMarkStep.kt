@@ -2,7 +2,6 @@ package org.ntust.app.tigerduck.ui.screen.home
 
 import android.util.Log
 import kotlinx.coroutines.flow.update
-import org.ntust.app.tigerduck.data.cache.AssignmentMarks
 import org.ntust.app.tigerduck.data.cache.DataCache
 import org.ntust.app.tigerduck.data.model.UnsentMark
 import org.ntust.app.tigerduck.data.preferences.AppPreferences
@@ -18,7 +17,7 @@ import org.ntust.app.tigerduck.sync.reconcile.PullHolds
  * [AssignmentOverrideReconciler], over small seams so the sequencing is tested too.
  *
  * [switchOn] is the Assignments sync switch, read again at each point where
- * it decides something: with it off, the done and ignored marks are this
+ * it decides something: with it off, the marks are this
  * phone's own, as on iOS (tigerduck-app-android#188, #209), and one turned
  * off while a sync ran stops that sync from writing them.
  */
@@ -27,14 +26,14 @@ internal class AssignmentMarkStep(
     private val pendingConflicts: () -> Set<String>,
     private val store: MarkStore,
 ) {
-    /** This phone's marks on disk. */
+    /** This phone's marks on disk: the ids it ignores. */
     fun interface MarkStore {
         /**
          * Writes the marks as [change] makes them of the marks as stored and of those waiting to go
-         * up, all read in one step with every other write of them ([DataCache.updateAssignmentMarks]).
+         * up, all read in one step with every other write of them ([DataCache.updateIgnoredAssignments]).
          * The marks as they stand after, or null once [signIn] has ended.
          */
-        suspend fun update(signIn: SignIn, change: (AssignmentMarks, List<UnsentMark>) -> AssignmentMarks): AssignmentMarks?
+        suspend fun update(signIn: SignIn, change: (Set<String>, List<UnsentMark>) -> Set<String>): Set<String>?
     }
 
     /**
@@ -61,7 +60,7 @@ internal class AssignmentMarkStep(
             Log.i(TAG, "[Sync] leaving assignment marks alone: $reason")
             return false
         }
-        val server = AssignmentMarks(result.ignoredIds, result.completedIds)
+        val server = result.ignoredIds
         // Read again: switched off since, the marks are this phone's own.
         if (!switchOn()) return false
         commitChanges(state, signIn, kept = { holds.keeps(SyncField.mark(it)) }) { stored -> AssignmentOverrideReconciler.changes(stored, server) }
@@ -77,7 +76,7 @@ internal class AssignmentMarkStep(
         state: HomeSyncState,
         signIn: SignIn,
         kept: (String) -> Boolean,
-        decide: (stored: AssignmentMarks) -> Map<String, String>,
+        decide: (stored: Set<String>) -> Map<String, String>,
     ) {
         var held = emptySet<String>()
         val written = store.update(signIn) { stored, waiting ->
@@ -89,8 +88,7 @@ internal class AssignmentMarkStep(
         } ?: return
         signIn.ifCurrent {
             val skip = held + state.pendingOverrides
-            state.ignoredAssignmentIds.update { shown -> written.ignored - skip + (shown intersect skip) }
-            state.markedCompletedIds.update { shown -> written.completed - skip + (shown intersect skip) }
+            state.ignoredAssignmentIds.update { shown -> written - skip + (shown intersect skip) }
         }
     }
 
@@ -102,7 +100,7 @@ internal class AssignmentMarkStep(
             AssignmentMarkStep(
                 switchOn = { SyncCategory.ASSIGNMENTS in policies.current.switchedOn },
                 pendingConflicts = { policies.current.held.mapTo(HashSet()) { it.stored } },
-                store = MarkStore { signIn, change -> dataCache.updateAssignmentMarks(signIn, change) },
+                store = MarkStore { signIn, change -> dataCache.updateIgnoredAssignments(signIn, change) },
             )
         }
     }

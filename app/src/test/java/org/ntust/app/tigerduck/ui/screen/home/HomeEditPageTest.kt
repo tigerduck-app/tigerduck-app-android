@@ -162,7 +162,6 @@ class HomeEditPageTest {
             assignmentFilter = AssignmentFilter.INCOMPLETE,
             showIgnoredTab = false,
             ignoredAssignmentIds = emptySet(),
-            markedCompletedIds = emptySet(),
             courseIgnoredIds = emptySet(),
             isLoggedIn = true,
             isLoading = false,

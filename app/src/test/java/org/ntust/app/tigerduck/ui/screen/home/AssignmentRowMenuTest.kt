@@ -9,6 +9,7 @@ import androidx.compose.ui.test.longClick
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.test.swipeLeft
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -43,25 +44,49 @@ class AssignmentRowMenuTest {
     private fun text(@StringRes id: Int) = RuntimeEnvironment.getApplication().getString(id)
 
     private fun show(assignment: Assignment = this.assignment, isCourseIgnored: Boolean = false, canIgnoreCourse: Boolean = true) {
+        showRow(assignment, isCourseIgnored, canIgnoreCourse)
+        composeRule.onNodeWithText("Homework 3").performTouchInput { longClick() }
+        composeRule.waitForIdle()
+    }
+
+    private fun showRow(assignment: Assignment = this.assignment, isCourseIgnored: Boolean = false, canIgnoreCourse: Boolean = true) {
         composeRule.setContent {
             SwipeableAssignmentRow(
                 assignment = assignment,
                 course = null,
                 isIgnored = false,
-                isMarkedCompleted = false,
                 isCourseIgnored = isCourseIgnored,
                 actions = HomeAssignmentActions(
                     open = { picked += "open" },
                     toggleIgnore = { picked += "ignore" },
-                    toggleMarkDone = { picked += "mark done" },
                     toggleIgnoreCourse = { picked += "ignore course ${it.courseNo}" },
                     canIgnoreCourse = { canIgnoreCourse },
                     openInMoodle = { picked += "moodle ${it.assignmentId}" },
                 ),
             )
         }
-        composeRule.onNodeWithText("Homework 3").performTouchInput { longClick() }
+    }
+
+    @Test
+    fun `a swipe to the left ignores, and one to the right moves nothing`() {
+        showRow()
+        val row = composeRule.onNodeWithText("Homework 3")
+
+        composeRule.mainClock.autoAdvance = false
+        row.performTouchInput {
+            down(centerLeft)
+            repeat(10) { moveBy(percentOffset(0.09f, 0f)) }
+        }
+        composeRule.mainClock.advanceTimeBy(100)
+        assertEquals("under the finger", 0f, row.fetchSemanticsNode().boundsInRoot.left)
+        row.performTouchInput { up() }
+        composeRule.mainClock.autoAdvance = true
         composeRule.waitForIdle()
+        assertEquals(emptyList<String>(), picked)
+
+        row.performTouchInput { swipeLeft() }
+        composeRule.waitForIdle()
+        assertEquals(listOf("ignore"), picked)
     }
 
     private fun item(@StringRes id: Int) = composeRule.onNodeWithText(text(id))
@@ -73,7 +98,6 @@ class AssignmentRowMenuTest {
         show()
 
         val tops = tops(
-            R.string.assignment_mark_complete,
             R.string.assignment_ignore,
             R.string.action_open_in_moodle,
             R.string.assignment_ignore_course,
@@ -89,8 +113,8 @@ class AssignmentRowMenuTest {
         fun bounds(@StringRes id: Int) = item(id).fetchSemanticsNode().boundsInRoot
         assertEquals(
             "the row's own actions run on without one",
-            bounds(R.string.assignment_mark_complete).bottom,
-            bounds(R.string.assignment_ignore).top,
+            bounds(R.string.assignment_ignore).bottom,
+            bounds(R.string.action_open_in_moodle).top,
         )
         assertTrue(bounds(R.string.assignment_ignore_course).top > bounds(R.string.action_open_in_moodle).bottom)
     }
@@ -121,7 +145,6 @@ class AssignmentRowMenuTest {
 
         item(R.string.action_open_in_moodle).assertIsDisplayed()
         item(R.string.assignment_ignore_course).assertIsDisplayed()
-        item(R.string.assignment_mark_complete).assertDoesNotExist()
         item(R.string.assignment_ignore).assertDoesNotExist()
     }
 
@@ -132,6 +155,5 @@ class AssignmentRowMenuTest {
         item(R.string.assignment_ignore_course_undo).performClick()
 
         assertEquals(listOf("ignore course CS1001301"), picked)
-        item(R.string.assignment_mark_complete).assertDoesNotExist()
     }
 }

@@ -7,19 +7,17 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
-import org.ntust.app.tigerduck.data.cache.AssignmentMarks
 import org.ntust.app.tigerduck.data.model.UnsentMark
 import org.ntust.app.tigerduck.push.BackendSyncResult
 import org.ntust.app.tigerduck.shared.account.SignInSeries
 import org.ntust.app.tigerduck.sync.AckClock
 import org.ntust.app.tigerduck.sync.reconcile.PullHolds
-import org.ntust.app.tigerduck.ui.screen.home.AssignmentOverrideReconciler.STATUS_COMPLETED
 import org.ntust.app.tigerduck.ui.screen.home.AssignmentOverrideReconciler.STATUS_IGNORED
 import org.ntust.app.tigerduck.util.testSignIn
 
 /**
  * Home's assignment-mark step ([AssignmentMarkStep]): with the Assignments sync switch off a full
- * sync leaves this phone's done and ignored marks alone, as on iOS (tigerduck-app-android#188,
+ * sync leaves this phone's marks alone, as on iOS (tigerduck-app-android#188,
  * #209), and otherwise the snapshot's marks are taken field by field (LWW D12), but each this
  * phone holds: a tap whose PATCH is under way or waits to go up.
  */
@@ -28,7 +26,6 @@ class AssignmentMarkStepTest {
     private var switchOn = true
     private var pending = emptySet<String>()
     private var ignored = emptySet<String>()
-    private var completed = emptySet<String>()
     private var writes = 0
     private val pinned = testSignIn()
 
@@ -39,15 +36,14 @@ class AssignmentMarkStepTest {
     private var unsent = emptyMap<String, String>()
 
     // The store's one step: the marks as stored and those waiting, read and written under one lock;
-    // nothing once the sign-in has ended, as DataCache.updateAssignmentMarks.
+    // nothing once the sign-in has ended, as DataCache.updateIgnoredAssignments.
     private fun markStore(beforeRead: () -> Unit = {}, afterWrite: () -> Unit = {}) = AssignmentMarkStep.MarkStore { signIn, change ->
         if (!signIn.isCurrent) return@MarkStore null
         beforeRead()
         val waiting = unsent.map { (id, status) -> UnsentMark(id, status) }
-        change(AssignmentMarks(ignored, completed), waiting).also {
+        change(ignored, waiting).also {
             writes++
-            ignored = it.ignored
-            completed = it.completed
+            ignored = it
             afterWrite()
         }
     }
@@ -60,7 +56,6 @@ class AssignmentMarkStepTest {
 
     private val state = HomeSyncState(
         ignoredAssignmentIds = MutableStateFlow(emptySet()),
-        markedCompletedIds = MutableStateFlow(emptySet()),
         ignoredCourseKeys = MutableStateFlow(emptySet()),
         allAssignments = MutableStateFlow(emptyList()),
         allCourses = MutableStateFlow(emptyList()),
@@ -71,9 +66,8 @@ class AssignmentMarkStepTest {
     /** A pull that holds nothing but what waits. */
     private val holds = PullHolds(1L, AckClock())
 
-    private fun server(ignored: Set<String> = emptySet(), completed: Set<String> = emptySet()) = BackendSyncResult(
+    private fun server(ignored: Set<String> = emptySet()) = BackendSyncResult(
         ignoredIds = ignored,
-        completedIds = completed,
         courseOverrides = emptyList(),
         serverCourseNos = emptySet(),
         currentRevision = 1,
@@ -122,29 +116,28 @@ class AssignmentMarkStepTest {
     /** What Home shows belongs to the session on screen: the old run's marks and questions are not its own. */
     @Test
     fun `a run whose sign-in has ended shows nothing of its snapshot and asks nothing`() = runTest {
-        completed = setOf("1")
-        state.markedCompletedIds.value = setOf("1")
+        ignored = setOf("1")
+        state.ignoredAssignmentIds.value = setOf("1")
 
-        step().pull(state, server(ignored = setOf("1", "2")), syncsMarks = true, signIn = SignInSeries().end(), holds = holds)
+        step().pull(state, server(ignored = setOf("2")), syncsMarks = true, signIn = SignInSeries().end(), holds = holds)
 
-        assertEquals(emptySet<String>(), state.ignoredAssignmentIds.value)
-        assertEquals(setOf("1"), state.markedCompletedIds.value)
+        assertEquals(setOf("1"), state.ignoredAssignmentIds.value)
         assertEquals(emptyList<String>(), state.conflicts.value.map { it.id })
         assertNull(state.pendingResult)
     }
 
     @Test
     fun `a tap whose PATCH failed survives a sync of a server without it`() = runTest {
-        // Marked done offline after the account's first sync: the server has
+        // Tapped offline after the account's first sync: the server has
         // no marks, and the next sync must not take that as the truth.
-        completed = setOf("3")
-        state.markedCompletedIds.value = setOf("3")
-        unsent = mapOf("3" to STATUS_COMPLETED)
+        ignored = setOf("3")
+        state.ignoredAssignmentIds.value = setOf("3")
+        unsent = mapOf("3" to STATUS_IGNORED)
 
         step().pull(state, server(), syncsMarks = true, signIn = pinned, holds = holds)
 
-        assertEquals(setOf("3"), completed)
-        assertEquals(setOf("3"), state.markedCompletedIds.value)
+        assertEquals(setOf("3"), ignored)
+        assertEquals(setOf("3"), state.ignoredAssignmentIds.value)
     }
 
     /** Home's tap of [id] as [status]: on screen and in flight at once, then its own save. */
@@ -211,13 +204,11 @@ class AssignmentMarkStepTest {
         state.ignoredAssignmentIds.value = setOf("7")
 
         val synced = racingStep { tap("8", STATUS_IGNORED) }
-            .pull(state, server(ignored = setOf("9"), completed = setOf("7")), syncsMarks = true, signIn = pinned, holds = holds)
+            .pull(state, server(ignored = setOf("9")), syncsMarks = true, signIn = pinned, holds = holds)
 
         assertTrue(synced)
         assertEquals(setOf("8", "9"), ignored)
-        assertEquals(setOf("7"), completed)
         assertEquals(setOf("8", "9"), state.ignoredAssignmentIds.value)
-        assertEquals(setOf("7"), state.markedCompletedIds.value)
         assertEquals(emptyList<AssignmentSyncConflict>(), state.conflicts.value)
     }
 }

@@ -26,7 +26,7 @@ internal fun leadOpensAt(targetMs: Long, leadSec: Long): Long = targetMs - (lead
  * comes first, a product decision, so a due-soon warning still shows during
  * class; turning the assignment scenario off gives class-first behaviour.
  * 1. assignmentUrgent — earliest uncompleted assignment due within
- *    `assignmentLeadTime`. Ignored and marked-done ones are the caller's to
+ *    `assignmentLeadTime`. Ignored ones are the caller's to
  *    leave out; see [org.ntust.app.tigerduck.data.OutstandingAssignments].
  * 2. inClass         — current course for today
  * 3. classPreparing  — next course within `classPreparingLeadTime`

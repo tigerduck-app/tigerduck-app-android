@@ -22,15 +22,6 @@ import org.ntust.app.tigerduck.ui.component.untilDatePasses
 object HomeAssignmentFilters {
 
     /**
-     * "Effectively done" is either side saying so: Moodle reports a
-     * submission, or the user marked it done here. Both are treated the
-     * same for filtering and sorting — a locally-marked item must not
-     * reappear in 未完成 just because Moodle has not caught up.
-     */
-    fun isDone(assignment: Assignment, markedCompletedIds: Set<String>): Boolean =
-        assignment.isCompleted || assignment.assignmentId in markedCompletedIds
-
-    /**
      * Whether [assignment] counts as ignored, on its own or with its course, both of which
      * [ignoredIds] holds: never once Moodle reports it submitted, which no ignore outweighs
      * (tigerduck-app-android#930).
@@ -42,11 +33,10 @@ object HomeAssignmentFilters {
     fun visible(
         all: List<Assignment>,
         ignoredIds: Set<String>,
-        markedCompletedIds: Set<String>,
         filter: AssignmentFilter,
         now: Date,
     ): List<Assignment> {
-        val settled = { a: Assignment -> isDone(a, markedCompletedIds) || isIgnored(a, ignoredIds) }
+        val settled = { a: Assignment -> a.isCompleted || isIgnored(a, ignoredIds) }
         return when (filter) {
             AssignmentFilter.INCOMPLETE -> ordered(all.filterNot(settled), settled) { it.sortedByListedDate() }
 
@@ -108,8 +98,7 @@ object HomeAssignmentFilters {
         all: List<Assignment>,
         courseNo: String,
         ignoredIds: Set<String>,
-        markedCompletedIds: Set<String>,
-    ): List<Assignment> = all.filter { it.isUnfinishedFor(courseNo, ignoredIds, markedCompletedIds) }
+    ): List<Assignment> = all.filter { it.isUnfinishedFor(courseNo, ignoredIds) }
 
     /**
      * Whether [unfinishedFor] would return anything, without building the list.
@@ -123,15 +112,13 @@ object HomeAssignmentFilters {
         all: List<Assignment>,
         courseNo: String,
         ignoredIds: Set<String>,
-        markedCompletedIds: Set<String>,
-    ): Boolean = all.any { it.isUnfinishedFor(courseNo, ignoredIds, markedCompletedIds) }
+    ): Boolean = all.any { it.isUnfinishedFor(courseNo, ignoredIds) }
 
     private fun Assignment.isUnfinishedFor(
         courseNo: String,
         ignoredIds: Set<String>,
-        markedCompletedIds: Set<String>,
     ): Boolean =
         this.courseNo == courseNo &&
-            OutstandingAssignments.isOutstanding(this, ignoredIds, markedCompletedIds)
+            OutstandingAssignments.isOutstanding(this, ignoredIds)
 
 }

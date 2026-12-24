@@ -12,7 +12,6 @@ import org.ntust.app.tigerduck.notification.ReminderDropReason.EXTENDED
 import org.ntust.app.tigerduck.notification.ReminderDropReason.GRADED_ON_MOODLE
 import org.ntust.app.tigerduck.notification.ReminderDropReason.IGNORED
 import org.ntust.app.tigerduck.notification.ReminderDropReason.LOCKED
-import org.ntust.app.tigerduck.notification.ReminderDropReason.MARKED_DONE
 import org.ntust.app.tigerduck.notification.ReminderDropReason.NOT_IN_CACHE
 import org.ntust.app.tigerduck.notification.ReminderDropReason.NO_ANSWER
 import org.ntust.app.tigerduck.notification.ReminderDropReason.NO_TOKEN
@@ -28,7 +27,6 @@ class AssignmentReminderPolicyTest {
     private val due = CachedReminderAssignment(
         dueAtMs = dueAtMs,
         submitted = false,
-        markedDone = false,
         ignored = false,
         courseIgnored = false,
     )
@@ -112,7 +110,6 @@ class AssignmentReminderPolicyTest {
             SUBMITTED_IN_CACHE,
             AssignmentReminderPolicy.cacheDrop(due.copy(submitted = true), dueAtMs),
         )
-        assertEquals(MARKED_DONE, AssignmentReminderPolicy.cacheDrop(due.copy(markedDone = true), dueAtMs))
         assertEquals(IGNORED, AssignmentReminderPolicy.cacheDrop(due.copy(ignored = true), dueAtMs))
         assertEquals(
             COURSE_IGNORED,
@@ -127,7 +124,6 @@ class AssignmentReminderPolicyTest {
     fun `whatever Moodle says, the cache's reason stands`() {
         assertEquals(drop(NOT_IN_CACHE), decide(cached = null))
         assertEquals(drop(SUBMITTED_IN_CACHE), decide(cached = due.copy(submitted = true)))
-        assertEquals(drop(MARKED_DONE), decide(cached = due.copy(markedDone = true)))
         assertEquals(drop(IGNORED), decide(cached = due.copy(ignored = true)))
         assertEquals(drop(COURSE_IGNORED), decide(cached = due.copy(courseIgnored = true)))
         assertEquals(drop(DUE_DATE_CHANGED), decide(armedDueAtMs = dueAtMs + 86_400_000))

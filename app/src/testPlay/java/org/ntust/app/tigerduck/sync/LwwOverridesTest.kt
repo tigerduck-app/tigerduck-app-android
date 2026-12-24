@@ -80,7 +80,6 @@ class LwwOverridesTest {
 
     private val state = HomeSyncState(
         ignoredAssignmentIds = MutableStateFlow(emptySet()),
-        markedCompletedIds = MutableStateFlow(emptySet()),
         ignoredCourseKeys = MutableStateFlow(emptySet()),
         allAssignments = MutableStateFlow(emptyList()),
         allCourses = MutableStateFlow(emptyList()),
@@ -382,6 +381,35 @@ class LwwOverridesTest {
         awaitOnMain { w.appPrefs.school.pendingConflictCategories.get().isEmpty() }
         assertEquals(1, asked.size)
         assertTrue(policies.current.applies(SyncCategory.COURSE_COLORS))
+    }
+
+    /** An assignment the backend holds as marked done and this phone as ignored is no difference to ask about. */
+    @Test
+    fun `the re-enable check asks nothing about a done mark the backend holds for one ignored here`() = runBlocking {
+        w.dataCache.saveIgnoredAssignments(setOf("7", "8"), signIn)
+        val asked = mutableListOf<List<String>>()
+        val check = ReenableCheck(
+            w.appPrefs, SyncApiClient(w.tokens, w.appPrefs, backend.client), w.dataCache, w.semesterCatalog,
+            CourseIgnoreSync(w.dataCache, w.pushApi, w.appPrefs, AssignmentNotificationScheduler(context), policies),
+            w.auth, w.sessions, appScope, context,
+        )
+        fun full(vararg marks: Pair<Int, String>) = JSONObject().put("current_revision", 1).put("assignments", JSONArray())
+            .put("courses", JSONArray()).put("course_overrides", JSONArray())
+            .put(
+                "assignment_overrides",
+                JSONArray(marks.map { (id, status) -> JSONObject().put("moodle_assignment_id", id).put("local_status", status) }),
+            ).toString()
+
+        w.appPrefs.school.pendingConflictCategories.set(setOf("assignments"), signIn)
+        backend.answer("GET /v4/sync/full", 200, full(7 to "locally_completed", 8 to "none"))
+        check.check { asked += it.categories }
+        awaitOnMain { asked.isNotEmpty() }
+        assertEquals("the other one does differ", listOf(listOf("assignments")), asked)
+
+        backend.answer("GET /v4/sync/full", 200, full(7 to "locally_completed", 8 to "ignored"))
+        check.check { asked += it.categories }
+        awaitOnMain { w.appPrefs.school.pendingConflictCategories.get().isEmpty() }
+        assertEquals(1, asked.size)
     }
 
     // The check answers on the main thread, which is this test's, so its looper is run while waiting.

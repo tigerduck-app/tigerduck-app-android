@@ -96,17 +96,15 @@ class AssignmentRescheduleFromCacheTest {
     }
 
     @Test
-    fun `homework ignored, marked done or of an ignored course gets no reminder`() = runBlocking {
+    fun `homework ignored or of an ignored course gets no reminder`() = runBlocking {
         dataCache.saveAssignments(
             listOf(
                 dueInThreeDays("open"),
                 dueInThreeDays("ignored"),
-                dueInThreeDays("marked"),
                 dueInThreeDays("course-ignored").copy(courseNo = "IGNORED"),
             ), testSignIn()
         )
         dataCache.saveIgnoredAssignments(setOf("ignored"), testSignIn())
-        dataCache.saveMarkedCompletedAssignments(setOf("marked"), testSignIn())
         dataCache.saveIgnoredCourses(
             setOf(CourseIgnores.key(dataCache.currentSemesterCode(), "IGNORED")),
             testSignIn(),

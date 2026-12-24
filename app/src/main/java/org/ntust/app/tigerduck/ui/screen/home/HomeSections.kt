@@ -286,7 +286,6 @@ internal fun HomeSectionContent(
     assignmentFilter: AssignmentFilter,
     showIgnoredTab: Boolean,
     ignoredAssignmentIds: Set<String>,
-    markedCompletedIds: Set<String>,
     courseIgnoredIds: Set<String>,
     isLoggedIn: Boolean,
     isLoading: Boolean,
@@ -363,7 +362,6 @@ internal fun HomeSectionContent(
                                     assignment = assignment,
                                     course = courseByNo[assignment.courseNo],
                                     isIgnored = assignment.assignmentId in ignoredAssignmentIds,
-                                    isMarkedCompleted = assignment.assignmentId in markedCompletedIds,
                                     isCourseIgnored = assignment.assignmentId in courseIgnoredIds,
                                     actions = assignmentActions,
                                 )

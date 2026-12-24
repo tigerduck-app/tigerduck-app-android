@@ -123,6 +123,8 @@ class DataMigration @Inject constructor(
                 // Nor with a copy it could not delete.
                 7 -> if (!migrate7to8()) return Outcome.Ok
                 8 -> migrate8to9()
+                // Nor with no storage left for the marks it moves.
+                9 -> if (!migrate9to10()) return Outcome.Ok
             }
             current++
             prefs.dataSchemaVersion = current
@@ -244,6 +246,9 @@ class DataMigration @Inject constructor(
         if (!allOn) SyncPreferencePatches.oweAfterUpdate(context)
     }
 
+    /** Mark as done is gone, too close to Ignore: what was marked done is ignored. See [DoneMarksToIgnored]. */
+    private fun migrate9to10(): Boolean = DoneMarksToIgnored.merge(File(context.filesDir, USER_DATA_SUBDIR))
+
     companion object {
         private const val TAG = "DataMigration"
 
@@ -353,7 +358,7 @@ class DataMigration @Inject constructor(
         private const val LEGACY_SYNC_CLOCK_PREFS = "tigerduck_sync_clock"
 
         /** Highest schema this build writes. Bump when adding a new step. */
-        const val CURRENT_SCHEMA = 9
+        const val CURRENT_SCHEMA = 10
 
         /**
          * Lowest schema this build can migrate forward from. Anything below

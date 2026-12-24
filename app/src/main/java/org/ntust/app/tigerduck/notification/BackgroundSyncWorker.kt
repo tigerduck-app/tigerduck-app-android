@@ -166,12 +166,12 @@ class BackgroundSyncWorker @AssistedInject constructor(
     /**
      * The sync with TigerDuck's backend: the one synchronizer's pass, in background mode (C2).
      * Then, as part of the pass, the worker's own steps after it, which start work on its session:
-     * the settings pull, and the reminders of homework ignored or marked done on another device.
+     * the settings pull, and the reminders of homework ignored on another device.
      */
     private suspend fun syncWithBackend(signIn: SignIn) {
         synchronizer.sync(SyncMode.BACKGROUND, signIn, afterSync = { pass ->
             pullSettings(pass.result.currentRevision, signIn)
-            // Homework ignored or marked done on another device takes its reminders here with it,
+            // Homework ignored on another device takes its reminders here with it,
             // whether or not this run fetches assignments and arms them again.
             if (pass.marksChanged && prefs.notifyAssignments && signIn.isCurrent) {
                 notificationScheduler.scheduleAll(

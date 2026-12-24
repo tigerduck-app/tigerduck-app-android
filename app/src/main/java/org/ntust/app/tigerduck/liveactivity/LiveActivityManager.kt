@@ -112,8 +112,8 @@ class LiveActivityManager internal constructor(
         // Kept for the life of the process, signed in or not: a refresh while nobody is signed in
         // only takes everything down.
         scope.launch {
-            // And on every write of the ignored, marked-done and ignored-course
-            // sets: the resolver only sees what is still outstanding. And on a
+            // And on every write of the ignored assignments and courses:
+            // the resolver only sees what is still outstanding. And on a
             // new course changes feed: a class it cancels, moves or puts in
             // another room changes the Live Update and its boundaries.
             merge(
