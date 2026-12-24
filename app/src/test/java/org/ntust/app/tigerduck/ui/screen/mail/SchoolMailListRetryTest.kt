@@ -362,4 +362,76 @@ class SchoolMailListRetryTest {
     private companion object {
         const val SENT = "寄件備份匣"
     }
+
+    // --- one folder answered, another lost ------------------------------------------------------
+
+    /** Only what the network took may come back by asking: an answer is never asked for twice. */
+    @Test
+    fun `a folder that answered busy is not asked again, and stays the failure once the lost one recovers`() {
+        for (answer in listOf(MailError.ServerBusy(), MailError.Protocol("NO"))) {
+            fake.folderLoadErrors["INBOX"] = answer
+            fake.folderLoadErrors[SENT] = MailError.Network()
+            fake.loadsSent.clear()
+            vm.load()
+            assertEquals(listOf("INBOX", SENT), fake.loadsSent)
+            assertTrue("$loadState", loadState is LoadState.Loading)
+
+            fake.folderLoadErrors.clear()
+            passTime(1_000)
+
+            // All mail's other folders, never asked after the lost connection, go with the lost one.
+            val asked = listOf("INBOX", SENT, SENT, "草稿匣", "Moodle 課程討論區")
+            assertEquals(asked, fake.loadsSent)
+            assertEquals(answer.javaClass, (loadState as LoadState.Failed).error.javaClass)
+            assertEquals("the folder that came back shows", listOf(3L), vm.state.value.displayed.map { it.uid })
+            passTime(20_000)
+            assertEquals(asked, fake.loadsSent)
+        }
+    }
+
+    @Test
+    fun `a folder that answered busy stays the failure when the lost one never comes back`() {
+        fake.folderLoadErrors["INBOX"] = MailError.ServerBusy()
+        fake.folderLoadErrors[SENT] = MailError.Network()
+        vm.load()
+        passTime(20_000)
+
+        assertEquals(listOf("INBOX", SENT, SENT, SENT, SENT), fake.loadsSent)
+        assertTrue("$loadState", (loadState as LoadState.Failed).error is MailError.ServerBusy)
+    }
+
+    /** What the account must hear of is never behind a busy folder. */
+    @Test
+    fun `a password refused as the lost folder is asked again is the failure, over a busy one`() {
+        fake.folderLoadErrors["INBOX"] = MailError.ServerBusy()
+        fake.folderLoadErrors[SENT] = MailError.Network()
+        vm.load()
+        fake.folderLoadErrors[SENT] = MailError.AuthFailed()
+        passTime(20_000)
+
+        assertEquals(listOf("INBOX", SENT, SENT), fake.loadsSent)
+        assertTrue("$loadState", (loadState as LoadState.Failed).error is MailError.AuthFailed)
+        assertTrue(account.authFailed.value)
+    }
+
+    @Test
+    fun `an older page that answered busy is not asked again either, and stays the failure`() {
+        fake.pageSize = 1
+        fake.add(SENT, mailSummary(4))
+        for (comesBack in listOf(true, false)) {
+            vm.load()
+            passTime(1_000)
+            fake.loadsSent.clear()
+            fake.folderLoadErrors["INBOX"] = MailError.ServerBusy()
+            fake.folderLoadErrors[SENT] = MailError.Network()
+            vm.loadMoreIfNeeded(vm.state.value.displayed.last())
+            if (comesBack) fake.folderLoadErrors.clear()
+            passTime(20_000)
+
+            assertEquals(1, fake.loadsSent.count { it == "INBOX" })
+            assertEquals(if (comesBack) 2 else 4, fake.loadsSent.count { it == SENT })
+            assertTrue("$loadState", (loadState as LoadState.Failed).error is MailError.ServerBusy)
+            fake.folderLoadErrors.clear()
+        }
+    }
 }

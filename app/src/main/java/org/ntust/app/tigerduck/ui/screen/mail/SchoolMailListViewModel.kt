@@ -1021,20 +1021,21 @@ class SchoolMailListViewModel @Inject constructor(
         val fetch = ++firstPageFetches
         val isWanted = { fetch == firstPageFetches && stillCurrent(selection, signIn) }
         _state.update { it.copy(loadState = LoadState.Loading) }
-        val left = targets.toMutableSet()
+        val reads = FirstPageReads(targets)
         var sawInbox = false
         var failure: MailError? = null
         try {
             retry.run(isWanted, { !pageLeft }) {
-                failure = readFirstPages(selection, signIn, targets, left, discard)
+                val read = readFirstPages(selection, signIn, reads, discard)
+                failure = read.failure
                 // All mail shows the inbox's own mail too, so it moves the notification seen marker as Inbox does.
-                sawInbox = left.size < targets.size && _state.value.inboxInView && _state.value.inboxFolder.let { it == null || it !in left }
-                failure?.let { throw it }
+                sawInbox = reads.left.size < targets.size && _state.value.inboxInView && _state.value.inboxFolder.let { it == null || it !in reads.left }
+                (read.connectionLost ?: read.failure)?.let { throw it }
             }
             lookedAt = clock.now()
         } catch (e: MailError) {
             if (dropped(e, signIn) && !sawInbox) return false
-            failure = e
+            failure = if (dropped(e, signIn)) e else failure ?: e // Another folder's answer stands over a lost connection.
         } catch (e: CancellationException) {
             // Called off as it waited to ask again, with the page still there to say what failed.
             failure?.let { if (isWanted()) fail(it, signIn) }
@@ -1046,24 +1047,23 @@ class SchoolMailListViewModel @Inject constructor(
         return failure == null
     }
 
-    /** One try of [fetchFirstPage]: shows the page of each of [left] that answers, takes it out of [left], and gives the failure. */
-    private suspend fun readFirstPages(selection: FolderSelection, signIn: SignIn, targets: List<String>, left: MutableSet<String>, discard: Set<String>): MailError? {
+    /** One try of [fetchFirstPage]: the folders [reads] still asks for, the pages that land shown. */
+    private suspend fun readFirstPages(selection: FolderSelection, signIn: SignIn, reads: FirstPageReads, discard: Set<String>): FolderPages {
         val since = changeSeq // A folder a change lands for from here on is fetched again ([refetchIfChangedSince]).
         // Each folder is dated the moment its own page lands: a later folder's failure, a chip tapped
         // meanwhile or a sign-out must not lose a fetch that did reach the server. And none goes out once
         // the account or the view that asked has gone -- asked with the session held, so one that waited
         // behind another is not sent under the next account's credentials either.
-        val read = readFolderPages(left.toList(), { dropped(it, signIn) }, ::endsServerSearch) { folder ->
+        val read = reads.read({ dropped(it, signIn) }) { folder ->
             repository.loadPage(folder, null) { stillCurrent(selection, signIn) }.also { dated(folder, signIn) }
         }
         val pages = read.pages
         if (!stillCurrent(selection, signIn)) throw MailError.Abandoned()
-        if (pages.isEmpty()) return read.failure // every folder failed: the load did
+        if (pages.isEmpty()) return read // every folder failed: the load did
         val loaded = pages.mapTo(mutableSetOf()) { it.first }
-        left -= loaded
         listGeneration++
         folderValidity = folderValidity + pages.associate { (folder, page) -> folder to page.uidValidity }
-        val kept = targets - loaded - (discard intersect left) // a folder that did not answer keeps its rows, unless recreated
+        val kept = reads.folders - loaded - (discard intersect reads.left) // a folder that did not answer keeps its rows, unless recreated
         _state.update { st ->
             st.copy(
                 messages = ordered(selection, rowsOf(selection, pages) + st.messages.filter { it.folder in kept }),
@@ -1076,7 +1076,7 @@ class SchoolMailListViewModel @Inject constructor(
         // A mark set before these pages were asked for is answered by them; one set since is not.
         loaded.forEach { folder -> if ((staleFolders[folder] ?: 0) <= since) staleFolders.remove(folder) }
         refetchIfChangedSince(loaded, since)
-        return read.failure
+        return read
     }
 
     /**
