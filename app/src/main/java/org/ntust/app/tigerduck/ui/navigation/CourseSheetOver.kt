@@ -41,6 +41,7 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.focusTarget
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Outline
@@ -48,6 +49,8 @@ import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.testTag
@@ -58,6 +61,7 @@ import androidx.compose.ui.semantics.paneTitle
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.LayoutDirection
+import androidx.compose.ui.unit.toSize
 import androidx.core.view.WindowCompat
 import androidx.navigation.NavBackStackEntry
 import androidx.navigation.NavController
@@ -70,11 +74,16 @@ import org.ntust.app.tigerduck.ui.component.rememberDetentSheetState
 
 /** What the course sheet does as the app's navigation moves. */
 internal object CourseDetailSheetRules {
-    /** How far of the sheet still shows, from the window's leading edge, with an opened page [covered] of the way in. */
-    fun shownWidth(width: Float, covered: Float): Float = width * (1f - covered)
+    /**
+     * Where an opened page [covered] of the way in begins, from the window's leading edge: the pages
+     * are [pagesWidth] wide and start at [pagesStart], beside the bar or cutout there. Once in whole
+     * it leaves nothing of the sheet, under that bar either.
+     */
+    fun cutAt(pagesStart: Float, pagesWidth: Float, covered: Float): Float =
+        if (covered >= 1f) 0f else pagesStart + pagesWidth * (1f - covered)
 
-    /** How far towards the leading edge the sheet has moved: as far as the page it is on. */
-    fun drift(width: Float, covered: Float): Float = width * covered / UNDER_DRIFT
+    /** How far towards the leading edge the sheet has moved: as far as the page it is on, [pagesWidth] wide. */
+    fun drift(pagesWidth: Float, covered: Float): Float = pagesWidth * covered / UNDER_DRIFT
 
     /**
      * Where a sheet a page now covers is to be on the way back, [goingTo] being where it would have
@@ -97,8 +106,17 @@ internal class CourseSheet {
     var page: Page? by mutableStateOf(null)
         internal set
 
+    /** Where the navigation shows its pages, in the root's px: less than the window beside a side bar or a cutout. */
+    var pages: Rect? by mutableStateOf(null)
+        internal set
+
     /** [covered]: how far a page opened over [entry]'s has come in, in percent. */
     class Page(val entry: NavBackStackEntry, val covered: State<Float>)
+}
+
+/** On the navigation whose pages open over [sheet]: tells it where they are, which a rotation or a fold changes. */
+internal fun Modifier.pagesUnder(sheet: CourseSheet): Modifier = onGloballyPositioned {
+    sheet.pages = Rect(it.positionInRoot(), it.size.toSize())
 }
 
 /**
@@ -171,7 +189,7 @@ internal fun CourseSheetOver(
                     val openPage = remember(page.entry) {
                         { route: String -> if (navController.currentBackStackEntry?.id == page.entry.id) navController.navigate(route) }
                     }
-                    SheetWindow(page.covered, onTop) {
+                    SheetWindow(page.covered, pages = { sheet.pages }, onTop) {
                         DetentSheetLayer(
                             state = place.sheet,
                             onDismissed = onClosed,
@@ -218,9 +236,9 @@ internal fun DetentSheetState.goingTo(): DetentSheetValue = when {
     else -> targetFor(offset, velocity = 0f)
 }
 
-/** What Material's window gave the sheet, for [content] in the app's own; [covered] in percent, and [onTop] with no page over it. */
+/** What Material's window gave the sheet, for [content] in the app's own; [covered] in percent, by one of [pages], and [onTop] with no page over it. */
 @Composable
-private fun SheetWindow(covered: State<Float>, onTop: Boolean, content: @Composable () -> Unit) {
+private fun SheetWindow(covered: State<Float>, pages: () -> Rect?, onTop: Boolean, content: @Composable () -> Unit) {
     val container = MaterialTheme.colorScheme.background
     val contentColor = contentColorFor(container)
     val focus = remember { FocusRequester() }
@@ -233,7 +251,7 @@ private fun SheetWindow(covered: State<Float>, onTop: Boolean, content: @Composa
     Box(
         modifier = Modifier
             .fillMaxSize()
-            .underOpenedPage(covered, LocalLayoutDirection.current)
+            .underOpenedPage(covered, pages, LocalLayoutDirection.current)
             .testTag(COURSE_SHEET_TAG)
             // A sheet on its way out lets no touch through to the page behind either.
             .pointerInput(Unit) {}
@@ -259,13 +277,15 @@ private fun SheetWindow(covered: State<Float>, onTop: Boolean, content: @Composa
  * Moves the sheet with its page as another comes in over it, and cuts it off where that one begins:
  * out of sight and out of touch there. Read while drawing, so a move doesn't recompose the sheet.
  */
-private fun Modifier.underOpenedPage(covered: State<Float>, direction: LayoutDirection): Modifier = graphicsLayer {
+private fun Modifier.underOpenedPage(covered: State<Float>, pages: () -> Rect?, direction: LayoutDirection): Modifier = graphicsLayer {
+    val ltr = direction == LayoutDirection.Ltr
+    val at = pages() ?: Rect(Offset.Zero, size)
     val fraction = covered.value / FULLY_COVERED
     if (fraction <= 0f) return@graphicsLayer
-    val drift = CourseDetailSheetRules.drift(size.width, fraction)
+    val drift = CourseDetailSheetRules.drift(at.width, fraction)
     // The layer moves what it cuts, so the cut moves back by as much.
-    val end = CourseDetailSheetRules.shownWidth(size.width, fraction) + drift
-    translationX = if (direction == LayoutDirection.Ltr) -drift else drift
+    val end = CourseDetailSheetRules.cutAt(if (ltr) at.left else size.width - at.right, at.width, fraction) + drift
+    translationX = if (ltr) -drift else drift
     clip = true
     shape = LeadingStrip(end)
 }

@@ -7,9 +7,11 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.absolutePadding
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -72,9 +74,8 @@ class CourseDetailSheetRulesTest {
 
     @Test
     fun `the sheet is cut off where the opened page begins, and drifts a quarter as far`() {
-        assertEquals(1000f, CourseDetailSheetRules.shownWidth(1000f, covered = 0f))
-        assertEquals(400f, CourseDetailSheetRules.shownWidth(1000f, covered = 0.6f), 0.01f)
-        assertEquals(0f, CourseDetailSheetRules.shownWidth(1000f, covered = 1f))
+        assertEquals("beside a 50px bar", 450f, CourseDetailSheetRules.cutAt(pagesStart = 50f, pagesWidth = 1000f, covered = 0.6f), 0.01f)
+        assertEquals("gone, under the bar too", 0f, CourseDetailSheetRules.cutAt(pagesStart = 50f, pagesWidth = 1000f, covered = 1f))
         assertEquals(150f, CourseDetailSheetRules.drift(1000f, covered = 0.6f), 0.01f)
     }
 
@@ -105,6 +106,12 @@ class CourseSheetOverTest {
     private var place: CourseSheetPlace? = null
     private var course by mutableStateOf<String?>(null)
     private var direction = LayoutDirection.Ltr
+
+    /** What the side bars and cutouts take of the window beside the pages, in px: at mdpi, dp. */
+    private var insets by mutableStateOf(0 to 0)
+
+    /** The window's width, for a fold; null for the whole screen's. */
+    private var windowWidth by mutableStateOf<Int?>(null)
     private var openedTaps = 0
     private var homeTaps = 0
     private var homeFocused = false
@@ -116,12 +123,14 @@ class CourseSheetOverTest {
         scope = rememberCoroutineScope()
         MaterialTheme(colorScheme = lightColorScheme(background = Color.Blue)) {
             CompositionLocalProvider(LocalLayoutDirection provides direction) {
-                CourseSheetOver(
-                    navController = navController,
-                    course = course,
-                    onClosed = { course = null },
-                    sheetContent = { place, openPage -> Sheet(place, openPage) },
-                ) { sheet -> Pages(sheet) }
+                Box(windowWidth?.let { Modifier.width(it.dp) } ?: Modifier) {
+                    CourseSheetOver(
+                        navController = navController,
+                        course = course,
+                        onClosed = { course = null },
+                        sheetContent = { place, openPage -> Sheet(place, openPage) },
+                    ) { sheet -> Pages(sheet) }
+                }
             }
         }
     }
@@ -140,7 +149,8 @@ class CourseSheetOverTest {
         val tap = remember { TabTap() }
         Column {
             NavHost(
-                navController, startDestination = HOME, modifier = Modifier.weight(1f),
+                navController, startDestination = HOME,
+                modifier = Modifier.weight(1f).absolutePadding(left = insets.first.dp, right = insets.second.dp).pagesUnder(sheet),
                 enterTransition = { pushEnter(emptySet(), tap) },
                 exitTransition = { pushExit(emptySet(), tap) },
                 popEnterTransition = { popEnter(emptySet(), tap) },
@@ -204,11 +214,12 @@ class CourseSheetOverTest {
 
     /** Where each part is, in px from the window's left; none while it isn't there. */
     private val lefts = mutableMapOf<String, Float>()
+    private var pageWidth = 0
 
     @Composable
     private fun Modifier.told(tag: String): Modifier {
         DisposableEffect(Unit) { onDispose { lefts -= tag } }
-        return testTag(tag).onGloballyPositioned { lefts[tag] = it.positionInRoot().x }
+        return testTag(tag).onGloballyPositioned { lefts[tag] = it.positionInRoot().x; if (tag == HOME) pageWidth = it.size.width }
     }
 
     /** Told by the parts themselves: the pages are out of the semantics while the sheet is up. */
@@ -217,13 +228,17 @@ class CourseSheetOverTest {
     /**
      * That the sheet, over whatever is under it, ends where the opened page begins, at the height of
      * the page and at the bottom bar's, and that page and bar show from there. Returns that edge.
+     * Before the page has moved the sheet is whole, and once it is in whole the sheet is gone: under
+     * a side bar too, where the page, already or still, is not.
      */
     private fun assertOpenedPageOverSheet(frame: Int): Float? {
         val edge = leftOf(OPENED) ?: return null
         val pixels = composeRule.onRoot().captureToImage().toPixelMap()
         val ltr = direction == LayoutDirection.Ltr
-        val under = if (ltr) edge.roundToInt() - 3 else (edge + pixels.width).roundToInt() + 2
-        val over = if (ltr) edge.roundToInt() + 3 else (edge + pixels.width).roundToInt() - 4
+        val way = abs(edge - insets.first)
+        if (way < 0.5f || way > pageWidth - 0.5f) return edge
+        val under = if (ltr) edge.roundToInt() - 3 else (edge + pageWidth).roundToInt() + 2
+        val over = if (ltr) edge.roundToInt() + 3 else (edge + pageWidth).roundToInt() - 4
         val onPage = pixels.height - BAR - 40
         val onBar = pixels.height - BAR / 2
         if (under in 0 until pixels.width) {
@@ -273,6 +288,76 @@ class CourseSheetOverTest {
             }
         }
         assertTrue(moved > 5)
+    }
+
+    @Test
+    fun `beside a bar on the left, the sheet is cut and moved as the pages are`() = moveBesideBars(60 to 0, LayoutDirection.Ltr)
+
+    @Test
+    fun `beside a bar on the right, the sheet is cut and moved as the pages are`() = moveBesideBars(0 to 60, LayoutDirection.Ltr)
+
+    @Test
+    fun `right to left beside a bar on the left, the sheet is cut and moved as the pages are`() = moveBesideBars(60 to 0, LayoutDirection.Rtl)
+
+    @Test
+    fun `right to left beside a bar on the right, the sheet is cut and moved as the pages are`() = moveBesideBars(0 to 60, LayoutDirection.Rtl)
+
+    /** Opens the page and goes back, the pages [beside] bars, with the sheet whole before and after, and gone between. */
+    private fun moveBesideBars(beside: Pair<Int, Int>, direction: LayoutDirection) {
+        this.direction = direction
+        insets = beside
+        showWithSheet(DetentSheetValue.Full)
+        assertSheetAcross(shows = true)
+
+        var seen = 0
+        val check = { frame: Int ->
+            if (assertOpenedPageOverSheet(frame) != null) seen++
+            val home = leftOf(HOME)
+            val sheet = leftOf(SHEET)
+            if (home != null && sheet != null) assertEquals("moved as the page, frame $frame", home - insets.first, sheet, 1f)
+        }
+        eachFrame({ navController.navigate(OPENED) }, check)
+        assertTrue(seen > 10)
+        assertSheetAcross(shows = false)
+
+        eachFrame({ navController.popBackStack() }, check)
+        assertSheetAcross(shows = true)
+    }
+
+    /** Whether the sheet shows at both edges of the window and in its middle, under the side bars too, or at none of them. */
+    private fun assertSheetAcross(shows: Boolean) {
+        val pixels = composeRule.onRoot().captureToImage().toPixelMap()
+        listOf(2, 30, pixels.width / 2, pixels.width - 31, pixels.width - 3).forEach {
+            assertEquals("at $it", shows, pixels[it, pixels.height - BAR - 40] == Color.Blue)
+        }
+    }
+
+    @Test
+    fun `bars that change sides during the move leave the sheet cut where the page is`() =
+        changedMidMove(before = { insets = 60 to 0 }) { insets = 0 to 60 }
+
+    @Test
+    fun `a window folded during the move leaves the sheet gone once covered, and cut where the page is on the way back`() =
+        // Compose moves the opened page on by the old width for the rest of the move, so not checked there.
+        changedMidMove(before = { insets = 0 to 40 }, checkedOnTheWay = false) { windowWidth = 300 }
+
+    private fun changedMidMove(before: () -> Unit, checkedOnTheWay: Boolean = true, change: () -> Unit) {
+        before()
+        showWithSheet(DetentSheetValue.Full)
+        var seen = 0
+        eachFrame({ navController.navigate(OPENED) }) { frame ->
+            if (frame == CHANGED_AT) composeRule.runOnUiThread { change(); Snapshot.sendApplyNotifications() }
+            // The frame that lays the pages out anew may still draw the old cut; the next may not.
+            if (checkedOnTheWay && frame > CHANGED_AT + 1 && (assertOpenedPageOverSheet(frame) ?: -1f) in 20f..380f) seen++
+        }
+        if (checkedOnTheWay) assertTrue("still on its way after the change: $seen", seen > 2)
+        assertNull(leftOf(SHEET))
+        assertSheetAcross(shows = false)
+
+        eachFrame({ navController.popBackStack() }) { assertOpenedPageOverSheet(it) }
+        assertSheetAcross(shows = true)
+        assertEquals(DetentSheetValue.Full, place!!.sheet.currentValue)
+        assertEquals(0f, leftOf(SHEET))
     }
 
     @Test
@@ -516,5 +601,6 @@ class CourseSheetOverTest {
         const val COURSE = "CS1001301"
         const val BAR = 80
         const val FRAMES = 40
+        const val CHANGED_AT = 6
     }
 }

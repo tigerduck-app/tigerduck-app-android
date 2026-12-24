@@ -462,7 +462,7 @@ internal fun MainNavigation(
             // Scaffold doesn't inset by the navigation bar (or, in landscape,
             // the side bars and cutout) a second time.
             modifier = Modifier
-                .padding(innerPadding)
+                .padding(innerPadding).pagesUnder(courseSheet)
                 .consumeWindowInsets(innerPadding),
             enterTransition = { pushEnter(tabRoutes, tabTap) },
             exitTransition = { pushExit(tabRoutes, tabTap) },
