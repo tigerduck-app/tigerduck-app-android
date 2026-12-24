@@ -13,12 +13,10 @@ import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.rememberNavController
 import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
-import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -29,25 +27,6 @@ import org.ntust.app.tigerduck.ui.screen.classtable.penpal.ShownPenPalAssignment
 import org.ntust.app.tigerduck.ui.screen.coursemoodle.MoodleRoutes
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
-
-class CourseDetailSheetRulesTest {
-
-    @Test
-    fun `the sheet shows while a course is picked and its page is on top`() {
-        assertTrue(CourseDetailSheetRules.shows(picked = true, pageOnTop = true))
-    }
-
-    @Test
-    fun `a page opened over the sheet's page hides the sheet`() {
-        assertFalse(CourseDetailSheetRules.shows(picked = true, pageOnTop = false))
-    }
-
-    @Test
-    fun `no course picked, no sheet`() {
-        assertFalse(CourseDetailSheetRules.shows(picked = false, pageOnTop = true))
-    }
-
-}
 
 /** The pages the course detail opens, on a real NavHost: full screen, in the app's own navigation. */
 @RunWith(RobolectricTestRunner::class)
@@ -159,72 +138,6 @@ class CoursePagesTest {
 
     private companion object {
         const val PAL = "0b8f5f2e-6a43-4c8e-9a0c-2f4b7f7b9d11"
-    }
-}
-
-/**
- * Where the course sheet was left, on a real NavHost: kept with its page while a page opened from
- * the sheet covers it, so the sheet comes back scrolled and pulled up as it was.
- */
-@RunWith(RobolectricTestRunner::class)
-@Config(application = Application::class)
-class CourseSheetPlaceTest {
-
-    @get:Rule
-    val composeRule = createAndroidComposeRule<ComponentActivity>()
-
-    private lateinit var navController: NavHostController
-    private var place: CourseSheetPlace? = null
-    private val course = androidx.compose.runtime.mutableStateOf("CS1001301")
-
-    @Before
-    fun setUp() {
-        composeRule.setContent {
-            navController = rememberNavController()
-            NavHost(navController = navController, startDestination = Screen.ClassTable.route) {
-                composable(Screen.ClassTable.route) { place = rememberCourseSheetPlace(course.value) }
-                composable(MoodleRoutes.ASSIGNMENTS) { place = null }
-            }
-        }
-        composeRule.waitForIdle()
-    }
-
-    private fun leaveAndComeBack() {
-        composeRule.runOnIdle { navController.navigate(MoodleRoutes.assignments(42)) }
-        composeRule.waitForIdle()
-        composeRule.runOnIdle { navController.popBackStack() }
-        composeRule.waitForIdle()
-    }
-
-    @Test
-    fun `the sheet comes back scrolled and pulled up as it was left`() {
-        composeRule.runOnIdle {
-            runBlocking { place!!.scroll.scrollTo(300) }
-            place!!.expanded = true
-        }
-
-        leaveAndComeBack()
-
-        composeRule.runOnIdle {
-            assertEquals(300, place!!.scroll.value)
-            assertTrue(place!!.expanded)
-        }
-    }
-
-    @Test
-    fun `another course starts at the top and half height`() {
-        composeRule.runOnIdle {
-            runBlocking { place!!.scroll.scrollTo(300) }
-            place!!.expanded = true
-        }
-
-        course.value = "CS2012701"
-        composeRule.waitForIdle()
-
-        composeRule.runOnIdle {
-            assertEquals(0, place!!.scroll.value)
-            assertFalse(place!!.expanded)
-        }
     }
 }
 

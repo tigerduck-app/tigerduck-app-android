@@ -193,6 +193,21 @@ class FlipToLibraryEffectTest {
     }
 
     @Test
+    fun `a flip under the course sheet does nothing, though the sheet takes no window focus`() {
+        show()
+        focusWindow(true)
+        try {
+            CourseSheetPresence.isUp = true
+            flip()
+            assertEquals("home", route())
+        } finally {
+            CourseSheetPresence.isUp = false
+        }
+        flip()
+        assertEquals(Screen.Library.route, route())
+    }
+
+    @Test
     fun `a flip outside the library's hours does nothing, with no haptic, and the next one inside them works`() {
         show()
         focusWindow(true)
