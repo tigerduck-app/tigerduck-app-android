@@ -49,10 +49,20 @@ class SyncSwitchesTest {
     }
 
     @Test
-    fun `turning a switch off, or on again, marks nothing`() {
+    fun `assignments back on are marked, sent and checked, in that order`() {
+        prefs.syncAssignments = false
+
+        switches.set(SyncCategory.ASSIGNMENTS, true)
+
+        assertEquals(listOf("mark assignments, table true", "send", "check"), events)
+        assertTrue(prefs.syncAssignments)
+    }
+
+    @Test
+    fun `turning a switch off, or on while it is on, marks nothing`() {
         switches.set(SyncCategory.ASSIGNMENTS, false)
         assertEquals(listOf("send"), events)
-        switches.set(SyncCategory.ASSIGNMENTS, true)
+        prefs.syncAssignments = true
         events.clear()
 
         switches.set(SyncCategory.ASSIGNMENTS, true)
