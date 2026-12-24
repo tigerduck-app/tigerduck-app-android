@@ -103,7 +103,7 @@ class SearchPull(
         if (pressed || searchDrawerSettleTarget(reveal.revealPx, reveal.maxPx, reveal.pinned) == reveal.revealPx) return
         quietSettle = scope.launch {
             val start = withFrameNanos { it }
-            while (withFrameNanos { it } - start < QUIET_MS * 1_000_000L) Unit
+            while (withFrameNanos { it } - start < QUIET_MS * 1_000_000L) { }
             settle()
         }
     }
