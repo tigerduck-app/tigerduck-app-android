@@ -292,19 +292,21 @@ class AppPreferences @Inject constructor(@ApplicationContext context: Context) :
     /**
      * Which revision of the wizard this install has actually been through.
      *
-     * Stamped by [org.ntust.app.tigerduck.ui.AppState.completeOnboarding] with
-     * [ONBOARDING_VERSION]. The default of 0 is every pre-2.0.1 install: they finished onboarding
-     * before this key existed, which means they finished a wizard that had no TigerSync page and no
-     * 2.0.1 privacy copy. Those installs are walked through it once — still signed in, since
+     * Stamped by `AppState.completeOnboarding` with [ONBOARDING_VERSION]. 0 is every pre-2.0.1
+     * install, whose wizard had no TigerSync page: walked through it once, still signed in, since
      * nothing here touches [CredentialManager]. See `AppState.needsOnboardingRerun`.
      *
-     * Separate from [hasCompletedOnboarding] on purpose: that flag also gates push registration and
-     * the "What's new" fresh-install check, and clearing it to re-show the wizard would make an
-     * upgrading user look like a brand new one to both.
+     * Separate from [hasCompletedOnboarding], which push registration and "What's new" read too:
+     * clearing that would make an upgrading user look like a new one to both.
      */
     var onboardingVersion: Int
         get() = prefs.getInt("onboardingVersion", 0)
         set(value) = prefs.edit().putInt("onboardingVersion", value).apply()
+
+    /** The version of the privacy page agreed to; 0 on an install from before it was kept. See `PrivacyPageState`. */
+    var privacyPageVersion: Int
+        get() = prefs.getInt("privacyPageVersion", 0)
+        set(value) = prefs.edit().putInt("privacyPageVersion", value).apply()
 
     // --- Update notification (issue #89) ---
     // Sentinel for "no update prompt shown yet".
@@ -316,10 +318,8 @@ class AppPreferences @Inject constructor(@ApplicationContext context: Context) :
         get() = prefs.getLong("lastUpdatePromptEpoch", 0L)
         set(value) = prefs.edit().putLong("lastUpdatePromptEpoch", value).apply()
 
-    // -1 sentinel = no version skipped. Tapping "Skip this version" on the
-    // update prompt writes the offered versionCode here; any future check that
-    // resolves to the same versionCode is suppressed indefinitely. A newer
-    // versionCode re-arms the prompt because the equality check fails.
+    // -1 = no version skipped, else the versionCode "Skip this version" was
+    // tapped on, never prompted for again. A newer one prompts.
     var skippedUpdateVersionCode: Int
         get() = prefs.getInt("skippedUpdateVersionCode", -1)
         set(value) = prefs.edit().putInt("skippedUpdateVersionCode", value).apply()

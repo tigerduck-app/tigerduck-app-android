@@ -73,7 +73,7 @@ import org.ntust.app.tigerduck.ui.screen.coursemoodle.MoodleRoutes
 import org.ntust.app.tigerduck.ui.screen.home.HomeScreen
 import org.ntust.app.tigerduck.ui.screen.home.HomeViewModel
 import org.ntust.app.tigerduck.ui.screen.library.LibraryScreen
-import org.ntust.app.tigerduck.ui.screen.onboarding.OnboardingScreen
+import org.ntust.app.tigerduck.ui.screen.onboarding.SetupPage
 import org.ntust.app.tigerduck.ui.screen.settings.AccentColorScreen
 import org.ntust.app.tigerduck.ui.screen.settings.LanguagePickerScreen
 import org.ntust.app.tigerduck.ui.screen.settings.LicenseDetailScreen
@@ -167,8 +167,8 @@ fun AppNavigation(
     widgetStartRoute: String? = null,
     onStartRouteConsumed: () -> Unit = {},
 ) {
-    if (appState.showOnboarding) {
-        OnboardingScreen()
+    if (appState.showsSetupPage) {
+        SetupPage(appState, analyticsLogger)
     } else {
         PageSettingsHost { navController ->
             CourseDetailSheetOver(navController, appState) { courseSheet ->

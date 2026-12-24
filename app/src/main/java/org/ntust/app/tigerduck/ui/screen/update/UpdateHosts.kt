@@ -9,6 +9,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
@@ -46,18 +47,29 @@ internal fun UpdatePromptHost(updateChecker: UpdateChecker) {
 /**
  * The update notice [need] calls for, and one prompt at a time: [held], the prompts that wait for
  * it, shows while the notice is not up, so none stays held once a notice that can be closed is.
+ * They wait for the wizard or the privacy page shown again too ([setupPageShowing]), which the
+ * notice comes up over: it is answered first.
  */
 @Composable
 internal fun UpdatePrompts(
     need: UpdateNeed,
+    setupPageShowing: Boolean,
     openStore: (Context) -> Unit = { UpdateStore.open(it) },
     held: @Composable () -> Unit,
 ) {
     // Per window, not kept: the gate never un-latches, so without this the
     // notice would come straight back.
     var read by rememberSaveable { mutableStateOf(false) }
-    if (need.noticeShowing(read)) UpdateNotice(need, onRead = { read = true }, openStore) else held()
+    // A notice can come up over a prompt already open: what it saved comes back with it.
+    val kept = rememberSaveableStateHolder()
+    if (need.noticeShowing(read)) {
+        UpdateNotice(need, onRead = { read = true }, openStore)
+    } else if (!setupPageShowing) {
+        kept.SaveableStateProvider(HELD) { held() }
+    }
 }
+
+private const val HELD = "held"
 
 /**
  * The one notice for a build the server no longer answers, whichever way it said so; [openStore]

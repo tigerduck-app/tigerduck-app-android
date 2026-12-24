@@ -259,6 +259,7 @@ the display sizes `DisplayScale` names and the device ID `PushIdentity` keeps th
 | tigerduck_prefs | `plainTextFileTextZoom` | device | |
 | tigerduck_prefs | `plainTextFileWrapsLines` | device | |
 | tigerduck_prefs | `previousDefaultTabsChecked` | device | |
+| tigerduck_prefs | `privacyPageVersion` | device | |
 | tigerduck_prefs | `push.device_uuid` | device | |
 | tigerduck_prefs | `rememberAnnouncementFilter` | device | |
 | tigerduck_prefs | `reviewPromptAsked` | device | |

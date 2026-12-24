@@ -274,55 +274,19 @@ fun OnboardingScreen(
                     )
                 }
 
-                1 -> OnboardingPageScaffold(
-                    iconContent = { FlashingShieldLockIcon(tint = onboardingBlue()) },
-                    title = stringResource(R.string.onboarding_privacy_title),
-                    subtitle = stringResource(R.string.onboarding_privacy_subtitle),
-                    actions = {
-                        if (!bothAccepted) {
-                            Text(
-                                text = stringResource(R.string.onboarding_privacy_continue_hint),
-                                style = MaterialTheme.typography.bodySmall,
-                                textAlign = TextAlign.Center,
-                                color = MaterialTheme.colorScheme.onBackground.copy(alpha = ContentAlpha.SECONDARY),
-                            )
-                        }
-                        Button(
-                            onClick = { goToPage(2) },
-                            enabled = bothAccepted,
-                            modifier = Modifier.fillMaxWidth(0.6f)
-                        ) { Text(stringResource(R.string.action_next)) }
+                1 -> PrivacyPage(
+                    policyAccepted = privacyPolicyAccepted,
+                    onPolicyAccepted = { privacyPolicyAccepted = it },
+                    deleteAccountAccepted = deleteAccountAccepted,
+                    onDeleteAccountAccepted = { deleteAccountAccepted = it },
+                    analyticsEnabled = analyticsEnabled,
+                    onAnalyticsEnabled = {
+                        analyticsEnabled = it
+                        viewModel.setAnalyticsEnabled(it)
                     },
-                ) {
-                    Column(
-                        verticalArrangement = Arrangement.spacedBy(8.dp),
-                        modifier = Modifier.fillMaxWidth(0.9f)
-                    ) {
-                        PrivacyCheckRow(
-                            label = stringResource(R.string.onboarding_privacy_policy_label),
-                            url = AppUrls.PRIVACY_POLICY,
-                            checked = privacyPolicyAccepted,
-                            onCheckedChange = { privacyPolicyAccepted = it },
-                        )
-                        PrivacyCheckRow(
-                            label = stringResource(R.string.onboarding_privacy_delete_account_label),
-                            url = AppUrls.DELETE_ACCOUNT,
-                            checked = deleteAccountAccepted,
-                            onCheckedChange = { deleteAccountAccepted = it },
-                        )
-                    }
-                    // Analytics opt-in: hide on fdroid where the logger is a no-op stub.
-                    if (!isFdroidFlavor) {
-                        Spacer(Modifier.height(12.dp))
-                        AnalyticsOptInCard(
-                            checked = analyticsEnabled,
-                            onCheckedChange = {
-                                analyticsEnabled = it
-                                viewModel.setAnalyticsEnabled(it)
-                            },
-                        )
-                    }
-                }
+                    continueLabel = stringResource(R.string.action_next),
+                    onContinue = { goToPage(2) },
+                )
 
                 syncPageIndex -> {
                     // Cross-device sync opt-in — Play flavor only.

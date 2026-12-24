@@ -43,6 +43,7 @@ import org.ntust.app.tigerduck.shared.AccentGradient
 import org.ntust.app.tigerduck.shared.toned
 import org.ntust.app.tigerduck.ui.haptics.HapticScenario
 import org.ntust.app.tigerduck.ui.screen.calendar.withMoodleRows
+import org.ntust.app.tigerduck.ui.screen.onboarding.PrivacyPageState
 import org.ntust.app.tigerduck.ui.theme.TigerDuckTheme
 import org.ntust.app.tigerduck.ui.theme.VisualPreset
 import org.ntust.app.tigerduck.util.logSummary
@@ -130,9 +131,8 @@ class AppState @Inject constructor(
     private val appHome: org.ntust.app.tigerduck.apphome.AppHomeRefresh,
 ) {
     /**
-     * Whether the demo account was signed in when this process started. Sampled once, for what
-     * is decided once per process: the onboarding skip below, and rewriting the demo data. The
-     * demo sign-in switches the network and the status dots itself, without waiting for a restart.
+     * Whether the process started in the demo: for the onboarding skip below and rewriting the demo
+     * data, decided once. The demo sign-in switches the network and the status dots itself.
      */
     private val demoMode = session.isDemo
 
@@ -195,13 +195,9 @@ class AppState @Inject constructor(
     /**
      * True for an install that finished an older wizard than this build ships.
      *
-     * The user stays signed in throughout: this reads a plain preference and
-     * the wizard's sign-in page recognises a live session, so nothing in the
-     * re-run touches stored credentials. See [AppPreferences.onboardingVersion]
-     * for why this is not done by clearing [hasCompletedOnboarding].
-     *
-     * Demo mode is excluded for the same reason it reports the wizard as done
-     * — a demo session must not be interrupted by it.
+     * The user stays signed in throughout: the wizard's sign-in page recognises a live session.
+     * See [AppPreferences.onboardingVersion] for why this does not clear [hasCompletedOnboarding].
+     * Demo mode is excluded: a demo session must not be interrupted by it.
      */
     val needsOnboardingRerun: Boolean
         get() = hasCompletedOnboardingState && !demoMode &&
@@ -210,6 +206,12 @@ class AppState @Inject constructor(
     /** Whether the wizard owns the screen: never seen, or seen too long ago. */
     val showOnboarding: Boolean
         get() = !hasCompletedOnboarding || needsOnboardingRerun
+
+    /** The privacy page shown again on its own (#877): never with the wizard, which has it, nor in the demo. */
+    val privacyPage = PrivacyPageState(prefs) { !showOnboarding && !demoMode }
+
+    /** Whether the wizard or [privacyPage] owns the screen, and the start's other prompts wait. */
+    val showsSetupPage: Boolean get() = showOnboarding || privacyPage.isDue
 
     // The widgets draw the accent, and redraw only when asked.
     private val accentSetting = AccentSetting(prefs, onWidgetsChange = { widgetUpdater.requestUpdate() })
@@ -589,16 +591,13 @@ class AppState @Inject constructor(
 
     @OptIn(org.ntust.app.tigerduck.auth.session.StartsAccountWork::class)
     fun completeOnboarding() {
+        privacyPage.agree() // stamped, as the wizard is, only on the way out, and while it is still the wizard's
         hasCompletedOnboarding = true
-        // Stamped only on the way out, so a wizard abandoned halfway — killed from the recents
-        // list, say — is offered again on the next launch rather than being recorded as confirmed.
         onboardingVersionState = AppPreferences.ONBOARDING_VERSION
         prefs.onboardingVersion = AppPreferences.ONBOARDING_VERSION
-        // Push registration is held back until this point so no device identity reaches the backend
-        // before the privacy page has been seen. Consent has landed, so release the token that arrived
-        // during onboarding — nothing else would re-trigger a register for a user who never signs in.
+        // Held back until the privacy page was seen; nothing else registers a user who never signs in.
         scope.launch { pushRegistration.onOnboardingCompleted() }
-        // Asked nothing until now, and no return to the app comes at the wizard's end; nor are crash reports sent before it.
+        // Asked or sent nothing until now, and no return to the app comes at the wizard's end.
         scope.launch { courseChangeStore.refresh(session.current) }
         scope.launch { crashReports.send(session.current) }
         scope.launch { appHome.afterWizard() }
@@ -633,6 +632,7 @@ class AppState @Inject constructor(
             // UI shows defaults instead of ghost values from the wiped store.
             hasCompletedOnboardingState = prefs.hasCompletedOnboarding
             onboardingVersionState = prefs.onboardingVersion
+            privacyPage.reload()
             accentSetting.reload()
             visualPresetSetting.reload()
             alwaysShowAllPeriodsState = prefs.alwaysShowAllPeriods

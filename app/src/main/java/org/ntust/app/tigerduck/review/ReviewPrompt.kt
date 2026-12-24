@@ -64,7 +64,7 @@ class ReviewPrompt(
             authService.authState.value &&
                 !authService.isLoggingIn.value &&
                 !appState.ntustSignInSheetRequested &&
-                !appState.showOnboarding &&
+                !appState.showsSetupPage &&
                 !session.isDemo &&
                 // A red status dot is an error still on screen.
                 ServerStatusTracker.statuses.value.values.none { it == ServerStatus.FAILED }
@@ -81,7 +81,7 @@ class ReviewPrompt(
                 authService.authState,
                 authService.isLoggingIn,
                 ServerStatusTracker.statuses,
-                snapshotFlow { appState.ntustSignInSheetRequested || appState.showOnboarding },
+                snapshotFlow { appState.ntustSignInSheetRequested || appState.showsSetupPage },
             ).collect { recheck() }
         }
     }

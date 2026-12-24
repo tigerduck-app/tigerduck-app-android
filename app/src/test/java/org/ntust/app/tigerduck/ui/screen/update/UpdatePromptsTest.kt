@@ -32,11 +32,12 @@ class UpdatePromptsTest {
     val composeRule = createAndroidComposeRule<ComponentActivity>()
 
     private var need by mutableStateOf(UpdateNeed.NONE)
+    private var setupPage by mutableStateOf(false)
     private var opened = 0
 
     private fun show(first: UpdateNeed) {
         need = first
-        composeRule.setContent { MaterialTheme { UpdatePrompts(need, openStore = { opened++ }) { Text("Another prompt") } } }
+        composeRule.setContent { MaterialTheme { UpdatePrompts(need, setupPage, openStore = { opened++ }) { Text("Another prompt") } } }
     }
 
     private fun prompts() = composeRule.onAllNodesWithText("Update Required")
@@ -106,6 +107,21 @@ class UpdatePromptsTest {
         others().assertCountEquals(0)
 
         need = UpdateNeed.NONE
+        others().assertCountEquals(1)
+    }
+
+    @Test
+    fun `they wait for the wizard or the privacy page, which holds back no notice`() {
+        setupPage = true
+        show(UpdateNeed.NONE)
+        others().assertCountEquals(0)
+
+        need = UpdateNeed.ADVISED
+        prompts().assertCountEquals(1)
+        composeRule.onNodeWithText("Got it").performClick()
+        others().assertCountEquals(0)
+
+        setupPage = false
         others().assertCountEquals(1)
     }
 }
