@@ -1,9 +1,9 @@
 package org.ntust.app.tigerduck.push
 
 import android.content.Context
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.withTimeout
@@ -111,9 +111,16 @@ class AssignmentUploadGateTest {
         val held = backend.hold(UPLOAD)
         val first = async(Dispatchers.Default) { api.uploadAssignments(homework, testSignIn()) }
         withTimeout(10_000) { held.arrived.await() }
-        val second = async(Dispatchers.Unconfined) { api.uploadAssignments(homework + homework.map { it.copy(assignmentId = "8") }, testSignIn()) }
-        // Past its first reading of the switch, it waits for the one out.
-        delay(300)
+        val read = CompletableDeferred<Unit>()
+        val longer = object : AbstractList<Assignment>() {
+            private val list = homework + homework.map { it.copy(assignmentId = "8") }
+            override val size: Int get() = list.size.also { read.complete(Unit) }
+            override fun get(index: Int) = list[index]
+        }
+        val second = async(Dispatchers.Default) { api.uploadAssignments(longer, testSignIn()) }
+        // It reads its list once past its first reading of the switch; then only the one out holds it.
+        withTimeout(10_000) { read.await() }
+        assertEquals(1, uploads())
 
         prefs.syncAssignments = false
         held.release(200)

@@ -30,7 +30,7 @@ class SyncPolicyChangesTest {
         watching.cancel()
         prefs.syncCourses = false
 
-        assertEquals(every, seen.first())
-        assertEquals("the last write, and nothing once collecting stopped", every - ASSIGNMENTS, seen.last())
+        // The class table off takes every category with it; and nothing once collecting stopped.
+        assertEquals(listOf(every, emptySet(), every, every - ASSIGNMENTS), seen)
     }
 }
