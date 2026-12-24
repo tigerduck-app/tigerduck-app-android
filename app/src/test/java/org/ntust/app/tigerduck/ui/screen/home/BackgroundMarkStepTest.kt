@@ -1,12 +1,14 @@
 package org.ntust.app.tigerduck.ui.screen.home
 
 import kotlinx.coroutines.test.runTest
+import org.json.JSONObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.ntust.app.tigerduck.data.model.UnsentMark
 import org.ntust.app.tigerduck.push.BackendSyncResult
+import org.ntust.app.tigerduck.push.parseFullSync
 import org.ntust.app.tigerduck.sync.AckClock
 import org.ntust.app.tigerduck.sync.reconcile.PullHolds
 import org.ntust.app.tigerduck.util.testSignIn
@@ -82,5 +84,39 @@ class BackgroundMarkStepTest {
         assertFalse(step.pull(server(), testSignIn(), holds, syncedBefore = false).taken)
 
         assertEquals(0, writes)
+    }
+
+    /** The backend's [status] of assignment 7, as a snapshot carries it. */
+    private fun serverHolds(status: String) = parseFullSync(
+        JSONObject(
+            """{"current_revision": 1, "assignments": [],
+            "assignment_overrides": [{"moodle_assignment_id": 7, "local_status": "$status"}]}""",
+        ),
+    )
+
+    @Test
+    fun `a done or archived mark on the server is ignored here, and no change to one ignored already`() = runTest {
+        for (status in listOf("locally_completed", "archived")) {
+            ignored = emptySet()
+            writes = 0
+
+            assertTrue("another device's $status", step.pull(serverHolds(status), testSignIn(), holds, syncedBefore = true).changed)
+            assertEquals(setOf("7"), ignored)
+
+            val again = step.pull(serverHolds(status), testSignIn(), holds, syncedBefore = true)
+            assertTrue(again.taken)
+            assertFalse("$status over a former done mark re-arms nothing", again.changed)
+            assertEquals(setOf("7"), ignored)
+            assertEquals(1, writes)
+        }
+    }
+
+    @Test
+    fun `an un-ignore waiting to go up is not undone by the server's done mark`() = runTest {
+        unsent = mapOf("7" to "none")
+
+        assertFalse(step.pull(serverHolds("locally_completed"), testSignIn(), holds, syncedBefore = true).changed)
+
+        assertEquals(emptySet<String>(), ignored)
     }
 }

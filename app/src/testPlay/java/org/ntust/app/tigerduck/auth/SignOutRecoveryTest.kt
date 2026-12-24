@@ -27,6 +27,7 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import org.ntust.app.tigerduck.auth.session.SignOutOwed
 import org.ntust.app.tigerduck.auth.session.SignOutReason
+import org.ntust.app.tigerduck.data.DataMigration
 import org.ntust.app.tigerduck.data.model.UnsentMark
 import org.ntust.app.tigerduck.debug.DebugFixtureStore
 import org.robolectric.RobolectricTestRunner
@@ -296,6 +297,43 @@ class SignOutRecoveryTest {
         assertNull(w.appPrefs.lastSyncedLiveActivitySettings)
         assertNull(w.appPrefs.lastSyncedAssignmentReminderSettings)
         assertFalse(w.appPrefs.hasUnconfirmedAssignmentSyncEdit)
+    }
+
+    @Test
+    fun `the done marks the update moves go with a sign-out that died at its marker`() =
+        updateWithTheWipeOwed { assertTrue(owed.mark(FIRST)) }
+
+    @Test
+    fun `the done marks the update moves go with a sign-out that died before its wipe`() =
+        updateWithTheWipeOwed { val _ = signOutCutShortAfter(Int.MAX_VALUE) }
+
+    /**
+     * The update's first start after a sign-out that died as [signOut] leaves it, in TigerDuckApp's
+     * order: the step moves the done marks of the student who left into their ignored ones, the wipe
+     * still owed takes both, and the next student finds none.
+     */
+    private fun updateWithTheWipeOwed(signOut: () -> Unit) = runBlocking {
+        firstStudentOnTheDevice()
+        userFile("marked_completed_assignments.json").writeText("""["7","8"]""")
+        userFile("ignored_assignments.json").writeText("""["9"]""")
+        val firstLeft = account.held()
+        signOut()
+        assertTrue("the marks are still there", userFile("marked_completed_assignments.json").exists())
+        prefs("tigerduck_prefs").edit().putInt("dataSchemaVersion", 9).commit()
+
+        val w = accountWorld(context, credentialPrefs, appScope, idleScope)
+        assertTrue(w.plans.finishOwedSignOut())
+        assertEquals(DataMigration.Outcome.Ok, DataMigration(context, w.appPrefs, w.credentials, w.sessions).run())
+        assertEquals("stamped", DataMigration.CURRENT_SCHEMA, w.appPrefs.dataSchemaVersion)
+        assertEquals("moved, the wipe not run yet", setOf("7", "8", "9"), w.dataCache.loadIgnoredAssignments())
+        w.plans.finishOwedWipe()
+        w.effects.start(effectsScope, signOutCutShort = true)
+        assertNothingOfTheFirstLeft(w, firstLeft, "after the wipe")
+
+        assertTrue(withTimeout(10_000) { w.auth.login(SECOND, "second-password") })
+        assertEquals("the next student's", emptySet<String>(), w.dataCache.loadIgnoredAssignments())
+        assertFalse(userFile("marked_completed_assignments.json").exists())
+        assertTrue(w.dataCache.loadUnsentMarks().isEmpty())
     }
 
     @Test

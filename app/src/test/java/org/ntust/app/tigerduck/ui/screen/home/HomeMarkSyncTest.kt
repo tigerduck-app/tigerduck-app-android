@@ -147,4 +147,30 @@ class HomeMarkSyncTest {
         assertEquals(emptyList<AssignmentSyncConflict>(), state.conflicts.value)
         assertEquals("nothing more goes", 1, sent.size)
     }
+
+    /** The backend may hold the ignore of a former done mark as `archived`: the same mark, sync after sync. */
+    @Test
+    fun `an archived mark on the server leaves a former done mark ignored, and sends nothing`() = runTest {
+        prefs.school.assignmentMarksSyncedOnce.set(true, testSignIn())
+        cache.saveIgnoredAssignments(setOf("3"), testSignIn())
+        state.ignoredAssignmentIds.value = setOf("3")
+        val written = cache.assignmentMarksVersion.value
+        val snapshot = parseFullSync(
+            JSONObject(
+                """{"current_revision": 2, "assignments": [],
+                "assignment_overrides": [{"moodle_assignment_id": 3, "local_status": "archived"}]}""",
+            ),
+        )
+
+        repeat(2) {
+            unsent.drain(testSignIn())
+            fullSync(snapshot)
+        }
+
+        assertEquals(setOf("3"), cache.loadIgnoredAssignments())
+        assertEquals(setOf("3"), state.ignoredAssignmentIds.value)
+        assertEquals("nothing changed", written, cache.assignmentMarksVersion.value)
+        assertEquals(emptyList<AssignmentSyncConflict>(), state.conflicts.value)
+        assertEquals(emptyList<Pair<Int, String>>(), sent)
+    }
 }
