@@ -279,7 +279,6 @@ class MailAccount @Inject constructor(
      */
     private fun leaveStudent() {
         synchronized(accountLock) { signInMoves.studentReplaced() }
-        MarkLedger.clear()
         session.emit(AccountEvent.StudentChanged(Account.MAIL, ownAddress))
         _screensClear.tryEmit(Unit)
         // Best effort: a failure here must not stop the replacement short of [save], or its hold keeps mail closed.
@@ -306,8 +305,9 @@ class MailAccount @Inject constructor(
         val _ = runCatching { searchIndex?.clearUnless { owner -> owner != null && owner != left && owner == ownAddress?.lowercase() } }
     }
 
-    /** A password typed again keeps what the student chose; see [MailStateStore.clearSignIn]. */
-    private fun resetState(sameStudent: Boolean) = if (sameStudent) state.clearSignIn() else state.clear()
+    // A password typed again keeps what the student chose ([MailStateStore.clearSignIn]). Else all goes, then
+    // the marks kept for reads, in that order: one sent before the clear leaves none after it.
+    private fun resetState(sameStudent: Boolean) = if (sameStudent) state.clearSignIn() else state.clear().also { MarkLedger.clear() }
 
     /**
      * School Mail's sign-out, told with [reason], which only
@@ -320,7 +320,6 @@ class MailAccount @Inject constructor(
     fun signOut(reason: SignOutReason) {
         scheduler.cancel()
         seenScheduler.cancel()
-        MarkLedger.clear()
         // Together, so a snapshot holds the departing account with its own sign-in or nothing.
         onLockWait?.invoke()
         val (departing, ended) = synchronized(accountLock) {
@@ -331,7 +330,7 @@ class MailAccount @Inject constructor(
             address to ended
         }
         session.cancelWork()
-        state.clear()
+        resetState(sameStudent = false)
         signedInState.set(false) {
             _authFailed.value = false
             session.emit(AccountEvent.SignedOut(Account.MAIL, reason, ended, departing))

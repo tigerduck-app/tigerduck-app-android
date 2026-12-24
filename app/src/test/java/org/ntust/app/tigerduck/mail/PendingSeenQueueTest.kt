@@ -276,6 +276,58 @@ class PendingSeenQueueTest {
         assertEquals(listOf(PendingSeen(me, "INBOX", server.uidValidity, a, true)), queue.of(me))
     }
 
+    /** A busy server keeps every change for a later try, and fails nothing: what the connection was opened for goes on. */
+    @Test
+    fun `a busy server keeps the changes, asked no further, and nothing is thrown`() {
+        val a = server.deliver("a")
+        val b = server.deliver("b", seen = true)
+        queue.add(me, state.clears, "INBOX", server.uidValidity, listOf(a), on = true)
+        queue.add(me, state.clears, "INBOX", server.uidValidity, listOf(b), on = false)
+        val session = session()
+        server.nextCallError = MailError.ServerBusy()
+
+        val drops = PendingSeenDrops()
+        queue.sendOn(session, me, state.clears, drops)
+
+        assertEquals(2, queue.of(me).size)
+        assertTrue(server.seenStores.isEmpty())
+        assertTrue(drops.isEmpty)
+    }
+
+    /** A connection that dropped can fail a STORE with words of no known kind: no refusal while the server does not answer. */
+    @Test
+    fun `a failure of no known kind on a connection that has dropped keeps the change`() {
+        val a = server.deliver("a")
+        queue.add(me, state.clears, "INBOX", server.uidValidity, listOf(a), on = true)
+        val session = session()
+        server.queueCallErrors(MailError.Protocol("Not connected"), MailError.Protocol("Not connected"))
+
+        val drops = PendingSeenDrops()
+        val thrown = runCatching { queue.sendOn(session, me, state.clears, drops) }.exceptionOrNull()
+
+        assertTrue(thrown is MailError.Network)
+        assertTrue(drops.isEmpty)
+        assertEquals(1, queue.of(me).size)
+    }
+
+    @Test
+    fun `a sender that does not wait leaves the changes to the one sending them`() {
+        val a = server.deliver("a")
+        queue.add(me, state.clears, "INBOX", server.uidValidity, listOf(a), on = true)
+        var ended = false
+        server.onSetSeen = {
+            server.onSetSeen = null
+            val second = thread { PendingSeenQueue(state).sendOn(session(), me, state.clears, PendingSeenDrops(), waits = false) }
+            second.join(10_000)
+            ended = !second.isAlive
+        }
+
+        queue.sendOn(session(), me, state.clears, PendingSeenDrops())
+
+        assertTrue("it went on while the first was sending", ended)
+        assertEquals(1, server.seenStores.size)
+    }
+
     @Test
     fun `only the sender's own changes go out on their session`() {
         val a = server.deliver("a")

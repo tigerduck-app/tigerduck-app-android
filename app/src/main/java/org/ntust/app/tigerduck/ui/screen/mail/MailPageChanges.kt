@@ -18,7 +18,7 @@ internal fun MailPage.withArrived(folder: String, arrived: List<MailChange>): Ma
         rows = when (change) {
             is MailChange.Marked -> rows.map { if (it.uid == change.uid) change.applyTo(it) else it }
             is MailChange.Removed -> rows.filterNot { it.uid == change.uid }
-            is MailChange.Changed -> rows
+            is MailChange.Changed, is MailChange.Refused -> rows
         }
     }
     return if (rows === messages) this else copy(messages = rows)

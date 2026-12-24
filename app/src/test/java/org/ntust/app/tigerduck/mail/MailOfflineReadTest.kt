@@ -567,12 +567,15 @@ class MailOfflineReadTest {
         assertTrue(queued().isEmpty())
         assertFalse(seenOnServer(uid))
         assertFalse(repo.cachedPage("INBOX")!!.messages.single().flags.seen)
-        assertEquals(MailChange.Seen("INBOX", uid, false, phone.account.signInNow), changes.last())
+        assertEquals(
+            listOf(MailChange.Seen("INBOX", uid, false, phone.account.signInNow), MailChange.Refused("INBOX", setOf(uid), phone.account.signInNow)),
+            changes.toList(),
+        )
     }
 
     /** As the mail screens' sends do, the check reads back what was refused before a later part failed. */
     @Test
-    fun `a check whose later part fails still reads back the part the server refused before it`() = runTest {
+    fun `a check whose later part is cut off still reads back the part the server refused before it`() = runTest {
         val uids = (1..MailRepository.SEEN_STORE_UIDS + 1).map { server.deliver("m$it") }
         val phone = Phone()
         val repo = phone.signedIn()
@@ -582,13 +585,13 @@ class MailOfflineReadTest {
         repo.lastMarkSent()
         offline = false
         val changes = changesOf(repo)
-        // The check's first STORE is refused, and its connection drops on the second.
-        server.queueCallErrors(MailError.Protocol("NO STORE refused"), MailError.Network())
+        // The check's first STORE is refused, on a connection that still answers, and drops on the second.
+        server.queueCallErrors(MailError.Protocol("NO STORE refused"), null, MailError.Network())
 
         val outcome = phone.checker(RecordingNotifier()).check(CheckSource.WORKER)
         runCurrent()
 
-        assertTrue(outcome is CheckOutcome.Failed && outcome.error is MailError.Network)
+        assertTrue("on a fresh connection, the marks cut off", outcome is CheckOutcome.NoChange || outcome is CheckOutcome.NewMail)
         val firstPart = uids.take(MailRepository.SEEN_STORE_UIDS)
         val page = repo.cachedPage("INBOX")!!.messages.associateBy { it.uid }
         assertFalse("read back as the server has it", page.getValue(firstPart.last()).flags.seen)
@@ -803,7 +806,7 @@ class MailOfflineReadTest {
         runCurrent()
 
         assertTrue(queued().isEmpty())
-        assertEquals("the folder is read again", MailChange.Changed("INBOX", signIn), changes.last())
+        assertEquals("the folder is read again", MailChange.Changed("INBOX", signIn), changes.last { it !is MailChange.Refused })
     }
 
     /**
