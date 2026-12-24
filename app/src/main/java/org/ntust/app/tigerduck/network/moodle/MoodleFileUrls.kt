@@ -193,9 +193,9 @@ object MoodleFileUrls {
 
     /**
      * Whether [raw], as written, has a path the server, or OkHttp as it parses, could read as
-     * another: a `.` or `..` segment, as written or decoded up to three times
-     * ([MoodleCredentialScrub.decodedForms], as iOS's `hasUnsafeSegment`) and before any `;`
-     * parameter, a segment that decodes to a slash, or a backslash, raw or percent-encoded. One
+     * another: a segment that is `.` or `..`, alone or with a bare `;`, as written or decoded up to
+     * three times ([MoodleCredentialScrub.decodedForms], as iOS's `hasUnsafeSegment`), a segment
+     * that decodes to a slash, or a backslash, raw or percent-encoded. One
      * that does not parse counts. The rule for a page's images; a download takes [hasDotSegment].
      */
     fun hasUnsafePath(raw: String): Boolean {
@@ -203,7 +203,7 @@ object MoodleFileUrls {
         val path = runCatching { URI(raw).rawPath }.getOrNull() ?: return true
         return path.split('/').any { segment ->
             MoodleCredentialScrub.decodedForms(segment).any { name ->
-                '/' in name || '\\' in name || name.substringBefore(';') in DOT_SEGMENTS
+                '/' in name || '\\' in name || name in DOT_SEGMENTS
             }
         }
     }
@@ -221,7 +221,7 @@ object MoodleFileUrls {
         val path = runCatching { URI(raw).rawPath }.getOrNull() ?: return true
         return path.split('/').any { segment ->
             MoodleCredentialScrub.decodedForms(segment).any { name ->
-                '\\' in name || name.split('/').any { it in EXACT_DOT_SEGMENTS }
+                '\\' in name || name.split('/').any { it in DOT_SEGMENTS }
             }
         }
     }
@@ -242,10 +242,8 @@ object MoodleFileUrls {
     /** The paths the site serves its stored files under, as written. */
     internal val FILE_SOURCES = listOf("/pluginfile.php/", "/webservice/pluginfile.php/")
 
-    private val DOT_SEGMENTS = setOf(".", "..")
-
-    /** The segments a download refuses, exactly as iOS's `hasUnsafeSegment` names them. */
-    private val EXACT_DOT_SEGMENTS = setOf(".", "..", ".;", "..;")
+    /** The dot segments refused, exactly as iOS's `hasUnsafeSegment` names them. */
+    private val DOT_SEGMENTS = setOf(".", "..", ".;", "..;")
 }
 
 /**

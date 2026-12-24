@@ -136,8 +136,13 @@ class MoodleFileUrlsTest {
         listOf("..", "%2e%2e", "..;", "..%3B", ".;", "%252e%252e%253b").forEach {
             assertNoDownload("$site/pluginfile.php/42/mod_folder/content/0/$it/a.pdf")
         }
-        // A page image keeps the stricter rule.
-        assertFalse(MoodleFileUrls.isFileSource("$site/pluginfile.php/42/mod_folder/content/0/..%3Brubric.png"))
+        // So does a page's image, by the same names.
+        for (name in listOf("..;rubric.png", ".;a.png", "...", "%2e%2e%3Brubric.png")) {
+            assertTrue(name, MoodleFileUrls.isFileSource("$site/pluginfile.php/42/mod_page/content/0/$name"))
+        }
+        for (name in listOf(".", "..", ".;", "..;", "%2e%2e%3b", "%252e%252e%253b")) {
+            assertFalse(name, MoodleFileUrls.isFileSource("$site/pluginfile.php/42/mod_page/content/0/$name/b.png"))
+        }
     }
 
     @Test
