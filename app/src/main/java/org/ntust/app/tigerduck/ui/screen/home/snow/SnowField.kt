@@ -135,7 +135,7 @@ internal class SnowField(private val random: Random = Random.Default) {
         swayHertz[i] = between(0.15f, 0.45f)
         swayPhase[i] = between(0f, (2 * PI).toFloat())
         sizeFactor[i] = between(0.2f, 1.8f)
-        alphaOffset[i] = between(-0.2f, 0.2f)
+        alphaOffset[i] = between(-0.1f, 0.1f)
         val angle = gravityAngle + headingOffGravity[i]
         val sway = swayNow(i)
         vx[i] = terminalX(i, angle, sway)
@@ -178,9 +178,9 @@ internal class SnowField(private val random: Random = Random.Default) {
 
     companion object {
         val depths = arrayOf(
-            SnowDepth(flakesPerPhoneWidthPerSecond = 12f, dpPerSecond = 26f),
-            SnowDepth(flakesPerPhoneWidthPerSecond = 8f, dpPerSecond = 44f),
-            SnowDepth(flakesPerPhoneWidthPerSecond = 2.5f, dpPerSecond = 78f),
+            SnowDepth(flakesPerPhoneWidthPerSecond = 6f, dpPerSecond = 26f),
+            SnowDepth(flakesPerPhoneWidthPerSecond = 4f, dpPerSecond = 44f),
+            SnowDepth(flakesPerPhoneWidthPerSecond = 1.25f, dpPerSecond = 78f),
         )
 
         /** How long the air takes to pull a flake most of the way to its terminal velocity. */

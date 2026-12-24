@@ -39,9 +39,9 @@ internal object Snow {
      * they cross dark text.
      */
     fun looks(dark: Boolean): Array<SnowLook> = arrayOf(
-        SnowLook(scale = 0.08f, alpha = if (dark) 0.35f else 0.5f),
-        SnowLook(scale = 0.15f, alpha = if (dark) 0.6f else 0.7f),
-        SnowLook(scale = if (dark) 0.28f else 0.22f, alpha = if (dark) 0.9f else 0.8f),
+        SnowLook(scale = 0.08f, alpha = if (dark) 0.175f else 0.25f),
+        SnowLook(scale = 0.15f, alpha = if (dark) 0.3f else 0.35f),
+        SnowLook(scale = if (dark) 0.28f else 0.22f, alpha = if (dark) 0.45f else 0.4f),
     )
 
     /** A flake's opacity: its depth's and its own [offset], never quite gone. */

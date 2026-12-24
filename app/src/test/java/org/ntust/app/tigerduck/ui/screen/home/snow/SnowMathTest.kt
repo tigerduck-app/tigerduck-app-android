@@ -20,8 +20,8 @@ class SnowMathTest {
     fun `the three depths look as the iPhone's, dark and light`() {
         fun row(look: SnowLook) = listOf(look.scale, look.alpha)
 
-        assertEquals(listOf(listOf(0.08f, 0.35f), listOf(0.15f, 0.6f), listOf(0.28f, 0.9f)), Snow.looks(dark = true).map(::row))
-        assertEquals(listOf(listOf(0.08f, 0.5f), listOf(0.15f, 0.7f), listOf(0.22f, 0.8f)), Snow.looks(dark = false).map(::row))
+        assertEquals(listOf(listOf(0.08f, 0.175f), listOf(0.15f, 0.3f), listOf(0.28f, 0.45f)), Snow.looks(dark = true).map(::row))
+        assertEquals(listOf(listOf(0.08f, 0.25f), listOf(0.15f, 0.35f), listOf(0.22f, 0.4f)), Snow.looks(dark = false).map(::row))
         assertEquals(48f, Snow.FLAKE_DP, 0f)
     }
 
