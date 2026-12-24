@@ -249,12 +249,12 @@ class MoodleTokenService internal constructor(
      * at once; asking for the password instead, or anything else, ends the run with nothing posted.
      * Done once it lands on a Moodle page past its sign-in, and only once a page no one signed out
      * gets ([SIGNED_IN_CHECK]) opens there rather than sending it back to sign in. Moodle's
-     * session cookies are what it hands back; nothing goes back into the shared jar.
+     * session cookies are what it hands back; nothing but the phone's device cookie goes back into the shared jar.
      */
     private suspend fun walkWebsiteSignIn(signIn: SignIn, calls: RunningCalls): List<Cookie> {
         val account = tokens.studentId ?: throw MoodleWebserviceError.MissingStoredCredentials()
-        val jar = newCookieJar()
-        jar.saveFromResponse(SSO_SITE, clientFor().cookieJar.loadForRequest(SSO_SITE))
+        val jar = newCookieJar().withDeviceCookieOf(clientFor().cookieJar)
+        jar.saveFromResponse(SSO_SITE, clientFor().cookieJar.loadForRequest(SSO_SITE).withoutDeviceCookie())
         val client = tokenClient.boundTo(signIn).newBuilder()
             .cookieJar(jar)
             // Each call as it starts, whatever its interceptors do with it.

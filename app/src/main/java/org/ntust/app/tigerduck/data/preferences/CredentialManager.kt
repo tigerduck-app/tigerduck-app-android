@@ -177,6 +177,9 @@ class CredentialManager private constructor(
     val pendingUnregister = PendingUnregisterPrefs(prefs)
     val deviceSecret = DeviceSecretPrefs(prefs)
 
+    /** The device's, as [deviceSecret] is, so no sign-out clears it; the full reset does. */
+    val ssoDeviceCookie = SsoDeviceCookiePrefs(prefs)
+
     @Synchronized
     fun clearNtustCredentials() {
         prefs.edit()
@@ -251,6 +254,8 @@ class CredentialManager private constructor(
     fun clearAll(reason: SignOutReason) {
         // All but the device unregister a sign-out owes and the device's secret; see clearAllButOwedUnregister.
         val ended = synchronized(this) { signOutLibrary { clearAllButOwedUnregister(prefs) } }
+        // Its copy in memory too, which the next request would send.
+        ssoDeviceCookie.forget()
         library.cancelWork()
         library.emit(AccountEvent.SignedOut(Account.LIBRARY, reason, ended, address = null))
     }
