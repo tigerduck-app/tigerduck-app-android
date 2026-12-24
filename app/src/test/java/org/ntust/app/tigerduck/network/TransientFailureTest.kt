@@ -12,6 +12,7 @@ import org.ntust.app.tigerduck.auth.PasswordSentFailure
 import org.ntust.app.tigerduck.auth.SessionNotForThisBackend
 import org.ntust.app.tigerduck.debug.DemoModeRefusedException
 import org.ntust.app.tigerduck.emptyclassroom.ClassroomUsageError
+import org.ntust.app.tigerduck.mail.MailError
 import org.ntust.app.tigerduck.network.backend.BackendError
 import org.ntust.app.tigerduck.network.backend.BackendException
 import org.ntust.app.tigerduck.push.PushApiException
@@ -331,5 +332,21 @@ class TransientFailureTest {
         assertEquals(4_000L, retryAfterMs(CourseServiceError.HttpStatus(429, 4_000L)))
         assertEquals(4_000L, retryAfterMs(NtustPortalError.InvalidResponse(429, 4_000L)))
         assertEquals(4_000L, retryAfterMs(ClassroomUsageError.ServerError(429, 4_000L)))
+    }
+
+    /** Mail (#883): only a server that could not be reached or was lost, a drop under TLS included. */
+    @Test
+    fun `a lost mail server is retried, and any answer of it is not`() {
+        transient(MailError.Network())
+        transient(MailError.Network(SSLException("Connection reset").apply { initCause(SocketException("Connection reset")) }))
+        final(PasswordSentFailure(MailError.Network()))
+        final(MailError.AuthFailed(SocketTimeoutException("timeout")))
+        final(MailError.ServerBusy(SocketTimeoutException("timeout")))
+        final(MailError.Certificate(SocketException("reset")))
+        final(MailError.Protocol("NO", SocketException("reset")))
+        final(MailError.FolderChanged())
+        final(MailError.Abandoned())
+        final(MailError.DemoMode())
+        final(MailError.SendUnconfirmed(SocketTimeoutException("timeout")))
     }
 }

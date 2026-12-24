@@ -11,6 +11,7 @@ import org.ntust.app.tigerduck.mail.MailProperties
 import org.ntust.app.tigerduck.mail.MailServerConfig
 import org.ntust.app.tigerduck.mail.MailServerConfigSource
 import org.ntust.app.tigerduck.mail.MailTransportSecurity
+import java.util.concurrent.atomic.AtomicInteger
 import javax.net.ssl.SSLSocketFactory
 
 class AngusMailSessionFactory(
@@ -37,7 +38,7 @@ class AngusMailSessionFactory(
             val _ = runCatching { store.close() }
             throw MailErrors.classifyLogin(e)
         }
-        return AngusMailSession(store, session)
+        return AngusMailSession(store, session, store.logins::get)
     }
 }
 
@@ -53,14 +54,20 @@ private class AskingStore(
     @Volatile
     private var stillWanted: (() -> Boolean)? = stillWanted
 
+    /** The logins let through, the later connections' included: each sends the password. */
+    val logins = AtomicInteger()
+
     fun opened() {
         stillWanted = null
     }
 
     override fun preLogin(p: IMAPProtocol) {
-        val asked = stillWanted ?: return
+        val asked = stillWanted ?: { true }
         val refusal = try {
-            if (asked()) return
+            if (asked()) {
+                logins.incrementAndGet()
+                return
+            }
             MailError.Abandoned()
         } catch (e: Exception) {
             e

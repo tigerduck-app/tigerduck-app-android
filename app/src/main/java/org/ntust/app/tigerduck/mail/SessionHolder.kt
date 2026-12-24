@@ -12,6 +12,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
+import org.ntust.app.tigerduck.auth.PasswordAttempt
 import org.ntust.app.tigerduck.mail.imap.MailSession
 import org.ntust.app.tigerduck.mail.imap.MailSessionFactory
 import java.util.concurrent.atomic.AtomicBoolean
@@ -80,9 +81,13 @@ class SessionHolder(
             if (!stillWanted()) throw MailError.Abandoned()
             cancelCloseJob()
         if (owner != credentials.loginName) closeLocked()
+        // The attempt this runs in, which no retry follows once the password went out (#883).
+        val attempt = currentCoroutineContext()[PasswordAttempt]
+        val held = session
+        val loginsBefore = held?.logins
         session?.let { if (!isAlive(it)) closeLocked() }
         val s = session ?: try {
-            factory.open(credentials, stillWanted)
+            factory.open(credentials) { stillWanted().also { if (it) attempt?.sentPassword = true } }
         } catch (e: MailError.AuthFailed) {
             onRefused()
             throw e
@@ -99,6 +104,8 @@ class SessionHolder(
             if (shouldCloseOn(classified)) closeLocked()
             throw classified
         } finally {
+            // The library opened one more connection under the held one, which logs in too.
+            if (s === held && s.logins != loginsBefore) attempt?.sentPassword = true
             // Whether block succeeded or threw something that didn't close
             // the connection, a still-released holder must keep the idle
             // close armed -- otherwise cancelling it above (to run this
