@@ -535,6 +535,10 @@ Under `cacheDir/TigerDuckCache/`, `filesDir/TigerDuckData/` and, for the downloa
 | cache | `unsent_marks.json` | school | `DataCache.kt` `clearAllUserData` |
 | cache | `*.tmp` | school | `DataCache.kt` `clearAllUserData` |
 
+`marked_completed_assignments.json` held the assignments marked done, which the app no longer offers.
+`DataMigration` moves them to `ignored_assignments.json` once and deletes the file (`migrate9to10`); only
+the step's failure leaves one, and nothing else reads it.
+
 `*.tmp` is what a write a process death cut short leaves beside the file it was to replace.
 
 ## Databases
