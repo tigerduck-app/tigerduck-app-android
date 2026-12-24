@@ -309,7 +309,7 @@ class MainActivityHost : AppCompatActivity() {
                     // "An update is available" prompt — three actions: Update now (Play Store deep
                     // link), Later (7-day same-version cooldown), Skip this version (indefinite
                     // per-version suppression). Mounted at app root so a tab swap can't strand it.
-                    UpdatePromptHost(updateChecker, held = need != UpdateNeed.NONE)
+                    UpdatePromptHost(updateChecker, held = need != UpdateNeed.NONE || appState.showsSetupPage)
 
                     if (need != UpdateNeed.REQUIRED) WhatsNewHost()
                     RootPrompts()
@@ -321,11 +321,12 @@ class MainActivityHost : AppCompatActivity() {
     /**
      * What's new. Held back while the wizard owns the screen — an upgrade re-runs it, and a dialog
      * stacked on top of page 1 would be the first thing that user sees. The state stays set, so it
-     * opens the moment the wizard is done, which is also the better place for it.
+     * opens the moment the wizard is done, which is also the better place for it. So for the privacy
+     * page shown again, which comes first.
      */
     @Composable
     private fun WhatsNewHost() {
-        whatsNewFlow.value?.takeIf { !appState.showOnboarding }?.let { flow ->
+        whatsNewFlow.value?.takeIf { !appState.showsSetupPage }?.let { flow ->
             WhatsNewScreen(
                 flow = flow,
                 onDismiss = {
@@ -357,7 +358,7 @@ class MainActivityHost : AppCompatActivity() {
         val libraryPageShown by libraryPagePresence.shown.collectAsStateWithLifecycle()
         if (firstTriggerPromptMayShow(
                 whatsNewShowing = whatsNewFlow.value != null,
-                updatePromptShowing = updatePending != null || updateNeed() == UpdateNeed.REQUIRED,
+                updatePromptShowing = updatePending != null || updateNeed() == UpdateNeed.REQUIRED || appState.showsSetupPage,
                 pending = pendingPrompt?.key,
                 libraryPageShown = libraryPageShown,
             )
@@ -679,7 +680,7 @@ class MainActivityHost : AppCompatActivity() {
         // During onboarding, the dedicated permission page triggers the prompt
         // with context. Skip the bare auto-prompt on cold start until that's
         // done — including an upgrade re-run, which shows that page again.
-        if (appState.showOnboarding) return
+        if (appState.showsSetupPage) return
         if (appState.systemPermissions.shouldRequestNotificationsAtLaunch()) {
             requestNotificationPermission.launch(Manifest.permission.POST_NOTIFICATIONS)
         }
