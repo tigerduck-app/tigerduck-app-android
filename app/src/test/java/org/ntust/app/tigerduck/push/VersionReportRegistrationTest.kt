@@ -302,10 +302,28 @@ class VersionReportRegistrationTest {
         RequestStop.set(false)
         ApiVersionGate.note(BackendError(410, "app_version_retired"), official = true)
         assertNull("judged by the build before", ApiVersionGate.retirement.value)
-        awaitUntil { registers.isNotEmpty() && !holds() }
+        // Each refusal held back asks for the report again, once the one called off has ended.
+        awaitUntil { !holds() && registers.isNotEmpty() }
 
         assertEquals(BuildConfig.VERSION_NAME, JSONObject(registers.last().first).getString("app_version"))
         ApiVersionGate.note(BackendError(410, "app_version_retired"), official = true)
         assertEquals("now it is about this build", ApiVersionGate.Retirement.VERSION, ApiVersionGate.retirement.value)
+    }
+
+    /** Firebase can hand a new token over at any time; the registration waits, however often the block falls. */
+    @Test
+    fun `a push token that comes while requests are stopped registers once they go on`() = runTest {
+        val service = service()
+        for ((round, token) in listOf("token-1", "token-2").withIndex()) {
+            RequestStop.set(true)
+            service.update(token)
+            testScheduler.advanceTimeBy(60_000)
+            assertEquals("nothing went out", round, registers.size)
+
+            RequestStop.set(false)
+            awaitUntil { testScheduler.advanceTimeBy(300); registers.size > round }
+            service.awaitRegistrations()
+            assertTrue(registers.last().first, token in registers.last().first)
+        }
     }
 }

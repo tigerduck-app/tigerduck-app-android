@@ -30,6 +30,7 @@ import org.ntust.app.tigerduck.data.preferences.AppPreferences
 import org.ntust.app.tigerduck.data.preferences.UiLanguageMonitor
 import org.ntust.app.tigerduck.di.ApplicationScope
 import org.ntust.app.tigerduck.network.ApiVersionGate
+import org.ntust.app.tigerduck.shared.RequestStop
 import org.ntust.app.tigerduck.shared.account.SignIn
 import org.ntust.app.tigerduck.util.logSummary
 import javax.inject.Inject
@@ -300,17 +301,16 @@ class PushRegistrationService @Inject constructor(
             .onRegistrationRequested(isUnregistering)
         registrationOwed = request.state.registrationOwed
         if (!request.startNow) return
-        // Left to finish: cancelling would not stop a request already sent,
-        // whose failure could land after the next registration's success and
-        // put the error back. endRegistration takes this request up after it.
+        // Left to finish: a request already sent would not stop, and its failure could land after the
+        // next registration's success. endRegistration takes this request up after it.
         if (registrationsRunning > 0) {
             registrationAskedWhileRunning = true
             return
         }
         debounceJob?.cancel()
         debounceJob = scope.launch {
-            // Coalesce the token + sign-in arrivals so we only POST once.
-            delay(250)
+            delay(250) // coalesces the token + sign-in arrivals, so we only POST once
+            RequestStop.awaitLifted() // due as soon as requests go on, with no failure counted
             performRegister()
         }
     }

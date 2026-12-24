@@ -9,6 +9,7 @@ import dagger.hilt.android.qualifiers.ApplicationContext
 import org.ntust.app.tigerduck.data.preferences.AppPreferences
 import javax.inject.Inject
 import javax.inject.Singleton
+import kotlinx.coroutines.CoroutineScope
 
 /**
  * Play-flavor wiring for Firebase Analytics. Collection is gated off in the
@@ -34,7 +35,11 @@ class AnalyticsLogger @Inject constructor(
         if (FirebaseApp.getApps(context).isEmpty()) null
         else FirebaseAnalytics.getInstance(context)
     }
-    private var previouslyEnabled: Boolean? = null
+    private val switch = AnalyticsSwitch(
+        setting = prefs::analyticsEnabled,
+        collect = { analytics?.setAnalyticsCollectionEnabled(it) },
+        forget = { analytics?.resetAnalyticsData() },
+    )
 
     fun log(event: String, params: Map<String, Any?> = emptyMap()) {
         if (!prefs.analyticsEnabled) return
@@ -84,13 +89,10 @@ class AnalyticsLogger @Inject constructor(
      * identifier. The reset is skipped on cold-start confirmation of a
      * pre-existing opt-out to avoid unnecessary I/O and App Instance ID churn.
      */
-    fun setEnabled(enabled: Boolean) {
-        val fa = analytics ?: return
-        val wasEnabled = previouslyEnabled
-        previouslyEnabled = enabled
-        fa.setAnalyticsCollectionEnabled(enabled)
-        if (!enabled && wasEnabled == true) fa.resetAnalyticsData()
-    }
+    fun setEnabled(enabled: Boolean) = switch.chosen(enabled)
+
+    /** Collection off while an update is required, and back to the student's own setting after ([AnalyticsSwitch]). */
+    fun followRequestStop(scope: CoroutineScope) = switch.followStop(scope)
 
     private fun truncateValue(event: String, key: String, value: String): String {
         if (value.length <= MAX_VALUE_CHARS) return value

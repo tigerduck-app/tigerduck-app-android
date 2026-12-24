@@ -263,7 +263,7 @@ class TigerDuckApp : Application(), Configuration.Provider {
         if (signOutCutShort) signOutPlans.finishOwedWipe()
         // What class reminders left, once (#854): their alarms, banners and channel.
         appScope.launch(Dispatchers.IO) { ClassRemindersRemoval.runOnce(this@TigerDuckApp, appPreferences) }
-        analyticsLogger.setEnabled(appPreferences.analyticsEnabled && !RequestStop.isStopped)
+        analyticsLogger.setEnabled(appPreferences.analyticsEnabled)
         // Seeded so a cold launch with cloud sync off does not show the
         // status dot's backend row as "unknown" until a sync guard runs, if one ever does.
         ServerStatusTracker.setCloudSyncEnabled(org.ntust.app.tigerduck.sync.SyncPolicies(appPreferences).current.tigerSyncOn)
@@ -274,11 +274,10 @@ class TigerDuckApp : Application(), Configuration.Provider {
         // The launcher's icon follows the pick, Default the portal's order, and a full reset.
         startAppIcon()
         uiLanguage.onLocales(resources.configuration.locales.toLanguageTags())
-        appScope.launch(Dispatchers.Main.immediate) { // Firebase's own requests wait for a required update too
-            RequestStop.awaitLifted()
-            analyticsLogger.setEnabled(appPreferences.analyticsEnabled)
-            fcmBootstrap.start()
-        }
+        // Firebase's own requests stop for a required update too. The token is fetched once; a later
+        // one, and every registration, waits for the end of a stop by itself (PushRegistrationService).
+        analyticsLogger.followRequestStop(appScope)
+        appScope.launch(Dispatchers.Main.immediate) { RequestStop.awaitLifted(); fcmBootstrap.start() }
         appScope.sendWhatWaitedForAnUpdate(this)
         // After an update, the backend learns this build's version, and at each return a changed notification permission.
         startDeviceReports()
