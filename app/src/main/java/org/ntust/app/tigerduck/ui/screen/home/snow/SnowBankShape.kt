@@ -42,7 +42,11 @@ internal object SnowBankShape {
         return buildList {
             add(DriftStep.MoveTo(0f, height))
             add(DriftStep.LineTo(points.first().first, points.first().second))
-            points.zipWithNext { (x, y), (nextX, nextY) -> add(DriftStep.QuadTo(x, y, (x + nextX) / 2, (y + nextY) / 2)) }
+            points.zipWithNext().forEach { (from, to) ->
+                val (x, y) = from
+                val (nextX, nextY) = to
+                add(DriftStep.QuadTo(x, y, (x + nextX) / 2, (y + nextY) / 2))
+            }
             val (lastX, lastY) = points.last()
             add(DriftStep.QuadTo(lastX, lastY, lastX, lastY))
             add(DriftStep.LineTo(width, height))

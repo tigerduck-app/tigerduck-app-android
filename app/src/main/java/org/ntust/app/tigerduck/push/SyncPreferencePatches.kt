@@ -41,7 +41,7 @@ internal class SyncPreferencePatches(
         val sent = stored()
         owe(true)
         try {
-            patch(sent, signIn)
+            val _ = patch(sent, signIn)
             if (stored() == sent) owe(false)
         } catch (e: CancellationException) {
             throw e

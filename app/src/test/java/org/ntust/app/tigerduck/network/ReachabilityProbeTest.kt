@@ -74,7 +74,10 @@ class ReachabilityProbeTest {
     }
 
     private fun answered(server: Server, scheme: String = "http", client: OkHttpClient = OkHttpClient()): Boolean =
-        runBlocking { ReachabilityProbe(client) { "$scheme://127.0.0.1:${server.port}/v4" }.answered() }
+        answered(server.port, scheme, client)
+
+    private fun answered(port: Int, scheme: String = "http", client: OkHttpClient = OkHttpClient()): Boolean =
+        runBlocking { ReachabilityProbe(client) { "$scheme://127.0.0.1:$port/v4" }.answered() }
 
     @Test
     fun `any answer under the backend's certificate proves the network, an error's or a redirect's too`() {
@@ -107,11 +110,10 @@ class ReachabilityProbeTest {
         assertFalse(answered(http(reply("200 OK", "<html>Sign in</html>"))))
     }
 
+    /** Port 1, where nothing listens: one just closed may be taken again, or still be answered on. */
     @Test
     fun `no answer is none`() {
-        val gone = http(healthy).also { it.close() }
-
-        assertFalse(answered(gone))
+        assertFalse(answered(port = 1))
     }
 
     /** A pooled one may go over the network from before the one asked about. */
