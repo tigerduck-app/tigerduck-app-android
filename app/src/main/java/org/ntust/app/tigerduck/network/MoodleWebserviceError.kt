@@ -60,7 +60,7 @@ sealed class MoodleWebserviceError(message: String) : Exception(message) {
     data class MalformedResponse(val detail: String) :
         MoodleWebserviceError("Malformed Moodle response: $detail")
 
-    /** [retryAfterMs] is what a 429's `Retry-After` asks for, when it says. */
+    /** [retryAfterMs] is what its `Retry-After` asks for, when it says. */
     data class HttpStatus(val code: Int, val retryAfterMs: Long? = null) : MoodleWebserviceError("Moodle HTTP status $code")
 
     /**

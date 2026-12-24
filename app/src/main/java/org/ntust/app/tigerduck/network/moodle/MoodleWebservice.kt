@@ -24,6 +24,7 @@ import org.ntust.app.tigerduck.network.MoodleWebserviceError
 import org.ntust.app.tigerduck.network.NtustSessionManager
 import org.ntust.app.tigerduck.network.UnreadableAnswerException
 import org.ntust.app.tigerduck.network.parseRetryAfter
+import org.ntust.app.tigerduck.network.retryAfterMs
 import org.ntust.app.tigerduck.shared.account.SignIn
 import org.ntust.app.tigerduck.shared.account.SignInSeries
 import org.ntust.app.tigerduck.shared.executeCredentialPost
@@ -363,7 +364,7 @@ class MoodleWebservice internal constructor(
         internal inline fun <T> answeredBody(response: Response, read: () -> T): T = try {
             read()
         } catch (e: IOException) {
-            if (response.code in 400..499) throw MoodleWebserviceError.HttpStatus(response.code).apply { initCause(e) }
+            if (response.code in 400..499) throw MoodleWebserviceError.HttpStatus(response.code, response.retryAfterMs()).apply { initCause(e) }
             throw e
         }
 

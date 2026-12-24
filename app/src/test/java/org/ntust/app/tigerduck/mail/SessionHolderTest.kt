@@ -11,10 +11,12 @@ import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
+import kotlinx.coroutines.withContext
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import org.ntust.app.tigerduck.auth.PasswordAttempt
 import org.ntust.app.tigerduck.mail.imap.MailSession
 import org.ntust.app.tigerduck.mail.imap.MailSessionFactory
 import java.util.Collections
@@ -254,5 +256,53 @@ class SessionHolderTest {
             assertTrue("${t.name} never waited", System.nanoTime() < deadline)
             Thread.sleep(5)
         }
+    }
+
+    // --- what a retry must know: whether the password went out (#883) -----------------------
+
+    /** Whether [use] of [holder] sent the password, as the attempt it ran in says. */
+    private suspend fun sentPassword(use: suspend () -> Unit): Boolean {
+        val attempt = PasswordAttempt()
+        val _ = runCatching { withContext(attempt) { use() } }
+        return attempt.sentPassword
+    }
+
+    @Test
+    fun `an open says the password went out, whatever becomes of it, and a held connection says nothing`() = runTest {
+        val holder = SessionHolder(server.factory(), backgroundScope)
+        assertTrue(sentPassword { holder.use(creds) { it.listFolders() } })
+        assertFalse("the held connection", sentPassword { holder.use(creds) { it.listFolders() } })
+
+        server.queueCallErrors(null, MailError.Network())
+        assertFalse("a held connection lost", sentPassword { holder.use(creds) { it.listFolders() } })
+        assertTrue("its replacement", sentPassword { holder.use(creds) { it.listFolders() } })
+    }
+
+    @Test
+    fun `an open that never reached the login did not send the password`() = runTest {
+        val unreachable = object : MailSessionFactory {
+            override fun open(credentials: MailCredentials): MailSession = throw MailError.Network()
+            override fun open(credentials: MailCredentials, stillWanted: () -> Boolean): MailSession = throw MailError.Network()
+        }
+        assertFalse(sentPassword { SessionHolder(unreachable, backgroundScope).use(creds) { it.listFolders() } })
+        assertFalse("nor one no longer wanted", sentPassword {
+            SessionHolder(server.factory(), backgroundScope).use(creds, stillWanted = { false }) { it.listFolders() }
+        })
+    }
+
+    /** The IMAP library opens one more under a held session when its connection is taken. */
+    @Test
+    fun `a further connection under a held session says the password went out`() = runTest {
+        var logins = 1
+        val factory = MailSessionFactory { credentials ->
+            object : MailSession by server.factory().open(credentials) {
+                override val logins: Int get() = logins
+            }
+        }
+        val holder = SessionHolder(factory, backgroundScope)
+        holder.use(creds) { it.listFolders() }
+
+        assertFalse(sentPassword { holder.use(creds) { it.listFolders() } })
+        assertTrue(sentPassword { holder.use(creds) { logins++; throw MailError.Network() } })
     }
 }

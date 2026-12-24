@@ -56,6 +56,7 @@ class SchoolMailListViewModel @Inject constructor(
     private val site: MailSite,
     private val clock: MailClock,
     private val sentCopyNotices: SentCopyNotices,
+    private val retries: MailRetry = MailRetry.NONE,
 ) : ViewModel() {
 
     /** The account's own domain: what the list's External badge measures a sender against. */
@@ -345,6 +346,12 @@ class SchoolMailListViewModel @Inject constructor(
      */
     private var accountsForgotten = 0
 
+    /** Numbers the [fetchFirstPage]s: one waiting to ask again lets a newer one ask instead (#883). */
+    private var firstPageFetches = 0
+
+    /** Between [stopPolling] and [startPolling]: a load that failed is not asked again for a page nobody sees. */
+    private var pageLeft = false
+
     /**
      * When the folders on screen were last looked at, by [clock]: a first page that landed, or a
      * poll that ran to the end. What a return's own look at the inbox is decided against
@@ -553,6 +560,7 @@ class SchoolMailListViewModel @Inject constructor(
         // At once, not when the first page is asked for: the folder list comes first, and a failed
         // state left up meanwhile is a Retry button that starts a second load.
         _state.update { it.copy(loadState = LoadState.Loading) }
+        val retry = retries.load() // The folder list and the pages are one load: one login at most.
         loadJob = viewModelScope.launch {
             // The folders the last LIST left on the phone, and their pages, at once, as Thunderbird reads the
             // account's own store first: a cold start on a bad network showed nothing until the LIST answered.
@@ -564,7 +572,7 @@ class SchoolMailListViewModel @Inject constructor(
                 // The first request of the load, and asked the same question as the rest (see
                 // fetchFirstPage): a folder list that waited for the session across a sign-out
                 // must not be fetched as the next account.
-                val folders = repository.folders { signIn.isCurrent }
+                val folders = retry.run({ signIn.isCurrent }, { !pageLeft }) { repository.folders { signIn.isCurrent } }
                 // A LIST already out when another student signed in over this one comes back
                 // under their sign-in. No sign-out reset the screen, so it is refused here;
                 // their own load resolves their folders.
@@ -576,7 +584,7 @@ class SchoolMailListViewModel @Inject constructor(
                 // Over rows the phone painted, they stay, and the sync dot says the refresh failed.
                 return@launch if (dropped(e, signIn)) loadDropped() else fail(e, signIn)
             }
-            fetchFirstPage()
+            fetchFirstPage(retry = retry)
             if (_state.value.loadState is LoadState.Loaded) startPrefetch()
             // The screen asks at a last row once; one it asked at meanwhile is asked again here.
             pageAskedBeforeList?.let { pageAskedBeforeList = null; loadMoreIfNeeded(it) }
@@ -920,6 +928,7 @@ class SchoolMailListViewModel @Inject constructor(
      * makes for itself as it appears, when it has one to make, lands just after this call.
      */
     fun startPolling(fromBackground: Boolean = false) {
+        pageLeft = false
         // A background check may have reached the inbox while the page was away.
         showFetchedAt()
         if (account.authFailed.value) return
@@ -957,6 +966,7 @@ class SchoolMailListViewModel @Inject constructor(
     }
 
     fun stopPolling() {
+        pageLeft = true
         pollJob?.cancel()
         pollJob = null
         prefetchJob?.cancel()
@@ -991,70 +1001,82 @@ class SchoolMailListViewModel @Inject constructor(
     }
 
     /**
-     * Exactly one page per real folder the selection covers: one round trip for a normal folder,
-     * one per merged folder for All mail, however far the merged list has already been scrolled. That bound is the
-     * reason the merged view refreshes only the newest page per folder -- Mail2000 caps
-     * connections and starts answering "server busy" under load.
+     * Exactly one page per real folder the selection covers: one round trip for a normal folder, one per
+     * merged folder for All mail, however far the list has been scrolled, since Mail2000 caps connections
+     * and starts answering "server busy" under load. Folders that lost the server are asked for again by
+     * [retry], alone, the load still under way meanwhile (#883).
      *
-     * True once the server's first page is on screen; false when the fetch failed, or when the
-     * selection changed before it landed and the page was dropped.
+     * True once the server's first page is on screen; false when the fetch failed, or the selection
+     * changed before it landed and the page was dropped.
      */
-    private suspend fun fetchFirstPage(discard: Set<String> = emptySet()): Boolean {
+    private suspend fun fetchFirstPage(discard: Set<String> = emptySet(), retry: MailRetry.Load = retries.load()): Boolean {
         if (!foldersListed) return false
         val selection = _state.value.selected
         val targets = _state.value.targets
         if (targets.isEmpty()) {
-            // Nothing to read, so nothing still loading either.
             _state.update { if (it.loadState is LoadState.Loading) it.copy(loadState = LoadState.Loaded) else it }
             return false
         }
         val signIn = account.currentSignIn
-        // What the pages are read against: a folder a change lands for while they are out is
-        // fetched again once they have ([refetchIfChangedSince]).
-        val since = changeSeq
+        val fetch = ++firstPageFetches
+        val isWanted = { fetch == firstPageFetches && stillCurrent(selection, signIn) }
         _state.update { it.copy(loadState = LoadState.Loading) }
+        val reads = FirstPageReads(targets)
+        var sawInbox = false
+        var failure: MailError? = null
         try {
-            // Each folder is dated the moment its own page lands, not once the whole load has: a
-            // later folder's failure, a chip tapped meanwhile or a sign-out must not lose a fetch
-            // that did reach the server. And no request of the batch goes out once the account
-            // or the view that asked has gone -- asked with the session held, so a request that
-            // waited behind another is not sent under the next account's credentials either.
-            val read = readFolderPages(targets, { dropped(it, signIn) }, ::endsServerSearch) { folder ->
-                repository.loadPage(folder, null) { stillCurrent(selection, signIn) }.also { dated(folder, signIn) }
+            retry.run(isWanted, { !pageLeft }) {
+                val read = readFirstPages(selection, signIn, reads, discard)
+                failure = read.failure
+                // All mail shows the inbox's own mail too, so it moves the notification seen marker as Inbox does.
+                sawInbox = reads.left.size < targets.size && _state.value.inboxInView && _state.value.inboxFolder.let { it == null || it !in reads.left }
+                (read.connectionLost ?: read.failure)?.let { throw it }
             }
-            val pages = read.pages
-            if (!stillCurrent(selection, signIn)) return false
-            if (pages.isEmpty()) read.failure?.let { throw it } // every folder failed: the load did
-            val loaded = pages.map { it.first }
-            listGeneration++
-            folderValidity = folderValidity + pages.associate { (folder, page) -> folder to page.uidValidity }
-            val kept = read.failed - discard // a folder that did not answer keeps its rows, unless recreated
-            _state.update { st ->
-                st.copy(
-                    messages = ordered(selection, rowsOf(selection, pages) + st.messages.filter { it.folder in kept }),
-                    cursors = cursorsOf(pages) + st.cursors.filterKeys { it in kept }, loadState = LoadState.Loaded,
-                )
-            }
-            lookedAt = clock.now().takeIf { read.failure == null } ?: lookedAt
-            // The server's rows are on screen now, so the folders show their own dates again.
-            cachePainted -= loaded.toSet()
-            showFetchedAt()
-            // A mark set before these pages were asked for is answered by them; one set since is not.
-            loaded.forEach { folder -> if ((staleFolders[folder] ?: 0) <= since) staleFolders.remove(folder) }
-            refetchIfChangedSince(loaded, since)
-            // Was "only for Inbox itself"; All mail shows the inbox's own mail too, so it must
-            // move the notification seen marker exactly as viewing Inbox always did.
-            if (_state.value.inboxInView && _state.value.inboxFolder.let { it == null || it in loaded }) {
-                val _ = runCatching { checker.noteSeenByPage(repository.inboxStatus { signIn.isCurrent }, signIn) }
-            }
-            // Reported as a load's failure is (as on iOS), unless the view or account moved on meanwhile.
-            read.failure?.let { if (stillCurrent(selection, signIn)) fail(it, signIn); return false }
-            return true
+            lookedAt = clock.now()
         } catch (e: MailError) {
-            if (dropped(e, signIn)) return false
-            fail(e, signIn)
-            return false
+            if (dropped(e, signIn) && !sawInbox) return false
+            failure = if (dropped(e, signIn)) e else failure ?: e // Another folder's answer stands over a lost connection.
+        } catch (e: CancellationException) {
+            // Called off as it waited to ask again, with the page still there to say what failed.
+            failure?.let { if (isWanted()) fail(it, signIn) }
+            throw e
         }
+        if (sawInbox) { val _ = runCatching { checker.noteSeenByPage(repository.inboxStatus { signIn.isCurrent }, signIn) } }
+        // Reported as a load's failure is (as on iOS), unless the view or account moved on meanwhile.
+        failure?.let { if (!dropped(it, signIn) && isWanted()) fail(it, signIn) }
+        return failure == null
+    }
+
+    /** One try of [fetchFirstPage]: the folders [reads] still asks for, the pages that land shown. */
+    private suspend fun readFirstPages(selection: FolderSelection, signIn: SignIn, reads: FirstPageReads, discard: Set<String>): FolderPages {
+        val since = changeSeq // A folder a change lands for from here on is fetched again ([refetchIfChangedSince]).
+        // Each folder is dated the moment its own page lands: a later folder's failure, a chip tapped
+        // meanwhile or a sign-out must not lose a fetch that did reach the server. And none goes out once
+        // the account or the view that asked has gone -- asked with the session held, so one that waited
+        // behind another is not sent under the next account's credentials either.
+        val read = reads.read({ dropped(it, signIn) }) { folder ->
+            repository.loadPage(folder, null) { stillCurrent(selection, signIn) }.also { dated(folder, signIn) }
+        }
+        val pages = read.pages
+        if (!stillCurrent(selection, signIn)) throw MailError.Abandoned()
+        if (pages.isEmpty()) return read // every folder failed: the load did
+        val loaded = pages.mapTo(mutableSetOf()) { it.first }
+        listGeneration++
+        folderValidity = folderValidity + pages.associate { (folder, page) -> folder to page.uidValidity }
+        val kept = reads.folders - loaded - (discard intersect reads.left) // a folder that did not answer keeps its rows, unless recreated
+        _state.update { st ->
+            st.copy(
+                messages = ordered(selection, rowsOf(selection, pages) + st.messages.filter { it.folder in kept }),
+                cursors = cursorsOf(pages) + st.cursors.filterKeys { it in kept }, loadState = if (read.failure == null) LoadState.Loaded else st.loadState,
+            )
+        }
+        // The server's rows are on screen now, so the folders show their own dates again.
+        cachePainted -= loaded
+        showFetchedAt()
+        // A mark set before these pages were asked for is answered by them; one set since is not.
+        loaded.forEach { folder -> if ((staleFolders[folder] ?: 0) <= since) staleFolders.remove(folder) }
+        refetchIfChangedSince(loaded, since)
+        return read
     }
 
     /**
@@ -1093,17 +1115,7 @@ class SchoolMailListViewModel @Inject constructor(
     }
 
     /**
-     * Warms the folders the user is *not* looking at, so switching chips paints from cache instead
-     * of waiting on a round trip.
-     *
-     * Sequential, and on the connection the page already holds: Mail2000 caps connections and
-     * answers "server busy" under load, so a fan-out here would be paid for by the screen the user
-     * is actually reading. Twenty rows rather than a full page for the same reason -- it is enough
-     * to fill a screen, and the real load that follows a chip tap replaces it.
-     *
-     * Silent by construction. It never touches loadState and never sets actionError: this is work
-     * the user did not ask for, and a failure means only that a later chip tap is as slow as it
-     * used to be.
+     * Starts [warmFolders] over the folders the current view does not show.
      *
      * Cancelled, and then restarted once the request has landed, by every entry point that goes
      * to the server for the *whole* list: [load], [selectFolder] and [refresh]. Restarting is the
@@ -1119,9 +1131,6 @@ class SchoolMailListViewModel @Inject constructor(
      * mid-response. What [PREFETCH_START_DELAY_MS] adds is that the window in which there *is*
      * something in flight opens late enough to miss the collision that actually happens -- a
      * refresh in the first moments after the screen paints -- which then waits for nothing.
-     *
-     * Fetched with `background = true`, so a warm can seed an empty folder cache but never
-     * shorten one the user has already paged further than [PREFETCH_LIMIT].
      */
     private fun startPrefetch() {
         prefetchJob?.cancel()
@@ -1144,20 +1153,7 @@ class SchoolMailListViewModel @Inject constructor(
             // to refresh straight away. Their cancel then lands before the connection is ever
             // taken, and they wait for nothing at all.
             delay(PREFETCH_START_DELAY_MS)
-            for (folder in queue) {
-                if (!isActive) return@launch
-                try {
-                    repository.loadPage(folder, null, PREFETCH_LIMIT, background = true)
-                } catch (e: CancellationException) {
-                    // A cancelled prefetch must actually stop, not just skip to the next
-                    // iteration's isActive check -- runCatching would otherwise swallow this
-                    // too and let the loop carry on regardless of who cancelled it or why.
-                    throw e
-                } catch (e: Throwable) {
-                    // Silent by design (see the doc above): a background warm's failure means
-                    // only that a later chip tap is as slow as it used to be.
-                }
-            }
+            repository.warmFolders(queue)
             // Reached only by running the queue out. A cancelled job leaves this false, which is
             // what tells the next resume there is still warming to do.
             prefetchDone = true
@@ -1180,6 +1176,7 @@ class SchoolMailListViewModel @Inject constructor(
         if (_state.value.cursors.isEmpty()) return
         val list = listGeneration
         val signIn = account.currentSignIn
+        val retry = retries.load()
         _state.update { it.copy(isPaginating = true) }
         // What arrives while each older page is out goes onto that page's rows (see [olderPageChanges]).
         val arrived = mutableListOf<MailChange>()
@@ -1202,8 +1199,11 @@ class SchoolMailListViewModel @Inject constructor(
                 // tells of, and would only be written over (see [withArrived]).
                 val windows = mutableMapOf<String, Int>()
                 val read = readFolderPages(cursors.keys.sorted(), { dropped(it, signIn) }, ::endsServerSearch) { folder ->
-                    windows[folder] = arrived.size
-                    repository.loadPage(folder, cursors.getValue(folder)) { stillCurrent(selection, signIn) && list == listGeneration }
+                    val isWanted = { stillCurrent(selection, signIn) && list == listGeneration }
+                    retry.run(isWanted, { !pageLeft }) {
+                        windows[folder] = arrived.size
+                        repository.loadPage(folder, cursors.getValue(folder), stillWanted = isWanted)
+                    }
                 }
                 val pages = read.pages
                 if (pages.isEmpty()) read.failure?.let { throw it }

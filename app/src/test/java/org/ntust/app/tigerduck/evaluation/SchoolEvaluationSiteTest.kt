@@ -16,6 +16,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.ntust.app.tigerduck.evaluation.EvaluationFixtures.page
 import org.ntust.app.tigerduck.network.isTransientFailure
+import org.ntust.app.tigerduck.network.retryAfterMs
 import org.ntust.app.tigerduck.shared.account.SignInSeries
 import org.ntust.app.tigerduck.util.JvmContext
 import java.io.IOException
@@ -32,6 +33,7 @@ class SchoolEvaluationSiteTest {
         val code: Int,
         val body: String,
         val type: String = "text/html",
+        val retryAfter: String? = null,
         val location: String? = null,
         val bytes: ByteArray? = null,
     )
@@ -57,6 +59,7 @@ class SchoolEvaluationSiteTest {
             .code(served.code)
             .message("")
             .apply { served.location?.let { header("Location", it) } }
+            .apply { served.retryAfter?.let { header("Retry-After", it) } }
             .body(served.bytes?.toResponseBody(served.type.toMediaType()) ?: served.body.toResponseBody(served.type.toMediaType()))
             .build()
     }.build()
@@ -110,6 +113,11 @@ class SchoolEvaluationSiteTest {
         assertTrue(failure is CourseEvaluationError.ServerError)
         assertTrue(isTransientFailure(failure!!))
         assertTrue(reports.isEmpty())
+
+        serve = { Served("$origin/JudgeCourseServ/", 503, "busy", retryAfter = "60") }
+        for (read in listOf<suspend () -> Any?>({ site().openList() }, { site().list(EvaluationTerm.FINAL) }, { site().form(list.courses.first { it.opening != null }, list) })) {
+            assertEquals(60_000L, retryAfterMs(runCatching { read() }.exceptionOrNull()!!))
+        }
     }
 
     @Test

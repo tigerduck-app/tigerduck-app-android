@@ -5,6 +5,7 @@ package org.ntust.app.tigerduck.ui.component
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.async
+import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.advanceUntilIdle
@@ -19,6 +20,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Assert.fail
 import org.junit.Test
 import org.ntust.app.tigerduck.auth.InMemoryStoredPasswordLatch
+import org.ntust.app.tigerduck.auth.PasswordAttempt
 import org.ntust.app.tigerduck.auth.PasswordSentFailure
 import org.ntust.app.tigerduck.auth.postAutomatically
 import org.ntust.app.tigerduck.network.MoodleWebserviceError
@@ -473,5 +475,84 @@ class TransientRetryTest {
         assertEquals(listOf(0L, 500L, 500L), checkedAt)
         assertEquals(false, first.await())
         assertEquals("the first goes on with its 3 s and 5 s waits", listOf(0L, 500L, 500L, 3_500L, 8_500L), checkedAt)
+    }
+
+    /** No network as a wait ends: nothing goes out, and the next wait goes on (#883). */
+    @Test
+    fun `a turn that may not ask goes by, and the next one asks`() = runTest {
+        val flaky = Flaky(failures = 1)
+
+        assertEquals("answer", retryingTransient(mayAsk = { currentTime >= 4_000L }) { flaky.attempt(currentTime) })
+
+        assertEquals(listOf(0L, 4_000L), flaky.attemptsAt)
+    }
+
+    @Test
+    fun `with no turn that may ask, the failure comes after the last wait`() = runTest {
+        val flaky = Flaky(failures = 1)
+
+        val failure = runCatching { retryingTransient(ServerKind.MOODLE, mayAsk = { false }) { flaky.attempt(currentTime) } }.exceptionOrNull()
+
+        assertTrue("$failure", failure is SocketTimeoutException)
+        assertEquals(9_000L, currentTime)
+        assertEquals(listOf(0L), flaky.attemptsAt)
+        assertNull(ServerStatusTracker.retrying.value[ServerKind.MOODLE])
+    }
+
+    /** The page or the account that asked has gone. */
+    @Test
+    fun `a turn that throws the failure ends the retries`() = runTest {
+        val flaky = Flaky(failures = 1)
+
+        val failure = runCatching { retryingTransient(mayAsk = { throw it }) { flaky.attempt(currentTime) } }.exceptionOrNull()
+
+        assertTrue("$failure", failure is SocketTimeoutException)
+        assertEquals(1_000L, currentTime)
+        assertEquals(listOf(0L), flaky.attemptsAt)
+    }
+
+    // --- a page that shows its failure itself (#884) ----------------------------------------
+
+    @Test
+    fun `a page's read is asked again with a network alone, and while the page wants it`() = runTest {
+        val flaky = Flaky(failures = 2)
+        val answer = retryingForPage(isOnline = { currentTime >= 4_000L }, isWanted = { true }) { flaky.attempt(currentTime) }
+        assertEquals("answer", answer)
+        assertEquals(listOf(0L, 4_000L, 9_000L), flaky.attemptsAt)
+
+        val unwanted = Flaky(failures = 2)
+        val failure = runCatching { retryingForPage(isOnline = { true }, isWanted = { false }) { unwanted.attempt(currentTime) } }.exceptionOrNull()
+        assertTrue("$failure", failure is SocketTimeoutException)
+        assertEquals(1, unwanted.attemptsAt.size)
+    }
+
+    @Test
+    fun `a page's read that posted the password fails at once, with the failure as it was met`() = runTest {
+        var posts = 0
+        val failure = runCatching {
+            retryingForPage(isOnline = { true }, isWanted = { true }) {
+                posts++
+                currentCoroutineContext()[PasswordAttempt]?.sentPassword = true // as a post marks it
+                throw NtustScoreError.InvalidResponse(503)
+            }
+        }.exceptionOrNull()
+
+        assertTrue("$failure", failure is NtustScoreError.InvalidResponse)
+        assertEquals(1, posts)
+        assertEquals(0L, currentTime)
+    }
+
+    /** The server said when to come back, whichever status it said it with (#928). */
+    @Test
+    fun `a 503 is asked again no sooner than its Retry-After, and one that asks for a minute ends the retries`() = runTest {
+        val short = Flaky(failures = 1) { SsoLoginError.HttpStatus(503, retryAfterMs = 4_000L) }
+        assertEquals("answer", retryingTransient { short.attempt(currentTime) })
+        assertEquals(listOf(0L, 4_000L), short.attemptsAt)
+
+        val long = Flaky(failures = Int.MAX_VALUE) { NtustScoreError.InvalidResponse(503, retryAfterMs = 60_000L) }
+        val failure = runCatching { retryingTransient { long.attempt(currentTime) } }.exceptionOrNull()
+        assertTrue("got $failure", failure is NtustScoreError.InvalidResponse)
+        assertEquals(1, long.attemptsAt.size)
+        assertEquals(4_000L, currentTime)
     }
 }

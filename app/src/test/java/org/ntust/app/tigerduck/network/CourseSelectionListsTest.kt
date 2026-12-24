@@ -2,6 +2,10 @@ package org.ntust.app.tigerduck.network
 
 import kotlinx.coroutines.test.runTest
 import okhttp3.HttpUrl.Companion.toHttpUrl
+import okhttp3.Protocol
+import okhttp3.Request
+import okhttp3.Response
+import okhttp3.ResponseBody.Companion.toResponseBody
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
@@ -314,4 +318,28 @@ class CourseSelectionListsTest {
 
     private fun page(name: String) =
         requireNotNull(javaClass.getResource("/courseselection/$name")) { "missing fixture courseselection/$name" }.readText()
+
+    private fun response(code: Int, url: String = CourseSelectionLists.CURRENT_LIST_URL, retryAfter: String? = null): Response =
+        Response.Builder().request(Request.Builder().url(url).build()).protocol(Protocol.HTTP_1_1).code(code).message("")
+            .apply { if (retryAfter != null) header("Retry-After", retryAfter) }
+            .body("<html><body>Service Unavailable</body></html>".toResponseBody()).build()
+
+    /** Read as a page, an outage was a list with no course on it, and the dot stayed green or red at once (#884). */
+    @Test
+    fun `a 5xx in place of a list page is the server's failure, not a page with no courses`() {
+        for (code in listOf(500, 502, 503, 408, 429)) {
+            val error = runCatching { CourseSelectionLists.answerOf(response(code, retryAfter = "4")) }.exceptionOrNull()
+            assertEquals(CourseServiceError.HttpStatus(code, 4_000L), error)
+        }
+        // SSO away as a lapsed session is sent to it: no reason to sign in again.
+        val sso = runCatching { CourseSelectionLists.answerOf(response(503, "https://ssoam2.ntust.edu.tw/account/login")) }.exceptionOrNull()
+        assertEquals(CourseServiceError.HttpStatus(503), sso)
+    }
+
+    @Test
+    fun `any other list answer is read as before, and SSO's page is a bounce`() {
+        assertEquals("<html><body>Service Unavailable</body></html>", CourseSelectionLists.answerOf(response(200))?.html)
+        assertEquals("<html><body>Service Unavailable</body></html>", CourseSelectionLists.answerOf(response(404))?.html)
+        assertEquals(null, CourseSelectionLists.answerOf(response(200, "https://ssoam2.ntust.edu.tw/account/login")))
+    }
 }

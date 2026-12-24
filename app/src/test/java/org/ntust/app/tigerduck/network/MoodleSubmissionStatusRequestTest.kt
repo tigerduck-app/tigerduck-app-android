@@ -10,6 +10,7 @@ import okhttp3.ResponseBody.Companion.toResponseBody
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertThrows
 import org.junit.Test
+import org.ntust.app.tigerduck.network.moodle.MoodleWebservice
 
 /** What [MoodleService.requestSubmissionStatus] sends, and what it makes of the answer. */
 class MoodleSubmissionStatusRequestTest {
@@ -114,5 +115,14 @@ class MoodleSubmissionStatusRequestTest {
         ).lastattempt
 
         assertEquals(null, attempt?.extensionduedate)
+    }
+
+    /** The header arrived though the body broke off (#928). */
+    @Test
+    fun `a 429 whose body breaks off keeps its Retry-After`() {
+        val response = Response.Builder().request(Request.Builder().url("https://moodle2.ntust.edu.tw/").build())
+            .protocol(Protocol.HTTP_1_1).code(429).message("").header("Retry-After", "4").body("".toResponseBody()).build()
+        val error = runCatching { MoodleWebservice.answeredBody(response) { throw java.io.IOException("cut") } }.exceptionOrNull()
+        assertEquals(MoodleWebserviceError.HttpStatus(429, 4_000L), error)
     }
 }
