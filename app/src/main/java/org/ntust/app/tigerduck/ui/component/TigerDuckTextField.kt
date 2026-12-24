@@ -76,22 +76,24 @@ fun TigerDuckTextField(
     val lineLimits = if (singleLine) TextFieldLineLimits.SingleLine else TextFieldLineLimits.MultiLine(minLines, maxLines)
     val field = rememberFieldLook(interactionSource, textStyle, enabled, isError, colors)
     CompositionLocalProvider(LocalTextSelectionColors provides colors.textSelectionColors) {
-        BasicTextField(
-            state = held.state,
-            modifier = modifier.then(fieldFrame(label != null, isError)),
-            enabled = enabled,
-            readOnly = readOnly,
-            inputTransformation = held,
-            textStyle = field.style,
-            keyboardOptions = keyboardOptions,
-            onKeyboardAction = keyboardActions.handlerFor(keyboardOptions.imeAction, held),
-            lineLimits = lineLimits,
-            interactionSource = field.interactions,
-            cursorBrush = SolidColor(colors.cursorColor(isError)),
-            decorator = field.decorator(
-                held.state, enabled, lineLimits, label, placeholder, leadingIcon, trailingIcon, supportingText, isError, shape, colors,
-            ),
-        )
+        NoSuggestions(keyboardOptions.wantsNoSuggestions) {
+            BasicTextField(
+                state = held.state,
+                modifier = modifier.then(fieldFrame(label != null, isError)),
+                enabled = enabled,
+                readOnly = readOnly,
+                inputTransformation = held,
+                textStyle = field.style,
+                keyboardOptions = keyboardOptions,
+                onKeyboardAction = keyboardActions.handlerFor(keyboardOptions.imeAction, held),
+                lineLimits = lineLimits,
+                interactionSource = field.interactions,
+                cursorBrush = SolidColor(colors.cursorColor(isError)),
+                decorator = field.decorator(
+                    held.state, enabled, lineLimits, label, placeholder, leadingIcon, trailingIcon, supportingText, isError, shape, colors,
+                ),
+            )
+        }
     }
 }
 
