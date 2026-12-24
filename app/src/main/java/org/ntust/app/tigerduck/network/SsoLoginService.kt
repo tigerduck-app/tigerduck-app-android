@@ -277,12 +277,14 @@ class SsoLoginService internal constructor(
      * The run has a jar of its own ([newCookieJar]) that starts with the cookies the app's shared
      * jar sends SSO and nothing else: ssoam2's own, and the whole school domain's, where ssoam2
      * keeps its session (`AuthServer`) and without which it asks for the password. As in any
-     * browser, those go to the site on the way too. Nothing goes back into the shared jar: the
+     * browser, those go to the site on the way too. Nothing goes back into the shared jar but the
+     * phone's device cookie, if SSO sets a new one ([withDeviceCookieOf]): the
      * site's session is never one the app's own calls also use. What it hands back is what
      * [target]'s host set for itself alone: not SSO's, not another host's met on the way, and not
      * one scoped to reach the school's other sites. The SSO session it hands back is the one it
-     * started with, nothing set on the way. The calls go out apart from the caller
-     * ([awaitApart]), so cancelling it, as a timeout does, cancels them.
+     * started with, nothing set on the way, and without the device cookie: SSO asks for that where a
+     * password is posted, which the session spares the browser. The calls go out apart from the
+     * caller ([awaitApart]), so cancelling it, as a timeout does, cancels them.
      *
      * No password is posted, and none is filled into a page: SSO asking for one ends the run
      * ([SsoLoginError.SessionMissing]), and so does ssoam's NetIQ page, which only a person signs
@@ -293,11 +295,12 @@ class SsoLoginService internal constructor(
         val site = target.toHttpUrlOrNull() ?: throw SsoLoginError.InvalidResponse()
         val host = site.host.lowercase()
         val jar = newCookieJar()
-        val sso = client.cookieJar.loadForRequest(SSO_SITE)
-        jar.saveFromResponse(SSO_SITE, sso)
         val calls = RunningCalls()
-        val run = SsoPages(client.newBuilder().cookieJar(jar).eventListener(calls).build())
         return awaitApart(calls::cancelAll) {
+            // In here, off the caller's thread: the phone's device cookie may be read from the disk.
+            val sso = client.cookieJar.loadForRequest(SSO_SITE).withoutDeviceCookie()
+            jar.saveFromResponse(SSO_SITE, sso)
+            val run = SsoPages(client.newBuilder().cookieJar(jar.withDeviceCookieOf(client.cookieJar)).eventListener(calls).build())
             val (html, url) = run.fetchPage(target)
             // The site sent the browser through SSO, which signed it in, as against a page that asks for no sign-in.
             val throughSso = HtmlParser.isSsoHost(url.host)
@@ -386,4 +389,4 @@ private const val SIGN_IN_HOST = "ssoam2.ntust.edu.tw"
 private val ANSWERED = 200..399
 
 /** The sign-in host's site, whose cookies the app's shared jar sends SSO. */
-private val SSO_SITE: HttpUrl = "https://$SIGN_IN_HOST/".toHttpUrl()
+internal val SSO_SITE: HttpUrl = "https://$SIGN_IN_HOST/".toHttpUrl()

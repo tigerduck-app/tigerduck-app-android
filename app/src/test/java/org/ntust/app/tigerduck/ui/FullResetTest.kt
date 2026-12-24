@@ -7,6 +7,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.runBlocking
+import okhttp3.Cookie
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
@@ -21,6 +22,7 @@ import org.ntust.app.tigerduck.data.DataMigration
 import org.ntust.app.tigerduck.data.preferences.AppPreferences
 import org.ntust.app.tigerduck.data.preferences.CredentialManager
 import org.ntust.app.tigerduck.library.libraryCredentialsForWatch
+import org.ntust.app.tigerduck.network.SSO_SITE
 import org.ntust.app.tigerduck.push.PushIdentity
 import org.ntust.app.tigerduck.util.JvmContext
 
@@ -144,6 +146,19 @@ class FullResetTest {
         fullReset().start(this) {}.join()
 
         assertTrue(prefs.lastSyncedSettingsSeedDone)
+    }
+
+    @Test
+    fun `a full reset removes the school's device cookie, which a school sign-out keeps`() = runBlocking {
+        val cookie = Cookie.parse(SSO_SITE, "__Host-sso_device=made-up; Max-Age=31536000; Path=/; Secure; HttpOnly")
+        credentials.ssoDeviceCookie.saveFromResponse(SSO_SITE, listOfNotNull(cookie))
+        credentials.signOutSchoolAccount()
+        assertEquals("made-up", CredentialManager(credentialPrefs).ssoDeviceCookie.forRequest(SSO_SITE)?.value)
+
+        fullReset().start(this) {}.join()
+
+        assertNull(credentials.ssoDeviceCookie.forRequest(SSO_SITE))
+        assertNull(CredentialManager(credentialPrefs).ssoDeviceCookie.forRequest(SSO_SITE))
     }
 
     // The backend refuses a new secret for the id an old one bound, and a new id would leave the

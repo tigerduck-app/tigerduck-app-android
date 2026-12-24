@@ -1,5 +1,7 @@
 package org.ntust.app.tigerduck.network
 
+import android.util.Log
+import dagger.Lazy
 import okhttp3.Cookie
 import okhttp3.CookieJar
 import okhttp3.Dispatcher
@@ -11,12 +13,15 @@ import org.ntust.app.tigerduck.BuildConfig
 import org.ntust.app.tigerduck.auth.session.AccountSession
 import org.ntust.app.tigerduck.auth.session.StartsAccountWork
 import org.ntust.app.tigerduck.data.preferences.AppPreferences
+import org.ntust.app.tigerduck.data.preferences.CredentialManager
+import org.ntust.app.tigerduck.data.preferences.SsoDeviceCookiePrefs
 import org.ntust.app.tigerduck.debug.DemoModeInterceptor
 import org.ntust.app.tigerduck.network.moodle.MoodleSite
 import org.ntust.app.tigerduck.shared.account.SignIn
 import org.ntust.app.tigerduck.shared.account.SignInSeries
 import org.ntust.app.tigerduck.shared.tls.PinnedTls
 import org.ntust.app.tigerduck.shared.tls.pinnedClientBuilder
+import org.ntust.app.tigerduck.util.logSummary
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.TimeUnit
@@ -34,6 +39,11 @@ class NtustSessionManager @Inject constructor(
      * with. The default is one of its own, for tests that are not about it.
      */
     private val session: AccountSession = AccountSession(SignInSeries(), CoroutineScope(SupervisorJob())),
+    /**
+     * Where the phone keeps the school's device cookie, opened by the first request to SSO and
+     * never with this class, as opening it reads the keystore. Null only in tests that are not about it.
+     */
+    private val credentials: Lazy<CredentialManager>? = null,
 ) {
     private val cookieStore = ConcurrentHashMap<String, CopyOnWriteArrayList<Cookie>>()
 
@@ -54,13 +64,18 @@ class NtustSessionManager @Inject constructor(
 
     private val cookieJar = object : CookieJar {
         override fun saveFromResponse(url: HttpUrl, cookies: List<Cookie>) {
+            // The device cookie has a home of its own, so no emptying of the jar takes it and the
+            // jar never holds it as a session ([cookiesValid]).
+            val (device, others) = cookies.partition { it.isDeviceCookie() }
+            if (device.isNotEmpty() && isSignInHost(url)) withDeviceCookie { it.saveFromResponse(url, device) }
+            if (others.isEmpty()) return
             val host = url.host
             // computeIfAbsent is atomic on ConcurrentHashMap; getOrPut isn't,
             // so two concurrent callers could each create their own list and
             // lock on different instances for the same host.
             val hostCookies = cookieStore.computeIfAbsent(host) { CopyOnWriteArrayList() }
             // A school page's English language cookie is never kept: only Chinese, and the app's own.
-            val kept = cookies.filter { it.name != LANGUAGE_COOKIE || it.value == CHINESE }
+            val kept = others.filter { it.name != LANGUAGE_COOKIE || it.value == CHINESE }
             synchronized(hostCookies) {
                 hostCookies.removeAll { existing -> kept.any { it.replaces(existing) } }
                 hostCookies.addAll(kept)
@@ -68,9 +83,18 @@ class NtustSessionManager @Inject constructor(
         }
 
         override fun loadForRequest(url: HttpUrl): List<Cookie> {
-            val cookies = cookieStore[url.host]?.toList() ?: return emptyList()
-            return cookies.filter { it.name != LANGUAGE_COOKIE } + languageFor(url, cookies)
+            val cookies = cookieStore[url.host]?.toList().orEmpty()
+            val device = if (isSignInHost(url)) withDeviceCookie { it.forRequest(url) } else null
+            return cookies.filter { it.name != LANGUAGE_COOKIE } + languageFor(url, cookies) + listOfNotNull(device)
         }
+    }
+
+    /** [act] on the phone's device cookie; null when the credential store does not open, which costs a sign-in nothing but the cookie. */
+    private fun <T> withDeviceCookie(act: (SsoDeviceCookiePrefs) -> T): T? = try {
+        credentials?.get()?.ssoDeviceCookie?.let(act)
+    } catch (e: Exception) {
+        Log.w("NtustSessionManager", "SSO device cookie left out: ${e.logSummary()}")
+        null
     }
 
     /**
@@ -225,7 +249,7 @@ class NtustSessionManager @Inject constructor(
     val cookiesValid: Boolean
         get() {
             val ts = prefs.school.ssoLoginTimestamp.get()
-            return ts > 0L && System.currentTimeMillis() - ts < COOKIE_TTL_MS && cookieStore.isNotEmpty()
+            return ts > 0L && System.currentTimeMillis() - ts < COOKIE_TTL_MS && cookieStore.values.any { it.isNotEmpty() }
         }
 
     val loginTimestampMs: Long get() = prefs.school.ssoLoginTimestamp.get()
@@ -251,6 +275,7 @@ class NtustSessionManager @Inject constructor(
         cookieStore.remove(host)
     }
 
+    /** Empties the jar. The phone's device cookie stays ([SsoDeviceCookiePrefs]): it names no session. */
     fun invalidateSession() {
         // Clear the timestamp first so a concurrent cookiesValid read can't
         // observe ts > 0 AND cookies present after the clear. Reordering this
