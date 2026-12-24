@@ -36,16 +36,22 @@ enum class PenPalPairingFailure {
     /** The student's own code. */
     OWN_CODE,
 
+    /** Too many codes asked for or tried in a while, which the backend refuses for the rest of it. */
+    TOO_MANY_TRIES,
+
     /** No answer, or one this build cannot tell apart. */
     UNREACHABLE,
     ;
+
+    /** Whether trying again later may do: the code sheet says so in the code's place and goes on polling. */
+    val mayPassByItself: Boolean get() = this == TOO_MANY_TRIES || this == UNREACHABLE
 
     companion object {
         /**
          * What [error] means for pairing (iOS PenPalPairingFailure.init, PenPalPairing.swift:48-58):
          * a refusal the backend names, else [UNREACHABLE]. `sync_off` is this student's, and
          * `pen_pal_unavailable` the other student's. A code no longer there, or a request that left,
-         * is [CODE_GONE]; `too_many_pen_pal_codes` reads as no answer, as on iOS (plan Q10).
+         * is [CODE_GONE].
          */
         fun of(error: Throwable): PenPalPairingFailure = when ((error as? PenPalRefusedException)?.refusal) {
             PenPalRefusal.CODE_NOT_FOUND, PenPalRefusal.REQUEST_GONE -> CODE_GONE
@@ -54,6 +60,7 @@ enum class PenPalPairingFailure {
             PenPalRefusal.ALREADY_PEN_PALS -> ALREADY
             PenPalRefusal.PEN_PAL_LIMIT -> LIMIT
             PenPalRefusal.OWN_CODE -> OWN_CODE
+            PenPalRefusal.TOO_MANY_CODES -> TOO_MANY_TRIES
             else -> UNREACHABLE
         }
     }

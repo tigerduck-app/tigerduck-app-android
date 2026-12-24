@@ -36,12 +36,9 @@ import kotlinx.coroutines.CancellationException
  * alone, but its one enabling caller, the TigerSync master switch, has
  * already persisted the value through `AppState.cloudSyncEnabled` before
  * calling it, so a rejected enable still leaves the preference on.
- * `SyncContentScreen`'s six switches (syncAssignments /
- * syncAssignmentReminders / syncLiveActivity / syncCourses /
- * syncCourseColors / syncCourseNames) persist locally and then PATCH,
- * unconditionally and with no revert, so a rejected PATCH leaves them
- * silently and permanently diverged from the server — the exact defect this
- * function exists to remove.
+ * `SyncContentScreen`'s switches persist locally and then PATCH, with no
+ * revert: a PATCH that failed stays owed and goes again with the next
+ * registration ([SyncPreferencePatches]).
  *
  * @return `null` on success, the causing [Throwable] on failure.
  */

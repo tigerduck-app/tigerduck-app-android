@@ -44,7 +44,9 @@ import javax.inject.Inject
 /**
  * Turning TigerSync or course sync off on the last device that has both on pauses every pen pal,
  * so a student who has one is asked first there, and the switch goes off only once the backend
- * took the change (iOS SyncOffQuestion.swift). One per screen with such a switch.
+ * took the change (iOS SyncOffQuestion.swift). One per screen with such a switch. iOS also names
+ * Live Activities and assignment reminders here, which its backend sends: this phone raises both
+ * from its own class table and assignments, so neither stops, and nothing says it does.
  */
 @HiltViewModel
 class SyncOffQuestion internal constructor(
@@ -218,7 +220,7 @@ class SyncOffQuestion internal constructor(
 internal val PenPalPausingSwitch.title: Int
     get() = when (this) {
         PenPalPausingSwitch.TIGER_SYNC -> R.string.sync_courses_toggle
-        PenPalPausingSwitch.COURSES -> R.string.sync_content_class_table_all
+        PenPalPausingSwitch.COURSES -> R.string.cloud_sync_class_table
     }
 
 /**
@@ -232,7 +234,7 @@ internal fun SyncOffDialogs(question: SyncOffQuestion) {
     asked?.let { shown ->
         AlertDialog(
             onDismissRequest = question::dismiss,
-            title = { Text(stringResource(R.string.sync_off_pen_pals_title).replaceIosArg(1, stringResource(shown.name))) },
+            title = { Text(stringResource(R.string.sync_off_title).replaceIosArg(1, stringResource(shown.name))) },
             text = { Text(stringResource(R.string.sync_off_pen_pals_message)) },
             confirmButton = {
                 TextButton(

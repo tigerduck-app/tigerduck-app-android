@@ -260,6 +260,9 @@ class PenPalCodeModelTest {
         backend.answer("issue") { throw IOException("offline") }
         model.poll()
         assertEquals(PenPalPairingFailure.UNREACHABLE, model.state.value.failure)
+        backend.answer("issue") { throw refused(PenPalRefusal.TOO_MANY_CODES) }
+        model.poll()
+        assertEquals(PenPalPairingFailure.TOO_MANY_TRIES, model.state.value.failure)
 
         issuing()
         backend.answer("owner") { PenPalStudent("B11300000", "王小華") }
@@ -272,7 +275,7 @@ class PenPalCodeModelTest {
         limited.poll()
         limited.poll()
         assertEquals(PenPalPairingFailure.LIMIT, limited.state.value.failure)
-        assertEquals("a refusal stops the polls until it is dismissed", 3, backend.count("issue"))
+        assertEquals("a refusal stops the polls until it is dismissed", 4, backend.count("issue"))
     }
 
     @Test
@@ -491,8 +494,7 @@ class PenPalCodeModelTest {
             PenPalRefusal.ALREADY_PEN_PALS to PenPalPairingFailure.ALREADY,
             PenPalRefusal.PEN_PAL_LIMIT to PenPalPairingFailure.LIMIT,
             PenPalRefusal.OWN_CODE to PenPalPairingFailure.OWN_CODE,
-            // As iOS shows it (plan Q10).
-            PenPalRefusal.TOO_MANY_CODES to PenPalPairingFailure.UNREACHABLE,
+            PenPalRefusal.TOO_MANY_CODES to PenPalPairingFailure.TOO_MANY_TRIES,
             PenPalRefusal.PEN_PAL_NOT_FOUND to PenPalPairingFailure.UNREACHABLE,
         )
         for ((refusal, failure) in expected) assertEquals("$refusal", failure, PenPalPairingFailure.of(refused(refusal)))
