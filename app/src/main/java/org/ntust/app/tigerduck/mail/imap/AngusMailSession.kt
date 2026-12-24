@@ -25,13 +25,9 @@ import org.eclipse.angus.mail.imap.protocol.SearchSequence
 import org.eclipse.angus.mail.imap.protocol.Status
 import org.eclipse.angus.mail.imap.protocol.UID
 import org.eclipse.angus.mail.util.BASE64DecoderStream
-import org.ntust.app.tigerduck.mail.MailCredentials
 import org.ntust.app.tigerduck.mail.MailError
 import org.ntust.app.tigerduck.mail.MailErrors
 import org.ntust.app.tigerduck.mail.MailLimits
-import org.ntust.app.tigerduck.mail.MailProperties
-import org.ntust.app.tigerduck.mail.MailServerConfig
-import org.ntust.app.tigerduck.mail.MailServerConfigSource
 import org.ntust.app.tigerduck.mail.index.MailSearchText
 import org.ntust.app.tigerduck.mail.mime.AddressParser
 import org.ntust.app.tigerduck.mail.mime.EncodedWords
@@ -51,28 +47,6 @@ import java.io.InputStream
 import java.io.OutputStream
 import java.io.SequenceInputStream
 import java.util.Properties
-import javax.net.ssl.SSLSocketFactory
-
-class AngusMailSessionFactory(
-    private val configs: MailServerConfigSource,
-    /** The app's TLS; see [MailProperties]. */
-    private val tls: SSLSocketFactory? = null,
-) : MailSessionFactory {
-    constructor(config: MailServerConfig) : this(MailServerConfigSource { config })
-
-    override fun open(credentials: MailCredentials): MailSession {
-        val config = configs.current()
-        val session = Session.getInstance(MailProperties.imap(config, tls))
-        val store = session.getStore(MailProperties.imapProtocol(config)) as IMAPStore
-        try {
-            store.connect(config.imap.host, config.imap.port, credentials.loginName, credentials.password)
-        } catch (e: Exception) {
-            val _ = runCatching { store.close() }
-            throw MailErrors.classifyLogin(e)
-        }
-        return AngusMailSession(store, session)
-    }
-}
 
 /**
  * Keeps at most one folder open, so a session is one TCP connection: every

@@ -153,7 +153,7 @@ class MailChecker @Inject constructor(
         // writes, files and posts nothing more, so it asks again right before each of those.
         val stillSignedIn = { signIn.isCurrent }
         try {
-            sessions.open(credentials).use { session ->
+            sessions.open(credentials, stillSignedIn).use { session ->
                 // First: a mail read on the phone offline is read on the server by the time it is fetched.
                 sendPending(session, signedIn)
                 val status = session.status(INBOX)

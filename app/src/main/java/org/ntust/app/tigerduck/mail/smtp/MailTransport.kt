@@ -17,6 +17,16 @@ import javax.net.ssl.SSLSocketFactory
 fun interface MailTransport {
     /** Throws [org.ntust.app.tigerduck.mail.MailError]. */
     fun send(credentials: MailCredentials, message: BuiltMessage)
+
+    /**
+     * [send], asking [stillWanted] once the server is reached and before the password goes, and again
+     * before the message is handed over, from when it may be delivered: a no throws
+     * [org.ntust.app.tigerduck.mail.MailError.Abandoned], with nothing sent.
+     */
+    fun send(credentials: MailCredentials, message: BuiltMessage, stillWanted: () -> Boolean) {
+        if (!stillWanted()) throw MailError.Abandoned()
+        send(credentials, message)
+    }
 }
 
 /**
@@ -31,16 +41,19 @@ class AngusMailTransport(
 ) : MailTransport {
     constructor(config: MailServerConfig) : this(MailServerConfigSource { config })
 
-    override fun send(credentials: MailCredentials, message: BuiltMessage) {
+    override fun send(credentials: MailCredentials, message: BuiltMessage) = send(credentials, message) { true }
+
+    override fun send(credentials: MailCredentials, message: BuiltMessage, stillWanted: () -> Boolean) {
         val config = configs.current()
         val session = Session.getInstance(MailProperties.smtp(config, tls))
         val protocol = MailProperties.smtpProtocol(config)
         val transport = EndOfMailWatchingTransport(
             session, URLName(protocol, null, -1, null, null, null), protocol,
-            ssl = config.smtp.security == MailTransportSecurity.IMPLICIT_TLS,
+            ssl = config.smtp.security == MailTransportSecurity.IMPLICIT_TLS, stillWanted,
         )
         try {
             transport.connect(config.smtp.host, config.smtp.port, credentials.loginName, credentials.password)
+            if (!stillWanted()) throw MailError.Abandoned()
             transport.sendMessage(message.mime, message.envelopeRecipients.toTypedArray())
         } catch (e: Exception) {
             throw when {
@@ -58,14 +71,20 @@ class AngusMailTransport(
 /**
  * Angus's SMTP transport, as [Session.getTransport] would make it for [protocol], watching the "."
  * that ends the mail. Once it went out the server holds the whole mail, and only its reply says
- * whether the mail was delivered (tigerduck-app-android#377).
+ * whether the mail was delivered (tigerduck-app-android#377). It asks [stillWanted] before the login.
  */
 private class EndOfMailWatchingTransport(
     session: Session,
     url: URLName,
     protocol: String,
     ssl: Boolean,
+    private val stillWanted: () -> Boolean,
 ) : SMTPTransport(session, url, protocol, ssl) {
+    /** The server's greeting is over and the password not yet sent, which Angus does right after. */
+    override fun ehlo(domain: String?): Boolean = super.ehlo(domain).also {
+        if (!stillWanted()) throw MailError.Abandoned()
+    }
+
     // SMTPTransport.finishData sends the "." through sendCommand, then reads its
     // reply through readServerResponse, and on a refusal sends RSET.
     private var finishing = false
