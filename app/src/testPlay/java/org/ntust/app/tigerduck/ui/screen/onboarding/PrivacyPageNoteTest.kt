@@ -3,6 +3,7 @@ package org.ntust.app.tigerduck.ui.screen.onboarding
 import android.app.Application
 import androidx.activity.ComponentActivity
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.assertIsDisplayed
@@ -58,6 +59,7 @@ class PrivacyPageNoteTest {
     private fun agreeWithLargeText() {
         RuntimeEnvironment.setFontScale(2f)
         composeRule.setContent {
+            assertEquals("the text is drawn at twice its size", 2f, LocalDensity.current.fontScale)
             MaterialTheme { PrivacyPageAgain(state, initialAnalytics = false, onAnalyticsEnabled = {}) }
         }
         val note = string(R.string.onboarding_privacy_changed_crash_reports)

@@ -227,7 +227,7 @@ class MainActivityHost : AppCompatActivity() {
             BackgroundSyncWorker.schedule(applicationContext)
         }
 
-        widgetStartRoute.value = resolveStartRoute(intent, restored = savedInstanceState != null)
+        widgetStartRoute.value = resolveStartRoute(intent, savedInstanceState)
         handleServerPushIntent(intent)
         openSharedClassTable(intent, restored = savedInstanceState != null)
         // On every creation, a configuration change's included: a lookup the change cut short is
@@ -490,7 +490,7 @@ class MainActivityHost : AppCompatActivity() {
         // that re-reads it (Compose recomposition, lifecycle observers) sees
         // the deep-link URI rather than the launcher MAIN intent.
         setIntent(intent)
-        widgetStartRoute.value = resolveStartRoute(intent, restored = false)
+        widgetStartRoute.value = resolveStartRoute(intent, saved = null)
         handleServerPushIntent(intent)
         openSharedClassTable(intent, restored = false)
     }
@@ -540,17 +540,15 @@ class MainActivityHost : AppCompatActivity() {
 
     /**
      * The NavHost route [intent] asks for; see [linkedStartRoute]. `widgetStartRoute` then drives
-     * the LaunchedEffect that navigates once Compose is ready. An assignment link, from a
-     * reminder, the due-soon Live Update or another app, opens the assignment's page in the app.
-     * It opens once per delivery: the link is dropped from the intent, and an Activity rebuilt from
-     * saved state ([restored]) or relaunched from Recents does not open it again. The page itself
-     * shows only an assignment this account has cached, so a link from elsewhere can open nothing
-     * but the user's own homework.
+     * the LaunchedEffect that navigates once Compose is ready. An assignment link opens once per
+     * delivery: it is dropped from the intent, and an Activity rebuilt from [saved] state or
+     * relaunched from Recents opens only a route still waiting then, as behind the privacy page.
+     * Only an assignment this account has cached shows, so no link opens anything but one's own.
      */
-    private fun resolveStartRoute(intent: Intent?, restored: Boolean): String? {
+    private fun resolveStartRoute(intent: Intent?, saved: Bundle?): String? {
         intent ?: return null
         val hadData = intent.data != null
-        val route = linkedStartRoute(intent, restored)
+        val route = linkedStartRoute(intent, restored = saved != null, saved?.getString(KEY_START_ROUTE))
         if (hadData && intent.data == null) setIntent(intent)
         return route
     }
@@ -674,6 +672,7 @@ class MainActivityHost : AppCompatActivity() {
 
     override fun onSaveInstanceState(outState: Bundle) {
         super.onSaveInstanceState(outState)
+        outState.putString(KEY_START_ROUTE, widgetStartRoute.value)
         whatsNewFlow.value?.let {
             outState.putStringArrayList(KEY_WHATS_NEW_PAGE_IDS, ArrayList(it.pageIds))
         }
@@ -727,11 +726,11 @@ internal fun heldMailRoute(store: HeldSendStore, owner: String?): String? =
 /**
  * The NavHost route [intent] opens: the page of the assignment a `tigerduck://assignment/<id>`
  * link names, once per delivery and not for an Activity [restored] from saved state (see
- * [takeLinkedAssignmentId]), else whatever [startRouteOf] makes of it.
+ * [takeLinkedAssignmentId]), else whatever [startRouteOf] makes of it, else the one still [waiting].
  */
-internal fun linkedStartRoute(intent: Intent, restored: Boolean): String? {
+internal fun linkedStartRoute(intent: Intent, restored: Boolean, waiting: String? = null): String? {
     takeLinkedAssignmentId(intent, restored)?.let { return Screen.Assignment.route(it) }
-    return startRouteOf(intent)
+    return startRouteOf(intent) ?: waiting
 }
 
 /**
@@ -764,6 +763,7 @@ internal fun startRouteFor(link: AppLink): String? = when (link) {
 
 /** Page ids of a pending What's New, kept across a config-change recreation. */
 private const val KEY_WHATS_NEW_PAGE_IDS = "whatsNewPageIds"
+private const val KEY_START_ROUTE = "startRoute"
 
 /**
  * Launches Play's in-app review when [ReviewPrompt] says the moment has come
