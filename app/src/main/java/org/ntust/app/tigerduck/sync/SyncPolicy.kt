@@ -103,26 +103,26 @@ class SyncPolicies @Inject constructor(private val prefs: AppPreferences) {
      * stored choice, which comes back with it (iOS SyncPolicy.switchedOnNow).
      */
     fun switchedOn(vararg turning: Pair<SyncCategory, Boolean>): Set<SyncCategory> {
-        val turned = turning.toMap()
-        val chosen = SyncCategory.entries.filterTo(LinkedHashSet()) { turned[it] ?: chooses(it) }
+        val turned = turning.associate { (category, on) -> category.choice to on }
+        val chosen = SyncCategory.entries.filterTo(LinkedHashSet()) { turned[it.choice] ?: chooses(it) }
         return if (SyncCategory.COURSES in chosen) chosen else emptySet()
     }
 
-    /** Whether the student has [category]'s own switch on, whatever it hangs on. */
-    fun chooses(category: SyncCategory): Boolean = when (category) {
-        SyncCategory.COURSES -> prefs.syncCourses
-        SyncCategory.COURSE_COLORS -> prefs.syncCourseColors
-        SyncCategory.COURSE_NAMES -> prefs.syncCourseNames
-        SyncCategory.ASSIGNMENTS -> prefs.syncAssignments
+    /** Whether the student has the switch [category] syncs by on, whatever it hangs on. */
+    fun chooses(category: SyncCategory): Boolean =
+        if (category.choice == SyncCategory.ASSIGNMENTS) prefs.syncAssignments else prefs.syncCourses
+
+    /** Stores the switch [category] syncs by. */
+    fun choose(category: SyncCategory, on: Boolean) {
+        if (category.choice == SyncCategory.ASSIGNMENTS) prefs.syncAssignments = on else prefs.syncCourses = on
     }
 
-    /** Stores [category]'s own switch. */
-    fun choose(category: SyncCategory, on: Boolean) = when (category) {
-        SyncCategory.COURSES -> prefs.syncCourses = on
-        SyncCategory.COURSE_COLORS -> prefs.syncCourseColors = on
-        SyncCategory.COURSE_NAMES -> prefs.syncCourseNames = on
-        SyncCategory.ASSIGNMENTS -> prefs.syncAssignments = on
-    }
+    // The category whose switch this one syncs by: colors and custom names go with the class table.
+    private val SyncCategory.choice: SyncCategory
+        get() = when (this) {
+            SyncCategory.COURSES, SyncCategory.COURSE_COLORS, SyncCategory.COURSE_NAMES -> SyncCategory.COURSES
+            SyncCategory.ASSIGNMENTS -> SyncCategory.ASSIGNMENTS
+        }
 
     /** One reading of the switches and the hold; each read is a new one. */
     val current: SyncPolicy

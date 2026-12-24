@@ -204,7 +204,6 @@ class PausingSwitchSenderTest {
         assumePlay()
         prefs.cloudSyncEnabled = true
         prefs.syncCourses = true
-        prefs.syncCourseColors = true
         val patch = CompletableFuture<Unit>().also { heldPatch = it }
 
         val off = async(Dispatchers.Default) { sender(service()).confirmOff(PenPalPausingSwitch.COURSES, testSignIn()) }
@@ -215,7 +214,6 @@ class PausingSwitchSenderTest {
 
         assertEquals("""{"sync_courses":false}""", patches.single().toString())
         assertFalse(prefs.syncCourses)
-        assertTrue(prefs.syncCourseColors)
         assertTrue(prefs.cloudSyncEnabled)
     }
 
@@ -257,8 +255,6 @@ class PausingSwitchSenderTest {
     fun `a course-off that failed sends every switch again once a registration lands`() = runTest {
         assumePlay()
         prefs.syncCourses = true
-        prefs.syncCourseColors = false
-        prefs.syncCourseNames = true
         prefs.syncAssignments = false
         prefs.syncAssignmentReminders = true
         prefs.syncLiveActivity = false
@@ -276,7 +272,7 @@ class PausingSwitchSenderTest {
         assertEquals(
             "every switch as this phone has it, the reminders' and the Live Activity's as what they show",
             JSONObject(
-                """{"sync_courses":true,"sync_course_colors":false,"sync_course_names":true,"sync_assignments":false,""" +
+                """{"sync_courses":true,"sync_course_colors":true,"sync_course_names":true,"sync_assignments":false,""" +
                     """"sync_assignment_reminders":false,"sync_live_activity":true}""",
             ).toMap(),
             patches.single().toMap(),

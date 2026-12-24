@@ -758,12 +758,12 @@ class CourseOverridesChannelTest {
         val overrides = v4Overrides()
 
         // Given its time at its first read under the sign-in, and written back, though nothing goes yet.
-        prefs.syncCourseColors = false
+        prefs.syncCourses = false
         overrides.drain(signIn)
         assertEquals(emptyList<RecordingBackend.Sent>(), v4Backend.sent.toList())
         assertEquals(listOf<Long?>(FILE_MS), cache.loadPendingCourseOverrides().map { it.madeAtMs })
         nowMs += 60_000
-        prefs.syncCourseColors = true
+        prefs.syncCourses = true
         overrides.drain(signIn)
 
         assertEquals(listOf(v4Patch("client:1151:MA1010002", """{"color_hex":"#FF0000","age_ms":${nowMs - FILE_MS}}""")), v4Shapes())
@@ -771,7 +771,7 @@ class CourseOverridesChannelTest {
 
     @Test
     fun `an edit made with the category off is kept on v4 and sent once it is on`() = runTest {
-        prefs.syncCourseNames = false
+        prefs.syncCourses = false
         val overrides = v4Overrides()
 
         overrides.send(calculus.moodleIdNumber!!, customName = "Calc", locale = "en", semester = term, courseNo = calculus.courseNo, signIn = signIn)
@@ -779,7 +779,7 @@ class CourseOverridesChannelTest {
         assertEquals(emptyList<RecordingBackend.Sent>(), v4Backend.sent.toList())
         assertEquals(listOf("Calc"), waiting().map { it.customName })
 
-        prefs.syncCourseNames = true
+        prefs.syncCourses = true
         overrides.drain(signIn)
 
         assertEquals(listOf("PATCH", "$v4/sync/courses/client:1151:MA1010002/override"), v4Backend.sent.single().shape().take(2))
@@ -934,12 +934,12 @@ class CourseOverridesChannelTest {
     @Test
     fun `a change queued as the oldest goes as hlc 0, and leaves a waiting change as it is`() = runTest {
         val overrides = v4Overrides()
-        prefs.syncCourseColors = false
+        prefs.syncCourses = false
         overrides.send(calculus.moodleIdNumber!!, colorHex = "#FF0000", semester = term, courseNo = calculus.courseNo, signIn = signIn)
 
         assertTrue(overrides.queueAsOldest(PendingCourseOverrides.Change(calculus.moodleIdNumber!!, colorHex = "#123456", semester = term, courseNo = calculus.courseNo), signIn))
         assertTrue(overrides.queueAsOldest(PendingCourseOverrides.Change(physics.moodleIdNumber!!, colorHex = "#654321", semester = term, courseNo = physics.courseNo), signIn))
-        prefs.syncCourseColors = true
+        prefs.syncCourses = true
         overrides.drain(signIn)
 
         assertEquals(listOf("#FF0000", "#654321"), v4Backend.sent.map { Regex(""""color_hex":"([^"]+)"""").find(it.body.orEmpty())?.groupValues?.get(1) })

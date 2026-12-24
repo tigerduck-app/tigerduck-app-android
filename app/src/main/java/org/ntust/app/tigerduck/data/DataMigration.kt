@@ -234,11 +234,13 @@ class DataMigration @Inject constructor(
      * Since 4.2.0 everything else hangs on the class table's sync ([SyncPolicies.switchedOn]), and
      * the backend's reminder and Live Activity flags follow what this phone uploads. An earlier build
      * told the backend each switch as it stood, and the backend keeps the assignment list by them, so
-     * an install with one off tells it again. All on means the same in every build.
+     * an install with one off tells it again, colors' and names' own among them, which are gone: both
+     * sync with the class table. All on means the same in every build.
      */
     private fun migrate8to9() {
         val policies = SyncPolicies(prefs)
-        val allOn = SyncCategory.entries.all(policies::chooses) && prefs.syncAssignmentReminders && prefs.syncLiveActivity
+        val allOn = SyncCategory.entries.all(policies::chooses) && prefs.syncAssignmentReminders && prefs.syncLiveActivity &&
+            !prefs.removedSyncSwitchOff
         if (!allOn) SyncPreferencePatches.oweAfterUpdate(context)
     }
 

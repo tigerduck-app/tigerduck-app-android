@@ -100,8 +100,6 @@ class HomeSyncCategoriesTest {
     private suspend fun recorded(switchedOn: Set<String>, held: Set<String>, courses: List<Course>): Set<String> {
         val signIn = w.sessions.school.signIns.current
         w.appPrefs.syncCourses = "courses" in switchedOn
-        w.appPrefs.syncCourseColors = "course_colors" in switchedOn
-        w.appPrefs.syncCourseNames = "course_names" in switchedOn
         w.appPrefs.syncAssignments = "assignments" in switchedOn
         w.appPrefs.school.pendingConflictCategories.set(held, signIn)
         w.appPrefs.school.syncedCategories.set(emptySet(), signIn)
@@ -136,8 +134,8 @@ class HomeSyncCategoriesTest {
         synced(switchedOn) - held - "course_colors" - "course_names"
     }
 
-    /** Without the class table nothing syncs, whatever the other choices. */
-    private fun synced(switchedOn: Set<String>) = if ("courses" in switchedOn) switchedOn else emptySet()
+    /** Without the class table nothing syncs; with it, colors and names do too. */
+    private fun synced(switchedOn: Set<String>) = if ("courses" in switchedOn) switchedOn + "course_colors" + "course_names" else emptySet()
 
     private companion object {
         val CATEGORIES = listOf("courses", "course_colors", "course_names", "assignments")

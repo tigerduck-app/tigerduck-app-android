@@ -112,7 +112,7 @@ class HomePullAppliesTest {
     }
 
     @Test
-    fun `the server's color lands only while colors are switched on and not held`() = runBlocking {
+    fun `the server's color lands only while the class table syncs and colors are not held`() = runBlocking {
         val signIn = w.sessions.school.signIns.current
         // Applied over the current term's cached courses, which Home then shows.
         w.dataCache.saveCourses(state.allCourses.value, w.dataCache.currentSemesterCode(), signIn)
@@ -122,12 +122,12 @@ class HomePullAppliesTest {
         assertEquals("held for the re-enable check", listOf<String?>(null), state.allCourses.value.map { it.customColorHex })
 
         w.appPrefs.school.pendingConflictCategories.set(emptySet(), signIn)
-        w.appPrefs.syncCourseColors = false
+        w.appPrefs.syncCourses = false
         backend.answer("GET /sync/full", 200, snapshot())
         rig.sync.pull(state, signIn)
         assertEquals("switched off", listOf<String?>(null), state.allCourses.value.map { it.customColorHex })
 
-        w.appPrefs.syncCourseColors = true
+        w.appPrefs.syncCourses = true
         backend.answer("GET /sync/full", 200, snapshot())
         rig.sync.pull(state, signIn)
         assertEquals(listOf<String?>("#123456"), state.allCourses.value.map { it.customColorHex })

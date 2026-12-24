@@ -173,16 +173,17 @@ internal val COURSE_SYNC_OFF = UpdateDevicePreferencesRequest(syncCourses = fals
 
 /**
  * What this device syncs now by its 同步內容 switches: the body that sends them all (iOS
- * PushDeviceRequests.sendSyncPreferences). The backend's reminder flag goes with assignments and its
- * Live Activity flag with the class table, as iOS sends them: this phone needs neither, as it raises
- * both itself, and the backend keeps the assignment list while any device has the reminders' on.
+ * PushDeviceRequests.sendSyncPreferences). Colors and names go as the class table does. The
+ * backend's reminder flag goes with assignments and its Live Activity flag with the class table, as
+ * iOS sends them: this phone needs neither, as it raises both itself, and the backend keeps the
+ * assignment list while any device has the reminders' on.
  */
 internal fun syncPreferencesOf(prefs: AppPreferences) = syncPreferencesOf(SyncPolicies(prefs).switchedOn())
 
 internal fun syncPreferencesOf(on: Set<SyncCategory>) = UpdateDevicePreferencesRequest(
     syncCourses = SyncCategory.COURSES in on,
-    syncCourseColors = SyncCategory.COURSE_COLORS in on,
-    syncCourseNames = SyncCategory.COURSE_NAMES in on,
+    syncCourseColors = SyncCategory.COURSES in on,
+    syncCourseNames = SyncCategory.COURSES in on,
     syncAssignments = SyncCategory.ASSIGNMENTS in on,
     syncAssignmentReminders = SyncCategory.ASSIGNMENTS in on,
     syncLiveActivity = SyncCategory.COURSES in on,

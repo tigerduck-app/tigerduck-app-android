@@ -44,8 +44,6 @@ class SyncWriteGatesTest {
         for (master in listOf(false, true)) for (on in everySet) for (held in everySet) {
             prefs.cloudSyncEnabled = master
             prefs.syncCourses = "courses" in on
-            prefs.syncCourseColors = "course_colors" in on
-            prefs.syncCourseNames = "course_names" in on
             prefs.syncAssignments = "assignments" in on
             assertTrue(prefs.school.pendingConflictCategories.set(held, signIn))
             val cloud = prefs.cloudSyncEnabled
@@ -57,11 +55,11 @@ class SyncWriteGatesTest {
 
             check("holiday", cloud, sent { client.putHolidayOverrideAnswered(3, true, signIn, madeAt = null) })
             check("mark", cloud && prefs.syncCourses && prefs.syncAssignments, sent { client.patchAssignmentOverrideAnswered(7, "ignored", signIn, madeAt = null) })
-            check("color", cloud && prefs.syncCourses && prefs.syncCourseColors, sent { client.patchCourseOverrideAnswered(key, signIn, colorHex = "#FF0000") })
-            check("name", cloud && prefs.syncCourses && prefs.syncCourseNames, sent { client.patchCourseOverrideAnswered(key, signIn, customName = "N", locale = "en") })
+            check("color", cloud && prefs.syncCourses, sent { client.patchCourseOverrideAnswered(key, signIn, colorHex = "#FF0000") })
+            check("name", cloud && prefs.syncCourses, sent { client.patchCourseOverrideAnswered(key, signIn, customName = "N", locale = "en") })
             check(
                 "color and name",
-                cloud && prefs.syncCourses && prefs.syncCourseColors && prefs.syncCourseNames,
+                cloud && prefs.syncCourses,
                 sent { client.patchCourseOverrideAnswered(key, signIn, colorHex = "#FF0000", customName = "N", locale = "en") },
             )
             check(
@@ -81,7 +79,7 @@ class SyncWriteGatesTest {
     @Test
     fun `a course override the caller holds back right before it goes is not sent`() = runTest {
         prefs.cloudSyncEnabled = true
-        prefs.syncCourseColors = true
+        prefs.syncCourses = true
 
         val result = client.patchCourseOverrideAnswered(key, signIn, colorHex = "#FF0000", allowed = { false })
 

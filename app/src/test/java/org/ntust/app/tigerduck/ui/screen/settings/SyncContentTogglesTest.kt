@@ -29,10 +29,12 @@ class SyncContentTogglesTest {
     fun `Assignments is shown only while the class table syncs`() {
         var classTable by mutableStateOf(true)
         composeRule.setContent {
-            SyncContentToggles(classTable = classTable, chosen = { true }, onClassTable = { classTable = it }, onUnderIt = { _, _ -> })
+            SyncContentToggles(classTable = classTable, assignments = true, onClassTable = { classTable = it }, onAssignments = {})
         }
         composeRule.onNodeWithText(string(R.string.cloud_sync_class_table)).assertExists()
         composeRule.onNodeWithText(string(R.string.cloud_sync_assignments)).assertExists()
+        composeRule.onNodeWithText(string(R.string.cloud_sync_course_colours)).assertDoesNotExist()
+        composeRule.onNodeWithText(string(R.string.cloud_sync_custom_course_names)).assertDoesNotExist()
 
         composeRule.runOnIdle { classTable = false }
 

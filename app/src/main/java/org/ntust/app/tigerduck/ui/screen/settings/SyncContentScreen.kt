@@ -66,7 +66,7 @@ fun SyncContentScreen(
                 ContentCard {
                     SyncContentToggles(
                         classTable = classTable && readingOff != PenPalPausingSwitch.COURSES,
-                        chosen = switches::chooses,
+                        assignments = switches.chooses(SyncCategory.ASSIGNMENTS),
                         // Turned off with a pen pal, it may ask first (SyncOffQuestion).
                         onClassTable = { on ->
                             syncOff.set(PenPalPausingSwitch.COURSES, on) {
@@ -76,7 +76,7 @@ fun SyncContentScreen(
                                 syncOff.readPenPals(after = switches.set(SyncCategory.COURSES, it))
                             }
                         },
-                        onUnderIt = { category, on -> val _ = switches.set(category, on) },
+                        onAssignments = { val _ = switches.set(SyncCategory.ASSIGNMENTS, it) },
                     )
                 }
             }
@@ -86,36 +86,29 @@ fun SyncContentScreen(
 }
 
 /**
- * The class table's switch, and under it, only while it is on, those of what hangs on it, each as
- * [chosen]; their choices are kept while it is off (iOS SyncContentToggles).
+ * The class table's switch, which course colors and custom names sync by too, and under it, only
+ * while it is on, Assignments', as [assignments] says it is stored: the choice is kept while the
+ * class table is off (iOS SyncContentToggles).
  */
 @Composable
 internal fun SyncContentToggles(
     classTable: Boolean,
-    chosen: (SyncCategory) -> Boolean,
+    assignments: Boolean,
     onClassTable: (Boolean) -> Unit,
-    onUnderIt: (SyncCategory, Boolean) -> Unit,
+    onAssignments: (Boolean) -> Unit,
 ) {
     Column {
         SyncToggleRow(stringResource(R.string.cloud_sync_class_table), classTable, onClassTable)
         if (classTable) {
-            for ((category, title) in UNDER_CLASS_TABLE) {
-                var on by remember(category) { mutableStateOf(chosen(category)) }
-                HorizontalDivider(modifier = Modifier.padding(horizontal = 16.dp))
-                SyncToggleRow(stringResource(title), on) {
-                    on = it
-                    onUnderIt(category, it)
-                }
+            var on by remember { mutableStateOf(assignments) }
+            HorizontalDivider(modifier = Modifier.padding(horizontal = 16.dp))
+            SyncToggleRow(stringResource(R.string.cloud_sync_assignments), on) {
+                on = it
+                onAssignments(it)
             }
         }
     }
 }
-
-private val UNDER_CLASS_TABLE = listOf(
-    SyncCategory.COURSE_COLORS to R.string.cloud_sync_course_colours,
-    SyncCategory.COURSE_NAMES to R.string.cloud_sync_custom_course_names,
-    SyncCategory.ASSIGNMENTS to R.string.cloud_sync_assignments,
-)
 
 /**
  * Whether this phone's reminder and Live Update settings sync. Each gates its section of

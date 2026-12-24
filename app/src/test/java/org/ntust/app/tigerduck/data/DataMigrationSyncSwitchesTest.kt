@@ -15,6 +15,8 @@ import org.ntust.app.tigerduck.data.preferences.AppPreferences
 import org.ntust.app.tigerduck.data.preferences.CredentialManager
 import org.ntust.app.tigerduck.debug.DebugFixtureStore
 import org.ntust.app.tigerduck.mail.store.SharedPrefsMailStateStore
+import org.ntust.app.tigerduck.sync.SyncCategory
+import org.ntust.app.tigerduck.sync.SyncPolicies
 import org.ntust.app.tigerduck.util.JvmContext
 
 /**
@@ -69,5 +71,20 @@ class DataMigrationSyncSwitchesTest {
         upgrade()
         assertFalse(prefs.syncCourses)
         assertTrue(prefs.syncAssignments)
+    }
+
+    /** Colors and names sync with the class table at once, each field's newest change winning, so nothing is asked. */
+    @Test
+    fun `an update with colors or names off tells the backend they sync now, and holds nothing`() {
+        val file = context.getSharedPreferences(AppPreferences.PREFS_FILE, Context.MODE_PRIVATE)
+        for (key in listOf("syncCourseColors", "syncCourseNames")) {
+            context.getSharedPreferences("push_diagnostics", Context.MODE_PRIVATE).edit().clear().commit()
+            file.edit().putBoolean(key, false).commit()
+            upgrade()
+            assertTrue(owed)
+            assertEquals(emptySet<String>(), prefs.school.pendingConflictCategories.get())
+            assertEquals(SyncCategory.entries.toSet(), SyncPolicies(prefs).switchedOn())
+            file.edit().remove(key).commit()
+        }
     }
 }

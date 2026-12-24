@@ -3,6 +3,7 @@ package org.ntust.app.tigerduck.push
 import android.content.Context
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.withTimeout
@@ -111,6 +112,8 @@ class AssignmentUploadGateTest {
         val first = async(Dispatchers.Default) { api.uploadAssignments(homework, testSignIn()) }
         withTimeout(10_000) { held.arrived.await() }
         val second = async(Dispatchers.Unconfined) { api.uploadAssignments(homework + homework.map { it.copy(assignmentId = "8") }, testSignIn()) }
+        // Past its first reading of the switch, it waits for the one out.
+        delay(300)
 
         prefs.syncAssignments = false
         held.release(200)

@@ -42,16 +42,17 @@ class SyncPolicyTest {
     private val policies = SyncPolicies(prefs)
     private val signIn get() = tokenManager.session.signIns.current
 
-    /** Every set of categories: the sixteen settings of the four switches, or of the hold. */
+    /** Every set of categories, as a policy or the hold may have them. */
     private val everySet: List<Set<SyncCategory>> = (0 until 16).map { bits ->
         SyncCategory.entries.filterIndexed { i, _ -> bits shr i and 1 == 1 }.toSet()
     }
 
+    /** The settings of the two switches: the class table's and assignments'. */
+    private val everySwitch = listOf(emptySet(), setOf(COURSES), setOf(ASSIGNMENTS), setOf(COURSES, ASSIGNMENTS))
+
     private fun store(master: Boolean, on: Set<SyncCategory>, held: Set<SyncCategory>) {
         prefs.cloudSyncEnabled = master
         prefs.syncCourses = COURSES in on
-        prefs.syncCourseColors = COURSE_COLORS in on
-        prefs.syncCourseNames = COURSE_NAMES in on
         prefs.syncAssignments = ASSIGNMENTS in on
         // A category a newer build may hold is no category of this one's, for either side.
         assertTrue(prefs.school.pendingConflictCategories.set(held.map { it.stored }.toSet() + "bulletins", signIn))
@@ -70,14 +71,14 @@ class SyncPolicyTest {
         assertTrue(resolveAnnouncementEndpoint(prefs).overrideApplied)
         val roster = listOf(Course(courseNo = "CS1", courseName = "CS1"))
         var rows = 0
-        for (master in listOf(false, true)) for (on in everySet) for (held in everySet) {
+        for (master in listOf(false, true)) for (on in everySwitch) for (held in everySet) {
             store(master, on, held)
             val policy = policies.current
             val pending = prefs.school.pendingConflictCategories.get()
             val row = "master=$master on=$on held=$held"
-            // Everything else hangs on the class table: without it none is on, whatever its own choice.
-            val colors = prefs.syncCourses && prefs.syncCourseColors
-            val names = prefs.syncCourses && prefs.syncCourseNames
+            // Colors and names sync with the class table; assignments hang on it, whatever their own choice.
+            val colors = prefs.syncCourses
+            val names = prefs.syncCourses
             val assignments = prefs.syncCourses && prefs.syncAssignments
             fun check(what: String, today: Boolean, ours: Boolean) = assertEquals("$what at $row", today, ours)
 
@@ -124,7 +125,7 @@ class SyncPolicyTest {
             check("keeps(COURSES)", policy.flavorSyncs, policy.keeps(COURSES))
             rows++
         }
-        assertEquals(512, rows)
+        assertEquals(128, rows)
     }
 
     @Test
@@ -133,10 +134,10 @@ class SyncPolicyTest {
         policies.choose(COURSES, false)
         assertEquals(emptySet<SyncCategory>(), policies.current.switchedOn)
         assertTrue(prefs.syncAssignments)
-        assertEquals(setOf(COURSES, ASSIGNMENTS), policies.switchedOn(COURSES to true))
+        assertEquals(SyncCategory.entries.toSet(), policies.switchedOn(COURSES to true))
 
         policies.choose(COURSES, true)
-        assertEquals(setOf(COURSES, ASSIGNMENTS), policies.current.switchedOn)
+        assertEquals(SyncCategory.entries.toSet(), policies.current.switchedOn)
     }
 
     @Test
