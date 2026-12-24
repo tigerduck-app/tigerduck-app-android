@@ -69,6 +69,7 @@ class AngusMailSessionAbandonedTest {
         session.noop()
 
         assertEquals(1, commands.count { it == "LOGIN" })
+        assertEquals(1, session.logins)
         session.close()
     }
 }

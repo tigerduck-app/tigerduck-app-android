@@ -23,6 +23,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.withTimeoutOrNull
+import org.ntust.app.tigerduck.auth.PasswordSentFailure
 import org.ntust.app.tigerduck.auth.passwordAttempt
 import org.ntust.app.tigerduck.network.isCancellation
 import org.ntust.app.tigerduck.network.isTransientFailure
@@ -39,7 +40,7 @@ internal val RETRY_DELAYS_MS = listOf(1_000L, 3_000L, 5_000L)
 internal class RetryWait(val heldMs: Long, val restMs: Long)
 
 /**
- * The wait before asking again after [error], [wait] by the schedule: a 429's `Retry-After` is
+ * The wait before asking again after [error], [wait] by the schedule: the server's `Retry-After` is
  * honored, never asked again sooner, not even on a pull, and one that asks for longer than the
  * schedule's longest wait ends the retries, null, rather than spin the dot that long (#928).
  */
@@ -70,22 +71,35 @@ object RetryWaits {
  * attempt's answer or failure. [source] counts as retrying from the first failure until the last
  * attempt ends ([ServerStatusTracker.retrying]); the caller records its status from what this
  * returns or throws. A cancellation goes straight through: it is no failure.
+ *
+ * [mayAsk] is asked as each wait ends, with the failure so far: false lets that turn go by with
+ * nothing sent, as while there is no network, and throwing the failure ends the retries, as once
+ * the page or the account that asked has gone.
  */
-suspend fun <T> retryingTransient(source: ServerKind? = null, request: suspend () -> T): T {
+suspend fun <T> retryingTransient(
+    source: ServerKind? = null,
+    mayAsk: suspend (failure: Exception) -> Boolean = { true },
+    request: suspend () -> T,
+): T {
     var retrying = false
+    var failure: Exception? = null
     try {
-        for (wait in RETRY_DELAYS_MS) {
-            val next = try {
-                // An attempt the stored password went out in fails final, whatever fails (#882).
-                return passwordAttempt { request() }
-            } catch (e: CancellationException) {
-                throw e
-            } catch (e: Exception) {
-                // A sign-in that sent the stored password says so in its failure, which is final
-                // (PasswordSentFailure). Nor does the demo ever wait.
-                if (!isTransientFailure(e) || !ServerStatusTracker.mayWait) throw e
-                retryWait(wait, e) ?: throw e
+        // The first attempt, then one as each wait ends. An attempt the stored password went out in
+        // fails final, whatever fails (#882): it says so in its failure (PasswordSentFailure).
+        for (turn in 0..RETRY_DELAYS_MS.size) {
+            if (failure == null || mayAsk(failure)) {
+                try {
+                    return passwordAttempt { request() }
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    failure = e
+                }
             }
+            val wait = RETRY_DELAYS_MS.getOrNull(turn) ?: break
+            // Nor does the demo ever wait.
+            if (!isTransientFailure(failure) || !ServerStatusTracker.mayWait) throw failure
+            val next = retryWait(wait, failure) ?: throw failure
             if (source != null && !retrying) {
                 retrying = true
                 ServerStatusTracker.retryStarted(source)
@@ -94,11 +108,31 @@ suspend fun <T> retryingTransient(source: ServerKind? = null, request: suspend (
             delay(next.heldMs)
             RetryWaits.await(next.restMs)
         }
-        return passwordAttempt { request() }
+        throw checkNotNull(failure)
     } finally {
         if (retrying) source?.let(ServerStatusTracker::retryEnded)
     }
 }
+
+/**
+ * [retryingTransient] for a page that shows its failure itself, no source's dot (#884): asked again
+ * only with a network ([isOnline]) and while the page [isWanted] it. The failure comes as it was
+ * met, one after the stored password went out too, for the page to say what it was.
+ */
+suspend fun <T> retryingForPage(isOnline: suspend () -> Boolean, isWanted: () -> Boolean, request: suspend () -> T): T =
+    try {
+        retryingTransient(
+            mayAsk = { failure ->
+                val online = isOnline()
+                // Asked after the look for a network, which takes a while itself.
+                if (!isWanted()) throw failure
+                online
+            },
+            request = request,
+        )
+    } catch (e: PasswordSentFailure) {
+        throw e.cause
+    }
 
 /**
  * [retryingTransient], or null once the last attempt failed, which [failed] hears first, to record
@@ -107,7 +141,7 @@ suspend fun <T> retryingTransient(source: ServerKind? = null, request: suspend (
  */
 suspend fun <T : Any> retryingOrNull(source: ServerKind, failed: (Exception) -> Unit, request: suspend () -> T): T? =
     try {
-        retryingTransient(source, request)
+        retryingTransient(source, request = request)
     } catch (e: CancellationException) {
         throw e
     } catch (e: Exception) {

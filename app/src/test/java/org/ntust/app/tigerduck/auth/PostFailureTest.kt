@@ -61,10 +61,12 @@ class PostFailureTest {
     }
 
     @Test
-    fun `a 4xx the form was answered with is a refusal, and a 429 keeps its Retry-After`() {
+    fun `a 4xx the form was answered with is a refusal, and a 429 or a 5xx keeps its Retry-After`() {
         assertEquals(PostFailure.NotAccepted, PostFailure.afterPost(MoodleWebserviceError.HttpStatus(400)))
         assertEquals(PostFailure.NotAccepted, PostFailure.afterPost(SsoLoginError.HttpStatus(403)))
         assertEquals(PostFailure.NoAnswer(retryAfterMs = 900_000L), PostFailure.afterPost(SsoLoginError.HttpStatus(429, 900_000L)))
+        // A 5xx that says when to come back holds the next post as long too: later, never sooner.
+        assertEquals(PostFailure.NoAnswer(retryAfterMs = 900_000L), PostFailure.afterPost(SsoLoginError.HttpStatus(503, 900_000L)))
         assertEquals(PostFailure.NoAnswer(), PostFailure.afterPost(MoodleWebserviceError.HttpStatus(408)))
     }
 }

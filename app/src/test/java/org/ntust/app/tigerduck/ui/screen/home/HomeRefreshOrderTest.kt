@@ -120,7 +120,7 @@ class HomeRefreshOrderTest {
     @Test
     fun `a sign-in ahead of course selection that fails is reported`() {
         val body = body("fetchCoursesAndAssignments")
-        assertTrue("Home no longer reports a failed sign-in", "signedInForCourseSelection { authService.ensureAuthenticated() }" in body)
+        assertTrue("Home no longer reports a failed sign-in", "signedInForCourseSelection(authService::ensureAuthenticated)" in body)
         assertTrue("Home still drops a failed sign-in silently", "getOrDefault(false)" !in body)
     }
 

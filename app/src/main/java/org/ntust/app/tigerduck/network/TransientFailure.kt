@@ -7,7 +7,9 @@ import org.ntust.app.tigerduck.auth.NotSignedInException
 import org.ntust.app.tigerduck.auth.PasswordSentFailure
 import org.ntust.app.tigerduck.auth.SessionNotForThisBackend
 import org.ntust.app.tigerduck.debug.DemoModeRefusedException
+import org.ntust.app.tigerduck.emptyclassroom.ClassroomUsageError
 import org.ntust.app.tigerduck.evaluation.CourseEvaluationError
+import org.ntust.app.tigerduck.mail.MailError
 import org.ntust.app.tigerduck.network.backend.BackendException
 import org.ntust.app.tigerduck.push.PushApiException
 import org.ntust.app.tigerduck.push.UnreadableSyncAnswerException
@@ -38,7 +40,8 @@ private const val MAX_CAUSES = 16
  * a status that says "not now" ([isTransientStatus]: a 5xx, a 408, a 429), read before any body,
  * and a 200 the app cannot read (a maintenance page, a captive portal, a page cut off), which is
  * the server being away for a while, never a credentials problem (#928), and the course
- * evaluation's entry and list answering 5xx (#926). SSO's and course
+ * evaluation's entry and list answering 5xx (#926), and School Mail's server not reached or lost
+ * (#883), never one that answered busy. SSO's and course
  * selection's network failures, and Moodle's sign-in's, count by what they wrap. An IOException
  * counts only for being one of those, never for being an IOException: the app's own refusals are
  * IOExceptions too.
@@ -51,6 +54,8 @@ private const val MAX_CAUSES = 16
  * and a cancellation ([isCancellation]) is no failure at all.
  */
 fun isTransientFailure(error: Throwable): Boolean {
+    // School Mail's failures are read already: a drop under TLS is its Network, an untrusted server is not (#883).
+    if (error is MailError) return error is MailError.Network
     if (error.causes().any { it.isFinal() }) return false
     return when (error) {
         is SsoLoginError.NetworkError -> isTransientFailure(error.cause_)
@@ -64,6 +69,10 @@ fun isTransientFailure(error: Throwable): Boolean {
         // still paused, and a sign-in after it too.
         is NotSignedInException -> false
         is NtustScoreError.InvalidResponse -> error.code?.let(::isTransientStatus) == true
+        // The school's HTML pages, their status read before their body (#884).
+        is CourseServiceError.HttpStatus -> isTransientStatus(error.code)
+        is NtustPortalError.InvalidResponse -> error.code?.let(::isTransientStatus) == true
+        is ClassroomUsageError.ServerError -> isTransientStatus(error.code)
         // A 200 the app cannot read.
         is NtustScoreError.ParseFailed, is UnreadableSyncAnswerException -> true
         // The course evaluation's entry and list answering 5xx: a passing server error (#926).
@@ -98,8 +107,8 @@ internal fun isTransientStatus(code: Int): Boolean =
     code in SERVER_ERRORS || code == REQUEST_TIMEOUT || code == TOO_MANY_REQUESTS
 
 /**
- * How long a 429 [error] asks to be left before it is asked again (its `Retry-After`), or null:
- * any other failure, or a 429 that does not say.
+ * How long [error], a status that says "not now" ([isTransientStatus]), asks to be left before it is
+ * asked again (its `Retry-After`), or null: any other failure, or one that does not say (#928).
  */
 fun retryAfterMs(error: Throwable): Long? {
     val (status, asked) = when (error) {
@@ -108,9 +117,13 @@ fun retryAfterMs(error: Throwable): Long? {
         is BackendException -> error.error.status to error.error.retryAfterMs
         is PushApiException -> (error.statusCode ?: return null) to error.retryAfterMs
         is NtustScoreError.InvalidResponse -> (error.code ?: return null) to error.retryAfterMs
+        is CourseServiceError.HttpStatus -> error.code to error.retryAfterMs
+        is NtustPortalError.InvalidResponse -> (error.code ?: return null) to error.retryAfterMs
+        is ClassroomUsageError.ServerError -> error.code to error.retryAfterMs
+        is CourseEvaluationError.ServerError -> return error.retryAfterMs
         else -> return null
     }
-    return asked.takeIf { status == TOO_MANY_REQUESTS }
+    return asked.takeIf { isTransientStatus(status) }
 }
 
 /**

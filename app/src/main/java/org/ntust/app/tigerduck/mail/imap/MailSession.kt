@@ -20,6 +20,12 @@ enum class AppendFlag { SEEN, DRAFT }
  * Every method throws [org.ntust.app.tigerduck.mail.MailError].
  */
 interface MailSession : Closeable {
+    /**
+     * How many times this session has sent the password: once as it opened, and again for each
+     * further connection the IMAP library opened under it.
+     */
+    val logins: Int get() = 1
+
     /** A cheap round trip that proves the connection is still alive without SELECTing (or deselecting) any folder. */
     fun noop()
     fun listFolders(): List<String>
