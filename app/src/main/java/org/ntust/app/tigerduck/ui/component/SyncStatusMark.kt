@@ -1,6 +1,6 @@
 // What the header's status dot (SyncStatusDot) draws in its slot: the spinner while a fetch runs,
 // the red dot once every attempt failed, and otherwise nothing but what a pull shows, the dot
-// and the ring closing around it. The spinner turns on that same ring.
+// and the ring closing around it. The spinner is smaller than that ring, as the iPhone's is.
 //
 // Whatever leaves the slot fades out, over the iPhone's 0.35s ease-out (tigerduck-app#1181), and
 // whatever comes in shows at once: a finished fetch's spinner, a red dot whose failure cleared,
@@ -51,19 +51,18 @@ internal const val MARK_HIDE_MS = 350
  */
 private val DOT_SIZE = 10.dp
 
+/** Outer diameter of the spinner, on the pull ring's center. */
+private val SPINNER_SIZE = 12.dp
+private val SPINNER_STROKE = 2.dp
+
 /**
- * Outer diameter of the one ring the slot draws: the pull's, closing around
- * the dot, and the spinner, turning in its place. A 2dp stroke here puts the
- * ring's inner edge at radius 9dp against the dot's 5dp, so 4dp of clear space
- * separates them — enough that they read as two marks rather than one thick
- * blob — while the whole thing still sits inside the 28dp touch target.
- *
- * The spinner turns on this ring whether a dot is inside it or not, so the
- * refresh a pull starts goes on where the pull's ring closed instead of
- * shrinking to a ring of its own (Sam, 2026-12-19). iOS's spinner is smaller.
+ * Outer diameter of the pull ring. A 2dp stroke here puts the ring's inner
+ * edge at radius 9dp against the dot's 5dp, so 4dp of clear space separates
+ * them — enough that they read as two marks rather than one thick blob —
+ * while the whole thing still sits inside the 28dp touch target.
  */
-private val RING_SIZE = 22.dp
-private val RING_STROKE = 2.dp
+private val PULL_RING_SIZE = 22.dp
+private val PULL_RING_STROKE = 2.dp
 
 /** Below this the arc is a speck, and a round cap would draw it as a smudge. */
 internal const val PULL_RING_MIN = 0.02f
@@ -132,8 +131,8 @@ private fun SpinningRing(color: Color) {
         label = "sync_ring_angle",
     )
     Canvas(Modifier.fillMaxSize()) {
-        val strokePx = RING_STROKE.toPx()
-        val radius = RING_SIZE.toPx() / 2f - strokePx / 2f
+        val strokePx = SPINNER_STROKE.toPx()
+        val radius = SPINNER_SIZE.toPx() / 2f - strokePx / 2f
         drawArc(
             color = color,
             // Matches iOS's trim(from: 0.2): a gap is what reads as motion on
@@ -158,8 +157,8 @@ private fun PullRing(color: Color, progress: State<Float>) {
     Canvas(Modifier.fillMaxSize()) {
         val fraction = progress.value
         if (fraction < PULL_RING_MIN) return@Canvas
-        val strokePx = RING_STROKE.toPx()
-        val radius = RING_SIZE.toPx() / 2f - strokePx / 2f
+        val strokePx = PULL_RING_STROKE.toPx()
+        val radius = PULL_RING_SIZE.toPx() / 2f - strokePx / 2f
         drawArc(
             color = color,
             // Twelve o'clock, then clockwise — the direction the finger went.

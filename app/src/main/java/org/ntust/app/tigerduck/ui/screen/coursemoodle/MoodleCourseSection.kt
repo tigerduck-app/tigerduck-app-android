@@ -39,6 +39,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
@@ -135,7 +136,7 @@ private fun MoodleSectionRefresh(store: MoodleCourseStore) {
 }
 
 @Composable
-private fun MoodleSectionRowItem(row: MoodleSectionRow, onClick: () -> Unit) {
+internal fun MoodleSectionRowItem(row: MoodleSectionRow, onClick: () -> Unit) {
     val (icon, title) = when (row.kind) {
         MoodleSectionRow.Kind.ANNOUNCEMENTS -> Icons.Outlined.Campaign to stringResource(R.string.feature_announcements)
         MoodleSectionRow.Kind.MATERIALS -> Icons.Outlined.Folder to stringResource(R.string.course_detail_files_label)
@@ -145,10 +146,10 @@ private fun MoodleSectionRowItem(row: MoodleSectionRow, onClick: () -> Unit) {
         MoodleSectionRow.Kind.MEMBERS -> Icons.Outlined.Groups to stringResource(R.string.course_detail_members_label)
         MoodleSectionRow.Kind.FORUMS -> Icons.AutoMirrored.Outlined.Chat to stringResource(R.string.course_detail_forums_label)
     }
-    MoodleCountRow(icon = icon, title = title, count = row.count, hasUnread = row.hasUnread, onClick = onClick)
+    MoodleCountRow(icon = icon, title = title, count = row.count, hasUnread = row.hasUnread, onClick = onClick, iconTint = MaterialTheme.colorScheme.onSurfaceVariant)
 }
 
-/** A row that opens a list: icon, title, unread dot, count and chevron. */
+/** A row that opens a list: icon, in the accent unless [iconTint] says otherwise, title, unread dot, count and chevron. */
 @Composable
 internal fun MoodleCountRow(
     icon: ImageVector,
@@ -157,6 +158,7 @@ internal fun MoodleCountRow(
     hasUnread: Boolean,
     onClick: () -> Unit,
     subtitle: String? = null,
+    iconTint: Color = MaterialTheme.colorScheme.primary,
 ) {
     val countText = remember(count) { NumberFormat.getIntegerInstance().format(count) }
     val unreadLabel = stringResource(R.string.bulletin_unread_dot_label)
@@ -169,7 +171,7 @@ internal fun MoodleCountRow(
             },
         colors = ListItemDefaults.colors(containerColor = MaterialTheme.colorScheme.surface),
         leadingContent = {
-            Icon(icon, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
+            Icon(icon, contentDescription = null, tint = iconTint)
         },
         headlineContent = { Text(title) },
         supportingContent = subtitle?.let { { Text(it, maxLines = 1, overflow = TextOverflow.Ellipsis) } },
