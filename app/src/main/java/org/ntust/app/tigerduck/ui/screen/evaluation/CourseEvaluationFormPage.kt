@@ -224,7 +224,7 @@ private fun Heading(text: String) {
     )
 }
 
-/** A single choice as a menu, "Not Selected" first, as the iPhone's picker. */
+/** A single choice as a menu, "Not selected" first, as the iPhone's picker. */
 @Composable
 private fun Choice(question: EvaluationForm.Question, chosen: Int?, enabled: Boolean, onChoose: (Int?) -> Unit) {
     var open by remember { mutableStateOf(false) }

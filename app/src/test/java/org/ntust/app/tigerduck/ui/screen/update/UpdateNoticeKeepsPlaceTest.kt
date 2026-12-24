@@ -83,7 +83,7 @@ class UpdateNoticeKeepsPlaceTest {
 
     private fun noticeUp() {
         tooOld = true
-        composeRule.onNodeWithText("Update Required").assertIsDisplayed()
+        composeRule.onNodeWithText("Update required").assertIsDisplayed()
         composeRule.onAllNodesWithText("Page two").assertCountEquals(0)
     }
 

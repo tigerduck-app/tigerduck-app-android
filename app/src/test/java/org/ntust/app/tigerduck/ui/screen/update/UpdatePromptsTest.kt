@@ -40,7 +40,7 @@ class UpdatePromptsTest {
         composeRule.setContent { MaterialTheme { UpdatePrompts(tooOld, setupPage, openStore = { opened++ }) { Text("Another prompt") } } }
     }
 
-    private fun prompts() = composeRule.onAllNodesWithText("Update Required")
+    private fun prompts() = composeRule.onAllNodesWithText("Update required")
 
     private fun others() = composeRule.onAllNodesWithText("Another prompt")
 

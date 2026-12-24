@@ -73,7 +73,7 @@ class RequiredUpdateWallTest {
     }
 
     private fun assertPage() {
-        composeRule.onNodeWithText("Update Required").assertIsDisplayed()
+        composeRule.onNodeWithText("Update required").assertIsDisplayed()
         // The unmerged tree too, so nothing is left for TalkBack either.
         composeRule.onAllNodesWithText("Tapped", substring = true, useUnmergedTree = true).assertCountEquals(0)
         composeRule.onAllNodesWithText("A dialog", useUnmergedTree = true).assertCountEquals(0)
@@ -83,7 +83,7 @@ class RequiredUpdateWallTest {
     fun `the app shows while nothing is required`() {
         composeRule.setContent(content)
         composeRule.onNodeWithText("Tapped 0").assertExists()
-        composeRule.onAllNodesWithText("Update Required").assertCountEquals(0)
+        composeRule.onAllNodesWithText("Update required").assertCountEquals(0)
     }
 
     @Test
@@ -107,7 +107,7 @@ class RequiredUpdateWallTest {
 
         stopped(false)
         composeRule.onNodeWithText("Tapped 1").assertExists()
-        composeRule.onAllNodesWithText("Update Required").assertCountEquals(0)
+        composeRule.onAllNodesWithText("Update required").assertCountEquals(0)
     }
 
     private class PageModel : ViewModel()
