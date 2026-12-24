@@ -257,6 +257,19 @@ class SchoolMailMessageFoldersTest {
     }
 
     @Test
+    fun `a refused mark of the open mail shows the usual error, and another mail's does not`() {
+        assertNull(runBlocking { account.signIn("b10000001", "pw") })
+        val vm = vm()
+        vm.load()
+
+        repo.tell(MailChange.Refused("INBOX", setOf(6L), account.signInNow))
+        assertNull(vm.state.value.actionError)
+
+        repo.tell(MailChange.Refused("INBOX", setOf(5L), account.signInNow))
+        assertTrue(vm.state.value.actionError is MailError.Protocol)
+    }
+
+    @Test
     fun `a closed reader asks for no source`() {
         val vm = vm()
         vm.load()

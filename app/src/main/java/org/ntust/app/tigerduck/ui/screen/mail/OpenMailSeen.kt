@@ -40,6 +40,8 @@ internal class OpenMailSeen(
     private val signIn: () -> SignIn,
     /** The message screen's state: each time the mail has loaded, a folder check that failed is asked again. */
     screen: Flow<SchoolMailMessageViewModel.UiState> = emptyFlow(),
+    /** A mark of the open mail that the server refused, its flag told just before. */
+    private val refused: (MailError) -> Unit = {},
     private val show: (flag: MarkFlag, on: Boolean) -> Unit,
 ) {
     // Per flag: each mark begun here, numbered; and the newest of them a change of the mail was told during.
@@ -70,6 +72,7 @@ internal class OpenMailSeen(
         }
         scope.launch {
             repository.changes.collect { change ->
+                if (change is MailChange.Refused && change.signIn == signIn() && change.folder == folder && uid in change.uids) refused(change.error)
                 if (change is MailChange.Marked && change.signIn == signIn() && change.folder == folder && change.uid == uid) {
                     marks.getValue(change.flag).let { it.toldDuring = it.begun.get() }
                     show(change.flag, change.on)
