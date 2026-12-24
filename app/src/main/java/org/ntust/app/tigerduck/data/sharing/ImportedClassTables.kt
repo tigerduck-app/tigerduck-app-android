@@ -1,5 +1,7 @@
 package org.ntust.app.tigerduck.data.sharing
 
+import org.ntust.app.tigerduck.penpal.PenPalShared
+
 /**
  * What a change to a person did. One deleted, or imported again, since the change began is
  * [SKIPPED], which is not a failure; after [FAILED] the store holds what it held before.
@@ -20,8 +22,15 @@ data class ImportedClassTables(
     /** Anyone at all, pen pals too: the class table list and the switcher. */
     val hasPeople: Boolean get() = people.isNotEmpty()
 
-    /** For the sign-out confirmation, which says the imported class tables go too; a pen pal is none. */
-    val hasImportedClassTables: Boolean get() = people.any { it.penPal == null }
+    /**
+     * For the sign-out confirmation, which says the imported class tables go too. A pen pal is none,
+     * as the backend lists them again, unless their class table is a share code's and not live:
+     * that one is on this phone alone.
+     */
+    val hasImportedClassTables: Boolean
+        get() = people.any { person ->
+            person.penPal?.let { it.tableFromCode && !it.mayRead(PenPalShared.CLASS_TABLE) } ?: true
+        }
 
     val hasPenPals: Boolean get() = people.any { it.penPal != null }
 

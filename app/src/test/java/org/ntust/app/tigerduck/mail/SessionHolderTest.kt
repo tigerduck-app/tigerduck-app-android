@@ -15,6 +15,8 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import org.ntust.app.tigerduck.mail.imap.MailSession
+import org.ntust.app.tigerduck.mail.imap.MailSessionFactory
 import java.util.Collections
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
@@ -46,6 +48,24 @@ class SessionHolderTest {
         assertEquals(true, result.exceptionOrNull() is MailError.Abandoned)
         assertEquals(0, blockRuns)
         assertEquals(0, server.opens)
+    }
+
+    /** The connection asks too, once it has reached the server and before the password goes. */
+    @Test
+    fun `an open is handed whether the call is still wanted`() = runTest {
+        var wanted = true
+        var asked: (() -> Boolean)? = null
+        val factory = object : MailSessionFactory {
+            override fun open(credentials: MailCredentials): MailSession = open(credentials) { true }
+            override fun open(credentials: MailCredentials, stillWanted: () -> Boolean): MailSession {
+                asked = stillWanted
+                return server.factory().open(credentials)
+            }
+        }
+        SessionHolder(factory, backgroundScope).use(creds, stillWanted = { wanted }) { it.listFolders() }
+        assertEquals(true, asked?.invoke())
+        wanted = false
+        assertEquals(false, asked?.invoke())
     }
 
     @Test

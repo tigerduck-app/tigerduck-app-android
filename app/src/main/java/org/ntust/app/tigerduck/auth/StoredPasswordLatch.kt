@@ -48,6 +48,9 @@ interface StoredPasswordLatch : AccountScoped {
     /** Whether the school called the stored account's password wrong: never with none stored. */
     val isRejected: Boolean get() = rejection.value != null
 
+    /** When the last failed post of a password the school called wrong ([rejection]) was counted, or null while none is. */
+    val lastRefusedAtMs: Long?
+
     /** The failed posts in a row since the school last took the password: 0 with none. */
     val refusals: StateFlow<Int>
 
@@ -211,6 +214,8 @@ class PersistedStoredPasswordLatch internal constructor(
     // The refusal was of the stored password; with no account stored, there is none to refuse,
     // whatever a sign-out that never ran its clear left behind.
     override val isRejected: Boolean get() = _rejection.value != null && storedAccount() != null
+
+    override val lastRefusedAtMs: Long? get() = synchronized(lock) { refusedAt.takeIf { _rejection.value != null } }
 
     override fun retryAt(): Long? {
         if (storedAccount() == null) return null

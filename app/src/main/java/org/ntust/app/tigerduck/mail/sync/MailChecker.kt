@@ -148,12 +148,12 @@ class MailChecker @Inject constructor(
             state.lastForegroundCheckAt = now
         }
         if (demo) return@withContext CheckOutcome.Demo
-        // The state, the cache and the notifications belong to whoever is signed in now. A check
-        // that outlives its account -- a sign-out, or another student signing in meanwhile --
-        // writes, files and posts nothing more, so it asks again right before each of those.
+        // The state, the cache and the notifications belong to whoever is signed in now. A check that outlives its
+        // account writes, files and posts nothing more, so it asks again right before each of those. Nor does it log
+        // in with a password another login was refused with meanwhile (spec §7.4).
         val stillSignedIn = { signIn.isCurrent }
         try {
-            sessions.open(credentials).use { session ->
+            sessions.open(credentials, { stillSignedIn() && !state.authFailed }).use { session ->
                 // First: a mail read on the phone offline is read on the server by the time it is fetched.
                 sendPending(session, signedIn)
                 val status = session.status(INBOX)
@@ -205,14 +205,14 @@ class MailChecker @Inject constructor(
                 CheckOutcome.NewMail(toNotify.size)
             }
         } catch (e: CancellationException) {
-            // The one place in the package that used to let a cancellation through to classify,
-            // which has no case for one: the check ended as Failed:Protocol before the
-            // surrounding withContext rethrew it anyway.
+            // Never on to classify, which has no case for one: the check would end as Failed:Protocol before
+            // the surrounding withContext rethrew it.
             throw e
         } catch (e: Exception) {
             // A rejection of an account that has signed out would stop the next one's checks.
             if (!stillSignedIn()) return@withContext CheckOutcome.NotSignedIn
             val error = MailErrors.classify(e)
+            if (error is MailError.Abandoned && state.authFailed) return@withContext CheckOutcome.Disabled
             if (error is MailError.AuthFailed) {
                 // Asked again in the same step as the mark: a sign-in since is the server's
                 // answer to a password it took.

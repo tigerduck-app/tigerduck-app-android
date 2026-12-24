@@ -32,6 +32,10 @@ class AngusMailTransportAuthTest {
     private val server = ServerSocket(0)
     private val afterAuth = CopyOnWriteArrayList<String>()
 
+    /** Runs as the server reads each command, before it answers it: a test ends the sign-in there. */
+    @Volatile private var onLine: (String) -> Unit = {}
+    @Volatile private var wanted = true
+
     @After
     fun tearDown() {
         server.close()
@@ -60,6 +64,7 @@ class AngusMailTransportAuthTest {
                 val line = input.readLine() ?: return@thread
                 if (line.uppercase().startsWith("AUTH")) authing = true
                 if (authing) afterAuth += line
+                onLine(line.uppercase())
                 when {
                     line.uppercase().startsWith("EHLO") -> {
                         say("250-mail.example")
@@ -100,7 +105,7 @@ class AngusMailTransportAuthTest {
             cc = emptyList(), bcc = emptyList(), subject = "hi", body = "body",
         )
         return try {
-            transport.send(credentials, MessageBuilder().build(mail))
+            transport.send(credentials, MessageBuilder().build(mail)) { wanted }
             null
         } catch (e: MailError) {
             e
@@ -113,6 +118,24 @@ class AngusMailTransportAuthTest {
 
     /** What AUTH LOGIN sends: the command, then the username and the password, once each. */
     private val oneLoginPost get() = listOf("AUTH LOGIN", base64(credentials.loginName), base64(credentials.password))
+
+    @Test
+    fun `a send no longer wanted once the server is reached gets no password`() {
+        onLine = { if (it.startsWith("EHLO")) wanted = false }
+        val error = send(mechanisms = "LOGIN", reply = "235 accepted")
+
+        assertTrue("got $error", error is MailError.Abandoned)
+        assertEquals(emptyList<String>(), afterAuth.toList())
+    }
+
+    @Test
+    fun `a send no longer wanted once the password was taken hands over no message`() {
+        onLine = { if (it.startsWith("AUTH")) wanted = false }
+        val error = send(mechanisms = "LOGIN", reply = "235 accepted")
+
+        assertTrue("got $error", error is MailError.Abandoned)
+        assertEquals(oneLoginPost + "QUIT", afterAuth.toList())
+    }
 
     @Test
     fun `Mail2000's 504 to the password is a wrong password, posted once`() {

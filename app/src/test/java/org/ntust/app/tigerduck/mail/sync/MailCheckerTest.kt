@@ -18,6 +18,7 @@ import org.ntust.app.tigerduck.mail.FakeMailServer
 import org.ntust.app.tigerduck.mail.InMemoryCredentialStore
 import org.ntust.app.tigerduck.mail.InMemoryMailStateStore
 import org.ntust.app.tigerduck.mail.MailAccount
+import org.ntust.app.tigerduck.mail.MailCredentials
 import org.ntust.app.tigerduck.mail.MailError
 import org.ntust.app.tigerduck.mail.cancelAndJoinBlocking
 import org.ntust.app.tigerduck.mail.signInDuringRefusal
@@ -217,6 +218,29 @@ class MailCheckerTest {
         assertEquals(1, scheduler.cancelled)
         assertEquals(CheckOutcome.Disabled, checker().check(CheckSource.ALARM))
         assertEquals(1, notifier.authFailures)
+    }
+
+    /** The page's own login can be refused while the check's connection is still being made. */
+    @Test
+    fun `a check that reaches the server as the password is rejected does not send it again`() = runTest {
+        account.signIn("b10000001", "pw")
+        var logins = 0
+        val reached = object : MailSessionFactory {
+            override fun open(credentials: MailCredentials): MailSession {
+                logins++
+                return server.factory().open(credentials)
+            }
+
+            override fun open(credentials: MailCredentials, stillWanted: () -> Boolean): MailSession {
+                state.authFailed = true
+                return super.open(credentials, stillWanted)
+            }
+        }
+
+        assertEquals(CheckOutcome.Disabled, checker(reached).check(CheckSource.ALARM))
+
+        assertEquals(0, logins)
+        assertEquals("the login that was refused tells of it", 0, notifier.authFailures)
     }
 
     @Test

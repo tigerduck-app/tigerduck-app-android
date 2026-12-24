@@ -61,8 +61,8 @@ class SessionHolder(
 
     /**
      * @param stillWanted see [SchoolMailRepository.loadPage]: whether the caller still wants the
-     *   command sent. Asked under the connection's lock twice -- before the connection is so
-     *   much as probed, and again right before [block] -- because a probe or an open logs in with
+     *   command sent. Asked under the connection's lock before the connection is so much as
+     *   probed, before an open sends the password, and again right before [block] -- because a probe or an open logs in with
      *   [credentials], and a caller whose account has left since it read them must not log in as
      *   the next one: a refusal then would be the next account's, dropped as the old one's.
      * @param onRefused runs when the server refuses the login with [credentials], before the
@@ -82,7 +82,7 @@ class SessionHolder(
         if (owner != credentials.loginName) closeLocked()
         session?.let { if (!isAlive(it)) closeLocked() }
         val s = session ?: try {
-            factory.open(credentials)
+            factory.open(credentials, stillWanted)
         } catch (e: MailError.AuthFailed) {
             onRefused()
             throw e

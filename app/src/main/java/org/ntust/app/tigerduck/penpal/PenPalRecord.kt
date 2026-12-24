@@ -28,6 +28,8 @@ data class PenPalRecord(
     val clubs: List<PenPalClub> = emptyList(),
     /** `#RRGGBB` by semester, then course number. */
     val colors: Map<String, Map<String, String>> = emptyMap(),
+    /** Whether the class table is a share code's, kept on this phone alone, until a read of the live one replaces it. */
+    val tableFromCode: Boolean = false,
 ) {
     data class Applied(val classTable: String? = null, val clubs: String? = null)
 

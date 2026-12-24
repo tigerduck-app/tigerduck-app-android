@@ -730,7 +730,7 @@ class MailRepository @Inject constructor(
         // A null here -- no sent folder, none could be created, or the attempt did not complete
         // -- still sends: filing the copy is a convenience, and [MailSender] reports it as
         // [SentCopy.NotAttempted] rather than failing. Sending is the point.
-        val sent = ensureFolderOrNull(SpecialFolder.SENT)
+        val sent = ensureFolderOrNull(SpecialFolder.SENT) { signIn.isCurrent }
         // Asked again: the folder's lookup can have met the rejection, or waited out a login that
         // did, and dropped it with whatever else kept the sent copy from being filed.
         refuseWhileAuthFailed()
@@ -738,11 +738,11 @@ class MailRepository @Inject constructor(
         // concurrent connections, so a second one is most likely to be refused exactly when the
         // mail screen is open and holding the first.
         val result = withContext(Dispatchers.IO) {
-            // The account the SMTP login goes out as, read with its sign-in: a refusal of that
-            // login is that sign-in's (spec §7.4), whichever one the screen that asked opened under.
-            val signedIn = account.snapshot() ?: throw MailError.Protocol("not signed in")
+            // The mail goes out under the sign-in this send began with alone (iOS #1269).
+            val signedIn = account.snapshot()
+            if (signedIn == null || !signIn.isCurrent) throw MailError.Abandoned()
             try {
-                sender.send(signedIn.credentials, mail, sent) { block -> withSession(block = block) }
+                sender.send(signedIn.credentials, mail, sent, { block -> withSession({ signIn.isCurrent }, block = block) }) { refuseWhileAuthFailed(); signIn.isCurrent }
             } catch (e: MailError.AuthFailed) {
                 account.onAuthFailure(signedIn.signIn)
                 throw e
@@ -750,7 +750,7 @@ class MailRepository @Inject constructor(
         }
         answered?.let { (folder, uid) ->
             val marked = try {
-                withSession { it.setAnswered(folder, uid) }
+                withSession({ signIn.isCurrent }) { it.setAnswered(folder, uid) }
                 true
             } catch (e: CancellationException) {
                 throw e
@@ -999,8 +999,8 @@ class MailRepository @Inject constructor(
      * mailbox the app briefly could not reach must not fail a send whose SMTP half would have
      * gone through. Nothing destructive is decided by this answer.
      */
-    private suspend fun ensureFolderOrNull(role: SpecialFolder): String? = try {
-        ensureFolder(role)
+    private suspend fun ensureFolderOrNull(role: SpecialFolder, stillWanted: () -> Boolean): String? = try {
+        ensureFolder(role, stillWanted)
     } catch (e: CancellationException) {
         throw e
     } catch (e: Exception) {
