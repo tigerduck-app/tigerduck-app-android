@@ -57,6 +57,16 @@ class MinimumVersionTest {
         assertEquals(UpdateNeed.REQUIRED, UpdateNeed.of(apiRetired = true, belowMinimum = true))
     }
 
+    /** Closed, the 410 notice holds back no other prompt; the firm one holds them all. */
+    @Test
+    fun `the notice is up until it is read, and below the minimum for good`() {
+        assertFalse(UpdateNeed.NONE.noticeShowing(read = false))
+        assertTrue(UpdateNeed.ADVISED.noticeShowing(read = false))
+        assertFalse(UpdateNeed.ADVISED.noticeShowing(read = true))
+        assertTrue(UpdateNeed.REQUIRED.noticeShowing(read = false))
+        assertTrue(UpdateNeed.REQUIRED.noticeShowing(read = true))
+    }
+
     private companion object {
         const val OFFICIAL = "https://api.example.test/v4"
     }

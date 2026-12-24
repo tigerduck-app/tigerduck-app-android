@@ -3,10 +3,15 @@ package org.ntust.app.tigerduck.ui.screen.onboarding
 import android.app.Application
 import androidx.activity.ComponentActivity
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.isToggleable
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
+import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
@@ -17,6 +22,8 @@ import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.ntust.app.tigerduck.data.preferences.AppPreferences
+import org.ntust.app.tigerduck.ui.screen.update.UpdatePrompts
+import org.ntust.app.tigerduck.update.UpdateNeed
 import org.ntust.app.tigerduck.util.JvmContext
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
@@ -72,6 +79,27 @@ class PrivacyPageAgainTest {
             assertPutOff()
             assertFalse(composeRule.activity.isFinishing)
         }
+    }
+
+    /** The start as MainActivityHost lays it out: the notice, then this page, then what waits for both. */
+    @Test
+    fun `a firm update notice comes before the page, and the page before What's New`() {
+        var need by mutableStateOf(UpdateNeed.REQUIRED)
+        composeRule.setContent {
+            MaterialTheme {
+                if (state.isDue) PrivacyPageAgain(state, initialAnalytics = false, onAnalyticsEnabled = {})
+                UpdatePrompts(need, setupPageShowing = state.isDue, openStore = {}) { Text("What's New") }
+            }
+        }
+        composeRule.onAllNodesWithText("Update Required").assertCountEquals(1)
+        composeRule.onAllNodesWithText("What's New").assertCountEquals(0)
+
+        need = UpdateNeed.NONE
+        composeRule.onAllNodesWithText("Update Required").assertCountEquals(0)
+        composeRule.onAllNodesWithText("What's New").assertCountEquals(0)
+
+        composeRule.onNodeWithText("Later").performScrollTo().performClick()
+        composeRule.onAllNodesWithText("What's New").assertCountEquals(1)
     }
 
     private fun assertPutOff() {

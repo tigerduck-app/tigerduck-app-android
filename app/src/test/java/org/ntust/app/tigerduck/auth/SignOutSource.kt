@@ -3,6 +3,7 @@ package org.ntust.app.tigerduck.auth
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import java.io.File
+import java.util.concurrent.ConcurrentHashMap
 
 /**
  * The school's sign-out as its sources spell it, for the tests that read them: AuthService needs
@@ -91,11 +92,20 @@ internal object SignOutSource {
             .also { assertTrue("SchoolStores lists nothing as $list", it.isNotEmpty()) }
     }
 
-    /** The source that declares [type]: in main, or for a store each flavor declares, the Play build's. */
-    private fun declaring(type: String): String = listOf(main, play).firstNotNullOf { root ->
-        root.walkTopDown().filter { it.isFile && it.extension == "kt" }
-            .map { it.readText() }
-            .singleOrNull { Regex("""\b(?:class|interface)\s+$type\b""").containsMatchIn(it) }
+    private val declarations = ConcurrentHashMap<String, String>()
+
+    /**
+     * The source that declares [type]: in main, or for a store each flavor declares, the Play
+     * build's. Looked for once, as every reading of a list asks it for each of its stores and it
+     * reads the whole app.
+     */
+    private fun declaring(type: String): String = declarations.computeIfAbsent(type) {
+        val declaration = Regex("""\b(?:class|interface)\s+$type\b""")
+        listOf(main, play).firstNotNullOf { root ->
+            root.walkTopDown().filter { it.isFile && it.extension == "kt" }
+                .map { it.readText() }
+                .singleOrNull { type in it && declaration.containsMatchIn(it) }
+        }
     }
 
     /**

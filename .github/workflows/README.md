@@ -142,12 +142,24 @@ watch build to ship. It is signed with the same keystore as the phone (same
 
 ## PR check workflows
 
+Each of these cancels the run of an older push once a newer one reaches the same
+pull request (`concurrency`, a group per workflow and pull request number). Only
+workflows that just check may: one that releases, commits to a branch or fills
+`dev`'s cache keeps rules of its own. Only a newer run cancels one, and it runs
+every check again, so none is left missing on the newest commit. Rerunning a run of an older commit cancels the
+newest one's, so rerun only the newest.
+
 ### `ci.yaml`
 
 Runs on PRs to `main` and `dev`. Compiles both phone flavors plus `:wear`,
 builds the `:wear` release AAB/APK and both phone flavors' release APKs
 unsigned, and runs every JVM unit test. Lean on purpose: no emulator, no lint
 baseline.
+
+Each leg of `build-and-test` has a runner of its own, so the gate takes as long
+as its slowest: the two legs with a phone flavor's unit tests, which compile the
+flavor and then run the whole suite. The watch's unit tests run beside its
+release build, in the `wear` leg, which has minutes to spare.
 
 The release builds are there because the phone and `:wear` are each minified
 with their own `proguard-rules.pro` and nothing else in the PR gate runs R8

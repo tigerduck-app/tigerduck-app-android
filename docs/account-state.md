@@ -459,7 +459,8 @@ are owed to the backend (`SyncPreferencePatches`, iOS `syncPreferencesPushPendin
 them whose answer was lost may have been taken or not, so the next full registration of the
 device with an account that lands sends them again, in this process or a later one, whoever that
 account is. A registration with no account, or one that reports the version alone, leaves them
-owed. `reported_build` is the last build a registration of this device carried and the backend
+owed. Schema 9 (4.2.0) sets it once on an install with a switch off, as what one off means changed.
+`reported_build` is the last build a registration of this device carried and the backend
 took, a report of the version alone included (`VersionReport`); while it is not this build,
 each start tries to report it, which goes only with a backend session. A sign-in carries the
 version too but does not count, as it may not have reached the backend.

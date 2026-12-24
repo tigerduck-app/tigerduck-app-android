@@ -107,8 +107,8 @@ class PrivacyPageStateTest {
         assertTrue("the wizard's end keeps the version its page showed", "privacyPage.agree()" in completed)
         assertTrue("a full reset forgets it", "privacyPage.reload()" in appState.substringAfter("fun performFullReset()"))
         val activity = source("MainActivity.kt")
-        assertTrue("What's New comes after", "whatsNewFlow.value?.takeIf { !appState.showsSetupPage }" in activity)
-        assertTrue("and so does the optional update prompt", "need != UpdateNeed.NONE || appState.showsSetupPage" in activity)
-        assertTrue("and the system's notification prompt", "if (appState.showsSetupPage) return" in activity)
+        // What UpdatePrompts does with it is PrivacyPageAgainTest's.
+        assertTrue("the prompts that wait come after", "UpdatePrompts(updateNeed, setupPageShowing = appState.showsSetupPage)" in activity)
+        assertTrue("and so does the system's notification prompt", "if (appState.showsSetupPage) return" in activity)
     }
 }

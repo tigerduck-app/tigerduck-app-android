@@ -181,13 +181,7 @@ fun CloudSyncSettingsScreen(
                         enabled = !isFdroidFlavor && !sendingOff,
                         onCheckedChange = { on ->
                             syncOff.set(PenPalPausingSwitch.TIGER_SYNC, on) {
-                                if (it && !syncEnabled) {
-                                    if (viewModel.prefs.syncCourses) viewModel.markCategoryReenabled("courses")
-                                    if (viewModel.prefs.syncCourseColors) viewModel.markCategoryReenabled("course_colors")
-                                    if (viewModel.prefs.syncCourseNames) viewModel.markCategoryReenabled("course_names")
-                                    if (viewModel.prefs.syncAssignments) viewModel.markCategoryReenabled("assignments")
-                                    viewModel.checkPendingConflicts()
-                                }
+                                if (it && !syncEnabled) SyncSwitches(viewModel).tigerSyncComesOn()
                                 syncEnabled = it
                                 viewModel.appState.cloudSyncEnabled = it
                                 viewModel.pushCloudSyncEnabled(it)
@@ -528,18 +522,11 @@ internal fun LinkRow(label: String, onClick: () -> Unit) {
     }
 }
 
-/**
- * A toggle row with an optional dependency: when [enabled] is false (a
- * parent toggle in the same "同步內容" screen is off), the row is greyed
- * out and non-interactive rather than hidden — the 作業 / 課表 parent rows
- * and course colours' own dependency on courses both work this way.
- * [indent] sets a row under the parent it belongs to.
- */
+/** A switch of 同步內容. */
 @Composable
 internal fun SyncToggleRow(
     label: String,
     checked: Boolean,
-    enabled: Boolean = true,
     onCheckedChange: (Boolean) -> Unit,
 ) {
     Row(
@@ -553,8 +540,7 @@ internal fun SyncToggleRow(
             label,
             style = MaterialTheme.typography.bodyMedium,
             modifier = Modifier.weight(1f),
-            color = if (enabled) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.38f),
         )
-        Switch(checked = checked, onCheckedChange = onCheckedChange, enabled = enabled)
+        Switch(checked = checked, onCheckedChange = onCheckedChange)
     }
 }

@@ -38,12 +38,12 @@ import org.ntust.app.tigerduck.analytics.AnalyticsLogger
 import org.ntust.app.tigerduck.apphome.AppHomeStore
 import org.ntust.app.tigerduck.auth.AuthService
 import org.ntust.app.tigerduck.auth.AuthTokenManager
+import org.ntust.app.tigerduck.auth.session.AccountSession
 import org.ntust.app.tigerduck.data.preferences.AppPreferences
 import org.ntust.app.tigerduck.liveactivity.LiveActivityManager
 import org.ntust.app.tigerduck.mail.MailAccount
 import org.ntust.app.tigerduck.mail.MailRoutes
 import org.ntust.app.tigerduck.mail.store.HeldSendStore
-import org.ntust.app.tigerduck.network.ApiVersionGate
 import org.ntust.app.tigerduck.network.MoodleTokenService
 import org.ntust.app.tigerduck.network.NetworkChecker
 import org.ntust.app.tigerduck.network.tls.PinManager
@@ -69,7 +69,7 @@ import org.ntust.app.tigerduck.ui.navigation.CourseSheetPresence
 import org.ntust.app.tigerduck.ui.navigation.Screen
 import org.ntust.app.tigerduck.ui.screen.classtable.sharing.ClassTableImportViewModel
 import org.ntust.app.tigerduck.ui.screen.update.UpdatePromptHost
-import org.ntust.app.tigerduck.ui.screen.update.UpdateRequiredHost
+import org.ntust.app.tigerduck.ui.screen.update.UpdatePrompts
 import org.ntust.app.tigerduck.ui.screen.whatsnew.WhatsNewCatalog
 import org.ntust.app.tigerduck.ui.screen.whatsnew.WhatsNewFlow
 import org.ntust.app.tigerduck.ui.screen.whatsnew.WhatsNewScreen
@@ -83,6 +83,7 @@ import org.ntust.app.tigerduck.update.WhatsNewGate
 import org.ntust.app.tigerduck.update.WhatsNewRepository
 import org.ntust.app.tigerduck.widget.LibraryShortcutWidget
 import org.ntust.app.tigerduck.debug.PretendMissingApps
+import org.ntust.app.tigerduck.demo.updateNeedOutsideDemo
 
 /**
  * The app's one page activity, which hosts every screen. The launcher opens it through the app
@@ -110,6 +111,9 @@ class MainActivityHost : AppCompatActivity() {
 
     @Inject
     lateinit var updateChecker: UpdateChecker
+
+    @Inject
+    lateinit var accountSession: AccountSession
 
     @Inject
     lateinit var appHomeStore: AppHomeStore
@@ -300,33 +304,31 @@ class MainActivityHost : AppCompatActivity() {
                         },
                     )
 
-                    // "Your build is too old": the backend says it no longer serves this version
-                    // (#611), or answered a request with a 410. While it is up nothing asks beside
-                    // it, the optional prompt least of all.
-                    val need = updateNeed()
-                    UpdateRequiredHost(need)
-
-                    // "An update is available" prompt — three actions: Update now (Play Store deep
-                    // link), Later (7-day same-version cooldown), Skip this version (indefinite
-                    // per-version suppression). Mounted at app root so a tab swap can't strand it.
-                    UpdatePromptHost(updateChecker, held = need != UpdateNeed.NONE || appState.showsSetupPage)
-
-                    if (need != UpdateNeed.REQUIRED) WhatsNewHost()
-                    RootPrompts()
+                    // "Your build is too old", by the minimum version (#611) or a 410. What is inside
+                    // waits for it, and for the wizard or the privacy page shown again.
+                    val updateNeed = updateNeedOutsideDemo(accountSession, appHomeStore.belowMinimum)
+                    UpdatePrompts(updateNeed, setupPageShowing = appState.showsSetupPage) {
+                        // "An update is available" prompt — three actions: Update now (Play Store
+                        // deep link), Later (7-day same-version cooldown), Skip this version
+                        // (indefinite per-version suppression). Mounted at app root so a tab swap
+                        // can't strand it.
+                        UpdatePromptHost(updateChecker)
+                        WhatsNewHost()
+                        FirstTriggerPrompts()
+                    }
+                    RootPrompts(updateNeed)
                 }
             }
         }
     }
 
     /**
-     * What's new. Held back while the wizard owns the screen — an upgrade re-runs it, and a dialog
-     * stacked on top of page 1 would be the first thing that user sees. The state stays set, so it
-     * opens the moment the wizard is done, which is also the better place for it. So for the privacy
-     * page shown again, which comes first.
+     * What's new. [UpdatePrompts] holds it back while the wizard, which an upgrade can show again,
+     * or the privacy page owns the screen. The state stays set, so it opens the moment that is done.
      */
     @Composable
     private fun WhatsNewHost() {
-        whatsNewFlow.value?.takeIf { !appState.showsSetupPage }?.let { flow ->
+        whatsNewFlow.value?.let { flow ->
             WhatsNewScreen(
                 flow = flow,
                 onDismiss = {
@@ -339,41 +341,41 @@ class MainActivityHost : AppCompatActivity() {
         }
     }
 
-    /** What the student is told of this version; the demo, whose requests are all refused, hears nothing. */
+    /**
+     * First-trigger opt-in prompts (e.g. flip-to-library): root-level so the prompt can surface over
+     * any tab, independent of the nav back stack. A pending one waits for What's New and the update
+     * prompt to close, as on the iPhone, and the flip one for the Library page to be left.
+     */
     @Composable
-    private fun updateNeed(): UpdateNeed {
-        val apiRetired by ApiVersionGate.isRetired.collectAsStateWithLifecycle()
-        val belowMinimum by appHomeStore.belowMinimum.collectAsStateWithLifecycle()
-        return UpdateNeed.of(apiRetired, belowMinimum)
-    }
-
-    /** The prompts that open over any screen, each when nothing else is asking. */
-    @Composable
-    private fun RootPrompts() {
-        // First-trigger opt-in prompts (e.g. flip-to-library): root-level so the prompt can surface over
-        // any tab, independent of the nav back stack. A pending one waits for What's New and the update
-        // prompt to close, as on the iPhone, and the flip one for the Library page to be left.
+    private fun FirstTriggerPrompts() {
         val updatePending by updateChecker.pendingUpdate.collectAsStateWithLifecycle()
         val pendingPrompt by firstTriggerPromptController.pending.collectAsStateWithLifecycle()
         val libraryPageShown by libraryPagePresence.shown.collectAsStateWithLifecycle()
         if (firstTriggerPromptMayShow(
                 whatsNewShowing = whatsNewFlow.value != null,
-                updatePromptShowing = updatePending != null || updateNeed() == UpdateNeed.REQUIRED || appState.showsSetupPage,
+                updatePromptShowing = updatePending != null,
                 pending = pendingPrompt?.key,
                 libraryPageShown = libraryPageShown,
             )
         ) {
             FirstTriggerPromptHost(firstTriggerPromptController)
         }
+    }
 
+    /** The other prompts that open over any screen, each when nothing else is asking. */
+    @Composable
+    private fun RootPrompts(updateNeed: UpdateNeed) {
+        val updatePending by updateChecker.pendingUpdate.collectAsStateWithLifecycle()
+        val pendingPrompt by firstTriggerPromptController.pending.collectAsStateWithLifecycle()
         // The one Play Store rating ask (issue #332), at a moment ReviewPrompt picks and, like the
         // prompt above, not over another prompt: the root-level ones here, AppNavigation's
         // permission warning, reset dialog and sign-in sheet, the update-required dialog, and the
-        // processing spinner. A dialog a page owns is the page's to hold the moment back for.
+        // processing spinner. A dialog a page owns is the page's to hold the moment back for. The
+        // update notice holds it for the process, once read too: the app no longer reaches its
+        // backend, no moment to be rated at, and a later process asks as well as this one.
         val popupPending by serverPushPopupCoordinator.pending.collectAsStateWithLifecycle()
         val permissionWarning by appState.systemPermissions.warningShowing.collectAsStateWithLifecycle()
         val needsReset by appState.needsUserReset.collectAsStateWithLifecycle()
-        val updateNeed = updateNeed()
         val processingHolds by appProcessing.holds.collectAsStateWithLifecycle()
         val pinPrompt by pinManager.prompts.pending.collectAsStateWithLifecycle()
         ReviewPromptHost(

@@ -262,13 +262,23 @@ class AppHomeStoreTest {
 
     /** The clock decides how long a greeting shows, and must not decide this. */
     @Test
-    fun `a clock far off changes nothing`() = runTest {
-        answer = Triple(200, minimums("4.1.1", null), "W/\"min\"")
-        val store = store()
+    fun `a clock far off, or one that jumps, changes nothing`() = runTest {
         for (clock in listOf(0L, Long.MAX_VALUE / 2)) {
             now = clock
+            answer = Triple(200, minimums("4.2.0", null), "W/\"min\"")
+            val store = store()
             store.refresh()
-            assertFalse(store.belowMinimum.value)
+            assertTrue("refused at $clock", store.belowMinimum.value)
+
+            now = Long.MAX_VALUE / 2 - clock
+            assertTrue("still refused once the clock moved from $clock", store.belowMinimum.value)
+            answer = Triple(304, "", null)
+            store.refresh()
+            assertTrue("and confirmed there", store.belowMinimum.value)
+
+            answer = Triple(200, minimums("4.1.1", null), "W/\"met\"")
+            store.refresh()
+            assertFalse("met at $now", store.belowMinimum.value)
         }
     }
 

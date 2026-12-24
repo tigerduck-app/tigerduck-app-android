@@ -306,10 +306,11 @@ class SyncWiringTest {
 
     @Test
     fun `the assignment upload goes through the ledger`() {
-        assertCalls("push/PushApiClient.kt", "uploadAssignments", "assignmentUploads.sendIfDue(")
+        assertCalls("push/PushApiClient.kt", "uploadAssignments", "assignmentUploads.upload(")
+        assertCalls("push/AssignmentUploads.kt", "upload", "ledger.sendIfDue(")
         // The fingerprint and its time in one step a sign-out waits for: a clear between the two
         // would leave half a record for the next account's upload to read.
-        val upload = body("push/PushApiClient.kt", "uploadAssignments")
+        val upload = body("push/AssignmentUploads.kt", "upload")
         assertTrue("the upload's record is no longer one step", Regex("""signIn\.ifCurrent \{\s*prefs\.school\.assignmentsUploadFingerprint\.set""").containsMatchIn(upload))
     }
 

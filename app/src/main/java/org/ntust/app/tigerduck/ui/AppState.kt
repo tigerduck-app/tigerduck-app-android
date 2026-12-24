@@ -128,11 +128,11 @@ class AppState @Inject constructor(
     private val browserData: org.ntust.app.tigerduck.browser.BrowserDataCleaner,
     private val courseChangeStore: org.ntust.app.tigerduck.coursechanges.CourseChangeStore,
     private val crashReports: org.ntust.app.tigerduck.crash.CrashReports,
+    private val appHome: org.ntust.app.tigerduck.apphome.AppHomeRefresh,
 ) {
     /**
-     * Whether the demo account was signed in when this process started. Sampled once, for what
-     * is decided once per process: the onboarding skip below, and rewriting the demo data. The
-     * demo sign-in switches the network and the status dots itself, without waiting for a restart.
+     * Whether the process started in the demo: for the onboarding skip below and rewriting the demo
+     * data, decided once. The demo sign-in switches the network and the status dots itself.
      */
     private val demoMode = session.isDemo
 
@@ -595,13 +595,12 @@ class AppState @Inject constructor(
         privacyPage.agree() // stamped, as the wizard is, only on the way out: one left halfway is offered again
         onboardingVersionState = AppPreferences.ONBOARDING_VERSION
         prefs.onboardingVersion = AppPreferences.ONBOARDING_VERSION
-        // Push registration is held back until this point so no device identity reaches the backend
-        // before the privacy page has been seen. Consent has landed, so release the token that arrived
-        // during onboarding — nothing else would re-trigger a register for a user who never signs in.
+        // Held back until the privacy page was seen; nothing else registers a user who never signs in.
         scope.launch { pushRegistration.onOnboardingCompleted() }
-        // Asked nothing until now, and no return to the app comes at the wizard's end; nor are crash reports sent before it.
+        // Asked or sent nothing until now, and no return to the app comes at the wizard's end.
         scope.launch { courseChangeStore.refresh(session.current) }
         scope.launch { crashReports.send(session.current) }
+        scope.launch { appHome.afterWizard() }
     }
 
     /**

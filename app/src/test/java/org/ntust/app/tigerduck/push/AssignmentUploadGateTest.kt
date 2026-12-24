@@ -1,6 +1,7 @@
 package org.ntust.app.tigerduck.push
 
 import android.content.Context
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.runBlocking
@@ -93,6 +94,42 @@ class AssignmentUploadGateTest {
         assertTrue(runCatching { api.uploadAssignments(homework, signIn) }.isFailure)
 
         assertEquals(0, uploads())
+    }
+
+    @Test
+    fun `with the class table off the assignment list stays here, whatever its own switch says`() = runTest {
+        prefs.syncCourses = false
+
+        api.uploadAssignments(homework, testSignIn())
+
+        assertTrue(prefs.syncAssignments)
+        assertEquals(0, uploads())
+    }
+
+    @Test
+    fun `a list waiting behind another is not sent once its switch went off, nor recorded as sent`() = runBlocking {
+        val held = backend.hold(UPLOAD)
+        val first = async(Dispatchers.Default) { api.uploadAssignments(homework, testSignIn()) }
+        withTimeout(10_000) { held.arrived.await() }
+        val read = CompletableDeferred<Unit>()
+        val longer = object : AbstractList<Assignment>() {
+            private val list = homework + homework.map { it.copy(assignmentId = "8") }
+            override val size: Int get() = list.size.also { read.complete(Unit) }
+            override fun get(index: Int) = list[index]
+        }
+        val second = async(Dispatchers.Default) { api.uploadAssignments(longer, testSignIn()) }
+        // It reads its list once past its first reading of the switch; then only the one out holds it.
+        withTimeout(10_000) { read.await() }
+        assertEquals(1, uploads())
+
+        prefs.syncAssignments = false
+        held.release(200)
+        withTimeout(10_000) { first.await() }
+        val afterFirst = prefs.school.assignmentsUploadFingerprint.get()
+        withTimeout(10_000) { second.await() }
+
+        assertEquals(1, uploads())
+        assertEquals(afterFirst, prefs.school.assignmentsUploadFingerprint.get())
     }
 
     private companion object {

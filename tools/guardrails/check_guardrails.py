@@ -136,7 +136,7 @@ ACCOUNT_COUNTER = re.compile(
     r"|cacheGeneration|accountEpoch|isStillSignedInAs)\b"
     r"|DataCache\.Generation|\b(?:generation|signIn): Int\b")
 DEMO_CHECK = re.compile(
-    r"\b(?:isDemo|isDemoSession|appDemoActive|demoMailbox|demoFromElsewhere)\b"
+    r"\b(?:isDemo|isDemoSession|appDemoActive|demoMailbox|demoFromElsewhere|demoNow)\b"
     r"|\b(?:demoAccount|demo)\.isActive\b|\.demoMode\b")
 STARTS_ACCOUNT_WORK = re.compile(r"\bStartsAccountWork\b")
 APP_PACKAGE = "/org/ntust/app/tigerduck/"

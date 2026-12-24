@@ -3,11 +3,9 @@ package org.ntust.app.tigerduck.push
 import com.google.gson.Gson
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
-import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
 import okhttp3.Call
 import okhttp3.Request
-import okhttp3.RequestBody.Companion.toRequestBody
 import org.ntust.app.tigerduck.BuildConfig
 import org.ntust.app.tigerduck.network.BackendServices
 import org.ntust.app.tigerduck.network.EmptyBody
@@ -26,12 +24,8 @@ import org.ntust.app.tigerduck.shared.Course
 import org.ntust.app.tigerduck.shared.account.SignIn
 import org.ntust.app.tigerduck.sync.DeviceClocks
 import org.ntust.app.tigerduck.sync.EditTime
-import org.ntust.app.tigerduck.sync.SyncCategory
 import org.ntust.app.tigerduck.sync.SyncPolicies
 import org.ntust.app.tigerduck.sync.outbox.EditFloors
-import java.text.SimpleDateFormat
-import java.util.Locale
-import java.util.TimeZone
 import java.util.concurrent.TimeUnit
 import javax.inject.Inject
 import javax.inject.Singleton
@@ -53,7 +47,6 @@ class PushApiClient @Inject constructor(
     private val baseUrl: String
         get() = resolveAnnouncementEndpoint(prefs).url.trimEnd('/')
     private val gson = Gson()
-    private val jsonType = "application/json".toMediaType()
 
     // Without the session's guard: the sign-out's unregister names its backend
     // and token itself, from the debt.
@@ -80,6 +73,8 @@ class PushApiClient @Inject constructor(
     private val ages = FieldAges(clocks) { floors?.get() }
     private val overrides = OverrideRequests(api, policies, { baseUrl }, ::authHeader, ages)
     private val courseSync = CourseSyncRequests(api, uploads, prefs, policies, { baseUrl }, ::authHeader, ages, uploadNews)
+
+    private val assignmentUploads = AssignmentUploads(api, prefs, policies, { baseUrl }, ::authHeader)
 
     /** The time of an edit made now, by the clocks the writes read their ages by: for a caller's own adds. */
     internal fun editedNow(): EditTime = clocks.now()
@@ -257,67 +252,8 @@ class PushApiClient @Inject constructor(
         target: CourseRef, ignore: Boolean?, moodleCourseId: Int?, signIn: SignIn, madeAt: EditTime?, allowed: () -> Boolean = { true },
     ): WriteAnswer = overrides.patchIgnore(target, ignore, moodleCourseId, signIn, madeAt, allowed)
 
-    private val assignmentUploads = UploadLedger(
-        store = object : UploadLedgerStore {
-            override val fingerprint: String? get() = prefs.school.assignmentsUploadFingerprint.get()
-            override val acceptedAtMs: Long get() = prefs.school.assignmentsUploadedAtMs.get()
-        },
-        clock = System::currentTimeMillis,
-    )
-
-    /**
-     * Fire-and-forget upload of the user's assignment list so the backend can
-     * persist it for cross-device sync. Callers wrap this in `runCatching`
-     * — a failure here must never block the normal fetch/save flow.
-     *
-     * A list the backend already accepted goes again only once it changes,
-     * or six hours on ([UploadLedger]); each upload defers the server's own
-     * Moodle sync by two hours. Pinned to [signIn], the sign-in the list was made under.
-     */
-    suspend fun uploadAssignments(assignments: List<Assignment>, signIn: SignIn) = withContext(Dispatchers.IO) {
-        if (!policies.current.syncs(SyncCategory.ASSIGNMENTS)) return@withContext
-        val iso8601 = SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss'Z'", Locale.US).apply {
-            timeZone = TimeZone.getTimeZone("UTC")
-        }
-        val items = assignments.sortedBy { it.assignmentId.toIntOrNull() ?: 0 }.map { a ->
-            listOfNotNull(
-                "moodle_assignment_id" to (a.assignmentId.toIntOrNull() ?: 0),
-                "course_no" to a.courseNo,
-                "course_name" to a.courseName,
-                "title" to a.title,
-                // The date the student's work is due, a teacher's extension included: what iOS
-                // uploads, and what the backend's own Moodle fetch writes (tigerduck-backend#82).
-                // Left out with none, which the backend stores as null and its reminders skip.
-                a.studentDueDate?.let { "due_at" to iso8601.format(it) },
-                "moodle_url" to a.moodleUrl,
-                "is_submitted" to a.isCompleted,
-                "grade" to null,
-            ).toMap()
-        }
-        val json = gson.toJson(mapOf("assignments" to items))
-        // Resolved once, for the fingerprint and the request alike, so the
-        // ledger remembers what this backend accepted; see uploadFingerprint.
-        val base = baseUrl
-        assignmentUploads.sendIfDue(
-            fingerprint = uploadFingerprint(base, json),
-            // The pair in one step, so a sign-out's clear cannot fall between the check and the
-            // record, or between the two; see UploadLedger.sendIfDue.
-            record = { fingerprint, atMs ->
-                signIn.ifCurrent {
-                    prefs.school.assignmentsUploadFingerprint.set(fingerprint, signIn)
-                    prefs.school.assignmentsUploadedAtMs.set(atMs, signIn)
-                }
-            },
-            signIn = signIn,
-        ) {
-            val service = api.at(base)
-            service.assignmentsUpload(authHeader(signIn), json.toRequestBody(jsonType)).execute().use { response ->
-                if (!response.isSuccessful) {
-                    throw PushApiException("uploadAssignments failed: HTTP ${response.code}", response.code, response.retryAfterMs())
-                }
-            }
-        }
-    }
+    /** The assignment list, when it is due and assignments sync; see [AssignmentUploads.upload]. */
+    suspend fun uploadAssignments(assignments: List<Assignment>, signIn: SignIn) = assignmentUploads.upload(assignments, signIn)
 
     /**
      * The course upload's call, with a deadline for the whole of it. PendingCourseAdds holds its
