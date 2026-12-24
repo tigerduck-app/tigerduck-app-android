@@ -55,12 +55,14 @@ import org.ntust.app.tigerduck.mail.smtp.SentCopy
 import org.ntust.app.tigerduck.mail.store.HeldSendStore
 import org.ntust.app.tigerduck.mail.store.MailCache
 import org.ntust.app.tigerduck.mail.testApplicationScope
+import org.ntust.app.tigerduck.shared.RequestStop
 import org.ntust.app.tigerduck.shared.account.SignInSeries
 import org.ntust.app.tigerduck.ui.screen.mail.SchoolMailComposeViewModel.ComposeError
 import org.ntust.app.tigerduck.ui.screen.mail.SchoolMailComposeViewModel.RecipientSlot
 import java.io.ByteArrayInputStream
 import java.io.File
 import org.ntust.app.tigerduck.mail.schoolMailSite
+import org.ntust.app.tigerduck.util.RequestStopRule
 
 /** The To field as it hands [value] over once it has been typed and the field left: one bubble per recipient. */
 private fun SchoolMailComposeViewModel.setTo(value: String) =
@@ -69,6 +71,7 @@ private fun SchoolMailComposeViewModel.setTo(value: String) =
 class SchoolMailComposeViewModelTest {
     @get:Rule val main = MainDispatcherRule()
     @get:Rule val tmp = TemporaryFolder()
+    @get:Rule val stop = RequestStopRule()
 
     // What the account and the notices launch, joined before TemporaryFolder deletes the cache
     // a sign-out may still be wiping there.
@@ -1346,6 +1349,92 @@ class SchoolMailComposeViewModelTest {
         assertEquals(listOf("slides.pdf"), state.attachments.map { it.fileName })
         assertEquals(listOf("notes.txt"), state.lostAttachments)
         assertNull("not a failure of the form's", state.error)
+    }
+
+    /** The update page comes up during the hold: the mail stays, unsent, for the update or the end of the block. */
+    @Test
+    fun `a held mail stays kept, unsent, when requests are stopped before it goes`() {
+        signedIn()
+        val vm = heldVm()
+        vm.send()
+        RequestStop.set(true)
+        // The page under the update page is gone, which ends the hold.
+        vm.sendHeldNow()
+        runOutTheHold()
+
+        assertTrue(repo.sent.isEmpty())
+        val kept = afterRestart().orphan(owner)
+        assertNotNull("kept", kept)
+        assertNull("not as one that may have gone out", kept?.sendingSinceMs)
+        assertFalse(vm.state.value.sending)
+        assertNull(vm.state.value.error)
+
+        RequestStop.set(false)
+        vm.send(holdMs = 0)
+        main.dispatcher.scheduler.runCurrent()
+        assertEquals(1, repo.sent.size)
+        assertNull(afterRestart().orphan(owner))
+    }
+
+    @Test
+    fun `nor is one lost when the stop comes as it goes out`() {
+        signedIn()
+        val vm = heldVm()
+        repo.onSend = { RequestStop.set(true) }
+        repo.sendError = MailError.Network()
+        vm.send()
+        runOutTheHold()
+
+        val kept = afterRestart().orphan(owner)
+        assertNotNull("kept", kept)
+        assertNull("it never went", kept?.sendingSinceMs)
+        assertFalse(vm.state.value.sending)
+    }
+
+    /** The update page covers the composer, and the update ends the app: the mail opens again after it. */
+    @Test
+    fun `a mail half written as requests are stopped is kept for after the update, and let go if the app is freed`() {
+        signedIn()
+        val vm = heldVm()
+        vm.setBody("half a sentence")
+        assertNull(afterRestart().orphan(owner))
+
+        RequestStop.set(true)
+        main.dispatcher.scheduler.runCurrent()
+        val kept = afterRestart().orphan(owner)
+        assertEquals("half a sentence", kept?.fields?.body)
+        assertNull("nothing went out", kept?.sendingSinceMs)
+        assertNull("still this composer's in this process", heldSends.orphan(owner))
+
+        RequestStop.set(false)
+        main.dispatcher.scheduler.runCurrent()
+        assertEquals("half a sentence", vm.state.value.body)
+        assertNull("on screen again, as before", afterRestart().orphan(owner))
+        assertTrue(repo.sent.isEmpty())
+    }
+
+    @Test
+    fun `an untouched composer leaves nothing behind`() {
+        signedIn()
+        vm(ComposeMode.NEW)
+        RequestStop.set(true)
+        main.dispatcher.scheduler.runCurrent()
+        assertNull(afterRestart().orphan(owner))
+    }
+
+    @Test
+    fun `a mail that may have gone out still says so after the update`() {
+        signedIn()
+        val vm = vm(ComposeMode.NEW)
+        vm.setTo("amy@mail.ntust.edu.tw")
+        repo.sendError = MailError.SendUnconfirmed()
+        vm.send()
+        RequestStop.set(true)
+        main.dispatcher.scheduler.runCurrent()
+        assertNotNull(afterRestart().orphan(owner)?.sendingSinceMs)
+        RequestStop.set(false)
+        main.dispatcher.scheduler.runCurrent()
+        assertNotNull(afterRestart().orphan(owner)?.sendingSinceMs)
     }
 }
 
