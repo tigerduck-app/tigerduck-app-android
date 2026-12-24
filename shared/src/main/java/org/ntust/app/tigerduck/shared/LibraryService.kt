@@ -409,8 +409,7 @@ class LibraryService(
         } catch (e: Exception) {
             Result.failure(e)
         }
-        // Kept whatever happens to the callers: a refusal that went unrecorded
-        // would let the password be sent again.
+        // Kept whatever happens to the callers: an unrecorded refusal would let the password go again.
         withContext(NonCancellable) {
             val failure = outcome.exceptionOrNull()
             when {
@@ -423,6 +422,7 @@ class LibraryService(
                         _storedSignIns.tryEmit(StoredSignIn.SIGNED_IN)
                     }
                 }
+                failure is RequestsStoppedException -> Unit // called off: no wait after it
                 // A failure says something only about the credentials still stored.
                 failure is LibraryServiceError.LoginFailed -> {
                     if (credentials.refuseLibraryPassword(accountGeneration, password, clock())) {

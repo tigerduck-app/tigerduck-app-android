@@ -17,6 +17,7 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
+import org.junit.Rule
 import org.junit.Test
 import org.ntust.app.tigerduck.appicon.AppIcon
 import org.ntust.app.tigerduck.appicon.showKeptIcon
@@ -24,12 +25,14 @@ import org.ntust.app.tigerduck.data.preferences.AppIconPreference
 import org.ntust.app.tigerduck.data.preferences.AppPreferences
 import org.ntust.app.tigerduck.data.preferences.CredentialManager
 import org.ntust.app.tigerduck.data.preferences.finishedCurrentOnboarding
+import org.ntust.app.tigerduck.shared.RequestStop
 import org.ntust.app.tigerduck.ui.FullReset
 import org.ntust.app.tigerduck.util.JvmContext
 import java.io.IOException
 import java.util.Collections
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
+import org.ntust.app.tigerduck.util.RequestStopRule
 
 /**
  * A launch or a return to the app: the app-home answer revalidated, then the Default icon handed a
@@ -37,6 +40,8 @@ import java.util.concurrent.TimeUnit
  * onboarding ends, nor after a full reset that came while the answer was on its way.
  */
 class AppHomeRefreshTest {
+    @get:Rule val stop = RequestStopRule()
+
 
     private val context = JvmContext()
     private val prefs = context.getSharedPreferences("app_home_refresh_test", 0)
@@ -266,5 +271,21 @@ class AppHomeRefreshTest {
     private companion object {
         const val SEVEN_DAYS = 7L * 24 * 60 * 60 * 1000
         const val ANSWER = """{"greetings":[],"icon_order":["TigerDuckChristmas"],"fetched_at":"2026-12-02T00:00:00Z"}"""
+    }
+
+    /**
+     * A wizard shown again by an update over a stored minimum (#611): the page that blocks the app
+     * covers the wizard, so without this nothing could free it but the store. The device asked this
+     * backend before, or nothing would block it.
+     */
+    @Test
+    fun `while the app is blocked the answer that can free it is asked for, wizard or not, and no icon follows`() = runTest {
+        onboarded = false
+        RequestStop.set(true)
+
+        refresh().run()
+
+        assertEquals(1, calls)
+        assertNull(icon.appliedOrder.value)
     }
 }

@@ -23,8 +23,11 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertTrue
+import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
+import org.ntust.app.tigerduck.shared.RequestStop
+import org.ntust.app.tigerduck.util.RequestStopRule
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
 import org.robolectric.Shadows.shadowOf
@@ -37,6 +40,8 @@ import org.robolectric.shadows.ShadowNetworkCapabilities
 @RunWith(RobolectricTestRunner::class)
 @Config(application = Application::class)
 class NetworkCheckerTest {
+    @get:Rule val stop = RequestStopRule()
+
     private val context = RuntimeEnvironment.getApplication()
     private val connectivity = context.getSystemService(ConnectivityManager::class.java)
 
@@ -246,5 +251,23 @@ class NetworkCheckerTest {
         collecting.cancel()
         runCurrent()
         assertEquals("stops watching with its collector", emptySet<Any>(), shadowOf(connectivity).networkCallbacks)
+    }
+
+    /** Pages take it as no network, and so ask again by themselves once the app is free ([OfflineRetry]). */
+    @Test
+    fun `while requests are stopped there is no network, and the end of that is a return`() = runTest(UnconfinedTestDispatcher()) {
+        system(validated = true)
+        val checker = checker()
+        var returns = 0
+        backgroundScope.launch { checker.changes().collect { returns++ } }
+        RequestStop.set(true)
+        assertFalse(checker.isAvailable())
+        assertFalse(checker.isReachable())
+        assertEquals("nothing asked", 0, probes)
+
+        val before = returns
+        RequestStop.set(false)
+        assertTrue(checker.isReachable())
+        assertEquals(before + 1, returns)
     }
 }

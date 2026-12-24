@@ -12,6 +12,7 @@ import org.ntust.app.tigerduck.mail.MailServerConfig
 import org.ntust.app.tigerduck.mail.MailServerConfigSource
 import org.ntust.app.tigerduck.mail.MailTransportSecurity
 import org.ntust.app.tigerduck.mail.compose.BuiltMessage
+import org.ntust.app.tigerduck.shared.RequestStop
 import javax.net.ssl.SSLSocketFactory
 
 fun interface MailTransport {
@@ -52,8 +53,10 @@ class AngusMailTransport(
             ssl = config.smtp.security == MailTransportSecurity.IMPLICIT_TLS, stillWanted,
         )
         try {
+            RequestStop.check()
             transport.connect(config.smtp.host, config.smtp.port, credentials.loginName, credentials.password)
             if (!stillWanted()) throw MailError.Abandoned()
+            RequestStop.check()
             transport.sendMessage(message.mime, message.envelopeRecipients.toTypedArray())
         } catch (e: Exception) {
             throw when {
@@ -82,6 +85,7 @@ private class EndOfMailWatchingTransport(
 ) : SMTPTransport(session, url, protocol, ssl) {
     /** The server's greeting is over and the password not yet sent, which Angus does right after. */
     override fun ehlo(domain: String?): Boolean = super.ehlo(domain).also {
+        RequestStop.check()
         if (!stillWanted()) throw MailError.Abandoned()
     }
 

@@ -13,7 +13,6 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
-import kotlinx.coroutines.flow.MutableStateFlow
 import org.junit.After
 import org.junit.Before
 import org.junit.Rule
@@ -36,7 +35,6 @@ class UpdateNoticeOutsideDemoTest {
     val composeRule = createAndroidComposeRule<ComponentActivity>()
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
-    private val belowMinimum = MutableStateFlow(false)
 
     @Before fun openGate() = ApiVersionGate.resetForTesting()
 
@@ -48,7 +46,7 @@ class UpdateNoticeOutsideDemoTest {
 
     private fun show(school: AccountSession) = composeRule.setContent {
         MaterialTheme {
-            UpdatePrompts(tooOldOutsideDemo(school, belowMinimum), setupPageShowing = false, openStore = {}) { Text("Another prompt") }
+            UpdatePrompts(tooOldOutsideDemo(school), setupPageShowing = false, openStore = {}) { Text("Another prompt") }
         }
     }
 
@@ -64,17 +62,15 @@ class UpdateNoticeOutsideDemoTest {
         val school = AccountSession(SignInSeries(), scope)
         show(school)
         school.startDemo(school.signIns.current) {}
-        belowMinimum.value = true
+        ApiVersionGate.note(BackendError(410, null))
         assertNotices(0)
 
         school.leaveDemo()
         assertNotices(1)
-        belowMinimum.value = false
-        assertNotices(0)
     }
 
     @Test
-    fun `entering the demo takes the notice down, a 410's too`() {
+    fun `entering the demo takes the notice down`() {
         val school = AccountSession(SignInSeries(), scope)
         show(school)
         ApiVersionGate.note(BackendError(410, "api_retired"))
@@ -87,7 +83,7 @@ class UpdateNoticeOutsideDemoTest {
     @Test
     fun `a process that starts in the demo shows nothing until it is left`() {
         val school = AccountSession(SignInSeries(demo = true), scope)
-        belowMinimum.value = true
+        ApiVersionGate.note(BackendError(410, null))
         show(school)
         assertNotices(0)
 
@@ -95,18 +91,14 @@ class UpdateNoticeOutsideDemoTest {
         assertNotices(1)
     }
 
-    /** A signed-in student below the minimum meets the 410 as well as the answer. */
     @Test
-    fun `both signals make one notice, and the second does not bring a closed one back`() {
+    fun `a second 410 does not bring a closed notice back`() {
         show(AccountSession(SignInSeries(), scope))
         ApiVersionGate.note(BackendError(410, "app_version_retired"))
-        belowMinimum.value = true
         assertNotices(1)
 
         composeRule.onNodeWithText("Got it").performClick()
-        assertNotices(0)
-        belowMinimum.value = false
-        belowMinimum.value = true
+        ApiVersionGate.note(BackendError(410, "api_retired"))
         assertNotices(0)
     }
 }

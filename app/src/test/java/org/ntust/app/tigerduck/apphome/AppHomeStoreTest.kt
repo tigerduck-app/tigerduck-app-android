@@ -12,11 +12,14 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
+import org.junit.Rule
 import org.junit.Test
+import org.ntust.app.tigerduck.shared.RequestStop
+import org.ntust.app.tigerduck.shared.tls.pinnedClientBuilder
 import org.ntust.app.tigerduck.ui.component.ServerStatusTracker
-import org.ntust.app.tigerduck.update.MinimumVersion
 import org.ntust.app.tigerduck.util.JvmContext
 import java.io.IOException
+import org.ntust.app.tigerduck.util.RequestStopRule
 
 /**
  * `GET /v4/app-home` (docs/api-v4.md, MOCK-SPEC 3.4-3.5), as the iPhone's `AppHomeFetch`
@@ -24,6 +27,8 @@ import java.io.IOException
  * kept and used for 7 days from its last fetch.
  */
 class AppHomeStoreTest {
+    @get:Rule val stop = RequestStopRule()
+
 
     private val prefs = JvmContext().getSharedPreferences("app_home_test", 0)
     private var base = "https://api.example.test/v4"
@@ -52,8 +57,11 @@ class AppHomeStoreTest {
         }
         .build()
 
-    private fun store(version: String = "4.1.1", channel: String = "play") =
-        AppHomeStore(prefs, client, { base }, version, { now }, MinimumVersion(channel, version, "https://api.example.test/v4"))
+    /** What each answer handed on: the base it came from, and its minimum versions. */
+    private val handedOn = mutableListOf<Pair<String, Map<String, String>>>()
+
+    private fun store(version: String = "4.1.1") =
+        AppHomeStore(prefs, client, { base }, version, { now }) { from, minimums -> handedOn += from to minimums }
 
     @Test
     fun `it asks without an account for this app and version, at the backend's base`() = runTest {
@@ -192,31 +200,23 @@ class AppHomeStoreTest {
         assertNull("the answer came from a backend no longer the one", store.fresh())
     }
 
-    /** #611: told without an account, on Play and F-Droid each by its own minimum. */
+    /** #611: told without an account, a 304 included, which says the last answer still holds. */
     @Test
-    fun `an answer whose minimum is above the running version says so, and one lowered or gone takes it back`() = runTest {
+    fun `each answer the backend gives or confirms hands on its minimum versions, at its base`() = runTest {
         val store = store()
-        assertFalse(store.belowMinimum.value)
         answer = Triple(200, minimums("4.2.0", "4.1.1"), "W/\"min\"")
         store.refresh()
-        assertTrue(store.belowMinimum.value)
-        store("4.1.1-fdroid", "fdroid").let {
-            it.refresh()
-            assertFalse("F-Droid's is its own", it.belowMinimum.value)
-        }
+        answer = Triple(304, "", null)
+        store.refresh()
+        answer = Triple(200, ANSWER, "W/\"none\"")
+        store.refresh()
 
-        answer = Triple(200, minimums("4.1.1", "4.1.1"), "W/\"lower\"")
-        store.refresh()
-        assertFalse(store.belowMinimum.value)
-        answer = Triple(200, minimums("4.2.0", "4.1.1"), "W/\"min\"")
-        store.refresh()
-        answer = Triple(200, ANSWER, "W/\"1\"")
-        store.refresh()
-        assertFalse("a backend that names none", store.belowMinimum.value)
+        val named = mapOf("play" to "4.2.0", "fdroid" to "4.1.1")
+        assertEquals(listOf(base to named, base to named, base to emptyMap()), handedOn)
     }
 
     @Test
-    fun `a failure, an error or a page in the way of the answer changes nothing, whichever way it stood`() = runTest {
+    fun `a failure, an error or a page in the way of the answer hands on nothing`() = runTest {
         val inTheWay = listOf(
             null,
             Triple(503, "", null),
@@ -224,74 +224,29 @@ class AppHomeStoreTest {
             Triple(200, "<html>Sign in to the Wi-Fi</html>", null),
             Triple(200, """{"minimum_versions":{"play":"9.0"}}""", null),
         )
-        val served = store()
-        for (it in inTheWay) {
-            answer = it
-            served.refresh()
-            assertFalse("$it", served.belowMinimum.value)
-        }
-
-        val refused = store()
-        answer = Triple(200, minimums("4.2.0", null), "W/\"min\"")
-        refused.refresh()
-        for (it in inTheWay) {
-            answer = it
-            refused.refresh()
-            assertTrue("$it", refused.belowMinimum.value)
-        }
-    }
-
-    @Test
-    fun `a stored answer says nothing until the backend confirms it, and never of a newer build`() = runTest {
-        answer = Triple(200, minimums("4.2.0", null), "W/\"min\"")
-        store().refresh()
-
-        answer = null
-        val offline = store()
-        offline.refresh()
-        assertFalse("the next launch, offline", offline.belowMinimum.value)
-
-        answer = Triple(304, "", null)
-        offline.refresh()
-        assertTrue("the backend says it still holds", offline.belowMinimum.value)
-
-        val updated = store("4.2.0")
-        updated.refresh()
-        assertFalse("the update meets it", updated.belowMinimum.value)
-    }
-
-    /** The clock decides how long a greeting shows, and must not decide this. */
-    @Test
-    fun `a clock far off, or one that jumps, changes nothing`() = runTest {
-        for (clock in listOf(0L, Long.MAX_VALUE / 2)) {
-            now = clock
-            answer = Triple(200, minimums("4.2.0", null), "W/\"min\"")
-            val store = store()
-            store.refresh()
-            assertTrue("refused at $clock", store.belowMinimum.value)
-
-            now = Long.MAX_VALUE / 2 - clock
-            assertTrue("still refused once the clock moved from $clock", store.belowMinimum.value)
-            answer = Triple(304, "", null)
-            store.refresh()
-            assertTrue("and confirmed there", store.belowMinimum.value)
-
-            answer = Triple(200, minimums("4.1.1", null), "W/\"met\"")
-            store.refresh()
-            assertFalse("met at $now", store.belowMinimum.value)
-        }
-    }
-
-    @Test
-    fun `a self-hosted backend's minimum is not followed, and moving to one takes the official one's back`() = runTest {
-        answer = Triple(200, minimums("4.2.0", null), "W/\"min\"")
         val store = store()
-        store.refresh()
-        assertTrue(store.belowMinimum.value)
+        for (it in inTheWay) {
+            answer = it
+            store.refresh()
+            assertEquals("$it", emptyList<Any>(), handedOn)
+        }
+    }
 
-        base = "https://duck.example.test/v4"
-        store.refresh()
-        assertFalse(store.belowMinimum.value)
+    /** Who answered decides, not the endpoint set by then, a 304 included. */
+    @Test
+    fun `an answer for an endpoint the setting has left is handed on as that one's`() = runTest {
+        val asked = base
+        answer = Triple(200, minimums("9.0", null), "W/\"min\"")
+        store().refresh()
+        handedOn.clear()
+        whileAnswering = { base = "https://third.example.test/v4" }
+        for (late in listOf(Triple(304, "", null), Triple(200, minimums("9.0", null), null))) {
+            base = asked
+            answer = late
+            store().refresh()
+            assertEquals(asked to mapOf("play" to "9.0"), handedOn.removeLast())
+        }
+        assertTrue(handedOn.isEmpty())
     }
 
     @Test
@@ -300,9 +255,18 @@ class AppHomeStoreTest {
         for (field in listOf("null", "[]", "\"9.0\"", "{\"play\":9}", "{\"play\":null}", "{\"play\":{}}")) {
             answer = Triple(200, """{"icon_order":["Naihu"],"minimum_versions":$field}""", null)
             assertTrue(field, store.refresh())
-            assertFalse(field, store.belowMinimum.value)
+            assertEquals(field, base to emptyMap<String, String>(), handedOn.last())
             assertEquals(listOf("Naihu"), store.fresh()?.iconOrder)
         }
+    }
+
+    /** The one request that goes out while the app is blocked, as its answer is what frees it. */
+    @Test
+    fun `it is asked while every other request is stopped`() = runTest {
+        val shared = pinnedClientBuilder(null).addInterceptor(client.interceptors.single()).build()
+        RequestStop.set(true)
+        assertTrue(AppHomeStore(prefs, shared, { base }, "4.1.1", { now }).refresh())
+        assertEquals(1, requests.size)
     }
 
     /** The calendar's GET tells the status dot whether the backend is up; this one does not. */

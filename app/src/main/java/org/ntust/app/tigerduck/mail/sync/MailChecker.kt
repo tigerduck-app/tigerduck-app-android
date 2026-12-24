@@ -20,6 +20,7 @@ import org.ntust.app.tigerduck.mail.model.MailSummary
 import org.ntust.app.tigerduck.mail.notify.MailNotifier
 import org.ntust.app.tigerduck.mail.store.MailCache
 import org.ntust.app.tigerduck.mail.store.MailStateStore
+import org.ntust.app.tigerduck.shared.RequestStop
 import org.ntust.app.tigerduck.shared.account.SignIn
 import java.time.Instant
 import javax.inject.Inject
@@ -76,6 +77,8 @@ class MailChecker @Inject constructor(
     @Volatile private var readSince = 0L
 
     suspend fun check(source: CheckSource): CheckOutcome {
+        // Before anything is dated: the first check once requests go out again is not throttled.
+        if (RequestStop.isStopped) return CheckOutcome.Failed(MailError.Network())
         val signIn = account.currentSignIn
         val outcome = if (!mutex.tryLock()) {
             CheckOutcome.Busy

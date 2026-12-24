@@ -176,6 +176,11 @@ one of `SchoolStores.atOnce`. The demo account's edits are kept there but never 
 the display sizes `DisplayScale` names and the device ID `PushIdentity` keeps through
 `getOrCreateString`.
 
+`minimumVersion` is the oldest version the official backend last said it serves, for this build's
+channel, and `minimumVersionFrom` that backend (`RequiredUpdate`): kept so a version below it is
+blocked from the first frame of the next start, and judged against the version that runs each time,
+so an update starts free. No student's, so no sign-out clears them; a full reset does.
+
 | Store | Name | Scope | Cleared in |
 |---|---|---|---|
 | tigerduck_prefs | `accentColorHex` | device | |
@@ -245,6 +250,8 @@ the display sizes `DisplayScale` names and the device ID `PushIdentity` keeps th
 | tigerduck_prefs | `libraryTabKeepChecked` | device | |
 | tigerduck_prefs | `mailBarQuestionAsked` | device | |
 | tigerduck_prefs | `mailTextZoom` | device | |
+| tigerduck_prefs | `minimumVersion` | device | |
+| tigerduck_prefs | `minimumVersionFrom` | device | |
 | tigerduck_prefs | `moodleOpenIn` | device | |
 | tigerduck_prefs | `notifyAssignmentOffsets` | device | |
 | tigerduck_prefs | `notifyAssignments` | device | |

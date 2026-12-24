@@ -14,6 +14,7 @@ import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
 import org.ntust.app.tigerduck.network.HtmlParser
 import org.ntust.app.tigerduck.network.retryAfterMs
+import org.ntust.app.tigerduck.shared.RequestsStoppedException
 import org.ntust.app.tigerduck.shared.account.SignIn
 import java.net.ConnectException
 import java.net.NoRouteToHostException
@@ -309,9 +310,10 @@ internal class SchoolEvaluationSite(
         return again
     }
 
-    /** A failure before a byte of the request left: the name not looked up, no connection made, no TLS session agreed. */
+    /** A failure before a byte of the request left: the name not looked up, no connection made, no TLS session agreed, or every request stopped. */
     private fun neverSent(error: Throwable): Boolean = generateSequence(error) { it.cause }.take(MAX_CAUSES).any {
-        it is UnknownHostException || it is ConnectException || it is NoRouteToHostException || it is SSLHandshakeException
+        it is UnknownHostException || it is ConnectException || it is NoRouteToHostException || it is SSLHandshakeException ||
+            it is RequestsStoppedException
     }
 
     private fun isBounced(page: Page): Boolean =

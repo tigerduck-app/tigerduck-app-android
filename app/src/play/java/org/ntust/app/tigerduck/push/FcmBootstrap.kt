@@ -11,6 +11,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.suspendCancellableCoroutine
 import org.ntust.app.tigerduck.di.ApplicationScope
+import org.ntust.app.tigerduck.shared.RequestStop
 import org.ntust.app.tigerduck.util.logSummary
 import javax.inject.Inject
 import javax.inject.Singleton
@@ -68,7 +69,8 @@ class FcmBootstrap @Inject constructor(
      * `BackgroundSyncWorker.doWork`, and when connectivity returns.
      */
     fun retryRegistrationIfDue() {
-        if (FirebaseApp.getApps(context).isEmpty()) return
+        // Nothing is fetched or counted as a failure while requests are stopped.
+        if (RequestStop.isStopped || FirebaseApp.getApps(context).isEmpty()) return
         scope.launch { registration.retryRegistrationIfDue { currentToken() } }
     }
 

@@ -11,6 +11,7 @@ import org.ntust.app.tigerduck.mail.MailProperties
 import org.ntust.app.tigerduck.mail.MailServerConfig
 import org.ntust.app.tigerduck.mail.MailServerConfigSource
 import org.ntust.app.tigerduck.mail.MailTransportSecurity
+import org.ntust.app.tigerduck.shared.RequestStop
 import java.util.concurrent.atomic.AtomicInteger
 import javax.net.ssl.SSLSocketFactory
 
@@ -32,6 +33,7 @@ class AngusMailSessionFactory(
             ssl = config.imap.security == MailTransportSecurity.IMPLICIT_TLS, stillWanted,
         )
         try {
+            RequestStop.check()
             store.connect(config.imap.host, config.imap.port, credentials.loginName, credentials.password)
             store.opened()
         } catch (e: Exception) {
@@ -64,6 +66,7 @@ private class AskingStore(
     override fun preLogin(p: IMAPProtocol) {
         val asked = stillWanted ?: { true }
         val refusal = try {
+            RequestStop.check()
             if (asked()) {
                 logins.incrementAndGet()
                 return
