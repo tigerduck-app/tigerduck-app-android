@@ -45,11 +45,15 @@ class CourseEvaluationsTest {
         /** While set, a captcha read waits for it. */
         var captchaGate: CompletableDeferred<Unit>? = null
 
+        /** While set, every captcha read fails with it. */
+        var captchaFailure: Exception? = null
+
         /** While set, a post waits for it, as one out on the network. */
         var postGate: CompletableDeferred<Unit>? = null
 
         /** Each captcha read's image is a new one, numbered, as the school's session holds only the last. */
         override suspend fun captcha(): ByteArray {
+            captchaFailure?.let { throw it }
             captchas++
             val image = byteArrayOf(captchas.toByte())
             captchaGate?.await()
@@ -198,6 +202,50 @@ class CourseEvaluationsTest {
         assertFalse(draft.state.value.notSent)
         assertTrue(draft.send())
         assertEquals(listOf(course.courseNo), site.posted)
+    }
+
+    @Test
+    fun `a send whose first captcha never comes sends nothing, says why, and keeps the form for another send`() = runTest {
+        val failures = listOf(
+            CourseEvaluationError.InvalidResponse() to EvaluationDraft.SendFailure.NOT_LOADED,
+            java.net.UnknownHostException("no name") to EvaluationDraft.SendFailure.OFFLINE,
+        )
+        val model = model().loaded()
+        val course = model.fillable(EvaluationSection.GENERAL).first()
+        val draft = EvaluationDraft(course, model)
+        draft.load()
+        draft.fillBest()
+        val answers = draft.state.value.answers
+        for ((failure, said) in failures) {
+            site.captchaFailure = failure
+            assertFalse(draft.send())
+            assertEquals(said, draft.state.value.sendFailure)
+            assertEquals(answers, draft.state.value.answers)
+            assertNull(draft.state.value.captchaImage)
+            assertTrue(draft.state.value.canSend)
+            assertFalse(model.isBusy)
+            assertTrue(site.posted.isEmpty())
+            draft.dismissSendFailure()
+            assertNull(draft.state.value.sendFailure)
+        }
+        site.captchaFailure = null
+        assertTrue(draft.send())
+        assertEquals(listOf(course.courseNo), site.posted)
+    }
+
+    @Test
+    fun `a sign-out as the first captcha fails says nothing on the form`() = runTest {
+        val model = model().loaded()
+        val draft = EvaluationDraft(model.fillable(EvaluationSection.GENERAL).first(), model)
+        draft.load()
+        draft.fillBest()
+        val reading = CompletableDeferred<Unit>().also { site.captchaGate = it }
+        val send = async { draft.send() }
+        runCurrent()
+        series.end()
+        reading.completeExceptionally(CourseEvaluationError.InvalidResponse())
+        assertTrue(send.await())
+        assertNull(draft.state.value.sendFailure)
     }
 
     @Test

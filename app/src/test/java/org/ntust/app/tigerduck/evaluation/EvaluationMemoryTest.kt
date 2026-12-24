@@ -32,11 +32,11 @@ class EvaluationMemoryTest {
     @Test
     fun `a list with a course left shows the dot in either term, and an all-done, empty or missing list does not`() {
         assertEquals(EvaluationCheck.Outcome.Pending(2), EvaluationCheck.of(list(true, false, false), start).outcome)
-        assertTrue(EvaluationCheck.of(list(false, term = EvaluationTerm.MIDTERM), start).showsDot)
+        assertTrue(EvaluationCheck.of(list(false, term = EvaluationTerm.MIDTERM), start).showsDot(start))
         assertEquals(EvaluationCheck.Outcome.AllDone, EvaluationCheck.of(list(true, true), start).outcome)
         assertEquals(EvaluationCheck.Outcome.NoList, EvaluationCheck.of(list(), start).outcome)
         assertEquals(EvaluationCheck.Outcome.NoList, EvaluationCheck.of(null, start).outcome)
-        assertFalse(listOf(list(true), list(), null).any { EvaluationCheck.of(it, start).showsDot })
+        assertFalse(listOf(list(true), list(), null).any { EvaluationCheck.of(it, start).showsDot(start) })
     }
 
     @Test
@@ -56,6 +56,71 @@ class EvaluationMemoryTest {
         assertTrue(noList.isFresh(start + day - 1))
         assertFalse(noList.isFresh(start + day))
         assertFalse(EvaluationCheck.of(list(false), start).isFresh(start))
+    }
+
+    @Test
+    fun `a pending result shows its dot for 3 days after its read began, and not under a clock set back past it`() {
+        val pending = EvaluationCheck.of(list(false), start)
+        assertTrue(pending.showsDot(start))
+        assertTrue(pending.showsDot(start + 3 * day - 1))
+        assertFalse(pending.showsDot(start + 3 * day))
+        assertFalse(pending.showsDot(start - 60_000))
+    }
+
+    @Test
+    fun `a refused password drops a pending result read before it, and nothing else`() {
+        val refusedAt = start + 60_000
+        memory.record(list(false), start, signIn, nowMs = start)
+        memory.forgetPending(refusedAt, signIn)
+        assertNull(memory.check.value)
+        assertNull(EvaluationMemory(context).check.value)
+
+        // One read since the refusal, on a session still signed in, stands.
+        memory.record(list(false), refusedAt, signIn, nowMs = refusedAt)
+        memory.forgetPending(refusedAt, signIn)
+        assertEquals(EvaluationCheck.Outcome.Pending(1), memory.check.value?.outcome)
+
+        memory.record(list(true), refusedAt + 1, signIn, nowMs = refusedAt + 1)
+        memory.forgetPending(refusedAt + 2, signIn)
+        assertEquals(EvaluationCheck.Outcome.AllDone, memory.check.value?.outcome)
+    }
+
+    @Test
+    fun `a read under way as the password is refused brings no dot back, and one after the refusal or the fix counts`() {
+        val refusedAt = start + 60_000
+        memory.forgetPending(refusedAt, signIn)
+        memory.record(list(false), start, signIn, nowMs = refusedAt + 1)
+        assertNull(memory.check.value)
+        assertNull(EvaluationMemory(context).check.value)
+
+        // Nothing left to fill is no dot, whenever it was read.
+        memory.record(list(true), start, signIn, nowMs = refusedAt + 1)
+        assertEquals(EvaluationCheck.Outcome.AllDone, memory.check.value?.outcome)
+        memory.record(list(false), refusedAt, signIn, nowMs = refusedAt + 1)
+        assertEquals(EvaluationCheck.Outcome.Pending(1), memory.check.value?.outcome)
+
+        // The school took a password again: no refusal holds, whatever the clock says since.
+        memory.forgetAccount()
+        memory.forgetPending(refusedAt, signIn)
+        memory.forgetPending(null, signIn)
+        memory.record(list(false), start, signIn, nowMs = refusedAt + 1)
+        assertEquals(EvaluationCheck.Outcome.Pending(1), memory.check.value?.outcome)
+    }
+
+    @Test
+    fun `a refusal says nothing of the next account`() {
+        memory.forgetPending(start + 60_000, signIn)
+        memory.forgetAccount()
+        memory.record(list(false), start, signIn, nowMs = start + 60_000)
+        assertEquals(EvaluationCheck.Outcome.Pending(1), memory.check.value?.outcome)
+    }
+
+    @Test
+    fun `a refusal of a sign-in that ended drops nothing`() {
+        memory.record(list(false), start, signIn, nowMs = start)
+        series.end()
+        memory.forgetPending(start + 1, signIn)
+        assertEquals(EvaluationCheck.Outcome.Pending(1), memory.check.value?.outcome)
     }
 
     @Test

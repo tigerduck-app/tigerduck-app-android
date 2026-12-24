@@ -261,7 +261,7 @@ internal fun CourseDetailContent(
                     Icon(
                         imageVector = Icons.Filled.Description,
                         contentDescription = stringResource(R.string.course_detail_syllabus),
-                        tint = MaterialTheme.colorScheme.primary,
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                 }
             }
@@ -270,7 +270,7 @@ internal fun CourseDetailContent(
                     Icon(
                         imageVector = Icons.AutoMirrored.Filled.OpenInNew,
                         contentDescription = stringResource(R.string.a11y_course_detail_open_moodle),
-                        tint = MaterialTheme.colorScheme.primary,
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                 }
             }

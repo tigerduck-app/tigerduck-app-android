@@ -30,16 +30,18 @@ class MailSender(
 ) {
     /**
      * Sends [mail], then files the copy over [sessions] -- the caller's already-authenticated
-     * connection, not a second one opened here.
+     * connection, not a second one opened here. [stillWanted] is asked until the message is handed
+     * over ([MailTransport.send]).
      */
     suspend fun send(
         credentials: MailCredentials,
         mail: OutgoingMail,
         sentFolder: String?,
         sessions: SentCopySession,
+        stillWanted: () -> Boolean = { true },
     ): SendResult {
         val built = builder.build(mail)
-        transport.send(credentials, built)
+        transport.send(credentials, built, stillWanted)
         // From here on the mail is delivered; nothing below may throw a send failure.
         val copy = if (sentFolder == null) SentCopy.NotAttempted else fileCopy(built, sentFolder, sessions)
         return SendResult(built.messageId, copy)

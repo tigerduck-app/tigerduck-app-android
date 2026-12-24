@@ -2,7 +2,9 @@ package org.ntust.app.tigerduck.ui.screen.classtable
 
 import android.app.Application
 import androidx.activity.ComponentActivity
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.text.TextLayoutResult
@@ -39,10 +41,14 @@ class ClassTableWeekHeaderTest {
     val composeRule = createAndroidComposeRule<ComponentActivity>()
 
     private var periodColWidth: Dp = 0.dp
+    private var accent = Color.Unspecified
+    private var secondary = Color.Unspecified
 
     private fun show(thisWeek: ClassTableWeek?, preset: VisualPreset = VisualPreset.TigerDuck) {
         composeRule.setContent {
             CompositionLocalProvider(LocalVisualStylePolicy provides VisualStylePolicy(preset)) {
+                accent = MaterialTheme.colorScheme.primary
+                secondary = MaterialTheme.colorScheme.onSurfaceVariant
                 periodColWidth = LocalVisualStylePolicy.current.classTablePeriodColumnWidth(1f)
                 val courses = listOf(CourseChangeFixture.course())
                 TimetableGrid(
@@ -55,6 +61,14 @@ class ClassTableWeekHeaderTest {
                 )
             }
         }
+    }
+
+    /** The color [label] is drawn in. */
+    private fun ink(label: Int): Color {
+        val layouts = mutableListOf<TextLayoutResult>()
+        val node = composeRule.onNodeWithText(composeRule.activity.getString(label)).fetchSemanticsNode()
+        val _ = node.config[SemanticsActions.GetTextLayoutResult].action!!.invoke(layouts)
+        return layouts.single().layoutInput.style.color
     }
 
     private fun week(termWeek: Int?) = ClassTableWeek(CourseChangeFixture.thursday, CourseChangeFixture.changes(), termWeek)
@@ -102,5 +116,20 @@ class ClassTableWeekHeaderTest {
     fun `a plain timetable has no week`() {
         show(null)
         assertEquals(emptyList<String>(), weekLabels())
+    }
+
+    @Test
+    fun `a plain timetable names every weekday in the secondary color`() {
+        show(null)
+        listOf(R.string.weekday_mon_short, R.string.weekday_tue_short, R.string.weekday_wed_short, R.string.weekday_thu_short, R.string.weekday_fri_short)
+            .forEach { assertEquals(secondary, ink(it)) }
+    }
+
+    @Test
+    fun `this week names today alone in the accent`() {
+        show(week(8))
+        assertEquals(accent, ink(R.string.weekday_thu_short))
+        listOf(R.string.weekday_mon_short, R.string.weekday_tue_short, R.string.weekday_wed_short, R.string.weekday_fri_short)
+            .forEach { assertEquals(secondary, ink(it)) }
     }
 }

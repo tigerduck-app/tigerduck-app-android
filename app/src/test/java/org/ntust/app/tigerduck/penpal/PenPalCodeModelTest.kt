@@ -110,6 +110,27 @@ class PenPalCodeModelTest {
     }
 
     @Test
+    fun `after a code that cannot be issued the next poll waits 4 seconds, then 8, 16 and 32, and 2 again once one is`() = test {
+        val model = model(this)
+        assertEquals(2_000L, model.pollDelayMillis)
+        for (wait in listOf(4_000L, 8_000L, 16_000L, 32_000L, 32_000L)) {
+            backend.answer("issue") { throw IOException("offline") }
+            model.poll()
+            assertEquals(wait, model.pollDelayMillis)
+        }
+
+        issuing()
+        backend.answer("owner") { PenPalStudent("B11300000", "王小華") }
+        model.poll()
+        assertEquals(2_000L, model.pollDelayMillis)
+
+        // A code on screen is read at the usual pace, whatever a read meets.
+        backend.answer("code $CODE_ID") { throw IOException("offline") }
+        model.poll()
+        assertEquals(2_000L, model.pollDelayMillis)
+    }
+
+    @Test
     fun `a device that may not pair is told so without a request`() = test {
         for (failure in listOf(PenPalPairingFailure.NEEDS_SYNC, PenPalPairingFailure.FDROID, PenPalPairingFailure.SIGNED_OUT)) {
             blocked = failure

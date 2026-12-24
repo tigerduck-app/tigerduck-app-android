@@ -14,6 +14,8 @@ internal class InMemoryStoredPasswordLatch : StoredPasswordLatch {
     private val state = MutableStateFlow<StoredPasswordLatch.Rejection?>(null)
     override val rejection: StateFlow<StoredPasswordLatch.Rejection?> = state.asStateFlow()
 
+    override val lastRefusedAtMs: Long? get() = state.value?.let { NOW }
+
     private val count = MutableStateFlow(0)
     override val refusals: StateFlow<Int> = count.asStateFlow()
 

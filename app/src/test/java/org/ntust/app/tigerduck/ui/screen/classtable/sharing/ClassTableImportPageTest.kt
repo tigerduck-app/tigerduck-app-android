@@ -46,6 +46,7 @@ import org.ntust.app.tigerduck.data.sharing.ImportedClassTableStore
 import org.ntust.app.tigerduck.data.sharing.ImportedPerson
 import org.ntust.app.tigerduck.penpal.PenPalAllows
 import org.ntust.app.tigerduck.penpal.PenPalRecord
+import org.ntust.app.tigerduck.penpal.PenPalVersions
 import org.ntust.app.tigerduck.shared.Course
 import org.ntust.app.tigerduck.shared.account.SignInSeries
 import org.robolectric.RobolectricTestRunner
@@ -149,7 +150,7 @@ class ClassTableImportPageTest {
         val lin = ImportedPerson(
             id = "6f1c2d1e-0b8a-4a57-9a8e-3c1f0e2d4b51", studentId = "B11300001", nickname = "Lin",
             importedAt = Instant.ofEpochMilli(1_791_900_000_500), sharedAt = null, terms = emptyList(),
-            penPal = PenPalRecord("林", Instant.ofEpochMilli(1_791_000_000_123), switches, switches),
+            penPal = PenPalRecord("林", Instant.ofEpochMilli(1_791_000_000_123), switches, switches, listed = PenPalVersions("3", "", "")),
         )
         runBlocking { penPals.update(SignInSeries().current) { listOf(lin) } }
         val model = ClassTableImportModel(penPals, { "B11300000" }, { true }, { _, _ -> emptyList() }, scope, onPairing = {})

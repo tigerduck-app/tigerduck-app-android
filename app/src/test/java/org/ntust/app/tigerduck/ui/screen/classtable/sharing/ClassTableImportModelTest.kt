@@ -22,6 +22,7 @@ import org.ntust.app.tigerduck.data.sharing.ImportedClassTableStore
 import org.ntust.app.tigerduck.data.sharing.ImportedPerson
 import org.ntust.app.tigerduck.penpal.PenPalAllows
 import org.ntust.app.tigerduck.penpal.PenPalRecord
+import org.ntust.app.tigerduck.penpal.PenPalVersions
 import org.ntust.app.tigerduck.shared.Course
 import org.ntust.app.tigerduck.shared.account.SignInSeries
 import org.ntust.app.tigerduck.ui.screen.classtable.sharing.ClassTableImportModel.ImportJob
@@ -473,7 +474,9 @@ class ClassTableImportModelTest {
         val lin = ImportedPerson(
             id = "6f1c2d1e-0b8a-4a57-9a8e-3c1f0e2d4b51", studentId = "B11300001", nickname = "Lin",
             importedAt = Instant.ofEpochMilli(1_791_900_000_500), sharedAt = null, terms = emptyList(),
-            penPal = PenPalRecord("林", Instant.ofEpochMilli(1_791_000_000_123), switches, switches),
+            penPal = PenPalRecord(
+                "林", Instant.ofEpochMilli(1_791_000_000_123), switches, switches, listed = PenPalVersions("3", "", ""),
+            ),
         )
         store.update(SignInSeries().current) { listOf(lin) }
         val kept = storeFile.readText()
@@ -492,6 +495,31 @@ class ClassTableImportModelTest {
         assertEquals(listOf(lin), store.tables.value.people)
         assertEquals(kept, storeFile.readText())
         assertTrue(looked.isEmpty())
+    }
+
+    @Test
+    fun `the share code of a pen pal whose class table is not live offers to replace it, and does`() = runTest {
+        val live = PenPalAllows(liveClassTable = true, clubs = false, assignments = false)
+        val off = live.copy(liveClassTable = false)
+        val lin = ImportedPerson(
+            id = "6f1c2d1e-0b8a-4a57-9a8e-3c1f0e2d4b51", studentId = "B11300001", nickname = "Lin",
+            importedAt = Instant.ofEpochMilli(1_791_900_000_500), sharedAt = null, terms = emptyList(),
+            penPal = PenPalRecord(
+                "林", Instant.ofEpochMilli(1_791_000_000_123), off, live, listed = PenPalVersions("3", "", ""),
+            ),
+        )
+        store.update(SignInSeries().current) { listOf(lin) }
+        val model = model()
+
+        assertTrue(model.scanned(mingCode))
+        val prompt = model.state.value.prompt
+        assertTrue("$prompt", prompt is Prompt.Replace && prompt.job.nickname == "Lin")
+        model.lookUp((prompt as Prompt.Replace).job)
+        advanceUntilIdle()
+
+        assertTrue(model.state.value.isFinished)
+        assertEquals(lin.id, store.tables.value.shownPersonId)
+        assertEquals(listOf(calculus), store.tables.value.people.single().courses("1151"))
     }
 
     @Test

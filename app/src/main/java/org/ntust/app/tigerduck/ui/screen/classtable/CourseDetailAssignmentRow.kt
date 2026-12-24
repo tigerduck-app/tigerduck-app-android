@@ -35,7 +35,7 @@ internal fun CourseDetailAssignmentRow(assignment: Assignment, onClick: () -> Un
         modifier = Modifier.clickable(role = Role.Button, onClick = onClick),
         colors = ListItemDefaults.colors(containerColor = MaterialTheme.colorScheme.surface),
         leadingContent = {
-            Icon(Icons.Outlined.Description, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
+            Icon(Icons.Outlined.Description, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
         },
         headlineContent = { Text(assignment.title, maxLines = 2, overflow = TextOverflow.Ellipsis) },
         supportingContent = {

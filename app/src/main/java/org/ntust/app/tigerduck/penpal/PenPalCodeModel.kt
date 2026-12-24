@@ -23,7 +23,7 @@ import java.util.concurrent.atomic.AtomicInteger
 
 /**
  * The student showing a pairing code, for one sign-in (iOS PenPalCodeModel, PenPalPairing.swift:
- * 87-219). The code sheet calls [poll] every 2 s while it is on screen: it issues a code when there
+ * 87-219). The code sheet calls [poll] every [pollDelayMillis] while it is on screen: it issues a code when there
  * is none, and reads the state of the one there is. The backend decides when a code has gone, never
  * this device's clock: a code gone, refused or no longer found is forgotten, and the next poll
  * issues another. A request shows its student as [State.asker] until this student answers it
@@ -102,6 +102,13 @@ class PenPalCodeModel internal constructor(
 
     // Counts the answers to a request, so a read sent before one is dropped once it has landed.
     private val answers = AtomicInteger()
+
+    /** How many codes in a row could not be issued. */
+    @Volatile
+    private var unissued = 0
+
+    /** How long to wait before the next [poll]: 2 s, twice as long after each code that could not be issued, up to 32 s. */
+    val pollDelayMillis: Long get() = POLL_MILLIS shl unissued.coerceAtMost(MAX_DOUBLINGS)
 
     /** False while this device may not pair, as after a visit to the settings that left TigerSync off. */
     val mayPairNow: Boolean get() = blocked() == null
@@ -251,6 +258,7 @@ class PenPalCodeModel internal constructor(
             val issued = try {
                 backend.issueCode(signIn)
             } catch (e: Exception) {
+                unissued++
                 _state.update { it.copy(failure = PenPalPairingFailure.of(e)) }
                 return@withContext null
             }
@@ -258,6 +266,7 @@ class PenPalCodeModel internal constructor(
                 takeBack(issued.id)
                 return@withContext null
             }
+            unissued = 0
             _state.update { it.copy(code = Code(issued.id, issued.link, issued.expiresAt), failure = null) }
             issued
         } ?: return
@@ -297,6 +306,8 @@ class PenPalCodeModel internal constructor(
 
     private companion object {
         const val TAG = "PenPalCode"
+        const val POLL_MILLIS = 2_000L
+        const val MAX_DOUBLINGS = 4
         val DEMO_LIFETIME: Duration = Duration.ofMinutes(10)
     }
 }

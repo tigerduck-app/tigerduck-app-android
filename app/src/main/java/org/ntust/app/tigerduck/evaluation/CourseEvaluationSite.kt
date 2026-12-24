@@ -112,8 +112,10 @@ internal class SchoolEvaluationSite(
         val rulesRefresh = async { rules.refresh() }
         val page = signedInPage(Request.Builder().url(ENTRY_URL).get().build())
         rulesRefresh.await()
-        // A server error at the entry page says nothing about whether an evaluation is open.
+        // While no evaluation is open the service answers 200 at the entry page itself. Any other
+        // status says nothing about whether one is.
         if (page.status >= 500) throw CourseEvaluationError.ServerError()
+        if (page.status !in SUCCESS) throw CourseEvaluationError.InvalidResponse()
         val term = EvaluationTerm.ofListPath(page.url.encodedPath) ?: return@coroutineScope null
         parsed(EvaluationReport.Kind.LIST, term, page, rules.current()) { EvaluationListPage.parse(page.html, term, it) }
     }
@@ -125,6 +127,29 @@ internal class SchoolEvaluationSite(
     }
 
     override suspend fun form(course: EvaluationCourse, list: EvaluationList): EvaluationForm {
+        var opened = course
+        var page = page(opening(course, list))
+        if (isBounced(page)) {
+            // The list's token ended with its session: the form is asked with a new list's.
+            val renewed = list(list.term)
+            opened = renewed.courses.firstOrNull { it.courseNo == course.courseNo } ?: throw CourseEvaluationError.InvalidResponse()
+            page = page(opening(opened, renewed))
+            if (isBounced(page)) throw CourseEvaluationError.NotAuthenticated()
+        }
+        if (page.status >= 500) throw CourseEvaluationError.ServerError()
+        if (page.url.encodedPath != list.term.formPath) throw CourseEvaluationError.PageChanged()
+        val current = rules.current()
+        val form = parsed(EvaluationReport.Kind.FORM, list.term, page, current) {
+            EvaluationFormPage.parse(page.html, list.term, opened, english, it)
+        }
+        if (form.unlisted.isNotEmpty() && page.status in SUCCESS) {
+            report(EvaluationReport.Kind.UNKNOWN_FORM, list.term, form.unlisted, page.html, current.etag)
+        }
+        return form
+    }
+
+    /** The request that opens [course]'s form from [list], with that list's token. */
+    private fun opening(course: EvaluationCourse, list: EvaluationList): Request {
         val opening = course.opening ?: throw CourseEvaluationError.InvalidResponse()
         val body = FormEncoding.body(
             listOf(
@@ -132,17 +157,7 @@ internal class SchoolEvaluationSite(
                 "givelessonteach" to opening.givelessonteach, "__RequestVerificationToken" to list.token,
             ),
         )
-        val page = signedInPage(posting(list.term.formPath, body, referer = list.term.listPath))
-        if (page.status >= 500) throw CourseEvaluationError.ServerError()
-        if (page.url.encodedPath != list.term.formPath) throw CourseEvaluationError.PageChanged()
-        val current = rules.current()
-        val form = parsed(EvaluationReport.Kind.FORM, list.term, page, current) {
-            EvaluationFormPage.parse(page.html, list.term, course, english, it)
-        }
-        if (form.unlisted.isNotEmpty() && page.status in SUCCESS) {
-            report(EvaluationReport.Kind.UNKNOWN_FORM, list.term, form.unlisted, page.html, current.etag)
-        }
-        return form
+        return posting(list.term.formPath, body, referer = list.term.listPath)
     }
 
     // A few at a time: the school once took a burst from one address for an attack.

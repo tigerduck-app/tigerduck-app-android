@@ -1,6 +1,7 @@
 package org.ntust.app.tigerduck.mail.imap
 
 import org.ntust.app.tigerduck.mail.MailCredentials
+import org.ntust.app.tigerduck.mail.MailError
 import org.ntust.app.tigerduck.mail.MarkFlag
 import org.ntust.app.tigerduck.mail.index.MailSearchText
 import org.ntust.app.tigerduck.mail.model.FolderStatus
@@ -107,4 +108,13 @@ interface MailSession : Closeable {
 fun interface MailSessionFactory {
     /** Connects and logs in. Throws [org.ntust.app.tigerduck.mail.MailError]. */
     fun open(credentials: MailCredentials): MailSession
+
+    /**
+     * [open], asking [stillWanted] once the server is reached and before the password goes: a no
+     * closes the connection and throws [org.ntust.app.tigerduck.mail.MailError.Abandoned].
+     */
+    fun open(credentials: MailCredentials, stillWanted: () -> Boolean): MailSession {
+        if (!stillWanted()) throw MailError.Abandoned()
+        return open(credentials)
+    }
 }
