@@ -192,6 +192,25 @@ class SignOutConfirmationTest {
         assertEquals(emptySet<SignOutLoss>(), check.losses())
     }
 
+    @Test
+    fun `a share code's class table kept for a pen pal who is not live is named`() = runTest {
+        val off = SHARES.copy(liveClassTable = false)
+        val penPal = ImportedPerson(
+            id = "6f1c2d1e-0b8a-4a57-9a8e-3c1f0e2d4b51", studentId = "B11300001", nickname = "Lin",
+            importedAt = Instant.ofEpochMilli(1_791_900_000_500), sharedAt = null, terms = emptyList(),
+            penPal = PenPalRecord(name = "Lin", pairedAt = Instant.ofEpochMilli(1_791_000_000_123), allowsMe = off, iAllow = SHARES),
+        )
+        imported.update(testSignIn()) { listOf(penPal) }
+        assertEquals(emptySet<SignOutLoss>(), check.losses())
+
+        val code = ClassTableShareCode(
+            ClassTableShareCode.Format.TIGER_DUCK, "B11300001", null, listOf(ClassTableShareCode.Term("1141", listOf("CS1001301"))),
+        )
+        imported.add(code, "", emptyMap())
+
+        assertEquals(setOf(IMPORTED_CLASS_TABLES), check.losses())
+    }
+
     // iOS SignOutCheck.swift:14: the nicknames, sections and order of the pen pals, and the own nickname.
     @Test
     fun `a pen pal change the backend has not taken is asked about, whatever TigerSync keeps`() = runTest {

@@ -141,7 +141,7 @@ class ImportedClassTableStore internal constructor(
         if (index >= 0) {
             val old = people[index]
             if (!takesShareCode(old)) return@locked old
-            val penPal = old.penPal?.let { it.copy(applied = it.applied.copy(classTable = null)) }
+            val penPal = old.penPal?.let { it.copy(applied = it.applied.copy(classTable = null), tableFromCode = true) }
             person = old.copy(importedAt = at, sharedAt = code.sharedAt, terms = terms, penPal = penPal)
             updated = people.mapIndexed { i, old -> if (i == index) person else old }
         } else {
