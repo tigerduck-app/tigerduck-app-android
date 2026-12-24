@@ -1,5 +1,7 @@
 package org.ntust.app.tigerduck.ui.screen.onboarding
 
+import org.ntust.app.tigerduck.R
+
 /**
  * What the privacy page says in this build. The other flavor ships a same-named object.
  *
@@ -12,7 +14,7 @@ internal object PrivacyPageBuild {
     const val VERSION = 1
 
     /** The text that says what changed, for a student shown the page again; null shows none. */
-    val whatChanged: Int? = null
+    val whatChanged: Int? = R.string.onboarding_privacy_changed_crash_reports
 
     /** Whether the page asks about usage analytics, which only the Play build has. */
     const val OFFERS_ANALYTICS = true
