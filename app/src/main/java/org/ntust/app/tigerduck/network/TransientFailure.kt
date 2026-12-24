@@ -107,8 +107,8 @@ internal fun isTransientStatus(code: Int): Boolean =
     code in SERVER_ERRORS || code == REQUEST_TIMEOUT || code == TOO_MANY_REQUESTS
 
 /**
- * How long a 429 [error] asks to be left before it is asked again (its `Retry-After`), or null:
- * any other failure, or a 429 that does not say.
+ * How long [error], a status that says "not now" ([isTransientStatus]), asks to be left before it is
+ * asked again (its `Retry-After`), or null: any other failure, or one that does not say (#928).
  */
 fun retryAfterMs(error: Throwable): Long? {
     val (status, asked) = when (error) {
@@ -120,9 +120,10 @@ fun retryAfterMs(error: Throwable): Long? {
         is CourseServiceError.HttpStatus -> error.code to error.retryAfterMs
         is NtustPortalError.InvalidResponse -> (error.code ?: return null) to error.retryAfterMs
         is ClassroomUsageError.ServerError -> error.code to error.retryAfterMs
+        is CourseEvaluationError.ServerError -> return error.retryAfterMs
         else -> return null
     }
-    return asked.takeIf { status == TOO_MANY_REQUESTS }
+    return asked.takeIf { isTransientStatus(status) }
 }
 
 /**

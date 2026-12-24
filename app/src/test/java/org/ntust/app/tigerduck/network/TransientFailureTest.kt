@@ -183,17 +183,26 @@ class TransientFailureTest {
     }
 
     @Test
-    fun `a 429's Retry-After is read from the failure, and nothing else's`() {
+    fun `the Retry-After of a status that says not now is read from the failure, and nothing else's`() {
         assertEquals(30_000L, retryAfterMs(MoodleWebserviceError.HttpStatus(429, retryAfterMs = 30_000L)))
         assertEquals(2_000L, retryAfterMs(SsoLoginError.HttpStatus(429, retryAfterMs = 2_000L)))
         assertEquals(5_000L, retryAfterMs(BackendException(BackendError(429, null, retryAfterMs = 5_000L), "slow down")))
         assertNull(retryAfterMs(MoodleWebserviceError.HttpStatus(429)))
-        assertNull(retryAfterMs(MoodleWebserviceError.HttpStatus(503, retryAfterMs = 30_000L)))
         assertNull(retryAfterMs(SocketTimeoutException("timeout")))
         // The score page and the sync carry theirs too.
         assertEquals(60_000L, retryAfterMs(NtustScoreError.InvalidResponse(429, retryAfterMs = 60_000L)))
         assertEquals(60_000L, retryAfterMs(PushApiException("sync/full failed: HTTP 429", 429, retryAfterMs = 60_000L)))
-        assertNull(retryAfterMs(PushApiException("sync/full failed: HTTP 503", 503, retryAfterMs = 60_000L)))
+        // A 5xx and a 408 as a 429, from every server (#928).
+        for (code in listOf(500, 503, 408)) {
+            for (error in listOf(
+                MoodleWebserviceError.HttpStatus(code, 60_000L), SsoLoginError.HttpStatus(code, 60_000L),
+                BackendException(BackendError(code, null, 60_000L), "away"), PushApiException("away", code, 60_000L),
+                NtustScoreError.InvalidResponse(code, 60_000L), CourseServiceError.HttpStatus(code, 60_000L),
+                NtustPortalError.InvalidResponse(code, 60_000L), ClassroomUsageError.ServerError(code, 60_000L),
+            )) assertEquals("$error", 60_000L, retryAfterMs(error))
+        }
+        assertEquals(60_000L, retryAfterMs(org.ntust.app.tigerduck.evaluation.CourseEvaluationError.ServerError(60_000L)))
+        assertNull("no status to come back to", retryAfterMs(SsoLoginError.HttpStatus(403, 60_000L)))
     }
 
     /** OkHttp's own when a call is cancelled under it: no failure, as a coroutine's cancellation. */

@@ -30,7 +30,7 @@ sealed class SsoLoginError : Exception() {
     /**
      * SSO, or the service it signs in to, answered with a failure status in place of a page: a
      * 5xx, a 408 or a 429 ([isTransientFailure]), or on the sign-in form's POST any 4xx.
-     * [retryAfterMs] is what a 429's `Retry-After` asks for, when it says.
+     * [retryAfterMs] is what its `Retry-After` asks for, when it says.
      */
     data class HttpStatus(val code: Int, val retryAfterMs: Long? = null) : SsoLoginError()
 

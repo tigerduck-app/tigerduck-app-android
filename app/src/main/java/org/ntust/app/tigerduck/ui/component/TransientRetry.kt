@@ -40,7 +40,7 @@ internal val RETRY_DELAYS_MS = listOf(1_000L, 3_000L, 5_000L)
 internal class RetryWait(val heldMs: Long, val restMs: Long)
 
 /**
- * The wait before asking again after [error], [wait] by the schedule: a 429's `Retry-After` is
+ * The wait before asking again after [error], [wait] by the schedule: the server's `Retry-After` is
  * honored, never asked again sooner, not even on a pull, and one that asks for longer than the
  * schedule's longest wait ends the retries, null, rather than spin the dot that long (#928).
  */

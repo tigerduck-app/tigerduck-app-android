@@ -30,7 +30,7 @@ sealed interface PostFailure {
     /**
      * The password went out and no answer the app could use came back: a timeout, a dropped
      * connection, a server error, a page it could not read. 10 seconds, 1 minute, 5 minutes, then
-     * every 5 minutes, quietly, and never sooner than [retryAfterMs], what a 429's Retry-After asked.
+     * every 5 minutes, quietly, and never sooner than [retryAfterMs], what its Retry-After asked.
      */
     data class NoAnswer(val retryAfterMs: Long? = null) : PostFailure
 
@@ -43,7 +43,7 @@ sealed interface PostFailure {
          * What [error], thrown once the post of the password began, counts as. Where it failed
          * decides, never what it is: every failure once the password went out counts, a TLS reset,
          * a page that cannot be read and a connection refused on the way to SSO's answer
-         * included, as a [NoAnswer] (with a 429's Retry-After), or a [NotAccepted] for a 4xx the
+         * included, as a [NoAnswer] (with its Retry-After), or a [NotAccepted] for a 4xx the
          * school answered the form with, an expired one say. Null only for a failure the POST met
          * before its body went out ([passwordNeverLeft]), a cancellation, and the school's own
          * refusal, which its caller counts (#928).

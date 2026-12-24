@@ -541,4 +541,18 @@ class TransientRetryTest {
         assertEquals(1, posts)
         assertEquals(0L, currentTime)
     }
+
+    /** The server said when to come back, whichever status it said it with (#928). */
+    @Test
+    fun `a 503 is asked again no sooner than its Retry-After, and one that asks for a minute ends the retries`() = runTest {
+        val short = Flaky(failures = 1) { SsoLoginError.HttpStatus(503, retryAfterMs = 4_000L) }
+        assertEquals("answer", retryingTransient { short.attempt(currentTime) })
+        assertEquals(listOf(0L, 4_000L), short.attemptsAt)
+
+        val long = Flaky(failures = Int.MAX_VALUE) { NtustScoreError.InvalidResponse(503, retryAfterMs = 60_000L) }
+        val failure = runCatching { retryingTransient { long.attempt(currentTime) } }.exceptionOrNull()
+        assertTrue("got $failure", failure is NtustScoreError.InvalidResponse)
+        assertEquals(1, long.attemptsAt.size)
+        assertEquals(4_000L, currentTime)
+    }
 }

@@ -13,6 +13,7 @@ import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
 import org.ntust.app.tigerduck.network.HtmlParser
+import org.ntust.app.tigerduck.network.retryAfterMs
 import org.ntust.app.tigerduck.shared.account.SignIn
 import java.net.ConnectException
 import java.net.NoRouteToHostException
@@ -27,8 +28,8 @@ sealed class CourseEvaluationError(message: String) : Exception(message) {
     /** A page the readers were not written against; it was reported when it came back 2xx. */
     class PageChanged : CourseEvaluationError("course evaluation page changed")
 
-    /** A 5xx at the school: a passing server error, asked again ([org.ntust.app.tigerduck.network.isTransientFailure]). */
-    class ServerError : CourseEvaluationError("course evaluation: server error")
+    /** A 5xx at the school: a passing server error, asked again ([org.ntust.app.tigerduck.network.isTransientFailure]), no sooner than its `Retry-After`. */
+    class ServerError(val retryAfterMs: Long? = null) : CourseEvaluationError("course evaluation: server error")
 }
 
 /** A post's outcome, the list read after it, and when that read began. */
@@ -97,7 +98,7 @@ internal class SchoolEvaluationSite(
     private val sleep: suspend (Long) -> Unit,
     private val now: () -> Long = System::currentTimeMillis,
 ) : EvaluationSite {
-    private class Page(val html: String, val url: HttpUrl, val status: Int, val location: String? = null)
+    private class Page(val html: String, val url: HttpUrl, val status: Int, val location: String? = null, val retryAfterMs: Long? = null)
 
     private val client: OkHttpClient get() = school.client
 
@@ -114,7 +115,7 @@ internal class SchoolEvaluationSite(
         rulesRefresh.await()
         // While no evaluation is open the service answers 200 at the entry page itself. Any other
         // status says nothing about whether one is.
-        if (page.status >= 500) throw CourseEvaluationError.ServerError()
+        if (page.status >= 500) throw CourseEvaluationError.ServerError(page.retryAfterMs)
         if (page.status !in SUCCESS) throw CourseEvaluationError.InvalidResponse()
         val term = EvaluationTerm.ofListPath(page.url.encodedPath) ?: return@coroutineScope null
         parsed(EvaluationReport.Kind.LIST, term, page, rules.current()) { EvaluationListPage.parse(page.html, term, it) }
@@ -122,7 +123,7 @@ internal class SchoolEvaluationSite(
 
     override suspend fun list(term: EvaluationTerm): EvaluationList {
         val page = signedInPage(Request.Builder().url(url(term.listPath)).get().build())
-        if (page.status >= 500) throw CourseEvaluationError.ServerError()
+        if (page.status >= 500) throw CourseEvaluationError.ServerError(page.retryAfterMs)
         return parsed(EvaluationReport.Kind.LIST, term, page, rules.current()) { EvaluationListPage.parse(page.html, term, it) }
     }
 
@@ -136,7 +137,7 @@ internal class SchoolEvaluationSite(
             page = page(opening(opened, renewed))
             if (isBounced(page)) throw CourseEvaluationError.NotAuthenticated()
         }
-        if (page.status >= 500) throw CourseEvaluationError.ServerError()
+        if (page.status >= 500) throw CourseEvaluationError.ServerError(page.retryAfterMs)
         if (page.url.encodedPath != list.term.formPath) throw CourseEvaluationError.PageChanged()
         val current = rules.current()
         val form = parsed(EvaluationReport.Kind.FORM, list.term, page, current) {
@@ -286,7 +287,7 @@ internal class SchoolEvaluationSite(
         school.useLanguage(english, SERVICE)
         try {
             through.newCall(request).execute().use { response ->
-                Page(response.body.string(), response.request.url, response.code, response.header("Location"))
+                Page(response.body.string(), response.request.url, response.code, response.header("Location"), response.retryAfterMs())
             }
         } finally {
             school.keepSitesChinese()
