@@ -112,25 +112,30 @@ class ShownPersonActions internal constructor(
 
     /**
      * A pull to refresh on someone else's class table, [shown] as the page draws it, for [signIn]:
-     * reads the pen pals, then looks the term the pull was made on up again as the read left it,
-     * though another is picked meanwhile (iOS ShownPersonModel.refresh(semester:after:)). A person
-     * the read took away is not looked up, and a lookup that fails is no failure once they are gone.
+     * reads the pen pals, then looks the person and the term the pull was made on up again as the
+     * read left them, though another is shown or picked meanwhile (iOS
+     * ShownPersonModel.refresh(semester:for:after:)); an imported class table the read turned into a
+     * pen pal is looked up as that one. A person the read took away is not looked up, nor anyone once
+     * [signIn] has ended, and a lookup that fails is told only while their class table is shown.
      * The demo looks nothing up: the school would refuse it, as every request of the demo's.
      */
     suspend fun refresh(shown: () -> ShownClassTable, signIn: SignIn) {
-        val semester = shown().takeIf { it.person != null }?.semester
-        if (_isRefreshing.value || semester == null) return
+        val table = shown()
+        val pulled = table.person ?: return
+        if (_isRefreshing.value) return
         _isRefreshing.value = true
         try {
             read(signIn)
-            if (demo(signIn)) return
-            val table = shown()
+            if (!signIn.isCurrent || demo(signIn)) return
             // From the store, which the read has written, rather than the page, which may not have drawn it yet.
-            val person = table.person?.let { drawn -> store.tables.value.people.firstOrNull { it.id == drawn.id } } ?: return
-            val term = person.terms.firstOrNull { it.semester == semester } ?: return
+            val people = store.tables.value.people
+            val person = people.firstOrNull { it.id == pulled.id }
+                ?: people.firstOrNull { it.penPal != null && it.studentId != null && it.studentId == pulled.studentId }
+                ?: return
+            val term = person.terms.firstOrNull { it.semester == table.semester } ?: return
             val refreshed = lookUpTerm(term.semester, term.courseNos, term.courses, signIn)
             if (refreshed == null) {
-                if (signIn.isCurrent && store.tables.value.people.any { it.id == person.id }) _problems.tryEmit(ImportedTableProblem.LOOKUP_FAILED)
+                if (signIn.isCurrent && shown().person?.id == person.id && store.tables.value.people.any { it.id == person.id }) _problems.tryEmit(ImportedTableProblem.LOOKUP_FAILED)
                 return
             }
             val change = store.updateCourses(person.id, term.semester, term.courseNos, refreshed, person.importedAt, signIn)
