@@ -63,6 +63,9 @@ class MoodleWebSignInTest {
     /** Runs as Moodle's OIDC entry is asked for, before its answer. */
     private var onEntry: () -> Unit = {}
 
+    /** Runs as SSO's authorize is reached, with the jar of the client that made the call. */
+    private var onSso: (CookieJar) -> Unit = {}
+
     /** How long Moodle's OIDC entry blocks, cancelled or not, as a stuck lookup of its address does. */
     private var entryBlocksMs = 0L
 
@@ -149,6 +152,27 @@ class MoodleWebSignInTest {
         assertTrue(jars[0] !== jars[1])
         assertEquals(emptyList<Cookie>(), appJar.loadForRequest("$MOODLE/".toHttpUrl()))
     }
+
+    @Test
+    fun `a new device cookie SSO sets during the run goes back to the app's jar, and Moodle's cookies are all it hands back`() =
+        runTest(UnconfinedTestDispatcher()) {
+            appHoldsSsoSession()
+            val sso = "https://$SSO_HOST/".toHttpUrl()
+            fun device(value: String) =
+                listOfNotNull(Cookie.parse(sso, "__Host-sso_device=$value; Max-Age=31536000; Path=/; Secure; HttpOnly"))
+            appJar.saveFromResponse(sso, device("old"))
+            var carried: String? = null
+            onSso = { jar ->
+                carried = jar.loadForRequest(sso).singleOrNull { it.name == "__Host-sso_device" }?.value
+                jar.saveFromResponse(sso, device("new"))
+            }
+
+            val cookies = service().signInToWebsite()
+
+            assertEquals("old", carried)
+            assertEquals("new", appJar.loadForRequest(sso).single { it.name == "__Host-sso_device" }.value)
+            assertEquals(listOf("MoodleSession", "MOODLEID1_"), cookies.map { it.name })
+        }
 
     @Test
     fun `a page of SSO's own in place of the bridge, a second factor say, is a failure with nothing posted`() = runTest(UnconfinedTestDispatcher()) {
@@ -268,6 +292,7 @@ class MoodleWebSignInTest {
                 onEntry()
                 // SSO's authorize, which skips its sign-in form for a browser that holds its session.
                 val sso = "https://$SSO_HOST/connect/authorize".toHttpUrl()
+                onSso(jar)
                 if (jar.loadForRequest(sso).any { it.name == SSO_COOKIE }) {
                     val (at, page) = ssoAuthorize()
                     Triple(at, page, emptyList())

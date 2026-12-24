@@ -144,7 +144,7 @@ internal class AccountStateInventory(
 
     /**
      * Sources handed a file another source opens, under no constant of their own: the token stores,
-     * the owed unregister and the device secret share the credential store CredentialManager opens,
+     * the owed unregister, the device secret and SSO's device cookie share the credential store CredentialManager opens,
      * and the school's keys, the accent's upgrade step, the members list's pin, the app icon,
      * School Mail's text size, the text viewer's options and the per-app locale's marker the
      * preferences AppPreferences opens; the sync switches' owed PATCH and the version report keep theirs in the diagnostics file
@@ -154,6 +154,7 @@ internal class AccountStateInventory(
         "V3TokenStore.kt" to "tigerduck_credentials",
         "PendingUnregisterPrefs.kt" to "tigerduck_credentials",
         "DeviceSecretPrefs.kt" to "tigerduck_credentials",
+        "SsoDeviceCookiePrefs.kt" to "tigerduck_credentials",
         "SchoolKeys.kt" to "tigerduck_prefs",
         "AccentUpgrade.kt" to "tigerduck_prefs",
         "PinMyselfPreference.kt" to "tigerduck_prefs",

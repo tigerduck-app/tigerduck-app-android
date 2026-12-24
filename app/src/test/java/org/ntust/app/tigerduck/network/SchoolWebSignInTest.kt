@@ -65,6 +65,12 @@ class SchoolWebSignInTest {
     /** Cookies of the whole domain that SSO's authorize and the site's callback set on the way. */
     private var domainCookiesOnTheWay = false
 
+    /** The device cookie each request met in its client's jar, by value. */
+    private val deviceSeen = CopyOnWriteArrayList<String?>()
+
+    /** What SSO sets on the way of each request. */
+    private var ssoSets: List<String> = emptyList()
+
     /** Whether the call the blocking page waits on saw its cancel. */
     @Volatile private var blockedCallCancelled = false
 
@@ -220,6 +226,35 @@ class SchoolWebSignInTest {
     }
 
     @Test
+    fun `the run carries the phone's device cookie to SSO, and hands it to no browser`() = runTest(UnconfinedTestDispatcher()) {
+        appHoldsSsoSession()
+        val sso = "https://$SSO_HOST/".toHttpUrl()
+        appJar.saveFromResponse(sso, listOfNotNull(Cookie.parse(sso, deviceCookie("one"))))
+
+        val session = service().signInForBrowser(SITE_PAGE)
+
+        assertEquals("one", deviceSeen.first())
+        assertTrue((session.cookies + session.sso).none { it.name == DEVICE_COOKIE })
+        assertEquals(setOf(SSO_COOKIE, SSO_OWN_COOKIE), session.sso.map { it.name }.toSet())
+    }
+
+    @Test
+    fun `a new device cookie SSO sets during the run goes back to the app's jar, and the rest does not`() = runTest(UnconfinedTestDispatcher()) {
+        appHoldsSsoSession()
+        val sso = "https://$SSO_HOST/".toHttpUrl()
+        appJar.saveFromResponse(sso, listOfNotNull(Cookie.parse(sso, deviceCookie("old"))))
+        ssoSets = listOf(deviceCookie("new"), "sso-on-the-way=x; Path=/; Secure")
+
+        val session = service().signInForBrowser(SITE_PAGE)
+
+        val held = appJar.loadForRequest(sso)
+        assertEquals("new", held.single { it.name == DEVICE_COOKIE }.value)
+        assertTrue(held.none { it.name == "sso-on-the-way" })
+        assertEquals("the run's later requests carry the new one", "new", deviceSeen.last())
+        assertTrue((session.cookies + session.sso).none { it.name == DEVICE_COOKIE })
+    }
+
+    @Test
     fun `a cancelled run cancels the request it waits on, and lets go at once`() = runTest(UnconfinedTestDispatcher()) {
         appHoldsSsoSession()
         val service = service()
@@ -256,6 +291,9 @@ class SchoolWebSignInTest {
         requests += "${request.method} $url"
         val jar = callersJar(chain)
         val holdsSso = jar.loadForRequest("https://$SSO_HOST/connect/authorize".toHttpUrl()).any { it.name == SSO_COOKIE }
+        val sso = "https://$SSO_HOST/connect/authorize".toHttpUrl()
+        deviceSeen += jar.loadForRequest(sso).singleOrNull { it.name == DEVICE_COOKIE }?.value
+        if (ssoSets.isNotEmpty()) jar.saveFromResponse(sso, ssoSets.mapNotNull { Cookie.parse(sso, it) })
         if (request.url.host == SITE_HOST) sentToSite += jar.loadForRequest(request.url).map { it.name }
         if (url == BLOCKING_PAGE) {
             blockingRequested.countDown()
@@ -309,7 +347,10 @@ class SchoolWebSignInTest {
     /** Built, not parsed: a Domain attribute sends OkHttp's parser to the public suffix list, which tests lack. */
     private fun domainCookie(name: String) = Cookie.Builder().name(name).value("made-up").domain("ntust.edu.tw").path("/").secure().build()
 
+    private fun deviceCookie(value: String) = "$DEVICE_COOKIE=$value; Max-Age=31536000; Path=/; Secure; HttpOnly"
+
     private companion object {
+        const val DEVICE_COOKIE = "__Host-sso_device"
         const val NOW = 1_800_000_000_000L
         const val BLOCKING_PAGE = "https://stuck.ntust.edu.tw/"
         const val STUDENT = "B00015999"

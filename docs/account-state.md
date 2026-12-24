@@ -74,7 +74,7 @@ Scopes:
 | Store | Cleared by |
 |---|---|
 | The sign-out a process death may cut short: `tigerduck_account_wipe` `owed`, set before anything is cleared, with a hash of the student who left in `who`, and taken off when the session opens after the last wipe, a full reset's own wipe among them. While it is set the school session stays closed. A start that finds it finishes the sign-out (`clearAccount`, `AccountSessionEffects.onSignedOut` and the wipe) when that student is still stored or nobody is, and drops the marker, clearing nothing, for anyone else. A clearing with a step that failed still wipes, but leaves the marker on and the session closed for the next start to try again; `tries` counts those, and the third failure ends the sign-out as far as it got and opens the session | `SignOutWipe` |
-| The school session's cookies, in memory | `NtustSessionManager.signOut()` in `SignOutPlans`' school `clearAccount` |
+| The school session's cookies, in memory | `NtustSessionManager.signOut()` in `SignOutPlans`' school `clearAccount`. The phone's own cookie at SSO stays (`sso_device_cookie` below) |
 | Answers shared between callers, in memory: the course list, Moodle's enrollments and assignments, the empty-classroom days. No `SignInBound`: the first two are fetches a sign-out must also stop, and a day is a map a read adds to, which keeps only under its sign-in | `CourseService.cancelSharedFetches()`, `MoodleService.cancelSharedFetches()` and `forgetEmptyClassroom` in `SignOutPlans`' school `clearAccount` |
 | Bulletin snapshots, `filesDir/bulletins/`, and what a write a process death cut short left there | `BulletinCache.clear()`, which `SignOutPlans`' school `clearAccount` starts after the demo's exit |
 | The information system's portal links, `filesDir/portal/`, and what a write a process death cut short left there | `PortalLinksCache.clearIn()`, which `SignOutPlans`' school `clearAccount` starts after the demo's exit; every read and write waits for the clear, and one a process death cut short is redone at the next start |
@@ -308,6 +308,10 @@ unregisters still owed, one per backend, by a sign-out or a backend move (`Pendi
 The device secret, which proves the device's id to the backend's anonymous registration, and the
 backend's refusal of it (`DeviceSecretPrefs`) are the device's, as `push.device_uuid` is: the full
 reset keeps the three.
+The school SSO's device cookie, `__Host-sso_device` (`SsoDeviceCookiePrefs`), is the device's too: it
+names the phone and no account, and a sign-in without it is one from a new device to the school,
+which mails the student a warning (#994). So no sign-out clears it, the school's included, and it is
+the one cookie kept across a restart; the full reset removes it.
 The `departing_*` keys besides `departing_unregisters` are the single debt an older build kept,
 read once and moved into the list.
 
@@ -337,6 +341,7 @@ read once and moved into the list.
 | tigerduck_credentials | `ntust_student_id` | school | `CredentialManager.kt` `clearNtustCredentials` |
 | tigerduck_credentials | `push_device_secret` | device | |
 | tigerduck_credentials | `push_device_secret_refused` | device | |
+| tigerduck_credentials | `sso_device_cookie` | device | |
 | tigerduck_credentials | `v3_access_token` | school | `V3TokenStore.kt` `clear` |
 | tigerduck_credentials | `v3_issued_by` | school | `V3TokenStore.kt` `clear` |
 | tigerduck_credentials | `v3_refresh_token` | school | `V3TokenStore.kt` `clear` |
