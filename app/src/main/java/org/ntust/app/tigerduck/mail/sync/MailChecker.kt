@@ -205,9 +205,8 @@ class MailChecker @Inject constructor(
                 CheckOutcome.NewMail(toNotify.size)
             }
         } catch (e: CancellationException) {
-            // The one place in the package that used to let a cancellation through to classify,
-            // which has no case for one: the check ended as Failed:Protocol before the
-            // surrounding withContext rethrew it anyway.
+            // Never on to classify, which has no case for one: the check would end as Failed:Protocol before
+            // the surrounding withContext rethrew it.
             throw e
         } catch (e: Exception) {
             // A rejection of an account that has signed out would stop the next one's checks.
