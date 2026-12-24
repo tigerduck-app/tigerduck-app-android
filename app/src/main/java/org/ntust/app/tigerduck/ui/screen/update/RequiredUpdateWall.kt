@@ -4,7 +4,6 @@ import android.app.Activity
 import android.content.Context
 import android.content.Intent
 import androidx.activity.ComponentActivity
-import androidx.annotation.StringRes
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -60,10 +59,6 @@ internal fun RequiredUpdateWall(openStore: (Context) -> Unit = { UpdateStore.ope
     if (required) RequiredUpdatePage(openStore) else kept.SaveableStateProvider("app") { app() }
 }
 
-/** What the page says. Its own text, `update_required_blocked_message`, takes this line's place once it is in app-translation. */
-@StringRes
-private val BLOCKED_MESSAGE = R.string.update_required_message
-
 /**
  * The page of a version no longer served: what happened, and the store the build came from, Play or
  * F-Droid. It cannot be closed and takes no back press, so back leaves the app as from any root page.
@@ -91,7 +86,7 @@ private fun RequiredUpdatePage(openStore: (Context) -> Unit) {
             modifier = Modifier.semantics { heading() },
         )
         Text(
-            stringResource(BLOCKED_MESSAGE),
+            stringResource(R.string.update_required_blocked_message),
             style = MaterialTheme.typography.bodyLarge,
             color = MaterialTheme.colorScheme.onBackground,
             textAlign = TextAlign.Center,
