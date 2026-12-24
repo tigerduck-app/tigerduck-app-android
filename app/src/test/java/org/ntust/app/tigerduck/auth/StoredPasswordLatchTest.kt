@@ -52,6 +52,22 @@ class StoredPasswordLatchTest {
     }
 
     @Test
+    fun `the time of the last refusal is told while the school calls the password wrong, a later process included`() {
+        val latch = latch()
+        assertNull(latch.lastRefusedAtMs)
+        // A lost answer is no word on the password.
+        latch.markFailed(latch.generation, "B00000000", "old-password", PostFailure.NoAnswer())
+        assertNull(latch.lastRefusedAtMs)
+
+        latch.markRejected(latch.generation, "B00000000", "old-password", null)
+        assertEquals(1_800_000_000_000L, latch.lastRefusedAtMs)
+        assertEquals(1_800_000_000_000L, latch().lastRefusedAtMs)
+
+        latch.clear()
+        assertNull(latch.lastRefusedAtMs)
+    }
+
+    @Test
     fun `once the account has signed out, nothing holds`() {
         val latch = latch()
         latch.markRejected(latch.generation, "B00000000", "old-password", null)

@@ -118,6 +118,7 @@ internal class ImportedClassTableFile(private val appVersion: Int, locate: () ->
             add("iAllow", allowsJson(record.iAllow))
             addProperty("paused", record.paused)
             record.pausedBy?.let { addProperty("pausedBy", it.wire) }
+            if (record.tableFromCode) addProperty("tableFromCode", true)
             record.listed?.let { listed ->
                 add("listed", JsonObject().apply {
                     addProperty("classTable", listed.classTable)
@@ -173,6 +174,7 @@ internal class ImportedClassTableFile(private val appVersion: Int, locate: () ->
                 ),
                 clubs = clubs.orEmpty(),
                 colors = colors.orEmpty(),
+                tableFromCode = json.boolean("tableFromCode") ?: false,
             )
         }
 

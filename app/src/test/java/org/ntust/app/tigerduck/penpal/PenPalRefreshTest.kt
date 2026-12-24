@@ -342,6 +342,26 @@ class PenPalRefreshTest {
         assertEquals(Placement.OTHER, people[1].placement)
     }
 
+    /** iOS keeps the copy's courses too; here a sign-out also asks before it deletes them. */
+    @Test
+    fun `an imported class table that became a pen pal stays the phone's alone until the live one is read`() {
+        val copy = imported("B11234567", "阿明")
+        holding(copy)
+        listing("\"v1\"", listed(studentId = "B11234567", allowsMe = PenPalAllows(liveClassTable = false, clubs = false, assignments = false)))
+        refreshed()
+
+        assertEquals(copy.terms, people.single().terms)
+        assertTrue(people.single().penPal!!.tableFromCode)
+        assertTrue(list.tables.value.hasImportedClassTables)
+
+        listing("\"v2\"", listed(studentId = "B11234567"))
+        backend.answer("class-table $MING") { classTable() }
+        refreshed()
+
+        assertFalse(people.single().penPal!!.tableFromCode)
+        assertFalse(list.tables.value.hasImportedClassTables)
+    }
+
     /** A Today or Week widget set to the copy follows it to the pen pal, rather than fall back to the user's own. */
     @Test
     fun `the widgets are told each imported class table that became a pen pal, its id to the pairing's`() {

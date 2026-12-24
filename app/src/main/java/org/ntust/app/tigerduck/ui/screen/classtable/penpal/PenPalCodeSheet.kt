@@ -160,8 +160,8 @@ internal fun PenPalCodeSheet(
 }
 
 /**
- * Reads [model]'s code every 2 s while the activity is in the foreground, by the activity's
- * lifecycle, read here, outside the sheet's own window.
+ * Reads [model]'s code every [PenPalCodeModel.pollDelayMillis] while the activity is in the
+ * foreground, by the activity's lifecycle, read here, outside the sheet's own window.
  */
 @Composable
 private fun PollsWhileStarted(model: PenPalCodeModel) {
@@ -170,7 +170,7 @@ private fun PollsWhileStarted(model: PenPalCodeModel) {
         lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
             while (true) {
                 model.poll()
-                delay(POLL_MILLIS)
+                delay(model.pollDelayMillis)
             }
         }
     }

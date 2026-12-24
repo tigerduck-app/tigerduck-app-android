@@ -29,9 +29,10 @@ internal fun SubscriptionRule.isSameRuleAs(other: SubscriptionRule): Boolean =
 
 /**
  * The rule that follows the taxonomy's default tags, which the page offers to a student with none;
- * null while the taxonomy names none. Matches iOS `seedDefault(from:)`.
+ * null while the taxonomy names none. AND, as it names no department: a side left empty matches
+ * every bulletin, so OR would push them all. Matches iOS `seedDefault(from:)`.
  */
 internal fun TaxonomyResponse.defaultRule(): SubscriptionRule? {
     if (defaultTags.isEmpty()) return null
-    return SubscriptionRule(name = null, orgs = emptyList(), tags = defaultTags, mode = "OR", enabled = true)
+    return SubscriptionRule(name = null, orgs = emptyList(), tags = defaultTags, mode = "AND", enabled = true)
 }

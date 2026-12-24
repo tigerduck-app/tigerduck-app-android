@@ -122,6 +122,56 @@ class ShownPersonActionsTest {
     }
 
     @Test
+    fun `a pull refreshes the class table it was made on, though another is shown while the read is out`() {
+        val ming = person("ming", listOf("CS1010001"), penPal = false)
+        holding(lin, ming)
+        var on: String? = LIN
+        for (next in listOf("ming", null)) {
+            ran.clear()
+            on = LIN
+            onRead = { on = next }
+            assertEquals(emptyList<ImportedTableProblem>(), problems { actions.refresh({ shown(on)() }, signIn) })
+            assertEquals(listOf("read", "lookup MA1010001"), ran)
+        }
+    }
+
+    @Test
+    fun `a pull on an imported class table follows it to the pen pal the read put in its place`() {
+        val imported = person("import", listOf("CS1010001"), penPal = false)
+        holding(imported)
+        onRead = { holding(person(LIN, listOf("CS1010001"), penPal = true).copy(studentId = imported.studentId)) }
+
+        problems { actions.refresh(shown("import"), signIn) }
+
+        assertEquals(listOf("read", "lookup CS1010001"), ran)
+        assertEquals(listOf("Looked up CS1010001"), store.tables.value.people.single().courses("1151").map { it.courseName })
+    }
+
+    @Test
+    fun `a pull whose sign-in ends while the read is out looks nothing up`() {
+        val series = SignInSeries()
+        val before = series.current
+        holding(lin)
+        val ending = ShownPersonActions(
+            store, { _, nos, _, _ -> ran += "lookup ${nos.joinToString()}"; null }, { ran += "read"; series.end() }, {}, { _, _, _ -> },
+            emptyFlow(), edits = edits,
+        )
+
+        assertEquals(emptyList<ImportedTableProblem>(), problems(ending) { ending.refresh(shown(LIN), before) })
+        assertEquals(listOf("read"), ran)
+    }
+
+    @Test
+    fun `a lookup that fails is not told over another person's class table`() {
+        val ming = person("ming", listOf("CS1010001"), penPal = false)
+        holding(lin, ming)
+        var on = LIN
+        lookup = { on = "ming"; null }
+
+        assertEquals(emptyList<ImportedTableProblem>(), problems { actions.refresh({ shown(on)() }, signIn) })
+    }
+
+    @Test
     fun `a pen pal the read took away is neither looked up nor a failure`() {
         holding(lin)
         onRead = { holding() }
