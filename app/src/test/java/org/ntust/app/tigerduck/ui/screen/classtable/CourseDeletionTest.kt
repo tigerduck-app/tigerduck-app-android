@@ -30,7 +30,7 @@ class CourseDeletionTest {
     private val deleted = mutableListOf<String>()
     private val calculus = Course(courseNo = "CS1001301", courseName = "Calculus")
 
-    /** The term on screen; null for no table of the user's own. */
+    /** The term on screen; null for no table of the user's own, as signed out: the page asks the account itself. */
     private var term by mutableStateOf<String?>("1151")
 
     private fun show() = composeRule.setContent { CourseDeletionDialog(questions, term) { deleted += it } }
@@ -99,7 +99,7 @@ class CourseDeletionTest {
     }
 
     @Test
-    fun `the question goes with its term, its account and the user's own table`() {
+    fun `the question goes with its term, and with the user's own table`() {
         show()
         for (next in listOf("1142", null)) {
             term = "1151"

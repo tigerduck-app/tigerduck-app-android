@@ -51,14 +51,15 @@ class CourseEvaluationRetryTest {
         val phases = mutableListOf<EvaluationDraft.Phase>()
         composeRule.setContent {
             CourseEvaluationFormPage(draft, showsWebMenu = false, onOpenWeb = {}, onBack = {}, onSend = {}, onNewImage = {}, onRetry = {
-                runBlocking {
-                    model.load("B11015000", "not-a-password", signIn)
-                    draft.load()
-                }
+                // All the view model's load(draft) does.
+                runBlocking { draft.load() }
                 phases += draft.state.value.phase
             })
         }
         composeRule.onNodeWithText(composeRule.activity.getString(R.string.course_evaluation_load_failed)).assertExists()
+        // What kept the form from being read has passed; the page has not asked again by itself.
+        composeRule.runOnIdle { runBlocking { model.load("B11015000", "not-a-password", signIn) } }
+        assertEquals(EvaluationDraft.Phase.Failed, draft.state.value.phase)
         composeRule.onNodeWithText(composeRule.activity.getString(R.string.action_retry)).performClick()
         composeRule.waitForIdle()
 
