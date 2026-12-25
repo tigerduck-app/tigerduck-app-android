@@ -223,7 +223,7 @@ private fun CameraPreview(onScanned: (String) -> ClassTableImportModel.ScanAnswe
  * Tells [torch] and [onLost] what the bound camera reports, until the answer is called. The torch
  * goes off when the camera closes, as in the background, and the camera opens again with it off.
  */
-private fun Camera.follow(owner: LifecycleOwner, torch: ScannerTorch, onLost: (Boolean) -> Unit): () -> Unit {
+internal fun Camera.follow(owner: LifecycleOwner, torch: ScannerTorch, onLost: (Boolean) -> Unit): () -> Unit {
     fun bindTorch() = torch.bound(if (cameraInfo.hasFlashUnit()) { on -> cameraControl.enableTorch(on) } else null)
     bindTorch()
     val torchObserver = Observer<Int> { torch.stateChanged(on = it == TorchState.ON) }
