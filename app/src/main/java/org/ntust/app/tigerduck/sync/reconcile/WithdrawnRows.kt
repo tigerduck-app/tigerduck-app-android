@@ -24,7 +24,13 @@ internal suspend fun DataCache.followWithdrawn(semester: String, rows: List<Serv
 
 /**
  * Whether [semester] holds no course here but one withdrawn from that the backend's [rows] do not
- * mark so. No upload of the term's courses tells it, as a term without any sends none, so a pull does.
+ * mark so. No upload of the term's courses tells it, as a term without any sends none, so a pull does,
+ * and the background fetch that empties the term.
+ *
+ * Nothing is owed with the setting off, though the backend may hold marks from when it was on: it
+ * clears one only as a roster lists the course in `courses` again, so an upload of an empty term with
+ * `withdrawn_courses: []` changes nothing there. No pen pal is told of a mark.
+ *
  * [withdrawn] are the ones an upload would send ([org.ntust.app.tigerduck.push.PushApiClient.withdrawnToUpload]).
  */
 internal suspend fun DataCache.owesWithdrawn(semester: String, rows: List<ServerCourse>, withdrawn: List<Course>): Boolean {

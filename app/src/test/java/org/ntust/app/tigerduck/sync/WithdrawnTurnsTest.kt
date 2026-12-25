@@ -6,6 +6,7 @@ import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
 import org.junit.Test
+import java.io.File
 
 class WithdrawnTurnsTest {
 
@@ -35,9 +36,17 @@ class WithdrawnTurnsTest {
     /** `WithdrawnTurnUploadTest` follows it from there to the backend. */
     @Test
     fun `the app follows the switch from its launch`() {
-        val rel = "src/main/java/org/ntust/app/tigerduck/TigerDuckApp.kt"
-        val app = generateSequence(java.io.File("").absoluteFile) { it.parentFile }.flatMap { sequenceOf(java.io.File(it, rel), java.io.File(it, "app/$rel")) }.first { it.exists() }.readText()
+        val app = source("TigerDuckApp.kt")
         assertEquals(1, Regex("""startWithdrawnTurns\(this, appScope, appPreferences\)""").findAll(app).count())
         assertEquals("called from onCreate", 1, Regex("""\n        startDeviceReports\(\)""").findAll(app).count())
+        assertEquals(
+            "the worker's fetch sends a term withdrawn from whole", 1,
+            Regex("""pushApiClient\.uploadOwedWithdrawn\(dataCache, semester""").findAll(source("notification/TermCourseSync.kt")).count(),
+        )
+    }
+
+    private fun source(path: String): String {
+        val rel = "src/main/java/org/ntust/app/tigerduck/$path"
+        return generateSequence(File("").absoluteFile) { it.parentFile }.flatMap { sequenceOf(File(it, rel), File(it, "app/$rel")) }.first { it.exists() }.readText()
     }
 }

@@ -40,6 +40,7 @@ import org.ntust.app.tigerduck.sync.V4WriteRules
 import org.ntust.app.tigerduck.sync.appBackendClient
 import org.ntust.app.tigerduck.sync.appSyncRig
 import org.ntust.app.tigerduck.sync.oldEntryTimeAt
+import org.ntust.app.tigerduck.sync.reconcile.uploadOwedWithdrawn
 import org.ntust.app.tigerduck.sync.startWithdrawnTurns
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
@@ -111,6 +112,7 @@ class WithdrawnTurnUploadTest {
             uploadFailed = {},
             // As the app gates them: after this process's first pull, which the run makes.
             uploads = SchoolUploads(rig.home.gate, appScope, w.dataCache) { _, _ -> },
+            uploadOwedWithdrawn = { semester, signIn -> rig.pushApi.uploadOwedWithdrawn(w.dataCache, semester, emptyList(), signIn) },
         )
         workers = backgroundSyncWorkerFactory(context, w, rig.home, settingsSyncAt(context, w, client, idleScope), idleScope, termSync)
         val _ = startWithdrawnTurns(context, appScope, w.appPrefs) { w.auth.authState.value }
@@ -180,6 +182,20 @@ class WithdrawnTurnUploadTest {
         turn(on = true)
 
         assertEquals(listOf(Triple(emptyList<String>(), listOf(LEFT), emptyList<String>())), uploads())
+    }
+
+    /** The run's pull comes before its fetch, which is what empties the term here. */
+    @Test
+    fun `a run that itself finds the term's last course withdrawn from uploads it, and none with the switch off`() {
+        runBlocking { w.dataCache.saveCourses(listOf(course(LEFT)), term, signIn) }
+        listed = ListedCourses(emptyList(), setOf(LEFT))
+
+        turn(on = true)
+        assertEquals(emptyList<Course>(), runBlocking { w.dataCache.loadCourses(term) })
+        assertEquals(listOf(Triple(emptyList<String>(), listOf(LEFT), emptyList<String>())), uploads())
+
+        turn(on = false)
+        assertEquals("the backend keeps a mark whatever an empty term says", 1, uploads().size)
     }
 
     private companion object {
