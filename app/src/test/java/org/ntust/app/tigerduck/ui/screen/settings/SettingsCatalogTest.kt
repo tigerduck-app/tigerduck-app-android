@@ -233,7 +233,10 @@ class SettingsCatalogTest {
         assertEquals(listOf(SettingsRow.LANGUAGE), section(SettingsSection.LANGUAGE))
         assertEquals(listOf(SettingsRow.APP_ICON, SettingsRow.STORAGE, SettingsRow.OTHER_SETTINGS), section(SettingsSection.OTHER))
         assertEquals(
-            listOf(SettingsRow.VERSION, SettingsRow.CHECK_FOR_UPDATES, SettingsRow.WHATS_NEW, SettingsRow.WEBSITE, SettingsRow.ABOUT_OTHERS),
+            listOf(
+                SettingsRow.VERSION, SettingsRow.CHECK_FOR_UPDATES, SettingsRow.WHATS_NEW, SettingsRow.WEBSITE,
+                SettingsRow.USER_GUIDE, SettingsRow.ABOUT_OTHERS,
+            ),
             section(SettingsSection.ABOUT),
         )
     }

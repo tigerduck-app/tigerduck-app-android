@@ -579,8 +579,7 @@ private fun AssignmentFileRows(
         val ref = MoodleFileRef(file, owner)
         val state = if (store != null && snapshot != null) store.downloadState(ref, snapshot) else MoodleDownloadState.NotDownloaded
         MoodleFileRow(
-            title = file.name,
-            file = file,
+            title = file.name, file = file,
             state = state,
             onTap = {
                 if (opener != null) {
@@ -593,6 +592,7 @@ private fun AssignmentFileRows(
                 if (opener != null) opener.share(ref) else shareMoodleLink(context, file.name, MoodleFileUrls.webUrl(file.url) ?: file.url)
             },
             onOpenInMoodle = openInMoodle,
+            onDelete = { opener?.delete(ref) },
         )
     }
 }

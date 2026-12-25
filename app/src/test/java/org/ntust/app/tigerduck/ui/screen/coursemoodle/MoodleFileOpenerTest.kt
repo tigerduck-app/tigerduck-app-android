@@ -132,4 +132,20 @@ class MoodleFileOpenerTest {
         files.tap(ref("a.pdf"), store.downloadState(ref("a.pdf"), store.downloads!!.snapshot.value))
         assertEquals("a.pdf" to false, presented.last())
     }
+
+    @Test
+    fun `a file deleted before its tap or share has handed it over opens nothing`() = runTest(UnconfinedTestDispatcher()) {
+        val (files, _) = opener()
+        files.tap(ref("a.pdf"), MoodleDownloadState.NotDownloaded)
+        files.delete(ref("a.pdf"))
+        gates.getValue("a.pdf").complete(Unit)
+        runCurrent()
+
+        files.share(ref("b.pdf"))
+        files.delete(ref("b.pdf"))
+        gates.getValue("b.pdf").complete(Unit)
+        runCurrent()
+
+        assertTrue("$presented", presented.isEmpty())
+    }
 }

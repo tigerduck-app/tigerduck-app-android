@@ -62,6 +62,9 @@ class BuiltInPinsTest {
     /** Sectigo Public Server Authentication Root E46 and Root R46. */
     private val sectigoRoots get() = certificates("/tls/sectigo-public-server-authentication-roots.pem")
 
+    /** SSL.com TLS ECC Root CA 2022, as the macOS system store ships it. */
+    private val sslComRoot get() = certificates("/tls/sslcom-tls-ecc-root-2022.pem").single()
+
     /** TWCA Global Root CA and TWCA CYBER Root CA. */
     private val twcaRoots get() = certificates("/tls/twca-roots.pem")
 
@@ -82,6 +85,10 @@ class BuiltInPinsTest {
                 "7BB647A62AEEAC88BF257AA522D01FFEA395E0AB45C73F93F65654EC38F25A06",
             ),
             sectigoRoots.fingerprints(),
+        )
+        assertEquals(
+            setOf("C32FFD9F46F936D16C3673990959434B9AD60AAFBB9E7CF33654F144CC1BA143"),
+            listOf(sslComRoot).fingerprints(),
         )
         assertEquals(
             setOf(
@@ -120,12 +127,18 @@ class BuiltInPinsTest {
     @Test
     fun `the library pins are its CAs, never its leaf`() {
         val leaf = libraryChain.first()
-        val cas = (libraryChain.drop(1) + sectigoRoots).map { it.spki }.toSet()
+        val cas = (libraryChain.drop(1) + sectigoRoots + sslComRoot).map { it.spki }.toSet() + SSL_COM_INTERMEDIATE
 
         assertEquals(emptySet<String>(), set("library").pins - cas)
         assertFalse("the leaf is pinned", leaf.spki in set("library").pins)
         // A renewal from either Sectigo root keeps working: every one since 2022 changed issuer.
         sectigoRoots.forEach { root -> assertTrue("${root.subjectX500Principal.name} is not pinned", root.spki in set("library").pins) }
+    }
+
+    @Test
+    fun `the library pins hold SSL dot com's, which issues its certificate since December 2026`() {
+        assertTrue("SSL.com's root is not pinned", sslComRoot.spki in set("library").pins)
+        assertTrue("SSL.com's intermediate is not pinned", SSL_COM_INTERMEDIATE in set("library").pins)
     }
 
     @Test
@@ -197,5 +210,10 @@ class BuiltInPinsTest {
         val watchCode = Regex("""versionCode = (\d+)""").find(File("../wear/build.gradle.kts").readText())!!.groupValues[1].toLong()
 
         assertEquals(BuildConfig.VERSION_CODE.toLong() + WearProtocol.TlsPins.WATCH_VERSION_CODE_OFFSET, watchCode)
+    }
+
+    private companion object {
+        /** SSL.com TLS Issuing ECC CA R2, as TigerSync's signed pin document lists it (serial 1797840650). */
+        const val SSL_COM_INTERMEDIATE = "NPRrBk96t64vay83a8Kf7kLV8Vmdi/17Qgpes328/Pk="
     }
 }

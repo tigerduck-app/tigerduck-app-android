@@ -61,7 +61,8 @@ object BuiltInPins {
         // api.lib.ntust.edu.tw's Sectigo DV E36 intermediate, plus Sectigo Public Server
         // Authentication Root E46 (ECC) and Root R46 (RSA). Every renewal since 2022 changed the
         // key and the issuer, once from ECC to RSA, and Sectigo issues new public TLS
-        // certificates only under these two roots.
+        // certificates only under these two roots. In December 2026 the library moved to SSL.com:
+        // the intermediate its certificate comes from, and that one's root.
         PinSet(
             id = "library",
             domains = listOf(PinDomain("api.lib.ntust.edu.tw", includeSubdomains = true)),
@@ -72,6 +73,10 @@ object BuiltInPins {
                 "sLVjNUaFYfW7n6EtgBeEpjOlcnBdNPMrZDRF36iwBdE=",
                 // Sectigo Public Server Authentication Root R46
                 "Douxi77vs4G+Ib/BogbTFymEYq0QSFXwSgVCaZcI09Q=",
+                // SSL.com TLS Issuing ECC CA R2
+                "NPRrBk96t64vay83a8Kf7kLV8Vmdi/17Qgpes328/Pk=",
+                // SSL.com TLS ECC Root CA 2022
+                "G/ANXI8TwJTdF+AFBM8IiIUPEv0Gf6H5LA/b9guG4yE=",
             ),
             expiresAt = Instant.parse("2027-05-04T00:00:00Z"),
         ),
