@@ -718,21 +718,21 @@ class SchoolMailMessageViewModel @Inject constructor(
         update { it.copy(closed = true) }
     }
 
-    /** The delete under way, from its look at where the mail goes to its end: a second tap starts no other. */
-    private var deleting: Job? = null
-
+    private var deleting: Job? = null // Under way, to its end: a second tap starts no other.
     /** Moves the mail to the trash at once, as the iPhone does, and asks first where that would destroy it. */
     fun delete() = delete(destroys = false)
 
+    private var askedUnder: SignIn? = null // The only sign-in the question's yes is for.
+
     fun confirmDeleteForever(confirm: Boolean) {
-        val asked = _state.value.confirmDeleteForever
+        val stands = _state.value.confirmDeleteForever && askedUnder?.isCurrent == true
         update { it.copy(confirmDeleteForever = false) }
-        if (confirm && asked) delete(destroys = true)
+        if (confirm && stands) delete(destroys = true)
     }
 
     private fun delete(destroys: Boolean) {
         if (deleting?.isActive == true) return
-        val signIn = reader.signIn()
+        val signIn = if (destroys) askedUnder ?: return else reader.signIn().also { askedUnder = it }
         deleting = act {
             val asks = !destroys && repository.deletesPermanently(folder) { signIn.isCurrent }
             if (!asks) repository.delete(folder, uid) { signIn.isCurrent }

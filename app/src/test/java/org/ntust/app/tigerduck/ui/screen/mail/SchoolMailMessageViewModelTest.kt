@@ -460,6 +460,28 @@ class SchoolMailMessageViewModelTest {
     }
 
     @Test
+    fun `a yes to destroying a mail, the student having signed in again since it was asked, does nothing`() {
+        runBlocking { account.signIn("b10000001", "pw") }
+        repo.add("回收筒", mailSummary(9))
+        repo.bodies[9] = MailBody(null, "x", emptyList(), emptyMap())
+        val vm = vm("回收筒", 9)
+        vm.load()
+        vm.delete()
+        assertTrue(vm.state.value.confirmDeleteForever)
+        runBlocking { account.signIn("b10000001", "pw") }
+
+        vm.confirmDeleteForever(true)
+
+        assertTrue(repo.deleted.isEmpty())
+        assertFalse(vm.state.value.confirmDeleteForever)
+        assertFalse(vm.state.value.closed)
+        // Asked anew, it is this sign-in's.
+        vm.delete()
+        vm.confirmDeleteForever(true)
+        assertEquals(listOf("回收筒" to 9L), repo.deleted)
+    }
+
+    @Test
     fun `a delete whose account left while the server said where it goes is not made`() {
         runBlocking { account.signIn("b10000001", "pw") }
         repo.add("INBOX", mailSummary(5))
