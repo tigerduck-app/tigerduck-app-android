@@ -128,6 +128,8 @@ data class BackendSyncResult(
     val serverHlc: Long? = null,
     /** The clock value of the last full course reset. Protocol 2. */
     val coursesResetHlc: Long? = null,
+    /** Whether [coursesResetHlc] is later than the last snapshot this phone took its courses from, so news to it. */
+    val isCoursesResetNew: Boolean = false,
     /** Each term's last course reset, as a clock value. Protocol 2. */
     val termResets: Map<String, Long>? = null,
     /**
@@ -135,6 +137,11 @@ data class BackendSyncResult(
      * a stamped `none` (LWW D9). Protocol 2.
      */
     val marks: Map<String, StampedValue<String>>? = null,
+    /**
+     * How many mark rows the snapshot has, those of an assignment it cannot name included, which
+     * [marks] leaves out. Null without the section.
+     */
+    val markRows: Int? = null,
     /** Every holiday choice the backend holds, by holiday id, `notify: false` included. Protocol 2. */
     val holidays: Map<Int, StampedValue<Boolean>>? = null,
 ) {
@@ -177,6 +184,7 @@ internal fun parseFullSync(json: JSONObject): BackendSyncResult {
         tombstones = parseTombstones(json),
         holidayOverrides = parseHolidayOverrides(json),
         marks = marks.stamped,
+        markRows = json.optJSONArray("assignment_overrides")?.length(),
     )
     return result.withSnapshotStamps(json)
 }

@@ -1114,13 +1114,7 @@
   {
     "path": "app/src/main/java/org/ntust/app/tigerduck/ui/screen/settings/SettingsViewModel.kt",
     "kind": "long-file",
-    "count": 538
-  },
-  {
-    "path": "app/src/main/java/org/ntust/app/tigerduck/ui/screen/settings/SettingsViewModel.kt",
-    "kind": "long-function",
-    "name": "SettingsViewModel.resolve(ReenableConflict, Boolean, SignIn, UseLocalLatch?)",
-    "lines": 130
+    "count": 476
   },
   {
     "path": "app/src/main/java/org/ntust/app/tigerduck/ui/screen/settings/SettingsViewModel.kt",

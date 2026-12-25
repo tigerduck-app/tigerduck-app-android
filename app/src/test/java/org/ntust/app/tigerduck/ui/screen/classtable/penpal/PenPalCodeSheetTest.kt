@@ -17,6 +17,7 @@ import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performImeAction
 import androidx.compose.ui.test.performTextInput
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -151,6 +152,19 @@ class PenPalCodeSheetTest {
     }
 
     @Test
+    fun `a request whose accept got no answer stays up, says so, and takes the answer again`() {
+        val answers = mutableListOf<PenPalAnswer>()
+        val prompt = PenPalPrompt.Asked(PenPalStudent("B11300009", "王小明"), PenPalPairingFailure.UNREACHABLE)
+        composeRule.setContent { PenPalPrompts(prompt, busy = false) { answers += it } }
+
+        composeRule.onNodeWithText("王小明 B11300009").assertExists()
+        composeRule.onNodeWithText(string(R.string.error_network_unavailable)).assertExists()
+        composeRule.onNodeWithText(string(R.string.pen_pal_accept)).performClick()
+
+        assertEquals(listOf(PenPalAnswer.Accept), answers)
+    }
+
+    @Test
     fun `the nickname step offers the default, and Done names the pen pal with what was typed`() {
         val answers = mutableListOf<PenPalAnswer>()
         val paired = PairedPenPal("0b6f2b0e-52c7-4b0c-9e0f-6a1f4c1d2e3f", PenPalStudent("B11300009", "王小明"))
@@ -161,6 +175,19 @@ class PenPalCodeSheetTest {
         composeRule.onNode(hasText("王小明"), useUnmergedTree = true).assertExists()
         composeRule.onNode(hasSetTextAction() and hasText(string(R.string.class_table_nickname))).performTextInput("小明")
         composeRule.onNodeWithText(string(R.string.action_done)).performClick()
+
+        assertEquals(listOf(PenPalAnswer.Name("小明")), answers)
+    }
+
+    @Test
+    fun `the keyboard's Done names the pen pal, as the button does`() {
+        val answers = mutableListOf<PenPalAnswer>()
+        val paired = PairedPenPal("0b6f2b0e-52c7-4b0c-9e0f-6a1f4c1d2e3f", PenPalStudent("B11300009", "王小明"))
+        composeRule.setContent { PenPalPrompts(PenPalPrompt.Paired(paired), busy = false) { answers += it } }
+
+        val field = composeRule.onNode(hasSetTextAction() and hasText(string(R.string.class_table_nickname)))
+        field.performTextInput("小明")
+        field.performImeAction()
 
         assertEquals(listOf(PenPalAnswer.Name("小明")), answers)
     }
@@ -200,8 +227,8 @@ class PenPalCodeSheetTest {
         val asked = PenPalCodeModel.State(asker = asker)
         assertEquals(PenPalPrompt.Asked(asker), asked.prompt)
         assertEquals(PenPalPrompt.Failed(PenPalPairingFailure.LIMIT), asked.copy(failure = PenPalPairingFailure.LIMIT).prompt)
-        assertEquals(PenPalPrompt.Asked(asker), asked.copy(failure = PenPalPairingFailure.UNREACHABLE).prompt)
-        assertEquals(PenPalPrompt.Asked(asker), asked.copy(failure = PenPalPairingFailure.TOO_MANY_TRIES).prompt)
+        assertEquals(PenPalPrompt.Asked(asker, PenPalPairingFailure.UNREACHABLE), asked.copy(failure = PenPalPairingFailure.UNREACHABLE).prompt)
+        assertEquals(PenPalPrompt.Asked(asker, PenPalPairingFailure.TOO_MANY_TRIES), asked.copy(failure = PenPalPairingFailure.TOO_MANY_TRIES).prompt)
         assertEquals(PenPalPrompt.Paired(paired), asked.copy(paired = paired, failure = PenPalPairingFailure.LIMIT).prompt)
         assertNull(PenPalCodeModel.State().prompt)
     }

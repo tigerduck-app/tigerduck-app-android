@@ -119,6 +119,9 @@ class HomeViewModelTest {
     /** Settings' course color changes, such as its reset, which Home reads the courses again on. */
     private val colorChanges = MutableSharedFlow<Unit>()
 
+    /** What the other screens tell Home of: an edit, or a full sync asked for. */
+    private val localEdits = LocalEdits()
+
     @Before
     fun setUp() {
         Dispatchers.setMain(dispatcher)
@@ -140,7 +143,7 @@ class HomeViewModelTest {
             HomeViewModel(
                 bare(), auth, cache, courses, bare(), AssignmentNotificationScheduler(context), prefs, colors, bare(),
                 liveActivity(context, prefs, calendar), bare(), bare(),
-                bare(), bare(), tokens, bare(), unsentMarks, LocalEdits(), bare(), bare(), bare(), bare(), bare(),
+                bare(), bare(), tokens, bare(), unsentMarks, localEdits, bare(), bare(), bare(), bare(), bare(),
             )
         }
         home = build()
@@ -368,6 +371,31 @@ class HomeViewModelTest {
     }
 
     /**
+     * Course sync back on (`ReenableCheck`): the backend may have no course of this phone's until
+     * Home's sync uploads them, and what waited for their rows goes right after it.
+     */
+    @Test
+    fun `a full sync asked for from another screen starts at once, one just made or not`() = runTest {
+        try {
+            dispatcher.scheduler.runCurrent()
+            val pull = HeldPull()
+            home.set("networkChecker", online())
+            home.set("backendSync", pull.backendSync())
+            home.set("lastBackendPullMs", System.currentTimeMillis())
+
+            localEdits.askFullSync()
+            dispatcher.scheduler.runCurrent()
+
+            assertTrue("the pull is out", pull.out.isCompleted)
+            assertEquals("not before the sync is done", 0, pull.drains)
+            pull.held.complete(Unit)
+            runUntil { pull.drains == 1 }
+        } finally {
+            home.viewModelScope.cancel()
+        }
+    }
+
+    /**
      * Moodle reports an assignment submitted that still holds a mark of its own: as iOS's
      * AssignmentMarks, Home leaves the mark as stored, here, on disk and on the backend, and only
      * stops it showing (tigerduck-app-android#930).
@@ -564,6 +592,9 @@ class HomeViewModelTest {
         val out = CompletableDeferred<Unit>()
         val held = CompletableDeferred<Unit>()
 
+        /** Each drain of the outbox: none is this pull's, which answers that it did not run. */
+        var drains = 0
+
         private val steps = object : PassSteps {
             override suspend fun mayRun(): Boolean {
                 out.complete(Unit)
@@ -592,7 +623,7 @@ class HomeViewModelTest {
             it.set(
                 "synchronizer",
                 Synchronizer(
-                    drain = {}, foreground = steps, background = steps,
+                    drain = { drains++ }, foreground = steps, background = steps,
                     marks = none, ignores = none, overrides = none, holidays = none, roster = none,
                 ),
             )

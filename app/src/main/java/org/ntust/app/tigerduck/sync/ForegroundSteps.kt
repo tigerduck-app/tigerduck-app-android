@@ -94,6 +94,7 @@ internal class ForegroundSteps(
     override fun recordTaken(pass: SyncPass, took: Set<String>) {
         val switchedOn = pass.policy.switchedOn.mapTo(HashSet(), SyncCategory::stored)
         prefs.school.syncedCategories.run { set(get() + categoriesSynced(switchedOn, took, prefs), pass.signIn) }
+        if (SyncCategory.COURSES.stored in took) pass.result.serverHlc?.let { prefs.school.coursesTakenHlc.set(it, pass.signIn) }
     }
 
     /**

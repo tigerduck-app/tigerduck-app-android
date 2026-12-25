@@ -179,7 +179,7 @@ class ImportedClassTableStore internal constructor(
     /**
      * Swaps in a new lookup of [courseNos], one term's course codes, for that term of [id] as
      * imported at [importedAt]. A person imported again while the lookup ran, with the same codes
-     * or others, keeps the new import's courses. Under a [signIn] that has ended, nothing is written.
+     * or others, keeps the new import's courses. [language] is the one they were looked up in, when known. Under a [signIn] that has ended, nothing is written.
      */
     suspend fun updateCourses(
         id: String,
@@ -188,6 +188,7 @@ class ImportedClassTableStore internal constructor(
         courses: List<Course>,
         importedAt: Instant,
         signIn: SignIn? = null,
+        language: String? = null,
     ): ImportedClassTableChange = locked {
         if (signIn?.isCurrent == false) return@locked ImportedClassTableChange.SKIPPED
         loadIfNeeded()
@@ -199,7 +200,7 @@ class ImportedClassTableStore internal constructor(
             return@locked ImportedClassTableChange.SKIPPED
         }
         val terms = old.terms.map {
-            if (it.semester == semester) ImportedPerson.Term(semester, courseNos.toList(), courses.toList()) else it
+            if (it.semester == semester) ImportedPerson.Term(semester, courseNos.toList(), courses.toList(), language) else it
         }
         val updated = people.map { if (it.id == id) old.copy(terms = terms) else it }
         // Atomic with a sign-out's end of [signIn], as [update]'s write is.

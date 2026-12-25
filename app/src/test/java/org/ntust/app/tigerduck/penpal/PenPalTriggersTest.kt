@@ -37,6 +37,8 @@ class PenPalTriggersTest {
     private val backendSignIns = MutableSharedFlow<Unit>(extraBufferCapacity = 1)
     private val tigerSyncTakenOn = MutableSharedFlow<SignIn>(extraBufferCapacity = 1)
     private val demoChanges = MutableSharedFlow<Unit>(extraBufferCapacity = 1)
+    private val languageChanges = MutableSharedFlow<Unit>(extraBufferCapacity = 1)
+    private val lookedUpAgain = mutableListOf<SignIn>()
     private var redraws = 0
     private var holdsFeed = false
     private val feedRefreshes = mutableListOf<SignIn>()
@@ -58,6 +60,8 @@ class PenPalTriggersTest {
         gate = gate,
         redraw = { redraws++ },
         scope = scope,
+        languageChanges = languageChanges,
+        lookUpAgain = { lookedUpAgain += it },
     )
 
     private val app = object : LifecycleOwner {
@@ -111,6 +115,16 @@ class PenPalTriggersTest {
         val sentUnder = SignInSeries().current
         tigerSyncTakenOn.tryEmit(sentUnder)
         assertEquals(listOf(sentUnder), reads)
+    }
+
+    @Test
+    fun `a change of the app's language looks their courses up again, and reads nothing`() {
+        started()
+
+        languageChanges.tryEmit(Unit)
+
+        assertEquals(listOf(signIn), lookedUpAgain)
+        assertEquals(emptyList<SignIn>(), reads)
     }
 
     @Test

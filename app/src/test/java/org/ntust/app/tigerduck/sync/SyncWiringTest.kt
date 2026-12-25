@@ -230,6 +230,25 @@ class SyncWiringTest {
         )
     }
 
+    /** The app's own language changes, and the lookups they start; PenPalTriggersTest hands both in. */
+    @Test
+    fun `the pen pals' courses follow the app's language`() {
+        val triggers = source("penpal/PenPalTriggers.kt")
+        assertTrue(triggers.any { "languageChanges = uiLanguage.changes," in it })
+        assertTrue(triggers.any { "lookUpAgain = { signIn -> lookups.lookUpAgain(signIn) { gate.mayRead(signIn) } }," in it })
+    }
+
+    /** Until this phone's upload, the backend has no course to show a pen pal. The view model cannot be built here. */
+    @Test
+    fun `an answered re-enable dialog, a switch and TigerSync taken on each ask for a full sync`() {
+        val answered = body("ui/screen/settings/SettingsViewModel.kt", "resolveReenableConflict")
+        val sent = answered.indexOf("pendingCourseOverrides.drain(signIn)")
+        assertTrue("the answer's own sends go first", sent in 0 until answered.indexOf("reenableCheck.askFullSync()"))
+        assertCalls("ui/screen/settings/SettingsViewModel.kt", "pushCloudSyncEnabled", ".onSuccess { reenableCheck.askFullSync() }")
+        assertCalls("ui/screen/settings/SettingsViewModel.kt", "checkSwitchedOn", "reenableCheck.switchedOn {")
+        assertTrue(source("ui/screen/settings/SyncSwitches.kt").any { "check = viewModel::checkSwitchedOn," in it })
+    }
+
     @Test
     fun `an answered re-enable dialog keeps what it did not cover pending and checks it after`() {
         assertCalls(
@@ -559,12 +578,12 @@ class SyncWiringTest {
         }
         val main = root?.let { listOf(File(it, "app/src/main/java"), File(it, "src/main/java")).first(File::isDirectory) }
             ?: throw AssertionError("Could not locate app/src/main/java from ${File("").absolutePath}")
-        // Outside DataCache, only a save that replaces them all, Use Server's clear, saves them whole.
+        // Outside DataCache nothing saves them whole.
         val saves = main.walkTopDown()
             .filter { it.isFile && it.extension == "kt" && it.name != "DataCache.kt" }
             .flatMap { file -> file.readLines().filter { ".saveCourseCustomNames(" in it }.map { "${file.name}: ${it.trim()}" } }
             .toList()
-        assertEquals(listOf("SettingsViewModel.kt: dataCache.saveCourseCustomNames(emptyMap(), signIn)"), saves)
+        assertEquals(emptyList<String>(), saves)
     }
 
     /** tigerduck-app-android#404: the switches kept the set they were built with. */
@@ -689,7 +708,7 @@ class SyncWiringTest {
     /** tigerduck-app-android#380: the answer decides the waiting colours and names too. */
     @Test
     fun `Use Server drops the waiting colours and names of its categories, and Use Local sends its own once the hold is lifted`() {
-        assertCalls("ui/screen/settings/SettingsViewModel.kt", "resolve", "pendingCourseOverrides.adoptServer(conflict.categories, signIn)")
+        assertCalls("ui/screen/settings/UseServer.kt", "adopt", "pendingCourseOverrides.adoptServer(categories, signIn, unstored)")
         val body = body("ui/screen/settings/SettingsViewModel.kt", "resolveReenableConflict")
         val lifted = body.indexOf("prefs.school.pendingConflictCategories.get() - held")
         val retry = body.indexOf("pendingCourseOverrides.drain(signIn)")

@@ -36,6 +36,9 @@ class PenPalCourseLookupsTest {
     private val asked = mutableListOf<List<String>>()
     private var answer: suspend (List<String>) -> List<Course>? = { nos -> nos.filter { it != MATH }.map(::course) }
 
+    /** The language the school is asked in. */
+    private var language = "zh"
+
     private val lookups = PenPalCourseLookups(
         store = list,
         lookUpTerm = { semester, nos ->
@@ -45,6 +48,7 @@ class PenPalCourseLookupsTest {
         },
         currentTerm = { "1151" },
         scope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined),
+        language = { language },
     )
 
     private val people get() = list.tables.value.people
@@ -90,6 +94,96 @@ class PenPalCourseLookupsTest {
 
         assertEquals(listOf(listOf(DATA, MATH), listOf(MATH)), asked)
         assertEquals("the details held stay", listOf(DATA), people.single().terms.single().courses.map { it.courseNo })
+    }
+
+    private fun names() = people.single().terms.first { it.semester == "1151" }.courses.map { it.courseName }
+
+    private fun lookedUpAgain() = runBlocking { lookups.lookUpAgain(signIn) { true }.join() }
+
+    @Test
+    fun `a change of the language looks the whole term up again, and a course the school does not answer keeps its details`() {
+        holding(penPal(MING))
+        answer = { nos -> nos.map(::course) }
+        lookedUp()
+        answer = { nos -> nos.filter { it == DATA }.map { Course.fromSchedule(it, "English $it", schedule = mapOf(2 to listOf("3"))) } }
+
+        language = "en"
+        lookedUpAgain()
+
+        assertEquals(listOf(DATA, MATH), asked.last())
+        assertEquals(listOf("English $DATA", "Course $MATH"), names())
+        lookedUp()
+        assertEquals("once a change", 2, asked.size)
+    }
+
+    @Test
+    fun `a lookup after a language change that failed is made again at the next one of the term`() {
+        holding(penPal(MING))
+        answer = { nos -> nos.map(::course) }
+        lookedUp()
+        answer = { null }
+        language = "en"
+        lookedUpAgain()
+        assertEquals("the details held stay", listOf("Course $DATA", "Course $MATH"), names())
+        answer = { nos -> nos.map { Course.fromSchedule(it, "English $it", schedule = mapOf(2 to listOf("3"))) } }
+
+        lookedUp()
+
+        assertEquals(listOf("English $DATA", "English $MATH"), names())
+    }
+
+    /** The app closed after the language changed, before an older term was opened: the process forgets, the file does not. */
+    @Test
+    fun `after a restart, a term looked up in another language is looked up again as it is drawn`() = runBlocking {
+        fun started() = PenPalCourseLookups(
+            ImportedClassTableStore({ File(context.noBackupFilesDir, "imported_class_tables.json") }, { "B11300000" }, Dispatchers.Unconfined),
+            { _, nos -> asked += nos; nos.map { Course.fromSchedule(it, "$language $it", schedule = mapOf(2 to listOf("3"))) } },
+            { "1142" }, CoroutineScope(SupervisorJob() + Dispatchers.Unconfined), { language },
+        )
+        holding(penPal(MING))
+        started().lookUp(MING, "1151", signIn).join()
+        assertEquals(1, asked.size)
+        started().lookUp(MING, "1151", signIn).join()
+        assertEquals("the same language asks nothing", 1, asked.size)
+
+        language = "en"
+        started().lookUp(MING, "1151", signIn).join()
+
+        assertEquals(listOf(DATA, MATH), asked.last())
+        val reread = ImportedClassTableStore({ File(context.noBackupFilesDir, "imported_class_tables.json") }, { "B11300000" }, Dispatchers.Unconfined)
+        assertEquals(listOf("en $DATA", "en $MATH"), reread.load().people.single().terms.single().courses.map { it.courseName })
+    }
+
+    /** A file from before the language was kept: not looked up again for that, but still at a change. */
+    @Test
+    fun `details of an unknown language stay until the language changes while the app runs`() {
+        val told = penPal(MING).let { it.copy(terms = it.terms.map { term -> term.copy(courses = term.courseNos.map(::course)) }) }
+        holding(told)
+        lookedUp()
+        assertEquals(emptyList<List<String>>(), asked)
+
+        answer = { nos -> nos.map(::course) }
+        language = "en"
+        lookedUpAgain()
+        assertEquals(1, asked.size)
+    }
+
+    @Test
+    fun `a term not on screen waits for its next drawing to be looked up in the new language`() = runBlocking {
+        val spring = penPal(MING).let { it.copy(terms = it.terms.map { term -> term.copy(semester = "1142") }) }
+        holding(spring)
+        answer = { nos -> nos.map(::course) }
+        val bySemester = mutableListOf<String>()
+        val lookups = PenPalCourseLookups(list, { semester, nos -> bySemester += semester; answer(nos) }, { "1151" }, CoroutineScope(Dispatchers.Unconfined), { language })
+        lookups.lookUp(MING, "1142", signIn).join()
+        holding(people.single().copy(terms = people.single().terms + ImportedPerson.Term("1141", listOf(DATA), listOf(course(DATA)))))
+
+        language = "en"
+        lookups.lookUpAgain(signIn) { true }.join()
+        assertEquals("the term drawn last", listOf("1142", "1142"), bySemester)
+
+        lookups.lookUp(MING, "1141", signIn).join()
+        assertEquals(listOf("1142", "1142", "1141"), bySemester)
     }
 
     @Test
@@ -148,7 +242,7 @@ class PenPalCourseLookupsTest {
         val spring = penPal(MING).let { it.copy(terms = it.terms.map { term -> term.copy(semester = "1142") }) }
         holding(spring)
         answer = { nos -> nos.map(::course) }
-        val springLookups = PenPalCourseLookups(list, { _, nos -> asked += nos; answer(nos) }, { "1151" }, CoroutineScope(Dispatchers.Unconfined))
+        val springLookups = PenPalCourseLookups(list, { _, nos -> asked += nos; answer(nos) }, { "1151" }, CoroutineScope(Dispatchers.Unconfined), { language })
 
         springLookups.lookUp(MING, "1142", signIn).join()
         springLookups.lookUp(MING, "1142", signIn).join()

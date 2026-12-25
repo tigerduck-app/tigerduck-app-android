@@ -106,6 +106,9 @@ class WithdrawnCourseRows internal constructor(private val dataCache: DataCache)
     /** [semester]'s for the class table and the backend alike: none the student deleted, nor one the term holds again, as a hand-add does. */
     suspend fun toUpload(semester: String): List<Course> = toUploadOrMissing(semester).filterNot { it.isMissing }
 
+    /** [toUpload] of every term with any, by term. */
+    suspend fun everyTerm(): Map<String, List<Course>> = stored().keys.associateWith { toUpload(it) }.filterValues { it.isNotEmpty() }
+
     /** What the class table shows of [semester]'s: no [courses] while it shows none. */
     data class Shown(val semester: String, val courses: List<Course>) {
         fun on(semester: String): List<Course> = if (semester == this.semester) courses else emptyList()

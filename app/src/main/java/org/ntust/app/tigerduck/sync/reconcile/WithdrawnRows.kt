@@ -39,11 +39,17 @@ internal suspend fun DataCache.owesWithdrawn(semester: String, rows: List<Server
     return withdrawn.any { it.courseNo !in told }
 }
 
-/** Sends the courses withdrawn from in [semester] when the backend is owed them ([owesWithdrawn]): with no roster, and once by the upload ledger. */
-internal suspend fun PushApiClient.uploadOwedWithdrawn(dataCache: DataCache, semester: String, rows: List<ServerCourse>, signIn: SignIn) {
+/**
+ * Sends the courses withdrawn from in [semester] when the backend is owed them ([owesWithdrawn]): with
+ * no roster, and once by the upload ledger. [resend] sends them whatever the ledger holds: a
+ * snapshot has no row of the term, so the backend dropped what it once accepted ([holdsTerm]).
+ */
+internal suspend fun PushApiClient.uploadOwedWithdrawn(
+    dataCache: DataCache, semester: String, rows: List<ServerCourse>, signIn: SignIn, resend: Boolean = false,
+) {
     if (!dataCache.owesWithdrawn(semester, rows, withdrawnToUpload(semester).orEmpty())) return
     try {
-        val _ = uploadCourses(emptyList(), semester, signIn)
+        val _ = uploadCourses(emptyList(), semester, signIn, resend = resend)
     } catch (e: CancellationException) {
         throw e
     } catch (e: Exception) {

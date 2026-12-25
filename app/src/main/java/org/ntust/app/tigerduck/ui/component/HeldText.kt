@@ -23,9 +23,12 @@ import androidx.compose.ui.text.TextRange
  * (an undo) is caught at the next composition, handed over, and the screen's answer followed. An
  * undo reaches back only to the screen's last change of the text.
  */
-internal class HeldText(initial: String) : InputTransformation {
-    /** The cursor starts at the start, as the value-based field's `TextFieldValue(text)` did. */
-    val state = TextFieldState(initial, TextRange.Zero)
+internal class HeldText(initial: String, cursorAtEnd: Boolean = false) : InputTransformation {
+    /**
+     * The cursor starts at the start, as the value-based field's `TextFieldValue(text)` did, or with
+     * [cursorAtEnd] at the end, where a name that is edited goes on.
+     */
+    val state = TextFieldState(initial, if (cursorAtEnd) TextRange(initial.length) else TextRange.Zero)
 
     /**
      * What the screen was last handed or last showed: the field and the screen agree on it. State,
@@ -78,10 +81,10 @@ internal class HeldText(initial: String) : InputTransformation {
     }
 }
 
-/** A [HeldText] for a field showing [value], which hands every edit to [onValueChange]. */
+/** A [HeldText] for a field showing [value], which hands every edit to [onValueChange]; its cursor starts at the end with [cursorAtEnd]. */
 @Composable
-internal fun rememberHeldText(value: String, onValueChange: (String) -> Unit): HeldText {
-    val held = remember { HeldText(value) }
+internal fun rememberHeldText(value: String, cursorAtEnd: Boolean = false, onValueChange: (String) -> Unit): HeldText {
+    val held = remember { HeldText(value, cursorAtEnd) }
     // Read here, so that every edit composes the field again and the screen's answer is followed.
     val shown = held.state.text.toString()
     val agreed = held.agreed

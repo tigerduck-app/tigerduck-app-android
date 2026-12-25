@@ -905,7 +905,7 @@ class AppPreferences @Inject constructor(@ApplicationContext context: Context) :
             .remove("backgroundOverridesSyncedAtMs")
             .remove("backgroundCoursesSyncedAtMs")
             .remove("backgroundCoursesTerm")
-            .remove("syncedCategories")
+            .remove("syncedCategories").remove("coursesTakenHlc")
             .remove("assignmentMarksSyncedOnce")
             .remove("lastSeenCoursesResetAt")
             .remove("assignmentsUploadFingerprint")

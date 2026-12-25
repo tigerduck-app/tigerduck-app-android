@@ -1,6 +1,8 @@
 package org.ntust.app.tigerduck.ui.screen.classtable.sharing
 
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -15,6 +17,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.input.ImeAction
 import org.ntust.app.tigerduck.R
 import org.ntust.app.tigerduck.data.sharing.ImportedPerson
 import org.ntust.app.tigerduck.ui.component.FieldShape
@@ -78,7 +81,9 @@ private fun NicknameDialog(
             onValueChange = onDraft,
             label = { Text(stringResource(R.string.class_table_nickname)) },
             placeholder = placeholder.takeIf { it.isNotBlank() }?.let { { Text(it) } },
-            singleLine = true, shape = FieldShape,
+            singleLine = true, shape = FieldShape, cursorAtEnd = true,
+            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
+            keyboardActions = KeyboardActions(onDone = { if (canSave) onSave() }),
             modifier = Modifier.fillMaxWidth().focusRequester(focus),
         )
         // As an alert's field is on the iPhone, so the placeholder shows from the start.

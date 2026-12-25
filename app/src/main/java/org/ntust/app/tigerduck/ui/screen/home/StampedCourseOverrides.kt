@@ -166,6 +166,9 @@ internal class StampedMerges(
     private val everyCourse: suspend () -> Map<String, List<Course>>,
     // The current term and the catalogue's terms, which an older build's change by its Moodle id is read against.
     private val legacyTerms: suspend () -> Pair<String?, List<String>>,
+    // Each term's courses withdrawn from, which [everyCourse] never holds, but in a term a reset
+    // cleared: a name of one the snapshot lacks may be one the backend dropped with a course no upload names.
+    private val withdrawn: suspend () -> Map<String, List<Course>> = { emptyMap() },
 ) {
     /** The names as [StampedCourseOverrides.names] merges them over [current], the courses read here too. */
     suspend fun names(current: Map<String, Map<String, String>>): Map<String, Map<String, String>>? {
@@ -176,7 +179,8 @@ internal class StampedMerges(
         val waitingNow = waiting()
         val held = StampedCourseOverrides.heldNames(waitingNow + holds.fields(), everyTerm, overrides, currentTerm, catalogue)
         val unsendable = everyTerm.values.flatten().groupBy { it.courseNo }
-            .filterValues { all -> all.all { it.moodleIdNumber.isNullOrEmpty() } }.keys
+            .filterValues { all -> all.all { it.moodleIdNumber.isNullOrEmpty() } }.keys +
+            withdrawn().values.flatten().map { it.courseNo }.filter { no -> everyTerm.values.none { all -> all.any { it.courseNo == no } } }
         return StampedCourseOverrides.names(current, overrides, held, unsendable)
     }
 

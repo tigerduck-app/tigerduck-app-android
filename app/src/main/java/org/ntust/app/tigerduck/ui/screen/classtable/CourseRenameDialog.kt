@@ -67,7 +67,7 @@ internal fun CourseRenameDialog(
                     value = renameText,
                     onValueChange = { renameText = it },
                     label = { Text(stringResource(R.string.class_table_course_name)) },
-                    singleLine = true, shape = FieldShape,
+                    singleLine = true, shape = FieldShape, cursorAtEnd = true,
                     modifier = Modifier.fillMaxWidth(),
                 )
                 Spacer(Modifier.height(8.dp))

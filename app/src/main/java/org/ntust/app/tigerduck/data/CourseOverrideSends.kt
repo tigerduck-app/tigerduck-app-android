@@ -180,6 +180,8 @@ internal class CourseOverrideSends(
     private val catalogue: () -> List<String>,
     private val waiting: suspend () -> List<PendingCourseOverride>,
     private val landed: suspend () -> Unit,
+    /** Whether uploads name the courses withdrawn from (Show withdrawn courses). */
+    private val namesWithdrawn: () -> Boolean = { false },
 ) {
     /**
      * The lane's send of [change] under [signIn]. Not sent while its kind does not go, or once
@@ -235,7 +237,9 @@ internal class CourseOverrideSends(
     private suspend fun courseGone(e: Exception, change: PendingCourseOverride): Boolean {
         if (e.backendError()?.status != HTTP_NOT_FOUND) return false
         val place = placeOf(change) ?: return false
-        return dataCache.loadCourses(place.semester).none { it.courseNo == place.courseNo }
+        // One withdrawn from is still here while its term's upload makes its row again.
+        val withdrawn = if (namesWithdrawn()) dataCache.withdrawnRows.toUpload(place.semester) else emptyList()
+        return (dataCache.loadCourses(place.semester) + withdrawn).none { it.courseNo == place.courseNo }
     }
 
     // A row an older build wrote with no term: where its Moodle id leads (legacyPlaceOf), as the

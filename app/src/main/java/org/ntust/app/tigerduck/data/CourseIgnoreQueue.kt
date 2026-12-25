@@ -216,10 +216,11 @@ internal class CourseIgnoreQueue(
      * Keeps [change] at the oldest time there is ([EditTime.OLDEST]), unless a change of its course waits: a
      * setting this phone held before the category ever synced, which fills only a field the
      * backend holds no stamp for (LWW D13), as a category's first sync queues it. Sends nothing.
-     * False once [signIn] has ended.
+     * [madeAt] is another time where that is refused. False once [signIn] has ended.
      */
-    suspend fun queueAsOldest(change: PendingCourseIgnore, signIn: SignIn): Boolean = mutex.withLock {
-        lane.edit(signIn) { rows -> if (rows.any { it.key == change.key }) rows else rows.with(change.copy(madeAtMs = EditTime.OLDEST.wallMs, madeAtClocks = null)) }
+    suspend fun queueAsOldest(change: PendingCourseIgnore, signIn: SignIn, madeAt: EditTime): Boolean = mutex.withLock {
+        val kept = change.copy(madeAtMs = madeAt.wallMs, madeAtClocks = EditClocks.of(madeAt))
+        lane.edit(signIn) { rows -> if (rows.any { it.key == change.key }) rows else rows.with(kept) }
     }
 
     /**

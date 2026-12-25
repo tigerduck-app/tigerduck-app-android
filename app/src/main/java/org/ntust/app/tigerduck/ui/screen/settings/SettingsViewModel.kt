@@ -34,7 +34,6 @@ import org.ntust.app.tigerduck.data.sharing.ImportedClassTables
 import org.ntust.app.tigerduck.network.tls.PinManager
 import org.ntust.app.tigerduck.shared.LibraryService
 import org.ntust.app.tigerduck.analytics.AnalyticsLogger
-import org.ntust.app.tigerduck.data.CourseTombstoneKeys
 import org.ntust.app.tigerduck.data.cache.DataCache
 import org.ntust.app.tigerduck.debug.DebugFixtureStore
 import org.ntust.app.tigerduck.di.ApplicationScope
@@ -157,6 +156,8 @@ class SettingsViewModel @Inject constructor(
             // records it, before any registration crossing the PATCH ends.
             viewModelScope.launch {
                 runCatching { pushRegistration.updateCloudSyncEnabled(true) }
+                    // The check that goes with the switch may have ended before it was on.
+                    .onSuccess { reenableCheck.askFullSync() }
                     .onFailure {
                         ServerStatusTracker.setCloudSyncEnabled(false)
                         Log.w(TAG, "enabling cloud sync failed: ${it.logSummary()}")
@@ -200,7 +201,12 @@ class SettingsViewModel @Inject constructor(
 
     /** See [ReenableCheck.check]; a difference is asked about on this screen. */
     fun checkPendingConflicts() {
-        reenableCheck.check { _reenableConflict.value = it }
+        val _ = reenableCheck.check { _reenableConflict.value = it }
+    }
+
+    /** See [ReenableCheck.switchedOn]; a difference is asked about on this screen. */
+    fun checkSwitchedOn() {
+        reenableCheck.switchedOn { _reenableConflict.value = it }
     }
 
     @OptIn(StartsAccountWork::class)
@@ -249,6 +255,7 @@ class SettingsViewModel @Inject constructor(
                 if (holdsCourseIgnores) courseIgnoreSync.retryPending(signIn)
                 // Use Local queued its colours and names behind their holds, lifted just above.
                 if (keepLocal && ("course_colors" in held || "course_names" in held)) pendingCourseOverrides.drain(signIn)
+                reenableCheck.askFullSync()
             },
         )
     }
@@ -260,6 +267,8 @@ class SettingsViewModel @Inject constructor(
         latch: UseLocalLatch?,
     ) {
         if (keepLocal) {
+            // Whatever the requests below leave out, a term the catalogue lacks for one, goes as the oldest.
+            conflict.checked?.let { reenableCheck.queueChoices(conflict.categories, it, signIn) }
             val resetTerms = if (latch != null) sendLocalCourses(signIn, latch, conflict.checked) else emptySet()
             // Through the outbox, queued whole at a version reserved before the colors and names
             // are read, so an edit made from here on is the newer. The outbox holds them while
@@ -308,79 +317,8 @@ class SettingsViewModel @Inject constructor(
                 )
             }
         } else {
-            if ("courses" in conflict.categories) {
-                dataCache.saveDeletedCourseNos(emptySet(), signIn)
-            }
-            if ("course_names" in conflict.categories) {
-                dataCache.saveCourseCustomNames(emptyMap(), signIn)
-            }
-            // The server's colours and names win, so changes still waiting
-            // to go up are dropped; a category not here is left alone.
-            pendingCourseOverrides.adoptServer(conflict.categories, signIn)
-            if ("assignments" in conflict.categories) {
-                // The server's marks win, so taps still waiting to go up are dropped.
-                unsentMarks.forget(signIn)
-                // Adopted, not replaced: Home reads them again at once.
-                dataCache.adoptAssignmentMarks(emptySet(), signIn)
-            }
-            val result = runCatching { syncApiClient.fetchFullSync(signIn) }.getOrNull()
-            if (result != null) {
-                if ("courses" in conflict.categories) {
-                    // Every term the check compared — see coursesUseServerHides.
-                    val terms = (result.serverCourses.map { it.semester } + semesterCatalog.availableSemesters())
-                        .filterTo(sortedSetOf()) { it.isNotBlank() }
-                    val cached = terms.associateWith { term -> dataCache.loadCourses(term).map { it.courseNo } }
-                    val hides = coursesUseServerHides(result.serverCourses, cached)
-                    if (hides.isNotEmpty()) {
-                        // Scoped, and added to the store rather than
-                        // replacing it: an unscoped overwrite dropped every
-                        // other term's tombstones on the floor.
-                        var deleted = dataCache.loadDeletedCourseNos()
-                        for ((semester, nos) in hides) {
-                            for (no in nos) deleted = CourseTombstoneKeys.hide(no, semester, deleted)
-                        }
-                        dataCache.saveDeletedCourseNos(deleted, signIn)
-                    }
-                }
-                if ("course_colors" in conflict.categories || "course_names" in conflict.categories) {
-                    if (result.courseOverrides.isNotEmpty()) {
-                        val courses = dataCache.loadCourses()
-                        val updated = courses.map { course ->
-                            val override = result.courseOverrides.find { it.courseNo == course.courseNo }
-                                ?: return@map course
-                            var c = course
-                            if ("course_colors" in conflict.categories && override.colorHex != null) {
-                                c = c.copy(customColorHex = override.colorHex)
-                            }
-                            c
-                        }
-                        dataCache.saveCourses(updated, signIn)
-                    }
-                }
-                if ("course_names" in conflict.categories) {
-                    // Onto the names as they stand, under their lock: a rename made meanwhile stays.
-                    dataCache.updateCourseCustomNames(signIn) { current ->
-                        val localNames = current.toMutableMap()
-                        for (override in result.courseOverrides) {
-                            val courseNo = override.courseNo ?: continue
-                            if (override.customNames.isNotEmpty()) {
-                                val existing = localNames[courseNo]?.toMutableMap() ?: mutableMapOf()
-                                for ((locale, name) in override.customNames) {
-                                    if (name.isEmpty()) existing.remove(locale) else existing[locale] = name
-                                }
-                                if (existing.isEmpty()) localNames.remove(courseNo) else localNames[courseNo] = existing
-                            }
-                        }
-                        localNames
-                    }
-                }
-                if ("assignments" in conflict.categories) {
-                    dataCache.adoptAssignmentMarks(result.ignoredIds, signIn)
-                }
-            }
-            if ("assignments" in conflict.categories && prefs.syncCourses) {
-                courseIgnoreSync.adoptServer(result, signIn)
-            }
+            UseServer({ prefs.syncCourses }, dataCache, semesterCatalog, courseIgnoreSync, unsentMarks, pendingCourseOverrides, syncApiClient::fetchFullSync)
+                .adopt(conflict.categories, conflict.checked, signIn)
         }
     }
 

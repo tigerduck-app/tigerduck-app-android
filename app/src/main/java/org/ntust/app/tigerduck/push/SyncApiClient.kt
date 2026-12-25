@@ -125,7 +125,12 @@ class SyncApiClient @Inject constructor(
             val body = response.body.string()
             readingAnswer {
                 val json = JSONObject(body)
-                parseFullSync(json).copy(fetchedAtMs = fetchedAtMs, rosterRequests = parseRosterRequests(json))
+                val snapshot = parseFullSync(json)
+                val takenAt = prefs.school.coursesTakenHlc.get()
+                snapshot.copy(
+                    fetchedAtMs = fetchedAtMs, rosterRequests = parseRosterRequests(json),
+                    isCoursesResetNew = takenAt != 0L && (snapshot.coursesResetHlc ?: 0L) > takenAt,
+                )
             }
         }
     }

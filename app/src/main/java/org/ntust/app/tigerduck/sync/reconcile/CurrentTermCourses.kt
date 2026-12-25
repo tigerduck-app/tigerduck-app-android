@@ -76,6 +76,6 @@ internal class CurrentTermCourses(
             CourseMembership.followingRows(courses, semester, rows, CourseMembership.heldIn(result, semester)) { courseSync.retoldSince(semester, it) }
         }
         dataCache.followWithdrawn(semester, rows, signIn)
-        pushApiClient.uploadOwedWithdrawn(dataCache, semester, rows, signIn)
+        pushApiClient.uploadOwedWithdrawn(dataCache, semester, rows, signIn, resend = rows.isEmpty())
     }
 }

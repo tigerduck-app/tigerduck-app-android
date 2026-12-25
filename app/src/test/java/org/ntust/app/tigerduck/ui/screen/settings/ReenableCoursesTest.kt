@@ -49,6 +49,15 @@ class ReenableCoursesTest {
     }
 
     @Test
+    fun `a course the server holds as dropped or withdrawn from is on neither side, and Use Server hides none`() {
+        val rows = listOf(row("1141", "A"), row("1141", "W").copy(enrollmentStatus = "dropped", withdrawn = true), row("1141", "D").copy(enrollmentStatus = "dropped"))
+        val here = mapOf("1141" to listOf("A", "D"))
+
+        assertFalse(courseListDifference(rows, here, hiding = emptySet()).differs)
+        assertEquals(emptyMap<String, Set<String>>(), coursesUseServerHides(rows, here))
+    }
+
+    @Test
     fun `a legacy bare tombstone hides its course in every term`() {
         val diff = courseListDifference(
             serverCourses = listOf(row("1141", "A"), row("1142", "A")),

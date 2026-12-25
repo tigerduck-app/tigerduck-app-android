@@ -48,4 +48,6 @@ data class ImportedTermDto(
     val semester: String?,
     val courseNos: List<String?>?,
     val courses: List<Course?>?,
+    /** See `ImportedPerson.Term.language`; none in a file from before it, and an older build drops it on its next save. */
+    val language: String?,
 )

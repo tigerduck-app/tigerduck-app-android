@@ -16,6 +16,7 @@ import org.ntust.app.tigerduck.data.model.EditClocks
 import org.ntust.app.tigerduck.data.model.UnsentMark
 import org.ntust.app.tigerduck.data.preferences.AppPreferences
 import org.ntust.app.tigerduck.di.ApplicationScope
+import org.ntust.app.tigerduck.network.backend.backendError
 import org.ntust.app.tigerduck.push.PushApiClient
 import org.ntust.app.tigerduck.push.WriteAnswer
 import org.ntust.app.tigerduck.shared.account.SignIn
@@ -36,6 +37,7 @@ import org.ntust.app.tigerduck.sync.outbox.OutboxLane
 import org.ntust.app.tigerduck.sync.outbox.SendResult
 import org.ntust.app.tigerduck.sync.outbox.UntimedEntries
 import org.ntust.app.tigerduck.util.logSummary
+import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.atomic.AtomicBoolean
 import javax.inject.Inject
 import javax.inject.Singleton
@@ -167,6 +169,22 @@ class UnsentMarks internal constructor(
     /** The ids whose last tap has not reached the server; a sync keeps this phone's value for them. */
     suspend fun ids(): Set<String> = lane.entries().mapTo(LinkedHashSet()) { it.assignmentId.orEmpty() }
 
+    // The assignments the backend answered it has none of (404 `assignment_not_found`), in this process.
+    private val notListed = ConcurrentHashMap.newKeySet<String>()
+
+    /**
+     * Whether a mark waits that a sign-out would lose. Not one of an assignment the backend answered
+     * it has none of and this phone lists no more: queued again after sync was off (`LocalChoices`), an
+     * old term's never gets there and shows nowhere, yet would have the sign-out warn for good. One
+     * this phone still lists goes up with its assignment. With no list to read, every one counts.
+     */
+    suspend fun holdsUnsynced(): Boolean {
+        val waiting = ids()
+        if (waiting.none { it in notListed }) return waiting.isNotEmpty()
+        val listed = dataCache.storedAssignments()?.mapTo(HashSet()) { it.assignmentId } ?: return true
+        return waiting.any { it !in notListed || it in listed }
+    }
+
     /** The status each of those taps set, by assignment id. */
     suspend fun statuses(): Map<String, String> =
         lane.entries().mapNotNull { mark -> mark.status?.let { mark.assignmentId.orEmpty() to it } }.toMap()
@@ -250,6 +268,7 @@ class UnsentMarks internal constructor(
     /** At a sign-out: the next student's parked marks get their own one more try in this process. */
     override fun forgetMemory() {
         parkedRequeued.set(false)
+        notListed.clear()
         lane.forgetMemory()
     }
 
@@ -265,9 +284,11 @@ class UnsentMarks internal constructor(
             throw e
         } catch (e: Exception) {
             Log.w(TAG, "mark PATCH failed, kept for the next sync: ${e.logSummary()}")
+            if (e.backendError()?.code == ASSIGNMENT_NOT_FOUND) signIn.ifCurrent { notListed += mark.assignmentId }
             return SendResult.afterFailure(e)
         }
         if (!answer.sent) return SendResult.NotSent
+        notListed -= mark.assignmentId
         return SendResult.Sent(answer.serverClockUs)
     }
 
@@ -278,6 +299,7 @@ class UnsentMarks internal constructor(
 
     companion object {
         private const val TAG = "UnsentMarks"
+        private const val ASSIGNMENT_NOT_FOUND = "assignment_not_found"
 
         /** Refusals before a mark is parked, as on the iOS outbox. */
         const val MAX_ATTEMPTS = 5

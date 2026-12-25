@@ -289,6 +289,7 @@ so an update starts free. No student's, so no sign-out clears them; a full reset
 | tigerduck_prefs | `syncCourses` | device | |
 | tigerduck_prefs | `syncLiveActivity` | device | |
 | tigerduck_prefs | `syncedCategories` | school | `AppPreferences.kt` `clearSyncStamps` |
+| tigerduck_prefs | `coursesTakenHlc` | school | `AppPreferences.kt` `clearSyncStamps` |
 | tigerduck_prefs | `textFileDarkTheme` | device | |
 | tigerduck_prefs | `textFileShowsLineNumbers` | device | |
 | tigerduck_prefs | `textFileTextZoom` | device | |

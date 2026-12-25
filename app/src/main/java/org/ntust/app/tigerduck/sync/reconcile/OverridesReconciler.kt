@@ -80,7 +80,7 @@ class OverridesReconciler @Inject constructor(
     // The pull's merges over [term]'s courses, the override channel's waiting changes and every term's courses read at each.
     private fun stamped(result: BackendSyncResult, holds: PullHolds, term: String) = StampedMerges(
         result.courseOverrides, term, holds, pendingCourseOverrides::heldFields, { dataCache.loadEveryTermCourses() },
-        { dataCache.currentSemesterCode() to pendingCourseOverrides.catalogue() },
+        { dataCache.currentSemesterCode() to pendingCourseOverrides.catalogue() }, { dataCache.withdrawnRows.everyTerm().filterKeys { !result.clearsTerm(it) } },
     )
 
     /**

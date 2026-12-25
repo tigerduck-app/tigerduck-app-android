@@ -112,13 +112,13 @@ class FirstSyncTest {
         appScope.cancel()
     }
 
-    /** A `/v4` snapshot that holds nothing of this phone's, only another course's row of its term. */
+    /** A `/v4` snapshot that holds nothing of this phone's, only another course's row of its term and another mark, cleared. */
     private fun emptySnapshot(): BackendSyncResult = parseFullSync(
         JSONObject()
             .put("current_revision", 1)
             .put("server_hlc", 1_793_000_000_000_000L)
             .put("assignments", JSONArray())
-            .put("assignment_overrides", JSONArray())
+            .put("assignment_overrides", JSONArray().put(JSONObject().put("moodle_assignment_id", 99).put("local_status", "none").put("local_status_hlc", 1)))
             .put("course_overrides", JSONArray())
             .put("course_tombstones", JSONArray())
             .put(

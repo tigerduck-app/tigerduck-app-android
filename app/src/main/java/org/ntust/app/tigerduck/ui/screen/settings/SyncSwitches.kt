@@ -14,7 +14,7 @@ internal class SyncSwitches(
     private val policies: SyncPolicies,
     /** Marks a category for the re-enable check ([SettingsViewModel.markCategoryReenabled]). */
     private val mark: (SyncCategory) -> Unit,
-    /** Runs that check ([SettingsViewModel.checkPendingConflicts]). */
+    /** Runs that check, and then a full sync ([SettingsViewModel.checkSwitchedOn]). */
     private val check: () -> Unit,
     /** Sends every switch as stored ([SettingsViewModel.pushSyncPreferences]). */
     private val send: () -> Job,
@@ -22,7 +22,7 @@ internal class SyncSwitches(
     constructor(viewModel: SettingsViewModel) : this(
         policies = SyncPolicies(viewModel.prefs),
         mark = { viewModel.markCategoryReenabled(it.stored) },
-        check = viewModel::checkPendingConflicts,
+        check = viewModel::checkSwitchedOn,
         send = viewModel::pushSyncPreferences,
     )
 
