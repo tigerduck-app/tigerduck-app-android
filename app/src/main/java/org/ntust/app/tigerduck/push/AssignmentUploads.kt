@@ -4,6 +4,7 @@ package org.ntust.app.tigerduck.push
 
 import com.google.gson.Gson
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.withContext
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.RequestBody.Companion.toRequestBody
@@ -106,7 +107,8 @@ internal class AssignmentUploads(
             // Nothing went, and the ledger recorded nothing.
             false
         }
-        if (landed) news?.get()?.landed(assignments.mapTo(HashSet()) { it.assignmentId }, signIn)
+        // Told though the caller is called off: the ledger skips this list for hours, so no later upload would tell.
+        if (landed) withContext(NonCancellable) { news?.get()?.landed(assignments.mapTo(HashSet()) { it.assignmentId }, signIn) }
     }
 
     // Assignments went off while the upload waited: thrown so the ledger records nothing.

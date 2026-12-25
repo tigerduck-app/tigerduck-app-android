@@ -5,6 +5,7 @@ import android.content.Context
 import android.os.Looper
 import androidx.work.testing.WorkManagerTestInitHelper
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
@@ -409,6 +410,27 @@ class SyncBackOnTest {
         assertEquals("ignored", server.marks["7"]?.value)
         assertEquals(emptySet<String>(), rig.home.marks.ids())
         assertEquals(false, rig.home.marks.holdsUnsynced())
+    }
+
+    /** The refresh stopped as its upload lands: that list is not sent again for hours, so the mark must go now. */
+    @Test
+    fun `an ignored assignment goes though what uploaded its assignment is called off`() = runBlocking {
+        val seven = Assignment(assignmentId = "7", courseNo = "CA1", courseName = "Colored", title = "Seven", dueDate = Date(0))
+        w.dataCache.saveAssignments(listOf(seven), signIn)
+        offAndOn {
+            server.dropAll()
+            server.unlistedAssignments += "7"
+        }
+        pull()
+        lateinit var refresh: Job
+        server.before = { _, path -> if (path == "assignments/upload") refresh.cancel() }
+
+        refresh = launch(Dispatchers.IO, start = CoroutineStart.LAZY) { rig.pushApi.uploadAssignments(listOf(seven), signIn) }
+        refresh.join()
+
+        assertTrue(refresh.isCancelled)
+        assertEquals("ignored", server.marks["7"]?.value)
+        assertEquals(emptySet<String>(), rig.home.marks.ids())
     }
 
     /**
