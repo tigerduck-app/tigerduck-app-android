@@ -12,6 +12,8 @@
 
 package org.ntust.app.tigerduck.ui.screen.classtable
 
+import kotlinx.coroutines.flow.drop
+import org.ntust.app.tigerduck.data.cache.DataCache
 import org.ntust.app.tigerduck.shared.Course
 
 /** courseNo -> locale ("zh"/"en") -> user-supplied display name. */
@@ -69,3 +71,10 @@ object CourseNameOverrides {
         return if (updated.isEmpty()) names - courseNo else names + (courseNo to updated)
     }
 }
+
+/** Hands [onChange] the custom names at each write of them after [held] was read, a pull's too, when they differ from [held]. */
+internal suspend fun DataCache.followCourseNames(held: () -> CustomNameMap, onChange: (CustomNameMap) -> Unit) =
+    courseNamesVersion.drop(1).collect {
+        val names = loadCourseCustomNames()
+        if (names != held()) onChange(names)
+    }

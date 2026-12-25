@@ -76,6 +76,8 @@ class DataCache @Inject constructor(
      */
     val coursesVersion: StateFlow<Int> = _coursesVersion.asStateFlow()
 
+    private val _courseNamesVersion = MutableStateFlow(0)
+    val courseNamesVersion: StateFlow<Int> = _courseNamesVersion.asStateFlow() // Bumped after every write of the custom names, a pull's too.
     private val _courseHidesVersion = MutableStateFlow(0)
     /** Bumped after every write of the course hides, for a reader of which courses the class table shows. */
     val courseHidesVersion: StateFlow<Int> = _courseHidesVersion.asStateFlow()
@@ -468,8 +470,7 @@ class DataCache @Inject constructor(
     // cache eviction. The ClassTableViewModel resolves the current locale's
     // entry into Course.customCourseName at load/display time.
 
-    suspend fun saveCourseCustomNames(names: Map<String, Map<String, String>>, signIn: SignIn) =
-        courseNamesLock.withLock { saveToUserData(names, COURSE_CUSTOM_NAMES_FILE, signIn) }
+    suspend fun saveCourseCustomNames(names: Map<String, Map<String, String>>, signIn: SignIn): Boolean = updateCourseCustomNames(signIn) { names }.let { loadCourseCustomNames() == names }
 
     // Held by every save of the custom names, and from the read to the write of every update.
     // The background sync takes it under the courses' lock, so a change made under it must
@@ -480,8 +481,7 @@ class DataCache @Inject constructor(
      * The custom names as [change] makes them of the names stored now, read and written under
      * one lock that every save of them takes too. A rename and a sync merging the server's
      * names each change the names as they stand, so neither is undone by the other's older
-     * copy. Nothing is written when [change] hands back what it read. Returns the names as
-     * they stand after.
+     * copy. Nothing is written when [change] hands back what it read. Returns them as they stand after.
      */
     suspend fun updateCourseCustomNames(
         signIn: SignIn,
@@ -489,7 +489,7 @@ class DataCache @Inject constructor(
     ): Map<String, Map<String, String>> = courseNamesLock.withLock {
         val before = loadCourseCustomNames()
         val after = change(before)
-        if (after != before) saveToUserData(after, COURSE_CUSTOM_NAMES_FILE, signIn)
+        if (after != before && saveToUserData(after, COURSE_CUSTOM_NAMES_FILE, signIn)) _courseNamesVersion.update { it + 1 }
         after
     }
 

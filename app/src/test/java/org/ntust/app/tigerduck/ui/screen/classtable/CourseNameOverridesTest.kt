@@ -1,10 +1,21 @@
 package org.ntust.app.tigerduck.ui.screen.classtable
 
+import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
+import okhttp3.OkHttpClient
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import org.ntust.app.tigerduck.academic.AcademicCalendarStore
+import org.ntust.app.tigerduck.data.cache.DataCache
+import org.ntust.app.tigerduck.data.preferences.AppPreferences
 import org.ntust.app.tigerduck.shared.Course
+import org.ntust.app.tigerduck.util.JvmContext
+import org.ntust.app.tigerduck.util.testSignIn
 
 /**
  * Renaming is per-language. These pin that the two locales stay independent
@@ -22,6 +33,25 @@ class CourseNameOverridesTest {
         names = CourseNameOverrides.withOverride(names, "CS101", "en", "Data Structures")
         assertEquals("資結", CourseNameOverrides.overrideFor(names, "CS101", "zh"))
         assertEquals("Data Structures", CourseNameOverrides.overrideFor(names, "CS101", "en"))
+    }
+
+    /** A name cleared on another device: the pull takes it out of the file, and off the class table with it. */
+    @Test
+    fun `the class table follows a write of the names it did not make`() = runBlocking {
+        val context = JvmContext()
+        val cache = DataCache(context, AcademicCalendarStore(context, OkHttpClient(), AppPreferences(context)))
+        cache.saveCourseCustomNames(mapOf("CS101" to mapOf("en" to "Mine")), testSignIn())
+        var held = cache.loadCourseCustomNames()
+        var shown = CourseNameOverrides.resolve(listOf(course("CS101")), held, "en")
+        val following = launch(start = CoroutineStart.UNDISPATCHED) {
+            cache.followCourseNames(held = { held }) { names -> held = names; shown = CourseNameOverrides.stamp(shown, names, "en") }
+        }
+
+        cache.updateCourseCustomNames(testSignIn()) { emptyMap() }
+
+        withTimeout(10_000) { while (held.isNotEmpty()) delay(5) }
+        following.cancel()
+        assertNull(shown.single().customCourseName)
     }
 
     @Test

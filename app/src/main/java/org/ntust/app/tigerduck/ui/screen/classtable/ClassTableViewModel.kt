@@ -553,6 +553,11 @@ class ClassTableViewModel @Inject constructor(
             }
         }
         viewModelScope.launch {
+            dataCache.followCourseNames(held = { courseCustomNames }) { names ->
+                courseCustomNames = names; for (shown in listOf(_courses, _liveSemesterCourses)) shown.update { CourseNameOverrides.stamp(it, names, currentCourseLocale) }
+            }
+        }
+        viewModelScope.launch {
             dataCache.backgroundSyncVersion.drop(1).collect {
                 if (!authService.authState.value) return@collect
                 val signIn = signInNow()
