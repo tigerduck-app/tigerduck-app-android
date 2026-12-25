@@ -58,7 +58,7 @@ class CourseNameTest {
             CompositionLocalProvider(LocalDensity provides Density(1f, 1f)) {
                 Box(Modifier.size(200.dp, 120.dp).background(if (dark) Color.Black else Color.White).padding(10.dp)) {
                     CourseName(
-                        text = text, isAssessment = isAssessment, color = if (dark) Color.White else Color.Black,
+                        text = text, isAssessment = isAssessment, onDark = dark, color = if (dark) Color.White else Color.Black,
                         fontSize = 20.sp, maxLines = maxLines,
                     )
                 }
@@ -91,7 +91,7 @@ class CourseNameTest {
     fun `an assessment's name has dashes in the light ink under it`() {
         draw(isAssessment = true)
 
-        val runs = inkRuns(AssessmentInk.of(isDark = false))
+        val runs = inkRuns(AssessmentInk.of(onDark = false))
         assertTrue("ink under the name: $runs", runs.isNotEmpty())
         assertTrue("dashed, not one line: $runs", runs.values.max() >= 5)
         assertTrue("at most a couple of rows thick: $runs", runs.size <= 3)
@@ -101,15 +101,15 @@ class CourseNameTest {
     fun `in dark mode the dashes take the dark ink`() {
         draw(isAssessment = true, dark = true)
 
-        assertTrue(inkRuns(AssessmentInk.of(isDark = true)).isNotEmpty())
-        assertTrue(inkRuns(AssessmentInk.of(isDark = false)).isEmpty())
+        assertTrue(inkRuns(AssessmentInk.of(onDark = true)).isNotEmpty())
+        assertTrue(inkRuns(AssessmentInk.of(onDark = false)).isEmpty())
     }
 
     @Test
     fun `a name of two lines has dashes under each`() {
         draw(isAssessment = true, text = "Compilers Compilers Compilers", maxLines = 2)
 
-        val rows = inkRuns(AssessmentInk.of(isDark = false)).keys.sorted()
+        val rows = inkRuns(AssessmentInk.of(onDark = false)).keys.sorted()
         assertTrue("two bands of rows: $rows", rows.last() - rows.first() > 15)
     }
 
@@ -117,7 +117,7 @@ class CourseNameTest {
     fun `any other name has none`() {
         draw(isAssessment = false)
 
-        assertTrue(inkRuns(AssessmentInk.of(isDark = false)).isEmpty())
+        assertTrue(inkRuns(AssessmentInk.of(onDark = false)).isEmpty())
     }
 
     @Test

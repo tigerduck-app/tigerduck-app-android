@@ -73,6 +73,10 @@ internal val VisualStylePolicy.courseTextColor: Color
 internal val VisualStylePolicy.courseSecondaryTextColor: Color
     get() = classTableCourseSecondaryTextColor(TigerDuckTheme.isDarkMode)
 
+/** Whether [courseFill] is a dark surface, for the theme in effect. */
+internal val VisualStylePolicy.courseFillIsDark: Boolean
+    get() = classTableCourseFillIsDark(TigerDuckTheme.isDarkMode)
+
 /**
  * The space between two period tiles of a run: the 1dp each cell keeps on
  * either side, so tiles stand apart exactly as neighbouring cells do.

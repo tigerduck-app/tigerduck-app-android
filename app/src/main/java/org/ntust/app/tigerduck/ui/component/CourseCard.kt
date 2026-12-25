@@ -39,6 +39,7 @@ import org.ntust.app.tigerduck.shared.Course
 import org.ntust.app.tigerduck.shared.blockClassroom
 import org.ntust.app.tigerduck.ui.theme.LocalVisualStylePolicy
 import org.ntust.app.tigerduck.ui.theme.TigerDuckTheme
+import org.ntust.app.tigerduck.ui.theme.VisualStylePolicy
 
 /**
  * Card widths, named because the today's-courses carousel scrolls itself to
@@ -107,7 +108,7 @@ fun CourseCard(
                 val nameStyle = MaterialTheme.typography.bodyMedium
                     .copy(fontWeight = FontWeight.SemiBold)
                 CourseName(
-                    text = courseNameForDisplay(course.displayName, maxChars = 28), isAssessment = change?.assessment != null,
+                    text = courseNameForDisplay(course.displayName, maxChars = 28), isAssessment = change?.assessment != null, onDark = style.cardFillIsDark,
                     style = nameStyle.copy(
                         fontSize = nameStyle.fontSize * TigerDuckTheme.courseNameScale
                     ),
@@ -122,7 +123,7 @@ fun CourseCard(
                     Text(
                         text = timeRange,
                         style = MaterialTheme.typography.labelSmall,
-                        color = if (change?.hasChangedTime == true && !cancelled) courseChangeInk() else secondaryColor,
+                        color = if (change?.hasChangedTime == true && !cancelled) courseChangeInk(style.cardFillIsDark) else secondaryColor,
                         textDecoration = if (cancelled) TextDecoration.LineThrough else null,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
@@ -196,7 +197,7 @@ fun CurrentClassCard(
                 val nameStyle = MaterialTheme.typography.bodyMedium
                     .copy(fontWeight = FontWeight.SemiBold)
                 CourseName(
-                    text = courseNameForDisplay(course.displayName, maxChars = 28), isAssessment = change?.assessment != null,
+                    text = courseNameForDisplay(course.displayName, maxChars = 28), isAssessment = change?.assessment != null, onDark = style.cardFillIsDark,
                     style = nameStyle.copy(
                         fontSize = nameStyle.fontSize * TigerDuckTheme.courseNameScale
                     ),
@@ -224,7 +225,7 @@ fun CurrentClassCard(
                 Text(
                     text = timeRange,
                     style = MaterialTheme.typography.labelSmall,
-                    color = if (change?.hasChangedTime == true) courseChangeInk() else secondaryColor
+                    color = if (change?.hasChangedTime == true) courseChangeInk(style.cardFillIsDark) else secondaryColor
                 )
             }
 
@@ -260,7 +261,7 @@ private fun CardRoomLine(
     when {
         change?.isCancelled == true -> CancelledLine(change, style, color, modifier)
         change?.hasChangedRoom == true -> Row(verticalAlignment = Alignment.CenterVertically, modifier = modifier) {
-            val ink = courseChangeInk()
+            val ink = courseChangeInk(LocalVisualStylePolicy.current.cardFillIsDark)
             Icon(Icons.Filled.SwapHoriz, contentDescription = null, tint = ink, modifier = Modifier.size(12.dp))
             Spacer(Modifier.width(2.dp))
             Text(
@@ -287,6 +288,10 @@ private fun CardRoomLine(
         }
     }
 }
+
+/** Whether a card's fill is a dark surface, for the theme in effect. */
+private val VisualStylePolicy.cardFillIsDark: Boolean
+    get() = courseCardFillIsDark(TigerDuckTheme.isDarkMode)
 
 /** This colour with its alpha scaled by [share]. */
 private fun Color.fadedBy(share: Float): Color = copy(alpha = alpha * share)

@@ -32,6 +32,7 @@ import androidx.core.os.LocaleListCompat
 import org.ntust.app.tigerduck.AppConstants
 import org.ntust.app.tigerduck.clubs.ClubOccurrence
 import org.ntust.app.tigerduck.shared.clock.AppClock
+import org.ntust.app.tigerduck.ui.component.courseChangeInk
 import org.ntust.app.tigerduck.ui.theme.LocalVisualStylePolicy
 import org.ntust.app.tigerduck.ui.theme.TigerDuckTheme
 import java.util.Calendar
@@ -90,8 +91,10 @@ private fun CourseState<TimeSliderItem>.cards(): List<Pair<TimeSliderItem, Boole
     is CourseState.AfterLast -> listOf(previous to true)
 }
 
-/** The colors a card's lines are drawn in. */
-internal class CardInk(val name: Color, val meta: Color)
+/** The colors a card's lines are drawn in, the [change] of what the school changed among them; [onDark] is whether they are on a dark fill. */
+internal class CardInk(val name: Color, val meta: Color, val onDark: Boolean) {
+    val change: Color = courseChangeInk(onDark)
+}
 
 /**
  * What every card is made of, a class's or a club's: the [tint]ed fill, [time] on the first line
@@ -121,7 +124,7 @@ internal fun TimeSliderCardSurface(
     )
     // Also the card's content color, so its press ripple reads on the fill.
     val nameColor = style.courseCardTextColor(LocalContentColor.current)
-    val ink = CardInk(nameColor, style.courseCardSecondaryTextColor(MaterialTheme.colorScheme.onSurface))
+    val ink = CardInk(nameColor, style.courseCardSecondaryTextColor(MaterialTheme.colorScheme.onSurface), style.courseCardFillIsDark(isDark))
     Card(
         onClick = onClick,
         modifier = modifier,

@@ -112,7 +112,7 @@ private fun NextCard(next: NextClassResult.NextToday, style: WatchCardStyle) = C
  * A class on Now & Next, as the iPhone's `ClassCard`: its caption, the [headline] and its full
  * range, read as words by a screen reader; its name; its room alone ([roomLine]); and, for the
  * class going on [countdownOn] that day, its progress and the time left ([ClassCountdown]). What
- * the school changed of its times or room is marked in [ChangeInk].
+ * the school changed of its times or room is marked in the card's change ink.
  */
 @Composable
 internal fun ClassCard(
@@ -139,7 +139,7 @@ internal fun ClassCard(
         Text(
             text = cardCaption(headline, startMinute, endMinute),
             modifier = Modifier.semantics { contentDescription = spoken },
-            color = if (change?.start != null || change?.end != null) ChangeInk else colors.secondaryText,
+            color = if (change?.start != null || change?.end != null) colors.changeInk else colors.secondaryText,
         )
         Text(
             text = course.displayName,
@@ -147,7 +147,7 @@ internal fun ClassCard(
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
         )
-        roomLine(classroom, moved = change?.room != null, courseInk = colors.emphasis)?.let {
+        roomLine(classroom, moved = change?.room != null, courseInk = colors.emphasis, changeInk = colors.changeInk)?.let {
             Text(text = it, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
         if (countdownOn != null) {

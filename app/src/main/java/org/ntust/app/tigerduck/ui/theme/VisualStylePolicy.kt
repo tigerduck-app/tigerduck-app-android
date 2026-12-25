@@ -84,6 +84,16 @@ data class VisualStylePolicy(val preset: VisualPreset) {
         ClassTableGridStyle.PeriodTiles -> TextOnPastelSecondary
     }
 
+    /**
+     * Whether [classTableCourseFill] is a dark surface, which picks the ink of the school's changes
+     * and of an assessment's dashes on it: a pastel tile stays light in either theme, but for one
+     * [faded], a cancelled class's, which lets the table behind it through.
+     */
+    fun classTableCourseFillIsDark(isDark: Boolean, faded: Boolean = false): Boolean = when (classTableGridStyle) {
+        ClassTableGridStyle.Blocks -> isDark
+        ClassTableGridStyle.PeriodTiles -> isDark && faded
+    }
+
     /** A slot no course takes, given the theme's `surfaceVariant`. */
     fun classTableEmptySlotColor(surfaceVariant: Color): Color = when (classTableGridStyle) {
         ClassTableGridStyle.Blocks -> surfaceVariant.copy(alpha = 0.3f)
@@ -158,6 +168,12 @@ data class VisualStylePolicy(val preset: VisualPreset) {
     fun courseCardSecondaryTextColor(onSurface: Color): Color = when (courseColorStyle) {
         CourseColorStyle.Tint -> onSurface.copy(alpha = ContentAlpha.SECONDARY)
         CourseColorStyle.Pastel -> TextOnPastelSecondary
+    }
+
+    /** Whether [courseCardFill], muted or not, is a dark surface, as [classTableCourseFillIsDark]. */
+    fun courseCardFillIsDark(isDark: Boolean): Boolean = when (courseColorStyle) {
+        CourseColorStyle.Tint -> isDark
+        CourseColorStyle.Pastel -> false
     }
 
     /** A course card's assignment mark on [courseCardFill]. */

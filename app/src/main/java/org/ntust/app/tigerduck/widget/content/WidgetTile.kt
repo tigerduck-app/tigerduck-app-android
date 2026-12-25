@@ -73,8 +73,8 @@ internal fun widgetTile(
             secondaryInk = VisualStylePolicy.TextOnPastelSecondary,
             accent = vivid.pastelOutline(),
             track = VisualStylePolicy.TextOnPastel.copy(alpha = 0.14f),
-            changeInk = widgetChangeInk(isDark = false),
-            onDark = false,
+            changeInk = widgetChangeInk(style.courseCardFillIsDark(colors.isDark)),
+            onDark = style.courseCardFillIsDark(colors.isDark),
         )
         CourseColorStyle.Tint -> {
             val alpha = when {
@@ -87,8 +87,8 @@ internal fun widgetTile(
                 secondaryInk = colors.onSurfaceVariant,
                 accent = vivid,
                 track = colors.onSurface.copy(alpha = 0.15f),
-                changeInk = widgetChangeInk(colors.isDark),
-                onDark = colors.isDark,
+                changeInk = widgetChangeInk(style.courseCardFillIsDark(colors.isDark)),
+                onDark = style.courseCardFillIsDark(colors.isDark),
             )
         }
     }

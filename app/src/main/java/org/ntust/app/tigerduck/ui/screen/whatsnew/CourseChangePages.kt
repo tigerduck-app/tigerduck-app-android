@@ -232,7 +232,8 @@ private fun ChangedCourseCell(course: ChangedClassCourse, target: Modifier) {
         .let { if (cancelled) it.copy(alpha = it.alpha * 0.4f) else it }
     val ink = style.classTableCourseTextColor(dark).let { if (cancelled) it.copy(alpha = 0.45f) else it }
     val secondary = style.classTableCourseSecondaryTextColor(dark)
-    val changeInk = courseChangeInk()
+    val onDark = style.classTableCourseFillIsDark(dark)
+    val changeInk = courseChangeInk(onDark)
     val hint = when (course.change) {
         ChangedClassKind.Cancelled -> stringResource(R.string.course_card_cancelled)
         ChangedClassKind.Online -> stringResource(R.string.course_change_online)
@@ -256,6 +257,7 @@ private fun ChangedCourseCell(course: ChangedClassCourse, target: Modifier) {
         CourseName(
             text = course.name.resolve(),
             isAssessment = course.change == ChangedClassKind.Assessment,
+            onDark = onDark,
             readsAssessment = false,
             style = text,
             color = ink,
