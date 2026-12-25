@@ -269,6 +269,12 @@ class VisualStylePolicyTest {
     }
 
     @Test
+    fun `a cancelled class's faded pastel is as dark as the theme behind it`() {
+        assertEquals(Color(0xFFFDBA74), courseChangeInk(tat.classTableCourseFillIsDark(isDark = true, faded = true)))
+        assertEquals(Color(0xFF7C2D12), courseChangeInk(tat.classTableCourseFillIsDark(isDark = false, faded = true)))
+    }
+
+    @Test
     fun `the change ink reads at 4_5 to 1, and an assessment's dashes at 3 to 1, on the pastel of every palette color, muted too`() {
         // A color the user picks can be darker than the palette's: the changes stand at 3.8:1 on black's pastel.
         courseColorPalette.forEach { color ->

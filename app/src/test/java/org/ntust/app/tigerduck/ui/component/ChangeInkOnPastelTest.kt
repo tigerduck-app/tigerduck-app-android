@@ -28,6 +28,7 @@ import org.junit.Assert.assertEquals
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
+import org.ntust.app.tigerduck.shared.timeline.ClassSlot
 import org.ntust.app.tigerduck.shared.timeline.CourseChangeFixture.at
 import org.ntust.app.tigerduck.shared.timeline.CourseChangeFixture.changes
 import org.ntust.app.tigerduck.shared.timeline.CourseChangeFixture.course
@@ -105,11 +106,17 @@ class ChangeInkOnPastelTest {
     private fun close(a: Color, b: Color): Boolean =
         abs(a.red - b.red) < 0.01f && abs(a.green - b.green) < 0.01f && abs(a.blue - b.blue) < 0.01f
 
+    /** The morning class cancelled, with a note of the school's: the note's mark is all that takes a change ink. */
+    private val cancelled = CourseMeetings.meeting(
+        course(), morning, thursday,
+        changes(row(1, "cancelled", periods = morning), row(2, "note", periods = morning, values = mapOf("note_zh" to "補課另行公告", "note_en" to "Make-up to follow"))),
+    )!!
+
     @Composable
-    private fun Cell() = SoloCourseCell(
+    private fun Cell(change: ClassSlot = changed) = SoloCourseCell(
         course = course(), roomHint = "T4-501", spanCount = 3, dayColWidth = 90.dp, cellHeight = 60.dp, x = 0.dp, y = 0.dp,
         weekday = 4, hasAssignment = false, assignmentsIgnored = false, onTap = {}, onLongPress = null, onRename = {},
-        onPickColor = {}, onToggleIgnoreAssignments = null, onDelete = {}, change = changed,
+        onPickColor = {}, onToggleIgnoreAssignments = null, onDelete = {}, change = change,
     )
 
     @Composable
@@ -150,6 +157,12 @@ class ChangeInkOnPastelTest {
 
     @Test
     fun `a TigerDuck class table block keeps the dark inks`() = assertEquals(darkInks, inksInDark(VisualPreset.TigerDuck) { Cell() })
+
+    @Test
+    fun `a cancelled pastel block, dark as the table shows through, keeps the dark ink on its note's mark`() {
+        assertEquals("the school's note", 1, cancelled.notes.size)
+        assertEquals(setOf(Color(0xFFFDBA74)), inksInDark(VisualPreset.Tat) { Cell(cancelled) })
+    }
 
     @Test
     fun `a pastel cluster dashes its assessment in the light ink`() =

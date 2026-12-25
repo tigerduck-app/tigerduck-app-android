@@ -86,11 +86,12 @@ data class VisualStylePolicy(val preset: VisualPreset) {
 
     /**
      * Whether [classTableCourseFill] is a dark surface, which picks the ink of the school's changes
-     * and of an assessment's dashes on it: a pastel tile stays light in either theme.
+     * and of an assessment's dashes on it: a pastel tile stays light in either theme, but for one
+     * [faded], a cancelled class's, which lets the table behind it through.
      */
-    fun classTableCourseFillIsDark(isDark: Boolean): Boolean = when (classTableGridStyle) {
+    fun classTableCourseFillIsDark(isDark: Boolean, faded: Boolean = false): Boolean = when (classTableGridStyle) {
         ClassTableGridStyle.Blocks -> isDark
-        ClassTableGridStyle.PeriodTiles -> false
+        ClassTableGridStyle.PeriodTiles -> isDark && faded
     }
 
     /** A slot no course takes, given the theme's `surfaceVariant`. */

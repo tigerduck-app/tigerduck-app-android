@@ -104,7 +104,7 @@ internal fun SoloCourseCell(
     val cellTextColor = style.courseTextColor.let { if (cancelled) it.copy(alpha = TimetableFade.TEXT) else it }
     val nameDecoration = if (cancelled) TextDecoration.LineThrough else null
     val cellSecondaryColor = style.courseSecondaryTextColor
-    val ink = courseChangeInk(style.courseFillIsDark)
+    val ink = courseChangeInk(style.classTableCourseFillIsDark(TigerDuckTheme.isDarkMode, faded = cancelled))
     val outline = if (outlineRequired && course.isRequired) style.courseOutline(course.courseNo, ownerCourseColor(course.courseNo)) else null
     val blockShape = RoundedCornerShape(if (tiles) PERIOD_TILE_CORNER else 6.dp)
     var showMenu by remember { mutableStateOf(false) }
