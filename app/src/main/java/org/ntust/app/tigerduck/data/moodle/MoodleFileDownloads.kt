@@ -102,14 +102,14 @@ class MoodleFileDownloads internal constructor(
      * deletes the partial files a download left when the app was ended mid-way.
      */
     suspend fun index(dir: File) {
-        val found = withContext(io) {
+        withContext(io) {
             sweepPartials(dir)
-            dir.walkTopDown()
-                .filter { it.isFile && !isPartial(it) }
-                .map { it.path }
-                .toSet()
+            // Told under the lock a delete and a wipe hold, so a copy gone since the walk stays gone.
+            keeping.withLock {
+                val found = dir.walkTopDown().filter { it.isFile && !isPartial(it) }.map { it.path }.toSet()
+                if (found.isNotEmpty()) _snapshot.update { it.copy(copies = it.copies + found) }
+            }
         }
-        if (found.isNotEmpty()) _snapshot.update { it.copy(copies = it.copies + found) }
     }
 
     /** Partial files in [dir] no download on its way is writing, as an app ended mid-way leaves. */
@@ -183,9 +183,9 @@ class MoodleFileDownloads internal constructor(
             keeping.withLock {
                 location.delete()
                 deleteEmptyFolders(location)
+                _snapshot.update { it.copy(copies = it.copies - location.path) }
             }
         }
-        _snapshot.update { it.copy(copies = it.copies - location.path) }
     }
 
     /** Stops every download, so none writes for an account that left, and returns them winding down. */
@@ -212,8 +212,10 @@ class MoodleFileDownloads internal constructor(
     suspend fun clearFiles(): Long {
         stopAll().joinAll()
         return withContext(io) {
-            keeping.withLock { downloaded(root()).forEach { it.deleteRecursively() } }
-            _snapshot.update { it.copy(copies = emptySet()) }
+            keeping.withLock {
+                downloaded(root()).forEach { it.deleteRecursively() }
+                _snapshot.update { it.copy(copies = emptySet()) }
+            }
             downloaded(root()).sumOf(::totalBytes)
         }
     }
@@ -227,8 +229,10 @@ class MoodleFileDownloads internal constructor(
         // otherwise keep its file under the wipe, and one stopped deletes its partial file itself.
         stopAll().joinAll()
         return withContext(io) {
-            keeping.withLock { root().deleteRecursively() }
-            _snapshot.update { it.copy(copies = emptySet()) }
+            keeping.withLock {
+                root().deleteRecursively()
+                _snapshot.update { it.copy(copies = emptySet()) }
+            }
             totalBytes(root())
         }
     }

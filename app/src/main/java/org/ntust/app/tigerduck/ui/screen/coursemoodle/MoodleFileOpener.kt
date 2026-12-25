@@ -86,8 +86,9 @@ class MoodleFileOpener internal constructor(
         }
     }
 
-    /** Deletes [ref]'s copy on the device. */
+    /** Deletes [ref]'s copy on the device; a tap or share still on its way then hands nothing over. */
     fun delete(ref: MoodleFileRef) {
+        forgetPendingOpen()
         val copy = store.location(ref) ?: return
         scope.launch { store.downloads?.delete(copy) }
     }

@@ -8,6 +8,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.async
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
@@ -269,6 +270,22 @@ class MoodleFileDownloadsTest {
         downloads.delete(location) // a second tap finds nothing to delete
         assertEquals(MoodleDownloadState.NotDownloaded, downloads.state(location))
     }
+
+    @Test
+    fun `a file deleted as its course's copies are being learned does not come back as downloaded`() =
+        runTest(UnconfinedTestDispatcher()) {
+            val downloads = MoodleFileDownloads(root = { tmp.root }, scope = backgroundScope, io = Dispatchers.Unconfined)
+            downloads.download(location, fetch = { target, _ -> target.writeText("x") }, isCurrent = { true })
+            val screen = HeldDispatcher()
+            val index = launch(screen) { downloads.index(File(tmp.root, "acct/5")) }
+            screen.runNext() // the walk has found the copy; what follows it waits
+
+            downloads.delete(location)
+            screen.drain()
+            index.join()
+
+            assertEquals(MoodleDownloadState.NotDownloaded, downloads.state(location))
+        }
 
     @Test
     fun `a downloaded file named like a partial file is neither swept nor hidden`() = runTest(UnconfinedTestDispatcher()) {
