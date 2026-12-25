@@ -18,9 +18,12 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.toPixelMap
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
+import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onRoot
+import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
 import org.junit.After
@@ -162,6 +165,22 @@ class ChangeInkOnPastelTest {
     fun `a cancelled pastel block, dark as the table shows through, keeps the dark ink on its note's mark`() {
         assertEquals("the school's note", 1, cancelled.notes.size)
         assertEquals(setOf(Color(0xFFFDBA74)), inksInDark(VisualPreset.Tat) { Cell(cancelled) })
+    }
+
+    @Test
+    fun `a cancelled pastel block writes its name and its cancellation in the dark theme's text`() {
+        val _ = inksInDark(VisualPreset.Tat) { Cell(cancelled) }
+        assertEquals(Color.White.copy(alpha = 0.45f), colorOf("Compilers"))
+        assertEquals(Color.White.copy(alpha = 0.6f), colorOf("Cancelled"))
+    }
+
+    /** The one color [text] has on every tile that shows it. */
+    private fun colorOf(text: String): Color {
+        val layouts = mutableListOf<TextLayoutResult>()
+        composeRule.onAllNodesWithText(text, substring = true, useUnmergedTree = true).fetchSemanticsNodes().forEach { node ->
+            val _ = node.config[SemanticsActions.GetTextLayoutResult].action?.invoke(layouts)
+        }
+        return layouts.map { it.layoutInput.style.color }.distinct().single()
     }
 
     @Test
