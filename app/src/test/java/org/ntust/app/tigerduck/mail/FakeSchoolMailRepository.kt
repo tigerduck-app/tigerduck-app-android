@@ -531,12 +531,15 @@ class FakeSchoolMailRepository : SchoolMailRepository {
     /** How many writes [refuseUnder] turned away: the server, not the caller, deciding a UID is stale. */
     var writesRefused = 0
 
+    /** The account has no trash and its server makes none: every delete destroys the mail, and so asks first. */
+    var refusesTrash = false
+
     /** Mirrors the real repository: permanent inside the trash, and permanent everywhere when the account has no trash folder and none could be created. */
     override suspend fun deletesPermanently(folder: String, stillWanted: () -> Boolean): Boolean {
         trashGate?.await()
         unlessAbandoned(stillWanted)
         trashQuestionsSent++
-        return touching(folder) { resolved.nameOf(SpecialFolder.TRASH).let { it == null || it == folder } }
+        return touching(folder) { refusesTrash || resolved.nameOf(SpecialFolder.TRASH).let { it == null || it == folder } }
     }
 
     override suspend fun delete(folder: String, uid: Long, uidValidity: Long?, stillWanted: () -> Boolean) {

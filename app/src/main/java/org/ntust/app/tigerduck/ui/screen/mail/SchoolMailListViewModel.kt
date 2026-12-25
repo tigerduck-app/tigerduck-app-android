@@ -75,11 +75,10 @@ class SchoolMailListViewModel @Inject constructor(
     }
 
     /**
-     * [row]'s delete, asked before it is made: [permanently] when it destroys the mail rather than
-     * moving it to the trash ([SchoolMailRepository.deletesPermanently]), which asks the harder
-     * question. [signIn] is the one it was asked under; see [write].
+     * [row]'s delete, asked first because it destroys the mail ([SchoolMailRepository.deletesPermanently]).
+     * [signIn] is the one it was asked under; see [write].
      */
-    data class PendingDelete(val row: MailRow, val permanently: Boolean, val signIn: SignIn)
+    data class PendingDelete(val row: MailRow, val signIn: SignIn)
 
     /** A folder a mail can be moved to; [kind] when it is a special one, which is shown by its own name. */
     data class MoveTarget(val folder: String, val kind: SpecialFolder?)
@@ -330,9 +329,8 @@ class SchoolMailListViewModel @Inject constructor(
 
     /**
      * The question [delete] or [requestMove] is still finding out from the server, of the row
-     * [Asking.key] names: which of the two delete questions to ask, or which folders a mail can go
-     * to. One question at a time ([mayAsk]): a second swipe while this one is out would otherwise
-     * replace its question, and the first delete be dropped without a word.
+     * [Asking.key] names: whether a delete destroys the mail, or which folders a mail can go to. One
+     * at a time ([mayAsk]): a second swipe meanwhile would replace the first's question unanswered.
      */
     private var asking: Asking? = null
     private class Asking(val key: String, val job: Job)
@@ -765,12 +763,12 @@ class SchoolMailListViewModel @Inject constructor(
     }
 
     /**
-     * Asks before [row] is deleted, as the mail's own screen does: which question depends on
-     * whether the delete moves it to the trash or destroys it, and only the server can say (a
-     * missing trash is created on the way; see [SchoolMailRepository.deletesPermanently]).
+     * Moves [row] to the trash at once, as the mail's own screen and the iPhone do, and asks first
+     * where the delete would destroy it. Only the server can say which (a missing trash is created
+     * on the way; see [SchoolMailRepository.deletesPermanently]).
      *
      * That answer can take a CREATE and a LIST, and another student can sign in meanwhile. The
-     * question is then nobody's: put to them, its Delete would act on a mail of theirs; and the
+     * delete is then nobody's: made or put to them, it would act on a mail of theirs; and the
      * LIST and CREATE are not sent at all once the account has moved, which would make a trash in
      * the next student's mailbox.
      */
@@ -781,7 +779,7 @@ class SchoolMailListViewModel @Inject constructor(
             try {
                 val permanently = repository.deletesPermanently(row.folder) { signIn.isCurrent }
                 if (!signIn.isCurrent) return@launch
-                _state.update { it.copy(pendingDelete = PendingDelete(row, permanently, signIn)) }
+                if (permanently) _state.update { it.copy(pendingDelete = PendingDelete(row, signIn)) } else sendDelete(row, signIn)
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
@@ -791,12 +789,14 @@ class SchoolMailListViewModel @Inject constructor(
         })
     }
 
-    /** The answer to [UiState.pendingDelete]: either question, since both make the same [SchoolMailRepository.delete]. */
+    /** The answer to [UiState.pendingDelete]. */
     fun confirmDelete(confirm: Boolean) {
         val pending = _state.value.pendingDelete ?: return
         _state.update { it.copy(pendingDelete = null) }
-        if (confirm) write(pending.row, pending.signIn) { row, stillWanted -> repository.delete(row.folder, row.uid, row.uidValidity, stillWanted) }
+        if (confirm) sendDelete(pending.row, pending.signIn)
     }
+    private fun sendDelete(row: MailRow, signIn: SignIn) =
+        write(row, signIn) { r, stillWanted -> repository.delete(r.folder, r.uid, r.uidValidity, stillWanted) }
 
     /**
      * Asks where [row] goes, offering every folder but its own as the repository knows them now

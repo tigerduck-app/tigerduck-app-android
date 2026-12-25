@@ -450,23 +450,18 @@ fun SchoolMailScreen(
         )
     }
 
-    state.pendingDelete?.let { pending ->
-        // The question a delete from the trash asks is the harder one, and its button says so.
+    if (state.pendingDelete != null) {
         TigerDuckDialog(
             onDismissRequest = { viewModel.confirmDelete(false) },
-            title = stringResource(if (pending.permanently) R.string.school_mail_delete_forever_title else R.string.school_mail_delete_confirm_title),
-            message = stringResource(if (pending.permanently) R.string.school_mail_delete_forever_message else R.string.school_mail_delete_confirm_message),
+            title = stringResource(R.string.school_mail_delete_forever_title),
+            message = stringResource(R.string.school_mail_delete_forever_message),
             confirmText = stringResource(R.string.school_mail_delete),
             onConfirm = { viewModel.confirmDelete(true) },
             dismissText = stringResource(R.string.action_cancel),
-            confirmColors = if (pending.permanently) {
-                ButtonDefaults.buttonColors(
-                    containerColor = MaterialTheme.colorScheme.error,
-                    contentColor = MaterialTheme.colorScheme.onError,
-                )
-            } else {
-                ButtonDefaults.buttonColors()
-            },
+            confirmColors = ButtonDefaults.buttonColors(
+                containerColor = MaterialTheme.colorScheme.error,
+                contentColor = MaterialTheme.colorScheme.onError,
+            ),
         )
     }
     state.pendingMove?.let { pending ->
