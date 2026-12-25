@@ -3,6 +3,7 @@
 
 package org.ntust.app.tigerduck.data
 
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.collectLatest
@@ -11,6 +12,7 @@ import kotlinx.coroutines.flow.onStart
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
 import org.ntust.app.tigerduck.data.cache.DataCache
 import org.ntust.app.tigerduck.shared.Course
 import org.ntust.app.tigerduck.shared.account.SignIn
@@ -28,8 +30,9 @@ import org.ntust.app.tigerduck.shared.account.SignIn
 class WithdrawnCourseRows internal constructor(private val dataCache: DataCache) {
     private val lock = Mutex()
 
-    // Bumped after every write.
+    // Bumped after every write, and after every one but a lookup's own, which asks for no other lookup.
     private val version = MutableStateFlow(0)
+    private val toLookUp = MutableStateFlow(0)
 
     /**
      * Keeps [withdrawn], which a fetch took off [semester], as the term [held] them. One it did not
@@ -62,7 +65,7 @@ class WithdrawnCourseRows internal constructor(private val dataCache: DataCache)
     suspend fun lookUp(semester: String, signIn: SignIn, lookUp: suspend (course: Course) -> Course?) {
         val found = toUploadOrMissing(semester).mapNotNull { row -> lookUp(row)?.let { row.courseNo to it } }.toMap()
         if (found.isEmpty()) return
-        update(semester, signIn) { current ->
+        update(semester, signIn, isLookup = true) { current ->
             current.map { row ->
                 found[row.courseNo]?.copy(customColorHex = row.customColorHex, moodleNumericCourseId = row.moodleNumericCourseId) ?: row
             }
@@ -72,7 +75,7 @@ class WithdrawnCourseRows internal constructor(private val dataCache: DataCache)
     /**
      * [lookUp] for the term [semesters] is on while the class table [shows] such courses and no
      * fetch [isLoading]: as it is turned on, as the term changes, after each fetch, a new language's
-     * too, and as the names' abbreviations turn ([labels]).
+     * too, as another write changes them, and as the names' abbreviations turn ([labels]).
      */
     suspend fun lookUpShown(
         semesters: Flow<String>,
@@ -81,7 +84,7 @@ class WithdrawnCourseRows internal constructor(private val dataCache: DataCache)
         labels: Flow<Unit>,
         signIn: () -> SignIn,
         lookUp: suspend (semester: String, course: Course) -> Course?,
-    ) = combine(semesters, shows, isLoading, version, labels.onStart { emit(Unit) }) { semester, isOn, loads, _, _ -> semester.takeIf { isOn && !loads } }
+    ) = combine(semesters, shows, isLoading, toLookUp, labels.onStart { emit(Unit) }) { semester, isOn, loads, _, _ -> semester.takeIf { isOn && !loads } }
         .collectLatest { semester -> if (semester != null) lookUp(semester, signIn()) { lookUp(semester, it) } }
 
     /**
@@ -130,13 +133,20 @@ class WithdrawnCourseRows internal constructor(private val dataCache: DataCache)
 
     // One course once, the first of two, none the student deleted from the term, and none of the marks a copy merged down carries, which
     // say how the term came to hold it.
-    private suspend fun update(semester: String, signIn: SignIn, change: suspend (List<Course>) -> List<Course>) = lock.withLock {
+    internal suspend fun update(
+        semester: String, signIn: SignIn, isLookup: Boolean = false, change: suspend (List<Course>) -> List<Course>,
+    ) = lock.withLock {
         val stored = stored()
         val current = stored[semester].orEmpty()
         val hidden = hiddenIn(semester)
         val changed = change(current).filter { it.courseNo !in hidden }.distinctBy { it.courseNo }.map { it.copy(isManual = false, isUserAddedOnServer = null) }
         if (changed == current) return@withLock
-        if (dataCache.saveWithdrawnRows(if (changed.isEmpty()) stored - semester else stored + (semester to changed), signIn)) version.update { it + 1 }
+        // Told of once written, though a lookup is cancelled as it writes: the next would find nothing to write.
+        withContext(NonCancellable) {
+            if (!dataCache.saveWithdrawnRows(if (changed.isEmpty()) stored - semester else stored + (semester to changed), signIn)) return@withContext
+            version.update { it + 1 }
+            if (!isLookup) toLookUp.update { it + 1 }
+        }
     }
 
     private companion object {

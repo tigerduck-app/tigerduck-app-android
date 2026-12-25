@@ -1,5 +1,6 @@
 package org.ntust.app.tigerduck.data
 
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.emptyFlow
@@ -9,6 +10,7 @@ import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
 import okhttp3.OkHttpClient
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
 import org.junit.Test
 import org.ntust.app.tigerduck.academic.AcademicCalendarStore
 import org.ntust.app.tigerduck.data.cache.DataCache
@@ -102,8 +104,10 @@ class WithdrawnCourseRowsTest {
         loading.value = false
         val _ = withTimeout(10_000) { rows.shown(MutableStateFlow(TERM), shows).first { it.on(TERM).isNotEmpty() } }
 
-        assertEquals(listOf("$TERM $B"), asked.distinct())
+        // Long enough for a second one, were the first's own write to ask for it.
+        kotlinx.coroutines.delay(300)
         looking.cancel()
+        assertEquals(listOf("$TERM $B"), asked)
     }
 
     @Test
@@ -160,11 +164,14 @@ class WithdrawnCourseRowsTest {
 
         cache.hideDeletedCourse(B, TERM, null, signIn)
         assertEquals(listOf(C) to listOf(C), drawn() to shown())
-        assertEquals("its row goes with it", listOf(C), cache.loadWithdrawnRows()?.get(TERM)?.map { it?.courseNo })
+        suspend fun stored() = cache.loadWithdrawnRows()?.get(TERM)?.map { it?.courseNo }
+        assertEquals("its row goes with it", listOf(C), stored())
 
         // The school's next list still names it, and so does another device's mark.
         takeOff(listOf(A), setOf(B, C))
+        assertEquals("kept by no fetch", listOf(C), stored())
         rows.follow(TERM, listOf(course(B)), signIn)
+        assertEquals("nor by a pull", listOf(C), stored())
         assertEquals(listOf(C) to listOf(C), drawn() to shown())
 
         val _ = org.ntust.app.tigerduck.ui.screen.classtable.ClassTableTermReset(cache).run(TERM, signIn) {}
@@ -192,12 +199,24 @@ class WithdrawnCourseRowsTest {
     fun `one the drop list no longer holds is not kept`() = runBlocking {
         val held = listOf(course(A), course(B))
         cache.saveCourses(held, TERM, signIn)
-        val _ = cache.recordSelectionRoster(TERM, listOf(A, B), signIn)
+        takeOff(listOf(A), setOf(B))
+        assertEquals(listOf(B), cache.loadSelectionDroppedNos()[TERM])
+        // The newer list, come to the rows while another write has them: the drop list is clear by then,
+        // so a keep getting in ahead of it finds nothing to keep.
+        val writing = CompletableDeferred<Unit>()
+        val other = launch { rows.update(TERM, signIn) { writing.await(); it } }
+        val newer = launch { val _ = cache.recordSelectionRoster(TERM, listOf(A, B), signIn) }
+        try {
+            withTimeout(5_000) { while (cache.loadSelectionDroppedNos()[TERM] != null) kotlinx.coroutines.delay(5) }
+        } finally {
+            writing.complete(Unit)
+            other.join()
+            newer.join()
+        }
 
         rows.keep(TERM, setOf(B), held, signIn)
 
-        holding(course(A))
-        assertEquals(emptyList<String>(), shown())
+        assertNull(cache.loadWithdrawnRows()?.get(TERM))
     }
 
     /** As a fetch does for the term's own courses, so a name follows the app's language. */
@@ -208,20 +227,34 @@ class WithdrawnCourseRowsTest {
         val loading = MutableStateFlow(false)
         var language = "zh"
         val labels = MutableSharedFlow<Unit>()
-        val looking = launch { rows.lookUpShown(MutableStateFlow(TERM), MutableStateFlow(true), loading, labels, { signIn }) { _, row -> row.copy(courseName = "$B $language", customColorHex = null) } }
+        var lookups = 0
+        val looking = launch {
+            rows.lookUpShown(MutableStateFlow(TERM), MutableStateFlow(true), loading, labels, { signIn }) { _, row ->
+                lookups++
+                row.copy(courseName = "$B $language", customColorHex = null)
+            }
+        }
+        // One lookup for each thing that asks for one, and none for its own write: each is let settle first.
+        suspend fun settled(expected: Int) {
+            kotlinx.coroutines.delay(300)
+            assertEquals(expected, lookups)
+        }
         suspend fun named(name: String) = withTimeout(5_000) { rows.shown(MutableStateFlow(TERM), MutableStateFlow(true)).first { it.on(TERM).singleOrNull()?.courseName == name } }
 
         try {
             val _ = named("$B zh")
+            settled(1)
             language = "en"
             loading.value = true
             repeat(20) { kotlinx.coroutines.yield() }
             loading.value = false
 
             assertEquals("#112233", named("$B en").on(TERM).single().customColorHex)
+            settled(2)
             language = "en, short"
             labels.emit(Unit)
             val _ = named("$B en, short")
+            settled(3)
         } finally {
             looking.cancel()
         }

@@ -5,6 +5,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.io.File
 
@@ -37,8 +38,9 @@ class WithdrawnTurnsTest {
     @Test
     fun `the app follows the switch from its launch`() {
         val app = source("TigerDuckApp.kt")
-        assertEquals(1, Regex("""startWithdrawnTurns\(this, appScope, appPreferences\)""").findAll(app).count())
-        assertEquals("called from onCreate", 1, Regex("""\n        startDeviceReports\(\)""").findAll(app).count())
+        fun body(function: String) = app.substringAfter("fun $function() {\n").substringBefore("\n    }\n")
+        assertTrue("startWithdrawnTurns(this, appScope, appPreferences)" in body("startDeviceReports"))
+        assertTrue("\n        startDeviceReports()\n" in body("onCreate"))
         assertEquals(
             "the worker's fetch sends a term withdrawn from whole", 1,
             Regex("""pushApiClient\.uploadOwedWithdrawn\(dataCache, semester""").findAll(source("notification/TermCourseSync.kt")).count(),
