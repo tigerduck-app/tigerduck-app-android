@@ -5,6 +5,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import org.ntust.app.tigerduck.R
 import org.ntust.app.tigerduck.clubs.ClubSubscriptions
+import org.ntust.app.tigerduck.data.UnsentMarks
 import org.ntust.app.tigerduck.data.cache.DataCache
 import org.ntust.app.tigerduck.data.preferences.AppPreferences
 import org.ntust.app.tigerduck.data.sharing.ImportedClassTableStore
@@ -140,6 +141,8 @@ class SignOutLossCheck @Inject constructor(
     private val clubs: dagger.Lazy<ClubSubscriptions>,
     /** The demo marks its club changes unsent too, and never sends them. */
     private val demo: DemoPenPals,
+    /** Tells a mark that waits from one that can never go; none in a test that leaves it out, which counts each. */
+    private val unsentMarks: UnsentMarks? = null,
 ) {
     suspend fun losses(): Set<SignOutLoss> {
         val terms = dataCache.loadEveryTermCourses()
@@ -182,7 +185,7 @@ class SignOutLossCheck @Inject constructor(
             assignments = ((edits.assignmentMarks || edits.ignoredCourses) && "assignments" in held) ||
                 dataCache.loadPendingCourseIgnores().isNotEmpty() ||
                 // A mark tapped offline waits in unsent_marks.json for the next sync.
-                dataCache.loadUnsentMarks().isNotEmpty(),
+                (unsentMarks?.holdsUnsynced() ?: dataCache.loadUnsentMarks().isNotEmpty()),
             holidays = prefs.holidayOverridesAwaitingUpload.isNotEmpty(),
             // Asked from the main thread: built there, they would read and decode their file on it.
             penPals = withContext(Dispatchers.IO) { penPals.get().hasUnsentChanges },
