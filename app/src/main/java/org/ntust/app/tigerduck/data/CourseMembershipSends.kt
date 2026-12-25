@@ -224,7 +224,9 @@ internal class CourseDeleteSends(
         }
         // Nothing went, course sync being off: kept until it is on, where edits wait for it.
         if (!answer.sent) return if (outbox.keepsUnsent()) SendResult.NotSent else SendResult.Sent(null)
-        if (answer.applied?.isEmpty() == true) takeBackendsAdd(delete, signIn)
+        // Refused, the oldest (EditTime.OLDEST) says only that the backend holds something of the
+        // course, this phone's own later hide of it perhaps: the next pull settles it by that.
+        if (answer.applied?.isEmpty() == true && !delete.madeAt.isOldest) takeBackendsAdd(delete, signIn)
         // The delete sent, and only that one: a removal asked during the request kept its own,
         // newer stamp on disk and is sent again.
         return SendResult.Sent(answer.serverClockUs)

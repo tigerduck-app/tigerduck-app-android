@@ -1,0 +1,141 @@
+package org.ntust.app.tigerduck.sync.reconcile
+
+import org.ntust.app.tigerduck.data.CourseIgnoreSync
+import org.ntust.app.tigerduck.data.CourseIgnores
+import org.ntust.app.tigerduck.data.PendingCourseDeletes
+import org.ntust.app.tigerduck.data.PendingCourseOverrides
+import org.ntust.app.tigerduck.data.UnsentMarks
+import org.ntust.app.tigerduck.data.cache.DataCache
+import org.ntust.app.tigerduck.push.BackendSyncResult
+import org.ntust.app.tigerduck.shared.Course
+import org.ntust.app.tigerduck.shared.account.SignIn
+import org.ntust.app.tigerduck.sync.SyncCategory
+import org.ntust.app.tigerduck.ui.screen.home.AssignmentOverrideReconciler
+import javax.inject.Inject
+
+/**
+ * Whether the backend holds anything of [term]: a course row, a tombstone, or the term's reset.
+ * The backend drops them all, the choices with them, once no device of the student syncs courses,
+ * and tells nobody. A real clear, un-ignore, add-back, delete or reset always leaves one of
+ * them, so a term with none says nothing about this phone's choices.
+ */
+internal fun BackendSyncResult.holdsTerm(term: String): Boolean =
+    serverCourses.any { it.semester == term } || tombstones.any { it.semester == term } || termResets?.containsKey(term) == true
+
+/**
+ * Whether the backend holds any assignment mark, as [holdsTerm]: a cleared mark stays as a stamped
+ * `none`, and the backend drops them all once no device syncs assignments.
+ */
+internal val BackendSyncResult.holdsMarks: Boolean get() = markRows != 0
+
+/**
+ * This phone's own choices of a category, queued as the oldest there is (stamped 0, LWW D13), never
+ * over an edit that waits: each fills only a field the backend holds no stamp for, so a change made
+ * on another device wins over it, and the pull keeps it while it waits. The outbox sends
+ * them, those of a course the backend does not have yet once its term's upload lands.
+ *
+ * - The assignments': the ignored assignments and the ignored courses.
+ * - The custom colors and the custom names of every term's courses, each by its Moodle id as the
+ *   class table sends one.
+ * - The course list's hides, by their term. A bare one from before hides had terms is pinned to
+ *   its terms first ([pinnedLegacyHides]); one no term here carries is not sent. The courses
+ *   added by hand go with their term's upload, which names them in its adds (X9).
+ */
+class LocalChoices @Inject constructor(
+    private val dataCache: DataCache,
+    private val unsentMarks: UnsentMarks,
+    private val courseIgnoreSync: CourseIgnoreSync,
+    private val pendingCourseOverrides: PendingCourseOverrides,
+    private val pendingCourseDeletes: PendingCourseDeletes,
+) {
+    /** Queues every choice of [category], over the backend's snapshot [server]. */
+    suspend fun queue(category: SyncCategory, server: BackendSyncResult, signIn: SignIn) =
+        queue(category, server, signIn, pinsHides = true, marks = true) { true }
+
+    /**
+     * Queues the choices of [category] the backend holds nothing about by its snapshot [server]:
+     * those of each term it has nothing of ([holdsTerm]), and the marks when it has none
+     * ([holdsMarks]). A pull would otherwise take that nothing for a clear of each.
+     */
+    suspend fun queueUnstored(category: SyncCategory, server: BackendSyncResult, signIn: SignIn) =
+        queue(category, server, signIn, pinsHides = false, marks = !server.holdsMarks) { !server.holdsTerm(it) }
+
+    private suspend fun queue(
+        category: SyncCategory,
+        server: BackendSyncResult,
+        signIn: SignIn,
+        pinsHides: Boolean,
+        marks: Boolean,
+        terms: (String) -> Boolean,
+    ) {
+        // A reset of every term, which only apps before 4.0 sent, outlives the backend's cleanup
+        // (`users.courses_reset_at`) and refuses the oldest: over a term it holds nothing of, made now.
+        val asNow = { term: String -> server.coursesResetHlc != null && !server.holdsTerm(term) }
+        when (category) {
+            SyncCategory.ASSIGNMENTS -> {
+                if (marks) queueMarks(server.markedDoneIds, signIn)
+                queueIgnores(signIn, terms, asNow)
+            }
+            SyncCategory.COURSE_COLORS -> queueColors(signIn, terms, asNow)
+            SyncCategory.COURSE_NAMES -> queueNames(signIn, terms, asNow)
+            SyncCategory.COURSES -> queueHides(signIn, pinsHides, terms, asNow)
+        }
+    }
+
+    // One the backend holds as marked done ([markedDone]) is ignored there already; see BackendSyncResult.markedDoneIds.
+    private suspend fun queueMarks(markedDone: Set<String>, signIn: SignIn) {
+        for (id in dataCache.loadIgnoredAssignments() - markedDone) unsentMarks.queueAsOldest(id, AssignmentOverrideReconciler.STATUS_IGNORED, signIn)
+    }
+
+    private suspend fun queueIgnores(signIn: SignIn, terms: (String) -> Boolean, asNow: (String) -> Boolean) {
+        for (key in dataCache.loadIgnoredCourses()) {
+            val term = CourseIgnores.semesterOf(key)
+            if (!terms(term)) continue
+            val courseNo = key.substringAfter(':')
+            val course = dataCache.loadCourses(term).find { it.courseNo == courseNo }
+            val moodleId = course?.moodleIdNumber?.takeIf { it.isNotEmpty() } ?: "$term$courseNo"
+            courseIgnoreSync.queueAsOldest(term, courseNo, moodleId, course?.moodleNumericCourseId, ignore = true, signIn = signIn, asNow = asNow(term))
+        }
+    }
+
+    private suspend fun queueColors(signIn: SignIn, terms: (String) -> Boolean, asNow: (String) -> Boolean) {
+        for ((term, course) in coursesOf(terms)) {
+            val hex = course.customColorHex ?: continue
+            val moodleId = course.moodleIdNumber ?: continue
+            pendingCourseOverrides.queueAsOldest(
+                PendingCourseOverrides.Change(moodleId, colorHex = hex, semester = term, courseNo = course.courseNo), signIn, asNow(term),
+            )
+        }
+    }
+
+    private suspend fun queueNames(signIn: SignIn, terms: (String) -> Boolean, asNow: (String) -> Boolean) {
+        val names = dataCache.loadCourseCustomNames()
+        if (names.isEmpty()) return
+        for ((term, course) in coursesOf(terms)) {
+            val moodleId = course.moodleIdNumber ?: continue
+            for ((locale, name) in names[course.courseNo].orEmpty()) {
+                pendingCourseOverrides.queueAsOldest(
+                    PendingCourseOverrides.Change(moodleId, customName = name, locale = locale, semester = term, courseNo = course.courseNo),
+                    signIn, asNow(term),
+                )
+            }
+        }
+    }
+
+    private suspend fun queueHides(signIn: SignIn, pins: Boolean, terms: (String) -> Boolean, asNow: (String) -> Boolean) {
+        // A hide is its term and course number (CourseTombstoneKeys.key). A bare one, from before
+        // hides had terms, is pinned first to each term here whose courses carry it, by the rule the
+        // course list pins it by later in this pass, so it goes as that term's delete and the pull
+        // keeps it; one no term here carries stays bare, and is not sent. Bare, no pull lifts one.
+        val hides = if (pins) dataCache.pinnedLegacyHides(dataCache.loadEveryTermCourses().keys, signIn) else dataCache.loadDeletedCourseNos()
+        for (hide in hides) {
+            val term = hide.substringBefore(':')
+            if (':' !in hide || !terms(term)) continue
+            pendingCourseDeletes.queueAsOldest(term, hide.substringAfter(':'), signIn, asNow(term))
+        }
+    }
+
+    // Every course on this phone of the terms [terms] picks, each with its term.
+    private suspend fun coursesOf(terms: (String) -> Boolean): List<Pair<String, Course>> =
+        dataCache.loadEveryTermCourses().filterKeys(terms).flatMap { (term, courses) -> courses.map { term to it } }
+}

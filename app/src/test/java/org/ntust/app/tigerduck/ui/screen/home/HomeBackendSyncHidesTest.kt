@@ -32,7 +32,7 @@ class HomeBackendSyncHidesTest {
         // The course list's step, the first course sync before it, the legacy migration both pin the
         // hides through (LegacyHides.kt), and the commit the course list writes them through.
         val roster = source("sync/reconcile/RosterReconciler.kt")
-        val firstSync = source("sync/reconcile/FirstSyncReconciler.kt")
+        val firstSync = source("sync/reconcile/LocalChoices.kt")
         val legacy = source("sync/reconcile/LegacyHides.kt")
         val text = roster + firstSync + legacy + source("ui/screen/home/HomeBackendSync.kt")
         val migration = legacy.substringAfter("suspend fun DataCache.pinnedLegacyHides(").substringBefore("\n}\n")

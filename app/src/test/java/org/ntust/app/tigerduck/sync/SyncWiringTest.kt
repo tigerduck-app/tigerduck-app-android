@@ -559,12 +559,12 @@ class SyncWiringTest {
         }
         val main = root?.let { listOf(File(it, "app/src/main/java"), File(it, "src/main/java")).first(File::isDirectory) }
             ?: throw AssertionError("Could not locate app/src/main/java from ${File("").absolutePath}")
-        // Outside DataCache, only a save that replaces them all, Use Server's clear, saves them whole.
+        // Outside DataCache nothing saves them whole.
         val saves = main.walkTopDown()
             .filter { it.isFile && it.extension == "kt" && it.name != "DataCache.kt" }
             .flatMap { file -> file.readLines().filter { ".saveCourseCustomNames(" in it }.map { "${file.name}: ${it.trim()}" } }
             .toList()
-        assertEquals(listOf("SettingsViewModel.kt: dataCache.saveCourseCustomNames(emptyMap(), signIn)"), saves)
+        assertEquals(emptyList<String>(), saves)
     }
 
     /** tigerduck-app-android#404: the switches kept the set they were built with. */
@@ -689,7 +689,7 @@ class SyncWiringTest {
     /** tigerduck-app-android#380: the answer decides the waiting colours and names too. */
     @Test
     fun `Use Server drops the waiting colours and names of its categories, and Use Local sends its own once the hold is lifted`() {
-        assertCalls("ui/screen/settings/SettingsViewModel.kt", "resolve", "pendingCourseOverrides.adoptServer(conflict.categories, signIn)")
+        assertCalls("ui/screen/settings/UseServer.kt", "adopt", "pendingCourseOverrides.adoptServer(categories, signIn, unstored)")
         val body = body("ui/screen/settings/SettingsViewModel.kt", "resolveReenableConflict")
         val lifted = body.indexOf("prefs.school.pendingConflictCategories.get() - held")
         val retry = body.indexOf("pendingCourseOverrides.drain(signIn)")

@@ -129,10 +129,12 @@ class CourseIgnoreSync internal constructor(
 
     /**
      * Keeps [ignore] as [semester]'s [courseNo]'s setting stamped 0, the oldest, unless a change of
-     * the course waits (LWW D13); see [CourseIgnoreQueue.queueAsOldest]. False once [signIn] has ended.
+     * the course waits (LWW D13), or as made now with [asNow]; see [CourseIgnoreQueue.queueAsOldest].
+     * False once [signIn] has ended.
      */
-    suspend fun queueAsOldest(semester: String, courseNo: String, moodleId: String, moodleCourseId: Int?, ignore: Boolean, signIn: SignIn): Boolean =
-        queue.queueAsOldest(queue.changeNow(semester, courseNo, moodleId, moodleCourseId, ignore), signIn)
+    suspend fun queueAsOldest(
+        semester: String, courseNo: String, moodleId: String, moodleCourseId: Int?, ignore: Boolean, signIn: SignIn, asNow: Boolean = false,
+    ): Boolean = queue.queueAsOldest(queue.changeNow(semester, courseNo, moodleId, moodleCourseId, ignore), signIn, asNow)
 
     /**
      * Brings the ignored courses in line with a full sync, course by course, but those this phone
@@ -220,15 +222,17 @@ class CourseIgnoreSync internal constructor(
      * Drops every waiting change and takes [result]'s set. Without a
      * [result], when its fetch failed, this device's set goes too and the
      * next sync brings the backend's: kept, a course ignored only here would
-     * read as one the backend lost and go up again.
+     * read as one the backend lost and go up again. The terms [keepsTerm] picks, which the backend
+     * had nothing of when the user chose, keep theirs, waiting changes included.
      */
-    suspend fun adoptServer(result: BackendSyncResult?, signIn: SignIn) {
+    suspend fun adoptServer(result: BackendSyncResult?, signIn: SignIn, keepsTerm: (String) -> Boolean = { false }) {
         val server = result?.let { serverView(it) }
         val updated = mutex.withLock {
-            if (!queue.edit(signIn) { emptyList() }) return@withLock null
+            if (!queue.edit(signIn) { waiting -> waiting.filter { it.semester?.let(keepsTerm) == true } }) return@withLock null
             setChosenAt = clock()
             val local = dataCache.loadIgnoredCourses()
-            val adopted = if (result == null) emptySet() else CourseIgnoreReconciler.adopt(local, server)
+            val kept = local.filter { keepsTerm(CourseIgnores.semesterOf(it)) }
+            val adopted = if (result == null) kept.toSet() else CourseIgnoreReconciler.adopt(local, server)?.plus(kept)
             adopted?.takeIf { it != local && dataCache.saveIgnoredCourses(it, signIn) }
         }
         if (updated != null) effects.changed()

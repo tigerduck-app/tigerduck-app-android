@@ -255,12 +255,12 @@ class PendingCourseDeletes internal constructor(
         sendHeld(semester, courseNo, signIn)
     }
 
-    /**
-     * Keeps a delete of [courseNo] in [semester] at the oldest time ([EditTime.OLDEST], LWW D13), unless one waits
-     * for the course: it fills only what the backend holds no stamp for. Sends nothing.
-     */
-    suspend fun queueAsOldest(semester: String, courseNo: String, signIn: SignIn): Boolean =
-        edit(signIn) { if (it[semester]?.containsKey(courseNo) == true) it else it.with(semester, courseNo, EditTime.OLDEST.wallMs) }
+    /** Keeps a delete of [courseNo] in [semester] at the oldest time ([EditTime.OLDEST], LWW D13), or as asked now with
+     * [asNow], unless one waits: it fills only what the backend holds no stamp for. Sends nothing. */
+    suspend fun queueAsOldest(semester: String, courseNo: String, signIn: SignIn, asNow: Boolean = false): Boolean {
+        val asked = if (asNow) stamp().let { CourseDelete(semester, courseNo, it.at, it.clocks) } else CourseDelete(semester, courseNo, EditTime.OLDEST.wallMs)
+        return edit(signIn, asked) { if (it[semester]?.containsKey(courseNo) == true) it else it.with(semester, courseNo, asked.queuedAt) }
+    }
 
     /**
      * Sends every delete still waiting, each under the lock on its own, so an

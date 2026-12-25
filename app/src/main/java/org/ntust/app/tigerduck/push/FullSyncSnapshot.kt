@@ -130,6 +130,11 @@ data class BackendSyncResult(
      * a stamped `none` (LWW D9). Protocol 2.
      */
     val marks: Map<String, StampedValue<String>>? = null,
+    /**
+     * How many mark rows the snapshot has, those of an assignment it cannot name included, which
+     * [marks] leaves out. Null without the section.
+     */
+    val markRows: Int? = null,
     /** Every holiday choice the backend holds, by holiday id, `notify: false` included. Protocol 2. */
     val holidays: Map<Int, StampedValue<Boolean>>? = null,
 ) {
@@ -172,6 +177,7 @@ internal fun parseFullSync(json: JSONObject): BackendSyncResult {
         tombstones = parseTombstones(json),
         holidayOverrides = parseHolidayOverrides(json),
         marks = marks.stamped,
+        markRows = json.optJSONArray("assignment_overrides")?.length(),
     )
     return result.withSnapshotStamps(json)
 }

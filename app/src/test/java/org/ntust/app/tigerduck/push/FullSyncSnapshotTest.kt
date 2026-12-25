@@ -243,6 +243,7 @@ class FullSyncSnapshotTest {
                 "9004" to StampedValue("archived", 1792800000000300),
                 "9005" to StampedValue("none", 1792900000004000),
             ),
+            markRows = 6,
             holidays = mapOf(7 to StampedValue(true, 1792800000000000), 8 to StampedValue(false, 1792800000000001)),
         )
     }

@@ -14,6 +14,7 @@ import org.ntust.app.tigerduck.network.CourseService
 import org.ntust.app.tigerduck.network.SemesterCatalog
 import org.ntust.app.tigerduck.notification.TermCourseSync
 import org.ntust.app.tigerduck.push.BackendSyncResult
+import org.ntust.app.tigerduck.push.CourseUploadPayload
 import org.ntust.app.tigerduck.push.PushApiClient
 import org.ntust.app.tigerduck.push.ServerCourse
 import org.ntust.app.tigerduck.shared.account.SignIn
@@ -271,10 +272,16 @@ class RosterReconciler @Inject constructor(
 
     /**
      * Sent whatever the upload ledger remembers (resend): the server has nothing for the term, so
-     * a reset elsewhere took the list it last accepted, and that same list has to go again.
+     * a reset elsewhere took the list it last accepted, and that same list has to go again. Its
+     * hand-adds go as the oldest, but as made now over a reset of every term, which refuses the
+     * oldest long after the backend dropped the term ([LocalChoices]).
      */
     private suspend fun uploadTerm(run: CourseListRun, semester: String, outcome: CourseSyncReconciler.SemesterOutcome) {
-        runCatching { pushApiClient.uploadCourses(outcome.toUpload, semester, run.signIn, resend = true) }
+        val asNow = run.result.coursesResetHlc != null && run.result.termResets?.containsKey(semester) != true
+        val adds = if (!asNow) emptyMap() else {
+            outcome.toUpload.filter(CourseUploadPayload::isAddedByHand).associate { it.courseNo to pushApiClient.editedNow() }
+        }
+        runCatching { pushApiClient.uploadCourses(outcome.toUpload, semester, run.signIn, resend = true, addedAt = adds) }
             .onSuccess { accepted ->
                 // The server has now seen these numbers. Only what
                 // it accepted: a tombstoned course it skipped is still
