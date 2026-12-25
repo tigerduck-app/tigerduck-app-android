@@ -26,6 +26,11 @@ interface MailSession : Closeable {
      */
     val logins: Int get() = 1
 
+    /** Whether a further connection opened under this session may send the password, from here on. */
+    var mayLogIn: Boolean
+        get() = true
+        set(_) = Unit
+
     /** A cheap round trip that proves the connection is still alive without SELECTing (or deselecting) any folder. */
     fun noop()
     fun listFolders(): List<String>

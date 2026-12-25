@@ -68,6 +68,9 @@ class WaitingMarksTest {
     /** Set, a login reaches the server and its answer is lost. */
     @Volatile private var losesLogins = false
 
+    /** The logins each session sent for connections of its own. */
+    @Volatile private var furtherLogins = 0
+
     /** How many logins went out, the lost ones included. */
     @Volatile private var loginsSent = 0
 
@@ -86,6 +89,8 @@ class WaitingMarksTest {
         val session = server.factory().open(creds)
         mailLogins.accepted()
         return object : MailSession by session {
+            override val logins get() = 1 + furtherLogins
+
             override fun noop() {
                 if (!online()) throw MailError.Network()
                 session.noop()
@@ -212,6 +217,24 @@ class WaitingMarksTest {
         assertEquals(before + 2, loginsSent)
         assertTrue(seenOnServer(uid))
         assertTrue(queued().isEmpty())
+    }
+
+    /** Its answer may be what was lost: a fresh connection for the request would send the password once more. */
+    @Test
+    fun `marks cut off once they had logged in again cost the request no further login`() = runTest {
+        val uid = server.deliver("a")
+        account.signIn("b10000001", "pw")
+        val checker = checker()
+        readOffline(uid)
+        storeError = MailError.Network()
+        onStore = { furtherLogins++ }
+        val before = loginsSent
+
+        assertTrue(checker.check(CheckSource.WORKER) is CheckOutcome.Failed)
+        assertEquals("the check's first only", before + 1, loginsSent)
+        assertTrue(runCatching { repo.loadPage("INBOX", null) }.exceptionOrNull() is MailError.Network)
+        assertEquals("and the page's first", before + 2, loginsSent)
+        assertEquals(1, queued().size)
     }
 
     @Test

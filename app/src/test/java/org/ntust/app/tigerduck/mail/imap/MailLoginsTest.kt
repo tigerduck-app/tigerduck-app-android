@@ -1,5 +1,7 @@
 package org.ntust.app.tigerduck.mail.imap
 
+import kotlinx.coroutines.test.runTest
+import kotlinx.coroutines.withContext
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -10,6 +12,8 @@ import org.ntust.app.tigerduck.mail.MailEndpoint
 import org.ntust.app.tigerduck.mail.MailError
 import org.ntust.app.tigerduck.mail.MailServerConfig
 import org.ntust.app.tigerduck.mail.MailTransportSecurity
+import org.ntust.app.tigerduck.mail.SessionHolder
+import org.ntust.app.tigerduck.mail.WaitingMarks
 import java.io.BufferedReader
 import java.io.InputStreamReader
 import java.net.ServerSocket
@@ -19,7 +23,7 @@ import kotlin.concurrent.thread
 class MailLoginsTest {
     private val server = ServerSocket(0)
 
-    /** The nth login's answer; null hangs up with none. */
+    /** The nth login's answer; null hangs up with none, and [RESET] resets the connection. */
     @Volatile private var onLogin: (Int) -> String? = { "OK done" }
 
     /** The commands, by their first word, that hang up in place of an answer; each once. */
@@ -38,7 +42,12 @@ class MailLoginsTest {
                     val word = command.substringBefore(' ').uppercase()
                     if (hangsUpOn.remove(word)) break
                     val answer = if (word == "LOGIN") onLogin(++logins) ?: break else "OK done"
+                    if (answer == RESET) {
+                        socket.setSoLinger(true, 0)
+                        break
+                    }
                     if (word == "CAPABILITY") say("* CAPABILITY IMAP4rev1")
+                    if (word == "STATUS") say("* STATUS INBOX (MESSAGES 0 UIDNEXT 1 UIDVALIDITY 1 UNSEEN 0)")
                     if (word == "SELECT" || word == "EXAMINE") listOf("* FLAGS ()", "* 0 EXISTS", "* 0 RECENT", "* OK [UIDVALIDITY 1] ok").forEach(::say)
                     say("$tag $answer")
                 }
@@ -101,5 +110,81 @@ class MailLoginsTest {
         assertEquals("the library opened no second connection", 2, logins)
         assertTrue(factory.logins.lastWentUnanswered)
         session.close()
+    }
+
+    /** [session] with its connection gone, so that its next command opens another, which logs in. */
+    private fun loseConnection(session: MailSession) {
+        session.allUids("INBOX")
+        hangsUpOn += "NOOP"
+        assertTrue(runCatching { session.allUids("INBOX") }.isFailure)
+    }
+
+    /** However the lost login comes back: Angus words a folder's connection and the store's apart, and may call either a closed folder. */
+    @Test
+    fun `a further login is lost however its connection ended, for a folder or the store`() {
+        val commands = listOf<(MailSession) -> Unit>({ it.allUids("INBOX") }, { it.status("INBOX") }, { it.listFolders() }, { it.noop() })
+        for (ending in listOf(null, RESET)) for ((index, command) in commands.withIndex()) {
+            onLogin = { "OK done" }
+            val session = open()
+            loseConnection(session)
+            assertFalse(factory.logins.lastWentUnanswered)
+            onLogin = { ending }
+
+            assertTrue(runCatching { command(session) }.isFailure)
+
+            assertTrue("command $index, ending $ending", factory.logins.lastWentUnanswered)
+            session.close()
+        }
+    }
+
+    @Test
+    fun `a session whose further login was lost sends the password no more`() {
+        val session = open()
+        loseConnection(session)
+        onLogin = { null }
+        runCatching { session.status("INBOX") }
+        val sent = logins
+
+        runCatching { session.status("INBOX") }
+        runCatching { session.noop() }
+
+        assertEquals(sent, logins)
+        session.close()
+    }
+
+    @Test
+    fun `a further login that is accepted clears the lost one`() {
+        val session = open()
+        loseConnection(session)
+        factory.logins.lost()
+
+        session.status("INBOX")
+
+        assertFalse(factory.logins.lastWentUnanswered)
+        session.close()
+    }
+
+    /** The probe of a connection held open can log in by itself, before the marks are asked about. */
+    @Test
+    fun `the marks alone do not log in through the probe of a held session`() = runTest {
+        val holder = SessionHolder(factory, backgroundScope)
+        val credentials = MailCredentials("b00015999", "made-up-password")
+        holder.use(credentials) { loseConnection(it) }
+        factory.logins.lost()
+        val sent = logins
+
+        val marks = runCatching { withContext(WaitingMarks.ONLY) { holder.use(credentials) { it.status("INBOX") } } }
+        assertTrue("$marks", marks.exceptionOrNull() is MailError.LoginUnanswered)
+        assertEquals(sent, logins)
+
+        // A request of the student's logs in, once, and the marks may go again.
+        holder.use(credentials) { it.status("INBOX") }
+        assertEquals(sent + 1, logins)
+        withContext(WaitingMarks.ONLY) { holder.use(credentials) { it.status("INBOX") } }
+        holder.closeNow()
+    }
+
+    private companion object {
+        const val RESET = "RESET"
     }
 }
