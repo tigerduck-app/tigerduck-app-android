@@ -257,7 +257,7 @@ some. The same check fails a new Kotlin file over 400 lines or function over 80.
   as the oldest, where the backend's silence is no clear. The backend drops a student's courses,
   their settings, tombstones, term resets and marks once no device syncs them, and says so
   nowhere, while every real clear leaves a stamp, a tombstone or a term reset. So a term it holds
-  nothing of (`holdsTerm`) keeps its choices on every pull, and the re-enable check queues them all
+  nothing of, or only courses withdrawn from (`holdsTerm`), keeps its choices on every pull, and the re-enable check queues them all
   before it lets a category go. `SyncBackOnTest` pins it over a backend that keeps its rules.
 
 ## Greptile

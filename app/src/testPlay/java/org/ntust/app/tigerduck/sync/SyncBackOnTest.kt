@@ -23,6 +23,8 @@ import org.junit.runner.RunWith
 import org.ntust.app.tigerduck.auth.AccountWorld
 import org.ntust.app.tigerduck.auth.ScriptedBackend
 import org.ntust.app.tigerduck.auth.accountWorld
+import org.ntust.app.tigerduck.data.PendingCourseOverrides
+import org.ntust.app.tigerduck.data.model.Assignment
 import org.ntust.app.tigerduck.data.preferences.AppPreferences
 import org.ntust.app.tigerduck.network.resolveAnnouncementEndpoint
 import org.ntust.app.tigerduck.shared.Course
@@ -37,6 +39,7 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
+import java.util.Date
 import java.util.concurrent.atomic.AtomicInteger
 
 /**
@@ -99,7 +102,7 @@ class SyncBackOnTest {
         val home = rig.home
         check = ReenableCheck(
             w.appPrefs, rig.syncApi, w.dataCache, w.semesterCatalog, home.ignores, w.auth, w.sessions, appScope, context,
-            LocalChoices(w.dataCache, home.marks, home.ignores, home.overrides, home.deletes), edits,
+            LocalChoices(w.dataCache, home.marks, home.ignores, home.overrides, home.deletes, w.appPrefs), edits,
         )
         choose()
         appScope.launch(Dispatchers.Unconfined) { edits.fullSyncs.collect { fullSyncs.incrementAndGet() } }
@@ -171,9 +174,12 @@ class SyncBackOnTest {
         assertEquals("the ignored assignments", setOf("7"), w.dataCache.loadIgnoredAssignments())
     }
 
+    private fun enrolled(t: String) =
+        server.rows.filter { (key, row) -> ":$t:" in key && row.course.optString("enrollment_status") != "dropped" }.keys.map { it.substringAfterLast(':') }.toSet()
+
     private fun assertServerHasThem() {
         for (t in listOf(PAST, term)) {
-            assertEquals("$t: the courses", setOf("CA1", "CB2", "CH4"), server.rows.keys.filter { ":$t:" in it }.map { it.substringAfterLast(':') }.toSet())
+            assertEquals("$t: the courses", setOf("CA1", "CB2", "CH4"), enrolled(t))
             assertEquals("$t: by hand", "user_added", server.rows.getValue("client:$t:CH4").course.getString("source"))
             assertEquals("$t: the color", "#123456", server.overrides["client:$t:CA1"]?.color?.value)
             assertEquals("$t: the name", "Mine", server.overrides["client:$t:CB2"]?.names?.get("en")?.value)
@@ -239,8 +245,11 @@ class SyncBackOnTest {
     /** The class table's fetch may upload the term before the next pull: rows with none of its choices. */
     @Test
     fun `an upload between the switch and the pull takes no choice away`() = runBlocking {
+        for (t in listOf(PAST, term)) rig.pushApi.uploadCourses(w.dataCache.loadCourses(t), t, signIn)
         offAndOn()
-        for (t in listOf(PAST, term)) rig.pushApi.uploadCourses(w.dataCache.loadCourses(t), t, signIn, resend = true)
+        // The very list the backend accepted before, which the upload ledger would hold back for hours.
+        for (t in listOf(PAST, term)) rig.pushApi.uploadCourses(w.dataCache.loadCourses(t), t, signIn)
+        assertEquals("it went", setOf("CA1", "CB2", "CH4"), enrolled(term))
 
         repeat(2) { pull() }
 
@@ -271,6 +280,138 @@ class SyncBackOnTest {
         assertEquals("#123456", server.overrides["client:$term:CA1"]?.color?.value)
         assertEquals(setOf("$PAST:CB2", "$term:CB2"), w.dataCache.loadIgnoredCourses())
         assertEquals(setOf("$PAST:CD3", "$term:CD3"), w.dataCache.loadDeletedCourseNos())
+    }
+
+    /**
+     * "Show withdrawn courses" on: [term] keeps a course withdrawn from beside its others, [EMPTIED]
+     * nothing but one, each with a name of the student's own, and [term] one the student deleted.
+     */
+    private suspend fun withdraw() {
+        w.appPrefs.showWithdrawnCourses.value = true
+        w.appPrefs.semesterCatalogTerms = listOf(term, PAST, EMPTIED)
+        fun left(no: String, t: String) = Course(courseNo = no, courseName = "Left $no", moodleIdNumber = "$t$no")
+        w.dataCache.withdrawnRows.update(term, signIn) { listOf(left("CW5", term), left("CX6", term)) }
+        w.dataCache.withdrawnRows.update(EMPTIED, signIn) { listOf(left("CW7", EMPTIED)) }
+        w.dataCache.updateCourseCustomNames(signIn) { it + mapOf("CW5" to mapOf("en" to "Gone"), "CW7" to mapOf("en" to "Gone too")) }
+        for (no in listOf("CW5", "CW7")) {
+            val t = if (no == "CW5") term else EMPTIED
+            rig.home.overrides.queueAsOldest(PendingCourseOverrides.Change("$t$no", customName = w.dataCache.loadCourseCustomNames().getValue(no).getValue("en"), locale = "en", semester = t, courseNo = no), signIn)
+        }
+        w.dataCache.hideDeletedCourse("CX6", term, course = null, signIn = signIn)
+        rig.home.deletes.send(term, "CX6", signIn)
+        rig.pushApi.uploadCourses(w.dataCache.loadCourses(term), term, signIn, resend = true)
+        repeat(2) { pull() }
+        assertWithdrawnKept()
+    }
+
+    private suspend fun assertWithdrawnKept() {
+        assertEquals(listOf("CW5"), w.dataCache.withdrawnRows.toUpload(term).map { it.courseNo })
+        assertEquals(listOf("CW7"), w.dataCache.withdrawnRows.toUpload(EMPTIED).map { it.courseNo })
+        assertEquals("no course of the term's own", setOf("CA1", "CB2", "CH4"), w.dataCache.loadCourses(term).mapTo(HashSet()) { it.courseNo })
+        assertEquals(emptyList<Course>(), w.dataCache.loadCourses(EMPTIED))
+        assertTrue("the deleted one stays deleted", "$term:CX6" in w.dataCache.loadDeletedCourseNos())
+        assertEquals(mapOf("en" to "Gone"), w.dataCache.loadCourseCustomNames()["CW5"])
+        assertEquals(mapOf("en" to "Gone too"), w.dataCache.loadCourseCustomNames()["CW7"])
+        for (key in listOf("client:$term:CW5", "client:$EMPTIED:CW7")) {
+            assertEquals("$key marked on the backend", true, server.rows[key]?.course?.optBoolean("withdrawn"))
+        }
+        assertEquals("Gone", server.overrides["client:$term:CW5"]?.names?.get("en")?.value)
+        assertEquals("Gone too", server.overrides["client:$EMPTIED:CW7"]?.names?.get("en")?.value)
+        assertEquals("hide", server.tombstones["client:$term:CX6"]?.kind)
+    }
+
+    @Test
+    fun `the courses withdrawn from outlive course sync off and on, a term of nothing else and a deleted one included`() = runBlocking {
+        withdraw()
+
+        offAndOn()
+        assertEquals("nothing to ask about", emptyList<String>(), asked)
+        repeat(3) { pull() }
+
+        assertWithdrawnKept()
+        assertServerHasThem()
+    }
+
+    /** With no switch turned here, the upload ledger still holds the term as accepted. */
+    @Test
+    fun `a pull of a backend that dropped everything sends a term withdrawn from whole again`() = runBlocking {
+        withdraw()
+        server.dropAll()
+
+        repeat(3) { pull() }
+
+        assertWithdrawnKept()
+    }
+
+    /** The setting off: no upload names them, and none of their names waits for a row no upload makes. */
+    @Test
+    fun `with withdrawn courses not shown, sync off and on keeps them here and leaves nothing waiting`() = runBlocking {
+        withdraw()
+        w.appPrefs.showWithdrawnCourses.value = false
+
+        offAndOn()
+        repeat(3) { pull() }
+
+        assertEquals(listOf("CW7"), w.dataCache.withdrawnRows.toUpload(EMPTIED).map { it.courseNo })
+        assertEquals(mapOf("en" to "Gone"), w.dataCache.loadCourseCustomNames()["CW5"])
+        assertEquals(mapOf("en" to "Gone too"), w.dataCache.loadCourseCustomNames()["CW7"])
+        assertEquals(emptyList<Any>(), w.dataCache.loadPendingCourseOverrides())
+        assertTrue(server.rows.keys.none { it.endsWith("CW7") })
+        assertServerHasThem()
+    }
+
+    /** A withdrawal's own upload may be the first after the cleanup: its row says nothing of the term's other choices. */
+    @Test
+    fun `a term the backend holds only a withdrawn course of keeps its choices, and its courses go up`() = runBlocking {
+        server.dropAll()
+        val row = JSONObject().put("semester", term).put("course_no", "CW5").put("course_name", "Left").put("course_key", "client:$term:CW5")
+            .put("source", "roster").put("schedule_json", JSONObject()).put("enrollment_status", "dropped").put("withdrawn", true)
+        server.rows["client:$term:CW5"] = FakeTigerSync.Row(row, addedHlc = null)
+
+        repeat(3) { pull() }
+
+        assertPhoneHasThem()
+        assertServerHasThem()
+        assertEquals(listOf("CW5"), w.dataCache.withdrawnRows.toUpload(term).map { it.courseNo })
+    }
+
+    /** Another device kept sync on: a row of a course withdrawn from, or dropped, is on neither side's class table. */
+    @Test
+    fun `a withdrawn course on the backend is no difference to ask about`() = runBlocking {
+        withdraw()
+
+        offAndOn { }
+
+        assertEquals(emptyList<String>(), asked)
+        repeat(2) { pull() }
+        assertWithdrawnKept()
+    }
+
+    /**
+     * An ignored assignment of a term long past, which neither the backend nor this phone lists any
+     * more: it can never go up, so a sign-out does not warn of it once the backend has said so.
+     */
+    @Test
+    fun `an ignored assignment nobody lists any more is no unsynced data`() = runBlocking {
+        val marks = rig.home.marks
+        w.dataCache.saveAssignments(emptyList(), signIn)
+        server.unlistedAssignments += "7"
+        offAndOn()
+        assertTrue("until the backend answers", marks.holdsUnsynced())
+
+        pull()
+
+        assertEquals("still ignored here, and waiting", setOf("7"), marks.ids())
+        assertEquals(setOf("7"), w.dataCache.loadIgnoredAssignments())
+        assertEquals(false, marks.holdsUnsynced())
+        // One this phone lists goes up with its assignment, so it still counts.
+        w.dataCache.saveAssignments(listOf(Assignment(assignmentId = "7", courseNo = "CA1", courseName = "Colored", title = "Seven", dueDate = Date(0))), signIn)
+        assertTrue(marks.holdsUnsynced())
+        marks.send("8", "ignored", signIn)
+        server.unlistedAssignments.clear()
+        w.appPrefs.school.pendingConflictCategories.set(emptySet(), signIn)
+        repeat(2) { pull() }
+        assertEquals("sent once the backend lists it", emptySet<String>(), marks.ids())
     }
 
     /** The backend's copy dropped with the switches on here, as by an operator, or by a cleanup that lands late. */
@@ -354,5 +495,6 @@ class SyncBackOnTest {
 
     private companion object {
         const val PAST = "1141"
+        const val EMPTIED = "1132"
     }
 }

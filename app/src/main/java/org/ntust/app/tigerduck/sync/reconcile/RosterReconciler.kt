@@ -239,7 +239,7 @@ class RosterReconciler @Inject constructor(
             CourseMembership.followingRows(courses, semester, rows, held) { run.courseSync.retoldSince(semester, it) }
         }
         dataCache.followWithdrawn(semester, rows, signIn)
-        pushApiClient.uploadOwedWithdrawn(dataCache, semester, rows, signIn)
+        pushApiClient.uploadOwedWithdrawn(dataCache, semester, rows, signIn, resend = rows.isEmpty())
         if (!outcome.uploadLocal) return wrote
         pendingCourseAdds.uploading {
             // As the term is committed, read under the lock a school fetch commits and uploads under:

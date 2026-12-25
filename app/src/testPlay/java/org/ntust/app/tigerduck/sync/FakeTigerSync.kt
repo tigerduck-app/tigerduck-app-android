@@ -32,6 +32,9 @@ internal class FakeTigerSync : Interceptor {
     val marks = linkedMapOf<String, Stamped<String>>()
     val resets = linkedMapOf<String, Long>()
 
+    /** Assignments the backend has no row of: a mark of one is 404 `assignment_not_found`. */
+    val unlistedAssignments = mutableSetOf<String>()
+
     /** `users.courses_reset_at`: the reset of every term, which [dropAll] leaves. */
     var fullReset: Long? = null
 
@@ -58,7 +61,7 @@ internal class FakeTigerSync : Interceptor {
                 request.method == "PATCH" && path.startsWith("courses/") ->
                     override(path.removePrefix("courses/").removeSuffix("/override"), body)
                 request.method == "PATCH" && path.startsWith("assignments/") ->
-                    200 to mark(path.removePrefix("assignments/").removeSuffix("/override"), body)
+                    mark(path.removePrefix("assignments/").removeSuffix("/override"), body)
                 else -> null
             }
         } ?: return chain.proceed(request)
@@ -96,6 +99,13 @@ internal class FakeTigerSync : Interceptor {
             course.put("course_key", key).put("source", if (added != null) "user_added" else "roster")
             rows[key] = Row(course, added ?: rows[key]?.addedHlc)
             accepted.put(key)
+        }
+        // As server/sync/withdrawn_courses.py: dropped and marked, beside a hide.
+        val withdrawn = body.optJSONArray("withdrawn_courses")?.let { all -> List(all.length()) { all.getJSONObject(it) } }.orEmpty()
+        for (course in withdrawn) {
+            val key = "client:${course.getString("semester")}:${course.getString("course_no")}"
+            if (rows[key]?.addedHlc != null) continue
+            rows[key] = Row(course.put("course_key", key).put("source", "roster").put("enrollment_status", "dropped").put("withdrawn", true), null)
         }
         return JSONObject().put("accepted_keys", accepted).put("adds", answers).put("skipped_tombstoned", courses.size - accepted.length())
     }
@@ -154,11 +164,12 @@ internal class FakeTigerSync : Interceptor {
 
     private fun Stamped<*>?.isBefore(stamp: Long) = this == null || hlc < stamp
 
-    private fun mark(id: String, body: JSONObject): JSONObject {
+    private fun mark(id: String, body: JSONObject): Pair<Int, JSONObject> {
+        if (id in unlistedAssignments) return 404 to JSONObject().put("error", "assignment_not_found").put("message", "no such assignment")
         val stamp = stampOf(body)
         if (marks[id].isBefore(stamp)) marks[id] = Stamped(body.getString("local_status"), stamp)
         val held = marks.getValue(id)
-        return JSONObject().put("local_status", held.value).put("local_status_hlc", held.hlc).put("applied", held.value == body.getString("local_status"))
+        return 200 to JSONObject().put("local_status", held.value).put("local_status_hlc", held.hlc).put("applied", held.value == body.getString("local_status"))
     }
 
     private fun overrideJson(held: Override) = JSONObject()

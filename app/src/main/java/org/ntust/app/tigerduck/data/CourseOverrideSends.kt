@@ -235,7 +235,8 @@ internal class CourseOverrideSends(
     private suspend fun courseGone(e: Exception, change: PendingCourseOverride): Boolean {
         if (e.backendError()?.status != HTTP_NOT_FOUND) return false
         val place = placeOf(change) ?: return false
-        return dataCache.loadCourses(place.semester).none { it.courseNo == place.courseNo }
+        // One withdrawn from is still here: its term's upload makes its row again.
+        return (dataCache.loadCourses(place.semester) + dataCache.withdrawnRows.toUpload(place.semester)).none { it.courseNo == place.courseNo }
     }
 
     // A row an older build wrote with no term: where its Moodle id leads (legacyPlaceOf), as the

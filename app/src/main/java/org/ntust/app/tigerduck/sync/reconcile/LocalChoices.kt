@@ -6,6 +6,7 @@ import org.ntust.app.tigerduck.data.PendingCourseDeletes
 import org.ntust.app.tigerduck.data.PendingCourseOverrides
 import org.ntust.app.tigerduck.data.UnsentMarks
 import org.ntust.app.tigerduck.data.cache.DataCache
+import org.ntust.app.tigerduck.data.preferences.AppPreferences
 import org.ntust.app.tigerduck.push.BackendSyncResult
 import org.ntust.app.tigerduck.shared.Course
 import org.ntust.app.tigerduck.shared.account.SignIn
@@ -14,13 +15,16 @@ import org.ntust.app.tigerduck.ui.screen.home.AssignmentOverrideReconciler
 import javax.inject.Inject
 
 /**
- * Whether the backend holds anything of [term]: a course row, a tombstone, or the term's reset.
+ * Whether the backend holds anything of [term]'s choices: a course row, a tombstone, or the term's reset.
  * The backend drops them all, the choices with them, once no device of the student syncs courses,
  * and tells nobody. A real clear, un-ignore, add-back, delete or reset always leaves one of
- * them, so a term with none says nothing about this phone's choices.
+ * them, so a term with none says nothing about this phone's choices. Nor does one whose only
+ * rows are courses withdrawn from, with no setting of any: such a row comes from an upload that says
+ * which courses the school's list marks, and may be the first a device sends once the rest is gone.
  */
 internal fun BackendSyncResult.holdsTerm(term: String): Boolean =
-    serverCourses.any { it.semester == term } || tombstones.any { it.semester == term } || termResets?.containsKey(term) == true
+    serverCourses.any { it.semester == term && !it.isWithdrawn } || courseOverrides.any { it.semester == term } ||
+        tombstones.any { it.semester == term } || termResets?.containsKey(term) == true
 
 /**
  * Whether the backend holds any assignment mark, as [holdsTerm]: a cleared mark stays as a stamped
@@ -34,9 +38,10 @@ internal val BackendSyncResult.holdsMarks: Boolean get() = markRows != 0
  * on another device wins over it, and the pull keeps it while it waits. The outbox sends
  * them, those of a course the backend does not have yet once its term's upload lands.
  *
- * - The assignments': the ignored assignments and the ignored courses.
+ * - The assignments': the ignored assignments, and the ignored courses but one its term no longer
+ *   holds, which no upload makes a row for.
  * - The custom colors and the custom names of every term's courses, each by its Moodle id as the
- *   class table sends one.
+ *   class table sends one, those of the courses withdrawn from included while uploads name them.
  * - The course list's hides, by their term. A bare one from before hides had terms is pinned to
  *   its terms first ([pinnedLegacyHides]); one no term here carries is not sent. The courses
  *   added by hand go with their term's upload, which names them in its adds (X9).
@@ -47,6 +52,8 @@ class LocalChoices @Inject constructor(
     private val courseIgnoreSync: CourseIgnoreSync,
     private val pendingCourseOverrides: PendingCourseOverrides,
     private val pendingCourseDeletes: PendingCourseDeletes,
+    /** Whether uploads name the courses withdrawn from (Show withdrawn courses); none only in a test that leaves it out. */
+    private val prefs: AppPreferences? = null,
 ) {
     /** Queues every choice of [category], over the backend's snapshot [server]. */
     suspend fun queue(category: SyncCategory, server: BackendSyncResult, signIn: SignIn) =
@@ -88,11 +95,15 @@ class LocalChoices @Inject constructor(
     }
 
     private suspend fun queueIgnores(signIn: SignIn, terms: (String) -> Boolean, asNow: (String) -> Boolean) {
+        val withdrawn = withdrawn()
         for (key in dataCache.loadIgnoredCourses()) {
             val term = CourseIgnores.semesterOf(key)
             if (!terms(term)) continue
             val courseNo = key.substringAfter(':')
-            val course = dataCache.loadCourses(term).find { it.courseNo == courseNo }
+            // A term with no course here may be one the system cleared the cache of.
+            val held = dataCache.loadCourses(term)
+            val course = (held + withdrawn[term].orEmpty()).find { it.courseNo == courseNo }
+            if (course == null && held.isNotEmpty()) continue
             val moodleId = course?.moodleIdNumber?.takeIf { it.isNotEmpty() } ?: "$term$courseNo"
             courseIgnoreSync.queueAsOldest(term, courseNo, moodleId, course?.moodleNumericCourseId, ignore = true, signIn = signIn, asNow = asNow(term))
         }
@@ -137,5 +148,9 @@ class LocalChoices @Inject constructor(
 
     // Every course on this phone of the terms [terms] picks, each with its term.
     private suspend fun coursesOf(terms: (String) -> Boolean): List<Pair<String, Course>> =
-        dataCache.loadEveryTermCourses().filterKeys(terms).flatMap { (term, courses) -> courses.map { term to it } }
+        (dataCache.loadEveryTermCourses().entries + withdrawn().entries).filter { terms(it.key) }
+            .flatMap { (term, courses) -> courses.map { term to it } }
+
+    private suspend fun withdrawn(): Map<String, List<Course>> =
+        if (prefs?.showWithdrawnCourses?.value == true) dataCache.withdrawnRows.everyTerm() else emptyMap()
 }

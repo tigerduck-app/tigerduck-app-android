@@ -5,6 +5,7 @@ import org.ntust.app.tigerduck.data.PendingCourseDeletes
 import org.ntust.app.tigerduck.data.PendingCourseOverrides
 import org.ntust.app.tigerduck.data.UnsentMarks
 import org.ntust.app.tigerduck.data.cache.DataCache
+import org.ntust.app.tigerduck.data.preferences.AppPreferences
 import org.ntust.app.tigerduck.sync.SyncCategory
 import org.ntust.app.tigerduck.sync.SyncMode
 import org.ntust.app.tigerduck.sync.SyncPass
@@ -34,8 +35,9 @@ class FirstSyncReconciler @Inject constructor(
     courseIgnoreSync: CourseIgnoreSync,
     pendingCourseOverrides: PendingCourseOverrides,
     pendingCourseDeletes: PendingCourseDeletes,
+    prefs: AppPreferences? = null,
 ) : Reconciler {
-    private val choices = LocalChoices(dataCache, unsentMarks, courseIgnoreSync, pendingCourseOverrides, pendingCourseDeletes)
+    private val choices = LocalChoices(dataCache, unsentMarks, courseIgnoreSync, pendingCourseOverrides, pendingCourseDeletes, prefs)
 
     override suspend fun reconcile(pass: SyncPass): Boolean {
         for (category in SyncCategory.entries) {

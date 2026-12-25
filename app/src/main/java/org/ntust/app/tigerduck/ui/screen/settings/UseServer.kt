@@ -105,10 +105,12 @@ internal class UseServer(
 
 /**
  * The course numbers this phone caches in terms [server] holds nothing of alone ([holdsTerm]): it
- * says nothing about their names, which are kept by number, whatever the term.
+ * says nothing about their names, which are kept by number, whatever the term. Nor about those
+ * of the courses withdrawn from, which no upload names while the class table does not show them.
  */
 internal suspend fun DataCache.numbersUnstored(server: BackendSyncResult): Set<String> {
     val (stored, unstored) = loadEveryTermCourses().entries.partition { (term, _) -> server.holdsTerm(term) }
     val known = stored.flatMapTo(HashSet()) { (_, courses) -> courses.map { it.courseNo } }
-    return unstored.flatMapTo(HashSet()) { (_, courses) -> courses.map { it.courseNo } } - known
+    val withdrawn = withdrawnRows.everyTerm().entries
+    return (unstored + withdrawn).flatMapTo(HashSet()) { (_, courses) -> courses.map { it.courseNo } } - known
 }
