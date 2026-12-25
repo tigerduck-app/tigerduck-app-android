@@ -21,10 +21,10 @@ import org.ntust.app.tigerduck.ui.component.PageMenu
 import org.ntust.app.tigerduck.ui.component.PageMenuSwitch
 import org.ntust.app.tigerduck.ui.component.PageSettings
 import org.ntust.app.tigerduck.ui.component.PageSettingsItem
-import org.ntust.app.tigerduck.ui.component.SignOutQuestionDialog
-import org.ntust.app.tigerduck.ui.component.rememberSignOutQuestion
 import org.ntust.app.tigerduck.ui.navigation.FlipToLibraryGate
 import org.ntust.app.tigerduck.ui.screen.settings.SettingsViewModel
+import org.ntust.app.tigerduck.ui.screen.settings.SignOutQuestionDialog
+import org.ntust.app.tigerduck.ui.screen.settings.SignOutQuestionsViewModel
 
 /**
  * The library's ⋮, as iOS's: Flip to show QR, Settings, then Sign out of library in red. Each is
@@ -34,7 +34,7 @@ import org.ntust.app.tigerduck.ui.screen.settings.SettingsViewModel
 @Composable
 internal fun rememberLibraryMenu(settings: SettingsViewModel = hiltViewModel()): PageMenu? {
     val signedIn by settings.isLibraryLoggedIn.collectAsStateWithLifecycle()
-    val signOut = rememberSignOutQuestion()
+    val signOut = hiltViewModel<SignOutQuestionsViewModel>().library
     SignOutQuestionDialog(signOut, stringResource(R.string.settings_library_sign_out), signedIn, settings::logoutLibrary)
     val context = LocalContext.current
     val flipSupported = remember(context) { FlipDetector.isSupported(context) }

@@ -449,25 +449,25 @@ class SettingsViewModel @Inject constructor(
      * The Sign out button. A sign-out deletes this phone's data, so it asks first when that
      * holds anything that exists nowhere else ([SignOutLoss]), and signs out at once otherwise.
      */
+    @OptIn(StartsAccountWork::class)
     fun requestNtustSignOut() {
         // A second tap while the first is still reading the phone's data.
         if (checkingSignOut) return
         checkingSignOut = true
+        signOutAsked = sessions.school.current
         viewModelScope.launch {
             try {
                 val losses = signOutLossCheck.losses()
-                if (losses.isEmpty()) logoutNtust() else _signOutConfirmation.value = losses
-            } finally {
-                checkingSignOut = false
-            }
+                if (losses.isEmpty()) confirmNtustSignOut() else _signOutConfirmation.value = losses
+            } finally { checkingSignOut = false }
         }
     }
-
     private var checkingSignOut = false
+    private var signOutAsked: SignIn? = null // The only one a yes is for.
 
     fun confirmNtustSignOut() {
         _signOutConfirmation.value = null
-        logoutNtust()
+        if (signOutAsked?.isCurrent == true) logoutNtust()
     }
 
     fun dismissNtustSignOut() {

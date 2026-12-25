@@ -16,14 +16,11 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
+import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import org.ntust.app.tigerduck.R
 import org.ntust.app.tigerduck.ui.component.ContentCard
 import org.ntust.app.tigerduck.ui.component.SectionHeader
-import org.ntust.app.tigerduck.ui.component.SignOutDialog
-import org.ntust.app.tigerduck.ui.component.SignOutQuestion
-import org.ntust.app.tigerduck.ui.component.SignOutQuestionDialog
-import org.ntust.app.tigerduck.ui.component.rememberSignOutQuestion
 import org.ntust.app.tigerduck.ui.screen.mail.ForgotMailPasswordLink
 import org.ntust.app.tigerduck.ui.screen.mail.MailAccountViewModel
 import org.ntust.app.tigerduck.ui.screen.mail.messageRes
@@ -41,9 +38,8 @@ internal class AccountSheets(val librarySignOut: SignOutQuestion, val mailSignOu
 
 @Composable
 internal fun rememberAccountSheets(): AccountSheets {
-    val librarySignOut = rememberSignOutQuestion()
-    val mailSignOut = rememberSignOutQuestion()
-    return remember(librarySignOut, mailSignOut) { AccountSheets(librarySignOut, mailSignOut) }
+    val signOuts: SignOutQuestionsViewModel = hiltViewModel()
+    return remember(signOuts) { AccountSheets(signOuts.library, signOuts.mail) }
 }
 
 /** The Account section: the school system, the library and School Mail, each its own account. */
